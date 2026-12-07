@@ -13587,7 +13587,9 @@ function readKeyedHolds(store, worktree, daemon, now, namespace = pidNamespace()
       pid: entry2.child?.pid ?? entry2.wrapper?.pid ?? null,
       until: entry2.until,
       ...gone ? { gone: true } : {},
-      ...entry2.until <= now ? { expired: true } : {}
+      ...entry2.until <= now ? { expired: true } : {},
+      ...entry2.placement === void 0 ? {} : { placement: entry2.placement },
+      ...entry2.remoteMachineId === void 0 ? {} : { remoteMachineId: entry2.remoteMachineId }
     };
     return { id: `command:${entry2.token}`, hold };
   });
@@ -13699,7 +13701,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.777";
+  if (true) return "0.1.778";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

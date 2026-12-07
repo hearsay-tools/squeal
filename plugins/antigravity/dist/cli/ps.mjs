@@ -569,8 +569,8 @@ function cpuTime(cpus3) {
 }
 
 // src/core/ps/flags.ts
-import { existsSync as existsSync3 } from "node:fs";
-import { dirname as dirname9, join as join15 } from "node:path";
+import { existsSync as existsSync5 } from "node:fs";
+import { dirname as dirname9, join as join18 } from "node:path";
 
 // src/core/daemon/codex-runtime-version.ts
 import { existsSync as existsSync2 } from "node:fs";
@@ -1532,7 +1532,7 @@ function cpuTime2(ms) {
 // src/core/ps/flags-files.ts
 var WAITER_LOCK = /^waiter-.+\.sqlite$/;
 var PERMIT = /^pool\.(\d+)\.lock$/;
-var MARK = /^pool\.mark\.[^.]+$/;
+var MARK = /^pool\.mark\.(?:exec\.)?[^.]+$/;
 function fileFlags(model) {
   const unknown = [];
   return {
@@ -1622,6 +1622,1977 @@ function sessionDirs(places) {
   return dirs;
 }
 
+// src/core/ps/held-commands.ts
+import { existsSync as existsSync4 } from "node:fs";
+import { join as join17 } from "node:path";
+
+// src/core/capacity/marks.ts
+import { createHash as createHash2 } from "node:crypto";
+import { readdirSync as readdirSync6, readFileSync as readFileSync9, renameSync as renameSync2, rmSync as rmSync3, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join15 } from "node:path";
+var MARK_PREFIX = "pool.mark.";
+var EXEC_MARK_PREFIX = `${MARK_PREFIX}exec.`;
+function hash16(text2) {
+  return createHash2("sha256").update(text2).digest("hex").slice(0, 16);
+}
+function markPath(dir, id) {
+  return join15(dir, `${MARK_PREFIX}${hash16(id)}`);
+}
+function readMarks(dir, ownId, now) {
+  const own = markPath(dir, ownId);
+  let names4;
+  try {
+    names4 = readdirSync6(dir);
+  } catch {
+    return [];
+  }
+  const marks = [];
+  for (const name2 of names4) {
+    const path = join15(dir, name2);
+    if (!name2.startsWith(MARK_PREFIX) || name2.endsWith(".tmp") || path === own) continue;
+    try {
+      const stat2 = statSync2(path, { throwIfNoEntry: false });
+      if (stat2 === void 0 || now - stat2.mtimeMs >= SLOT_WAITER_FRESH_MS) continue;
+      const mark = parseMark(readFileSync9(path, "utf8"));
+      if (mark !== null && mark.id !== ownId) marks.push(mark);
+    } catch {
+    }
+  }
+  return marks;
+}
+function parseMark(text2) {
+  const raw = JSON.parse(text2);
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw;
+  const { id, want, grant, since, project, slow, least, cores, background } = record;
+  if (typeof id !== "string" || !isCount(want) || !isCount(grant)) return null;
+  if (since !== null && typeof since !== "number") return null;
+  const mark = {
+    id,
+    want,
+    grant,
+    since,
+    ...slow === true ? { slow: true } : {},
+    ...isCount(least) && least > 1 ? { least } : {},
+    ...typeof cores === "number" && Number.isFinite(cores) && cores >= 0 ? { cores } : {},
+    ...isCount(background) ? { background } : {},
+    ...execInfoOf(record)
+  };
+  if (project === null || project === void 0) return mark;
+  const p = project;
+  if (typeof p.id !== "string" || !isCount(p.slots)) return mark;
+  return { ...mark, project: { id: p.id, slots: p.slots } };
+}
+function execInfoOf(record) {
+  const { kind, pid, permitIndex, worktreeId, command: command2 } = record;
+  if (kind !== "exec" || !isCount(pid) || typeof worktreeId !== "string") return {};
+  if (typeof command2 !== "string" || !(permitIndex === null || isCount(permitIndex))) return {};
+  return { exec: { pid, permitIndex, worktreeId, command: command2 } };
+}
+function isCount(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+// src/core/delivery/harness-process.ts
+import { readFileSync as readFileSync10, readlinkSync } from "node:fs";
+
+// src/core/delivery/session-rows/row.ts
+var CLEAR = /* @__PURE__ */ Symbol("session-row:clear");
+function defineRow(row2) {
+  return row2;
+}
+
+// src/core/delivery/harness-process.ts
+function readProcStat(pid) {
+  let text2;
+  try {
+    text2 = readFileSync10(`/proc/${pid}/stat`, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  const open = text2.indexOf("(");
+  const close = text2.lastIndexOf(")");
+  const rest2 = text2.slice(close + 2).split(" ");
+  const ppid = Number(rest2[1]);
+  const startTime = Number(rest2[19]);
+  if (open < 0 || close < open || !Number.isInteger(ppid) || !Number.isInteger(startTime)) {
+    throw new Error(`unreadable /proc/${pid}/stat`);
+  }
+  return { comm: text2.slice(open + 1, close), state: rest2[0] ?? "", ppid, startTime };
+}
+function pidNamespace() {
+  try {
+    return readlinkSync("/proc/self/ns/pid");
+  } catch {
+    return null;
+  }
+}
+function harnessAlive(harness, namespace, statOf2) {
+  if (namespace === null || harness.pidNamespace !== namespace) return null;
+  const stat2 = statOf2(harness.pid);
+  return stat2 !== null && stat2.startTime === harness.startTime && stat2.state !== "Z";
+}
+function harnessMetaKey(worktreeId) {
+  return worktreeMetaKey("harnessProcess", worktreeId);
+}
+var harnessProcessRow = defineRow({
+  name: "harnessProcess",
+  key: harnessMetaKey,
+  parse: (stored) => toHarness(stored) ?? null,
+  stored: (value) => value,
+  clear: "write",
+  end: { clears: true },
+  registration: {
+    at: "closing",
+    next: ({ delivery }) => delivery.harnessProcess?.() ?? CLEAR
+  },
+  tell: { as: "outside", writer: "registration" }
+});
+function toHarness(value) {
+  if (!isRecord(value)) return void 0;
+  const { pid, startTime, pidNamespace: pidNamespace2 } = value;
+  return typeof pid === "number" && typeof startTime === "number" && typeof pidNamespace2 === "string" ? { pid, startTime, pidNamespace: pidNamespace2 } : void 0;
+}
+
+// src/core/fs/compare.ts
+function compare(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// src/core/scheduler/hold-rows.ts
+function commandHoldMetaKey(worktreeId) {
+  return worktreeMetaKey("commandHold", worktreeId);
+}
+function readCommandHolds(store, worktreeId) {
+  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
+  if (raw === null) return [];
+  try {
+    const row2 = JSON.parse(raw);
+    if (!isRecord(row2) || row2.v !== 1 || !Array.isArray(row2.entries)) return [];
+    return row2.entries.filter(isCommandHold).map(placedAsRead);
+  } catch {
+    return [];
+  }
+}
+function placedAsRead(entry) {
+  const { placement, remoteMachineId, ...rest2 } = entry;
+  if (placement !== "local" && placement !== "remote") return rest2;
+  if (placement === "local" || typeof remoteMachineId !== "string") return { ...rest2, placement };
+  return { ...rest2, placement, remoteMachineId };
+}
+function isCommandHold(entry) {
+  if (!isRecord(entry)) return false;
+  const { token: token2, since, until, command: command2, wrapper, child } = entry;
+  return typeof token2 === "string" && typeof since === "number" && typeof until === "number" && typeof command2 === "string" && (wrapper === null || toHarness(wrapper) !== void 0) && (child === null || toHarness(child) !== void 0);
+}
+
+// src/core/ps/measure.ts
+var takeSample = (source, pids3, since) => {
+  const before = performance.now();
+  const table = source.processTable(pids3, since);
+  const host = source.host();
+  return { atMs: (before + performance.now()) / 2, table, host };
+};
+function below(table, pids3) {
+  const children = /* @__PURE__ */ new Map();
+  for (const row2 of table.values())
+    children.set(row2.ppid, [...children.get(row2.ppid) ?? [], row2.pid]);
+  const all2 = /* @__PURE__ */ new Set();
+  const next = [...pids3];
+  for (let pid = next.pop(); pid !== void 0; pid = next.pop()) {
+    if (all2.has(pid)) continue;
+    all2.add(pid);
+    next.push(...children.get(pid) ?? []);
+  }
+  return [...all2];
+}
+var measure = (source, first, second, pids3) => {
+  const windowMs = second.atMs - first.atMs;
+  const clockTicks = source.clockTicks();
+  const rows = new Set(pids3);
+  const tree = below(first.table, pids3);
+  const inTree = new Set(tree);
+  const lived = (pid) => {
+    const before = first.table.get(pid);
+    return before !== void 0 && second.table.get(pid)?.startTicks === before.startTicks;
+  };
+  const steps = inTree.size + second.table.size;
+  const homeOf = (pid) => {
+    let p = pid;
+    for (let n = 0; p !== void 0 && inTree.has(p) && n <= steps; n++) {
+      if (rows.has(p) && lived(p)) return p;
+      p = first.table.get(p)?.ppid;
+    }
+    return null;
+  };
+  const homeAfter = (pid) => {
+    let p = pid;
+    for (let n = 0; p !== void 0 && n <= steps; n++) {
+      if (lived(p)) return homeOf(p);
+      const row2 = second.table.get(p);
+      if (row2 === void 0) return null;
+      if (rows.has(p) && !first.table.has(p)) return p;
+      p = row2.ppid;
+    }
+    return null;
+  };
+  const counted2 = /* @__PURE__ */ new Map();
+  const count2 = (home, ticks) => {
+    if (home !== null) counted2.set(home, (counted2.get(home) ?? 0) + ticks);
+  };
+  const endedUnder = /* @__PURE__ */ new Map();
+  for (const pid of tree) {
+    const before = first.table.get(pid);
+    if (before === void 0) continue;
+    const after = second.table.get(pid);
+    if (after !== void 0 && after.startTicks === before.startTicks) {
+      const home = homeOf(pid);
+      if (!rows.has(pid)) count2(home, after.cpuTicks - before.cpuTicks);
+      count2(home, (after.childTicks ?? 0) - (before.childTicks ?? 0));
+      continue;
+    }
+    endedUnder.set(before.ppid, [...endedUnder.get(before.ppid) ?? [], before]);
+  }
+  const reapedBy = /* @__PURE__ */ new Map();
+  const unsure = /* @__PURE__ */ new Set();
+  for (const [ppid, ended] of endedUnder) {
+    const parent2 = first.table.get(ppid);
+    const home = homeOf(ppid);
+    if (parent2 === void 0 || parent2.childTicks === null || home === null) continue;
+    const had = ended.reduce((n, p) => n + p.cpuTicks + (p.childTicks ?? 0), 0);
+    count2(home, -had);
+    const later = second.table.get(ppid);
+    const grew = later === void 0 || later.childTicks === null ? null : later.childTicks - parent2.childTicks;
+    const waited = lived(ppid) && later?.state !== "Z" && grew !== null && grew >= had;
+    for (const p of ended) {
+      if (waited) reapedBy.set(p.pid, home);
+      else unsure.add(rows.has(p.pid) ? p.pid : home);
+    }
+  }
+  for (const [pid, after] of second.table) {
+    if (first.table.get(pid)?.startTicks === after.startTicks) continue;
+    count2(homeAfter(pid), after.cpuTicks + (after.childTicks ?? 0));
+  }
+  const costs = /* @__PURE__ */ new Map();
+  for (const pid of pids3) {
+    const before = first.table.get(pid);
+    const after = second.table.get(pid);
+    const now = before === void 0 || after?.startTicks === before.startTicks ? after : void 0;
+    const last = now ?? before;
+    if (last === void 0) continue;
+    const own = now === void 0 ? null : now.cpuTicks - (before?.cpuTicks ?? now.cpuTicks);
+    const ticks = own === null || own < 0 ? null : own + Math.max(0, counted2.get(pid) ?? 0);
+    const ended = now === void 0 || now.state === "Z";
+    const memory = ended ? null : source.memory(pid);
+    costs.set(pid, {
+      cpuPct: ticks === null || windowMs <= 0 ? null : ticksToMs(ticks, clockTicks) / windowMs * 100,
+      cpuMs: ticksToMs(last.cpuTicks, clockTicks),
+      privateBytes: memory?.bytes ?? null,
+      swapBytes: memory?.swapBytes ?? null,
+      reapedBy: reapedBy.get(pid) ?? null,
+      reaperUnknown: unsure.has(pid),
+      left: ended,
+      childCpuUnread: ticks !== null && now?.childTicks === null
+    });
+  }
+  return costs;
+};
+function sumCosts(costs) {
+  const sum = (value, out) => {
+    const known = costs.flatMap((c) => value(c) ?? []);
+    const skipped = costs.filter(out).length;
+    const total = known.length === 0 && skipped > 0 ? null : known.reduce((a, b) => a + b, 0);
+    return { total, skipped };
+  };
+  const cpu = sum(
+    (c) => c.cpuPct,
+    (c) => c.cpuPct === null ? c.reapedBy === null : c.reaperUnknown || c.childCpuUnread
+  );
+  const memory = sum(
+    (c) => c.privateBytes,
+    (c) => c.privateBytes === null && !c.left
+  );
+  const swap = sum(
+    (c) => c.swapBytes,
+    (c) => c.swapBytes === null && !c.left
+  );
+  return {
+    cpuPct: cpu.total,
+    cpuMs: costs.reduce((a, c) => a + c.cpuMs, 0),
+    privateBytes: memory.total,
+    swapBytes: swap.total,
+    skipped: { cpuPct: cpu.skipped, privateBytes: memory.skipped, swapBytes: swap.skipped }
+  };
+}
+
+// src/core/ps/work.ts
+import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
+import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
+
+// src/core/daemon/last-use.ts
+function daemonUsedMetaKey(worktreeId) {
+  return worktreeMetaKey("daemonUsed", worktreeId);
+}
+function readDaemonUsed(value, startedAt) {
+  if (value === null) return null;
+  let parsed3;
+  try {
+    parsed3 = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed3) || parsed3.v !== 1) return null;
+  const { usedAt, activeAt } = parsed3;
+  if (!isEpochMs(usedAt) || !isEpochMs(activeAt) || usedAt < startedAt) return null;
+  return { usedAt, activeAt };
+}
+function isEpochMs(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+// src/core/daemon/policy.ts
+import { join as join16 } from "node:path";
+
+// src/core/types/scheduler.ts
+var TESTS_GROUP = "tests";
+
+// src/core/keys/glob.ts
+function globToRegExp(glob) {
+  if (glob.startsWith("!")) throw new Error(`squeal: negated input glob is not supported: ${glob}`);
+  if (glob.startsWith("/")) throw new Error(`squeal: input glob must be relative: ${glob}`);
+  const source = glob.startsWith("./") ? glob.slice(2) : glob;
+  return new RegExp(`^${compile(source, glob)}$`, "s");
+}
+function createInputMatcher(globs4) {
+  if (globs4.length === 0) return () => false;
+  const patterns = globs4.map(globToRegExp);
+  return (path) => patterns.some((pattern) => pattern.test(path));
+}
+function compile(glob, original) {
+  let out = "";
+  let i = 0;
+  while (i < glob.length) {
+    const char = glob[i];
+    if (char === "*") {
+      if (glob[i + 1] === "*") {
+        const atStart = i === 0 || glob[i - 1] === "/";
+        const atEnd = i + 2 === glob.length || glob[i + 2] === "/";
+        if (atStart && atEnd) {
+          if (i + 2 === glob.length) out += ".+";
+          else out += "(?:.+/)?";
+          i += 3;
+          continue;
+        }
+      }
+      out += "[^/]*";
+      i += glob[i + 1] === "*" ? 2 : 1;
+    } else if (char === "?") {
+      out += "[^/]";
+      i++;
+    } else if (char === "[") {
+      const end = glob.indexOf("]", i + 2);
+      if (end === -1) throw new Error(`squeal: unclosed [ in input glob: ${original}`);
+      let body = glob.slice(i + 1, end);
+      const negated = body.startsWith("!");
+      if (negated) body = body.slice(1);
+      out += `[${negated ? "^/" : ""}${body.replace(/[\\\]]/g, "\\$&")}]`;
+      i = end + 1;
+    } else if (char === "{") {
+      const end = matchingBrace(glob, i, original);
+      const alternatives = splitTopLevel(glob.slice(i + 1, end));
+      out += `(?:${alternatives.map((alt) => compile(alt, original)).join("|")})`;
+      i = end + 1;
+    } else {
+      out += char.replace(/[.+^$()|\\{}\]]/, "\\$&");
+      i++;
+    }
+  }
+  return out;
+}
+function matchingBrace(glob, open, original) {
+  let depth = 0;
+  for (let i = open; i < glob.length; i++) {
+    if (glob[i] === "{") depth++;
+    else if (glob[i] === "}" && --depth === 0) return i;
+  }
+  throw new Error(`squeal: unclosed { in input glob: ${original}`);
+}
+function splitTopLevel(body) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === "{") depth++;
+    else if (body[i] === "}") depth--;
+    else if (body[i] === "," && depth === 0) {
+      parts.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(body.slice(start));
+  return parts;
+}
+
+// src/core/daemon/check-groups.ts
+var CHECK_MOMENTS = ["edit", "pause", "stop", "commit", "manual"];
+var CHECK_RUNNERS = ["vitest", "nodeTest", "pytest"];
+var DEFAULT_GROUP_NAMES = ["tests", "slow"];
+var NO_LIMITS = {
+  maxParallel: null,
+  maxWorkers: null,
+  priority: "normal",
+  deferUnderLoad: null
+};
+function defaultGroups(policy) {
+  const { slow, stop } = policy;
+  const slowProjects = listedKinds(policy).flatMap((kind) => {
+    if (kind === "jest") return [];
+    const runner = RUNNER_KINDS[kind].key;
+    return projectsOf(policy, kind).filter((p) => p.slow === true).map((p) => ({ runner, name: p.name }));
+  });
+  const marked = (isSlow) => ({
+    kind: "marked",
+    slow: isSlow,
+    include: slow.include,
+    projects: slowProjects
+  });
+  const continuous = slow.trigger === "continuous";
+  const slowAt = continuous ? "edit" : stop.requireSlowSuite ? "stop" : "pause";
+  return [
+    {
+      name: "tests",
+      index: null,
+      at: "edit",
+      stopRequires: false,
+      after: [],
+      quietMs: 0,
+      limits: NO_LIMITS,
+      select: marked(false)
+    },
+    {
+      name: "slow",
+      index: null,
+      at: slowAt,
+      stopRequires: stop.requireSlowSuite,
+      after: ["tests"],
+      quietMs: continuous ? slow.quietMs : 0,
+      limits: {
+        maxParallel: slow.maxParallel,
+        maxWorkers: slow.maxWorkers,
+        priority: "low",
+        deferUnderLoad: { maxLoadPerCpu: slow.maxLoadPerCpu, maxDeferMs: slow.maxDeferMs }
+      },
+      select: marked(true)
+    }
+  ];
+}
+function resolveGroups(policy) {
+  return [...policy.checks.map(resolveEntry), ...defaultGroups(policy)];
+}
+function resolveEntry(group, index) {
+  const given2 = group.limits ?? {};
+  const defer = given2.deferUnderLoad;
+  return {
+    name: group.name,
+    index,
+    at: group.at,
+    ...group.description === void 0 ? {} : { description: group.description },
+    stopRequires: group.at === "stop",
+    after: group.after ?? [],
+    quietMs: group.quietMs ?? 0,
+    limits: {
+      maxParallel: given2.maxParallel ?? null,
+      maxWorkers: given2.maxWorkers ?? null,
+      priority: given2.priority ?? "normal",
+      deferUnderLoad: defer === void 0 ? null : {
+        maxLoadPerCpu: defer.maxLoadPerCpu ?? DEFER_DEFAULTS.maxLoadPerCpu,
+        maxDeferMs: defer.maxDeferMs ?? DEFER_DEFAULTS.maxDeferMs
+      }
+    },
+    select: "lint" in group ? { kind: "lint", tools: group.lint === true ? null : group.lint } : {
+      kind: "tests",
+      runner: group.runner,
+      project: group.project ?? null,
+      tests: group.tests ?? null
+    }
+  };
+}
+var DEFER_DEFAULTS = { maxLoadPerCpu: 1, maxDeferMs: 6e5 };
+function groupOf(groups2, check) {
+  return groups2.find((group) => selects(group.select, check)) ?? null;
+}
+function selects(selector, check) {
+  switch (selector.kind) {
+    case "lint":
+      return check.kind === "lint" && (selector.tools?.includes(check.tool) ?? true);
+    case "tests":
+      return check.kind === "test" && check.runner === selector.runner && (selector.project === null || check.project === selector.project) && (selector.tests === null || matcher(selector.tests)(check.path));
+    case "marked":
+      return check.kind === "test" && markedSlow(selector, check) === selector.slow;
+  }
+}
+function markedSlow(selector, check) {
+  return selector.projects.some((p) => p.runner === check.runner && p.name === check.project) || matcher(selector.include)(check.path);
+}
+var matchers = /* @__PURE__ */ new WeakMap();
+function matcher(globs4) {
+  let match = matchers.get(globs4);
+  if (match === void 0) {
+    match = createInputMatcher(globs4);
+    matchers.set(globs4, match);
+  }
+  return match;
+}
+
+// src/core/keys/reverse-index.ts
+function testFileId(ref2) {
+  return `${ref2.project}\0${ref2.path}`;
+}
+
+// src/core/scheduler/slow.ts
+var groupViews = /* @__PURE__ */ new WeakMap();
+function groupView(policy) {
+  let view = groupViews.get(policy);
+  if (view === void 0) {
+    const groups2 = resolveGroups(policy);
+    const owners = /* @__PURE__ */ new Map();
+    const of = (ref2) => {
+      const id = testFileId(ref2);
+      let owner = owners.get(id);
+      if (owner === void 0) {
+        const check = { kind: "test", runner: runnerOf(policy, ref2.project), ...ref2 };
+        owner = groupOf(groups2, check) ?? fallback(groups2);
+        owners.set(id, owner);
+      }
+      return owner;
+    };
+    view = { groups: groups2, of };
+    groupViews.set(policy, view);
+  }
+  return view;
+}
+function fallback(groups2) {
+  const tests2 = groups2.find((group) => group.index === null && group.name === TESTS_GROUP);
+  if (tests2 === void 0) throw new Error("the default tests group is missing");
+  return tests2;
+}
+function runnerOf(policy, project) {
+  return RUNNER_KINDS[kindOfProject(policy, project)].key;
+}
+
+// src/core/scheduler/deferred-keying.ts
+var EAGER_MOMENTS = /* @__PURE__ */ new Set(["edit", "pause"]);
+function runnerKeyingDeferred(policy, runner) {
+  const entries = entryNames(policy, runner);
+  if (entries !== null && entries.length === 0) return true;
+  const taken = /* @__PURE__ */ new Set();
+  for (const group of groupView(policy).groups) {
+    if (!ownsAny(group, runner)) continue;
+    if (EAGER_MOMENTS.has(group.at)) return false;
+    const { select } = group;
+    if (select.kind !== "tests" || select.tests !== null) continue;
+    if (select.project === null) return true;
+    taken.add(select.project);
+    if (entries?.every((name2) => taken.has(name2))) return true;
+  }
+  return true;
+}
+function keyingDeferred(policy) {
+  return CHECK_RUNNERS.every((runner) => runnerKeyingDeferred(policy, runner));
+}
+function ownsAny(group, runner) {
+  const { select } = group;
+  if (select.kind === "lint") return false;
+  if (select.kind === "tests") return select.runner === runner;
+  return true;
+}
+function entryNames(policy, runner) {
+  for (const kind of KINDS) {
+    if (kind === "vitest") continue;
+    if (RUNNER_KINDS[kind].key === runner) {
+      return projectsOf(policy, kind).map((entry) => entry.name);
+    }
+  }
+  return null;
+}
+
+// src/core/types/policy.ts
+var DEFAULT_POLICY = {
+  interrupt: { onRegression: true },
+  stop: {
+    blockOnKnownFailures: false,
+    requireFullSuite: false,
+    waitMs: 0,
+    requireSlowSuite: false,
+    slowWaitMs: 12e4,
+    maxHolds: 1
+  },
+  checks: [],
+  testCommand: { denyWhenCurrent: false },
+  baseline: { onStart: "lookup-only" },
+  inputs: [],
+  runtimeFiles: [],
+  observe: { runtimeInputs: true },
+  env: { allowlist: [] },
+  runner: {
+    tierSize: 4,
+    backlogTierSize: 200,
+    timeoutMs: 6e5,
+    hostIdleMinutes: null,
+    nice: 10
+  },
+  nodeTest: [],
+  pytest: [],
+  jest: [],
+  containers: {},
+  vitest: { excludeProjects: [], exclude: [] },
+  slow: {
+    include: [],
+    maxWorkers: 2,
+    maxLoadPerCpu: 1,
+    maxDeferMs: 6e5,
+    maxParallel: 4,
+    rank: "tokens",
+    trigger: "continuous",
+    quietMs: 3e3
+  },
+  delivery: { uncoveredEdits: true },
+  daemon: { idleExitMinutes: 60, unusedExitMinutes: 30 },
+  store: { retentionDays: 7, maxSizeMb: null },
+  complexity: {
+    enabled: true,
+    threshold: 20,
+    include: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}"],
+    exclude: ["**/dist/**", "**/build/**", "**/vendor/**", "**/*.min.js"],
+    maxFileBytes: 524288,
+    blocking: false
+  },
+  coverage: { enabled: true, untested: true, exclude: [], children: false },
+  crap: { enabled: true, threshold: 30 },
+  lint: {
+    enabled: false,
+    include: ["**"],
+    exclude: [],
+    blocking: false,
+    tools: ["eslint", "oxlint"]
+  },
+  gate: { groups: null },
+  shared: { ref: null, lookAgain: { everySeconds: 30, forSeconds: 600 } },
+  node: "project",
+  requires: { commands: [] },
+  remote: {
+    allowed: true,
+    needsRepository: [],
+    alwaysLocal: [],
+    ignoredInputs: "here",
+    setup: null
+  }
+};
+
+// src/core/daemon/policy-node-test.ts
+import { isAbsolute as isAbsolute6, posix } from "node:path";
+function compiles(globs4) {
+  for (const glob of globs4) {
+    try {
+      globToRegExp(glob);
+    } catch (error) {
+      return { problem: `has a glob Squeal cannot use: ${error.message}` };
+    }
+  }
+  return null;
+}
+var boolean = (v) => typeof v === "boolean" ? null : "true or false";
+var nonEmptyString = (v) => typeof v === "string" && v.length > 0 ? null : "a non-empty string";
+var strings = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
+var globs = (v) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string") ? compiles(v) : "a non-empty array of strings";
+var variables = (v) => isRecord(v) && Object.values(v).every((s) => typeof s === "string") ? null : "an object from variable name to string";
+var insideRoot = (v) => {
+  if (typeof v !== "string") return "a path inside the worktree, relative to its root";
+  const normal = posix.normalize(v.replaceAll("\\", "/"));
+  return isAbsolute6(v) || normal === ".." || normal.startsWith("../") ? "a path inside the worktree, relative to its root" : null;
+};
+var PREPARE_SHAPE = "{ command: [executable, ...arguments], timeoutSeconds?: seconds }";
+var prepare = (v) => {
+  if (!isRecord(v)) return PREPARE_SHAPE;
+  const unknown = Object.keys(v).find((key) => key !== "command" && key !== "timeoutSeconds");
+  if (unknown !== void 0) {
+    return { problem: `has an unknown key "${unknown}"; it takes ${PREPARE_SHAPE}` };
+  }
+  const { command: command2, timeoutSeconds } = v;
+  const list = Array.isArray(command2) && command2.every((s) => typeof s === "string");
+  if (!list || command2.length === 0 || command2[0] === "") {
+    return {
+      problem: `has a command that is not a list with an executable first: ${JSON.stringify(command2)}; it takes ${PREPARE_SHAPE}`
+    };
+  }
+  const positive = typeof timeoutSeconds === "number" && Number.isFinite(timeoutSeconds) && timeoutSeconds > 0;
+  if (timeoutSeconds !== void 0 && !positive) {
+    return {
+      problem: `has a timeoutSeconds that is not a positive number: ${JSON.stringify(timeoutSeconds)}`
+    };
+  }
+  return null;
+};
+var FIELDS = {
+  name: nonEmptyString,
+  cwd: insideRoot,
+  node: nonEmptyString,
+  argv: strings,
+  env: variables,
+  include: globs,
+  exclude: globs,
+  slow: boolean,
+  prepare,
+  container: nonEmptyString
+};
+var REQUIRED = /* @__PURE__ */ new Set(["name", "include"]);
+function nodeTestProjects(value, path) {
+  return projectEntries(value, path, FIELDS, REQUIRED, withDefaults);
+}
+function withDefaults(entry) {
+  return { ...entry, argv: entry.argv ?? [], env: entry.env ?? {} };
+}
+function projectEntries(value, path, fields, required, withDefaults5, check) {
+  if (!Array.isArray(value)) return "an array of projects";
+  const kept2 = [];
+  const problems = [];
+  value.forEach((entry, index) => {
+    const at = `${path}[${index}]`;
+    const problem = entryProblem(entry, at, kept2, fields, required, check);
+    if (problem === null) kept2.push(withDefaults5(entry));
+    else problems.push(problem);
+  });
+  return { kept: kept2, problems };
+}
+function entryProblem(entry, at, kept2, fields, required, check) {
+  if (!isRecord(entry))
+    return `"${at}" must be an object, got ${JSON.stringify(entry)}; it is skipped`;
+  const named3 = nonEmptyString(entry.name) === null ? entry.name : null;
+  const skipped = named3 === null ? "it is skipped" : `project ${JSON.stringify(named3)} is skipped`;
+  for (const key of Object.keys(entry)) {
+    if (!Object.hasOwn(fields, key)) return `unknown key "${at}.${key}"; ${skipped}`;
+  }
+  for (const [key, field] of Object.entries(fields)) {
+    const given2 = entry[key];
+    if (given2 === void 0 && !required.has(key)) continue;
+    const expected = field(given2);
+    if (expected === null) continue;
+    const why = typeof expected === "object" ? expected.problem : `must be ${expected}, got ${given2 === void 0 ? "undefined" : JSON.stringify(given2)}`;
+    return `"${at}.${key}" ${why}; ${skipped}`;
+  }
+  const across = check?.(entry) ?? null;
+  if (across !== null) return `"${at}.${across.key}" ${across.problem}; ${skipped}`;
+  if (kept2.some((project) => project.name === named3)) {
+    return `"${at}.name" repeats ${JSON.stringify(named3)} of an earlier project; it is skipped`;
+  }
+  return null;
+}
+
+// src/core/daemon/policy-checks.ts
+var show = (value) => value === void 0 ? "undefined" : JSON.stringify(value);
+var must = (expected, ok) => (value, path) => ok(value) ? null : `"${path}" must be ${expected}, got ${show(value)}`;
+var oneOf2 = (values) => must(`one of ${values.map((v) => `"${v}"`).join(", ")}`, (v) => values.includes(v));
+var isNumber = (v) => typeof v === "number" && Number.isFinite(v);
+var positiveInteger2 = must("a positive integer", (v) => Number.isInteger(v) && v > 0);
+var atLeastZero = must("a number >= 0", (v) => isNumber(v) && v >= 0);
+var aboveZero = must("a number > 0", (v) => isNumber(v) && v > 0);
+var NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+var name = must(
+  "a name of letters, digits, - and _",
+  (v) => typeof v === "string" && NAME.test(v)
+);
+var names2 = must(
+  "an array of group names",
+  (v) => Array.isArray(v) && v.every((s) => typeof s === "string")
+);
+var DESCRIPTION_MAX_CHARS = 200;
+var description = must(
+  `one line of 1 to ${DESCRIPTION_MAX_CHARS} characters`,
+  (v) => typeof v === "string" && v.trim().length > 0 && v.length <= DESCRIPTION_MAX_CHARS && !/[\r\n]/.test(v)
+);
+var tests = (value, path) => {
+  const wrong = must(
+    "a non-empty array of strings",
+    (v) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string")
+  )(value, path);
+  if (wrong !== null) return wrong;
+  const bad = compiles(value);
+  return bad === null ? null : `"${path}" ${bad.problem}`;
+};
+var lint = must(
+  `true, or a non-empty array of "eslint" and "oxlint"`,
+  (v) => v === true || Array.isArray(v) && v.length > 0 && v.every((s) => s === "eslint" || s === "oxlint")
+);
+var object = (rules) => (value, path) => {
+  if (!isRecord(value)) return `"${path}" must be an object, got ${show(value)}`;
+  for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(rules, key)) return `unknown key "${path}.${key}"`;
+  }
+  for (const [key, rule] of Object.entries(rules)) {
+    if (value[key] === void 0) continue;
+    const problem = rule(value[key], `${path}.${key}`);
+    if (problem !== null) return problem;
+  }
+  return null;
+};
+var limits = object({
+  maxParallel: positiveInteger2,
+  maxWorkers: positiveInteger2,
+  priority: oneOf2(["normal", "low"]),
+  deferUnderLoad: object({ maxLoadPerCpu: aboveZero, maxDeferMs: atLeastZero })
+});
+var moment = oneOf2(CHECK_MOMENTS);
+var COMMON = {
+  name,
+  at: moment,
+  description,
+  after: names2,
+  quietMs: atLeastZero,
+  limits
+};
+var TEST_RULES = object({
+  ...COMMON,
+  runner: oneOf2(CHECK_RUNNERS),
+  project: must("a non-empty string", (v) => typeof v === "string" && v.length > 0),
+  tests
+});
+var LINT_RULES = object({ name, at: moment, description, lint });
+var TEST_ONLY = ["project", "tests"];
+var TEST_GROUP_ONLY = ["after", "quietMs", "limits"];
+function checkGroups(value) {
+  if (!Array.isArray(value)) return "an array of check groups";
+  const kept2 = [];
+  const problems = [];
+  value.forEach((entry, index) => {
+    const at = `checks[${index}]`;
+    const problem = entryProblem2(entry, at) ?? nameProblem(entry, at, kept2);
+    if (problem === null) kept2.push(entry);
+    else problems.push(problem);
+  });
+  return { kept: kept2, problems };
+}
+function nameProblem(entry, at, kept2) {
+  if (DEFAULT_GROUP_NAMES.includes(entry.name)) {
+    return `"${at}.name" is "${entry.name}", the name of a default group; it is left out`;
+  }
+  if (kept2.some((group) => group.name === entry.name)) {
+    return `"${at}.name" repeats "${entry.name}" of an earlier group; it is left out`;
+  }
+  return null;
+}
+function entryProblem2(entry, at) {
+  if (!isRecord(entry)) return `"${at}" must be an object, got ${show(entry)}; it is left out`;
+  const problem = shapeProblem(entry, at);
+  return problem === null ? null : `${problem}; ${leftOut(entry)}`;
+}
+function shapeProblem(entry, at) {
+  const isTest = entry.runner !== void 0;
+  const isLint = entry.lint !== void 0;
+  if (isTest && isLint) return `"${at}" has both "runner" and "lint"; a group has one`;
+  if (!isTest && !isLint) return `"${at}" has neither "runner" nor "lint"; a group needs one`;
+  if (isLint) {
+    const testKey = TEST_ONLY.find((key) => entry[key] !== void 0);
+    if (testKey !== void 0) return `"${at}.${testKey}" needs "runner"; a lint group has none`;
+    const unbuilt = TEST_GROUP_ONLY.find((key) => entry[key] !== void 0);
+    if (unbuilt !== void 0) {
+      return `"${at}.${unbuilt}" applies to test groups only; a lint group has "name", "lint", "at" and "description"`;
+    }
+  }
+  for (const key of ["name", "at"]) {
+    if (entry[key] === void 0) return `"${at}.${key}" is missing; every group needs one`;
+  }
+  return (isTest ? TEST_RULES : LINT_RULES)(entry, at);
+}
+function leftOut(entry) {
+  return typeof entry.name === "string" && NAME.test(entry.name) ? `group "${entry.name}" is left out` : "it is left out";
+}
+
+// src/core/daemon/policy-checks-settle.ts
+function settleChecks(policy) {
+  const why = /* @__PURE__ */ new Map();
+  for (const group of policy.checks) {
+    const problem = keyProblem(policy, group);
+    if (problem !== null) why.set(group, problem);
+  }
+  const defaults = new Map(defaultGroups(policy).map((group) => [group.name, group.at]));
+  for (let changed2 = true; changed2; ) {
+    const alive = policy.checks.filter((group) => !why.has(group));
+    const byName = new Map(alive.map((group) => [group.name, group]));
+    const found2 = /* @__PURE__ */ new Map();
+    for (const group of alive) {
+      const problem = afterProblem(group, byName, defaults, policy.checks) ?? cycleOf(group, byName);
+      if (problem !== null) found2.set(group, problem);
+    }
+    for (const [group, problem] of found2) why.set(group, problem);
+    changed2 = found2.size > 0;
+  }
+  return {
+    checks: policy.checks.filter((group) => !why.has(group)),
+    problems: policy.checks.flatMap((group) => {
+      const problem = why.get(group);
+      return problem === void 0 ? [] : [`"checks" group "${group.name}": ${problem}; it is left out`];
+    })
+  };
+}
+function keyProblem(policy, group) {
+  if ("lint" in group) {
+    if (group.lint === true) return null;
+    const missing = group.lint.find((tool) => !policy.lint.tools.includes(tool));
+    return missing === void 0 ? null : `"lint" names "${missing}", which "lint.tools" does not run`;
+  }
+  if (group.project === void 0 || group.runner === "vitest") return null;
+  const kind = KINDS.find((k) => k !== "vitest" && RUNNER_KINDS[k].key === group.runner);
+  if (kind === void 0 || kind === "vitest") return null;
+  const projects = projectsOf(policy, kind);
+  return projects.some((project) => project.name === group.project) ? null : `"project" names no ${group.runner} project "${group.project}"`;
+}
+function afterProblem(group, byName, defaults, all2) {
+  for (const name2 of group.after ?? []) {
+    const named3 = byName.get(name2);
+    if (named3 !== void 0 && "lint" in named3) {
+      return `"after" names "${name2}", a lint group; a group follows test groups only`;
+    }
+    const at = named3?.at ?? defaults.get(name2);
+    if (at === void 0) {
+      return all2.some((other) => other.name === name2) ? `"after" names "${name2}", a group that is left out` : `"after" names no group "${name2}"`;
+    }
+    if (CHECK_MOMENTS.indexOf(at) > CHECK_MOMENTS.indexOf(group.at)) {
+      return `"after" names "${name2}", a group at "${at}", later than its own "${group.at}"`;
+    }
+  }
+  return null;
+}
+function cycleOf(group, byName) {
+  const seen = /* @__PURE__ */ new Set();
+  const paths = [[group.name]];
+  for (let path = paths.pop(); path !== void 0; path = paths.pop()) {
+    for (const next of byName.get(path.at(-1))?.after ?? []) {
+      if (next === group.name) return `"after" makes a cycle (${[...path, next].join(" after ")})`;
+      if (seen.has(next) || !byName.has(next)) continue;
+      seen.add(next);
+      paths.push([...path, next]);
+    }
+  }
+  return null;
+}
+
+// src/core/daemon/policy-code.ts
+var boolean2 = (v) => typeof v === "boolean" ? null : "true or false";
+var globs2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? compiles(v) : "an array of strings";
+var aboveZero2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? null : "a number > 0";
+var CODE_SHAPE = {
+  complexity: {
+    enabled: boolean2,
+    threshold: positiveInteger,
+    include: globs2,
+    exclude: globs2,
+    maxFileBytes: positiveInteger,
+    blocking: boolean2
+  },
+  coverage: { enabled: boolean2, untested: boolean2, exclude: globs2, children: boolean2 },
+  crap: { enabled: boolean2, threshold: aboveZero2 }
+};
+
+// src/core/types/policy-containers.ts
+var CONTAINER_TARGET_DEFAULTS = {
+  keyMode: "build-content",
+  dockerfileInputs: [],
+  dependencyServices: [],
+  env: {}
+};
+
+// src/core/runner-host/remote/tree-wire.ts
+import { promisify } from "node:util";
+import { gunzip, gzip } from "node:zlib";
+
+// src/core/hash/blob.ts
+import { constants } from "node:fs";
+var OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+// src/core/runner-host/remote/tree-wire.ts
+var LOG_BYTES = 2 * 1024 * 1024;
+function insideRoot2(path) {
+  if (path === "" || path.startsWith("/") || path.includes("\0")) return false;
+  const parts = path.split("/");
+  if (parts[0] === ".git") return false;
+  return parts.every((part) => part !== "" && part !== "." && part !== "..");
+}
+var zip = promisify(gzip);
+var unzip = promisify(gunzip);
+
+// src/core/daemon/policy-remote.ts
+var boolean3 = (v) => typeof v === "boolean" ? null : "true or false";
+var kept = (key, bad) => (value) => {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
+    return "an array of strings";
+  }
+  const good = [];
+  const problems = [];
+  value.forEach((entry, index) => {
+    const why = bad(entry);
+    if (why === null) good.push(entry);
+    else problems.push(`"${key}[${index}]" ${why}; it is left out`);
+  });
+  return { kept: good, problems };
+};
+function commandName(entry) {
+  return /^[^-\s/\\][^\s/\\]*$/.test(entry) && !new RegExp("\\p{Cc}", "u").test(entry);
+}
+var nameProblem2 = (entry) => commandName(entry) ? null : `must be a command name such as "git", got ${JSON.stringify(entry)}`;
+var commandList = kept("requires.commands", nameProblem2);
+function needProblem(entry) {
+  if (typeof entry === "string") return nameProblem2(entry);
+  const expected = `must be a command name or { "command": "<name>", "version": "<argument>" }, got ${JSON.stringify(entry)}`;
+  if (!isRecord(entry) || Object.keys(entry).some((key) => key !== "command" && key !== "version")) {
+    return expected;
+  }
+  const { command: command2, version } = entry;
+  if (typeof command2 !== "string" || !commandName(command2)) return expected;
+  const argument = typeof version === "string" && version !== "" && !new RegExp("\\p{Cc}", "u").test(version);
+  return version === void 0 || argument ? null : expected;
+}
+var commands = (value) => {
+  if (Array.isArray(value)) return commandList(value);
+  if (!isRecord(value))
+    return "an array of command names, or an object of test-file globs to lists of them";
+  const good = {};
+  const problems = [];
+  for (const [glob, entries] of Object.entries(value)) {
+    const at = `"requires.commands.${glob}"`;
+    const bad = glob === "*" ? null : compiles([glob])?.problem ?? null;
+    if (bad !== null) problems.push(`${at} ${bad}; it is left out`);
+    else if (!Array.isArray(entries)) {
+      problems.push(
+        `${at} must be an array of commands, got ${JSON.stringify(entries)}; it is left out`
+      );
+    } else {
+      good[glob] = entries.filter((entry, index) => {
+        const why = needProblem(entry);
+        if (why !== null)
+          problems.push(`"requires.commands.${glob}[${index}]" ${why}; it is left out`);
+        return why === null;
+      });
+    }
+  }
+  return { kept: good, problems };
+};
+var needsRepository = kept("remote.needsRepository", (glob) => compiles([glob])?.problem ?? null);
+var alwaysLocal = kept("remote.alwaysLocal", (glob) => compiles([glob])?.problem ?? null);
+var ignoredInputs = (value) => value === "here" || value === "refuse" ? null : 'one of "here", "refuse"';
+var setup = (value) => value === null || typeof value === "string" && insideRoot2(value) ? null : 'null or a repository-relative path to a script, such as ".squeal/remote-setup.sh"';
+var REMOTE_SHAPE = {
+  requires: { commands },
+  remote: { allowed: boolean3, needsRepository, alwaysLocal, ignoredInputs, setup }
+};
+
+// src/core/daemon/policy-containers.ts
+function dockerToken(value) {
+  return typeof value === "string" && /^[^-\s]\S*$/.test(value) && !new RegExp("\\p{Cc}", "u").test(value);
+}
+var token = (what) => (v) => dockerToken(v) ? null : `${what} with no space, control character or leading "-"`;
+var KEY_MODES = ["build-content", "image-id"];
+var keyMode = (v) => KEY_MODES.includes(v) ? null : '"build-content" or "image-id"';
+var workdir = (v) => typeof v === "string" && v.startsWith("/") && !new RegExp("\\p{Cc}", "u").test(v) ? null : "an absolute POSIX path such as /app";
+var listOf = (what, each) => (v) => Array.isArray(v) && v.every(each) ? null : `an array of ${what}`;
+var repositoryPath = (v) => typeof v === "string" && v !== "" && !v.startsWith("\\") && insideRoot(v) === null;
+var FIELDS2 = {
+  image: token("an image name"),
+  network: token("a network name"),
+  workdir,
+  keyMode,
+  dockerfileInputs: listOf("repository-relative paths", repositoryPath),
+  dependencyServices: listOf("service names", dockerToken),
+  env: variables
+};
+function targetProblem(entry) {
+  if (!isRecord(entry)) return `must be an object, got ${JSON.stringify(entry)}`;
+  const unknown = Object.keys(entry).find((key) => !Object.hasOwn(FIELDS2, key));
+  if (unknown !== void 0) return `has unknown key "${unknown}"`;
+  if (entry.image === void 0) return 'has no "image"';
+  for (const [key, field] of Object.entries(FIELDS2)) {
+    const given2 = entry[key];
+    if (given2 === void 0) continue;
+    const expected = field(given2);
+    if (expected !== null) {
+      const why = typeof expected === "object" ? expected.problem : `must be ${expected}`;
+      return `"${key}" ${why}, got ${JSON.stringify(given2)}`;
+    }
+  }
+  return null;
+}
+function containerTargets(value) {
+  if (!isRecord(value)) return "an object from target name to a container target";
+  const kept2 = {};
+  const problems = [];
+  for (const [name2, entry] of Object.entries(value)) {
+    const problem = commandName(name2) ? targetProblem(entry) : 'has a name with a space, "/", "\\", control character or leading "-"';
+    if (problem === null) {
+      kept2[name2] = {
+        ...CONTAINER_TARGET_DEFAULTS,
+        ...entry
+      };
+    } else problems.push(`"containers.${name2}" ${problem}; it is left out`);
+  }
+  return { kept: kept2, problems };
+}
+var RUNNER_LISTS = ["nodeTest", "pytest", "jest"];
+function settleContainers(policy) {
+  const problems = [];
+  let settled = policy;
+  for (const list of RUNNER_LISTS) {
+    const projects = policy[list];
+    const kept2 = projects.filter((project) => {
+      const { container } = project;
+      if (container === void 0 || Object.hasOwn(policy.containers, container)) return true;
+      problems.push(
+        `"${list}" project ${JSON.stringify(project.name)} names container ${JSON.stringify(container)}, which "containers" does not declare; it is skipped`
+      );
+      return false;
+    });
+    if (kept2.length !== projects.length) settled = { ...settled, [list]: kept2 };
+  }
+  return { policy: settled, problems };
+}
+
+// src/core/daemon/policy-gate.ts
+var groups = (v) => v === null || Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of check-group names, or null";
+var GATE_SHAPE = { gate: { groups } };
+
+// src/core/daemon/policy-jest.ts
+import { posix as posix2 } from "node:path";
+var CONFIG_EXTENSIONS = [
+  ".js",
+  ".ts",
+  ".mjs",
+  ".cjs",
+  ".mts",
+  ".cts",
+  ".json"
+];
+var configPath = (v) => nonEmptyString(v) ?? insideRoot(v);
+var positiveInteger3 = (v) => Number.isInteger(v) && v > 0 ? null : "a positive integer";
+var FIELDS3 = {
+  name: nonEmptyString,
+  config: configPath,
+  project: nonEmptyString,
+  cwd: insideRoot,
+  include: globs,
+  exclude: globs,
+  args: strings,
+  env: variables,
+  slow: boolean,
+  batchSize: positiveInteger3,
+  warmMemoryLimitMb: positiveInteger3,
+  container: nonEmptyString
+};
+var REQUIRED2 = /* @__PURE__ */ new Set(["name", "config"]);
+function jestProjects(value, path) {
+  return projectEntries(value, path, FIELDS3, REQUIRED2, withDefaults2, configFile);
+}
+function withDefaults2(entry) {
+  return {
+    ...entry,
+    include: entry.include ?? [],
+    exclude: entry.exclude ?? [],
+    args: entry.args ?? [],
+    env: entry.env ?? {}
+  };
+}
+var configFile = (entry) => {
+  const config = posix2.basename(entry.config.replaceAll("\\", "/"));
+  if (config === "package.json" || CONFIG_EXTENSIONS.includes(posix2.extname(config))) return null;
+  return {
+    key: "config",
+    problem: `must name a Jest config file (${CONFIG_EXTENSIONS.join(", ")}) or a package.json, got ${JSON.stringify(entry.config)}`
+  };
+};
+
+// src/core/daemon/policy-lint.ts
+var boolean4 = (v) => typeof v === "boolean" ? null : "true or false";
+var globs3 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? compiles(v) : "an array of strings";
+var TOOL_NAMES = ["eslint", "oxlint"];
+var tools = (v) => Array.isArray(v) && v.every((s) => TOOL_NAMES.includes(s)) ? null : `an array of ${TOOL_NAMES.join(" and ")}`;
+var LINT_SHAPE = {
+  lint: { enabled: boolean4, include: globs3, exclude: globs3, blocking: boolean4, tools }
+};
+
+// src/core/daemon/policy-node.ts
+var node = (v) => v === "project" || v === "session" ? null : '"project" or "session"';
+var NODE_SHAPE = { node };
+
+// src/core/daemon/policy-pytest.ts
+import { isAbsolute as isAbsolute7, posix as posix3 } from "node:path";
+var FIELDS4 = {
+  name: nonEmptyString,
+  cwd: insideRoot,
+  python: nonEmptyString,
+  args: strings,
+  env: variables,
+  include: globs,
+  exclude: globs,
+  slow: boolean,
+  batchSize: positiveInteger4,
+  slots,
+  container: nonEmptyString
+};
+var REQUIRED3 = /* @__PURE__ */ new Set(["name", "include"]);
+function positiveInteger4(value) {
+  return Number.isInteger(value) && value > 0 ? null : "a positive integer";
+}
+var SLOT_FIELDS = {
+  toxParallelEnv: boolean,
+  max: positiveInteger4
+};
+function slots(value) {
+  const valid = isRecord(value) && Object.entries(value).every(([k, v]) => SLOT_FIELDS[k]?.(v) === null);
+  return valid ? null : "{ toxParallelEnv?: true or false, max?: a positive integer }";
+}
+function pytestProjects(value, path) {
+  return projectEntries(value, path, FIELDS4, REQUIRED3, withDefaults3, pythonInsideRoot);
+}
+function withDefaults3(entry) {
+  return { ...entry, args: entry.args ?? [], env: entry.env ?? {} };
+}
+var pythonInsideRoot = (entry) => {
+  const python = entry.python;
+  if (python === void 0 || isAbsolute7(python)) return null;
+  const path = posix3.join(entry.cwd ?? ".", python.replaceAll("\\", "/"));
+  if (insideRoot(path) === null) return null;
+  return {
+    key: "python",
+    problem: `must stay inside the worktree when relative (absolute only for an environment outside it), got ${JSON.stringify(python)}`
+  };
+};
+
+// src/core/keys/observed.ts
+import { createHash as createHash3 } from "node:crypto";
+var ABSENT_LISTING = createHash3("sha1").update("\0absent").digest("hex");
+var EMPTY_LISTING = createHash3("sha1").update("\0empty").digest("hex");
+
+// src/core/keys/runtime-files.ts
+function normalizeRuntimePath(given2) {
+  const path = given2.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
+  const parts = path.split("/");
+  if (!path || path === "." || path.startsWith("/") || /^[a-z]:/i.test(path) || path.includes("\0") || /[*?{}[\]!]/.test(path) || parts.some((part) => ["..", ".git", "node_modules"].includes(part)) || path.endsWith("/"))
+    throw new Error(`invalid exact runtime file: ${given2}`);
+  return parts.filter((part) => part !== "" && part !== ".").join("/");
+}
+
+// src/core/daemon/policy-runtime.ts
+var runtimeFiles = (value) => {
+  if (!Array.isArray(value)) return "an array of runtime-file rules";
+  const kept2 = [];
+  const problems = [];
+  for (const [i, rule] of value.entries()) {
+    try {
+      if (!isRecord(rule)) throw new Error("must be an object");
+      const unknown = Object.keys(rule).filter(
+        (key) => !["project", "tests", "paths", "createdByRun"].includes(key)
+      );
+      if (unknown.length) throw new Error(`unknown fields: ${unknown.join(", ")}`);
+      if (typeof rule.project !== "string") throw new Error("project must be a string");
+      if (rule.createdByRun !== void 0 && typeof rule.createdByRun !== "boolean")
+        throw new Error("createdByRun must be a boolean");
+      for (const key of ["tests", "paths"]) {
+        if (!Array.isArray(rule[key]) || rule[key].length === 0 || !rule[key].every((v) => typeof v === "string" && v.length > 0))
+          throw new Error(`${key} must be a nonempty array of nonempty strings`);
+      }
+      const tests2 = rule.tests.map(
+        (glob) => glob.replaceAll("\\", "/").replace(/^(\.\/)+/, "")
+      );
+      if (tests2.some((glob) => glob.startsWith("!") || glob.includes("\0")))
+        throw new Error("invalid test glob");
+      const problem = compiles(tests2);
+      if (problem !== null)
+        throw new Error(typeof problem === "string" ? problem : problem.problem);
+      kept2.push({
+        project: rule.project,
+        tests: tests2,
+        paths: [...new Set(rule.paths.map(normalizeRuntimePath))].sort(),
+        // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
+        ...rule.createdByRun === true ? { createdByRun: true } : {}
+      });
+    } catch (error) {
+      problems.push(`runtimeFiles[${i}]: ${error.message}`);
+    }
+  }
+  return { kept: kept2, problems };
+};
+
+// src/core/daemon/policy-shared.ts
+var RESERVED = ["refs/heads", "refs/tags", "refs/remotes"];
+var COMPONENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+function isSharedRef(prefix) {
+  const parts = prefix.split("/");
+  if (parts[0] !== "refs" || parts.length < 2) return false;
+  if (RESERVED.some((r) => prefix === r || prefix.startsWith(`${r}/`))) return false;
+  return parts.slice(1).every((p) => COMPONENT.test(p) && !p.includes("..") && !p.endsWith(".lock"));
+}
+var ref = (v) => v === null || typeof v === "string" && isSharedRef(v) ? null : 'a ref prefix outside refs/heads, refs/tags and refs/remotes, such as "refs/squeal", or null';
+var MAX_LOOK_AGAIN_SECONDS = 2147483;
+var seconds = (min) => (v) => Number.isInteger(v) && v >= min && v <= MAX_LOOK_AGAIN_SECONDS ? null : `a whole number from ${min} to ${MAX_LOOK_AGAIN_SECONDS}`;
+var SHARED_SHAPE = {
+  shared: { ref, lookAgain: { everySeconds: seconds(1), forSeconds: seconds(0) } }
+};
+
+// src/core/daemon/policy-slow.ts
+function slowInclude(value) {
+  if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string")) {
+    return "an array of strings";
+  }
+  const kept2 = [];
+  const problems = [];
+  value.forEach((glob, index) => {
+    const bad = compiles([glob]);
+    if (bad === null) kept2.push(glob);
+    else problems.push(`"slow.include[${index}]" ${bad.problem}; it is left out`);
+  });
+  return { kept: kept2, problems };
+}
+
+// src/core/daemon/policy.ts
+var POLICY_FILE = "squeal.config.json";
+var boolean5 = (v) => typeof v === "boolean" ? null : "true or false";
+var strings2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
+var inputs = (v) => {
+  const isList = strings2(v) === null;
+  if (!isList && !(isRecord(v) && Object.values(v).every((globs5) => strings2(globs5) === null))) {
+    return "an array of strings, or an object from test-file glob to an array of strings";
+  }
+  const globs4 = isList ? v : Object.entries(v).flatMap(([test, input]) => [test, ...input]);
+  return compiles(globs4);
+};
+var atLeastZero2 = (v) => isNumber2(v) && v >= 0 ? null : "a number >= 0";
+var aboveZero3 = (v) => isNumber2(v) && v > 0 ? null : "a number > 0";
+var runnerNice = (v) => Number.isInteger(v) && v >= 0 && v <= 19 ? null : "an integer from 0 to 19";
+var orNull = (leaf) => (v) => {
+  const expected = v === null ? null : leaf(v);
+  return expected === null || typeof expected === "object" ? expected : `${expected}, or null`;
+};
+var oneOf3 = (...values) => (v) => values.includes(v) ? null : `one of ${values.map((s) => `"${s}"`).join(", ")}`;
+var SHAPE = {
+  interrupt: { onRegression: boolean5 },
+  stop: {
+    blockOnKnownFailures: boolean5,
+    requireFullSuite: boolean5,
+    waitMs: atLeastZero2,
+    requireSlowSuite: boolean5,
+    slowWaitMs: atLeastZero2,
+    // Spec 019 D4 step 3.
+    maxHolds: positiveInteger
+  },
+  // Spec 019 D1.
+  checks: checkGroups,
+  testCommand: { denyWhenCurrent: boolean5 },
+  baseline: { onStart: oneOf3("lookup-then-run-missing", "lookup-only") },
+  inputs,
+  runtimeFiles,
+  observe: { runtimeInputs: boolean5 },
+  env: { allowlist: strings2 },
+  runner: {
+    tierSize: positiveInteger,
+    backlogTierSize: positiveInteger,
+    timeoutMs: orNull(positiveInteger),
+    // Spec 021 D20.4 (row 021-26).
+    hostIdleMinutes: orNull(hostIdleMinutes),
+    // Spec 001 D11 (row 025-46).
+    nice: runnerNice
+  },
+  nodeTest: (v) => nodeTestProjects(v, "nodeTest"),
+  pytest: (v) => pytestProjects(v, "pytest"),
+  // Spec 028 D1 (row 028-05).
+  jest: (v) => jestProjects(v, "jest"),
+  // Spec 027 D4 (row 027-04).
+  containers: containerTargets,
+  vitest: { excludeProjects: strings2, exclude: (v) => strings2(v) ?? compiles(v) },
+  slow: {
+    include: slowInclude,
+    maxWorkers: positiveInteger,
+    maxLoadPerCpu: aboveZero3,
+    maxDeferMs: atLeastZero2,
+    maxParallel: positiveInteger,
+    rank: oneOf3("tokens", "duration"),
+    // Spec 004 D2, D7 as amended 2026-10-18 (row 004-80).
+    trigger: oneOf3("continuous", "idle"),
+    quietMs: atLeastZero2
+  },
+  delivery: { uncoveredEdits: boolean5 },
+  daemon: {
+    idleExitMinutes: aboveZero3,
+    unusedExitMinutes: aboveZero3,
+    // Spec 023 D7.4 (row 023-40).
+    maxCommitDaemons: orNull(positiveInteger)
+  },
+  store: { retentionDays: atLeastZero2, maxSizeMb: orNull(aboveZero3) },
+  ...CODE_SHAPE,
+  ...LINT_SHAPE,
+  ...SHARED_SHAPE,
+  ...REMOTE_SHAPE,
+  ...GATE_SHAPE,
+  ...NODE_SHAPE,
+  // Spec 025 Wave 9 (row 025-38).
+  watcher: { legacy: boolean5 }
+};
+function loadPolicy(root) {
+  const loaded = loadConfigFile(join16(root, POLICY_FILE), SHAPE, UNSET_EXITS);
+  const last = lastPolicies.get(root);
+  if (last?.loaded === loaded) return last.policy;
+  const policy = settle(loaded);
+  lastPolicies.set(root, { loaded, policy });
+  return policy;
+}
+var lastPolicies = /* @__PURE__ */ new Map();
+function settle(loaded) {
+  const named3 = settleJestNames(loaded.value);
+  const contained = settleContainers(named3.policy);
+  const settled = settleChecks(contained.policy);
+  return {
+    policy: withExits(
+      settled.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled.checks }
+    ),
+    problems: [...loaded.problems, ...named3.problems, ...contained.problems, ...settled.problems],
+    ...loaded.unparsed === true ? { unparsed: true } : {},
+    ...loaded.unknownKeys === void 0 ? {} : { unknownKeys: loaded.unknownKeys }
+  };
+}
+function settleJestNames(policy) {
+  if (policy.jest.length === 0) return { policy, problems: [] };
+  const taken = new Set([...policy.nodeTest, ...policy.pytest].map((project) => project.name));
+  const problems = [];
+  const jest = policy.jest.filter((project) => {
+    if (!taken.has(project.name)) return true;
+    problems.push(
+      `"jest" project ${JSON.stringify(project.name)} has the name of another project, and names are unique across runners; it is skipped`
+    );
+    return false;
+  });
+  return { policy: jest.length === policy.jest.length ? policy : { ...policy, jest }, problems };
+}
+var UNSET_EXITS = {
+  ...DEFAULT_POLICY,
+  daemon: { ...DEFAULT_POLICY.daemon, idleExitMinutes: Number.NaN, unusedExitMinutes: Number.NaN }
+};
+function withExits(policy) {
+  const { idleExitMinutes: idle, unusedExitMinutes: unused } = policy.daemon;
+  const defaults = DEFAULT_POLICY.daemon;
+  const set = { idleExitMinutes: !Number.isNaN(idle), unusedExitMinutes: !Number.isNaN(unused) };
+  const daemon = {
+    ...policy.daemon,
+    idleExitMinutes: set.idleExitMinutes ? idle : defaults.idleExitMinutes,
+    unusedExitMinutes: set.unusedExitMinutes ? unused : defaults.unusedExitMinutes,
+    ...set.idleExitMinutes || set.unusedExitMinutes ? { set } : {}
+  };
+  return { ...policy, daemon };
+}
+var EDIT_FREE_UNUSED_EXIT_MINUTES = 2;
+function daemonExits(policy) {
+  const { idleExitMinutes: idle, unusedExitMinutes: unused, set } = policy.daemon;
+  const defaults = DEFAULT_POLICY.daemon;
+  const derive = (key, value) => set?.[key] !== true && value === defaults[key] && keyingDeferred(policy);
+  const unusedExitMinutes = derive("unusedExitMinutes", unused) ? EDIT_FREE_UNUSED_EXIT_MINUTES : unused;
+  const idleExitMinutes = derive("idleExitMinutes", idle) ? Math.min(idle, unusedExitMinutes) : idle;
+  return { idleExitMinutes, unusedExitMinutes };
+}
+function readPolicy(root) {
+  return loadPolicy(root).policy;
+}
+function isNumber2(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+// src/core/slow/state.ts
+var WAITS = /* @__PURE__ */ new Set(["fast", "idle", "slot", "pool", "load"]);
+var SLOT_WAITS = /* @__PURE__ */ new Set(["held", "turn", "in use", "free"]);
+function slotAtOf(value) {
+  if (typeof value !== "object" || value === null) return void 0;
+  const { dir, permits } = value;
+  if (typeof dir !== "string" || typeof permits !== "number" || !(permits >= 1)) return void 0;
+  return { dir, permits };
+}
+function toSlowActivity(value) {
+  if (value === null) return null;
+  if (typeof value !== "object") return void 0;
+  const v = value;
+  if (v.kind === "waiting" && WAITS.has(v.for)) {
+    const wait = v.for;
+    const slot2 = wait === "slot" && SLOT_WAITS.has(v.slot) ? v.slot : void 0;
+    const at = slot2 === void 0 ? void 0 : slotAtOf(v.slotAt);
+    return {
+      kind: "waiting",
+      for: wait,
+      ...slot2 === void 0 ? {} : { slot: slot2 },
+      ...at === void 0 ? {} : { slotAt: at }
+    };
+  }
+  if (v.kind === "running" && typeof v.path === "string" && typeof v.since === "number") {
+    const last = typeof v.lastDurationMs === "number" ? v.lastDurationMs : null;
+    const paths = Array.isArray(v.paths) ? v.paths : [];
+    const several = paths.length > 1 && paths.every((p) => typeof p === "string");
+    return {
+      kind: "running",
+      path: v.path,
+      ...several ? { paths } : {},
+      since: v.since,
+      lastDurationMs: last
+    };
+  }
+  return void 0;
+}
+
+// src/core/ps/work.ts
+var BUSY_TIMEOUT_MS = 100;
+var READS_SCHEMA = 1;
+var readWork = (source, table, daemons) => {
+  const work = /* @__PURE__ */ new Map();
+  const unknown = [];
+  const namespace = source.pidNamespace();
+  const ownStart = ownStartOn(source);
+  for (const [path, group] of byStore(daemons)) {
+    const store = openReadOnly(path);
+    if (typeof store === "string") {
+      for (const d of group) unknown.push({ what: `daemon ${d.row.pid} work`, why: store });
+      continue;
+    }
+    const { db, file } = store;
+    const read = /* @__PURE__ */ new Map();
+    const named3 = [];
+    let runs;
+    const runsOf = (id) => {
+      runs ??= openRuns(db);
+      return runs.get(id) ?? [];
+    };
+    try {
+      db.exec("BEGIN");
+      for (const d of group) {
+        try {
+          read.set(d.row.pid, readOne(db, d, runsOf, table, namespace, ownStart, named3));
+        } catch (error) {
+          const why = `its store ${path} cannot be read: ${message(error)}`;
+          named3.push({ what: `daemon ${d.row.pid} work`, why });
+        }
+      }
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+    if (file !== null && changed(path, file)) {
+      const why = `its store ${path} changed while it was read without its WAL`;
+      for (const d of group) unknown.push({ what: `daemon ${d.row.pid} work`, why });
+      continue;
+    }
+    for (const [pid, w] of read) work.set(pid, w);
+    unknown.push(...named3);
+  }
+  return { work, unknown };
+};
+function byStore(daemons) {
+  const stores = /* @__PURE__ */ new Map();
+  for (const d of daemons) {
+    if (d.storePath === null || d.worktreeId === null || d.holdsLock === false) continue;
+    stores.set(d.storePath, [...stores.get(d.storePath) ?? [], d]);
+  }
+  return stores;
+}
+function openReadOnly(path) {
+  let db;
+  try {
+    const file = statSync3(path, { bigint: true });
+    const wal = statSync3(`${path}-wal`, { throwIfNoEntry: false });
+    const held = wal !== void 0 && existsSync3(`${path}-shm`);
+    if (!held && (wal?.size ?? 0) > 0)
+      return `its store ${path} has a WAL whose commits cannot be read without creating its -shm`;
+    db = new DatabaseSync5(held ? path : immutableUrl(path), { readOnly: true });
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+    if (version >= READS_SCHEMA) return { db, file: held ? null : file };
+    db.close();
+    return `its store ${path} is at schema ${version}, which has no tables yet`;
+  } catch (error) {
+    db?.close();
+    return `its store ${path} cannot be read: ${message(error)}`;
+  }
+}
+function changed(path, before) {
+  try {
+    const after = statSync3(path, { bigint: true });
+    return after.ino !== before.ino || after.size !== before.size || after.mtimeNs !== before.mtimeNs || after.ctimeNs !== before.ctimeNs;
+  } catch {
+    return true;
+  }
+}
+function openRuns(db) {
+  const byWorktree = /* @__PURE__ */ new Map();
+  for (const r of all(db, OPEN_RUNS)) {
+    const rows = byWorktree.get(str2(r, "worktree_id"));
+    if (rows === void 0) byWorktree.set(str2(r, "worktree_id"), [r]);
+    else rows.push(r);
+  }
+  return byWorktree;
+}
+function readOne(db, d, runsOf, table, namespace, ownStart, unknown) {
+  const id = d.worktreeId;
+  const name2 = (what, why) => unknown.push({ what: `daemon ${d.row.pid} ${what}`, why });
+  const meta = (row3, what, decode, absent) => {
+    const key = worktreeMetaKey(row3, id);
+    const text2 = get(db, "SELECT value FROM meta WHERE key = ?", key)?.value;
+    if (typeof text2 !== "string") return absent;
+    const value = decode(parsed(text2));
+    if (value !== void 0) return value;
+    name2(what, `its ${key} ${UNKNOWN2}`);
+    return null;
+  };
+  const row2 = get(db, "SELECT * FROM worktrees WHERE id = ?", id);
+  const startedAt = row2 === null ? null : numOrNull2(row2, "daemon_started_at");
+  const version = row2 === null ? null : strOrNull2(row2, "daemon_version");
+  const theirs = startedAt !== null && ownStart(d, startedAt) === false;
+  if (theirs)
+    name2(
+      "work",
+      `its row is a predecessor's: its record, token and last use are ${UNKNOWN2} until it registers`
+    );
+  const token2 = startedAt === null || theirs ? null : meta("daemonToken", "token", (v) => toDaemonToken(v, startedAt, version), null);
+  const record = row2 === null || theirs ? null : recordOf(row2, token2);
+  const counts = new Map(
+    all(db, PENDING, id).map((r) => [str2(r, "pending"), num2(r, "n")])
+  );
+  const slow = meta("slowTier", "slowWaiting", (v) => slowOf(toSlowActivity(v)), NO_SLOW);
+  let lanes;
+  const laneOf = (checkpointId) => {
+    if (lanes === void 0)
+      lanes = meta("checkpointLanes", "checkpoint lanes", toCheckpointLanes, {});
+    return lanes?.[checkpointId] ?? null;
+  };
+  const since = theirs ? Number.POSITIVE_INFINITY : startedAt ?? Number.POSITIVE_INFINITY;
+  const tiers = runsOf(id).filter((r) => num2(r, "started_at") >= since).map((r) => {
+    const checkpointId = strOrNull2(r, "checkpoint_id");
+    const paths = testFiles(r).map((f) => isRecord(f) ? f.path : void 0);
+    const slowRun = paths.some((p) => typeof p === "string" && slow?.running.includes(p));
+    const lane = slow === null ? null : slowRun ? "slow" : "fast";
+    return {
+      runId: str2(r, "id"),
+      lane: (checkpointId === null ? null : laneOf(checkpointId)) ?? lane,
+      files: paths.length,
+      startedAt: num2(r, "started_at"),
+      checkpointId
+    };
+  });
+  const checkpoints = all(db, OPEN_CHECKPOINTS, id, since).map(
+    (r) => ({
+      id: str2(r, "id"),
+      startedAt: num2(r, "started_at"),
+      lane: laneOf(str2(r, "id")),
+      files: testFiles(r).length
+    })
+  );
+  const harnesses = meta("harnessProcess", "consumer harnesses", slotsOf, {});
+  const versions = meta("consumerVersion", "consumer versions", slotsOf, {});
+  const slot2 = (slots2, of, what, decode) => {
+    const value = slots2?.[of];
+    const decoded = value === void 0 ? null : decode(value);
+    if (decoded === void 0) name2(what, `its slot ${UNKNOWN2}`);
+    return decoded ?? null;
+  };
+  const consumers = all(db, CONSUMERS, id).map((r) => {
+    const sessionId = str2(r, "session_id");
+    const agentId = str2(r, "agent_id");
+    const of = `${sessionId}
+${agentId}`;
+    const harness = slot2(harnesses, of, `consumer ${sessionId} harness`, toHarness);
+    return {
+      sessionId,
+      agentId,
+      harness,
+      // `harnessGone`'s rule, over the process table.
+      alive: harness === null ? null : harnessAlive(harness, namespace, statIn(table)),
+      version: slot2(versions, of, `consumer ${sessionId} version`, text)
+    };
+  });
+  const usedText = get(db, "SELECT value FROM meta WHERE key = ?", daemonUsedMetaKey(id))?.value;
+  const lastUse = startedAt === null || theirs ? null : readDaemonUsed(typeof usedText === "string" ? usedText : null, startedAt);
+  if (lastUse === null && record !== null)
+    name2(
+      "lastUsedAt",
+      typeof usedText === "string" ? `its ${daemonUsedMetaKey(id)} is a predecessor's or ${UNKNOWN2} (D9)` : "its daemon records no last use: a release before D9 (D9)"
+    );
+  const root = d.root ?? (row2 === null ? null : strOrNull2(row2, "root"));
+  if (root === null) name2("settings", "its root is unknown: the defaults stand in");
+  return {
+    record,
+    recordedStartedAt: startedAt,
+    token: token2,
+    pending: counts.get("queued") ?? 0,
+    running: counts.get("running") ?? 0,
+    tiers,
+    checkpoints,
+    consumers,
+    departedAt: meta("departed", "departedAt", finiteNumber, null),
+    slowWaiting: slow === null ? null : slow.waits,
+    lastUse,
+    settings: settingsOf(root)
+  };
+}
+var PENDING = `SELECT pending, count(*) AS n FROM test_file_keys
+  WHERE worktree_id = ? AND pending IS NOT NULL GROUP BY pending`;
+var OPEN_RUNS = `SELECT worktree_id, id, test_files, checkpoint_id, started_at FROM runs
+  WHERE end_state IS NULL ORDER BY started_at, rowid`;
+var OPEN_CHECKPOINTS = `SELECT id, test_files, started_at FROM checkpoints
+  WHERE worktree_id = ? AND completed_at IS NULL AND started_at >= ? ORDER BY started_at, rowid`;
+var CONSUMERS = `SELECT session_id, agent_id FROM consumers
+  WHERE worktree_id = ? ORDER BY session_id, agent_id`;
+var UNKNOWN2 = "has a format this release does not know";
+function recordOf(row2, token2) {
+  const socketPath = strOrNull2(row2, "daemon_socket");
+  if (socketPath === null) return null;
+  return {
+    socketPath,
+    startedAt: num2(row2, "daemon_started_at"),
+    heartbeatAt: num2(row2, "daemon_heartbeat_at"),
+    heartbeatIntervalMs: num2(row2, "daemon_heartbeat_interval_ms"),
+    squealVersion: str2(row2, "daemon_version"),
+    ...token2 === null ? {} : { token: token2 }
+  };
+}
+var NO_SLOW = { waits: false, running: [] };
+function slowOf(activity) {
+  if (activity === void 0) return void 0;
+  if (activity === null) return NO_SLOW;
+  return {
+    waits: true,
+    running: activity.kind === "running" ? activity.paths ?? [activity.path] : []
+  };
+}
+var slotsOf = (v) => isRecord(v) ? v : void 0;
+var text = (v) => typeof v === "string" ? v : void 0;
+var finiteNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
+var statIn = (table) => (pid) => {
+  const row2 = table.get(pid);
+  return row2 === void 0 ? null : { startTime: row2.startTicks, state: row2.state };
+};
+function settingsOf(root) {
+  const policy = root === null ? DEFAULT_POLICY : readPolicy(root);
+  const { runner } = policy;
+  return {
+    // Spec 026 D2.2: the bounds the daemon keeps, as its timers resolve them.
+    ...daemonExits(policy),
+    // `null` is no limit, which no process outlives.
+    timeoutMs: runner.timeoutMs ?? Number.POSITIVE_INFINITY
+  };
+}
+function get(db, sql, ...params) {
+  return db.prepare(sql).get(...params) ?? null;
+}
+function all(db, sql, ...params) {
+  return db.prepare(sql).all(...params);
+}
+function testFiles(row2) {
+  const files = JSON.parse(str2(row2, "test_files"));
+  if (!Array.isArray(files)) throw new TypeError("test_files is not a list");
+  return files;
+}
+function parsed(text2) {
+  try {
+    return JSON.parse(text2);
+  } catch {
+    return void 0;
+  }
+}
+function num2(row2, column) {
+  if (typeof row2[column] === "number") return row2[column];
+  throw new TypeError(`${column} is not a number`);
+}
+function str2(row2, column) {
+  if (typeof row2[column] === "string") return row2[column];
+  throw new TypeError(`${column} is not text`);
+}
+var orNull2 = (read) => (row2, column) => row2[column] === null ? null : read(row2, column);
+var numOrNull2 = orNull2(num2);
+var strOrNull2 = orNull2(str2);
+function message(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// src/core/ps/held-commands.ts
+var COMMAND_HOLD = WORKTREE_META_ROWS.commandHold.prefix;
+var AFTER_COMMAND_HOLD = `${COMMAND_HOLD.slice(0, -1)};`;
+var POOL_PERMIT = /^pool\.(\d+)\.lock$/;
+function readHeldCommands(source, places, table, daemons, now) {
+  const unknown = [];
+  const roots = /* @__PURE__ */ new Map();
+  const held = [];
+  const alive = aliveIn(table, source.pidNamespace());
+  for (const commonDir of commonDirsOf(places, daemons)) {
+    const read = readStore(commonDir);
+    if (typeof read === "string") {
+      unknown.push({ what: `held commands of ${commonDir}`, why: read });
+      continue;
+    }
+    for (const [id, root] of read.roots) roots.set(id, { root, commonDir });
+    for (const { worktreeId, entry } of read.entries) {
+      const live = livePids(entry, alive, now);
+      if (live === null) continue;
+      held.push({
+        root: read.roots.get(worktreeId) ?? null,
+        worktreeId,
+        commonDir,
+        command: entry.command,
+        placement: entry.placement ?? null,
+        remoteMachineId: entry.remoteMachineId ?? null,
+        wrapperPid: entry.wrapper?.pid ?? null,
+        childPid: entry.child?.pid ?? null,
+        until: entry.until,
+        permitIndex: null,
+        pids: below(table, live)
+      });
+    }
+  }
+  for (const exec of execMarks(places, now)) addMark(held, exec, roots, table);
+  held.sort((a, b) => byRoot(a.root, b.root) || pidOf(a) - pidOf(b));
+  return { held, unknown };
+}
+function aliveIn(table, namespace) {
+  return (p) => p === null ? null : harnessAlive(p, namespace, statIn(table));
+}
+function livePids(entry, alive, now) {
+  if (entry.until <= now) return null;
+  const recorded = [entry.wrapper, entry.child].filter((p) => p !== null);
+  const states = recorded.map(alive);
+  if (states.length > 0 && states.every((a) => a === false)) return null;
+  return recorded.filter((_, i) => states[i] === true).map((p) => p.pid);
+}
+function addMark(held, exec, roots, table) {
+  const at = held.findIndex((h) => h.wrapperPid === exec.pid);
+  const entry = held[at];
+  if (entry !== void 0) {
+    held[at] = { ...entry, permitIndex: exec.permitIndex };
+    return;
+  }
+  const worktreeId = exec.worktreeId;
+  const known = roots.get(worktreeId);
+  held.push({
+    root: known?.root ?? null,
+    worktreeId,
+    commonDir: known?.commonDir ?? null,
+    command: exec.command,
+    // D5: only a local command takes a host permit and writes a mark.
+    placement: "local",
+    remoteMachineId: null,
+    wrapperPid: exec.pid,
+    childPid: null,
+    until: null,
+    permitIndex: exec.permitIndex,
+    pids: table.has(exec.pid) ? below(table, [exec.pid]) : []
+  });
+}
+function byRoot(a, b) {
+  if (a === null || b === null) return Number(a === null) - Number(b === null);
+  return compare(a, b);
+}
+function withPermits(held, source, places, readings) {
+  if (held.length === 0) return [];
+  const holders = /* @__PURE__ */ new Map();
+  for (const locks of readings)
+    for (const lock of locks ?? []) {
+      if (lock.blocked || lock.access !== "write" || lock.pid === null) continue;
+      holders.set(lock.file, (holders.get(lock.file) ?? /* @__PURE__ */ new Set()).add(lock.pid));
+    }
+  const permitOf = /* @__PURE__ */ new Map();
+  for (const dir of poolDirs(places))
+    for (const name2 of names(dir)) {
+      const index = POOL_PERMIT.exec(name2)?.[1];
+      const key = index === void 0 ? null : source.fileKey(join17(dir, name2));
+      for (const pid of (key === null ? void 0 : holders.get(key)) ?? [])
+        permitOf.set(pid, Number(index));
+    }
+  return held.map((h) => {
+    const index = h.pids.map((pid) => permitOf.get(pid)).find((i) => i !== void 0);
+    return index === void 0 ? h : { ...h, permitIndex: index };
+  });
+}
+function heldPids(held) {
+  return new Set(held.flatMap((h) => h.pids));
+}
+function pidOf(h) {
+  return h.childPid ?? h.wrapperPid ?? 0;
+}
+function commonDirsOf(places, daemons) {
+  const dirs = daemons.map((d) => d.commonDir).filter((d) => d !== null);
+  if (places.commonDir !== null) dirs.push(places.commonDir);
+  return [...new Set(dirs)];
+}
+function readStore(commonDir) {
+  const path = storePaths(commonDir).database;
+  if (!existsSync4(path)) return { roots: /* @__PURE__ */ new Map(), entries: [] };
+  const store = openReadOnly(path);
+  if (typeof store === "string") return store;
+  const { db, file } = store;
+  let read;
+  try {
+    db.exec("BEGIN");
+    read = { roots: rootsOf(db), entries: entriesOf(db) };
+    db.exec("COMMIT");
+  } catch (error) {
+    return `its store ${path} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    db.close();
+  }
+  if (file !== null && changed(path, file))
+    return `its store ${path} changed while it was read without its WAL`;
+  return read;
+}
+function rootsOf(db) {
+  const roots = /* @__PURE__ */ new Map();
+  for (const row2 of db.prepare("SELECT id, root FROM worktrees").all())
+    if (typeof row2.id === "string" && typeof row2.root === "string")
+      roots.set(row2.id, row2.root);
+  return roots;
+}
+function entriesOf(db) {
+  const rows = db.prepare("SELECT key, value FROM meta WHERE key > ? AND key < ? ORDER BY key").all(COMMAND_HOLD, AFTER_COMMAND_HOLD);
+  return rows.flatMap((row2) => {
+    const { key, value } = row2;
+    if (typeof key !== "string" || typeof value !== "string") return [];
+    const worktreeId = key.slice(COMMAND_HOLD.length);
+    return readCommandHolds(metaOnly(key, value), worktreeId).map((entry) => ({
+      worktreeId,
+      entry
+    }));
+  });
+}
+function metaOnly(key, value) {
+  const meta = { get: (k) => k === key ? value : null };
+  return { meta };
+}
+function execMarks(places, now) {
+  const byPid = /* @__PURE__ */ new Map();
+  for (const dir of poolDirs(places))
+    for (const mark of readMarks(dir, "", now))
+      if (mark.exec !== void 0 && !byPid.has(mark.exec.pid)) byPid.set(mark.exec.pid, mark.exec);
+  return [...byPid.values()];
+}
+function measuredPids(held) {
+  return [...new Set(held.filter((h) => h.placement !== "remote").flatMap((h) => h.pids))];
+}
+function heldShape(held, costOf2, now) {
+  const costs = held.placement === "remote" ? [] : held.pids.flatMap((pid) => costOf2(pid) ?? []);
+  const sum = costs.length === 0 ? null : sumCosts(costs);
+  return {
+    root: held.root,
+    worktreeId: held.worktreeId,
+    command: held.command,
+    placement: held.placement,
+    remoteMachineId: held.remoteMachineId,
+    pid: held.childPid ?? held.wrapperPid,
+    wrapperPid: held.wrapperPid,
+    cpuPct: sum?.cpuPct ?? null,
+    privateBytes: sum?.privateBytes ?? null,
+    swapBytes: sum?.swapBytes ?? null,
+    permitIndex: held.permitIndex,
+    until: held.until,
+    remainingMs: held.until === null ? null : Math.max(0, held.until - now)
+  };
+}
+
 // src/core/ps/flags-processes.ts
 var ORPHAN_WINDOW_MS = 1e3;
 var ORPHAN_AGE_MS = 6e4;
@@ -1657,7 +3628,11 @@ function orphans(c) {
   const { model } = c;
   const table = model.second.sample.table;
   const byPid = /* @__PURE__ */ new Map();
-  const add = (pid, flag3, reason) => byPid.set(pid, [...byPid.get(pid) ?? [], { flag: flag3, reason, command: `kill ${pid}` }]);
+  const held = heldPids(model.heldCommands ?? []);
+  const add = (pid, flag3, reason) => {
+    if (held.has(pid)) return;
+    byPid.set(pid, [...byPid.get(pid) ?? [], { flag: flag3, reason, command: `kill ${pid}` }]);
+  };
   for (const { pid, reason } of orphanTestProcesses(c)) add(pid, "orphan-test-process", reason);
   const host = model.first.sample.table;
   for (const row2 of host.values()) {
@@ -1805,7 +3780,7 @@ function daemonFlags(c, d) {
     if (gone !== null) add("root-gone", gone, kill);
   }
   const bundle = bundleOf(d.script);
-  if (!existsSync3(bundle)) add("install-gone", `its bundle ${bundle} is missing`, stop);
+  if (!existsSync5(bundle)) add("install-gone", `its bundle ${bundle} is missing`, stop);
   const older = olderOf(c, d, work);
   const life = phase === "serving" && work?.record != null ? lifeOf2(c, pid, work, work.record.heartbeatIntervalMs) : null;
   let state = life?.state ?? null;
@@ -1830,7 +3805,7 @@ function daemonFlags(c, d) {
   if (life?.flag != null) add(life.flag.flag, life.flag.reason, stop);
   for (const reason of deadConsumers(c, pid)) add("dead-consumer", reason, null);
   const home = model.places.home;
-  const installed = d.harness !== null && within(d.script, home) || within(d.script, join15(home, ".local"));
+  const installed = d.harness !== null && within(d.script, home) || within(d.script, join18(home, ".local"));
   if (!installed && d.root !== null && within(d.root, model.places.tempDir)) {
     if (age2 === null) c.name(`daemon ${pid} flag not-installed`, NO_BOOT);
     else if (age2 > NOT_INSTALLED_MS)
@@ -1846,14 +3821,14 @@ function noLockBound(d) {
   return d.lockWaitMs + NO_LOCK_MARGIN_MS;
 }
 function rootGone(root) {
-  if (!existsSync3(root)) return `its root ${root} is missing`;
+  if (!existsSync5(root)) return `its root ${root} is missing`;
   let linked;
   try {
     linked = linkedWorktreeDir(root);
   } catch {
     return null;
   }
-  return linked !== null && !existsSync3(linked) ? `the gitdir ${linked} its .git names is missing` : null;
+  return linked !== null && !existsSync5(linked) ? `the gitdir ${linked} its .git names is missing` : null;
 }
 function bundleOf(script) {
   const at = script.lastIndexOf("/dist/");
@@ -1978,12 +3953,12 @@ function deadConsumers(c, pid) {
   return reasons;
 }
 function duplicates(c) {
-  const byRoot = /* @__PURE__ */ new Map();
+  const byRoot2 = /* @__PURE__ */ new Map();
   for (const d of c.model.discovery.daemons)
-    if (d.root !== null) byRoot.set(d.root, [...byRoot.get(d.root) ?? [], d]);
+    if (d.root !== null) byRoot2.set(d.root, [...byRoot2.get(d.root) ?? [], d]);
   const out = /* @__PURE__ */ new Map();
   const add = (d, reason, command2) => out.set(d.row.pid, [{ flag: "duplicate", reason, command: command2 }]);
-  for (const [root, group] of byRoot) {
+  for (const [root, group] of byRoot2) {
     if (group.length < 2) continue;
     const waited = (d) => {
       const age2 = c.ageOf(d.row);
@@ -2040,23 +4015,23 @@ function within(path, dir) {
 }
 
 // src/core/ps/locks.ts
-import { existsSync as existsSync5 } from "node:fs";
-import { join as join17 } from "node:path";
+import { existsSync as existsSync7 } from "node:fs";
+import { join as join20 } from "node:path";
 
 // src/core/store/lock-holders.ts
-import { existsSync as existsSync4 } from "node:fs";
+import { existsSync as existsSync6 } from "node:fs";
 import { basename as basename4 } from "node:path";
 
 // src/core/ps/proc.ts
-import { readdirSync as readdirSync7, readFileSync as readFileSync10, readlinkSync, statSync as statSync2 } from "node:fs";
+import { readdirSync as readdirSync8, readFileSync as readFileSync12, readlinkSync as readlinkSync2, statSync as statSync4 } from "node:fs";
 import { availableParallelism as availableParallelism3 } from "node:os";
-import { join as join16 } from "node:path";
+import { join as join19 } from "node:path";
 
 // src/core/daemon/outlived.ts
 import { execFile as execFile2 } from "node:child_process";
-import { readdirSync as readdirSync6, readFileSync as readFileSync9 } from "node:fs";
+import { readdirSync as readdirSync7, readFileSync as readFileSync11 } from "node:fs";
 import { readFile as readFile2 } from "node:fs/promises";
-import { promisify } from "node:util";
+import { promisify as promisify2 } from "node:util";
 
 // src/runners/process/recorders.ts
 var UNOBSERVED = JSON.stringify({ out: "" });
@@ -2067,7 +4042,7 @@ var CHUNK = 64;
 function procRow(pid) {
   let text2;
   try {
-    text2 = readFileSync9(`/proc/${pid}/stat`, "latin1");
+    text2 = readFileSync11(`/proc/${pid}/stat`, "latin1");
   } catch {
     return null;
   }
@@ -2084,7 +4059,7 @@ function procRow(pid) {
 var PROC = {
   mark: (msAgo = 0) => Math.max(0, uptimeTicks() - TICKS_PER_SECOND - Math.ceil(msAgo * TICKS_PER_SECOND / 1e3)),
   async list() {
-    const names4 = readdirSync6("/proc").filter((name2) => /^\d+$/.test(name2));
+    const names4 = readdirSync7("/proc").filter((name2) => /^\d+$/.test(name2));
     const rows = [];
     for (let at = 0; at < names4.length; at += CHUNK) {
       if (at > 0) await new Promise((done) => setImmediate(done));
@@ -2114,7 +4089,7 @@ var PROC = {
   }),
   command: commandLine
 };
-var run = promisify(execFile2);
+var run = promisify2(execFile2);
 var COMMAND_CHARS2 = 120;
 var PS_TIMEOUT_MS = 2e3;
 var PS_MAX_BYTES = 16 * 1024 * 1024;
@@ -2208,7 +4183,7 @@ var ProcSource = class {
   #cpus;
   #run;
   constructor(options) {
-    this.#proc = join16(options.root ?? "/", "proc");
+    this.#proc = join19(options.root ?? "/", "proc");
     this.#cpus = options.availableParallelism ?? availableParallelism3;
     this.#run = options.run ?? runCommand;
   }
@@ -2255,10 +4230,10 @@ var ProcSource = class {
     return { bytes: anon + shmem, swapBytes: swap ?? null };
   }
   fds(pid) {
-    const dir = join16(this.#proc, String(pid), "fd");
+    const dir = join19(this.#proc, String(pid), "fd");
     let names4;
     try {
-      names4 = readdirSync7(dir);
+      names4 = readdirSync8(dir);
     } catch {
       return null;
     }
@@ -2296,7 +4271,7 @@ var ProcSource = class {
     let dev;
     let ino;
     try {
-      ({ dev, ino } = statSync2(path, { bigint: true }));
+      ({ dev, ino } = statSync4(path, { bigint: true }));
     } catch {
       return null;
     }
@@ -2342,7 +4317,7 @@ var ProcSource = class {
   }
   #pids() {
     try {
-      return readdirSync7(this.#proc).filter(isPid).map(Number);
+      return readdirSync8(this.#proc).filter(isPid).map(Number);
     } catch {
       return [];
     }
@@ -2380,28 +4355,28 @@ var ProcSource = class {
   }
   #uid(pid) {
     try {
-      return statSync2(join16(this.#proc, String(pid))).uid;
+      return statSync4(join19(this.#proc, String(pid))).uid;
     } catch {
       return null;
     }
   }
   #read(path) {
     try {
-      return readFileSync10(join16(this.#proc, path), "utf8");
+      return readFileSync12(join19(this.#proc, path), "utf8");
     } catch {
       return null;
     }
   }
   #bytes(path) {
     try {
-      return readFileSync10(join16(this.#proc, path));
+      return readFileSync12(join19(this.#proc, path));
     } catch {
       return null;
     }
   }
   #link(path) {
     try {
-      return readlinkSync(join16(this.#proc, path));
+      return readlinkSync2(join19(this.#proc, path));
     } catch {
       return null;
     }
@@ -2442,7 +4417,7 @@ function holdersFrom(source, databasePath) {
   try {
     const shm = `${databasePath}-shm`;
     const key = source.fileKey(shm);
-    if (key === null) return existsSync4(shm) ? void 0 : [];
+    if (key === null) return existsSync6(shm) ? void 0 : [];
     const locks = source.locks();
     if (locks === null) return void 0;
     const entries = onWriteLock(locks, key);
@@ -2501,10 +4476,10 @@ function readLocks(source, places, repo) {
   return { version: PS_LOCKS_VERSION, repositories };
 }
 function codeStoreOf(commonDir) {
-  return join17(storePaths(commonDir).dir, "code.sqlite");
+  return join20(storePaths(commonDir).dir, "code.sqlite");
 }
 function lockedFile(source, path) {
-  return { path, exists: existsSync5(path), holders: holdersFrom(source, path) ?? null };
+  return { path, exists: existsSync7(path), holders: holdersFrom(source, path) ?? null };
 }
 function renderLocks(locks, cwd) {
   if (locks.repositories.length === 0) {
@@ -2513,7 +4488,7 @@ function renderLocks(locks, cwd) {
   }
   const lines = ["Write locks of each Squeal store, from /proc/locks:", ""];
   for (const r of locks.repositories) {
-    lines.push(`${join17(r.commonDir, "squeal")}${r.current ? " (this repository)" : ""}`);
+    lines.push(`${join20(r.commonDir, "squeal")}${r.current ? " (this repository)" : ""}`);
     lines.push(...fileLines("store.sqlite", r.store), ...fileLines("code.sqlite", r.codeStore));
   }
   const files = locks.repositories.flatMap((r) => [r.store, r.codeStore]);
@@ -2537,6 +4512,32 @@ function fileLines(name2, file) {
   return clauses.map((clause, at) => `${at === 0 ? label : indent}${clause}`);
 }
 
+// src/core/ps/held-lines.ts
+function heldCommandBlock(held) {
+  if (held.length === 0) return [];
+  return ["", "Held commands", ...held.map(heldLine)];
+}
+function heldLine(h) {
+  const parts = [
+    `pid ${h.pid ?? UNKNOWN}`,
+    worktreeOf(h),
+    placementOf(h),
+    ...h.placement === "remote" ? ["CPU and memory on the remote"] : [`CPU ${percent(h.cpuPct)}`, `memory ${bytes(h.privateBytes, true)}`],
+    h.permitIndex !== null ? `permit ${h.permitIndex}` : h.placement === "remote" ? "no local permit" : "no permit held",
+    ...h.remainingMs === null ? [] : [`${columnDuration(h.remainingMs)} left`]
+  ];
+  return `  ${parts.join(" \xB7 ")} \xB7 \`${h.command}\``;
+}
+function worktreeOf(h) {
+  if (h.root !== null) return h.root;
+  return h.worktreeId === null ? "worktree unknown" : `worktree ${h.worktreeId.slice(0, 8)}`;
+}
+function placementOf(h) {
+  if (h.placement === "local") return "local";
+  if (h.placement === "remote") return `remote ${h.remoteMachineId ?? "machine unknown"}`;
+  return "placement not recorded";
+}
+
 // src/core/ps/render.ts
 var STATE_WIDTH = 19;
 var DETAIL = "      ";
@@ -2549,6 +4550,7 @@ var render = (snapshot, { full }) => {
   if (snapshot.repositories.length === 0) lines.push("", "No Squeal daemon runs.");
   for (const repository of snapshot.repositories)
     lines.push("", ...repositoryBlock(repository, snapshot, full));
+  lines.push(...heldCommandBlock(snapshot.heldCommands ?? []));
   if (snapshot.orphans.length > 0) {
     lines.push("", "Processes no live daemon owns");
     for (const orphan of snapshot.orphans) lines.push(...orphanLines(orphan, snapshot.at));
@@ -2793,70 +4795,8 @@ function clip(text2, width) {
 import { basename as basename6, dirname as dirname12 } from "node:path";
 
 // src/core/checkout/commit-identity.ts
-import { lstatSync as lstatSync4, readdirSync as readdirSync8, readFileSync as readFileSync13, realpathSync as realpathSync2, rmdirSync, rmSync as rmSync3 } from "node:fs";
-import { basename as basename5, dirname as dirname11, isAbsolute as isAbsolute7, join as join20, resolve as resolve3 } from "node:path";
-
-// src/core/delivery/harness-process.ts
-import { readFileSync as readFileSync11, readlinkSync as readlinkSync2 } from "node:fs";
-
-// src/core/delivery/session-rows/row.ts
-var CLEAR = /* @__PURE__ */ Symbol("session-row:clear");
-function defineRow(row2) {
-  return row2;
-}
-
-// src/core/delivery/harness-process.ts
-function readProcStat(pid) {
-  let text2;
-  try {
-    text2 = readFileSync11(`/proc/${pid}/stat`, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  }
-  const open = text2.indexOf("(");
-  const close = text2.lastIndexOf(")");
-  const rest2 = text2.slice(close + 2).split(" ");
-  const ppid = Number(rest2[1]);
-  const startTime = Number(rest2[19]);
-  if (open < 0 || close < open || !Number.isInteger(ppid) || !Number.isInteger(startTime)) {
-    throw new Error(`unreadable /proc/${pid}/stat`);
-  }
-  return { comm: text2.slice(open + 1, close), state: rest2[0] ?? "", ppid, startTime };
-}
-function pidNamespace() {
-  try {
-    return readlinkSync2("/proc/self/ns/pid");
-  } catch {
-    return null;
-  }
-}
-function harnessAlive(harness, namespace, statOf2) {
-  if (namespace === null || harness.pidNamespace !== namespace) return null;
-  const stat2 = statOf2(harness.pid);
-  return stat2 !== null && stat2.startTime === harness.startTime && stat2.state !== "Z";
-}
-function harnessMetaKey(worktreeId) {
-  return worktreeMetaKey("harnessProcess", worktreeId);
-}
-var harnessProcessRow = defineRow({
-  name: "harnessProcess",
-  key: harnessMetaKey,
-  parse: (stored) => toHarness(stored) ?? null,
-  stored: (value) => value,
-  clear: "write",
-  end: { clears: true },
-  registration: {
-    at: "closing",
-    next: ({ delivery }) => delivery.harnessProcess?.() ?? CLEAR
-  },
-  tell: { as: "outside", writer: "registration" }
-});
-function toHarness(value) {
-  if (!isRecord(value)) return void 0;
-  const { pid, startTime, pidNamespace: pidNamespace2 } = value;
-  return typeof pid === "number" && typeof startTime === "number" && typeof pidNamespace2 === "string" ? { pid, startTime, pidNamespace: pidNamespace2 } : void 0;
-}
+import { lstatSync as lstatSync4, readdirSync as readdirSync9, readFileSync as readFileSync14, realpathSync as realpathSync2, rmdirSync, rmSync as rmSync4 } from "node:fs";
+import { basename as basename5, dirname as dirname11, isAbsolute as isAbsolute9, join as join23, resolve as resolve3 } from "node:path";
 
 // src/core/daemon/lease-process.ts
 function leaseProcessAlive(holder) {
@@ -2882,19 +4822,19 @@ function leaseProcessAlive(holder) {
 }
 
 // src/core/checkout/marker.ts
-import { readFileSync as readFileSync12, renameSync as renameSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join18 } from "node:path";
+import { readFileSync as readFileSync13, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join21 } from "node:path";
 var MARKER_VERSION = 1;
 function markerPath(folder) {
-  return join18(folder, "marker.json");
+  return join21(folder, "marker.json");
 }
 function treePath(folder) {
-  return join18(folder, "tree");
+  return join21(folder, "tree");
 }
 function readMarker(folder) {
   let value;
   try {
-    value = JSON.parse(readFileSync12(markerPath(folder), "utf8"));
+    value = JSON.parse(readFileSync13(markerPath(folder), "utf8"));
   } catch {
     return null;
   }
@@ -2932,18 +4872,18 @@ function ownerState(marker) {
 
 // src/core/checkout/location.ts
 import { homedir as homedir2 } from "node:os";
-import { dirname as dirname10, isAbsolute as isAbsolute6, join as join19 } from "node:path";
+import { dirname as dirname10, isAbsolute as isAbsolute8, join as join22 } from "node:path";
 function cacheCheckoutsRoot(env = process.env, platform = process.platform) {
-  return join19(cacheHome(env, platform), "squeal", "checkouts");
+  return join22(cacheHome(env, platform), "squeal", "checkouts");
 }
 function cacheHome(env, platform) {
   const xdg = env.XDG_CACHE_HOME;
-  if (xdg !== void 0 && xdg !== "" && isAbsolute6(xdg)) return xdg;
+  if (xdg !== void 0 && xdg !== "" && isAbsolute8(xdg)) return xdg;
   const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir2();
-  return platform === "darwin" ? join19(home, "Library", "Caches") : join19(home, ".cache");
+  return platform === "darwin" ? join22(home, "Library", "Caches") : join22(home, ".cache");
 }
 function gitCheckoutsDir(commonDir) {
-  return join19(commonDir, "squeal", "checkouts");
+  return join22(commonDir, "squeal", "checkouts");
 }
 
 // src/core/checkout/commit-identity.ts
@@ -2973,27 +4913,27 @@ function isCheckoutLocation(dir, commonDir) {
   return dir === gitCheckoutsDir(commonDir) || basename5(dir) === worktreeIdOfRealPath(commonDir);
 }
 function isSqueals(tree, commonDir) {
-  const dotGit2 = join20(tree, ".git");
+  const dotGit2 = join23(tree, ".git");
   if (lstatOrNull(dotGit2)?.isFile() !== true) return false;
-  const line = /^gitdir: (.+)$/m.exec(readFileSync13(dotGit2, "utf8"))?.[1]?.trim();
+  const line = /^gitdir: (.+)$/m.exec(readFileSync14(dotGit2, "utf8"))?.[1]?.trim();
   if (line === void 0) return false;
-  const admin = realpathSync2(isAbsolute7(line) ? line : resolve3(tree, line));
-  if (dirname11(admin) !== join20(commonDir, "worktrees")) return false;
-  const back = readFileSync13(join20(admin, "gitdir"), "utf8").trim();
-  if (realpathSync2(isAbsolute7(back) ? back : resolve3(admin, back)) !== realpathSync2(dotGit2))
+  const admin = realpathSync2(isAbsolute9(line) ? line : resolve3(tree, line));
+  if (dirname11(admin) !== join23(commonDir, "worktrees")) return false;
+  const back = readFileSync14(join23(admin, "gitdir"), "utf8").trim();
+  if (realpathSync2(isAbsolute9(back) ? back : resolve3(admin, back)) !== realpathSync2(dotGit2))
     return false;
-  return readFileSync13(join20(admin, "locked"), "utf8").trim() === "squeal";
+  return readFileSync14(join23(admin, "locked"), "utf8").trim() === "squeal";
 }
 var IDENTITY_FAILED = "its tree is not a commit worktree Squeal made; check it and remove it by hand";
 
 // src/core/checkout/sweep.ts
-import { readdirSync as readdirSync9 } from "node:fs";
-import { join as join21 } from "node:path";
+import { readdirSync as readdirSync10 } from "node:fs";
+import { join as join24 } from "node:path";
 function listCheckouts(dirs) {
   const listed = [];
   for (const dir of dirs) {
-    for (const name2 of entriesOf(dir)) {
-      const folder = join21(dir, name2);
+    for (const name2 of entriesOf2(dir)) {
+      const folder = join24(dir, name2);
       const marker = readMarker(folder);
       listed.push({
         folder,
@@ -3006,11 +4946,11 @@ function listCheckouts(dirs) {
   return listed.sort((a, b) => a.folder.localeCompare(b.folder));
 }
 function cacheRepositoryDirs(cacheRoot) {
-  return entriesOf(cacheRoot).map((name2) => join21(cacheRoot, name2));
+  return entriesOf2(cacheRoot).map((name2) => join24(cacheRoot, name2));
 }
-function entriesOf(dir) {
+function entriesOf2(dir) {
   try {
-    return readdirSync9(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    return readdirSync10(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return [];
     throw error;
@@ -3059,7 +4999,7 @@ function removal(commonDir, listed) {
 }
 
 // src/core/ps/host.ts
-import { join as join22 } from "node:path";
+import { join as join25 } from "node:path";
 var hostTotals = (first, second) => {
   const a = first.cpuTime;
   const b = second.cpuTime;
@@ -3133,159 +5073,20 @@ function capacityOf(path, cpus3) {
 function permitFiles(places) {
   const files = [];
   const add = (dir, permit) => {
-    for (const name2 of names(dir)) if (permit.test(name2)) files.push(join22(dir, name2));
+    for (const name2 of names(dir)) if (permit.test(name2)) files.push(join25(dir, name2));
   };
   for (const base of poolDirs(places)) {
     add(base, PERMIT2);
     for (const name2 of names(base)) {
-      const dir = join22(base, name2);
+      const dir = join25(base, name2);
       if (isRepositorySlotDir(dir)) add(dir, REPOSITORY_PERMIT);
     }
   }
   return files;
 }
 
-// src/core/ps/measure.ts
-var takeSample = (source, pids3, since) => {
-  const before = performance.now();
-  const table = source.processTable(pids3, since);
-  const host = source.host();
-  return { atMs: (before + performance.now()) / 2, table, host };
-};
-function below(table, pids3) {
-  const children = /* @__PURE__ */ new Map();
-  for (const row2 of table.values())
-    children.set(row2.ppid, [...children.get(row2.ppid) ?? [], row2.pid]);
-  const all2 = /* @__PURE__ */ new Set();
-  const next = [...pids3];
-  for (let pid = next.pop(); pid !== void 0; pid = next.pop()) {
-    if (all2.has(pid)) continue;
-    all2.add(pid);
-    next.push(...children.get(pid) ?? []);
-  }
-  return [...all2];
-}
-var measure = (source, first, second, pids3) => {
-  const windowMs = second.atMs - first.atMs;
-  const clockTicks = source.clockTicks();
-  const rows = new Set(pids3);
-  const tree = below(first.table, pids3);
-  const inTree = new Set(tree);
-  const lived = (pid) => {
-    const before = first.table.get(pid);
-    return before !== void 0 && second.table.get(pid)?.startTicks === before.startTicks;
-  };
-  const steps = inTree.size + second.table.size;
-  const homeOf = (pid) => {
-    let p = pid;
-    for (let n = 0; p !== void 0 && inTree.has(p) && n <= steps; n++) {
-      if (rows.has(p) && lived(p)) return p;
-      p = first.table.get(p)?.ppid;
-    }
-    return null;
-  };
-  const homeAfter = (pid) => {
-    let p = pid;
-    for (let n = 0; p !== void 0 && n <= steps; n++) {
-      if (lived(p)) return homeOf(p);
-      const row2 = second.table.get(p);
-      if (row2 === void 0) return null;
-      if (rows.has(p) && !first.table.has(p)) return p;
-      p = row2.ppid;
-    }
-    return null;
-  };
-  const counted2 = /* @__PURE__ */ new Map();
-  const count2 = (home, ticks) => {
-    if (home !== null) counted2.set(home, (counted2.get(home) ?? 0) + ticks);
-  };
-  const endedUnder = /* @__PURE__ */ new Map();
-  for (const pid of tree) {
-    const before = first.table.get(pid);
-    if (before === void 0) continue;
-    const after = second.table.get(pid);
-    if (after !== void 0 && after.startTicks === before.startTicks) {
-      const home = homeOf(pid);
-      if (!rows.has(pid)) count2(home, after.cpuTicks - before.cpuTicks);
-      count2(home, (after.childTicks ?? 0) - (before.childTicks ?? 0));
-      continue;
-    }
-    endedUnder.set(before.ppid, [...endedUnder.get(before.ppid) ?? [], before]);
-  }
-  const reapedBy = /* @__PURE__ */ new Map();
-  const unsure = /* @__PURE__ */ new Set();
-  for (const [ppid, ended] of endedUnder) {
-    const parent2 = first.table.get(ppid);
-    const home = homeOf(ppid);
-    if (parent2 === void 0 || parent2.childTicks === null || home === null) continue;
-    const had = ended.reduce((n, p) => n + p.cpuTicks + (p.childTicks ?? 0), 0);
-    count2(home, -had);
-    const later = second.table.get(ppid);
-    const grew = later === void 0 || later.childTicks === null ? null : later.childTicks - parent2.childTicks;
-    const waited = lived(ppid) && later?.state !== "Z" && grew !== null && grew >= had;
-    for (const p of ended) {
-      if (waited) reapedBy.set(p.pid, home);
-      else unsure.add(rows.has(p.pid) ? p.pid : home);
-    }
-  }
-  for (const [pid, after] of second.table) {
-    if (first.table.get(pid)?.startTicks === after.startTicks) continue;
-    count2(homeAfter(pid), after.cpuTicks + (after.childTicks ?? 0));
-  }
-  const costs = /* @__PURE__ */ new Map();
-  for (const pid of pids3) {
-    const before = first.table.get(pid);
-    const after = second.table.get(pid);
-    const now = before === void 0 || after?.startTicks === before.startTicks ? after : void 0;
-    const last = now ?? before;
-    if (last === void 0) continue;
-    const own = now === void 0 ? null : now.cpuTicks - (before?.cpuTicks ?? now.cpuTicks);
-    const ticks = own === null || own < 0 ? null : own + Math.max(0, counted2.get(pid) ?? 0);
-    const ended = now === void 0 || now.state === "Z";
-    const memory = ended ? null : source.memory(pid);
-    costs.set(pid, {
-      cpuPct: ticks === null || windowMs <= 0 ? null : ticksToMs(ticks, clockTicks) / windowMs * 100,
-      cpuMs: ticksToMs(last.cpuTicks, clockTicks),
-      privateBytes: memory?.bytes ?? null,
-      swapBytes: memory?.swapBytes ?? null,
-      reapedBy: reapedBy.get(pid) ?? null,
-      reaperUnknown: unsure.has(pid),
-      left: ended,
-      childCpuUnread: ticks !== null && now?.childTicks === null
-    });
-  }
-  return costs;
-};
-function sumCosts(costs) {
-  const sum = (value, out) => {
-    const known = costs.flatMap((c) => value(c) ?? []);
-    const skipped = costs.filter(out).length;
-    const total = known.length === 0 && skipped > 0 ? null : known.reduce((a, b) => a + b, 0);
-    return { total, skipped };
-  };
-  const cpu = sum(
-    (c) => c.cpuPct,
-    (c) => c.cpuPct === null ? c.reapedBy === null : c.reaperUnknown || c.childCpuUnread
-  );
-  const memory = sum(
-    (c) => c.privateBytes,
-    (c) => c.privateBytes === null && !c.left
-  );
-  const swap = sum(
-    (c) => c.swapBytes,
-    (c) => c.swapBytes === null && !c.left
-  );
-  return {
-    cpuPct: cpu.total,
-    cpuMs: costs.reduce((a, c) => a + c.cpuMs, 0),
-    privateBytes: memory.total,
-    swapBytes: swap.total,
-    skipped: { cpuPct: cpu.skipped, privateBytes: memory.skipped, swapBytes: swap.skipped }
-  };
-}
-
 // src/core/ps/processes.ts
-function parseMark(mark) {
+function parseMark2(mark) {
   const colon = mark.indexOf(":");
   if (colon < 0) return { token: mark, lane: null, runId: null };
   const rest2 = mark.slice(colon + 1);
@@ -3332,7 +5133,7 @@ var attribute = (source, table, owners) => {
   const unowned = [];
   for (const head of heads) {
     const mark = marks.get(head);
-    const parsed3 = mark === void 0 ? null : parseMark(mark);
+    const parsed3 = mark === void 0 ? null : parseMark2(mark);
     const ancestor = nearest(table, table.get(head)?.ppid, (p) => owner.has(p));
     const by = ancestor !== null ? owner.get(ancestor) : parsed3 === null ? void 0 : byToken.get(parsed3.token);
     if (by === void 0) {
@@ -3350,7 +5151,7 @@ var attribute = (source, table, owners) => {
       escaped: ancestor === null,
       lane: parsed3?.lane ?? null,
       runId: parsed3 === null ? null : runOf(parsed3, by),
-      runner: args === null ? null : runnerOf(args),
+      runner: args === null ? null : runnerOf2(args),
       files: args === null ? null : filesOf(args),
       descendants: descendants.get(head) ?? []
     });
@@ -3396,7 +5197,7 @@ function runOf(mark, owner) {
   return owner.tiers.length === 1 && only2?.lane === null ? only2.runId : null;
 }
 var VITEST_WORKER = /\/vitest\/dist\/workers\/[^/]+\.js$/;
-function runnerOf(args) {
+function runnerOf2(args) {
   if (args.some((a) => VITEST_WORKER.test(a))) return "vitest";
   if (args.some((a) => a.startsWith("--basetemp=")) && isPytest(args)) return "pytest";
   if (args.includes("--test")) return "node-test";
@@ -3406,7 +5207,7 @@ function isPytest(args) {
   return args.some((a, i) => a === "-m" && args[i + 1] === "pytest" || /(^|\/)pytest$/.test(a));
 }
 function filesOf(args) {
-  const runner = runnerOf(args);
+  const runner = runnerOf2(args);
   if (runner === "pytest")
     return args.slice(args.findLastIndex((a) => a.startsWith("--basetemp=")) + 1);
   if (runner === "node-test")
@@ -3417,21 +5218,16 @@ function filesOf(args) {
 // src/core/ps/snapshot-shape.ts
 import { basename as basename8 } from "node:path";
 
-// src/core/fs/compare.ts
-function compare(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 // src/core/runner-host/remote/machines-store.ts
-import { mkdirSync as mkdirSync4, readFileSync as readFileSync17, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { mkdirSync as mkdirSync4, readFileSync as readFileSync18, renameSync as renameSync4, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { dirname as dirname14, isAbsolute as isAbsolute9, join as join28 } from "node:path";
+import { dirname as dirname14, isAbsolute as isAbsolute11, join as join31 } from "node:path";
 
 // src/core/runner-host/remote/providers/agent37/index.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
 
 // src/core/runner-host/remote/connect.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 import { hostname } from "node:os";
 
 // src/core/types/runner-traits.ts
@@ -3505,11 +5301,6 @@ var ABANDONED_MS = 24 * 60 * 60 * 1e3;
 
 // node_modules/.pnpm/smol-toml@1.9.1/node_modules/smol-toml/dist/stringify.js
 var HAS_WELLFORMED = !!"".isWellFormed;
-
-// src/core/keys/reverse-index.ts
-function testFileId(ref2) {
-  return `${ref2.project}\0${ref2.path}`;
-}
 
 // src/core/runner-host/remote/ssh.ts
 import { spawn } from "node:child_process";
@@ -3619,25 +5410,6 @@ var MISSING_SCRIPT = [
   "process.stdout.write(JSON.stringify(process.argv.slice(1).filter((c)=>!dirs.some((d)=>ok(path.join(d,c))))));"
 ].join("");
 
-// src/core/runner-host/remote/tree-wire.ts
-import { promisify as promisify2 } from "node:util";
-import { gunzip, gzip } from "node:zlib";
-
-// src/core/hash/blob.ts
-import { constants } from "node:fs";
-var OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-
-// src/core/runner-host/remote/tree-wire.ts
-var LOG_BYTES = 2 * 1024 * 1024;
-function insideRoot(path) {
-  if (path === "" || path.startsWith("/") || path.includes("\0")) return false;
-  const parts = path.split("/");
-  if (parts[0] === ".git") return false;
-  return parts.every((part) => part !== "" && part !== "." && part !== "..");
-}
-var zip = promisify2(gzip);
-var unzip = promisify2(gunzip);
-
 // src/core/runner-host/remote/remote-setup.ts
 var SETUP_MS = 9e5;
 
@@ -3664,11 +5436,11 @@ var REMOTE_DEADLINES = {
 };
 function treeDir(places, root) {
   if (places.tree !== void 0) return places.tree;
-  const key = createHash2("sha256").update(`${hostname()}\0${root}`).digest("hex").slice(0, 16);
+  const key = createHash4("sha256").update(`${hostname()}\0${root}`).digest("hex").slice(0, 16);
   return `${places.cache}/squeal/trees/${key}`;
 }
 function repositoryHash(repositoryKey) {
-  return createHash2("sha256").update(repositoryKey).digest("hex");
+  return createHash4("sha256").update(repositoryKey).digest("hex");
 }
 function repositoryTreeDir(cache, repositoryKey) {
   return `${cache}/squeal/trees/repo-${repositoryHash(repositoryKey).slice(0, 16)}`;
@@ -3686,16 +5458,16 @@ var BootstrapAborted = class extends Error {
 
 // src/core/runner-host/remote/providers/bootstrap/bundle-cache.ts
 import { execFile as execFile4 } from "node:child_process";
-import { createHash as createHash3, randomBytes } from "node:crypto";
+import { createHash as createHash5, randomBytes } from "node:crypto";
 import { copyFile, link, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
-import { join as join23, resolve as resolve4 } from "node:path";
+import { join as join26, resolve as resolve4 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 var run3 = promisify4(execFile4);
 var MAX_CACHED_BUNDLES = 2;
 var SINGLE_THREAD_PACK = ["-c", "pack.threads=1"];
 function fullBundleKey(local) {
   const lines = local.refs.split("\n").filter((line) => !line.startsWith("ref "));
-  return createHash3("sha256").update(lines.join("\n")).digest("hex").slice(0, 24);
+  return createHash5("sha256").update(lines.join("\n")).digest("hex").slice(0, 24);
 }
 function expectedBundleRefs(local) {
   const tags = /* @__PURE__ */ new Map();
@@ -3718,7 +5490,7 @@ async function currentFullBundleKey(root, signal) {
     if (head === void 0 || !/^[0-9a-f]{40,64}$/.test(head)) return null;
     const tags = shown.filter(([object2, name2]) => object2 !== void 0 && name2?.startsWith("refs/tags/") === true).map(([object2, name2]) => `tag ${object2} ${name2}`).sort();
     const text2 = [`head ${head}`, ...tags].join("\n");
-    return createHash3("sha256").update(text2).digest("hex").slice(0, 24);
+    return createHash5("sha256").update(text2).digest("hex").slice(0, 24);
   } catch {
     return null;
   }
@@ -3786,7 +5558,7 @@ async function pruneCache(cacheDir, keep) {
   const dated = [];
   for (const name2 of names4) {
     if (!name2.endsWith(".bundle")) continue;
-    const path = join23(cacheDir, name2);
+    const path = join26(cacheDir, name2);
     if (path === keep) continue;
     try {
       const info = await stat(path);
@@ -3820,7 +5592,7 @@ async function ensureCachedBundle(root, local, cacheDir, cached, key, signal) {
   if (await hasBundle(cached) && await bundleMatchesState(cached, local, signal)) return true;
   signal?.throwIfAborted();
   if (await currentFullBundleKey(root, signal) !== key) return false;
-  const tmp = join23(cacheDir, `${key}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+  const tmp = join26(cacheDir, `${key}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
   try {
     await createGitBundle(root, tmp, ["HEAD", "--tags"], signal);
     signal?.throwIfAborted();
@@ -3842,13 +5614,13 @@ async function ensureCachedBundle(root, local, cacheDir, cached, key, signal) {
 async function trySharedCache(root, local, target, deadlineMs, signal) {
   const common = await gitCommonDir(root);
   if (common === null) return null;
-  const cacheDir = join23(common, "squeal", "remote-bundles");
+  const cacheDir = join26(common, "squeal", "remote-bundles");
   try {
     await mkdir(cacheDir, { recursive: true });
   } catch {
     return null;
   }
-  const lockPath = join23(cacheDir, "bundle.lock.sqlite");
+  const lockPath = join26(cacheDir, "bundle.lock.sqlite");
   let acquired;
   try {
     acquired = await awaitDaemonLock(lockPath, {
@@ -3868,7 +5640,7 @@ async function trySharedCache(root, local, target, deadlineMs, signal) {
   try {
     signal?.throwIfAborted();
     const key = fullBundleKey(local);
-    const cached = join23(cacheDir, `${key}.bundle`);
+    const cached = join26(cacheDir, `${key}.bundle`);
     if (!await ensureCachedBundle(root, local, cacheDir, cached, key, signal)) return null;
     signal?.throwIfAborted();
     try {
@@ -3884,7 +5656,7 @@ async function trySharedCache(root, local, target, deadlineMs, signal) {
 }
 async function sharedFullBundle(root, local, callerDir, deadlineMs, signal) {
   signal?.throwIfAborted();
-  const fallback2 = join23(callerDir, "full.bundle");
+  const fallback2 = join26(callerDir, "full.bundle");
   const fromCache = await trySharedCache(root, local, fallback2, deadlineMs, signal);
   if (fromCache !== null) return fromCache;
   signal?.throwIfAborted();
@@ -3895,7 +5667,7 @@ async function sharedFullBundle(root, local, callerDir, deadlineMs, signal) {
 // src/core/runner-host/remote/providers/bootstrap/git-index.ts
 import { execFile as execFile5, spawn as spawn2 } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { join as join24 } from "node:path";
+import { join as join27 } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify as promisify5 } from "node:util";
 var run4 = promisify5(execFile5);
@@ -3966,7 +5738,7 @@ async function stagedIndex(root, dir) {
   const intent = marked.length === 0 ? "" : `${marked.join("\n")}
 `;
   if (blobs.size === 0) return { lines, intent, pack: null };
-  const pack = join24(dir, "staged.pack");
+  const pack = join27(dir, "staged.pack");
   await packBlobs(root, [...blobs], pack);
   return { lines, intent, pack };
 }
@@ -4010,7 +5782,7 @@ import { execFile as execFile6 } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { mkdtemp, rm as rm2 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join as join25 } from "node:path";
+import { join as join28 } from "node:path";
 import { Readable } from "node:stream";
 import { promisify as promisify6 } from "node:util";
 
@@ -4157,7 +5929,7 @@ async function ensureGitTree(target, tree, root, deadlines, signal) {
   if (local === null) return { kind: "none", why: "the worktree has no commit yet" };
   const remote = await remoteGitState(target, tree, deadlines, signal);
   if (remote?.key === local.key) return { kind: "present", commit: local.head, state: remote };
-  const dir = await mkdtemp(join25(tmpdir(), "squeal-git-bundle-"));
+  const dir = await mkdtemp(join28(tmpdir(), "squeal-git-bundle-"));
   try {
     let sent = remote;
     if (remote?.refs !== local.refs) {
@@ -4189,7 +5961,7 @@ async function sendGit(target, tree, root, send) {
       throw new Error(`git bundle failed: ${stderr.split("\n").at(-1) ?? ""}`);
     }
   } else {
-    const sincePath = join25(dir, "since.bundle");
+    const sincePath = join28(dir, "since.bundle");
     const created = await createGitBundle(
       root,
       sincePath,
@@ -4378,8 +6150,8 @@ function placesProblem(config) {
 }
 
 // src/core/runner-host/remote/providers/proxy.ts
-import { createHash as createHash4 } from "node:crypto";
-import { readFileSync as readFileSync14 } from "node:fs";
+import { createHash as createHash6 } from "node:crypto";
+import { readFileSync as readFileSync15 } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { isIP, connect as netConnect } from "node:net";
 import {
@@ -4499,7 +6271,7 @@ function trustFiles(env) {
     let pem = "";
     if (file !== void 0 && file !== "") {
       try {
-        pem = readFileSync14(file, "utf8");
+        pem = readFileSync15(file, "utf8");
       } catch {
       }
     }
@@ -4507,7 +6279,7 @@ function trustFiles(env) {
       parts.push(`${name2}=`);
       continue;
     }
-    parts.push(`${name2}=${createHash4("sha256").update(pem).digest("hex")}`);
+    parts.push(`${name2}=${createHash6("sha256").update(pem).digest("hex")}`);
     pems.push(pem);
   }
   return { key: parts.join("\n"), pems };
@@ -4720,11 +6492,11 @@ function defaultSshUser(template, mountPath) {
   }
   return "node";
 }
-function oneOf2(key, value, allowed) {
+function oneOf4(key, value, allowed) {
   if (value === void 0 || allowed.includes(value)) return null;
   return `"${key}" must be one of ${allowed.map((a) => `"${a}"`).join(", ")}`;
 }
-function positiveInteger2(key, value) {
+function positiveInteger5(key, value) {
   if (value === void 0 || Number.isInteger(value) && value > 0) return null;
   return `"${key}" must be a positive integer`;
 }
@@ -4787,12 +6559,12 @@ function tunnelHostProblem(config) {
 }
 var CHECKS = [
   (config) => unknownKey2(config, KEYS),
-  (config) => oneOf2("region", config.region, REGIONS),
-  (config) => oneOf2("type", config.type, TYPES),
-  (config) => oneOf2("bootstrap", config.bootstrap, BOOTSTRAPS),
-  (config) => positiveInteger2("vcpu", config.vcpu),
-  (config) => positiveInteger2("memoryGb", config.memoryGb),
-  (config) => positiveInteger2("diskGb", config.diskGb),
+  (config) => oneOf4("region", config.region, REGIONS),
+  (config) => oneOf4("type", config.type, TYPES),
+  (config) => oneOf4("bootstrap", config.bootstrap, BOOTSTRAPS),
+  (config) => positiveInteger5("vcpu", config.vcpu),
+  (config) => positiveInteger5("memoryGb", config.memoryGb),
+  (config) => positiveInteger5("diskGb", config.diskGb),
   regionProblem,
   autoSleepProblem,
   apiKeyEnvProblem,
@@ -5316,7 +7088,7 @@ function createAgent37Provider(timing = {}) {
 var agent37Provider = createAgent37Provider();
 
 // src/core/runner-host/remote/providers/command.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 
 // src/core/runner-host/remote/providers/hook.ts
 import { spawn as spawn3 } from "node:child_process";
@@ -5529,7 +7301,7 @@ var commandProvider = {
   // which only its `acquire` tells, so it starts eagerly; a slow disk warns.
   sharing: "when-sleeps-on-idle",
   // D15.2: the SHA-256 of its `acquire` argument list.
-  template: (config) => createHash5("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
+  template: (config) => createHash7("sha256").update(JSON.stringify(config.acquire ?? null)).digest("hex"),
   defaults: { start: "eager", onSlowDisk: "warn" },
   replaceOnSlowDisk: true,
   validate,
@@ -5567,7 +7339,7 @@ var commandProvider = {
 
 // src/core/runner-host/remote/providers/proxmox/acquire.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { existsSync as existsSync6, readFileSync as readFileSync16 } from "node:fs";
+import { existsSync as existsSync8, readFileSync as readFileSync17 } from "node:fs";
 
 // src/core/runner-host/remote/providers/proxmox/peer-text.ts
 var WITHHELD = "Proxmox's text is withheld on proxied calls";
@@ -5587,15 +7359,15 @@ function shownPath(path) {
 
 // src/core/runner-host/remote/providers/proxmox/tls.ts
 import { timingSafeEqual } from "node:crypto";
-import { readFileSync as readFileSync15 } from "node:fs";
+import { readFileSync as readFileSync16 } from "node:fs";
 import { request as httpRequest3 } from "node:http";
 import { isIP as isIP3 } from "node:net";
 import { connect } from "node:tls";
 
 // src/core/runner-host/remote/providers/proxmox/config.ts
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 import { homedir as homedir3 } from "node:os";
-import { join as join26 } from "node:path";
+import { join as join29 } from "node:path";
 var GUEST_TYPES = ["qemu", "lxc"];
 var CLONE_MODES = ["linked", "full"];
 var QEMU_SLEEPS = ["hibernate", "pause", "stop", "shutdown"];
@@ -5644,7 +7416,7 @@ var KEYS3 = [
   "node",
   "cache"
 ];
-var NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+var NAME2 = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 var TOKEN_ID = /^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+![A-Za-z][A-Za-z0-9._-]*$/;
 var ENV_NAME3 = /^[A-Za-z_][A-Za-z0-9_]*$/;
 var SSH_USER2 = /^[A-Za-z_][A-Za-z0-9._-]{0,63}$/;
@@ -5658,7 +7430,7 @@ function given(config, key) {
 function guestTypeOf(config) {
   return given(config, "guestType") === "lxc" ? "lxc" : "qemu";
 }
-function oneOf3(config, key, allowed) {
+function oneOf5(config, key, allowed) {
   const value = given(config, key);
   if (value === void 0 || allowed.includes(value)) return null;
   return `"${key}" must be one of ${allowed.map((a) => `"${a}"`).join(", ")}`;
@@ -5727,11 +7499,11 @@ function tlsProblem(config) {
 function templateProblem2(config) {
   const template = config.template;
   if (Number.isInteger(template) && template >= 100) return null;
-  if (plainString(template) && NAME.test(template)) return null;
+  if (plainString(template) && NAME2.test(template)) return null;
   return '"template" must be a template VMID (100 or more) or a template name';
 }
 function storageProblem(config) {
-  const problem = named2(config, "storage", false, NAME, 'a storage name, such as "local-lvm"');
+  const problem = named2(config, "storage", false, NAME2, 'a storage name, such as "local-lvm"');
   if (problem !== null) return problem;
   if (given(config, "storage") !== void 0 && given(config, "clone") !== "full") {
     return `"storage" applies to "clone": "full" only; a linked clone stays on its template's storage`;
@@ -5765,8 +7537,8 @@ function ipFilterProblem(config) {
   return '"ipFilter" must be an IPv4 CIDR, such as "192.168.1.0/24"';
 }
 function sleepProblem(config) {
-  if (guestTypeOf(config) === "qemu") return oneOf3(config, "sleep", QEMU_SLEEPS);
-  const problem = oneOf3(config, "sleep", LXC_SLEEPS);
+  if (guestTypeOf(config) === "qemu") return oneOf5(config, "sleep", QEMU_SLEEPS);
+  const problem = oneOf5(config, "sleep", LXC_SLEEPS);
   if (problem === null) return null;
   return `${problem} on "guestType": "lxc" (a container cannot hibernate or pause on Proxmox VE)`;
 }
@@ -5778,21 +7550,21 @@ function placeProblem(config, key) {
 var CHECKS2 = [
   (config) => unknownKey2(config, KEYS3),
   apiUrlProblem,
-  (config) => named2(config, "pveNode", true, NAME, 'the Proxmox VE node name, such as "pve2"'),
+  (config) => named2(config, "pveNode", true, NAME2, 'the Proxmox VE node name, such as "pve2"'),
   tokenIdProblem,
   tokenSecretEnvProblem,
   proxyKeysProblem,
   tlsProblem,
-  (config) => oneOf3(config, "guestType", GUEST_TYPES),
+  (config) => oneOf5(config, "guestType", GUEST_TYPES),
   templateProblem2,
   (config) => named2(
     config,
     "pool",
     true,
-    NAME,
+    NAME2,
     'the Proxmox VE pool the token is scoped to, such as "squeal"'
   ),
-  (config) => oneOf3(config, "clone", CLONE_MODES),
+  (config) => oneOf5(config, "clone", CLONE_MODES),
   storageProblem,
   (config) => integerAtLeast(config, "cores", 1),
   (config) => integerAtLeast(config, "memoryMb", 512),
@@ -5809,7 +7581,7 @@ var CHECKS2 = [
   jumpHostProblem,
   ipFilterProblem,
   sleepProblem,
-  (config) => oneOf3(config, "bootstrap", BOOTSTRAPS2),
+  (config) => oneOf5(config, "bootstrap", BOOTSTRAPS2),
   (config) => placeProblem(config, "node"),
   (config) => placeProblem(config, "cache")
 ];
@@ -5822,7 +7594,7 @@ function validateProxmox(config) {
 }
 function expandHome(path, home = homedir3()) {
   if (path === "~") return home;
-  return path.startsWith("~/") ? join26(home, path.slice(2)) : path;
+  return path.startsWith("~/") ? join29(home, path.slice(2)) : path;
 }
 function normalFingerprint(fingerprint) {
   const hex2 = fingerprint.replace(/:/g, "").toUpperCase();
@@ -5896,7 +7668,7 @@ function proxmoxTemplate(config) {
     sshUser: s.sshUser,
     bootstrap: s.bootstrap
   };
-  return createHash6("sha256").update(JSON.stringify(canonical)).digest("hex");
+  return createHash8("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
 // src/core/runner-host/remote/providers/proxmox/tls.ts
@@ -5904,7 +7676,7 @@ function loadTrust(tls) {
   if (tls.mode !== "ca") return tls;
   let ca;
   try {
-    ca = readFileSync15(tls.caFile, "utf8");
+    ca = readFileSync16(tls.caFile, "utf8");
   } catch (error) {
     const code = error.code ?? "unreadable";
     throw new Error(`Proxmox "tls.caFile" ${tls.caFile} cannot be read (${code})`);
@@ -6082,7 +7854,7 @@ function formOf(form) {
 function redact(text2, secret) {
   return secret === "" ? text2 : text2.split(secret).join("[redacted]");
 }
-function parsed(body) {
+function parsed2(body) {
   try {
     return body === "" ? null : JSON.parse(body);
   } catch {
@@ -6133,7 +7905,7 @@ function createEnvelopeCaller(options) {
       const reason = redact(error instanceof Error ? error.message : String(error), secret);
       throw new Error(`Proxmox ${method} ${path}: ${reason}`);
     }
-    const data = parsed(answer.body);
+    const data = parsed2(answer.body);
     if (answer.status < 200 || answer.status >= 300) {
       if (proxy !== null) {
         const words = classOf(reasonOf(answer, data));
@@ -6500,8 +8272,8 @@ ${tail.join("\n")}`);
 }
 
 // src/core/runner-host/remote/providers/proxmox/machine.ts
-import { mkdirSync as mkdirSync3, rmSync as rmSync4 } from "node:fs";
-import { basename as basename7, dirname as dirname13, isAbsolute as isAbsolute8, join as join27 } from "node:path";
+import { mkdirSync as mkdirSync3, rmSync as rmSync5 } from "node:fs";
+import { basename as basename7, dirname as dirname13, isAbsolute as isAbsolute10, join as join30 } from "node:path";
 
 // src/core/runner-host/remote/providers/proxmox/ip.ts
 var IGNORED_NAME = /^(?:lo|docker0|br-.*|veth.*)$/;
@@ -6650,7 +8422,7 @@ function stateOf2(value) {
   if (!isRecord(value)) return null;
   const { node: node2, vmid, guestType, pool, knownHostsPath, bootstrap: bootstrap3 } = value;
   const text2 = (v) => typeof v === "string" && v !== "";
-  if (!text2(node2) || !text2(pool) || !text2(knownHostsPath) || !isAbsolute8(knownHostsPath))
+  if (!text2(node2) || !text2(pool) || !text2(knownHostsPath) || !isAbsolute10(knownHostsPath))
     return null;
   if (!Number.isInteger(vmid) || vmid < 1) return null;
   if (guestType !== "qemu" && guestType !== "lxc") return null;
@@ -6667,12 +8439,12 @@ function machineId(state) {
   return `${PROXMOX}:${state.node}:${state.guestType}:${state.vmid}`;
 }
 function knownHostsPathOf(id, env) {
-  const dir = join27(dirname13(machinesPath(env)), "known-hosts");
+  const dir = join30(dirname13(machinesPath(env)), "known-hosts");
   mkdirSync3(dir, { recursive: true, mode: 448 });
-  return join27(dir, id.replace(/[^A-Za-z0-9._-]/g, "_"));
+  return join30(dir, id.replace(/[^A-Za-z0-9._-]/g, "_"));
 }
 function forgetHostKeys(path) {
-  if (basename7(dirname13(path)) === "known-hosts") rmSync4(path, { force: true });
+  if (basename7(dirname13(path)) === "known-hosts") rmSync5(path, { force: true });
 }
 function proxmoxSsh(settings, ip, knownHostsPath, env) {
   if (basename7(dirname13(knownHostsPath)) === "known-hosts") {
@@ -6900,10 +8672,10 @@ function guestName(repositoryKey) {
   return `squeal-${repositoryHash(repositoryKey).slice(0, 8)}-${random.slice(0, 6)}`;
 }
 function publicKeyOf(settings) {
-  const path = settings.sshPublicKeyPath ?? (settings.sshKeyPath !== void 0 && existsSync6(`${settings.sshKeyPath}.pub`) ? `${settings.sshKeyPath}.pub` : void 0);
+  const path = settings.sshPublicKeyPath ?? (settings.sshKeyPath !== void 0 && existsSync8(`${settings.sshKeyPath}.pub`) ? `${settings.sshKeyPath}.pub` : void 0);
   if (path === void 0) return void 0;
   try {
-    return readFileSync16(path, "utf8").trim();
+    return readFileSync17(path, "utf8").trim();
   } catch (error) {
     const code = error.code ?? "unreadable";
     throw new Error(`Proxmox SSH public key ${path} cannot be read (${code})`);
@@ -7245,13 +9017,13 @@ function templateFromState(provider, state) {
 var MACHINES_FILE = "remote-machines.json";
 function machinesPath(env = process.env) {
   const xdg = env.XDG_STATE_HOME;
-  const base = xdg !== void 0 && xdg !== "" && isAbsolute9(xdg) ? xdg : join28(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir4(), ".local", "state");
-  return join28(base, "squeal", MACHINES_FILE);
+  const base = xdg !== void 0 && xdg !== "" && isAbsolute11(xdg) ? xdg : join31(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir4(), ".local", "state");
+  return join31(base, "squeal", MACHINES_FILE);
 }
 function readMachinesAt(path) {
   let text2;
   try {
-    text2 = readFileSync17(path, "utf8");
+    text2 = readFileSync18(path, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return { path, machines: [] };
     return { path, machines: [], problem: `could not be read: ${String(error)}` };
@@ -7259,7 +9031,7 @@ function readMachinesAt(path) {
   try {
     const value = JSON.parse(text2);
     if (isRecord(value) && value.v === 1 && Array.isArray(value.machines)) {
-      return { path, machines: value.machines.filter(isMachineRecord).map(withDefaults) };
+      return { path, machines: value.machines.filter(isMachineRecord).map(withDefaults4) };
     }
   } catch {
   }
@@ -7268,7 +9040,7 @@ function readMachinesAt(path) {
 function isMachineRecord(value) {
   return isRecord(value) && typeof value.provider === "string" && typeof value.id === "string" && typeof value.worktreeId === "string" && typeof value.worktreeRoot === "string" && typeof value.repositoryKey === "string" && typeof value.destination === "string" && Array.isArray(value.sshArgs) && isRecord(value.places) && isRecord(value.capabilities) && typeof value.status === "string" && typeof value.createdAt === "number" && typeof value.lastUsedAt === "number";
 }
-function withDefaults(record) {
+function withDefaults4(record) {
   const raw = record;
   const held = record.provider !== SLOT_PROVIDER && (record.status === "awake" || record.status === "sleeping");
   return {
@@ -7523,9 +9295,12 @@ function shapeOf2(r, findings, o) {
   }).filter((repository) => !o.repo || repository.current).sort((a, b) => Number(b.current) - Number(a.current) || byPath2(a.commonDir, b.commonDir));
   const daemons = repositories.flatMap((repository) => repository.daemons);
   const processes = daemons.flatMap((d) => d.processes);
-  const pids3 = pidsOf(daemons);
-  const total = totalOf(daemons);
   const ids = !o.repo ? null : current === null ? /* @__PURE__ */ new Set() : worktreeIdsOf2(current);
+  const held = (model.heldCommands ?? []).filter(
+    (h) => ids === null || current !== null && h.commonDir === current || h.worktreeId !== null && ids.has(h.worktreeId)
+  );
+  const pids3 = [.../* @__PURE__ */ new Set([...pidsOf(daemons), ...measuredPids(held)])];
+  const total = sumCosts(pids3.flatMap((pid) => costs.get(pid) ?? []));
   const files = ids === null ? findings.files : findings.files.filter((f) => ids.has(socketIdOf(f.path)));
   const orphans2 = o.repo ? [] : findings.orphans;
   const kept2 = new Set(daemons.flatMap((d) => [d.pid, ...d.processes.map((p) => p.pid)]));
@@ -7548,6 +9323,7 @@ function shapeOf2(r, findings, o) {
       pool: model.pool.pool
     },
     repositories,
+    heldCommands: held.map((h) => heldShape(h, (pid) => costs.get(pid), model.now)),
     orphans: orphans2,
     files,
     unflaggedFiles: o.full ? findings.unflagged : null,
@@ -7596,1468 +9372,6 @@ function machineOf(records, target, worktreeId) {
   return { machine: { provider: record.provider, id: record.id, state: record.status } };
 }
 
-// src/core/ps/work.ts
-import { existsSync as existsSync7, statSync as statSync3 } from "node:fs";
-import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
-
-// src/core/daemon/last-use.ts
-function daemonUsedMetaKey(worktreeId) {
-  return worktreeMetaKey("daemonUsed", worktreeId);
-}
-function readDaemonUsed(value, startedAt) {
-  if (value === null) return null;
-  let parsed3;
-  try {
-    parsed3 = JSON.parse(value);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed3) || parsed3.v !== 1) return null;
-  const { usedAt, activeAt } = parsed3;
-  if (!isEpochMs(usedAt) || !isEpochMs(activeAt) || usedAt < startedAt) return null;
-  return { usedAt, activeAt };
-}
-function isEpochMs(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-// src/core/daemon/policy.ts
-import { join as join29 } from "node:path";
-
-// src/core/types/scheduler.ts
-var TESTS_GROUP = "tests";
-
-// src/core/keys/glob.ts
-function globToRegExp(glob) {
-  if (glob.startsWith("!")) throw new Error(`squeal: negated input glob is not supported: ${glob}`);
-  if (glob.startsWith("/")) throw new Error(`squeal: input glob must be relative: ${glob}`);
-  const source = glob.startsWith("./") ? glob.slice(2) : glob;
-  return new RegExp(`^${compile(source, glob)}$`, "s");
-}
-function createInputMatcher(globs4) {
-  if (globs4.length === 0) return () => false;
-  const patterns = globs4.map(globToRegExp);
-  return (path) => patterns.some((pattern) => pattern.test(path));
-}
-function compile(glob, original) {
-  let out = "";
-  let i = 0;
-  while (i < glob.length) {
-    const char = glob[i];
-    if (char === "*") {
-      if (glob[i + 1] === "*") {
-        const atStart = i === 0 || glob[i - 1] === "/";
-        const atEnd = i + 2 === glob.length || glob[i + 2] === "/";
-        if (atStart && atEnd) {
-          if (i + 2 === glob.length) out += ".+";
-          else out += "(?:.+/)?";
-          i += 3;
-          continue;
-        }
-      }
-      out += "[^/]*";
-      i += glob[i + 1] === "*" ? 2 : 1;
-    } else if (char === "?") {
-      out += "[^/]";
-      i++;
-    } else if (char === "[") {
-      const end = glob.indexOf("]", i + 2);
-      if (end === -1) throw new Error(`squeal: unclosed [ in input glob: ${original}`);
-      let body = glob.slice(i + 1, end);
-      const negated = body.startsWith("!");
-      if (negated) body = body.slice(1);
-      out += `[${negated ? "^/" : ""}${body.replace(/[\\\]]/g, "\\$&")}]`;
-      i = end + 1;
-    } else if (char === "{") {
-      const end = matchingBrace(glob, i, original);
-      const alternatives = splitTopLevel(glob.slice(i + 1, end));
-      out += `(?:${alternatives.map((alt) => compile(alt, original)).join("|")})`;
-      i = end + 1;
-    } else {
-      out += char.replace(/[.+^$()|\\{}\]]/, "\\$&");
-      i++;
-    }
-  }
-  return out;
-}
-function matchingBrace(glob, open, original) {
-  let depth = 0;
-  for (let i = open; i < glob.length; i++) {
-    if (glob[i] === "{") depth++;
-    else if (glob[i] === "}" && --depth === 0) return i;
-  }
-  throw new Error(`squeal: unclosed { in input glob: ${original}`);
-}
-function splitTopLevel(body) {
-  const parts = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < body.length; i++) {
-    if (body[i] === "{") depth++;
-    else if (body[i] === "}") depth--;
-    else if (body[i] === "," && depth === 0) {
-      parts.push(body.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(body.slice(start));
-  return parts;
-}
-
-// src/core/daemon/check-groups.ts
-var CHECK_MOMENTS = ["edit", "pause", "stop", "commit", "manual"];
-var CHECK_RUNNERS = ["vitest", "nodeTest", "pytest"];
-var DEFAULT_GROUP_NAMES = ["tests", "slow"];
-var NO_LIMITS = {
-  maxParallel: null,
-  maxWorkers: null,
-  priority: "normal",
-  deferUnderLoad: null
-};
-function defaultGroups(policy) {
-  const { slow, stop } = policy;
-  const slowProjects = listedKinds(policy).flatMap((kind) => {
-    if (kind === "jest") return [];
-    const runner = RUNNER_KINDS[kind].key;
-    return projectsOf(policy, kind).filter((p) => p.slow === true).map((p) => ({ runner, name: p.name }));
-  });
-  const marked = (isSlow) => ({
-    kind: "marked",
-    slow: isSlow,
-    include: slow.include,
-    projects: slowProjects
-  });
-  const continuous = slow.trigger === "continuous";
-  const slowAt = continuous ? "edit" : stop.requireSlowSuite ? "stop" : "pause";
-  return [
-    {
-      name: "tests",
-      index: null,
-      at: "edit",
-      stopRequires: false,
-      after: [],
-      quietMs: 0,
-      limits: NO_LIMITS,
-      select: marked(false)
-    },
-    {
-      name: "slow",
-      index: null,
-      at: slowAt,
-      stopRequires: stop.requireSlowSuite,
-      after: ["tests"],
-      quietMs: continuous ? slow.quietMs : 0,
-      limits: {
-        maxParallel: slow.maxParallel,
-        maxWorkers: slow.maxWorkers,
-        priority: "low",
-        deferUnderLoad: { maxLoadPerCpu: slow.maxLoadPerCpu, maxDeferMs: slow.maxDeferMs }
-      },
-      select: marked(true)
-    }
-  ];
-}
-function resolveGroups(policy) {
-  return [...policy.checks.map(resolveEntry), ...defaultGroups(policy)];
-}
-function resolveEntry(group, index) {
-  const given2 = group.limits ?? {};
-  const defer = given2.deferUnderLoad;
-  return {
-    name: group.name,
-    index,
-    at: group.at,
-    ...group.description === void 0 ? {} : { description: group.description },
-    stopRequires: group.at === "stop",
-    after: group.after ?? [],
-    quietMs: group.quietMs ?? 0,
-    limits: {
-      maxParallel: given2.maxParallel ?? null,
-      maxWorkers: given2.maxWorkers ?? null,
-      priority: given2.priority ?? "normal",
-      deferUnderLoad: defer === void 0 ? null : {
-        maxLoadPerCpu: defer.maxLoadPerCpu ?? DEFER_DEFAULTS.maxLoadPerCpu,
-        maxDeferMs: defer.maxDeferMs ?? DEFER_DEFAULTS.maxDeferMs
-      }
-    },
-    select: "lint" in group ? { kind: "lint", tools: group.lint === true ? null : group.lint } : {
-      kind: "tests",
-      runner: group.runner,
-      project: group.project ?? null,
-      tests: group.tests ?? null
-    }
-  };
-}
-var DEFER_DEFAULTS = { maxLoadPerCpu: 1, maxDeferMs: 6e5 };
-function groupOf(groups2, check) {
-  return groups2.find((group) => selects(group.select, check)) ?? null;
-}
-function selects(selector, check) {
-  switch (selector.kind) {
-    case "lint":
-      return check.kind === "lint" && (selector.tools?.includes(check.tool) ?? true);
-    case "tests":
-      return check.kind === "test" && check.runner === selector.runner && (selector.project === null || check.project === selector.project) && (selector.tests === null || matcher(selector.tests)(check.path));
-    case "marked":
-      return check.kind === "test" && markedSlow(selector, check) === selector.slow;
-  }
-}
-function markedSlow(selector, check) {
-  return selector.projects.some((p) => p.runner === check.runner && p.name === check.project) || matcher(selector.include)(check.path);
-}
-var matchers = /* @__PURE__ */ new WeakMap();
-function matcher(globs4) {
-  let match = matchers.get(globs4);
-  if (match === void 0) {
-    match = createInputMatcher(globs4);
-    matchers.set(globs4, match);
-  }
-  return match;
-}
-
-// src/core/scheduler/slow.ts
-var groupViews = /* @__PURE__ */ new WeakMap();
-function groupView(policy) {
-  let view = groupViews.get(policy);
-  if (view === void 0) {
-    const groups2 = resolveGroups(policy);
-    const owners = /* @__PURE__ */ new Map();
-    const of = (ref2) => {
-      const id = testFileId(ref2);
-      let owner = owners.get(id);
-      if (owner === void 0) {
-        const check = { kind: "test", runner: runnerOf2(policy, ref2.project), ...ref2 };
-        owner = groupOf(groups2, check) ?? fallback(groups2);
-        owners.set(id, owner);
-      }
-      return owner;
-    };
-    view = { groups: groups2, of };
-    groupViews.set(policy, view);
-  }
-  return view;
-}
-function fallback(groups2) {
-  const tests2 = groups2.find((group) => group.index === null && group.name === TESTS_GROUP);
-  if (tests2 === void 0) throw new Error("the default tests group is missing");
-  return tests2;
-}
-function runnerOf2(policy, project) {
-  return RUNNER_KINDS[kindOfProject(policy, project)].key;
-}
-
-// src/core/scheduler/deferred-keying.ts
-var EAGER_MOMENTS = /* @__PURE__ */ new Set(["edit", "pause"]);
-function runnerKeyingDeferred(policy, runner) {
-  const entries = entryNames(policy, runner);
-  if (entries !== null && entries.length === 0) return true;
-  const taken = /* @__PURE__ */ new Set();
-  for (const group of groupView(policy).groups) {
-    if (!ownsAny(group, runner)) continue;
-    if (EAGER_MOMENTS.has(group.at)) return false;
-    const { select } = group;
-    if (select.kind !== "tests" || select.tests !== null) continue;
-    if (select.project === null) return true;
-    taken.add(select.project);
-    if (entries?.every((name2) => taken.has(name2))) return true;
-  }
-  return true;
-}
-function keyingDeferred(policy) {
-  return CHECK_RUNNERS.every((runner) => runnerKeyingDeferred(policy, runner));
-}
-function ownsAny(group, runner) {
-  const { select } = group;
-  if (select.kind === "lint") return false;
-  if (select.kind === "tests") return select.runner === runner;
-  return true;
-}
-function entryNames(policy, runner) {
-  for (const kind of KINDS) {
-    if (kind === "vitest") continue;
-    if (RUNNER_KINDS[kind].key === runner) {
-      return projectsOf(policy, kind).map((entry) => entry.name);
-    }
-  }
-  return null;
-}
-
-// src/core/types/policy.ts
-var DEFAULT_POLICY = {
-  interrupt: { onRegression: true },
-  stop: {
-    blockOnKnownFailures: false,
-    requireFullSuite: false,
-    waitMs: 0,
-    requireSlowSuite: false,
-    slowWaitMs: 12e4,
-    maxHolds: 1
-  },
-  checks: [],
-  testCommand: { denyWhenCurrent: false },
-  baseline: { onStart: "lookup-only" },
-  inputs: [],
-  runtimeFiles: [],
-  observe: { runtimeInputs: true },
-  env: { allowlist: [] },
-  runner: {
-    tierSize: 4,
-    backlogTierSize: 200,
-    timeoutMs: 6e5,
-    hostIdleMinutes: null,
-    nice: 10
-  },
-  nodeTest: [],
-  pytest: [],
-  jest: [],
-  containers: {},
-  vitest: { excludeProjects: [], exclude: [] },
-  slow: {
-    include: [],
-    maxWorkers: 2,
-    maxLoadPerCpu: 1,
-    maxDeferMs: 6e5,
-    maxParallel: 4,
-    rank: "tokens",
-    trigger: "continuous",
-    quietMs: 3e3
-  },
-  delivery: { uncoveredEdits: true },
-  daemon: { idleExitMinutes: 60, unusedExitMinutes: 30 },
-  store: { retentionDays: 7, maxSizeMb: null },
-  complexity: {
-    enabled: true,
-    threshold: 20,
-    include: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}"],
-    exclude: ["**/dist/**", "**/build/**", "**/vendor/**", "**/*.min.js"],
-    maxFileBytes: 524288,
-    blocking: false
-  },
-  coverage: { enabled: true, untested: true, exclude: [], children: false },
-  crap: { enabled: true, threshold: 30 },
-  lint: {
-    enabled: false,
-    include: ["**"],
-    exclude: [],
-    blocking: false,
-    tools: ["eslint", "oxlint"]
-  },
-  gate: { groups: null },
-  shared: { ref: null, lookAgain: { everySeconds: 30, forSeconds: 600 } },
-  node: "project",
-  requires: { commands: [] },
-  remote: {
-    allowed: true,
-    needsRepository: [],
-    alwaysLocal: [],
-    ignoredInputs: "here",
-    setup: null
-  }
-};
-
-// src/core/daemon/policy-node-test.ts
-import { isAbsolute as isAbsolute10, posix } from "node:path";
-function compiles(globs4) {
-  for (const glob of globs4) {
-    try {
-      globToRegExp(glob);
-    } catch (error) {
-      return { problem: `has a glob Squeal cannot use: ${error.message}` };
-    }
-  }
-  return null;
-}
-var boolean = (v) => typeof v === "boolean" ? null : "true or false";
-var nonEmptyString = (v) => typeof v === "string" && v.length > 0 ? null : "a non-empty string";
-var strings = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
-var globs = (v) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string") ? compiles(v) : "a non-empty array of strings";
-var variables = (v) => isRecord(v) && Object.values(v).every((s) => typeof s === "string") ? null : "an object from variable name to string";
-var insideRoot2 = (v) => {
-  if (typeof v !== "string") return "a path inside the worktree, relative to its root";
-  const normal = posix.normalize(v.replaceAll("\\", "/"));
-  return isAbsolute10(v) || normal === ".." || normal.startsWith("../") ? "a path inside the worktree, relative to its root" : null;
-};
-var PREPARE_SHAPE = "{ command: [executable, ...arguments], timeoutSeconds?: seconds }";
-var prepare = (v) => {
-  if (!isRecord(v)) return PREPARE_SHAPE;
-  const unknown = Object.keys(v).find((key) => key !== "command" && key !== "timeoutSeconds");
-  if (unknown !== void 0) {
-    return { problem: `has an unknown key "${unknown}"; it takes ${PREPARE_SHAPE}` };
-  }
-  const { command: command2, timeoutSeconds } = v;
-  const list = Array.isArray(command2) && command2.every((s) => typeof s === "string");
-  if (!list || command2.length === 0 || command2[0] === "") {
-    return {
-      problem: `has a command that is not a list with an executable first: ${JSON.stringify(command2)}; it takes ${PREPARE_SHAPE}`
-    };
-  }
-  const positive = typeof timeoutSeconds === "number" && Number.isFinite(timeoutSeconds) && timeoutSeconds > 0;
-  if (timeoutSeconds !== void 0 && !positive) {
-    return {
-      problem: `has a timeoutSeconds that is not a positive number: ${JSON.stringify(timeoutSeconds)}`
-    };
-  }
-  return null;
-};
-var FIELDS = {
-  name: nonEmptyString,
-  cwd: insideRoot2,
-  node: nonEmptyString,
-  argv: strings,
-  env: variables,
-  include: globs,
-  exclude: globs,
-  slow: boolean,
-  prepare,
-  container: nonEmptyString
-};
-var REQUIRED = /* @__PURE__ */ new Set(["name", "include"]);
-function nodeTestProjects(value, path) {
-  return projectEntries(value, path, FIELDS, REQUIRED, withDefaults2);
-}
-function withDefaults2(entry) {
-  return { ...entry, argv: entry.argv ?? [], env: entry.env ?? {} };
-}
-function projectEntries(value, path, fields, required, withDefaults5, check) {
-  if (!Array.isArray(value)) return "an array of projects";
-  const kept2 = [];
-  const problems = [];
-  value.forEach((entry, index) => {
-    const at = `${path}[${index}]`;
-    const problem = entryProblem(entry, at, kept2, fields, required, check);
-    if (problem === null) kept2.push(withDefaults5(entry));
-    else problems.push(problem);
-  });
-  return { kept: kept2, problems };
-}
-function entryProblem(entry, at, kept2, fields, required, check) {
-  if (!isRecord(entry))
-    return `"${at}" must be an object, got ${JSON.stringify(entry)}; it is skipped`;
-  const named3 = nonEmptyString(entry.name) === null ? entry.name : null;
-  const skipped = named3 === null ? "it is skipped" : `project ${JSON.stringify(named3)} is skipped`;
-  for (const key of Object.keys(entry)) {
-    if (!Object.hasOwn(fields, key)) return `unknown key "${at}.${key}"; ${skipped}`;
-  }
-  for (const [key, field] of Object.entries(fields)) {
-    const given2 = entry[key];
-    if (given2 === void 0 && !required.has(key)) continue;
-    const expected = field(given2);
-    if (expected === null) continue;
-    const why = typeof expected === "object" ? expected.problem : `must be ${expected}, got ${given2 === void 0 ? "undefined" : JSON.stringify(given2)}`;
-    return `"${at}.${key}" ${why}; ${skipped}`;
-  }
-  const across = check?.(entry) ?? null;
-  if (across !== null) return `"${at}.${across.key}" ${across.problem}; ${skipped}`;
-  if (kept2.some((project) => project.name === named3)) {
-    return `"${at}.name" repeats ${JSON.stringify(named3)} of an earlier project; it is skipped`;
-  }
-  return null;
-}
-
-// src/core/daemon/policy-checks.ts
-var show = (value) => value === void 0 ? "undefined" : JSON.stringify(value);
-var must = (expected, ok) => (value, path) => ok(value) ? null : `"${path}" must be ${expected}, got ${show(value)}`;
-var oneOf4 = (values) => must(`one of ${values.map((v) => `"${v}"`).join(", ")}`, (v) => values.includes(v));
-var isNumber = (v) => typeof v === "number" && Number.isFinite(v);
-var positiveInteger3 = must("a positive integer", (v) => Number.isInteger(v) && v > 0);
-var atLeastZero = must("a number >= 0", (v) => isNumber(v) && v >= 0);
-var aboveZero = must("a number > 0", (v) => isNumber(v) && v > 0);
-var NAME2 = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-var name = must(
-  "a name of letters, digits, - and _",
-  (v) => typeof v === "string" && NAME2.test(v)
-);
-var names3 = must(
-  "an array of group names",
-  (v) => Array.isArray(v) && v.every((s) => typeof s === "string")
-);
-var DESCRIPTION_MAX_CHARS = 200;
-var description = must(
-  `one line of 1 to ${DESCRIPTION_MAX_CHARS} characters`,
-  (v) => typeof v === "string" && v.trim().length > 0 && v.length <= DESCRIPTION_MAX_CHARS && !/[\r\n]/.test(v)
-);
-var tests = (value, path) => {
-  const wrong = must(
-    "a non-empty array of strings",
-    (v) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string")
-  )(value, path);
-  if (wrong !== null) return wrong;
-  const bad = compiles(value);
-  return bad === null ? null : `"${path}" ${bad.problem}`;
-};
-var lint = must(
-  `true, or a non-empty array of "eslint" and "oxlint"`,
-  (v) => v === true || Array.isArray(v) && v.length > 0 && v.every((s) => s === "eslint" || s === "oxlint")
-);
-var object = (rules) => (value, path) => {
-  if (!isRecord(value)) return `"${path}" must be an object, got ${show(value)}`;
-  for (const key of Object.keys(value)) {
-    if (!Object.hasOwn(rules, key)) return `unknown key "${path}.${key}"`;
-  }
-  for (const [key, rule] of Object.entries(rules)) {
-    if (value[key] === void 0) continue;
-    const problem = rule(value[key], `${path}.${key}`);
-    if (problem !== null) return problem;
-  }
-  return null;
-};
-var limits = object({
-  maxParallel: positiveInteger3,
-  maxWorkers: positiveInteger3,
-  priority: oneOf4(["normal", "low"]),
-  deferUnderLoad: object({ maxLoadPerCpu: aboveZero, maxDeferMs: atLeastZero })
-});
-var moment = oneOf4(CHECK_MOMENTS);
-var COMMON = {
-  name,
-  at: moment,
-  description,
-  after: names3,
-  quietMs: atLeastZero,
-  limits
-};
-var TEST_RULES = object({
-  ...COMMON,
-  runner: oneOf4(CHECK_RUNNERS),
-  project: must("a non-empty string", (v) => typeof v === "string" && v.length > 0),
-  tests
-});
-var LINT_RULES = object({ name, at: moment, description, lint });
-var TEST_ONLY = ["project", "tests"];
-var TEST_GROUP_ONLY = ["after", "quietMs", "limits"];
-function checkGroups(value) {
-  if (!Array.isArray(value)) return "an array of check groups";
-  const kept2 = [];
-  const problems = [];
-  value.forEach((entry, index) => {
-    const at = `checks[${index}]`;
-    const problem = entryProblem2(entry, at) ?? nameProblem(entry, at, kept2);
-    if (problem === null) kept2.push(entry);
-    else problems.push(problem);
-  });
-  return { kept: kept2, problems };
-}
-function nameProblem(entry, at, kept2) {
-  if (DEFAULT_GROUP_NAMES.includes(entry.name)) {
-    return `"${at}.name" is "${entry.name}", the name of a default group; it is left out`;
-  }
-  if (kept2.some((group) => group.name === entry.name)) {
-    return `"${at}.name" repeats "${entry.name}" of an earlier group; it is left out`;
-  }
-  return null;
-}
-function entryProblem2(entry, at) {
-  if (!isRecord(entry)) return `"${at}" must be an object, got ${show(entry)}; it is left out`;
-  const problem = shapeProblem(entry, at);
-  return problem === null ? null : `${problem}; ${leftOut(entry)}`;
-}
-function shapeProblem(entry, at) {
-  const isTest = entry.runner !== void 0;
-  const isLint = entry.lint !== void 0;
-  if (isTest && isLint) return `"${at}" has both "runner" and "lint"; a group has one`;
-  if (!isTest && !isLint) return `"${at}" has neither "runner" nor "lint"; a group needs one`;
-  if (isLint) {
-    const testKey = TEST_ONLY.find((key) => entry[key] !== void 0);
-    if (testKey !== void 0) return `"${at}.${testKey}" needs "runner"; a lint group has none`;
-    const unbuilt = TEST_GROUP_ONLY.find((key) => entry[key] !== void 0);
-    if (unbuilt !== void 0) {
-      return `"${at}.${unbuilt}" applies to test groups only; a lint group has "name", "lint", "at" and "description"`;
-    }
-  }
-  for (const key of ["name", "at"]) {
-    if (entry[key] === void 0) return `"${at}.${key}" is missing; every group needs one`;
-  }
-  return (isTest ? TEST_RULES : LINT_RULES)(entry, at);
-}
-function leftOut(entry) {
-  return typeof entry.name === "string" && NAME2.test(entry.name) ? `group "${entry.name}" is left out` : "it is left out";
-}
-
-// src/core/daemon/policy-checks-settle.ts
-function settleChecks(policy) {
-  const why = /* @__PURE__ */ new Map();
-  for (const group of policy.checks) {
-    const problem = keyProblem(policy, group);
-    if (problem !== null) why.set(group, problem);
-  }
-  const defaults = new Map(defaultGroups(policy).map((group) => [group.name, group.at]));
-  for (let changed2 = true; changed2; ) {
-    const alive = policy.checks.filter((group) => !why.has(group));
-    const byName = new Map(alive.map((group) => [group.name, group]));
-    const found2 = /* @__PURE__ */ new Map();
-    for (const group of alive) {
-      const problem = afterProblem(group, byName, defaults, policy.checks) ?? cycleOf(group, byName);
-      if (problem !== null) found2.set(group, problem);
-    }
-    for (const [group, problem] of found2) why.set(group, problem);
-    changed2 = found2.size > 0;
-  }
-  return {
-    checks: policy.checks.filter((group) => !why.has(group)),
-    problems: policy.checks.flatMap((group) => {
-      const problem = why.get(group);
-      return problem === void 0 ? [] : [`"checks" group "${group.name}": ${problem}; it is left out`];
-    })
-  };
-}
-function keyProblem(policy, group) {
-  if ("lint" in group) {
-    if (group.lint === true) return null;
-    const missing = group.lint.find((tool) => !policy.lint.tools.includes(tool));
-    return missing === void 0 ? null : `"lint" names "${missing}", which "lint.tools" does not run`;
-  }
-  if (group.project === void 0 || group.runner === "vitest") return null;
-  const kind = KINDS.find((k) => k !== "vitest" && RUNNER_KINDS[k].key === group.runner);
-  if (kind === void 0 || kind === "vitest") return null;
-  const projects = projectsOf(policy, kind);
-  return projects.some((project) => project.name === group.project) ? null : `"project" names no ${group.runner} project "${group.project}"`;
-}
-function afterProblem(group, byName, defaults, all2) {
-  for (const name2 of group.after ?? []) {
-    const named3 = byName.get(name2);
-    if (named3 !== void 0 && "lint" in named3) {
-      return `"after" names "${name2}", a lint group; a group follows test groups only`;
-    }
-    const at = named3?.at ?? defaults.get(name2);
-    if (at === void 0) {
-      return all2.some((other) => other.name === name2) ? `"after" names "${name2}", a group that is left out` : `"after" names no group "${name2}"`;
-    }
-    if (CHECK_MOMENTS.indexOf(at) > CHECK_MOMENTS.indexOf(group.at)) {
-      return `"after" names "${name2}", a group at "${at}", later than its own "${group.at}"`;
-    }
-  }
-  return null;
-}
-function cycleOf(group, byName) {
-  const seen = /* @__PURE__ */ new Set();
-  const paths = [[group.name]];
-  for (let path = paths.pop(); path !== void 0; path = paths.pop()) {
-    for (const next of byName.get(path.at(-1))?.after ?? []) {
-      if (next === group.name) return `"after" makes a cycle (${[...path, next].join(" after ")})`;
-      if (seen.has(next) || !byName.has(next)) continue;
-      seen.add(next);
-      paths.push([...path, next]);
-    }
-  }
-  return null;
-}
-
-// src/core/daemon/policy-code.ts
-var boolean2 = (v) => typeof v === "boolean" ? null : "true or false";
-var globs2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? compiles(v) : "an array of strings";
-var aboveZero2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? null : "a number > 0";
-var CODE_SHAPE = {
-  complexity: {
-    enabled: boolean2,
-    threshold: positiveInteger,
-    include: globs2,
-    exclude: globs2,
-    maxFileBytes: positiveInteger,
-    blocking: boolean2
-  },
-  coverage: { enabled: boolean2, untested: boolean2, exclude: globs2, children: boolean2 },
-  crap: { enabled: boolean2, threshold: aboveZero2 }
-};
-
-// src/core/types/policy-containers.ts
-var CONTAINER_TARGET_DEFAULTS = {
-  keyMode: "build-content",
-  dockerfileInputs: [],
-  dependencyServices: [],
-  env: {}
-};
-
-// src/core/daemon/policy-remote.ts
-var boolean3 = (v) => typeof v === "boolean" ? null : "true or false";
-var kept = (key, bad) => (value) => {
-  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
-    return "an array of strings";
-  }
-  const good = [];
-  const problems = [];
-  value.forEach((entry, index) => {
-    const why = bad(entry);
-    if (why === null) good.push(entry);
-    else problems.push(`"${key}[${index}]" ${why}; it is left out`);
-  });
-  return { kept: good, problems };
-};
-function commandName(entry) {
-  return /^[^-\s/\\][^\s/\\]*$/.test(entry) && !new RegExp("\\p{Cc}", "u").test(entry);
-}
-var nameProblem2 = (entry) => commandName(entry) ? null : `must be a command name such as "git", got ${JSON.stringify(entry)}`;
-var commandList = kept("requires.commands", nameProblem2);
-function needProblem(entry) {
-  if (typeof entry === "string") return nameProblem2(entry);
-  const expected = `must be a command name or { "command": "<name>", "version": "<argument>" }, got ${JSON.stringify(entry)}`;
-  if (!isRecord(entry) || Object.keys(entry).some((key) => key !== "command" && key !== "version")) {
-    return expected;
-  }
-  const { command: command2, version } = entry;
-  if (typeof command2 !== "string" || !commandName(command2)) return expected;
-  const argument = typeof version === "string" && version !== "" && !new RegExp("\\p{Cc}", "u").test(version);
-  return version === void 0 || argument ? null : expected;
-}
-var commands = (value) => {
-  if (Array.isArray(value)) return commandList(value);
-  if (!isRecord(value))
-    return "an array of command names, or an object of test-file globs to lists of them";
-  const good = {};
-  const problems = [];
-  for (const [glob, entries] of Object.entries(value)) {
-    const at = `"requires.commands.${glob}"`;
-    const bad = glob === "*" ? null : compiles([glob])?.problem ?? null;
-    if (bad !== null) problems.push(`${at} ${bad}; it is left out`);
-    else if (!Array.isArray(entries)) {
-      problems.push(
-        `${at} must be an array of commands, got ${JSON.stringify(entries)}; it is left out`
-      );
-    } else {
-      good[glob] = entries.filter((entry, index) => {
-        const why = needProblem(entry);
-        if (why !== null)
-          problems.push(`"requires.commands.${glob}[${index}]" ${why}; it is left out`);
-        return why === null;
-      });
-    }
-  }
-  return { kept: good, problems };
-};
-var needsRepository = kept("remote.needsRepository", (glob) => compiles([glob])?.problem ?? null);
-var alwaysLocal = kept("remote.alwaysLocal", (glob) => compiles([glob])?.problem ?? null);
-var ignoredInputs = (value) => value === "here" || value === "refuse" ? null : 'one of "here", "refuse"';
-var setup = (value) => value === null || typeof value === "string" && insideRoot(value) ? null : 'null or a repository-relative path to a script, such as ".squeal/remote-setup.sh"';
-var REMOTE_SHAPE = {
-  requires: { commands },
-  remote: { allowed: boolean3, needsRepository, alwaysLocal, ignoredInputs, setup }
-};
-
-// src/core/daemon/policy-containers.ts
-function dockerToken(value) {
-  return typeof value === "string" && /^[^-\s]\S*$/.test(value) && !new RegExp("\\p{Cc}", "u").test(value);
-}
-var token = (what) => (v) => dockerToken(v) ? null : `${what} with no space, control character or leading "-"`;
-var KEY_MODES = ["build-content", "image-id"];
-var keyMode = (v) => KEY_MODES.includes(v) ? null : '"build-content" or "image-id"';
-var workdir = (v) => typeof v === "string" && v.startsWith("/") && !new RegExp("\\p{Cc}", "u").test(v) ? null : "an absolute POSIX path such as /app";
-var listOf = (what, each) => (v) => Array.isArray(v) && v.every(each) ? null : `an array of ${what}`;
-var repositoryPath = (v) => typeof v === "string" && v !== "" && !v.startsWith("\\") && insideRoot2(v) === null;
-var FIELDS2 = {
-  image: token("an image name"),
-  network: token("a network name"),
-  workdir,
-  keyMode,
-  dockerfileInputs: listOf("repository-relative paths", repositoryPath),
-  dependencyServices: listOf("service names", dockerToken),
-  env: variables
-};
-function targetProblem(entry) {
-  if (!isRecord(entry)) return `must be an object, got ${JSON.stringify(entry)}`;
-  const unknown = Object.keys(entry).find((key) => !Object.hasOwn(FIELDS2, key));
-  if (unknown !== void 0) return `has unknown key "${unknown}"`;
-  if (entry.image === void 0) return 'has no "image"';
-  for (const [key, field] of Object.entries(FIELDS2)) {
-    const given2 = entry[key];
-    if (given2 === void 0) continue;
-    const expected = field(given2);
-    if (expected !== null) {
-      const why = typeof expected === "object" ? expected.problem : `must be ${expected}`;
-      return `"${key}" ${why}, got ${JSON.stringify(given2)}`;
-    }
-  }
-  return null;
-}
-function containerTargets(value) {
-  if (!isRecord(value)) return "an object from target name to a container target";
-  const kept2 = {};
-  const problems = [];
-  for (const [name2, entry] of Object.entries(value)) {
-    const problem = commandName(name2) ? targetProblem(entry) : 'has a name with a space, "/", "\\", control character or leading "-"';
-    if (problem === null) {
-      kept2[name2] = {
-        ...CONTAINER_TARGET_DEFAULTS,
-        ...entry
-      };
-    } else problems.push(`"containers.${name2}" ${problem}; it is left out`);
-  }
-  return { kept: kept2, problems };
-}
-var RUNNER_LISTS = ["nodeTest", "pytest", "jest"];
-function settleContainers(policy) {
-  const problems = [];
-  let settled = policy;
-  for (const list of RUNNER_LISTS) {
-    const projects = policy[list];
-    const kept2 = projects.filter((project) => {
-      const { container } = project;
-      if (container === void 0 || Object.hasOwn(policy.containers, container)) return true;
-      problems.push(
-        `"${list}" project ${JSON.stringify(project.name)} names container ${JSON.stringify(container)}, which "containers" does not declare; it is skipped`
-      );
-      return false;
-    });
-    if (kept2.length !== projects.length) settled = { ...settled, [list]: kept2 };
-  }
-  return { policy: settled, problems };
-}
-
-// src/core/daemon/policy-gate.ts
-var groups = (v) => v === null || Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of check-group names, or null";
-var GATE_SHAPE = { gate: { groups } };
-
-// src/core/daemon/policy-jest.ts
-import { posix as posix2 } from "node:path";
-var CONFIG_EXTENSIONS = [
-  ".js",
-  ".ts",
-  ".mjs",
-  ".cjs",
-  ".mts",
-  ".cts",
-  ".json"
-];
-var configPath = (v) => nonEmptyString(v) ?? insideRoot2(v);
-var positiveInteger4 = (v) => Number.isInteger(v) && v > 0 ? null : "a positive integer";
-var FIELDS3 = {
-  name: nonEmptyString,
-  config: configPath,
-  project: nonEmptyString,
-  cwd: insideRoot2,
-  include: globs,
-  exclude: globs,
-  args: strings,
-  env: variables,
-  slow: boolean,
-  batchSize: positiveInteger4,
-  warmMemoryLimitMb: positiveInteger4,
-  container: nonEmptyString
-};
-var REQUIRED2 = /* @__PURE__ */ new Set(["name", "config"]);
-function jestProjects(value, path) {
-  return projectEntries(value, path, FIELDS3, REQUIRED2, withDefaults3, configFile);
-}
-function withDefaults3(entry) {
-  return {
-    ...entry,
-    include: entry.include ?? [],
-    exclude: entry.exclude ?? [],
-    args: entry.args ?? [],
-    env: entry.env ?? {}
-  };
-}
-var configFile = (entry) => {
-  const config = posix2.basename(entry.config.replaceAll("\\", "/"));
-  if (config === "package.json" || CONFIG_EXTENSIONS.includes(posix2.extname(config))) return null;
-  return {
-    key: "config",
-    problem: `must name a Jest config file (${CONFIG_EXTENSIONS.join(", ")}) or a package.json, got ${JSON.stringify(entry.config)}`
-  };
-};
-
-// src/core/daemon/policy-lint.ts
-var boolean4 = (v) => typeof v === "boolean" ? null : "true or false";
-var globs3 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? compiles(v) : "an array of strings";
-var TOOL_NAMES = ["eslint", "oxlint"];
-var tools = (v) => Array.isArray(v) && v.every((s) => TOOL_NAMES.includes(s)) ? null : `an array of ${TOOL_NAMES.join(" and ")}`;
-var LINT_SHAPE = {
-  lint: { enabled: boolean4, include: globs3, exclude: globs3, blocking: boolean4, tools }
-};
-
-// src/core/daemon/policy-node.ts
-var node = (v) => v === "project" || v === "session" ? null : '"project" or "session"';
-var NODE_SHAPE = { node };
-
-// src/core/daemon/policy-pytest.ts
-import { isAbsolute as isAbsolute11, posix as posix3 } from "node:path";
-var FIELDS4 = {
-  name: nonEmptyString,
-  cwd: insideRoot2,
-  python: nonEmptyString,
-  args: strings,
-  env: variables,
-  include: globs,
-  exclude: globs,
-  slow: boolean,
-  batchSize: positiveInteger5,
-  slots,
-  container: nonEmptyString
-};
-var REQUIRED3 = /* @__PURE__ */ new Set(["name", "include"]);
-function positiveInteger5(value) {
-  return Number.isInteger(value) && value > 0 ? null : "a positive integer";
-}
-var SLOT_FIELDS = {
-  toxParallelEnv: boolean,
-  max: positiveInteger5
-};
-function slots(value) {
-  const valid = isRecord(value) && Object.entries(value).every(([k, v]) => SLOT_FIELDS[k]?.(v) === null);
-  return valid ? null : "{ toxParallelEnv?: true or false, max?: a positive integer }";
-}
-function pytestProjects(value, path) {
-  return projectEntries(value, path, FIELDS4, REQUIRED3, withDefaults4, pythonInsideRoot);
-}
-function withDefaults4(entry) {
-  return { ...entry, args: entry.args ?? [], env: entry.env ?? {} };
-}
-var pythonInsideRoot = (entry) => {
-  const python = entry.python;
-  if (python === void 0 || isAbsolute11(python)) return null;
-  const path = posix3.join(entry.cwd ?? ".", python.replaceAll("\\", "/"));
-  if (insideRoot2(path) === null) return null;
-  return {
-    key: "python",
-    problem: `must stay inside the worktree when relative (absolute only for an environment outside it), got ${JSON.stringify(python)}`
-  };
-};
-
-// src/core/keys/observed.ts
-import { createHash as createHash7 } from "node:crypto";
-var ABSENT_LISTING = createHash7("sha1").update("\0absent").digest("hex");
-var EMPTY_LISTING = createHash7("sha1").update("\0empty").digest("hex");
-
-// src/core/keys/runtime-files.ts
-function normalizeRuntimePath(given2) {
-  const path = given2.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
-  const parts = path.split("/");
-  if (!path || path === "." || path.startsWith("/") || /^[a-z]:/i.test(path) || path.includes("\0") || /[*?{}[\]!]/.test(path) || parts.some((part) => ["..", ".git", "node_modules"].includes(part)) || path.endsWith("/"))
-    throw new Error(`invalid exact runtime file: ${given2}`);
-  return parts.filter((part) => part !== "" && part !== ".").join("/");
-}
-
-// src/core/daemon/policy-runtime.ts
-var runtimeFiles = (value) => {
-  if (!Array.isArray(value)) return "an array of runtime-file rules";
-  const kept2 = [];
-  const problems = [];
-  for (const [i, rule] of value.entries()) {
-    try {
-      if (!isRecord(rule)) throw new Error("must be an object");
-      const unknown = Object.keys(rule).filter(
-        (key) => !["project", "tests", "paths", "createdByRun"].includes(key)
-      );
-      if (unknown.length) throw new Error(`unknown fields: ${unknown.join(", ")}`);
-      if (typeof rule.project !== "string") throw new Error("project must be a string");
-      if (rule.createdByRun !== void 0 && typeof rule.createdByRun !== "boolean")
-        throw new Error("createdByRun must be a boolean");
-      for (const key of ["tests", "paths"]) {
-        if (!Array.isArray(rule[key]) || rule[key].length === 0 || !rule[key].every((v) => typeof v === "string" && v.length > 0))
-          throw new Error(`${key} must be a nonempty array of nonempty strings`);
-      }
-      const tests2 = rule.tests.map(
-        (glob) => glob.replaceAll("\\", "/").replace(/^(\.\/)+/, "")
-      );
-      if (tests2.some((glob) => glob.startsWith("!") || glob.includes("\0")))
-        throw new Error("invalid test glob");
-      const problem = compiles(tests2);
-      if (problem !== null)
-        throw new Error(typeof problem === "string" ? problem : problem.problem);
-      kept2.push({
-        project: rule.project,
-        tests: tests2,
-        paths: [...new Set(rule.paths.map(normalizeRuntimePath))].sort(),
-        // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
-        ...rule.createdByRun === true ? { createdByRun: true } : {}
-      });
-    } catch (error) {
-      problems.push(`runtimeFiles[${i}]: ${error.message}`);
-    }
-  }
-  return { kept: kept2, problems };
-};
-
-// src/core/daemon/policy-shared.ts
-var RESERVED = ["refs/heads", "refs/tags", "refs/remotes"];
-var COMPONENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
-function isSharedRef(prefix) {
-  const parts = prefix.split("/");
-  if (parts[0] !== "refs" || parts.length < 2) return false;
-  if (RESERVED.some((r) => prefix === r || prefix.startsWith(`${r}/`))) return false;
-  return parts.slice(1).every((p) => COMPONENT.test(p) && !p.includes("..") && !p.endsWith(".lock"));
-}
-var ref = (v) => v === null || typeof v === "string" && isSharedRef(v) ? null : 'a ref prefix outside refs/heads, refs/tags and refs/remotes, such as "refs/squeal", or null';
-var MAX_LOOK_AGAIN_SECONDS = 2147483;
-var seconds = (min) => (v) => Number.isInteger(v) && v >= min && v <= MAX_LOOK_AGAIN_SECONDS ? null : `a whole number from ${min} to ${MAX_LOOK_AGAIN_SECONDS}`;
-var SHARED_SHAPE = {
-  shared: { ref, lookAgain: { everySeconds: seconds(1), forSeconds: seconds(0) } }
-};
-
-// src/core/daemon/policy-slow.ts
-function slowInclude(value) {
-  if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string")) {
-    return "an array of strings";
-  }
-  const kept2 = [];
-  const problems = [];
-  value.forEach((glob, index) => {
-    const bad = compiles([glob]);
-    if (bad === null) kept2.push(glob);
-    else problems.push(`"slow.include[${index}]" ${bad.problem}; it is left out`);
-  });
-  return { kept: kept2, problems };
-}
-
-// src/core/daemon/policy.ts
-var POLICY_FILE = "squeal.config.json";
-var boolean5 = (v) => typeof v === "boolean" ? null : "true or false";
-var strings2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
-var inputs = (v) => {
-  const isList = strings2(v) === null;
-  if (!isList && !(isRecord(v) && Object.values(v).every((globs5) => strings2(globs5) === null))) {
-    return "an array of strings, or an object from test-file glob to an array of strings";
-  }
-  const globs4 = isList ? v : Object.entries(v).flatMap(([test, input]) => [test, ...input]);
-  return compiles(globs4);
-};
-var atLeastZero2 = (v) => isNumber2(v) && v >= 0 ? null : "a number >= 0";
-var aboveZero3 = (v) => isNumber2(v) && v > 0 ? null : "a number > 0";
-var runnerNice = (v) => Number.isInteger(v) && v >= 0 && v <= 19 ? null : "an integer from 0 to 19";
-var orNull = (leaf) => (v) => {
-  const expected = v === null ? null : leaf(v);
-  return expected === null || typeof expected === "object" ? expected : `${expected}, or null`;
-};
-var oneOf5 = (...values) => (v) => values.includes(v) ? null : `one of ${values.map((s) => `"${s}"`).join(", ")}`;
-var SHAPE = {
-  interrupt: { onRegression: boolean5 },
-  stop: {
-    blockOnKnownFailures: boolean5,
-    requireFullSuite: boolean5,
-    waitMs: atLeastZero2,
-    requireSlowSuite: boolean5,
-    slowWaitMs: atLeastZero2,
-    // Spec 019 D4 step 3.
-    maxHolds: positiveInteger
-  },
-  // Spec 019 D1.
-  checks: checkGroups,
-  testCommand: { denyWhenCurrent: boolean5 },
-  baseline: { onStart: oneOf5("lookup-then-run-missing", "lookup-only") },
-  inputs,
-  runtimeFiles,
-  observe: { runtimeInputs: boolean5 },
-  env: { allowlist: strings2 },
-  runner: {
-    tierSize: positiveInteger,
-    backlogTierSize: positiveInteger,
-    timeoutMs: orNull(positiveInteger),
-    // Spec 021 D20.4 (row 021-26).
-    hostIdleMinutes: orNull(hostIdleMinutes),
-    // Spec 001 D11 (row 025-46).
-    nice: runnerNice
-  },
-  nodeTest: (v) => nodeTestProjects(v, "nodeTest"),
-  pytest: (v) => pytestProjects(v, "pytest"),
-  // Spec 028 D1 (row 028-05).
-  jest: (v) => jestProjects(v, "jest"),
-  // Spec 027 D4 (row 027-04).
-  containers: containerTargets,
-  vitest: { excludeProjects: strings2, exclude: (v) => strings2(v) ?? compiles(v) },
-  slow: {
-    include: slowInclude,
-    maxWorkers: positiveInteger,
-    maxLoadPerCpu: aboveZero3,
-    maxDeferMs: atLeastZero2,
-    maxParallel: positiveInteger,
-    rank: oneOf5("tokens", "duration"),
-    // Spec 004 D2, D7 as amended 2026-10-18 (row 004-80).
-    trigger: oneOf5("continuous", "idle"),
-    quietMs: atLeastZero2
-  },
-  delivery: { uncoveredEdits: boolean5 },
-  daemon: {
-    idleExitMinutes: aboveZero3,
-    unusedExitMinutes: aboveZero3,
-    // Spec 023 D7.4 (row 023-40).
-    maxCommitDaemons: orNull(positiveInteger)
-  },
-  store: { retentionDays: atLeastZero2, maxSizeMb: orNull(aboveZero3) },
-  ...CODE_SHAPE,
-  ...LINT_SHAPE,
-  ...SHARED_SHAPE,
-  ...REMOTE_SHAPE,
-  ...GATE_SHAPE,
-  ...NODE_SHAPE,
-  // Spec 025 Wave 9 (row 025-38).
-  watcher: { legacy: boolean5 }
-};
-function loadPolicy(root) {
-  const loaded = loadConfigFile(join29(root, POLICY_FILE), SHAPE, UNSET_EXITS);
-  const last = lastPolicies.get(root);
-  if (last?.loaded === loaded) return last.policy;
-  const policy = settle(loaded);
-  lastPolicies.set(root, { loaded, policy });
-  return policy;
-}
-var lastPolicies = /* @__PURE__ */ new Map();
-function settle(loaded) {
-  const named3 = settleJestNames(loaded.value);
-  const contained = settleContainers(named3.policy);
-  const settled = settleChecks(contained.policy);
-  return {
-    policy: withExits(
-      settled.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled.checks }
-    ),
-    problems: [...loaded.problems, ...named3.problems, ...contained.problems, ...settled.problems],
-    ...loaded.unparsed === true ? { unparsed: true } : {},
-    ...loaded.unknownKeys === void 0 ? {} : { unknownKeys: loaded.unknownKeys }
-  };
-}
-function settleJestNames(policy) {
-  if (policy.jest.length === 0) return { policy, problems: [] };
-  const taken = new Set([...policy.nodeTest, ...policy.pytest].map((project) => project.name));
-  const problems = [];
-  const jest = policy.jest.filter((project) => {
-    if (!taken.has(project.name)) return true;
-    problems.push(
-      `"jest" project ${JSON.stringify(project.name)} has the name of another project, and names are unique across runners; it is skipped`
-    );
-    return false;
-  });
-  return { policy: jest.length === policy.jest.length ? policy : { ...policy, jest }, problems };
-}
-var UNSET_EXITS = {
-  ...DEFAULT_POLICY,
-  daemon: { ...DEFAULT_POLICY.daemon, idleExitMinutes: Number.NaN, unusedExitMinutes: Number.NaN }
-};
-function withExits(policy) {
-  const { idleExitMinutes: idle, unusedExitMinutes: unused } = policy.daemon;
-  const defaults = DEFAULT_POLICY.daemon;
-  const set = { idleExitMinutes: !Number.isNaN(idle), unusedExitMinutes: !Number.isNaN(unused) };
-  const daemon = {
-    ...policy.daemon,
-    idleExitMinutes: set.idleExitMinutes ? idle : defaults.idleExitMinutes,
-    unusedExitMinutes: set.unusedExitMinutes ? unused : defaults.unusedExitMinutes,
-    ...set.idleExitMinutes || set.unusedExitMinutes ? { set } : {}
-  };
-  return { ...policy, daemon };
-}
-var EDIT_FREE_UNUSED_EXIT_MINUTES = 2;
-function daemonExits(policy) {
-  const { idleExitMinutes: idle, unusedExitMinutes: unused, set } = policy.daemon;
-  const defaults = DEFAULT_POLICY.daemon;
-  const derive = (key, value) => set?.[key] !== true && value === defaults[key] && keyingDeferred(policy);
-  const unusedExitMinutes = derive("unusedExitMinutes", unused) ? EDIT_FREE_UNUSED_EXIT_MINUTES : unused;
-  const idleExitMinutes = derive("idleExitMinutes", idle) ? Math.min(idle, unusedExitMinutes) : idle;
-  return { idleExitMinutes, unusedExitMinutes };
-}
-function readPolicy(root) {
-  return loadPolicy(root).policy;
-}
-function isNumber2(value) {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-// src/core/slow/state.ts
-var WAITS = /* @__PURE__ */ new Set(["fast", "idle", "slot", "pool", "load"]);
-var SLOT_WAITS = /* @__PURE__ */ new Set(["held", "turn", "in use", "free"]);
-function slotAtOf(value) {
-  if (typeof value !== "object" || value === null) return void 0;
-  const { dir, permits } = value;
-  if (typeof dir !== "string" || typeof permits !== "number" || !(permits >= 1)) return void 0;
-  return { dir, permits };
-}
-function toSlowActivity(value) {
-  if (value === null) return null;
-  if (typeof value !== "object") return void 0;
-  const v = value;
-  if (v.kind === "waiting" && WAITS.has(v.for)) {
-    const wait = v.for;
-    const slot2 = wait === "slot" && SLOT_WAITS.has(v.slot) ? v.slot : void 0;
-    const at = slot2 === void 0 ? void 0 : slotAtOf(v.slotAt);
-    return {
-      kind: "waiting",
-      for: wait,
-      ...slot2 === void 0 ? {} : { slot: slot2 },
-      ...at === void 0 ? {} : { slotAt: at }
-    };
-  }
-  if (v.kind === "running" && typeof v.path === "string" && typeof v.since === "number") {
-    const last = typeof v.lastDurationMs === "number" ? v.lastDurationMs : null;
-    const paths = Array.isArray(v.paths) ? v.paths : [];
-    const several = paths.length > 1 && paths.every((p) => typeof p === "string");
-    return {
-      kind: "running",
-      path: v.path,
-      ...several ? { paths } : {},
-      since: v.since,
-      lastDurationMs: last
-    };
-  }
-  return void 0;
-}
-
-// src/core/ps/work.ts
-var BUSY_TIMEOUT_MS = 100;
-var READS_SCHEMA = 1;
-var readWork = (source, table, daemons) => {
-  const work = /* @__PURE__ */ new Map();
-  const unknown = [];
-  const namespace = source.pidNamespace();
-  const ownStart = ownStartOn(source);
-  for (const [path, group] of byStore(daemons)) {
-    const store = openReadOnly(path);
-    if (typeof store === "string") {
-      for (const d of group) unknown.push({ what: `daemon ${d.row.pid} work`, why: store });
-      continue;
-    }
-    const { db, file } = store;
-    const read = /* @__PURE__ */ new Map();
-    const named3 = [];
-    let runs;
-    const runsOf = (id) => {
-      runs ??= openRuns(db);
-      return runs.get(id) ?? [];
-    };
-    try {
-      db.exec("BEGIN");
-      for (const d of group) {
-        try {
-          read.set(d.row.pid, readOne(db, d, runsOf, table, namespace, ownStart, named3));
-        } catch (error) {
-          const why = `its store ${path} cannot be read: ${message(error)}`;
-          named3.push({ what: `daemon ${d.row.pid} work`, why });
-        }
-      }
-      db.exec("COMMIT");
-    } finally {
-      db.close();
-    }
-    if (file !== null && changed(path, file)) {
-      const why = `its store ${path} changed while it was read without its WAL`;
-      for (const d of group) unknown.push({ what: `daemon ${d.row.pid} work`, why });
-      continue;
-    }
-    for (const [pid, w] of read) work.set(pid, w);
-    unknown.push(...named3);
-  }
-  return { work, unknown };
-};
-function byStore(daemons) {
-  const stores = /* @__PURE__ */ new Map();
-  for (const d of daemons) {
-    if (d.storePath === null || d.worktreeId === null || d.holdsLock === false) continue;
-    stores.set(d.storePath, [...stores.get(d.storePath) ?? [], d]);
-  }
-  return stores;
-}
-function openReadOnly(path) {
-  let db;
-  try {
-    const file = statSync3(path, { bigint: true });
-    const wal = statSync3(`${path}-wal`, { throwIfNoEntry: false });
-    const held = wal !== void 0 && existsSync7(`${path}-shm`);
-    if (!held && (wal?.size ?? 0) > 0)
-      return `its store ${path} has a WAL whose commits cannot be read without creating its -shm`;
-    db = new DatabaseSync5(held ? path : immutableUrl(path), { readOnly: true });
-    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
-    if (version >= READS_SCHEMA) return { db, file: held ? null : file };
-    db.close();
-    return `its store ${path} is at schema ${version}, which has no tables yet`;
-  } catch (error) {
-    db?.close();
-    return `its store ${path} cannot be read: ${message(error)}`;
-  }
-}
-function changed(path, before) {
-  try {
-    const after = statSync3(path, { bigint: true });
-    return after.ino !== before.ino || after.size !== before.size || after.mtimeNs !== before.mtimeNs || after.ctimeNs !== before.ctimeNs;
-  } catch {
-    return true;
-  }
-}
-function openRuns(db) {
-  const byWorktree = /* @__PURE__ */ new Map();
-  for (const r of all(db, OPEN_RUNS)) {
-    const rows = byWorktree.get(str2(r, "worktree_id"));
-    if (rows === void 0) byWorktree.set(str2(r, "worktree_id"), [r]);
-    else rows.push(r);
-  }
-  return byWorktree;
-}
-function readOne(db, d, runsOf, table, namespace, ownStart, unknown) {
-  const id = d.worktreeId;
-  const name2 = (what, why) => unknown.push({ what: `daemon ${d.row.pid} ${what}`, why });
-  const meta = (row3, what, decode, absent) => {
-    const key = worktreeMetaKey(row3, id);
-    const text2 = get(db, "SELECT value FROM meta WHERE key = ?", key)?.value;
-    if (typeof text2 !== "string") return absent;
-    const value = decode(parsed2(text2));
-    if (value !== void 0) return value;
-    name2(what, `its ${key} ${UNKNOWN2}`);
-    return null;
-  };
-  const row2 = get(db, "SELECT * FROM worktrees WHERE id = ?", id);
-  const startedAt = row2 === null ? null : numOrNull2(row2, "daemon_started_at");
-  const version = row2 === null ? null : strOrNull2(row2, "daemon_version");
-  const theirs = startedAt !== null && ownStart(d, startedAt) === false;
-  if (theirs)
-    name2(
-      "work",
-      `its row is a predecessor's: its record, token and last use are ${UNKNOWN2} until it registers`
-    );
-  const token2 = startedAt === null || theirs ? null : meta("daemonToken", "token", (v) => toDaemonToken(v, startedAt, version), null);
-  const record = row2 === null || theirs ? null : recordOf(row2, token2);
-  const counts = new Map(
-    all(db, PENDING, id).map((r) => [str2(r, "pending"), num2(r, "n")])
-  );
-  const slow = meta("slowTier", "slowWaiting", (v) => slowOf(toSlowActivity(v)), NO_SLOW);
-  let lanes;
-  const laneOf = (checkpointId) => {
-    if (lanes === void 0)
-      lanes = meta("checkpointLanes", "checkpoint lanes", toCheckpointLanes, {});
-    return lanes?.[checkpointId] ?? null;
-  };
-  const since = theirs ? Number.POSITIVE_INFINITY : startedAt ?? Number.POSITIVE_INFINITY;
-  const tiers = runsOf(id).filter((r) => num2(r, "started_at") >= since).map((r) => {
-    const checkpointId = strOrNull2(r, "checkpoint_id");
-    const paths = testFiles(r).map((f) => isRecord(f) ? f.path : void 0);
-    const slowRun = paths.some((p) => typeof p === "string" && slow?.running.includes(p));
-    const lane = slow === null ? null : slowRun ? "slow" : "fast";
-    return {
-      runId: str2(r, "id"),
-      lane: (checkpointId === null ? null : laneOf(checkpointId)) ?? lane,
-      files: paths.length,
-      startedAt: num2(r, "started_at"),
-      checkpointId
-    };
-  });
-  const checkpoints = all(db, OPEN_CHECKPOINTS, id, since).map(
-    (r) => ({
-      id: str2(r, "id"),
-      startedAt: num2(r, "started_at"),
-      lane: laneOf(str2(r, "id")),
-      files: testFiles(r).length
-    })
-  );
-  const harnesses = meta("harnessProcess", "consumer harnesses", slotsOf, {});
-  const versions = meta("consumerVersion", "consumer versions", slotsOf, {});
-  const slot2 = (slots2, of, what, decode) => {
-    const value = slots2?.[of];
-    const decoded = value === void 0 ? null : decode(value);
-    if (decoded === void 0) name2(what, `its slot ${UNKNOWN2}`);
-    return decoded ?? null;
-  };
-  const consumers = all(db, CONSUMERS, id).map((r) => {
-    const sessionId = str2(r, "session_id");
-    const agentId = str2(r, "agent_id");
-    const of = `${sessionId}
-${agentId}`;
-    const harness = slot2(harnesses, of, `consumer ${sessionId} harness`, toHarness);
-    return {
-      sessionId,
-      agentId,
-      harness,
-      // `harnessGone`'s rule, over the process table.
-      alive: harness === null ? null : harnessAlive(harness, namespace, statIn(table)),
-      version: slot2(versions, of, `consumer ${sessionId} version`, text)
-    };
-  });
-  const usedText = get(db, "SELECT value FROM meta WHERE key = ?", daemonUsedMetaKey(id))?.value;
-  const lastUse = startedAt === null || theirs ? null : readDaemonUsed(typeof usedText === "string" ? usedText : null, startedAt);
-  if (lastUse === null && record !== null)
-    name2(
-      "lastUsedAt",
-      typeof usedText === "string" ? `its ${daemonUsedMetaKey(id)} is a predecessor's or ${UNKNOWN2} (D9)` : "its daemon records no last use: a release before D9 (D9)"
-    );
-  const root = d.root ?? (row2 === null ? null : strOrNull2(row2, "root"));
-  if (root === null) name2("settings", "its root is unknown: the defaults stand in");
-  return {
-    record,
-    recordedStartedAt: startedAt,
-    token: token2,
-    pending: counts.get("queued") ?? 0,
-    running: counts.get("running") ?? 0,
-    tiers,
-    checkpoints,
-    consumers,
-    departedAt: meta("departed", "departedAt", finiteNumber, null),
-    slowWaiting: slow === null ? null : slow.waits,
-    lastUse,
-    settings: settingsOf(root)
-  };
-}
-var PENDING = `SELECT pending, count(*) AS n FROM test_file_keys
-  WHERE worktree_id = ? AND pending IS NOT NULL GROUP BY pending`;
-var OPEN_RUNS = `SELECT worktree_id, id, test_files, checkpoint_id, started_at FROM runs
-  WHERE end_state IS NULL ORDER BY started_at, rowid`;
-var OPEN_CHECKPOINTS = `SELECT id, test_files, started_at FROM checkpoints
-  WHERE worktree_id = ? AND completed_at IS NULL AND started_at >= ? ORDER BY started_at, rowid`;
-var CONSUMERS = `SELECT session_id, agent_id FROM consumers
-  WHERE worktree_id = ? ORDER BY session_id, agent_id`;
-var UNKNOWN2 = "has a format this release does not know";
-function recordOf(row2, token2) {
-  const socketPath = strOrNull2(row2, "daemon_socket");
-  if (socketPath === null) return null;
-  return {
-    socketPath,
-    startedAt: num2(row2, "daemon_started_at"),
-    heartbeatAt: num2(row2, "daemon_heartbeat_at"),
-    heartbeatIntervalMs: num2(row2, "daemon_heartbeat_interval_ms"),
-    squealVersion: str2(row2, "daemon_version"),
-    ...token2 === null ? {} : { token: token2 }
-  };
-}
-var NO_SLOW = { waits: false, running: [] };
-function slowOf(activity) {
-  if (activity === void 0) return void 0;
-  if (activity === null) return NO_SLOW;
-  return {
-    waits: true,
-    running: activity.kind === "running" ? activity.paths ?? [activity.path] : []
-  };
-}
-var slotsOf = (v) => isRecord(v) ? v : void 0;
-var text = (v) => typeof v === "string" ? v : void 0;
-var finiteNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
-var statIn = (table) => (pid) => {
-  const row2 = table.get(pid);
-  return row2 === void 0 ? null : { startTime: row2.startTicks, state: row2.state };
-};
-function settingsOf(root) {
-  const policy = root === null ? DEFAULT_POLICY : readPolicy(root);
-  const { runner } = policy;
-  return {
-    // Spec 026 D2.2: the bounds the daemon keeps, as its timers resolve them.
-    ...daemonExits(policy),
-    // `null` is no limit, which no process outlives.
-    timeoutMs: runner.timeoutMs ?? Number.POSITIVE_INFINITY
-  };
-}
-function get(db, sql, ...params) {
-  return db.prepare(sql).get(...params) ?? null;
-}
-function all(db, sql, ...params) {
-  return db.prepare(sql).all(...params);
-}
-function testFiles(row2) {
-  const files = JSON.parse(str2(row2, "test_files"));
-  if (!Array.isArray(files)) throw new TypeError("test_files is not a list");
-  return files;
-}
-function parsed2(text2) {
-  try {
-    return JSON.parse(text2);
-  } catch {
-    return void 0;
-  }
-}
-function num2(row2, column) {
-  if (typeof row2[column] === "number") return row2[column];
-  throw new TypeError(`${column} is not a number`);
-}
-function str2(row2, column) {
-  if (typeof row2[column] === "string") return row2[column];
-  throw new TypeError(`${column} is not text`);
-}
-var orNull2 = (read) => (row2, column) => row2[column] === null ? null : read(row2, column);
-var numOrNull2 = orNull2(num2);
-var strOrNull2 = orNull2(str2);
-function message(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
 // src/core/ps/snapshot.ts
 var SAMPLE_MS = 2e3;
 async function takeSnapshot(options) {
@@ -9092,16 +9406,18 @@ async function readWindow(o) {
   const found2 = discover(source, first.table, places, locks);
   const work = readWork(source, first.table, found2.daemons);
   const attribution = attribute(source, first.table, ownersOf(found2.daemons, work.work));
+  const held = readHeldCommands(source, places, first.table, found2.daemons, now);
   const bootTime = source.bootTime();
   await o.wait(Math.max(0, o.sampleMs - (performance.now() - first.atMs)));
-  const pids3 = followed(found2, work.work, attribution);
-  const tree = below(first.table, measured(found2, attribution));
+  const own = measured(found2, attribution, held.held);
+  const pids3 = followed(own, work.work, attribution);
+  const tree = below(first.table, own);
   const read = takeSample(
     source,
     [.../* @__PURE__ */ new Set([...pids3, ...tree])],
     tree.length > 0 ? first.table : void 0
   );
-  const costs = measure(source, first, read, measured(found2, attribution));
+  const costs = measure(source, first, read, own);
   const locksAgain = source.locks();
   const discovery = lockedAgain(source, found2, [locks, locksAgain]);
   const readable = [locks, locksAgain].filter((l) => l !== null).length;
@@ -9124,14 +9440,21 @@ async function readWindow(o) {
       work: again.work,
       attribution: attribute(source, second.table, ownersOf(live, again.work))
     },
-    pool
+    pool,
+    heldCommands: withPermits(held.held, source, places, [locks, locksAgain])
   };
   return {
     model,
     host: hostTotals(first.host, second.host),
     costs,
     bootTime,
-    unknown: [...discovery.unknown, ...work.unknown, ...again.unknown, ...blind(first.table, tree)]
+    unknown: [
+      ...discovery.unknown,
+      ...work.unknown,
+      ...held.unknown,
+      ...again.unknown,
+      ...blind(first.table, tree)
+    ]
   };
 }
 function blind(table, pids3) {
@@ -9145,16 +9468,19 @@ function ownersOf(daemons, work) {
     return { pid: d.row.pid, token: own?.token ?? null, tiers: own?.tiers ?? [] };
   });
 }
-function measured(discovery, attribution) {
+function measured(discovery, attribution, held) {
   return [
-    ...discovery.daemons.map((d) => d.row.pid),
-    ...attribution.processes.flatMap((p) => [p.pid, ...p.descendants]),
-    // Spec 021 D17: a daemon's runner hosts, local, or the ssh that reaches a remote one.
-    ...(attribution.hosts ?? []).map((h) => h.pid)
+    .../* @__PURE__ */ new Set([
+      ...discovery.daemons.map((d) => d.row.pid),
+      ...attribution.processes.flatMap((p) => [p.pid, ...p.descendants]),
+      // Spec 021 D17: a daemon's runner hosts, local, or the ssh that reaches a remote one.
+      ...(attribution.hosts ?? []).map((h) => h.pid),
+      ...held.filter((h) => h.placement !== "remote").flatMap((h) => h.pids)
+    ])
   ];
 }
-function followed(discovery, work, attribution) {
-  const pids3 = new Set(measured(discovery, attribution));
+function followed(own, work, attribution) {
+  const pids3 = new Set(own);
   for (const u of attribution.unowned) pids3.add(u.pid);
   for (const w of work.values())
     for (const c of w.consumers) if (c.harness !== null) pids3.add(c.harness.pid);

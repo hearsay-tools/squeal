@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.777";
+  if (true) return "0.1.778";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -189,10 +189,10 @@ function pathsReason(lead, paths, verb, task) {
   return `${lead}${plural(paths.length, "file")} ${verb(false)} (${task}): ${listPaths(paths)}; every path: ${all2}`;
 }
 function excludedProjectsText(entries3) {
-  const quoted3 = (list3, join257) => {
+  const quoted3 = (list3, join258) => {
     const all2 = list3.map((entry4) => JSON.stringify(entry4));
     const last = all2.pop();
-    return all2.length === 0 ? last : `${all2.join(", ")} ${join257} ${last}`;
+    return all2.length === 0 ? last : `${all2.join(", ")} ${join258} ${last}`;
   };
   const names9 = entries3.filter((entry4) => !entry4.includes("*"));
   const patterns = entries3.filter((entry4) => entry4.includes("*"));
@@ -41026,8 +41026,8 @@ function startOfStack(value, pools2) {
 }
 function stackFor(settings, repositoryRoot, commonDir) {
   const root = normalize5(repositoryRoot);
-  const byRoot = stackAt(settings, root);
-  if (byRoot !== null) return { key: root, stack: byRoot };
+  const byRoot2 = stackAt(settings, root);
+  if (byRoot2 !== null) return { key: root, stack: byRoot2 };
   for (const url of remoteUrls(commonDir)) {
     const stack = stackAt(settings, url);
     if (stack !== null) return { key: url, stack };
@@ -41409,8 +41409,8 @@ function consentSettingsNote(settings) {
 }
 function containerConsentFor(settings, repositoryRoot, commonDir) {
   const root = normalize6(repositoryRoot);
-  const byRoot = settings.allow[root];
-  if (byRoot !== void 0) return { key: root, consent: byRoot };
+  const byRoot2 = settings.allow[root];
+  if (byRoot2 !== void 0) return { key: root, consent: byRoot2 };
   for (const url of remoteUrls(commonDir)) {
     const consent = settings.allow[url];
     if (consent !== void 0) return { key: url, consent };
@@ -55960,7 +55960,7 @@ var require_path = __commonJS({
       }
       return posixNormalize(maybePath);
     };
-    var join257 = (rootPath, request) => {
+    var join258 = (rootPath, request) => {
       if (!request) return normalize12(rootPath);
       const requestType = getType(request);
       switch (requestType) {
@@ -56005,7 +56005,7 @@ var require_path = __commonJS({
           cacheEntry = inner.get(request);
           if (cacheEntry !== void 0) return cacheEntry;
         }
-        cacheEntry = join257(rootPath, request);
+        cacheEntry = join258(rootPath, request);
         inner.set(request, cacheEntry);
         return cacheEntry;
       };
@@ -56121,7 +56121,7 @@ var require_path = __commonJS({
     module2.exports.isRelativeRequest = isRelativeRequest;
     module2.exports.isSubPath = isSubPath;
     module2.exports.isWindowsPath = isWindowsPath;
-    module2.exports.join = join257;
+    module2.exports.join = join258;
     module2.exports.normalize = normalize12;
     module2.exports.toPath = toPath;
   }
@@ -62136,7 +62136,7 @@ var require_ResolverFactory = __commonJS({
     var TsconfigPathsPlugin = require_TsconfigPathsPlugin();
     var UnsafeCachePlugin = require_UnsafeCachePlugin();
     var UseFilePlugin = require_UseFilePlugin();
-    var { PathType, getType, join: join257, toPath } = require_path();
+    var { PathType, getType, join: join258, toPath } = require_path();
     function processPnpApiOption(option) {
       if (option === void 0 && /** @type {NodeJS.ProcessVersions & { pnp: string }} */
       versions2.pnp) {
@@ -62191,7 +62191,7 @@ var require_ResolverFactory = __commonJS({
           "The 'packageMap' option needs an absolute 'configFile' in an environment without a working directory"
         );
       }
-      return join257(cwd(), file);
+      return join258(cwd(), file);
     }
     function normalizePackageMap(packageMap) {
       if (packageMap === void 0) return null;
@@ -105463,7 +105463,9 @@ function readKeyedHolds(store, worktree, daemon, now, namespace2 = pidNamespace(
       pid: entry4.child?.pid ?? entry4.wrapper?.pid ?? null,
       until: entry4.until,
       ...gone6 ? { gone: true } : {},
-      ...entry4.until <= now ? { expired: true } : {}
+      ...entry4.until <= now ? { expired: true } : {},
+      ...entry4.placement === void 0 ? {} : { placement: entry4.placement },
+      ...entry4.remoteMachineId === void 0 ? {} : { remoteMachineId: entry4.remoteMachineId }
     };
     return { id: `command:${entry4.token}`, hold };
   });
@@ -105484,6 +105486,11 @@ function mergeEndText(hold) {
 function commandText(hold) {
   return `for \`${hold.command}\`${hold.pid === null ? "" : ` (pid ${hold.pid})`}`;
 }
+function placedText(hold) {
+  if (hold.placement === void 0) return "";
+  if (hold.placement === "local") return " locally";
+  return hold.remoteMachineId === void 0 ? " on a remote machine" : ` on remote ${hold.remoteMachineId}`;
+}
 function endingText(hold) {
   if (hold.expired === true) return `its bound passed at ${timeText(hold.until)}`;
   return hold.gone === true ? "its command is gone" : null;
@@ -105493,7 +105500,7 @@ function holdLine(hold, command = "squeal") {
   if (hold.cause === "merge") {
     return `On hold: unresolved merge since ${since}, ${listedText(hold)}; no test runs until git lists none. ${mergeEndText(hold)}`;
   }
-  const head2 = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}`;
+  const head2 = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}${placedText(hold)}`;
   const ending4 = endingText(hold);
   if (ending4 !== null) return `${head2}; ${ending4}; the daemon ends the hold at its next heartbeat.`;
   return `${head2}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. \`${command} start\` ends the hold.`;
@@ -105505,7 +105512,7 @@ function holdVerdictLine(hold, command = "squeal") {
   if (hold.cause === "merge") {
     return `On hold: unresolved merge, ${listedText(hold)}; no verdict, since no test runs until git lists none. ${mergeEndText(hold)}`;
   }
-  const head2 = `On hold: \`${command} hold\` ${commandText(hold)}`;
+  const head2 = `On hold: \`${command} hold\` ${commandText(hold)}${placedText(hold)}`;
   const ending4 = endingText(hold);
   if (ending4 !== null) {
     return `${head2}; no verdict: ${ending4}, and the daemon ends the hold at its next heartbeat.`;
@@ -147978,19 +147985,19 @@ async function askCommit(input) {
   input.queued?.(own2?.phase === "queued" ? [...own2.files, ...own2.withResult ?? []] : []);
   return { ...await waitFor(daemons, tree, read8, deadline), change: changeOf(input.changed) };
 }
-async function joinCommit(daemons, tree, bound, join257 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
-  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join257.change };
+async function joinCommit(daemons, tree, bound, join258 = { listed: [], paths: null, sources: [], change: null, askBy: bound }) {
+  if (tree === null) return { ...NOTHING2, setup: null, asks: [], change: join258.change };
   const read8 = await readUntilQueued(daemons, tree, void 0, bound, bound);
-  const readers = await readersAt(daemons, tree, read8, join257);
-  const keep = keeper(join257.paths, read8, readers);
+  const readers = await readersAt(daemons, tree, read8, join258);
+  const keep = keeper(join258.paths, read8, readers);
   const asks = read8.asks.map((ask2) => ({ ...ask2, files: ask2.files.filter(keep) }));
-  const began = join257.listed.filter(keep);
+  const began = join258.listed.filter(keep);
   const joined2 = await waitFor(daemons, tree, { ...read8, asks }, bound, began);
-  return { ...joined2, change: join257.change, readers, began };
+  return { ...joined2, change: join258.change, readers, began };
 }
-async function readersAt(daemons, tree, read8, join257) {
-  if (join257.sources.length === 0 || read8.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
-  const asked = await daemons.now(tree, join257.sources, join257.askBy).catch(() => null);
+async function readersAt(daemons, tree, read8, join258) {
+  if (join258.sources.length === 0 || read8.setup?.phase !== "ready") return /* @__PURE__ */ new Map();
+  const asked = await daemons.now(tree, join258.sources, join258.askBy).catch(() => null);
   return asked?.kind === "read" ? asked.readers ?? /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
 }
 function keeper(paths, read8, readers) {
@@ -151608,8 +151615,8 @@ function cpuTime2(cpus3) {
 }
 
 // src/core/ps/flags.ts
-import { existsSync as existsSync99 } from "node:fs";
-import { dirname as dirname92, join as join245 } from "node:path";
+import { existsSync as existsSync101 } from "node:fs";
+import { dirname as dirname92, join as join246 } from "node:path";
 
 // src/core/daemon/codex-runtime-version.ts
 import { existsSync as existsSync98 } from "node:fs";
@@ -151959,7 +151966,7 @@ function cpuTime3(ms2) {
 // src/core/ps/flags-files.ts
 var WAITER_LOCK = /^waiter-.+\.sqlite$/;
 var PERMIT = /^pool\.(\d+)\.lock$/;
-var MARK3 = /^pool\.mark\.[^.]+$/;
+var MARK3 = /^pool\.mark\.(?:exec\.)?[^.]+$/;
 function fileFlags(model) {
   const unknown3 = [];
   return {
@@ -152049,6 +152056,481 @@ function sessionDirs(places) {
   return dirs;
 }
 
+// src/core/ps/held-commands.ts
+init_marks2();
+init_harness_process();
+init_compare();
+init_hold_rows();
+init_paths();
+init_store();
+init_measure();
+import { existsSync as existsSync100 } from "node:fs";
+import { join as join245 } from "node:path";
+
+// src/core/ps/work.ts
+import { existsSync as existsSync99, statSync as statSync56 } from "node:fs";
+import { DatabaseSync as DatabaseSync16 } from "node:sqlite";
+init_policy2();
+init_harness_process();
+init_json();
+init_slot_holding();
+init_state2();
+init_runs();
+init_worktrees();
+init_policy();
+init_store();
+var BUSY_TIMEOUT_MS = 100;
+var READS_SCHEMA = 1;
+var readWork = (source2, table, daemons) => {
+  const work = /* @__PURE__ */ new Map();
+  const unknown3 = [];
+  const namespace2 = source2.pidNamespace();
+  const ownStart = ownStartOn(source2);
+  for (const [path, group] of byStore(daemons)) {
+    const store = openReadOnly3(path);
+    if (typeof store === "string") {
+      for (const d of group) unknown3.push({ what: `daemon ${d.row.pid} work`, why: store });
+      continue;
+    }
+    const { db, file } = store;
+    const read8 = /* @__PURE__ */ new Map();
+    const named5 = [];
+    let runs2;
+    const runsOf3 = (id) => {
+      runs2 ??= openRuns2(db);
+      return runs2.get(id) ?? [];
+    };
+    try {
+      db.exec("BEGIN");
+      for (const d of group) {
+        try {
+          read8.set(d.row.pid, readOne(db, d, runsOf3, table, namespace2, ownStart, named5));
+        } catch (error) {
+          const why2 = `its store ${path} cannot be read: ${message3(error)}`;
+          named5.push({ what: `daemon ${d.row.pid} work`, why: why2 });
+        }
+      }
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+    if (file !== null && changed(path, file)) {
+      const why2 = `its store ${path} changed while it was read without its WAL`;
+      for (const d of group) unknown3.push({ what: `daemon ${d.row.pid} work`, why: why2 });
+      continue;
+    }
+    for (const [pid, w2] of read8) work.set(pid, w2);
+    unknown3.push(...named5);
+  }
+  return { work, unknown: unknown3 };
+};
+function byStore(daemons) {
+  const stores = /* @__PURE__ */ new Map();
+  for (const d of daemons) {
+    if (d.storePath === null || d.worktreeId === null || d.holdsLock === false) continue;
+    stores.set(d.storePath, [...stores.get(d.storePath) ?? [], d]);
+  }
+  return stores;
+}
+function openReadOnly3(path) {
+  let db;
+  try {
+    const file = statSync56(path, { bigint: true });
+    const wal = statSync56(`${path}-wal`, { throwIfNoEntry: false });
+    const held4 = wal !== void 0 && existsSync99(`${path}-shm`);
+    if (!held4 && (wal?.size ?? 0) > 0)
+      return `its store ${path} has a WAL whose commits cannot be read without creating its -shm`;
+    db = new DatabaseSync16(held4 ? path : immutableUrl(path), { readOnly: true });
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    const version2 = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+    if (version2 >= READS_SCHEMA) return { db, file: held4 ? null : file };
+    db.close();
+    return `its store ${path} is at schema ${version2}, which has no tables yet`;
+  } catch (error) {
+    db?.close();
+    return `its store ${path} cannot be read: ${message3(error)}`;
+  }
+}
+function changed(path, before5) {
+  try {
+    const after3 = statSync56(path, { bigint: true });
+    return after3.ino !== before5.ino || after3.size !== before5.size || after3.mtimeNs !== before5.mtimeNs || after3.ctimeNs !== before5.ctimeNs;
+  } catch {
+    return true;
+  }
+}
+function openRuns2(db) {
+  const byWorktree = /* @__PURE__ */ new Map();
+  for (const r of all(db, OPEN_RUNS)) {
+    const rows = byWorktree.get(str2(r, "worktree_id"));
+    if (rows === void 0) byWorktree.set(str2(r, "worktree_id"), [r]);
+    else rows.push(r);
+  }
+  return byWorktree;
+}
+function readOne(db, d, runsOf3, table, namespace2, ownStart, unknown3) {
+  const id = d.worktreeId;
+  const name3 = (what, why2) => unknown3.push({ what: `daemon ${d.row.pid} ${what}`, why: why2 });
+  const meta = (row3, what, decode2, absent4) => {
+    const key3 = worktreeMetaKey(row3, id);
+    const text4 = get2(db, "SELECT value FROM meta WHERE key = ?", key3)?.value;
+    if (typeof text4 !== "string") return absent4;
+    const value = decode2(parsed4(text4));
+    if (value !== void 0) return value;
+    name3(what, `its ${key3} ${UNKNOWN5}`);
+    return null;
+  };
+  const row2 = get2(db, "SELECT * FROM worktrees WHERE id = ?", id);
+  const startedAt = row2 === null ? null : numOrNull2(row2, "daemon_started_at");
+  const version2 = row2 === null ? null : strOrNull2(row2, "daemon_version");
+  const theirs = startedAt !== null && ownStart(d, startedAt) === false;
+  if (theirs)
+    name3(
+      "work",
+      `its row is a predecessor's: its record, token and last use are ${UNKNOWN5} until it registers`
+    );
+  const token2 = startedAt === null || theirs ? null : meta("daemonToken", "token", (v) => toDaemonToken(v, startedAt, version2), null);
+  const record2 = row2 === null || theirs ? null : recordOf4(row2, token2);
+  const counts = new Map(
+    all(db, PENDING5, id).map((r) => [str2(r, "pending"), num2(r, "n")])
+  );
+  const slow = meta("slowTier", "slowWaiting", (v) => slowOf(toSlowActivity(v)), NO_SLOW);
+  let lanes;
+  const laneOf3 = (checkpointId) => {
+    if (lanes === void 0)
+      lanes = meta("checkpointLanes", "checkpoint lanes", toCheckpointLanes, {});
+    return lanes?.[checkpointId] ?? null;
+  };
+  const since = theirs ? Number.POSITIVE_INFINITY : startedAt ?? Number.POSITIVE_INFINITY;
+  const tiers = runsOf3(id).filter((r) => num2(r, "started_at") >= since).map((r) => {
+    const checkpointId = strOrNull2(r, "checkpoint_id");
+    const paths = testFiles2(r).map((f) => isRecord(f) ? f.path : void 0);
+    const slowRun = paths.some((p) => typeof p === "string" && slow?.running.includes(p));
+    const lane = slow === null ? null : slowRun ? "slow" : "fast";
+    return {
+      runId: str2(r, "id"),
+      lane: (checkpointId === null ? null : laneOf3(checkpointId)) ?? lane,
+      files: paths.length,
+      startedAt: num2(r, "started_at"),
+      checkpointId
+    };
+  });
+  const checkpoints = all(db, OPEN_CHECKPOINTS, id, since).map(
+    (r) => ({
+      id: str2(r, "id"),
+      startedAt: num2(r, "started_at"),
+      lane: laneOf3(str2(r, "id")),
+      files: testFiles2(r).length
+    })
+  );
+  const harnesses = meta("harnessProcess", "consumer harnesses", slotsOf2, {});
+  const versions2 = meta("consumerVersion", "consumer versions", slotsOf2, {});
+  const slot2 = (slots2, of, what, decode2) => {
+    const value = slots2?.[of];
+    const decoded = value === void 0 ? null : decode2(value);
+    if (decoded === void 0) name3(what, `its slot ${UNKNOWN5}`);
+    return decoded ?? null;
+  };
+  const consumers = all(db, CONSUMERS, id).map((r) => {
+    const sessionId = str2(r, "session_id");
+    const agentId = str2(r, "agent_id");
+    const of = `${sessionId}
+${agentId}`;
+    const harness = slot2(harnesses, of, `consumer ${sessionId} harness`, toHarness);
+    return {
+      sessionId,
+      agentId,
+      harness,
+      // `harnessGone`'s rule, over the process table.
+      alive: harness === null ? null : harnessAlive(harness, namespace2, statIn(table)),
+      version: slot2(versions2, of, `consumer ${sessionId} version`, text3)
+    };
+  });
+  const usedText = get2(db, "SELECT value FROM meta WHERE key = ?", daemonUsedMetaKey(id))?.value;
+  const lastUse = startedAt === null || theirs ? null : readDaemonUsed(typeof usedText === "string" ? usedText : null, startedAt);
+  if (lastUse === null && record2 !== null)
+    name3(
+      "lastUsedAt",
+      typeof usedText === "string" ? `its ${daemonUsedMetaKey(id)} is a predecessor's or ${UNKNOWN5} (D9)` : "its daemon records no last use: a release before D9 (D9)"
+    );
+  const root = d.root ?? (row2 === null ? null : strOrNull2(row2, "root"));
+  if (root === null) name3("settings", "its root is unknown: the defaults stand in");
+  return {
+    record: record2,
+    recordedStartedAt: startedAt,
+    token: token2,
+    pending: counts.get("queued") ?? 0,
+    running: counts.get("running") ?? 0,
+    tiers,
+    checkpoints,
+    consumers,
+    departedAt: meta("departed", "departedAt", finiteNumber, null),
+    slowWaiting: slow === null ? null : slow.waits,
+    lastUse,
+    settings: settingsOf(root)
+  };
+}
+var PENDING5 = `SELECT pending, count(*) AS n FROM test_file_keys
+  WHERE worktree_id = ? AND pending IS NOT NULL GROUP BY pending`;
+var OPEN_RUNS = `SELECT worktree_id, id, test_files, checkpoint_id, started_at FROM runs
+  WHERE end_state IS NULL ORDER BY started_at, rowid`;
+var OPEN_CHECKPOINTS = `SELECT id, test_files, started_at FROM checkpoints
+  WHERE worktree_id = ? AND completed_at IS NULL AND started_at >= ? ORDER BY started_at, rowid`;
+var CONSUMERS = `SELECT session_id, agent_id FROM consumers
+  WHERE worktree_id = ? ORDER BY session_id, agent_id`;
+var UNKNOWN5 = "has a format this release does not know";
+function recordOf4(row2, token2) {
+  const socketPath = strOrNull2(row2, "daemon_socket");
+  if (socketPath === null) return null;
+  return {
+    socketPath,
+    startedAt: num2(row2, "daemon_started_at"),
+    heartbeatAt: num2(row2, "daemon_heartbeat_at"),
+    heartbeatIntervalMs: num2(row2, "daemon_heartbeat_interval_ms"),
+    squealVersion: str2(row2, "daemon_version"),
+    ...token2 === null ? {} : { token: token2 }
+  };
+}
+var NO_SLOW = { waits: false, running: [] };
+function slowOf(activity) {
+  if (activity === void 0) return void 0;
+  if (activity === null) return NO_SLOW;
+  return {
+    waits: true,
+    running: activity.kind === "running" ? activity.paths ?? [activity.path] : []
+  };
+}
+var slotsOf2 = (v) => isRecord(v) ? v : void 0;
+var text3 = (v) => typeof v === "string" ? v : void 0;
+var finiteNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
+var statIn = (table) => (pid) => {
+  const row2 = table.get(pid);
+  return row2 === void 0 ? null : { startTime: row2.startTicks, state: row2.state };
+};
+function settingsOf(root) {
+  const policy = root === null ? DEFAULT_POLICY : readPolicy(root);
+  const { runner } = policy;
+  return {
+    // Spec 026 D2.2: the bounds the daemon keeps, as its timers resolve them.
+    ...daemonExits(policy),
+    // `null` is no limit, which no process outlives.
+    timeoutMs: runner.timeoutMs ?? Number.POSITIVE_INFINITY
+  };
+}
+function get2(db, sql, ...params) {
+  return db.prepare(sql).get(...params) ?? null;
+}
+function all(db, sql, ...params) {
+  return db.prepare(sql).all(...params);
+}
+function testFiles2(row2) {
+  const files6 = JSON.parse(str2(row2, "test_files"));
+  if (!Array.isArray(files6)) throw new TypeError("test_files is not a list");
+  return files6;
+}
+function parsed4(text4) {
+  try {
+    return JSON.parse(text4);
+  } catch {
+    return void 0;
+  }
+}
+function num2(row2, column) {
+  if (typeof row2[column] === "number") return row2[column];
+  throw new TypeError(`${column} is not a number`);
+}
+function str2(row2, column) {
+  if (typeof row2[column] === "string") return row2[column];
+  throw new TypeError(`${column} is not text`);
+}
+var orNull2 = (read8) => (row2, column) => row2[column] === null ? null : read8(row2, column);
+var numOrNull2 = orNull2(num2);
+var strOrNull2 = orNull2(str2);
+function message3(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// src/core/ps/held-commands.ts
+var COMMAND_HOLD = WORKTREE_META_ROWS.commandHold.prefix;
+var AFTER_COMMAND_HOLD = `${COMMAND_HOLD.slice(0, -1)};`;
+var POOL_PERMIT = /^pool\.(\d+)\.lock$/;
+function readHeldCommands(source2, places, table, daemons, now) {
+  const unknown3 = [];
+  const roots = /* @__PURE__ */ new Map();
+  const held4 = [];
+  const alive4 = aliveIn(table, source2.pidNamespace());
+  for (const commonDir of commonDirsOf(places, daemons)) {
+    const read8 = readStore2(commonDir);
+    if (typeof read8 === "string") {
+      unknown3.push({ what: `held commands of ${commonDir}`, why: read8 });
+      continue;
+    }
+    for (const [id, root] of read8.roots) roots.set(id, { root, commonDir });
+    for (const { worktreeId, entry: entry4 } of read8.entries) {
+      const live = livePids(entry4, alive4, now);
+      if (live === null) continue;
+      held4.push({
+        root: read8.roots.get(worktreeId) ?? null,
+        worktreeId,
+        commonDir,
+        command: entry4.command,
+        placement: entry4.placement ?? null,
+        remoteMachineId: entry4.remoteMachineId ?? null,
+        wrapperPid: entry4.wrapper?.pid ?? null,
+        childPid: entry4.child?.pid ?? null,
+        until: entry4.until,
+        permitIndex: null,
+        pids: below(table, live)
+      });
+    }
+  }
+  for (const exec of execMarks(places, now)) addMark(held4, exec, roots, table);
+  held4.sort((a, b) => byRoot(a.root, b.root) || pidOf(a) - pidOf(b));
+  return { held: held4, unknown: unknown3 };
+}
+function aliveIn(table, namespace2) {
+  return (p) => p === null ? null : harnessAlive(p, namespace2, statIn(table));
+}
+function livePids(entry4, alive4, now) {
+  if (entry4.until <= now) return null;
+  const recorded2 = [entry4.wrapper, entry4.child].filter((p) => p !== null);
+  const states = recorded2.map(alive4);
+  if (states.length > 0 && states.every((a) => a === false)) return null;
+  return recorded2.filter((_, i3) => states[i3] === true).map((p) => p.pid);
+}
+function addMark(held4, exec, roots, table) {
+  const at2 = held4.findIndex((h) => h.wrapperPid === exec.pid);
+  const entry4 = held4[at2];
+  if (entry4 !== void 0) {
+    held4[at2] = { ...entry4, permitIndex: exec.permitIndex };
+    return;
+  }
+  const worktreeId = exec.worktreeId;
+  const known4 = roots.get(worktreeId);
+  held4.push({
+    root: known4?.root ?? null,
+    worktreeId,
+    commonDir: known4?.commonDir ?? null,
+    command: exec.command,
+    // D5: only a local command takes a host permit and writes a mark.
+    placement: "local",
+    remoteMachineId: null,
+    wrapperPid: exec.pid,
+    childPid: null,
+    until: null,
+    permitIndex: exec.permitIndex,
+    pids: table.has(exec.pid) ? below(table, [exec.pid]) : []
+  });
+}
+function byRoot(a, b) {
+  if (a === null || b === null) return Number(a === null) - Number(b === null);
+  return compare(a, b);
+}
+function withPermits(held4, source2, places, readings) {
+  if (held4.length === 0) return [];
+  const holders2 = /* @__PURE__ */ new Map();
+  for (const locks of readings)
+    for (const lock2 of locks ?? []) {
+      if (lock2.blocked || lock2.access !== "write" || lock2.pid === null) continue;
+      holders2.set(lock2.file, (holders2.get(lock2.file) ?? /* @__PURE__ */ new Set()).add(lock2.pid));
+    }
+  const permitOf = /* @__PURE__ */ new Map();
+  for (const dir2 of poolDirs(places))
+    for (const name3 of names8(dir2)) {
+      const index = POOL_PERMIT.exec(name3)?.[1];
+      const key3 = index === void 0 ? null : source2.fileKey(join245(dir2, name3));
+      for (const pid of (key3 === null ? void 0 : holders2.get(key3)) ?? [])
+        permitOf.set(pid, Number(index));
+    }
+  return held4.map((h) => {
+    const index = h.pids.map((pid) => permitOf.get(pid)).find((i3) => i3 !== void 0);
+    return index === void 0 ? h : { ...h, permitIndex: index };
+  });
+}
+function heldPids(held4) {
+  return new Set(held4.flatMap((h) => h.pids));
+}
+function pidOf(h) {
+  return h.childPid ?? h.wrapperPid ?? 0;
+}
+function commonDirsOf(places, daemons) {
+  const dirs = daemons.map((d) => d.commonDir).filter((d) => d !== null);
+  if (places.commonDir !== null) dirs.push(places.commonDir);
+  return [...new Set(dirs)];
+}
+function readStore2(commonDir) {
+  const path = storePaths(commonDir).database;
+  if (!existsSync100(path)) return { roots: /* @__PURE__ */ new Map(), entries: [] };
+  const store = openReadOnly3(path);
+  if (typeof store === "string") return store;
+  const { db, file } = store;
+  let read8;
+  try {
+    db.exec("BEGIN");
+    read8 = { roots: rootsOf(db), entries: entriesOf9(db) };
+    db.exec("COMMIT");
+  } catch (error) {
+    return `its store ${path} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    db.close();
+  }
+  if (file !== null && changed(path, file))
+    return `its store ${path} changed while it was read without its WAL`;
+  return read8;
+}
+function rootsOf(db) {
+  const roots = /* @__PURE__ */ new Map();
+  for (const row2 of db.prepare("SELECT id, root FROM worktrees").all())
+    if (typeof row2.id === "string" && typeof row2.root === "string")
+      roots.set(row2.id, row2.root);
+  return roots;
+}
+function entriesOf9(db) {
+  const rows = db.prepare("SELECT key, value FROM meta WHERE key > ? AND key < ? ORDER BY key").all(COMMAND_HOLD, AFTER_COMMAND_HOLD);
+  return rows.flatMap((row2) => {
+    const { key: key3, value } = row2;
+    if (typeof key3 !== "string" || typeof value !== "string") return [];
+    const worktreeId = key3.slice(COMMAND_HOLD.length);
+    return readCommandHolds(metaOnly(key3, value), worktreeId).map((entry4) => ({
+      worktreeId,
+      entry: entry4
+    }));
+  });
+}
+function metaOnly(key3, value) {
+  const meta = { get: (k) => k === key3 ? value : null };
+  return { meta };
+}
+function execMarks(places, now) {
+  const byPid = /* @__PURE__ */ new Map();
+  for (const dir2 of poolDirs(places))
+    for (const mark of readMarks(dir2, "", now))
+      if (mark.exec !== void 0 && !byPid.has(mark.exec.pid)) byPid.set(mark.exec.pid, mark.exec);
+  return [...byPid.values()];
+}
+function measuredPids(held4) {
+  return [...new Set(held4.filter((h) => h.placement !== "remote").flatMap((h) => h.pids))];
+}
+function heldShape(held4, costOf3, now) {
+  const costs = held4.placement === "remote" ? [] : held4.pids.flatMap((pid) => costOf3(pid) ?? []);
+  const sum3 = costs.length === 0 ? null : sumCosts(costs);
+  return {
+    root: held4.root,
+    worktreeId: held4.worktreeId,
+    command: held4.command,
+    placement: held4.placement,
+    remoteMachineId: held4.remoteMachineId,
+    pid: held4.childPid ?? held4.wrapperPid,
+    wrapperPid: held4.wrapperPid,
+    cpuPct: sum3?.cpuPct ?? null,
+    privateBytes: sum3?.privateBytes ?? null,
+    swapBytes: sum3?.swapBytes ?? null,
+    permitIndex: held4.permitIndex,
+    until: held4.until,
+    remainingMs: held4.until === null ? null : Math.max(0, held4.until - now)
+  };
+}
+
 // src/core/ps/flags-processes.ts
 var ORPHAN_WINDOW_MS = 1e3;
 var ORPHAN_AGE_MS = 6e4;
@@ -152084,7 +152566,11 @@ function orphans(c) {
   const { model } = c;
   const table = model.second.sample.table;
   const byPid = /* @__PURE__ */ new Map();
-  const add3 = (pid, flag3, reason3) => byPid.set(pid, [...byPid.get(pid) ?? [], { flag: flag3, reason: reason3, command: `kill ${pid}` }]);
+  const held4 = heldPids(model.heldCommands ?? []);
+  const add3 = (pid, flag3, reason3) => {
+    if (held4.has(pid)) return;
+    byPid.set(pid, [...byPid.get(pid) ?? [], { flag: flag3, reason: reason3, command: `kill ${pid}` }]);
+  };
   for (const { pid, reason: reason3 } of orphanTestProcesses(c)) add3(pid, "orphan-test-process", reason3);
   const host = model.first.sample.table;
   for (const row2 of host.values()) {
@@ -152233,7 +152719,7 @@ function daemonFlags(c, d) {
     if (gone6 !== null) add3("root-gone", gone6, kill);
   }
   const bundle = bundleOf2(d.script);
-  if (!existsSync99(bundle)) add3("install-gone", `its bundle ${bundle} is missing`, stop2);
+  if (!existsSync101(bundle)) add3("install-gone", `its bundle ${bundle} is missing`, stop2);
   const older = olderOf(c, d, work);
   const life = phase === "serving" && work?.record != null ? lifeOf2(c, pid, work, work.record.heartbeatIntervalMs) : null;
   let state = life?.state ?? null;
@@ -152258,7 +152744,7 @@ function daemonFlags(c, d) {
   if (life?.flag != null) add3(life.flag.flag, life.flag.reason, stop2);
   for (const reason3 of deadConsumers(c, pid)) add3("dead-consumer", reason3, null);
   const home = model.places.home;
-  const installed3 = d.harness !== null && within3(d.script, home) || within3(d.script, join245(home, ".local"));
+  const installed3 = d.harness !== null && within3(d.script, home) || within3(d.script, join246(home, ".local"));
   if (!installed3 && d.root !== null && within3(d.root, model.places.tempDir)) {
     if (age3 === null) c.name(`daemon ${pid} flag not-installed`, NO_BOOT);
     else if (age3 > NOT_INSTALLED_MS)
@@ -152274,14 +152760,14 @@ function noLockBound(d) {
   return d.lockWaitMs + NO_LOCK_MARGIN_MS;
 }
 function rootGone(root) {
-  if (!existsSync99(root)) return `its root ${root} is missing`;
+  if (!existsSync101(root)) return `its root ${root} is missing`;
   let linked2;
   try {
     linked2 = linkedWorktreeDir(root);
   } catch {
     return null;
   }
-  return linked2 !== null && !existsSync99(linked2) ? `the gitdir ${linked2} its .git names is missing` : null;
+  return linked2 !== null && !existsSync101(linked2) ? `the gitdir ${linked2} its .git names is missing` : null;
 }
 function bundleOf2(script2) {
   const at2 = script2.lastIndexOf("/dist/");
@@ -152406,12 +152892,12 @@ function deadConsumers(c, pid) {
   return reasons;
 }
 function duplicates(c) {
-  const byRoot = /* @__PURE__ */ new Map();
+  const byRoot2 = /* @__PURE__ */ new Map();
   for (const d of c.model.discovery.daemons)
-    if (d.root !== null) byRoot.set(d.root, [...byRoot.get(d.root) ?? [], d]);
+    if (d.root !== null) byRoot2.set(d.root, [...byRoot2.get(d.root) ?? [], d]);
   const out2 = /* @__PURE__ */ new Map();
   const add3 = (d, reason3, command) => out2.set(d.row.pid, [{ flag: "duplicate", reason: reason3, command }]);
-  for (const [root, group] of byRoot) {
+  for (const [root, group] of byRoot2) {
     if (group.length < 2) continue;
     const waited = (d) => {
       const age3 = c.ageOf(d.row);
@@ -152468,8 +152954,8 @@ function within3(path, dir2) {
 }
 
 // src/core/ps/locks.ts
-import { existsSync as existsSync100 } from "node:fs";
-import { join as join246 } from "node:path";
+import { existsSync as existsSync102 } from "node:fs";
+import { join as join247 } from "node:path";
 init_paths();
 var PS_LOCKS_VERSION = 1;
 function readLocks(source2, places, repo) {
@@ -152484,10 +152970,10 @@ function readLocks(source2, places, repo) {
   return { version: PS_LOCKS_VERSION, repositories: repositories2 };
 }
 function codeStoreOf(commonDir) {
-  return join246(storePaths(commonDir).dir, "code.sqlite");
+  return join247(storePaths(commonDir).dir, "code.sqlite");
 }
 function lockedFile(source2, path) {
-  return { path, exists: existsSync100(path), holders: holdersFrom(source2, path) ?? null };
+  return { path, exists: existsSync102(path), holders: holdersFrom(source2, path) ?? null };
 }
 function renderLocks(locks, cwd) {
   if (locks.repositories.length === 0) {
@@ -152496,7 +152982,7 @@ function renderLocks(locks, cwd) {
   }
   const lines = ["Write locks of each Squeal store, from /proc/locks:", ""];
   for (const r of locks.repositories) {
-    lines.push(`${join246(r.commonDir, "squeal")}${r.current ? " (this repository)" : ""}`);
+    lines.push(`${join247(r.commonDir, "squeal")}${r.current ? " (this repository)" : ""}`);
     lines.push(...fileLines3("store.sqlite", r.store), ...fileLines3("code.sqlite", r.codeStore));
   }
   const files6 = locks.repositories.flatMap((r) => [r.store, r.codeStore]);
@@ -152523,6 +153009,32 @@ function fileLines3(name3, file) {
 // src/cli/ps.ts
 init_proc();
 
+// src/core/ps/held-lines.ts
+function heldCommandBlock(held4) {
+  if (held4.length === 0) return [];
+  return ["", "Held commands", ...held4.map(heldLine3)];
+}
+function heldLine3(h) {
+  const parts3 = [
+    `pid ${h.pid ?? UNKNOWN4}`,
+    worktreeOf2(h),
+    placementOf(h),
+    ...h.placement === "remote" ? ["CPU and memory on the remote"] : [`CPU ${percent2(h.cpuPct)}`, `memory ${bytes(h.privateBytes, true)}`],
+    h.permitIndex !== null ? `permit ${h.permitIndex}` : h.placement === "remote" ? "no local permit" : "no permit held",
+    ...h.remainingMs === null ? [] : [`${columnDuration(h.remainingMs)} left`]
+  ];
+  return `  ${parts3.join(" \xB7 ")} \xB7 \`${h.command}\``;
+}
+function worktreeOf2(h) {
+  if (h.root !== null) return h.root;
+  return h.worktreeId === null ? "worktree unknown" : `worktree ${h.worktreeId.slice(0, 8)}`;
+}
+function placementOf(h) {
+  if (h.placement === "local") return "local";
+  if (h.placement === "remote") return `remote ${h.remoteMachineId ?? "machine unknown"}`;
+  return "placement not recorded";
+}
+
 // src/core/ps/render.ts
 var STATE_WIDTH = 19;
 var DETAIL = "      ";
@@ -152535,6 +153047,7 @@ var render = (snapshot3, { full }) => {
   if (snapshot3.repositories.length === 0) lines.push("", "No Squeal daemon runs.");
   for (const repository of snapshot3.repositories)
     lines.push("", ...repositoryBlock(repository, snapshot3, full));
+  lines.push(...heldCommandBlock(snapshot3.heldCommands ?? []));
   if (snapshot3.orphans.length > 0) {
     lines.push("", "Processes no live daemon owns");
     for (const orphan of snapshot3.orphans) lines.push(...orphanLines(orphan, snapshot3.at));
@@ -152823,7 +153336,7 @@ init_background();
 init_config_file();
 init_user_config();
 init_slot_files();
-import { join as join247 } from "node:path";
+import { join as join248 } from "node:path";
 init_source();
 var hostTotals = (first2, second) => {
   const a = first2.cpuTime;
@@ -152898,12 +153411,12 @@ function capacityOf(path, cpus3) {
 function permitFiles(places) {
   const files6 = [];
   const add3 = (dir2, permit) => {
-    for (const name3 of names8(dir2)) if (permit.test(name3)) files6.push(join247(dir2, name3));
+    for (const name3 of names8(dir2)) if (permit.test(name3)) files6.push(join248(dir2, name3));
   };
   for (const base of poolDirs(places)) {
     add3(base, PERMIT2);
     for (const name3 of names8(base)) {
-      const dir2 = join247(base, name3);
+      const dir2 = join248(base, name3);
       if (isRepositorySlotDir(dir2)) add3(dir2, REPOSITORY_PERMIT);
     }
   }
@@ -153289,9 +153802,12 @@ function shapeOf3(r, findings, o) {
   }).filter((repository) => !o.repo || repository.current).sort((a, b) => Number(b.current) - Number(a.current) || byPath3(a.commonDir, b.commonDir));
   const daemons = repositories2.flatMap((repository) => repository.daemons);
   const processes3 = daemons.flatMap((d) => d.processes);
-  const pids3 = pidsOf(daemons);
-  const total = totalOf(daemons);
   const ids = !o.repo ? null : current2 === null ? /* @__PURE__ */ new Set() : worktreeIdsOf2(current2);
+  const held4 = (model.heldCommands ?? []).filter(
+    (h) => ids === null || current2 !== null && h.commonDir === current2 || h.worktreeId !== null && ids.has(h.worktreeId)
+  );
+  const pids3 = [.../* @__PURE__ */ new Set([...pidsOf(daemons), ...measuredPids(held4)])];
+  const total = sumCosts(pids3.flatMap((pid) => costs.get(pid) ?? []));
   const files6 = ids === null ? findings.files : findings.files.filter((f) => ids.has(socketIdOf(f.path)));
   const orphans2 = o.repo ? [] : findings.orphans;
   const kept6 = new Set(daemons.flatMap((d) => [d.pid, ...d.processes.map((p) => p.pid)]));
@@ -153314,6 +153830,7 @@ function shapeOf3(r, findings, o) {
       pool: model.pool.pool
     },
     repositories: repositories2,
+    heldCommands: held4.map((h) => heldShape(h, (pid) => costs.get(pid), model.now)),
     orphans: orphans2,
     files: files6,
     unflaggedFiles: o.full ? findings.unflagged : null,
@@ -153362,289 +153879,6 @@ function machineOf2(records, target, worktreeId) {
   return { machine: { provider: record2.provider, id: record2.id, state: record2.status } };
 }
 
-// src/core/ps/work.ts
-import { existsSync as existsSync101, statSync as statSync56 } from "node:fs";
-import { DatabaseSync as DatabaseSync16 } from "node:sqlite";
-init_policy2();
-init_harness_process();
-init_json();
-init_slot_holding();
-init_state2();
-init_runs();
-init_worktrees();
-init_policy();
-init_store();
-var BUSY_TIMEOUT_MS = 100;
-var READS_SCHEMA = 1;
-var readWork = (source2, table, daemons) => {
-  const work = /* @__PURE__ */ new Map();
-  const unknown3 = [];
-  const namespace2 = source2.pidNamespace();
-  const ownStart = ownStartOn(source2);
-  for (const [path, group] of byStore(daemons)) {
-    const store = openReadOnly3(path);
-    if (typeof store === "string") {
-      for (const d of group) unknown3.push({ what: `daemon ${d.row.pid} work`, why: store });
-      continue;
-    }
-    const { db, file } = store;
-    const read8 = /* @__PURE__ */ new Map();
-    const named5 = [];
-    let runs2;
-    const runsOf3 = (id) => {
-      runs2 ??= openRuns2(db);
-      return runs2.get(id) ?? [];
-    };
-    try {
-      db.exec("BEGIN");
-      for (const d of group) {
-        try {
-          read8.set(d.row.pid, readOne(db, d, runsOf3, table, namespace2, ownStart, named5));
-        } catch (error) {
-          const why2 = `its store ${path} cannot be read: ${message3(error)}`;
-          named5.push({ what: `daemon ${d.row.pid} work`, why: why2 });
-        }
-      }
-      db.exec("COMMIT");
-    } finally {
-      db.close();
-    }
-    if (file !== null && changed(path, file)) {
-      const why2 = `its store ${path} changed while it was read without its WAL`;
-      for (const d of group) unknown3.push({ what: `daemon ${d.row.pid} work`, why: why2 });
-      continue;
-    }
-    for (const [pid, w2] of read8) work.set(pid, w2);
-    unknown3.push(...named5);
-  }
-  return { work, unknown: unknown3 };
-};
-function byStore(daemons) {
-  const stores = /* @__PURE__ */ new Map();
-  for (const d of daemons) {
-    if (d.storePath === null || d.worktreeId === null || d.holdsLock === false) continue;
-    stores.set(d.storePath, [...stores.get(d.storePath) ?? [], d]);
-  }
-  return stores;
-}
-function openReadOnly3(path) {
-  let db;
-  try {
-    const file = statSync56(path, { bigint: true });
-    const wal = statSync56(`${path}-wal`, { throwIfNoEntry: false });
-    const held4 = wal !== void 0 && existsSync101(`${path}-shm`);
-    if (!held4 && (wal?.size ?? 0) > 0)
-      return `its store ${path} has a WAL whose commits cannot be read without creating its -shm`;
-    db = new DatabaseSync16(held4 ? path : immutableUrl(path), { readOnly: true });
-    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    const version2 = Number(db.prepare("PRAGMA user_version").get()?.user_version);
-    if (version2 >= READS_SCHEMA) return { db, file: held4 ? null : file };
-    db.close();
-    return `its store ${path} is at schema ${version2}, which has no tables yet`;
-  } catch (error) {
-    db?.close();
-    return `its store ${path} cannot be read: ${message3(error)}`;
-  }
-}
-function changed(path, before5) {
-  try {
-    const after3 = statSync56(path, { bigint: true });
-    return after3.ino !== before5.ino || after3.size !== before5.size || after3.mtimeNs !== before5.mtimeNs || after3.ctimeNs !== before5.ctimeNs;
-  } catch {
-    return true;
-  }
-}
-function openRuns2(db) {
-  const byWorktree = /* @__PURE__ */ new Map();
-  for (const r of all(db, OPEN_RUNS)) {
-    const rows = byWorktree.get(str2(r, "worktree_id"));
-    if (rows === void 0) byWorktree.set(str2(r, "worktree_id"), [r]);
-    else rows.push(r);
-  }
-  return byWorktree;
-}
-function readOne(db, d, runsOf3, table, namespace2, ownStart, unknown3) {
-  const id = d.worktreeId;
-  const name3 = (what, why2) => unknown3.push({ what: `daemon ${d.row.pid} ${what}`, why: why2 });
-  const meta = (row3, what, decode2, absent4) => {
-    const key3 = worktreeMetaKey(row3, id);
-    const text4 = get2(db, "SELECT value FROM meta WHERE key = ?", key3)?.value;
-    if (typeof text4 !== "string") return absent4;
-    const value = decode2(parsed4(text4));
-    if (value !== void 0) return value;
-    name3(what, `its ${key3} ${UNKNOWN5}`);
-    return null;
-  };
-  const row2 = get2(db, "SELECT * FROM worktrees WHERE id = ?", id);
-  const startedAt = row2 === null ? null : numOrNull2(row2, "daemon_started_at");
-  const version2 = row2 === null ? null : strOrNull2(row2, "daemon_version");
-  const theirs = startedAt !== null && ownStart(d, startedAt) === false;
-  if (theirs)
-    name3(
-      "work",
-      `its row is a predecessor's: its record, token and last use are ${UNKNOWN5} until it registers`
-    );
-  const token2 = startedAt === null || theirs ? null : meta("daemonToken", "token", (v) => toDaemonToken(v, startedAt, version2), null);
-  const record2 = row2 === null || theirs ? null : recordOf4(row2, token2);
-  const counts = new Map(
-    all(db, PENDING5, id).map((r) => [str2(r, "pending"), num2(r, "n")])
-  );
-  const slow = meta("slowTier", "slowWaiting", (v) => slowOf(toSlowActivity(v)), NO_SLOW);
-  let lanes;
-  const laneOf3 = (checkpointId) => {
-    if (lanes === void 0)
-      lanes = meta("checkpointLanes", "checkpoint lanes", toCheckpointLanes, {});
-    return lanes?.[checkpointId] ?? null;
-  };
-  const since = theirs ? Number.POSITIVE_INFINITY : startedAt ?? Number.POSITIVE_INFINITY;
-  const tiers = runsOf3(id).filter((r) => num2(r, "started_at") >= since).map((r) => {
-    const checkpointId = strOrNull2(r, "checkpoint_id");
-    const paths = testFiles2(r).map((f) => isRecord(f) ? f.path : void 0);
-    const slowRun = paths.some((p) => typeof p === "string" && slow?.running.includes(p));
-    const lane = slow === null ? null : slowRun ? "slow" : "fast";
-    return {
-      runId: str2(r, "id"),
-      lane: (checkpointId === null ? null : laneOf3(checkpointId)) ?? lane,
-      files: paths.length,
-      startedAt: num2(r, "started_at"),
-      checkpointId
-    };
-  });
-  const checkpoints = all(db, OPEN_CHECKPOINTS, id, since).map(
-    (r) => ({
-      id: str2(r, "id"),
-      startedAt: num2(r, "started_at"),
-      lane: laneOf3(str2(r, "id")),
-      files: testFiles2(r).length
-    })
-  );
-  const harnesses = meta("harnessProcess", "consumer harnesses", slotsOf2, {});
-  const versions2 = meta("consumerVersion", "consumer versions", slotsOf2, {});
-  const slot2 = (slots2, of, what, decode2) => {
-    const value = slots2?.[of];
-    const decoded = value === void 0 ? null : decode2(value);
-    if (decoded === void 0) name3(what, `its slot ${UNKNOWN5}`);
-    return decoded ?? null;
-  };
-  const consumers = all(db, CONSUMERS, id).map((r) => {
-    const sessionId = str2(r, "session_id");
-    const agentId = str2(r, "agent_id");
-    const of = `${sessionId}
-${agentId}`;
-    const harness = slot2(harnesses, of, `consumer ${sessionId} harness`, toHarness);
-    return {
-      sessionId,
-      agentId,
-      harness,
-      // `harnessGone`'s rule, over the process table.
-      alive: harness === null ? null : harnessAlive(harness, namespace2, statIn(table)),
-      version: slot2(versions2, of, `consumer ${sessionId} version`, text3)
-    };
-  });
-  const usedText = get2(db, "SELECT value FROM meta WHERE key = ?", daemonUsedMetaKey(id))?.value;
-  const lastUse = startedAt === null || theirs ? null : readDaemonUsed(typeof usedText === "string" ? usedText : null, startedAt);
-  if (lastUse === null && record2 !== null)
-    name3(
-      "lastUsedAt",
-      typeof usedText === "string" ? `its ${daemonUsedMetaKey(id)} is a predecessor's or ${UNKNOWN5} (D9)` : "its daemon records no last use: a release before D9 (D9)"
-    );
-  const root = d.root ?? (row2 === null ? null : strOrNull2(row2, "root"));
-  if (root === null) name3("settings", "its root is unknown: the defaults stand in");
-  return {
-    record: record2,
-    recordedStartedAt: startedAt,
-    token: token2,
-    pending: counts.get("queued") ?? 0,
-    running: counts.get("running") ?? 0,
-    tiers,
-    checkpoints,
-    consumers,
-    departedAt: meta("departed", "departedAt", finiteNumber, null),
-    slowWaiting: slow === null ? null : slow.waits,
-    lastUse,
-    settings: settingsOf(root)
-  };
-}
-var PENDING5 = `SELECT pending, count(*) AS n FROM test_file_keys
-  WHERE worktree_id = ? AND pending IS NOT NULL GROUP BY pending`;
-var OPEN_RUNS = `SELECT worktree_id, id, test_files, checkpoint_id, started_at FROM runs
-  WHERE end_state IS NULL ORDER BY started_at, rowid`;
-var OPEN_CHECKPOINTS = `SELECT id, test_files, started_at FROM checkpoints
-  WHERE worktree_id = ? AND completed_at IS NULL AND started_at >= ? ORDER BY started_at, rowid`;
-var CONSUMERS = `SELECT session_id, agent_id FROM consumers
-  WHERE worktree_id = ? ORDER BY session_id, agent_id`;
-var UNKNOWN5 = "has a format this release does not know";
-function recordOf4(row2, token2) {
-  const socketPath = strOrNull2(row2, "daemon_socket");
-  if (socketPath === null) return null;
-  return {
-    socketPath,
-    startedAt: num2(row2, "daemon_started_at"),
-    heartbeatAt: num2(row2, "daemon_heartbeat_at"),
-    heartbeatIntervalMs: num2(row2, "daemon_heartbeat_interval_ms"),
-    squealVersion: str2(row2, "daemon_version"),
-    ...token2 === null ? {} : { token: token2 }
-  };
-}
-var NO_SLOW = { waits: false, running: [] };
-function slowOf(activity) {
-  if (activity === void 0) return void 0;
-  if (activity === null) return NO_SLOW;
-  return {
-    waits: true,
-    running: activity.kind === "running" ? activity.paths ?? [activity.path] : []
-  };
-}
-var slotsOf2 = (v) => isRecord(v) ? v : void 0;
-var text3 = (v) => typeof v === "string" ? v : void 0;
-var finiteNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
-var statIn = (table) => (pid) => {
-  const row2 = table.get(pid);
-  return row2 === void 0 ? null : { startTime: row2.startTicks, state: row2.state };
-};
-function settingsOf(root) {
-  const policy = root === null ? DEFAULT_POLICY : readPolicy(root);
-  const { runner } = policy;
-  return {
-    // Spec 026 D2.2: the bounds the daemon keeps, as its timers resolve them.
-    ...daemonExits(policy),
-    // `null` is no limit, which no process outlives.
-    timeoutMs: runner.timeoutMs ?? Number.POSITIVE_INFINITY
-  };
-}
-function get2(db, sql, ...params) {
-  return db.prepare(sql).get(...params) ?? null;
-}
-function all(db, sql, ...params) {
-  return db.prepare(sql).all(...params);
-}
-function testFiles2(row2) {
-  const files6 = JSON.parse(str2(row2, "test_files"));
-  if (!Array.isArray(files6)) throw new TypeError("test_files is not a list");
-  return files6;
-}
-function parsed4(text4) {
-  try {
-    return JSON.parse(text4);
-  } catch {
-    return void 0;
-  }
-}
-function num2(row2, column) {
-  if (typeof row2[column] === "number") return row2[column];
-  throw new TypeError(`${column} is not a number`);
-}
-function str2(row2, column) {
-  if (typeof row2[column] === "string") return row2[column];
-  throw new TypeError(`${column} is not text`);
-}
-var orNull2 = (read8) => (row2, column) => row2[column] === null ? null : read8(row2, column);
-var numOrNull2 = orNull2(num2);
-var strOrNull2 = orNull2(str2);
-function message3(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
 // src/core/ps/snapshot.ts
 var SAMPLE_MS = 2e3;
 async function takeSnapshot(options) {
@@ -153679,16 +153913,18 @@ async function readWindow2(o) {
   const found4 = discover(source2, first2.table, places, locks);
   const work = readWork(source2, first2.table, found4.daemons);
   const attribution = attribute(source2, first2.table, ownersOf(found4.daemons, work.work));
+  const held4 = readHeldCommands(source2, places, first2.table, found4.daemons, now);
   const bootTime = source2.bootTime();
   await o.wait(Math.max(0, o.sampleMs - (performance.now() - first2.atMs)));
-  const pids3 = followed(found4, work.work, attribution);
-  const tree = below(first2.table, measured2(found4, attribution));
+  const own2 = measured2(found4, attribution, held4.held);
+  const pids3 = followed(own2, work.work, attribution);
+  const tree = below(first2.table, own2);
   const read8 = takeSample(
     source2,
     [.../* @__PURE__ */ new Set([...pids3, ...tree])],
     tree.length > 0 ? first2.table : void 0
   );
-  const costs = measure(source2, first2, read8, measured2(found4, attribution));
+  const costs = measure(source2, first2, read8, own2);
   const locksAgain = source2.locks();
   const discovery = lockedAgain(source2, found4, [locks, locksAgain]);
   const readable4 = [locks, locksAgain].filter((l) => l !== null).length;
@@ -153711,14 +153947,21 @@ async function readWindow2(o) {
       work: again3.work,
       attribution: attribute(source2, second.table, ownersOf(live, again3.work))
     },
-    pool: pool2
+    pool: pool2,
+    heldCommands: withPermits(held4.held, source2, places, [locks, locksAgain])
   };
   return {
     model,
     host: hostTotals(first2.host, second.host),
     costs,
     bootTime,
-    unknown: [...discovery.unknown, ...work.unknown, ...again3.unknown, ...blind(first2.table, tree)]
+    unknown: [
+      ...discovery.unknown,
+      ...work.unknown,
+      ...held4.unknown,
+      ...again3.unknown,
+      ...blind(first2.table, tree)
+    ]
   };
 }
 function blind(table, pids3) {
@@ -153732,16 +153975,19 @@ function ownersOf(daemons, work) {
     return { pid: d.row.pid, token: own2?.token ?? null, tiers: own2?.tiers ?? [] };
   });
 }
-function measured2(discovery, attribution) {
+function measured2(discovery, attribution, held4) {
   return [
-    ...discovery.daemons.map((d) => d.row.pid),
-    ...attribution.processes.flatMap((p) => [p.pid, ...p.descendants]),
-    // Spec 021 D17: a daemon's runner hosts, local, or the ssh that reaches a remote one.
-    ...(attribution.hosts ?? []).map((h) => h.pid)
+    .../* @__PURE__ */ new Set([
+      ...discovery.daemons.map((d) => d.row.pid),
+      ...attribution.processes.flatMap((p) => [p.pid, ...p.descendants]),
+      // Spec 021 D17: a daemon's runner hosts, local, or the ssh that reaches a remote one.
+      ...(attribution.hosts ?? []).map((h) => h.pid),
+      ...held4.filter((h) => h.placement !== "remote").flatMap((h) => h.pids)
+    ])
   ];
 }
-function followed(discovery, work, attribution) {
-  const pids3 = new Set(measured2(discovery, attribution));
+function followed(own2, work, attribution) {
+  const pids3 = new Set(own2);
   for (const u of attribution.unowned) pids3.add(u.pid);
   for (const w2 of work.values())
     for (const c of w2.consumers) if (c.harness !== null) pids3.add(c.harness.pid);
@@ -153882,8 +154128,8 @@ import { relative as relative45, resolve as resolve57 } from "node:path";
 
 // src/core/reach/modules.ts
 init_lexer();
-import { existsSync as existsSync102, readFileSync as readFileSync105 } from "node:fs";
-import { join as join248, posix as posix33 } from "node:path";
+import { existsSync as existsSync103, readFileSync as readFileSync105 } from "node:fs";
+import { join as join249, posix as posix33 } from "node:path";
 
 // src/core/reach/chains.ts
 init_compare();
@@ -153990,7 +154236,7 @@ var LEXED = /\.(?:[mc]?[jt]s|[jt]sx)$/;
 function lex(root, path) {
   if (!LEXED.test(path)) return null;
   try {
-    const [imports2, exports, facade] = parse9(readFileSync105(join248(root, path), "utf8"), path);
+    const [imports2, exports, facade] = parse9(readFileSync105(join249(root, path), "utf8"), path);
     const values = imports2.filter(
       (i3) => (i3.type === "static" || i3.type === "reexport-star") && !i3.typeOnly
     );
@@ -154019,7 +154265,7 @@ function moduleFacts(root, graph) {
     hasBytes(path) {
       let known4 = present4.get(path);
       if (known4 === void 0) {
-        known4 = existsSync102(join248(root, path));
+        known4 = existsSync103(join249(root, path));
         present4.set(path, known4);
       }
       return known4;
@@ -155621,7 +155867,7 @@ init_prune4();
 init_prune_unused2();
 init_settings();
 init_slot_lease();
-import { existsSync as existsSync103, realpathSync as realpathSync45 } from "node:fs";
+import { existsSync as existsSync104, realpathSync as realpathSync45 } from "node:fs";
 import { resolve as resolve58, sep as sep47 } from "node:path";
 
 // src/cli/remote-list.ts
@@ -155805,7 +156051,7 @@ async function sleep33(io, env, worktree, deps) {
   const read8 = machinesOf(io, env);
   if (read8 === null) return FAILED2;
   const asked = resolve58(io.cwd ?? process.cwd(), worktree ?? ".");
-  const path = existsSync103(asked) ? realpathSync45(asked) : asked;
+  const path = existsSync104(asked) ? realpathSync45(asked) : asked;
   const records = recordsOf2(read8.machines, path);
   if (records.length === 0) {
     io.stderr(`squeal pools sleep: no remote machine is tracked for ${path}
@@ -156005,8 +156251,8 @@ init_json();
 init_open();
 init_paths();
 init_paths5();
-import { existsSync as existsSync104, lstatSync as lstatSync20, readdirSync as readdirSync55, readFileSync as readFileSync106, rmSync as rmSync48 } from "node:fs";
-import { basename as basename48, dirname as dirname94, join as join249 } from "node:path";
+import { existsSync as existsSync105, lstatSync as lstatSync20, readdirSync as readdirSync55, readFileSync as readFileSync106, rmSync as rmSync48 } from "node:fs";
+import { basename as basename48, dirname as dirname94, join as join250 } from "node:path";
 import { setTimeout as sleep34 } from "node:timers/promises";
 var STOP_WAIT_MS = 5e3;
 var PARTIAL_EXIT = 3;
@@ -156025,7 +156271,7 @@ async function removeCommand(args2, io, options = {}) {
     return 1;
   }
   const storeDir = storePaths(commonDir).dir;
-  const configPath2 = join249(root, "squeal.config.json");
+  const configPath2 = join250(root, "squeal.config.json");
   const removed = [];
   const failed7 = [];
   const remove2 = (path, line) => {
@@ -156037,7 +156283,7 @@ async function removeCommand(args2, io, options = {}) {
       failed7.push(`${path}: could not delete it (${code}); delete it by hand`);
     }
   };
-  if (existsSync104(storeDir)) {
+  if (existsSync105(storeDir)) {
     const worktrees = recordedWorktrees(commonDir);
     const stopped2 = [];
     for (const worktree of worktrees) if (await askToStop(worktree)) stopped2.push(worktree.root);
@@ -156060,7 +156306,7 @@ ${stopped2.map((r) => `  ${r}
       for (const lock2 of locks) lock2.release();
     }
   }
-  if (config && existsSync104(configPath2)) {
+  if (config && existsSync105(configPath2)) {
     const tracked = await isTracked(root, "squeal.config.json");
     remove2(
       configPath2,
@@ -156068,7 +156314,7 @@ ${stopped2.map((r) => `  ${r}
     );
   }
   for (const edit of removeBlocks(root, await blockFiles(root))) {
-    const path = join249(root, edit.path);
+    const path = join250(root, edit.path);
     if (edit.result === "unterminated") {
       failed7.push(
         `${path}: its Squeal block begins at line ${edit.line} with no end marker; delete it by hand`
@@ -156088,7 +156334,7 @@ ${removed.map((line) => `  ${line}
   io.stdout("Still there:\n");
   for (const line of failed7) io.stdout(`  ${line}
 `);
-  if (existsSync104(configPath2)) {
+  if (existsSync105(configPath2)) {
     io.stdout(
       `  ${configPath2}: the next Claude Code session here starts Squeal again. It is committed; delete it, or run squeal remove --config.
 `
@@ -156106,7 +156352,7 @@ ${removed.map((line) => `  ${line}
 function pluginLine(root) {
   let settings = null;
   try {
-    settings = JSON.parse(readFileSync106(join249(root, ".claude", "settings.json"), "utf8"));
+    settings = JSON.parse(readFileSync106(join250(root, ".claude", "settings.json"), "utf8"));
   } catch {
   }
   const keys = (field, names9) => {
@@ -156132,7 +156378,7 @@ async function isTracked(root, path) {
 }
 async function otherConfigs(root) {
   const out2 = await runGit(root, ["worktree", "list", "--porcelain", "-z"]).catch(() => "");
-  return splitNul(out2).filter((field) => field.startsWith("worktree ") && field !== `worktree ${root}`).map((field) => join249(field.slice("worktree ".length), "squeal.config.json")).filter((path) => existsSync104(path));
+  return splitNul(out2).filter((field) => field.startsWith("worktree ") && field !== `worktree ${root}`).map((field) => join250(field.slice("worktree ".length), "squeal.config.json")).filter((path) => existsSync105(path));
 }
 function recordedWorktrees(commonDir) {
   const store = openStore(commonDir, { create: false, busyTimeoutMs: CLI_SOCKET_TIMEOUT_MS });
@@ -156144,7 +156390,7 @@ function recordedWorktrees(commonDir) {
   }
 }
 async function askToStop(worktree) {
-  const socketPath = existsSync104(worktree.root) ? (await locateDaemon(worktree.root, CLI_SOCKET_TIMEOUT_MS, { record: worktree.daemon })).socketPath : worktree.daemon?.socketPath ?? socketPathFor(worktree.id);
+  const socketPath = existsSync105(worktree.root) ? (await locateDaemon(worktree.root, CLI_SOCKET_TIMEOUT_MS, { record: worktree.daemon })).socketPath : worktree.daemon?.socketPath ?? socketPathFor(worktree.id);
   const response = await askDaemon(socketPath, { type: "stop" }).catch(() => null);
   return response?.ok === true;
 }
@@ -156160,7 +156406,7 @@ async function holdDaemonLocks(commonDir, waitMs) {
   const held4 = [];
   const deadline = Date.now() + waitMs;
   for (const name3 of ordered2) {
-    const lockPath = join249(locksDir, name3);
+    const lockPath = join250(locksDir, name3);
     const store = storeProcessLockFile(name3);
     for (; ; ) {
       if (store !== null) await askStoreProcessToStop(commonDir, store, deadline);
@@ -156190,7 +156436,7 @@ async function askStoreProcessToStop(commonDir, file, deadline) {
   await askDaemon(socketPath, { type: "stop" }, timeoutMs).catch(() => null);
 }
 function tempDirs(commonDir, worktrees) {
-  if (!existsSync104(join249(storePaths(commonDir).dir, "repository-id"))) return [];
+  if (!existsSync105(join250(storePaths(commonDir).dir, "repository-id"))) return [];
   const uid = currentUid();
   const dirs = [];
   for (const { root } of worktrees) {
@@ -156199,7 +156445,7 @@ function tempDirs(commonDir, worktrees) {
     if (isPrivate(scratch.userDir, uid)) {
       const tmp = dirname94(scratch.tempDir);
       dirs.push(...entries2(tmp).filter((path) => isOwnDir(path, uid, `${scratch.tempDir}.old-`)));
-      if (existsSync104(scratch.tempDir)) dirs.push(scratch.tempDir);
+      if (existsSync105(scratch.tempDir)) dirs.push(scratch.tempDir);
     }
     const fallback2 = `${userTmpDir(uid)}-${key3}-`;
     dirs.push(...entries2(dirname94(fallback2)).filter((path) => isOwnDir(path, uid, fallback2)));
@@ -156220,7 +156466,7 @@ function isOwnDir(path, uid, prefix) {
   return stat11?.isDirectory() === true && stat11.uid === uid;
 }
 function entries2(dir2) {
-  return safeList2(dir2).map((name3) => join249(dir2, name3));
+  return safeList2(dir2).map((name3) => join250(dir2, name3));
 }
 function safeList2(dir2) {
   try {
@@ -156853,18 +157099,18 @@ import {
   symlink,
   writeFile as writeFile5
 } from "node:fs/promises";
-import { basename as basename50, dirname as dirname96, join as join252 } from "node:path";
+import { basename as basename50, dirname as dirname96, join as join253 } from "node:path";
 
 // src/core/runner-host/remote/tree-git.ts
 init_tree_wire();
 import { spawn as spawn24 } from "node:child_process";
-import { existsSync as existsSync105 } from "node:fs";
-import { join as join250 } from "node:path";
+import { existsSync as existsSync106 } from "node:fs";
+import { join as join251 } from "node:path";
 var SHA1_HEX = /^[0-9a-f]{40}$/;
 async function materializeFromGit(root, entries3, writeEntry) {
   const done = /* @__PURE__ */ new Set();
-  const gitDir = join250(root, ".git");
-  if (entries3.length === 0 || !existsSync105(gitDir)) return done;
+  const gitDir = join251(root, ".git");
+  if (entries3.length === 0 || !existsSync106(gitDir)) return done;
   const byBlob = /* @__PURE__ */ new Map();
   for (const entry4 of entries3) {
     if (!SHA1_HEX.test(entry4.blob)) continue;
@@ -157083,18 +157329,18 @@ function hostRuns(name3) {
 import { randomBytes as randomBytes12 } from "node:crypto";
 import { readFileSync as readFileSync108 } from "node:fs";
 import { mkdir as mkdir6, readdir as readdir13, rename as rename5, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
-import { basename as basename49, dirname as dirname95, join as join251 } from "node:path";
+import { basename as basename49, dirname as dirname95, join as join252 } from "node:path";
 var KEPT_TMP = /* @__PURE__ */ new Set(["coverage"]);
 async function handOver(root, owner2, given3, live, settle4 = async () => {
 }) {
   return locked3(
-    join251(dirname95(root), "owner.lock"),
+    join252(dirname95(root), "owner.lock"),
     () => handOverInTurn(root, owner2, given3, live, settle4)
   );
 }
 async function handOverInTurn(root, owner2, given3, live, settle4) {
   const state = dirname95(root);
-  const at2 = join251(state, "owner.json");
+  const at2 = join252(state, "owner.json");
   const before5 = readRecord3(at2);
   if (before5 !== null && before5.worktreeId !== "" && before5.worktreeId === owner2.worktreeId) {
     if (before5.mark !== null && !before5.dirty) {
@@ -157128,15 +157374,15 @@ async function handOverInTurn(root, owner2, given3, live, settle4) {
   let deleted = 0;
   if (switched) {
     deleted = await removeLeftovers(root, given3);
-    await empty2(join251(state, "runs"), () => false, live);
+    await empty2(join252(state, "runs"), () => false, live);
     await settle4({ switched, cleaned: false, deleted });
   }
   await writeRecord(at2, { worktreeId: owner2.worktreeId, mark });
   return { switched, cleaned: false, deleted, hold: { worktreeId: owner2.worktreeId, mark } };
 }
 async function markDirty(root, hold) {
-  const at2 = join251(dirname95(root), "owner.json");
-  return locked3(join251(dirname95(root), "owner.lock"), async () => {
+  const at2 = join252(dirname95(root), "owner.json");
+  return locked3(join252(dirname95(root), "owner.lock"), async () => {
     if (!holds5(root, hold)) return false;
     await writeRecord(at2, { worktreeId: hold.worktreeId, mark: hold.mark, dirty: true });
     return true;
@@ -157144,8 +157390,8 @@ async function markDirty(root, hold) {
 }
 async function sweepDirty(root, hold, given3, settle4 = async () => {
 }) {
-  const at2 = join251(dirname95(root), "owner.json");
-  return locked3(join251(dirname95(root), "owner.lock"), async () => {
+  const at2 = join252(dirname95(root), "owner.json");
+  return locked3(join252(dirname95(root), "owner.lock"), async () => {
     if (!holds5(root, hold)) return null;
     const keep = typeof given3 === "function" ? given3() : given3;
     const deleted = await removeLeftovers(root, keep);
@@ -157157,14 +157403,14 @@ async function sweepDirty(root, hold, given3, settle4 = async () => {
 async function removeLeftovers(root, given3) {
   const deleted = await sweep2(root, given3);
   await empty2(
-    join251(dirname95(root), "tmp"),
+    join252(dirname95(root), "tmp"),
     (name3) => KEPT_TMP.has(name3),
     () => false
   );
   return deleted;
 }
 function holds5(root, hold) {
-  const record2 = readRecord3(join251(dirname95(root), "owner.json"));
+  const record2 = readRecord3(join252(dirname95(root), "owner.json"));
   return record2 !== null && record2.worktreeId !== "" && record2.worktreeId === hold.worktreeId && record2.mark !== null && record2.mark === hold.mark;
 }
 function readOwner2(at2) {
@@ -157197,7 +157443,7 @@ async function sweep2(root, given3) {
   }
   let deleted = 0;
   const walk8 = async (rel2) => {
-    const dir2 = rel2 === "" ? root : join251(root, rel2);
+    const dir2 = rel2 === "" ? root : join252(root, rel2);
     const found4 = await readdir13(dir2, { withFileTypes: true }).catch(() => []);
     let kept6 = false;
     for (const entry4 of found4) {
@@ -157205,12 +157451,12 @@ async function sweep2(root, given3) {
       if (entry4.name === "node_modules" || rel2 === "" && entry4.name === ".git") kept6 = true;
       else if (entry4.isDirectory()) {
         if (await walk8(path) && !parents.has(path)) {
-          await rm7(join251(root, path), { recursive: true, force: true });
+          await rm7(join252(root, path), { recursive: true, force: true });
           deleted += 1;
         } else kept6 = true;
       } else if (given3.has(path)) kept6 = true;
       else {
-        await rm7(join251(root, path), { force: true });
+        await rm7(join252(root, path), { force: true });
         deleted += 1;
       }
     }
@@ -157223,7 +157469,7 @@ async function empty2(dir2, kept6, live) {
   const found4 = await readdir13(dir2, { withFileTypes: true }).catch(() => []);
   for (const entry4 of found4) {
     if (live(entry4.name)) continue;
-    const at2 = join251(dir2, entry4.name);
+    const at2 = join252(dir2, entry4.name);
     if (entry4.isDirectory() && kept6(entry4.name)) {
       await empty2(
         at2,
@@ -157240,22 +157486,22 @@ async function removeOtherTrees(state) {
   const trees = dirname95(state);
   const own2 = basename49(state);
   for (const name3 of await readdir13(trees).catch(() => [])) {
-    if (name3 !== own2) await rm7(join251(trees, name3), { recursive: true, force: true });
+    if (name3 !== own2) await rm7(join252(trees, name3), { recursive: true, force: true });
   }
 }
 
 // src/core/runner-host/remote/tree-host.ts
 init_tree_wire();
 function treeTakenError(root) {
-  const current2 = readOwner2(join252(dirname96(root), "owner.json"));
+  const current2 = readOwner2(join253(dirname96(root), "owner.json"));
   return new HostEnds(
     `runner host: its tree was handed to another worktree since it attached (owner.json names ${current2 ?? "a hand-over in progress"})`
   );
 }
 function createTreeHost(root, output, env = process.env, tools2) {
   const state = dirname96(root);
-  const recordPath = join252(state, "files.json");
-  const installedPath = join252(state, "installed.json");
+  const recordPath = join253(state, "files.json");
+  const installedPath = join253(state, "installed.json");
   const files6 = readJson6(recordPath) ?? {};
   let hold = null;
   const held4 = () => hold === null || holds5(root, hold);
@@ -157280,7 +157526,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
   const place2 = async (path) => {
     if (!insideRoot2(path))
       throw new Error(`runner host: the path ${JSON.stringify(path)} leaves the root`);
-    const at2 = join252(root, path);
+    const at2 = join253(root, path);
     await mkdir7(dirname96(at2), { recursive: true });
     const realRoot = await realpath7(root);
     const parent2 = await realpath7(dirname96(at2));
@@ -157295,20 +157541,20 @@ function createTreeHost(root, output, env = process.env, tools2) {
   };
   const reconcile2 = async (target, given3) => {
     for (const [path, held5] of Object.entries(target)) {
-      if (!given3.has(path) || await blobOf3(join252(root, path)) !== held5.blob) delete target[path];
+      if (!given3.has(path) || await blobOf3(join253(root, path)) !== held5.blob) delete target[path];
     }
   };
   const remove2 = async (path) => {
     if (files6[path] === void 0) return;
     delete files6[path];
-    if (insideRoot2(path)) await rm8(join252(root, path), { force: true, recursive: true });
+    if (insideRoot2(path)) await rm8(join253(root, path), { force: true, recursive: true });
   };
   const writeEntry = async (file, bytes2) => {
     const at2 = await place2(file.path);
     await rm8(at2, { force: true, recursive: true });
     if (file.mode === "link") await symlink(bytes2.toString("utf8"), at2);
     else {
-      const next = part2(join252(dirname96(at2), `.${basename50(at2)}`));
+      const next = part2(join253(dirname96(at2), `.${basename50(at2)}`));
       await writeFile5(next, bytes2);
       await chmod(next, file.mode === "x" ? 493 : 420);
       await rename6(next, at2);
@@ -157341,7 +157587,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       for (const entry4 of entries3) {
         const held5 = files6[entry4.path];
         const same5 = held5?.blob === entry4.blob && held5.mode === entry4.mode;
-        if (!same5 || !await present3(join252(root, entry4.path))) need.push(entry4);
+        if (!same5 || !await present3(join253(root, entry4.path))) need.push(entry4);
       }
       const materialized = await materializeFromGit(root, need, writeEntry);
       const missing2 = need.filter((entry4) => !materialized.has(entry4.path)).map((entry4) => entry4.path);
@@ -157362,7 +157608,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     async blobs(paths) {
       const answer4 = {};
       for (const path of paths)
-        answer4[path] = insideRoot2(path) ? await blobOf3(join252(root, path)) : null;
+        answer4[path] = insideRoot2(path) ? await blobOf3(join253(root, path)) : null;
       return answer4;
     },
     async install() {
@@ -157372,7 +157618,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       );
       const keepModules = Object.keys(files6).some((path) => path.startsWith("node_modules/"));
       return locked3(
-        join252(state, "install.lock"),
+        join253(state, "install.lock"),
         () => installTree({
           root,
           record: installedPath,
@@ -157389,17 +157635,17 @@ function createTreeHost(root, output, env = process.env, tools2) {
     },
     async setup(path) {
       requireHeld();
-      const marks2 = join252(dirname96(dirname96(state)), "setup");
+      const marks2 = join253(dirname96(dirname96(state)), "setup");
       return runSetup({ root, path, marks: marks2, env, output, locked: locked3 });
     },
     async runDir(runId) {
-      const runs2 = join252(state, "runs");
+      const runs2 = join253(state, "runs");
       await mkdir7(runs2, { recursive: true });
       for (const old of await readdir14(runs2)) {
-        const ended2 = old.startsWith(mine) ? !running4.has(join252(runs2, old)) : !hostRuns(old);
-        if (ended2) await rm8(join252(runs2, old), { recursive: true, force: true });
+        const ended2 = old.startsWith(mine) ? !running4.has(join253(runs2, old)) : !hostRuns(old);
+        if (ended2) await rm8(join253(runs2, old), { recursive: true, force: true });
       }
-      const dir2 = join252(runs2, `${mine}${runId.replace(/[^A-Za-z0-9_.-]/g, "_")}`);
+      const dir2 = join253(runs2, `${mine}${runId.replace(/[^A-Za-z0-9_.-]/g, "_")}`);
       running4.add(dir2);
       await mkdir7(dir2, { recursive: true }).catch((error) => {
         running4.delete(dir2);
@@ -157414,7 +157660,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     async differing(expected) {
       const differ = [];
       for (const [path, blob] of Object.entries(expected)) {
-        const here2 = insideRoot2(path) ? await blobOf3(join252(root, path)) : null;
+        const here2 = insideRoot2(path) ? await blobOf3(join253(root, path)) : null;
         if (here2 !== blob) differ.push(path);
       }
       return differ;
@@ -157439,7 +157685,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       let left = LOG_BYTES;
       for (const entry4 of await readdir14(dir2, { withFileTypes: true, recursive: true })) {
         if (!entry4.isFile() || left <= 0) continue;
-        const at2 = join252(entry4.parentPath, entry4.name);
+        const at2 = join253(entry4.parentPath, entry4.name);
         const bytes2 = await readFile22(at2);
         const kept6 = bytes2.byteLength > left ? bytes2.subarray(bytes2.byteLength - left) : bytes2;
         left -= kept6.byteLength;
@@ -159070,10 +159316,10 @@ async function namedSnapshotCommand(paths, how2, io, options) {
 init_git_layout();
 init_call_timing();
 init_paths();
-import { appendFileSync as appendFileSync4, existsSync as existsSync106, mkdirSync as mkdirSync42 } from "node:fs";
-import { join as join253 } from "node:path";
+import { appendFileSync as appendFileSync4, existsSync as existsSync107, mkdirSync as mkdirSync42 } from "node:fs";
+import { join as join254 } from "node:path";
 function cliLogFor(commonDir, worktreeId) {
-  return join253(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
+  return join254(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
 }
 function timedStatus(args2, io, run9, clock = () => performance.now()) {
   const origin = io.relaunch === void 0 ? clock() : 0;
@@ -159115,9 +159361,9 @@ function writeRecord2(timing, args2, io, code) {
   try {
     const root = findWorktreeRoot(io.cwd ?? process.cwd());
     const commonDir = root === null ? null : resolveCommonDir(root);
-    if (root === null || commonDir === null || !existsSync106(storePaths(commonDir).dir)) return;
+    if (root === null || commonDir === null || !existsSync107(storePaths(commonDir).dir)) return;
     const log = cliLogFor(commonDir, worktreeIdFor(root));
-    mkdirSync42(join253(storePaths(commonDir).dir, "logs"), { recursive: true });
+    mkdirSync42(join254(storePaths(commonDir).dir, "logs"), { recursive: true });
     const line = `${at2} slow status call: ${timing.total} ms (${callTimingText(timing)}), exit ${exit2 ?? "thrown"}: squeal status ${args2.join(" ")}
 `;
     appendFileSync4(log, line);
@@ -159135,7 +159381,7 @@ import { isAbsolute as isAbsolute41 } from "node:path";
 init_open2();
 init_lock();
 init_paths4();
-import { existsSync as existsSync108, statSync as statSync59 } from "node:fs";
+import { existsSync as existsSync109, statSync as statSync59 } from "node:fs";
 import { DatabaseSync as DatabaseSync17 } from "node:sqlite";
 init_test_pause();
 init_version();
@@ -159312,7 +159558,7 @@ var WriteStats = class {
 // src/core/store-process/writer.ts
 init_open2();
 init_idle_checkpoint();
-import { existsSync as existsSync107 } from "node:fs";
+import { existsSync as existsSync108 } from "node:fs";
 import { fileURLToPath as fileURLToPath25 } from "node:url";
 import { Worker as Worker5 } from "node:worker_threads";
 init_connection();
@@ -159381,11 +159627,11 @@ function runJob(writer, job, schema) {
 function writerScript(module2 = new URL(import.meta.url)) {
   for (const name3 of ["./writer-thread.js", "./store-writer.mjs"]) {
     const script2 = fileURLToPath25(new URL(name3, module2));
-    if (existsSync107(script2)) return { script: script2 };
+    if (existsSync108(script2)) return { script: script2 };
   }
   const source2 = fileURLToPath25(new URL("./writer-thread.ts", module2));
   const loader = process.execArgv.some((arg) => arg === "--import" || arg.startsWith("--import="));
-  return loader && existsSync107(source2) ? { script: source2 } : null;
+  return loader && existsSync108(source2) ? { script: source2 } : null;
 }
 function startWriter(commonDir, script2, log) {
   return script2 === null ? inThread2(commonDir, log) : inWorker2(commonDir, script2, log);
@@ -159611,7 +159857,7 @@ async function startStoreProcess(options) {
     if ([...desks.values()].some((desk) => desk.leased) || queue.size > 0) lastClient = now();
     else if (now() - lastClient >= graceMs) void stop2("idle");
     if (fileSchema() > ready2.schema) void stop2("newer-schema");
-    if (!existsSync108(codeStorePath(commonDir))) void stop2("removed");
+    if (!existsSync109(codeStorePath(commonDir))) void stop2("removed");
   };
   const timer = setInterval(check3, Math.min(options.checkMs ?? CHECK_MS2, graceMs));
   const report4 = setInterval(() => {
@@ -159755,20 +160001,20 @@ import {
   chmodSync as chmodSync7,
   constants as constants18,
   copyFileSync as copyFileSync6,
-  existsSync as existsSync110,
+  existsSync as existsSync111,
   mkdtempSync as mkdtempSync16,
   readdirSync as readdirSync57,
   readFileSync as readFileSync112,
   rmSync as rmSync50
 } from "node:fs";
 import { tmpdir as tmpdir19 } from "node:os";
-import { delimiter as delimiter13, join as join256 } from "node:path";
+import { delimiter as delimiter13, join as join257 } from "node:path";
 
 // src/cli/antigravity/update.ts
-import { existsSync as existsSync109 } from "node:fs";
+import { existsSync as existsSync110 } from "node:fs";
 function antigravityUpdate(env) {
   const dir2 = antigravityPluginDir(env);
-  if (!existsSync109(dir2)) return { state: "absent" };
+  if (!existsSync110(dir2)) return { state: "absent" };
   const plugin = antigravityPlugin(env);
   if (plugin === null) {
     return {
@@ -159790,7 +160036,7 @@ function antigravityVersion(env) {
 }
 
 // src/cli/update-codex.ts
-import { join as join254 } from "node:path";
+import { join as join255 } from "node:path";
 async function updateCodexRuntime(env, deps) {
   const pluginRoot = codexAdapterRoot(env);
   if (pluginRoot === null) return null;
@@ -159818,7 +160064,7 @@ function codexLauncherDir(env) {
   if (adapter === null) return null;
   const data2 = codexRuntimeData(env);
   const current2 = readCurrent(data2);
-  if (current2 === null) return join254(adapter, SEED);
+  if (current2 === null) return join255(adapter, SEED);
   if (current2 === "invalid") return null;
   const root = runtimeRoot(data2, current2.version);
   try {
@@ -159832,18 +160078,18 @@ function codexLauncherDir(env) {
 // src/cli/update-packages.ts
 init_json();
 import { readFileSync as readFileSync111 } from "node:fs";
-import { join as join255, resolve as resolve61 } from "node:path";
+import { join as join256, resolve as resolve61 } from "node:path";
 function packagesHome(harness, env) {
-  return join255(env.XDG_DATA_HOME || join255(env.HOME ?? "", ".local", "share"), "squeal", harness);
+  return join256(env.XDG_DATA_HOME || join256(env.HOME ?? "", ".local", "share"), "squeal", harness);
 }
 function piPackage(env) {
   const home = env.HOME ?? "";
-  let agent = env.PI_CODING_AGENT_DIR || join255(home, ".pi", "agent");
+  let agent = env.PI_CODING_AGENT_DIR || join256(home, ".pi", "agent");
   if (agent === "~") agent = home;
-  else if (agent.startsWith("~/")) agent = join255(home, agent.slice(2));
+  else if (agent.startsWith("~/")) agent = join256(home, agent.slice(2));
   let packages = [];
   try {
-    const file = JSON.parse(readFileSync111(join255(agent, "settings.json"), "utf8"));
+    const file = JSON.parse(readFileSync111(join256(agent, "settings.json"), "utf8"));
     if (isRecord(file)) packages = file.packages;
   } catch {
     return null;
@@ -159855,7 +160101,7 @@ function piPackage(env) {
     const dir2 = resolve61(agent, source2);
     if (resolve61(dir2, "..") !== resolve61(packagesHome("pi", env))) continue;
     try {
-      const manifest = JSON.parse(readFileSync111(join255(dir2, "package.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync111(join256(dir2, "package.json"), "utf8"));
       if (isRecord(manifest) && typeof manifest.version === "string")
         versions2.push(manifest.version);
     } catch {
@@ -159865,13 +160111,13 @@ function piPackage(env) {
   return newest2 === void 0 ? null : { version: newest2 };
 }
 function openCodePackage(env) {
-  const link2 = join255(packagesHome("opencode", env), "current");
+  const link2 = join256(packagesHome("opencode", env), "current");
   const spec = `file:${link2}`;
-  const config = join255(env.XDG_CONFIG_HOME || join255(env.HOME ?? "", ".config"), "opencode");
+  const config = join256(env.XDG_CONFIG_HOME || join256(env.HOME ?? "", ".config"), "opencode");
   const listed16 = ["opencode.json", "opencode.jsonc", "config.json"].some((name3) => {
     let text4;
     try {
-      text4 = readFileSync111(join255(config, name3), "utf8");
+      text4 = readFileSync111(join256(config, name3), "utf8");
     } catch {
       return false;
     }
@@ -159885,7 +160131,7 @@ function openCodePackage(env) {
   });
   if (!listed16) return null;
   try {
-    const manifest = JSON.parse(readFileSync111(join255(link2, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync111(join256(link2, "package.json"), "utf8"));
     return isRecord(manifest) && typeof manifest.version === "string" ? { version: manifest.version } : null;
   } catch {
     return null;
@@ -159986,7 +160232,7 @@ function updateTargets(cwd, env, io, agy) {
         update: () => UPDATE_COMMANDS[h.id].every((command) => run8(command, cwd, env, io)),
         versionAfter: () => after3().get(h.id) ?? null,
         ...h.id === "codex" ? {
-          adapter: (version2) => version2 !== null && isAdapterRoot(join256(codexCache(env), version2))
+          adapter: (version2) => version2 !== null && isAdapterRoot(join257(codexCache(env), version2))
         } : {}
       }
     ] : []
@@ -160021,9 +160267,9 @@ function updateTargets(cwd, env, io, agy) {
   return targets3;
 }
 function runInstallSh(flag3, cwd, env, io) {
-  const dir2 = mkdtempSync16(join256(tmpdir19(), "squeal-update-"));
+  const dir2 = mkdtempSync16(join257(tmpdir19(), "squeal-update-"));
   try {
-    const script2 = join256(dir2, "install.sh");
+    const script2 = join257(dir2, "install.sh");
     const url = env.SQUEAL_INSTALL_SH ?? LATEST_INSTALL_SH;
     return run8(["curl", "-fsSL", "-o", script2, url], cwd, env, io) && run8(["sh", script2, flag3], cwd, env, io);
   } finally {
@@ -160065,12 +160311,12 @@ function launcherFormat(path) {
   }
 }
 function recopyLauncher(env, io) {
-  const target = join256(env.SQUEAL_BIN_DIR ?? join256(env.HOME ?? "", ".local", "bin"), "squeal");
+  const target = join257(env.SQUEAL_BIN_DIR ?? join257(env.HOME ?? "", ".local", "bin"), "squeal");
   const current2 = launcherFormat(target);
   if (current2 === null) return;
   let newest2 = null;
   for (const dir2 of pluginDirs(env)) {
-    const path = join256(dir2, "bin", "squeal-launcher");
+    const path = join257(dir2, "bin", "squeal-launcher");
     const format2 = launcherFormat(path);
     if (format2 !== null && format2 > (newest2?.format ?? current2)) newest2 = { path, format: format2 };
   }
@@ -160080,8 +160326,8 @@ function recopyLauncher(env, io) {
   io.stdout(`Copied the launcher (format ${current2}, now ${newest2.format}) to ${target}
 `);
 }
-var codexCache = (env) => join256(
-  env.CODEX_HOME ?? join256(env.HOME ?? "", ".codex"),
+var codexCache = (env) => join257(
+  env.CODEX_HOME ?? join257(env.HOME ?? "", ".codex"),
   "plugins",
   "cache",
   MARKETPLACE_NAME,
@@ -160090,28 +160336,28 @@ var codexCache = (env) => join256(
 function pluginDirs(env) {
   const home = env.HOME ?? "";
   const dirs = [];
-  const config = env.CLAUDE_CONFIG_DIR ?? join256(home, ".claude");
-  for (const { installPath } of claudeInstalls(join256(config, "plugins"), MARKETPLACE_NAME))
+  const config = env.CLAUDE_CONFIG_DIR ?? join257(home, ".claude");
+  for (const { installPath } of claudeInstalls(join257(config, "plugins"), MARKETPLACE_NAME))
     if (installPath !== null) dirs.push(installPath);
   const cache2 = codexCache(env);
-  if (existsSync110(cache2)) {
+  if (existsSync111(cache2)) {
     for (const version2 of readdirSync57(cache2))
-      if (!isAdapterRoot(join256(cache2, version2))) dirs.push(join256(cache2, version2));
+      if (!isAdapterRoot(join257(cache2, version2))) dirs.push(join257(cache2, version2));
   }
   const runtime = codexLauncherDir(env);
   if (runtime !== null) dirs.push(runtime);
   for (const packages of [packagesHome("pi", env), packagesHome("opencode", env)]) {
-    if (existsSync110(packages))
-      for (const version2 of readdirSync57(packages)) dirs.push(join256(packages, version2));
+    if (existsSync111(packages))
+      for (const version2 of readdirSync57(packages)) dirs.push(join257(packages, version2));
   }
-  if (existsSync110(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
+  if (existsSync111(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
   return dirs;
 }
 function onPath5(name3, env) {
   return (env.PATH ?? "").split(delimiter13).some((dir2) => {
     if (dir2 === "") return false;
     try {
-      accessSync8(join256(dir2, name3), constants18.X_OK);
+      accessSync8(join257(dir2, name3), constants18.X_OK);
       return true;
     } catch {
       return false;
@@ -160450,8 +160696,9 @@ Usage:
                                 The daemon places it; with none answering, whenLost
                                 "local" runs it here, "not-run" exits 125 (squeal hold
                                 runs it here). A static ssh host shared by worktrees
-                                is not isolated: their remote tiers run on. Exits with
-                                the command's code, 125 when it did not start
+                                is not isolated: their remote tiers run on. One remote
+                                exec runs at a time per tree. Exits with the command's
+                                code, 125 when it did not start
   squeal pools list [--json]    The pools of pools.json with their leases, and the
                                 remote machines the remote lanes acquired: id,
                                 provider, status, worktree (and whether it still

@@ -14034,7 +14034,9 @@ function readKeyedHolds(store, worktree, daemon, now, namespace = pidNamespace()
       pid: entry2.child?.pid ?? entry2.wrapper?.pid ?? null,
       until: entry2.until,
       ...gone ? { gone: true } : {},
-      ...entry2.until <= now ? { expired: true } : {}
+      ...entry2.until <= now ? { expired: true } : {},
+      ...entry2.placement === void 0 ? {} : { placement: entry2.placement },
+      ...entry2.remoteMachineId === void 0 ? {} : { remoteMachineId: entry2.remoteMachineId }
     };
     return { id: `command:${entry2.token}`, hold };
   });
@@ -14055,6 +14057,11 @@ function mergeEndText(hold) {
 function commandText(hold) {
   return `for \`${hold.command}\`${hold.pid === null ? "" : ` (pid ${hold.pid})`}`;
 }
+function placedText(hold) {
+  if (hold.placement === void 0) return "";
+  if (hold.placement === "local") return " locally";
+  return hold.remoteMachineId === void 0 ? " on a remote machine" : ` on remote ${hold.remoteMachineId}`;
+}
 function endingText(hold) {
   if (hold.expired === true) return `its bound passed at ${timeText(hold.until)}`;
   return hold.gone === true ? "its command is gone" : null;
@@ -14064,7 +14071,7 @@ function holdLine(hold, command = "squeal") {
   if (hold.cause === "merge") {
     return `On hold: unresolved merge since ${since}, ${listedText(hold)}; no test runs until git lists none. ${mergeEndText(hold)}`;
   }
-  const head = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}`;
+  const head = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}${placedText(hold)}`;
   const ending = endingText(hold);
   if (ending !== null) return `${head}; ${ending}; the daemon ends the hold at its next heartbeat.`;
   return `${head}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. \`${command} start\` ends the hold.`;
@@ -14199,7 +14206,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.777";
+  if (true) return "0.1.778";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
