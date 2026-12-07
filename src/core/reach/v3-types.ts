@@ -167,8 +167,8 @@ export interface CandidateCut {
   readonly to: RelativePath | null;
   /** For an import node: a module of imports and re-exports only. */
   readonly barrel?: boolean;
-  /** For a declared input: the test glob of its map entry, `null` for the list shape. */
-  readonly tests?: string | null;
+  /** For a declared input: the test glob of each entry that holds it, `null` for the list shape. */
+  readonly tests?: readonly (string | null)[];
   readonly savedEditSeconds: number;
   readonly savedEditShare: number;
   /** Saved seconds per edit: of the window's edits, else of one edit of each top reach file. */
