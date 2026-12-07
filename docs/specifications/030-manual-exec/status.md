@@ -23,6 +23,7 @@ Started: 2026-12-07
   - Keep `120 s` bounded permit wait and `Math.max(1, Math.floor(hostSlots / 2))` initial assumed cores as built-in behavior, with no `--permit-wait` or `--cores` CLI flags.
   - Confirmed `squeal start` preserves a live remote `exec` hold until `exec-end` or `holderGone`.
 - 2026-12-07, the human (task `282d7e4d`): invoked `/coordinator Spec 030` after `d3f0cb7a` Wave B (`0.1.774`) landed on `main`. Stage moved to `approved`, board created (`docs/board/active/030-manual-exec.md`), and Wave 1 (`030-01`, `030-02`) briefed.
+- 2026-12-07, coordinator `282d7e4d`: Wave 1 (`030-01`, `030-02`) landed on `main` in `0.1.775` after repair of review `0.1.775` B1/B2 (`9111b25594`), `reviews/0.1.775-r2.md` PASS, and green candidate CI `47834821047`.
 
 ## Open questions
 

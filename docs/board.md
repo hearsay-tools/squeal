@@ -76,6 +76,7 @@ Triage rows awaiting the human are one file each under `docs/board/proposed/`; r
 - [Feature 027: Docker execution](board/archived/027-docker-execution.md)
 - [Feature 028: Jest runner](board/archived/028-jest-runner.md)
 - [Feature 029: Proxmox remote provider](board/archived/029-proxmox-remote-provider.md)
+- [Feature 030: manual command execution](board/archived/030-manual-exec.md)
 - [Releases](board/archived/releases.md)
 - [Repository coordination](board/archived/repository.md)
 - [Triage](board/archived/triage.md)
