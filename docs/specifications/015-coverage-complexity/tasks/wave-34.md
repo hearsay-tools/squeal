@@ -47,10 +47,50 @@ Wave 34a runs `015-134` and `015-137` in parallel on disjoint files (neither bre
 
 ---
 
-## Wave 34b (briefed in detail after Wave 34a integrates)
+## Row 015-135: Switch `squeal impact` core and CLI to `v: 3` multi-path facts and cuts (Wave 34b)
 
-- **Row 015-135:** Wire `src/core/reach/{read,report,named,observers,proposals,types,report-types,names}.ts`, `src/cli/reach*.ts`, and `src/cli/main.ts` to the `v: 3` engine and cut flags, delete `pairs.ts`/`gateways.ts`/`entries.ts`/`suggest.ts`, lean terminal text with `/squeal:impact` pointer, update `test/reach/*`.
-- **Row 015-136:** Update `plugins/{claude-code,codex-runtime,antigravity,pi}/skills/squeal/references/commands.md` for `squeal impact` `v: 3`, its cut flags, stale coverage fallback, and `/squeal:impact`.
+**Shape:** slice. Use `/worker`.
+**Outcome:** Wire `squeal impact` (and hidden alias `squeal reach`) onto the Wave 34a `v: 3` engine (`stale-coverage.ts`, `declared.ts`, `multi-path.ts`, `cuts.ts`, `rank.ts`, `facts.ts`, `v3-types.ts`), add `--cut <from>[:<to>]`, `--without-input <glob>`, and `--group <name>=<moment>` CLI flags, replace single-path/advice modules with lean facts-first text ending in `/squeal:impact`, and update all reach tests plus the five external test callers.
+**Spec:** 015 D11 (2026-12-07 amendment). Read Wave 34a's `src/core/reach/{v3-types,declared,stale-coverage,multi-path,cuts,rank,facts}.ts` first.
+**Starting seam:**
+1. **`src/core/reach/read.ts` & `src/core/reach/stale.ts`:**
+   - Return `ImpactSnapshot` (using `groupView(policy)` for `group: { name, at }` and `testGroups`; `buildDeclaredIndex(policy.inputs, presentPaths, testFiles)` for `declaredIndex`; `readStaleCoverage` + `openExistingCodeStore` for `staleCoverage` and per-test `coverage`/`coverageFresh`). Keep manual groups excluded from `stale` fallback unless promoted via an optional `promotedGroups` set from `--group`.
+   - Combine `stale` (`closures`, `walks`, `oldestAt`, `newestAt`) with `staleCoverage` into `StaleFallbackV3 | null` (spanning min/max timestamps across closures, walks, and coverage; `coverage` present only when coverage fell back).
+2. **`src/core/reach/report.ts`, `named.ts`, `report-types.ts`, `proposals.ts`:**
+   - Build `ImpactReportV3<Proposal>` (`v: 3`, `IMPACT_REPORT_VERSION`) using `buildReachModel`, `groupFacts`, `bucketFacts`, `fileFacts`, `testFileFacts`, `rankCandidateCuts`, and (when any cut flag is given) `simulateCuts`. Keep `proposals` (`start`, `warmup`, `seconds`, `coverage`, `records`) working with `v: 3` (`coverage` proposal still fires when `coverage.enabled` is off, noting stale coverage is a proxy when `coverageSource === "stale"`).
+   - Rewrite `named.ts` to produce `NamedFileFact[]`: multi-path mechanisms, exclusive seconds, coverage split, top candidate cuts affecting that path, and `--offset`/`--limit`-paged test files with their active mechanisms and coverage.
+   - Fold `v3-types.ts` into `report-types.ts` (or re-export `ReachReport = ImpactReportV3<Proposal>` from `report-types.ts` so external imports stay clean).
+3. **Delete single-path and canned-advice modules:** delete `src/core/reach/pairs.ts`, `src/core/reach/gateways.ts`, `src/core/reach/entries.ts`, `src/core/reach/suggest.ts`, `src/core/reach/analyze.ts`, and `src/core/reach/observers.ts` (verify zero remaining callers; `facts.ts` already owns factual observer grouping). Trim `src/core/reach/names.ts` to keep only `isModulePath` and `isConfigPath` (drop `isHelperPath`, `areSiblings`, `siblingsAmong`).
+4. **CLI (`src/cli/reach.ts`, `src/cli/reach-format.ts`, `src/cli/reach-text.ts`, `src/cli/reach-proposals.ts`, `src/cli/main.ts`):**
+   - Update `IMPACT_USAGE` in `src/cli/reach.ts` and `src/cli/main.ts` help to:
+     `squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]`
+   - Parse and validate repeatable `--cut`, `--without-input`, `--group` (both space and `=` forms; exit `2` on empty/malformed values, paths outside worktree, unknown or lint group name, or invalid `CheckMoment`). Open `code.sqlite` via `openExistingCodeStore(context.commonDir, CLI_READ_RETRY_MS)` (never creating it, even with `complexity.enabled` off).
+   - Rewrite `reach-format.ts` and `reach-text.ts` as lean facts-first text: header (suite, window with `rerunSeconds` and `editMomentSeconds`, staleness for closures/walks/coverage, coverage state/source), groups and non-import buckets, `simulation` block when cut flags are passed else ranked `cuts`, top files (`byEdits` when edits exist else `files`), paged `named` view when `<path>...` given, proposals if any, and closing line `For a code-aware audit and refactoring plan, run /squeal:impact.` Zero canned advice lines (`suggestion:`, `second gateway:`). Keep `squeal reach` hidden deprecated alias (`REACH_DEPRECATED` on stderr for text, quiet on `--json`).
+5. **Tests:**
+   - Update `test/reach/*` for `v: 3`, cut flags, stale coverage, lean text, and `--offset` pagination; remove obsolete single-path/advice test files (`pairs.test.ts`, `gateways.test.ts`, `repairs.test.ts`, `round2.test.ts`) after preserving any still-valid invariants (absent paths, proposals, no-history, named view, stale walks, pagination) in `report.test.ts`, `command.test.ts`, `offset.test.ts`, `stale.test.ts`, `edit-cost.test.ts`, `read.test.ts`.
+   - Update the 5 external test callers to match `v: 3`: `test/runners/node-test/walk-readers.test.ts`, `test/runners/node-test/child-daemon.test.ts`, `test/scheduler/deferred-closure-cache-walks.test.ts`, `test/scheduler/import-rewalk.test.ts`, `test/status/jest-readers.test.ts`.
+   - Add a `SETUP_USAGE`-style check in `test/harness/impact-skill.test.ts` verifying every `--flag` the skill runs with `squeal impact` appears in `IMPACT_USAGE`.
+**Owns:** `src/core/reach/**`, `src/cli/reach*.ts`, `src/cli/main.ts`, `test/reach/**`, `test/harness/impact-skill.test.ts`, `test/runners/node-test/{walk-readers,child-daemon}.test.ts`, `test/scheduler/{deferred-closure-cache-walks,import-rewalk}.test.ts`, `test/status/jest-readers.test.ts`.
+**Leave alone:** `plugins/**`, `src/harness/**`, `docs/**`.
+**Done when:** `pnpm run typecheck`, `pnpm run lint`, `pnpm exec vitest run test/reach/ test/harness/impact-skill.test.ts test/runners/node-test/walk-readers.test.ts test/runners/node-test/child-daemon.test.ts test/scheduler/deferred-closure-cache-walks.test.ts test/scheduler/import-rewalk.test.ts test/status/jest-readers.test.ts` all pass (and verify key files on Node 22.19); zero references remain to deleted `pairs.ts`/`gateways.ts`/`entries.ts`/`suggest.ts`; no em-dashes or absolute home paths; never run `pnpm run build`.
+
+---
+
+## Row 015-136: Document `squeal impact` `v: 3`, cut flags, and `/squeal:impact` in `commands.md` (Wave 34b)
+
+**Shape:** slice. Use `/worker`.
+**Outcome:** Rewrite the `## squeal impact` section identically across all four plugin `commands.md` mirrors to document `v: 3` multi-path facts, `--cut`, `--without-input`, `--group`, stale coverage fallback, lean terminal text, and `/squeal:impact`.
+**Spec:** 015 D11 (2026-12-07 amendment). Read `src/core/reach/v3-types.ts` and `plugins/claude-code/skills/impact/SKILL.md` so every field name, flag, and exit code matches the spec and Wave 34a types exactly.
+**Starting seam:**
+1. Update `## squeal impact` in `plugins/claude-code/skills/squeal/references/commands.md`:
+   - Usage: `squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]` (and hidden deprecated alias `squeal reach`).
+   - Document the multi-path facts (`groups`, `buckets` with `exclusiveEditSeconds` and factual observer groups, `cuts` ranked counterfactual candidates, `byEdits`, `files`, `testFiles`, `named`), exact `--cut`, `--without-input`, and `--group` simulation (`simulation` object with `windowSeconds`, `editMomentSeconds`, `byCoverage`, `topFiles`), stale fallback for closures, walks, and coverage (`stale.coverage`, `coverageSource`), `v: 3` JSON shape, `--offset`/`--limit` pagination, proposals, exit codes (`0`/`1`/`2`), and pointer to `/squeal:impact` (no single-path gateway claims or canned suggestions).
+2. Mirror the exact updated `commands.md` to `plugins/codex-runtime/skills/squeal/references/commands.md`, `plugins/antigravity/skills/squeal/references/commands.md`, and `plugins/pi/skills/squeal/references/commands.md`.
+**Owns:** `plugins/claude-code/skills/squeal/references/commands.md`, `plugins/codex-runtime/skills/squeal/references/commands.md`, `plugins/antigravity/skills/squeal/references/commands.md`, `plugins/pi/skills/squeal/references/commands.md`.
+**Leave alone:** `src/**`, `test/**`, `plugins/*/dist/**`, `plugins/codex/**`, `plugins/*/skills/impact/**`, `docs/**`.
+**Done when:** All four `commands.md` files are byte-identical (verify with `diff`/`cmp`), have no em-dashes or absolute home paths, match D11 and `v3-types.ts`, and `pnpm exec vitest run test/harness/setup-skill.test.ts test/harness/impact-skill.test.ts` plus `pnpm run check:private` pass.
+
+---
 
 ## Wave 34c (after Wave 34b integrates)
 
