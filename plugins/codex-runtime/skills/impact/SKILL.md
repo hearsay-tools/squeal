@@ -1,0 +1,16 @@
+---
+name: impact
+description: Use when the user asks why edits re-run so much of the suite, which files or imports to cut, or how to make Squeal's feedback faster in this repository (/squeal:impact in Claude Code, $squeal:impact in Codex). Reads squeal impact's facts, reads the code around them, verifies cuts and asks before changing anything.
+---
+
+# Squeal impact
+
+Find the CLI. Claude Code: `squeal` on the Bash tool's PATH, else `"${CLAUDE_PLUGIN_ROOT}/bin/squeal"`. Codex: `node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`, the plugin root being the directory that holds `skills/impact/`. Antigravity: the command the SQUEAL messages name, else its plugin root's bundle. Below, `squeal` means that command.
+
+`squeal impact` reads the stores only and runs nothing. Take every number from its JSON. Never parse TypeScript or JavaScript with ad-hoc scripts and never open SQLite directly.
+
+1. **Inspect data quality.** Run `squeal impact --json`. Check `history`, `stale` (closures, walks, coverage), `coverage`, `coverageSource`, `window`, `notRecorded`, `unmeasured` and `groups`. No history: show `proposals` and ask before `squeal start` or `squeal warmup`. Coverage off, or stale and the user wants it fresh: state the cost (one full suite run, then about 10% more CPU per run) and ask before setting `coverage.enabled` and running `squeal warmup`. Otherwise continue, and label `called` as stale or unknown when it is.
+2. **Diagnose.** Read `groups`, `buckets`, `cuts`, `byEdits` and `testFiles`. Tell structural reach apart from cuttable import coupling: broad runtime readers, `package.json`, child processes and `checks` groups are not import edges. Done when you can name the few files and edges behind most edit seconds.
+3. **Verify cuts and read the code.** For each top candidate, read the importer, the barrel, the testkit, the setup files and `squeal.config.json`. Judge feasibility: a 1-to-1 shim or a fan-out barrel; an intentional engine testkit or an accidental import; a dynamic `import()` that Squeal still walks; a file tests rewrite at runtime, which belongs in `runtimeFiles`. Then run `squeal impact --json --cut <from>[:<to>] ... --without-input <glob> ... --group <name>=<moment> ...` with the combination you would recommend: savings are not additive, so verify them together, and read the called vs uncalled split. Read `../squeal/references/policy.md` before proposing a config lever (`checks`, `inputs`, `runtimeFiles`, `coverage.exclude`).
+4. **Recommend and ask.** Present 2 to 4 ranked options spanning code refactors and `squeal.config.json` levers. Give each the CLI-verified edit seconds and share saved, the called vs uncalled split, feasibility notes and trade-offs. With `AskUserQuestion`, ask before editing: at most 4 questions, recommendation first. Without it (`claude -p`, `codex exec`, Codex), print numbered choices and end the turn without writing anything.
+5. **Apply and re-measure**, if chosen. Apply the agreed edits. After a config edit, run `squeal setup --check` and `squeal checks`. Wait on affected tests with `squeal status --wait 60000 <changed>...`. Re-run `squeal impact --json` and report the real delta against step 3's prediction. Show `git diff --stat`. Never commit or stage.

@@ -4,9 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { REPO_ROOT } from "../../../../src/harness/build.js";
 import {
   CODEX_DESCRIPTION,
+  CODEX_IMPACT_SKILL,
   CODEX_MANIFEST,
   CODEX_SETUP_SKILL,
   CODEX_SKILL,
+  IMPACT_SKILL_SOURCE,
   runtimeNodeFloor,
   SETUP_SKILL_SOURCE,
 } from "../../../../src/harness/codex/build.js";
@@ -51,6 +53,7 @@ describe("a runtime built into a scratch directory", () => {
     });
     expectSameFiles(join(root, CODEX_SKILL), expectedSkill());
     expectSameFiles(join(root, CODEX_SETUP_SKILL), join(REPO_ROOT, SETUP_SKILL_SOURCE));
+    expectSameFiles(join(root, CODEX_IMPACT_SKILL), join(REPO_ROOT, IMPACT_SKILL_SOURCE));
     expect(existsSync(join(root, "dist", "stale"))).toBe(false);
     expect(readFileSync(join(root, "dist", "cli", "squeal.mjs"), "utf8")).toContain(`"${A}"`);
   });
