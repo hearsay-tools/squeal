@@ -76,6 +76,26 @@ describe("squeal hold's host permit (row 030-04)", { timeout: 30_000 }, () => {
     }
   });
 
+  it("refuses with 125 and removes the hold when the pool cannot be used at all", async () => {
+    const w = execWorld();
+    const daemon = standIn(null, w.holds);
+    const { io, err } = capture(w.root, w.env);
+    const broken = w.permits(2, {
+      acquire: async () => {
+        throw new Error("capacity pool directory is not private");
+      },
+    });
+    const ran = join(w.dir, "ran");
+    expect(await holdCommand(["--", "touch", ran], io, { ask: daemon.ask, permits: broken })).toBe(
+      HOLD_NOT_STARTED,
+    );
+    expect(existsSync(ran)).toBe(false);
+    expect(w.holds()).toEqual([]);
+    expect(err()).toContain(
+      "did not start: could not take a host permit: capacity pool directory is not private\n",
+    );
+  });
+
   it("names each kind of holder: a command, a daemon, a lock whose mark expired, an unknown lock", () => {
     const tree = "fedcba9876543210" as WorktreeId;
     expect(
