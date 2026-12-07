@@ -66,6 +66,8 @@ const HELP = new Set(["--help", "-h", "--version", "-v"]);
  * true }` for the runner's whole suite or `{ full: false, paths }` with the paths and globs it
  * selects as written, plus `related` for the source files of `vitest related`, `changed` for
  * `--changed`, and the filters that narrow it (`testRun`). An npm script resolves to what it runs.
+ * A `squeal exec` or `squeal hold` yields its Squeal action, then the test actions of the command
+ * it wraps (spec 030 D7.2).
  *
  * Each action has an `execution` (review wave 1, B2): `refused` when the whole call was refused,
  * `executed` when the call's structure and `exit` establish it ran, else `indeterminate`. A
@@ -117,16 +119,20 @@ function classify(words, depth = 0) {
   if (prog === "squeal" || prog === "squeal.mjs") sq = 0;
   else if (prog === "node" || prog === "npx")
     sq = words.findIndex((w, i) => i > 0 && /^(?:.*\/)?squeal(?:\.mjs)?$/.test(w));
-  if (sq >= 0) return [squealAction(words, sq, prog)];
+  if (sq >= 0) {
+    // Spec 030 D7.2: `squeal exec` and `squeal hold` run the command they wrap as written, so its
+    // test runs count as the agent's own, after the Squeal call itself.
+    const { action, wrapped } = squealAction(words, sq, prog);
+    return wrapped.length && depth <= 2
+      ? [action, ...testActions(wrapped.map(quoted).join(" "), depth + 1)]
+      : [action];
+  }
   if (serviceStart(words)) return [{ kind: "service" }];
   const script = scriptCall(prog, words);
   if (script) {
     const body = SCRIPTS[script.name];
     if (typeof body !== "string" || depth > 2) return [];
-    const text = [body, ...script.args.map((a) => `'${a.replaceAll("'", "'\\''")}'`)].join(" ");
-    return simpleCommands(text)
-      .flatMap((c) => classify(c.words, depth + 1))
-      .filter((a) => a.kind === "vitest" || a.kind === "node:test");
+    return testActions([body, ...script.args.map(quoted)].join(" "), depth + 1);
   }
   const vitestArgs = vitestCall(prog, words);
   if (vitestArgs) return [vitestRun(vitestArgs)];
@@ -137,16 +143,32 @@ function classify(words, depth = 0) {
   return [];
 }
 
-/** The Squeal command at `words[sq]` (`prog` the program that runs it), as an action. */
+/** `word` single-quoted for the shell, so `simpleCommands` reads it back as one word. */
+const quoted = (word) => `'${word.replaceAll("'", "'\\''")}'`;
+
+/** The test actions of shell text `text`, classified at `depth` (an npm script, a wrapped command). */
+const testActions = (text, depth) =>
+  simpleCommands(text)
+    .flatMap((c) => classify(c.words, depth))
+    .filter((a) => a.kind === "vitest" || a.kind === "node:test");
+
+/**
+ * The Squeal command at `words[sq]` (`prog` the program that runs it), as `{ action, wrapped }`:
+ * its action, and the words of the command a `squeal exec` or `squeal hold` runs (spec 030 D1),
+ * else none. The action's flags are the call's own, never the wrapped command's.
+ */
 function squealAction(words, sq, prog) {
-  const rest = words.slice(sq + 1);
-  const sub = rest.find((w) => !w.startsWith("-")) ?? "";
-  const args = rest.slice(rest.indexOf(sub) + 1);
+  const all = words.slice(sq + 1);
+  const sub = all.find((w) => !w.startsWith("-")) ?? "";
+  const at = sub === "exec" || sub === "hold" ? heldStart(all, all.indexOf(sub) + 1) : -1;
+  const rest = at < 0 ? all : all.slice(0, at);
+  const wrapped = at < 0 ? [] : all.slice(at);
+  const args = all.slice(all.indexOf(sub) + 1);
   // Row 005-127, what the agent looked up: `squeal --help`, `squeal help`, `squeal <sub> --help`;
   // and the group `squeal run <group>` names. Each key only where it holds.
   const help = sub === "help" || rest.includes("--help") || rest.includes("-h");
   const group = sub === "run" ? groupOf(args) : null;
-  return {
+  const action = {
     kind: "squeal",
     // The CLI as the command names it (review 006-63 B2): `squeal`, a launcher's or a
     // `squeal.mjs` path, or `npx squeal`.
@@ -159,6 +181,22 @@ function squealAction(words, sq, prog) {
     ...(group ? { group } : {}),
     ...(sub === "retry" ? retryArgs(args) : {}),
   };
+  return { action, wrapped };
+}
+
+/**
+ * Where the command of `squeal exec|hold [--max <duration>] [--] <command>` starts in `args`,
+ * from `from` on, as the CLI's `parseHeld` reads it: after `--`, else at the first word that is
+ * no option; -1 when no command runs (a usage error, or `--help`).
+ */
+function heldStart(args, from) {
+  for (let i = from; i < args.length; i++) {
+    const w = args[i];
+    if (w === "--") return i + 1 < args.length ? i + 1 : -1;
+    if (w === "--max") i++;
+    else if (!w.startsWith("--max=")) return w.startsWith("-") ? -1 : i;
+  }
+  return -1;
 }
 
 /**

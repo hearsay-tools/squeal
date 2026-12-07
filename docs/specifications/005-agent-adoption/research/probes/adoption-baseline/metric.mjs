@@ -43,7 +43,10 @@ function* jsonlFiles(p) {
 
 // ---------- command classification ----------
 
-const SQUEAL_CLI = /(?:^|[\s/"'])squeal(?:\.mjs)?["']?\s+(status|why|run|start|stop|init|remove)\b([^;&|\n]*)/;
+const SQUEAL_CLI = /(?:^|[\s/"'])squeal(?:\.mjs)?["']?\s+(status|why|run|start|stop|init|remove|exec|hold)\b([^;&|\n]*)/;
+// Spec 030 D7.2: `squeal exec|hold [--max <d>] [--] <command>` runs <command> as written, so a test
+// run it wraps is the agent's own run.
+const HELD = /(?:^|[\s/"'])squeal(?:\.mjs)?["']?\s+(?:exec|hold)(?:\s+--max(?:=\S+|\s+\S+))*(?:\s+--)?\s+/;
 const TEST_SEGMENT =
   /(?:^|\s)(?:npx\s+(?:--yes\s+)?vitest|vitest|npm\s+(?:run\s+)?test(?::[\w:-]+)?|npm\s+t\b|pnpm\s+(?:run\s+)?test|yarn\s+test|node\s+(?:[^|;&]*\s)?--test\b|node_modules\/\.bin\/vitest)/;
 
@@ -67,9 +70,17 @@ function segments(cmd) {
   return out;
 }
 
+/** A segment's wrapped command when it is a `squeal exec` or `squeal hold`, else the segment. */
+function unwrapHeld(s) {
+  const m = s.masked.match(HELD);
+  if (!m) return s;
+  const at = m.index + m[0].length;
+  return { masked: s.masked.slice(at), text: s.text.slice(at) };
+}
+
 /** A test run the agent started, or null. Scope: full, files, pattern; runner: vitest, node:test, npm. */
 export function classifyTest(cmd) {
-  for (const { masked, text: seg } of segments(cmd)) {
+  for (const { masked, text: seg } of segments(cmd).map(unwrapHeld)) {
     const m = masked.match(TEST_SEGMENT);
     if (!m) continue;
     const before = masked.slice(0, m.index);
