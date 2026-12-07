@@ -195,21 +195,23 @@ Usage:
                                 block; --json: the squeal-code-gate/1 report; exit 0
                                 pass, 1 violations, 3 incomplete, 2 on a usage or
                                 setup error
-  squeal impact [<path>...] [--limit <n>] [--offset <n>] [--json]
+  squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...]
+                [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]
                                 What edits re-run, from the stores, with no daemon
-                                and no test run: with edits recorded, first the
-                                gateways (setup files, test helpers, barrels, inputs,
-                                shared modules, runtime reads) and the files ranked
-                                by the seconds the window's edits re-ran; then files
-                                and test files ranked by the seconds their tests load
-                                but do not call, then by seconds re-run; each file's
-                                share of the suite, coverage split, path kinds,
-                                gateway and one suggestion or note; paths give those
-                                files in full; --limit lists more than 10 per part;
-                                --offset skips that many entries (default 0);
-                                a test file with no closure at its current inputs
-                                reads its newest stored one, named as stale; without
-                                history it proposes squeal warmup
+                                and no test run: every route of each (file, test
+                                file) pair kept, the window's re-run seconds by
+                                test group and by route, the exact cuts that would
+                                save most (import edges, import nodes, declared
+                                inputs), the files by the seconds the window's edits
+                                re-ran, each with its coverage split; paths give
+                                those files in full with their test files and cuts;
+                                --cut, --without-input and --group simulate those
+                                changes together; --limit lists more than 10 per
+                                part; --offset skips that many entries (default 0);
+                                a test file with no closure, walk or coverage record
+                                at its current inputs reads its newest stored one,
+                                named as stale; without history it proposes squeal
+                                warmup; /squeal:impact audits the code behind it
   squeal lint [<path>...] [--changed] [--json]
                                 With lint.enabled: every file with ESLint findings,
                                 newest first, each finding with its line, severity,

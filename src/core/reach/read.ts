@@ -1,49 +1,66 @@
-import { COVERAGE_RECORD_VERSION, decodeRecord } from "../code/coverage/record.js";
 import { coverageOn } from "../code/coverage/runtime.js";
-import type { CoverageRecord } from "../code/coverage/types.js";
 import type { CodeStore } from "../code/store/types.js";
 import { readPolicy } from "../daemon/policy.js";
 import { closureFor } from "../delivery/closure.js";
 import { compare } from "../fs/compare.js";
 import { worktreeIdFor } from "../fs/git-layout.js";
-import { createDeclaredInputs, type DeclaredInputs } from "../keys/closure.js";
-import { createInputMatcher } from "../keys/glob.js";
 import { ObservedSets } from "../keys/observed.js";
 import { durationOf } from "../scheduler/files.js";
 import { groupView } from "../scheduler/slow.js";
 import { hasImportGraphTables } from "../store/import-edges.js";
-import { readImportGraph, type TestWalk } from "../store/import-graph.js";
+import { type ImportGraph, readImportGraph, type TestWalk } from "../store/import-graph.js";
 import { readEdits } from "../store/repos/edits.js";
 import { connectionOf } from "../store/store.js";
 import type { FunctionCount } from "../types/code.js";
 import type { RelativePath, WorktreeId } from "../types/common.js";
-import type { CheckKey, TestFileRef } from "../types/keys.js";
+import type { TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
 import { kindOfProject, RUNNER_KINDS } from "../types/runner-kinds.js";
 import type { Store } from "../types/store.js";
-import { sourceCalls } from "./called.js";
+import { buildDeclaredIndex, type DeclaredIndex } from "./declared.js";
 import { moduleFacts } from "./modules.js";
 import { staleReader } from "./stale.js";
-import type { CoverageView, DeclaredPattern, ReachSnapshot, ReachTestFile } from "./types.js";
+import { readStaleCoverage } from "./stale-coverage.js";
+import type { ReachTestFile } from "./types.js";
+import type { ImpactSnapshot, ImpactTestFile, TestGroup } from "./v3-types.js";
 
 /*
  * Spec 015 D11: the snapshot `squeal impact` analyses, read from one read
  * transaction of each store. It runs no test and writes nothing: result
  * reads pass `usedAt` 0, and the observed maps are read, never merged. A
  * test file with no closure or walk at its current key reads its newest
- * stored ones, and the snapshot counts them (row 015-128, `stale.ts`).
+ * stored ones (row 015-128, `stale.ts`), and one with no coverage record
+ * at its current key the newest stored record (row 015-134,
+ * `stale-coverage.ts`); the snapshot counts both. As amended 2026-12-07
+ * (row 015-135), a manual group's test files read their exact closures,
+ * so `--group` can move them, and take the stale fallback only when
+ * `--group` moves their group to a moment that runs.
  */
 
 export interface SnapshotSource {
   readonly store: Store;
   readonly root: string;
-  /** The open code store; `null` with complexity off or no code store. */
+  /** The code store as `openExistingCodeStore` opens it; `null` when it does not exist. */
   readonly code: CodeStore | null;
+  /** Manual groups `--group` moves to a moment that runs. */
+  readonly promotedGroups?: ReadonlySet<string>;
+}
+
+/** The resolved test groups of `policy`, in its order, and the names of its lint groups. */
+export function checkGroupsOf(policy: Policy): {
+  readonly tests: readonly TestGroup[];
+  readonly lint: readonly string[];
+} {
+  const { groups } = groupView(policy);
+  return {
+    tests: groups.filter((g) => g.select.kind !== "lint").map(({ name, at }) => ({ name, at })),
+    lint: groups.filter((g) => g.select.kind === "lint").map((g) => g.name),
+  };
 }
 
 /** The snapshot, and how many test files the daemon listed (`null` when none yet). */
-export function readSnapshot({ store, root, code }: SnapshotSource): {
-  readonly snapshot: ReachSnapshot;
+export function readSnapshot({ store, root, code, promotedGroups = new Set() }: SnapshotSource): {
+  readonly snapshot: ImpactSnapshot;
   readonly listed: number | null;
 } {
   const policy = readPolicy(root);
@@ -53,59 +70,88 @@ export function readSnapshot({ store, root, code }: SnapshotSource): {
   // Row 015-108's edges: a store no daemon of that version wrote has no tables, and import reads unsplit.
   const strict = hasImportGraphTables(connectionOf(store)) ? readImportGraph(store, id) : null;
   const stale = staleReader(store, strict);
-  const graph = stale.graph;
   const observed = new ObservedSets(store);
   const groups = groupView(policy);
   const on = coverageOn(policy);
-  const counted = countedFunctions(code, id);
-  const walkPaths = closureOfWalk(store, id, policy);
-  const testFiles = rows.map(({ testFile: ref, key }): ReachTestFile => {
+  const suite = rows.map((row) => row.testFile.path);
+  const present = store.fileHashes.list(id).map((row) => row.path);
+  const declaredIndex = buildDeclaredIndex(policy.inputs, present, suite);
+  const walkPaths = closureOfWalk(declaredIndex);
+  const fallsBack = (ref: TestFileRef) => {
+    const group = groups.of(ref);
+    return group.at !== "manual" || promotedGroups.has(group.name);
+  };
+  const read = rows.map(({ testFile: ref, key }, index): ReachTestFile => {
     const runner = RUNNER_KINDS[kindOfProject(policy, ref.project)].key;
     // `usedAt` 0: reading a duration is not a lookup hit (spec 001 D8) and writes nothing.
     const atKey = store.results.byKey(key, 0);
     const ms = durationOf(atKey) ?? durationOf(store.results.newestForTestFile(ref));
     // Row 015-128: `observedModules.` holds the worker's own loads too, so only `observedDirect.` is a child's.
-    const inSuite = groups.of(ref).at !== "manual";
     const childProcess = new Set(observed.directOf(ref));
     const runtimeRead = new Set(observed.of(ref));
     const reads = [...childProcess, ...runtimeRead];
-    let fileClosure: readonly RelativePath[] | null = null;
-    if (inSuite) {
-      const exact = strict?.walk(ref);
-      // Counts a stale walk now for suite files only, so manual groups never trigger a stale notice.
-      graph?.walk(ref);
-      fileClosure =
-        closure(ref) ??
-        (exact === undefined ? null : walkPaths(ref, exact, reads)) ??
-        stale.closure(ref, (walk) => walkPaths(ref, walk, reads));
+    const exact = strict?.walk(ref);
+    let fileClosure =
+      closure(ref) ?? (exact === undefined ? null : walkPaths(index, ref, exact, reads));
+    if (fallsBack(ref)) {
+      // Counts a stale walk now, so a manual group `--group` leaves alone never makes a stale notice.
+      stale.graph?.walk(ref);
+      fileClosure ??= stale.closure(ref, (walk) => walkPaths(index, ref, walk, reads));
     }
     return {
       ref,
       runner,
-      inSuite,
+      inSuite: groups.of(ref).at !== "manual",
       seconds: ms === null ? null : ms / 1000,
       current: atKey.length > 0,
       closure: fileClosure,
       childProcess,
       runtimeRead,
-      coverage: !on || runner === "pytest" ? { kind: "unknown" } : coverageView(code, key, counted),
+      coverage: { kind: "unknown" },
     };
   });
-  const snapshot: ReachSnapshot = {
+  const coverage = readStaleCoverage(
+    store,
+    code,
+    rows.map(({ testFile, key }, i) => ({
+      ref: testFile,
+      key,
+      runner: (read[i] as ReachTestFile).runner,
+    })),
+    { current: on, counted: countedFunctions(code, id) },
+  );
+  const testFiles = read.map((test, i): ImpactTestFile => {
+    const { view, fresh } = coverage.views[i] ?? { view: test.coverage, fresh: false };
+    const { name, at } = groups.of(test.ref);
+    return { ...test, coverage: view, coverageFresh: fresh, group: { name, at } };
+  });
+  const snapshot: ImpactSnapshot = {
     testFiles,
+    testGroups: checkGroupsOf(policy).tests,
     edits: readEdits(store),
     coverage: {
       on,
       coverageEnabled: policy.coverage.enabled,
       complexityEnabled: policy.complexity.enabled,
     },
-    graph,
-    modules: moduleFacts(root, graph),
-    declared: declaredPatterns(policy.inputs),
+    graph: strictFor(stale.graph, strict, fallsBack),
+    modules: moduleFacts(root),
+    declaredIndex,
     onStart: policy.baseline.onStart,
     stale: stale.summary(),
+    staleCoverage: coverage.summary,
   };
   return { snapshot, listed: rows.length === 0 ? null : rows.length };
+}
+
+/** The fallback graph for the test files that take the fallback; the strict one for the rest. */
+function strictFor(
+  fallback: ImportGraph | null,
+  strict: ImportGraph | null,
+  fallsBack: (ref: TestFileRef) => boolean,
+): ImportGraph | null {
+  if (fallback === null || strict === null) return fallback;
+  return { walk: (ref) => (fallsBack(ref) ? fallback.walk(ref) : strict.walk(ref)) };
 }
 
 /**
@@ -119,21 +165,15 @@ export function readSnapshot({ store, root, code }: SnapshotSource): {
  * runner's: the declared inputs and the observed paths.
  */
 function closureOfWalk(
-  store: Store,
-  id: WorktreeId,
-  policy: Policy,
+  declared: DeclaredIndex,
 ): (
+  index: number,
   ref: TestFileRef,
   walk: TestWalk,
   observed: readonly RelativePath[],
 ) => readonly RelativePath[] {
-  let declared: DeclaredInputs | undefined;
-  return (ref, walk, observed) => {
-    declared ??= createDeclaredInputs(
-      policy.inputs,
-      store.fileHashes.list(id).map((row) => row.path),
-    );
-    const paths = new Set<RelativePath>([ref.path, ...declared.for(ref.path), ...observed]);
+  return (index, ref, walk, observed) => {
+    const paths = new Set<RelativePath>([ref.path, ...declared.pathsFor(index), ...observed]);
     for (const [path, targets] of walk.imports) {
       paths.add(path);
       for (const target of [...targets.static, ...targets.dynamic]) paths.add(target);
@@ -142,39 +182,11 @@ function closureOfWalk(
   };
 }
 
-/** The record at the test file's current key, as D11 reads it. */
-function coverageView(
-  code: CodeStore | null,
-  key: CheckKey | null,
-  counted: Counted,
-): CoverageView {
-  if (code === null || key === null) return { kind: "none" };
-  const bytes = code.coverage.get({ resultKey: key, providerVersion: COVERAGE_RECORD_VERSION });
-  if (bytes === null) return { kind: "none" };
-  let record: CoverageRecord;
-  try {
-    record = decodeRecord(bytes);
-  } catch {
-    return { kind: "none" };
-  }
-  const called = new Set<RelativePath>();
-  const loaded = new Set<RelativePath>();
-  // Review 0.1.415 B1: a source whose record cannot tell its top level from a function reads unread.
-  const unread = new Set<RelativePath>(record.unread);
-  for (const source of record.sources) {
-    const firstLine = counted(source.path)?.some((f) => f.range.startLine === 1) ?? null;
-    const calls = sourceCalls(source, firstLine);
-    if (calls === "uncertain") unread.add(source.path);
-    else loaded.add(source.path);
-    if (calls === "called") called.add(source.path);
-  }
-  return { kind: "record", called, loaded, unread };
-}
-
 /** The counter's functions of a file at its current bytes (D3); `null` without a count. */
-type Counted = (path: RelativePath) => readonly FunctionCount[] | null;
-
-function countedFunctions(code: CodeStore | null, id: WorktreeId): Counted {
+function countedFunctions(
+  code: CodeStore | null,
+  id: WorktreeId,
+): (path: RelativePath) => readonly FunctionCount[] | null {
   const known = new Map<RelativePath, readonly FunctionCount[] | null>();
   return (path) => {
     if (code === null) return null;
@@ -185,25 +197,4 @@ function countedFunctions(code: CodeStore | null, id: WorktreeId): Counted {
     known.set(path, count?.functions ?? null);
     return count?.functions ?? null;
   };
-}
-
-/**
- * The `inputs` entry that gives `path` to a test file, as `createDeclaredInputs`
- * selects them: a list for every test file, a map entry for the test files
- * its glob matches. Its globs name the pattern a suggestion quotes.
- */
-function declaredPatterns(inputs: Policy["inputs"]) {
-  const rules = (
-    Array.isArray(inputs)
-      ? inputs.map((input) => ({ tests: null, input }))
-      : Object.entries(inputs).flatMap(([tests, globs]) =>
-          (globs as readonly string[]).map((input) => ({ tests, input })),
-        )
-  ).map((rule) => ({
-    rule: rule as DeclaredPattern,
-    applies: rule.tests === null ? () => true : createInputMatcher([rule.tests]),
-    matches: createInputMatcher([rule.input]),
-  }));
-  return (testPath: RelativePath, path: RelativePath): DeclaredPattern | null =>
-    rules.find((r) => r.applies(testPath) && r.matches(path))?.rule ?? null;
 }

@@ -1,17 +1,22 @@
 import { compare } from "../fs/compare.js";
 import type { RelativePath } from "../types/common.js";
-import type { Analysis } from "./analyze.js";
-import { editsOf, mainRoute, noteOf, routeOf, split } from "./entries.js";
-import type { NamedFile } from "./report-types.js";
-import { secondGateway, suggestionFor } from "./suggest.js";
-import type { ReachSnapshot } from "./types.js";
+import {
+  automatic,
+  mechanismsOf,
+  pairCoverage,
+  type ReachModel,
+  type TestModel,
+  withEdits,
+} from "./multi-path.js";
+import { rankCandidateCuts } from "./rank.js";
+import { type CandidateCut, type FileFact, type NamedFileFact, PAIR_COVERAGE } from "./v3-types.js";
 
 /*
- * Spec 015 D11: the named files in full, each route with its test files.
- * `--limit` bounds the routes of a file and the test files of a route
- * (015-116, P10): one route of cezar's sequencer listed 1,568 test files.
- * `--offset` skips test files of each route, never routes, so a page of
- * test files keeps every route (row 015-129).
+ * Spec 015 D11 as amended 2026-12-07 (row 015-135): the named files in
+ * full. Each gives its reach facts, every route mechanism of each of its
+ * test files, and the best exact cuts of its own edits. `--limit` bounds
+ * its test files (015-116, P10: one file of cezar's sequencer re-ran 1,568)
+ * and `--offset` skips the first of them (row 015-129).
  */
 
 /** Whether a path is one of `paths` or under one; `""` names the whole worktree. */
@@ -27,58 +32,84 @@ export function page<T>(items: readonly T[], offset: number, limit: number): [T[
   return [shown, Math.max(0, items.length - offset - shown.length)];
 }
 
+/** Cuts a named file lists, and the candidates of each kind scored for it. */
+const NAMED_CUTS = 3;
+const NAMED_RANK = { edges: 5, nodes: 5, inputs: 3 } as const;
+
+export interface NamedOptions {
+  readonly limit: number;
+  readonly offset: number;
+  /** The window's re-run seconds, the base of each cut's share. */
+  readonly window: number;
+}
+
+/** The named files with reach, by path, then each named path no test file re-runs on. */
 export function namedFiles(
-  analysis: Analysis,
-  snapshot: ReachSnapshot,
+  model: ReachModel,
+  facts: readonly FileFact[],
   paths: readonly RelativePath[],
-  limit: number,
-  offset = 0,
-): NamedFile[] {
+  options: NamedOptions,
+): NamedFileFact[] {
   const isNamed = named(paths);
-  const total = analysis.suite.seconds;
-  const files = [...analysis.files.values()].filter((f) => isNamed(f.path));
-  const found = new Set(files.map((f) => f.path));
-  const absent = paths.filter((p) => ![...found].some((f) => named([p])(f)));
+  const files = facts.filter((f) => isNamed(f.path)).sort((a, b) => compare(a.path, b.path));
+  const absent = paths.filter((p) => !files.some((f) => named([p])(f.path)));
   return [
-    ...files
-      .sort((a, b) => compare(a.path, b.path))
-      .map((file): NamedFile => {
-        const route = mainRoute(file);
-        const routes = [...file.routes.values()].sort((a, b) => b.seconds - a.seconds);
-        const edits = editsOf([file], analysis);
-        return {
-          path: file.path,
-          testFiles: file.testFiles,
-          seconds: file.seconds,
-          share: total > 0 ? file.seconds / total : 0,
-          ...edits,
-          coverage: split(file.coverage, file.seconds),
-          routes: routes.slice(0, limit).map((r) => {
-            const tests = [...(r.tests ?? [])].sort(
-              (a, b) => (b.seconds ?? 0) - (a.seconds ?? 0) || compare(a.path, b.path),
-            );
-            const [shown, moreTests] = page(tests, offset, limit);
-            return { ...routeOf(r), tests: shown, moreTests };
-          }),
-          moreRoutes: Math.max(0, routes.length - limit),
-          second: route === null ? null : secondGateway([file.path], route, snapshot, file),
-          suggestion: route === null ? null : suggestionFor([file.path], route, snapshot, file),
-          ...noteOf([file], file.kinds, analysis, edits.editShare),
-        };
-      }),
-    ...absent.map((path) => ({
-      path,
-      testFiles: 0,
-      seconds: 0,
-      share: 0,
-      edits: analysis.edits.get(path) ?? 0,
-      editSeconds: 0,
-      editShare: 0,
-      coverage: {},
-      routes: [],
-      moreRoutes: 0,
-      second: null,
-      suggestion: null,
-    })),
+    ...files.map((fact) => namedFact(model, fact, options)),
+    ...absent.map((path) => emptyFact(model, path)),
   ];
+}
+
+function namedFact(model: ReachModel, fact: FileFact, options: NamedOptions): NamedFileFact {
+  const tests = (model.byPath.get(fact.path) ?? [])
+    .map((i) => model.tests[i] as TestModel)
+    .filter((test) => automatic(test.file.group.at))
+    .map((test) => {
+      const bits = test.routes.get(fact.path) ?? 0;
+      return {
+        project: test.file.ref.project,
+        path: test.file.ref.path,
+        seconds: test.file.seconds,
+        mechanisms: mechanismsOf(bits),
+        coverage: pairCoverage(test.file.coverage, fact.path, bits),
+      };
+    })
+    .sort((a, b) => (b.seconds ?? 0) - (a.seconds ?? 0) || compare(a.path, b.path));
+  const [shown, moreTests] = page(tests, options.offset, options.limit);
+  return { ...fact, cuts: pathCuts(model, fact.path, options.window), tests: shown, moreTests };
+}
+
+/**
+ * The best exact cuts of `path`'s own edits in the window; with none, of
+ * one edit of it, which saves no window seconds, only seconds per edit.
+ */
+function pathCuts(model: ReachModel, path: RelativePath, window: number): CandidateCut[] {
+  const own = (model.editsOf.get(path) ?? []).flatMap((e) => model.kept[e] ?? []);
+  const none = own.length === 0;
+  const scoring = withEdits(model, none ? [{ at: 0, paths: [path] }] : own);
+  return rankCandidateCuts(scoring, NAMED_RANK)
+    .slice(0, NAMED_CUTS)
+    .map((cut) => ({
+      ...cut,
+      savedEditSeconds: none ? 0 : cut.savedEditSeconds,
+      savedEditShare: none || window === 0 ? 0 : cut.savedEditSeconds / window,
+    }));
+}
+
+function emptyFact(model: ReachModel, path: RelativePath): NamedFileFact {
+  const zero = Object.fromEntries(PAIR_COVERAGE.map((s) => [s, 0])) as FileFact["coverage"];
+  return {
+    path,
+    testFiles: 0,
+    seconds: 0,
+    share: 0,
+    edits: model.editsOf.get(path)?.length ?? 0,
+    editSeconds: 0,
+    editShare: 0,
+    mechanisms: {},
+    exclusive: {},
+    coverage: zero,
+    cuts: [],
+    tests: [],
+    moreTests: 0,
+  };
 }

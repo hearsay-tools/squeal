@@ -31,7 +31,7 @@ function recordsLines(proposal: Extract<Proposal, { kind: "records" }>): string[
       ? `: \`${proposal.retry} ${noResult.join(" ")}\` runs ${noResult.length === 1 ? "it" : "each"} once.`
       : `; \`${proposal.retry} <test file>...\` runs each once: ${pathList(noResult)}.`;
   return [
-    `${count(testFiles)} no coverage record at the current inputs, ${pct(proposal.share)} of the suite's seconds, so their pairs read no record.`,
+    `${count(testFiles)} no coverage record at the current inputs, ${pct(proposal.share)} of the suite's seconds, so their pairs read no record or an older inputs' record.`,
     ...(noResult.length === 0
       ? []
       : [`${count(noResult.length)} no result at the current inputs${retry}`]),
@@ -72,8 +72,11 @@ export function proposalLines(proposal: Proposal, coverage: "on" | "off"): strin
       ];
     case "coverage": {
       const keys = proposal.keys.map((k) => `\`${k}\``).join(" and ");
+      const now = proposal.stale
+        ? "tell from current records which tests call each file, not from older inputs' records, a proxy"
+        : "tell which tests call each file";
       return [
-        `Proposal: set ${keys} in squeal.config.json, then run ${proposal.command}, so Squeal can tell which tests call each file. Cost: every ${joined(recordingNames(), "and")} file runs once more, because turning coverage on changes their keys, and each later run takes about a tenth more CPU; turning it off again re-runs them once more. squeal impact does not turn coverage on.`,
+        `Proposal: set ${keys} in squeal.config.json, then run ${proposal.command}, so Squeal can ${now}. Cost: every ${joined(recordingNames(), "and")} file runs once more, because turning coverage on changes their keys, and each later run takes about a tenth more CPU; turning it off again re-runs them once more. squeal impact does not turn coverage on.`,
       ];
     }
     case "records":
