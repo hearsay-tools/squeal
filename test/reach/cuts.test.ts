@@ -67,8 +67,6 @@ function impact(
     graph,
     modules: {
       barrel: (path) => barrels.includes(path),
-      starTargets: () => new Set(),
-      exportsValue: () => null,
       hasBytes: () => true,
     },
     declaredIndex: buildDeclaredIndex(

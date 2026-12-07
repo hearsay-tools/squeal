@@ -193,7 +193,15 @@ function testModel(
   const envFiles = new Set(env?.files ?? []);
   const routes = new Map<RelativePath, number>();
   const bitsOf = (path: RelativePath) =>
-    routeBits(path, { file, index, declared, importReach, envReach, envFiles });
+    routeBits(path, {
+      file,
+      index,
+      declared,
+      walked: imports !== null,
+      importReach,
+      envReach,
+      envFiles,
+    });
   for (const path of file.closure === null ? [] : [...file.closure, ...envFiles]) {
     if (path === file.ref.path || path.endsWith("/") || routes.has(path)) continue;
     routes.set(path, bitsOf(path));
@@ -207,6 +215,8 @@ function routeBits(
     readonly file: ImpactTestFile;
     readonly index: number;
     readonly declared: DeclaredIndex;
+    /** The test file has an import walk; without one, a closure module may be an import too. */
+    readonly walked: boolean;
     readonly importReach: ReadonlySet<RelativePath>;
     readonly envReach: ReadonlySet<RelativePath>;
     readonly envFiles: ReadonlySet<RelativePath>;
@@ -218,6 +228,8 @@ function routeBits(
   if (of.declared.patternsFor(of.index, path).length > 0) bits |= ROUTE.declared;
   if (of.file.runtimeRead.has(path)) bits |= ROUTE.runtimeRead;
   if (of.file.childProcess.has(path)) bits |= ROUTE.childProcess;
+  // Row 015-135: with no walk, nothing shows a closure module is not imported, so no cut removes it.
+  if (!of.walked && isModulePath(path) && !of.envFiles.has(path)) bits |= ROUTE.unwalked;
   if (bits === 0) bits = isModulePath(path) ? ROUTE.unwalked : ROUTE.runtimeRead;
   return bits;
 }

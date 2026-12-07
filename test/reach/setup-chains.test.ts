@@ -10,7 +10,8 @@ import { snapshot, testFile } from "./fixture.js";
  * Review 0.1.415 B3: the config and setup walks' edges travel from a real
  * Vitest adapter through the store to the report, so a setup pair names
  * its chain from the file the runner loads first, and a config import
- * gets the config suggestion. The test file imports neither.
+ * its own (as amended 2026-12-07, row 015-135: exact setup-edge cuts, no
+ * suggestion). The test file imports neither.
  */
 
 const FILES = {
@@ -47,28 +48,29 @@ describe("setup chains from a real adapter (R1 B3)", SLOW, () => {
 
     const test = testFile("test/plain.test.ts", [...closure.paths], { seconds: 2 });
     const report = buildReport(snapshot([test], { graph }), {
-      paths: null,
+      paths: ["src/env.ts", "src/reporter.ts"],
       limit: null,
       command: "squeal",
       listed: 1,
     });
-    const entry = (file: string) => report.files.find((e) => e.files.includes(file));
-    expect(entry("src/env.ts")).toMatchObject({
-      files: ["src/env.ts"],
-      gateway: { kind: "setup", gateway: "test/setup.ts", chain: ["test/setup.ts", "src/env.ts"] },
-      suggestion: { text: "keep the setup's imports leaf-only: test/setup.ts → src/env.ts" },
+    const [env, reporter] = report.named ?? [];
+    // Row 015-135: setup routes, and the exact setup edge that cuts each, from the file the runner loads first.
+    expect(env).toMatchObject({
+      path: "src/env.ts",
+      mechanisms: { setup: 2 },
+      exclusive: { setup: 2 },
     });
-    expect(entry("src/reporter.ts")).toMatchObject({
-      files: ["src/reporter.ts"],
-      gateway: {
-        kind: "setup",
-        gateway: "vitest.config.ts",
-        chain: ["vitest.config.ts", "src/reporter.ts"],
-      },
-      suggestion: {
-        text: "vitest.config.ts imports src/reporter.ts: name it by path, or load it only where it is used",
-      },
-    });
+    expect(env?.cuts).toContainEqual(
+      expect.objectContaining({ kind: "import-edge", from: "test/setup.ts", to: "src/env.ts" }),
+    );
+    expect(reporter).toMatchObject({ path: "src/reporter.ts", mechanisms: { setup: 2 } });
+    expect(reporter?.cuts).toContainEqual(
+      expect.objectContaining({
+        kind: "import-edge",
+        from: "vitest.config.ts",
+        to: "src/reporter.ts",
+      }),
+    );
   });
 
   it("takes a config's edges from the transform, never from quoted text (R2-N1)", async () => {
@@ -94,15 +96,21 @@ describe("setup chains from a real adapter (R1 B3)", SLOW, () => {
     expect(setup?.imports.get("config/bridge.ts")?.static).toEqual(["src/reporter.ts"]);
     const test = testFile("test/plain.test.ts", [...closure.paths], { seconds: 2 });
     const report = buildReport(snapshot([test], { graph }), {
-      paths: null,
+      paths: ["src/reporter.ts"],
       limit: null,
       command: "squeal",
       listed: 1,
     });
-    expect(report.files.find((e) => e.files.includes("src/reporter.ts"))?.gateway).toMatchObject({
-      kind: "setup",
-      gateway: "config/bridge.ts",
-      chain: ["vitest.config.ts", "config/bridge.ts", "src/reporter.ts"],
-    });
+    // The chain runs through the bridge the transform found, not the quoted path.
+    expect(report.named?.[0]?.cuts.map((c) => [c.from, c.to])).toEqual(
+      expect.arrayContaining([
+        ["vitest.config.ts", "config/bridge.ts"],
+        ["config/bridge.ts", "src/reporter.ts"],
+      ]),
+    );
+    expect(report.named?.[0]?.cuts.map((c) => [c.from, c.to])).not.toContainEqual([
+      "vitest.config.ts",
+      "src/reporter.ts",
+    ]);
   });
 });

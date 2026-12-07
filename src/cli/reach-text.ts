@@ -32,7 +32,7 @@ export const MECHANISM: Record<RouteMechanism, string> = {
   childProcess: "child process",
 };
 
-const COVERAGE: Record<PairCoverage, string> = {
+export const COVERAGE: Record<PairCoverage, string> = {
   called: "called",
   loadedOnly: "loaded only",
   notLoaded: "not loaded",
@@ -101,16 +101,18 @@ export function groupsPart(report: ReachReport): string[] {
   if (report.groups.length === 0) return [];
   return [
     "Groups:",
-    ...report.groups.map((g) => {
-      const moment = g.inSuite ? g.at : `${g.at}, not in the suite`;
-      const edits =
-        report.window === null
-          ? ""
-          : g.inSuite
-            ? `; the window's edits re-ran ${secs(g.editSeconds)}, ${pct(g.editShare)}`
-            : `; the window's edits would re-run ${secs(g.editSeconds)}`;
-      return `  ${g.name} (${moment}): ${plural(g.testFiles, "test file")}, ${secs(g.seconds)}${edits}`;
-    }),
+    ...report.groups
+      .filter((g) => g.testFiles > 0)
+      .map((g) => {
+        const moment = g.inSuite ? g.at : `${g.at}, not in the suite`;
+        const edits =
+          report.window === null
+            ? ""
+            : g.inSuite
+              ? `; the window's edits re-ran ${secs(g.editSeconds)}, ${pct(g.editShare)}`
+              : `; the window's edits would re-run ${secs(g.editSeconds)}`;
+        return `  ${g.name} (${moment}): ${plural(g.testFiles, "test file")}, ${secs(g.seconds)}${edits}`;
+      }),
   ];
 }
 
