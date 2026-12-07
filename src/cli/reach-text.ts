@@ -186,8 +186,9 @@ function flags(sim: SimulationResult): string {
 /** One combined simulation of every cut flag. */
 export function simulationPart(sim: SimulationResult): string[] {
   const { before, after, saved } = sim;
+  // `--group` moving a manual group to a moment that runs adds seconds instead.
   const line = (what: string, b: number, a: number, s: number) =>
-    `  ${what}: ${secs(b)} -> ${secs(a)}, saves ${secs(s)} (${pct(share(s, b))})`;
+    `  ${what}: ${secs(b)} -> ${secs(a)}, ${s < 0 ? "adds" : "saves"} ${secs(Math.abs(s))}${b === 0 ? "" : ` (${pct(share(Math.abs(s), b))})`}`;
   return [
     `Simulation of ${flags(sim)}, applied together:`,
     line(
