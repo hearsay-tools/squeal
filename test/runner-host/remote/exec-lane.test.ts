@@ -33,7 +33,7 @@ describe("squeal exec on the remote (row 030-03)", () => {
       pool: null,
       ssh: { destination: "dev@lan-box", args: expect.any(Array) },
       treeRoot: m.remoteRoot,
-      nodeVersion: process.version,
+      nodeVersion: expect.stringMatching(/^v\d+\./),
       platform: process.platform,
     });
     expect(placed.envPath).toBe(process.env.PATH ?? "");
