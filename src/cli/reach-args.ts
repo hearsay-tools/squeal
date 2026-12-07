@@ -141,6 +141,10 @@ function cutOf(
   if (outside >= 0) {
     return { error: `--cut path "${outside === 0 ? from : to}" is outside the worktree ${root}` };
   }
+  const whole = paths.indexOf("");
+  if (whole >= 0) {
+    return { error: `--cut path "${whole === 0 ? from : to}" names the worktree, not a file` };
+  }
   const [fromPath, toPath = null] = paths as RelativePath[];
   return { from: fromPath as RelativePath, to: toPath };
 }
