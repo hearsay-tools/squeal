@@ -88,6 +88,8 @@ export function readKeyedHolds(
         until: entry.until,
         ...(gone ? { gone: true as const } : {}),
         ...(entry.until <= now ? { expired: true as const } : {}),
+        ...(entry.placement === undefined ? {} : { placement: entry.placement }),
+        ...(entry.remoteMachineId === undefined ? {} : { remoteMachineId: entry.remoteMachineId }),
       };
       return { id: `command:${entry.token}`, hold };
     });
@@ -118,6 +120,18 @@ function commandText(hold: CommandHold): string {
 }
 
 /**
+ * Spec 030 D6.2: where the command runs, after its command: ` locally`,
+ * ` on remote m-1`; nothing when its placement is not recorded.
+ */
+function placedText(hold: CommandHold): string {
+  if (hold.placement === undefined) return "";
+  if (hold.placement === "local") return " locally";
+  return hold.remoteMachineId === undefined
+    ? " on a remote machine"
+    : ` on remote ${hold.remoteMachineId}`;
+}
+
+/**
  * Why the daemon ends `hold` at its next heartbeat: its bound passed, or its
  * holder's processes are gone (C9), in the daemon's order of reasons
  * (`scheduler/command-hold.ts`); `null` while it holds.
@@ -136,7 +150,7 @@ export function holdLine(hold: StatusHold, command = "squeal"): string {
   if (hold.cause === "merge") {
     return `On hold: unresolved merge since ${since}, ${listedText(hold)}; no test runs until git lists none. ${mergeEndText(hold)}`;
   }
-  const head = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}`;
+  const head = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}${placedText(hold)}`;
   const ending = endingText(hold);
   if (ending !== null) return `${head}; ${ending}; the daemon ends the hold at its next heartbeat.`;
   return `${head}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. \`${command} start\` ends the hold.`;
@@ -155,7 +169,7 @@ export function holdVerdictLine(hold: StatusHold, command = "squeal"): string {
   if (hold.cause === "merge") {
     return `On hold: unresolved merge, ${listedText(hold)}; no verdict, since no test runs until git lists none. ${mergeEndText(hold)}`;
   }
-  const head = `On hold: \`${command} hold\` ${commandText(hold)}`;
+  const head = `On hold: \`${command} hold\` ${commandText(hold)}${placedText(hold)}`;
   const ending = endingText(hold);
   if (ending !== null) {
     return `${head}; no verdict: ${ending}, and the daemon ends the hold at its next heartbeat.`;
