@@ -71,7 +71,7 @@ describe("status: a held command's placement (spec 030 D6.2)", { timeout: 60_000
     ]);
     expect(text[1]).toMatch(
       new RegExp(
-        `^On hold: \`squeal hold\` since \\d\\d:\\d\\d:\\d\\d, for \`pytest -x\` \\(pid ${entry.child?.pid}\\) on remote m-1, until it exits, at most until \\d\\d:\\d\\d:\\d\\d; edits are recorded and not run\\. \`squeal start\` ends the hold\\.$`,
+        `^On hold: \`squeal hold\` since \\d\\d:\\d\\d:\\d\\d, for \`pytest -x\` \\(pid ${entry.child?.pid}\\) on remote m-1, until it exits, at most until \\d\\d:\\d\\d:\\d\\d; edits are recorded and not run\\. \`squeal start\` keeps a live remote hold until it exits\\.$`,
       ),
     );
     // D6.2: no permit table and no process tree in agent status or its JSON.
@@ -101,7 +101,7 @@ describe("the hold's lines name its placement only when recorded", () => {
   it("the verdict line of a wait on a remote command", () => {
     const remote: StatusHold = { ...base, placement: "remote", remoteMachineId: "m-1" };
     expect(holdVerdictLine(remote)).toMatch(
-      /^On hold: `squeal hold` for `pytest -x` \(pid 4242\) on remote m-1, until it exits, at most until \d\d:\d\d:\d\d; no verdict, since edits are recorded and not run\. `squeal start` ends the hold\.$/,
+      /^On hold: `squeal hold` for `pytest -x` \(pid 4242\) on remote m-1, until it exits, at most until \d\d:\d\d:\d\d; no verdict, since edits are recorded and not run\. `squeal start` keeps a live remote hold until it exits\.$/,
     );
   });
 
