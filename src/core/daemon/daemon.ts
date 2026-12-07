@@ -319,6 +319,8 @@ class Daemon {
   /** The cancel of the tiers in flight a stop or a step-down began (`#cancelTiers`). */
   #cancelling: Promise<void> = Promise.resolve();
   #starting: Promise<void> = Promise.resolve();
+  /** Spec 030 D3.3: the hold tokens of `squeal exec` commands sent to the remote and not ended. */
+  readonly #execs = new Set<string>();
   /** Spec 023 D7.3 as amended (row 023-40c): a commit daemon's setup and asks; `null` otherwise. */
   readonly #commitStart: CommitStart | null;
   #stopTimers: () => void = () => {};
@@ -1261,6 +1263,7 @@ class Daemon {
           "sweeps and frees the remote lane after #starting, independent of the scheduler loop",
         call: async (token) => {
           await this.#starting;
+          this.#execs.delete(token);
           return (
             (await this.#runners?.execEnd(token)) ?? {
               kind: "none",
@@ -1403,6 +1406,8 @@ class Daemon {
    * busy store leaves it for the next read.
    */
   async #reconcileExecs(): Promise<void> {
+    // No store read while no command was placed: the heartbeat of a daemon without exec reads nothing more.
+    if (this.#execs.size === 0) return;
     let live: ReadonlySet<string>;
     try {
       live = new Set(
@@ -1411,6 +1416,7 @@ class Daemon {
     } catch {
       return;
     }
+    for (const token of this.#execs) if (!live.has(token)) this.#execs.delete(token);
     await this.#runners?.execReconcile(live)?.catch((error: unknown) => {
       this.#log(`squeal exec: could not free an ended command's machine: ${message(error)}`);
     });
@@ -1436,11 +1442,13 @@ class Daemon {
         reason: "remote lanes are forbidden here (remote.allowed: false)",
       };
     }
-    const outcome = await (this.#runners?.execBegin(token) ??
-      Promise.resolve<ExecBeginOutcome>({
-        placement: "local",
-        reason: "this worktree's daemon has no remote lane",
-      }));
+    const begun = this.#runners?.execBegin(token);
+    if (begun === undefined) {
+      return { placement: "local", reason: "this worktree's daemon has no remote lane" };
+    }
+    // From now a heartbeat's reconcile frees the command once its hold is gone, its begin in flight too.
+    this.#execs.add(token);
+    const outcome = await begun;
     if (outcome.placement !== "remote") return outcome;
     let recorded: boolean;
     try {
