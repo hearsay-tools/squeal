@@ -464,6 +464,12 @@ export interface PruneInput {
   /** `store.maxSizeMb`; default none. */
   readonly maxSizeMb?: number;
   /**
+   * Row 018-85: seed optional import tables (`"all"` for all five, `"base"` for
+   * `imports` + `import_files` only) so the import pruner runs without changing
+   * any core validity output.
+   */
+  readonly imports?: "all" | "base";
+  /**
    * Keys asked after the prune which of them have a result, as the code
    * store's prune asks (row 011-315, `ResultRepo.keysWithResults`).
    */

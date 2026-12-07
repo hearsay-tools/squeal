@@ -102,6 +102,26 @@ export const PRUNE_SLICES: readonly Case[] = [
       },
     },
   },
+  {
+    kind: "prune",
+    name: "expired import groups and dead-worktree re-keys, beside kept imports (row 018-85)",
+    why: "018-85: import-table pruning removes only expired unreferenced import metadata and changes no core prune output",
+    input: {
+      worktrees: [{ id: "linked", root: "live", rows: 1 }],
+      results: [{ worktree: "import:imp-res", key: "k-imp", count: 1, daysAgo: 1, run: "r-imp" }],
+      imports: "all",
+    },
+  },
+  {
+    kind: "prune",
+    name: "expired base import tables without identities or re-keys (row 018-85)",
+    why: "018-85: base-only import tables prune cleanly and change no core prune output",
+    input: {
+      worktrees: [{ id: "linked", root: "live", rows: 1 }],
+      results: [],
+      imports: "base",
+    },
+  },
 ];
 
 /** A replaced failure of run `runId`, recorded `daysAgo` before the case's now (400 days). */

@@ -108,4 +108,6 @@ export function traitsAsked(
   traits.backlogSlot(first);
   traits.focuses(first);
   traits.lane(first);
+  traits.backgroundRunsRemotely?.(first);
+  traits.remoteGrant?.(first);
 }

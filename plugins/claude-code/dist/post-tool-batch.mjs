@@ -1597,9 +1597,8 @@ function groupStep(conn, id, cutoff) {
   const due = conn.get(`SELECT 1 AS found FROM imports WHERE id = ? AND ${expired(t)}`, id, cutoff);
   if (due === null || inFlight(conn, id, cutoff)) return { removed: 0, done: true };
   const ids = groupIds(conn, t, id);
-  if (referencedByIndex(conn, t, ids) || referencedByState(conn, ids)) {
-    return { removed: 0, done: true };
-  }
+  const kept2 = referencedByIndex(conn, t, ids) || referencedByState(conn, ids);
+  if (kept2) return { removed: 0, done: true };
   const list = JSON.stringify(ids);
   for (const sql of childDeletes(t)) {
     const n = conn.run(sql, list, DELETE_BATCH);

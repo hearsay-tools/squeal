@@ -87,6 +87,7 @@ export function pruneCase(input: PruneInput, dir: string): CaseOutput {
       );
     }
     addLoadedLists(db, input.loadedLists);
+    addImportTables(db, input.imports);
     addMeta(db, input.meta);
     db.exec("COMMIT");
 
@@ -166,6 +167,71 @@ function loadedListsLeft(db: ReturnType<typeof connectionOf>["db"], keys?: reado
   if (keys === undefined) return {};
   const rows = db.prepare("SELECT key FROM loaded_modules ORDER BY key").all();
   return { loadedLists: rows.map((row) => String(row.key)) };
+}
+
+/** Row 018-85: optional import tables seeded so import pruning runs without altering core outputs. */
+function addImportTables(db: ReturnType<typeof connectionOf>["db"], mode?: "all" | "base") {
+  if (mode === undefined) return;
+  db.exec(`CREATE TABLE imports (
+    id TEXT PRIMARY KEY, header TEXT NOT NULL, file_hash TEXT NOT NULL, imported_at INTEGER NOT NULL
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE import_files (
+    import_id TEXT NOT NULL, project TEXT NOT NULL, path TEXT NOT NULL,
+    key TEXT NOT NULL, environment TEXT NOT NULL, closure TEXT NOT NULL, observed TEXT NOT NULL,
+    PRIMARY KEY (import_id, project, path)
+  ) STRICT, WITHOUT ROWID;`);
+  if (mode === "all") {
+    db.exec(`CREATE TABLE import_exported_files (
+      import_id TEXT NOT NULL, project TEXT NOT NULL, path TEXT NOT NULL,
+      key TEXT NOT NULL, environment TEXT NOT NULL, closure TEXT NOT NULL, observed TEXT NOT NULL,
+      PRIMARY KEY (import_id, project, path)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE import_identities (
+      id TEXT PRIMARY KEY, import_id TEXT NOT NULL, slot INTEGER NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE import_rekeys (
+      worktree_id TEXT NOT NULL, import_id TEXT NOT NULL, project TEXT NOT NULL, path TEXT NOT NULL,
+      list TEXT NOT NULL, key TEXT, environment TEXT, closure TEXT, observed TEXT, refused TEXT,
+      PRIMARY KEY (worktree_id, import_id, project, path)
+    ) STRICT, WITHOUT ROWID;`);
+  }
+  const add = (id: string, daysAgo: number) => {
+    db.prepare("INSERT INTO imports VALUES (?, '{}', 'h', ?)").run(id, ago(daysAgo));
+    db.prepare("INSERT INTO import_files VALUES (?, '', 't.ts', 'k', 'e', 'c', 'o')").run(id);
+    if (mode === "all") {
+      db.prepare(
+        "INSERT INTO import_exported_files VALUES (?, '', 't.ts', 'k', 'e', 'c', 'o')",
+      ).run(id);
+    }
+  };
+  for (let i = 0; i < 5; i++) add(`imp-new-${i}`, 1);
+  add("imp-drop", 30);
+  if (mode === "all") {
+    db.prepare("INSERT INTO import_identities VALUES ('imp-drop-s1', 'imp-drop', 1)").run();
+    db.prepare("INSERT INTO imports VALUES ('imp-drop-s1', '{}', 'h', ?)").run(ago(30));
+    db.prepare(
+      "INSERT INTO import_files VALUES ('imp-drop-s1', '', 't.ts', 'k', 'e', 'c', 'o')",
+    ).run();
+    db.prepare(
+      "INSERT INTO import_rekeys (worktree_id, import_id, project, path, list) VALUES ('gone-wt', 'imp-drop', '', 't.ts', '')",
+    ).run();
+    add("imp-res", 30);
+    add("imp-rekey", 30);
+    db.prepare(
+      "INSERT INTO import_rekeys (worktree_id, import_id, project, path, list) VALUES ('linked', 'imp-rekey', '', 't.ts', '')",
+    ).run();
+    db.prepare(
+      "INSERT INTO import_rekeys (worktree_id, import_id, project, path, list) VALUES ('gone-wt', 'imp-rekey', '', 't.ts', '')",
+    ).run();
+    add("imp-state", 30);
+    db.prepare(
+      "UPDATE known_states SET origin_worktree = 'import:imp-state' WHERE worktree_id = 'linked'",
+    ).run();
+    add("imp-flight", 30);
+    db.prepare("INSERT INTO meta (key, value) VALUES ('importing:imp-flight', ?)").run(
+      String(ago(1)),
+    );
+  }
 }
 
 /** A check row, its id `id`. */
