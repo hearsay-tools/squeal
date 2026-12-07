@@ -37,9 +37,43 @@ export interface PsSnapshot {
   readonly storeProcesses?: readonly PsStoreProcess[];
   /** Spec 027 D7.3 (row 027-06): Squeal's managed containers; absent from a snapshot that did not list them. */
   readonly containers?: readonly PsContainer[];
+  /**
+   * Spec 030 D6.1 (row 030-05): the `squeal exec` and `squeal hold` commands
+   * that run now, by worktree; absent from a snapshot that did not read them.
+   */
+  readonly heldCommands?: readonly PsHeldCommand[];
   /** Every flag of the snapshot: on daemons, processes, orphans, files and checkouts. */
   readonly flags: number;
   readonly unknown: readonly PsUnknown[];
+}
+
+/**
+ * Spec 030 D6.1 (row 030-05): one `squeal exec` or `squeal hold` that runs
+ * now. Its costs are its local processes' (the wrapper, the command and
+ * their descendants) over the sample; `null` for a remote one, whose
+ * command's compute is the remote machine's, and when unread.
+ */
+export interface PsHeldCommand {
+  /** Its worktree; `null` for a command no store in view records (a hold with no store). */
+  readonly root: AbsolutePath | null;
+  readonly worktreeId: WorktreeId | null;
+  readonly command: string;
+  /** As its start recorded it; `null` before it was placed, or from a release before 030. */
+  readonly placement: "local" | "remote" | null;
+  /** The remote machine's id, with `remote`; else `null`. */
+  readonly remoteMachineId: string | null;
+  /** The command's process, else its wrapper's; `null` when neither is recorded. */
+  readonly pid: number | null;
+  readonly wrapperPid: number | null;
+  readonly cpuPct: number | null;
+  readonly privateBytes: number | null;
+  readonly swapBytes: number | null;
+  /** The host permit `pool.<i>.lock` it holds; `null` while it holds none (remote, or waiting). */
+  readonly permitIndex: number | null;
+  /** Its hold's latest end; `null` for a command no store records. */
+  readonly until: EpochMs | null;
+  /** `until` less the snapshot's time, at least 0; `null` with no `until`. */
+  readonly remainingMs: number | null;
 }
 
 export interface PsHost {
@@ -58,7 +92,10 @@ export interface PsHost {
 export interface PsSqueal {
   readonly daemons: number;
   readonly testProcesses: number;
-  /** Every daemon and test process with its descendants, over the sample. */
+  /**
+   * Every daemon and test process with its descendants, over the sample,
+   * and each local held command's processes (spec 030 D6.1).
+   */
   readonly cpuPct: number | null;
   /** `cpuPct` over the host's busy CPU in the same window (D6). */
   readonly cpuShare: number | null;

@@ -110,7 +110,9 @@ function byStore(daemons: readonly FoundDaemon[]): Map<AbsolutePath, FoundDaemon
  * `unix-none` read no WAL store. Only a read lock on the database file
  * taken before the check would, and Node has no `fcntl`.
  */
-function openReadOnly(path: AbsolutePath): { db: DatabaseSync; file: BigIntStats | null } | string {
+export function openReadOnly(
+  path: AbsolutePath,
+): { db: DatabaseSync; file: BigIntStats | null } | string {
   let db: DatabaseSync | undefined;
   try {
     const file = statSync(path, { bigint: true });
@@ -131,7 +133,7 @@ function openReadOnly(path: AbsolutePath): { db: DatabaseSync; file: BigIntStats
 }
 
 /** A writer that opened the store and checkpointed into its file during an `immutable` read. */
-function changed(path: AbsolutePath, before: BigIntStats): boolean {
+export function changed(path: AbsolutePath, before: BigIntStats): boolean {
   try {
     const after = statSync(path, { bigint: true });
     return (
@@ -349,7 +351,7 @@ const finiteNumber: Decode<number> = (v) =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
 
 /** A PID's row of the process table as `harnessAlive` reads a stat; `null` without one. */
-const statIn = (table: ProcessTable) => (pid: number) => {
+export const statIn = (table: ProcessTable) => (pid: number) => {
   const row = table.get(pid);
   return row === undefined ? null : { startTime: row.startTicks, state: row.state };
 };

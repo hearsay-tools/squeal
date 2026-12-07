@@ -6,6 +6,7 @@ import { type MachineRecord, SLOT_PROVIDER } from "../runner-host/remote/provide
 import { lockFileWorktreeId, storePaths } from "../store/paths.js";
 import type { AbsolutePath, EpochMs } from "../types/common.js";
 import { phaseOn } from "./discover.js";
+import { heldShape, measuredPids } from "./held-commands.js";
 import { cpuShare, memoryShare } from "./host.js";
 import { sumCosts } from "./measure.js";
 import type {
@@ -185,9 +186,17 @@ export function shapeOf(r: WindowRead, findings: FlagFindings, o: ShapeOptions):
 
   const daemons = repositories.flatMap((repository) => repository.daemons);
   const processes = daemons.flatMap((d) => d.processes);
-  const pids = pidsOf(daemons);
-  const total = totalOf(daemons);
   const ids = !o.repo ? null : current === null ? new Set<string>() : worktreeIdsOf(current);
+  // Spec 030 D6.1: `--repo` keeps the current repository's held commands.
+  const held = (model.heldCommands ?? []).filter(
+    (h) =>
+      ids === null ||
+      (current !== null && h.commonDir === current) ||
+      (h.worktreeId !== null && ids.has(h.worktreeId)),
+  );
+  // The local held commands' processes count in Squeal's totals, each pid once.
+  const pids = [...new Set([...pidsOf(daemons), ...measuredPids(held)])];
+  const total = sumCosts(pids.flatMap((pid) => costs.get(pid) ?? []));
   const files =
     ids === null ? findings.files : findings.files.filter((f) => ids.has(socketIdOf(f.path)));
   const orphans = o.repo ? [] : findings.orphans;
@@ -211,6 +220,7 @@ export function shapeOf(r: WindowRead, findings: FlagFindings, o: ShapeOptions):
       pool: model.pool.pool,
     },
     repositories,
+    heldCommands: held.map((h) => heldShape(h, (pid) => costs.get(pid), model.now)),
     orphans,
     files,
     unflaggedFiles: o.full ? findings.unflagged : null,

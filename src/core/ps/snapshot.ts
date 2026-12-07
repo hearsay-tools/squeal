@@ -2,6 +2,7 @@ import type { EpochMs } from "../types/common.js";
 import { readCheckouts } from "./checkouts.js";
 import type { PsContainer } from "./containers.js";
 import { discover, lockedAgain } from "./discover.js";
+import { readHeldCommands, withPermits } from "./held-commands.js";
 import { hostTotals, readPool } from "./host.js";
 import { below, measure, takeSample } from "./measure.js";
 import type {
@@ -10,6 +11,7 @@ import type {
   Discovery,
   Flag,
   FoundDaemon,
+  HeldCommandModel,
   ProcessOwner,
   PsModel,
   PsPlaces,
@@ -95,19 +97,22 @@ async function readWindow(o: SnapshotOptions): Promise<WindowRead> {
   const found = discover(source, first.table, places, locks);
   const work = readWork(source, first.table, found.daemons);
   const attribution = attribute(source, first.table, ownersOf(found.daemons, work.work));
+  // Spec 030 D6.1: the `squeal exec` and `squeal hold` commands that run now.
+  const held = readHeldCommands(source, places, first.table, found.daemons, now);
   const bootTime = source.bootTime();
   await o.wait(Math.max(0, o.sampleMs - (performance.now() - first.atMs)));
 
-  const pids = followed(found, work.work, attribution);
+  const own = measured(found, attribution, held.held);
+  const pids = followed(own, work.work, attribution);
   // The CPU reads what lies below Squeal's processes, and what was born there (D4).
-  const tree = below(first.table, measured(found, attribution));
+  const tree = below(first.table, own);
   const read = takeSample(
     source,
     [...new Set([...pids, ...tree])],
     tree.length > 0 ? first.table : undefined,
   );
   // The memory right after that read (`lessons.md` P4): the stores below take tens of ms.
-  const costs = measure(source, first, read, measured(found, attribution));
+  const costs = measure(source, first, read, own);
   // One read can miss a held lock, and a read right after it often misses the same one (`lessons.md` P9).
   const locksAgain = source.locks();
   const discovery = lockedAgain(source, found, [locks, locksAgain]);
@@ -132,13 +137,20 @@ async function readWindow(o: SnapshotOptions): Promise<WindowRead> {
       attribution: attribute(source, second.table, ownersOf(live, again.work)),
     },
     pool,
+    heldCommands: withPermits(held.held, source, places, [locks, locksAgain]),
   };
   return {
     model,
     host: hostTotals(first.host, second.host),
     costs,
     bootTime,
-    unknown: [...discovery.unknown, ...work.unknown, ...again.unknown, ...blind(first.table, tree)],
+    unknown: [
+      ...discovery.unknown,
+      ...work.unknown,
+      ...held.unknown,
+      ...again.unknown,
+      ...blind(first.table, tree),
+    ],
   };
 }
 
@@ -165,13 +177,25 @@ function ownersOf(
   });
 }
 
-/** The daemons, their test processes and those processes' descendants: what the window measures. */
-function measured(discovery: Discovery, attribution: Attribution): number[] {
+/**
+ * The daemons, their test processes and those processes' descendants, and
+ * the local held commands' processes (spec 030 D6.1): what the window
+ * measures. A remote command's compute is the remote's; its local `ssh` is
+ * not measured as the command's cost.
+ */
+function measured(
+  discovery: Discovery,
+  attribution: Attribution,
+  held: readonly HeldCommandModel[],
+): number[] {
   return [
-    ...discovery.daemons.map((d) => d.row.pid),
-    ...attribution.processes.flatMap((p) => [p.pid, ...p.descendants]),
-    // Spec 021 D17: a daemon's runner hosts, local, or the ssh that reaches a remote one.
-    ...(attribution.hosts ?? []).map((h) => h.pid),
+    ...new Set([
+      ...discovery.daemons.map((d) => d.row.pid),
+      ...attribution.processes.flatMap((p) => [p.pid, ...p.descendants]),
+      // Spec 021 D17: a daemon's runner hosts, local, or the ssh that reaches a remote one.
+      ...(attribution.hosts ?? []).map((h) => h.pid),
+      ...held.filter((h) => h.placement !== "remote").flatMap((h) => h.pids),
+    ]),
   ];
 }
 
@@ -181,11 +205,11 @@ function measured(discovery: Discovery, attribution: Attribution): number[] {
  * of the whole host reads the first (`reviews/wave-2.md` B1).
  */
 function followed(
-  discovery: Discovery,
+  own: readonly number[],
   work: ReadonlyMap<number, DaemonWork>,
   attribution: Attribution,
 ): number[] {
-  const pids = new Set(measured(discovery, attribution));
+  const pids = new Set(own);
   for (const u of attribution.unowned) pids.add(u.pid);
   for (const w of work.values())
     for (const c of w.consumers) if (c.harness !== null) pids.add(c.harness.pid);

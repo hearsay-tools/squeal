@@ -95,6 +95,16 @@ describe("stale-pool-mark", () => {
     writeAged(join(pool(), "pool.mark.0011223344556677.tmp"), HOUR);
     expect(flag(modelOf({ host })).files).toEqual([]);
   });
+
+  it("flags an external command's mark past its freshness, and leaves a live one alone (spec 030 D6.1)", () => {
+    const stale = writeAged(join(pool(), "pool.mark.exec.0011223344556677"), 31_000, "{}\n");
+    writeAged(join(pool(), "pool.mark.exec.8899aabbccddeeff"), 29_000);
+    writeAged(join(pool(), "pool.mark.exec.8899aabbccddeeff.tmp"), HOUR);
+    const findings = flag(modelOf({ host }));
+    expect(findings.files.map((f) => [f.flag, f.path, f.command])).toEqual([
+      ["stale-pool-mark", stale, `rm ${stale}`],
+    ]);
+  });
 });
 
 describe("unflagged files", () => {

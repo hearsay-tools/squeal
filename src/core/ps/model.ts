@@ -254,6 +254,33 @@ export interface PsReading {
  */
 export type LocksRead = "both" | "one" | "none";
 
+/**
+ * Spec 030 D6.1 (row 030-05): one active `squeal exec` or `squeal hold`, from
+ * its worktree store's `commandHold` entry, its live exec mark, or both.
+ * Placement is the entry's recorded one (the mark's, `local`, for a command
+ * with no store entry), never inferred from a missing mark.
+ */
+export interface HeldCommandModel {
+  readonly root: AbsolutePath | null;
+  readonly worktreeId: WorktreeId | null;
+  /** The repository whose store recorded it; `null` for a mark alone. */
+  readonly commonDir: AbsolutePath | null;
+  readonly command: string;
+  readonly placement: "local" | "remote" | null;
+  readonly remoteMachineId: string | null;
+  readonly wrapperPid: number | null;
+  readonly childPid: number | null;
+  /** The entry's latest end; `null` for a mark alone, which records none. */
+  readonly until: EpochMs | null;
+  /** The `pool.<i>.lock` its wrapper or command holds, else its mark's; `null` when none. */
+  readonly permitIndex: number | null;
+  /**
+   * Its wrapper, command and their descendants in the first sample: never
+   * a leftover (D6.1). The window measures them unless it runs remote.
+   */
+  readonly pids: readonly number[];
+}
+
 export interface PsModel {
   readonly now: EpochMs;
   readonly places: PsPlaces;
@@ -263,6 +290,8 @@ export interface PsModel {
   readonly first: PsReading;
   readonly second: PsReading;
   readonly pool: PoolReading;
+  /** Spec 030 D6.1 (row 030-05): the active held commands; absent: none read. */
+  readonly heldCommands?: readonly HeldCommandModel[];
 }
 
 /** D7: the flags and information states, by what they are on. */

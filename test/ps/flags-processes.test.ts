@@ -1,7 +1,12 @@
 import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { flag } from "../../src/core/ps/flags.js";
-import type { Attribution, FoundDaemon, TestProcessModel } from "../../src/core/ps/model.js";
+import type {
+  Attribution,
+  FoundDaemon,
+  HeldCommandModel,
+  TestProcessModel,
+} from "../../src/core/ps/model.js";
 import {
   claudeInstalled,
   foundDaemon,
@@ -228,6 +233,64 @@ describe("foreign-permit", () => {
       },
     ]);
     expect(findings.daemons.get(4100)).toEqual([]);
+  });
+});
+
+describe("an active squeal exec or squeal hold is never a leftover (spec 030 D6.1)", () => {
+  const path = () => `${host.places.runtimeDir}/squeal/pool.3.lock`;
+  const held = (over: Partial<HeldCommandModel>): HeldCommandModel => ({
+    root: null,
+    worktreeId: null,
+    commonDir: null,
+    command: "pnpm test",
+    placement: "local",
+    remoteMachineId: null,
+    wrapperPid: null,
+    childPid: null,
+    until: null,
+    permitIndex: null,
+    pids: [],
+    ...over,
+  });
+
+  it("leaves the wrapper, its command and a remote command's ssh unflagged, and flags any other holder", () => {
+    const findings = flag({
+      ...model({
+        processes: [
+          { pid: 9000, comm: "node", ageS: 600 },
+          { pid: 9001, comm: "ssh", ageS: 600 },
+          { pid: 9100, comm: "MainThread", ageS: 600 },
+          { pid: 9200, comm: "python3", ageS: 600 },
+        ],
+        pool: {
+          foreign: [9000, 9001, 9100, 9200].map((pid) => ({ pid, path: path() })),
+        },
+      }),
+      heldCommands: [
+        held({
+          placement: "remote",
+          remoteMachineId: "m-1",
+          wrapperPid: 9000,
+          childPid: 9001,
+          pids: [9000, 9001],
+        }),
+        // A live exec mark's holder with no store entry.
+        held({ wrapperPid: 9100, permitIndex: 3, pids: [9100] }),
+      ],
+    });
+    expect(findings.orphans.map((o) => o.pid)).toEqual([9200]);
+  });
+
+  it("flags the same holder once its command no longer holds", () => {
+    const findings = flag(
+      model({
+        processes: [{ pid: 9000, comm: "node", ageS: 600 }],
+        pool: { foreign: [{ pid: 9000, path: path() }] },
+      }),
+    );
+    expect(findings.orphans.map((o) => [o.pid, o.flags[0]?.flag])).toEqual([
+      [9000, "foreign-permit"],
+    ]);
   });
 });
 
