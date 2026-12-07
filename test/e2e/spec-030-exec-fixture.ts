@@ -144,21 +144,64 @@ export function holdsOf(repo: FixtureRepo): CommandHoldEntry[] {
   return withStore(repo, (store) => readCommandHolds(store, repo.worktreeId as never));
 }
 
-/** `squeal ps --json` in `repo`, parsed. */
+/** `squeal ps --json` in `repo`, parsed: it exits 1 when it flags anything on this host. */
 export async function psOf(suite: DaemonSuite, repo: FixtureRepo): Promise<PsSnapshot> {
   const ps = await cliRun(suite, repo, "ps", "--json");
-  if (ps.code !== 0) throw new Error(`squeal ps --json exited ${ps.code}: ${ps.stderr}`);
+  if (ps.code !== 0 && ps.code !== 1) {
+    throw new Error(`squeal ps --json exited ${ps.code}: ${ps.stderr}`);
+  }
   return JSON.parse(ps.stdout) as PsSnapshot;
 }
 
-/** Every flag `snapshot` raises on `pids`, by name, and every `foreign-permit` it raises at all. */
-export function flagsOn(snapshot: PsSnapshot, pids: readonly number[]): string[] {
+/**
+ * The flags `snapshot` raises on `pids` (orphans and processes, by name) and
+ * on files of `repo`'s host pool. The host's other processes and pools are
+ * not this test's.
+ */
+export function flagsOn(
+  snapshot: PsSnapshot,
+  pids: readonly number[],
+  repo: FixtureRepo,
+): string[] {
   const flags: string[] = [];
   for (const orphan of snapshot.orphans) {
-    if (pids.includes(orphan.pid)) flags.push(...orphan.flags.map((f) => f.flag));
-    else flags.push(...orphan.flags.map((f) => f.flag).filter((f) => f === "foreign-permit"));
+    if (pids.includes(orphan.pid))
+      flags.push(...orphan.flags.map((f) => `${orphan.pid} ${f.flag}`));
+  }
+  for (const process of processesOf(snapshot)) {
+    if (pids.includes(process.pid))
+      flags.push(...process.flags.map((f) => `${process.pid} ${f.flag}`));
+  }
+  for (const file of snapshot.files) {
+    if (file.path.startsWith(poolDir(repo))) flags.push(`${file.path} ${file.flag}`);
   }
   return flags;
+}
+
+/** Every process row of `snapshot`'s repositories, at any depth. */
+function processesOf(snapshot: PsSnapshot): { pid: number; flags: readonly { flag: string }[] }[] {
+  const found: { pid: number; flags: readonly { flag: string }[] }[] = [];
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) for (const item of value) walk(item);
+    else if (value !== null && typeof value === "object") {
+      const row = value as { pid?: unknown; flags?: unknown };
+      if (typeof row.pid === "number" && Array.isArray(row.flags)) {
+        found.push(row as { pid: number; flags: readonly { flag: string }[] });
+      }
+      for (const child of Object.values(value)) walk(child);
+    }
+  };
+  walk(snapshot.repositories);
+  return found;
+}
+
+/**
+ * A shell loop that waits for `stopAt`, and ends anyway once `dir` is
+ * removed (the suite's cleanup) or after 150 s, so no command outlives its test.
+ */
+export function waitLoop(stopAt: string, dir: string): string {
+  const q = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+  return `n=0; until [ -e ${q(stopAt)} ] || [ ! -d ${q(dir)} ] || [ $n -ge 1500 ]; do sleep 0.1; n=$((n + 1)); done`;
 }
 
 /** The user's host pool directory of `repo`'s environment. */
@@ -234,4 +277,44 @@ export function permitHolders(repo: FixtureRepo, slots: number): number[] {
 /** The `pool.mark.exec.*` files in `repo`'s host pool now. */
 export function execMarks(repo: FixtureRepo): string[] {
   return poolLeftovers(repo).filter((name) => name.startsWith("pool.mark.exec."));
+}
+
+/** Whether a process `pid` lives (signal 0). */
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A remote `squeal exec` that writes `file` in the tree and then waits for
+ * `<remote HOME>/<file>.stop`. A remote command outlives its `ssh` (no
+ * terminal, no SIGHUP), so it also ends once that HOME is removed (the
+ * suite's cleanup) or after 150 s.
+ */
+export function longExec(
+  suite: DaemonSuite,
+  world: Pick<RemoteWorld, "repo" | "home">,
+  file: string,
+): { readonly run: SpawnedProcess; readonly stop: () => void } {
+  const stopAt = join(world.home, `${file}.stop`);
+  const stop = () => {
+    if (existsSync(world.home)) writeFileSync(stopAt, "");
+  };
+  onTestFinished(stop);
+  // The remote HOME is a directory of this machine: the same path on both ends.
+  const script = `echo ${file} > ${file}; ${waitLoop(stopAt, world.home)}`;
+  return { run: cliProcess(suite, world.repo, "exec", "--", "sh", "-c", script), stop };
+}
+
+/** The worktree's hold entry once its command's process is recorded. */
+export function heldEntry(repo: FixtureRepo): Promise<CommandHoldEntry> {
+  return waitFor(
+    () => holdsOf(repo).find((entry) => entry.child !== null) ?? null,
+    60_000,
+    "a hold with its command's pid",
+  );
 }
