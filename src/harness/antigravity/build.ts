@@ -15,7 +15,7 @@ import {
  * CLI, the daemon and the runtime files in `dist/`, the root version in
  * `plugin.json`, the skill copied from the Claude Code plugin with one line
  * for Antigravity (`ANTIGRAVITY_SKILL_NOTE`), the setup skill unchanged
- * (005-148), and the launcher (005-76).
+ * (005-148), the impact skill unchanged (015-137), and the launcher (005-76).
  * `plugin.json`, `hooks.json`, `hooks/run` and `README.md` are committed
  * sources the build never writes, besides the version. Run by
  * `pnpm run build:plugin`.
@@ -29,6 +29,9 @@ export const ANTIGRAVITY_SKILL = "skills/squeal";
 /** Row 005-148: the setup skill's source, copied unchanged as the Codex runtime copies it. */
 export const SETUP_SKILL_SOURCE = "plugins/claude-code/skills/setup";
 export const ANTIGRAVITY_SETUP_SKILL = "skills/setup";
+/** Spec 015 D11 (2026-12-07, row 015-137): the impact skill, copied unchanged as setup is. */
+export const IMPACT_SKILL_SOURCE = "plugins/claude-code/skills/impact";
+export const ANTIGRAVITY_IMPACT_SKILL = "skills/impact";
 
 export const ANTIGRAVITY_PLUGIN: PluginBuild = {
   pluginDir: ANTIGRAVITY_PLUGIN_DIR,
@@ -37,6 +40,7 @@ export const ANTIGRAVITY_PLUGIN: PluginBuild = {
   copies: [
     { from: SKILL_SOURCE, to: ANTIGRAVITY_SKILL },
     { from: SETUP_SKILL_SOURCE, to: ANTIGRAVITY_SETUP_SKILL },
+    { from: IMPACT_SKILL_SOURCE, to: ANTIGRAVITY_IMPACT_SKILL },
     LAUNCHER_COPY,
     ...LICENSE_COPIES,
   ],
