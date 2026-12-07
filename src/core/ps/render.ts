@@ -1,4 +1,5 @@
 import { containerBlock } from "./containers.js";
+import { heldCommandBlock } from "./held-lines.js";
 import type { Render } from "./model.js";
 import {
   age,
@@ -52,6 +53,8 @@ export const render: Render = (snapshot, { full }) => {
   if (snapshot.repositories.length === 0) lines.push("", "No Squeal daemon runs.");
   for (const repository of snapshot.repositories)
     lines.push("", ...repositoryBlock(repository, snapshot, full));
+  // Spec 030 D6.1 (row 030-05): the `squeal exec` and `squeal hold` commands that run now.
+  lines.push(...heldCommandBlock(snapshot.heldCommands ?? []));
   if (snapshot.orphans.length > 0) {
     lines.push("", "Processes no live daemon owns");
     for (const orphan of snapshot.orphans) lines.push(...orphanLines(orphan, snapshot.at));

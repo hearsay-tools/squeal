@@ -17,7 +17,8 @@ import type { PsFileFlag, PsUnflaggedFiles, PsUnflaggedKind, PsUnknown } from ".
 
 const WAITER_LOCK = /^waiter-.+\.sqlite$/;
 const PERMIT = /^pool\.(\d+)\.lock$/;
-const MARK = /^pool\.mark\.[^.]+$/;
+/** A daemon's mark, and an external command's `pool.mark.exec.<id>` (spec 030 D5, D6.1). */
+const MARK = /^pool\.mark\.(?:exec\.)?[^.]+$/;
 
 export interface FileFindings {
   readonly files: readonly PsFileFlag[];

@@ -1,3 +1,4 @@
+import { heldPids } from "./held-commands.js";
 import type { PsModel } from "./model.js";
 import { NODE_COMMS } from "./reads.js";
 import { NO_BOOT, sentenceDuration } from "./render-units.js";
@@ -62,13 +63,21 @@ export function overdue(c: ProcessContext): Map<number, PsFlag[]> {
   return out;
 }
 
-/** D7's flagged processes no live daemon owns: `orphan-test-process`, `orphan-waiter`, `foreign-permit`. */
+/**
+ * D7's flagged processes no live daemon owns: `orphan-test-process`,
+ * `orphan-waiter`, `foreign-permit`. An active `squeal exec` or `squeal
+ * hold`, its wrapper, its command (a remote one's `ssh` too) and their
+ * descendants, and a live exec mark's holder, is never one (spec 030 D6.1).
+ */
 export function orphans(c: ProcessContext): PsOrphan[] {
   const { model } = c;
   const table = model.second.sample.table;
   const byPid = new Map<number, PsFlag[]>();
-  const add = (pid: number, flag: PsFlagName, reason: string) =>
+  const held = heldPids(model.heldCommands ?? []);
+  const add = (pid: number, flag: PsFlagName, reason: string) => {
+    if (held.has(pid)) return;
     byPid.set(pid, [...(byPid.get(pid) ?? []), { flag, reason, command: `kill ${pid}` }]);
+  };
 
   for (const { pid, reason } of orphanTestProcesses(c)) add(pid, "orphan-test-process", reason);
   // The host's table: the second reads only the processes the window measures (`reviews/wave-2.md` B1).
