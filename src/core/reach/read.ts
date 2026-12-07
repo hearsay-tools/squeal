@@ -75,8 +75,12 @@ export function readSnapshot({ store, root, code, promotedGroups = new Set() }: 
   const on = coverageOn(policy);
   const suite = rows.map((row) => row.testFile.path);
   const present = store.fileHashes.list(id).map((row) => row.path);
-  const declaredIndex = buildDeclaredIndex(policy.inputs, present, suite);
-  const walkPaths = closureOfWalk(declaredIndex);
+  // A walk's closure takes the declared inputs of the files this worktree hashed, as the daemon's does.
+  let hashed: DeclaredIndex | undefined;
+  const walkPaths = closureOfWalk(() => {
+    hashed ??= buildDeclaredIndex(policy.inputs, present, suite);
+    return hashed;
+  });
   const fallsBack = (ref: TestFileRef) => {
     const group = groups.of(ref);
     return group.at !== "manual" || promotedGroups.has(group.name);
@@ -120,6 +124,10 @@ export function readSnapshot({ store, root, code, promotedGroups = new Set() }: 
     })),
     { current: on, counted: countedFunctions(code, id) },
   );
+  // Every closure path counts as present too: a closure's declared inputs are matched again here.
+  const paths = new Set(present);
+  for (const test of read) for (const path of test.closure ?? []) paths.add(path);
+  const declaredIndex = buildDeclaredIndex(policy.inputs, paths, suite);
   const testFiles = read.map((test, i): ImpactTestFile => {
     const { view, fresh } = coverage.views[i] ?? { view: test.coverage, fresh: false };
     const { name, at } = groups.of(test.ref);
@@ -165,7 +173,7 @@ function strictFor(
  * runner's: the declared inputs and the observed paths.
  */
 function closureOfWalk(
-  declared: DeclaredIndex,
+  declared: () => DeclaredIndex,
 ): (
   index: number,
   ref: TestFileRef,
@@ -173,7 +181,7 @@ function closureOfWalk(
   observed: readonly RelativePath[],
 ) => readonly RelativePath[] {
   return (index, ref, walk, observed) => {
-    const paths = new Set<RelativePath>([ref.path, ...declared.pathsFor(index), ...observed]);
+    const paths = new Set<RelativePath>([ref.path, ...declared().pathsFor(index), ...observed]);
     for (const [path, targets] of walk.imports) {
       paths.add(path);
       for (const target of [...targets.static, ...targets.dynamic]) paths.add(target);

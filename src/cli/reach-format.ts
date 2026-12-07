@@ -4,6 +4,7 @@ import { plural } from "../core/text.js";
 import { proposalLines } from "./reach-proposals.js";
 import {
   bucketsPart,
+  COVERAGE,
   coverageText,
   cutLine,
   cutsPart,
@@ -131,7 +132,7 @@ function namedLines(file: NamedFileFact, report: ReachReport): string[] {
     const name = t.project === "" ? t.path : `${t.project}: ${t.path}`;
     const s = t.seconds === null ? "no recorded seconds" : secs(t.seconds);
     const routes = t.mechanisms.map((m) => MECHANISM[m]).join(", ");
-    return `    ${name}  ${s}  ${routes}  ${t.coverage}`;
+    return `    ${name}  ${s}  ${routes}  ${COVERAGE[t.coverage]}`;
   });
   return [
     `${file.path}: re-runs ${pct(file.share)} of the suite: ${plural(file.testFiles, "test file")}, ${secs(file.seconds)}; ${edits}`,
@@ -152,7 +153,8 @@ function namedLines(file: NamedFileFact, report: ReachReport): string[] {
 /** The text of `squeal impact`; `command` is how it names the CLI (`statusCommand`). */
 export function formatImpact(report: ReachReport, command = "squeal"): string {
   const proposals = report.proposals.flatMap((p) => proposalLines(p, report.coverage));
-  if (!report.history) return `${[...proposals, "", SKILL_LINE].join("\n")}\n`;
+  // No history: the proposal is the whole answer (D11 "No history").
+  if (!report.history) return `${proposals.join("\n")}\n`;
   const sections = [
     groupsPart(report),
     bucketsPart(report),

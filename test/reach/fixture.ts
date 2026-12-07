@@ -1,12 +1,15 @@
+import { buildDeclaredIndex } from "../../src/core/reach/declared.js";
+import type { CoverageView, StaleFallback } from "../../src/core/reach/types.js";
 import type {
-  CoverageView,
-  DeclaredPattern,
-  ReachSnapshot,
-  ReachTestFile,
-} from "../../src/core/reach/types.js";
+  ImpactSnapshot,
+  ImpactTestFile,
+  StaleCoverageSummary,
+  TestGroup,
+} from "../../src/core/reach/v3-types.js";
 import type { ImportGraph, ImportMap } from "../../src/core/store/import-graph.js";
+import type { PolicyInputs } from "../../src/core/types/policy.js";
 
-/* Fixtures for `squeal reach` (row 015-109): a fake import graph and snapshots built from plain maps. */
+/* Fixtures for `squeal impact` (rows 015-109, 015-135): a fake import graph and `v: 3` snapshots from plain maps. */
 
 /**
  * Every test file's keyed walk holds `edges` (static targets by importer)
@@ -47,22 +50,30 @@ export function record(
   };
 }
 
+export const TESTS: TestGroup = { name: "tests", at: "edit" };
+export const SLOW: TestGroup = { name: "slow", at: "stop" };
+export const MANUAL: TestGroup = { name: "nightly", at: "manual" };
+
+/** A listed test file of the `tests` group; a record at its current key unless `coverageFresh` says not. */
 export function testFile(
   path: string,
-  closure: string[],
-  overrides: Partial<Omit<ReachTestFile, "ref">> & { project?: string } = {},
-): ReachTestFile {
-  const { project = "", ...rest } = overrides;
+  closure: string[] | null,
+  overrides: Partial<Omit<ImpactTestFile, "ref">> & { project?: string } = {},
+): ImpactTestFile {
+  const { project = "", group = TESTS, ...rest } = overrides;
+  const coverage = rest.coverage ?? UNKNOWN;
   return {
     ref: { project, path },
     runner: "vitest",
-    inSuite: true,
+    inSuite: group.at !== "manual",
     seconds: 1,
     current: true,
     closure,
     childProcess: new Set(),
     runtimeRead: new Set(),
-    coverage: UNKNOWN,
+    coverage,
+    coverageFresh: coverage.kind === "record",
+    group,
     ...rest,
   };
 }
@@ -70,50 +81,58 @@ export function testFile(
 export interface SnapshotOptions {
   readonly graph?: ImportGraph | null;
   readonly barrels?: string[];
-  /** Per barrel, the targets it re-exports with `export *`. */
-  readonly stars?: Record<string, string[]>;
-  /** Modules that export no runtime value; any other reads `null`, not known. */
-  readonly typesOnly?: string[];
-  /** Modules that export a runtime value. */
-  readonly values?: string[];
   /** Files that do not exist in the worktree. */
   readonly missing?: string[];
-  readonly onStart?: ReachSnapshot["onStart"];
-  readonly declared?: Record<string, DeclaredPattern>;
+  readonly onStart?: ImpactSnapshot["onStart"];
+  /** `squeal.config.json` `inputs`, matched against every closure and edited path. */
+  readonly inputs?: PolicyInputs;
   readonly edits?: { at: number; paths: string[] }[];
   readonly coverageOn?: boolean;
   readonly complexityEnabled?: boolean;
+  /** Test groups beyond `tests` and `slow` and the test files' own. */
+  readonly groups?: TestGroup[];
+  readonly stale?: StaleFallback | null;
+  readonly staleCoverage?: StaleCoverageSummary | null;
 }
 
 export function snapshot(
-  testFiles: ReachTestFile[],
+  testFiles: ImpactTestFile[],
   {
     graph = null,
     barrels = [],
-    stars = {},
-    typesOnly = [],
-    values = [],
     missing = [],
     onStart = "lookup-only",
-    declared = {},
+    inputs = [],
     edits = [],
     coverageOn = true,
     complexityEnabled = true,
+    groups = [],
+    stale = null,
+    staleCoverage = null,
   }: SnapshotOptions = {},
-): ReachSnapshot {
+): ImpactSnapshot {
+  const present = new Set(testFiles.flatMap((t) => [t.ref.path, ...(t.closure ?? [])]));
+  for (const edit of edits) for (const path of edit.paths) present.add(path);
+  const testGroups = [TESTS, SLOW, ...groups, ...testFiles.map((t) => t.group)].filter(
+    (g, i, all) => all.findIndex((o) => o.name === g.name) === i,
+  );
   return {
     testFiles,
+    testGroups,
     edits,
     coverage: { on: coverageOn, coverageEnabled: coverageOn, complexityEnabled },
     graph,
     modules: {
       barrel: (path) => barrels.includes(path),
-      starTargets: (path) => new Set(stars[path] ?? []),
-      exportsValue: (path) =>
-        typesOnly.includes(path) ? false : values.includes(path) ? true : null,
       hasBytes: (path) => !missing.includes(path),
     },
-    declared: (_test, path) => declared[path] ?? null,
+    declaredIndex: buildDeclaredIndex(
+      inputs,
+      [...present].filter((p) => !missing.includes(p)),
+      testFiles.map((t) => t.ref.path),
+    ),
     onStart,
+    stale,
+    staleCoverage,
   };
 }
