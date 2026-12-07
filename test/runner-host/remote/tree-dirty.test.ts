@@ -103,7 +103,7 @@ function leaveLeftovers(t: ReturnType<typeof host>) {
   put(join(t.root, "coverage/coverage-final.json"));
   put(join(t.root, "test-results/junit.xml"));
   put(join(t.state, "tmp/vitest-1/x"));
-  put(join(t.state, "tmp/coverage/coverage-1.json"));
+  put(join(t.state, "tmp/coverage/coverage-1/skip.json"));
 }
 
 function expectSwept(t: ReturnType<typeof host>) {
@@ -112,7 +112,8 @@ function expectSwept(t: ReturnType<typeof host>) {
   for (const kept of ["node_modules/dep/index.js", ".git/HEAD", "src/a.ts", "package.json"])
     expect(existsSync(join(t.root, kept)), kept).toBe(true);
   expect(readdirSync(join(t.state, "tmp"))).toEqual(["coverage"]);
-  expect(readdirSync(join(t.state, "tmp/coverage"))).toEqual([]);
+  // Row 030-07: the owner's hosts still run; each keeps Vitest's coverage directory there.
+  expect(readdirSync(join(t.state, "tmp/coverage"))).toEqual(["coverage-1"]);
 }
 
 describe("the dirty mark in owner.json (row 030-02, D4.1 and D4.2)", () => {
@@ -286,6 +287,15 @@ describe("a squeal exec killed before its end (row 030-02, D4.3 and D4.4)", () =
     expect(existsSync(join(t.state, "installed.json"))).toBe(true);
     expect(await next.install()).toEqual({ ran: false, command: null });
     expect(t.installs()).toBe(1);
+  });
+
+  it("empties tmp/coverage only at a hand-over to another worktree, whose hosts are gone (row 030-07)", async () => {
+    const t = host();
+    await attach(t.make(), FILES);
+    leaveLeftovers(t);
+    await attach(t.make(), FILES, B);
+    expect(readdirSync(join(t.state, "tmp"))).toEqual(["coverage"]);
+    expect(readdirSync(join(t.state, "tmp/coverage"))).toEqual([]);
   });
 
   it("is not swept at an attach without the dirty mark", async () => {

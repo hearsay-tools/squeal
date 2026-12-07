@@ -73,7 +73,7 @@ const KEPT_TMP: ReadonlySet<string> = new Set(["coverage"]);
  * of the incoming entries. `live(name)`: whether the run directory `name`
  * is a running host's, which stays. No recorded owner (a new tree) removes
  * nothing under `root/`. The same owner's `dirty` record (D4) removes what
- * `given` does not name and empties `tmp/`, keeping its mark. `settle` runs
+ * `given` does not name and empties `tmp/` but `tmp/coverage`, keeping its mark. `settle` runs
  * after a sweep (`switched` or `cleaned`), before the final record.
  */
 export async function handOver(
@@ -114,7 +114,7 @@ async function handOverInTurn(
     let deleted = 0;
     if (before.dirty) {
       // Spec 030 D4.3: a `squeal exec` that never reached its end; `dirty` stays until `settle` ends.
-      deleted = await removeLeftovers(root, given);
+      deleted = await removeLeftovers(root, given, "same");
       await settle({ switched: false, cleaned: true, deleted });
     }
     await writeRecord(at, { worktreeId: owner.worktreeId, mark });
@@ -134,7 +134,7 @@ async function handOverInTurn(
   if (owner.sole === true) await removeOtherTrees(state);
   let deleted = 0;
   if (switched) {
-    deleted = await removeLeftovers(root, given);
+    deleted = await removeLeftovers(root, given, "another");
     await empty(join(state, "runs"), () => false, live);
     await settle({ switched, cleaned: false, deleted });
   }
@@ -158,8 +158,9 @@ export async function markDirty(root: string, hold: TreeHold): Promise<boolean> 
 /**
  * Spec 030 D4.3: the end of a `squeal exec` on the tree `hold` holds. Under
  * `owner.lock`, removes every path under `root/` that `given` does not name
- * (never `.git`, never a `node_modules`), empties `tmp/`, runs `settle`, and
- * only then clears `dirty`. `runs/` is the owner's own hosts' and stays.
+ * (never `.git`, never a `node_modules`), empties `tmp/` but `tmp/coverage`,
+ * runs `settle`, and only then clears `dirty`. `runs/` and `tmp/coverage`
+ * are the owner's own hosts' and stay.
  * Answers `null`, removing nothing, when `owner.json` no longer holds `hold`.
  */
 export async function sweepDirty(
@@ -172,21 +173,41 @@ export async function sweepDirty(
   return locked(join(dirname(root), "owner.lock"), async () => {
     if (!holds(root, hold)) return null;
     const keep = typeof given === "function" ? given() : given;
-    const deleted = await removeLeftovers(root, keep);
+    const deleted = await removeLeftovers(root, keep, "same");
     await settle();
     await writeRecord(at, { worktreeId: hold.worktreeId, mark: hold.mark });
     return { deleted };
   });
 }
 
-/** Removes the paths under `root/` that `given` does not name, and empties `tmp/` but its kept directories. */
-async function removeLeftovers(root: string, given: ReadonlySet<string>): Promise<number> {
+/**
+ * Removes the paths under `root/` that `given` does not name, and empties
+ * `tmp/` but its kept directories. `owner` is whose tree it stays: the
+ * previous owner's (a hand-over) empties the kept directories too; the same
+ * owner's (a `dirty` sweep, spec 030 D4.3) leaves them as they are, since
+ * that owner's hosts still run and keep their state there (Vitest's
+ * coverage directory, made once per host: row 030-07).
+ */
+async function removeLeftovers(
+  root: string,
+  given: ReadonlySet<string>,
+  owner: "another" | "same",
+): Promise<number> {
   const deleted = await sweep(root, given);
-  await empty(
-    join(dirname(root), "tmp"),
-    (name) => KEPT_TMP.has(name),
-    () => false,
-  );
+  const tmp = join(dirname(root), "tmp");
+  if (owner === "another") {
+    await empty(
+      tmp,
+      (name) => KEPT_TMP.has(name),
+      () => false,
+    );
+  } else {
+    await empty(
+      tmp,
+      () => false,
+      (name) => KEPT_TMP.has(name),
+    );
+  }
   return deleted;
 }
 
