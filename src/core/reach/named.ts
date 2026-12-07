@@ -51,7 +51,11 @@ export function namedFiles(
   options: NamedOptions,
 ): NamedFileFact[] {
   const isNamed = named(paths);
-  const files = facts.filter((f) => isNamed(f.path)).sort((a, b) => compare(a.path, b.path));
+  const exact = new Set(paths);
+  const files = facts
+    // Row 015-138 (finding 3): folder matches keep only files present in this worktree; exact names stay.
+    .filter((f) => isNamed(f.path) && (exact.has(f.path) || model.snapshot.modules.hasBytes(f.path)))
+    .sort((a, b) => compare(a.path, b.path));
   const absent = paths.filter((p) => !files.some((f) => named([p])(f.path)));
   return [
     ...files.map((fact) => namedFact(model, fact, options)),
