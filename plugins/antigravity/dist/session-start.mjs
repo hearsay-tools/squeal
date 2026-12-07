@@ -12965,8 +12965,10 @@ var UNUSED_CHECK2 = `NOT EXISTS (SELECT 1 FROM states s
 function* pruneLintSlices(conn, options, counts) {
   const cutoff = options.now - options.retentionDays * DAY_MS3;
   const relist = options.relist ?? (() => options.worktrees);
+  const relistConsumers = options.relistConsumers ?? (() => options.consumers);
   const liveIds = () => JSON.stringify(relist().map((w) => w.id));
   const liveRoots = () => JSON.stringify(relist().map((w) => w.root));
+  const liveConsumers = () => JSON.stringify(relistConsumers());
   const rule = (r) => deleteByKey(conn, r);
   const dead = conn.read(
     () => deadWorktrees2(
@@ -13009,7 +13011,8 @@ function* pruneLintSlices(conn, options, counts) {
     search: `(worktree_id, session_id, agent_id) NOT IN (
        SELECT value ->> 'worktreeId', value ->> 'sessionId', value ->> 'agentId'
        FROM json_each(?))`,
-    searchParams: [JSON.stringify(options.consumers)],
+    searchParams: [liveConsumers()],
+    recheckParams: () => [liveConsumers()],
     removed: (n) => {
       counts.viewsRemoved += n;
     }

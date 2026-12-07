@@ -28517,8 +28517,10 @@ function noLintRemoved() {
 function* pruneLintSlices(conn, options, counts) {
   const cutoff = options.now - options.retentionDays * DAY_MS3;
   const relist2 = options.relist ?? (() => options.worktrees);
+  const relistConsumers = options.relistConsumers ?? (() => options.consumers);
   const liveIds = () => JSON.stringify(relist2().map((w2) => w2.id));
   const liveRoots = () => JSON.stringify(relist2().map((w2) => w2.root));
+  const liveConsumers = () => JSON.stringify(relistConsumers());
   const rule3 = (r) => deleteByKey(conn, r);
   const dead = conn.read(
     () => deadWorktrees2(
@@ -28561,7 +28563,8 @@ function* pruneLintSlices(conn, options, counts) {
     search: `(worktree_id, session_id, agent_id) NOT IN (
        SELECT value ->> 'worktreeId', value ->> 'sessionId', value ->> 'agentId'
        FROM json_each(?))`,
-    searchParams: [JSON.stringify(options.consumers)],
+    searchParams: [liveConsumers()],
+    recheckParams: () => [liveConsumers()],
     removed: (n) => {
       counts.viewsRemoved += n;
     }
@@ -134704,15 +134707,17 @@ function* pruneLintSlicesAfter(main2, commonDir, policy, now, counts, opened4 = 
 }
 function keptBy2(main2, policy, now) {
   const live = () => main2.worktrees.list().map(({ id, root }) => ({ id, root }));
+  const liveConsumers = () => live().flatMap((w2) => main2.consumers.list(w2.id).map((r) => r.consumer));
   const worktrees = live();
-  const consumers = worktrees.flatMap((w2) => main2.consumers.list(w2.id).map((r) => r.consumer));
+  const consumers = liveConsumers();
   return {
     now,
     retentionDays: policy.store.retentionDays,
     worktrees,
     consumers,
-    // A worktree registered after this read keeps what it wrote (asked again under the lock).
-    relist: live
+    // A worktree or consumer registered after this read keeps what it wrote (asked again under the lock).
+    relist: live,
+    relistConsumers: liveConsumers
   };
 }
 
