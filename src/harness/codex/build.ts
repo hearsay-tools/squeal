@@ -43,6 +43,9 @@ export const SKILL_SOURCE = "plugins/claude-code/skills/squeal";
 export const SETUP_SKILL_SOURCE = "plugins/claude-code/skills/setup";
 export const CODEX_SKILL = "skills/squeal";
 export const CODEX_SETUP_SKILL = "skills/setup";
+/** Spec 015 D11 (2026-12-07, row 015-137): the impact skill, copied unchanged as setup is. */
+export const IMPACT_SKILL_SOURCE = "plugins/claude-code/skills/impact";
+export const CODEX_IMPACT_SKILL = "skills/impact";
 /** What the runtime's manifest says besides its name and version. */
 export const CODEX_DESCRIPTION =
   "Continuous validation for coding agents: test transitions at tool boundaries, honest status on demand.";
@@ -54,6 +57,7 @@ export const CODEX_RUNTIME: PluginBuild = {
   copies: [
     { from: SKILL_SOURCE, to: CODEX_SKILL },
     { from: SETUP_SKILL_SOURCE, to: CODEX_SETUP_SKILL },
+    { from: IMPACT_SKILL_SOURCE, to: CODEX_IMPACT_SKILL },
     LAUNCHER_COPY,
     ...LICENSE_COPIES,
   ],
