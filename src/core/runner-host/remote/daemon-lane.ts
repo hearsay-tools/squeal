@@ -8,7 +8,7 @@ import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { runnerKeyingDeferred } from "../../scheduler/deferred-keying.js";
 import { idleReleasedLine } from "../../status/remote-status.js";
 import type { AbsolutePath } from "../../types/common.js";
-import type { RemoteSleepOutcome } from "../../types/daemon.js";
+import type { ExecBeginOutcome, ExecEndOutcome, RemoteSleepOutcome } from "../../types/daemon.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { Policy } from "../../types/policy.js";
 import { BESIDE_LANE_PREFIX, isSlowLane, type RunnerAdapter } from "../../types/runner.js";
@@ -22,6 +22,7 @@ import { sharedOf } from "./coverage.js";
 import { probeDisk } from "./disk-check.js";
 import { type RemoteDormancy, remoteDormancy } from "./dormant.js";
 import { dormantLine, dormantMachine } from "./dormant-line.js";
+import { type ExecLanes, execLanes, openExecTree } from "./exec-host.js";
 import { type RemoteLaneOptions, type RemoteLaneRunner, withRemoteLane } from "./lane.js";
 import type { ProvenObserved } from "./lane-proof.js";
 import { tiersText } from "./lane-tiers.js";
@@ -135,6 +136,8 @@ export interface DaemonRemoteOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Starts a remote host on the machine; absent, `startRemoteHost`. For tests. */
   readonly startHost?: typeof startRemoteHost;
+  /** Spec 030 D3.1: opens a `squeal exec` command's tree on the machine; absent, `openExecTree`. For tests. */
+  readonly openExecTree?: typeof openExecTree;
   /**
    * Spec 026 D9: a proven remote run's record of `testFile`, mapped there,
    * for the code store (`CoverageWriter.recordMapped`). Absent: dropped.
@@ -245,6 +248,16 @@ export interface DaemonRemote {
   beginExit(): void;
   /** The daemon's exit, after every lane closed: the machine released once. */
   release(): Promise<void>;
+  /**
+   * Spec 030 D3.1 (row 030-03): `squeal exec`'s command of hold `token`
+   * placed on the remote, the stack resolved without waiting on
+   * `whenFull: "wait"`; or why it runs here or not at all.
+   */
+  execBegin?(token: string): Promise<ExecBeginOutcome>;
+  /** Spec 030 D3.2: the command `token` ended: its tree swept, its channel closed, its machine free. */
+  execEnd?(token: string): Promise<ExecEndOutcome>;
+  /** Spec 030 D3.3: each command whose hold token `live` lacks freed, its tree left dirty. */
+  execReconcile?(live: ReadonlySet<string>): Promise<void>;
 }
 
 /** The daemon's remote lane's sleep (B7), as `squeal pools sleep` reaches it. */
@@ -505,9 +518,13 @@ export function poolRemote(context: PoolContext): PoolRemote {
       summarize();
     },
   });
+  const execs = poolExecs(context, share);
   return {
     lane,
     dormancy,
+    execBegin: (token) => execs.begin(token),
+    execEnd: (token) => execs.end(token),
+    execReconcile: (live) => execs.reconcile(live),
     connectWakes: () => {
       for (const made of wakes) made.connectNow();
     },
@@ -565,6 +582,32 @@ export function poolRemote(context: PoolContext): PoolRemote {
       }
     },
   };
+}
+
+/**
+ * Spec 030 D3 (row 030-03): the `squeal exec` commands on one pool's
+ * machine. A command's host names the entry's first runner and builds none.
+ */
+function poolExecs(context: PoolContext, share: MachineShare): ExecLanes {
+  const { options, lane } = context;
+  const launch = options.launch as RunnerHostLaunch;
+  return execLanes({
+    share,
+    pool: lane.name ?? null,
+    whenLost: context.whenLost ?? (() => lane.whenLost),
+    log: options.log,
+    open: (machine, ssh) =>
+      (options.openExecTree ?? openExecTree)({
+        target: ssh,
+        places: machine.places,
+        launch,
+        version: options.version,
+        root: options.root,
+        runner: lane.runners[0] ?? "vitest",
+        setup: options.policy().remote.setup,
+        log: options.log,
+      }),
+  });
 }
 
 /** Spec 026 D14.6, D17.1: what status says of a dormant remote (`summary.ts`). */

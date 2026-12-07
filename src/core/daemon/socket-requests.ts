@@ -14,6 +14,7 @@ import {
 import type { TestFileRef } from "../types/keys.js";
 import type { NarrowRunOptions } from "../types/scheduler.js";
 import type { HandlerContext } from "./handlers.js";
+import { NO_EXEC } from "./requests-port.js";
 import { parseKeep } from "./keep-protocol.js";
 import { SLOW_NOT_SUPPORTED } from "./run-slow.js";
 import {
@@ -340,6 +341,46 @@ export const SOCKET_REQUESTS = {
     }),
   }),
   "remote-sleep-status": statusOf("remote-sleep"),
+  // Spec 030 D3 (row 030-03): `squeal exec`'s begin and end, remembered like `remote-sleep`.
+  "exec-begin": remembered({
+    type: "exec-begin",
+    method: "requestExecBegin",
+    parse: tokenParser("exec-begin"),
+    stopping: "refuse",
+    activity: false,
+    absent: { now: NO_EXEC },
+    call: (fn, request) => fn(request.token),
+    answer: (requestId, settled) => ({
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "exec-begin",
+      requestId,
+      settled: settled.value !== null || settled.error !== null,
+      outcome: settled.value,
+      error: settled.error,
+    }),
+  }),
+  "exec-begin-status": statusOf("exec-begin"),
+  "exec-end": remembered({
+    type: "exec-end",
+    method: "requestExecEnd",
+    parse: tokenParser("exec-end"),
+    // A stopping daemon's exit closes the channel anyway; the end is still answered.
+    stopping: "refuse",
+    activity: false,
+    absent: { now: NO_EXEC },
+    call: (fn, request) => fn(request.token),
+    answer: (requestId, settled) => ({
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "exec-end",
+      requestId,
+      settled: settled.value !== null || settled.error !== null,
+      outcome: settled.value,
+      error: settled.error,
+    }),
+  }),
+  "exec-end-status": statusOf("exec-end"),
 } satisfies SocketRequestTable;
 
 export function dispatchSocketRequest<R extends DaemonRequest>(
@@ -479,6 +520,16 @@ function parseGroupPaths(request: Record<string, unknown>): RunGroupPathsRequest
     ...(at === true ? { at } : {}),
     ...(lead === true ? { lead } : {}),
   };
+}
+
+/** Spec 030 D3: an `exec-begin` or `exec-end` names its command hold's token. */
+function tokenParser<T extends "exec-begin" | "exec-end">(
+  type: T,
+): (raw: Record<string, unknown>) => Extract<DaemonRequest, { type: T }> | string {
+  return (raw) =>
+    isText(raw.token)
+      ? ({ type, token: raw.token } as Extract<DaemonRequest, { type: T }>)
+      : '"token" must be a non-empty string';
 }
 
 function isTestFileRef(value: unknown): value is TestFileRef {

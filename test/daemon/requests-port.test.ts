@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { requestDaemon } from "../../src/core/daemon/client.js";
 import { type DeskEvents, type FrontDesk, prepareFrontDesk } from "../../src/core/daemon/desk.js";
 import type { DeskIdentity } from "../../src/core/daemon/desk-messages.js";
-import { PORT_METHODS, type PortMethod } from "../../src/core/daemon/requests-port.js";
+import { NO_EXEC, PORT_METHODS, type PortMethod } from "../../src/core/daemon/requests-port.js";
 import {
   GROUP_NOT_SUPPORTED,
   type GroupRequested,
@@ -24,6 +24,8 @@ import {
 import type {
   DaemonRequest,
   DaemonResponse,
+  ExecBeginOutcome,
+  ExecEndOutcome,
   RemoteSleepOutcome,
   SyncAnswer,
 } from "../../src/core/types/daemon.js";
@@ -83,6 +85,8 @@ const SYNC_ANSWER: SyncAnswer = {
   readers: { "src/a.ts": [FILE_A] },
 };
 const SLEEP_OUTCOME: RemoteSleepOutcome = { kind: "slept", provider: "fly", machine: "m1" };
+const EXEC_BEGIN_OUTCOME: ExecBeginOutcome = { placement: "local", reason: "no remote pool" };
+const EXEC_END_OUTCOME: ExecEndOutcome = { kind: "swept", deleted: 2 };
 const IMPORT_OUTCOME: ImportOutcome = {
   counts: { results: 1, alreadyStored: 0, closures: 0, observed: 0, startup: 0, rekeyed: 0 },
   commitHere: true,
@@ -369,6 +373,34 @@ const ASK_ROWS: readonly AskRow[] = [
       }),
     },
   },
+  ...(["exec-begin", "exec-end"] as const).map((type) => {
+    const outcome = type === "exec-begin" ? EXEC_BEGIN_OUTCOME : EXEC_END_OUTCOME;
+    const method = type === "exec-begin" ? "requestExecBegin" : "requestExecEnd";
+    const state = (requestId: string, out: unknown, error: string | null) =>
+      ({
+        schemaVersion: S,
+        ok: true,
+        type,
+        requestId,
+        settled: true,
+        outcome: out,
+        error,
+      }) as Record<string, unknown>;
+    return {
+      name: type,
+      request: () => ({ type, token: "hold-7" }),
+      status: (requestId: string) => ({ type: `${type}-status` as const, requestId }),
+      settled: (r: DaemonResponse) => r.ok && r.type === type && r.settled,
+      answered: (requestId: string) => state(requestId, outcome, null),
+      expectedCall: { method, args: ["hold-7"] },
+      failed: (requestId: string) => state(requestId, null, NOT_RUNNING),
+      missing: {
+        immediateInThread: true,
+        inThreadError: NO_EXEC,
+        workerSettled: (requestId: string) => state(requestId, null, NO_EXEC),
+      },
+    } as AskRow;
+  }),
   {
     name: "remote-sleep",
     request: () => ({ type: "remote-sleep" }),
@@ -715,6 +747,8 @@ describe("PORT_METHODS", () => {
       "onNudge",
       "onStepDown",
       "onStop",
+      "requestExecBegin",
+      "requestExecEnd",
       "requestFocus",
       "requestFullSuite",
       "requestGroup",
@@ -732,6 +766,8 @@ describe("PORT_METHODS", () => {
     expect(PORT_METHODS.requestGroup.missing).toBe(GROUP_NOT_SUPPORTED);
     expect(PORT_METHODS.requestHold.missing).toBe("this daemon cannot hold");
     expect(PORT_METHODS.requestRemoteSleep.missing).toBe("this daemon has no remote lane to sleep");
+    expect(PORT_METHODS.requestExecBegin.missing).toBe(NO_EXEC);
+    expect(PORT_METHODS.requestExecEnd.missing).toBe(NO_EXEC);
     expect(PORT_METHODS.requestWrite.missing).toBe("this daemon takes no writes");
     expect(PORT_METHODS.requestImport.missing).toBe("this daemon takes no imports");
     expect(PORT_METHODS.requestKeep.missing).toBe("this daemon takes no kept files");
@@ -791,6 +827,14 @@ describe.each(TRANSPORTS)("request port bridge ($name)", ({ worker }) => {
           requestRemoteSleep: async () => {
             record("requestRemoteSleep");
             return SLEEP_OUTCOME;
+          },
+          requestExecBegin: async (token) => {
+            record("requestExecBegin", token);
+            return EXEC_BEGIN_OUTCOME;
+          },
+          requestExecEnd: async (token) => {
+            record("requestExecEnd", token);
+            return EXEC_END_OUTCOME;
           },
           commitAsk: (req) => record("commitAsk", req),
           requestWrite: async (batch) => {
@@ -891,6 +935,8 @@ describe.each(TRANSPORTS)("request port bridge ($name)", ({ worker }) => {
           requestHold: reject,
           requestResume: reject,
           requestRemoteSleep: reject,
+          requestExecBegin: reject,
+          requestExecEnd: reject,
           commitAsk: syncThrow,
           requestWrite: reject,
           requestImport: reject,
@@ -975,6 +1021,14 @@ describe.each(TRANSPORTS)("request port bridge ($name)", ({ worker }) => {
           requestRemoteSleep: async () => {
             called.push("requestRemoteSleep");
             return SLEEP_OUTCOME;
+          },
+          requestExecBegin: async () => {
+            called.push("requestExecBegin");
+            return EXEC_BEGIN_OUTCOME;
+          },
+          requestExecEnd: async () => {
+            called.push("requestExecEnd");
+            return EXEC_END_OUTCOME;
           },
           commitAsk: hit("commitAsk"),
           requestWrite: hitAsync("requestWrite"),

@@ -1,7 +1,7 @@
 import { worktreeIdOfRealPath } from "../../fs/git-layout.js";
 import { unboundPlanError, unboundRun } from "../../scheduler/placement/not-placed.js";
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
-import type { RemoteSleepOutcome } from "../../types/daemon.js";
+import type { ExecBeginOutcome, RemoteSleepOutcome } from "../../types/daemon.js";
 import type { PoolFull } from "../../types/not-run.js";
 import type { RunnerAdapter } from "../../types/runner.js";
 import { liveTraits } from "../../types/runner-traits.js";
@@ -528,6 +528,33 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     why: () => (dormancy.dormant() ? stackSummaryLine(state, names, passed) : null),
   };
 
+  /**
+   * Spec 030 D2.2 (row 030-03): `squeal exec` wakes a dormant stack and
+   * waits for that one walk only: a walk never waits for a lease (under
+   * `whenFull: "wait"` it passes a full pool, tries the next, and leaves
+   * its retry to the timer), so a stack that bound no pool refuses at once.
+   */
+  const execBegin = async (token: string): Promise<ExecBeginOutcome> => {
+    if (binding === null && !exiting.signal.aborted) {
+      startWalk();
+      await walking;
+    }
+    const bound = binding as Binding | null;
+    if (bound?.remote != null && bound.remote.execBegin !== undefined)
+      return bound.remote.execBegin(token);
+    if (bound !== null) {
+      const reason =
+        bound.pool === null
+          ? `${router.label} runs this worktree's commands here`
+          : `pool ${bound.pool} is this machine`;
+      return { placement: "local", reason };
+    }
+    const reason = exiting.signal.aborted
+      ? "the daemon is exiting"
+      : `no pool took the command: ${stackSummaryLine(state, names, passed)}`;
+    return { placement: "refused", reason };
+  };
+
   if (stack.start === "eager") startWalk();
   else summarize();
   if (binding === null) tellPool(null);
@@ -547,6 +574,15 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
       };
     },
     reachNow: () => binding?.remote?.reachNow?.(),
+    execBegin,
+    execEnd: async (token) =>
+      (await binding?.remote?.execEnd?.(token)) ?? {
+        kind: "none",
+        reason: `no squeal exec ${token} is on a remote pool`,
+      },
+    execReconcile: async (live) => {
+      await binding?.remote?.execReconcile?.(live);
+    },
     beginExit: () => {
       exiting.abort();
       stopBeating();

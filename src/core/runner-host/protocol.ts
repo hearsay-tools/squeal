@@ -49,7 +49,11 @@ export type HostMethod =
   // Spec 021 D11 (row 021-14): the host's own Node, platform, install and allow-listed variables.
   | "coreEnvironment"
   // Spec 021 D18 (row 021-21): a look at the remote machine's permit pool (`remote/admission.ts`).
-  | "admit";
+  | "admit"
+  // Spec 030 D3, D4 (row 030-03): a `squeal exec` command's tree, before and after it; its `PATH`.
+  | "markDirty"
+  | "sweepDirty"
+  | "envPath";
 
 export interface HostRequest {
   readonly id: number;
