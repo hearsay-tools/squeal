@@ -7,7 +7,9 @@ import { EXPORTED_TABLE, IMPORT_TABLES } from "../../src/core/store/imports.js";
 import { dropImports, KEPT_IMPORTS } from "../../src/core/store/prune-imports.js";
 import { DELETE_BATCH } from "../../src/core/store/prune-rules.js";
 import { connectionOf } from "../../src/core/store/store.js";
+import { RESULTS_FORMAT, type ResultsBundle } from "../../src/core/store/transfer-bundle.js";
 import { IDENTITY_TABLE, identityId } from "../../src/core/store/transfer-identities.js";
+import { emptyTally, importSlices } from "../../src/core/store/transfer-import-slices.js";
 import { REKEY_TABLE } from "../../src/core/store/transfer-rekeys.js";
 import { importMark } from "../../src/core/types/state.js";
 import type { Store } from "../../src/core/types/store.js";
@@ -227,21 +229,21 @@ describe("the import tables' prune (row 018-85)", () => {
     expect(rowsOf(conn, old).imports).toBe(2);
   });
 
-  it("deletes a gone worktree's re-keys of a gone or expired import only", () => {
+  it("deletes a gone worktree's re-keys of an expired recorded import, leaving fresh and in-flight imports", () => {
     const { store, conn } = storeWithImports();
     for (let i = 0; i < KEPT_IMPORTS; i++) addImport(conn, `n${i}`, NOW + i);
     addImport(conn, "fresh", NOW - DAY_MS);
     rekey(conn, "unregistered", "fresh");
     rekey(conn, "unregistered", "n0"); // kept as one of the newest, yet expired
-    rekey(conn, "unregistered", "never-stored");
-    rekey(conn, "live", "never-stored");
+    rekey(conn, "unregistered", "in-flight"); // no `imports` row yet (written last)
+    rekey(conn, "live", "in-flight");
     // `n0` expired: older than the cutoff although kept.
     conn.run("UPDATE imports SET imported_at = ? WHERE id = 'n0'", OLD);
     store.prune(OPTIONS);
     const left = conn
       .all("SELECT worktree_id, import_id FROM import_rekeys ORDER BY worktree_id, import_id")
       .map((row) => `${row.worktree_id}/${row.import_id}`);
-    expect(left).toEqual(["live/never-stored", "unregistered/fresh"]);
+    expect(left).toEqual(["live/in-flight", "unregistered/fresh", "unregistered/in-flight"]);
   });
 
   it("frees the deleted group's pages", () => {
@@ -310,11 +312,84 @@ describe("the import tables' prune, two at once (row 018-85)", () => {
 
   it("keeps a worktree's re-keys when it registers between the read and the delete", () => {
     const { store, conn } = expiredGroup();
-    rekey(conn, "late", "never-stored");
+    conn.run("UPDATE imports SET imported_at = ? WHERE id = 'n0'", OLD);
+    rekey(conn, "late", "n0");
     raceAfterRead(conn, dropImports(conn, CUTOFF), "import_rekeys", () => {
       store.worktrees.upsert(worktree("late", tempDir()));
     });
     expect(conn.all("SELECT worktree_id FROM import_rekeys")).toEqual([{ worktree_id: "late" }]);
+  });
+
+  it("keeps every import_files row when a concurrent sliced re-import refreshes an expired import mid-prune", () => {
+    const count = DELETE_BATCH + 40;
+    const { store, conn } = storeWithImports();
+    for (let i = 0; i < KEPT_IMPORTS; i++) addImport(conn, `n${i}`, NOW);
+    addImport(conn, "old", OLD, { files: count });
+    const bundle: ResultsBundle = {
+      format: RESULTS_FORMAT,
+      header: {
+        squealVersion: "0.1.774",
+        keyFormat: 21,
+        createdAt: NOW,
+        commit: "a".repeat(40),
+        dirty: false,
+        source: { kind: "local" },
+      },
+      environments: [{ project: "", hash: "e", descriptor: null }],
+      testFiles: Array.from({ length: count }, (_, f) => ({
+        project: "",
+        path: `f${f}`,
+        key: `k${f}`,
+        closure: null,
+        observed: { observed: [], listings: [], absent: [] },
+      })),
+      observedStartup: [],
+      results: Array.from({ length: count }, (_, f) => ({
+        project: "",
+        testPath: `f${f}`,
+        kind: "test" as const,
+        fullName: `t${f}`,
+        location: null,
+        key: `k${f}`,
+        outcome: "pass" as const,
+        durationMs: 1,
+        recordedAt: NOW,
+      })),
+    };
+    const pruner = dropImports(conn, CUTOFF);
+    const importer = importSlices(
+      store,
+      bundle,
+      { importId: "old", fileHash: "hash", now: NOW },
+      emptyTally(),
+    );
+    // Pruner reads candidates, then deletes one batch of `import_files` (256 rows).
+    let deletes = 0;
+    while (deletes < 1) {
+      const next = pruner.next();
+      expect(next.done).toBe(false);
+      if (!next.done && next.value() !== false) deletes++;
+    }
+    expect(rowsOf(conn, ["old"]).import_files).toBe(count - DELETE_BATCH);
+    // Interleave remaining import slices and prune slices one by one.
+    let imp = importer.next();
+    let pru = pruner.next();
+    while (!imp.done || !pru.done) {
+      if (!imp.done) {
+        imp.value.run();
+        imp = importer.next();
+      }
+      if (!pru.done) {
+        pru.value();
+        pru = pruner.next();
+      }
+    }
+    expect(rowsOf(conn, ["old"])).toMatchObject({
+      imports: 1,
+      import_files: count,
+      import_exported_files: count,
+    });
+    expect(conn.get("SELECT value FROM meta WHERE key = 'importing:old'")).toBeNull();
   });
 });
 

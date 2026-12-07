@@ -95,11 +95,15 @@ describe("runners wrapped before and after the bind (D20.7)", { timeout: 30_000 
     );
     const d = must(daemonAt(repo, repo.main));
     const before = d.wrap() as RemoteLaneRunner;
+    const capturedTraits = before.traits;
     expect(before.name).toBe("vitest");
     expect((before as Partial<RemoteLaneRunner>).report, "local's members before").toBeUndefined();
+    expect(capturedTraits.backgroundRunsRemotely(fileOf("vitest"))).toBe(false);
+    expect(capturedTraits.remoteGrant(fileOf("vitest"))).toBeNull();
     d.remote.dormancy.wake();
     await until(() => d.pools.at(-1) === "lan");
     expect(before.report().state).toBe("ready");
+    expect(capturedTraits.backgroundRunsRemotely(fileOf("vitest"))).toBe(true);
     const after = d.wrap("node-test");
     await before.run([fileOf("vitest")], background());
     await after.run([fileOf("node-test")], background());

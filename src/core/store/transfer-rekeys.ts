@@ -105,7 +105,7 @@ function readable(store: Store): Connection | null {
  * an older import's file reads as the export holds it (D5). The store's
  * prune drops an expired import nothing uses with its rows here, and a
  * worktree's rows once it is no longer registered and their import is
- * gone or expired (row 018-85, `prune-imports.ts`).
+ * recorded and expired (row 018-85, `prune-imports.ts`).
  */
 export const REKEYED_IMPORTS = 4;
 

@@ -4,6 +4,7 @@ import type { AbsolutePath, EpochMs } from "../../types/common.js";
 import type { RemoteSleepOutcome } from "../../types/daemon.js";
 import type { PoolFull } from "../../types/not-run.js";
 import type { RunnerAdapter } from "../../types/runner.js";
+import { liveTraits } from "../../types/runner-traits.js";
 import { RemoteRefusal } from "./connect.js";
 import type {
   DaemonRemote,
@@ -491,8 +492,12 @@ export function createPoolRouter(router: PoolRouterOptions): DaemonRemote {
     const entry: Entry = { spec: spec as LaneSpec<RunnerAdapter>, base, target: null };
     entries.add(entry);
     if (attempt !== null) attempt.made.set(entry, attempt.remote.wrap(entry.spec));
+    // Row 021-46: wrappers above the router (`withSlowInstance`, `afterEachRun`) capture
+    // `runner.traits` once before binding, so return a live view that follows `entry.target`.
+    const traits = liveTraits(() => (entry.target ?? base).traits);
     return new Proxy(base, {
       get(target, name) {
+        if (name === "traits") return traits;
         const bound = entry.target;
         if (bound !== null) return member(bound, name);
         const value: unknown = Reflect.get(target, name, target);

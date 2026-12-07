@@ -128,9 +128,20 @@ export function* importSlices(
   const rekeyed: ReadonlyMap<string, Rekeyed> = rekeyedOf(outcomes);
   // By file, the identity of the import its results go under (row 018-79 R3).
   const identities = new Map<string, string | null>();
+  let markedInFlight = false;
   for (const files of chunks(bundle.testFiles, IMPORT_SLICE_FILES)) {
     yield write("an import's files", () => {
       ensureImportTables(conn);
+      if (!markedInFlight) {
+        // Row 018-85: mark the import active before restoring rows so a concurrent sliced prune
+        // stops without altering `imports.imported_at` order. Cleared when the final slice lands.
+        conn.run(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+          `importing:${options.importId}`,
+          String(options.now),
+        );
+        markedInFlight = true;
+      }
       const ids = recordFiles(store, bundle, files, options.importId, rekeyed);
       if (rekeying !== undefined) {
         recordRekeys(store, rekeying.worktreeId, options.importId, files, past(outcomes, ids));
@@ -173,6 +184,7 @@ export function* importSlices(
       options.now,
       options.importId,
     );
+    conn.run("DELETE FROM meta WHERE key = ?", `importing:${options.importId}`);
   });
 }
 

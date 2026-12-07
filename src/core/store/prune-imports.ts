@@ -34,8 +34,9 @@ import { DELETE_BATCH } from "./prune-rules.js";
  * under the marks, which the next slice's test sees.
  *
  * Then `import_rekeys` rows of worktrees no longer registered, whose import
- * is gone or older than the cutoff (`squeal import` can re-key for a
- * worktree not registered yet, so a fresh import's rows stay).
+ * is recorded and older than the cutoff (`squeal import` can re-key for a
+ * worktree not registered yet and writes its `imports` row last, so an
+ * in-flight or fresh import's rows stay).
  */
 
 type Slices = Generator<PruneSlice, void, undefined>;
@@ -116,9 +117,16 @@ function prunableGroups(conn: Connection, cutoff: number): string[] {
       .map((row) => String(row.origin_worktree)),
   );
   return ids.filter((id) => {
+    if (inFlight(conn, id, cutoff)) return false;
     const group = groupIds(conn, t, id);
     return !group.some((i) => held.has(importMark(i))) && !referencedByIndex(conn, t, group);
   });
+}
+
+/** Whether a sliced import of `id` is currently active within the retention window. */
+function inFlight(conn: Connection, id: string, cutoff: number): boolean {
+  const row = conn.get("SELECT value FROM meta WHERE key = ?", `importing:${id}`);
+  return row !== null && Number(row.value) >= cutoff;
 }
 
 /** `id` and its further identities. */
@@ -173,7 +181,7 @@ interface GroupStep {
 function groupStep(conn: Connection, id: string, cutoff: number): GroupStep {
   const t = tablesOf(conn);
   const due = conn.get(`SELECT 1 AS found FROM imports WHERE id = ? AND ${expired(t)}`, id, cutoff);
-  if (due === null) return { removed: 0, done: true };
+  if (due === null || inFlight(conn, id, cutoff)) return { removed: 0, done: true };
   const ids = groupIds(conn, t, id);
   if (referencedByIndex(conn, t, ids) || referencedByState(conn, ids)) {
     return { removed: 0, done: true };
@@ -188,6 +196,7 @@ function groupStep(conn: Connection, id: string, cutoff: number): GroupStep {
     removed += conn.run("DELETE FROM import_identities WHERE import_id = ?", id);
   }
   removed += conn.run("DELETE FROM imports WHERE id IN (SELECT value FROM json_each(?))", list);
+  conn.run("DELETE FROM meta WHERE key = ?", `importing:${id}`);
   return { removed, done: true };
 }
 
@@ -212,8 +221,10 @@ function childDeletes(t: Tables): string[] {
 
 /**
  * `import_rekeys` rows of a worktree no longer registered whose import is
- * gone or older than the cutoff, by key; each tested again under the lock
- * by the worktree's key and the import's.
+ * recorded and older than the cutoff, by key; each tested again under the
+ * lock by the worktree's key and the import's. Requiring an `imports` row
+ * older than `cutoff` leaves an in-flight first-time `squeal import` from
+ * an unregistered worktree untouched (its `imports` row is written last).
  */
 function* dropDeadRekeys(conn: Connection, cutoff: number): Slices {
   const t = conn.read(() => tablesOf(conn));
@@ -222,10 +233,10 @@ function* dropDeadRekeys(conn: Connection, cutoff: number): Slices {
     table: "import_rekeys",
     key: ["worktree_id", "import_id", "project", "path"],
     search: `worktree_id NOT IN (SELECT id FROM worktrees)
-      AND import_id NOT IN (SELECT id FROM imports WHERE imported_at >= ?)`,
+      AND import_id IN (SELECT id FROM imports WHERE imported_at < ?)`,
     searchParams: [cutoff],
     recheck: `NOT EXISTS (SELECT 1 FROM worktrees w WHERE w.id = import_rekeys.worktree_id)
-      AND NOT EXISTS (SELECT 1 FROM imports i
-        WHERE i.id = import_rekeys.import_id AND i.imported_at >= ?)`,
+      AND EXISTS (SELECT 1 FROM imports i
+        WHERE i.id = import_rekeys.import_id AND i.imported_at < ?)`,
   });
 }
