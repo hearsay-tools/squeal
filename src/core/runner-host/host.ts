@@ -261,6 +261,7 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
       expected,
       alive,
       coverageFormat,
+      createdByRun,
       admitted: _admitted,
       admitToken: _admitToken,
       permits: _permits,
@@ -312,6 +313,8 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
       // The logs first, as soon as the run ends: hosts of one process id sweep each other's runs.
       const logs = await options.tree.logs(logDir);
       const proof = expected === undefined ? undefined : await options.tree.blobs(proven);
+      // Row 026-113: the run's createdByRun runtime files, checked on this tree at its end.
+      const unmade = await unmadeOf(createdByRun);
       // Row 026-96 (M4): after the proof's last read of the tree, verify this host still holds it.
       checkTreeHeld();
       const present = Object.keys(proof ?? {}).filter((path) => proof?.[path] !== null);
@@ -319,6 +322,7 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
         logs,
         ...(proof === undefined ? {} : { proof, ...unsyncedOf(present) }),
         ...(coverage.length === 0 ? {} : { coverage }),
+        ...unmade,
       };
       return { ...report, ...reply } as RunReport;
     } finally {
@@ -393,6 +397,18 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
   const checkTreeHeld = (): void => {
     if (options.tree !== undefined && !options.tree.held()) throw treeTakenError(options.tree.root);
   };
+
+  /**
+   * Row 026-113 (spec 026 D28.3): `RemoteRunReply.unmadeRuntime`, the run's
+   * `createdByRun` runtime files checked on this tree at its end; present,
+   * even empty, whenever the run asked for any.
+   */
+  const unmadeOf = async (
+    paths: readonly string[] | undefined,
+  ): Promise<Pick<RemoteRunReply, "unmadeRuntime">> =>
+    paths === undefined || paths.length === 0
+      ? {}
+      : { unmadeRuntime: await treeOf().unmade(paths) };
 
   /** Row 026-38 (#304): `RemoteRunReply.unsynced` of `paths`, when any. */
   const unsyncedOf = (paths: readonly string[]): Pick<RemoteRunReply, "unsynced"> => {

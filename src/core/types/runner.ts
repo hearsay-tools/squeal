@@ -670,6 +670,20 @@ export interface RunReport {
    * selected in each, sorted as `completedFiles`. Absent: no file had texts.
    */
   readonly focused?: readonly FocusedCount[];
+  /**
+   * Row 026-113 (spec 026 D28.3 as amended 2026-12-07): per completed file
+   * that ran on a remote machine and has `createdByRun` runtime files, those
+   * the remote tree did not hold as regular files when the run ended. The
+   * end-of-run check reads this list for such a file instead of local disk;
+   * a file not listed ran here. Absent: none ran remotely with such files.
+   */
+  readonly remoteRuntimeUnmade?: readonly FileRuntimeUnmade[];
+}
+
+/** One remote file's `createdByRun` runtime files left unmade there (`RunReport.remoteRuntimeUnmade`). */
+export interface FileRuntimeUnmade {
+  readonly testFile: TestFileRef;
+  readonly paths: readonly RelativePath[];
 }
 
 /** One completed file's loaded modules (`RunReport.loaded`, spec 022 D1), sorted. */

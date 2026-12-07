@@ -75,6 +75,12 @@ export interface RemoteRunOptions {
    * worktree's object format. Absent: it returns none.
    */
   readonly coverageFormat?: ObjectFormat;
+  /**
+   * Row 026-113 (spec 026 D28.3): the run's `createdByRun` runtime files,
+   * which the host checks on its tree once the run ends
+   * (`RemoteRunReply.unmadeRuntime`). Absent: it checks none.
+   */
+  readonly createdByRun?: readonly string[];
 }
 
 /**
@@ -115,6 +121,13 @@ export interface RemoteRunReply {
    * resend cannot remove them. Absent: none, or a host older than the field.
    */
   readonly unsynced?: readonly string[];
+  /**
+   * Row 026-113: of `RemoteRunOptions.createdByRun`, the paths the tree did
+   * not hold as regular files at the run's end, present (even empty) when
+   * asked. Absent though asked: a host older than the field, and the lane
+   * counts every asked path unmade.
+   */
+  readonly unmadeRuntime?: readonly string[];
 }
 
 /** The host's own environment inputs (spec 021 D11): what the key holds of a process. */

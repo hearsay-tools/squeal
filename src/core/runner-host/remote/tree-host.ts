@@ -94,6 +94,12 @@ export interface TreeHost {
    * this host's record and the one on disk, which a host beside it writes too.
    */
   unsynced(paths: readonly string[]): string[];
+  /**
+   * Row 026-113 (spec 026 D28.3): the paths of `paths` that are not a
+   * regular file at their own path inside the root: missing, a directory, a
+   * symlink, or a path that leaves the root, as `RuntimeFiles` judges them here.
+   */
+  unmade(paths: readonly string[]): Promise<string[]>;
   /** The paths of `expected` whose blob id here differs (spec 021 D11). */
   differing(expected: Readonly<Record<string, string | null>>): Promise<string[]>;
   /** This process's environment inputs, the variables of `allowlist` among them (D11). */
@@ -317,6 +323,13 @@ export function createTreeHost(
       const saved = readJson(recordPath) ?? {};
       return paths.filter((path) => files[path] === undefined && saved[path] === undefined);
     },
+    async unmade(paths) {
+      const unmade: string[] = [];
+      for (const path of paths) {
+        if (!insideRoot(path) || !(await regularFile(join(root, path)))) unmade.push(path);
+      }
+      return unmade;
+    },
     async differing(expected) {
       const differ: string[] = [];
       for (const [path, blob] of Object.entries(expected)) {
@@ -388,6 +401,15 @@ async function present(at: string): Promise<boolean> {
   try {
     await lstat(at);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `at` is a regular file at its own path, not a link to one. */
+async function regularFile(at: string): Promise<boolean> {
+  try {
+    return (await lstat(at)).isFile();
   } catch {
     return false;
   }

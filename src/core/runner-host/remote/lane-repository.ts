@@ -162,6 +162,7 @@ export function withoutFiles(report: RunReport, files: readonly TestFileRef[]): 
     reads: kept(report.reads),
     skippedFiles: kept(report.skippedFiles),
     focused: kept(report.focused),
+    remoteRuntimeUnmade: kept(report.remoteRuntimeUnmade),
     withheld: keptRefs(report.withheld),
   };
   return {
