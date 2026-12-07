@@ -22,6 +22,7 @@ import { NO_TRAITS } from "../../src/core/types/runner-traits.js";
 import { CODE_OFF } from "../helpers/policy.js";
 
 let nextParts: AssemblyParts | undefined;
+let failPlacement: Error | null = null;
 
 vi.mock("../../src/core/daemon/runner-assembly/assemble.js", async (importOriginal) => {
   const actual =
@@ -30,6 +31,17 @@ vi.mock("../../src/core/daemon/runner-assembly/assemble.js", async (importOrigin
     ...actual,
     assembleRunners: (host: AssemblyHost, parts?: AssemblyParts) =>
       actual.assembleRunners(host, parts ?? nextParts),
+  };
+});
+
+vi.mock("../../src/core/scheduler/hold-rows.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/core/scheduler/hold-rows.js")>();
+  return {
+    ...actual,
+    setCommandHoldPlacement: (...args: Parameters<typeof actual.setCommandHoldPlacement>) => {
+      if (failPlacement !== null) throw failPlacement;
+      return actual.setCommandHoldPlacement(...args);
+    },
   };
 });
 
@@ -189,6 +201,25 @@ describe("exec-begin and exec-end on the daemon (row 030-03)", () => {
       reason: "remote lanes are forbidden here (remote.allowed: false)",
     });
     expect(d.begun).toEqual([]);
+  });
+
+  it("unwinds remote placement and refuses when recording placement on the hold fails (review 0.1.777 S2)", async () => {
+    const d = await daemonWith();
+    withStore(d.repo, (store) => addCommandHold(store, d.worktreeId, hold("t1", 60_000)));
+    failPlacement = new Error("SQLITE_BUSY: database is locked");
+    onTestFinished(() => {
+      failPlacement = null;
+    });
+    const begun = await d.settle<ExecBeginResponse>({ type: "exec-begin", token: "t1" });
+    expect(begun.error).toBeNull();
+    expect(begun.outcome).toEqual({
+      placement: "refused",
+      reason: expect.stringMatching(/could not record remote placement on the hold:.*SQLITE_BUSY/),
+    });
+    expect(d.begun).toEqual(["t1"]);
+    expect(d.ended).toEqual(["t1"]);
+    const [entry] = withStore(d.repo, (store) => readCommandHolds(store, d.worktreeId));
+    expect(entry?.placement).toBeUndefined();
   });
 
   it("frees a command whose hold passed its bound at the next heartbeat", async () => {

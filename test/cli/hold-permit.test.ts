@@ -65,15 +65,54 @@ describe("squeal hold's host permit (row 030-04)", { timeout: 30_000 }, () => {
       expect(existsSync(ran)).toBe(false);
       expect(w.holds()).toEqual([]);
       expect(daemon.asked).toEqual(["hold", "resume"]);
-      expect(err()).toContain(
-        "squeal hold: waiting for a host permit: 1 of 1 cores marked busy; waited 0 s of 0 s; held by command `pnpm test`",
-      );
       expect(err()).toMatch(
         /squeal hold: nothing is on hold and `touch .*ran` did not start: no host permit came free in 0 s \(1 of 1 cores marked busy\); held by command `pnpm test` \(pid \d+, permit 0, 1 cores\)\n$/,
       );
     } finally {
       other.permit.release();
     }
+  });
+
+  it("prints the waiting status line deterministically when a permit is initially busy (review 0.1.777 S1)", async () => {
+    const w = execWorld();
+    const daemon = standIn(null, w.holds);
+    const { io, err } = capture(w.root, w.env);
+    const blockers = [
+      {
+        id: "exec.1111222233334444",
+        grant: 1,
+        cores: 1,
+        exec: {
+          pid: 4242,
+          permitIndex: 0,
+          worktreeId: "0123456789abcdef" as WorktreeId,
+          command: "pnpm test",
+        },
+      },
+    ];
+    const permits = w.permits(1, {
+      acquire: async (opts) => {
+        opts.onWait?.({ markedCores: 1, hostSlots: 1, waitedMs: 0, waitMs: 120_000, blockers });
+        return {
+          kind: "refused",
+          reason: "timeout",
+          markedCores: 1,
+          hostSlots: 1,
+          waitedMs: 120_000,
+          waitMs: 120_000,
+          blockers,
+        };
+      },
+    });
+    expect(await holdCommand(["--", "true"], io, { ask: daemon.ask, permits })).toBe(
+      HOLD_NOT_STARTED,
+    );
+    expect(err()).toContain(
+      "squeal hold: waiting for a host permit: 1 of 1 cores marked busy; waited 0 s of 120 s; held by command `pnpm test` (pid 4242, permit 0, 1 cores)\n",
+    );
+    expect(err()).toContain(
+      "squeal hold: nothing is on hold and `true` did not start: no host permit came free in 120 s (1 of 1 cores marked busy); held by command `pnpm test` (pid 4242, permit 0, 1 cores)\n",
+    );
   });
 
   it("refuses with 125 and removes the hold when the pool cannot be used at all", async () => {

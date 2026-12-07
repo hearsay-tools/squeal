@@ -75,14 +75,13 @@ export function killArgs(command: RemoteCommand, signal: NodeJS.Signals): string
  * `ssh`'s exit code (the remote command's, 255 when `ssh` itself failed),
  * `128 + n` when `ssh` died of signal `n`, or why `ssh` could not start.
  */
-export function runRemote(command: RemoteCommand): Promise<number | NotRun> {
+export function runRemote(
+  command: RemoteCommand,
+  spawned: (child: ChildProcess) => void = () => {},
+): Promise<number | NotRun> {
   const program = command.ssh.ssh ?? "ssh";
-  return runChild(
-    program,
-    remoteArgs(command),
-    { stdio: "inherit" },
-    () => {},
-    (child, signal) => forward(program, command, child, signal),
+  return runChild(program, remoteArgs(command), { stdio: "inherit" }, spawned, (child, signal) =>
+    forward(program, command, child, signal),
   );
 }
 

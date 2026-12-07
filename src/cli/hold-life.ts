@@ -261,26 +261,37 @@ export async function closeHold(session: Session): Promise<void> {
 }
 
 /**
+ * Records a spawned command or SSH child's identity in its hold entry (spec
+ * 021 D15, review 0.1.777 B1). Resolves once the bounded store write lands.
+ */
+export function recordChild(
+  session: Session,
+  child: { readonly pid?: number | undefined },
+): Promise<void> {
+  const { root, held, io } = session;
+  if (root === null || held === null) return Promise.resolve();
+  const identity = child.pid === undefined ? null : processIdentity(child.pid);
+  return withStore(
+    root,
+    (store, id) => setCommandHoldChild(store, id, held.token, identity),
+    session.bound,
+  ).then((set) => {
+    if (!("not" in set)) return;
+    const why = `could not record \`${held.command}\`'s process in its hold: ${set.why}`;
+    io.stderr(`squeal ${session.name}: ${why}; the hold ends with this wrapper\n`);
+  });
+}
+
+/**
  * Runs the session's command here with the inherited stdio, recording its
  * process in the entry once spawned; resolves once that record landed (spec
  * 021 D15: it is async) with its code or why it could not start.
  */
 export async function runHere(session: Session): Promise<number | NotRun> {
-  const { root, held, io } = session;
   let childSet: Promise<void> = Promise.resolve();
   const [program, ...args] = session.command;
   const ended = await runChild(program, args, { cwd: session.cwd, stdio: "inherit" }, (child) => {
-    if (root === null || held === null) return;
-    const identity = child.pid === undefined ? null : processIdentity(child.pid);
-    childSet = withStore(
-      root,
-      (store, id) => setCommandHoldChild(store, id, held.token, identity),
-      session.bound,
-    ).then((set) => {
-      if (!("not" in set)) return;
-      const why = `could not record \`${held.command}\`'s process in its hold: ${set.why}`;
-      io.stderr(`squeal ${session.name}: ${why}; the hold ends with this wrapper\n`);
-    });
+    childSet = recordChild(session, child);
   });
   await childSet;
   return ended;

@@ -1449,16 +1449,23 @@ class Daemon {
     // From now a heartbeat's reconcile frees the command once its hold is gone, its begin in flight too.
     this.#execs.add(token);
     const outcome = await begun;
-    if (outcome.placement !== "remote") return outcome;
+    if (outcome.placement !== "remote") {
+      this.#execs.delete(token);
+      return outcome;
+    }
     let recorded: boolean;
     try {
       recorded = setCommandHoldPlacement(store, worktreeId, token, "remote", outcome.machineId);
     } catch (error) {
-      // The command runs all the same; only `squeal start`'s guard misses its placement.
-      this.#log(`squeal exec ${token}: placement not recorded: ${message(error)}`);
-      return outcome;
+      // Review 0.1.777 S2: never start a remote child whose hold `squeal start` cannot tell from local.
+      const why = `could not record remote placement on the hold: ${message(error)}`;
+      this.#log(`squeal exec ${token}: ${why}; unwinding remote placement`);
+      this.#execs.delete(token);
+      await this.#runners?.execEnd(token)?.catch(() => {});
+      return { placement: "refused", reason: why };
     }
     if (recorded) return outcome;
+    this.#execs.delete(token);
     await this.#reconcileExecs();
     throw new Error(`the hold of token ${token} ended while its command was placed`);
   }

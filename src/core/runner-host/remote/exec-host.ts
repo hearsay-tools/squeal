@@ -200,6 +200,13 @@ export function execLanes(options: ExecLanesOptions): ExecLanes {
   return {
     async begin(token) {
       if (lanes.has(token)) throw new Error(`squeal exec ${token} has begun already`);
+      // Review 0.1.777 B2: one exec owns the remote tree at a time from prepare through sweep/close.
+      if (lanes.size > 0) {
+        const active = [...lanes.keys()][0];
+        const reason = `another squeal exec (${active}) is already running on the remote tree`;
+        log(`squeal exec ${token}: refused (${reason})`);
+        return { placement: "refused", reason };
+      }
       share.execBusy(token);
       let failure: unknown = null;
       let placed: Placed | null = null;

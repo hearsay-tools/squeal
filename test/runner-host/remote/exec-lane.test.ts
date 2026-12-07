@@ -73,19 +73,59 @@ describe("squeal exec on the remote (row 030-03)", () => {
   it("frees the machine of a command whose hold ended, and leaves its tree dirty", async () => {
     const m = execMachine({ idleSleepMinutes: 0.005 });
     remoteOf((await m.remote.execBegin?.("dead")) as ExecBeginOutcome);
-    remoteOf((await m.remote.execBegin?.("live")) as ExecBeginOutcome);
     writeFileSync(join(m.remoteRoot, "left-by-crash.txt"), "x");
-    await m.remote.execReconcile?.(new Set(["live"]));
-    expect(m.logs.some((line) => line.includes("squeal exec dead: its hold ended"))).toBe(true);
-    // The live command still holds the machine.
+    // Still listed as live: machine stays busy past idleSleepMinutes.
+    await m.remote.execReconcile?.(new Set(["dead"]));
     await new Promise((resolve) => setTimeout(resolve, 900));
     expect(m.calls()).toEqual(["acquire"]);
+    // Once its hold disappears, reconcile frees the machine unswept and leaves dirty for D4 recovery.
     await m.remote.execReconcile?.(new Set());
-    expect(await m.remote.execEnd?.("live")).toMatchObject({ kind: "none" });
+    expect(m.logs.some((line) => line.includes("squeal exec dead: its hold ended"))).toBe(true);
+    expect(await m.remote.execEnd?.("dead")).toMatchObject({ kind: "none" });
     await until(() => m.calls().includes("sleep"), 5_000);
-    // Nothing swept: the next attach's D4 recovery takes the leftovers.
     expect(m.owner().dirty).toBe(true);
     expect(existsSync(join(m.remoteRoot, "left-by-crash.txt"))).toBe(true);
+  });
+
+  it("refuses a second concurrent exec token without sweeping active files or clearing dirty (review 0.1.777 B2)", async () => {
+    const m = execMachine({ idleSleepMinutes: 0 });
+    remoteOf((await m.remote.execBegin?.("first")) as ExecBeginOutcome);
+    writeFileSync(join(m.remoteRoot, "first-is-using-this.txt"), "still in use");
+
+    const second = await m.remote.execBegin?.("second");
+    expect(second).toMatchObject({
+      placement: "refused",
+      reason: expect.stringContaining("first"),
+    });
+    expect(existsSync(join(m.remoteRoot, "first-is-using-this.txt"))).toBe(true);
+    expect(m.owner().dirty).toBe(true);
+
+    // Ending the refused second token must not sweep or clear the first token's dirty mark.
+    expect(await m.remote.execEnd?.("second")).toMatchObject({ kind: "none" });
+    expect(existsSync(join(m.remoteRoot, "first-is-using-this.txt"))).toBe(true);
+    expect(m.owner().dirty).toBe(true);
+
+    // If the active first command now crashes, its dirty mark remains for D4 next-attach recovery.
+    await m.remote.execReconcile?.(new Set());
+    expect(m.owner().dirty).toBe(true);
+    expect(existsSync(join(m.remoteRoot, "first-is-using-this.txt"))).toBe(true);
+
+    // Once freed, a subsequent command can attach (sweeping the crashed residue) and run cleanly.
+    remoteOf((await m.remote.execBegin?.("after-crash")) as ExecBeginOutcome);
+    expect(existsSync(join(m.remoteRoot, "first-is-using-this.txt"))).toBe(false);
+    expect(m.owner().dirty).toBe(true);
+    expect(await m.remote.execEnd?.("after-crash")).toEqual({ kind: "swept", deleted: 0 });
+    expect(m.owner().dirty).toBeUndefined();
+  });
+
+  it("admits only one of two simultaneous execBegin calls on the same tree (review 0.1.777 B2)", async () => {
+    const m = execMachine({ idleSleepMinutes: 0 });
+    const [a, b] = await Promise.all([m.remote.execBegin?.("a"), m.remote.execBegin?.("b")]);
+    const placements = [a?.placement, b?.placement].sort();
+    expect(placements).toEqual(["refused", "remote"]);
+    const winner = a?.placement === "remote" ? "a" : "b";
+    expect(await m.remote.execEnd?.(winner)).toEqual({ kind: "swept", deleted: 0 });
+    expect(m.owner().dirty).toBeUndefined();
   });
 
   it("refuses a second begin of one token", async () => {

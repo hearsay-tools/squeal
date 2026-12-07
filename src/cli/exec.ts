@@ -19,6 +19,7 @@ import {
   holdDaemon,
   openHold,
   parseHeld,
+  recordChild,
   recordPlacement,
   type Session,
   untilText,
@@ -147,13 +148,21 @@ async function placedRun(
     `squeal exec: running \`${command}\` on remote machine ${outcome.machineId}${pool} ` +
       `(Node ${outcome.nodeVersion}, ${outcome.platform}); ${heldText(session)}; ${NOT_RECORDED}\n`,
   );
-  const ended = await runRemote({
-    ssh: outcome.ssh,
-    treeRoot: outcome.treeRoot,
-    envPath: outcome.envPath,
-    token: session.held?.token ?? "",
-    command: session.command,
-  });
+  let childSet: Promise<void> = Promise.resolve();
+  const ended = await runRemote(
+    {
+      ssh: outcome.ssh,
+      treeRoot: outcome.treeRoot,
+      envPath: outcome.envPath,
+      token: session.held?.token ?? "",
+      command: session.command,
+    },
+    (child) => {
+      // Review 0.1.777 B1: persist the SSH child's identity so wrapper-only death keeps the hold live.
+      childSet = recordChild(session, child);
+    },
+  );
+  await childSet;
   if (typeof ended !== "number") io.stderr(`squeal exec: ${ended.failed}\n`);
   // D3.2: the remote tree is swept while the machine is still busy, before the hold ends.
   const end = await execEnd(session);
