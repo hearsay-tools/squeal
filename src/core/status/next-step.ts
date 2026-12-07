@@ -393,10 +393,10 @@ function queuedStep(s: Extract<Standing, { kind: "queued" }>, context: StepConte
     if (promoted) return same(`queued, promoted${batch}`, { kind: "none", text: "" });
     if (s.quietUntil !== undefined) {
       // Row 011-82: C4 step 5's wait for quiet after an edit or a revision cancelled the backlog;
-      // row 011-153: its wait before an edit's catch-up.
+      // row 011-153: its wait before an edit's catch-up, restarted only by catch-up (row 011-495).
       const why =
         s.quietCatchUp === true
-          ? "120 s after the last edit that queued a file of it, before it runs catch-up"
+          ? "120 s after the last edit that queued catch-up of it"
           : "20 s after the last edit that queued a file of it, since an edit cancelled its backlog tier";
       return same(
         `queued: the ${laneText(s.lane)} lane waits for quiet until ${timeText(s.quietUntil)}, ${why}`,

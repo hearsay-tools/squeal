@@ -18,7 +18,7 @@ import { type Failures, failed, type RecordedFailure, settleFailures } from "./f
 import { bindWalks } from "./fresh-walks.js";
 import type { Ledger } from "./ledger.js";
 import { listTestFilesOf } from "./omitted-test-files.js";
-import { quietCaughtUp, quietQueued } from "./quiet.js";
+import { catchUpIds, quietCaughtUp, quietQueued } from "./quiet.js";
 import {
   applyListing,
   type ContentRekey,
@@ -386,8 +386,10 @@ export async function applyRunnerPart(
     ...(keyedAt === undefined ? {} : { keyedAt }),
     ...(catchUp ? { catchUp: true } : {}),
   };
+  // Row 011-495: read before the settle makes an edit's re-keyed catch-up recent.
+  const wasCatchUp = catchUpIds(ledger, touched.values());
   const misses = ledger.settle(touched.values(), changed, options);
-  quietQueued(context, ledger, misses, part.revision.changes);
+  quietQueued(context, ledger, misses, part.revision.changes, wasCatchUp);
   settleFailures(ledger, part.failures, part.retrying, changed, options);
   if (!catchUp && keyedAt !== undefined && part.cut !== undefined) {
     // The rest of a small revision's reach is catch-up (011 C4 step 4 as amended for 011-25).

@@ -32,7 +32,7 @@ function outstanding(root: string): string[] {
 }
 
 const catchUpLine = (until: number) =>
-  `  2 test files queued: the vitest lane waits for quiet until ${timeText(until)}, 120 s after the last edit that queued a file of it, before it runs catch-up: src/a.test.ts, src/b.test.ts; \`squeal run --all\` ends the wait`;
+  `  2 test files queued: the vitest lane waits for quiet until ${timeText(until)}, 120 s after the last edit that queued catch-up of it: src/a.test.ts, src/b.test.ts; \`squeal run --all\` ends the wait`;
 
 describe("status names a lane's wait before catch-up (row 011-153)", () => {
   it("lists the files it keeps queued as one group, with its end and `squeal run --all`", () => {

@@ -14,7 +14,7 @@ import { bindWalks } from "./fresh-walks.js";
 import type { Ledger } from "./ledger.js";
 import { unlistedProjectDirs, unmatchedInputNotes } from "./notes.js";
 import { recordOmittedTestFiles } from "./omitted-test-files.js";
-import { quietQueued } from "./quiet.js";
+import { catchUpIds, quietQueued } from "./quiet.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
 
@@ -144,8 +144,10 @@ export function rekeyContent(
   if (declared !== null) touched.push(...declared.map((c) => c.testFile));
   const inputs = changes.some((c) => keys.isEnvironmentInput(c.path));
   if (inputs) touched.push(...keys.provisionalEnvironments(changes).map((c) => c.testFile));
+  // Row 011-495: read before the settle makes an edit's re-keyed catch-up recent.
+  const wasCatchUp = catchUpIds(ledger, touched);
   const misses = ledger.settle(touched, paths, { keyedAt: revision.number, catchUp });
-  quietQueued(context, ledger, misses, changes);
+  quietQueued(context, ledger, misses, changes, wasCatchUp);
   const recent = touched.filter((ref) => ledger.queue.isRecent(ref));
   return {
     rekeyed,

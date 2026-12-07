@@ -1,3 +1,4 @@
+import { testFileId } from "../keys/reverse-index.js";
 import type { EpochMs, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { FileChange } from "../types/revision.js";
@@ -73,13 +74,18 @@ export class BacklogQuiet {
     this.#told(now);
   }
 
-  /** A revision's re-key queued a test file of `lane` at `now`: each wait of the lane starts again. */
-  queued(lane: string, now: EpochMs): void {
+  /**
+   * A revision's re-key queued a test file of `lane` at `now`: the wait after
+   * a cancel starts again; catch-up's only when `catchUp`, a file of the lane
+   * queued as catch-up or one that was before the re-key (row 011-495): a
+   * pure leaf edit leaves the lane's catch-up its 120 s.
+   */
+  queued(lane: string, now: EpochMs, catchUp = false): void {
     const backlog = this.waits(lane, now);
-    const catchUp = this.catchUpWaits(lane, now);
+    const caught = catchUp && this.catchUpWaits(lane, now);
     if (backlog) this.#until.set(lane, now + BACKLOG_QUIET_MS);
-    if (catchUp) this.#catchUp.set(lane, now + CATCHUP_QUIET_MS);
-    if (backlog || catchUp) this.#told(now);
+    if (caught) this.#catchUp.set(lane, now + CATCHUP_QUIET_MS);
+    if (backlog || caught) this.#told(now);
   }
 
   /** An edit's revision made catch-up in `lane` at `now`: the lane's wait for it starts. */
@@ -98,8 +104,10 @@ export class BacklogQuiet {
 
   /**
    * Row 024-01 (spec 024 D1): a named wait on a source path selected more
-   * files than it promotes: every lane's catch-up starts now. The waits after
-   * a cancel (`#until`) stay; an edit's revision starts catch-up's wait again.
+   * files than it promotes: every lane's catch-up starts now. Row 011-495:
+   * so does a move of `HEAD` to a commit with no report (`reportHeadMove`).
+   * The waits after a cancel (`#until`) stay; an edit's revision starts
+   * catch-up's wait again.
    */
   endCatchUp(now: EpochMs): void {
     if (this.#catchUp.size === 0) return;
@@ -161,19 +169,39 @@ function after(until: ReadonlyMap<string, EpochMs>, now: EpochMs): ReadonlyMap<s
  * (`Ledger.settle`). A miss its runner cannot run is not queued. A revision
  * whose `changes` are all editor scratch files starts no wait again (row
  * 011-117): each vim open would hold the lane 20 s more.
+ *
+ * Row 011-495: a lane's catch-up wait starts again only for a miss queued
+ * as catch-up now, or one in `wasCatchUp`, the ids queued as catch-up
+ * before the settle (`catchUpIds`): an edit's settle makes such a file
+ * recent until its cut demotes it.
  */
 export function quietQueued(
   context: SchedulerContext,
   ledger: Ledger,
   misses: readonly FileState[],
   changes: readonly FileChange[] = [],
+  wasCatchUp: ReadonlySet<string> = NO_IDS,
 ): void {
   const { quiet } = context;
   if (quiet === undefined || onlyEditorScratch(changes)) return;
   const now = context.now();
-  const lanes = new Set<string>();
-  for (const { ref } of misses) if (ledger.queue.has(ref)) lanes.add(laneOf(context, ref));
-  for (const lane of lanes) quiet.queued(lane, now);
+  const lanes = new Map<string, boolean>();
+  for (const { id, ref } of misses) {
+    if (!ledger.queue.has(ref)) continue;
+    const lane = laneOf(context, ref);
+    const catchUp = wasCatchUp.has(id) || ledger.queue.isCatchUp(ref);
+    lanes.set(lane, (lanes.get(lane) ?? false) || catchUp);
+  }
+  for (const [lane, catchUp] of lanes) quiet.queued(lane, now, catchUp);
+}
+
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/** The ids of `refs` queued as catch-up: read before a settle, for `quietQueued` (row 011-495). */
+export function catchUpIds(ledger: Ledger, refs: Iterable<TestFileRef>): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const ref of refs) if (ledger.queue.isCatchUp(ref)) ids.add(testFileId(ref));
+  return ids;
 }
 
 /**

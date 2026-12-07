@@ -23,7 +23,7 @@ import { freshStore } from "../state/helpers.js";
  * Row 011-424 (spec 011 C4 step 5 and C10 as amended): while a lane's wait
  * for catch-up holds files and ends within 30 s, each step states them, at
  * most 64, in the pool mark (`TierCapacity.expectBacklog`). An edit that
- * starts the wait again withdraws them at the next step, and so does the
+ * starts the wait again (one that queues catch-up, row 011-495) withdraws them at the next step, and so does the
  * wait's end. The pool's side is `test/capacity/quiet-demand.test.ts`; the
  * step's, through the live scheduler, `quiet-demand-live.test.ts`.
  */
@@ -96,7 +96,18 @@ describe("a wait for catch-up states its demand in its last 30 s (row 011-424)",
     expect(look()).toBe(0);
   });
 
-  it("an edit that queues a file of the lane withdraws it at the next look", () => {
+  it("an edit that queues catch-up of the lane withdraws it at the next look", () => {
+    const { ledger, quiet, at, look } = setup();
+    queue(ledger, 6, true);
+    quiet.caughtUp("", at.now);
+    at.now += CATCHUP_QUIET_MS - 10_000;
+    expect(look()).toBe(6);
+    queue(ledger, 1, true, "n");
+    quiet.queued("", at.now, true);
+    expect(look()).toBe(0);
+  });
+
+  it("a pure leaf edit of the lane keeps it: the wait keeps its end (row 011-495)", () => {
     const { ledger, quiet, at, look } = setup();
     queue(ledger, 6, true);
     quiet.caughtUp("", at.now);
@@ -104,6 +115,8 @@ describe("a wait for catch-up states its demand in its last 30 s (row 011-424)",
     expect(look()).toBe(6);
     queue(ledger, 1, false, "e");
     quiet.queued("", at.now);
+    expect(look()).toBe(6);
+    at.now += 10_000;
     expect(look()).toBe(0);
   });
 

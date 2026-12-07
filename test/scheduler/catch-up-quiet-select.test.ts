@@ -26,7 +26,7 @@ import { freshStore } from "../state/helpers.js";
  * Row 011-153 (spec 011 C4 step 5 as amended 2026-10-23,
  * `research/stored-nothing.md` finding 4): a lane whose catch-up of an edit
  * waits for quiet starts no tier of it until 120 s pass with no revision
- * that queues a file of the lane, cancel or not; an edit's tier, a promoted
+ * that queues catch-up of the lane (row 011-495), cancel or not; an edit's tier, a promoted
  * file and the rest of the backlog are not held. Here: the wait, the pump's
  * wake while it holds and what it publishes. What the tier plan starts
  * while it waits is `tier-plan-quiet.test.ts`'s (row 011-349).
@@ -99,18 +99,23 @@ describe("a lane's wait before catch-up (row 011-153)", () => {
     expect(quietSleepMs(context, ledger)).toBeNull();
   });
 
-  it("a revision that queues a file of the lane starts the wait again; a catch-up revision starts none", () => {
+  it("a revision that queues catch-up of the lane starts the wait again; a catch-up revision starts none", () => {
     const quiet = new BacklogQuiet();
     // A queue outside a wait starts none: a pull's catch-up runs as before.
-    quiet.queued("vitest", T0);
+    quiet.queued("vitest", T0, true);
     expect(quiet.catchUpWaits("vitest", T0 + 1)).toBe(false);
 
     quiet.caughtUp("vitest", T0);
-    quiet.queued("node-test", T0 + 60_000);
+    quiet.queued("node-test", T0 + 60_000, true);
+    expect(quiet.catchUpWaits("vitest", T0 + CATCHUP_QUIET_MS)).toBe(false);
+
+    // Row 011-495: a pure leaf edit, no catch-up queued, leaves the wait its end.
+    quiet.caughtUp("vitest", T0);
+    quiet.queued("vitest", T0 + 60_000);
     expect(quiet.catchUpWaits("vitest", T0 + CATCHUP_QUIET_MS)).toBe(false);
 
     quiet.caughtUp("vitest", T0);
-    quiet.queued("vitest", T0 + 60_000);
+    quiet.queued("vitest", T0 + 60_000, true);
     expect(quiet.catchUpWaits("vitest", T0 + CATCHUP_QUIET_MS)).toBe(true);
     expect(quiet.catchUpWaits("vitest", T0 + 60_000 + CATCHUP_QUIET_MS)).toBe(false);
     // The wait after a cancel is apart: catch-up's starts none of it.

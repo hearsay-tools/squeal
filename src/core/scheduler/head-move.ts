@@ -68,7 +68,9 @@ export function rememberHead(context: SchedulerContext, ledger: Ledger): void {
  * made, and nothing runs. A rebase's watch batches pass through commits
  * that are not its end, so none of them is reported; the next pass reports
  * the new `HEAD` once. `HEAD` unchanged, the newest report may take its one
- * update (`updateCommitReport`). It holds nothing.
+ * update (`updateCommitReport`). It holds nothing. Row 011-495: a move to
+ * a commit with no stored report ends every lane's wait before catch-up
+ * (`BacklogQuiet.endCatchUp`); the waits after a cancel stay.
  */
 export async function reportHeadMove(context: SchedulerContext, ledger: Ledger): Promise<void> {
   rememberHead(context, ledger);
@@ -81,6 +83,8 @@ export async function reportHeadMove(context: SchedulerContext, ledger: Ledger):
   const reported = readCommitReports(store.meta, worktreeId)?.reports.find(
     (r) => r.commit === head,
   );
+  // Row 011-495: a new commit ends the wait before catch-up; a pump follows the pass.
+  if (reported === undefined) context.quiet?.endCatchUp(context.now());
   const report = reported ?? (await commitReport(context, ledger, head, before));
   writeCommitReports(store.meta, worktreeId, head, report);
 }
