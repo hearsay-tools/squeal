@@ -183,6 +183,72 @@ describe("a squeal exec's end on the tree (row 030-02, D4.3 and D4.4)", () => {
     expect(readFileSync(join(t.root, "src/a.ts"), "utf8")).toBe("a\n");
   });
 
+  it("preserves a sibling host's synced files across repeated dirty sweeps (review 0.1.775 B1)", async () => {
+    const t = host();
+    const hostA = t.make();
+    const hostB = t.make();
+    const withB = { ...FILES, "src/b.ts": "b\n" };
+    await attach(hostA, FILES);
+    expect(await hostA.install()).toMatchObject({ ran: true });
+    await attach(hostB, withB);
+
+    await hostA.markDirty();
+    await hostA.sweepDirty();
+    expect(existsSync(join(t.root, "src/b.ts"))).toBe(true);
+    expect(
+      Object.keys(JSON.parse(readFileSync(join(t.state, "files.json"), "utf8"))).sort(),
+    ).toEqual(Object.keys(withB).sort());
+
+    await hostA.markDirty();
+    await hostA.sweepDirty();
+    expect(existsSync(join(t.root, "src/b.ts"))).toBe(true);
+    expect(
+      Object.keys(JSON.parse(readFileSync(join(t.state, "files.json"), "utf8"))).sort(),
+    ).toEqual(Object.keys(withB).sort());
+    expect(existsSync(join(t.state, "installed.json"))).toBe(true);
+    expect(await hostA.install()).toEqual({ ran: false, command: null });
+    expect(t.installs()).toBe(1);
+  });
+
+  it("drops a sibling file modified or deleted during exec so the next attach resends it", async () => {
+    const t = host();
+    const hostA = t.make();
+    const hostB = t.make();
+    const withB = { ...FILES, "src/b.ts": "b\n", "src/c.ts": "c\n" };
+    await attach(hostA, FILES);
+    await attach(hostB, withB);
+
+    await hostA.markDirty();
+    writeFileSync(join(t.root, "src/b.ts"), "mutated by exec\n");
+    rmSync(join(t.root, "src/c.ts"));
+    await hostA.sweepDirty();
+
+    const recordKeys = Object.keys(JSON.parse(readFileSync(join(t.state, "files.json"), "utf8")));
+    expect(recordKeys).not.toContain("src/b.ts");
+    expect(recordKeys).not.toContain("src/c.ts");
+    expect(await attach(hostB, withB)).toEqual(["src/b.ts", "src/c.ts"]);
+    expect(readFileSync(join(t.root, "src/b.ts"), "utf8")).toBe("b\n");
+    expect(readFileSync(join(t.root, "src/c.ts"), "utf8")).toBe("c\n");
+  });
+
+  it("reconciles a pre-existing sibling host after another host recovers a dirty crash", async () => {
+    const t = host();
+    const hostA = t.make();
+    const hostB = t.make();
+    await attach(hostA, FILES);
+    await attach(hostB, FILES);
+
+    await hostA.markDirty();
+    writeFileSync(join(t.root, "src/a.ts"), "corrupted by crashed exec\n");
+
+    const recovery = t.make();
+    const entries = Object.entries(FILES).map(([path, text]) => entry(path, text));
+    // Recovery sweeps and drops `src/a.ts` from `files.json`, without writing it yet.
+    expect((await recovery.tree(entries, { worktreeId: A })).missing).toEqual(["src/a.ts"]);
+    // Pre-existing sibling hostB must read the reconciled record and also report `src/a.ts` missing.
+    expect((await hostB.tree(entries, { worktreeId: A })).missing).toEqual(["src/a.ts"]);
+  });
+
   it("refuses once another worktree took the tree, and needs an owner's attach", async () => {
     const t = host();
     const tree = t.make();

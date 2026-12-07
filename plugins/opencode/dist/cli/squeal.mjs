@@ -155860,7 +155860,8 @@ async function sweepDirty(root, hold, given3, settle4 = async () => {
   const at2 = join249(dirname95(root), "owner.json");
   return locked3(join249(dirname95(root), "owner.lock"), async () => {
     if (!holds5(root, hold)) return null;
-    const deleted = await removeLeftovers(root, given3);
+    const keep = typeof given3 === "function" ? given3() : given3;
+    const deleted = await removeLeftovers(root, keep);
     await settle4();
     await writeRecord(at2, { worktreeId: hold.worktreeId, mark: hold.mark });
     return { deleted };
@@ -156001,9 +156002,13 @@ function createTreeHost(root, output, env = process.env, tools2) {
     }
     return at2;
   };
-  const reconcile2 = async (given3) => {
-    for (const [path, held5] of Object.entries(files6)) {
-      if (!given3.has(path) || await blobOf3(join250(root, path)) !== held5.blob) delete files6[path];
+  const replaceFiles = (next) => {
+    for (const key3 of Object.keys(files6)) delete files6[key3];
+    Object.assign(files6, next);
+  };
+  const reconcile2 = async (target, given3) => {
+    for (const [path, held5] of Object.entries(target)) {
+      if (!given3.has(path) || await blobOf3(join250(root, path)) !== held5.blob) delete target[path];
     }
   };
   const remove2 = async (path) => {
@@ -156032,11 +156037,17 @@ function createTreeHost(root, output, env = process.env, tools2) {
       const given3 = new Set(entries3.map((entry4) => entry4.path));
       if (owner2 !== void 0) {
         const handed = await handOver(root, owner2, given3, hostRuns, async (swept) => {
-          await reconcile2(given3);
+          const shared2 = { ...files6, ...readJson6(recordPath) ?? {} };
+          await reconcile2(shared2, given3);
+          replaceFiles(shared2);
           if (swept.switched && swept.deleted > 0) await rm8(installedPath, { force: true });
           await save();
         });
         hold = handed.hold;
+        if (!handed.switched && !handed.cleaned) {
+          const saved = readJson6(recordPath);
+          if (saved !== null) replaceFiles(saved);
+        }
       }
       for (const path of Object.keys(files6)) if (!given3.has(path)) await remove2(path);
       const need = [];
@@ -156155,11 +156166,22 @@ function createTreeHost(root, output, env = process.env, tools2) {
     },
     async sweepDirty() {
       const owned = requireOwner();
-      const synced = /* @__PURE__ */ new Set([...Object.keys(files6), ...Object.keys(readJson6(recordPath) ?? {})]);
-      const swept = await sweepDirty(root, owned, synced, async () => {
-        await reconcile2(synced);
-        await save();
-      });
+      let shared2 = {};
+      let synced = /* @__PURE__ */ new Set();
+      const swept = await sweepDirty(
+        root,
+        owned,
+        () => {
+          shared2 = { ...files6, ...readJson6(recordPath) ?? {} };
+          synced = new Set(Object.keys(shared2));
+          return synced;
+        },
+        async () => {
+          await reconcile2(shared2, synced);
+          replaceFiles(shared2);
+          await save();
+        }
+      );
       if (swept === null) throw treeTakenError(root);
       return swept;
     },

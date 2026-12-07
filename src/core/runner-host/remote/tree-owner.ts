@@ -165,13 +165,14 @@ export async function markDirty(root: string, hold: TreeHold): Promise<boolean> 
 export async function sweepDirty(
   root: string,
   hold: TreeHold,
-  given: ReadonlySet<string>,
+  given: ReadonlySet<string> | (() => ReadonlySet<string>),
   settle: Settle = async () => {},
 ): Promise<{ readonly deleted: number } | null> {
   const at = join(dirname(root), "owner.json");
   return locked(join(dirname(root), "owner.lock"), async () => {
     if (!holds(root, hold)) return null;
-    const deleted = await removeLeftovers(root, given);
+    const keep = typeof given === "function" ? given() : given;
+    const deleted = await removeLeftovers(root, keep);
     await settle();
     await writeRecord(at, { worktreeId: hold.worktreeId, mark: hold.mark });
     return { deleted };

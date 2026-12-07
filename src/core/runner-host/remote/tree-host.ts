@@ -179,10 +179,19 @@ export function createTreeHost(
     return at;
   };
 
-  /** The record keeps a file only while it is on disk as written; the others are sent again. */
-  const reconcile = async (given: ReadonlySet<string>) => {
-    for (const [path, held] of Object.entries(files)) {
-      if (!given.has(path) || (await blobOf(join(root, path))) !== held.blob) delete files[path];
+  /** Replaces this host's cached record in-place from a reconciled shared snapshot. */
+  const replaceFiles = (next: Held) => {
+    for (const key of Object.keys(files)) delete files[key];
+    Object.assign(files, next);
+  };
+
+  /**
+   * Reconciles `target` against `given` and disk blobs: keeps an entry only
+   * while `given` names it and its bytes on disk still match the recorded blob.
+   */
+  const reconcile = async (target: Held, given: ReadonlySet<string>) => {
+    for (const [path, held] of Object.entries(target)) {
+      if (!given.has(path) || (await blobOf(join(root, path))) !== held.blob) delete target[path];
     }
   };
 
@@ -215,12 +224,19 @@ export function createTreeHost(
       if (owner !== undefined) {
         // Under `owner.lock`, before the record says the sweep is done: a crash sweeps again.
         const handed = await handOver(root, owner, given, hostRuns, async (swept) => {
-          await reconcile(given);
+          const shared: Held = { ...files, ...(readJson(recordPath) ?? {}) };
+          await reconcile(shared, given);
+          replaceFiles(shared);
           // Spec 030 D4.4: an exec's sweep (`cleaned`) keeps the install; another owner's does not.
           if (swept.switched && swept.deleted > 0) await rm(installedPath, { force: true });
           await save();
         });
         hold = handed.hold;
+        // Review 0.1.775: a sibling host constructed before a clean-up must read the reconciled record.
+        if (!handed.switched && !handed.cleaned) {
+          const saved = readJson(recordPath);
+          if (saved !== null) replaceFiles(saved);
+        }
       }
       for (const path of Object.keys(files)) if (!given.has(path)) await remove(path);
       const need: TreeEntry[] = [];
@@ -344,12 +360,23 @@ export function createTreeHost(
     },
     async sweepDirty() {
       const owned = requireOwner();
-      // What a sync wrote stays: this host's record and the one on disk, which a host beside it writes too.
-      const synced = new Set([...Object.keys(files), ...Object.keys(readJson(recordPath) ?? {})]);
-      const swept = await sweepDirty(root, owned, synced, async () => {
-        await reconcile(synced);
-        await save();
-      });
+      // Review 0.1.775 B1: snapshot, sweep, reconcile and save the merged shared record inside `owner.lock`.
+      let shared: Held = {};
+      let synced = new Set<string>();
+      const swept = await sweepDirty(
+        root,
+        owned,
+        () => {
+          shared = { ...files, ...(readJson(recordPath) ?? {}) };
+          synced = new Set(Object.keys(shared));
+          return synced;
+        },
+        async () => {
+          await reconcile(shared, synced);
+          replaceFiles(shared);
+          await save();
+        },
+      );
       if (swept === null) throw treeTakenError(root);
       return swept;
     },

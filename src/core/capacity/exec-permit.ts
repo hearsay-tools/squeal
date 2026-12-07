@@ -13,6 +13,7 @@ import {
   writeExecMark,
 } from "./marks.js";
 import { defaultHostSlots, MARK_REFRESH_MS, poolPermitFile } from "./pool.js";
+import { heldPoolPermits } from "./pool-holders.js";
 
 /*
  * Spec 030 D5 (row 030-01): a local `squeal exec` or `squeal hold` command
@@ -87,13 +88,25 @@ export interface ExecPermitOptions {
   readonly statusEveryMs?: number;
 }
 
-/** One other holder in the pool: a daemon's or another command's fresh mark. */
+/** A holder discovered directly from a locked `pool.<i>.lock` file when no fresh mark explains it. */
+export interface ExecPermitLockHolder {
+  readonly file: string;
+  readonly permitIndex: number;
+  readonly pid?: number;
+  readonly worktreeId?: WorktreeId;
+  readonly since?: number;
+  readonly unknown?: true;
+}
+
+/** One other holder in the pool: a daemon's or another command's fresh mark, or a held lock file. */
 export interface ExecPermitBlocker {
   readonly id: string;
   readonly grant: number;
   /** Its measured or assumed cores; absent from a mark that states none (its grant counts). */
   readonly cores?: number;
   readonly exec?: ExecMarkInfo;
+  /** Present when the blocker comes from a locked `pool.<i>.lock` whose mark is stale or absent. */
+  readonly lock?: ExecPermitLockHolder;
 }
 
 export interface ExecPermitWait {
@@ -218,7 +231,7 @@ class Look {
   }
 
   status(waitedMs: number, waitMs: number): ExecPermitWait {
-    const blockers = this.#marks
+    const markBlockers: ExecPermitBlocker[] = this.#marks
       .filter((m) => m.grant > 0 || (m.cores ?? 0) > 0)
       .map((m) => ({
         id: m.id,
@@ -226,13 +239,58 @@ class Look {
         ...(m.cores === undefined ? {} : { cores: m.cores }),
         ...(m.exec === undefined ? {} : { exec: m.exec }),
       }));
+    const lockBlockers = this.#unmarkedLockBlockers(markBlockers);
     return {
       markedCores: this.#markedCores,
       hostSlots: this.#hostSlots,
       waitedMs,
       waitMs,
-      blockers,
+      blockers: [...markBlockers, ...lockBlockers],
     };
+  }
+
+  /**
+   * Review 0.1.775 B2: supplements fresh-mark blockers with currently locked
+   * `pool.<i>.lock` files whose holder has no fresh mark (for example a stopped
+   * daemon after mark TTL expiry, or an unreadable lock file).
+   */
+  #unmarkedLockBlockers(markBlockers: readonly ExecPermitBlocker[]): ExecPermitBlocker[] {
+    const daemonGrants = new Map<string, number>();
+    for (const m of markBlockers) {
+      if (m.exec === undefined && m.grant > 0) {
+        daemonGrants.set(m.id, (daemonGrants.get(m.id) ?? 0) + m.grant);
+      }
+    }
+    const extra: ExecPermitBlocker[] = [];
+    for (const held of heldPoolPermits(this.#options.dir, this.#hostSlots)) {
+      if (held.record.kind === "holder") {
+        const { pid, worktreeId, since } = held.record;
+        const execMatch = markBlockers.some(
+          (m) =>
+            m.exec !== undefined &&
+            (m.exec.permitIndex === held.permitIndex ||
+              (m.exec.pid === pid && m.exec.worktreeId === worktreeId)),
+        );
+        if (execMatch) continue;
+        const remaining = daemonGrants.get(worktreeId) ?? 0;
+        if (remaining > 0) {
+          daemonGrants.set(worktreeId, remaining - 1);
+          continue;
+        }
+        extra.push({
+          id: worktreeId,
+          grant: 1,
+          lock: { file: held.file, permitIndex: held.permitIndex, pid, worktreeId, since },
+        });
+      } else {
+        extra.push({
+          id: `unknown:${held.file}`,
+          grant: 1,
+          lock: { file: held.file, permitIndex: held.permitIndex, unknown: true },
+        });
+      }
+    }
+    return extra;
   }
 
   refusal(reason: "timeout" | "aborted", waitedMs: number, waitMs: number): ExecPermitResult {

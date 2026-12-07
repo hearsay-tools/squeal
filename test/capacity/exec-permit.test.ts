@@ -1,7 +1,16 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { TreeCpu } from "../../src/core/capacity/cores.js";
 import {
@@ -14,8 +23,9 @@ import {
   type ExecPermitWait,
   initialExecCores,
 } from "../../src/core/capacity/exec-permit.js";
-import { execMarkId, readMarks } from "../../src/core/capacity/marks.js";
+import { execMarkId, readMarks, writeMark } from "../../src/core/capacity/marks.js";
 import { createPermitPool, type PermitPool, poolPermitFile } from "../../src/core/capacity/pool.js";
+import { heldPoolPermits } from "../../src/core/capacity/pool-holders.js";
 import { takePermit } from "../../src/core/slow/slot.js";
 
 /*
@@ -303,6 +313,91 @@ describe("waiting", () => {
     younger.abort();
     expect(await youngerResult).toMatchObject({ kind: "refused", reason: "aborted" });
     expect(existsSync(join(dir, `pool.mark.exec.${hash16("younger")}`))).toBe(false);
+  });
+  test("timeout names a held pool lock holder after its mark expired (review 0.1.775 B2)", async () => {
+    const pool = createPermitPool({
+      dir,
+      owner: { pid: process.pid, worktreeId: "stopped-daemon" },
+      hostSlots: 1,
+      cores: null,
+      refreshMs: 60_000,
+    });
+    pools.push(pool);
+    const lease = pool.acquire(1);
+    expect(lease?.grant).toBe(1);
+    const daemonMark = join(dir, `pool.mark.${hash16("stopped-daemon")}`);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(daemonMark, old, old);
+
+    const result = await acquireExecPermit(options("waiter", { hostSlots: 1, waitMs: 30 }));
+    expect(result).toMatchObject({ kind: "refused", reason: "timeout", markedCores: 0 });
+    if (result.kind !== "refused") return;
+    expect(result.blockers).toEqual([
+      {
+        id: "stopped-daemon",
+        grant: 1,
+        lock: {
+          file: "pool.0.lock",
+          permitIndex: 0,
+          pid: process.pid,
+          worktreeId: "stopped-daemon",
+          since: expect.any(Number),
+        },
+      },
+    ]);
+    expect(existsSync(join(dir, `pool.mark.exec.${hash16("waiter")}`))).toBe(false);
+  });
+
+  test("timeout does not report a free permit file's historical last holder", async () => {
+    const pool = createPermitPool({
+      dir,
+      owner: { pid: process.pid, worktreeId: "released-daemon" },
+      hostSlots: 2,
+      cores: null,
+    });
+    pools.push(pool);
+    pool.acquire(1)?.release();
+    // Permit 0 is now free on disk, still carrying `released-daemon` in its holder table.
+    writeMark(dir, { id: "busy-daemon", want: 2, grant: 2, since: null, cores: 2, background: 0 });
+
+    const result = await acquireExecPermit(options("waiter", { hostSlots: 2, waitMs: 30 }));
+    expect(result).toMatchObject({ kind: "refused", reason: "timeout", markedCores: 2 });
+    if (result.kind !== "refused") return;
+    expect(result.blockers.map((b) => b.id)).toEqual(["busy-daemon"]);
+  });
+
+  test("timeout reports an unknown holder when a locked permit lacks a readable holder row", async () => {
+    preparePool();
+    const lockPath = join(dir, poolPermitFile(0));
+    const db = new DatabaseSync(lockPath);
+    try {
+      db.exec("PRAGMA busy_timeout = 0");
+      db.exec("PRAGMA locking_mode = EXCLUSIVE");
+      db.exec("BEGIN EXCLUSIVE");
+      db.exec("DROP TABLE IF EXISTS holder");
+      db.exec("COMMIT");
+
+      const result = await acquireExecPermit(options("waiter", { hostSlots: 1, waitMs: 30 }));
+      expect(result).toMatchObject({ kind: "refused", reason: "timeout" });
+      if (result.kind !== "refused") return;
+      expect(result.blockers).toEqual([
+        {
+          id: "unknown:pool.0.lock",
+          grant: 1,
+          lock: { file: "pool.0.lock", permitIndex: 0, unknown: true },
+        },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("heldPoolPermits flags a corrupted non-SQLite lock file as unknown", () => {
+    preparePool();
+    writeFileSync(join(dir, poolPermitFile(0)), "not a sqlite database");
+    expect(heldPoolPermits(dir, 1)).toEqual([
+      { permitIndex: 0, file: "pool.0.lock", record: { kind: "unreadable" }, unknown: true },
+    ]);
   });
 });
 
