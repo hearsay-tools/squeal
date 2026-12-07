@@ -2068,7 +2068,7 @@ import { join as join7, posix as posix4 } from "node:path";
 // src/core/types/runner-traits.ts
 function declareTraits(stated2 = {}) {
   const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated2;
-  const { focuses, lane } = stated2;
+  const { focuses, lane, backgroundRunsRemotely, remoteGrant } = stated2;
   return {
     omittedTestFiles: () => omittedTestFiles?.() ?? 0,
     slowWidth: (testFiles) => Math.max(1, slowWidth?.(testFiles) ?? testFiles.length),
@@ -2080,7 +2080,12 @@ function declareTraits(stated2 = {}) {
       return files === null ? null : Math.max(1, Math.floor(files));
     },
     focuses: (testFile) => focuses?.(testFile) ?? false,
-    lane: (testFile) => lane?.(testFile) ?? ""
+    lane: (testFile) => lane?.(testFile) ?? "",
+    backgroundRunsRemotely: (testFile) => backgroundRunsRemotely?.(testFile) ?? false,
+    remoteGrant: (testFile) => {
+      const grant = remoteGrant?.(testFile) ?? null;
+      return grant === null || !(grant >= 1) ? null : Math.floor(grant);
+    }
   };
 }
 var NO_TRAITS = declareTraits();

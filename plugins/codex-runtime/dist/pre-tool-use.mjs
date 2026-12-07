@@ -2154,8 +2154,8 @@ function recordUnknownRuns(conn, worktreeId, revision, marked2, at) {
   conn.transaction(() => {
     const ids = new Set(added.map(idOf));
     const kept3 = standing(conn, readUnknownRuns(conn)).filter((r) => !ids.has(idOf(r)));
-    const newest = new Map(added.map((r) => [idOf(r), r]));
-    writeMetaList(conn, UNKNOWN_RUNS_META_KEY, [...kept3, ...newest.values()]);
+    const newest2 = new Map(added.map((r) => [idOf(r), r]));
+    writeMetaList(conn, UNKNOWN_RUNS_META_KEY, [...kept3, ...newest2.values()]);
   });
 }
 var STANDS = `SELECT 1 FROM checks c CROSS JOIN known_states s
@@ -2284,6 +2284,162 @@ function* emptyLoadedModules(conn) {
 function hasLoadedModulesTable(conn) {
   const sql = "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?";
   return conn.get(sql, LOADED_MODULES_TABLE) !== null;
+}
+
+// src/core/types/state.ts
+var IMPORT_MARK = "import:";
+function importMark(importId) {
+  return `${IMPORT_MARK}${importId}`;
+}
+function importIdOf(worktreeId) {
+  return worktreeId.startsWith(IMPORT_MARK) ? worktreeId.slice(IMPORT_MARK.length) : null;
+}
+function originWorktree(origin) {
+  if (origin.kind === "own") return null;
+  return origin.kind === "inherited" ? origin.worktreeId : importMark(origin.importId);
+}
+
+// src/core/store/prune-imports.ts
+var KEPT_IMPORTS = 5;
+var TABLES = [
+  "imports",
+  "import_files",
+  "import_exported_files",
+  "import_rekeys",
+  "import_identities"
+];
+function tablesOf(conn) {
+  const rows = conn.all(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?))",
+    JSON.stringify(TABLES)
+  );
+  return new Set(rows.map((row) => String(row.name)));
+}
+var primary = (t) => t.has("import_identities") ? "id NOT IN (SELECT id FROM import_identities)" : "1";
+var newest = (t) => `SELECT id FROM imports WHERE ${primary(t)} ORDER BY imported_at DESC, id LIMIT ${KEPT_IMPORTS}`;
+var expired = (t) => `${primary(t)} AND imported_at < ? AND id NOT IN (${newest(t)})`;
+function* dropImports(conn, cutoff) {
+  yield* dropExpiredGroups(conn, cutoff);
+  yield* dropDeadRekeys(conn, cutoff);
+}
+function* dropExpiredGroups(conn, cutoff) {
+  let groups2 = [];
+  yield () => {
+    groups2 = conn.read(() => prunableGroups(conn, cutoff));
+    return false;
+  };
+  for (const id of groups2) {
+    let done = false;
+    while (!done) {
+      yield () => {
+        const step = conn.transaction(() => groupStep(conn, id, cutoff));
+        done = step.done;
+        return step.removed > 0;
+      };
+    }
+  }
+}
+function prunableGroups(conn, cutoff) {
+  const t = tablesOf(conn);
+  if (!t.has("imports")) return [];
+  const ids = conn.all(`SELECT id FROM imports WHERE ${expired(t)} ORDER BY imported_at, id`, cutoff).map((row) => String(row.id));
+  if (ids.length === 0) return [];
+  const held = new Set(
+    conn.all(
+      `SELECT DISTINCT origin_worktree FROM known_states
+         WHERE origin_worktree GLOB 'import:*' AND worktree_id IN (SELECT id FROM worktrees)`
+    ).map((row) => String(row.origin_worktree))
+  );
+  return ids.filter((id) => {
+    if (inFlight(conn, id, cutoff)) return false;
+    const group = groupIds(conn, t, id);
+    return !group.some((i) => held.has(importMark(i))) && !referencedByIndex(conn, t, group);
+  });
+}
+function inFlight(conn, id, cutoff) {
+  const row = conn.get("SELECT value FROM meta WHERE key = ?", `importing:${id}`);
+  return row !== null && Number(row.value) >= cutoff;
+}
+function groupIds(conn, t, id) {
+  if (!t.has("import_identities")) return [id];
+  const further = conn.all(
+    "SELECT id FROM import_identities WHERE import_id = ? ORDER BY slot",
+    id
+  );
+  return [id, ...further.map((row) => String(row.id))];
+}
+function referencedByIndex(conn, t, ids) {
+  const result = conn.get(
+    "SELECT 1 AS found FROM results WHERE worktree_id IN (SELECT value FROM json_each(?)) LIMIT 1",
+    JSON.stringify(ids.map(importMark))
+  );
+  if (result !== null) return true;
+  if (!t.has("import_rekeys")) return false;
+  const rekey = conn.get(
+    `SELECT 1 AS found FROM worktrees w CROSS JOIN import_rekeys r
+       ON r.worktree_id = w.id AND r.import_id IN (SELECT value FROM json_each(?)) LIMIT 1`,
+    JSON.stringify(ids)
+  );
+  return rekey !== null;
+}
+function referencedByState(conn, ids) {
+  const state = conn.get(
+    `SELECT 1 AS found FROM known_states
+     WHERE origin_worktree IN (SELECT value FROM json_each(?))
+       AND worktree_id IN (SELECT id FROM worktrees) LIMIT 1`,
+    JSON.stringify(ids.map(importMark))
+  );
+  return state !== null;
+}
+function groupStep(conn, id, cutoff) {
+  const t = tablesOf(conn);
+  const due = conn.get(`SELECT 1 AS found FROM imports WHERE id = ? AND ${expired(t)}`, id, cutoff);
+  if (due === null || inFlight(conn, id, cutoff)) return { removed: 0, done: true };
+  const ids = groupIds(conn, t, id);
+  if (referencedByIndex(conn, t, ids) || referencedByState(conn, ids)) {
+    return { removed: 0, done: true };
+  }
+  const list = JSON.stringify(ids);
+  for (const sql of childDeletes(t)) {
+    const n = conn.run(sql, list, DELETE_BATCH);
+    if (n > 0) return { removed: n, done: false };
+  }
+  let removed = 0;
+  if (t.has("import_identities")) {
+    removed += conn.run("DELETE FROM import_identities WHERE import_id = ?", id);
+  }
+  removed += conn.run("DELETE FROM imports WHERE id IN (SELECT value FROM json_each(?))", list);
+  conn.run("DELETE FROM meta WHERE key = ?", `importing:${id}`);
+  return { removed, done: true };
+}
+function childDeletes(t) {
+  const byImport = (table) => `DELETE FROM ${table} WHERE (import_id, project, path) IN (
+       SELECT import_id, project, path FROM ${table}
+       WHERE import_id IN (SELECT value FROM json_each(?)) LIMIT ?)`;
+  const out = [];
+  if (t.has("import_files")) out.push(byImport("import_files"));
+  if (t.has("import_rekeys")) {
+    out.push(`DELETE FROM import_rekeys WHERE (worktree_id, import_id, project, path) IN (
+      SELECT r.worktree_id, r.import_id, r.project, r.path
+      FROM (${worktreeIdsOf("import_rekeys")}) w CROSS JOIN import_rekeys r
+        ON r.worktree_id = w.id AND r.import_id IN (SELECT value FROM json_each(?)) LIMIT ?)`);
+  }
+  if (t.has("import_exported_files")) out.push(byImport("import_exported_files"));
+  return out;
+}
+function* dropDeadRekeys(conn, cutoff) {
+  const t = conn.read(() => tablesOf(conn));
+  if (!t.has("import_rekeys") || !t.has("imports")) return;
+  yield* deleteByKey(conn, {
+    table: "import_rekeys",
+    key: ["worktree_id", "import_id", "project", "path"],
+    search: `worktree_id NOT IN (SELECT id FROM worktrees)
+      AND import_id IN (SELECT id FROM imports WHERE imported_at < ?)`,
+    searchParams: [cutoff],
+    recheck: `NOT EXISTS (SELECT 1 FROM worktrees w WHERE w.id = import_rekeys.worktree_id)
+      AND EXISTS (SELECT 1 FROM imports i
+        WHERE i.id = import_rekeys.import_id AND i.imported_at < ?)`
+  });
 }
 
 // src/core/store/prune-unused.ts
@@ -2584,6 +2740,7 @@ function* pruneSlices(conn, worktrees, paths, options, counts) {
   yield* dropRuns(conn, paths, cutoff, counts);
   yield* dropEndedCheckpoints(conn, cutoff, counts);
   yield* dropUnusedChecks(conn, counts);
+  yield* dropImports(conn, cutoff);
   yield* vacuum(conn);
 }
 function* writeIf(conn, needed, write2) {
@@ -2774,9 +2931,9 @@ function createConsumerRepo(conn) {
     },
     unregister,
     expire: (cutoff) => conn.transaction(() => {
-      const expired2 = idleSince(cutoff).map((record) => record.consumer);
-      for (const consumer of expired2) unregister(consumer);
-      return expired2;
+      const expired3 = idleSince(cutoff).map((record) => record.consumer);
+      for (const consumer of expired3) unregister(consumer);
+      return expired3;
     }),
     idleSince
   };
@@ -2989,13 +3146,13 @@ function createResultRepo(conn) {
     },
     copyNewest: (key, from) => {
       if (from.length === 0) return false;
-      const newest = conn.get(
+      const newest2 = conn.get(
         `SELECT key FROM results WHERE key IN (${from.map(() => "?").join(", ")})
          GROUP BY key ORDER BY MAX(recorded_at) DESC, key LIMIT 1`,
         ...from
       );
-      if (newest === null) return false;
-      return conn.run(COPY_SET, key, str(newest, "key"), key) > 0;
+      if (newest2 === null) return false;
+      return conn.run(COPY_SET, key, str(newest2, "key"), key) > 0;
     },
     keysSince: (since) => conn.all(KEYS_SINCE, since).map((row) => ({ key: str(row, "key"), recordedAt: num(row, "recorded_at") })),
     keysWithResults: (keys) => {
@@ -3191,19 +3348,6 @@ function toCheckpoint(row) {
     completedAt: numOrNull(row, "completed_at"),
     end: oneOfOrNull(row, "end_state", CHECKPOINT_ENDS)
   };
-}
-
-// src/core/types/state.ts
-var IMPORT_MARK = "import:";
-function importMark(importId) {
-  return `${IMPORT_MARK}${importId}`;
-}
-function importIdOf(worktreeId) {
-  return worktreeId.startsWith(IMPORT_MARK) ? worktreeId.slice(IMPORT_MARK.length) : null;
-}
-function originWorktree(origin) {
-  if (origin.kind === "own") return null;
-  return origin.kind === "inherited" ? origin.worktreeId : importMark(origin.importId);
 }
 
 // src/core/store/repos/states.ts
@@ -5064,7 +5208,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.773";
+  if (true) return "0.1.774";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -6184,7 +6328,7 @@ import { join as join12, posix as posix5 } from "node:path";
 // src/core/types/runner-traits.ts
 function declareTraits(stated2 = {}) {
   const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot: backlogSlot2 } = stated2;
-  const { focuses, lane } = stated2;
+  const { focuses, lane, backgroundRunsRemotely, remoteGrant } = stated2;
   return {
     omittedTestFiles: () => omittedTestFiles?.() ?? 0,
     slowWidth: (testFiles2) => Math.max(1, slowWidth?.(testFiles2) ?? testFiles2.length),
@@ -6196,7 +6340,12 @@ function declareTraits(stated2 = {}) {
       return files2 === null ? null : Math.max(1, Math.floor(files2));
     },
     focuses: (testFile) => focuses?.(testFile) ?? false,
-    lane: (testFile) => lane?.(testFile) ?? ""
+    lane: (testFile) => lane?.(testFile) ?? "",
+    backgroundRunsRemotely: (testFile) => backgroundRunsRemotely?.(testFile) ?? false,
+    remoteGrant: (testFile) => {
+      const grant = remoteGrant?.(testFile) ?? null;
+      return grant === null || !(grant >= 1) ? null : Math.floor(grant);
+    }
   };
 }
 var NO_TRAITS = declareTraits();
@@ -8998,12 +9147,12 @@ function spanText(since) {
   if (since === void 0) return "";
   return since === 0 ? " since this session began" : ` since revision ${since}`;
 }
-function notRunText(owed2, files2, since) {
+function notRunText2(owed2, files2, since) {
   const verb = owed2 === 1 ? "has" : "have";
   return owed2 === files2 ? `${affected(files2, since)} ${verb} not run` : `${owed2} of ${affected(files2, since)} ${verb} not run`;
 }
 function ownCountText({ files: files2, owed: owed2, unknown = 0, since }) {
-  const count2 = owed2 > 0 ? notRunText(owed2, files2, since) : `${affected(files2, since)} ${files2 === 1 ? "has run" : "have all run"}`;
+  const count2 = owed2 > 0 ? notRunText2(owed2, files2, since) : `${affected(files2, since)} ${files2 === 1 ? "has run" : "have all run"}`;
   return unknown === 0 ? `${count2}.` : `${count2}; ${unknown} with no result (unknown).`;
 }
 function headerLines(...args) {
@@ -9042,7 +9191,7 @@ var PASSES_SILENT_TEXT = "passes stay silent unless they follow a failure";
 function lateLine(late, command) {
   switch (late.kind) {
     case "owed":
-      return `${capitalize(notRunText(late.owed, late.files))}, ${durationText(late.ageMs, Math.floor)} after your edit at revision ${late.editRevision}. ${capitalize(PASSES_SILENT_TEXT)}; Squeal says once when it has caught up. ${hungText(late, command)}${nowText(late, command)}`;
+      return `${capitalize(notRunText2(late.owed, late.files))}, ${durationText(late.ageMs, Math.floor)} after your edit at revision ${late.editRevision}. ${capitalize(PASSES_SILENT_TEXT)}; Squeal says once when it has caught up. ${hungText(late, command)}${nowText(late, command)}`;
     case "unread":
       return `Squeal has not read edits made after ${utcTimeText(late.since)}, so it has not queued their test files. ${readWaitText(command)}`;
     case "unlisted":
@@ -14456,9 +14605,9 @@ var WAITERLESS_EXPIRY_MS = 10 * 60 * 1e3;
 
 // src/core/retry/recorded.ts
 function retryFactOf(records) {
-  const newest = records.filter((r) => r.noResult !== true).at(-1);
-  if (newest === void 0) return void 0;
-  return { reason: newest.reason, outcome: newest.end?.outcome ?? "pending" };
+  const newest2 = records.filter((r) => r.noResult !== true).at(-1);
+  if (newest2 === void 0) return void 0;
+  return { reason: newest2.reason, outcome: newest2.end?.outcome ?? "pending" };
 }
 function passedRetry(store, testFile, key, runId) {
   return retryFactOf(

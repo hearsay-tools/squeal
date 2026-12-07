@@ -3437,7 +3437,7 @@ import { hostname } from "node:os";
 // src/core/types/runner-traits.ts
 function declareTraits(stated = {}) {
   const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot } = stated;
-  const { focuses, lane } = stated;
+  const { focuses, lane, backgroundRunsRemotely, remoteGrant } = stated;
   return {
     omittedTestFiles: () => omittedTestFiles?.() ?? 0,
     slowWidth: (testFiles2) => Math.max(1, slowWidth?.(testFiles2) ?? testFiles2.length),
@@ -3449,7 +3449,12 @@ function declareTraits(stated = {}) {
       return files === null ? null : Math.max(1, Math.floor(files));
     },
     focuses: (testFile) => focuses?.(testFile) ?? false,
-    lane: (testFile) => lane?.(testFile) ?? ""
+    lane: (testFile) => lane?.(testFile) ?? "",
+    backgroundRunsRemotely: (testFile) => backgroundRunsRemotely?.(testFile) ?? false,
+    remoteGrant: (testFile) => {
+      const grant = remoteGrant?.(testFile) ?? null;
+      return grant === null || !(grant >= 1) ? null : Math.floor(grant);
+    }
   };
 }
 var NO_TRAITS = declareTraits();
@@ -7520,7 +7525,7 @@ function shapeOf2(r, findings, o) {
   const processes = daemons.flatMap((d) => d.processes);
   const pids3 = pidsOf(daemons);
   const total = totalOf(daemons);
-  const ids = !o.repo ? null : current === null ? /* @__PURE__ */ new Set() : worktreeIdsOf(current);
+  const ids = !o.repo ? null : current === null ? /* @__PURE__ */ new Set() : worktreeIdsOf2(current);
   const files = ids === null ? findings.files : findings.files.filter((f) => ids.has(socketIdOf(f.path)));
   const orphans2 = o.repo ? [] : findings.orphans;
   const kept2 = new Set(daemons.flatMap((d) => [d.pid, ...d.processes.map((p) => p.pid)]));
@@ -7572,7 +7577,7 @@ function byPath2(a, b) {
   if (a === null || b === null) return Number(a === null) - Number(b === null);
   return compare(a, b);
 }
-function worktreeIdsOf(commonDir) {
+function worktreeIdsOf2(commonDir) {
   const locks = names(storePaths(commonDir).locksDir);
   return new Set(locks.flatMap((n) => lockFileWorktreeId(n) ?? []));
 }
