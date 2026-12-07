@@ -21,9 +21,3 @@ Spec: `specifications/015-coverage-complexity/spec.md`, approved by the human 20
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 015-123 edit history survives a removed worktree (R2-4) | proposed (after 015's release; touches store pruning, spec 001 D8) | Squeal lost 110 of 521 edits with 10 removed worktrees in 7.7 h. Keep each watch edit's paths and time for the window. | The human or the owning spec decides. |
-
-### Wave 34 follow-up: rename `/squeal:impact` skill to `/squeal:optimize` before hub release (approved by the human 2026-12-07 in task 77f97389; spec 015 D11 amended; coordinator 77f97389)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 015-139 rename `/squeal:impact` skill to `/squeal:optimize` (keep `squeal impact` CLI) | in review (`cand/0.1.781`) | Move `skills/impact/` to `skills/optimize/` across Claude Code, Codex runtime and Antigravity plugins, update `src/harness/{codex,antigravity}/build.ts`, `SKILL_LINE`, `--help`, all four `commands.md` mirrors, D11, and `test/harness/optimize-skill.test.ts` + reach/packaging tests; keep `squeal impact` CLI unchanged. | Zero live references to `/squeal:impact` or `skills/impact`; all three skill copies and four `commands.md` copies match verbatim; targeted tests, build, bundle parity, CI and Codex review PASS. |
