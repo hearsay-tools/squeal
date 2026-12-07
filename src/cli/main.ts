@@ -378,8 +378,9 @@ Usage:
                                 The daemon places it; with none answering, whenLost
                                 "local" runs it here, "not-run" exits 125 (squeal hold
                                 runs it here). A static ssh host shared by worktrees
-                                is not isolated: their remote tiers run on. Exits with
-                                the command's code, 125 when it did not start
+                                is not isolated: their remote tiers run on. One remote
+                                exec runs at a time per tree. Exits with the command's
+                                code, 125 when it did not start
   squeal pools list [--json]    The pools of pools.json with their leases, and the
                                 remote machines the remote lanes acquired: id,
                                 provider, status, worktree (and whether it still

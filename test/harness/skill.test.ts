@@ -316,8 +316,36 @@ describe("the squeal skill", () => {
   // Row 026-34 raised it from 7,100: one line on failures only a remote run has.
   // Row 005-159 raised it from 7,200: naming the Jest tests of the `jest` projects adds 43 (7,214).
   // Row 026-108 raised it from 7,250: step 7's line on a file a lost remote left unknown adds 177 (7,391).
+  // Row 030-06 raised it from 7,400: step 7's `squeal exec` and `squeal hold` lines and the
+  // reference line add 515 (7,906).
+  // Spec 030 D7.4 (row 030-06): a run of your own goes through `squeal exec`, which follows the
+  // worktree's pools; `squeal hold` is the run here; `commands.md` has both.
+  it("runs a test command of your own through squeal exec, and names squeal hold for a run here", () => {
+    const step = body.slice(body.indexOf("7. **"), body.indexOf("8. **"));
+    expect(step).toContain("you need flags Squeal does not run with (a `-t` filter, a flake loop)");
+    expect(step).toContain("Run each as `squeal exec -- <command>`");
+    expect(step).toContain("on a static ssh host other worktrees share, their runs go on");
+    expect(step).toContain("`squeal hold -- <command>` always runs here");
+    const commands = read("commands.md");
+    for (const heading of ["## squeal exec", "## squeal hold", "## squeal start"])
+      expect(commands).toContain(`\n${heading}\n`);
+    const exec = commands.slice(
+      commands.indexOf("## squeal exec"),
+      commands.indexOf("## squeal remove"),
+    );
+    for (const limit of [
+      "One remote `squeal exec` runs at a time",
+      "On a static `ssh` host shared by several worktrees",
+      "Files git ignores (`dist/`, `.env`) are never synced",
+      "The sweep leaves `node_modules/` alone",
+      "output is not recorded; Squeal's stored results are unchanged",
+      "It takes no local permit.",
+    ])
+      expect(exec).toContain(limit);
+  });
+
   it("stays within its budget", () => {
-    expect(body.length).toBeLessThan(7_400);
+    expect(body.length).toBeLessThan(7_950);
   });
 
   // Row 005-128: the start message no longer defines a revision; the glossary does, once.
