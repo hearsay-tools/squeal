@@ -62,6 +62,15 @@ export const LIST_TIMEOUT_MS = 5_000;
 /** The kill timer of the fetch of about 2 MB (1.3 to 2.5 s to GitHub). */
 export const FETCH_TIMEOUT_MS = 10_000;
 
+/**
+ * Row 018-86 (D14 as amended 2026-12-07): a burst of list changes re-keys
+ * once, this long after its last change, and no later than
+ * `REKEY_MAX_WAIT_MS` after its first. Each re-key decodes the whole kept
+ * export (about 100 MB of JSON for 24,332 results on Squawk).
+ */
+export const REKEY_COALESCE_MS = 500;
+export const REKEY_MAX_WAIT_MS = 2_000;
+
 /** The step the socket names while the main thread imports (row 011-302). */
 export const IMPORT_STEP = "importing CI results";
 
@@ -90,8 +99,12 @@ export interface SharedReaderOptions {
   readonly fetchTimeoutMs?: number;
   /** The kill timer of `HEAD` read through git (`HEAD_TIMEOUT_MS`). */
   readonly headTimeoutMs?: number;
-  /** Row 018-70: the timer of each look again (`unrefTimer`). */
+  /** Row 018-70: the timer of each look again (`unrefTimer`); row 018-86: of each coalesced re-key too. */
   readonly timer?: Timer;
+  /** Row 018-86: `REKEY_COALESCE_MS`. */
+  readonly rekeyCoalesceMs?: number;
+  /** Row 018-86: `REKEY_MAX_WAIT_MS`. */
+  readonly rekeyMaxWaitMs?: number;
   /**
    * Row 018-79: the list this worktree keys a test file by, its daemon's
    * key index's (`ClosureIndex.closure`). Absent: the stored list with
@@ -106,9 +119,13 @@ export interface SharedReader {
   /**
    * Row 018-79: these test files' lists changed here; a held import of
    * the start point re-keys them, in the background. Only takes note.
+   * Row 018-86: a burst re-keys once, on a trailing timer.
    */
   listsChanged(testFiles: readonly TestFileRef[]): void;
-  /** Resolves once no pass runs or is asked for; a look again on its timer is not waited for. */
+  /**
+   * Resolves once no pass runs or is asked for; a look again on its timer
+   * is not waited for. A re-key waiting on its timer starts at once.
+   */
   idle(): Promise<void>;
   /** Kills every git in flight; no git, fetch or import starts after. */
   close(): void;
@@ -148,6 +165,10 @@ class Reader implements SharedReader {
   readonly #looks: LookAgain;
   /** D29.1: what the first pass waits for; `null` once waited. */
   #first: Promise<void> | null;
+  /** Row 018-86: cancels the timer of the coalesced re-key; `null` when none waits. */
+  #rekeyTimer: (() => void) | null = null;
+  /** Row 018-86: when the burst the timer waits for began. */
+  #rekeyFirstAt: number | null = null;
 
   constructor(private readonly o: SharedReaderOptions) {
     this.#looks = new LookAgain(o.timer ?? unrefTimer, () => this.nudge());
@@ -172,12 +193,53 @@ class Reader implements SharedReader {
 
   nudge(): void {
     this.#wantPass = true;
+    this.#cancelRekey();
     this.#kick();
   }
 
   listsChanged(testFiles: readonly TestFileRef[]): void {
-    // Out of keying's call: the changes of one pass of keying are re-keyed together.
-    if (this.#rekey.listsChanged(testFiles)) queueMicrotask(() => this.#kick());
+    if (!this.#rekey.listsChanged(testFiles)) return;
+    if (this.#stop.signal.aborted || this.o.policy().shared.ref === null) return;
+    // A loop in flight re-keys right after its pass, or arms the timer as it ends.
+    if (this.#running !== null) return;
+    this.#scheduleRekey();
+  }
+
+  /**
+   * Row 018-86: out of keying's call, a burst of changes re-keys together,
+   * `REKEY_COALESCE_MS` after its last change, capped at `REKEY_MAX_WAIT_MS`
+   * after its first, in place of a decode of the whole kept export per change.
+   */
+  #scheduleRekey(): void {
+    const now = this.o.now();
+    this.#rekeyFirstAt ??= now;
+    const elapsed = Math.max(0, now - this.#rekeyFirstAt);
+    const coalesceMs = this.o.rekeyCoalesceMs ?? REKEY_COALESCE_MS;
+    const maxWaitMs = this.o.rekeyMaxWaitMs ?? REKEY_MAX_WAIT_MS;
+    const delay = Math.min(coalesceMs, Math.max(0, maxWaitMs - elapsed));
+    this.#rekeyTimer?.();
+    this.#rekeyTimer = null;
+    // Once: a timer that calls back at once (a test's), or after its cancel, does nothing more.
+    let done = false;
+    const cancel = (this.o.timer ?? unrefTimer)(delay, () => {
+      if (done) return;
+      done = true;
+      this.#rekeyTimer = null;
+      this.#rekeyFirstAt = null;
+      this.#kick();
+    });
+    if (done) return;
+    this.#rekeyTimer = () => {
+      done = true;
+      cancel();
+    };
+  }
+
+  /** Row 018-86: no coalesced re-key waits any more. */
+  #cancelRekey(): void {
+    this.#rekeyTimer?.();
+    this.#rekeyTimer = null;
+    this.#rekeyFirstAt = null;
   }
 
   #kick(): void {
@@ -188,16 +250,26 @@ class Reader implements SharedReader {
     }
     this.#running = this.#loop().finally(() => {
       this.#running = null;
+      // Row 018-86: a change told after the loop's last re-key waits for the timer, not a loop at once.
+      if (!this.#stop.signal.aborted && this.#rekey.pending()) this.#scheduleRekey();
     });
   }
 
   async idle(): Promise<void> {
-    while (this.#running !== null) await this.#running;
+    while (true) {
+      if (this.#rekeyTimer !== null) {
+        this.#cancelRekey();
+        this.#kick();
+      }
+      if (this.#running === null) return;
+      await this.#running;
+    }
   }
 
   close(): void {
     this.#stop.abort();
     this.#looks.stop();
+    this.#cancelRekey();
   }
 
   async #loop(): Promise<void> {

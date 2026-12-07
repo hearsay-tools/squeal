@@ -70,9 +70,14 @@ export class RekeyHere {
     return rekeyingHere(store, worktreeId, blobs, this.o.policy().inputs, this.o.closure);
   }
 
-  /** Takes note of changed lists; whether a re-key of them is due now (an import is held). */
+  /** Takes note of changed lists; whether a re-key of them is due now (`pending`). */
   listsChanged(refs: readonly TestFileRef[]): boolean {
     for (const ref of refs) this.#changed.set(testFileId(ref), ref);
+    return this.pending();
+  }
+
+  /** Whether a re-key waits: an import is held and a list changed since its last re-key (row 018-86). */
+  pending(): boolean {
     return this.#current !== null && this.#changed.size > 0;
   }
 

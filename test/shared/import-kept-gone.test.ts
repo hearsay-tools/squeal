@@ -3,11 +3,8 @@ import { realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setImmediate as tick } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { KEY_FORMAT_VERSION } from "../../src/core/keys/key-format.js";
 import { listImports } from "../../src/core/store/imports.js";
 import { storePathsOf } from "../../src/core/store/store.js";
-import { exportResults } from "../../src/core/store/transfer.js";
-import { encodeBundle } from "../../src/core/store/transfer-bundle.js";
 import {
   isKept,
   KEPT_EXPORTS,
@@ -17,10 +14,11 @@ import {
 import { importRekeys } from "../../src/core/store/transfer-rekeys.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { Store } from "../../src/core/types/store.js";
-import { claimRepo, fileName, side } from "../scheduler/claims-fixture.js";
-import { COUNT, daemonOf, environmentWith, importedPasses } from "./daemon-kit.js";
-import { publish, scratch } from "./reader-kit.js";
+import { COUNT, daemonOf, importedPasses } from "./daemon-kit.js";
+import { DEV } from "./dormant-import-kit.js";
+import { scratch } from "./reader-kit.js";
 import { cloneOf, git } from "./remote.js";
+import { filesOf, INPUTS, READ, shortListRun } from "./short-list-kit.js";
 
 /*
  * Review 0.1.754 B2 (row 018-79, spec 018 D11 and D14 as amended
@@ -33,43 +31,7 @@ import { cloneOf, git } from "./remote.js";
  */
 
 const SLOW = { timeout: 60_000 } as const;
-/** CI's resolved config, and the developer's: `watch` differs within D10, so the import re-keys. */
-const CI = environmentWith('{"pool":"threads","watch":false}');
-const DEV = environmentWith('{"pool":"threads","watch":true}');
-/** Each test file declares `fixtures/**`; a short list lacks `READ`. */
-const READ = "fixtures/read.md";
-const INPUTS = { inputs: ["fixtures/**"] };
-const FILES: TestFileRef[] = Array.from({ length: COUNT }, (_, i) => ({
-  project: "",
-  path: fileName(i),
-}));
-
-/** CI's run at C, whose files each declare `READ`, its export published: C. */
-async function publishedRun(remote: string): Promise<string> {
-  const { main: root } = claimRepo(COUNT, {
-    [READ]: "read\n",
-    "squeal.config.json": JSON.stringify(INPUTS),
-  });
-  const ci = side(root, { count: COUNT, policy: INPUTS });
-  ci.runner.environment = CI;
-  await ci.scheduler.start();
-  await ci.scheduler.requestFullSuite();
-  await ci.quiet();
-  const commit = git(root, ["rev-parse", "HEAD"]);
-  const { bundle } = exportResults(ci.store, ci.worktreeId, {
-    squealVersion: "0.0.0-test",
-    keyFormat: KEY_FORMAT_VERSION,
-    commit,
-    dirty: false,
-    createdAt: 1_762_000_000_000,
-    source: { kind: "local" },
-  });
-  expect(bundle.testFiles.map((f) => f.closure?.paths)).toEqual(FILES.map((f) => [READ, f.path]));
-  git(root, ["remote", "add", "origin", remote]);
-  git(root, ["push", "-q", "origin", "main"]);
-  await publish(root, commit, encodeBundle(bundle));
-  return commit;
-}
+const FILES = filesOf();
 
 /**
  * CI's export of C published, and a clone at C whose daemon imported it
@@ -79,7 +41,7 @@ async function publishedRun(remote: string): Promise<string> {
  */
 async function refusedForAShortList() {
   const s = scratch();
-  const commit = await publishedRun(s.remote);
+  const commit = await shortListRun(s.remote);
   const a = realpathSync(cloneOf(s, "main"));
   const x = await daemonOf(a, DEV, INPUTS);
   let short = true;
