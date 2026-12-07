@@ -58,7 +58,7 @@ export function buildReport(snapshot: ImpactSnapshot, options: ReportOptions): R
       (a, b) => b.editSeconds - a.editSeconds || b.seconds - a.seconds || compare(a.path, b.path),
     );
   const tests = history ? testFileFacts(model).sort(byTestCost) : [];
-  const cuts = history && spec === null ? rankCandidateCuts(model) : [];
+  const cuts = history && spec === null && options.paths === null ? rankCandidateCuts(model) : [];
   const [cutPage, moreCuts] = page(cuts, offset, limit);
   const [filePage, moreFiles] = page(present, offset, limit);
   const [editPage, moreByEdits] = page(byEdits, offset, limit);

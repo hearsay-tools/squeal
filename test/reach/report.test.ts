@@ -322,6 +322,18 @@ describe("named files", () => {
       savedPerEditSeconds: 3,
     });
   });
+
+  it("drops absent runtime-probe paths from a named folder while keeping exact names (015-138)", () => {
+    const withAbsent = testFile("test/a.test.ts", ["test/a.test.ts", "src/x.ts", "src/ghost.ts"], {
+      seconds: 2,
+    });
+    const folder = report(snapshot([withAbsent], { missing: ["src/ghost.ts"] }), { paths: ["src"] });
+    expect(folder.named?.map((f) => f.path)).toEqual(["src/x.ts"]);
+    const exact = report(snapshot([withAbsent], { missing: ["src/ghost.ts"] }), {
+      paths: ["src/ghost.ts"],
+    });
+    expect(exact.named?.map((f) => f.path)).toEqual(["src/ghost.ts"]);
+  });
 });
 
 describe("coverage source and stale fallback", () => {
