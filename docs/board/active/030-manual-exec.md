@@ -6,13 +6,6 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 Spec folder `specifications/030-manual-exec/` (stage: approved, human 2026-12-07, task `282d7e4d`). Coordinator `282d7e4d`.
 
-### Wave 2: daemon exec protocol and CLI (`specifications/030-manual-exec/spec.md` D1, D2, D3, D7)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 030-03 daemon `exec-begin`/`exec-end` socket protocol and `MachineShare` busy lane | review (candidate `0.1.777`, worker `e6f950f1`) | Add `exec-begin` and `exec-end` daemon socket requests (`src/core/daemon/socket-requests.ts`), `MachineShare` busy exec lane blocking idle sleep and lease release with heartbeat/hold-prune crash recovery, pool-stack resolution without waiting on `whenFull: "wait"`, `.git` + tree sync + `markDirty`/`sweepDirty` host RPCs, and `squeal start` preserving live remote `exec` holds (`CommandHoldEntry.placement` / `remoteMachineId`). | Unit tests pass on Node 26 and Node 22.19: `exec-begin` wakes dormant remote and blocks idle sleep, `exec-end` sweeps and unblocks idle sleep, dead CLI clears busy lane via heartbeat while leaving `dirty: true`, `whenFull: "wait"` returns prompt refusal or next pool, `squeal start` preserves live remote `exec` holds. |
-| 030-04 `squeal exec` and permit-gated `squeal hold` CLI + SSH runner | review (candidate `0.1.777`, worker `3c0155a8`) | Expose `squeal exec [--max <duration>] -- <cmd> [args...]` sharing `src/cli/hold.ts` lifecycle; wire `exec-begin`/`exec-end` + SSH launch reusing `ControlMaster` with remote `envPath`, TTY `-t`, and signal forwarding; gate local `squeal exec` and `squeal hold` through `030-01` permits (`0` local permits for remote); handle dead/unresponsive daemon via `whenLost` (`local` vs exit `125` naming `squeal hold`). | CLI tests pass on Node 26 and Node 22.19: `squeal exec` follows remote stack (0 local permits) and local fallback (1 permit), `squeal hold` stays local with 1 permit, `whenLost: "not-run"` exits `125`, start line names placement/provenance, exit codes and signals pass through unchanged. |
-
 ### Wave 3: observability, telemetry, and harness docs (`specifications/030-manual-exec/spec.md` D6, D7)
 
 | Task | Status | Scope | Done when |
