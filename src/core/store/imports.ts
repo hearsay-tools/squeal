@@ -1,5 +1,5 @@
 import type { CommitSha, EpochMs, ProjectName, RelativePath } from "../types/common.js";
-import type { CheckKey, EnvironmentHash } from "../types/keys.js";
+import type { CheckKey, EnvironmentHash, TestFileRef } from "../types/keys.js";
 import type { Store } from "../types/store.js";
 import type { Connection, Row } from "./connection.js";
 import { connectionOf } from "./store.js";
@@ -267,6 +267,101 @@ export function exportedFiles(store: Store, importId: string): ImportFileRecord[
   return conn
     .all("SELECT * FROM import_exported_files WHERE import_id = ? ORDER BY project, path", importId)
     .map(toImportFile);
+}
+
+/** Row 018-83: one import's rows of the listed test files, as `listedImportFiles` reads them. */
+export interface ListedImportFiles {
+  /** `importFiles`' rows, by project and path. */
+  readonly stored: readonly ImportFileRecord[];
+  /** `exportedFiles`' rows, by project and path. */
+  readonly exported: readonly ImportFileRecord[];
+  /** `identityFiles`' rows, by slot, then project and path. */
+  readonly further: readonly ImportFileRecord[];
+}
+
+const NO_FILES: ListedImportFiles = { stored: [], exported: [], further: [] };
+
+/** The rows of each `listed` test file, `importIds` among `ids` (`json_each`), in `order`. */
+const LISTED = (from: string, ids: string, order: string) => `${from}
+  WHERE ${ids} IN (SELECT value FROM json_each(?))
+    AND (f.project, f.path) IN
+      (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))
+  ORDER BY ${order}`;
+
+/**
+ * Row 018-83 (025 D11): `importFiles`, `exportedFiles` and `identityFiles`
+ * of each of `importIds` at once, limited in SQL to the test files `listed`
+ * names: one look for the tables and one statement per table, whatever the
+ * number of imports, each import's rows in its reader's order. An import
+ * with no row of a listed file, or a store without a table, reads none.
+ */
+export function listedImportFiles(
+  store: Store,
+  importIds: readonly string[],
+  listed: readonly TestFileRef[],
+): (importId: string) => ListedImportFiles {
+  let conn: Connection;
+  try {
+    conn = connectionOf(store);
+  } catch {
+    return () => NO_FILES;
+  }
+  const tables = new Set(
+    conn
+      .all(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?))",
+        JSON.stringify([
+          ...Object.keys(IMPORT_TABLES),
+          "import_exported_files",
+          "import_identities",
+        ]),
+      )
+      .map((row) => String(row.name)),
+  );
+  if (!Object.keys(IMPORT_TABLES).every((t) => tables.has(t))) return () => NO_FILES;
+  const ids = JSON.stringify(importIds);
+  const files = JSON.stringify(listed.map((f) => [f.project, f.path]));
+  const byImport = (rows: readonly Row[], of: string) => {
+    const out = new Map<string, ImportFileRecord[]>();
+    for (const row of rows) {
+      const id = String(row[of]);
+      const at = out.get(id) ?? [];
+      at.push(toImportFile(row));
+      out.set(id, at);
+    }
+    return out;
+  };
+  const read = (table: string) =>
+    byImport(
+      conn.all(
+        LISTED(`SELECT f.* FROM ${table} f`, "f.import_id", "f.import_id, f.project, f.path"),
+        ids,
+        files,
+      ),
+      "import_id",
+    );
+  const stored = read("import_files");
+  const exported = tables.has("import_exported_files") ? read("import_exported_files") : new Map();
+  const further = !tables.has("import_identities")
+    ? new Map<string, ImportFileRecord[]>()
+    : byImport(
+        conn.all(
+          LISTED(
+            `SELECT i.import_id AS identity_of, f.* FROM import_identities i
+             JOIN import_files f ON f.import_id = i.id`,
+            "i.import_id",
+            "i.import_id, i.slot, f.project, f.path",
+          ),
+          ids,
+          files,
+        ),
+        "identity_of",
+      );
+  return (id) => ({
+    stored: stored.get(id) ?? [],
+    exported: exported.get(id) ?? [],
+    further: further.get(id) ?? [],
+  });
 }
 
 function toImportFile(row: Row): ImportFileRecord {

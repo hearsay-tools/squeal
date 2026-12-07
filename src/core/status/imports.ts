@@ -1,3 +1,4 @@
+import type { EnvironmentDescriptor } from "../keys/environment-descriptor.js";
 import { observedModulesMetaKey } from "../keys/modules.js";
 import { observedDirectMetaKey, observedMetaKey, readSharedEntries } from "../keys/observed.js";
 import { testFileId } from "../keys/reverse-index.js";
@@ -8,12 +9,10 @@ import {
   worktreeEnvironments,
 } from "../store/environments.js";
 import {
-  exportedFiles,
   exportImports,
   type ImportFileRecord,
-  identityFiles,
-  importFiles,
   importOfIdentity,
+  listedImportFiles,
   sourceLabel,
 } from "../store/imports.js";
 import { type ImportCounts, importCountsOf } from "../store/status-reads.js";
@@ -73,6 +72,12 @@ import { missingInputs } from "./import-missing.js";
  * environment, only when D10 finds the two different (a re-key refused for
  * it, or `rekeyedHash` without one), so an environment that differs only in
  * fields an imported pass may differ in never reads "environment differs".
+ *
+ * Row 018-83 (025 D11): one read looks for the import tables once and reads
+ * each table's rows of the listed files for every import at once
+ * (`listedImportFiles`); this worktree's environments, each stored
+ * descriptor and each key's results are read once per read, whatever the
+ * number of imports.
  */
 
 const MAP_KEY = {
@@ -90,7 +95,10 @@ interface Here {
   readonly current: ImportCounts;
   /** Whether the store holds a result import `importId` stored at `key`. */
   stored(importId: string, key: CheckKey): boolean;
-  readonly environments: ReadonlyMap<ProjectName, string>;
+  /** This worktree's environment of each project it keys. */
+  readonly environments: ReadonlyMap<ProjectName, StoredEnvironment>;
+  /** The descriptor stored under `hash` (`readEnvironment`). */
+  environment(hash: EnvironmentHash): EnvironmentDescriptor | null;
   /** Row 018-79: this worktree's re-key of each import's file, by import and `testFileId`. */
   rekey(file: ImportFileRecord): ImportRekeyRecord | undefined;
   /** Whether D10 lets an imported pass at `environment` re-key to this worktree's for `project`. */
@@ -131,10 +139,16 @@ export function readImportsOf(
   const imports = exportImports(store);
   if (imports.length === 0) return [];
   const here = hereOf(store, worktreeId, keys, counts());
+  const listed = listedImportFiles(
+    store,
+    imports.map((i) => i.id),
+    keys.map((k) => k.testFile),
+  );
   return imports.flatMap((record) => {
-    const exported = new Map(exportedFiles(store, record.id).map((f) => [testFileId(f), f]));
-    const further = identityFiles(store, record.id);
-    const files = importFiles(store, record.id)
+    const rows = listed(record.id);
+    const exported = new Map(rows.exported.map((f) => [testFileId(f), f]));
+    const further = byKey(rows.further);
+    const files = rows.stored
       .filter((f) => here.keys.has(testFileId(f)))
       .map((f) => ownOf(f, further, exported.get(testFileId(f)), here));
     if (files.length === 0) return [];
@@ -173,10 +187,24 @@ export function readImportsOf(
           : { noKeyInputs: [...missing.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }),
         ...(notCurrent.environment === 0
           ? { environmentDifferences: [] }
-          : environmentOf(store, worktreeId, files)),
+          : environmentOf(here, files)),
       },
     ];
   });
+}
+
+/** The id `ownOf` finds a further identity's row of a test file at a key by. */
+const atKey = (file: { project: ProjectName; path: string }, key: CheckKey) =>
+  `${testFileId(file)}\0${key}`;
+
+/**
+ * Row 018-83: an import's further identities' rows (`further`, lowest slot
+ * first) by test file and key, the lowest slot's where two hold one.
+ */
+function byKey(further: readonly ImportFileRecord[]): ReadonlyMap<string, ImportFileRecord> {
+  const out = new Map<string, ImportFileRecord>();
+  for (const f of further) if (!out.has(atKey(f, f.key))) out.set(atKey(f, f.key), f);
+  return out;
 }
 
 /**
@@ -187,7 +215,7 @@ export function readImportsOf(
  */
 function ownOf(
   stored: ImportFileRecord,
-  further: readonly ImportFileRecord[],
+  further: ReadonlyMap<string, ImportFileRecord>,
   exported: ImportFileRecord | undefined,
   here: Here,
 ): ImportFileRecord {
@@ -195,7 +223,7 @@ function ownOf(
   if (own?.key === null || own?.key === undefined) {
     const key = here.keys.get(testFileId(stored))?.key;
     if (exported === undefined || key === stored.key) return stored;
-    const at = further.find((f) => f.key === key && testFileId(f) === testFileId(stored));
+    const at = key === null || key === undefined ? undefined : further.get(atKey(stored, key));
     return at === undefined ? exported : { ...at, importId: stored.importId };
   }
   return {
@@ -215,7 +243,7 @@ function reasonOf(file: ImportFileRecord, here: Here): Reason {
   const refused = here.rekey(file)?.refused;
   if (refused === "environment") return "environment";
   if (refused === "list" || refused === "unproven") return "closure";
-  const environment = here.environments.get(file.project);
+  const environment = here.environments.get(file.project)?.hash;
   if (environment !== undefined && environment !== file.environment) {
     if (!here.rekeys(file.project, file.environment)) return "environment";
   }
@@ -260,22 +288,28 @@ function hereOf(
     importRekeys(store, worktreeId).map((r) => [`${r.importId}\0${testFileId(r)}`, r]),
   );
   const missing = missingInputs(store, worktreeId);
+  const descriptorOf = memoBy(String, (hash: EnvironmentHash) => readEnvironment(store, hash));
+  const results = memoBy(String, (key: CheckKey) => store.results.byKey(key, 0));
   return {
     missing: (file) => missing.get(testFileId(file)) ?? [],
     keys: new Map(keys.map((k) => [testFileId(k.testFile), k])),
     current: folded(current, importOf),
-    stored: (importId, key) =>
-      store.results.byKey(key, 0).some((r) => {
-        const id = importIdOf(r.provenance.worktreeId);
-        return id !== null && importOf(id) === importId;
-      }),
-    environments: new Map(local.map((e) => [e.project, e.hash])),
+    stored: memoBy(
+      (importId, key) => `${importId}\0${key}`,
+      (importId: string, key: CheckKey) =>
+        results(key).some((r) => {
+          const id = importIdOf(r.provenance.worktreeId);
+          return id !== null && importOf(id) === importId;
+        }),
+    ),
+    environments: new Map(local.map((e) => [e.project, e])),
+    environment: descriptorOf,
     rekey: (file) => rekeys.get(`${file.importId}\0${testFileId(file)}`),
     rekeys: memoBy(
       (project, environment) => `${project}\0${environment}`,
       (project: ProjectName, environment: EnvironmentHash) => {
         const ours = local.find((e) => e.project === project) ?? null;
-        const theirs = { hash: environment, descriptor: readEnvironment(store, environment) };
+        const theirs = { hash: environment, descriptor: descriptorOf(environment) };
         return rekeyedHash(theirs, ours) !== null;
       },
     ),
@@ -345,11 +379,10 @@ function memoBy<A extends unknown[], T>(
  * import re-keyed records this worktree's (D11), its others the export's.
  */
 function environmentOf(
-  store: Store,
-  worktreeId: WorktreeId,
+  here: Here,
   files: readonly ImportFileRecord[],
 ): Pick<ImportStatus, "environmentDifferences" | "node"> {
-  const local = new Map(worktreeEnvironments(store, worktreeId).map((e) => [e.project, e]));
+  const local = here.environments;
   const projects = new Set(files.map((f) => f.project)).size;
   const differing = new Map<ProjectName, readonly [EnvironmentHash, StoredEnvironment]>();
   for (const f of files) {
@@ -361,7 +394,7 @@ function environmentOf(
   const named: string[] = [];
   const gaps: NodeGap[] = [];
   for (const [project, [hash, ours]] of differing) {
-    const theirs = readEnvironment(store, hash);
+    const theirs = here.environment(hash);
     const texts = blockingDifferences(theirs, ours.descriptor);
     if (texts.length === 0) continue;
     gaps.push(nodeGap(theirs, ours.descriptor));
@@ -369,7 +402,7 @@ function environmentOf(
   }
   const versions = gaps.find((g) => g.versions !== null)?.versions;
   if (versions === undefined || versions === null) return { environmentDifferences: named };
-  const [theirNode, here] = versions;
+  const [theirNode, ourNode] = versions;
   const only = gaps.every((g) => g.onlyNode);
-  return { environmentDifferences: named, node: { exported: theirNode, here, only } };
+  return { environmentDifferences: named, node: { exported: theirNode, here: ourNode, only } };
 }
