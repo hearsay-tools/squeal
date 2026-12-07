@@ -88,6 +88,7 @@ function editsOf({ revision, content }: QueuedRefine): readonly RevisionEdit[] {
   return (
     content.edits ?? [
       {
+        revision: revision.number,
         paths: new Set(revision.changes.map((change) => change.path)),
         catchUp: content.catchUp === true,
       },

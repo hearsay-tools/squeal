@@ -377,9 +377,13 @@ export async function applyRunnerPart(
   // 016 D4: read once the refresh above took another worktree's marks, over the closures applied.
   const observedDirect = observedDirectOf(keys, changed, part.direct);
   const catchUp = isCatchUpPart(context, ledger, part, changed, keyedAt);
-  if (catchUp && part.catchUp !== true && keyedAt !== undefined) {
+  // Row 011-496: every revision a superseding part stands for, never a newer one that came meanwhile.
+  const covered = coveredBy(part, keyedAt);
+  if (catchUp && part.catchUp !== true) {
     // What another revision's edit made recent stays so (`Queue.toCatchUp`).
-    for (const ref of part.recent ?? []) ledger.queue.toCatchUp(ref, keyedAt);
+    for (const ref of part.recent ?? []) {
+      for (const revision of covered) ledger.queue.toCatchUp(ref, revision);
+    }
   }
   const options = {
     direct: new Set([...part.direct, ...observedDirect]),
@@ -398,7 +402,7 @@ export async function applyRunnerPart(
     const { direct } = part;
     const { kept, reached } = editWork(context, ledger, part.cut, changed, direct, observedDirect);
     const ids = [...reached, ...(part.recent ?? []).map(testFileId)];
-    demote(ledger, ids, kept, keyedAt);
+    demote(ledger, ids, kept, covered);
     // Its catch-up waits for quiet (011 C4 step 5 as amended 2026-10-23, row 011-153).
     quietCaughtUp(context, ledger, ids, number);
   }
@@ -429,8 +433,19 @@ function isCatchUpPart(
 ): boolean {
   if (part.catchUp === true) return true;
   if (keyedAt === undefined) return false;
-  const edits = part.edits ?? [{ paths: changed, catchUp: false }];
+  const edits = part.edits ?? [{ revision: keyedAt, paths: changed, catchUp: false }];
   return edits.every((edit) => edit.catchUp || isCatchUp(context, ledger, edit.paths));
+}
+
+/**
+ * The revisions whose edit the part's keys move (row 011-496): each a
+ * superseding part stands for (`RunnerPart.edits`), else the one it refines.
+ * Listed, never every revision up to `keyedAt`: one a newer revision's
+ * content part marked meanwhile is not among them.
+ */
+function coveredBy(part: RunnerPart, keyedAt: RevisionNumber | undefined): RevisionNumber[] {
+  if (part.edits !== undefined) return part.edits.map((edit) => edit.revision);
+  return keyedAt === undefined ? [] : [keyedAt];
 }
 
 /** The test files as the runner part's listing leaves them. */

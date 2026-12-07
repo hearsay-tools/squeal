@@ -128,19 +128,21 @@ function heldBeyondInputs(
 }
 
 /**
- * Makes catch-up of what `revision` queued as an edit's work and does not
+ * Makes catch-up of what `revisions` queued as an edit's work and does not
  * keep (`Queue.toCatchUp`): another revision's edit or a promotion still
- * holds a file in the first group.
+ * holds a file in the first group. A superseding runner part passes every
+ * revision it stands for (row 011-496).
  */
 export function demote(
   ledger: Ledger,
   ids: Iterable<string>,
   kept: ReadonlySet<string>,
-  revision: RevisionNumber,
+  revisions: readonly RevisionNumber[],
 ): void {
   for (const id of ids) {
     const file = ledger.files.get(id);
-    if (file !== undefined && !kept.has(id)) ledger.queue.toCatchUp(file.ref, revision);
+    if (file === undefined || kept.has(id)) continue;
+    for (const revision of revisions) ledger.queue.toCatchUp(file.ref, revision);
   }
 }
 

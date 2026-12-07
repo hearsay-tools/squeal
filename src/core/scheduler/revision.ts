@@ -1,7 +1,7 @@
 import type { KeyChange } from "../keys/key-index.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { type FetchedPart, recordImportGraph, type WrittenList } from "../store/import-edges.js";
-import type { RelativePath } from "../types/common.js";
+import type { RelativePath, RevisionNumber } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { NotRunReason } from "../types/not-run.js";
 import type { FileChange, Revision } from "../types/revision.js";
@@ -57,6 +57,8 @@ export interface ContentRekey {
 
 /** One revision a superseding runner part stands for (`ContentRekey.edits`). */
 export interface RevisionEdit {
+  /** Its number: what its content part queued is recent by it (`Queue.toCatchUp`, row 011-496). */
+  readonly revision: RevisionNumber;
   /** The paths it changed. */
   readonly paths: ReadonlySet<RelativePath>;
   /** Its content part found it catch-up, or it changed only editor scratch files. */

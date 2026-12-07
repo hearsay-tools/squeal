@@ -126,10 +126,11 @@ describe("supersede (row 011-396)", () => {
     });
     const merged = supersede(supersede(one, two), three);
     expect(merged.content.catchUp).toBe(true);
-    expect(merged.content.edits?.map((e) => [...e.paths])).toEqual([
-      ["src/a.ts"],
-      ["src/b.ts"],
-      ["src/a.ts"],
+    // Row 011-496: each its own number, for the demotion of what it queued.
+    expect(merged.content.edits?.map((e) => [e.revision, [...e.paths]])).toEqual([
+      [3, ["src/a.ts"]],
+      [4, ["src/b.ts"]],
+      [5, ["src/a.ts"]],
     ]);
     expect(merged.revision.changes).toEqual([
       { path: "src/a.ts", oldHash: "a0", newHash: "a2" },
