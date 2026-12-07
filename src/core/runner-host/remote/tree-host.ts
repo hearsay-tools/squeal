@@ -23,7 +23,9 @@ import { hostRuns, locked } from "./tree-lock.js";
 import {
   handOver,
   holds,
+  markDirty,
   readOwner as readTreeOwner,
+  sweepDirty,
   type TreeHold,
   type TreeOwner,
 } from "./tree-owner.js";
@@ -63,6 +65,11 @@ import {
  * the claimant worktree; another owner's leftovers go first (`tree-owner.ts`),
  * the record keeps only what is on disk as it says, and a hand-over that
  * removed a path drops the install's record, so the install runs again.
+ *
+ * Spec 030 D4 (row 030-02): a `squeal exec` marks the tree `dirty` before its
+ * command (`markDirty`) and sweeps it after (`sweepDirty`); a crashed one is
+ * swept at the same owner's next attach. Both keep the install's record:
+ * `tree-install.ts` installs again only when the dependencies changed.
  */
 
 /** What the host answers of its tree. */
@@ -93,6 +100,15 @@ export interface TreeHost {
   coreEnvironment(allowlist: readonly string[]): Promise<HostCore>;
   /** Row 026-96: whether this host still holds its tree (true when `tree` was called without an owner). */
   held(): boolean;
+  /** Spec 030 D4.1: records `dirty` in `owner.json` before a `squeal exec` runs. Needs an owner's hold. */
+  markDirty(): Promise<void>;
+  /**
+   * Spec 030 D4.3: removes what a `squeal exec` left beside the synced files,
+   * re-reads the record against disk, keeps the install's record, and clears `dirty`.
+   */
+  sweepDirty(): Promise<{ readonly deleted: number }>;
+  /** Spec 030 D3.4: the `PATH` the host's runs see, the tree's Node and manager first once installed. */
+  envPath(): string;
 }
 
 /** Row 026-96: the error a host throws once another worktree took its tree. */
@@ -130,6 +146,13 @@ export function createTreeHost(
   const requireHeld = () => {
     if (!held()) throw treeTakenError(root);
   };
+  /** Spec 030 D4: an exec's mark lives in the owner's record, so it needs the hold `tree` took. */
+  const requireOwner = (): TreeHold => {
+    requireHeld();
+    if (hold === null)
+      throw new Error("runner host: a squeal exec needs a tree attached with its owner");
+    return hold;
+  };
   /** This host's runs whose logs are not yet read. */
   const running = new Set<string>();
   const mine = `${process.pid}-`;
@@ -154,6 +177,13 @@ export function createTreeHost(
       throw new Error(`runner host: the path ${path} leads outside the root through a link`);
     }
     return at;
+  };
+
+  /** The record keeps a file only while it is on disk as written; the others are sent again. */
+  const reconcile = async (given: ReadonlySet<string>) => {
+    for (const [path, held] of Object.entries(files)) {
+      if (!given.has(path) || (await blobOf(join(root, path))) !== held.blob) delete files[path];
+    }
   };
 
   const remove = async (path: string) => {
@@ -183,17 +213,14 @@ export function createTreeHost(
     async tree(entries, owner) {
       const given = new Set(entries.map((entry) => entry.path));
       if (owner !== undefined) {
-        const handed = await handOver(root, owner, given, hostRuns);
-        hold = handed.hold;
-        if (handed.switched) {
-          // The record keeps a file only while it is on disk as written; the others are sent again.
-          for (const [path, held] of Object.entries(files)) {
-            if (!given.has(path) || (await blobOf(join(root, path))) !== held.blob)
-              delete files[path];
-          }
-          if (handed.deleted > 0) await rm(installedPath, { force: true });
+        // Under `owner.lock`, before the record says the sweep is done: a crash sweeps again.
+        const handed = await handOver(root, owner, given, hostRuns, async (swept) => {
+          await reconcile(given);
+          // Spec 030 D4.4: an exec's sweep (`cleaned`) keeps the install; another owner's does not.
+          if (swept.switched && swept.deleted > 0) await rm(installedPath, { force: true });
           await save();
-        }
+        });
+        hold = handed.hold;
       }
       for (const path of Object.keys(files)) if (!given.has(path)) await remove(path);
       const need: TreeEntry[] = [];
@@ -312,6 +339,21 @@ export function createTreeHost(
       return logs;
     },
     held,
+    async markDirty() {
+      if (!(await markDirty(root, requireOwner()))) throw treeTakenError(root);
+    },
+    async sweepDirty() {
+      const owned = requireOwner();
+      // What a sync wrote stays: this host's record and the one on disk, which a host beside it writes too.
+      const synced = new Set([...Object.keys(files), ...Object.keys(readJson(recordPath) ?? {})]);
+      const swept = await sweepDirty(root, owned, synced, async () => {
+        await reconcile(synced);
+        await save();
+      });
+      if (swept === null) throw treeTakenError(root);
+      return swept;
+    },
+    envPath: () => env.PATH ?? "",
   };
 }
 
