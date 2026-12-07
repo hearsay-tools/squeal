@@ -58,14 +58,17 @@ export function* pruneLintSlicesAfter(
 /** What the main store still names, as the lint prune keeps it. */
 function keptBy(main: MainStore, policy: PrunePolicy, now: EpochMs): LintPruneOptions {
   const live = () => main.worktrees.list().map(({ id, root }) => ({ id, root }));
+  const liveConsumers = () =>
+    live().flatMap((w) => main.consumers.list(w.id).map((r) => r.consumer));
   const worktrees = live();
-  const consumers = worktrees.flatMap((w) => main.consumers.list(w.id).map((r) => r.consumer));
+  const consumers = liveConsumers();
   return {
     now,
     retentionDays: policy.store.retentionDays,
     worktrees,
     consumers,
-    // A worktree registered after this read keeps what it wrote (asked again under the lock).
+    // A worktree or consumer registered after this read keeps what it wrote (asked again under the lock).
     relist: live,
+    relistConsumers: liveConsumers,
   };
 }

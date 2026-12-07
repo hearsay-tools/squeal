@@ -115,6 +115,13 @@ export interface LintPruneOptions {
    * read `worktrees` keeps what it wrote meanwhile. Absent: `worktrees`.
    */
   readonly relist?: () => readonly LintPruneWorktree[];
+  /**
+   * The registered consumers now, asked before the view key search and again
+   * under the write lock before each delete of unregistered consumers' views,
+   * so a consumer registered mid-prune keeps its live lint view (review
+   * 0.1.773 B1). Absent: `consumers`.
+   */
+  readonly relistConsumers?: () => readonly Consumer[];
 }
 
 /** What a lint prune removed so far, filled in as its slices run (row 017-42). */

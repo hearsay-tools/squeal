@@ -95,8 +95,10 @@ export function* pruneLintSlices(
 ): Generator<PruneSlice, void, undefined> {
   const cutoff = options.now - options.retentionDays * DAY_MS;
   const relist = options.relist ?? (() => options.worktrees);
+  const relistConsumers = options.relistConsumers ?? (() => options.consumers);
   const liveIds = () => JSON.stringify(relist().map((w) => w.id));
   const liveRoots = () => JSON.stringify(relist().map((w) => w.root));
+  const liveConsumers = () => JSON.stringify(relistConsumers());
   const rule = (r: KeyedRule) => deleteByKey(conn, r);
 
   // Row 011-315: the ids found here, so rows a worktree stores after this read stay.
@@ -142,7 +144,8 @@ export function* pruneLintSlices(
     search: `(worktree_id, session_id, agent_id) NOT IN (
        SELECT value ->> 'worktreeId', value ->> 'sessionId', value ->> 'agentId'
        FROM json_each(?))`,
-    searchParams: [JSON.stringify(options.consumers)],
+    searchParams: [liveConsumers()],
+    recheckParams: () => [liveConsumers()],
     removed: (n) => {
       counts.viewsRemoved += n;
     },
