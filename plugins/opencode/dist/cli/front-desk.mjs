@@ -80,7 +80,7 @@ var CommitDesk = class {
 };
 
 // src/core/daemon/request-desk.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 
 // src/core/types/daemon.ts
 function daemonIncarnation(daemon) {
@@ -350,11 +350,140 @@ function isBase64(value) {
   return typeof value === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(value);
 }
 
+// src/core/daemon/run-group.ts
+import { randomUUID } from "node:crypto";
+var GROUP_NOT_SUPPORTED = "squeal run <group> is not supported by this daemon, which predates check groups; `squeal stop`, then `squeal start`, starts the installed version";
+var NARROW_NOT_SUPPORTED = "squeal run <group> <path>... is not supported by this daemon, which predates narrow runs, and it ran nothing; `squeal stop`, then `squeal start`, starts the installed version";
+var MainSteps = class {
+  #running = /* @__PURE__ */ new Map();
+  set(operation, since) {
+    if (since === null) this.#running.delete(operation);
+    else this.#running.set(operation, since);
+  }
+  current() {
+    let oldest = null;
+    for (const [operation, since] of this.#running) {
+      if (oldest === null || since < oldest.since) oldest = { operation, since };
+    }
+    return oldest;
+  }
+};
+function groupRequests(requestGroup, max, step = () => null, now = Date.now) {
+  const requests = /* @__PURE__ */ new Map();
+  const holderOf = (request) => {
+    const { held } = request;
+    if (request.requested !== null || request.unknown || request.error !== null) return null;
+    const at = now();
+    const since = (from) => Math.max(0, at - from);
+    const running = step();
+    const stepped = {
+      step: running === null ? null : { operation: running.operation, heldMs: since(running.since) }
+    };
+    if (held === void 0) return { kind: "unanswered", heldMs: since(request.at), ...stepped };
+    if (held === null) return { kind: "unknown", ...stepped };
+    if (held.kind === "startup") return { kind: "startup", heldMs: since(held.since), ...stepped };
+    if (held.kind === "listing") return { ...held, ...stepped };
+    const { operation } = held;
+    return { kind: "scheduler", operation, heldMs: since(held.since), ...stepped };
+  };
+  const answer2 = (requestId, request) => {
+    const { requested } = request;
+    return {
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "run-group",
+      requestId,
+      group: request.group,
+      requested: requested === null ? null : {
+        revision: requested.revision,
+        queued: requested.queued,
+        // Row 011-325: the id of its covered files, when the scheduler recorded them.
+        ...requested.coveredId === void 0 ? {} : { coveredId: requested.coveredId },
+        // Row 011-324: why it queued nothing, while an install is awaited.
+        ...requested.installWait === void 0 ? {} : { installWait: requested.installWait }
+      },
+      unknown: request.unknown,
+      error: request.error,
+      holder: holderOf(request),
+      ...requested?.narrow === void 0 ? {} : { narrow: requested.narrow }
+    };
+  };
+  return {
+    start(group, paths, options) {
+      const requestId = randomUUID();
+      const request = {
+        group,
+        paths,
+        at: now(),
+        requested: null,
+        unknown: false,
+        error: null,
+        held: void 0
+      };
+      requests.set(requestId, request);
+      for (const old of requests.keys()) {
+        if (requests.size <= max) break;
+        requests.delete(old);
+      }
+      const held = (holder) => {
+        request.held = holder;
+      };
+      const missing = new Error(paths === void 0 ? GROUP_NOT_SUPPORTED : NARROW_NOT_SUPPORTED);
+      (requestGroup?.(group, held, paths, options) ?? Promise.reject(missing)).then(
+        (requested) => {
+          if (requested === null) request.unknown = true;
+          else request.requested = requested;
+        },
+        (error) => {
+          request.error = error instanceof Error ? error.message : String(error);
+        }
+      );
+      return answer2(requestId, request);
+    },
+    status(requestId) {
+      const request = requests.get(requestId);
+      return request === void 0 ? null : answer2(requestId, request);
+    },
+    // Review wave-23 B2: the narrow requests still waiting for the scheduler, for `ping`.
+    recorded() {
+      const waiting = [...requests].filter(
+        ([, r]) => r.paths !== void 0 && holderOf(r) !== null
+      );
+      return waiting.map(([requestId, r]) => ({ requestId, group: r.group, paths: r.paths ?? [] }));
+    }
+  };
+}
+
+// src/core/daemon/requests-port.ts
+var NO_EXEC = "this daemon runs no squeal exec";
+var PORT_METHODS = {
+  onActivity: { kind: "tell" },
+  onNudge: { kind: "tell" },
+  onStop: { kind: "tell" },
+  onStepDown: { kind: "tell" },
+  commitAsk: { kind: "tell" },
+  requestRetries: { kind: "send" },
+  requestPromotion: { kind: "send" },
+  requestFocus: { kind: "send" },
+  requestResume: { kind: "send" },
+  requestFullSuite: { kind: "ask" },
+  requestSlowSuite: { kind: "ask" },
+  requestSync: { kind: "ask" },
+  requestGroup: { kind: "ask", missing: GROUP_NOT_SUPPORTED },
+  requestHold: { kind: "ask", missing: "this daemon cannot hold" },
+  requestRemoteSleep: { kind: "ask", missing: "this daemon has no remote lane to sleep" },
+  requestExecBegin: { kind: "ask", missing: NO_EXEC },
+  requestExecEnd: { kind: "ask", missing: NO_EXEC },
+  requestWrite: { kind: "ask", missing: "this daemon takes no writes" },
+  requestImport: { kind: "ask", missing: "this daemon takes no imports" },
+  requestKeep: { kind: "ask", missing: "this daemon takes no kept files" }
+};
+
 // src/core/daemon/run-slow.ts
 var SLOW_NOT_SUPPORTED = "run --slow is not supported by this daemon";
 
 // src/core/daemon/socket-request-builders.ts
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 var MAX_REQUESTS = 32;
 function errorResponse(error) {
   return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: false, error };
@@ -401,7 +530,7 @@ function remembered(spec) {
         return errorResponse(spec.absent.now);
       }
       if (spec.activity) context.onActivity();
-      const requestId = randomUUID();
+      const requestId = randomUUID2();
       const settled = { value: null, error: null };
       remember(bucketOf(state, spec.type), requestId, {
         answer: (ctx) => spec.answer(requestId, settled, ctx)
@@ -1088,7 +1217,47 @@ var SOCKET_REQUESTS = {
       error: settled.error
     })
   }),
-  "remote-sleep-status": statusOf("remote-sleep")
+  "remote-sleep-status": statusOf("remote-sleep"),
+  // Spec 030 D3 (row 030-03): `squeal exec`'s begin and end, remembered like `remote-sleep`.
+  "exec-begin": remembered({
+    type: "exec-begin",
+    method: "requestExecBegin",
+    parse: tokenParser("exec-begin"),
+    stopping: "refuse",
+    activity: false,
+    absent: { now: NO_EXEC },
+    call: (fn, request) => fn(request.token),
+    answer: (requestId, settled) => ({
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "exec-begin",
+      requestId,
+      settled: settled.value !== null || settled.error !== null,
+      outcome: settled.value,
+      error: settled.error
+    })
+  }),
+  "exec-begin-status": statusOf("exec-begin"),
+  "exec-end": remembered({
+    type: "exec-end",
+    method: "requestExecEnd",
+    parse: tokenParser("exec-end"),
+    // A stopping daemon's exit closes the channel anyway; the end is still answered.
+    stopping: "refuse",
+    activity: false,
+    absent: { now: NO_EXEC },
+    call: (fn, request) => fn(request.token),
+    answer: (requestId, settled) => ({
+      schemaVersion: PAYLOAD_SCHEMA_VERSION,
+      ok: true,
+      type: "exec-end",
+      requestId,
+      settled: settled.value !== null || settled.error !== null,
+      outcome: settled.value,
+      error: settled.error
+    })
+  }),
+  "exec-end-status": statusOf("exec-end")
 };
 function dispatchSocketRequest(request, context, state) {
   const entry = SOCKET_REQUESTS[request.type];
@@ -1196,6 +1365,9 @@ function parseGroupPaths(request) {
     ...lead === true ? { lead } : {}
   };
 }
+function tokenParser(type) {
+  return (raw) => isText3(raw.token) ? { type, token: raw.token } : '"token" must be a non-empty string';
+}
 function isTestFileRef(value) {
   if (typeof value !== "object" || value === null) return false;
   const { project, path } = value;
@@ -1248,7 +1420,7 @@ var RequestDesk = class {
         `the daemon's store is at schema ${storeSchema}, not ${request.storeSchema}`
       );
     }
-    const requestId = this.#context.idOf?.(request) ?? randomUUID2();
+    const requestId = this.#context.idOf?.(request) ?? randomUUID3();
     const taken = this.#states.get(requestId);
     if (taken !== void 0) return this.#answer(requestId, taken.outcome);
     const state = { outcome: null };
@@ -1279,110 +1451,6 @@ var RequestDesk = class {
     return { schemaVersion: PAYLOAD_SCHEMA_VERSION, ok: true, type, requestId, outcome };
   }
 };
-
-// src/core/daemon/run-group.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
-var GROUP_NOT_SUPPORTED = "squeal run <group> is not supported by this daemon, which predates check groups; `squeal stop`, then `squeal start`, starts the installed version";
-var NARROW_NOT_SUPPORTED = "squeal run <group> <path>... is not supported by this daemon, which predates narrow runs, and it ran nothing; `squeal stop`, then `squeal start`, starts the installed version";
-var MainSteps = class {
-  #running = /* @__PURE__ */ new Map();
-  set(operation, since) {
-    if (since === null) this.#running.delete(operation);
-    else this.#running.set(operation, since);
-  }
-  current() {
-    let oldest = null;
-    for (const [operation, since] of this.#running) {
-      if (oldest === null || since < oldest.since) oldest = { operation, since };
-    }
-    return oldest;
-  }
-};
-function groupRequests(requestGroup, max, step = () => null, now = Date.now) {
-  const requests = /* @__PURE__ */ new Map();
-  const holderOf = (request) => {
-    const { held } = request;
-    if (request.requested !== null || request.unknown || request.error !== null) return null;
-    const at = now();
-    const since = (from) => Math.max(0, at - from);
-    const running = step();
-    const stepped = {
-      step: running === null ? null : { operation: running.operation, heldMs: since(running.since) }
-    };
-    if (held === void 0) return { kind: "unanswered", heldMs: since(request.at), ...stepped };
-    if (held === null) return { kind: "unknown", ...stepped };
-    if (held.kind === "startup") return { kind: "startup", heldMs: since(held.since), ...stepped };
-    if (held.kind === "listing") return { ...held, ...stepped };
-    const { operation } = held;
-    return { kind: "scheduler", operation, heldMs: since(held.since), ...stepped };
-  };
-  const answer2 = (requestId, request) => {
-    const { requested } = request;
-    return {
-      schemaVersion: PAYLOAD_SCHEMA_VERSION,
-      ok: true,
-      type: "run-group",
-      requestId,
-      group: request.group,
-      requested: requested === null ? null : {
-        revision: requested.revision,
-        queued: requested.queued,
-        // Row 011-325: the id of its covered files, when the scheduler recorded them.
-        ...requested.coveredId === void 0 ? {} : { coveredId: requested.coveredId },
-        // Row 011-324: why it queued nothing, while an install is awaited.
-        ...requested.installWait === void 0 ? {} : { installWait: requested.installWait }
-      },
-      unknown: request.unknown,
-      error: request.error,
-      holder: holderOf(request),
-      ...requested?.narrow === void 0 ? {} : { narrow: requested.narrow }
-    };
-  };
-  return {
-    start(group, paths, options) {
-      const requestId = randomUUID3();
-      const request = {
-        group,
-        paths,
-        at: now(),
-        requested: null,
-        unknown: false,
-        error: null,
-        held: void 0
-      };
-      requests.set(requestId, request);
-      for (const old of requests.keys()) {
-        if (requests.size <= max) break;
-        requests.delete(old);
-      }
-      const held = (holder) => {
-        request.held = holder;
-      };
-      const missing = new Error(paths === void 0 ? GROUP_NOT_SUPPORTED : NARROW_NOT_SUPPORTED);
-      (requestGroup?.(group, held, paths, options) ?? Promise.reject(missing)).then(
-        (requested) => {
-          if (requested === null) request.unknown = true;
-          else request.requested = requested;
-        },
-        (error) => {
-          request.error = error instanceof Error ? error.message : String(error);
-        }
-      );
-      return answer2(requestId, request);
-    },
-    status(requestId) {
-      const request = requests.get(requestId);
-      return request === void 0 ? null : answer2(requestId, request);
-    },
-    // Review wave-23 B2: the narrow requests still waiting for the scheduler, for `ping`.
-    recorded() {
-      const waiting = [...requests].filter(
-        ([, r]) => r.paths !== void 0 && holderOf(r) !== null
-      );
-      return waiting.map(([requestId, r]) => ({ requestId, group: r.group, paths: r.paths ?? [] }));
-    }
-  };
-}
 
 // src/core/daemon/write-desk.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
@@ -1679,28 +1747,6 @@ function createHandlers(context) {
   });
   return (request) => dispatchSocketRequest(request, context, state);
 }
-
-// src/core/daemon/requests-port.ts
-var PORT_METHODS = {
-  onActivity: { kind: "tell" },
-  onNudge: { kind: "tell" },
-  onStop: { kind: "tell" },
-  onStepDown: { kind: "tell" },
-  commitAsk: { kind: "tell" },
-  requestRetries: { kind: "send" },
-  requestPromotion: { kind: "send" },
-  requestFocus: { kind: "send" },
-  requestResume: { kind: "send" },
-  requestFullSuite: { kind: "ask" },
-  requestSlowSuite: { kind: "ask" },
-  requestSync: { kind: "ask" },
-  requestGroup: { kind: "ask", missing: GROUP_NOT_SUPPORTED },
-  requestHold: { kind: "ask", missing: "this daemon cannot hold" },
-  requestRemoteSleep: { kind: "ask", missing: "this daemon has no remote lane to sleep" },
-  requestWrite: { kind: "ask", missing: "this daemon takes no writes" },
-  requestImport: { kind: "ask", missing: "this daemon takes no imports" },
-  requestKeep: { kind: "ask", missing: "this daemon takes no kept files" }
-};
 
 // src/core/daemon/requests-rpc.ts
 function rpcClient(post2) {

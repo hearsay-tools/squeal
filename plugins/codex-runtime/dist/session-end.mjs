@@ -4732,10 +4732,16 @@ function readCommandHolds(store, worktreeId) {
   try {
     const row = JSON.parse(raw);
     if (!isRecord(row) || row.v !== 1 || !Array.isArray(row.entries)) return [];
-    return row.entries.filter(isCommandHold);
+    return row.entries.filter(isCommandHold).map(placedAsRead);
   } catch {
     return [];
   }
+}
+function placedAsRead(entry2) {
+  const { placement, remoteMachineId, ...rest } = entry2;
+  if (placement !== "local" && placement !== "remote") return rest;
+  if (placement === "local" || typeof remoteMachineId !== "string") return { ...rest, placement };
+  return { ...rest, placement, remoteMachineId };
 }
 function isCommandHold(entry2) {
   if (!isRecord(entry2)) return false;
@@ -4801,7 +4807,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.776";
+  if (true) return "0.1.777";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

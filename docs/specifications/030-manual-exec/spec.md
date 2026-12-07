@@ -83,19 +83,20 @@ squeal hold [--max <duration>] -- <command> [args...]
 
 Borrowing a healthy daemon's remote machine requires explicit coordination with `MachineShare` (`src/core/runner-host/remote/machine-share.ts`). During a hold, every validation lane is idle, so without a busy marker the daemon's idle-sleep timer (default 5 min, `machine-share.ts:534-541`) closes the shared SSH `ControlMaster` (`ssh -O exit`), sleeps the machine, and releases the lease mid-command.
 
-Add two daemon socket requests in `src/core/daemon/socket-requests.ts`:
+Add two daemon socket request pairs in `src/core/daemon/socket-requests.ts` using `remembered(...)` + `-status` polling (matching `hold`/`hold-status` and `remote-sleep`/`remote-sleep-status`, so the socket handler stays within the 100 ms memory-only budget):
 
-1. **`exec-begin` (`{ type: "exec-begin", token: string }`):**
+1. **`exec-begin` (`{ type: "exec-begin", token: string }`) + `exec-begin-status` (`{ type: "exec-begin-status", requestId: string }`):**
    - Requires that `token` matches an active `commandHold` entry in `store.sqlite` (so background validation is already held and cancelled).
    - Resolves the configured pool stack without waiting on `whenFull: "wait"`.
    - Registers `token` as an active **busy exec lane** on `MachineShare`, blocking idle sleep and lease release while held and keeping the lease heartbeat alive (Spec 026 D15.4).
    - Syncs `.git` if `capabilities.hasGitRepository` (`refreshGit`), syncs the current working tree to the remote `TreeHost`, and writes the pre-run `dirty` mark (D4).
-   - Answers either:
-     - `{ ok: true, type: "exec-begin", placement: "remote", machineId, pool, ssh, treeRoot, envPath, nodeVersion, platform }`,
-     - `{ ok: true, type: "exec-begin", placement: "local", reason }`, or
-     - `{ ok: true, type: "exec-begin", placement: "refused", reason }` (when `whenLost: "not-run"` or pool full with no fallback).
-2. **`exec-end` (`{ type: "exec-end", token: string }`):**
+   - Answers `{ ok: true, type: "exec-begin", requestId, settled, outcome, error }`, where `outcome` once settled is one of:
+     - `{ placement: "remote", machineId, pool, ssh, treeRoot, envPath, nodeVersion, platform }`,
+     - `{ placement: "local", reason }`, or
+     - `{ placement: "refused", reason }` (when `whenLost: "not-run"` or pool full with no fallback).
+2. **`exec-end` (`{ type: "exec-end", token: string }`) + `exec-end-status` (`{ type: "exec-end-status", requestId: string }`):**
    - Triggers an eager remote tree sweep (D4) while still holding the busy lane, clears `dirty` if the sweep succeeded, and unregisters `token` from `MachineShare`.
+   - Answers `{ ok: true, type: "exec-end", requestId, settled, outcome, error }`, where `outcome` is `{ kind: "swept", deleted }`, `{ kind: "sweep-failed", error }`, or `{ kind: "none", reason }`.
    - Called before `removeCommandHold` and `{ type: "resume" }`.
 3. **Crash recovery for the busy marker:** `MachineShare` checks the `commandHold` entry associated with `token` on each daemon heartbeat and hold prune (`holderGone`, `command-hold.ts:44-47`, and `--max` expiry). If the CLI wrapper and its SSH child both die before sending `exec-end`, the daemon automatically clears the busy marker (leaving `dirty: true` on the remote tree for D4 to sweep at the next attach).
 4. **Remote SSH launch:**
