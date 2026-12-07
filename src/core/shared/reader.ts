@@ -214,8 +214,8 @@ class Reader implements SharedReader {
     const now = this.o.now();
     this.#rekeyFirstAt ??= now;
     const elapsed = Math.max(0, now - this.#rekeyFirstAt);
-    const coalesceMs = this.o.rekeyCoalesceMs ?? REKEY_COALESCE_MS;
-    const maxWaitMs = this.o.rekeyMaxWaitMs ?? REKEY_MAX_WAIT_MS;
+    const coalesceMs = Math.max(0, this.o.rekeyCoalesceMs ?? REKEY_COALESCE_MS);
+    const maxWaitMs = Math.max(0, this.o.rekeyMaxWaitMs ?? REKEY_MAX_WAIT_MS);
     const delay = Math.min(coalesceMs, Math.max(0, maxWaitMs - elapsed));
     this.#rekeyTimer?.();
     this.#rekeyTimer = null;
@@ -251,7 +251,13 @@ class Reader implements SharedReader {
     this.#running = this.#loop().finally(() => {
       this.#running = null;
       // Row 018-86: a change told after the loop's last re-key waits for the timer, not a loop at once.
-      if (!this.#stop.signal.aborted && this.#rekey.pending()) this.#scheduleRekey();
+      if (
+        !this.#stop.signal.aborted &&
+        this.o.policy().shared.ref !== null &&
+        this.#rekey.pending()
+      ) {
+        this.#scheduleRekey();
+      }
     });
   }
 

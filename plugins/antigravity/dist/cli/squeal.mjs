@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.775";
+  if (true) return "0.1.776";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -20309,24 +20309,27 @@ function applyListing(context2, ledger, listed16) {
   return listed16.filter((ref3) => !context2.keys.index.closure(ref3));
 }
 async function resolveClosures(context2, refs2, failures, bound) {
-  const changes = [];
-  const resolved2 = [];
-  const closures = [];
-  for (const ref3 of refs2) {
-    const closure = await resolveClosure(
-      context2,
-      ref3,
-      bound,
-      (reason3, notRun) => failed(failures, ref3.project, reason3, notRun)
-    );
-    if (closure === null) continue;
-    changes.push(...context2.keys.setClosure(closure));
-    resolved2.push(ref3);
-    closures.push(closure);
-  }
-  changes.push(...await context2.keys.trackUntracked());
-  storeClosures(context2, resolved2, { closures });
-  return changes;
+  const batch = context2.batchListChanges ?? ((work) => work());
+  return batch(async () => {
+    const changes = [];
+    const resolved2 = [];
+    const closures = [];
+    for (const ref3 of refs2) {
+      const closure = await resolveClosure(
+        context2,
+        ref3,
+        bound,
+        (reason3, notRun) => failed(failures, ref3.project, reason3, notRun)
+      );
+      if (closure === null) continue;
+      changes.push(...context2.keys.setClosure(closure));
+      resolved2.push(ref3);
+      closures.push(closure);
+    }
+    changes.push(...await context2.keys.trackUntracked());
+    storeClosures(context2, resolved2, { closures });
+    return changes;
+  });
 }
 async function resolveClosure(context2, ref3, bound, onFailure) {
   const closure = await tryRunner(
@@ -83743,6 +83746,29 @@ import { stat as stat7 } from "node:fs/promises";
 function createScheduler(options) {
   return new TierScheduler(options);
 }
+function listChangeBatch(tell) {
+  let depth = 0;
+  const held4 = /* @__PURE__ */ new Map();
+  return {
+    changed(testFile) {
+      if (depth === 0) tell([testFile]);
+      else held4.set(testFileId(testFile), testFile);
+    },
+    async batch(work) {
+      depth += 1;
+      try {
+        return await work();
+      } finally {
+        depth -= 1;
+        if (depth === 0 && held4.size > 0) {
+          const flushed = [...held4.values()];
+          held4.clear();
+          tell(flushed);
+        }
+      }
+    }
+  };
+}
 var TierScheduler, PUMP_ENDED, HOLD_BEGAN, INSTALL_MISSING;
 var init_scheduler2 = __esm({
   "src/core/scheduler/scheduler.ts"() {
@@ -84165,6 +84191,7 @@ var init_scheduler2 = __esm({
             () => keys.extraFiles(),
             (message4) => this.#note(message4)
           );
+          const lists = listChangeBatch((testFiles3) => options.onListsChanged?.(testFiles3));
           const keys = new WorktreeKeys({
             root: options.root,
             worktreeId: options.worktreeId,
@@ -84174,7 +84201,7 @@ var init_scheduler2 = __esm({
             policy: options.policy,
             squealVersion: options.squealVersion,
             onExtraFiles: (paths) => options.onExtraFiles?.(paths),
-            onListChanged: (testFile) => options.onListsChanged?.([testFile]),
+            onListChanged: lists.changed,
             note: (message4) => this.#note(message4),
             ignored: (paths) => marks2.among(paths),
             now: this.#now,
@@ -84205,7 +84232,8 @@ var init_scheduler2 = __esm({
             ...this.#capacity === null ? {} : { capacity: this.#capacity },
             quiet: this.#quiet,
             wakes: this.#wakes,
-            steps: this.#steps
+            steps: this.#steps,
+            batchListChanges: lists.batch
           };
           const ledger = new Ledger(context2);
           attachCommitLanes(context2, {
@@ -104469,9 +104497,13 @@ var init_rekey_here = __esm({
         const { worktreeId, store } = this.o;
         return rekeyingHere(store, worktreeId, blobs, this.o.policy().inputs, this.o.closure);
       }
-      /** Takes note of changed lists; whether a re-key of them is due now (an import is held). */
+      /** Takes note of changed lists; whether a re-key of them is due now (`pending`). */
       listsChanged(refs2) {
         for (const ref3 of refs2) this.#changed.set(testFileId(ref3), ref3);
+        return this.pending();
+      }
+      /** Whether a re-key waits: an import is held and a list changed since its last re-key (row 018-86). */
+      pending() {
         return this.#current !== null && this.#changed.size > 0;
       }
       /** The start point moved: the import held for the last one is not re-keyed any more. */
@@ -104590,6 +104622,8 @@ __export(reader_exports, {
   FETCH_TIMEOUT_MS: () => FETCH_TIMEOUT_MS,
   IMPORT_STEP: () => IMPORT_STEP,
   LIST_TIMEOUT_MS: () => LIST_TIMEOUT_MS,
+  REKEY_COALESCE_MS: () => REKEY_COALESCE_MS,
+  REKEY_MAX_WAIT_MS: () => REKEY_MAX_WAIT_MS,
   createSharedReader: () => createSharedReader
 });
 import { createHash as createHash67 } from "node:crypto";
@@ -104607,7 +104641,7 @@ function untilAborted(wait, signal4) {
     void wait.then(done);
   });
 }
-var LIST_TIMEOUT_MS, FETCH_TIMEOUT_MS, IMPORT_STEP, STOPPED2, Reader;
+var LIST_TIMEOUT_MS, FETCH_TIMEOUT_MS, REKEY_COALESCE_MS, REKEY_MAX_WAIT_MS, IMPORT_STEP, STOPPED2, Reader;
 var init_reader = __esm({
   "src/core/shared/reader.ts"() {
     "use strict";
@@ -104628,6 +104662,8 @@ var init_reader = __esm({
     init_served();
     LIST_TIMEOUT_MS = 5e3;
     FETCH_TIMEOUT_MS = 1e4;
+    REKEY_COALESCE_MS = 500;
+    REKEY_MAX_WAIT_MS = 2e3;
     IMPORT_STEP = "importing CI results";
     STOPPED2 = /* @__PURE__ */ Symbol("stopped");
     Reader = class {
@@ -104670,12 +104706,54 @@ var init_reader = __esm({
       #looks;
       /** D29.1: what the first pass waits for; `null` once waited. */
       #first;
+      /** Row 018-86: cancels the timer of the coalesced re-key; `null` when none waits. */
+      #rekeyTimer = null;
+      /** Row 018-86: when the burst the timer waits for began. */
+      #rekeyFirstAt = null;
       nudge() {
         this.#wantPass = true;
+        this.#cancelRekey();
         this.#kick();
       }
       listsChanged(testFiles3) {
-        if (this.#rekey.listsChanged(testFiles3)) queueMicrotask(() => this.#kick());
+        if (!this.#rekey.listsChanged(testFiles3)) return;
+        if (this.#stop.signal.aborted || this.o.policy().shared.ref === null) return;
+        if (this.#running !== null) return;
+        this.#scheduleRekey();
+      }
+      /**
+       * Row 018-86: out of keying's call, a burst of changes re-keys together,
+       * `REKEY_COALESCE_MS` after its last change, capped at `REKEY_MAX_WAIT_MS`
+       * after its first, in place of a decode of the whole kept export per change.
+       */
+      #scheduleRekey() {
+        const now = this.o.now();
+        this.#rekeyFirstAt ??= now;
+        const elapsed2 = Math.max(0, now - this.#rekeyFirstAt);
+        const coalesceMs = Math.max(0, this.o.rekeyCoalesceMs ?? REKEY_COALESCE_MS);
+        const maxWaitMs = Math.max(0, this.o.rekeyMaxWaitMs ?? REKEY_MAX_WAIT_MS);
+        const delay5 = Math.min(coalesceMs, Math.max(0, maxWaitMs - elapsed2));
+        this.#rekeyTimer?.();
+        this.#rekeyTimer = null;
+        let done = false;
+        const cancel2 = (this.o.timer ?? unrefTimer)(delay5, () => {
+          if (done) return;
+          done = true;
+          this.#rekeyTimer = null;
+          this.#rekeyFirstAt = null;
+          this.#kick();
+        });
+        if (done) return;
+        this.#rekeyTimer = () => {
+          done = true;
+          cancel2();
+        };
+      }
+      /** Row 018-86: no coalesced re-key waits any more. */
+      #cancelRekey() {
+        this.#rekeyTimer?.();
+        this.#rekeyTimer = null;
+        this.#rekeyFirstAt = null;
       }
       #kick() {
         if (this.#stop.signal.aborted || this.o.policy().shared.ref === null) return;
@@ -104685,14 +104763,25 @@ var init_reader = __esm({
         }
         this.#running = this.#loop().finally(() => {
           this.#running = null;
+          if (!this.#stop.signal.aborted && this.o.policy().shared.ref !== null && this.#rekey.pending()) {
+            this.#scheduleRekey();
+          }
         });
       }
       async idle() {
-        while (this.#running !== null) await this.#running;
+        while (true) {
+          if (this.#rekeyTimer !== null) {
+            this.#cancelRekey();
+            this.#kick();
+          }
+          if (this.#running === null) return;
+          await this.#running;
+        }
       }
       close() {
         this.#stop.abort();
         this.#looks.stop();
+        this.#cancelRekey();
       }
       async #loop() {
         if (this.#first !== null) {
