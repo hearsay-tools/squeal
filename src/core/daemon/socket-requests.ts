@@ -14,8 +14,8 @@ import {
 import type { TestFileRef } from "../types/keys.js";
 import type { NarrowRunOptions } from "../types/scheduler.js";
 import type { HandlerContext } from "./handlers.js";
-import { NO_EXEC } from "./requests-port.js";
 import { parseKeep } from "./keep-protocol.js";
+import { NO_EXEC } from "./requests-port.js";
 import { SLOW_NOT_SUPPORTED } from "./run-slow.js";
 import {
   bare,
