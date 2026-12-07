@@ -13,6 +13,7 @@ import { codeCommand } from "./code.js";
 import { codexRuntimeCommand } from "./codex/runtime.js";
 import { codexStatusLine } from "./codex/status.js";
 import { daemonCommand } from "./daemon.js";
+import { execCommand } from "./exec.js";
 import { exportCommand } from "./export.js";
 import { failuresCommand } from "./failures.js";
 import { holdCommand } from "./hold.js";
@@ -240,7 +241,8 @@ Usage:
                                 current result; exit 0, 1 on known failures, 3 without
                                 a verdict; suggestions it finds, applied by squeal setup
   squeal start [root]           Start this worktree's daemon if none runs, end every
-                                hold command of it, print status
+                                hold command of it but a running remote squeal exec,
+                                print status
   squeal run --all [--force] [--wait]
                                 Request a full-suite checkpoint from the daemon; both
                                 lanes, fast files first
@@ -362,7 +364,22 @@ Usage:
                                 the daemon cancels the runs it can, starts none, and
                                 records and queues each edit; the queued work runs when
                                 the command exits, after --max (default 3h), or when
-                                start ends the hold; exits with the command's code
+                                start ends the hold; exits with the command's code.
+                                It always runs here, after 1 permit of the host pool
+                                (capacity.hostSlots; waits at most 120s, then exits 125)
+  squeal exec [--max <duration>] -- <command> [args...]
+                                Run your command as it is and store nothing (squeal run
+                                validates and stores results): with validation on hold,
+                                where pools.json places this worktree. A remote pool:
+                                over ssh in the synced remote tree, its Node and package
+                                manager first on PATH, no local permit; git-ignored
+                                files (dist/, .env) are not synced there. No remote
+                                pool, or remote.allowed: false: here, as squeal hold.
+                                The daemon places it; with none answering, whenLost
+                                "local" runs it here, "not-run" exits 125 (squeal hold
+                                runs it here). A static ssh host shared by worktrees
+                                is not isolated: their remote tiers run on. Exits with
+                                the command's code, 125 when it did not start
   squeal pools list [--json]    The pools of pools.json with their leases, and the
                                 remote machines the remote lanes acquired: id,
                                 provider, status, worktree (and whether it still
@@ -460,6 +477,8 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   ps: psCommand,
   stop: stopCommand,
   hold: holdCommand,
+  // Spec 030 D1 (row 030-04).
+  exec: execCommand,
   remove: removeCommand,
   // Spec 026 D12 (row 026-10), renamed by D30.2 (row 026-103).
   pools: poolsCommand,
@@ -499,7 +518,7 @@ export function main(argv: readonly string[], io: CliIo): number | Promise<numbe
     return 2;
   }
   // Issue 11: `--help` anywhere after the command is its help, before its parser runs; what
-  // follows `--` is `squeal hold`'s command, whose own flags they are (row 011-74).
+  // follows `--` is `squeal hold`'s or `exec`'s command, whose own flags they are (row 011-74).
   const end = rest.indexOf("--");
   const own = end === -1 ? rest : rest.slice(0, end);
   if (own.includes("--help") || own.includes("-h")) {

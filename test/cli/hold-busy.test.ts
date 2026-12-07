@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOLD_NOT_STARTED, holdCommand } from "../../src/cli/hold.js";
+import { holdCommand } from "../../src/cli/hold.js";
+import { HOLD_NOT_STARTED } from "../../src/cli/hold-life.js";
 import type { CliIo } from "../../src/cli/main.js";
 import { readCommandHolds } from "../../src/core/scheduler/hold-rows.js";
 import { storePaths } from "../../src/core/store/paths.js";
@@ -10,6 +11,7 @@ import type { AbsolutePath } from "../../src/core/types/common.js";
 import type { DaemonRequest } from "../../src/core/types/daemon.js";
 import { fakeRepo, seedStore } from "../status/helpers.js";
 import { holdLock, type LockHolder } from "../status/hold-lock.js";
+import { tempDir } from "../store/helpers.js";
 import { busyClause, line } from "./busy-lines.js";
 
 /*
@@ -68,7 +70,8 @@ async function hold(argv: string[], cwd: string, busyBoundMs?: number) {
       stderr += text;
     },
     cwd,
-    env: {},
+    // Row 030-04: a host pool of this test, never the user's.
+    env: { XDG_RUNTIME_DIR: tempDir("squeal-hold-pool-") },
   };
   const ask = async (_root: AbsolutePath, request: DaemonRequest) => {
     asked.push(request.type);
@@ -135,7 +138,8 @@ describe("squeal hold beside a store another process holds (spec 021 D1)", {
         stderr += text;
       },
       cwd: root,
-      env: {},
+      // Row 030-04: a host pool of this test, never the user's.
+      env: { XDG_RUNTIME_DIR: tempDir("squeal-hold-pool-") },
     };
     const ask = async (_root: AbsolutePath, request: DaemonRequest) => {
       if (request.type === "hold") lock.exec("BEGIN IMMEDIATE");

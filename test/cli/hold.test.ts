@@ -9,6 +9,7 @@ import type { DaemonRequest, DaemonResponse } from "../../src/core/types/daemon.
 import type { Store } from "../../src/core/types/store.js";
 import { hold, liveProcess } from "../scheduler/command-hold-fixture.js";
 import { fakeRepo, seedStore } from "../status/helpers.js";
+import { tempDir } from "../store/helpers.js";
 
 /*
  * Row 011-74 (011 C9 as amended 2026-10-21, *Hold command*;
@@ -28,7 +29,8 @@ function capture(cwd: string): { io: CliIo; err: () => string } {
         err += text;
       },
       cwd,
-      env: {},
+      // Row 030-04: a host pool of this test, never the user's.
+      env: { XDG_RUNTIME_DIR: tempDir("squeal-hold-pool-") },
     },
     err: () => err,
   };
