@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.771";
+  if (true) return "0.1.772";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -19609,13 +19609,23 @@ function waiting(until2, lane, now) {
 function after(until2, now) {
   return new Map([...until2].filter(([, end2]) => end2 > now));
 }
-function quietQueued(context2, ledger, misses, changes = []) {
+function quietQueued(context2, ledger, misses, changes = [], wasCatchUp = NO_IDS) {
   const { quiet } = context2;
   if (quiet === void 0 || onlyEditorScratch(changes)) return;
   const now = context2.now();
-  const lanes = /* @__PURE__ */ new Set();
-  for (const { ref: ref3 } of misses) if (ledger.queue.has(ref3)) lanes.add(laneOf(context2, ref3));
-  for (const lane of lanes) quiet.queued(lane, now);
+  const lanes = /* @__PURE__ */ new Map();
+  for (const { id, ref: ref3 } of misses) {
+    if (!ledger.queue.has(ref3)) continue;
+    const lane = laneOf(context2, ref3);
+    const catchUp = wasCatchUp.has(id) || ledger.queue.isCatchUp(ref3);
+    lanes.set(lane, (lanes.get(lane) ?? false) || catchUp);
+  }
+  for (const [lane, catchUp] of lanes) quiet.queued(lane, now, catchUp);
+}
+function catchUpIds(ledger, refs2) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const ref3 of refs2) if (ledger.queue.isCatchUp(ref3)) ids.add(testFileId(ref3));
+  return ids;
 }
 function quietCaughtUp(context2, ledger, ids) {
   const { quiet } = context2;
@@ -19698,10 +19708,11 @@ function endsAfter(lanes, now) {
     )
   );
 }
-var BACKLOG_QUIET_MS, CATCHUP_QUIET_MS, QUIET_RECHECK_MS, BacklogQuiet, QUIET_DEMAND_LEAD_MS, QUIET_DEMAND_FILES, NO_ENDS;
+var BACKLOG_QUIET_MS, CATCHUP_QUIET_MS, QUIET_RECHECK_MS, BacklogQuiet, NO_IDS, QUIET_DEMAND_LEAD_MS, QUIET_DEMAND_FILES, NO_ENDS;
 var init_quiet = __esm({
   "src/core/scheduler/quiet.ts"() {
     "use strict";
+    init_reverse_index();
     init_store();
     init_editor_scratch();
     init_slots2();
@@ -19724,13 +19735,18 @@ var init_quiet = __esm({
         this.#until.set(lane, now + BACKLOG_QUIET_MS);
         this.#told(now);
       }
-      /** A revision's re-key queued a test file of `lane` at `now`: each wait of the lane starts again. */
-      queued(lane, now) {
+      /**
+       * A revision's re-key queued a test file of `lane` at `now`: the wait after
+       * a cancel starts again; catch-up's only when `catchUp`, a file of the lane
+       * queued as catch-up or one that was before the re-key (row 011-495): a
+       * pure leaf edit leaves the lane's catch-up its 120 s.
+       */
+      queued(lane, now, catchUp = false) {
         const backlog = this.waits(lane, now);
-        const catchUp = this.catchUpWaits(lane, now);
+        const caught = catchUp && this.catchUpWaits(lane, now);
         if (backlog) this.#until.set(lane, now + BACKLOG_QUIET_MS);
-        if (catchUp) this.#catchUp.set(lane, now + CATCHUP_QUIET_MS);
-        if (backlog || catchUp) this.#told(now);
+        if (caught) this.#catchUp.set(lane, now + CATCHUP_QUIET_MS);
+        if (backlog || caught) this.#told(now);
       }
       /** An edit's revision made catch-up in `lane` at `now`: the lane's wait for it starts. */
       caughtUp(lane, now) {
@@ -19746,8 +19762,10 @@ var init_quiet = __esm({
       }
       /**
        * Row 024-01 (spec 024 D1): a named wait on a source path selected more
-       * files than it promotes: every lane's catch-up starts now. The waits after
-       * a cancel (`#until`) stay; an edit's revision starts catch-up's wait again.
+       * files than it promotes: every lane's catch-up starts now. Row 011-495:
+       * so does a move of `HEAD` to a commit with no report (`reportHeadMove`).
+       * The waits after a cancel (`#until`) stay; an edit's revision starts
+       * catch-up's wait again.
        */
       endCatchUp(now) {
         if (this.#catchUp.size === 0) return;
@@ -19785,6 +19803,7 @@ var init_quiet = __esm({
         this.publish(this.ends(now), now, this.catchUpEnds(now));
       }
     };
+    NO_IDS = /* @__PURE__ */ new Set();
     QUIET_DEMAND_LEAD_MS = 3e4;
     QUIET_DEMAND_FILES = 64;
     NO_ENDS = /* @__PURE__ */ new Map();
@@ -19915,8 +19934,9 @@ function rekeyContent(context2, ledger, revision) {
   if (declared !== null) touched2.push(...declared.map((c) => c.testFile));
   const inputs2 = changes.some((c) => keys.isEnvironmentInput(c.path));
   if (inputs2) touched2.push(...keys.provisionalEnvironments(changes).map((c) => c.testFile));
+  const wasCatchUp = catchUpIds(ledger, touched2);
   const misses = ledger.settle(touched2, paths, { keyedAt: revision.number, catchUp });
-  quietQueued(context2, ledger, misses, changes);
+  quietQueued(context2, ledger, misses, changes, wasCatchUp);
   const recent = touched2.filter((ref3) => ledger.queue.isRecent(ref3));
   return {
     rekeyed,
@@ -75750,6 +75770,7 @@ async function reportHeadMove(context2, ledger) {
   const reported = readCommitReports(store.meta, worktreeId)?.reports.find(
     (r) => r.commit === head2
   );
+  if (reported === void 0) context2.quiet?.endCatchUp(context2.now());
   const report4 = reported ?? await commitReport(context2, ledger, head2, before5);
   writeCommitReports(store.meta, worktreeId, head2, report4);
 }
@@ -76387,8 +76408,9 @@ async function applyRunnerPart(context2, ledger, part2, changedMeanwhile, keyedA
     ...keyedAt === void 0 ? {} : { keyedAt },
     ...catchUp ? { catchUp: true } : {}
   };
+  const wasCatchUp = catchUpIds(ledger, touched2.values());
   const misses = ledger.settle(touched2.values(), changed2, options);
-  quietQueued(context2, ledger, misses, part2.revision.changes);
+  quietQueued(context2, ledger, misses, part2.revision.changes, wasCatchUp);
   settleFailures(ledger, part2.failures, part2.retrying, changed2, options);
   if (!catchUp && keyedAt !== void 0 && part2.cut !== void 0) {
     const { direct: direct2 } = part2;
@@ -107944,7 +107966,7 @@ function queuedStep(s, context2) {
   if (s.behind === null) {
     if (promoted) return same2(`queued, promoted${batch}`, { kind: "none", text: "" });
     if (s.quietUntil !== void 0) {
-      const why2 = s.quietCatchUp === true ? "120 s after the last edit that queued a file of it, before it runs catch-up" : "20 s after the last edit that queued a file of it, since an edit cancelled its backlog tier";
+      const why2 = s.quietCatchUp === true ? "120 s after the last edit that queued catch-up of it" : "20 s after the last edit that queued a file of it, since an edit cancelled its backlog tier";
       return same2(
         `queued: the ${laneText(s.lane)} lane waits for quiet until ${timeText(s.quietUntil)}, ${why2}`,
         { kind: "command", args: "run --all", text: "{command} ends the wait" }
