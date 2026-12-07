@@ -14,7 +14,7 @@ import { runMissingConfig } from "../../helpers/baseline.js";
  * itself and `squeal reach` (now `squeal impact`) found no test file for the
  * script; now the child's load is in the file's `observedDirect.` set, the
  * only one `squeal impact` reads as a child process (row 015-128), and
- * impact names the route.
+ * impact names the route (`v: 3`, row 015-135: the pair's mechanism).
  */
 
 const lines = (...text: string[]) => `${text.join("\n")}\n`;
@@ -94,8 +94,9 @@ describe("a node:test child's load under a real daemon (row 020-36, G6)", SLOW, 
     expect(readNotes(repo).filter((text) => text.includes("loaded nothing beyond"))).toEqual([]);
     const named = (await reach(repo.root, repo.env, SCRIPT)).named?.[0];
     expect(named).toMatchObject({ path: SCRIPT, testFiles: 1 });
-    expect(named?.routes.map((r) => [r.kind, r.tests.map((t) => t.path)])).toEqual([
-      ["child process", [TEST]],
+    // Every route is kept: the child's load, and the run's read of the script, which `observed.` holds too.
+    expect(named?.tests.map((t) => [t.path, t.mechanisms])).toEqual([
+      [TEST, ["childProcess", "runtimeRead"]],
     ]);
   });
 });

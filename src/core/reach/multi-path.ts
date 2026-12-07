@@ -228,8 +228,8 @@ function routeBits(
   if (of.declared.patternsFor(of.index, path).length > 0) bits |= ROUTE.declared;
   if (of.file.runtimeRead.has(path)) bits |= ROUTE.runtimeRead;
   if (of.file.childProcess.has(path)) bits |= ROUTE.childProcess;
-  // Row 015-135: with no walk, nothing shows a closure module is not imported, so no cut removes it.
-  if (!of.walked && isModulePath(path) && !of.envFiles.has(path)) bits |= ROUTE.unwalked;
+  // Row 015-135: with no walk, nothing shows a declared module is not imported too, so no cut drops it.
+  if (!of.walked && (bits & ROUTE.declared) !== 0 && isModulePath(path)) bits |= ROUTE.unwalked;
   if (bits === 0) bits = isModulePath(path) ? ROUTE.unwalked : ROUTE.runtimeRead;
   return bits;
 }

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { IMPACT_USAGE } from "../../src/cli/reach.js";
 import { ANTIGRAVITY_PLUGIN_DIR } from "../../src/harness/antigravity/build.js";
 import { PLUGIN_DIR } from "../../src/harness/claude-code/build.js";
 import { CODEX_RUNTIME_DIR } from "../../src/harness/codex/build.js";
@@ -20,6 +21,12 @@ const COPIES = {
   antigravity: join(ANTIGRAVITY_PLUGIN_DIR, "skills/impact"),
 };
 const body = readFileSync(join(SKILL, "SKILL.md"), "utf8");
+
+/** Every `--flag` the skill passes to `squeal impact` in a code span. */
+function impactFlags(text: string): string[] {
+  const runs = text.match(/`squeal impact[^`]*`/g) ?? [];
+  return [...new Set(runs.flatMap((run) => run.match(/--[a-z][a-z-]*/g) ?? []))].sort();
+}
 
 const files = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
 
@@ -51,6 +58,15 @@ describe("the impact skill", () => {
       '`node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`, the plugin root being the directory that holds `skills/impact/`',
     );
     expect(body).toContain("Antigravity: the command the SQUEAL messages name");
+  });
+
+  it("names only flags `squeal impact` takes (row 015-135)", () => {
+    const usage = new Set(IMPACT_USAGE.match(/--[a-z][a-z-]*/g));
+    const named = impactFlags(body);
+    expect(named.filter((f) => !usage.has(f))).toEqual([]);
+    for (const flag of ["--json", "--cut", "--without-input", "--group"]) {
+      expect(named).toContain(flag);
+    }
   });
 
   it("takes its facts from the CLI, never from ad-hoc parsing or SQLite", () => {
