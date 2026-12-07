@@ -355,6 +355,13 @@ export type StatusHold =
       readonly until: EpochMs;
       readonly gone?: true;
       readonly expired?: true;
+      /**
+       * Spec 030 D6.2: where the command runs, as its start recorded it
+       * (`CommandHoldEntry.placement`); absent when not recorded.
+       */
+      readonly placement?: "local" | "remote";
+      /** Spec 030 D6.2: the remote machine's id, with `placement: "remote"`. */
+      readonly remoteMachineId?: string;
     };
 
 /**
