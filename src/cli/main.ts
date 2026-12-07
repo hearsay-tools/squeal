@@ -211,7 +211,7 @@ Usage:
                                 a test file with no closure, walk or coverage record
                                 at its current inputs reads its newest stored one,
                                 named as stale; without history it proposes squeal
-                                warmup; /squeal:impact audits the code behind it
+                                warmup; /squeal:optimize audits the code behind it
   squeal lint [<path>...] [--changed] [--json]
                                 With lint.enabled: every file with ESLint findings,
                                 newest first, each finding with its line, severity,

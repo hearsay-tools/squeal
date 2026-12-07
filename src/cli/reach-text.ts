@@ -15,7 +15,7 @@ import type { EpochMs } from "../core/types/common.js";
 /*
  * Spec 015 D11 as amended 2026-12-07 (row 015-135): how `squeal impact`
  * writes shares, seconds, the stale line, the groups, the routes' buckets,
- * the cuts and a simulation. Facts only; `/squeal:impact` judges them.
+ * the cuts and a simulation. Facts only; `/squeal:optimize` judges them.
  */
 
 export const pct = (share: number) =>

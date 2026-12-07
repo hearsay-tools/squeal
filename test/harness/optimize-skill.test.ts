@@ -7,18 +7,18 @@ import { PLUGIN_DIR } from "../../src/harness/claude-code/build.js";
 import { CODEX_RUNTIME_DIR } from "../../src/harness/codex/build.js";
 
 /*
- * Spec 015 D11 as amended 2026-12-07 (row 015-137): `/squeal:impact` and
- * `$squeal:impact` are the agent half of edit reach. `squeal impact` gives
+ * Spec 015 D11 as amended 2026-12-07 (rows 015-137, 015-139): `/squeal:optimize`
+ * and `$squeal:optimize` are the agent half of edit reach. `squeal impact` gives
  * store facts and exact counterfactual cuts; the skill checks their quality,
  * reads the code around the top candidates, verifies combined cuts through the
  * CLI, asks before any edit and never commits. One text serves every harness:
  * the Codex runtime's and the Antigravity plugin's builds copy it unchanged.
  */
 
-const SKILL = join(PLUGIN_DIR, "skills/impact");
+const SKILL = join(PLUGIN_DIR, "skills/optimize");
 const COPIES = {
-  codex: join(CODEX_RUNTIME_DIR, "skills/impact"),
-  antigravity: join(ANTIGRAVITY_PLUGIN_DIR, "skills/impact"),
+  codex: join(CODEX_RUNTIME_DIR, "skills/optimize"),
+  antigravity: join(ANTIGRAVITY_PLUGIN_DIR, "skills/optimize"),
 };
 const body = readFileSync(join(SKILL, "SKILL.md"), "utf8");
 
@@ -38,7 +38,7 @@ function step(n: number): string {
   return body.slice(start, end < 0 ? undefined : end);
 }
 
-describe("the impact skill", () => {
+describe("the optimize skill", () => {
   it.each(Object.entries(COPIES))("is the same files in the %s plugin", (_, dir) => {
     expect(files(dir)).toEqual(files(SKILL));
     for (const f of files(SKILL)) {
@@ -46,16 +46,16 @@ describe("the impact skill", () => {
     }
   });
 
-  it("is named impact, so the harnesses list it as squeal:impact", () => {
-    expect(body).toMatch(/^---\nname: impact\ndescription: Use when [^\n]+\n---\n/);
-    expect(body).toContain("/squeal:impact");
-    expect(body).toContain("$squeal:impact");
+  it("is named optimize, so the harnesses list it as squeal:optimize", () => {
+    expect(body).toMatch(/^---\nname: optimize\ndescription: Use when [^\n]+\n---\n/);
+    expect(body).toContain("/squeal:optimize");
+    expect(body).toContain("$squeal:optimize");
   });
 
   it("finds the CLI in each harness", () => {
     expect(body).toContain(`\`"\${CLAUDE_PLUGIN_ROOT}/bin/squeal"\``);
     expect(body).toContain(
-      '`node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`, the plugin root being the directory that holds `skills/impact/`',
+      '`node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`, the plugin root being the directory that holds `skills/optimize/`',
     );
     expect(body).toContain("Antigravity: the command the SQUEAL messages name");
   });

@@ -202,7 +202,7 @@ describe("squeal impact", () => {
         "    test/a.test.ts  1 s  import  called\n",
     );
     expect(
-      named.stdout.endsWith("For a code-aware audit and refactoring plan, run /squeal:impact.\n"),
+      named.stdout.endsWith("For a code-aware audit and refactoring plan, run /squeal:optimize.\n"),
     ).toBe(true);
   });
 

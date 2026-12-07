@@ -4,15 +4,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { antigravityCli } from "../../../src/cli/antigravity/install.js";
 import {
-  ANTIGRAVITY_IMPACT_SKILL,
+  ANTIGRAVITY_OPTIMIZE_SKILL,
   ANTIGRAVITY_PLUGIN,
   ANTIGRAVITY_PLUGIN_DIR,
   ANTIGRAVITY_PLUGIN_DIST,
   ANTIGRAVITY_SETUP_SKILL,
   ANTIGRAVITY_SKILL,
   ANTIGRAVITY_SKILL_NOTE,
-  IMPACT_SKILL_SOURCE,
   noteAntigravityCommand,
+  OPTIMIZE_SKILL_SOURCE,
   SETUP_SKILL_SOURCE,
   SKILL_SOURCE,
 } from "../../../src/harness/antigravity/build.js";
@@ -74,7 +74,7 @@ describe("the Antigravity plugin manifest (spec 024 D1)", () => {
     expect(ANTIGRAVITY_PLUGIN.copies).toEqual([
       { from: SKILL_SOURCE, to: ANTIGRAVITY_SKILL },
       { from: SETUP_SKILL_SOURCE, to: ANTIGRAVITY_SETUP_SKILL },
-      { from: IMPACT_SKILL_SOURCE, to: ANTIGRAVITY_IMPACT_SKILL },
+      { from: OPTIMIZE_SKILL_SOURCE, to: ANTIGRAVITY_OPTIMIZE_SKILL },
       LAUNCHER_COPY,
       ...LICENSE_COPIES,
     ]);

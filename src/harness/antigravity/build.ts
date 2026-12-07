@@ -29,9 +29,9 @@ export const ANTIGRAVITY_SKILL = "skills/squeal";
 /** Row 005-148: the setup skill's source, copied unchanged as the Codex runtime copies it. */
 export const SETUP_SKILL_SOURCE = "plugins/claude-code/skills/setup";
 export const ANTIGRAVITY_SETUP_SKILL = "skills/setup";
-/** Spec 015 D11 (2026-12-07, row 015-137): the impact skill, copied unchanged as setup is. */
-export const IMPACT_SKILL_SOURCE = "plugins/claude-code/skills/impact";
-export const ANTIGRAVITY_IMPACT_SKILL = "skills/impact";
+/** Spec 015 D11 (2026-12-07, rows 015-137, 015-139): the optimize skill, copied unchanged as setup is. */
+export const OPTIMIZE_SKILL_SOURCE = "plugins/claude-code/skills/optimize";
+export const ANTIGRAVITY_OPTIMIZE_SKILL = "skills/optimize";
 
 export const ANTIGRAVITY_PLUGIN: PluginBuild = {
   pluginDir: ANTIGRAVITY_PLUGIN_DIR,
@@ -40,7 +40,7 @@ export const ANTIGRAVITY_PLUGIN: PluginBuild = {
   copies: [
     { from: SKILL_SOURCE, to: ANTIGRAVITY_SKILL },
     { from: SETUP_SKILL_SOURCE, to: ANTIGRAVITY_SETUP_SKILL },
-    { from: IMPACT_SKILL_SOURCE, to: ANTIGRAVITY_IMPACT_SKILL },
+    { from: OPTIMIZE_SKILL_SOURCE, to: ANTIGRAVITY_OPTIMIZE_SKILL },
     LAUNCHER_COPY,
     ...LICENSE_COPIES,
   ],

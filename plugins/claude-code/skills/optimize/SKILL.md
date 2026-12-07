@@ -1,11 +1,11 @@
 ---
-name: impact
-description: Use when the user asks why edits re-run so much of the suite, which files or imports to cut, or how to make Squeal's feedback faster in this repository (/squeal:impact in Claude Code, $squeal:impact in Codex). Reads squeal impact's facts, reads the code around them, verifies cuts and asks before changing anything.
+name: optimize
+description: Use when the user asks to optimize Squeal or test feedback speed, why edits re-run so much of the suite, or which files, imports or config levers to change (/squeal:optimize in Claude Code, $squeal:optimize in Codex). Reads squeal impact's facts, reads the code around them, verifies cuts and asks before changing anything.
 ---
 
-# Squeal impact
+# Squeal optimize
 
-Find the CLI. Claude Code: `squeal` on the Bash tool's PATH, else `"${CLAUDE_PLUGIN_ROOT}/bin/squeal"`. Codex: `node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`, the plugin root being the directory that holds `skills/impact/`. Antigravity: the command the SQUEAL messages name, else its plugin root's bundle. Below, `squeal` means that command.
+Find the CLI. Claude Code: `squeal` on the Bash tool's PATH, else `"${CLAUDE_PLUGIN_ROOT}/bin/squeal"`. Codex: `node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`, the plugin root being the directory that holds `skills/optimize/`. Antigravity: the command the SQUEAL messages name, else its plugin root's bundle. Below, `squeal` means that command.
 
 `squeal impact` reads the stores only and runs nothing. Take every number from its JSON. Never parse TypeScript or JavaScript with ad-hoc scripts and never open SQLite directly.
 

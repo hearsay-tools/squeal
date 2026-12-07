@@ -7,7 +7,7 @@ import { fakeGraph, MANUAL, NONE, record, SLOW, snapshot, testFile } from "./fix
 /*
  * Spec 015 D11 as amended 2026-12-07 (row 015-135): the `v: 3` report.
  * Facts and exact cuts, never one gateway per pair or a suggestion; the
- * text ends with the `/squeal:impact` pointer. Rows 015-109 and 015-116's
+ * text ends with the `/squeal:optimize` pointer. Rows 015-109 and 015-116's
  * invariants stay: manual groups and files without seconds are left out
  * of every share, absent paths are counted, and the proposals.
  */
@@ -123,7 +123,7 @@ describe("multi-path facts, no advice", () => {
     );
   });
 
-  it("writes facts only and ends with the /squeal:impact pointer", () => {
+  it("writes facts only and ends with the /squeal:optimize pointer", () => {
     const text = formatImpact(r);
     expect(text).not.toMatch(/suggestion:|second gateway:|gateway:/);
     expect(text.endsWith(`\n${SKILL_LINE}\n`)).toBe(true);

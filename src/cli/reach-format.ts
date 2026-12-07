@@ -25,11 +25,11 @@ import {
  * text of `squeal impact`. The header (suite, window, staleness, coverage
  * source), the groups and route buckets, a simulation with cut flags or
  * else the ranked cuts, the top files, the named files, the proposals, and
- * a pointer to `/squeal:impact`. No advice. Every number is relative to
+ * a pointer to `/squeal:optimize`. No advice. Every number is relative to
  * this repository's own suite, seconds and edits.
  */
 
-export const SKILL_LINE = "For a code-aware audit and refactoring plan, run /squeal:impact.";
+export const SKILL_LINE = "For a code-aware audit and refactoring plan, run /squeal:optimize.";
 
 const COVERAGE_OFF =
   "Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the route mechanisms are a proxy.";

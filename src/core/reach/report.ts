@@ -22,7 +22,7 @@ import {
  * Facts first: the groups, the mechanisms' buckets, the exact candidate
  * cuts (or, with cut flags, one combined simulation), the files by the
  * window's edits and by one edit, and the test files. No advice: the
- * `/squeal:impact` skill reads the code and judges the cuts.
+ * `/squeal:optimize` skill reads the code and judges the cuts.
  */
 
 export interface ReportOptions {
