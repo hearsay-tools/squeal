@@ -24,6 +24,7 @@ Started: 2026-12-07
   - Confirmed `squeal start` preserves a live remote `exec` hold until `exec-end` or `holderGone`.
 - 2026-12-07, the human (task `282d7e4d`): invoked `/coordinator Spec 030` after `d3f0cb7a` Wave B (`0.1.774`) landed on `main`. Stage moved to `approved`, board created (`docs/board/active/030-manual-exec.md`), and Wave 1 (`030-01`, `030-02`) briefed.
 - 2026-12-07, coordinator `282d7e4d`: Wave 1 (`030-01`, `030-02`) landed on `main` in `0.1.775` after repair of review `0.1.775` B1/B2 (`9111b25594`), `reviews/0.1.775-r2.md` PASS, and green candidate CI `47834821047`.
+- 2026-12-07, coordinator `d3f0cb7a`: Wave 1 (`030-01`, `030-02`) released in `0.1.776` (`squeal--v0.1.776` and `v0.1.776` at `e38fe4d85c`, `v0` moved, hub `bea6fa6`, GitHub latest with `install.sh` and both Codex runtime assets sha256 `ffb0b44c…`; exact-commit full-suite CI `47846564307` and Private material `47846564385` green).
 
 ## Open questions
 
