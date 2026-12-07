@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.781";
+  if (true) return "0.1.782";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -6875,9 +6875,11 @@ var init_runtime_files = __esm({
        * row 026-111): its runtime identity while no `createdByRun` path is
        * selected; else one naming the applied `createdByRun` paths, so a flip
        * of the flag moves it, and those `unmade` now (`unmadeRuntimePaths`).
+       * Row 026-113: `unmadeOverride`, those unmade on the remote tree a run of
+       * `ref` ran on, stands for this disk's check. Absent: this disk's.
        */
-      runPolicy(ref3, application) {
-        const unmade = this.unmade(ref3);
+      runPolicy(ref3, application, unmadeOverride) {
+        const unmade = unmadeOverride ?? this.unmade(ref3);
         const created = application.createdByRun ?? [];
         if (created.length === 0 && unmade.length === 0)
           return runtimeIdentity(application.paths, application.missing);
@@ -21055,13 +21057,16 @@ function endTier(context2, ledger, tier) {
 function recordTier(context2, ledger, tier, report4, changedOnDisk2, requeue = false, observed3 = NOTHING_OBSERVED, commit = true, setups = true, storedKeys = /* @__PURE__ */ new Map()) {
   const { store } = context2;
   endTier(context2, ledger, tier);
+  const remoteUnmade2 = new Map(
+    (report4.remoteRuntimeUnmade ?? []).map((entry4) => [testFileId(entry4.testFile), entry4.paths])
+  );
   const end2 = runEnd(
     tier,
     report4,
     changedOnDisk2,
     requeue,
     observed3,
-    (ref3) => context2.keys.runtimePolicy(ref3)
+    (ref3) => context2.keys.runtimePolicy(ref3, remoteUnmade2.get(testFileId(ref3)))
   );
   const record2 = tierRecord(context2, ledger, tier, report4, end2, setups, storedKeys);
   ledger.queue.settlingOnce(
@@ -46175,9 +46180,18 @@ var init_keying = __esm({
        * What a run of `ref` compares at its end (`TierFile.runtimePolicy`):
        * its runtime identity, and its `createdByRun` runtime files with those
        * not made yet (row 026-111, `RuntimeFiles.runPolicy`). No key reads it.
+       * Row 026-113: `unmadeOverride`, the remote tree's check of a file that
+       * ran there, stands for this disk's. Absent: this disk's.
        */
-      runtimePolicy(ref3) {
-        return this.#runtime.runPolicy(ref3, this.runtimeApplication(ref3));
+      runtimePolicy(ref3, unmadeOverride) {
+        return this.#runtime.runPolicy(ref3, this.runtimeApplication(ref3), unmadeOverride);
+      }
+      /**
+       * Row 026-113 (spec 026 D28.3): `ref`'s selected `createdByRun` runtime
+       * files, which a remote run checks on the remote tree at its end.
+       */
+      createdByRun(ref3) {
+        return this.#runtime.createdByRun(ref3);
       }
       /** Called in the ledger transaction that publishes the matching worktree keys. */
       writeRuntimeApplications(refs2) {
@@ -84977,6 +84991,14 @@ var init_scheduler2 = __esm({
         return provenObserved(context2.keys, context2.root, observed3);
       }
       /**
+       * Row 026-113 (spec 026 D28.3): `ref`'s `createdByRun` runtime files, which
+       * a remote run checks on the remote tree at its end; none before the
+       * scheduler starts.
+       */
+      createdByRun(ref3) {
+        return this.#context?.keys.createdByRun(ref3) ?? [];
+      }
+      /**
        * Spec 015 D9 (review 0.1.297 B3): this worktree's own closures and keys;
        * `null` before it starts. Row 015-75: with each project's runner and
        * environment files.
@@ -89639,6 +89661,8 @@ var init_report_merge = __esm({
       withheld: listedWhenFound((report4) => report4.withheld),
       // Row 011-145: each part's focused counts, in the parts' order as `completedFiles`.
       focused: listedWhenFound((report4) => report4.focused),
+      // Row 026-113: each remote part's per-file check; a part run here has none.
+      remoteRuntimeUnmade: listedWhenFound((report4) => report4.remoteRuntimeUnmade),
       // Task 001-382: the first part's. One adapter runs Vitest, so at most one
       // composite part fails to start; the remote lane merges no part after a
       // setup failure (review 0.1.457 B3).
@@ -94849,6 +94873,8 @@ function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote, s
     },
     // Row 026-38 (#304; review 0.1.662 B1): a remote run's proof weighs what its keys keep.
     provenObserved: async (observed3) => await host.scheduler()?.provenObserved?.(observed3) ?? observed3.paths,
+    // Row 026-113: a remote run checks its files' createdByRun runtime files on the remote tree.
+    createdByRun: (testFile) => host.scheduler()?.createdByRun?.(testFile) ?? [],
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
     onRecovered: () => recover2(RECOVERY_TRIES),
@@ -96680,6 +96706,7 @@ function withoutFiles2(report4, files6) {
     reads: kept6(report4.reads),
     skippedFiles: kept6(report4.skippedFiles),
     focused: kept6(report4.focused),
+    remoteRuntimeUnmade: kept6(report4.remoteRuntimeUnmade),
     withheld: keptRefs(report4.withheld)
   };
   return {
@@ -97284,12 +97311,18 @@ function withRemoteLane(options) {
       down(unequal.join("; "), true, host);
       return { refused: unequal.join("; ") };
     }
-    const reply = await admittedRun(host, files6, run9, inputsFor(inputs2, files6));
+    const need = new Map(files6.map((file) => [file, options.createdByRun?.(file) ?? []]));
+    const asked = [...new Set([...need.values()].flat())].sort();
+    const reply = await admittedRun(host, files6, run9, inputsFor(inputs2, files6), asked);
     if ("lost" in reply || "cancelled" in reply) return reply;
     if (runnerHostGone(host.adapter)) return { lost: cutShort2(host, reply, files6) };
     const ran = reply.refused === void 0;
     const { differ, observed: observed3 } = ran ? await differing(reply, inputsFor(inputs2, files6), sentOf.get(reply) ?? {}) : { differ: reply.refused ?? [], observed: void 0 };
-    const raw = { ...stripped(reply), remote: options.remoteLabel?.() ?? target };
+    const raw = {
+      ...stripped(reply),
+      remote: options.remoteLabel?.() ?? target,
+      ...ran ? remoteUnmade(reply, need) : {}
+    };
     const report5 = remoteKey && runCore !== null ? tagReportCore(raw, runCore) : raw;
     if (ran && differ.length === 0) {
       const part3 = provenPart(report5, reply.coverage, []);
@@ -97342,7 +97375,7 @@ function withRemoteLane(options) {
       configs
     );
   };
-  const admittedRun = async (host, testFiles3, run9, inputs2) => {
+  const admittedRun = async (host, testFiles3, run9, inputs2, createdByRun) => {
     for (let late = 1; ; late++) {
       const token2 = `${run9.runId}:${++attempts}`;
       const grant = await admitRun((ask2) => host.admit(ask2), testFiles3, run9, {
@@ -97368,7 +97401,8 @@ function withRemoteLane(options) {
           workers: grant,
           expected,
           admitted: true,
-          admitToken: token2
+          admitToken: token2,
+          ...createdByRun.length === 0 ? {} : { createdByRun }
         });
       }).finally(end2);
       if (reply.unadmitted !== true) {
@@ -97688,12 +97722,23 @@ function withRemoteLane(options) {
     }
   };
 }
+function remoteUnmade(reply, need) {
+  const unmade = reply.unmadeRuntime === void 0 ? null : new Set(reply.unmadeRuntime);
+  const byId2 = new Map([...need].map(([file, paths]) => [testFileId(file), paths]));
+  const checks = reply.completedFiles.flatMap((testFile) => {
+    const paths = byId2.get(testFileId(testFile)) ?? [];
+    if (paths.length === 0) return [];
+    return [{ testFile, paths: unmade === null ? paths : paths.filter((p) => unmade.has(p)) }];
+  });
+  return checks.length === 0 ? {} : { remoteRuntimeUnmade: checks };
+}
 function stripped(report4) {
   const {
     refused: _refused,
     proof: _proof,
     unadmitted: _unadmitted,
     coverage: _coverage,
+    unmadeRuntime: _unmadeRuntime,
     ...rest2
   } = report4;
   return rest2;
@@ -99519,6 +99564,7 @@ function laneOver(share4, spec, tiers, context2) {
       onVerified: (machine) => options.onVerifiedMachine?.(verifiedPool(context2.key, context2.lane), machine)
     },
     ...options.provenObserved === void 0 ? {} : { provenObserved: options.provenObserved },
+    ...options.createdByRun === void 0 ? {} : { createdByRun: options.createdByRun },
     remoteCoverage: (runId, records) => {
       for (const remote of records) {
         const record2 = sharedOf2(remote);
@@ -157838,6 +157884,13 @@ function createTreeHost(root, output, env = process.env, tools2) {
       const saved = readJson6(recordPath) ?? {};
       return paths.filter((path) => files6[path] === void 0 && saved[path] === void 0);
     },
+    async unmade(paths) {
+      const unmade = [];
+      for (const path of paths) {
+        if (!insideRoot2(path) || !await regularFile(join253(root, path))) unmade.push(path);
+      }
+      return unmade;
+    },
     async differing(expected) {
       const differ = [];
       for (const [path, blob] of Object.entries(expected)) {
@@ -157906,6 +157959,13 @@ async function present3(at2) {
   try {
     await lstat15(at2);
     return true;
+  } catch {
+    return false;
+  }
+}
+async function regularFile(at2) {
+  try {
+    return (await lstat15(at2)).isFile();
   } catch {
     return false;
   }
@@ -158063,6 +158123,7 @@ async function serveRunnerHost(options) {
       expected,
       alive: alive4,
       coverageFormat,
+      createdByRun,
       admitted: _admitted,
       admitToken: _admitToken,
       permits: _permits,
@@ -158104,12 +158165,14 @@ async function serveRunnerHost(options) {
       const coverage = kept6 === null || coverageFormat === void 0 ? [] : kept6.take(data2.runId, coverageFormat);
       const logs = await options.tree.logs(logDir);
       const proof2 = expected === void 0 ? void 0 : await options.tree.blobs(proven2);
+      const unmade = await unmadeOf(createdByRun);
       checkTreeHeld();
       const present4 = Object.keys(proof2 ?? {}).filter((path) => proof2?.[path] !== null);
       const reply = {
         logs,
         ...proof2 === void 0 ? {} : { proof: proof2, ...unsyncedOf(present4) },
-        ...coverage.length === 0 ? {} : { coverage }
+        ...coverage.length === 0 ? {} : { coverage },
+        ...unmade
       };
       return { ...report4, ...reply };
     } finally {
@@ -158176,6 +158239,7 @@ async function serveRunnerHost(options) {
   const checkTreeHeld = () => {
     if (options.tree !== void 0 && !options.tree.held()) throw treeTakenError(options.tree.root);
   };
+  const unmadeOf = async (paths) => paths === void 0 || paths.length === 0 ? {} : { unmadeRuntime: await treeOf().unmade(paths) };
   const unsyncedOf = (paths) => {
     const unsynced2 = treeOf().unsynced(paths);
     return unsynced2.length === 0 ? {} : { unsynced: unsynced2 };
