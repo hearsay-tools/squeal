@@ -18,8 +18,9 @@ import { storePathsOf } from "./store.js";
  * came from is kept beside the store, `exports/<sha-256 of the file>`, so a
  * worktree re-keys it for itself later (another worktree imported it
  * first, or one of its lists changed) without fetching it again. The
- * store holds no import's end of life, so the newest `KEPT_EXPORTS` files
- * stay and older ones go when a newer one is kept; a worktree whose
+ * files have their own end of life, apart from the store's prune of its
+ * import rows (row 018-85, `prune-imports.ts`): the newest `KEPT_EXPORTS`
+ * files stay and older ones go when a newer one is kept; a worktree whose
  * export went fetches it again (`rekey-here.ts`, review 0.1.754 B2).
  * Review 0.1.754 S1 and S2: a keep that fails or is cut off leaves its
  * partial file for at most `PARTIAL_AGE_MS`, and an `exports` that is a

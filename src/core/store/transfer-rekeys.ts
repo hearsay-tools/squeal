@@ -101,9 +101,11 @@ function readable(store: Store): Connection | null {
 
 /**
  * How many imports a worktree keeps its re-keys of: the one it records and
- * the newest others. The store prunes no import, and each worktree's rows
- * repeat an import's files; an older import's file reads as the export
- * holds it (D5).
+ * the newest others, since each worktree's rows repeat an import's files;
+ * an older import's file reads as the export holds it (D5). The store's
+ * prune drops an expired import nothing uses with its rows here, and a
+ * worktree's rows once it is no longer registered and their import is
+ * gone or expired (row 018-85, `prune-imports.ts`).
  */
 export const REKEYED_IMPORTS = 4;
 

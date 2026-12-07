@@ -5,6 +5,7 @@ import { num, str } from "./codec.js";
 import type { Connection } from "./connection.js";
 import { emptyLoadedModules } from "./loaded-modules.js";
 import type { StorePaths } from "./paths.js";
+import { dropImports } from "./prune-imports.js";
 import {
   DAY_MS,
   DELETE_BATCH,
@@ -131,6 +132,8 @@ export function* pruneSlices(
   // Same rule as runs, plus: a checkpoint stays while a kept run is one of its tiers.
   yield* dropEndedCheckpoints(conn, cutoff, counts);
   yield* dropUnusedChecks(conn, counts);
+  // Row 018-85: expired imports nothing uses, and gone worktrees' re-keys.
+  yield* dropImports(conn, cutoff);
 
   yield* vacuum(conn);
 }
