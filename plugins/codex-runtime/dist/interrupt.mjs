@@ -4801,7 +4801,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.774";
+  if (true) return "0.1.775";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -6758,6 +6758,10 @@ var CHILD_VARIABLE = "SQUEAL_DAEMON_CHILD";
 
 // src/core/ps/proc.ts
 var MARK = Buffer.from(`${CHILD_VARIABLE}=`);
+
+// src/core/capacity/marks.ts
+var MARK_PREFIX = "pool.mark.";
+var EXEC_MARK_PREFIX = `${MARK_PREFIX}exec.`;
 
 // src/core/capacity/pool.ts
 var MARK_REFRESH_MS = SLOT_WAITER_FRESH_MS / 3;

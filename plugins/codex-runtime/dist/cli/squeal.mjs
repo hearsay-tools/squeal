@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.774";
+  if (true) return "0.1.775";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -16386,12 +16386,16 @@ var init_cores = __esm({
 import { createHash as createHash9 } from "node:crypto";
 import { readdirSync as readdirSync10, readFileSync as readFileSync13, renameSync as renameSync2, rmSync as rmSync4, statSync as statSync7, writeFileSync as writeFileSync3 } from "node:fs";
 import { join as join21 } from "node:path";
-function markPath(dir2, worktreeId) {
-  const name3 = createHash9("sha256").update(worktreeId).digest("hex").slice(0, 16);
-  return join21(dir2, `${MARK_PREFIX}${name3}`);
+function hash16(text4) {
+  return createHash9("sha256").update(text4).digest("hex").slice(0, 16);
+}
+function markPath(dir2, id) {
+  return join21(dir2, `${MARK_PREFIX}${hash16(id)}`);
 }
 function writeMark2(dir2, mark) {
-  const path = markPath(dir2, mark.id);
+  writeMarkAt(markPath(dir2, mark.id), mark);
+}
+function writeMarkAt(path, mark) {
   const body2 = {
     v: 1,
     id: mark.id,
@@ -16402,7 +16406,8 @@ function writeMark2(dir2, mark) {
     ...mark.slow === true ? { slow: true } : {},
     ...mark.least !== void 0 && mark.least > 1 ? { least: mark.least } : {},
     ...mark.cores === void 0 ? {} : { cores: Math.round(mark.cores * 100) / 100 },
-    ...mark.background === void 0 ? {} : { background: mark.background }
+    ...mark.background === void 0 ? {} : { background: mark.background },
+    ...mark.exec === void 0 ? {} : { kind: "exec", ...mark.exec }
   };
   writeFileSync3(`${path}.tmp`, `${JSON.stringify(body2)}
 `, { mode: 384 });
@@ -16411,8 +16416,8 @@ function writeMark2(dir2, mark) {
 function clearMark(dir2, worktreeId) {
   rmSync4(markPath(dir2, worktreeId), { force: true });
 }
-function readMarks(dir2, worktreeId, now) {
-  const own2 = markPath(dir2, worktreeId);
+function readMarks(dir2, ownId2, now) {
+  const own2 = markPath(dir2, ownId2);
   let names9;
   try {
     names9 = readdirSync10(dir2);
@@ -16427,7 +16432,7 @@ function readMarks(dir2, worktreeId, now) {
       const stat11 = statSync7(path, { throwIfNoEntry: false });
       if (stat11 === void 0 || now - stat11.mtimeMs >= SLOT_WAITER_FRESH_MS) continue;
       const mark = parseMark(readFileSync13(path, "utf8"));
-      if (mark !== null && mark.id !== worktreeId) marks2.push(mark);
+      if (mark !== null && mark.id !== ownId2) marks2.push(mark);
     } catch {
     }
   }
@@ -16436,7 +16441,8 @@ function readMarks(dir2, worktreeId, now) {
 function parseMark(text4) {
   const raw = JSON.parse(text4);
   if (typeof raw !== "object" || raw === null) return null;
-  const { id, want, grant, since, project, slow, least, cores, background: background2 } = raw;
+  const record2 = raw;
+  const { id, want, grant, since, project, slow, least, cores, background: background2 } = record2;
   if (typeof id !== "string" || !isCount2(want) || !isCount2(grant)) return null;
   if (since !== null && typeof since !== "number") return null;
   const mark = {
@@ -16447,22 +16453,30 @@ function parseMark(text4) {
     ...slow === true ? { slow: true } : {},
     ...isCount2(least) && least > 1 ? { least } : {},
     ...typeof cores === "number" && Number.isFinite(cores) && cores >= 0 ? { cores } : {},
-    ...isCount2(background2) ? { background: background2 } : {}
+    ...isCount2(background2) ? { background: background2 } : {},
+    ...execInfoOf(record2)
   };
   if (project === null || project === void 0) return mark;
   const p = project;
   if (typeof p.id !== "string" || !isCount2(p.slots)) return mark;
   return { ...mark, project: { id: p.id, slots: p.slots } };
 }
+function execInfoOf(record2) {
+  const { kind, pid, permitIndex, worktreeId, command } = record2;
+  if (kind !== "exec" || !isCount2(pid) || typeof worktreeId !== "string") return {};
+  if (typeof command !== "string" || !(permitIndex === null || isCount2(permitIndex))) return {};
+  return { exec: { pid, permitIndex, worktreeId, command } };
+}
 function isCount2(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
-var MARK_PREFIX;
+var MARK_PREFIX, EXEC_MARK_PREFIX;
 var init_marks2 = __esm({
   "src/core/capacity/marks.ts"() {
     "use strict";
     init_slot_files();
     MARK_PREFIX = "pool.mark.";
+    EXEC_MARK_PREFIX = `${MARK_PREFIX}exec.`;
   }
 });
 
@@ -155784,24 +155798,39 @@ import { readFileSync as readFileSync108 } from "node:fs";
 import { mkdir as mkdir6, readdir as readdir13, rename as rename5, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
 import { basename as basename49, dirname as dirname95, join as join249 } from "node:path";
 var KEPT_TMP = /* @__PURE__ */ new Set(["coverage"]);
-async function handOver(root, owner2, given3, live) {
-  return locked3(join249(dirname95(root), "owner.lock"), () => handOverInTurn(root, owner2, given3, live));
+async function handOver(root, owner2, given3, live, settle4 = async () => {
+}) {
+  return locked3(
+    join249(dirname95(root), "owner.lock"),
+    () => handOverInTurn(root, owner2, given3, live, settle4)
+  );
 }
-async function handOverInTurn(root, owner2, given3, live) {
+async function handOverInTurn(root, owner2, given3, live, settle4) {
   const state = dirname95(root);
   const at2 = join249(state, "owner.json");
   const before5 = readRecord3(at2);
   if (before5 !== null && before5.worktreeId !== "" && before5.worktreeId === owner2.worktreeId) {
-    if (before5.mark !== null) {
+    if (before5.mark !== null && !before5.dirty) {
       return {
         switched: false,
+        cleaned: false,
         deleted: 0,
         hold: { worktreeId: owner2.worktreeId, mark: before5.mark }
       };
     }
-    const mark2 = randomBytes12(8).toString("hex");
+    const mark2 = before5.mark ?? randomBytes12(8).toString("hex");
+    let deleted2 = 0;
+    if (before5.dirty) {
+      deleted2 = await removeLeftovers(root, given3);
+      await settle4({ switched: false, cleaned: true, deleted: deleted2 });
+    }
     await writeRecord(at2, { worktreeId: owner2.worktreeId, mark: mark2 });
-    return { switched: false, deleted: 0, hold: { worktreeId: owner2.worktreeId, mark: mark2 } };
+    return {
+      switched: false,
+      cleaned: before5.dirty,
+      deleted: deleted2,
+      hold: { worktreeId: owner2.worktreeId, mark: mark2 }
+    };
   }
   const mark = randomBytes12(8).toString("hex");
   const switched = before5 !== null;
@@ -155811,16 +155840,40 @@ async function handOverInTurn(root, owner2, given3, live) {
   if (owner2.sole === true) await removeOtherTrees(state);
   let deleted = 0;
   if (switched) {
-    deleted = await sweep2(root, given3);
-    await empty2(
-      join249(state, "tmp"),
-      (name3) => KEPT_TMP.has(name3),
-      () => false
-    );
+    deleted = await removeLeftovers(root, given3);
     await empty2(join249(state, "runs"), () => false, live);
+    await settle4({ switched, cleaned: false, deleted });
   }
   await writeRecord(at2, { worktreeId: owner2.worktreeId, mark });
-  return { switched, deleted, hold: { worktreeId: owner2.worktreeId, mark } };
+  return { switched, cleaned: false, deleted, hold: { worktreeId: owner2.worktreeId, mark } };
+}
+async function markDirty(root, hold) {
+  const at2 = join249(dirname95(root), "owner.json");
+  return locked3(join249(dirname95(root), "owner.lock"), async () => {
+    if (!holds5(root, hold)) return false;
+    await writeRecord(at2, { worktreeId: hold.worktreeId, mark: hold.mark, dirty: true });
+    return true;
+  });
+}
+async function sweepDirty(root, hold, given3, settle4 = async () => {
+}) {
+  const at2 = join249(dirname95(root), "owner.json");
+  return locked3(join249(dirname95(root), "owner.lock"), async () => {
+    if (!holds5(root, hold)) return null;
+    const deleted = await removeLeftovers(root, given3);
+    await settle4();
+    await writeRecord(at2, { worktreeId: hold.worktreeId, mark: hold.mark });
+    return { deleted };
+  });
+}
+async function removeLeftovers(root, given3) {
+  const deleted = await sweep2(root, given3);
+  await empty2(
+    join249(dirname95(root), "tmp"),
+    (name3) => KEPT_TMP.has(name3),
+    () => false
+  );
+  return deleted;
 }
 function holds5(root, hold) {
   const record2 = readRecord3(join249(dirname95(root), "owner.json"));
@@ -155837,7 +155890,7 @@ function readRecord3(at2) {
       return null;
     }
     const mark = typeof value.mark === "string" && value.mark !== "" ? value.mark : null;
-    return { worktreeId: value.worktreeId, mark };
+    return { worktreeId: value.worktreeId, mark, dirty: value.dirty === true };
   } catch {
     return null;
   }
@@ -155921,6 +155974,12 @@ function createTreeHost(root, output, env = process.env, tools2) {
   const requireHeld = () => {
     if (!held4()) throw treeTakenError(root);
   };
+  const requireOwner = () => {
+    requireHeld();
+    if (hold === null)
+      throw new Error("runner host: a squeal exec needs a tree attached with its owner");
+    return hold;
+  };
   const running4 = /* @__PURE__ */ new Set();
   const mine = `${process.pid}-`;
   let parts3 = 0;
@@ -155941,6 +156000,11 @@ function createTreeHost(root, output, env = process.env, tools2) {
       throw new Error(`runner host: the path ${path} leads outside the root through a link`);
     }
     return at2;
+  };
+  const reconcile2 = async (given3) => {
+    for (const [path, held5] of Object.entries(files6)) {
+      if (!given3.has(path) || await blobOf3(join250(root, path)) !== held5.blob) delete files6[path];
+    }
   };
   const remove2 = async (path) => {
     if (files6[path] === void 0) return;
@@ -155967,16 +156031,12 @@ function createTreeHost(root, output, env = process.env, tools2) {
     async tree(entries3, owner2) {
       const given3 = new Set(entries3.map((entry4) => entry4.path));
       if (owner2 !== void 0) {
-        const handed = await handOver(root, owner2, given3, hostRuns);
-        hold = handed.hold;
-        if (handed.switched) {
-          for (const [path, held5] of Object.entries(files6)) {
-            if (!given3.has(path) || await blobOf3(join250(root, path)) !== held5.blob)
-              delete files6[path];
-          }
-          if (handed.deleted > 0) await rm8(installedPath, { force: true });
+        const handed = await handOver(root, owner2, given3, hostRuns, async (swept) => {
+          await reconcile2(given3);
+          if (swept.switched && swept.deleted > 0) await rm8(installedPath, { force: true });
           await save();
-        }
+        });
+        hold = handed.hold;
       }
       for (const path of Object.keys(files6)) if (!given3.has(path)) await remove2(path);
       const need = [];
@@ -156089,7 +156149,21 @@ function createTreeHost(root, output, env = process.env, tools2) {
       }
       return logs;
     },
-    held: held4
+    held: held4,
+    async markDirty() {
+      if (!await markDirty(root, requireOwner())) throw treeTakenError(root);
+    },
+    async sweepDirty() {
+      const owned = requireOwner();
+      const synced = /* @__PURE__ */ new Set([...Object.keys(files6), ...Object.keys(readJson6(recordPath) ?? {})]);
+      const swept = await sweepDirty(root, owned, synced, async () => {
+        await reconcile2(synced);
+        await save();
+      });
+      if (swept === null) throw treeTakenError(root);
+      return swept;
+    },
+    envPath: () => env.PATH ?? ""
   };
 }
 async function present3(at2) {
