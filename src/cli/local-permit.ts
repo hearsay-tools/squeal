@@ -39,7 +39,8 @@ export interface PermitDeps {
  * Takes the permit, then runs the session's command here and returns its
  * code; `onGranted` says the start line first. Releases the permit, then
  * removes the hold. A wait past its bound, or ended by a signal, removes the
- * hold and starts nothing: `HOLD_NOT_STARTED`, or `128 + n` for signal `n`.
+ * hold and starts nothing: `HOLD_NOT_STARTED`, or `128 + n` for signal `n`;
+ * so does a pool it cannot take a permit of at all.
  */
 export async function runHeldHere(
   session: Session,
@@ -51,12 +52,13 @@ export async function runHeldHere(
   const hostSlots = deps?.hostSlots ?? loadUserConfig({ env }).config.capacity.hostSlots;
   const prefix = `squeal ${session.name}`;
   const acquire = deps?.acquire ?? acquireExecPermit;
-  const { value: result, signal } = await untilSignal((abort) =>
+  const command = session.command.join(" ");
+  const taken = await untilSignal((abort) =>
     acquire({
       dir: deps?.dir ?? slowSlotDir(env),
       token: session.held?.token ?? `${process.pid}-${Date.now()}`,
       worktreeId: worktreeIdFor(session.root ?? (session.cwd as AbsolutePath)),
-      command: session.command.join(" "),
+      command,
       hostSlots,
       ...(deps?.cores === undefined ? {} : { cores: deps.cores }),
       signal: abort,
@@ -65,11 +67,20 @@ export async function runHeldHere(
       ...(deps?.waitMs === undefined ? {} : { waitMs: deps.waitMs }),
       ...(deps?.pollMs === undefined ? {} : { pollMs: deps.pollMs }),
       ...(deps?.statusEveryMs === undefined ? {} : { statusEveryMs: deps.statusEveryMs }),
-    }),
+    }).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error)))),
   );
+  const { value: result, signal } = taken;
+  // The pool's directory could not be prepared or read: loud, never a run past the pool.
+  if (result instanceof Error) {
+    await closeHold(session);
+    io.stderr(
+      `${prefix}: nothing is on hold and \`${command}\` did not start: ` +
+        `could not take a host permit: ${result.message}\n`,
+    );
+    return HOLD_NOT_STARTED;
+  }
   if (result.kind === "refused") {
     await closeHold(session);
-    const command = session.command.join(" ");
     if (result.reason === "aborted" || signal !== null) {
       io.stderr(
         `${prefix}: \`${command}\` did not start: stopped while it waited for a host permit\n`,
