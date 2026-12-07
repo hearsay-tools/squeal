@@ -154131,6 +154131,7 @@ function containerLister(options) {
 
 // src/cli/reach.ts
 init_policy2();
+init_git_layout();
 
 // src/core/reach/modules.ts
 init_lexer();
@@ -155089,17 +155090,12 @@ function observerFacts(o, window2, limit) {
 function fileFacts2(model) {
   const window2 = windowSeconds(model);
   const suite = model.tests.reduce((s, t) => s + (automatic(t.file.group.at) ? t.seconds : 0), 0);
-  const perEdit = model.kept.map(() => 0);
-  for (const [i3, test] of model.tests.entries()) {
-    if (!automatic(test.file.group.at)) continue;
-    for (const e of model.testEdits[i3] ?? []) perEdit[e] = (perEdit[e] ?? 0) + test.seconds;
-  }
   const facts = [];
   for (const [path, indexes] of model.byPath) {
     const fact = fileFact(model, path, indexes);
     if (fact.testFiles === 0) continue;
     const edits = model.editsOf.get(path) ?? [];
-    const editSeconds = edits.reduce((s, e) => s + (perEdit[e] ?? 0), 0);
+    const editSeconds = fact.seconds * edits.length;
     facts.push({
       path,
       ...fact,
@@ -155410,13 +155406,13 @@ var REACH_REPORT_VERSION = IMPACT_REPORT_VERSION;
 function buildReport2(snapshot3, options) {
   const model = buildReachModel(snapshot3);
   const suite = suiteOf(snapshot3);
-  const history2 = suite.testFiles > 0 && suite.withoutSeconds < suite.testFiles;
+  const spec = options.spec ?? null;
+  const history2 = hasHistory(snapshot3, suite, spec);
   const totals = simulateCuts(model, NO_CUT, 0).before;
   const times = model.kept.map((e) => e.at);
   const coverageSource = sourceOf3(snapshot3);
   const limit = options.limit ?? Number.POSITIVE_INFINITY;
   const offset2 = options.offset ?? 0;
-  const spec = options.spec ?? null;
   const facts = history2 ? fileFacts2(model) : [];
   const present4 = facts.filter((f) => snapshot3.modules.hasBytes(f.path));
   const byEdits = present4.filter((f) => f.editSeconds > 0).sort(
@@ -155470,6 +155466,13 @@ function buildReport2(snapshot3, options) {
     ...spec === null || !history2 ? {} : { simulation: simulateCuts(model, spec) },
     proposals: proposals(snapshot3, head2, options)
   };
+}
+function hasHistory(snapshot3, suite, spec) {
+  if (suite.testFiles > 0 && suite.withoutSeconds < suite.testFiles) return true;
+  if (suite.testFiles === 0 && snapshot3.testFiles.some((t) => t.seconds !== null)) return true;
+  if (spec === null) return false;
+  const promoted = new Set(spec.groups.filter((g2) => automatic(g2.at)).map((g2) => g2.name));
+  return promoted.size > 0 && snapshot3.testFiles.some((t) => promoted.has(t.group.name) && t.seconds !== null);
 }
 function suiteOf(snapshot3) {
   const suite = snapshot3.testFiles.filter((t) => automatic(t.group.at));
@@ -155565,6 +155568,13 @@ function parseImpactArgs(args2) {
         if (value === void 0 || value.trim() === "") {
           return { error: `${listed16} takes a value, not "${value ?? ""}"` };
         }
+        if (listed16 === "--cut") {
+          const check3 = parseCutSyntax(value);
+          if ("error" in check3) return check3;
+        } else if (listed16 === "--group") {
+          const check3 = parseGroupSyntax(value);
+          if ("error" in check3) return check3;
+        }
         lists[listed16].push(value);
       }
     } else if (arg.startsWith("--")) return { error: `unknown option "${arg}"` };
@@ -155601,12 +155611,18 @@ function cutSpecOf(args2, where3, known3) {
   }
   return { cuts, withoutInputs: args2.withoutInputs, groups: groups2 };
 }
-function cutOf(value, { root, cwd }) {
+function parseCutSyntax(value) {
   const colon = value.indexOf(":");
   const [from, to] = colon < 0 ? [value, null] : [value.slice(0, colon), value.slice(colon + 1)];
   if (from === "" || to === "") {
     return { error: `--cut takes <from> or <from>:<to>, both paths, not "${value}"` };
   }
+  return [from, to];
+}
+function cutOf(value, { root, cwd }) {
+  const parsed5 = parseCutSyntax(value);
+  if ("error" in parsed5) return parsed5;
+  const [from, to] = parsed5;
   const paths = [from, ...to === null ? [] : [to]].map((p) => worktreePath3(root, cwd, p));
   const outside2 = paths.indexOf(null);
   if (outside2 >= 0) {
@@ -155619,7 +155635,7 @@ function cutOf(value, { root, cwd }) {
   const [fromPath, toPath = null] = paths;
   return { from: fromPath, to: toPath };
 }
-function groupOf5(value, known3) {
+function parseGroupSyntax(value) {
   const at2 = value.indexOf("=");
   const name3 = at2 < 0 ? "" : value.slice(0, at2);
   const moment2 = at2 < 0 ? "" : value.slice(at2 + 1);
@@ -155628,6 +155644,12 @@ function groupOf5(value, known3) {
       error: `--group takes <name>=<moment>, the moment one of ${CHECK_MOMENTS.join(", ")}, not "${value}"`
     };
   }
+  return { name: name3, at: moment2 };
+}
+function groupOf5(value, known3) {
+  const parsed5 = parseGroupSyntax(value);
+  if ("error" in parsed5) return parsed5;
+  const { name: name3, at: at2 } = parsed5;
   if (known3.lint.includes(name3)) {
     return { error: `--group "${name3}" is a lint group; it moves test groups only` };
   }
@@ -155635,7 +155657,7 @@ function groupOf5(value, known3) {
     const names9 = known3.tests.map((g2) => g2.name).join(", ");
     return { error: `--group "${name3}" names no test group; the test groups are ${names9}` };
   }
-  return { name: name3, at: moment2 };
+  return { name: name3, at: at2 };
 }
 
 // src/cli/reach-format.ts
@@ -155791,8 +155813,11 @@ function cutsPart(report4) {
   const edits = report4.window !== null;
   const title = edits ? "Cuts, by the seconds each alone saves over the window's edits (together they do not add up; --cut, --without-input and --group measure a combination):" : "Cuts, by the seconds each alone saves per edit of the files with the most reach (no edits are recorded):";
   if (report4.totalCuts === 0) {
+    if (report4.suite.testFiles === 0) {
+      return ["Cuts: none evaluated (no automatic test file in the suite)."];
+    }
     return [
-      "Cuts: none found; no import edge, import node or declared input on the edited files' routes drops a test file alone."
+      "Cuts: none of the evaluated import edge, import node or declared input candidates drops a test file alone."
     ];
   }
   const { offset: offset2, cuts } = report4;
@@ -155845,7 +155870,9 @@ function coverageLines2(report4) {
   if (report4.coverage === "off") {
     return stale3 === void 0 ? [COVERAGE_OFF] : [`Coverage is off; ${older}. Called, loaded only and not loaded come from those records.`];
   }
-  const source2 = stale3 !== void 0 ? `Coverage: ${older}.` : report4.coverageSource === "current" ? "Coverage: on, read from each test file's record at its current inputs." : "Coverage: on, and no test file has a record yet, so its pairs read no record.";
+  const missingRecords = report4.proposals.find((p) => p.kind === "records")?.testFiles ?? 0;
+  const current2 = missingRecords > 0 ? `Coverage: on, read from available records at current inputs (${plural(missingRecords, "test file")} without a record).` : report4.suite.withoutSeconds > 0 || report4.suite.testFiles === 0 ? "Coverage: on, read from available records at current inputs." : "Coverage: on, read from each test file's record at its current inputs.";
+  const source2 = stale3 !== void 0 ? `Coverage: ${older}.` : report4.coverageSource === "current" ? current2 : "Coverage: on, and no test file has a record yet, so its pairs read no record.";
   return [
     source2,
     ...report4.unmeasured.map(
@@ -155926,7 +155953,7 @@ function formatImpact(report4, command = "squeal") {
   const sections = [
     groupsPart(report4),
     bucketsPart(report4),
-    report4.simulation === void 0 ? cutsPart(report4) : simulationPart(report4.simulation),
+    report4.simulation !== void 0 ? simulationPart(report4.simulation) : report4.named !== void 0 ? [] : cutsPart(report4),
     report4.named === void 0 ? filesPart(report4) : report4.named.flatMap((file) => namedLines2(file, report4)),
     proposals2
   ].filter((lines) => lines.length > 0);
@@ -155952,14 +155979,15 @@ Usage: ${IMPACT_USAGE}
 async function impactCommand(args2, io) {
   const parsed5 = parseImpactArgs(args2);
   if ("error" in parsed5) return usage2(io, parsed5.error);
-  await lexerReady;
   const cwd = io.cwd ?? process.cwd();
   const command = statusCommand(io.env ?? process.env);
+  const worktree = findWorktreeRoot(cwd);
+  const spec = worktree === null ? null : cutSpecOf(parsed5, { root: worktree, cwd }, checkGroupsOf(readPolicy(worktree)));
+  if (spec !== null && "error" in spec) return usage2(io, spec.error);
+  await lexerReady;
   const limit = parsed5.limit ?? (parsed5.json ? null : REACH_LIMIT);
   const read8 = withStatusStore(cwd, { busyRetryMs: CLI_READ_RETRY_MS }, (context2) => {
     const { root } = context2;
-    const spec = cutSpecOf(parsed5, { root, cwd }, checkGroupsOf(readPolicy(root)));
-    if (spec !== null && "error" in spec) return { usage: spec.error };
     const paths = parsed5.paths.map((p) => [p, worktreePath3(root, cwd, p)]);
     const outside2 = paths.find(([, p]) => p === null);
     if (outside2 !== void 0)
@@ -155992,7 +156020,6 @@ async function impactCommand(args2, io) {
       code.close();
     }
   });
-  if ("usage" in read8) return usage2(io, read8.usage);
   if (!("v" in read8)) {
     const answer4 = "available" in read8 ? read8 : { v: 1, available: false, message: read8.message };
     io.stdout(parsed5.json ? `${JSON.stringify(answer4, null, 2)}

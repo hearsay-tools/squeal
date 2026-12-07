@@ -43,13 +43,13 @@ export interface ReportOptions {
 export function buildReport(snapshot: ImpactSnapshot, options: ReportOptions): ReachReport {
   const model = buildReachModel(snapshot);
   const suite = suiteOf(snapshot);
-  const history = suite.testFiles > 0 && suite.withoutSeconds < suite.testFiles;
+  const spec = options.spec ?? null;
+  const history = hasHistory(snapshot, suite, spec);
   const totals = simulateCuts(model, NO_CUT, 0).before;
   const times = model.kept.map((e) => e.at);
   const coverageSource = sourceOf(snapshot);
   const limit = options.limit ?? Number.POSITIVE_INFINITY;
   const offset = options.offset ?? 0;
-  const spec = options.spec ?? null;
   const facts = history ? fileFacts(model) : [];
   const present = facts.filter((f) => snapshot.modules.hasBytes(f.path));
   const byEdits = present
@@ -110,6 +110,22 @@ export function buildReport(snapshot: ImpactSnapshot, options: ReportOptions): R
     ...(spec === null || !history ? {} : { simulation: simulateCuts(model, spec) }),
     proposals: proposals(snapshot, head, options),
   };
+}
+
+/** Whether any participating group (or manual-only suite) has recorded durations. */
+function hasHistory(
+  snapshot: ImpactSnapshot,
+  suite: ReachReport["suite"],
+  spec: CutSpec | null,
+): boolean {
+  if (suite.testFiles > 0 && suite.withoutSeconds < suite.testFiles) return true;
+  if (suite.testFiles === 0 && snapshot.testFiles.some((t) => t.seconds !== null)) return true;
+  if (spec === null) return false;
+  const promoted = new Set(spec.groups.filter((g) => automatic(g.at)).map((g) => g.name));
+  return (
+    promoted.size > 0 &&
+    snapshot.testFiles.some((t) => promoted.has(t.group.name) && t.seconds !== null)
+  );
 }
 
 /** The automatic suite: groups at a moment other than `manual` (spec 019). */

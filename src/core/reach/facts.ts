@@ -195,17 +195,13 @@ function observerFacts(o: Observers, window: number, limit: number): ObserverFac
 export function fileFacts(model: ReachModel): FileFact[] {
   const window = windowSeconds(model);
   const suite = model.tests.reduce((s, t) => s + (automatic(t.file.group.at) ? t.seconds : 0), 0);
-  const perEdit = model.kept.map(() => 0);
-  for (const [i, test] of model.tests.entries()) {
-    if (!automatic(test.file.group.at)) continue;
-    for (const e of model.testEdits[i] ?? []) perEdit[e] = (perEdit[e] ?? 0) + test.seconds;
-  }
   const facts: FileFact[] = [];
   for (const [path, indexes] of model.byPath) {
     const fact = fileFact(model, path, indexes);
     if (fact.testFiles === 0) continue;
     const edits = model.editsOf.get(path) ?? [];
-    const editSeconds = edits.reduce((s, e) => s + (perEdit[e] ?? 0), 0);
+    // Each edit of `path` re-runs `path`'s own automatic reach (`fact.seconds`), not unrelated files in the same revision.
+    const editSeconds = fact.seconds * edits.length;
     facts.push({
       path,
       ...fact,
