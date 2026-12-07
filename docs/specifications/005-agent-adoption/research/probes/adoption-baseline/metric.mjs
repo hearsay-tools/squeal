@@ -49,7 +49,7 @@ const SQUEAL_CLI = /(?:^|[\s/"'])squeal(?:\.mjs)?["']?\s+(status|why|run|start|s
 // segment start (after optional env assignments / npx / node launcher), never after inert prefixes
 // such as `echo`, `printf`, `cat` or comments.
 const HELD_HEAD =
-  /^\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*)(?:(?:npx\s+(?:--yes\s+)?|node\s+(?:-\S+\s+)*))?(?:"(?:[^"\\]|\\.)*\/?squeal(?:\.mjs)?"|'(?:[^'\\]|\\.)*\/?squeal(?:\.mjs)?'|(?:[^\s"'/]*\/)*squeal(?:\.mjs)?)\s+(exec|hold)(?:\s+--max(?:=\S+|\s+\S+))*(?:\s+--\s+|\s+(?!-))/;
+  /^\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*)(?:(?:npx\s+(?:--yes\s+)?|node\s+(?:-\S+\s+)*))?(?:"(?:(?:[^"\\]|\\.)*\/)?squeal(?:\.mjs)?"|'(?:(?:[^'\\]|\\.)*\/)?squeal(?:\.mjs)?'|(?:[^\s"'/]*\/)*squeal(?:\.mjs)?)\s+(exec|hold)(?:\s+--max(?:=\S+|\s+\S+))*(?:\s+--\s+|\s+(?!-))/;
 const TEST_SEGMENT =
   /(?:^|\s)(?:npx\s+(?:--yes\s+)?vitest|vitest|npm\s+(?:run\s+)?test(?::[\w:-]+)?|npm\s+t\b|pnpm\s+(?:run\s+)?test|yarn\s+test|node\s+(?:[^|;&]*\s)?--test\b|node_modules\/\.bin\/vitest)/;
 

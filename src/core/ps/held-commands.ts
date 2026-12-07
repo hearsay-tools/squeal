@@ -31,7 +31,7 @@ import { changed, openReadOnly, statIn } from "./work.js";
  */
 
 const COMMAND_HOLD = WORKTREE_META_ROWS.commandHold.prefix;
-/** Every key after `command-hold:` and before `command-hold;`: the row's keys. */
+/** Exclusive upper bound (`:` + 1 = `;`) for scanning all `commandHold` meta keys. */
 const AFTER_COMMAND_HOLD = `${COMMAND_HOLD.slice(0, -1)};`;
 const POOL_PERMIT = /^pool\.(\d+)\.lock$/;
 

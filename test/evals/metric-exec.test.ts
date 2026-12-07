@@ -31,6 +31,8 @@ describe("adoption-baseline metric: squeal exec and hold unwrap (review 0.1.778 
     expect(classifyTest("# squeal exec -- vitest run")).toBeNull();
     expect(classifyTest('echo "squeal exec -- vitest run"')).toBeNull();
     expect(classifyTest("squeal exec -- echo vitest run")).toBeNull();
+    expect(classifyTest('"echo squeal" exec -- vitest run')).toBeNull();
+    expect(classifyTest("'echo squeal' hold -- npm test")).toBeNull();
     expect(classifyTest("squeal status --wait 60000")).toBeNull();
   });
 
@@ -65,6 +67,11 @@ describe("adoption-baseline metric: squeal exec and hold unwrap (review 0.1.778 
       runner: "node:test",
       scope: "files",
       files: ["foo.test.mjs"],
+    });
+    expect(classifyTest('"/my dir/bin/squeal" exec -- vitest run a.test.ts')).toMatchObject({
+      runner: "vitest",
+      scope: "files",
+      files: ["a.test.ts"],
     });
     expect(classifyTest('CI=1 squeal hold -- vitest run -t "flake"')).toMatchObject({
       runner: "vitest",
