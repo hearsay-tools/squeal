@@ -40,7 +40,18 @@ export interface CommandHoldEntry {
   readonly command: string;
   readonly wrapper: HarnessProcess | null;
   readonly child: HarnessProcess | null;
+  /**
+   * Spec 030 D6.2: where the command runs, recorded at its start (by
+   * `exec-begin` for `remote`, by the CLI for `local`); absent from a hold
+   * written before 030 or not placed yet. Never inferred later.
+   */
+  readonly placement?: CommandPlacement;
+  /** Spec 030 D6.2: the remote machine's id, with `placement: "remote"`. */
+  readonly remoteMachineId?: string;
 }
+
+/** Spec 030 D6.2: where a held command runs. */
+export type CommandPlacement = "local" | "remote";
 
 /** `meta` key of `worktreeId`'s merge hold: a `MergeHoldRow`. */
 export function mergeHoldMetaKey(worktreeId: WorktreeId): string {
@@ -83,7 +94,7 @@ export function readCommandHolds(store: Store, worktreeId: WorktreeId): CommandH
   try {
     const row: unknown = JSON.parse(raw);
     if (!isRecord(row) || row.v !== 1 || !Array.isArray(row.entries)) return [];
-    return row.entries.filter(isCommandHold);
+    return row.entries.filter(isCommandHold).map(placedAsRead);
   } catch {
     return [];
   }
@@ -127,6 +138,32 @@ export function setCommandHoldChild(
   });
 }
 
+/**
+ * Spec 030 D6.2: records where the entry `token`'s command runs, and the
+ * remote machine's id with `remote`; `false` when the entry is gone.
+ */
+export function setCommandHoldPlacement(
+  store: Store,
+  worktreeId: WorktreeId,
+  token: string,
+  placement: CommandPlacement,
+  remoteMachineId?: string,
+): boolean {
+  return store.transaction(() => {
+    const entries = readCommandHolds(store, worktreeId);
+    if (!entries.some((e) => e.token === token)) return false;
+    const next = entries.map((e) => {
+      if (e.token !== token) return e;
+      const { remoteMachineId: _was, ...rest } = e;
+      return placement === "remote" && remoteMachineId !== undefined
+        ? { ...rest, placement, remoteMachineId }
+        : { ...rest, placement };
+    });
+    writeCommandHolds(store, worktreeId, next);
+    return true;
+  });
+}
+
 /** Removes the entry `token`: the entries left, `null` when it was gone already. */
 export function removeCommandHold(
   store: Store,
@@ -149,6 +186,34 @@ export function clearCommandHolds(store: Store, worktreeId: WorktreeId): Command
     if (store.meta.get(commandHoldMetaKey(worktreeId)) !== null)
       writeCommandHolds(store, worktreeId, []);
     return entries;
+  });
+}
+
+/** What `clearLocalCommandHolds` removed, and the live remote holds it kept. */
+export interface ClearedCommandHolds {
+  readonly cleared: CommandHoldEntry[];
+  readonly kept: CommandHoldEntry[];
+}
+
+/**
+ * Spec 030 D7.3: `squeal start` removes every local entry, and a remote one
+ * whose holder `ended` (gone or past its `until`); it keeps a live remote
+ * `exec` hold, so the daemon runs no test in a tree the command still uses.
+ */
+export function clearLocalCommandHolds(
+  store: Store,
+  worktreeId: WorktreeId,
+  ended: (entry: CommandHoldEntry) => boolean,
+): ClearedCommandHolds {
+  return store.transaction(() => {
+    const cleared: CommandHoldEntry[] = [];
+    const kept: CommandHoldEntry[] = [];
+    for (const entry of readCommandHolds(store, worktreeId)) {
+      if (entry.placement === "remote" && !ended(entry)) kept.push(entry);
+      else cleared.push(entry);
+    }
+    if (cleared.length > 0) writeCommandHolds(store, worktreeId, kept);
+    return { cleared, kept };
   });
 }
 
@@ -179,6 +244,17 @@ export function pruneCommandHolds(
     if (ended.length > 0) writeCommandHolds(store, worktreeId, left);
     return { ended, left };
   });
+}
+
+/**
+ * Spec 030 D6.2: `entry` with only a placement this Squeal knows; an
+ * unknown one is dropped, never the hold.
+ */
+function placedAsRead(entry: CommandHoldEntry): CommandHoldEntry {
+  const { placement, remoteMachineId, ...rest } = entry;
+  if (placement !== "local" && placement !== "remote") return rest;
+  if (placement === "local" || typeof remoteMachineId !== "string") return { ...rest, placement };
+  return { ...rest, placement, remoteMachineId };
 }
 
 function isCommandHold(entry: unknown): entry is CommandHoldEntry {
