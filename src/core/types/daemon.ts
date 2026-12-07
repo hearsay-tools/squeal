@@ -305,6 +305,88 @@ export type RemoteSleepOutcome =
   /** The daemon has no remote lane, or its lane reached no machine yet. */
   | { readonly kind: "none"; readonly reason: string };
 
+/**
+ * Spec 030 D3.1 (row 030-03): `squeal exec` borrows the worktree's remote
+ * machine for the command whose `commandHold` entry `token` names. The daemon
+ * holds its validation, resolves its pool stack without waiting on
+ * `whenFull: "wait"`, marks the machine busy for the command, brings the
+ * remote tree to the worktree's and marks it dirty. Answered at once with a
+ * request id, like `remote-sleep`; ask how it went with
+ * `ExecBeginStatusRequest`. A daemon from before this request answers
+ * "unknown request type".
+ */
+export interface ExecBeginRequest {
+  readonly type: "exec-begin";
+  readonly token: string;
+}
+
+/** How an `exec-begin` request went. */
+export interface ExecBeginStatusRequest {
+  readonly type: "exec-begin-status";
+  readonly requestId: string;
+}
+
+/**
+ * Spec 030 D3.4: the SSH target the command's `ssh` takes, the daemon's
+ * shared connection among its `args` when it has one. The provider's own
+ * environment for `ssh` is not carried.
+ */
+export interface ExecSshTarget {
+  readonly destination: string;
+  readonly args: readonly string[];
+  /** The `ssh` program; absent: `ssh` on the CLI's `PATH`. */
+  readonly ssh?: string;
+}
+
+/** What an `exec-begin` decided (spec 030 D3.1). */
+export type ExecBeginOutcome =
+  /** The command runs on `machineId` in `treeRoot`, with `envPath` as its `PATH`. */
+  | {
+      readonly placement: "remote";
+      readonly machineId: string;
+      /** The pool of the stack it runs on; `null` for a legacy entry's one lane. */
+      readonly pool: string | null;
+      readonly ssh: ExecSshTarget;
+      /** The remote tree's root directory, an absolute path there. */
+      readonly treeRoot: string;
+      /** The `PATH` the remote host's runs see: the tree's Node and package manager first. */
+      readonly envPath: string;
+      /** Node on the remote, as `process.version` there. */
+      readonly nodeVersion: string;
+      /** `process.platform` there. */
+      readonly platform: string;
+    }
+  /** No remote applies (no remote pool, `remote.allowed: false`, a `local` pool bound): run here. */
+  | { readonly placement: "local"; readonly reason: string }
+  /** The remote cannot take the command now and the stack sends no run here (full, lost). */
+  | { readonly placement: "refused"; readonly reason: string };
+
+/**
+ * Spec 030 D3.2: the command `token` ended. The daemon sweeps the remote
+ * tree while the machine is still busy, closes its channel and frees the
+ * machine. Sent before the CLI removes its hold and sends `resume`.
+ * Answered at once with a request id; ask with `ExecEndStatusRequest`.
+ */
+export interface ExecEndRequest {
+  readonly type: "exec-end";
+  readonly token: string;
+}
+
+/** How an `exec-end` request went. */
+export interface ExecEndStatusRequest {
+  readonly type: "exec-end-status";
+  readonly requestId: string;
+}
+
+/** What an `exec-end` did (spec 030 D3.2, D4.3). */
+export type ExecEndOutcome =
+  /** The tree was swept and its `dirty` mark cleared; the machine is free. */
+  | { readonly kind: "swept"; readonly deleted: number }
+  /** The sweep failed: `dirty` stays for the next attach; the machine is free all the same. */
+  | { readonly kind: "sweep-failed"; readonly error: string }
+  /** No remote command of `token` was on the machine (never begun, or recovered already). */
+  | { readonly kind: "none"; readonly reason: string };
+
 export type DaemonRequest =
   | PingRequest
   | NudgeRequest
@@ -338,7 +420,11 @@ export type DaemonRequest =
   | CommitReadRequest
   | CommitWakeRequest
   | RemoteSleepRequest
-  | RemoteSleepStatusRequest;
+  | RemoteSleepStatusRequest
+  | ExecBeginRequest
+  | ExecBeginStatusRequest
+  | ExecEndRequest
+  | ExecEndStatusRequest;
 
 /** Where a daemon is in its life. `starting`: socket bound, scheduler not started yet. */
 export type DaemonPhase = "starting" | "ready" | "stopping";
@@ -642,6 +728,28 @@ export interface RemoteSleepResponse {
   readonly error: string | null;
 }
 
+/** State of one `exec-begin` request (spec 030 D3.1): `settled` once `outcome` or `error` is set. */
+export interface ExecBeginResponse {
+  readonly schemaVersion: PayloadSchemaVersion;
+  readonly ok: true;
+  readonly type: "exec-begin";
+  readonly requestId: string;
+  readonly settled: boolean;
+  readonly outcome: ExecBeginOutcome | null;
+  readonly error: string | null;
+}
+
+/** State of one `exec-end` request (spec 030 D3.2): `settled` once `outcome` or `error` is set. */
+export interface ExecEndResponse {
+  readonly schemaVersion: PayloadSchemaVersion;
+  readonly ok: true;
+  readonly type: "exec-end";
+  readonly requestId: string;
+  readonly settled: boolean;
+  readonly outcome: ExecEndOutcome | null;
+  readonly error: string | null;
+}
+
 export interface ResumeResponse {
   readonly schemaVersion: PayloadSchemaVersion;
   readonly ok: true;
@@ -679,6 +787,8 @@ export type DaemonResponse =
   | CommitReadResponse
   | CommitWakeResponse
   | RemoteSleepResponse
+  | ExecBeginResponse
+  | ExecEndResponse
   | DaemonErrorResponse;
 
 /**

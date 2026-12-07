@@ -274,6 +274,26 @@ const EVERY_REQUEST: readonly {
     wire: { type: "remote-sleep-status", requestId: "r-9" },
     expected: { type: "remote-sleep-status", requestId: "r-9" },
   },
+  {
+    type: "exec-begin",
+    wire: { type: "exec-begin", token: "hold-1" },
+    expected: { type: "exec-begin", token: "hold-1" },
+  },
+  {
+    type: "exec-begin-status",
+    wire: { type: "exec-begin-status", requestId: "r-10" },
+    expected: { type: "exec-begin-status", requestId: "r-10" },
+  },
+  {
+    type: "exec-end",
+    wire: { type: "exec-end", token: "hold-1" },
+    expected: { type: "exec-end", token: "hold-1" },
+  },
+  {
+    type: "exec-end-status",
+    wire: { type: "exec-end-status", requestId: "r-11" },
+    expected: { type: "exec-end-status", requestId: "r-11" },
+  },
 ];
 
 function stubContext(

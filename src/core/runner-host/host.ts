@@ -361,6 +361,13 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
         return treeOf().install();
       case "setup":
         return treeOf().setup(args[0] as string);
+      // Spec 030 D4.1, D4.3, D3.4 (row 030-03): answered before any `start`, as `tree` is.
+      case "markDirty":
+        return treeOf().markDirty();
+      case "sweepDirty":
+        return treeOf().sweepDirty();
+      case "envPath":
+        return treeOf().envPath();
       case "coreEnvironment":
         return treeOf().coreEnvironment(args[0] as readonly string[]);
       case "admit": {

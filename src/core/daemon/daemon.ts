@@ -19,7 +19,7 @@ import { clearStartMark } from "../presence/lock-events.js";
 import type { RunnerHostLaunch } from "../runner-host/channel.js";
 import type { PruneOptions } from "../runner-host/remote/prune.js";
 import { hostClock } from "../scheduler/clock.js";
-import { readCommandHolds } from "../scheduler/hold-rows.js";
+import { readCommandHolds, setCommandHoldPlacement } from "../scheduler/hold-rows.js";
 import type { SlowTierOptions } from "../scheduler/options.js";
 import { ImportsSeen } from "../shared/imports-seen.js";
 import type { SharedReader } from "../shared/reader.js";
@@ -34,7 +34,12 @@ import { ensureWriteMarkers } from "../store/write-markers.js";
 import { CodeRelay } from "../store-process/relay.js";
 import type { Capacity } from "../types/capacity.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../types/common.js";
-import type { DaemonExit, DaemonExitReason, DaemonPhase } from "../types/daemon.js";
+import type {
+  DaemonExit,
+  DaemonExitReason,
+  DaemonPhase,
+  ExecBeginOutcome,
+} from "../types/daemon.js";
 import { daemonIncarnation, predecessorIncarnation } from "../types/daemon.js";
 import type { LintTool } from "../types/lint.js";
 import type { Policy } from "../types/policy.js";
@@ -1246,6 +1251,24 @@ class Daemon {
           );
         },
       },
+      // Spec 030 D3 (row 030-03): `squeal exec` borrows the remote lane, held, as `remote-sleep` reaches it.
+      requestExecBegin: {
+        ungated: "places the command on the remote lane after #starting, holding the loop itself",
+        call: (token) => this.#execBegin(token),
+      },
+      requestExecEnd: {
+        ungated:
+          "sweeps and frees the remote lane after #starting, independent of the scheduler loop",
+        call: async (token) => {
+          await this.#starting;
+          return (
+            (await this.#runners?.execEnd(token)) ?? {
+              kind: "none",
+              reason: "this worktree's daemon has no remote lane",
+            }
+          );
+        },
+      },
       // Row 023-94: a `commit-wake` comes down the asks' channel; it keeps no ask.
       commitAsk: {
         ungated:
@@ -1368,7 +1391,68 @@ class Daemon {
     } catch (error) {
       this.#log(`could not read the command holds: ${message(error)}`);
       throw error;
+    } finally {
+      await this.#reconcileExecs();
     }
+  }
+
+  /**
+   * Spec 030 D3.3 (row 030-03): after each read of the command holds (start,
+   * heartbeat, `hold`, `resume`), a `squeal exec` command whose hold is gone
+   * frees the remote machine, its tree left dirty for the next attach. A
+   * busy store leaves it for the next read.
+   */
+  async #reconcileExecs(): Promise<void> {
+    let live: ReadonlySet<string>;
+    try {
+      live = new Set(
+        readCommandHolds(this.opened.store, this.opened.worktreeId).map((e) => e.token),
+      );
+    } catch {
+      return;
+    }
+    await this.#runners?.execReconcile(live)?.catch((error: unknown) => {
+      this.#log(`squeal exec: could not free an ended command's machine: ${message(error)}`);
+    });
+  }
+
+  /**
+   * Spec 030 D2, D3.1 (row 030-03): the command of hold `token` placed. Its
+   * hold must be in the store; the loop reads it, so no tier runs or stays.
+   * A remote placement is recorded on the hold (D6.2); a hold gone
+   * meanwhile frees the machine again and fails the request.
+   */
+  async #execBegin(token: string): Promise<ExecBeginOutcome> {
+    await this.#starting;
+    const { store, worktreeId } = this.opened;
+    if (!readCommandHolds(store, worktreeId).some((entry) => entry.token === token)) {
+      throw new Error(`no squeal hold of token ${token} holds this worktree`);
+    }
+    const loop = this.#scheduling();
+    if (loop !== null) await this.#holdInLoop(loop);
+    if (!this.#policy.remote.allowed) {
+      return {
+        placement: "local",
+        reason: "remote lanes are forbidden here (remote.allowed: false)",
+      };
+    }
+    const outcome = await (this.#runners?.execBegin(token) ??
+      Promise.resolve<ExecBeginOutcome>({
+        placement: "local",
+        reason: "this worktree's daemon has no remote lane",
+      }));
+    if (outcome.placement !== "remote") return outcome;
+    let recorded: boolean;
+    try {
+      recorded = setCommandHoldPlacement(store, worktreeId, token, "remote", outcome.machineId);
+    } catch (error) {
+      // The command runs all the same; only `squeal start`'s guard misses its placement.
+      this.#log(`squeal exec ${token}: placement not recorded: ${message(error)}`);
+      return outcome;
+    }
+    if (recorded) return outcome;
+    await this.#reconcileExecs();
+    throw new Error(`the hold of token ${token} ended while its command was placed`);
   }
 
   async #runGroup(

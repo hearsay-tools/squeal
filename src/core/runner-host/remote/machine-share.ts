@@ -198,6 +198,16 @@ export interface MachineShare {
   readonly exitSignal: AbortSignal;
   /** The daemon's exit: the shared connection ended and the machine released (`daemon-exit`). */
   release(): Promise<void>;
+  /**
+   * Spec 030 D3.1 (row 030-03): the `squeal exec` command of hold `token`
+   * uses the machine: until `execIdle(token)` no sleep, idle or asked for,
+   * closes its connection or lets its lease go; the lease's heartbeat goes on.
+   */
+  execBusy(token: string): void;
+  /** Spec 030 D3.2, D3.3: the command `token` no longer uses the machine; the idle clock starts again. */
+  execIdle(token: string): void;
+  /** The tokens `execBusy` marked and no `execIdle` cleared, oldest first. */
+  execTokens(): readonly string[];
 }
 
 export interface ShareOptions {
@@ -244,6 +254,8 @@ export function shareMachine(options: ShareOptions): MachineShare {
   const registry = env ?? process.env;
   const template = machineTemplate(provider.kind, lane.providerConfig);
   const lanes = new Set<SharedLane>();
+  /** Spec 030 D3.1: the `squeal exec` commands on the machine, by hold token. */
+  const execs = new Set<string>();
   let machine: RemoteMachine | null = null;
   /** Woken or acquired, and not put to sleep or lost since. */
   let awake = false;
@@ -532,6 +544,8 @@ export function shareMachine(options: ShareOptions): MachineShare {
     inner?: () => Promise<void>,
     stands?: () => boolean,
   ): Promise<LaneSleep> => {
+    // Spec 030 D3.1: a `squeal exec` command keeps the machine, its connection and its lease.
+    if (execs.size > 0) return { busy: execBusyText(execs.size) };
     const busy = [...lanes].map((l) => l.busy()).find((why) => why !== null);
     if (busy !== undefined) return { busy };
     const asleep = async () => {
@@ -1016,7 +1030,27 @@ export function shareMachine(options: ShareOptions): MachineShare {
       releasing ??= releaseOnce();
       return releasing;
     },
+    execBusy(token) {
+      execs.add(token);
+      last = now();
+    },
+    execIdle(token) {
+      if (!execs.delete(token)) return;
+      // D3.2: idle from the command's end; a lease loss met busy closes its channels now.
+      last = now();
+      retryLeaseLoss();
+      const m = machine;
+      if (m !== null && awake && execs.size === 0) arm(m);
+    },
+    execTokens: () => [...execs],
   };
+}
+
+/** Spec 030 D3.1: why a sleep is refused while `count` `squeal exec` commands use the machine. */
+export function execBusyText(count: number): string {
+  return count === 1
+    ? "a squeal exec command runs on it"
+    : `${count} squeal exec commands run on it`;
 }
 
 /**

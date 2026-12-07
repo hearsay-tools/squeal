@@ -212,6 +212,14 @@ describe("bindRequests() and DaemonRequestSpecs type rules", () => {
         ungated: "direct remote lane",
         call: async () => ({ kind: "none" as const, reason: "no remote" }),
       },
+      requestExecBegin: {
+        ungated: "direct remote lane",
+        call: async () => ({ placement: "local" as const, reason: "no remote" }),
+      },
+      requestExecEnd: {
+        ungated: "direct remote lane",
+        call: async () => ({ kind: "none" as const, reason: "no remote" }),
+      },
       requestWrite: {
         ungated: "own stopping predicate",
         watch: true,

@@ -195,7 +195,7 @@ export function isSlotTree(tree: string): boolean {
 }
 
 /** D16.1, D22: a provider's tree is the machine's only one, unless it is a slot's. */
-function soleTree(places: RemotePlaces): boolean {
+export function soleTree(places: RemotePlaces): boolean {
   return places.tree !== undefined && !isSlotTree(places.tree);
 }
 
@@ -371,28 +371,7 @@ export async function remoteHostOver(
   const log = options.log ?? (() => {});
   const { target, root } = options;
   let requests: HostRequests | null = null;
-  const install = async (on: HostRequests): Promise<InstallAnswer> => {
-    const done = (await on.request("install", [], deadlines.installMs)) as InstallAnswer;
-    if (done.again === true) {
-      log(
-        `${target.destination}: installed again with ${done.command}: the install changed since it was made there`,
-      );
-    } else if (done.ran) log(`${target.destination}: installed with ${done.command}`);
-    return done;
-  };
-  // D13.1: a failing script refuses the remote; its output goes to the daemon's log either way.
-  const setup = async (on: HostRequests, path: string) => {
-    const done = (await on.request("setup", [path], deadlines.setupMs)) as SetupAnswer;
-    const output = done.output.trimEnd();
-    if (done.ran || done.failed !== undefined) {
-      const how = done.failed ?? "exit code 0";
-      log(
-        `${target.destination}: remote.setup ${path} ran (${how})${output === "" ? "" : `:\n${output}`}`,
-      );
-    }
-    if (done.failed !== undefined)
-      throw new RemoteRefusal(setupRefusal(path, target.destination, done));
-  };
+  const install = (on: HostRequests) => installTree(on, target, deadlines.installMs, log);
   // Spec 021 D12: coverage stays off on a remote lane, unless D9 maps it there.
   const mapped = options.coverage === "remote";
   const adapterOptions = mapped ? options.options : withoutCoverage(options.options);
@@ -409,27 +388,7 @@ export async function remoteHostOver(
     deadlines: hostDeadlines,
     prepare: async (on) => {
       requests = on;
-      const entries = await treeEntries(root);
-      // D16.4: the claimant names itself; another owner's leftovers go before anything lists or runs.
-      const owner: TreeOwner = {
-        worktreeId: worktreeIdOfRealPath(root),
-        ...(options.soleTree === true ? { sole: true } : {}),
-      };
-      const { missing } = (await on.request("tree", [entries, owner], callMs)) as TreeAnswer;
-      const paths = new Set(entries.map((entry) => entry.path));
-      let bytes = 0;
-      let wire = 0;
-      for (const write of await writesFor(root, missing, paths)) {
-        await on.request("write", [write], callMs);
-        bytes += write.files.reduce((sum, file) => sum + file.size, 0);
-        wire += write.gzip.length;
-      }
-      log(
-        `${target.destination}: tree of ${entries.length} files, ${missing.length} sent (${mib(bytes)}, ${mib(wire)} on the wire)`,
-      );
-      if (options.setup != null) await setup(on, options.setup);
-      await prepared?.();
-      await install(on);
+      await prepareTree(on, { ...options, callMs, deadlines }, prepared);
     },
     invalidateWith: async (paths) => {
       const on = requests;
@@ -464,6 +423,89 @@ export async function remoteHostOver(
     admit: async (ask) => (await started().request("admit", [ask], callMs)) as AdmitAnswer,
     install: () => install(started()),
   };
+}
+
+/** What `prepareTree` needs of a host's options. */
+export interface TreePrepareOptions {
+  readonly target: SshTarget;
+  readonly root: AbsolutePath;
+  readonly log?: (text: string) => void;
+  readonly setup?: string | null;
+  readonly soleTree?: boolean;
+  readonly callMs: number;
+  readonly deadlines: Pick<RemoteDeadlines, "installMs" | "setupMs">;
+}
+
+/**
+ * Spec 021 D10, 026 D13.1, D16.4: a host's tree brought to the worktree's
+ * as its owner, then `remote.setup`, then `prepared` (review 0.1.656 B1),
+ * then the install. Before any `start`; spec 030 D3.1: a `squeal exec`
+ * channel takes the same steps and starts no runner.
+ */
+export async function prepareTree(
+  on: HostRequests,
+  options: TreePrepareOptions,
+  prepared?: () => Promise<void>,
+): Promise<InstallAnswer> {
+  const { target, root, callMs, deadlines } = options;
+  const log = options.log ?? (() => {});
+  const entries = await treeEntries(root);
+  // D16.4: the claimant names itself; another owner's leftovers go before anything lists or runs.
+  const owner: TreeOwner = {
+    worktreeId: worktreeIdOfRealPath(root),
+    ...(options.soleTree === true ? { sole: true } : {}),
+  };
+  const { missing } = (await on.request("tree", [entries, owner], callMs)) as TreeAnswer;
+  const paths = new Set(entries.map((entry) => entry.path));
+  let bytes = 0;
+  let wire = 0;
+  for (const write of await writesFor(root, missing, paths)) {
+    await on.request("write", [write], callMs);
+    bytes += write.files.reduce((sum, file) => sum + file.size, 0);
+    wire += write.gzip.length;
+  }
+  log(
+    `${target.destination}: tree of ${entries.length} files, ${missing.length} sent (${mib(bytes)}, ${mib(wire)} on the wire)`,
+  );
+  if (options.setup != null) await setupTree(on, options.setup, target, deadlines.setupMs, log);
+  await prepared?.();
+  return installTree(on, target, deadlines.installMs, log);
+}
+
+/** The install from the lockfile, its line in the daemon's log. */
+async function installTree(
+  on: HostRequests,
+  target: SshTarget,
+  installMs: number,
+  log: (text: string) => void,
+): Promise<InstallAnswer> {
+  const done = (await on.request("install", [], installMs)) as InstallAnswer;
+  if (done.again === true) {
+    log(
+      `${target.destination}: installed again with ${done.command}: the install changed since it was made there`,
+    );
+  } else if (done.ran) log(`${target.destination}: installed with ${done.command}`);
+  return done;
+}
+
+/** D13.1: a failing script refuses the remote; its output goes to the daemon's log either way. */
+async function setupTree(
+  on: HostRequests,
+  path: string,
+  target: SshTarget,
+  setupMs: number,
+  log: (text: string) => void,
+): Promise<void> {
+  const done = (await on.request("setup", [path], setupMs)) as SetupAnswer;
+  const output = done.output.trimEnd();
+  if (done.ran || done.failed !== undefined) {
+    const how = done.failed ?? "exit code 0";
+    log(
+      `${target.destination}: remote.setup ${path} ran (${how})${output === "" ? "" : `:\n${output}`}`,
+    );
+  }
+  if (done.failed !== undefined)
+    throw new RemoteRefusal(setupRefusal(path, target.destination, done));
 }
 
 /**

@@ -1,6 +1,12 @@
 import type { CommitAskRequest, CommitWakeRequest } from "../types/commit-ask.js";
 import type { RelativePath } from "../types/common.js";
-import type { RemoteSleepOutcome, SyncAnswer, SyncRead } from "../types/daemon.js";
+import type {
+  ExecBeginOutcome,
+  ExecEndOutcome,
+  RemoteSleepOutcome,
+  SyncAnswer,
+  SyncRead,
+} from "../types/daemon.js";
 import type {
   ImportOutcome,
   ImportRequest,
@@ -72,6 +78,14 @@ export interface DaemonRequests {
   /** Review 0.1.616 B7: `squeal remote sleep`; absent: the daemon has no remote lane to sleep. */
   readonly requestRemoteSleep?: () => Promise<RemoteSleepOutcome>;
   /**
+   * Spec 030 D3.1 (row 030-03): `squeal exec`'s command `token` begins;
+   * rejects when no command hold of `token` is in the store. Absent: the
+   * daemon answers that it runs no exec.
+   */
+  readonly requestExecBegin?: (token: string) => Promise<ExecBeginOutcome>;
+  /** Spec 030 D3.2: the command `token` ended: its remote tree swept, its machine freed. */
+  readonly requestExecEnd?: (token: string) => Promise<ExecEndOutcome>;
+  /**
    * Row 023-40c (spec 023 D7.3 as amended): a commit daemon's ask; row
    * 023-94: or its wake. Absent: no commit daemon.
    */
@@ -95,6 +109,9 @@ export interface DaemonRequests {
    */
   readonly requestKeep?: (request: KeepRequest) => Promise<KeepOutcome>;
 }
+
+/** What a daemon without `requestExecBegin`/`requestExecEnd` answers (spec 030 D3). */
+export const NO_EXEC = "this daemon runs no squeal exec";
 
 /** Every method on the daemon's request port. */
 export type PortMethod = keyof DaemonRequests;
@@ -134,6 +151,8 @@ export const PORT_METHODS = {
   requestGroup: { kind: "ask", missing: GROUP_NOT_SUPPORTED },
   requestHold: { kind: "ask", missing: "this daemon cannot hold" },
   requestRemoteSleep: { kind: "ask", missing: "this daemon has no remote lane to sleep" },
+  requestExecBegin: { kind: "ask", missing: NO_EXEC },
+  requestExecEnd: { kind: "ask", missing: NO_EXEC },
   requestWrite: { kind: "ask", missing: "this daemon takes no writes" },
   requestImport: { kind: "ask", missing: "this daemon takes no imports" },
   requestKeep: { kind: "ask", missing: "this daemon takes no kept files" },
