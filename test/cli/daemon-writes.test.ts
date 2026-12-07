@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { endCommandHolds, HOLD_NOT_STARTED, holdCommand } from "../../src/cli/hold.js";
+import { endCommandHolds, holdCommand } from "../../src/cli/hold.js";
+import { HOLD_NOT_STARTED } from "../../src/cli/hold-life.js";
+import type { PermitDeps } from "../../src/cli/local-permit.js";
 import type { CliIo } from "../../src/cli/main.js";
 import { retryCommand } from "../../src/cli/retry.js";
 import { clearStoppedMark } from "../../src/cli/stopped-mark.js";
@@ -51,12 +53,20 @@ function io(r: SquealRepo) {
 
 const ask = async () => null;
 
+/** Spec 030 D5: a host permit that writes no lock file, so only the store's statements count. */
+const permits: PermitDeps = {
+  acquire: async () => ({
+    kind: "granted",
+    permit: { permitIndex: 0, cores: 1, refresh: () => {}, release: () => {} },
+  }),
+};
+
 describe("commands while a daemon serves (021-16)", () => {
   it("hold adds and removes its entry through the daemon, with no store write of its own", async () => {
     const { r, daemon } = await serving();
     const { cli, out } = io(r);
     const count = countWrites(daemon.store);
-    const code = await holdCommand(["--", "true"], cli, { ask });
+    const code = await holdCommand(["--", "true"], cli, { ask, permits });
     const counted = count.stop();
     expect(code).toBe(0);
     expect(out.stderr).toContain("is on hold until `true` exits");
