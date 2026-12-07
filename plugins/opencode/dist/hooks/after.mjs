@@ -14231,6 +14231,12 @@ function endingText(hold) {
   if (hold.expired === true) return `its bound passed at ${timeText(hold.until)}`;
   return hold.gone === true ? "its command is gone" : null;
 }
+function endHint(hold, command) {
+  if (hold.placement === "remote") {
+    return `\`${command} start\` keeps a live remote hold until it exits.`;
+  }
+  return `\`${command} start\` ends the hold.`;
+}
 function holdLine(hold, command = "squeal") {
   const since = timeText(hold.since);
   if (hold.cause === "merge") {
@@ -14239,7 +14245,7 @@ function holdLine(hold, command = "squeal") {
   const head = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}${placedText(hold)}`;
   const ending = endingText(hold);
   if (ending !== null) return `${head}; ${ending}; the daemon ends the hold at its next heartbeat.`;
-  return `${head}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. \`${command} start\` ends the hold.`;
+  return `${head}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. ${endHint(hold, command)}`;
 }
 function holdStartText(hold, command = "squeal") {
   if (hold.cause === "merge") {

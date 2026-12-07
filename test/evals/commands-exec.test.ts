@@ -147,4 +147,43 @@ describe("classifyShell unwraps squeal exec and squeal hold (spec 030 D7.2)", ()
       "executed",
     ]);
   });
+
+  it("preserves inner reachability and conditional uncertainty in wrapped shells (review 0.1.778 B1)", () => {
+    const unreachable = "squeal exec -- bash -lc 'exit 0; vitest run'";
+    expect(classifyShell(unreachable, { exit: 0 }).map((a) => [a.kind, a.execution])).toEqual([
+      ["squeal", "executed"],
+    ]);
+    // Output cannot establish an unreachable inner command.
+    expect(
+      classifyShell(unreachable, { exit: 0, output: " Test Files  1 passed (1)\n" }).map((a) => [
+        a.kind,
+        a.execution,
+      ]),
+    ).toEqual([["squeal", "executed"]]);
+
+    const conditional = "squeal exec -- bash -lc 'npm run build && vitest run'";
+    expect(classifyShell(conditional, { exit: 1 }).map((a) => [a.kind, a.execution])).toEqual([
+      ["squeal", "executed"],
+      ["vitest", "indeterminate"],
+    ]);
+    expect(classifyShell(conditional, { exit: 0 }).map((a) => [a.kind, a.execution])).toEqual([
+      ["squeal", "executed"],
+      ["vitest", "executed"],
+    ]);
+    expect(
+      classifyShell(conditional, { exit: 1, output: " Test Files  1 passed (1)\n" }).map((a) => [
+        a.kind,
+        a.execution,
+      ]),
+    ).toEqual([
+      ["squeal", "executed"],
+      ["vitest", "executed"],
+    ]);
+    expect(classifyShell(conditional, { refused: true }).map((a) => [a.kind, a.execution])).toEqual(
+      [
+        ["squeal", "refused"],
+        ["vitest", "refused"],
+      ],
+    );
+  });
 });

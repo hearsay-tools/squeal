@@ -105495,6 +105495,12 @@ function endingText(hold) {
   if (hold.expired === true) return `its bound passed at ${timeText(hold.until)}`;
   return hold.gone === true ? "its command is gone" : null;
 }
+function endHint(hold, command) {
+  if (hold.placement === "remote") {
+    return `\`${command} start\` keeps a live remote hold until it exits.`;
+  }
+  return `\`${command} start\` ends the hold.`;
+}
 function holdLine(hold, command = "squeal") {
   const since = timeText(hold.since);
   if (hold.cause === "merge") {
@@ -105503,7 +105509,7 @@ function holdLine(hold, command = "squeal") {
   const head2 = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}${placedText(hold)}`;
   const ending4 = endingText(hold);
   if (ending4 !== null) return `${head2}; ${ending4}; the daemon ends the hold at its next heartbeat.`;
-  return `${head2}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. \`${command} start\` ends the hold.`;
+  return `${head2}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. ${endHint(hold, command)}`;
 }
 function holdLines(holds6, command = "squeal") {
   return (holds6 ?? []).map((hold) => holdLine(hold, command));
@@ -105517,7 +105523,7 @@ function holdVerdictLine(hold, command = "squeal") {
   if (ending4 !== null) {
     return `${head2}; no verdict: ${ending4}, and the daemon ends the hold at its next heartbeat.`;
   }
-  return `${head2}, until it exits, at most until ${timeText(hold.until)}; no verdict, since edits are recorded and not run. \`${command} start\` ends the hold.`;
+  return `${head2}, until it exits, at most until ${timeText(hold.until)}; no verdict, since edits are recorded and not run. ${endHint(hold, command)}`;
 }
 function onHoldText(hold) {
   if (hold.cause === "merge") {

@@ -77,10 +77,13 @@ const HELP = new Set(["--help", "-h", "--version", "-v"]);
  */
 export function classifyShell(text, { exit = null, output = "", refused = false } = {}) {
   const actions = [];
-  for (const c of simpleCommands(text, { exit })) {
+  const commands = simpleCommands(text, { exit });
+  const solo = commands.length === 1;
+  for (const c of commands) {
     if (c.unreachable) continue;
     const execution = refused ? "refused" : c.established ? "executed" : "indeterminate";
-    for (const a of classify(c.words)) actions.push({ ...a, execution });
+    const innerExit = solo && !refused && c.established ? exit : null;
+    for (const a of classify(c.words, 0, execution, innerExit)) actions.push(a);
     for (const path of writes(c)) actions.push({ kind: "write", path, execution });
   }
   return refused ? actions : withEvidence(actions, output);
@@ -112,45 +115,74 @@ function withEvidence(actions, output) {
 
 const base = (w) => (w ?? "").replace(/^.*\//, "");
 
-function classify(words, depth = 0) {
+/** Index of `squeal` / `squeal.mjs` in `words`, or -1 when `words` is not a Squeal call. */
+function squealIndex(prog, words) {
+  if (prog === "squeal" || prog === "squeal.mjs") return 0;
+  if (prog === "node" || prog === "npx")
+    return words.findIndex((w, i) => i > 0 && /^(?:.*\/)?squeal(?:\.mjs)?$/.test(w));
+  return -1;
+}
+
+function classify(words, depth = 0, execution = "executed", innerExit = null) {
   const prog = base(words[0]);
-  // squeal, squeal.mjs, `node <path>/squeal.mjs`, `npx squeal`
-  let sq = -1;
-  if (prog === "squeal" || prog === "squeal.mjs") sq = 0;
-  else if (prog === "node" || prog === "npx")
-    sq = words.findIndex((w, i) => i > 0 && /^(?:.*\/)?squeal(?:\.mjs)?$/.test(w));
+  const sq = squealIndex(prog, words);
   if (sq >= 0) {
     // Spec 030 D7.2: `squeal exec` and `squeal hold` run the command they wrap as written, so its
     // test runs count as the agent's own, after the Squeal call itself.
     const { action, wrapped } = squealAction(words, sq, prog);
+    const squeal = { ...action, execution };
     return wrapped.length && depth <= 2
-      ? [action, ...testActions(wrapped.map(quoted).join(" "), depth + 1)]
-      : [action];
+      ? [squeal, ...testActions(wrapped.map(quoted).join(" "), depth + 1, execution, innerExit)]
+      : [squeal];
   }
-  if (serviceStart(words)) return [{ kind: "service" }];
+  if (serviceStart(words)) return [{ kind: "service", execution }];
   const script = scriptCall(prog, words);
   if (script) {
     const body = SCRIPTS[script.name];
     if (typeof body !== "string" || depth > 2) return [];
-    return testActions([body, ...script.args.map(quoted)].join(" "), depth + 1);
+    return testActions(
+      [body, ...script.args.map(quoted)].join(" "),
+      depth + 1,
+      execution,
+      innerExit,
+    );
   }
   const vitestArgs = vitestCall(prog, words);
-  if (vitestArgs) return [vitestRun(vitestArgs)];
+  if (vitestArgs) return [{ ...vitestRun(vitestArgs), execution }];
   const node = prog === "node" ? parseArgs(words.slice(1), NODE_VALUE_FLAGS) : null;
-  if (node?.flags.some((f) => f.name === "--test" && f.at === 0)) return [nodeTestRun(node)];
+  if (node?.flags.some((f) => f.name === "--test" && f.at === 0))
+    return [{ ...nodeTestRun(node), execution }];
   if (prog === "sleep" && /^\d/.test(words[1] ?? ""))
-    return [{ kind: "sleep", seconds: Number.parseFloat(words[1]) }];
+    return [{ kind: "sleep", seconds: Number.parseFloat(words[1]), execution }];
   return [];
 }
 
 /** `word` single-quoted for the shell, so `simpleCommands` reads it back as one word. */
 const quoted = (word) => `'${word.replaceAll("'", "'\\''")}'`;
 
-/** The test actions of shell text `text`, classified at `depth` (an npm script, a wrapped command). */
-const testActions = (text, depth) =>
-  simpleCommands(text)
-    .flatMap((c) => classify(c.words, depth))
-    .filter((a) => a.kind === "vitest" || a.kind === "node:test");
+/**
+ * The test actions of shell text `text`, classified at `depth` (an npm script, a wrapped command),
+ * preserving inner reachability and execution evidence (review 0.1.778 B1).
+ */
+function testActions(text, depth, outerExecution, innerExit) {
+  const commands = simpleCommands(text, { exit: innerExit });
+  const solo = commands.length === 1;
+  const out = [];
+  for (const c of commands) {
+    if (c.unreachable) continue;
+    const execution =
+      outerExecution === "refused"
+        ? "refused"
+        : outerExecution === "executed" && c.established
+          ? "executed"
+          : "indeterminate";
+    const nextExit = solo && execution === "executed" ? innerExit : null;
+    for (const a of classify(c.words, depth, execution, nextExit)) {
+      if (a.kind === "vitest" || a.kind === "node:test") out.push(a);
+    }
+  }
+  return out;
+}
 
 /**
  * The Squeal command at `words[sq]` (`prog` the program that runs it), as `{ action, wrapped }`:

@@ -19,6 +19,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const argv = process.argv.slice(2);
 const opt = { store: null, json: null, runs: false, label: null };
@@ -44,9 +45,11 @@ function* jsonlFiles(p) {
 // ---------- command classification ----------
 
 const SQUEAL_CLI = /(?:^|[\s/"'])squeal(?:\.mjs)?["']?\s+(status|why|run|start|stop|init|remove|exec|hold)\b([^;&|\n]*)/;
-// Spec 030 D7.2: `squeal exec|hold [--max <d>] [--] <command>` runs <command> as written, so a test
-// run it wraps is the agent's own run.
-const HELD = /(?:^|[\s/"'])squeal(?:\.mjs)?["']?\s+(?:exec|hold)(?:\s+--max(?:=\S+|\s+\S+))*(?:\s+--)?\s+/;
+// Spec 030 D7.2 (review 0.1.778 B2): anchored to an executable `squeal exec|hold` invocation at
+// segment start (after optional env assignments / npx / node launcher), never after inert prefixes
+// such as `echo`, `printf`, `cat` or comments.
+const HELD_HEAD =
+  /^\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*)(?:(?:npx\s+(?:--yes\s+)?|node\s+(?:-\S+\s+)*))?(?:"(?:[^"\\]|\\.)*\/?squeal(?:\.mjs)?"|'(?:[^'\\]|\\.)*\/?squeal(?:\.mjs)?'|(?:[^\s"'/]*\/)*squeal(?:\.mjs)?)\s+(exec|hold)(?:\s+--max(?:=\S+|\s+\S+))*(?:\s+--\s+|\s+(?!-))/;
 const TEST_SEGMENT =
   /(?:^|\s)(?:npx\s+(?:--yes\s+)?vitest|vitest|npm\s+(?:run\s+)?test(?::[\w:-]+)?|npm\s+t\b|pnpm\s+(?:run\s+)?test|yarn\s+test|node\s+(?:[^|;&]*\s)?--test\b|node_modules\/\.bin\/vitest)/;
 
@@ -70,12 +73,20 @@ function segments(cmd) {
   return out;
 }
 
-/** A segment's wrapped command when it is a `squeal exec` or `squeal hold`, else the segment. */
+/** A segment's wrapped command when it begins with an executable `squeal exec` or `squeal hold`, else the segment. */
 function unwrapHeld(s) {
-  const m = s.masked.match(HELD);
-  if (!m) return s;
-  const at = m.index + m[0].length;
-  return { masked: s.masked.slice(at), text: s.text.slice(at) };
+  let cur = s;
+  for (let depth = 0; depth < 3; depth++) {
+    if (/^\s*(?:#|\/\/)/.test(cur.masked)) break;
+    const m = cur.text.match(HELD_HEAD);
+    if (!m) break;
+    // Confirm the matched `exec|hold` verb is unquoted in `cur.masked` (same character offsets).
+    const maskedPrefix = cur.masked.slice(0, m[0].length);
+    if (!new RegExp(`\\b${m[1]}\\b`).test(maskedPrefix)) break;
+    const at = m[0].length;
+    cur = { masked: cur.masked.slice(at), text: cur.text.slice(at) };
+  }
+  return cur;
 }
 
 /** A test run the agent started, or null. Scope: full, files, pattern; runner: vitest, node:test, npm. */
@@ -450,6 +461,7 @@ function analyse(file) {
 
 // ---------- main ----------
 
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 if (opt.store) store = await openStore(opt.store);
 const sessions = [];
 for (const p of inputs) for (const f of jsonlFiles(p)) {
@@ -502,3 +514,4 @@ if (opt.runs) {
   }
 }
 if (opt.json) fs.writeFileSync(opt.json, JSON.stringify({ summary: sum, sessions }, null, 1));
+}

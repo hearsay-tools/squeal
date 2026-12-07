@@ -141,6 +141,14 @@ function endingText(hold: CommandHold): string | null {
   return hold.gone === true ? "its command is gone" : null;
 }
 
+/** How a live command hold ends (spec 030 D7.3, review 0.1.778): `squeal start` preserves live remote holds. */
+function endHint(hold: CommandHold, command: string): string {
+  if (hold.placement === "remote") {
+    return `\`${command} start\` keeps a live remote hold until it exits.`;
+  }
+  return `\`${command} start\` ends the hold.`;
+}
+
 /**
  * The `On hold:` line of one hold (C6 as amended 2026-10-21): its cause and
  * since when, what it names, and what ends it.
@@ -153,7 +161,7 @@ export function holdLine(hold: StatusHold, command = "squeal"): string {
   const head = `On hold: \`${command} hold\` since ${since}, ${commandText(hold)}${placedText(hold)}`;
   const ending = endingText(hold);
   if (ending !== null) return `${head}; ${ending}; the daemon ends the hold at its next heartbeat.`;
-  return `${head}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. \`${command} start\` ends the hold.`;
+  return `${head}, until it exits, at most until ${timeText(hold.until)}; edits are recorded and not run. ${endHint(hold, command)}`;
 }
 
 /** Every hold's `On hold:` line, after the revision line. */
@@ -174,7 +182,7 @@ export function holdVerdictLine(hold: StatusHold, command = "squeal"): string {
   if (ending !== null) {
     return `${head}; no verdict: ${ending}, and the daemon ends the hold at its next heartbeat.`;
   }
-  return `${head}, until it exits, at most until ${timeText(hold.until)}; no verdict, since edits are recorded and not run. \`${command} start\` ends the hold.`;
+  return `${head}, until it exits, at most until ${timeText(hold.until)}; no verdict, since edits are recorded and not run. ${endHint(hold, command)}`;
 }
 
 /**
