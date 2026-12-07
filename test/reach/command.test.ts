@@ -41,6 +41,7 @@ describe("squeal impact", () => {
       ["--cut", "src/one.ts:"],
       ["--cut", "../elsewhere.ts"],
       ["--cut", "src/one.ts:../elsewhere.ts"],
+      ["--cut", "."],
       ["--without-input"],
       ["--without-input", " "],
       ["--group", "tests"],
