@@ -198,6 +198,22 @@ describe("readStaleCoverage", () => {
     expect(read.views[1]).toEqual({ view: { kind: "unknown" }, fresh: false });
   });
 
+  it("falls back by unique path across projects when no exact project matches (015-138)", () => {
+    const { store, result, coverage, close, reader } = setup();
+    result("", A, "key-unnamed", 1);
+    coverage("key-unnamed", 300, ["src/old.ts"]);
+    close();
+    const read = readStaleCoverage(store, reader(), [request(A, "key-unit-now", "unit")], {
+      current: false,
+    });
+    expect(read.views[0]).toMatchObject({
+      fresh: false,
+      view: { kind: "record", called: new Set(["src/old.ts"]) },
+    });
+    expect(read.source).toBe("stale");
+    expect(read.summary).toEqual({ testFiles: 1, oldestAt: 300, newestAt: 300 });
+  });
+
   it("reads none without a code store", () => {
     const { store } = setup();
     const read = readStaleCoverage(store, null, [request(A, "key")], { current: true });

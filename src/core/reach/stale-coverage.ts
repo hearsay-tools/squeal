@@ -128,15 +128,10 @@ export function readStaleCoverage(
     const view = bytes === null ? null : coverageViewOf(bytes, counted);
     return view === null ? { view: missing, fresh: false } : { view, fresh: true };
   });
-  const wanted = new Map<string, number[]>();
-  for (const [i, { ref, runner }] of refs.entries()) {
-    if (runner === "pytest" || views[i]?.fresh === true) continue;
-    const id = testFileId(ref);
-    wanted.set(id, [...(wanted.get(id) ?? []), i]);
-  }
+  const { wanted, uniqueByPath } = wantedRequests(refs, views);
   const times: EpochMs[] = [];
   if (code !== null && wanted.size > 0) {
-    for (const [resultKey, { indexes, at }] of winners(store, code, wanted)) {
+    for (const [resultKey, { indexes, at }] of winners(store, code, wanted, uniqueByPath)) {
       const bytes = code.coverage.get({ resultKey, providerVersion: COVERAGE_RECORD_VERSION });
       const view = bytes === null ? null : coverageViewOf(bytes, undefined);
       if (view === null) continue;
@@ -159,42 +154,81 @@ export function readStaleCoverage(
   };
 }
 
+function wantedRequests(
+  refs: readonly CoverageRequest[],
+  views: readonly { readonly view: CoverageView; readonly fresh: boolean }[],
+) {
+  const wanted = new Map<string, number[]>();
+  const pathCount = new Map<RelativePath, number>();
+  for (const { ref } of refs) pathCount.set(ref.path, (pathCount.get(ref.path) ?? 0) + 1);
+  const uniqueByPath = new Map<RelativePath, number[]>();
+  for (const [i, { ref, runner }] of refs.entries()) {
+    if (runner === "pytest" || views[i]?.fresh === true) continue;
+    const id = testFileId(ref);
+    wanted.set(id, [...(wanted.get(id) ?? []), i]);
+    if (pathCount.get(ref.path) === 1) uniqueByPath.set(ref.path, [i]);
+  }
+  return { wanted, uniqueByPath };
+}
+
 /**
  * The newest record's key of each wanted test file: stored records newest
  * first, each key's file results' exact (project, path) read by key, until
- * every wanted file has one. No blob is read here. A code store not opened
- * by `openExistingCodeStore` lists no records, so nothing falls back.
+ * every wanted file has one. Row 015-138 (finding 2): when no exact match
+ * exists for a test file whose path is unique across this worktree's
+ * projects (for example after Vitest projects split from `""` into named
+ * projects), take the newest record at that path across projects. No blob
+ * is read here. A code store not opened by `openExistingCodeStore` lists no
+ * records, so nothing falls back.
  */
 function winners(
   store: Store,
   code: CodeStore,
   wanted: ReadonlyMap<string, readonly number[]>,
+  uniqueByPath: ReadonlyMap<RelativePath, readonly number[]>,
 ): Map<CheckKey, { indexes: number[]; at: EpochMs }> {
   const records =
     "storedRecords" in code
       ? (code as ExistingCodeStore).storedRecords(COVERAGE_RECORD_VERSION)
       : [];
   const conn = connectionOf(store);
-  const found = new Map<CheckKey, { indexes: number[]; at: EpochMs }>();
-  const done = new Set<string>();
+  const exactFound = new Map<CheckKey, { indexes: number[]; at: EpochMs }>();
+  const pathFallback = new Map<RelativePath, { key: CheckKey; at: EpochMs; indexes: number[] }>();
+  const matched = new Set<number>();
+  const doneExact = new Set<string>();
+  const addExact = (key: CheckKey, at: EpochMs, indexes: readonly number[]) => {
+    const known = exactFound.get(key);
+    if (known === undefined) exactFound.set(key, { indexes: [...indexes], at });
+    else known.indexes.push(...indexes);
+    for (const i of indexes) matched.add(i);
+  };
   for (const { resultKey, recordedAt } of records) {
-    if (done.size === wanted.size) break;
+    if (doneExact.size === wanted.size) break;
     const owners = conn.all(
       `SELECT DISTINCT c.project, c.test_path FROM results r JOIN checks c ON c.id = r.check_id
        WHERE r.key = ? AND c.kind = 'file'`,
       resultKey,
     );
     for (const row of owners) {
-      const id = testFileId({ project: str(row, "project"), path: str(row, "test_path") });
+      const path = str(row, "test_path");
+      const id = testFileId({ project: str(row, "project"), path });
       const indexes = wanted.get(id);
-      if (indexes === undefined || done.has(id)) continue;
-      done.add(id);
-      const known = found.get(resultKey);
-      if (known === undefined) found.set(resultKey, { indexes: [...indexes], at: recordedAt });
-      else known.indexes.push(...indexes);
+      if (indexes !== undefined && !doneExact.has(id)) {
+        doneExact.add(id);
+        addExact(resultKey, recordedAt, indexes);
+        continue;
+      }
+      const fallback = uniqueByPath.get(path);
+      if (fallback !== undefined && !pathFallback.has(path)) {
+        pathFallback.set(path, { key: resultKey, at: recordedAt, indexes: [...fallback] });
+      }
     }
   }
-  return found;
+  for (const { key, at, indexes } of pathFallback.values()) {
+    const remaining = indexes.filter((i) => !matched.has(i));
+    if (remaining.length > 0) addExact(key, at, remaining);
+  }
+  return exactFound;
 }
 
 /**
