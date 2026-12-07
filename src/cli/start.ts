@@ -90,7 +90,7 @@ export async function startCommand(
     const failed = await spawnedFailed(root, { pid, ended }, io, spawnWaitMs);
     if (failed !== null) return failed;
   }
-  const status = readStatus(root, { now });
+  const status = readStatus(root, { now, imports: "none" });
   const command = statusCommand(io.env ?? process.env);
   // Row 026-108 S5: an older daemon whose heartbeat is late is named, with the command that replaces it.
   const older = result === "alive" ? olderLateText(root, status, command) : "";
@@ -273,7 +273,13 @@ async function finishHandoff(
   io.stdout(
     `Squeal daemon started for ${root}, after the ${from} daemon handed over in ${took} s\n\n`,
   );
-  io.stdout(formatStatus(readStatus(root, { now }), now(), statusCommand(io.env ?? process.env)));
+  io.stdout(
+    formatStatus(
+      readStatus(root, { now, imports: "none" }),
+      now(),
+      statusCommand(io.env ?? process.env),
+    ),
+  );
   return 0;
 }
 

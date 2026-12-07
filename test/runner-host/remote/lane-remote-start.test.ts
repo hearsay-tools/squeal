@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { HostAdmission } from "../../../src/core/runner-host/remote/admission.js";
 import { UNGRANTED } from "../../../src/core/runner-host/remote/admission.js";
+import type { TierCapacity } from "../../../src/core/scheduler/capacity.js";
+import { TierPermits } from "../../../src/core/scheduler/local-permits.js";
 import type { LocalPermits, RunOptions } from "../../../src/core/types/runner.js";
 import { REPORT } from "../fake-channel.js";
 import { background, options, REF, setup } from "./lane-fixture.js";
@@ -117,5 +119,78 @@ describe("a run the lane keeps here waits for local permits first (row 021-46)",
     expect(s.remoteRuns).toHaveLength(0);
     expect(permits.calls[0]).toBe("back");
     expect((s.localRuns as RunOptions[])[0]?.workers).toBe(2);
+  });
+
+  it("runDirect: does not enter local adapter when cancelled after a positive real TierPermits grant (review 0.1.774 B3)", async () => {
+    const s = await setup({ alwaysLocal: [REF.path] });
+    const cancel = new AbortController();
+    let released = 0;
+    const capacity = {
+      take: () => {
+        queueMicrotask(() => cancel.abort());
+        return {
+          workers: 1,
+          shrink: () => {},
+          release: () => {
+            released += 1;
+          },
+        };
+      },
+    } as unknown as TierCapacity;
+    const permits = TierPermits.away(capacity, 1, 1);
+    try {
+      const report = await s.lane.run([REF], background({ permits, signal: cancel.signal }));
+      expect(report.completedFiles).toEqual([]);
+      expect(s.localRuns).toHaveLength(0);
+    } finally {
+      permits.release();
+    }
+    expect(released).toBe(1);
+  });
+
+  it("runDirect: does not enter local adapter when stop aborts after a positive real TierPermits grant (review 0.1.774 B3)", async () => {
+    const s = await setup({ alwaysLocal: [REF.path] });
+    const stop = new AbortController();
+    let released = 0;
+    const capacity = {
+      take: () => {
+        queueMicrotask(() => stop.abort());
+        return {
+          workers: 1,
+          shrink: () => {},
+          release: () => {
+            released += 1;
+          },
+        };
+      },
+    } as unknown as TierCapacity;
+    const permits = TierPermits.away(capacity, 1, 1);
+    try {
+      const report = await s.lane.run([REF], background({ permits, stop: stop.signal }));
+      expect(report.completedFiles).toEqual([]);
+      expect(s.localRuns).toHaveLength(0);
+    } finally {
+      permits.release();
+    }
+    expect(released).toBe(1);
+  });
+
+  it("runDirect: returns cancelled without entering local adapter when real TierPermits refuses until aborted (review 0.1.774 B3)", async () => {
+    const s = await setup({ alwaysLocal: [REF.path] });
+    const cancel = new AbortController();
+    const capacity = {
+      take: () => {
+        queueMicrotask(() => cancel.abort());
+        return "wait";
+      },
+    } as unknown as TierCapacity;
+    const permits = TierPermits.away(capacity, 1, 1, 5);
+    try {
+      const report = await s.lane.run([REF], background({ permits, signal: cancel.signal }));
+      expect(report.completedFiles).toEqual([]);
+      expect(s.localRuns).toHaveLength(0);
+    } finally {
+      permits.release();
+    }
   });
 });

@@ -231,6 +231,9 @@ function addImportTables(db: ReturnType<typeof connectionOf>["db"], mode?: "all"
     db.prepare("INSERT INTO meta (key, value) VALUES ('importing:imp-flight', ?)").run(
       String(ago(1)),
     );
+    db.prepare("INSERT INTO meta (key, value) VALUES ('importing:imp-orphan', ?)").run(
+      String(ago(30)),
+    );
   }
 }
 

@@ -226,12 +226,18 @@ export const SCHEMA_VERSION = MIGRATIONS.length;
  * - `known_states_non_pass`: a worktree's states that do not pass, the first
  *   of `relevantStates`' three lookups, so a tool boundary does not scan the
  *   worktree's every state (spec 025 D6.2).
+ * - `known_states_import_origin`: a worktree's states whose origin is an
+ *   import (`import:*`), so import pruning checks live state references under
+ *   the write lock by a covering index lookup instead of scanning
+ *   `known_states` (row 018-85, review 0.1.774 B4).
  */
 export const STORE_INDEXES: Readonly<Record<string, string>> = {
   runs_open: "CREATE INDEX runs_open ON runs (worktree_id, started_at) WHERE end_state IS NULL",
   consumer_views_by_check: "CREATE INDEX consumer_views_by_check ON consumer_views (check_id)",
   known_states_non_pass:
     "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'",
+  known_states_import_origin:
+    "CREATE INDEX known_states_import_origin ON known_states (origin_worktree, worktree_id) WHERE origin_worktree GLOB 'import:*'",
 };
 
 export function userVersion(db: DatabaseSync): number {

@@ -1268,32 +1268,43 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   };
 
   /**
+   * Shared local dispatch boundary (review 0.1.760 B1, row 021-46, review
+   * 0.1.774 B3): checks cancellation both before waiting for local permits
+   * (`LocalPermits.back`) and immediately after the grant resolves, so a
+   * cancelled tier never opens or enters the local adapter.
+   */
+  const runLocal = async (
+    testFiles: readonly TestFileRef[],
+    run: RunOptions,
+    dir?: string,
+  ): Promise<RunReport> => {
+    const { permits, ...rest } = run;
+    const cancel = cancelOf(run);
+    const cancelled = () => cancel?.aborted === true;
+    if (cancelled()) return cancelledRun();
+    const workers = permits === undefined ? run.workers : await permits.back(cancel);
+    if (workers === null || cancelled()) return cancelledRun();
+    opened = true;
+    const report = await here.run(testFiles, {
+      ...rest,
+      ...(dir === undefined ? {} : { logDir: join(run.logDir, dir) }),
+      ...(workers === undefined ? {} : { workers }),
+    });
+    return remoteKey ? tagReportCore(report, localCore()) : report;
+  };
+
+  /**
    * `testFiles` run here, in the tier the scheduler admitted under the local
    * budget, in the log directory `dir` under the run's, which no other part
    * of the run uses. A run that gave its local permits back waits for them
    * again (D18, row 021-21); one that did not keeps them. A cancel before
    * the run, or during that wait, answers a cancelled run (review 0.1.760 B1).
    */
-  const runHere = async (
+  const runHere = (
     testFiles: readonly TestFileRef[],
     run: RunOptions,
     dir: string,
-  ): Promise<RunReport> => {
-    const { permits, ...rest } = run;
-    const cancel = cancelOf(run);
-    const cancelled = () => cancel?.aborted === true;
-    // Review 0.1.760 B1: a cancelled tier starts no run here, with or without permits.
-    if (cancelled()) return cancelledRun();
-    opened = true;
-    const workers = permits === undefined ? run.workers : await permits.back(cancel);
-    if (workers === null || cancelled()) return cancelledRun();
-    const report = await here.run(testFiles, {
-      ...rest,
-      logDir: join(run.logDir, dir),
-      ...(workers === undefined ? {} : { workers }),
-    });
-    return remoteKey ? tagReportCore(report, localCore()) : report;
-  };
+  ): Promise<RunReport> => runLocal(testFiles, run, dir);
 
   /**
    * A run that never goes remote: here, as the scheduler admitted it, the
@@ -1302,24 +1313,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    * waits for them here first (`LocalPermits.back`); a cancel meanwhile
    * answers a cancelled run.
    */
-  const runDirect = async (
-    testFiles: readonly TestFileRef[],
-    run: RunOptions,
-  ): Promise<RunReport> => {
-    const { permits, ...rest } = run;
-    let workers = run.workers;
-    if (permits !== undefined) {
-      const granted = await permits.back(cancelOf(run));
-      if (granted === null) return cancelledRun();
-      workers = granted;
-    }
-    opened = true;
-    const report = await here.run(testFiles, {
-      ...rest,
-      ...(workers === undefined ? {} : { workers }),
-    });
-    return remoteKey ? tagReportCore(report, localCore()) : report;
-  };
+  const runDirect = (testFiles: readonly TestFileRef[], run: RunOptions): Promise<RunReport> =>
+    runLocal(testFiles, run);
 
   /**
    * Row 026-30: a dropped channel under `not-run`, not a timeout (a host

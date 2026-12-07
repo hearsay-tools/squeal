@@ -1,7 +1,7 @@
 import { importMark } from "../types/state.js";
 import type { Connection } from "./connection.js";
 import type { PruneSlice } from "./prune.js";
-import { deleteByKey, worktreeIdsOf } from "./prune-keyed.js";
+import { deleteByKey, hasIndexes, worktreeIdsOf } from "./prune-keyed.js";
 import { DELETE_BATCH } from "./prune-rules.js";
 
 /*
@@ -75,13 +75,16 @@ const newest = (t: Tables) =>
 /** Expired primaries: older than the cutoff (the parameter) and not among the newest. */
 const expired = (t: Tables) => `${primary(t)} AND imported_at < ? AND id NOT IN (${newest(t)})`;
 
-/** Row 018-85: the import tables' prune, groups first, then dead worktrees' re-keys. */
+/** Row 018-85: the import tables' prune: groups, dead worktrees' re-keys, then stale import guards. */
 export function* dropImports(conn: Connection, cutoff: number): Slices {
   yield* dropExpiredGroups(conn, cutoff);
   yield* dropDeadRekeys(conn, cutoff);
+  yield* dropExpiredImportGuards(conn, cutoff);
 }
 
 function* dropExpiredGroups(conn: Connection, cutoff: number): Slices {
+  // Review 0.1.774 B4: skip group pruning until the creating opener installs `known_states_import_origin`.
+  if (!conn.read(() => hasIndexes(conn, "known_states_import_origin"))) return;
   let groups: string[] = [];
   yield () => {
     groups = conn.read(() => prunableGroups(conn, cutoff));
@@ -107,12 +110,13 @@ function prunableGroups(conn: Connection, cutoff: number): string[] {
     .all(`SELECT id FROM imports WHERE ${expired(t)} ORDER BY imported_at, id`, cutoff)
     .map((row) => String(row.id));
   if (ids.length === 0) return [];
-  // One scan for every group, not one per group.
+  // Covering index search (`known_states_import_origin`), not a table scan.
   const held = new Set(
     conn
       .all(
-        `SELECT DISTINCT origin_worktree FROM known_states
-         WHERE origin_worktree GLOB 'import:*' AND worktree_id IN (SELECT id FROM worktrees)`,
+        `SELECT DISTINCT k.origin_worktree FROM known_states k
+         WHERE k.origin_worktree GLOB 'import:*'
+           AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = k.worktree_id)`,
       )
       .map((row) => String(row.origin_worktree)),
   );
@@ -156,12 +160,14 @@ function referencedByIndex(conn: Connection, t: Tables, ids: readonly string[]):
   return rekey !== null;
 }
 
-/** Whether a registered worktree's known state came from one of `ids`; a scan. */
+/** Whether a registered worktree's known state came from one of `ids`; uses `known_states_import_origin`. */
 function referencedByState(conn: Connection, ids: readonly string[]): boolean {
   const state = conn.get(
-    `SELECT 1 AS found FROM known_states
-     WHERE origin_worktree IN (SELECT value FROM json_each(?))
-       AND worktree_id IN (SELECT id FROM worktrees) LIMIT 1`,
+    `SELECT 1 AS found FROM known_states k
+     WHERE k.origin_worktree GLOB 'import:*'
+       AND k.origin_worktree IN (SELECT value FROM json_each(?))
+       AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = k.worktree_id)
+     LIMIT 1`,
     JSON.stringify(ids.map(importMark)),
   );
   return state !== null;
@@ -220,22 +226,49 @@ function childDeletes(t: Tables): string[] {
 
 /**
  * `import_rekeys` rows of a worktree no longer registered whose import is
- * recorded and older than the cutoff, by key; each tested again under the
- * lock by the worktree's key and the import's. Requiring an `imports` row
- * older than `cutoff` leaves an in-flight first-time `squeal import` from
- * an unregistered worktree untouched (its `imports` row is written last).
+ * recorded, older than the cutoff, and not actively re-importing (review
+ * 0.1.774 B2), by key; each tested again under the lock by the worktree's
+ * key, the import's, and the active `importing:<id>` guard. Requiring an
+ * `imports` row older than `cutoff` also leaves an in-flight first-time
+ * `squeal import` from an unregistered worktree untouched (its `imports`
+ * row is written last).
  */
 function* dropDeadRekeys(conn: Connection, cutoff: number): Slices {
   const t = conn.read(() => tablesOf(conn));
   if (!t.has("import_rekeys") || !t.has("imports")) return;
+  const identityClause = t.has("import_identities")
+    ? " OR m.key IN (SELECT 'importing:' || ii.import_id FROM import_identities ii WHERE ii.id = import_rekeys.import_id)"
+    : "";
+  const activeGuard = `NOT EXISTS (
+    SELECT 1 FROM meta m
+    WHERE (m.key = 'importing:' || import_rekeys.import_id${identityClause})
+      AND CAST(m.value AS INTEGER) >= ?
+  )`;
   yield* deleteByKey(conn, {
     table: "import_rekeys",
     key: ["worktree_id", "import_id", "project", "path"],
     search: `worktree_id NOT IN (SELECT id FROM worktrees)
-      AND import_id IN (SELECT id FROM imports WHERE imported_at < ?)`,
-    searchParams: [cutoff],
+      AND import_id IN (SELECT id FROM imports WHERE imported_at < ?)
+      AND ${activeGuard}`,
+    searchParams: [cutoff, cutoff],
     recheck: `NOT EXISTS (SELECT 1 FROM worktrees w WHERE w.id = import_rekeys.worktree_id)
       AND EXISTS (SELECT 1 FROM imports i
-        WHERE i.id = import_rekeys.import_id AND i.imported_at < ?)`,
+        WHERE i.id = import_rekeys.import_id AND i.imported_at < ?)
+      AND ${activeGuard}`,
+  });
+}
+
+/**
+ * Review 0.1.774 N1: removes expired `importing:<id>` guards left behind by a
+ * crashed first-time import whose `imports` row never landed; active guards
+ * (`>= cutoff`) stay.
+ */
+function* dropExpiredImportGuards(conn: Connection, cutoff: number): Slices {
+  yield* deleteByKey(conn, {
+    table: "meta",
+    key: ["key"],
+    search: "key GLOB 'importing:*' AND CAST(value AS INTEGER) < ?",
+    searchParams: [cutoff],
+    recheck: "key GLOB 'importing:*' AND CAST(value AS INTEGER) < ?",
   });
 }

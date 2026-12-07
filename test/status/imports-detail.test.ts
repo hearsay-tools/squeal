@@ -1,14 +1,18 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { StatementSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { main } from "../../src/cli/main.js";
+import { startCommand } from "../../src/cli/start.js";
 import { statusSnapshotJson } from "../../src/cli/status-json.js";
+import { socketPathFor } from "../../src/core/daemon/paths.js";
+import { squealVersion } from "../../src/core/daemon/version.js";
 import { formatStatus } from "../../src/core/status/format-status.js";
 import { buildSnapshot, importsDetail } from "../../src/core/status/snapshot.js";
 import { recordWorktreeEnvironments } from "../../src/core/store/environments.js";
 import type { ImportsDetail, StatusSnapshot } from "../../src/core/types/status.js";
 import type { Store } from "../../src/core/types/store.js";
+import { closeFakeDaemons, fakeDaemon } from "../cli/fake-daemon.js";
 import { type FakeRepo, fakeRepo, seedStore } from "./helpers.js";
 import { descriptor, environments, type Row, writeImports } from "./import-batch-store.js";
 
@@ -236,5 +240,142 @@ describe("a status read reads only the imports its output needs (row 018-84)", (
     expect(full).not.toHaveProperty("newestImport");
     expect(await run()).toContain("Imported results from CI run imp-0002");
     expect((await run("--full")).match(/^Imported: /gm)).toHaveLength(3);
+  });
+
+  it("an unrelated newest import loads only the newest matching older import, not all older rows (review 0.1.774 S1)", () => {
+    const { repo, store } = worktree();
+    const older = Array.from({ length: 50 }, (_, n) => importOf(n));
+    const unrelated = {
+      id: "imp-unrelated",
+      importedAt: 5000,
+      stored: [["other/file.test.ts", "k-other", "env-ci"]] as Row[],
+    };
+    writeImports(store, [...older, unrelated]);
+
+    let importFilesRows = 0;
+    const origAll = StatementSync.prototype.all as (...args: unknown[]) => unknown[];
+    Object.defineProperty(StatementSync.prototype, "all", {
+      configurable: true,
+      writable: true,
+      value: function (this: StatementSync, ...args: unknown[]) {
+        const res = origAll.apply(this, args);
+        if (/\bFROM import_files\b/.test(this.sourceSQL)) importFilesRows += res.length;
+        return res;
+      },
+    });
+    let snap: StatusSnapshot;
+    try {
+      snap = buildSnapshot(store, repo.main, NOW, { imports: "newest" });
+    } finally {
+      Object.defineProperty(StatementSync.prototype, "all", {
+        configurable: true,
+        writable: true,
+        value: origAll,
+      });
+    }
+    expect(snap.newestImport?.importId).toBe("imp-0049");
+    // Only the 3 listed rows of `imp-0049` (plus 0 for `imp-unrelated`), not 150 rows from all 50 older imports.
+    expect(importFilesRows).toBe(3);
+  });
+
+  it("squeal start executes zero import SQL on ordinary success and successful handoff (review 0.1.774 B1)", async () => {
+    const { repo, store } = worktree();
+    writeImports(store, [importOf(0), importOf(1)]);
+    store.close();
+    const runtime = realpathSync(mkdtempSync("/tmp/sq-start-"));
+    const prevRuntime = process.env.XDG_RUNTIME_DIR;
+    process.env.XDG_RUNTIME_DIR = runtime;
+    const sock = socketPathFor(repo.mainId);
+    mkdirSync(join(sock, ".."), { recursive: true });
+    const countAsync = async <T>(
+      fn: () => Promise<T>,
+    ): Promise<{ value: T; statements: number }> => {
+      let statements = 0;
+      const methods = ["all", "get", "run", "iterate"] as const;
+      const originals = methods.map((m) => StatementSync.prototype[m]);
+      const put = (m: (typeof methods)[number], value: unknown) =>
+        Object.defineProperty(StatementSync.prototype, m, {
+          configurable: true,
+          writable: true,
+          value,
+        });
+      methods.forEach((m, i) => {
+        const original = originals[i] as (...args: unknown[]) => unknown;
+        put(m, function (this: StatementSync, ...args: unknown[]) {
+          if (IMPORT_SQL.test(this.sourceSQL)) statements++;
+          return original.apply(this, args);
+        });
+      });
+      try {
+        const value = await fn();
+        return { value, statements };
+      } finally {
+        for (const [i, m] of methods.entries()) put(m, originals[i]);
+      }
+    };
+    try {
+      const basePing = {
+        ok: true,
+        type: "ping",
+        pid: process.pid,
+        worktreeId: repo.mainId,
+        root: repo.main,
+        squealVersion: squealVersion(),
+      };
+      // 1) Ordinary start against an already-ready daemon.
+      await fakeDaemon(sock, {
+        ping: [{ ...basePing, startedAt: 100, phase: "ready" }],
+        resume: [{ ok: true }],
+      });
+      const out1: string[] = [];
+      const err1: string[] = [];
+      const ordinary = await countAsync(() =>
+        startCommand([], {
+          stdout: (t) => out1.push(t),
+          stderr: (t) => err1.push(t),
+          cwd: repo.main,
+          env: { ...process.env, XDG_RUNTIME_DIR: runtime },
+        }),
+      );
+      expect(err1.join("")).toBe("");
+      expect(ordinary.value).toBe(0);
+      expect(ordinary.statements).toBe(0);
+      expect(out1.join("")).toContain("Squeal daemon");
+      closeFakeDaemons();
+      rmSync(sock, { force: true });
+
+      // 2) Successful handoff: stopping daemon answers stopping, then successor answers ready.
+      await fakeDaemon(sock, {
+        ping: [
+          { ...basePing, startedAt: 100, phase: "stopping" },
+          { ...basePing, startedAt: 100, phase: "stopping" },
+          { ...basePing, startedAt: 200, phase: "ready" },
+        ],
+        stop: [{ ok: true }],
+      });
+      const out2: string[] = [];
+      const err2: string[] = [];
+      const handoff = await countAsync(() =>
+        startCommand(
+          [],
+          {
+            stdout: (t) => out2.push(t),
+            stderr: (t) => err2.push(t),
+            cwd: repo.main,
+            env: { ...process.env, XDG_RUNTIME_DIR: runtime },
+          },
+          { lockMs: 500, socketMs: 500, leftoversMs: 500 },
+        ),
+      );
+      expect(err2.join("")).toBe("");
+      expect(handoff.value).toBe(0);
+      expect(handoff.statements).toBe(0);
+      expect(out2.join("")).toContain("handed over");
+    } finally {
+      closeFakeDaemons();
+      if (prevRuntime === undefined) delete process.env.XDG_RUNTIME_DIR;
+      else process.env.XDG_RUNTIME_DIR = prevRuntime;
+      rmSync(runtime, { recursive: true, force: true });
+    }
   });
 });

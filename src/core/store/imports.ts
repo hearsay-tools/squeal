@@ -364,6 +364,38 @@ export function listedImportFiles(
   });
 }
 
+/**
+ * Row 018-84 (review 0.1.774 S1): the first id in `importIds` (which must be
+ * in newest-first order) that holds at least one `import_files` row for a
+ * file in `listed`, or `null` when none does. Avoids reading detail rows of
+ * every older import when the absolute newest import has no file here.
+ */
+export function newestImportWithListedFiles(
+  store: Store,
+  importIds: readonly string[],
+  listed: readonly TestFileRef[],
+): string | null {
+  if (importIds.length === 0 || listed.length === 0) return null;
+  const conn = readable(store);
+  if (conn === null) return null;
+  const row = conn.get(
+    `SELECT imp.value AS import_id
+     FROM json_each(?) imp
+     WHERE EXISTS (
+       SELECT 1 FROM json_each(?) f
+       JOIN import_files r
+         ON r.import_id = imp.value
+        AND r.project = f.value->>'$[0]'
+        AND r.path = f.value->>'$[1]'
+     )
+     ORDER BY imp.key
+     LIMIT 1`,
+    JSON.stringify(importIds),
+    JSON.stringify(listed.map((f) => [f.project, f.path])),
+  );
+  return row === null ? null : String(row.import_id);
+}
+
 function toImportFile(row: Row): ImportFileRecord {
   return {
     importId: String(row.import_id),

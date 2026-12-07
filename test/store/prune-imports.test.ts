@@ -341,7 +341,7 @@ describe("the import tables' prune, two at once (row 018-85)", () => {
         path: `f${f}`,
         key: `k${f}`,
         closure: null,
-        observed: { observed: [], listings: [], absent: [] },
+        observed: { observed: [] },
       })),
       observedStartup: [],
       results: Array.from({ length: count }, (_, f) => ({
@@ -353,7 +353,6 @@ describe("the import tables' prune, two at once (row 018-85)", () => {
         key: `k${f}`,
         outcome: "pass" as const,
         durationMs: 1,
-        recordedAt: NOW,
       })),
     };
     const pruner = dropImports(conn, CUTOFF);
@@ -390,6 +389,159 @@ describe("the import tables' prune, two at once (row 018-85)", () => {
       import_exported_files: count,
     });
     expect(conn.get("SELECT value FROM meta WHERE key = 'importing:old'")).toBeNull();
+  });
+
+  it("keeps an active expired re-import's unregistered-worktree re-key record (review 0.1.774 B2)", () => {
+    const { store, conn } = storeWithImports();
+    for (let i = 0; i < KEPT_IMPORTS; i++) addImport(conn, `n${i}`, NOW);
+    addImport(conn, "old", OLD, { files: 1 });
+    const bundle: ResultsBundle = {
+      format: RESULTS_FORMAT,
+      header: {
+        squealVersion: "0.1.774",
+        keyFormat: 21,
+        createdAt: NOW,
+        commit: "b".repeat(40),
+        dirty: false,
+        source: { kind: "local" },
+      },
+      environments: [{ project: "", hash: "e", descriptor: null }],
+      testFiles: [
+        {
+          project: "",
+          path: "f0",
+          key: "k0",
+          closure: null,
+          observed: { observed: [] },
+        },
+      ],
+      observedStartup: [],
+      results: [
+        {
+          project: "",
+          testPath: "f0",
+          kind: "test",
+          fullName: "t0",
+          location: null,
+          key: "k0",
+          outcome: "pass",
+          durationMs: 1,
+        },
+      ],
+    };
+    const importer = importSlices(
+      store,
+      bundle,
+      {
+        importId: "old",
+        fileHash: "hash",
+        now: NOW,
+        rekeying: {
+          worktreeId: "not-registered",
+          blobs: null,
+          closure: () => undefined,
+        },
+      },
+      emptyTally(),
+    );
+    // Advance through the files slice (writes `importing:old` and `import_rekeys`).
+    let step = importer.next();
+    while (!step.done) {
+      step.value.run();
+      if (step.value.what === "an import's files") break;
+      step = importer.next();
+    }
+    expect(
+      conn.all(
+        "SELECT worktree_id, import_id FROM import_rekeys WHERE worktree_id = 'not-registered'",
+      ),
+    ).toHaveLength(1);
+    prune(conn);
+    expect(
+      conn.all(
+        "SELECT worktree_id, import_id FROM import_rekeys WHERE worktree_id = 'not-registered'",
+      ),
+    ).toHaveLength(1);
+    // Finish remaining slices and confirm the guard clears and the re-key survives.
+    step = importer.next();
+    while (!step.done) {
+      step.value.run();
+      step = importer.next();
+    }
+    expect(
+      conn.all(
+        "SELECT worktree_id, import_id FROM import_rekeys WHERE worktree_id = 'not-registered'",
+      ),
+    ).toHaveLength(1);
+    expect(conn.get("SELECT value FROM meta WHERE key = 'importing:old'")).toBeNull();
+  });
+
+  it("uses covering index known_states_import_origin, skips when absent, and stays well under 250 ms (review 0.1.774 B4)", () => {
+    const { conn } = storeWithImports();
+    const planText = (sql: string, ...params: unknown[]) =>
+      conn
+        .all(`EXPLAIN QUERY PLAN ${sql}`, ...(params as [string]))
+        .map((r) => String(r.detail))
+        .join("\n");
+    const candidatePlan = planText(
+      `SELECT DISTINCT k.origin_worktree FROM known_states k
+       WHERE k.origin_worktree GLOB 'import:*'
+         AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = k.worktree_id)`,
+    );
+    const lockPlan = planText(
+      `SELECT 1 AS found FROM known_states k
+       WHERE k.origin_worktree GLOB 'import:*'
+         AND k.origin_worktree IN (SELECT value FROM json_each(?))
+         AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = k.worktree_id)
+       LIMIT 1`,
+      JSON.stringify([importMark("old")]),
+    );
+    expect(candidatePlan).toContain("COVERING INDEX known_states_import_origin");
+    expect(lockPlan).toContain("COVERING INDEX known_states_import_origin");
+
+    // Seed 50,000 own known_states rows and measure actual dropImports write-lock holds.
+    for (let i = 0; i < KEPT_IMPORTS; i++) addImport(conn, `n${i}`, NOW);
+    addImport(conn, "old", OLD, { files: 1 });
+    conn.transaction(() => {
+      for (let i = 1; i <= 50_000; i++) {
+        conn.run(
+          "INSERT INTO checks (id, kind, project, test_path, full_name, templated, first_seen_at) VALUES (?, 'test', '', 't.ts', ?, 0, 0)",
+          i,
+          `c${i}`,
+        );
+        conn.run(
+          "INSERT INTO known_states (worktree_id, check_id, outcome, validity) VALUES ('live', ?, 'pass', 'current')",
+          i,
+        );
+      }
+    });
+    const holdsMs: number[] = [];
+    observeWrites(() => {
+      const start = performance.now();
+      return () => holdsMs.push(performance.now() - start);
+    });
+    prune(conn);
+    observeWrites(null);
+    expect(total(rowsOf(conn, ["old"]))).toBe(0);
+    expect(holdsMs.length).toBeGreaterThan(0);
+    expect(Math.max(...holdsMs)).toBeLessThan(250);
+
+    // Without the partial index (older store opened create:false), group pruning skips safely.
+    addImport(conn, "old2", OLD, { files: 1 });
+    conn.db.exec("DROP INDEX known_states_import_origin");
+    prune(conn);
+    expect(rowsOf(conn, ["old2"]).imports).toBe(1);
+  });
+
+  it("removes expired orphan importing:* guards while keeping active first-import guards (review 0.1.774 N1)", () => {
+    const { conn } = storeWithImports();
+    conn.run("INSERT INTO meta (key, value) VALUES ('importing:crashed-old', ?)", String(OLD));
+    conn.run("INSERT INTO meta (key, value) VALUES ('importing:active-first', ?)", String(NOW));
+    prune(conn);
+    expect(conn.get("SELECT value FROM meta WHERE key = 'importing:crashed-old'")).toBeNull();
+    expect(conn.get("SELECT value FROM meta WHERE key = 'importing:active-first'")).toEqual({
+      value: String(NOW),
+    });
   });
 });
 

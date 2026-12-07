@@ -2177,8 +2177,10 @@ function tablesOf(conn) {
 function* dropImports(conn, cutoff) {
   yield* dropExpiredGroups(conn, cutoff);
   yield* dropDeadRekeys(conn, cutoff);
+  yield* dropExpiredImportGuards(conn, cutoff);
 }
 function* dropExpiredGroups(conn, cutoff) {
+  if (!conn.read(() => hasIndexes(conn, "known_states_import_origin"))) return;
   let groups3 = [];
   yield () => {
     groups3 = conn.read(() => prunableGroups(conn, cutoff));
@@ -2202,8 +2204,9 @@ function prunableGroups(conn, cutoff) {
   if (ids.length === 0) return [];
   const held4 = new Set(
     conn.all(
-      `SELECT DISTINCT origin_worktree FROM known_states
-         WHERE origin_worktree GLOB 'import:*' AND worktree_id IN (SELECT id FROM worktrees)`
+      `SELECT DISTINCT k.origin_worktree FROM known_states k
+         WHERE k.origin_worktree GLOB 'import:*'
+           AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = k.worktree_id)`
     ).map((row2) => String(row2.origin_worktree))
   );
   return ids.filter((id) => {
@@ -2240,9 +2243,11 @@ function referencedByIndex(conn, t, ids) {
 }
 function referencedByState(conn, ids) {
   const state = conn.get(
-    `SELECT 1 AS found FROM known_states
-     WHERE origin_worktree IN (SELECT value FROM json_each(?))
-       AND worktree_id IN (SELECT id FROM worktrees) LIMIT 1`,
+    `SELECT 1 AS found FROM known_states k
+     WHERE k.origin_worktree GLOB 'import:*'
+       AND k.origin_worktree IN (SELECT value FROM json_each(?))
+       AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = k.worktree_id)
+     LIMIT 1`,
     JSON.stringify(ids.map(importMark))
   );
   return state !== null;
@@ -2285,15 +2290,32 @@ function childDeletes(t) {
 function* dropDeadRekeys(conn, cutoff) {
   const t = conn.read(() => tablesOf(conn));
   if (!t.has("import_rekeys") || !t.has("imports")) return;
+  const identityClause = t.has("import_identities") ? " OR m.key IN (SELECT 'importing:' || ii.import_id FROM import_identities ii WHERE ii.id = import_rekeys.import_id)" : "";
+  const activeGuard = `NOT EXISTS (
+    SELECT 1 FROM meta m
+    WHERE (m.key = 'importing:' || import_rekeys.import_id${identityClause})
+      AND CAST(m.value AS INTEGER) >= ?
+  )`;
   yield* deleteByKey(conn, {
     table: "import_rekeys",
     key: ["worktree_id", "import_id", "project", "path"],
     search: `worktree_id NOT IN (SELECT id FROM worktrees)
-      AND import_id IN (SELECT id FROM imports WHERE imported_at < ?)`,
-    searchParams: [cutoff],
+      AND import_id IN (SELECT id FROM imports WHERE imported_at < ?)
+      AND ${activeGuard}`,
+    searchParams: [cutoff, cutoff],
     recheck: `NOT EXISTS (SELECT 1 FROM worktrees w WHERE w.id = import_rekeys.worktree_id)
       AND EXISTS (SELECT 1 FROM imports i
-        WHERE i.id = import_rekeys.import_id AND i.imported_at < ?)`
+        WHERE i.id = import_rekeys.import_id AND i.imported_at < ?)
+      AND ${activeGuard}`
+  });
+}
+function* dropExpiredImportGuards(conn, cutoff) {
+  yield* deleteByKey(conn, {
+    table: "meta",
+    key: ["key"],
+    search: "key GLOB 'importing:*' AND CAST(value AS INTEGER) < ?",
+    searchParams: [cutoff],
+    recheck: "key GLOB 'importing:*' AND CAST(value AS INTEGER) < ?"
   });
 }
 var KEPT_IMPORTS, TABLES, primary, newest, expired;
@@ -25537,7 +25559,8 @@ CREATE TABLE consumer_views (
     STORE_INDEXES = {
       runs_open: "CREATE INDEX runs_open ON runs (worktree_id, started_at) WHERE end_state IS NULL",
       consumer_views_by_check: "CREATE INDEX consumer_views_by_check ON consumer_views (check_id)",
-      known_states_non_pass: "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'"
+      known_states_non_pass: "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'",
+      known_states_import_origin: "CREATE INDEX known_states_import_origin ON known_states (origin_worktree, worktree_id) WHERE origin_worktree GLOB 'import:*'"
     };
   }
 });
@@ -30227,6 +30250,27 @@ function listedImportFiles(store, importIds, listed16) {
     exported: exported2.get(id) ?? [],
     further: further.get(id) ?? []
   });
+}
+function newestImportWithListedFiles(store, importIds, listed16) {
+  if (importIds.length === 0 || listed16.length === 0) return null;
+  const conn = readable(store);
+  if (conn === null) return null;
+  const row2 = conn.get(
+    `SELECT imp.value AS import_id
+     FROM json_each(?) imp
+     WHERE EXISTS (
+       SELECT 1 FROM json_each(?) f
+       JOIN import_files r
+         ON r.import_id = imp.value
+        AND r.project = f.value->>'$[0]'
+        AND r.path = f.value->>'$[1]'
+     )
+     ORDER BY imp.key
+     LIMIT 1`,
+    JSON.stringify(importIds),
+    JSON.stringify(listed16.map((f) => [f.project, f.path]))
+  );
+  return row2 === null ? null : String(row2.import_id);
 }
 function toImportFile(row2) {
   return {
@@ -97081,36 +97125,23 @@ function withRemoteLane(options) {
       remoteKey && remoteCore !== null ? `${remoteKeyStatusLine(target, remoteCore)}; proven at ${at2} (blob ids equal before and after)` : `remote ${target}: ${tiersName} runs of ${local3.name} go there; proven at ${at2} (blob ids equal before and after)`
     );
   };
-  const runHere = async (testFiles3, run10, dir2) => {
+  const runLocal = async (testFiles3, run10, dir2) => {
     const { permits, ...rest2 } = run10;
     const cancel2 = cancelOf(run10);
     const cancelled2 = () => cancel2?.aborted === true;
     if (cancelled2()) return cancelledRun();
-    opened4 = true;
     const workers = permits === void 0 ? run10.workers : await permits.back(cancel2);
     if (workers === null || cancelled2()) return cancelledRun();
-    const report5 = await here.run(testFiles3, {
-      ...rest2,
-      logDir: join199(run10.logDir, dir2),
-      ...workers === void 0 ? {} : { workers }
-    });
-    return remoteKey ? tagReportCore(report5, localCore()) : report5;
-  };
-  const runDirect = async (testFiles3, run10) => {
-    const { permits, ...rest2 } = run10;
-    let workers = run10.workers;
-    if (permits !== void 0) {
-      const granted = await permits.back(cancelOf(run10));
-      if (granted === null) return cancelledRun();
-      workers = granted;
-    }
     opened4 = true;
     const report5 = await here.run(testFiles3, {
       ...rest2,
+      ...dir2 === void 0 ? {} : { logDir: join199(run10.logDir, dir2) },
       ...workers === void 0 ? {} : { workers }
     });
     return remoteKey ? tagReportCore(report5, localCore()) : report5;
   };
+  const runHere = (testFiles3, run10, dir2) => runLocal(testFiles3, run10, dir2);
+  const runDirect = (testFiles3, run10) => runLocal(testFiles3, run10);
   const droppedOnce = (lost, run10) => again2("dropped", 0) && options.whenLost === "not-run" && lost.end !== "timed-out" && run10.signal?.aborted !== true && run10.stop?.aborted !== true && !closed && options.ending?.() !== true && options.exitSignal?.aborted !== true;
   const reconnectOnce = async (lost, testFiles3, run10) => {
     options.log(
@@ -109724,7 +109755,15 @@ function readImportsOf(store, worktreeId, keys, counts, newest2 = false) {
   if (!newest2) return listed16(imports2);
   const [first2, ...older] = imports2;
   const found4 = listed16([first2]);
-  return found4.length > 0 || older.length === 0 ? found4 : listed16(older).slice(0, 1);
+  if (found4.length > 0 || older.length === 0) return found4;
+  const matchId = newestImportWithListedFiles(
+    store,
+    older.map((i3) => i3.id),
+    keys.map((k) => k.testFile)
+  );
+  if (matchId === null) return [];
+  const matched = older.find((i3) => i3.id === matchId);
+  return matched === void 0 ? [] : listed16([matched]);
 }
 function statusOf(record2, rows, here) {
   const exported2 = new Map(rows.exported.map((f) => [testFileId(f), f]));
@@ -145729,7 +145768,7 @@ async function startCommand(args2, io, bounds = STOP_BOUNDS, busyBoundMs, spawnW
     const failed7 = await spawnedFailed(root, { pid, ended: ended2 }, io, spawnWaitMs);
     if (failed7 !== null) return failed7;
   }
-  const status4 = readStatus(root, { now });
+  const status4 = readStatus(root, { now, imports: "none" });
   const command = statusCommand(io.env ?? process.env);
   const older = result === "alive" ? olderLateText(root, status4, command) : "";
   io.stdout(`Squeal daemon ${startedWord(result, status4)} for ${root}${older}
@@ -145836,7 +145875,13 @@ async function finishHandoff(root, cli, stopping, io, bounds) {
 
 `
   );
-  io.stdout(formatStatus(readStatus(root, { now }), now(), statusCommand(io.env ?? process.env)));
+  io.stdout(
+    formatStatus(
+      readStatus(root, { now, imports: "none" }),
+      now(),
+      statusCommand(io.env ?? process.env)
+    )
+  );
   return 0;
 }
 function stopAt2({ socketPath, endpoint }) {

@@ -15,6 +15,7 @@ import {
   importOfIdentity,
   type ListedImportFiles,
   listedImportFiles,
+  newestImportWithListedFiles,
   sourceLabel,
 } from "../store/imports.js";
 import { type ImportCounts, importCountsOf } from "../store/status-reads.js";
@@ -158,7 +159,15 @@ export function readImportsOf(
   if (!newest) return listed(imports);
   const [first, ...older] = imports as [ImportRecord, ...ImportRecord[]];
   const found = listed([first]);
-  return found.length > 0 || older.length === 0 ? found : listed(older).slice(0, 1);
+  if (found.length > 0 || older.length === 0) return found;
+  const matchId = newestImportWithListedFiles(
+    store,
+    older.map((i) => i.id),
+    keys.map((k) => k.testFile),
+  );
+  if (matchId === null) return [];
+  const matched = older.find((i) => i.id === matchId);
+  return matched === undefined ? [] : listed([matched]);
 }
 
 /** D5's counts of one import from its rows of the listed files; none when it has no file here. */

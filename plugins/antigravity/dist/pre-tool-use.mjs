@@ -2321,8 +2321,10 @@ var expired = (t) => `${primary(t)} AND imported_at < ? AND id NOT IN (${newest(
 function* dropImports(conn, cutoff) {
   yield* dropExpiredGroups(conn, cutoff);
   yield* dropDeadRekeys(conn, cutoff);
+  yield* dropExpiredImportGuards(conn, cutoff);
 }
 function* dropExpiredGroups(conn, cutoff) {
+  if (!conn.read(() => hasIndexes(conn, "known_states_import_origin"))) return;
   let groups2 = [];
   yield () => {
     groups2 = conn.read(() => prunableGroups(conn, cutoff));
@@ -2346,8 +2348,9 @@ function prunableGroups(conn, cutoff) {
   if (ids.length === 0) return [];
   const held = new Set(
     conn.all(
-      `SELECT DISTINCT origin_worktree FROM known_states
-         WHERE origin_worktree GLOB 'import:*' AND worktree_id IN (SELECT id FROM worktrees)`
+      `SELECT DISTINCT k.origin_worktree FROM known_states k
+         WHERE k.origin_worktree GLOB 'import:*'
+           AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = k.worktree_id)`
     ).map((row) => String(row.origin_worktree))
   );
   return ids.filter((id) => {
@@ -2384,9 +2387,11 @@ function referencedByIndex(conn, t, ids) {
 }
 function referencedByState(conn, ids) {
   const state = conn.get(
-    `SELECT 1 AS found FROM known_states
-     WHERE origin_worktree IN (SELECT value FROM json_each(?))
-       AND worktree_id IN (SELECT id FROM worktrees) LIMIT 1`,
+    `SELECT 1 AS found FROM known_states k
+     WHERE k.origin_worktree GLOB 'import:*'
+       AND k.origin_worktree IN (SELECT value FROM json_each(?))
+       AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = k.worktree_id)
+     LIMIT 1`,
     JSON.stringify(ids.map(importMark))
   );
   return state !== null;
@@ -2429,15 +2434,32 @@ function childDeletes(t) {
 function* dropDeadRekeys(conn, cutoff) {
   const t = conn.read(() => tablesOf(conn));
   if (!t.has("import_rekeys") || !t.has("imports")) return;
+  const identityClause = t.has("import_identities") ? " OR m.key IN (SELECT 'importing:' || ii.import_id FROM import_identities ii WHERE ii.id = import_rekeys.import_id)" : "";
+  const activeGuard = `NOT EXISTS (
+    SELECT 1 FROM meta m
+    WHERE (m.key = 'importing:' || import_rekeys.import_id${identityClause})
+      AND CAST(m.value AS INTEGER) >= ?
+  )`;
   yield* deleteByKey(conn, {
     table: "import_rekeys",
     key: ["worktree_id", "import_id", "project", "path"],
     search: `worktree_id NOT IN (SELECT id FROM worktrees)
-      AND import_id IN (SELECT id FROM imports WHERE imported_at < ?)`,
-    searchParams: [cutoff],
+      AND import_id IN (SELECT id FROM imports WHERE imported_at < ?)
+      AND ${activeGuard}`,
+    searchParams: [cutoff, cutoff],
     recheck: `NOT EXISTS (SELECT 1 FROM worktrees w WHERE w.id = import_rekeys.worktree_id)
       AND EXISTS (SELECT 1 FROM imports i
-        WHERE i.id = import_rekeys.import_id AND i.imported_at < ?)`
+        WHERE i.id = import_rekeys.import_id AND i.imported_at < ?)
+      AND ${activeGuard}`
+  });
+}
+function* dropExpiredImportGuards(conn, cutoff) {
+  yield* deleteByKey(conn, {
+    table: "meta",
+    key: ["key"],
+    search: "key GLOB 'importing:*' AND CAST(value AS INTEGER) < ?",
+    searchParams: [cutoff],
+    recheck: "key GLOB 'importing:*' AND CAST(value AS INTEGER) < ?"
   });
 }
 
@@ -11403,7 +11425,8 @@ var SCHEMA_VERSION = MIGRATIONS.length;
 var STORE_INDEXES = {
   runs_open: "CREATE INDEX runs_open ON runs (worktree_id, started_at) WHERE end_state IS NULL",
   consumer_views_by_check: "CREATE INDEX consumer_views_by_check ON consumer_views (check_id)",
-  known_states_non_pass: "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'"
+  known_states_non_pass: "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'",
+  known_states_import_origin: "CREATE INDEX known_states_import_origin ON known_states (origin_worktree, worktree_id) WHERE origin_worktree GLOB 'import:*'"
 };
 function userVersion(db) {
   return Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
