@@ -1,5 +1,106 @@
 # 015 The code squeals: dogfooding lessons
 
+## Wave 34 proof: squeal impact v3 (row 015-138)
+
+Worker 8aec7bc2, 2026-12-07, 16:39Z to 17:00Z. Read only. Squeal source: branch `cez/8aec7bc2` at `e9cdfbaa1` (015-134 to 015-136 on it), run from `src/` with the main checkout's `tsx`; nothing built. Store copies (`store.sqlite*`, `code.sqlite*` with `-wal` and `-shm`) taken 16:40Z from `~/projects/squeal/.git/squeal/` and `~/projects/cezar/.git/squeal/` into `/tmp/proof-015-138/`, removed at the end; no live store or daemon opened. Worktrees read for bytes and id only, the same two as 015-133: squeal `282d7e4d` (now at `c0e5feefa`), cezar `27aa2cc4` at `59a5983f4`. Host: 16 vCPUs, one-minute load 2.9 to 5.8 in every run.
+
+**Probe.** A throwaway script did what `src/cli/reach.ts` does: `parseImpactArgs`, `cutSpecOf`, the store opened read only as `status/open.ts` opens it, `openExistingCodeStore`, `readSnapshot` with `promotedGroups`, one `buildReport`, `formatImpact`. On the same snapshot it also timed `buildReport`'s parts one by one: `buildReachModel`, `simulateCuts(NO_CUT)` (2 to 3 ms, left out below), `fileFacts` + `testFileFacts` + `groupFacts` + `bucketFacts` ("facts"), `rankCandidateCuts`, and each cut flag's `simulateCuts` three times. Times are in process: no process start, no bundle load. "Call" is `readSnapshot` plus the text `buildReport` plus `formatImpact`, what one `squeal impact` pays for its answer.
+
+### Verdict
+
+| D11 target (row 015-135) | squeal | cezar | Met |
+|---|---|---|---|
+| Full read, facts and ranked cuts, at most 5 s | call 7.7 to 8.6 s warm (4 runs); 12.7 s on the first run after the copy | 5.9 to 6.4 s warm (3 runs); 12.0 s first run | **no** |
+| Explicit cut, at most 500 ms | simulation 15 to 270 ms; whole call 4.1 to 5.0 s (9 runs) | simulation 1 to 119 ms; whole call 4.1 to 4.4 s (7 runs), one at 9.8 s | yes |
+| Stale coverage fallback and labels | `coverageSource: "none"`: 0 records match (finding 2) | `"stale"`, 1,478 test files, labelled | yes as specified |
+| Lean text | 0 advice lines; all outputs end with the `/squeal:impact` pointer | same | yes |
+| Agrees with 015-133's `cut.ts` | direction agrees; seconds moved with the window | `run-database.ts` seconds within 0.7% | yes |
+
+015-133 measured the v2 call at 9 to 15 s on these stores. v3 is about 1.5 times faster warm, and the read alone is now the larger half on cezar.
+
+### Phases of the default report (ms)
+
+| Phase | squeal, warm (4 runs) | cezar, warm (3 runs) | First run after copy, squeal / cezar |
+|---|---|---|---|
+| `readSnapshot` | 2,946 to 3,632 | 3,194 to 3,400 | 7,980 / 9,085 |
+| `buildReachModel` | 917 to 1,106 | 661 to 736 | 891 / 713 |
+| facts | 617 to 652 | 433 to 483 | 617 / 466 |
+| `rankCandidateCuts` | 3,764 to 4,124 | 1,848 to 2,073 | 3,839 / 2,597 |
+| `buildReport`, text (all of the above but the read) | 4,791 to 4,946 | 2,737 to 3,180 | 4,755 / 2,925 |
+| `formatImpact` | 1 to 2 | 1 to 2 | 1 / 2 |
+| Load, one minute | 2.85 to 5.52 | 3.12 to 5.78 | 2.96 / 3.05 |
+
+`--json` with no `--limit` costs the same as the text (`buildReport` 4,734 to 5,011 ms squeal, 2,936 to 3,450 ms cezar): paging is free, ranking is not. The window: squeal 382 edits from 2026-10-07, 335,067 s; cezar 641 edits from 2026-10-14, 521,885 s; 2,726 and 2,178 suite test files (cezar 125 manual left out).
+
+### Where the time goes
+
+CPU profiles of one warm default run each (`--cpu-prof`; that run builds the report twice, so read shares). Inclusive time:
+
+| Function | squeal (14.2 s profiled) | cezar (9.4 s profiled) |
+|---|---|---|
+| `rankCandidateCuts` | 55% | 39% |
+| of it `simulateCuts` > `droppedPaths` | 47% (`reachOf` self 31%, `droppedPaths` self 15%) | 33% (`reachOf` self 22%, `droppedPaths` self 10%) |
+| `readSnapshot` | 19%: import-graph `walk` 10% (`decodeImports` 9%, zlib 2%), stale reader 5%, result reads 2% | 31%: `readStaleCoverage` 10% (`coverageViewOf` 6%, `decodeRecord` 4%), `walk` 9% (`decodeImports` 7%), stale reader 4%, result reads 3% |
+| `buildReachModel` (`testModel`) | 10% | 12% |
+| `fileFacts` (`fileFact`) | 8% | 8% |
+| `chainWeights` | 4% | under 3% |
+| garbage collection | 6% | 6% |
+
+`rankCandidateCuts` scores up to 40 candidates (20 edges, 10 nodes, 10 inputs), each by a lone `simulateCuts`. For an import cut, `droppedPaths` walks again every test file whose import reach holds the cut's `from` (`touches`), breadth first until it finds the edited paths. Timed one by one on squeal (`rankCandidateCuts` 4,056 ms, load 4.2): the 31 kept cuts take 2,572 ms together (edges 9 to 233 ms, nodes 8 to 241 ms, declared inputs 33 to 40 ms); the 9 scored that save nothing and `chainWeights` take the other 1.5 s. Slowest: node `src/core/store/store.ts` 241 ms (1,571 test files walked), edge `prune.ts -> prune-imports.ts` 233 ms (1,796). Cezar (2,028 ms): kept 1,433 ms, slowest 105 ms.
+
+**For a Wave 34.5 decision.** A ranking-only fix does not reach 5 s on squeal: read, model and facts alone are 4.5 to 5.4 s warm. The levers, measured but not tried: ranking 3.8 to 4.1 s (fewer candidates scored, or skip one whose upper bound, the seconds times re-running edits of the test files whose reach holds `from`, is below the 10th best found so far); walk reads 1.5 s profiled on squeal (decoding 1.3 s), 0.85 s on cezar; cezar's stale coverage 0.9 s profiled (1,478 records read and decoded on every call); model and facts 1.5 to 1.8 s. Or restate the target for the ranked part. The first run after the copy read 8.0 s and 9.1 s, and one cezar cut call read 8.7 s at load 3.9; the cause (page cache or host IO) is not determined.
+
+### Cuts against 015-133
+
+Shares are of each window's re-run seconds; 015-133's window was squeal 350 edits, 365,441 s, and cezar 530 edits, 249,974 s, so compare seconds. Simulation: three runs each.
+
+| Flags | 015-133 saved | v3 saved | v3 test files | Simulation |
+|---|---|---|---|---|
+| squeal `--cut src/core/store/prune.ts:src/core/store/prune-imports.ts` | 6.3%, 23,023 s | 7.5%, 25,231 s | 1,796 | 256 to 270 ms |
+| squeal `--cut test/scheduler/vitest-harness.ts` (node) | 5.3%, 19,368 s | 3.9%, 12,948 s | 166 | 19 to 26 ms |
+| squeal `--cut src/core/daemon/daemon.ts` (node) | 5.1%, 18,637 s | 0.6%, 2,141 s | 71 | 83 to 85 ms |
+| squeal `--cut test/scheduler/catch-up-fixture.ts` (node) | 1.4% | 0.8%, 2,617 s | 99 | 18 to 24 ms |
+| squeal `--cut test/cli/status-at-real-daemon.ts` (node) | 1.5% | 0.1%, 181 s | 12 | 15 to 21 ms |
+| squeal those three first cuts together | 14.5% (prune edge, harness and daemon hub edges) | 12.1%, 40,698 s | 1,796 | 250 to 265 ms |
+| squeal `--without-input 'src/**/*.ts'` | 1.5% (OpenCode tests only) | 4.6%, 15,346 s | 97 | 33 to 53 ms |
+| squeal `--group tests=pause` | | window 0; at the edit 100%, 335,067 s | 2,513 | 44 to 57 ms |
+| squeal prune edge, harness node, `--without-input 'src/**/*.ts'`, `--group slow=commit` | | 16.4%, 54,911 s | 1,893 | 223 to 244 ms |
+| cezar `--cut` `run-database.ts` to `report-rows.ts`, `run-database-migrations.ts`, `run-database-version.ts` | 11.6%, 28,997 s | 5.5%, 28,801 s | 747 | 102 to 107 ms |
+| cezar `--cut packages/cezar/src/runs/run-database.ts` (node) | 13.9%, 34,746 s | 6.6%, 34,581 s | 747 | 100 to 114 ms |
+| cezar `--cut packages/cezar/src/plugin/runtime.ts` (node) | 0.3%, 750 s | 0.1%, 655 s | 94 | 85 to 89 ms |
+| cezar `--cut packages/cezar/src/runs/run-store.testkit.ts` (node) | 0.0% | 0.0%, 13 s | 2 | 64 to 71 ms |
+| cezar `--cut packages/web/src/routes.tsx` (node) | 4.4%, 10,999 s | 2.8%, 14,389 s | 22 | 5 to 8 ms |
+| cezar the three `run-database.ts` edges, `routes.tsx`, `task-session-client.testkit.ts` | 18.0% (three cuts) | 13.8%, 72,185 s | 769 | 107 to 119 ms |
+| cezar `--group browser=edit` (manual to edit) | | adds 1,721,251 s (330%) | 0 | 1 to 4 ms |
+| cezar `--group tests=commit` | | window 0; at the edit 100% | 1,857 | 27 to 35 ms |
+
+- **Agrees.** Cezar's `run-database.ts` cuts save the same seconds as 015-133's probe (0.7% and 0.5% apart); the share halved because the window's seconds more than doubled (641 edits against 530). The 0.0% claims of 015-133 hold: `run-store.testkit.ts` saves 13 s and ranks 28th of 31; `plugin/runtime.ts` is not among the 31. The named view of `src/core/store/prune-imports.ts` now leads with `prune.ts -> prune-imports.ts` (25,231 s), where v2 named `repo.ts`, which saved 0.0%.
+- **Moved, not explained.** Squeal's `daemon.ts` node saves 0.6% against 5.1%, `status-at-real-daemon.ts` 0.1% against 1.5%. The worktree moved from `0330ac714` to `c0e5feefa` and the window changed (more edits, fewer seconds); which one moved these is not determined.
+- **Group moves** are exact: a whole group off the edit moment keeps the window and removes its edit-moment seconds. Promoting cezar's manual `browser` group reads as "adds" in text and a negative `saved` in JSON; "0 test files no longer re-run" is right for a move that only adds.
+- **Text** of a simulation: one "Simulation of ..., applied together" part with before, after, saved, the coverage split and the top five edited files; no ranked cuts. Text read for the squeal three-cut run and cezar's `browser` move; JSON `simulation` read for every run.
+
+### Named path view
+
+| Call | Named files | `buildReport` | Call | Load |
+|---|---|---|---|---|
+| squeal `src/core/store/prune-imports.ts` | 1 | 6,111 to 6,888 ms | 9.7 to 9.9 s | 3.7 |
+| cezar `packages/cezar/src/runs/run-database.ts` | 1 | 3,266 to 3,596 ms | 6.8 s | 3.4 to 3.7 |
+| squeal `src/core/reach` (folder) | 31 | 10,659 to 10,846 ms | 14.3 s | 3.3 |
+
+Each named file adds a `pathCuts` ranking (13 candidates) on top of the full ranking: 1.2 to 2.0 s for `prune-imports.ts` (6 window edits, 1,985 test files), 0.2 to 0.9 s for cezar's file, 5.9 s for the folder's 31 (about 0.2 s each). Output checked: routes with alone seconds, coverage split, three cuts, paged test files with project, seconds, mechanisms and coverage. A named file with no window edits (cezar `run-database.ts`) gives cuts in seconds per edit only.
+
+### Stale coverage and lean text
+
+- **cezar**: `coverage: "off"`, `coverageSource: "stale"`, `stale.coverage` = 1,478 test files, records from 2026-11-11 to 2026-11-17 (1,412 of them suite files). The header says `Coverage is off; 1478 test files read the newest coverage record stored at older inputs, a proxy: the code may have changed since.`; the Stale line counts them beside 32 closures and 14 walks; the `coverage` proposal has `stale: true` and says "from current records ..., not from older inputs' records, a proxy". Cuts and files split called, unknown, loaded only and not loaded.
+- **squeal**: `coverageSource: "none"`, no `stale.coverage`, header `Coverage is off, so called reads unknown`, proposal `stale: false`. See finding 2.
+- **Lean text.** 21 text outputs (defaults, named, every cut run) end with `For a code-aware audit and refactoring plan, run /squeal:impact.` None has an advice line (searched: split, consider, should, could, try, refactor, suggest, instead, recommend). Default text: 75 lines squeal, 77 cezar, at `--limit` 10.
+
+### Findings
+
+1. **D11's 5 s read is missed on both stores** (above): squeal 7.7 to 8.6 s, cezar 5.9 to 6.4 s warm. Ranking is the largest part on squeal (3.8 to 4.1 s), the read on cezar (3.2 to 3.4 s). The cut target holds. Coordinator's call: a narrow Wave 34.5, or a restated target.
+2. **Squeal reads no stale coverage at all.** Its 3,446 version 4 records (2026-11-11 to 11-29) are owned by project `""`; its test files are now in `isolated` (2,213), `unit` (481) and `unit-isolated` (32). The exact (project, path) match of row 015-134 finds 0; by path alone 1,760 of 2,726 would match, and every path is in one project only. As specified, not a code defect; whether a path-only fallback applies when no project matches is a spec question. Cezar: exact and path-only both give 1,412.
+3. **A named folder lists paths with no bytes.** `squeal impact src/core/reach` gives 31 named files, 13 of which the worktree does not have, among them runtime resolution probes `src/core/reach/stale-coverage.js`, `stale-coverage.js.ts` and `stale-coverage.js/index.ts`. `namedFiles` filters `facts`, not the present files the lists use (D11, "Absent paths"), and ranks cuts for each. Candidate fix: drop folder matches without bytes, keep a file named exactly. Cost: noise, and about 0.2 s of ranking per such file.
+
 ## Edit reach, round 2 (015-114)
 
 Worker d90b7aae, 2026-11-07 22:46Z to 2026-11-08 00:00Z, resumed by coordinator f3b0d84b. The candidate is 0.1.416 (`cand/0.1.416`, `2e996bd8b`), with 015-116 to 015-119. Probes and outputs are in `research/probes/reach-proof/round-2/`.
