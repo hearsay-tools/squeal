@@ -19609,7 +19609,7 @@ function waiting(until2, lane, now) {
 function after(until2, now) {
   return new Map([...until2].filter(([, end2]) => end2 > now));
 }
-function quietQueued(context2, ledger, misses, changes = [], wasCatchUp = NO_IDS) {
+function quietQueued(context2, ledger, misses, changes = [], wasCatchUp = NO_IDS, revision) {
   const { quiet } = context2;
   if (quiet === void 0 || onlyEditorScratch(changes)) return;
   const now = context2.now();
@@ -19620,14 +19620,14 @@ function quietQueued(context2, ledger, misses, changes = [], wasCatchUp = NO_IDS
     const catchUp = wasCatchUp.has(id) || ledger.queue.isCatchUp(ref3);
     lanes.set(lane, (lanes.get(lane) ?? false) || catchUp);
   }
-  for (const [lane, catchUp] of lanes) quiet.queued(lane, now, catchUp);
+  for (const [lane, catchUp] of lanes) quiet.queued(lane, now, catchUp, revision);
 }
 function catchUpIds(ledger, refs2) {
   const ids = /* @__PURE__ */ new Set();
   for (const ref3 of refs2) if (ledger.queue.isCatchUp(ref3)) ids.add(testFileId(ref3));
   return ids;
 }
-function quietCaughtUp(context2, ledger, ids) {
+function quietCaughtUp(context2, ledger, ids, revision) {
   const { quiet } = context2;
   if (quiet === void 0) return;
   const now = context2.now();
@@ -19638,7 +19638,7 @@ function quietCaughtUp(context2, ledger, ids) {
       continue;
     lanes.add(laneOf(context2, ref3));
   }
-  for (const lane of lanes) quiet.caughtUp(lane, now);
+  for (const lane of lanes) quiet.caughtUp(lane, now, revision);
 }
 function quietHolds(context2, ledger, ref3, lane, tier, now) {
   const { quiet } = context2;
@@ -19730,6 +19730,8 @@ var init_quiet = __esm({
       #until = /* @__PURE__ */ new Map();
       /** When each lane's wait for its catch-up ends, as `#until`. */
       #catchUp = /* @__PURE__ */ new Map();
+      /** The newest revision a new commit released (`endCatchUp`); `null` before one. */
+      #released = null;
       /** A revision or an edit's work cancelled the backlog tier of `lane` at `now`: its wait starts. */
       cancelled(lane, now) {
         this.#until.set(lane, now + BACKLOG_QUIET_MS);
@@ -19739,17 +19741,22 @@ var init_quiet = __esm({
        * A revision's re-key queued a test file of `lane` at `now`: the wait after
        * a cancel starts again; catch-up's only when `catchUp`, a file of the lane
        * queued as catch-up or one that was before the re-key (row 011-495): a
-       * pure leaf edit leaves the lane's catch-up its 120 s.
+       * pure leaf edit leaves the lane's catch-up its 120 s, as does `revision`
+       * when a commit released it (`releases`).
        */
-      queued(lane, now, catchUp = false) {
+      queued(lane, now, catchUp = false, revision) {
         const backlog = this.waits(lane, now);
-        const caught = catchUp && this.catchUpWaits(lane, now);
+        const caught = catchUp && !this.releases(revision) && this.catchUpWaits(lane, now);
         if (backlog) this.#until.set(lane, now + BACKLOG_QUIET_MS);
         if (caught) this.#catchUp.set(lane, now + CATCHUP_QUIET_MS);
         if (backlog || caught) this.#told(now);
       }
-      /** An edit's revision made catch-up in `lane` at `now`: the lane's wait for it starts. */
-      caughtUp(lane, now) {
+      /**
+       * An edit's revision made catch-up in `lane` at `now`: the lane's wait for
+       * it starts, unless a commit released `revision` (`releases`).
+       */
+      caughtUp(lane, now, revision) {
+        if (this.releases(revision)) return;
         this.#catchUp.set(lane, now + CATCHUP_QUIET_MS);
         this.#told(now);
       }
@@ -19764,10 +19771,12 @@ var init_quiet = __esm({
        * Row 024-01 (spec 024 D1): a named wait on a source path selected more
        * files than it promotes: every lane's catch-up starts now. Row 011-495:
        * so does a move of `HEAD` to a commit with no report (`reportHeadMove`).
-       * The waits after a cancel (`#until`) stay; an edit's revision starts
-       * catch-up's wait again.
+       * The waits after a cancel (`#until`) stay. A commit passes the revision
+       * it was seen at, `through`: work of that revision or an earlier one starts
+       * no catch-up wait again (review 0.1.772 B1); a later revision's does.
        */
-      endCatchUp(now) {
+      endCatchUp(now, through) {
+        if (through !== void 0) this.#released = Math.max(this.#released ?? through, through);
         if (this.#catchUp.size === 0) return;
         this.#catchUp.clear();
         this.#told(now);
@@ -19782,6 +19791,10 @@ var init_quiet = __esm({
         for (const until2 of [this.#until, this.#catchUp])
           for (const [lane, end2] of until2) until2.set(lane, end2 + ms2);
         this.#told(at2);
+      }
+      /** Whether a new commit released `revision`: none is `undefined`, work of no revision. */
+      releases(revision) {
+        return revision !== void 0 && this.#released !== null && revision <= this.#released;
       }
       /** Whether `lane` waits for quiet at `now`. */
       waits(lane, now) {
@@ -19936,7 +19949,7 @@ function rekeyContent(context2, ledger, revision) {
   if (inputs2) touched2.push(...keys.provisionalEnvironments(changes).map((c) => c.testFile));
   const wasCatchUp = catchUpIds(ledger, touched2);
   const misses = ledger.settle(touched2, paths, { keyedAt: revision.number, catchUp });
-  quietQueued(context2, ledger, misses, changes, wasCatchUp);
+  quietQueued(context2, ledger, misses, changes, wasCatchUp, revision.number);
   const recent = touched2.filter((ref3) => ledger.queue.isRecent(ref3));
   return {
     rekeyed,
@@ -75770,7 +75783,7 @@ async function reportHeadMove(context2, ledger) {
   const reported = readCommitReports(store.meta, worktreeId)?.reports.find(
     (r) => r.commit === head2
   );
-  if (reported === void 0) context2.quiet?.endCatchUp(context2.now());
+  if (reported === void 0) context2.quiet?.endCatchUp(context2.now(), ledger.revision.number);
   const report4 = reported ?? await commitReport(context2, ledger, head2, before5);
   writeCommitReports(store.meta, worktreeId, head2, report4);
 }
@@ -76410,14 +76423,15 @@ async function applyRunnerPart(context2, ledger, part2, changedMeanwhile, keyedA
   };
   const wasCatchUp = catchUpIds(ledger, touched2.values());
   const misses = ledger.settle(touched2.values(), changed2, options);
-  quietQueued(context2, ledger, misses, part2.revision.changes, wasCatchUp);
+  const { number } = part2.revision;
+  quietQueued(context2, ledger, misses, part2.revision.changes, wasCatchUp, number);
   settleFailures(ledger, part2.failures, part2.retrying, changed2, options);
   if (!catchUp && keyedAt !== void 0 && part2.cut !== void 0) {
     const { direct: direct2 } = part2;
     const { kept: kept6, reached } = editWork(context2, ledger, part2.cut, changed2, direct2, observedDirect);
     const ids = [...reached, ...(part2.recent ?? []).map(testFileId)];
     demote(ledger, ids, kept6, keyedAt);
-    quietCaughtUp(context2, ledger, ids);
+    quietCaughtUp(context2, ledger, ids, number);
   }
   return stale3;
 }
