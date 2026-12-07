@@ -96,12 +96,7 @@ function act(
   }
   const ask = candidate.width;
   const remote = startsRemote(context, candidate);
-  // Row 011-309: a refusal holds the lane's files, unless the batch's tier goes on as an edit's;
-  // a grant ends the lane's wait either way (review 0.1.413 B2).
-  const taken =
-    ask === null || remote
-      ? null
-      : context.capacity?.take(ask.want, "fast", ask.least, ask.kind, ask.lane, ask.refusalWaits);
+  const taken = remote ? null : take(context, ask);
   if (taken === WAIT_FOR_CAPACITY) return { refused: "pool" };
   const lease = taken ? widthLease(taken, ask?.want ?? 0) : taken;
   let files = candidate.files;
@@ -133,6 +128,17 @@ function act(
   if (candidate.counts === "batch") batchStarted(context, ledger, tier, grant, at);
   else if (candidate.counts === "tier") ledger.queue.tierSelected(candidate.tookBacklog, at);
   return { tier, grant };
+}
+
+/**
+ * The pool's answer to `ask`: `null` without an ask, `undefined` without a
+ * pool. Row 011-309: a refusal holds the lane's files, unless the batch's
+ * tier goes on as an edit's; a grant ends the lane's wait either way
+ * (review 0.1.413 B2).
+ */
+function take(context: SchedulerContext, ask: Candidate["width"]) {
+  if (ask === null) return null;
+  return context.capacity?.take(ask.want, "fast", ask.least, ask.kind, ask.lane, ask.refusalWaits);
 }
 
 /**

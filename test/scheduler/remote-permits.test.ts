@@ -128,4 +128,44 @@ describe("a background tier on a remote holds no local permit (spec 021 D18, row
     for (const { path } of FILES) expect(side.current(path)).toBe(true);
     expect(free(repo.poolDir)).toBe(SLOTS);
   });
+
+  it("row 021-46: starts on the remote while another process holds every local permit", async () => {
+    const repo = catchUpRepo(FILES);
+    const outsider = createPermitPool({
+      dir: repo.poolDir,
+      owner: { pid: process.pid, worktreeId: "outsider" },
+      hostSlots: SLOTS,
+      cores: null,
+    });
+    const lease = outsider.acquire(SLOTS, "fast", 1, "checkpoint");
+    expect(lease?.grant).toBe(SLOTS);
+    const statuses: string[] = [];
+    const seen: string[] = [];
+    const side = catchUpSide(repo, repo.main, {
+      files: FILES,
+      hostSlots: SLOTS,
+      policy: RUN_MISSING,
+      wrapRunner: (runner): RunnerAdapter =>
+        withRemoteLane({
+          target: "box",
+          whenLost: "local",
+          root: repo.main,
+          version: "0.0.0-test",
+          local: runner,
+          connect: () => busyRemote(runner, repo.main, (at) => seen.push(at)),
+          allowlist: () => [],
+          status: (text) => statuses.push(text),
+          log: () => {},
+          admitEveryMs: 10,
+        }),
+    });
+    await until(() => statuses.some((s) => s.includes("go there")));
+    await side.scheduler.start();
+    await side.quiet();
+    // Before row 021-46 the tier waited for a local grant the outsider never gave back.
+    expect(seen).toEqual(["look", "look", "look", "run"]);
+    for (const { path } of FILES) expect(side.current(path)).toBe(true);
+    lease?.release();
+    outsider.close();
+  });
 });

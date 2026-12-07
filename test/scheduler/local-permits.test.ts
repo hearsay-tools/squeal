@@ -87,6 +87,34 @@ function holder(): { take(): number; release(): void } {
 }
 
 describe("a background tier's local permits (spec 021 D18, row 021-21)", () => {
+  it("row 021-46: permits started away hold none, wait for the width they would ask, and give back what they took", async () => {
+    const capacity = new TierCapacity(
+      { dir, hostSlots: 4, host: null, cpus: 64 },
+      "daemon",
+      () => {},
+    );
+    closing.push(capacity);
+    const permits = TierPermits.away(capacity, 3, 1, 10, runWaitKey("r-away"));
+    expect(permits.lease).toBeNull();
+    expect(locked()).toBe(0);
+    // Away again changes nothing: there is nothing to give back.
+    permits.away();
+    const other = holder();
+    expect(other.take()).toBe(4);
+    let workers: number | null | undefined;
+    void permits.back().then((granted) => {
+      workers = granted;
+    });
+    await sleep(100);
+    expect(workers).toBeUndefined();
+    other.release();
+    await until(() => workers !== undefined);
+    expect(workers).toBe(3);
+    expect(locked()).toBe(3);
+    permits.release();
+    expect(locked()).toBe(0);
+  });
+
   it("gives them back, and takes them again once free, waiting while none is", async () => {
     const { capacity, lease } = tier();
     const permits = new TierPermits(capacity, lease, 1, 10);
