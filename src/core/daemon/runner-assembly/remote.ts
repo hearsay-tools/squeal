@@ -148,6 +148,8 @@ export function createAndAdoptRemote(
     // Row 026-38 (#304; review 0.1.662 B1): a remote run's proof weighs what its keys keep.
     provenObserved: async (observed) =>
       (await host.scheduler()?.provenObserved?.(observed)) ?? observed.paths,
+    // Row 026-113: a remote run checks its files' createdByRun runtime files on the remote tree.
+    createdByRun: (testFile) => host.scheduler()?.createdByRun?.(testFile) ?? [],
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
     onRecovered: () => recover(RECOVERY_TRIES),

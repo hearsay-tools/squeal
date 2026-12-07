@@ -1377,6 +1377,15 @@ class TierScheduler implements Scheduler {
   }
 
   /**
+   * Row 026-113 (spec 026 D28.3): `ref`'s `createdByRun` runtime files, which
+   * a remote run checks on the remote tree at its end; none before the
+   * scheduler starts.
+   */
+  createdByRun(ref: TestFileRef): readonly RelativePath[] {
+    return this.#context?.keys.createdByRun(ref) ?? [];
+  }
+
+  /**
    * Spec 015 D9 (review 0.1.297 B3): this worktree's own closures and keys;
    * `null` before it starts. Row 015-75: with each project's runner and
    * environment files.

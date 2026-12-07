@@ -115,6 +115,10 @@ export interface Setup {
   readonly localEnv?: RunnerEnvironment;
   /** Row 011-486: the error the remote host's `invalidate` rejects with, once settled; `null` sends it. */
   readonly invalidateError?: () => Error | null | Promise<Error | null>;
+  /** Row 026-113: each file's `createdByRun` runtime files, the lane's option; absent, none. */
+  readonly createdByRun?: (file: TestFileRef) => readonly string[];
+  /** Row 026-113: the remote host's reply as the lane receives it, such as one from a host without a field. */
+  readonly remoteReply?: (reply: RunReport) => RunReport;
 }
 
 let n = 0;
@@ -153,6 +157,8 @@ export async function setup({
   provenObserved,
   localEnv,
   invalidateError,
+  createdByRun,
+  remoteReply,
 }: Setup = {}) {
   const dir = join(scratch, `s${++n}`);
   const root = join(dir, "local");
@@ -276,6 +282,10 @@ export async function setup({
       if (failed !== null) throw failed;
       return invalidate(paths);
     };
+    if (remoteReply !== undefined) {
+      const run = remoteHost.adapter.run.bind(remoteHost.adapter);
+      remoteHost.adapter.run = async (files, options) => remoteReply(await run(files, options));
+    }
     const close = remoteHost.adapter.close.bind(remoteHost.adapter);
     remoteHost.adapter.close = async () => {
       events.push("close");
@@ -334,7 +344,7 @@ export async function setup({
     ...(hasGitRepository === undefined ? {} : { hasGitRepository }),
     ...(gitLease === undefined ? {} : { gitLease }),
     ...(exitSignal === undefined ? {} : { exitSignal }),
-    ...given({ onRecovered, outageBefore, provenObserved }),
+    ...given({ onRecovered, outageBefore, provenObserved, createdByRun }),
     activity: () => activity.push(clock),
   });
   onTestFinished(() => lane.close());

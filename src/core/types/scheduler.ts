@@ -471,6 +471,12 @@ export interface Scheduler {
    */
   provenObserved?(observed: ObservedInputs): Promise<readonly RelativePath[]>;
   /**
+   * Row 026-113 (spec 026 D28.3): `ref`'s `createdByRun` runtime files, which
+   * a remote run checks on the remote tree at its end; none before the
+   * scheduler starts. Absent: a scheduler before it.
+   */
+  createdByRun?(ref: TestFileRef): readonly RelativePath[];
+  /**
    * Row 011-356: tells `listener` each scheduler step as it ends, until the
    * returned function is called (the model test's per-step checks).
    * Absent: the scheduler tells no step.

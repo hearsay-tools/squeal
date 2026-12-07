@@ -78,6 +78,8 @@ export const MERGE_RULES: MergeRules = {
   withheld: listedWhenFound((report) => report.withheld),
   // Row 011-145: each part's focused counts, in the parts' order as `completedFiles`.
   focused: listedWhenFound((report) => report.focused),
+  // Row 026-113: each remote part's per-file check; a part run here has none.
+  remoteRuntimeUnmade: listedWhenFound((report) => report.remoteRuntimeUnmade),
   // Task 001-382: the first part's. One adapter runs Vitest, so at most one
   // composite part fails to start; the remote lane merges no part after a
   // setup failure (review 0.1.457 B3).

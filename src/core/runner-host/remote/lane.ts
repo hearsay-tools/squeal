@@ -6,7 +6,7 @@ import { testFileId } from "../../keys/reverse-index.js";
 import { cancelledRun, remoteLostRun } from "../../scheduler/placement/not-placed.js";
 import { createRunPlacement } from "../../scheduler/placement/placement.js";
 import { again, RETRY } from "../../scheduler/placement/retry.js";
-import type { AbsolutePath } from "../../types/common.js";
+import type { AbsolutePath, RelativePath } from "../../types/common.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { PoolFull } from "../../types/not-run.js";
 import type { RemoteOutcome } from "../../types/placement.js";
@@ -252,6 +252,12 @@ export interface RemoteLaneOptions {
    * proof weighs. Absent: every observed path, as before.
    */
   readonly provenObserved?: ProvenObserved;
+  /**
+   * Row 026-113 (spec 026 D28.3): each file's `createdByRun` runtime files,
+   * which a remote run checks on the remote tree at its end and carries in
+   * `RunReport.remoteRuntimeUnmade`. Absent: none.
+   */
+  readonly createdByRun?: (testFile: TestFileRef) => readonly RelativePath[];
   /** Spec 026 D13.2: `requires.commands`, whose per-file globs the connect's answer routes. Absent: none. */
   readonly requiredCommands?: () => RequiredCommands;
   /** Spec 026 D13.2: the line that names the files kept here for a command the remote lacks. Absent: `status`. */
@@ -1063,7 +1069,9 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       down(unequal.join("; "), true, host);
       return { refused: unequal.join("; ") };
     }
-    const reply = await admittedRun(host, files, run, inputsFor(inputs, files));
+    const need = new Map(files.map((file) => [file, options.createdByRun?.(file) ?? []]));
+    const asked = [...new Set([...need.values()].flat())].sort();
+    const reply = await admittedRun(host, files, run, inputsFor(inputs, files), asked);
     if ("lost" in reply || "cancelled" in reply) return reply;
     if (runnerHostGone(host.adapter)) return { lost: cutShort(host, reply, files) };
     const ran = reply.refused === undefined;
@@ -1071,7 +1079,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
       ? await differing(reply, inputsFor(inputs, files), sentOf.get(reply) ?? {})
       : { differ: reply.refused ?? [], observed: undefined };
     // Row 026-28: every file of a remote report ran there; a failure of one names it.
-    const raw = { ...stripped(reply), remote: options.remoteLabel?.() ?? target };
+    const raw = {
+      ...stripped(reply),
+      remote: options.remoteLabel?.() ?? target,
+      ...(ran ? remoteUnmade(reply, need) : {}),
+    };
     const report = remoteKey && runCore !== null ? tagReportCore(raw, runCore) : raw;
     if (ran && differ.length === 0) {
       const part = provenPart(report, reply.coverage, []);
@@ -1171,6 +1183,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     testFiles: readonly TestFileRef[],
     run: RunOptions,
     inputs: readonly string[],
+    createdByRun: readonly string[],
   ): Promise<
     (RunReport & RemoteRunReply) | { readonly lost: RunReport } | { readonly cancelled: RunReport }
   > => {
@@ -1203,6 +1216,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
             expected,
             admitted: true,
             admitToken: token,
+            ...(createdByRun.length === 0 ? {} : { createdByRun }),
           } as RunOptions) as Promise<RunReport & RemoteRunReply>;
         })
         .finally(end);
@@ -1663,6 +1677,26 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   };
 }
 
+/**
+ * Row 026-113 (spec 026 D28.3): `RunReport.remoteRuntimeUnmade` of a remote
+ * reply, for each completed file whose `createdByRun` runtime files (`need`)
+ * were asked: those the remote left unmade, or every one when the host did
+ * not answer (fail closed).
+ */
+function remoteUnmade(
+  reply: RunReport & RemoteRunReply,
+  need: ReadonlyMap<TestFileRef, readonly RelativePath[]>,
+): Pick<RunReport, "remoteRuntimeUnmade"> {
+  const unmade = reply.unmadeRuntime === undefined ? null : new Set(reply.unmadeRuntime);
+  const byId = new Map([...need].map(([file, paths]) => [testFileId(file), paths]));
+  const checks = reply.completedFiles.flatMap((testFile) => {
+    const paths = byId.get(testFileId(testFile)) ?? [];
+    if (paths.length === 0) return [];
+    return [{ testFile, paths: unmade === null ? paths : paths.filter((p) => unmade.has(p)) }];
+  });
+  return checks.length === 0 ? {} : { remoteRuntimeUnmade: checks };
+}
+
 /** A report without what only the lane reads. */
 function stripped(report: RunReport & RemoteRunReply): RunReport {
   const {
@@ -1670,6 +1704,7 @@ function stripped(report: RunReport & RemoteRunReply): RunReport {
     proof: _proof,
     unadmitted: _unadmitted,
     coverage: _coverage,
+    unmadeRuntime: _unmadeRuntime,
     ...rest
   } = report;
   return rest;

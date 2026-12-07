@@ -515,8 +515,12 @@ export function recordTier(
 ): RelativePath[] {
   const { store } = context;
   endTier(context, ledger, tier);
+  // Row 026-113: a file that ran remotely has its createdByRun runtime files checked there.
+  const remoteUnmade = new Map(
+    (report.remoteRuntimeUnmade ?? []).map((entry) => [testFileId(entry.testFile), entry.paths]),
+  );
   const end = runEnd(tier, report, changedOnDisk, requeue, observed, (ref) =>
-    context.keys.runtimePolicy(ref),
+    context.keys.runtimePolicy(ref, remoteUnmade.get(testFileId(ref))),
   );
   const record = tierRecord(context, ledger, tier, report, end, setups, storedKeys);
   // C15 Lifetime (rows 011-193, 011-196): the record ends a file's run before it queues the file

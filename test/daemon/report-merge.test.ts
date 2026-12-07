@@ -249,6 +249,30 @@ const TABLE: { readonly [K in keyof RunReport]-?: readonly Case<K>[] } = {
       merged: { withheld: [B, A] },
     },
   ],
+  // Row 026-113: each remote part's per-file check, a local part's none.
+  remoteRuntimeUnmade: [
+    { name: "absent when no part has them", parts: [{}, {}], merged: {} },
+    { name: "absent when every list is empty", parts: [{ remoteRuntimeUnmade: [] }], merged: {} },
+    {
+      name: "a remote part's beside a local part's none, an empty check kept",
+      parts: [{}, { remoteRuntimeUnmade: [{ testFile: C, paths: [] }] }],
+      merged: { remoteRuntimeUnmade: [{ testFile: C, paths: [] }] },
+    },
+    {
+      name: "over three, one empty",
+      parts: [
+        { remoteRuntimeUnmade: [{ testFile: B, paths: [".runtime/x.json"] }] },
+        { remoteRuntimeUnmade: [] },
+        { remoteRuntimeUnmade: [{ testFile: A, paths: [] }] },
+      ],
+      merged: {
+        remoteRuntimeUnmade: [
+          { testFile: B, paths: [".runtime/x.json"] },
+          { testFile: A, paths: [] },
+        ],
+      },
+    },
+  ],
   focused: [
     { name: "absent when no part has them", parts: [{}, {}], merged: {} },
     { name: "absent when every list is empty", parts: [{ focused: [] }], merged: {} },

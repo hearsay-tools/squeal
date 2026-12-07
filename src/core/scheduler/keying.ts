@@ -943,9 +943,19 @@ export class WorktreeKeys {
    * What a run of `ref` compares at its end (`TierFile.runtimePolicy`):
    * its runtime identity, and its `createdByRun` runtime files with those
    * not made yet (row 026-111, `RuntimeFiles.runPolicy`). No key reads it.
+   * Row 026-113: `unmadeOverride`, the remote tree's check of a file that
+   * ran there, stands for this disk's. Absent: this disk's.
    */
-  runtimePolicy(ref: TestFileRef): string {
-    return this.#runtime.runPolicy(ref, this.runtimeApplication(ref));
+  runtimePolicy(ref: TestFileRef, unmadeOverride?: readonly RelativePath[]): string {
+    return this.#runtime.runPolicy(ref, this.runtimeApplication(ref), unmadeOverride);
+  }
+
+  /**
+   * Row 026-113 (spec 026 D28.3): `ref`'s selected `createdByRun` runtime
+   * files, which a remote run checks on the remote tree at its end.
+   */
+  createdByRun(ref: TestFileRef): RelativePath[] {
+    return this.#runtime.createdByRun(ref);
   }
 
   /** Called in the ledger transaction that publishes the matching worktree keys. */

@@ -7,7 +7,7 @@ import { readObjectFormat } from "../../hash/git-index.js";
 import { coreEnvironmentInputs } from "../../keys/environment.js";
 import { runnerKeyingDeferred } from "../../scheduler/deferred-keying.js";
 import { idleReleasedLine } from "../../status/remote-status.js";
-import type { AbsolutePath } from "../../types/common.js";
+import type { AbsolutePath, RelativePath } from "../../types/common.js";
 import type { ExecBeginOutcome, ExecEndOutcome, RemoteSleepOutcome } from "../../types/daemon.js";
 import type { CoreEnvironmentInputs, TestFileRef } from "../../types/keys.js";
 import type { Policy } from "../../types/policy.js";
@@ -183,6 +183,11 @@ export interface DaemonRemoteOptions {
    * (`RemoteLaneOptions.provenObserved`). Absent: every observed path.
    */
   readonly provenObserved?: ProvenObserved;
+  /**
+   * Row 026-113: each file's `createdByRun` runtime files, which a remote run
+   * checks on the remote tree (`RemoteLaneOptions.createdByRun`). Absent: none.
+   */
+  readonly createdByRun?: (testFile: TestFileRef) => readonly RelativePath[];
   /** The clock of leases, slots, the disk check and the lanes' retries; absent, `Date.now`. For tests. */
   readonly now?: () => number;
   /** D15.4, D19.5: the heartbeat of leases and slots; absent, `HEARTBEAT_MS`. For tests. */
@@ -702,6 +707,7 @@ function laneOver<R extends RunnerAdapter>(
             options.onVerifiedMachine?.(verifiedPool(context.key, context.lane), machine),
         }),
     ...(options.provenObserved === undefined ? {} : { provenObserved: options.provenObserved }),
+    ...(options.createdByRun === undefined ? {} : { createdByRun: options.createdByRun }),
     remoteCoverage: (runId, records) => {
       for (const remote of records) {
         const record = sharedOf(remote);
