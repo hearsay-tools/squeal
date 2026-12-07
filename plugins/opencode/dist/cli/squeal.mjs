@@ -137311,7 +137311,6 @@ var Daemon = class {
       return { placement: "refused", reason: why2 };
     }
     if (recorded2) return outcome2;
-    this.#execs.delete(token2);
     await this.#reconcileExecs();
     throw new Error(`the hold of token ${token2} ended while its command was placed`);
   }

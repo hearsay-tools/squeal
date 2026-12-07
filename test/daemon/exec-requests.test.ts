@@ -8,6 +8,7 @@ import {
   addCommandHold,
   type CommandHoldEntry,
   readCommandHolds,
+  removeCommandHold,
 } from "../../src/core/scheduler/hold-rows.js";
 import type { EpochMs, WorktreeId } from "../../src/core/types/common.js";
 import type {
@@ -100,7 +101,12 @@ function hold(token: string, untilMs: number): CommandHoldEntry {
   };
 }
 
-async function daemonWith(config: object = CODE_OFF) {
+async function daemonWith(
+  config: object = CODE_OFF,
+  options: {
+    readonly onBegin?: (token: string, repo: ReturnType<typeof createFixtureRepo>) => void;
+  } = {},
+) {
   const repo = createFixtureRepo({ files: { "squeal.config.json": JSON.stringify(config) } });
   onTestFinished(repo.cleanup);
   const begun: string[] = [];
@@ -121,6 +127,7 @@ async function daemonWith(config: object = CODE_OFF) {
     release: async () => {},
     execBegin: async (token) => {
       begun.push(token);
+      options.onBegin?.(token, repo);
       return PLACED;
     },
     execEnd: async (token) => {
@@ -220,6 +227,34 @@ describe("exec-begin and exec-end on the daemon (row 030-03)", () => {
     expect(d.ended).toEqual(["t1"]);
     const [entry] = withStore(d.repo, (store) => readCommandHolds(store, d.worktreeId));
     expect(entry?.placement).toBeUndefined();
+  });
+
+  it("reconciles and frees the sole remote lane when its hold disappears during begin (review 0.1.777-r2 B3)", async () => {
+    const d = await daemonWith(CODE_OFF, {
+      onBegin: (token, repo) => {
+        if (token === "gone-during-begin") {
+          withStore(repo, (store) =>
+            removeCommandHold(store, repo.worktreeId as WorktreeId, token),
+          );
+        }
+      },
+    });
+    withStore(d.repo, (store) =>
+      addCommandHold(store, d.worktreeId, hold("gone-during-begin", 60_000)),
+    );
+    const answer = await d.settle<ExecBeginResponse>({
+      type: "exec-begin",
+      token: "gone-during-begin",
+    });
+    expect(answer.outcome).toBeNull();
+    expect(answer.error).toMatch(/ended while its command was placed/);
+    expect(d.begun).toEqual(["gone-during-begin"]);
+    expect(d.reconciled).toContainEqual([]);
+    // A later hold can begin normally after the lost hold's lane was freed.
+    withStore(d.repo, (store) => addCommandHold(store, d.worktreeId, hold("next-exec", 60_000)));
+    const next = await d.settle<ExecBeginResponse>({ type: "exec-begin", token: "next-exec" });
+    expect(next.error).toBeNull();
+    expect(next.outcome).toEqual(PLACED);
   });
 
   it("frees a command whose hold passed its bound at the next heartbeat", async () => {

@@ -1465,7 +1465,7 @@ class Daemon {
       return { placement: "refused", reason: why };
     }
     if (recorded) return outcome;
-    this.#execs.delete(token);
+    // Review 0.1.777-r2 B3: keep `token` tracked until `#reconcileExecs` runs so its `size === 0` guard does not skip freeing the sole remote lane.
     await this.#reconcileExecs();
     throw new Error(`the hold of token ${token} ended while its command was placed`);
   }
