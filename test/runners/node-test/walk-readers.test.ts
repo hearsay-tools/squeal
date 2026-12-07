@@ -125,40 +125,48 @@ describe("the readers of a node:test walk (row 011-490)", SLOW, () => {
     expect(after.named).toEqual(before.named);
     expect(before.promoted).toEqual({ a: [], b: [], d: [] });
     expect(after.promoted).toEqual({ a: [TEST], b: [], d: [TEST] });
-    // Impact: the same test files and seconds per path; the route is the walk's chain now.
+    // Impact: the same test files and mechanisms per path; with the walk, its edges are exact cuts (row 015-135).
     type Named = {
       path: string;
       testFiles: number;
-      routes: { kind: string; tests: { path: string }[] }[];
+      tests: { path: string; mechanisms: string[] }[];
+      cuts: { kind: string; from: string; to: string | null }[];
     };
-    const routes = (json: { named: Named[] }) =>
+    const reach = (json: { named: Named[] }) =>
       json.named.map((n) => ({
         path: n.path,
         testFiles: n.testFiles,
-        tests: n.routes.flatMap((r) => r.tests.map((t) => t.path)),
+        tests: n.tests.map((t) => [t.path, t.mechanisms]),
       }));
-    expect(routes(after.impact.json)).toEqual(routes(before.impact.json));
-    const kinds = (json: { named: Named[] }) => json.named.map((n) => n.routes.map((r) => r.kind));
-    expect(kinds(before.impact.json)).toEqual([["import"], ["import"], ["import"]]);
-    expect(kinds(after.impact.json)).toEqual([["direct"], ["transitive"], ["direct"]]);
-    const routeLines = (text: string) =>
+    expect(reach(after.impact.json)).toEqual(reach(before.impact.json));
+    expect(reach(after.impact.json).map((n) => n.tests)).toEqual([
+      [[TEST, ["import"]]],
+      [[TEST, ["import"]]],
+      [[TEST, ["import"]]],
+    ]);
+    const edges = (json: { named: Named[] }) =>
+      json.named.map((n) =>
+        n.cuts.filter((c) => c.kind === "import-edge").map((c) => `${c.from} -> ${c.to}`),
+      );
+    expect(edges(before.impact.json)).toEqual([[], [], []]);
+    expect(edges(after.impact.json)).toEqual([
+      [`${TEST} -> ${A}`],
+      expect.arrayContaining([`${TEST} -> ${A}`, `${A} -> ${B}`]),
+      [`${TEST} -> ${D}`],
+    ]);
+    const cutLines = (text: string) =>
       text
         .split("\n")
-        .filter((line) => /^ {2}(import|direct|transitive)|^ {4}chain:/.test(line))
+        .filter((line) => /^ {4}import edge /.test(line))
         // A run's seconds vary with the machine.
-        .map((line) => line.replace(/[\d.]+ s;/, "N s;"));
-    expect(routeLines(before.impact.text)).toEqual([
-      "  import: 1 test file, N s; called: unknown",
-      "  import: 1 test file, N s; called: unknown",
-      "  import: 1 test file, N s; called: unknown",
-    ]);
-    expect(routeLines(after.impact.text)).toEqual([
-      `  direct through ${TEST}: 1 test file, N s; called: unknown`,
-      `    chain: ${TEST} → ${A}`,
-      `  transitive through ${A}: 1 test file, N s; called: unknown`,
-      `    chain: ${TEST} → ${A} → ${B}`,
-      `  direct through ${TEST}: 1 test file, N s; called: unknown`,
-      `    chain: ${TEST} → ${D}`,
-    ]);
+        .map((line) => line.replace(/saves [\d.]+ s per edit.*/, "saves N s per edit"));
+    expect(cutLines(before.impact.text)).toEqual([]);
+    expect(cutLines(after.impact.text)).toEqual(
+      expect.arrayContaining([
+        `    import edge ${TEST} -> ${A}: saves N s per edit`,
+        `    import edge ${A} -> ${B}: saves N s per edit`,
+        `    import edge ${TEST} -> ${D}: saves N s per edit`,
+      ]),
+    );
   });
 });

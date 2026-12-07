@@ -197,11 +197,13 @@ describe("the once-after-upgrade re-walk (015-117)", SLOW, () => {
     expect(report.suite.withoutClosure).toBe(0);
     // Row 015-128: a walk at the current key is no stale fallback.
     expect(report.stale).toBeNull();
-    const entry = (file: string) => report.files.find((e) => e.files.includes(file));
+    const entry = (file: string) => report.files.find((e) => e.path === file);
     for (const file of ["src/gateway.ts", "src/a.ts", "src/leaf.ts"]) {
       expect(entry(file), file).toMatchObject({ testFiles: 1 });
+      expect(Object.keys(entry(file)?.mechanisms ?? {}), file).toEqual(["import"]);
     }
-    expect(entry("src/gateway.ts")?.kinds).toEqual({ direct: 1 });
+    // Row 015-135: the re-walk reaches every closure module, so none reads import, path not recorded yet.
+    expect(report.notRecorded).toBe(0);
   });
 
   it("a re-walk served from the cache leaves the walk stored at the first fetch byte-equal at its key", async () => {
