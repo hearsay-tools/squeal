@@ -75,10 +75,11 @@ export function importLines(s: StatusSnapshot): string[] {
  * differences, so a mix of reasons is not read as the environment's alone
  * (review wave-1-2 N1). With `shared.ref` set, D19's line says Node
  * (`node-mismatch.ts`): an import that differs from here only in Node gets
- * no line, another names no Node.
+ * no line, another names no Node. Row 018-84: a read without `--full` holds
+ * the newest import alone (`newestImport`), `--full` every import.
  */
 export function importDefaultLines(s: StatusSnapshot): string[] {
-  const i = s.imports?.[0];
+  const i = s.imports?.[0] ?? s.newestImport;
   if (i === undefined || i.notCurrent.environment === 0) return [];
   const node = s.shared?.node === undefined ? undefined : i.node;
   const named = i.environmentDifferences.filter((d) => node === undefined || !isNode(d, node));

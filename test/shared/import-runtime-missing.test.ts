@@ -45,7 +45,9 @@ describe("a dormant worktree whose runtime file is absent (row 018-82)", SLOW, (
     const ran = importOf(dev);
     expect(ran.noKeyInputs).toEqual([{ path: ENV_FILE, reason: "missing" }]);
     expect(ran.notCurrent).toMatchObject({ noKey: 1 });
-    const text = formatStatus(readStatus(dev), Date.now(), "squeal", { full: true });
+    const text = formatStatus(readStatus(dev, { imports: "all" }), Date.now(), "squeal", {
+      full: true,
+    });
     expect(text).toContain(`1 no local key yet (${ENV_FILE} missing)`);
     expect(a.d.runner.runs, "nothing ran").toEqual([]);
     expect(a.wakes(), "the import woke nothing").toBe(0);

@@ -3,7 +3,7 @@ import { squealVersion } from "../core/daemon/version.js";
 import { formatStatus } from "../core/status/format-status.js";
 import { formatWhy } from "../core/status/format-why.js";
 import { CLI_READ_RETRY_MS } from "../core/status/open.js";
-import { readStatus } from "../core/status/snapshot.js";
+import { importsDetail, readStatus } from "../core/status/snapshot.js";
 import { readWhy } from "../core/status/why.js";
 import type { EpochMs } from "../core/types/common.js";
 import { antigravityStatusLine } from "./antigravity/status.js";
@@ -561,7 +561,8 @@ function status(args: readonly string[], io: CliIo): number | Promise<number> {
   const env = io.env ?? process.env;
   // Spec 015 D6: "since this session started" counts from the shell's session, as `--wait` reads it.
   const shell = waitConsumer(env);
-  const result = readStatus(cwd, { now, busyRetryMs: CLI_READ_RETRY_MS, shell });
+  const imports = importsDetail(full, false);
+  const result = readStatus(cwd, { now, busyRetryMs: CLI_READ_RETRY_MS, shell, imports });
   const harness = parsed.json
     ? null
     : (codexStatusLine(cwd, env) ??

@@ -59,7 +59,7 @@ describe("an export another worktree of the store imported (row 018-44)", SLOW, 
     expect(later.notes).toEqual([]);
     expect(importedPasses(y.d)).toBe(COUNT);
     expect(y.d.runner.runs).toEqual([]);
-    expect(readStatus(other)).toMatchObject({
+    expect(readStatus(other, { imports: "all" })).toMatchObject({
       imports: expect.arrayContaining([
         expect.objectContaining({ testFiles: COUNT, currentFiles: COUNT }),
       ]),

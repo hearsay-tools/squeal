@@ -8,7 +8,7 @@ import {
   type StatusContext,
   withStatusStore,
 } from "../../core/status/open.js";
-import { buildSnapshotWithReads } from "../../core/status/snapshot.js";
+import { buildSnapshotWithReads, type SnapshotReads } from "../../core/status/snapshot.js";
 import { pauseOnlyIds, readNamedFiles } from "../../core/status/standing.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { StatusUnavailable } from "../../core/types/status.js";
@@ -93,7 +93,9 @@ export async function namedSnapshot(
       await (state === "unsupported" ? sleep(left) : pollPause(Math.min(pollMs, left), sync));
     }
     const read = withStatusStore(cwd, { busyTimeoutMs: STATUS_BUSY_TIMEOUT_MS }, (context) =>
-      readOnce(context, cwd, paths, sync, options.now(), options.checks ?? [], options.env),
+      readOnce(context, cwd, paths, sync, options.now(), options.checks ?? [], options.env, {
+        imports: options.imports ?? "none",
+      }),
     );
     if ("usage" in read) throw new CheckUsageError(read.usage);
     if ("available" in read) return unread(read);
@@ -111,7 +113,8 @@ function readOnce(
   sync: DaemonSync | undefined,
   now: EpochMs,
   checks: readonly string[],
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv | undefined,
+  how: SnapshotReads,
 ): NamedWaitEnded | { readonly usage: string } {
   const id = worktreeIdFor(root);
   const current = sync?.current() ?? { state: "unsupported" as const };
@@ -166,7 +169,7 @@ function readOnce(
   }
   if (step.kind !== "end") throw new Error("snapshot: its one read ends it");
   // Row 011-411 (gh-250): the verdict and the named files read the snapshot's rows, not every state again.
-  const { snapshot: result, reads } = buildSnapshotWithReads(store, root, now);
+  const { snapshot: result, reads } = buildSnapshotWithReads(store, root, now, how);
   // Row 011-146 (C6 as amended 2026-10-23): the selected checks' focused answers; it requests nothing.
   const focus = snapshotFocus(store, id, root, own, checks);
   const answers = answersOf(readingOf(store, id, reads, selection.files, fixed, paused));

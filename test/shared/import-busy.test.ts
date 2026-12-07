@@ -98,7 +98,7 @@ describe("an import into a running daemon on a busy store (row 011-323)", SLOW, 
 
     expect(holder.released).toBe(true);
     expect(importsWaiting(b.store, b.worktreeId)).toHaveLength(1);
-    expect(readStatus(dev)).toMatchObject({
+    expect(readStatus(dev, { imports: "all" })).toMatchObject({
       imports: [{ testFiles: COUNT, currentFiles: 0, notCurrent: { ...NONE, keysPending: COUNT } }],
     });
     expect(notes.join("\n")).toContain("ran once it was free: the observed reads of an import");
@@ -108,7 +108,7 @@ describe("an import into a running daemon on a busy store (row 011-323)", SLOW, 
     expect(importsWaiting(b.store, b.worktreeId)).toEqual([]);
     expect(b.runner.runs).toEqual([]);
     expect(importedPasses(b)).toBe(COUNT);
-    expect(readStatus(dev)).toMatchObject({
+    expect(readStatus(dev, { imports: "all" })).toMatchObject({
       imports: [{ testFiles: COUNT, currentFiles: COUNT, notCurrent: NONE }],
     });
   });

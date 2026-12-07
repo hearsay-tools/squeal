@@ -11,7 +11,7 @@ import type {
 } from "../../core/types/common.js";
 import type { StatusHold } from "../../core/types/standing.js";
 import type { KnownState } from "../../core/types/state.js";
-import type { StatusSnapshot } from "../../core/types/status.js";
+import type { ImportsDetail, StatusSnapshot } from "../../core/types/status.js";
 import type { Store } from "../../core/types/store.js";
 import { type DaemonSync, SYNC_POLL_MS } from "../status-sync.js";
 import { type EditWindow, heldPending, lastHeard, splitNews } from "../status-wait-edit.js";
@@ -66,6 +66,12 @@ export interface StatusWaitOptions {
   readonly holdSlow?: boolean;
   /** Default `WAIT_DOWN_MS`: how long a stale record's dead socket may stay so (task 004-66). */
   readonly downMs?: number;
+  /**
+   * Row 018-84: how much of spec 018 D5's imports the snapshot it ends with
+   * reads; `newest`, the default text's, by default; `status --wait --full`
+   * passes `all`.
+   */
+  readonly imports?: ImportsDetail;
 }
 
 /**
@@ -224,7 +230,7 @@ export function editPoll(options: EditConfig): StatusPoll<StatusWaitEnded> {
       if (step.kind !== "end") return null;
       const outcome = step.outcome as StatusWaitOutcome;
       const ended = { outcome, view, window, seen, held, slowLeft, news, daemon, hold };
-      return { end: endOf({ store, root }, id, ended, watch, now) };
+      return { end: endOf({ store, root }, id, ended, watch, now, options.imports ?? "newest") };
     },
   };
 }
@@ -249,6 +255,7 @@ function endOf(
   { outcome, view, window, seen, held, slowLeft, news, daemon, hold }: EndRead,
   watch: DaemonWatch,
   now: () => EpochMs,
+  imports: ImportsDetail,
 ): StatusWaitEnded {
   const groups =
     window === undefined || seen === null
@@ -265,7 +272,7 @@ function endOf(
             splitNews(window, readHeld(store, id, view, null).news).other - news.slowNews,
           ...(groups.length === 0 ? {} : { onRequestGroups: groups }),
         };
-  const result = buildSnapshot(store, root, now());
+  const result = buildSnapshot(store, root, now(), { imports });
   const slow =
     held === undefined
       ? {}

@@ -8,14 +8,22 @@ import type { StatusResult, StatusSnapshot } from "../core/types/status.js";
  * `status --wait --json` and `status <path> --json` print byte for byte what
  * they printed before row 026-74. Exposing those members in `--json` is
  * proposed row 026-75; deleting this leave-out is that row's whole edit.
+ *
+ * Row 018-84 (spec 018 D5 as amended 2026-12-07): `newestImport` is the
+ * default text's alone and never in `--json`, which carries `imports` with
+ * `--full` only, so a payload never holds a shortened list of imports.
  */
 
-/** `result` in the JSON form `status --json` prints: every `notRun` member omitted (proposed row 026-75). */
+/** `result` in the JSON form `status --json` prints: every `notRun` member and `newestImport` omitted. */
 export function statusSnapshotJson(result: StatusSnapshot): StatusSnapshot;
 export function statusSnapshotJson(result: StatusResult): StatusResult;
 export function statusSnapshotJson(result: StatusResult): StatusResult {
   if (!result.available) return result;
-  const { listingFailedNotRun: _listingFailedNotRun, ...rest } = result;
+  const {
+    listingFailedNotRun: _listingFailedNotRun,
+    newestImport: _newestImport,
+    ...rest
+  } = result;
   return {
     ...rest,
     daemonNotes: rest.daemonNotes.map(omitNotRun),

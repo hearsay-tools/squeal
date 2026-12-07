@@ -29,6 +29,7 @@ import type {
   CheckBreakdown,
   CheckpointInProgress,
   DaemonLiveness,
+  ImportsDetail,
   InheritedSource,
   PendingByPhase,
   StatusBuilder,
@@ -36,7 +37,7 @@ import type {
   StatusSnapshot,
 } from "../types/status.js";
 import type { Store } from "../types/store.js";
-import type { RunRecord, TestFileKeyRecord } from "../types/store-records.js";
+import type { RunRecord, TestFileKeyRecord, WorktreeRecord } from "../types/store-records.js";
 import type { WorktreeReads } from "../types/verdict.js";
 import { knownFailureCounts } from "./checks.js";
 import { codeStatusOf } from "./code-status.js";
@@ -66,6 +67,8 @@ export interface StatusOptions extends StatusStoreOptions {
   readonly load?: () => LoadNow;
   /** Spec 015 D6: the shell's session, which "since this session started" counts from. Default none. */
   readonly shell?: ShellSession;
+  /** Row 018-84: how much of D5's imports the read reads; `newest`, the default text's, by default. */
+  readonly imports?: ImportsDetail;
 }
 
 /**
@@ -75,9 +78,49 @@ export interface StatusOptions extends StatusStoreOptions {
 export function readStatus(cwd: AbsolutePath, options: StatusOptions = {}): StatusResult {
   const now = options.now ?? Date.now;
   const result = withStatusStore(cwd, options, ({ store, root }) =>
-    buildSnapshot(store, root, now(), options.load, options.shell),
+    buildSnapshot(store, root, now(), {
+      ...(options.load === undefined ? {} : { load: options.load }),
+      ...(options.shell === undefined ? {} : { shell: options.shell }),
+      imports: options.imports ?? "newest",
+    }),
   );
   return withConfigProblems(result, cwd);
+}
+
+/**
+ * Row 018-84: the worktree's daemon as status reads it (`StatusSnapshot.daemon`),
+ * without the rest of the snapshot; `null` when the store cannot answer.
+ */
+export function readDaemonLiveness(
+  cwd: AbsolutePath,
+  options: StatusStoreOptions & { readonly now?: () => EpochMs } = {},
+): DaemonLiveness | null {
+  const now = options.now ?? Date.now;
+  const read = withStatusStore(cwd, options, ({ store, root }) => {
+    const id = worktreeIdFor(root);
+    return { daemon: daemonOf(store, id, root, now(), store.worktrees.get(id)) };
+  });
+  return "daemon" in read ? read.daemon : null;
+}
+
+/**
+ * Row 018-84 (spec 018 D5 as amended 2026-12-07): the imports a status read
+ * reads: every one with `--full`; else the newest without paths, for the
+ * default text's line and D19's, and none with them.
+ */
+export function importsDetail(full: boolean, named: boolean): ImportsDetail {
+  if (full) return "all";
+  return named ? "none" : "newest";
+}
+
+/** How `buildSnapshot` reads beyond the store and the moment. */
+export interface SnapshotReads {
+  /** The host's load; `hostLoad` by default. */
+  readonly load?: () => LoadNow;
+  /** Spec 015 D6: the shell's session. Default none. */
+  readonly shell?: ShellSession | null;
+  /** Row 018-84: how much of D5's imports to read; `all` by default. */
+  readonly imports?: ImportsDetail;
 }
 
 export interface StatusBuilderOptions {
@@ -103,7 +146,7 @@ export function createStatusBuilder(
             `worktree ${worktreeId} is not registered in the store`,
           );
         }
-        return snapshot(store, worktreeId, worktree.root, now()).snapshot;
+        return snapshot(store, worktreeId, worktree.root, now(), {}).snapshot;
       });
     },
   };
@@ -114,10 +157,9 @@ export function buildSnapshot(
   store: Store,
   root: AbsolutePath,
   now: EpochMs,
-  load: () => LoadNow = hostLoad,
-  shell: ShellSession | null = null,
+  how: SnapshotReads = {},
 ): StatusSnapshot {
-  return buildSnapshotWithReads(store, root, now, load, shell).snapshot;
+  return buildSnapshotWithReads(store, root, now, how).snapshot;
 }
 
 /**
@@ -129,10 +171,22 @@ export function buildSnapshotWithReads(
   store: Store,
   root: AbsolutePath,
   now: EpochMs,
-  load: () => LoadNow = hostLoad,
-  shell: ShellSession | null = null,
+  how: SnapshotReads = {},
 ): { readonly snapshot: StatusSnapshot; readonly reads: WorktreeReads } {
-  return readTransaction(store, () => snapshot(store, worktreeIdFor(root), root, now, load, shell));
+  return readTransaction(store, () => snapshot(store, worktreeIdFor(root), root, now, how));
+}
+
+/** Row 011-293: daemon presence as status and its JSON payload say it, from the worktree's row. */
+function daemonOf(
+  store: Store,
+  worktreeId: WorktreeId,
+  root: AbsolutePath,
+  now: EpochMs,
+  worktree: WorktreeRecord | null,
+): DaemonLiveness {
+  // Row 005-108: a worktree with no row yet finds its daemon's start by its lock.
+  const rowless = worktree === null ? (resolveCommonDir(root) ?? undefined) : undefined;
+  return statusView(readPresence(store, worktreeId, now, worktree, rowless));
 }
 
 function snapshot(
@@ -140,8 +194,7 @@ function snapshot(
   worktreeId: WorktreeId,
   root: AbsolutePath,
   now: EpochMs,
-  hostLoadNow: () => LoadNow = hostLoad,
-  shell: ShellSession | null = null,
+  { load: hostLoadNow = hostLoad, shell = null, imports = "all" }: SnapshotReads,
 ): { readonly snapshot: StatusSnapshot; readonly reads: WorktreeReads } {
   const worktree = store.worktrees.get(worktreeId);
   const revision = store.revisions.latest(worktreeId);
@@ -158,10 +211,7 @@ function snapshot(
   const recovered = recoveryNote(store.meta.get(META_STORE_RECOVERED));
   if (recovered !== null) notes.push(recovered);
 
-  // Row 011-293: daemon presence as status and its JSON payload say it.
-  // Row 005-108: a worktree with no row yet finds its daemon's start by its lock.
-  const rowless = worktree === null ? (resolveCommonDir(root) ?? undefined) : undefined;
-  const daemon = statusView(readPresence(store, worktreeId, now, worktree, rowless));
+  const daemon = daemonOf(store, worktreeId, root, now, worktree);
   const runs = openRuns(store, worktree, daemon);
   const held = openFiles(runs);
   // Row 011-73 (C6, C9): the holds on its validation, which the queued files wait for.
@@ -222,7 +272,7 @@ function snapshot(
     knownFailures,
     knownFailureCounts: knownFailureCounts(knownFailures),
     inherited: inheritedSources(store, states),
-    ...importsOf(store, worktreeId, keys, at),
+    ...importsOf(store, worktreeId, keys, at, imports),
     breakdown: breakdown(states, keys, held, onRequest),
     closureMethod: CLOSURE_METHOD,
     storeSchemaVersion: store.schemaVersion,
@@ -309,19 +359,32 @@ function openCheckpoint(
  * Spec 018 D5: the imports with a test file this worktree lists; nothing
  * when none has. D19: with `shared.ref` set, the Node the newest one needs;
  * D21: and CI's export refused for another key format.
+ *
+ * Row 018-84 (D5 as amended 2026-12-07): `detail` says how many are read
+ * (`ImportsDetail`). `newest` reads every import only when `shared.ref` is
+ * set and the newest one's Node differs, since D19's line counts the imports
+ * that differ only in Node, and keeps the newest alone (`newestImport`);
+ * `none` reads no import table, so D19 names no Node.
  */
 function importsOf(
   store: Store,
   worktreeId: WorktreeId,
   keys: readonly TestFileKeyRecord[],
   root: AbsolutePath,
-): Pick<StatusSnapshot, "imports" | "shared"> {
-  const imports = readImportsOf(store, worktreeId, keys, () =>
-    importCountsByFile(store, worktreeId),
-  );
-  const { shared } = sharedOf(readPolicy(root).shared.ref, imports, () => pinnedNode(root));
+  detail: ImportsDetail,
+): Pick<StatusSnapshot, "imports" | "newestImport" | "shared"> {
+  const ref = readPolicy(root).shared.ref;
+  const read = (newest: boolean) =>
+    readImportsOf(store, worktreeId, keys, () => importCountsByFile(store, worktreeId), newest);
+  const newest = detail === "newest" ? read(true) : [];
+  const nodeOfNewest = ref !== null && newest[0]?.node !== undefined;
+  const imports = detail === "all" || nodeOfNewest ? read(false) : newest;
+  const [first] = imports;
+  const listed =
+    first === undefined ? {} : detail === "all" ? { imports } : { newestImport: first };
+  const { shared } = sharedOf(ref, imports, () => pinnedNode(root));
   return {
-    ...(imports.length === 0 ? {} : { imports }),
+    ...listed,
     ...(shared === undefined
       ? {}
       : { shared: { ...shared, ...squealMismatchOf(store, worktreeId) } }),

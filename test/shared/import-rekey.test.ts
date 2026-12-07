@@ -55,7 +55,7 @@ describe("an import into a running daemon (row 018-28)", SLOW, () => {
 
     expect(b.runner.runs).toEqual([]);
     expect(importedPasses(b)).toBe(COUNT);
-    expect(readStatus(dev)).toMatchObject({
+    expect(readStatus(dev, { imports: "all" })).toMatchObject({
       imports: [
         { testFiles: COUNT, currentFiles: COUNT, currentResults: 2 * COUNT, notCurrent: NONE },
       ],
@@ -78,7 +78,7 @@ describe("an import into a running daemon (row 018-28)", SLOW, () => {
     const reader = readerOf(dev, { store: b.store, imported: () => void retry() });
     await reader.run();
 
-    const waiting = readStatus(dev) as StatusSnapshot;
+    const waiting = readStatus(dev, { imports: "all" }) as StatusSnapshot;
     expect(waiting).toMatchObject({
       imports: [{ testFiles: COUNT, currentFiles: 0, notCurrent: { ...NONE, keysPending: COUNT } }],
     });
@@ -91,7 +91,7 @@ describe("an import into a running daemon (row 018-28)", SLOW, () => {
     await b.quiet();
     expect(importsWaiting(b.store, b.worktreeId)).toEqual([]);
     expect(b.runner.runs).toEqual([]);
-    expect(readStatus(dev)).toMatchObject({
+    expect(readStatus(dev, { imports: "all" })).toMatchObject({
       imports: [{ testFiles: COUNT, currentFiles: COUNT, notCurrent: NONE }],
     });
   });

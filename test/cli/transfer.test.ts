@@ -79,11 +79,13 @@ describe("squeal export and squeal import (018 D2 to D4)", SLOW, () => {
     await b.scheduler.start();
     await b.quiet();
     expect(b.runner.runs).toEqual([]);
-    const status = formatStatus(readStatus(main), Date.now(), "squeal", { full: true });
+    const status = formatStatus(readStatus(main, { imports: "all" }), Date.now(), "squeal", {
+      full: true,
+    });
     expect(status).toContain(
       `Inherited from other worktrees: none\nImported: 3 of 3 test files current from ${source} (6 current results)\n`,
     );
-    expect(readStatus(main)).toMatchObject({
+    expect(readStatus(main, { imports: "all" })).toMatchObject({
       imports: [{ testFiles: 3, currentFiles: 3, currentResults: 6, notCurrent: NONE }],
     });
     const why = formatWhy(readWhy(main, `${fileName(0)} > passes`));
@@ -118,7 +120,7 @@ describe("squeal export and squeal import (018 D2 to D4)", SLOW, () => {
     expect(await importCommand([file], io(main))).toBe(0);
     await b.scheduler.handleBatch({ trigger: "interval", paths: [] });
     await b.quiet();
-    const snapshot = readStatus(main);
+    const snapshot = readStatus(main, { imports: "all" });
     expect(snapshot).toMatchObject({
       imports: [
         {

@@ -130,7 +130,7 @@ describe("squeal import re-keys a CI export (018 D10, D11)", SLOW, () => {
     expect(dev.passing()).toBe(COUNT);
     expect(dev.runner.runs).toEqual([]);
     expect(dev.keyOf(fileName(0))).toBe(before);
-    expect(readStatus(dev.root)).toMatchObject({
+    expect(readStatus(dev.root, { imports: "all" })).toMatchObject({
       imports: [{ testFiles: 3, currentFiles: 3, currentResults: 6 }],
     });
   });
@@ -144,7 +144,7 @@ describe("squeal import re-keys a CI export (018 D10, D11)", SLOW, () => {
       const dev = await developer(repo, { edit });
       await imported(dev, file);
       expect(dev.passing()).toBe(COUNT - 1);
-      expect(readStatus(dev.root)).toMatchObject({
+      expect(readStatus(dev.root, { imports: "all" })).toMatchObject({
         imports: [{ currentFiles: 2, notCurrent: { content: 1 } }],
       });
     });

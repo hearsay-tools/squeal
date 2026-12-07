@@ -115,7 +115,7 @@ const METHOD = "static imports plus declared inputs" as const;
 
 /** The one import's status in `root`. */
 function importOf(root: string): ImportStatus {
-  const status = readStatus(root);
+  const status = readStatus(root, { imports: "all" });
   if (!("imports" in status) || status.imports.length !== 1) {
     throw new Error(`no one import: ${JSON.stringify(status)}`);
   }

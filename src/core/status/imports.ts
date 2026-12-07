@@ -11,7 +11,9 @@ import {
 import {
   exportImports,
   type ImportFileRecord,
+  type ImportRecord,
   importOfIdentity,
+  type ListedImportFiles,
   listedImportFiles,
   sourceLabel,
 } from "../store/imports.js";
@@ -129,68 +131,78 @@ export function readImports(
  * `readImports` with the current states counted by file and import
  * (`ImportCounts`), which `counts` reads only while the store holds an
  * import (spec 025 D11, row 025-11).
+ *
+ * Row 018-84: with `newest`, only the newest import with a test file here,
+ * or none: the newest import's rows are read alone, and the older imports'
+ * at once only when it has no file here, so the default text's line costs
+ * at most two reads of the import tables, whatever their number.
  */
 export function readImportsOf(
   store: Store,
   worktreeId: WorktreeId,
   keys: readonly TestFileKeyRecord[],
   counts: () => ImportCounts,
+  newest = false,
 ): ImportStatus[] {
   const imports = exportImports(store);
   if (imports.length === 0) return [];
   const here = hereOf(store, worktreeId, keys, counts());
-  const listed = listedImportFiles(
-    store,
-    imports.map((i) => i.id),
-    keys.map((k) => k.testFile),
-  );
-  return imports.flatMap((record) => {
-    const rows = listed(record.id);
-    const exported = new Map(rows.exported.map((f) => [testFileId(f), f]));
-    const further = byKey(rows.further);
-    const files = rows.stored
-      .filter((f) => here.keys.has(testFileId(f)))
-      .map((f) => ownOf(f, further, exported.get(testFileId(f)), here));
-    if (files.length === 0) return [];
-    const notCurrent: Record<keyof ImportNotCurrent, number> = {
-      sameKeyKept: 0,
-      sameKeyNotAdopted: 0,
-      environment: 0,
-      closure: 0,
-      observed: 0,
-      content: 0,
-      keysPending: 0,
-      noKey: 0,
-    };
-    let currentFiles = 0;
-    let currentResults = 0;
-    const missing = new Map<string, ImportMissingInput>();
-    for (const file of files) {
-      const reason = reasonOf(file, here);
-      if (reason === "current") currentFiles++;
-      else notCurrent[reason]++;
-      if (reason === "noKey") for (const m of here.missing(file)) missing.set(m.path, m);
-      currentResults += here.current.fromImport(testFileId(file)).get(record.id) ?? 0;
-    }
-    return [
-      {
-        importId: record.id,
-        source: sourceLabel(record.header),
-        commit: record.header.commit,
-        importedAt: record.importedAt,
-        currentResults,
-        testFiles: files.length,
-        currentFiles,
-        notCurrent,
-        ...(missing.size === 0
-          ? {}
-          : { noKeyInputs: [...missing.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }),
-        ...(notCurrent.environment === 0
-          ? { environmentDifferences: [] }
-          : environmentOf(here, files)),
-      },
-    ];
-  });
+  const listed = (records: readonly ImportRecord[]) => {
+    const rows = listedImportFiles(
+      store,
+      records.map((i) => i.id),
+      keys.map((k) => k.testFile),
+    );
+    return records.flatMap((record) => statusOf(record, rows(record.id), here) ?? []);
+  };
+  if (!newest) return listed(imports);
+  const [first, ...older] = imports as [ImportRecord, ...ImportRecord[]];
+  const found = listed([first]);
+  return found.length > 0 || older.length === 0 ? found : listed(older).slice(0, 1);
+}
+
+/** D5's counts of one import from its rows of the listed files; none when it has no file here. */
+function statusOf(record: ImportRecord, rows: ListedImportFiles, here: Here): ImportStatus | null {
+  const exported = new Map(rows.exported.map((f) => [testFileId(f), f]));
+  const further = byKey(rows.further);
+  const files = rows.stored
+    .filter((f) => here.keys.has(testFileId(f)))
+    .map((f) => ownOf(f, further, exported.get(testFileId(f)), here));
+  if (files.length === 0) return null;
+  const notCurrent: Record<keyof ImportNotCurrent, number> = {
+    sameKeyKept: 0,
+    sameKeyNotAdopted: 0,
+    environment: 0,
+    closure: 0,
+    observed: 0,
+    content: 0,
+    keysPending: 0,
+    noKey: 0,
+  };
+  let currentFiles = 0;
+  let currentResults = 0;
+  const missing = new Map<string, ImportMissingInput>();
+  for (const file of files) {
+    const reason = reasonOf(file, here);
+    if (reason === "current") currentFiles++;
+    else notCurrent[reason]++;
+    if (reason === "noKey") for (const m of here.missing(file)) missing.set(m.path, m);
+    currentResults += here.current.fromImport(testFileId(file)).get(record.id) ?? 0;
+  }
+  return {
+    importId: record.id,
+    source: sourceLabel(record.header),
+    commit: record.header.commit,
+    importedAt: record.importedAt,
+    currentResults,
+    testFiles: files.length,
+    currentFiles,
+    notCurrent,
+    ...(missing.size === 0
+      ? {}
+      : { noKeyInputs: [...missing.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }),
+    ...(notCurrent.environment === 0 ? { environmentDifferences: [] } : environmentOf(here, files)),
+  };
 }
 
 /** The id `ownOf` finds a further identity's row of a test file at a key by. */

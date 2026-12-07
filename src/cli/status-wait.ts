@@ -1,4 +1,5 @@
 import { formatStatus } from "../core/status/format-status.js";
+import { importsDetail } from "../core/status/snapshot.js";
 import type { AbsolutePath } from "../core/types/common.js";
 import type { StatusResult, StatusSnapshot } from "../core/types/status.js";
 import type { CliIo } from "./main.js";
@@ -173,6 +174,7 @@ export async function statusWaitCommand(
     now,
     ...waitConsumer(env),
     holdSlow,
+    imports: importsDetail(named.full === true, false),
   });
   const result: StatusResult = wait.result;
   if (wait.outcome === "unavailable") {

@@ -8,7 +8,7 @@ import { readShortHandoffOf } from "../core/presence/narrow.js";
 import { handoffFrom, readHandoff, SUCCESSOR_LOCK_WAIT_MS } from "../core/presence/stored.js";
 import { formatStatus } from "../core/status/format-status.js";
 import { STATUS_BUSY_TIMEOUT_MS } from "../core/status/open.js";
-import { readStatus } from "../core/status/snapshot.js";
+import { readDaemonLiveness, readStatus } from "../core/status/snapshot.js";
 import { isStoreOpenFailure, openStore } from "../core/store/open.js";
 import type { AbsolutePath, EpochMs } from "../core/types/common.js";
 import type { PingResponse } from "../core/types/daemon.js";
@@ -160,8 +160,8 @@ async function stoppingDaemon(root: AbsolutePath, now: () => number): Promise<St
   const answer = await askDaemon(socketPath, { type: "ping" }).catch(() => null);
   const ping = answer?.ok === true && answer.type === "ping" ? answer : null;
   const record = recordedDaemon(root, 1_000);
-  const status = readStatus(root, { now });
-  const stopping = status.available ? status.daemon.stopping : undefined;
+  // Row 018-84: the daemon's presence alone, never the whole snapshot.
+  const stopping = readDaemonLiveness(root, { now })?.stopping;
   if (ping?.phase !== "stopping" && stopping === undefined) return null;
   const from = stopping?.from ?? ping?.squealVersion ?? "";
   return { socketPath, ping, record, from };

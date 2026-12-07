@@ -943,6 +943,15 @@ export interface CheckBreakdown {
 }
 
 /**
+ * Row 018-84 (spec 018 D5 as amended 2026-12-07): how much of D5's imports
+ * a status read reads. `all`: every import (`imports`), for `status --full`;
+ * `newest`: the newest import with a test file here (`newestImport`) and
+ * D19's Node line, for the pathless default; `none`: no import read at all,
+ * for a read that names paths.
+ */
+export type ImportsDetail = "all" | "newest" | "none";
+
+/**
  * Full status of one worktree, read from the store with no daemon needed.
  *
  * Spec 001 D7: "The snapshot contains: worktree root, revision, `HEAD` and
@@ -998,8 +1007,19 @@ export interface StatusSnapshot extends StatusHeader {
     readonly count: number;
     readonly sources: readonly InheritedSource[];
   };
-  /** Spec 018 D5: each import with a test file this worktree lists, newest first. Absent when none has. */
+  /**
+   * Spec 018 D5: each import with a test file this worktree lists, newest
+   * first. Absent when none has, and on reads that do not take every import
+   * (`ImportsDetail`): row 018-84 gives it to `status --full` only.
+   */
   readonly imports?: readonly ImportStatus[];
+  /**
+   * Row 018-84 (D5 as amended 2026-12-07): on a pathless read without
+   * `--full` (`ImportsDetail` `newest`), the newest import with a test file
+   * this worktree lists, which the default text's one import line reads;
+   * absent when none has, and on every other read.
+   */
+  readonly newestImport?: ImportStatus;
   /** Spec 018 D19: present when the project sets `shared.ref`. */
   readonly shared?: SharedStatus;
   readonly breakdown: CheckBreakdown;

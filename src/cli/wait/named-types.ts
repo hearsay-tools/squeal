@@ -5,7 +5,7 @@ import type { AbsolutePath, EpochMs, RelativePath } from "../../core/types/commo
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { NamedLint } from "../../core/types/lint-delivery.js";
 import type { StatusHold } from "../../core/types/standing.js";
-import type { StatusSnapshot } from "../../core/types/status.js";
+import type { ImportsDetail, StatusSnapshot } from "../../core/types/status.js";
 import type { FileVerdict, SelectionResult } from "../../core/types/verdict.js";
 import type { NamedSelection } from "../named-selection.js";
 import type { UnseenEdit } from "../status-stale.js";
@@ -120,6 +120,12 @@ export interface NamedWaitOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Row 026-108 S3: default `OUTAGE_ACK_MS`; tests shorten it. */
   readonly outageAckMs?: number;
+  /**
+   * Row 018-84: how much of spec 018 D5's imports the snapshot it ends with
+   * reads; `none` by default, so a read that names paths reads no import table.
+   * `status --full <path>...` passes `all`.
+   */
+  readonly imports?: ImportsDetail;
 }
 
 export interface NamedSnapshotOptions {
@@ -138,4 +144,10 @@ export interface NamedSnapshotOptions {
   readonly checks?: readonly string[];
   /** Row 005-158 (review wave 42 B1): the invocation's environment for container consent; default `process.env`. */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * Row 018-84: how much of spec 018 D5's imports the snapshot it ends with
+   * reads; `none` by default, so a read that names paths reads no import table.
+   * `status --full <path>...` passes `all`.
+   */
+  readonly imports?: ImportsDetail;
 }

@@ -1,6 +1,7 @@
 import { checkIdentity } from "../core/state/derive.js";
 import { formatStatus } from "../core/status/format-status.js";
 import { DORMANT_UNLISTED } from "../core/status/remote-status.js";
+import { importsDetail } from "../core/status/snapshot.js";
 import type { EpochMs, RevisionNumber } from "../core/types/common.js";
 import type { TestFileRef } from "../core/types/keys.js";
 import type { NamedLint } from "../core/types/lint-delivery.js";
@@ -257,7 +258,14 @@ export async function namedWaitCommand(
   const asker = options.asker ?? sessionOf(io);
   // Row 005-158 (review wave 42 B1): container consent reads the invocation's environment.
   const env = options.env ?? io.env ?? process.env;
-  const wait = waitForNamed(io.cwd ?? process.cwd(), paths, { ...options, checks, asker, env });
+  const imports = importsDetail(how.full === true, true);
+  const wait = waitForNamed(io.cwd ?? process.cwd(), paths, {
+    ...options,
+    checks,
+    asker,
+    env,
+    imports,
+  });
   return printNamed(wait, how, io, options.now);
 }
 

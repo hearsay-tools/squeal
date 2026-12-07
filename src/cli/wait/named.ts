@@ -246,7 +246,9 @@ export function namedPoll(
       }
       // Row 011-421 (011-411 follow-up): the verdict and the named files read the snapshot's rows.
       const now = options.now();
-      const { snapshot: result, reads } = buildSnapshotWithReads(store, root, now);
+      const { snapshot: result, reads } = buildSnapshotWithReads(store, root, now, {
+        imports: options.imports ?? "none",
+      });
       const answers = answersOf(
         readingOf(store, id, reads, selection.files, fixed, paused),
         new Set(untaken.map((e) => testFileId(e.testFile))),

@@ -116,10 +116,19 @@ describe("a named snapshot reads the worktree's states once (row 011-411), by SQ
   it("gives the text and JSON the separate reads gave", async () => {
     const { repo, store } = worktree();
 
-    const got = await namedSnapshot(repo.main, [A, B, C], OPTIONS);
+    // Row 018-84: `status --full <path>...` reads every import; without `--full`, none.
+    const got = await namedSnapshot(repo.main, [A, B, C], { ...OPTIONS, imports: "all" });
+    const bare = await namedSnapshot(repo.main, [A, B, C], OPTIONS);
 
-    if (got.outcome === "unavailable") throw new Error("unavailable");
+    if (got.outcome === "unavailable" || bare.outcome === "unavailable") {
+      throw new Error("unavailable");
+    }
     expect(got.result.imports?.length).toBe(3);
+    expect(bare.result.imports).toBeUndefined();
+    expect(bare.result.newestImport).toBeUndefined();
+    expect(JSON.stringify(bare.result)).toBe(
+      JSON.stringify(buildSnapshot(store, repo.main, NOW, { imports: "none" })),
+    );
     // Before row 011-411: the verdict and the named files read every state again.
     const left = new Set((got.leftForPause ?? []).map(testFileId));
     const held = got.selection.files.filter((f) => !left.has(testFileId(f)));
@@ -159,11 +168,17 @@ describe("a named wait's last read reads the worktree's states once (row 011-421
   it("gives the text and JSON the separate reads gave", async () => {
     const { repo, store } = worktree();
 
-    const got = await waitForNamed(repo.main, [B, C], WAIT);
+    // Row 018-84: `status --full --wait <ms> <path>...` reads every import; without `--full`, none.
+    const got = await waitForNamed(repo.main, [B, C], { ...WAIT, imports: "all" });
+    const bare = await waitForNamed(repo.main, [B, C], WAIT);
 
-    if (got.outcome === "unavailable") throw new Error("unavailable");
+    if (got.outcome === "unavailable" || bare.outcome === "unavailable") {
+      throw new Error("unavailable");
+    }
     expect(got.outcome).toBe("settled");
     expect(got.result.imports?.length).toBe(3);
+    expect(bare.result.imports).toBeUndefined();
+    expect(bare.result.newestImport).toBeUndefined();
     // Before row 011-421: the verdict, then the snapshot, then the named files, each reading every state.
     const left = new Set((got.leftForPause ?? []).map(testFileId));
     const held = got.selection.files.filter((f) => !left.has(testFileId(f)));

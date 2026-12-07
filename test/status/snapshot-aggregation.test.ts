@@ -61,7 +61,7 @@ function normal(states: WorktreeStates) {
 
 /** Everything status, a named wait and a verdict read of the scenario's worktree. */
 function everything({ repo, store }: Scenario) {
-  const { snapshot, reads } = buildSnapshotWithReads(store, repo.main, NOW, LOAD);
+  const { snapshot, reads } = buildSnapshotWithReads(store, repo.main, NOW, { load: LOAD });
   const files = reads.keys.map((row) => row.testFile);
   const named = readNamedFiles(
     store,
@@ -137,7 +137,7 @@ describe.each(NAMES)("status's known states by SQL, %s (row 025-11)", (name) => 
 describe("the scenarios (row 025-11)", () => {
   it("hold every kind of state the counts read", () => {
     const s = scenario("check groups");
-    const { snapshot } = buildSnapshotWithReads(s.store, s.repo.main, NOW, LOAD);
+    const { snapshot } = buildSnapshotWithReads(s.store, s.repo.main, NOW, { load: LOAD });
 
     expect(snapshot.counts).toMatchObject({
       current: expect.any(Number),
@@ -161,7 +161,9 @@ describe("the scenarios (row 025-11)", () => {
     expect(snapshot.pendingRetries?.retries.length).toBe(2);
 
     const imported = scenario("imported");
-    const read = buildSnapshotWithReads(imported.store, imported.repo.main, NOW, LOAD).snapshot;
+    const read = buildSnapshotWithReads(imported.store, imported.repo.main, NOW, {
+      load: LOAD,
+    }).snapshot;
     expect(read.imports?.map((i) => i.currentResults).sort()).toEqual([1, 4]);
     expect(read.importedCount).toBe(5);
   });

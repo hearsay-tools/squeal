@@ -1,3 +1,4 @@
+import { importsDetail } from "../core/status/snapshot.js";
 import type { AbsolutePath } from "../core/types/common.js";
 import type { CliIo } from "./main.js";
 import { type NamedPrint, printNamed } from "./named-print.js";
@@ -35,6 +36,12 @@ export async function namedSnapshotCommand(
   const checks = how.checks ?? [];
   // Row 005-158 (review wave 42 B1): container consent reads the invocation's environment.
   const env = options.env ?? io.env ?? process.env;
-  const snapshot = readNamedSnapshot(io.cwd ?? process.cwd(), paths, { ...options, checks, env });
+  const imports = importsDetail(how.full === true, true);
+  const snapshot = readNamedSnapshot(io.cwd ?? process.cwd(), paths, {
+    ...options,
+    checks,
+    env,
+    imports,
+  });
   return printNamed(snapshot, how, io, options.now);
 }

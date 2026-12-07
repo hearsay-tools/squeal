@@ -77,7 +77,7 @@ function notesOf(root: string): string[] {
 
 /** The imports status reads in `root`, as `squeal status --full --json` gives them. */
 function importsOf(root: string): StatusSnapshot["imports"] {
-  const status = readStatus(root);
+  const status = readStatus(root, { imports: "all" });
   return "imports" in status ? status.imports : undefined;
 }
 
