@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.778";
+  if (true) return "0.1.779";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -157360,7 +157360,7 @@ async function handOverInTurn(root, owner2, given3, live, settle4) {
     const mark2 = before5.mark ?? randomBytes12(8).toString("hex");
     let deleted2 = 0;
     if (before5.dirty) {
-      deleted2 = await removeLeftovers(root, given3);
+      deleted2 = await removeLeftovers(root, given3, "same");
       await settle4({ switched: false, cleaned: true, deleted: deleted2 });
     }
     await writeRecord(at2, { worktreeId: owner2.worktreeId, mark: mark2 });
@@ -157379,7 +157379,7 @@ async function handOverInTurn(root, owner2, given3, live, settle4) {
   if (owner2.sole === true) await removeOtherTrees(state);
   let deleted = 0;
   if (switched) {
-    deleted = await removeLeftovers(root, given3);
+    deleted = await removeLeftovers(root, given3, "another");
     await empty2(join252(state, "runs"), () => false, live);
     await settle4({ switched, cleaned: false, deleted });
   }
@@ -157400,19 +157400,28 @@ async function sweepDirty(root, hold, given3, settle4 = async () => {
   return locked3(join252(dirname95(root), "owner.lock"), async () => {
     if (!holds5(root, hold)) return null;
     const keep = typeof given3 === "function" ? given3() : given3;
-    const deleted = await removeLeftovers(root, keep);
+    const deleted = await removeLeftovers(root, keep, "same");
     await settle4();
     await writeRecord(at2, { worktreeId: hold.worktreeId, mark: hold.mark });
     return { deleted };
   });
 }
-async function removeLeftovers(root, given3) {
+async function removeLeftovers(root, given3, owner2) {
   const deleted = await sweep2(root, given3);
-  await empty2(
-    join252(dirname95(root), "tmp"),
-    (name3) => KEPT_TMP.has(name3),
-    () => false
-  );
+  const tmp = join252(dirname95(root), "tmp");
+  if (owner2 === "another") {
+    await empty2(
+      tmp,
+      (name3) => KEPT_TMP.has(name3),
+      () => false
+    );
+  } else {
+    await empty2(
+      tmp,
+      () => false,
+      (name3) => KEPT_TMP.has(name3)
+    );
+  }
   return deleted;
 }
 function holds5(root, hold) {
