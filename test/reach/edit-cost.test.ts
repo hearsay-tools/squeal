@@ -77,7 +77,7 @@ describe("the list by the window's edits", () => {
       "\n\nFiles, by seconds one edit re-runs:\n  1. src/contract.ts: one edit re-runs 4 test files, 8 s, 100% of the suite\n",
     );
     expect(text).toContain(
-      "Cuts: none found; no import edge, import node or declared input on the edited files' routes drops a test file alone.\n",
+      "Cuts: none of the evaluated import edge, import node or declared input candidates drops a test file alone.\n",
     );
   });
 
@@ -87,5 +87,43 @@ describe("the list by the window's edits", () => {
     expect(formatImpact(elsewhere)).toContain(
       "Files, by seconds one edit re-runs (no edit in the window changed a file a test re-runs on):\n",
     );
+  });
+
+  it("attributes each file its own reach on a multi-file edit, keeping the union for the window (review 0.1.779 B1)", () => {
+    const disjoint = [
+      testFile("test/a.test.ts", ["test/a.test.ts", "src/a.ts"], { seconds: 1 }),
+      testFile("test/b.test.ts", ["test/b.test.ts", "src/b.ts"], { seconds: 100 }),
+    ];
+    const snap = snapshot(disjoint, { edits: [{ at: 10, paths: ["src/a.ts", "src/b.ts"] }] });
+    const multi = report(snap);
+    expect(multi.window?.rerunSeconds).toBe(101);
+    expect(multi.files.map((f) => [f.path, f.seconds, f.editSeconds, f.editShare])).toEqual([
+      ["src/b.ts", 100, 100, 100 / 101],
+      ["src/a.ts", 1, 1, 1 / 101],
+    ]);
+    expect(multi.byEdits.map((f) => [f.path, f.editSeconds])).toEqual([
+      ["src/b.ts", 100],
+      ["src/a.ts", 1],
+    ]);
+    const namedA = report(snap, { paths: ["src/a.ts"] }).named?.[0];
+    expect(namedA).toMatchObject({ path: "src/a.ts", seconds: 1, editSeconds: 1 });
+  });
+
+  it("does not inherit another file's seconds on a multi-file edit when a test has no recorded duration (review 0.1.779 B1)", () => {
+    const unmeasured = [
+      testFile("test/a.test.ts", ["test/a.test.ts", "src/a.ts"], { seconds: null }),
+      testFile("test/b.test.ts", ["test/b.test.ts", "src/b.ts"], { seconds: 100 }),
+    ];
+    const multi = report(
+      snapshot(unmeasured, { edits: [{ at: 10, paths: ["src/a.ts", "src/b.ts"] }] }),
+    );
+    expect(multi.window?.rerunSeconds).toBe(100);
+    expect(multi.files.find((f) => f.path === "src/a.ts")).toMatchObject({
+      seconds: 0,
+      share: 0,
+      editSeconds: 0,
+      editShare: 0,
+    });
+    expect(multi.byEdits.map((f) => f.path)).toEqual(["src/b.ts"]);
   });
 });

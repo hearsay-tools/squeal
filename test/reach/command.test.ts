@@ -90,6 +90,22 @@ describe("squeal impact", () => {
     expect(runs.proposals).toEqual([{ kind: "start", command: "squeal start", runsMissing: true }]);
   });
 
+  it("exits 2 on malformed cut/group arguments even without a store (review 0.1.779 S1)", async () => {
+    const repo = fakeRepo();
+    for (const args of [
+      ["--cut", "x:"],
+      ["--cut", ":x"],
+      ["--cut", "../elsewhere.ts"],
+      ["--group", "tests=soon"],
+      ["--group", "nightly=edit"],
+    ]) {
+      const r = await run(repo.main, args);
+      expect(r.code, args.join(" ")).toBe(2);
+      expect(r.stdout, args.join(" ")).toBe("");
+      expect(r.stderr, args.join(" ")).toContain("Usage: squeal impact");
+    }
+  });
+
   it("exits 1 with no store", async () => {
     const repo = fakeRepo();
     const r = await run(repo.main, ["--json"]);
@@ -135,7 +151,7 @@ describe("squeal impact", () => {
     });
     expect(report.files.map((f) => [f.path, f.seconds, f.edits, f.editSeconds])).toEqual([
       ["src/one.ts", 3, 2, 6],
-      ["src/two.ts", 2, 1, 3],
+      ["src/two.ts", 2, 1, 2],
     ]);
     expect(report.files[0]?.coverage).toMatchObject({ called: 1, loadedOnly: 2 });
     expect(report.testFiles.map((t) => [t.path, t.coverageFresh])).toEqual([
@@ -444,5 +460,65 @@ describe("squeal impact", () => {
         "1 test file has no result at the current inputs: `squeal retry test/b.test.ts` runs it once.\n" +
         "1 test file has a result and no record: test/a.test.ts. Squeal re-runs a current result only in a forced checkpoint, squeal run --all --force, which re-runs every test file, about one run of the whole suite.\n",
     );
+  });
+
+  it("simulates --group on a manual group through the CLI when the automatic baseline is empty or unmeasured (review 0.1.779 B2)", async () => {
+    // All-manual baseline: both A and B belong to manual group `nightly`.
+    const manualOnly = seeded({
+      ...ON,
+      checks: [{ name: "nightly", runner: "vitest", tests: [A, B], at: "manual" }],
+    });
+    const manualJson = await run(manualOnly.repo.main, ["--json", "--group", "nightly=edit"]);
+    expect(manualJson.code).toBe(0);
+    const manualReport = JSON.parse(manualJson.stdout) as ReachReport;
+    expect(manualReport.history).toBe(true);
+    expect(manualReport.simulation).toMatchObject({
+      before: { windowSeconds: 0, editMomentSeconds: 0 },
+      after: { windowSeconds: 6, editMomentSeconds: 6 },
+      saved: { windowSeconds: -6, editMomentSeconds: -6 },
+    });
+    expect(manualReport.proposals).toEqual([]);
+    const manualText = await run(manualOnly.repo.main, ["--group", "nightly=edit"]);
+    expect(manualText.code).toBe(0);
+    expect(manualText.stdout).toContain("Simulation of --group nightly=edit, applied together:\n");
+    expect(manualText.stdout).toContain("  the window's re-run seconds: 0 s -> 6 s, adds 6 s\n");
+
+    // Unmeasured automatic baseline (A in `tests`, no result) + recorded manual group (B in `nightly`, 2 s).
+    const mixed = seeded(
+      { ...ON, checks: [{ name: "nightly", runner: "vitest", tests: [B], at: "manual" }] },
+      { ran: false },
+    );
+    mixed.store.results.putMany([
+      {
+        check: { kind: "file", project: "", testPath: B },
+        key: `key-${B}`,
+        outcome: "pass",
+        durationMs: 2000,
+        location: null,
+        fingerprint: null,
+        summary: null,
+        errors: [],
+        provenance: {
+          worktreeId: mixed.repo.mainId,
+          revision: 1,
+          commit: null,
+          dirty: true,
+          runId: "run-1",
+          recordedAt: 1,
+        },
+      },
+    ]);
+    const mixedJson = await run(mixed.repo.main, ["--json", "--group", "nightly=edit"]);
+    expect(mixedJson.code).toBe(0);
+    const mixedReport = JSON.parse(mixedJson.stdout) as ReachReport;
+    expect(mixedReport.history).toBe(true);
+    expect(mixedReport.simulation).toMatchObject({
+      before: { windowSeconds: 0, editMomentSeconds: 0 },
+      after: { windowSeconds: 4, editMomentSeconds: 4 },
+      saved: { windowSeconds: -4, editMomentSeconds: -4 },
+    });
+    expect(mixedReport.proposals).toEqual([
+      { kind: "seconds", command: "squeal warmup", testFiles: 1 },
+    ]);
   });
 });

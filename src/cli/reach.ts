@@ -1,5 +1,6 @@
 import type { CodeStore } from "../core/code/store/types.js";
 import { readPolicy } from "../core/daemon/policy.js";
+import { findWorktreeRoot } from "../core/fs/git-layout.js";
 import { lexerReady } from "../core/reach/modules.js";
 import { checkGroupsOf, readSnapshot } from "../core/reach/read.js";
 import { buildReport } from "../core/reach/report.js";
@@ -47,15 +48,20 @@ const usage = (io: CliIo, error: string) => {
 export async function impactCommand(args: readonly string[], io: CliIo): Promise<number> {
   const parsed = parseImpactArgs(args);
   if ("error" in parsed) return usage(io, parsed.error);
-  await lexerReady;
   const cwd = io.cwd ?? process.cwd();
   const command = statusCommand(io.env ?? process.env);
+  // Validate cut paths and group names before opening the store so malformed values always exit 2.
+  const worktree = findWorktreeRoot(cwd);
+  const spec =
+    worktree === null
+      ? null
+      : cutSpecOf(parsed, { root: worktree, cwd }, checkGroupsOf(readPolicy(worktree)));
+  if (spec !== null && "error" in spec) return usage(io, spec.error);
+  await lexerReady;
   // Text lists 10 per part by default; --json gives every entry unless --limit is given.
   const limit = parsed.limit ?? (parsed.json ? null : REACH_LIMIT);
   const read = withStatusStore(cwd, { busyRetryMs: CLI_READ_RETRY_MS }, (context) => {
     const { root } = context;
-    const spec = cutSpecOf(parsed, { root, cwd }, checkGroupsOf(readPolicy(root)));
-    if (spec !== null && "error" in spec) return { usage: spec.error };
     const paths = parsed.paths.map((p) => [p, worktreePath(root, cwd, p)] as const);
     const outside = paths.find(([, p]) => p === null);
     if (outside !== undefined)
@@ -88,7 +94,6 @@ export async function impactCommand(args: readonly string[], io: CliIo): Promise
       code.close();
     }
   });
-  if ("usage" in read) return usage(io, read.usage);
   if (!("v" in read)) {
     const answer = "available" in read ? read : { v: 1, available: false, message: read.message };
     io.stdout(parsed.json ? `${JSON.stringify(answer, null, 2)}\n` : `${read.message}\n`);

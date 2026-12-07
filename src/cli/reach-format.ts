@@ -45,11 +45,18 @@ function coverageLines(report: ReachReport): string[] {
       ? [COVERAGE_OFF]
       : [`Coverage is off; ${older}. Called, loaded only and not loaded come from those records.`];
   }
+  const missingRecords = report.proposals.find((p) => p.kind === "records")?.testFiles ?? 0;
+  const current =
+    missingRecords > 0
+      ? `Coverage: on, read from available records at current inputs (${plural(missingRecords, "test file")} without a record).`
+      : report.suite.withoutSeconds > 0 || report.suite.testFiles === 0
+        ? "Coverage: on, read from available records at current inputs."
+        : "Coverage: on, read from each test file's record at its current inputs.";
   const source =
     stale !== undefined
       ? `Coverage: ${older}.`
       : report.coverageSource === "current"
-        ? "Coverage: on, read from each test file's record at its current inputs."
+        ? current
         : "Coverage: on, and no test file has a record yet, so its pairs read no record.";
   return [
     source,
@@ -164,7 +171,11 @@ export function formatImpact(report: ReachReport, command = "squeal"): string {
   const sections = [
     groupsPart(report),
     bucketsPart(report),
-    report.simulation === undefined ? cutsPart(report) : simulationPart(report.simulation),
+    report.simulation !== undefined
+      ? simulationPart(report.simulation)
+      : report.named !== undefined
+        ? []
+        : cutsPart(report),
     report.named === undefined
       ? filesPart(report)
       : report.named.flatMap((file) => namedLines(file, report)),
