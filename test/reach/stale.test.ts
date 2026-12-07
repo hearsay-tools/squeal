@@ -46,8 +46,8 @@ describe("child process", () => {
 const DAY = (n: number) => Date.UTC(2026, 10, n);
 
 /** B's shared closure is the peer's, at the peer's key, and its only walk is at an older key. */
-function staleB() {
-  const seed = seeded(ON);
+function staleB(policy: object = ON) {
+  const seed = seeded(policy);
   const { repo, store } = seed;
   const peer = repo.addWorktree("peer").id;
   store.testFiles.put({
@@ -105,6 +105,38 @@ describe("stale-key fallback", () => {
     const report = JSON.parse((await run(repo.main, ["--json"])).stdout) as ReachReport;
     expect(report.stale).toBeNull();
     expect((await run(repo.main, [])).stdout).not.toContain("Stale:");
+  });
+});
+
+describe("a manual group and --group (row 015-135)", () => {
+  const NIGHTLY = {
+    ...ON,
+    checks: [{ name: "nightly", runner: "vitest", tests: [B], at: "manual" }],
+  };
+
+  it("leaves a manual group out of the stale fallback until --group moves it to a moment that runs", async () => {
+    const { repo } = staleB(NIGHTLY);
+    const plain = JSON.parse((await run(repo.main, ["--json"])).stdout) as ReachReport;
+    expect(plain.stale).toBeNull();
+    expect(plain.suite).toMatchObject({ testFiles: 1, leftOut: 1 });
+    expect(plain.groups.find((g) => g.name === "nightly")).toMatchObject({
+      at: "manual",
+      inSuite: false,
+      testFiles: 1,
+      editSeconds: 0,
+    });
+    const args = ["--json", "--group", "nightly=edit"];
+    const moved = JSON.parse((await run(repo.main, args)).stdout) as ReachReport;
+    expect(moved.stale).toMatchObject({ closures: 1, walks: 1 });
+    // B (2 s) re-runs on both edits of src/one.ts once nightly runs at the edit: 4 s more.
+    expect(moved.simulation).toMatchObject({
+      before: { windowSeconds: 2, editMomentSeconds: 2 },
+      after: { windowSeconds: 6, editMomentSeconds: 6 },
+      saved: { windowSeconds: -4, editMomentSeconds: -4 },
+    });
+    expect((await run(repo.main, ["--group", "nightly=edit"])).stdout).toContain(
+      "  the window's re-run seconds: 2 s -> 6 s, adds 4 s (200%)\n",
+    );
   });
 });
 
