@@ -4019,7 +4019,9 @@ function readKeyedHolds(store, worktree, daemon, now, namespace = pidNamespace()
       pid: entry.child?.pid ?? entry.wrapper?.pid ?? null,
       until: entry.until,
       ...gone ? { gone: true } : {},
-      ...entry.until <= now ? { expired: true } : {}
+      ...entry.until <= now ? { expired: true } : {},
+      ...entry.placement === void 0 ? {} : { placement: entry.placement },
+      ...entry.remoteMachineId === void 0 ? {} : { remoteMachineId: entry.remoteMachineId }
     };
     return { id: `command:${entry.token}`, hold };
   });
