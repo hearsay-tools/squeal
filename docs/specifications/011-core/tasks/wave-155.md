@@ -59,3 +59,40 @@ Do not edit `package.json`, `install.sh`, `plugins/*/dist`, `docs/board/**`, or 
 4. **Gates:**
    - `pnpm run lint`, `pnpm run typecheck`, and explicit Vitest runs for all touched/new tests plus `test/scheduler/catch-up-quiet.test.ts`, `test/scheduler/backlog-quiet-select.test.ts`, `test/scheduler/backlog-quiet.test.ts`, `test/scheduler/commit-report.test.ts`, `test/scheduler/commit-groups.test.ts`, `test/status/quiet-wait.test.ts`, `test/keys/key-format.test.ts` pass on Node 26 (and touched scheduler tests on Node 22.19.0).
    - Do not run a full test suite locally.
+
+## Repair R1 (review `reviews/0.1.772.md` FAIL: B1 and S1)
+
+### B1: deferred runner refinement recreates catch-up quiet after commit release
+
+When `reportHeadMove` (`src/core/scheduler/head-move.ts`) sees a move to a new unreported commit (`reported === undefined`) at `ledger.revision.number`, any pending runner refinement for a revision at or before that revision (whether created by the same non-watch batch right before `reportHeadMove`, or already in flight when the commit arrived) subsequently runs `applyRunnerPart` and calls `quietQueued` / `quietCaughtUp`, recreating a fresh 120 s `#catchUp` wait for an already-committed revision.
+
+**Required fix (single owner on `BacklogQuiet`):**
+1. In `BacklogQuiet` (`src/core/scheduler/quiet.ts`), record the highest revision released by a new commit (e.g., `#releasedRevision: number | null = null` or `-1`):
+   - `endCatchUp(now: EpochMs, throughRevision?: number)`: when `throughRevision !== undefined`, advance `#releasedRevision = Math.max(#releasedRevision, throughRevision)`; still clear `#catchUp` and notify `#told(now)` when non-empty. (Existing callers such as `request-intake-requests.ts` calling `endCatchUp(now)` with no revision keep exact existing behavior.)
+   - Add a check (e.g. `releasedThrough(revision: number): boolean` or guard inside `quietQueued` / `quietCaughtUp`): when a revision number `revision <= #releasedRevision`:
+     - `quietCaughtUp(context, ledger, ids, revision)` must NOT start or restart `#catchUp`.
+     - `quietQueued(context, ledger, misses, changes, wasCatchUp, revision)` must NOT restart `#catchUp` (while STILL restarting `#until` 20 s post-cancel quiet if active).
+   - A later edit with `revision > #releasedRevision` starts/restarts `#catchUp` normally.
+2. In `reportHeadMove` (`src/core/scheduler/head-move.ts`), call `context.quiet?.endCatchUp(context.now(), ledger.revision.number)` when `reported === undefined`.
+3. In `applyRunnerPart` (`src/core/scheduler/refinement.ts`), pass `part.revision.number` to both `quietQueued` and `quietCaughtUp` (and in `rekeyContent` in `src/core/scheduler/revision.ts`, pass `revision.number` to `quietQueued` for consistency; verify coalesced edits in `part.edits` always have `part.revision.number` equal to the newest coalesced revision, or use `Math.max(part.revision.number, ...)` if needed so a post-commit coalesced edit is never suppressed).
+4. **S1 comment drift:** Update the class-level JSDoc comment in `src/core/scheduler/quiet.ts:44-55` to match the amended C4 step 5 rule (catch-up wait restarts only when a revision queues or re-keys a catch-up file of the lane, ends on a new unreported commit without recreating for revisions through that commit, and leaves the independent 20 s post-cancel wait intact). (`docs/specifications/011-core/spec.md:129` is already updated by the coordinator.)
+
+### Required tests in `test/scheduler/catch-up-quiet-commit.test.ts` (and `test/scheduler/catch-up-quiet-leaf.test.ts`)
+
+1. **Committed before reconciliation (reviewer's B1 probe):** edit `A` (`watch`), settle (`catchUpEnd` defined), advance 10 s, touch `A` and `git commit` before reconciling, run a single `interval` batch with `A`'s candidate, `settle(side)` → assert `catchUpEnd(side)` is `undefined`, `catchUpRuns(side, before).length > 0`, and `allCurrent(side) === true`.
+2. **Runner refinement in flight at commit release:** start a watch edit of `A` while holding its runner part (e.g., via a deferred/controllable runner `affected`/`closures` hook or fixture gate), commit and run a non-watch pass so `reportHeadMove` observes the new commit while the runner part is still pending, then release the held runner part and `settle(side)` → assert `catchUpEnd(side)` stays `undefined`, catch-up runs immediately, and `allCurrent(side) === true`.
+3. **Post-commit edit starts quiet again:** right after either commit-release case above settles, make a new edit of `A` (`watch`) and `settle(side)` → assert a fresh 120 s `#catchUp` wait IS active (`catchUpEnd(side)` defined) and catch-up is held until 120 s elapse.
+4. **Preserved invariants:** independent `#until` (20 s post-cancel wait) stays intact through commit release and pending refinement; already-reported commit and unchanged `HEAD` still do not end `#catchUp`; watch batch still does not call `reportHeadMove`.
+
+### File ownership for Repair R1
+
+- `src/core/scheduler/quiet.ts`
+- `src/core/scheduler/revision.ts`
+- `src/core/scheduler/refinement.ts`
+- `src/core/scheduler/head-move.ts`
+- `test/scheduler/catch-up-quiet-commit.test.ts`
+- `test/scheduler/catch-up-quiet-leaf.test.ts`
+- `test/scheduler/catch-up-quiet-fixture.ts`
+- `test/scheduler/quiet-wake.test.ts`
+
+Do not edit `package.json`, `install.sh`, `plugins/*/dist`, or `docs/board/**`.
