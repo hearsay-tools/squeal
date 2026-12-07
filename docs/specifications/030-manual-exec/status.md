@@ -1,0 +1,26 @@
+# 030 Manual command execution (`squeal exec`): status
+
+Stage: draft
+Started: 2026-12-07
+
+## Decisions so far
+
+- 2026-12-06, the human (task `9930844b`): proposed a stateless manual passthrough command after reviewing multi-agent fallback transcripts (Squawk `b2557d18`, Squeal `db598f09`) so manual runs follow Squeal's remote pools and never collide with Squeal's daemon.
+- 2026-12-06, the human + Opus 5.5 verification (`222a24ea` on `main` `d54cd955a2`):
+  - **Command shape:** `squeal exec -- <cmd>` follows the configured `pools.json` stack with zero placement flags; `squeal hold -- <cmd>` stays local-only (sharing the hold + permit core). `bypass` rejected.
+  - **Remote tree:** reuse the leased machine and synced tree; mark `dirty: true` in `owner.json` before running so `tree-owner.ts`'s `sweep()` cleans leftovers both on exit and after crashes, keeping `installed.json` and keeping `holds()` valid.
+  - **Local limit:** draw 1 permit from the existing host `LockFilePool` (`~/.config/squeal/config.json` `capacity`) with a separate mark file and an initial unmeasured core assumption for bursts; do not claim `pools.json` `local.maxLeases`. Surface held commands and external permits in `squeal ps`.
+  - **Daemon lifecycle:** remote exec requires a live daemon via new `exec-begin`/`exec-end` socket requests (busy-lane guard preventing idle sleep and lease release). Dropping direct CLI-to-remote bypass around a dead or stuck daemon: follows `whenLost` (`local` with permits, or refuse under `whenLost: "not-run"` pointing to `squeal hold`).
+  - **Hooks:** keep `exec` and `hold` exempt from `005 D8` (`denyWhenCurrent`), and count wrapped test runs in `005 D7` adoption telemetry.
+  - **Spec home:** new Spec 030, amending `011 C9`/`C10`, `026 D15.4`/`D16.4`, `014`, and `005 D7`/`D8`.
+- 2026-12-07, alignment with task `d3f0cb7a` (Waves A/B: `011-496`, `018-83`, `017-42`, `018-84`, `018-85`, `021-46`, `#365`):
+  - Remote `squeal exec` takes zero local `PermitPool` permits (matching `021-46`); static multi-worktree SSH hosts documented as not isolating sibling worktrees' `admitRun()` tiers.
+  - Default agent `squeal status` stays minimal (`holds` entry only, matching `018-84` / `#365`); process and permit details live in `squeal ps`.
+  - Keep `hold.ts` exit `125` on store write lock (`BUSY_BOUND_MS`) now that `017-42` + `018-85` prune the SQLite stores.
+  - Drafted `spec.md` (D1 to D9) on `origin/main` `ae094d1ba1` (`0.1.772`) for human review; Wave 1 starts after `d3f0cb7a` Wave B lands on `main`.
+
+## Open questions
+
+- Optional `capacity.execSlots` ceiling in `~/.config/squeal/config.json` in v1 vs sharing `capacity.hostSlots` only. Owner: human.
+- Confirm default `--permit-wait` (`120s`) and default unmeasured assumed cores (`Math.max(1, Math.floor(hostSlots / 2))`). Owner: human.
+- Confirm `squeal start` preserves a live remote `exec` hold until `exec-end` or `holderGone`. Owner: human.
