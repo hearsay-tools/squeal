@@ -1,6 +1,6 @@
 # Manual command execution (`squeal exec`)
 
-Stage: draft (2026-12-07). Grounded in multi-agent fallback audits (Squawk task `b2557d18`, Squeal task `db598f09`), an independent read-only Opus 5.5 verification against `main` (`d54cd955a2`, task `222a24ea`), and alignment with the Wave A/B fixes in task `d3f0cb7a` (`011-496`, `018-83`, `017-42`, `018-84`, `018-85`, `021-46`, `#365`).
+Stage: approved (2026-12-07, task `282d7e4d`). Grounded in multi-agent fallback audits (Squawk task `b2557d18`, Squeal task `db598f09`), an independent read-only Opus 5.5 verification against `main` (`d54cd955a2`, task `222a24ea`), and alignment with the Wave A/B fixes in task `d3f0cb7a` (`011-496`, `018-83`, `017-42`, `018-84`, `018-85`, `021-46`, `#365`).
 
 ## Problem
 
@@ -194,7 +194,7 @@ Spec 030 amends:
 
 ## Open questions
 
-None. All v1 design decisions are settled (awaiting human approval to move Stage from `draft` to `approved` and begin Wave 1 after `d3f0cb7a` Wave B lands on `main`).
+None. All v1 design decisions are settled (approved 2026-12-07, task `282d7e4d`; Wave 1 starting after `d3f0cb7a` Wave B landed on `main` in `0.1.774`).
 
 ## References
 

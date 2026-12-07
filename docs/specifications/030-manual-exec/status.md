@@ -1,6 +1,6 @@
 # 030 Manual command execution (`squeal exec`): status
 
-Stage: draft
+Stage: approved
 Started: 2026-12-07
 
 ## Decisions so far
@@ -22,7 +22,8 @@ Started: 2026-12-07
   - Share `capacity.hostSlots` only in v1 (no `capacity.execSlots` config knob).
   - Keep `120 s` bounded permit wait and `Math.max(1, Math.floor(hostSlots / 2))` initial assumed cores as built-in behavior, with no `--permit-wait` or `--cores` CLI flags.
   - Confirmed `squeal start` preserves a live remote `exec` hold until `exec-end` or `holderGone`.
+- 2026-12-07, the human (task `282d7e4d`): invoked `/coordinator Spec 030` after `d3f0cb7a` Wave B (`0.1.774`) landed on `main`. Stage moved to `approved`, board created (`docs/board/active/030-manual-exec.md`), and Wave 1 (`030-01`, `030-02`) briefed.
 
 ## Open questions
 
-None (awaiting approval to move Stage to `approved` and start Wave 1 after `d3f0cb7a` Wave B lands).
+None.
