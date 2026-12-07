@@ -1,0 +1,2412 @@
+{
+ "byKind": {
+  "barrel": {
+   "gateways": 8,
+   "claimed": 4312,
+   "cut": {
+    "saved": 39,
+    "savedUncalled": 0,
+    "savedNoRecord": 39,
+    "testFiles": 5
+   }
+  },
+  "test helper": {
+   "gateways": 172,
+   "claimed": 192322,
+   "cut": {
+    "saved": 83602,
+    "savedUncalled": 19131,
+    "savedNoRecord": 55747,
+    "testFiles": 1107
+   }
+  },
+  "transitive": {
+   "gateways": 419,
+   "claimed": 238577,
+   "cut": {
+    "saved": 145663,
+    "savedUncalled": 39164,
+    "savedNoRecord": 95712,
+    "testFiles": 2208
+   }
+  },
+  "setup": {
+   "gateways": 0,
+   "claimed": 0,
+   "cut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  }
+ },
+ "best": [
+  "src/core/store/prune.ts",
+  "test/scheduler/vitest-harness.ts",
+  "src/core/daemon/daemon.ts"
+ ],
+ "combined": {
+  "saved": 53003,
+  "savedUncalled": 13642,
+  "savedNoRecord": 37398,
+  "testFiles": 1832
+ },
+ "rho": 0.4731713171317131,
+ "totals": {
+  "claimed": 379448,
+  "edgeSaved": 181793,
+  "edgeUncalled": 52444
+ },
+ "load1": 2.89,
+ "load5": 4.32,
+ "suite": 2720,
+ "kept": 350,
+ "rerunSeconds": 365441,
+ "baseCheck": 365663,
+ "coverageRecords": 1784,
+ "ms": {
+  "readSnapshot": 2930,
+  "analyze": 8372,
+  "gateways": 70,
+  "staleCoverage": 2722,
+  "perTestReach": 7937,
+  "baseRerun": 97,
+  "hops": 38,
+  "cutMedian": 385
+ },
+ "rows": [
+  {
+   "kind": "test helper",
+   "gateway": "test/scheduler/vitest-harness.ts",
+   "claimed": 33521,
+   "claimedShare": 0.09172821679698001,
+   "hops": 8,
+   "edges": [
+    "test/scheduler/vitest-harness.ts -> src/core/delivery/delivery.ts",
+    "test/scheduler/vitest-harness.ts -> src/core/scheduler/scheduler.ts",
+    "test/scheduler/vitest-harness.ts -> src/core/state/header.ts",
+    "test/scheduler/vitest-harness.ts -> src/core/types/delivery.ts",
+    "test/scheduler/vitest-harness.ts -> src/core/daemon/slow-instance.ts",
+    "test/scheduler/vitest-harness.ts -> src/runners/vitest/adapter.ts",
+    "test/scheduler/vitest-harness.ts -> src/core/notes.ts",
+    "test/scheduler/vitest-harness.ts -> src/core/types/policy.ts"
+   ],
+   "edgeCut": {
+    "saved": 16075,
+    "savedUncalled": 1522,
+    "savedNoRecord": 12928,
+    "testFiles": 174
+   },
+   "nodeCut": {
+    "saved": 19529,
+    "savedUncalled": 1522,
+    "savedNoRecord": 15702,
+    "testFiles": 175
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/cli/status-at-real-daemon.ts",
+   "claimed": 25515,
+   "claimedShare": 0.0698188837876458,
+   "hops": 3,
+   "edges": [
+    "test/cli/status-at-real-daemon.ts -> src/cli/status-at-daemons.ts",
+    "test/cli/status-at-real-daemon.ts -> src/core/daemon/daemon.ts",
+    "test/cli/status-at-real-daemon.ts -> src/core/checkout/commit-setup.ts"
+   ],
+   "edgeCut": {
+    "saved": 5343,
+    "savedUncalled": 492,
+    "savedNoRecord": 4851,
+    "testFiles": 39
+   },
+   "nodeCut": {
+    "saved": 5343,
+    "savedUncalled": 492,
+    "savedNoRecord": 4851,
+    "testFiles": 39
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/store/prune.ts",
+   "claimed": 15584,
+   "claimedShare": 0.04264377342433651,
+   "hops": 1,
+   "edges": [
+    "src/core/store/prune.ts -> src/core/store/prune-imports.ts"
+   ],
+   "edgeCut": {
+    "saved": 23204,
+    "savedUncalled": 9024,
+    "savedNoRecord": 14180,
+    "testFiles": 1792
+   },
+   "nodeCut": {
+    "saved": 23204,
+    "savedUncalled": 9024,
+    "savedNoRecord": 14180,
+    "testFiles": 1792
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/scheduler/catch-up-fixture.ts",
+   "claimed": 13706,
+   "claimedShare": 0.03750461575899307,
+   "hops": 4,
+   "edges": [
+    "test/scheduler/catch-up-fixture.ts -> src/core/scheduler/scheduler.ts",
+    "test/scheduler/catch-up-fixture.ts -> src/core/types/daemon.ts",
+    "test/scheduler/catch-up-fixture.ts -> src/core/store/open.ts",
+    "test/scheduler/catch-up-fixture.ts -> src/core/types/policy.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 5128,
+    "savedUncalled": 2411,
+    "savedNoRecord": 667,
+    "testFiles": 161
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/cli/status-at-kit.ts",
+   "claimed": 11080,
+   "claimedShare": 0.030319569916758927,
+   "hops": 3,
+   "edges": [
+    "test/cli/status-at-kit.ts -> src/core/daemon/at-asks.ts",
+    "test/cli/status-at-kit.ts -> src/core/store/open.ts",
+    "test/cli/status-at-kit.ts -> src/cli/status-at.ts"
+   ],
+   "edgeCut": {
+    "saved": 2095,
+    "savedUncalled": 265,
+    "savedNoRecord": 1830,
+    "testFiles": 30
+   },
+   "nodeCut": {
+    "saved": 2095,
+    "savedUncalled": 265,
+    "savedNoRecord": 1830,
+    "testFiles": 30
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": "src/**/*.ts",
+   "claimed": 9986,
+   "claimedShare": 0.02732675149487541,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 5592,
+    "savedUncalled": 1402,
+    "savedNoRecord": 4190,
+    "testFiles": 25
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/record-tier.ts",
+   "claimed": 9772,
+   "claimedShare": 0.026741369322873992,
+   "hops": 3,
+   "edges": [
+    "src/core/scheduler/record-tier.ts -> src/core/scheduler/revision.ts",
+    "src/core/scheduler/record-tier.ts -> src/core/scheduler/runtime-moved.ts",
+    "src/core/scheduler/record-tier.ts -> src/core/scheduler/setup.ts"
+   ],
+   "edgeCut": {
+    "saved": 7683,
+    "savedUncalled": 2782,
+    "savedNoRecord": 4901,
+    "testFiles": 681
+   },
+   "nodeCut": {
+    "saved": 8971,
+    "savedUncalled": 3258,
+    "savedNoRecord": 5713,
+    "testFiles": 710
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/store/import-edges.ts",
+   "claimed": 9302,
+   "claimedShare": 0.025454504636124368,
+   "hops": 2,
+   "edges": [
+    "src/core/store/import-edges.ts -> src/core/store/list-walks.ts",
+    "src/core/store/import-edges.ts -> src/core/store/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 3387,
+    "savedUncalled": 1165,
+    "savedNoRecord": 2222,
+    "testFiles": 745
+   },
+   "nodeCut": {
+    "saved": 3387,
+    "savedUncalled": 1165,
+    "savedNoRecord": 2222,
+    "testFiles": 745
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/harness/helpers.ts",
+   "claimed": 9016,
+   "claimedShare": 0.02467229110121297,
+   "hops": 4,
+   "edges": [
+    "test/harness/helpers.ts -> src/harness/pi/worker.ts",
+    "test/harness/helpers.ts -> src/core/types/delivery.ts",
+    "test/harness/helpers.ts -> src/core/state/sink.ts",
+    "test/harness/helpers.ts -> src/core/daemon/bootstrapped.ts"
+   ],
+   "edgeCut": {
+    "saved": 2842,
+    "savedUncalled": 671,
+    "savedNoRecord": 2171,
+    "testFiles": 45
+   },
+   "nodeCut": {
+    "saved": 2919,
+    "savedUncalled": 715,
+    "savedNoRecord": 2202,
+    "testFiles": 45
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": "src/**/*.ts",
+   "claimed": 8938,
+   "claimedShare": 0.02445913060742368,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 4661,
+    "savedUncalled": 2194,
+    "savedNoRecord": 2467,
+    "testFiles": 44
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/commit/at-keys-fixture.ts",
+   "claimed": 7788,
+   "claimedShare": 0.02131155303426713,
+   "hops": 3,
+   "edges": [
+    "test/commit/at-keys-fixture.ts -> src/core/code/gate/stored.ts",
+    "test/commit/at-keys-fixture.ts -> src/core/daemon/policy.ts",
+    "test/commit/at-keys-fixture.ts -> src/cli/code-gate-runners.ts"
+   ],
+   "edgeCut": {
+    "saved": 39,
+    "savedUncalled": 1,
+    "savedNoRecord": 38,
+    "testFiles": 3
+   },
+   "nodeCut": {
+    "saved": 39,
+    "savedUncalled": 1,
+    "savedNoRecord": 38,
+    "testFiles": 3
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/lint/wiring/rig.ts",
+   "claimed": 7622,
+   "claimedShare": 0.02085684378770971,
+   "hops": 6,
+   "edges": [
+    "test/lint/wiring/rig.ts -> src/cli/main.ts",
+    "test/lint/wiring/rig.ts -> src/core/lint/pass/idle.ts",
+    "test/lint/wiring/rig.ts -> test/code/pass/helpers.ts",
+    "test/lint/wiring/rig.ts -> src/core/delivery/delivery.ts",
+    "test/lint/wiring/rig.ts -> src/core/daemon/policy.ts",
+    "test/lint/wiring/rig.ts -> src/core/lint/surface/source.ts"
+   ],
+   "edgeCut": {
+    "saved": 2343,
+    "savedUncalled": 1652,
+    "savedNoRecord": 625,
+    "testFiles": 15
+   },
+   "nodeCut": {
+    "saved": 2485,
+    "savedUncalled": 1717,
+    "savedNoRecord": 660,
+    "testFiles": 15
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/cli/code-gate-fixture.ts",
+   "claimed": 7509,
+   "claimedShare": 0.02054858174007915,
+   "hops": 2,
+   "edges": [
+    "test/cli/code-gate-fixture.ts -> src/cli/code.ts",
+    "test/cli/code-gate-fixture.ts -> src/cli/code-gate.ts"
+   ],
+   "edgeCut": {
+    "saved": 4117,
+    "savedUncalled": 1245,
+    "savedNoRecord": 2487,
+    "testFiles": 36
+   },
+   "nodeCut": {
+    "saved": 4117,
+    "savedUncalled": 1245,
+    "savedNoRecord": 2487,
+    "testFiles": 36
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/scheduler/repo.ts",
+   "claimed": 6787,
+   "claimedShare": 0.018571394572790233,
+   "hops": 1,
+   "edges": [
+    "test/scheduler/repo.ts -> src/core/store/open.ts"
+   ],
+   "edgeCut": {
+    "saved": 1,
+    "savedUncalled": 1,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 1,
+    "savedUncalled": 1,
+    "savedNoRecord": 0,
+    "testFiles": 2
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/runner-host/remote/daemon-lane.ts",
+   "claimed": 6272,
+   "claimedShare": 0.01716356960325557,
+   "hops": 6,
+   "edges": [
+    "src/core/runner-host/remote/daemon-lane.ts -> src/core/runner-host/remote/connect.ts",
+    "src/core/runner-host/remote/daemon-lane.ts -> src/core/runner-host/remote/exec-host.ts",
+    "src/core/runner-host/remote/daemon-lane.ts -> src/core/runner-host/remote/lane.ts",
+    "src/core/runner-host/remote/daemon-lane.ts -> src/core/runner-host/remote/machine-share.ts",
+    "src/core/runner-host/remote/daemon-lane.ts -> src/core/runner-host/remote/pool-router.ts",
+    "src/core/runner-host/remote/daemon-lane.ts -> src/core/types/runner.ts"
+   ],
+   "edgeCut": {
+    "saved": 9189,
+    "savedUncalled": 2105,
+    "savedNoRecord": 7084,
+    "testFiles": 284
+   },
+   "nodeCut": {
+    "saved": 9196,
+    "savedUncalled": 2105,
+    "savedNoRecord": 7090,
+    "testFiles": 284
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/bootstrap.ts",
+   "claimed": 6166,
+   "claimedShare": 0.016871568393357222,
+   "hops": 2,
+   "edges": [
+    "src/core/scheduler/bootstrap.ts -> src/core/scheduler/edit-cut.ts",
+    "src/core/scheduler/bootstrap.ts -> src/core/scheduler/proven-walks.ts"
+   ],
+   "edgeCut": {
+    "saved": 6488,
+    "savedUncalled": 2027,
+    "savedNoRecord": 4461,
+    "testFiles": 641
+   },
+   "nodeCut": {
+    "saved": 6488,
+    "savedUncalled": 2027,
+    "savedNoRecord": 4461,
+    "testFiles": 641
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/daemon/helpers.ts",
+   "claimed": 5977,
+   "claimedShare": 0.016356135830306862,
+   "hops": 2,
+   "edges": [
+    "test/daemon/helpers.ts -> src/core/types/store.ts",
+    "test/daemon/helpers.ts -> src/core/store/open.ts"
+   ],
+   "edgeCut": {
+    "saved": 592,
+    "savedUncalled": 76,
+    "savedNoRecord": 506,
+    "testFiles": 25
+   },
+   "nodeCut": {
+    "saved": 621,
+    "savedUncalled": 84,
+    "savedNoRecord": 526,
+    "testFiles": 28
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/batch.ts",
+   "claimed": 5058,
+   "claimedShare": 0.013840692423359165,
+   "hops": 4,
+   "edges": [
+    "src/core/scheduler/batch.ts -> src/core/scheduler/revision.ts",
+    "src/core/scheduler/batch.ts -> src/core/scheduler/editor-scratch.ts",
+    "src/core/scheduler/batch.ts -> src/core/scheduler/head-move.ts",
+    "src/core/scheduler/batch.ts -> src/core/scheduler/ledger.ts"
+   ],
+   "edgeCut": {
+    "saved": 75,
+    "savedUncalled": 21,
+    "savedNoRecord": 54,
+    "testFiles": 10
+   },
+   "nodeCut": {
+    "saved": 75,
+    "savedUncalled": 21,
+    "savedNoRecord": 54,
+    "testFiles": 10
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/daemon/policy-runtime.ts",
+   "claimed": 4879,
+   "claimedShare": 0.013350869972251687,
+   "hops": 1,
+   "edges": [
+    "src/core/daemon/policy-runtime.ts -> src/core/keys/runtime-files.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/cli/status-at-arrival-kit.ts",
+   "claimed": 4831,
+   "claimedShare": 0.013219716873004824,
+   "hops": 3,
+   "edges": [
+    "test/cli/status-at-arrival-kit.ts -> src/cli/status-at-daemons.ts",
+    "test/cli/status-at-arrival-kit.ts -> src/core/daemon/daemon.ts",
+    "test/cli/status-at-arrival-kit.ts -> src/core/checkout/commit-setup.ts"
+   ],
+   "edgeCut": {
+    "saved": 1002,
+    "savedUncalled": 0,
+    "savedNoRecord": 1002,
+    "testFiles": 2
+   },
+   "nodeCut": {
+    "saved": 1002,
+    "savedUncalled": 0,
+    "savedNoRecord": 1002,
+    "testFiles": 2
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/daemon/daemon.ts",
+   "claimed": 4602,
+   "claimedShare": 0.012592523971470964,
+   "hops": 10,
+   "edges": [
+    "src/core/daemon/daemon.ts -> src/core/code/crap/sink.ts",
+    "src/core/daemon/daemon.ts -> src/core/code/pass/index.ts",
+    "src/core/daemon/daemon.ts -> src/core/code/pass/source.ts",
+    "src/core/daemon/daemon.ts -> src/core/daemon/required-commands.ts",
+    "src/core/daemon/daemon.ts -> src/core/daemon/runner-assembly/assemble.ts",
+    "src/core/daemon/daemon.ts -> src/core/shared/reader.ts",
+    "src/core/daemon/daemon.ts -> src/core/types/daemon.ts",
+    "src/core/daemon/daemon.ts -> src/core/scheduler/hold-rows.ts"
+   ],
+   "edgeCut": {
+    "saved": 13724,
+    "savedUncalled": 3096,
+    "savedNoRecord": 10290,
+    "testFiles": 247
+   },
+   "nodeCut": {
+    "saved": 18802,
+    "savedUncalled": 4162,
+    "savedNoRecord": 13677,
+    "testFiles": 247
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/tiers.ts",
+   "claimed": 4342,
+   "claimedShare": 0.011882418031811228,
+   "hops": 3,
+   "edges": [
+    "src/core/scheduler/tiers.ts -> src/core/scheduler/local-permits.ts",
+    "src/core/scheduler/tiers.ts -> src/core/scheduler/record-tier.ts",
+    "src/core/scheduler/tiers.ts -> src/core/types/runner.ts"
+   ],
+   "edgeCut": {
+    "saved": 11578,
+    "savedUncalled": 3932,
+    "savedNoRecord": 7314,
+    "testFiles": 1078
+   },
+   "nodeCut": {
+    "saved": 12561,
+    "savedUncalled": 4319,
+    "savedNoRecord": 7909,
+    "testFiles": 1078
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/cli/main.ts",
+   "claimed": 4308,
+   "claimedShare": 0.011788688640917875,
+   "hops": 8,
+   "edges": [
+    "src/cli/main.ts -> src/cli/codex/status.ts",
+    "src/cli/main.ts -> src/cli/exec.ts",
+    "src/cli/main.ts -> src/cli/failures.ts",
+    "src/cli/main.ts -> src/cli/hold.ts",
+    "src/cli/main.ts -> src/cli/start.ts",
+    "src/cli/main.ts -> src/core/status/format-status.ts",
+    "src/cli/main.ts -> src/core/status/open.ts",
+    "src/cli/main.ts -> src/core/status/snapshot.ts"
+   ],
+   "edgeCut": {
+    "saved": 2048,
+    "savedUncalled": 910,
+    "savedNoRecord": 1139,
+    "testFiles": 137
+   },
+   "nodeCut": {
+    "saved": 19418,
+    "savedUncalled": 8630,
+    "savedNoRecord": 10545,
+    "testFiles": 141
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/ci/fixture.ts",
+   "claimed": 4237,
+   "claimedShare": 0.011594227359275316,
+   "hops": 1,
+   "edges": [
+    "test/ci/fixture.ts -> src/cli/ci.ts"
+   ],
+   "edgeCut": {
+    "saved": 1599,
+    "savedUncalled": 247,
+    "savedNoRecord": 1320,
+    "testFiles": 14
+   },
+   "nodeCut": {
+    "saved": 1855,
+    "savedUncalled": 269,
+    "savedNoRecord": 1535,
+    "testFiles": 14
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/status/snapshot.ts",
+   "claimed": 4111,
+   "claimedShare": 0.011249992483901307,
+   "hops": 6,
+   "edges": [
+    "src/core/status/snapshot.ts -> src/core/status/imports.ts",
+    "src/core/status/snapshot.ts -> src/core/status/runtime-files.ts",
+    "src/core/status/snapshot.ts -> src/core/status/unknown-files.ts",
+    "src/core/status/snapshot.ts -> src/core/store/store.ts",
+    "src/core/status/snapshot.ts -> src/core/status/open.ts",
+    "src/core/status/snapshot.ts -> src/core/status/code-status.ts"
+   ],
+   "edgeCut": {
+    "saved": 4384,
+    "savedUncalled": 1080,
+    "savedNoRecord": 2916,
+    "testFiles": 513
+   },
+   "nodeCut": {
+    "saved": 4554,
+    "savedUncalled": 1090,
+    "savedNoRecord": 3074,
+    "testFiles": 513
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/delivery/format.ts",
+   "claimed": 4108,
+   "claimedShare": 0.01124137771697313,
+   "hops": 5,
+   "edges": [
+    "src/core/delivery/format.ts -> src/core/delivery/code-format.ts",
+    "src/core/delivery/format.ts -> src/core/delivery/content-title.ts",
+    "src/core/delivery/format.ts -> src/core/delivery/late-format.ts",
+    "src/core/delivery/format.ts -> src/core/delivery/header.ts",
+    "src/core/delivery/format.ts -> src/core/text.ts"
+   ],
+   "edgeCut": {
+    "saved": 25,
+    "savedUncalled": 25,
+    "savedNoRecord": 0,
+    "testFiles": 32
+   },
+   "nodeCut": {
+    "saved": 38,
+    "savedUncalled": 37,
+    "savedNoRecord": 0,
+    "testFiles": 32
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": "plugins/opencode/**",
+   "claimed": 4104,
+   "claimedShare": 0.01123017184720913,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 3325,
+    "savedUncalled": 790,
+    "savedNoRecord": 2535,
+    "testFiles": 25
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/revision.ts",
+   "claimed": 4025,
+   "claimedShare": 0.01101353272044918,
+   "hops": 2,
+   "edges": [
+    "src/core/scheduler/revision.ts -> src/core/store/import-edges.ts",
+    "src/core/scheduler/revision.ts -> src/core/scheduler/editor-scratch.ts"
+   ],
+   "edgeCut": {
+    "saved": 3198,
+    "savedUncalled": 1125,
+    "savedNoRecord": 2073,
+    "testFiles": 505
+   },
+   "nodeCut": {
+    "saved": 3213,
+    "savedUncalled": 1131,
+    "savedNoRecord": 2083,
+    "testFiles": 506
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/daemon/policy.ts",
+   "claimed": 3715,
+   "claimedShare": 0.010166440362111156,
+   "hops": 2,
+   "edges": [
+    "src/core/daemon/policy.ts -> src/core/daemon/policy-runtime.ts",
+    "src/core/daemon/policy.ts -> src/core/types/policy.ts"
+   ],
+   "edgeCut": {
+    "saved": 309,
+    "savedUncalled": 132,
+    "savedNoRecord": 177,
+    "testFiles": 121
+   },
+   "nodeCut": {
+    "saved": 456,
+    "savedUncalled": 191,
+    "savedNoRecord": 265,
+    "testFiles": 156
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/integration/pytest-repo.ts",
+   "claimed": 3642,
+   "claimedShare": 0.009966803324404722,
+   "hops": 1,
+   "edges": [
+    "test/integration/pytest-repo.ts -> src/core/status/snapshot.ts"
+   ],
+   "edgeCut": {
+    "saved": 112,
+    "savedUncalled": 112,
+    "savedNoRecord": 0,
+    "testFiles": 3
+   },
+   "nodeCut": {
+    "saved": 112,
+    "savedUncalled": 112,
+    "savedNoRecord": 0,
+    "testFiles": 3
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/daemon/dormant-daemon-fixture.ts",
+   "claimed": 3618,
+   "claimedShare": 0.00990141983397425,
+   "hops": 2,
+   "edges": [
+    "test/daemon/dormant-daemon-fixture.ts -> src/core/daemon/daemon.ts",
+    "test/daemon/dormant-daemon-fixture.ts -> src/core/keys/environment.ts"
+   ],
+   "edgeCut": {
+    "saved": 889,
+    "savedUncalled": 0,
+    "savedNoRecord": 889,
+    "testFiles": 5
+   },
+   "nodeCut": {
+    "saved": 889,
+    "savedUncalled": 0,
+    "savedNoRecord": 889,
+    "testFiles": 5
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": "plugins/codex*/**",
+   "claimed": 3184,
+   "claimedShare": 0.008711471175246779,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 2329,
+    "savedUncalled": 1048,
+    "savedNoRecord": 1281,
+    "testFiles": 43
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/delivery/code-deliver.ts",
+   "claimed": 3163,
+   "claimedShare": 0.008654171050140814,
+   "hops": 5,
+   "edges": [
+    "src/core/delivery/code-deliver.ts -> src/core/code/pass/pulled.ts",
+    "src/core/delivery/code-deliver.ts -> src/core/types/code-delivery.ts",
+    "src/core/delivery/code-deliver.ts -> src/core/delivery/code-coverage.ts",
+    "src/core/delivery/code-deliver.ts -> src/core/delivery/code-delta.ts",
+    "src/core/delivery/code-deliver.ts -> src/core/code/crap/summary.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 1086,
+    "savedUncalled": 206,
+    "savedNoRecord": 876,
+    "testFiles": 221
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/run-evidence/run-evidence.ts",
+   "claimed": 2814,
+   "claimedShare": 0.007698934108152189,
+   "hops": 4,
+   "edges": [
+    "src/core/run-evidence/run-evidence.ts -> src/core/run-evidence/reason.ts",
+    "src/core/run-evidence/run-evidence.ts -> src/core/run-evidence/sources.ts",
+    "src/core/run-evidence/run-evidence.ts -> src/core/scheduler/store-decision.ts",
+    "src/core/run-evidence/run-evidence.ts -> src/core/scheduler/editor-scratch.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 35,
+    "savedUncalled": 30,
+    "savedNoRecord": 5,
+    "testFiles": 30
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/helpers/policy.ts",
+   "claimed": 2809,
+   "claimedShare": 0.007687200360290849,
+   "hops": 1,
+   "edges": [
+    "test/helpers/policy.ts -> src/core/types/policy.ts"
+   ],
+   "edgeCut": {
+    "saved": 28,
+    "savedUncalled": 8,
+    "savedNoRecord": 20,
+    "testFiles": 10
+   },
+   "nodeCut": {
+    "saved": 28,
+    "savedUncalled": 8,
+    "savedNoRecord": 20,
+    "testFiles": 10
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/scheduler.ts",
+   "claimed": 2789,
+   "claimedShare": 0.007631393868848518,
+   "hops": 14,
+   "edges": [
+    "src/core/scheduler/scheduler.ts -> src/core/scheduler/bootstrap.ts",
+    "src/core/scheduler/scheduler.ts -> src/core/scheduler/head-move.ts",
+    "src/core/scheduler/scheduler.ts -> src/core/scheduler/install-stamp.ts",
+    "src/core/scheduler/scheduler.ts -> src/core/scheduler/keying.ts",
+    "src/core/scheduler/scheduler.ts -> src/core/scheduler/ledger.ts",
+    "src/core/scheduler/scheduler.ts -> src/core/scheduler/runner-work.ts",
+    "src/core/scheduler/scheduler.ts -> src/core/scheduler/store-decision.ts",
+    "src/core/scheduler/scheduler.ts -> src/core/scheduler/tiers.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 10644,
+    "savedUncalled": 3461,
+    "savedNoRecord": 4962,
+    "testFiles": 640
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/cli/exec.ts",
+   "claimed": 2766,
+   "claimedShare": 0.0075693978003446285,
+   "hops": 5,
+   "edges": [
+    "src/cli/exec.ts -> src/cli/exec-place.ts",
+    "src/cli/exec.ts -> src/cli/exec-ssh.ts",
+    "src/cli/exec.ts -> src/cli/held-process.ts",
+    "src/cli/exec.ts -> src/cli/hold-life.ts",
+    "src/cli/exec.ts -> src/cli/local-permit.ts"
+   ],
+   "edgeCut": {
+    "saved": 1043,
+    "savedUncalled": 455,
+    "savedNoRecord": 588,
+    "testFiles": 138
+   },
+   "nodeCut": {
+    "saved": 1043,
+    "savedUncalled": 455,
+    "savedNoRecord": 588,
+    "testFiles": 138
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": "src/**/*.ts",
+   "claimed": 2740,
+   "claimedShare": 0.007496724911864085,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 1943,
+    "savedUncalled": 664,
+    "savedNoRecord": 1280,
+    "testFiles": 15
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/runners/vitest/adapter.ts",
+   "claimed": 2647,
+   "claimedShare": 0.0072419746342521595,
+   "hops": 3,
+   "edges": [
+    "src/runners/vitest/adapter.ts -> src/runners/vitest/graph.ts",
+    "src/runners/vitest/adapter.ts -> src/runners/vitest/packages.ts",
+    "src/runners/vitest/adapter.ts -> src/runners/vitest/startup.ts"
+   ],
+   "edgeCut": {
+    "saved": 265,
+    "savedUncalled": 25,
+    "savedNoRecord": 181,
+    "testFiles": 94
+   },
+   "nodeCut": {
+    "saved": 5243,
+    "savedUncalled": 303,
+    "savedNoRecord": 3993,
+    "testFiles": 450
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": "src/**/*.ts",
+   "claimed": 2630,
+   "claimedShare": 0.007196897912591398,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 324,
+    "savedUncalled": 0,
+    "savedNoRecord": 324,
+    "testFiles": 1
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/cli/status-command.ts",
+   "claimed": 2582,
+   "claimedShare": 0.007065241570348213,
+   "hops": 1,
+   "edges": [
+    "src/cli/status-command.ts -> src/core/delivery/format.ts"
+   ],
+   "edgeCut": {
+    "saved": 11,
+    "savedUncalled": 11,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 634,
+    "savedUncalled": 224,
+    "savedNoRecord": 410,
+    "testFiles": 215
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/runners/node-test/adapter-project.ts",
+   "claimed": 2574,
+   "claimedShare": 0.007043215955973307,
+   "hops": 4,
+   "edges": [
+    "src/runners/node-test/adapter-project.ts -> src/core/types/runner.ts",
+    "src/runners/node-test/adapter-project.ts -> src/runners/node-test/enumerate.ts",
+    "src/runners/node-test/adapter-project.ts -> src/runners/node-test/graph/index.ts",
+    "src/runners/node-test/adapter-project.ts -> src/runners/node-test/run/run.ts"
+   ],
+   "edgeCut": {
+    "saved": 571,
+    "savedUncalled": 113,
+    "savedNoRecord": 455,
+    "testFiles": 173
+   },
+   "nodeCut": {
+    "saved": 592,
+    "savedUncalled": 127,
+    "savedNoRecord": 463,
+    "testFiles": 190
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/quiet.ts",
+   "claimed": 2532,
+   "claimedShare": 0.0069290084715792795,
+   "hops": 3,
+   "edges": [
+    "src/core/scheduler/quiet.ts -> src/core/scheduler/editor-scratch.ts",
+    "src/core/scheduler/quiet.ts -> src/core/scheduler/tiers.ts",
+    "src/core/scheduler/quiet.ts -> src/core/types/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 23,
+    "savedUncalled": 10,
+    "savedNoRecord": 12,
+    "testFiles": 10
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/code/pass/helpers.ts",
+   "claimed": 2492,
+   "claimedShare": 0.0068194853541737955,
+   "hops": 4,
+   "edges": [
+    "test/code/pass/helpers.ts -> src/core/code/pass/index.ts",
+    "test/code/pass/helpers.ts -> src/core/code/pass/pass.ts",
+    "test/code/pass/helpers.ts -> src/core/code/pass/source.ts",
+    "test/code/pass/helpers.ts -> src/core/types/policy.ts"
+   ],
+   "edgeCut": {
+    "saved": 218,
+    "savedUncalled": 0,
+    "savedNoRecord": 47,
+    "testFiles": 58
+   },
+   "nodeCut": {
+    "saved": 263,
+    "savedUncalled": 0,
+    "savedNoRecord": 92,
+    "testFiles": 58
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/keys/environment.ts",
+   "claimed": 2336,
+   "claimedShare": 0.006393304924784262,
+   "hops": 1,
+   "edges": [
+    "src/core/keys/environment.ts -> src/core/keys/files.ts"
+   ],
+   "edgeCut": {
+    "saved": 1626,
+    "savedUncalled": 528,
+    "savedNoRecord": 914,
+    "testFiles": 968
+   },
+   "nodeCut": {
+    "saved": 1626,
+    "savedUncalled": 528,
+    "savedNoRecord": 914,
+    "testFiles": 968
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/scheduler/claims-fixture.ts",
+   "claimed": 2181,
+   "claimedShare": 0.005968484663586097,
+   "hops": 3,
+   "edges": [
+    "test/scheduler/claims-fixture.ts -> src/core/scheduler/scheduler.ts",
+    "test/scheduler/claims-fixture.ts -> src/core/types/policy.ts",
+    "test/scheduler/claims-fixture.ts -> src/core/store/open.ts"
+   ],
+   "edgeCut": {
+    "saved": 879,
+    "savedUncalled": 344,
+    "savedNoRecord": 199,
+    "testFiles": 39
+   },
+   "nodeCut": {
+    "saved": 933,
+    "savedUncalled": 355,
+    "savedNoRecord": 205,
+    "testFiles": 39
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/store/transfer-import.ts",
+   "claimed": 2167,
+   "claimedShare": 0.005928795713936336,
+   "hops": 2,
+   "edges": [
+    "src/core/store/transfer-import.ts -> src/core/store/store.ts",
+    "src/core/store/transfer-import.ts -> src/core/store/transfer-import-slices.ts"
+   ],
+   "edgeCut": {
+    "saved": 36,
+    "savedUncalled": 14,
+    "savedNoRecord": 16,
+    "testFiles": 21
+   },
+   "nodeCut": {
+    "saved": 36,
+    "savedUncalled": 14,
+    "savedNoRecord": 16,
+    "testFiles": 21
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/delivery/late.ts",
+   "claimed": 2067,
+   "claimedShare": 0.005656986132585903,
+   "hops": 3,
+   "edges": [
+    "src/core/delivery/late.ts -> src/core/delivery/late-timings.ts",
+    "src/core/delivery/late.ts -> src/core/status/feed-late.ts",
+    "src/core/delivery/late.ts -> src/core/types/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 6849,
+    "savedUncalled": 2707,
+    "savedNoRecord": 4142,
+    "testFiles": 288
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/reach/read.ts",
+   "claimed": 1988,
+   "claimedShare": 0.005441336680538202,
+   "hops": 2,
+   "edges": [
+    "src/core/reach/read.ts -> src/core/store/import-edges.ts",
+    "src/core/reach/read.ts -> src/core/store/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/daemon/runner-assembly/assemble.ts",
+   "claimed": 1969,
+   "claimedShare": 0.005389269126939672,
+   "hops": 2,
+   "edges": [
+    "src/core/daemon/runner-assembly/assemble.ts -> src/core/runner-host/remote/daemon-lane.ts",
+    "src/core/daemon/runner-assembly/assemble.ts -> src/core/scheduler/install.ts"
+   ],
+   "edgeCut": {
+    "saved": 11588,
+    "savedUncalled": 2650,
+    "savedNoRecord": 8796,
+    "testFiles": 251
+   },
+   "nodeCut": {
+    "saved": 12119,
+    "savedUncalled": 2742,
+    "savedNoRecord": 9125,
+    "testFiles": 251
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/code/store/store.ts",
+   "claimed": 1956,
+   "claimedShare": 0.005351165432819752,
+   "hops": 1,
+   "edges": [
+    "src/core/code/store/store.ts -> src/core/code/store/views.ts"
+   ],
+   "edgeCut": {
+    "saved": 75,
+    "savedUncalled": 10,
+    "savedNoRecord": 13,
+    "testFiles": 66
+   },
+   "nodeCut": {
+    "saved": 75,
+    "savedUncalled": 10,
+    "savedNoRecord": 13,
+    "testFiles": 66
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/daemon/start-helpers.ts",
+   "claimed": 1917,
+   "claimedShare": 0.005246188209338477,
+   "hops": 1,
+   "edges": [
+    "test/daemon/start-helpers.ts -> src/cli/start.ts"
+   ],
+   "edgeCut": {
+    "saved": 647,
+    "savedUncalled": 176,
+    "savedNoRecord": 386,
+    "testFiles": 7
+   },
+   "nodeCut": {
+    "saved": 647,
+    "savedUncalled": 176,
+    "savedNoRecord": 386,
+    "testFiles": 7
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/delivery/code-format.ts",
+   "claimed": 1908,
+   "claimedShare": 0.005219983092794864,
+   "hops": 3,
+   "edges": [
+    "src/core/delivery/code-format.ts -> src/core/delivery/code-coverage.ts",
+    "src/core/delivery/code-format.ts -> src/core/delivery/code-delta.ts",
+    "src/core/delivery/code-format.ts -> src/core/text.ts"
+   ],
+   "edgeCut": {
+    "saved": 3,
+    "savedUncalled": 3,
+    "savedNoRecord": 0,
+    "testFiles": 42
+   },
+   "nodeCut": {
+    "saved": 6,
+    "savedUncalled": 6,
+    "savedNoRecord": 0,
+    "testFiles": 42
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/code/gate/collect-fixture.ts",
+   "claimed": 1893,
+   "claimedShare": 0.005180477490563239,
+   "hops": 7,
+   "edges": [
+    "test/code/gate/collect-fixture.ts -> src/core/code/count/index.ts",
+    "test/code/gate/collect-fixture.ts -> src/core/code/gate/evaluate.ts",
+    "test/code/gate/collect-fixture.ts -> src/runners/node-test/adapter.ts",
+    "test/code/gate/collect-fixture.ts -> src/runners/vitest/index.ts",
+    "test/code/gate/collect-fixture.ts -> src/core/daemon/policy.ts",
+    "test/code/gate/collect-fixture.ts -> src/core/code/gate/scope.ts",
+    "test/code/gate/collect-fixture.ts -> src/core/code/gate/collect.ts"
+   ],
+   "edgeCut": {
+    "saved": 947,
+    "savedUncalled": 97,
+    "savedNoRecord": 767,
+    "testFiles": 24
+   },
+   "nodeCut": {
+    "saved": 1247,
+    "savedUncalled": 128,
+    "savedNoRecord": 1019,
+    "testFiles": 24
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/code/crap/seed.ts",
+   "claimed": 1875,
+   "claimedShare": 0.005131680958776345,
+   "hops": 2,
+   "edges": [
+    "src/core/code/crap/seed.ts -> src/core/code/crap/judge.ts",
+    "src/core/code/crap/seed.ts -> src/core/code/crap/summary.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/integration/wait-daemon.ts",
+   "claimed": 1871,
+   "claimedShare": 0.005118684665410464,
+   "hops": 1,
+   "edges": [
+    "test/integration/wait-daemon.ts -> src/core/status/snapshot.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/code/gate/rule.ts",
+   "claimed": 1859,
+   "claimedShare": 0.0050857076487349495,
+   "hops": 1,
+   "edges": [
+    "src/core/code/gate/rule.ts -> src/core/code/crap/score.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/delivery/header.ts",
+   "claimed": 1856,
+   "claimedShare": 0.005077964260459418,
+   "hops": 3,
+   "edges": [
+    "src/core/delivery/header.ts -> src/core/delivery/late.ts",
+    "src/core/delivery/header.ts -> src/core/status/feed-late.ts",
+    "src/core/delivery/header.ts -> src/core/text.ts"
+   ],
+   "edgeCut": {
+    "saved": 65,
+    "savedUncalled": 62,
+    "savedNoRecord": 2,
+    "testFiles": 92
+   },
+   "nodeCut": {
+    "saved": 66,
+    "savedUncalled": 63,
+    "savedNoRecord": 2,
+    "testFiles": 92
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/delivery/late-timings.ts",
+   "claimed": 1848,
+   "claimedShare": 0.005056106939534184,
+   "hops": 4,
+   "edges": [
+    "src/core/delivery/late-timings.ts -> src/core/delivery/late-bound.ts",
+    "src/core/delivery/late-timings.ts -> src/core/scheduler/edit-timings.ts",
+    "src/core/delivery/late-timings.ts -> src/core/status/feed-late.ts",
+    "src/core/delivery/late-timings.ts -> src/core/types/policy.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/status/code-status.ts",
+   "claimed": 1844,
+   "claimedShare": 0.005045352510765378,
+   "hops": 4,
+   "edges": [
+    "src/core/status/code-status.ts -> src/core/code/crap/status.ts",
+    "src/core/status/code-status.ts -> src/core/delivery/code-deliver.ts",
+    "src/core/status/code-status.ts -> src/core/delivery/code-since.ts",
+    "src/core/status/code-status.ts -> src/core/text.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/daemon/step-down-helpers.ts",
+   "claimed": 1839,
+   "claimedShare": 0.005032432936832102,
+   "hops": 2,
+   "edges": [
+    "test/daemon/step-down-helpers.ts -> src/harness/claude-code/hooks.ts",
+    "test/daemon/step-down-helpers.ts -> src/core/daemon/ensure.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 349,
+    "savedUncalled": 0,
+    "savedNoRecord": 349,
+    "testFiles": 5
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/watcher/git.ts",
+   "claimed": 1828,
+   "claimedShare": 0.0050014563752211775,
+   "hops": 1,
+   "edges": [
+    "src/core/watcher/git.ts -> src/core/watcher/links.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/delivery/delivery.ts",
+   "claimed": 1827,
+   "claimedShare": 0.005000138104431295,
+   "hops": 7,
+   "edges": [
+    "src/core/delivery/delivery.ts -> src/core/delivery/edits.ts",
+    "src/core/delivery/delivery.ts -> src/core/delivery/code-deliver.ts",
+    "src/core/delivery/delivery.ts -> src/core/delivery/code-since.ts",
+    "src/core/delivery/delivery.ts -> src/core/delivery/header.ts",
+    "src/core/delivery/delivery.ts -> src/core/status/feed-late.ts",
+    "src/core/delivery/delivery.ts -> src/core/store/imports.ts",
+    "src/core/delivery/delivery.ts -> src/core/store/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 1464,
+    "savedUncalled": 221,
+    "savedNoRecord": 1127,
+    "testFiles": 404
+   },
+   "nodeCut": {
+    "saved": 2859,
+    "savedUncalled": 640,
+    "savedNoRecord": 2093,
+    "testFiles": 407
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/status/format-status.ts",
+   "claimed": 1823,
+   "claimedShare": 0.0049884462513937345,
+   "hops": 4,
+   "edges": [
+    "src/core/status/format-status.ts -> src/core/delivery/header.ts",
+    "src/core/status/format-status.ts -> src/core/status/code-status.ts",
+    "src/core/status/format-status.ts -> src/core/status/feed-late.ts",
+    "src/core/status/format-status.ts -> src/core/text.ts"
+   ],
+   "edgeCut": {
+    "saved": 10,
+    "savedUncalled": 8,
+    "savedNoRecord": 2,
+    "testFiles": 49
+   },
+   "nodeCut": {
+    "saved": 31,
+    "savedUncalled": 28,
+    "savedNoRecord": 3,
+    "testFiles": 59
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/runners/vitest/graph.ts",
+   "claimed": 1783,
+   "claimedShare": 0.004879737807817187,
+   "hops": 1,
+   "edges": [
+    "src/runners/vitest/graph.ts -> src/runners/vitest/loads.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/proven-walks.ts",
+   "claimed": 1782,
+   "claimedShare": 0.004875708652721854,
+   "hops": 3,
+   "edges": [
+    "src/core/scheduler/proven-walks.ts -> src/core/store/list-walks.ts",
+    "src/core/scheduler/proven-walks.ts -> src/core/keys/files.ts",
+    "src/core/scheduler/proven-walks.ts -> src/core/store/import-edges.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "test/keys/validity/entries/global.ts",
+   "claimed": 1779,
+   "claimedShare": 0.004867117913132273,
+   "hops": 6,
+   "edges": [
+    "test/keys/validity/entries/global.ts -> src/core/scheduler/keying.ts",
+    "test/keys/validity/entries/global.ts -> src/core/run-evidence/sources.ts",
+    "test/keys/validity/entries/global.ts -> src/core/run-evidence/run-evidence.ts",
+    "test/keys/validity/entries/global.ts -> src/core/scheduler/store-decision.ts",
+    "test/keys/validity/entries/global.ts -> src/core/scheduler/store-results.ts",
+    "test/keys/validity/entries/global.ts -> src/core/store/schema.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/observed.ts",
+   "claimed": 1717,
+   "claimedShare": 0.004698929309028765,
+   "hops": 1,
+   "edges": [
+    "src/core/scheduler/observed.ts -> src/core/watcher/git.ts"
+   ],
+   "edgeCut": {
+    "saved": 3,
+    "savedUncalled": 0,
+    "savedNoRecord": 2,
+    "testFiles": 11
+   },
+   "nodeCut": {
+    "saved": 3,
+    "savedUncalled": 0,
+    "savedNoRecord": 2,
+    "testFiles": 11
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/daemon/runner.ts",
+   "claimed": 1687,
+   "claimedShare": 0.004615326878270381,
+   "hops": 1,
+   "edges": [
+    "src/core/daemon/runner.ts -> src/core/runner-host/protocol.ts"
+   ],
+   "edgeCut": {
+    "saved": 2118,
+    "savedUncalled": 818,
+    "savedNoRecord": 1300,
+    "testFiles": 795
+   },
+   "nodeCut": {
+    "saved": 2128,
+    "savedUncalled": 824,
+    "savedNoRecord": 1304,
+    "testFiles": 802
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/harness/shared/deliver.ts",
+   "claimed": 1666,
+   "claimedShare": 0.004558037411993461,
+   "hops": 3,
+   "edges": [
+    "src/harness/shared/deliver.ts -> src/harness/shared/ensure.ts",
+    "src/harness/shared/deliver.ts -> src/core/delivery/format.ts",
+    "src/harness/shared/deliver.ts -> src/core/delivery/header.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/cli/stored-walks.ts",
+   "claimed": 1603,
+   "claimedShare": 0.004385756038750703,
+   "hops": 1,
+   "edges": [
+    "src/cli/stored-walks.ts -> src/core/store/import-edges.ts"
+   ],
+   "edgeCut": {
+    "saved": 1,
+    "savedUncalled": 0,
+    "savedNoRecord": 1,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 1,
+    "savedUncalled": 0,
+    "savedNoRecord": 1,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/scheduler/recording-sink.ts",
+   "claimed": 1593,
+   "claimedShare": 0.00436007455132015,
+   "hops": 1,
+   "edges": [
+    "test/scheduler/recording-sink.ts -> src/core/state/sink.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/status/runtime-files.ts",
+   "claimed": 1586,
+   "claimedShare": 0.004340453259139351,
+   "hops": 1,
+   "edges": [
+    "src/core/status/runtime-files.ts -> src/core/keys/runtime-applied.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/harness/stop-slow-helpers.ts",
+   "claimed": 1584,
+   "claimedShare": 0.004334935344407513,
+   "hops": 7,
+   "edges": [
+    "test/harness/stop-slow-helpers.ts -> test/harness/codex/helpers.ts",
+    "test/harness/stop-slow-helpers.ts -> src/core/types/policy.ts",
+    "test/harness/stop-slow-helpers.ts -> src/harness/codex/hooks.ts",
+    "test/harness/stop-slow-helpers.ts -> src/harness/claude-code/hooks.ts",
+    "test/harness/stop-slow-helpers.ts -> src/core/delivery/turn.ts",
+    "test/harness/stop-slow-helpers.ts -> src/core/daemon/desk.ts",
+    "test/harness/stop-slow-helpers.ts -> src/core/slow/stop-wait.ts"
+   ],
+   "edgeCut": {
+    "saved": 115,
+    "savedUncalled": 2,
+    "savedNoRecord": 106,
+    "testFiles": 14
+   },
+   "nodeCut": {
+    "saved": 538,
+    "savedUncalled": 53,
+    "savedNoRecord": 460,
+    "testFiles": 14
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/status/imports.ts",
+   "claimed": 1561,
+   "claimedShare": 0.00427061429397084,
+   "hops": 2,
+   "edges": [
+    "src/core/status/imports.ts -> src/core/store/transfer-rekeys.ts",
+    "src/core/status/imports.ts -> src/core/store/imports.ts"
+   ],
+   "edgeCut": {
+    "saved": 703,
+    "savedUncalled": 261,
+    "savedNoRecord": 442,
+    "testFiles": 288
+   },
+   "nodeCut": {
+    "saved": 1024,
+    "savedUncalled": 335,
+    "savedNoRecord": 621,
+    "testFiles": 293
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/types/scheduler.ts",
+   "claimed": 1507,
+   "claimedShare": 0.0041224767409154366,
+   "hops": 1,
+   "edges": [
+    "src/core/types/scheduler.ts -> src/core/types/runner.ts"
+   ],
+   "edgeCut": {
+    "saved": 423,
+    "savedUncalled": 296,
+    "savedNoRecord": 126,
+    "testFiles": 295
+   },
+   "nodeCut": {
+    "saved": 423,
+    "savedUncalled": 296,
+    "savedNoRecord": 126,
+    "testFiles": 295
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/import-rewalk.ts",
+   "claimed": 1469,
+   "claimedShare": 0.004020375977663566,
+   "hops": 2,
+   "edges": [
+    "src/core/scheduler/import-rewalk.ts -> src/core/store/import-edges.ts",
+    "src/core/scheduler/import-rewalk.ts -> src/core/types/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 1,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/delivery/header-daemon.ts",
+   "claimed": 1451,
+   "claimedShare": 0.003971557149076904,
+   "hops": 1,
+   "edges": [
+    "src/core/delivery/header-daemon.ts -> src/core/scheduler/awaiting-install.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/runners/node-test/adapter.ts",
+   "claimed": 1396,
+   "claimedShare": 0.0038186939644649772,
+   "hops": 2,
+   "edges": [
+    "src/runners/node-test/adapter.ts -> src/runners/node-test/adapter-project.ts",
+    "src/runners/node-test/adapter.ts -> src/runners/node-test/version.ts"
+   ],
+   "edgeCut": {
+    "saved": 1582,
+    "savedUncalled": 298,
+    "savedNoRecord": 1197,
+    "testFiles": 290
+   },
+   "nodeCut": {
+    "saved": 1582,
+    "savedUncalled": 298,
+    "savedNoRecord": 1197,
+    "testFiles": 290
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": "plugins/pi/**",
+   "claimed": 1389,
+   "claimedShare": 0.0037997098868352056,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 1257,
+    "savedUncalled": 519,
+    "savedNoRecord": 738,
+    "testFiles": 15
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/harness/shared/context.ts",
+   "claimed": 1385,
+   "claimedShare": 0.0037887676602276466,
+   "hops": 3,
+   "edges": [
+    "src/harness/shared/context.ts -> src/core/delivery/delivery.ts",
+    "src/harness/shared/context.ts -> src/core/types/delivery.ts",
+    "src/harness/shared/context.ts -> src/core/status/open.ts"
+   ],
+   "edgeCut": {
+    "saved": 348,
+    "savedUncalled": 102,
+    "savedNoRecord": 203,
+    "testFiles": 91
+   },
+   "nodeCut": {
+    "saved": 352,
+    "savedUncalled": 107,
+    "savedNoRecord": 203,
+    "testFiles": 91
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/keys/validity/harness.ts",
+   "claimed": 1383,
+   "claimedShare": 0.003785536154658434,
+   "hops": 5,
+   "edges": [
+    "test/keys/validity/harness.ts -> test/keys/validity/harness/assemble.ts",
+    "test/keys/validity/harness.ts -> test/keys/validity/harness/node-test.ts",
+    "test/keys/validity/harness.ts -> test/keys/validity/harness/prune.ts",
+    "test/keys/validity/harness.ts -> test/keys/validity/harness/store-reads.ts",
+    "test/keys/validity/harness.ts -> test/keys/validity/harness/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 395,
+    "savedUncalled": 99,
+    "savedNoRecord": 296,
+    "testFiles": 5
+   },
+   "nodeCut": {
+    "saved": 395,
+    "savedUncalled": 99,
+    "savedNoRecord": 296,
+    "testFiles": 5
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/keys/validity/harness/prune.ts",
+   "claimed": 1383,
+   "claimedShare": 0.003785536154658434,
+   "hops": 1,
+   "edges": [
+    "test/keys/validity/harness/prune.ts -> src/core/store/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/step-live.ts",
+   "claimed": 1380,
+   "claimedShare": 0.003776750693619025,
+   "hops": 6,
+   "edges": [
+    "src/core/scheduler/step-live.ts -> src/core/scheduler/tier-live.ts",
+    "src/core/scheduler/step-live.ts -> src/core/scheduler/tier-start.ts",
+    "src/core/scheduler/step-live.ts -> src/core/scheduler/install-stamp.ts",
+    "src/core/scheduler/step-live.ts -> src/core/scheduler/install.ts",
+    "src/core/scheduler/step-live.ts -> src/core/scheduler/tiers.ts",
+    "src/core/scheduler/step-live.ts -> src/core/types/runner.ts"
+   ],
+   "edgeCut": {
+    "saved": 483,
+    "savedUncalled": 41,
+    "savedNoRecord": 117,
+    "testFiles": 143
+   },
+   "nodeCut": {
+    "saved": 483,
+    "savedUncalled": 41,
+    "savedNoRecord": 117,
+    "testFiles": 143
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/store/open.ts",
+   "claimed": 1334,
+   "claimedShare": 0.0036497756920934412,
+   "hops": 3,
+   "edges": [
+    "src/core/store/open.ts -> src/core/store/connection.ts",
+    "src/core/store/open.ts -> src/core/store/schema.ts",
+    "src/core/store/open.ts -> src/core/store/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 2172,
+    "savedUncalled": 679,
+    "savedNoRecord": 1471,
+    "testFiles": 174
+   },
+   "nodeCut": {
+    "saved": 2173,
+    "savedUncalled": 680,
+    "savedNoRecord": 1471,
+    "testFiles": 174
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/code/pass/index.ts",
+   "claimed": 1318,
+   "claimedShare": 0.0036071206464743616,
+   "hops": 3,
+   "edges": [
+    "src/core/code/pass/index.ts -> src/core/code/crap/removed.ts",
+    "src/core/code/pass/index.ts -> src/core/code/crap/step.ts",
+    "src/core/code/pass/index.ts -> src/core/code/pass/pass.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/keys/validity/cases/index.ts",
+   "claimed": 1301,
+   "claimedShare": 0.003560499797164678,
+   "hops": 8,
+   "edges": [
+    "test/keys/validity/cases/index.ts -> test/keys/validity/cases/adapter/node-test.ts",
+    "test/keys/validity/cases/index.ts -> test/keys/validity/cases/assemble/elsewhere.ts",
+    "test/keys/validity/cases/index.ts -> test/keys/validity/cases/assemble/runtime-created.ts",
+    "test/keys/validity/cases/index.ts -> test/keys/validity/cases/assemble/runtime-missing.ts",
+    "test/keys/validity/cases/index.ts -> test/keys/validity/cases/assemble/test-needs.ts",
+    "test/keys/validity/cases/index.ts -> test/keys/validity/cases/observe/written.ts",
+    "test/keys/validity/cases/index.ts -> test/keys/validity/cases/prune/slices.ts",
+    "test/keys/validity/cases/index.ts -> test/keys/validity/cases/store/runtime.ts"
+   ],
+   "edgeCut": {
+    "saved": 13,
+    "savedUncalled": 9,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 13,
+    "savedUncalled": 9,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/status/status-detail.ts",
+   "claimed": 1292,
+   "claimedShare": 0.003534934503087624,
+   "hops": 2,
+   "edges": [
+    "src/core/status/status-detail.ts -> src/core/status/runtime-files.ts",
+    "src/core/status/status-detail.ts -> src/core/status/unknown-files.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/status/open.ts",
+   "claimed": 1265,
+   "claimedShare": 0.0034612106145161287,
+   "hops": 3,
+   "edges": [
+    "src/core/status/open.ts -> src/core/store/schema.ts",
+    "src/core/status/open.ts -> src/core/store/store.ts",
+    "src/core/status/open.ts -> src/core/store/connection.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/ledger.ts",
+   "claimed": 1263,
+   "claimedShare": 0.003457338926063276,
+   "hops": 3,
+   "edges": [
+    "src/core/scheduler/ledger.ts -> src/core/scheduler/setup.ts",
+    "src/core/scheduler/ledger.ts -> src/core/scheduler/unknown-files.ts",
+    "src/core/scheduler/ledger.ts -> src/core/store/connection.ts"
+   ],
+   "edgeCut": {
+    "saved": 37,
+    "savedUncalled": 29,
+    "savedNoRecord": 5,
+    "testFiles": 40
+   },
+   "nodeCut": {
+    "saved": 40,
+    "savedUncalled": 32,
+    "savedNoRecord": 7,
+    "testFiles": 40
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/store/helpers.ts",
+   "claimed": 1258,
+   "claimedShare": 0.003441326517495876,
+   "hops": 2,
+   "edges": [
+    "test/store/helpers.ts -> src/core/store/mark.ts",
+    "test/store/helpers.ts -> src/core/store/open.ts"
+   ],
+   "edgeCut": {
+    "saved": 255,
+    "savedUncalled": 108,
+    "savedNoRecord": 133,
+    "testFiles": 50
+   },
+   "nodeCut": {
+    "saved": 255,
+    "savedUncalled": 108,
+    "savedNoRecord": 133,
+    "testFiles": 50
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/status/holds.ts",
+   "claimed": 1241,
+   "claimedShare": 0.003396309799400883,
+   "hops": 2,
+   "edges": [
+    "src/core/status/holds.ts -> src/core/scheduler/hold-rows.ts",
+    "src/core/status/holds.ts -> src/core/text.ts"
+   ],
+   "edgeCut": {
+    "saved": 3,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 3
+   },
+   "nodeCut": {
+    "saved": 3,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 3
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/lint/store/store.ts",
+   "claimed": 1237,
+   "claimedShare": 0.003384771007580215,
+   "hops": 1,
+   "edges": [
+    "src/core/lint/store/store.ts -> src/core/lint/store/prune.ts"
+   ],
+   "edgeCut": {
+    "saved": 2858,
+    "savedUncalled": 1084,
+    "savedNoRecord": 1774,
+    "testFiles": 970
+   },
+   "nodeCut": {
+    "saved": 2858,
+    "savedUncalled": 1084,
+    "savedNoRecord": 1774,
+    "testFiles": 970
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/runners/node-test/ci-record-kit.ts",
+   "claimed": 1189,
+   "claimedShare": 0.00325242169794486,
+   "hops": 2,
+   "edges": [
+    "test/runners/node-test/ci-record-kit.ts -> src/runners/node-test/ci-record.ts",
+    "test/runners/node-test/ci-record-kit.ts -> src/cli/ci.ts"
+   ],
+   "edgeCut": {
+    "saved": 429,
+    "savedUncalled": 0,
+    "savedNoRecord": 429,
+    "testFiles": 8
+   },
+   "nodeCut": {
+    "saved": 429,
+    "savedUncalled": 0,
+    "savedNoRecord": 429,
+    "testFiles": 8
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/cli/runner-host.ts",
+   "claimed": 1187,
+   "claimedShare": 0.0032472482968853257,
+   "hops": 4,
+   "edges": [
+    "src/cli/runner-host.ts -> src/core/runner-host/host.ts",
+    "src/cli/runner-host.ts -> src/core/runner-host/protocol.ts",
+    "src/cli/runner-host.ts -> src/core/runner-host/remote/admission.ts",
+    "src/cli/runner-host.ts -> src/core/runner-host/remote/tree-host.ts"
+   ],
+   "edgeCut": {
+    "saved": 22,
+    "savedUncalled": 0,
+    "savedNoRecord": 22,
+    "testFiles": 3
+   },
+   "nodeCut": {
+    "saved": 30,
+    "savedUncalled": 0,
+    "savedNoRecord": 30,
+    "testFiles": 4
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "test/keys/validity/entries/vitest.ts",
+   "claimed": 1186,
+   "claimedShare": 0.003244745275421515,
+   "hops": 1,
+   "edges": [
+    "test/keys/validity/entries/vitest.ts -> src/runners/vitest/adapter.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/cli/daemon.ts",
+   "claimed": 1176,
+   "claimedShare": 0.003217290524361056,
+   "hops": 1,
+   "edges": [
+    "src/cli/daemon.ts -> src/core/daemon/daemon.ts"
+   ],
+   "edgeCut": {
+    "saved": 6714,
+    "savedUncalled": 3000,
+    "savedNoRecord": 3713,
+    "testFiles": 141
+   },
+   "nodeCut": {
+    "saved": 6714,
+    "savedUncalled": 3000,
+    "savedNoRecord": 3713,
+    "testFiles": 141
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/watcher/linked-files.ts",
+   "claimed": 1155,
+   "claimedShare": 0.0031616491089063153,
+   "hops": 1,
+   "edges": [
+    "src/core/watcher/linked-files.ts -> src/core/watcher/candidates.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "test/harness/stopped-repo.ts",
+   "claimed": 1140,
+   "claimedShare": 0.0031193837277441396,
+   "hops": 1,
+   "edges": [
+    "test/harness/stopped-repo.ts -> src/cli/main.ts"
+   ],
+   "edgeCut": {
+    "saved": 606,
+    "savedUncalled": 295,
+    "savedNoRecord": 307,
+    "testFiles": 8
+   },
+   "nodeCut": {
+    "saved": 624,
+    "savedUncalled": 312,
+    "savedNoRecord": 307,
+    "testFiles": 8
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "src/core/scheduler/backlog.ts",
+   "claimed": 1127,
+   "claimedShare": 0.003084552454249017,
+   "hops": 1,
+   "edges": [
+    "src/core/scheduler/backlog.ts -> src/core/scheduler/tiers.ts"
+   ],
+   "edgeCut": {
+    "saved": 1265,
+    "savedUncalled": 273,
+    "savedNoRecord": 991,
+    "testFiles": 65
+   },
+   "nodeCut": {
+    "saved": 1265,
+    "savedUncalled": 273,
+    "savedNoRecord": 991,
+    "testFiles": 65
+   }
+  }
+ ]
+}

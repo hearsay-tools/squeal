@@ -1,0 +1,40 @@
+Impact: what edits of each file re-run, of 2178 test files and 8907 s recorded; 125 test files of manual groups left out.
+Edits: 530 from 2026-10-14 to 2026-12-07, every worktree's watch revisions in which HEAD did not move, of files this worktree has; they re-ran 249974 s in all.
+Stale: this worktree has no closure or walk at its current inputs for some test files, so 12 test files use the newest stored closure and 14 test files use the newest stored import walk, stored on 2026-12-07; squeal start or squeal warmup refreshes them.
+2892 paths with no bytes in this worktree are left out of the lists: files of other worktrees or commits, or paths tests look for at run time.
+858 pairs read import, path not recorded yet: Squeal stored no complete walk of their test files' imports at the current inputs; the daemon stores one when it reads those imports again.
+Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the path kinds are a proxy.
+
+Top gateways, by seconds re-run over the window's edits:
+  1. test helper packages/cezar/src/runs/run-store.testkit.ts: 9 edits of 8 files re-ran 25989 s, 10% of the window's re-run seconds, through 439 test files
+     for example packages/cezar/src/runs/report-rows.ts, packages/contract/src/waits.ts, packages/cezar/src/runs/run-database-migrations.ts
+     suggestion: split packages/cezar/src/runs/run-store.testkit.ts, so each test file loads only the parts it uses
+  2. test helper packages/cezar/src/features/conversations/boot.testkit.ts: 30 edits of 25 files re-ran 19322 s, 8% of the window's re-run seconds, through 92 test files
+     for example packages/cezar/src/core/runner-runtime.ts, packages/cezar/src/runs/report-rows.ts, packages/cezar/src/task-cli/discovery.ts
+     suggestion: split packages/cezar/src/features/conversations/boot.testkit.ts, so each test file loads only the parts it uses
+  3. test helper packages/cezar/src/workflows/worker-wait-core.testkit.ts: 13 edits of 14 files re-ran 18529 s, 7% of the window's re-run seconds, through 148 test files
+     for example packages/cezar/src/task-files/store.ts, packages/cezar/src/runs/store.ts, packages/cezar/src/git-worktree-lock.ts
+     suggestion: split packages/cezar/src/workflows/worker-wait-core.testkit.ts, so each test file loads only the parts it uses
+  4. barrel packages/cezar/src/plugin/runtime.ts: 5 edits of 2 files re-ran 17153 s, 7% of the window's re-run seconds, through 670 test files
+     for example packages/cezar/src/core/runner-runtime.ts, packages/cezar/src/core/hook-items.ts
+     suggestion: import these files from their own paths, or split packages/cezar/src/plugin/runtime.ts
+  5. test helper packages/cezar/src/built-in-run-slots.testkit.ts: 13 edits of 7 files re-ran 12346 s, 5% of the window's re-run seconds, through 265 test files
+     for example packages/cezar/src/core/runner-runtime.ts, packages/cezar/src/task-files/store.ts, packages/cezar/src/task-files/kind.ts
+     suggestion: split packages/cezar/src/built-in-run-slots.testkit.ts, so each test file loads only the parts it uses
+  6. test helper packages/cezar/src/server/task-session-client.testkit.ts: 12 edits of 16 files re-ran 9796 s, 4% of the window's re-run seconds, through 279 test files
+     for example packages/cezar/src/task-files/store.ts, packages/contract/src/waits.ts, packages/cezar/src/git-worktree-lock.ts
+     suggestion: split packages/cezar/src/server/task-session-client.testkit.ts, so each test file loads only the parts it uses
+  7. test helper packages/contract/src/wait-factories.testkit.ts: 3 edits of 2 files re-ran 9270 s, 4% of the window's re-run seconds, through 347 test files
+     for example packages/contract/src/waits.ts, packages/contract/src/attention-constants.ts
+     suggestion: split packages/contract/src/wait-factories.testkit.ts, so each test file loads only the parts it uses
+  8. test helper packages/cezar/src/core/observation-clock.testkit.ts: 4 edits re-ran 9059 s, 4% of the window's re-run seconds, through 167 test files
+     suggestion: split packages/cezar/src/core/observation-clock.testkit.ts, so each test file loads only the parts it uses
+  9. setup packages/web/vitest.setup.ts: 6 edits re-ran 6881 s, 3% of the window's re-run seconds, through 474 test files
+     suggestion: keep the imports of packages/web/vitest.setup.ts leaf-only, or load packages/web/vitest.setup.ts only in the tests that use it
+  10. test helper packages/cezar/src/core/worker-parity-core.testkit.ts: 8 edits of 10 files re-ran 6082 s, 2% of the window's re-run seconds, through 72 test files
+     for example packages/cezar/src/runs/store.ts, packages/cezar/src/git-worktree-lock.ts, packages/cezar/src/git-worktree.ts
+     suggestion: split packages/cezar/src/core/worker-parity-core.testkit.ts, so each test file loads only the parts it uses
+  … and 549 more; --offset 10 lists the next page, or --limit lists more.
+
+Files, by seconds re-run over the window's edits:
+  1. packages/cezar/src/core/runner-runtime.ts: 4 edits re-ran 27481 s, 11% of the window's re-run seconds, 6870 s each; on import paths with called unknown 6691 s; rank 57 below

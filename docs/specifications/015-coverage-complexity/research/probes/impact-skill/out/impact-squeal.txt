@@ -1,0 +1,40 @@
+Impact: what edits of each file re-run, of 2720 test files and 7879 s recorded.
+Edits: 350 from 2026-10-07 to 2026-12-07, every worktree's watch revisions in which HEAD did not move, of files this worktree has; they re-ran 365441 s in all.
+Stale: this worktree has no closure or walk at its current inputs for some test files, so 4 test files use the newest stored import walk, stored on 2026-12-07; squeal start or squeal warmup refreshes them.
+5359 paths with no bytes in this worktree are left out of the lists: files of other worktrees or commits, or paths tests look for at run time.
+Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the path kinds are a proxy.
+
+Top gateways, by seconds re-run over the window's edits:
+  1. runtime read (broad test reader) test/daemon/*: 73 edits of 195 files re-ran 41549 s, 11% of the window's re-run seconds, through 57 test files
+     for example src/core/scheduler/proven-walks.ts, src/core/scheduler/revision.ts, src/core/store/list-walks.ts
+     note: test/daemon/* (57, 10 to 1604 modules each) read source modules at run time, outside their imports, as tests that start or bundle the program from source do; 195 edited modules re-ran them
+  2. test helper test/scheduler/vitest-harness.ts: 30 edits of 75 files re-ran 33521 s, 9% of the window's re-run seconds, through 175 test files
+     for example src/core/scheduler/proven-walks.ts, src/core/scheduler/revision.ts, src/core/store/list-walks.ts
+     suggestion: split test/scheduler/vitest-harness.ts, so each test file loads only the parts it uses
+  3. test helper test/cli/status-at-real-daemon.ts: 61 edits of 115 files re-ran 25515 s, 7% of the window's re-run seconds, through 40 test files
+     for example src/core/scheduler/proven-walks.ts, src/core/scheduler/revision.ts, src/core/store/list-walks.ts
+     suggestion: split test/cli/status-at-real-daemon.ts, so each test file loads only the parts it uses
+  4. transitive src/core/store/prune.ts: 6 edits re-ran 15584 s, 4% of the window's re-run seconds, through 1050 test files
+     suggestion: load src/core/store/prune-imports.ts only where used: each test file that loads src/core/store/prune.ts loads it too
+  5. runtime read (observed path) package.json: 16 edits re-ran 15581 s, 4% of the window's re-run seconds, through 98 test files
+     note: 98 test files read package.json at run time, outside their imports: 40 in their own process; 58 among many source modules, as tests that start or bundle the program from source do: test/harness/* (10, 1064 to 1460 modules each), test/daemon/* (8, 1151 to 1604 modules each), test/keys/validity/* (5, 10 to 1293 modules each) and 14 more
+  6. child process (broad test reader) test/integration/*: 69 edits of 154 files re-ran 13759 s, 4% of the window's re-run seconds, through 10 test files
+     for example src/core/scheduler/proven-walks.ts, src/core/scheduler/revision.ts, src/core/store/list-walks.ts
+     note: 10 test files load 154 edited modules in a process they start, outside their imports
+  7. test helper test/scheduler/catch-up-fixture.ts: 32 edits of 53 files re-ran 13706 s, 4% of the window's re-run seconds, through 172 test files
+     for example src/core/scheduler/proven-walks.ts, src/core/scheduler/revision.ts, src/core/store/list-walks.ts
+     suggestion: split test/scheduler/catch-up-fixture.ts, so each test file loads only the parts it uses
+  8. test helper test/cli/status-at-kit.ts: 45 edits of 74 files re-ran 11080 s, 3% of the window's re-run seconds, through 76 test files
+     for example src/core/scheduler/revision.ts, src/core/store/list-walks.ts, src/core/store/prune-imports.ts
+     suggestion: split test/cli/status-at-kit.ts, so each test file loads only the parts it uses
+  9. declared input src/**/*.ts: 73 edits of 193 files re-ran 9986 s, 3% of the window's re-run seconds, through 25 test files
+     for example src/core/scheduler/proven-walks.ts, src/core/scheduler/revision.ts, src/core/store/list-walks.ts
+     suggestion: narrow the input "src/**/*.ts" in squeal.config.json, which gives these files to the test files "test/harness/opencode/**/*.test.ts" matches
+  10. transitive src/core/scheduler/record-tier.ts: 8 edits of 3 files re-ran 9772 s, 3% of the window's re-run seconds, through 521 test files
+     for example src/core/scheduler/revision.ts, src/core/scheduler/runtime-moved.ts, src/core/scheduler/setup.ts
+     suggestion: load these files only where used: each test file that loads src/core/scheduler/record-tier.ts loads them too
+  … and 716 more; --offset 10 lists the next page, or --limit lists more.
+
+Files, by seconds re-run over the window's edits:
+  1. src/core/store/prune-imports.ts: 6 edits re-ran 42121 s, 12% of the window's re-run seconds, 7020 s each; on import paths with called unknown 6543 s; rank 19 below
+     paths: test helper 56%, transitive 37%, declared input 5%, child process 1%, runtime read <1%, direct <1%

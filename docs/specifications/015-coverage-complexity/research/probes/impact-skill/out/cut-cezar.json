@@ -1,0 +1,2425 @@
+{
+ "byKind": {
+  "barrel": {
+   "gateways": 22,
+   "claimed": 33033,
+   "cut": {
+    "saved": 4691,
+    "savedUncalled": 3172,
+    "savedNoRecord": 975,
+    "testFiles": 318
+   }
+  },
+  "test helper": {
+   "gateways": 130,
+   "claimed": 174351,
+   "cut": {
+    "saved": 71554,
+    "savedUncalled": 28163,
+    "savedNoRecord": 33013,
+    "testFiles": 649
+   }
+  },
+  "transitive": {
+   "gateways": 271,
+   "claimed": 72360,
+   "cut": {
+    "saved": 111082,
+    "savedUncalled": 52118,
+    "savedNoRecord": 44336,
+    "testFiles": 1376
+   }
+  },
+  "setup": {
+   "gateways": 1,
+   "claimed": 6881,
+   "cut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  }
+ },
+ "best": [
+  "packages/cezar/src/runs/run-database.ts",
+  "packages/web/src/routes.tsx",
+  "packages/cezar/src/server/task-session-client.testkit.ts"
+ ],
+ "combined": {
+  "saved": 44999,
+  "savedUncalled": 14991,
+  "savedNoRecord": 17487,
+  "testFiles": 769
+ },
+ "rho": 0.41104110411041106,
+ "totals": {
+  "claimed": 259636,
+  "edgeSaved": 110835,
+  "edgeUncalled": 53900
+ },
+ "load1": 2.93,
+ "load5": 4.09,
+ "suite": 2178,
+ "kept": 530,
+ "rerunSeconds": 249974,
+ "baseCheck": 254351,
+ "coverageRecords": 2011,
+ "ms": {
+  "readSnapshot": 1882,
+  "analyze": 5513,
+  "gateways": 22,
+  "staleCoverage": 3026,
+  "perTestReach": 8300,
+  "baseRerun": 49,
+  "hops": 13,
+  "cutMedian": 39
+ },
+ "rows": [
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/runs/run-store.testkit.ts",
+   "claimed": 25989,
+   "claimedShare": 0.10396705399876015,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/runs/run-store.testkit.ts -> packages/cezar/src/runs/run-database.ts",
+    "packages/cezar/src/runs/run-store.testkit.ts -> packages/cezar/src/runs/run-row.ts"
+   ],
+   "edgeCut": {
+    "saved": 5,
+    "savedUncalled": 4,
+    "savedNoRecord": 0,
+    "testFiles": 2
+   },
+   "nodeCut": {
+    "saved": 5,
+    "savedUncalled": 4,
+    "savedNoRecord": 0,
+    "testFiles": 2
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/features/conversations/boot.testkit.ts",
+   "claimed": 19322,
+   "claimedShare": 0.07729426314643387,
+   "hops": 5,
+   "edges": [
+    "packages/cezar/src/features/conversations/boot.testkit.ts -> packages/cezar/src/built-in-cli-commands.ts",
+    "packages/cezar/src/features/conversations/boot.testkit.ts -> packages/cezar/src/features/conversations/routes.ts",
+    "packages/cezar/src/features/conversations/boot.testkit.ts -> packages/cezar/src/features/conversations/activity-requests.ts",
+    "packages/cezar/src/features/conversations/boot.testkit.ts -> packages/cezar/src/features/conversations/completion-obligations.ts",
+    "packages/cezar/src/features/conversations/boot.testkit.ts -> packages/cezar/src/features/conversations/request-wait-kind.ts"
+   ],
+   "edgeCut": {
+    "saved": 5633,
+    "savedUncalled": 3663,
+    "savedNoRecord": 1970,
+    "testFiles": 66
+   },
+   "nodeCut": {
+    "saved": 6259,
+    "savedUncalled": 4163,
+    "savedNoRecord": 2096,
+    "testFiles": 72
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/worker-wait-core.testkit.ts",
+   "claimed": 18529,
+   "claimedShare": 0.07412523298370002,
+   "hops": 6,
+   "edges": [
+    "packages/cezar/src/workflows/worker-wait-core.testkit.ts -> packages/cezar/src/workspaces/workspace.ts",
+    "packages/cezar/src/workflows/worker-wait-core.testkit.ts -> packages/cezar/src/runs/task-result-builder.ts",
+    "packages/cezar/src/workflows/worker-wait-core.testkit.ts -> packages/cezar/src/runs/store.ts",
+    "packages/cezar/src/workflows/worker-wait-core.testkit.ts -> packages/cezar/src/workflows/waits.testkit.ts",
+    "packages/cezar/src/workflows/worker-wait-core.testkit.ts -> packages/cezar/src/workflows/run.ts",
+    "packages/cezar/src/workflows/worker-wait-core.testkit.ts -> packages/cezar/src/workspace/semaphore.ts"
+   ],
+   "edgeCut": {
+    "saved": 5251,
+    "savedUncalled": 6,
+    "savedNoRecord": 2331,
+    "testFiles": 139
+   },
+   "nodeCut": {
+    "saved": 15703,
+    "savedUncalled": 6278,
+    "savedNoRecord": 4955,
+    "testFiles": 147
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/cezar/src/plugin/runtime.ts",
+   "claimed": 17153,
+   "claimedShare": 0.06861808730609267,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/plugin/runtime.ts -> packages/cezar/src/core/hook-items.ts",
+    "packages/cezar/src/plugin/runtime.ts -> packages/cezar/src/core/runner-runtime.ts"
+   ],
+   "edgeCut": {
+    "saved": 50,
+    "savedUncalled": 3,
+    "savedNoRecord": 46,
+    "testFiles": 58
+   },
+   "nodeCut": {
+    "saved": 655,
+    "savedUncalled": 111,
+    "savedNoRecord": 535,
+    "testFiles": 94
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/built-in-run-slots.testkit.ts",
+   "claimed": 12346,
+   "claimedShare": 0.04938716832317517,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/built-in-run-slots.testkit.ts -> packages/cezar/src/built-in-run-slots.ts"
+   ],
+   "edgeCut": {
+    "saved": 260,
+    "savedUncalled": 152,
+    "savedNoRecord": 107,
+    "testFiles": 36
+   },
+   "nodeCut": {
+    "saved": 2145,
+    "savedUncalled": 1210,
+    "savedNoRecord": 936,
+    "testFiles": 164
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/server/task-session-client.testkit.ts",
+   "claimed": 9796,
+   "claimedShare": 0.0391870979013682,
+   "hops": 6,
+   "edges": [
+    "packages/cezar/src/server/task-session-client.testkit.ts -> packages/cezar/src/server/session-runs-mount.ts",
+    "packages/cezar/src/server/task-session-client.testkit.ts -> packages/contract/src/waits.ts",
+    "packages/cezar/src/server/task-session-client.testkit.ts -> packages/contract/src/runs.ts",
+    "packages/cezar/src/server/task-session-client.testkit.ts -> packages/cezar/src/server/task-actor-runs.ts",
+    "packages/cezar/src/server/task-session-client.testkit.ts -> packages/cezar/src/workspaces/task-cleanup.ts",
+    "packages/cezar/src/server/task-session-client.testkit.ts -> packages/cezar/src/core/task-actor-policy.ts"
+   ],
+   "edgeCut": {
+    "saved": 5854,
+    "savedUncalled": 3119,
+    "savedNoRecord": 2736,
+    "testFiles": 258
+   },
+   "nodeCut": {
+    "saved": 5854,
+    "savedUncalled": 3119,
+    "savedNoRecord": 2736,
+    "testFiles": 258
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/contract/src/wait-factories.testkit.ts",
+   "claimed": 9270,
+   "claimedShare": 0.03708270463779106,
+   "hops": 1,
+   "edges": [
+    "packages/contract/src/wait-factories.testkit.ts -> packages/contract/src/waits.ts"
+   ],
+   "edgeCut": {
+    "saved": 313,
+    "savedUncalled": 50,
+    "savedNoRecord": 262,
+    "testFiles": 47
+   },
+   "nodeCut": {
+    "saved": 313,
+    "savedUncalled": 50,
+    "savedNoRecord": 262,
+    "testFiles": 47
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/observation-clock.testkit.ts",
+   "claimed": 9059,
+   "claimedShare": 0.03623967906343501,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/core/observation-clock.testkit.ts -> packages/cezar/src/core/runner-runtime.ts"
+   ],
+   "edgeCut": {
+    "saved": 2,
+    "savedUncalled": 2,
+    "savedNoRecord": 0,
+    "testFiles": 2
+   },
+   "nodeCut": {
+    "saved": 2,
+    "savedUncalled": 2,
+    "savedNoRecord": 0,
+    "testFiles": 2
+   }
+  },
+  {
+   "kind": "setup",
+   "gateway": "packages/web/vitest.setup.ts",
+   "claimed": 6881,
+   "claimedShare": 0.027526451214986685,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/worker-parity-core.testkit.ts",
+   "claimed": 6082,
+   "claimedShare": 0.02433069125624884,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/core/worker-parity-core.testkit.ts -> packages/cezar/src/workspaces/workspace.ts",
+    "packages/cezar/src/core/worker-parity-core.testkit.ts -> packages/cezar/src/runs/store.ts",
+    "packages/cezar/src/core/worker-parity-core.testkit.ts -> packages/cezar/src/workflows/run/worker-questions.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 6350,
+    "savedUncalled": 2461,
+    "savedNoRecord": 2088,
+    "testFiles": 70
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core-registries.testkit.ts",
+   "claimed": 5556,
+   "claimedShare": 0.022226107217765505,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/core-registries.testkit.ts -> packages/cezar/src/task-files/kind.ts",
+    "packages/cezar/src/core-registries.testkit.ts -> packages/cezar/src/workflows/run/wait-kinds.ts"
+   ],
+   "edgeCut": {
+    "saved": 1329,
+    "savedUncalled": 933,
+    "savedNoRecord": 396,
+    "testFiles": 86
+   },
+   "nodeCut": {
+    "saved": 1329,
+    "savedUncalled": 933,
+    "savedNoRecord": 396,
+    "testFiles": 86
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/built-in-launch-parts.testkit.ts",
+   "claimed": 5442,
+   "claimedShare": 0.021771879583869357,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/built-in-launch-parts.testkit.ts -> packages/cezar/src/built-in-launch-parts.ts"
+   ],
+   "edgeCut": {
+    "saved": 2822,
+    "savedUncalled": 1544,
+    "savedNoRecord": 1278,
+    "testFiles": 223
+   },
+   "nodeCut": {
+    "saved": 2822,
+    "savedUncalled": 1544,
+    "savedNoRecord": 1278,
+    "testFiles": 223
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/fixture-manager.testkit.ts",
+   "claimed": 5224,
+   "claimedShare": 0.020897461099970947,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/workflows/fixture-manager.testkit.ts -> packages/cezar/src/workflows/run.ts"
+   ],
+   "edgeCut": {
+    "saved": 2947,
+    "savedUncalled": 1824,
+    "savedNoRecord": 739,
+    "testFiles": 98
+   },
+   "nodeCut": {
+    "saved": 4199,
+    "savedUncalled": 2754,
+    "savedNoRecord": 964,
+    "testFiles": 108
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/runs/run-database.ts",
+   "claimed": 4566,
+   "claimedShare": 0.018264176810163225,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/runs/run-database.ts -> packages/cezar/src/runs/report-rows.ts",
+    "packages/cezar/src/runs/run-database.ts -> packages/cezar/src/runs/run-database-migrations.ts",
+    "packages/cezar/src/runs/run-database.ts -> packages/cezar/src/runs/run-database-version.ts"
+   ],
+   "edgeCut": {
+    "saved": 28930,
+    "savedUncalled": 4028,
+    "savedNoRecord": 12949,
+    "testFiles": 747
+   },
+   "nodeCut": {
+    "saved": 34737,
+    "savedUncalled": 7241,
+    "savedNoRecord": 15543,
+    "testFiles": 747
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/features/workers/boot.testkit.ts",
+   "claimed": 4238,
+   "claimedShare": 0.016954238387422414,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/features/workers/boot.testkit.ts -> packages/cezar/src/task-cli/task-tools.ts",
+    "packages/cezar/src/features/workers/boot.testkit.ts -> packages/cezar/src/built-in-cli-commands.ts",
+    "packages/cezar/src/features/workers/boot.testkit.ts -> packages/cezar/src/features/workers/launch-part.ts"
+   ],
+   "edgeCut": {
+    "saved": 1043,
+    "savedUncalled": 82,
+    "savedNoRecord": 961,
+    "testFiles": 43
+   },
+   "nodeCut": {
+    "saved": 1731,
+    "savedUncalled": 133,
+    "savedNoRecord": 1599,
+    "testFiles": 43
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/web/src/api/queries.ts",
+   "claimed": 4212,
+   "claimedShare": 0.016849051949784036,
+   "hops": 7,
+   "edges": [
+    "packages/web/src/api/queries.ts -> packages/web/src/api/query-keys.ts",
+    "packages/web/src/api/queries.ts -> packages/web/src/api/queries-github.ts",
+    "packages/web/src/api/queries.ts -> packages/web/src/api/queries-workspace.ts",
+    "packages/web/src/api/queries.ts -> packages/web/src/api/queries-runs.ts",
+    "packages/web/src/api/queries.ts -> packages/web/src/api/queries-project.ts",
+    "packages/web/src/api/queries.ts -> packages/web/src/api/model-catalog.ts",
+    "packages/web/src/api/queries.ts -> packages/web/src/api/reference-status-memory.ts"
+   ],
+   "edgeCut": {
+    "saved": 2299,
+    "savedUncalled": 1296,
+    "savedNoRecord": 465,
+    "testFiles": 191
+   },
+   "nodeCut": {
+    "saved": 2319,
+    "savedUncalled": 1312,
+    "savedNoRecord": 468,
+    "testFiles": 191
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes.tsx",
+   "claimed": 3431,
+   "claimedShare": 0.013724138093095346,
+   "hops": 13,
+   "edges": [
+    "packages/web/src/routes.tsx -> packages/web/src/routes/activity/activity-route.tsx",
+    "packages/web/src/routes.tsx -> packages/web/src/routes/activity/global-activity-route.tsx",
+    "packages/web/src/routes.tsx -> packages/web/src/routes/github/github.tsx",
+    "packages/web/src/routes.tsx -> packages/web/src/routes/global-tasks.tsx",
+    "packages/web/src/routes.tsx -> packages/web/src/routes/new-task.tsx",
+    "packages/web/src/routes.tsx -> packages/web/src/routes/reports.tsx",
+    "packages/web/src/routes.tsx -> packages/web/src/routes/task-git/report-reader.tsx",
+    "packages/web/src/routes.tsx -> packages/web/src/routes/task-git/task-changes.tsx"
+   ],
+   "edgeCut": {
+    "saved": 10214,
+    "savedUncalled": 7844,
+    "savedNoRecord": 1802,
+    "testFiles": 22
+   },
+   "nodeCut": {
+    "saved": 11074,
+    "savedUncalled": 8424,
+    "savedNoRecord": 1907,
+    "testFiles": 22
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/web/src/routes/new-task.testkit.tsx",
+   "claimed": 3234,
+   "claimedShare": 0.012937583605311928,
+   "hops": 2,
+   "edges": [
+    "packages/web/src/routes/new-task.testkit.tsx -> packages/web/src/routes/task-thread/preview/task-preview-layout.tsx",
+    "packages/web/src/routes/new-task.testkit.tsx -> packages/web/src/routes/new-task.tsx"
+   ],
+   "edgeCut": {
+    "saved": 3257,
+    "savedUncalled": 1837,
+    "savedNoRecord": 1356,
+    "testFiles": 4
+   },
+   "nodeCut": {
+    "saved": 3368,
+    "savedUncalled": 1837,
+    "savedNoRecord": 1466,
+    "testFiles": 4
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/core/session-process.ts",
+   "claimed": 3133,
+   "claimedShare": 0.012533527305596003,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/core/session-process.ts -> packages/cezar/src/core/runner-runtime.ts"
+   ],
+   "edgeCut": {
+    "saved": 1169,
+    "savedUncalled": 731,
+    "savedNoRecord": 416,
+    "testFiles": 209
+   },
+   "nodeCut": {
+    "saved": 1169,
+    "savedUncalled": 731,
+    "savedNoRecord": 416,
+    "testFiles": 209
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/task-files/artifact-kind.ts",
+   "claimed": 2957,
+   "claimedShare": 0.011827472854258728,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/task-files/artifact-kind.ts -> packages/cezar/src/task-files/store.ts",
+    "packages/cezar/src/task-files/artifact-kind.ts -> packages/contract/src/artifacts.ts"
+   ],
+   "edgeCut": {
+    "saved": 4333,
+    "savedUncalled": 3154,
+    "savedNoRecord": 1144,
+    "testFiles": 307
+   },
+   "nodeCut": {
+    "saved": 4333,
+    "savedUncalled": 3154,
+    "savedNoRecord": 1144,
+    "testFiles": 307
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/runs/outcome-crash.testkit.ts",
+   "claimed": 2913,
+   "claimedShare": 0.011653639205833951,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/runs/outcome-crash.testkit.ts -> packages/cezar/src/runs/run-database.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/workflow-parity-core.testkit.ts",
+   "claimed": 2911,
+   "claimedShare": 0.011646410579214587,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/core/workflow-parity-core.testkit.ts -> packages/cezar/src/runs/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 415,
+    "savedUncalled": 0,
+    "savedNoRecord": 69,
+    "testFiles": 21
+   },
+   "nodeCut": {
+    "saved": 3600,
+    "savedUncalled": 1930,
+    "savedNoRecord": 479,
+    "testFiles": 24
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/web/src/api/client.ts",
+   "claimed": 2670,
+   "claimedShare": 0.010679522209111522,
+   "hops": 5,
+   "edges": [
+    "packages/web/src/api/client.ts -> packages/web/src/api/model-catalog-client.ts",
+    "packages/web/src/api/client.ts -> packages/web/src/api/client-runs.ts",
+    "packages/web/src/api/client.ts -> packages/web/src/api/client-workspace.ts",
+    "packages/web/src/api/client.ts -> packages/web/src/api/client-project.ts",
+    "packages/web/src/api/client.ts -> packages/web/src/api/client-core.ts"
+   ],
+   "edgeCut": {
+    "saved": 1360,
+    "savedUncalled": 1101,
+    "savedNoRecord": 259,
+    "testFiles": 190
+   },
+   "nodeCut": {
+    "saved": 1377,
+    "savedUncalled": 1115,
+    "savedNoRecord": 263,
+    "testFiles": 190
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/workspace/config.ts",
+   "claimed": 2573,
+   "claimedShare": 0.01029261500414074,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/workspace/config.ts -> packages/contract/src/project-limits.ts",
+    "packages/cezar/src/workspace/config.ts -> packages/contract/src/attention.ts",
+    "packages/cezar/src/workspace/config.ts -> packages/contract/src/projects.ts"
+   ],
+   "edgeCut": {
+    "saved": 190,
+    "savedUncalled": 186,
+    "savedNoRecord": 3,
+    "testFiles": 44
+   },
+   "nodeCut": {
+    "saved": 190,
+    "savedUncalled": 186,
+    "savedNoRecord": 3,
+    "testFiles": 44
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/activity-board.tsx",
+   "claimed": 2513,
+   "claimedShare": 0.01005142061638883,
+   "hops": 3,
+   "edges": [
+    "packages/web/src/routes/task-thread/activity-board.tsx -> packages/web/src/routes/task-thread/activity-hero.tsx",
+    "packages/web/src/routes/task-thread/activity-board.tsx -> packages/web/src/routes/task-thread/worker-roster.tsx",
+    "packages/web/src/routes/task-thread/activity-board.tsx -> packages/web/src/routes/task-thread/run-relationships.tsx"
+   ],
+   "edgeCut": {
+    "saved": 2728,
+    "savedUncalled": 2005,
+    "savedNoRecord": 723,
+    "testFiles": 38
+   },
+   "nodeCut": {
+    "saved": 2751,
+    "savedUncalled": 2005,
+    "savedNoRecord": 746,
+    "testFiles": 38
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx",
+   "claimed": 2428,
+   "claimedShare": 0.009713324663949896,
+   "hops": 9,
+   "edges": [
+    "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx -> packages/web/src/api/reports.ts",
+    "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx -> packages/web/src/routes/task-thread/preview/use-agent-page-live.ts",
+    "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx -> packages/web/src/routes/task-thread/run-header.tsx",
+    "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx -> packages/web/src/routes/task-thread/task-history.tsx",
+    "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx -> packages/web/src/routes/task-thread/task-thread.tsx",
+    "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx -> packages/api-client/src/contract/waits.ts",
+    "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx -> packages/web/src/routes/task-git/task-files.tsx",
+    "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx -> packages/web/src/routes/task-thread/activity-tab.tsx"
+   ],
+   "edgeCut": {
+    "saved": 5833,
+    "savedUncalled": 4112,
+    "savedNoRecord": 1607,
+    "testFiles": 33
+   },
+   "nodeCut": {
+    "saved": 6674,
+    "savedUncalled": 4650,
+    "savedNoRecord": 1886,
+    "testFiles": 33
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/server/runs-routes.ts",
+   "claimed": 2295,
+   "claimedShare": 0.009180030562272306,
+   "hops": 6,
+   "edges": [
+    "packages/cezar/src/server/runs-routes.ts -> packages/contract/src/permissions.ts",
+    "packages/cezar/src/server/runs-routes.ts -> packages/contract/src/artifacts.ts",
+    "packages/cezar/src/server/runs-routes.ts -> packages/contract/src/task-wait.ts",
+    "packages/cezar/src/server/runs-routes.ts -> packages/cezar/src/git-worktree.ts",
+    "packages/cezar/src/server/runs-routes.ts -> packages/cezar/src/task-files/artifact-kind.ts",
+    "packages/cezar/src/server/runs-routes.ts -> packages/contract/src/run-limits.ts"
+   ],
+   "edgeCut": {
+    "saved": 2490,
+    "savedUncalled": 1470,
+    "savedNoRecord": 1019,
+    "testFiles": 246
+   },
+   "nodeCut": {
+    "saved": 2490,
+    "savedUncalled": 1470,
+    "savedNoRecord": 1019,
+    "testFiles": 246
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/waits-parity-fixture.testkit.ts",
+   "claimed": 2003,
+   "claimedShare": 0.008014257389870721,
+   "hops": 5,
+   "edges": [
+    "packages/cezar/src/workflows/waits-parity-fixture.testkit.ts -> packages/cezar/src/workflows/run.ts",
+    "packages/cezar/src/workflows/waits-parity-fixture.testkit.ts -> packages/cezar/src/workflows/waits-parity-catalog.testkit.ts",
+    "packages/cezar/src/workflows/waits-parity-fixture.testkit.ts -> packages/cezar/src/workflows/waits.testkit.ts",
+    "packages/cezar/src/workflows/waits-parity-fixture.testkit.ts -> packages/cezar/src/ci-wait/supervisor.ts",
+    "packages/cezar/src/workflows/waits-parity-fixture.testkit.ts -> packages/cezar/src/workflows/waits-parity.testkit.ts"
+   ],
+   "edgeCut": {
+    "saved": 278,
+    "savedUncalled": 0,
+    "savedNoRecord": 248,
+    "testFiles": 14
+   },
+   "nodeCut": {
+    "saved": 278,
+    "savedUncalled": 0,
+    "savedNoRecord": 248,
+    "testFiles": 14
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/run-header.tsx",
+   "claimed": 1906,
+   "claimedShare": 0.007625653681545266,
+   "hops": 6,
+   "edges": [
+    "packages/web/src/routes/task-thread/run-header.tsx -> packages/web/src/routes/task-thread/run-activity-header.tsx",
+    "packages/web/src/routes/task-thread/run-header.tsx -> packages/web/src/routes/task-thread/task-menu.tsx",
+    "packages/web/src/routes/task-thread/run-header.tsx -> packages/api-client/src/contract/delegation.ts",
+    "packages/web/src/routes/task-thread/run-header.tsx -> packages/web/src/components/status-dot.tsx",
+    "packages/web/src/routes/task-thread/run-header.tsx -> packages/web/src/lib/task-groups.ts",
+    "packages/web/src/routes/task-thread/run-header.tsx -> packages/web/src/routes/task-thread/run-actions.ts"
+   ],
+   "edgeCut": {
+    "saved": 1890,
+    "savedUncalled": 1510,
+    "savedNoRecord": 314,
+    "testFiles": 37
+   },
+   "nodeCut": {
+    "saved": 1991,
+    "savedUncalled": 1510,
+    "savedNoRecord": 314,
+    "testFiles": 37
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/contract/src/runs.ts",
+   "claimed": 1702,
+   "claimedShare": 0.0068067460489409,
+   "hops": 3,
+   "edges": [
+    "packages/contract/src/runs.ts -> packages/contract/src/run-labels.ts",
+    "packages/contract/src/runs.ts -> packages/contract/src/run-limits.ts",
+    "packages/contract/src/runs.ts -> packages/contract/src/waits.ts"
+   ],
+   "edgeCut": {
+    "saved": 91,
+    "savedUncalled": 33,
+    "savedNoRecord": 57,
+    "testFiles": 45
+   },
+   "nodeCut": {
+    "saved": 121,
+    "savedUncalled": 35,
+    "savedNoRecord": 86,
+    "testFiles": 48
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/api-client/src/contract/waits.ts",
+   "claimed": 1697,
+   "claimedShare": 0.006786754079146262,
+   "hops": 1,
+   "edges": [
+    "packages/api-client/src/contract/waits.ts -> packages/contract/src/waits.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/runs/run-decode.ts",
+   "claimed": 1658,
+   "claimedShare": 0.006634399053274926,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/runs/run-decode.ts -> packages/contract/src/waits.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 4,
+    "savedUncalled": 2,
+    "savedNoRecord": 2,
+    "testFiles": 5
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/api-client/src/contract/projects.ts",
+   "claimed": 1628,
+   "claimedShare": 0.00651336149433195,
+   "hops": 1,
+   "edges": [
+    "packages/api-client/src/contract/projects.ts -> packages/contract/src/projects.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/harness-autosave-settlement.testkit.ts",
+   "claimed": 1566,
+   "claimedShare": 0.006265512175472634,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/core/harness-autosave-settlement.testkit.ts -> packages/cezar/src/runs/store.ts",
+    "packages/cezar/src/core/harness-autosave-settlement.testkit.ts -> packages/cezar/src/workflows/run.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 2821,
+    "savedUncalled": 1684,
+    "savedNoRecord": 0,
+    "testFiles": 7
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/global-tasks.tsx",
+   "claimed": 1520,
+   "claimedShare": 0.006078916404138312,
+   "hops": 5,
+   "edges": [
+    "packages/web/src/routes/global-tasks.tsx -> packages/web/src/components/task-status-groups.tsx",
+    "packages/web/src/routes/global-tasks.tsx -> packages/web/src/components/task-table.tsx",
+    "packages/web/src/routes/global-tasks.tsx -> packages/web/src/lib/task-model.ts",
+    "packages/web/src/routes/global-tasks.tsx -> packages/web/src/routes/task-list-parts.tsx",
+    "packages/web/src/routes/global-tasks.tsx -> packages/web/src/lib/task-groups.ts"
+   ],
+   "edgeCut": {
+    "saved": 224,
+    "savedUncalled": 150,
+    "savedNoRecord": 37,
+    "testFiles": 2
+   },
+   "nodeCut": {
+    "saved": 249,
+    "savedUncalled": 150,
+    "savedNoRecord": 49,
+    "testFiles": 2
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/run-activity-dock.tsx",
+   "claimed": 1439,
+   "claimedShare": 0.005758266879098874,
+   "hops": 7,
+   "edges": [
+    "packages/web/src/routes/task-thread/run-activity-dock.tsx -> packages/web/src/routes/task-thread/agents-dock.tsx",
+    "packages/web/src/routes/task-thread/run-activity-dock.tsx -> packages/web/src/routes/task-thread/run-waits.tsx",
+    "packages/web/src/routes/task-thread/run-activity-dock.tsx -> packages/web/src/components/status-dot.tsx",
+    "packages/web/src/routes/task-thread/run-activity-dock.tsx -> packages/web/src/lib/task-groups.ts",
+    "packages/web/src/routes/task-thread/run-activity-dock.tsx -> packages/web/src/routes/task-thread/run-actions.ts",
+    "packages/web/src/routes/task-thread/run-activity-dock.tsx -> packages/web/src/routes/task-thread/step-rail.tsx",
+    "packages/web/src/routes/task-thread/run-activity-dock.tsx -> packages/web/src/routes/task-thread/run-relationships.tsx"
+   ],
+   "edgeCut": {
+    "saved": 135,
+    "savedUncalled": 40,
+    "savedNoRecord": 5,
+    "testFiles": 6
+   },
+   "nodeCut": {
+    "saved": 198,
+    "savedUncalled": 68,
+    "savedNoRecord": 5,
+    "testFiles": 6
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/runners/fixture/fixture-adapter.testkit.ts",
+   "claimed": 1417,
+   "claimedShare": 0.005666614406411827,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/runners/fixture/fixture-adapter.testkit.ts -> packages/cezar/src/core/runner-runtime.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/contract/src/activity.ts",
+   "claimed": 1342,
+   "claimedShare": 0.005370242347294147,
+   "hops": 2,
+   "edges": [
+    "packages/contract/src/activity.ts -> packages/contract/src/attention-constants.ts",
+    "packages/contract/src/activity.ts -> packages/contract/src/project-limits.ts"
+   ],
+   "edgeCut": {
+    "saved": 4,
+    "savedUncalled": 0,
+    "savedNoRecord": 4,
+    "testFiles": 3
+   },
+   "nodeCut": {
+    "saved": 4,
+    "savedUncalled": 0,
+    "savedNoRecord": 4,
+    "testFiles": 3
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/runs/live-item-snapshots.ts",
+   "claimed": 1340,
+   "claimedShare": 0.0053598804611468594,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/runs/live-item-snapshots.ts -> packages/contract/src/live-limits.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/runs/conversation-compaction.ts",
+   "claimed": 1289,
+   "claimedShare": 0.005156573099225643,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/runs/conversation-compaction.ts -> packages/contract/src/activity.ts"
+   ],
+   "edgeCut": {
+    "saved": 319,
+    "savedUncalled": 132,
+    "savedNoRecord": 187,
+    "testFiles": 165
+   },
+   "nodeCut": {
+    "saved": 319,
+    "savedUncalled": 132,
+    "savedNoRecord": 187,
+    "testFiles": 165
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/runs/run-store-open.testkit.ts",
+   "claimed": 1278,
+   "claimedShare": 0.005113888597727375,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/runs/run-store-open.testkit.ts -> packages/cezar/src/runs/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 657,
+    "savedUncalled": 13,
+    "savedNoRecord": 614,
+    "testFiles": 45
+   },
+   "nodeCut": {
+    "saved": 657,
+    "savedUncalled": 13,
+    "savedNoRecord": 614,
+    "testFiles": 45
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/task-cli/cockpit.testkit.ts",
+   "claimed": 1162,
+   "claimedShare": 0.004649007811778697,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/task-cli/cockpit.testkit.ts -> packages/cezar/src/server/server.ts",
+    "packages/cezar/src/task-cli/cockpit.testkit.ts -> packages/cezar/src/runs/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 1005,
+    "savedUncalled": 727,
+    "savedNoRecord": 124,
+    "testFiles": 12
+   },
+   "nodeCut": {
+    "saved": 1005,
+    "savedUncalled": 727,
+    "savedNoRecord": 124,
+    "testFiles": 12
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/waits.testkit.ts",
+   "claimed": 1144,
+   "claimedShare": 0.004578337517553452,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/workflows/waits.testkit.ts -> packages/cezar/src/workflows/waits.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 4,
+    "savedUncalled": 4,
+    "savedNoRecord": 0,
+    "testFiles": 2
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/harness-parity-run-tier.testkit.ts",
+   "claimed": 1111,
+   "claimedShare": 0.004445231199804023,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/core/harness-parity-run-tier.testkit.ts -> packages/contract/src/attention.ts",
+    "packages/cezar/src/core/harness-parity-run-tier.testkit.ts -> packages/cezar/src/workflows/run.ts",
+    "packages/cezar/src/core/harness-parity-run-tier.testkit.ts -> packages/cezar/src/workspace/semaphore.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 474,
+    "savedUncalled": 0,
+    "savedNoRecord": 474,
+    "testFiles": 6
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/harness-parity-settlement.cells.testkit.ts",
+   "claimed": 1085,
+   "claimedShare": 0.004338592025725736,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/core/harness-parity-settlement.cells.testkit.ts -> packages/cezar/src/git-worktree.ts",
+    "packages/cezar/src/core/harness-parity-settlement.cells.testkit.ts -> packages/cezar/src/server/server.ts",
+    "packages/cezar/src/core/harness-parity-settlement.cells.testkit.ts -> packages/cezar/src/workflows/run.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 1761,
+    "savedUncalled": 0,
+    "savedNoRecord": 1761,
+    "testFiles": 7
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/runs/lifecycle.ts",
+   "claimed": 1071,
+   "claimedShare": 0.00428423109949273,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/runs/lifecycle.ts -> packages/contract/src/attention.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/harness-parity-run.cells.testkit.ts",
+   "claimed": 1055,
+   "claimedShare": 0.004221970200522095,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/core/harness-parity-run.cells.testkit.ts -> packages/cezar/src/runs/store.ts",
+    "packages/cezar/src/core/harness-parity-run.cells.testkit.ts -> packages/cezar/src/workflows/run.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 4651,
+    "savedUncalled": 0,
+    "savedNoRecord": 4651,
+    "testFiles": 7
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/tasks-overview.tsx",
+   "claimed": 1047,
+   "claimedShare": 0.004190418958552598,
+   "hops": 7,
+   "edges": [
+    "packages/web/src/routes/tasks-overview.tsx -> packages/web/src/components/task-status-groups.tsx",
+    "packages/web/src/routes/tasks-overview.tsx -> packages/web/src/components/task-table.tsx",
+    "packages/web/src/routes/tasks-overview.tsx -> packages/web/src/lib/task-model.ts",
+    "packages/web/src/routes/tasks-overview.tsx -> packages/web/src/routes/task-list-parts.tsx",
+    "packages/web/src/routes/tasks-overview.tsx -> packages/web/src/components/task-section-card.tsx",
+    "packages/web/src/routes/tasks-overview.tsx -> packages/web/src/components/unread-mark.tsx",
+    "packages/web/src/routes/tasks-overview.tsx -> packages/web/src/lib/task-groups.ts"
+   ],
+   "edgeCut": {
+    "saved": 226,
+    "savedUncalled": 216,
+    "savedNoRecord": 0,
+    "testFiles": 7
+   },
+   "nodeCut": {
+    "saved": 405,
+    "savedUncalled": 308,
+    "savedNoRecord": 0,
+    "testFiles": 7
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": "packages/*/src/**/*.{ts,tsx}",
+   "claimed": 1028,
+   "claimedShare": 0.004113036896511225,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 1778,
+    "savedUncalled": 1778,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/harness-parity-pending-request.cells.testkit.ts",
+   "claimed": 1026,
+   "claimedShare": 0.004103814743646752,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/core/harness-parity-pending-request.cells.testkit.ts -> packages/cezar/src/server/server.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 1677,
+    "savedUncalled": 0,
+    "savedNoRecord": 1677,
+    "testFiles": 3
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/preview/dev-server.ts",
+   "claimed": 1018,
+   "claimedShare": 0.004070925287102126,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/preview/dev-server.ts -> packages/cezar/src/preview/chromium.ts"
+   ],
+   "edgeCut": {
+    "saved": 1608,
+    "savedUncalled": 855,
+    "savedNoRecord": 753,
+    "testFiles": 171
+   },
+   "nodeCut": {
+    "saved": 1608,
+    "savedUncalled": 855,
+    "savedNoRecord": 753,
+    "testFiles": 171
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/activity-tab.tsx",
+   "claimed": 966,
+   "claimedShare": 0.0038646873439097808,
+   "hops": 4,
+   "edges": [
+    "packages/web/src/routes/task-thread/activity-tab.tsx -> packages/web/src/routes/task-thread/activity-agent-view.tsx",
+    "packages/web/src/routes/task-thread/activity-tab.tsx -> packages/web/src/routes/task-thread/activity-board.tsx",
+    "packages/web/src/routes/task-thread/activity-tab.tsx -> packages/web/src/routes/task-thread/shared-thread.ts",
+    "packages/web/src/routes/task-thread/activity-tab.tsx -> packages/web/src/routes/task-thread/task-history.tsx"
+   ],
+   "edgeCut": {
+    "saved": 2962,
+    "savedUncalled": 2187,
+    "savedNoRecord": 774,
+    "testFiles": 37
+   },
+   "nodeCut": {
+    "saved": 2999,
+    "savedUncalled": 2187,
+    "savedNoRecord": 812,
+    "testFiles": 37
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/workflows/pasted-content.ts",
+   "claimed": 958,
+   "claimedShare": 0.0038329779340300118,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/workflows/pasted-content.ts -> packages/contract/src/attachments.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/delegation-integration.testkit.ts",
+   "claimed": 932,
+   "claimedShare": 0.003729931992321137,
+   "hops": 4,
+   "edges": [
+    "packages/cezar/src/workflows/delegation-integration.testkit.ts -> packages/cezar/src/server/server.ts",
+    "packages/cezar/src/workflows/delegation-integration.testkit.ts -> packages/cezar/src/runs/store.ts",
+    "packages/cezar/src/workflows/delegation-integration.testkit.ts -> packages/cezar/src/workflows/run.ts",
+    "packages/cezar/src/workflows/delegation-integration.testkit.ts -> packages/cezar/src/workflows/waits.testkit.ts"
+   ],
+   "edgeCut": {
+    "saved": 276,
+    "savedUncalled": 138,
+    "savedNoRecord": 0,
+    "testFiles": 3
+   },
+   "nodeCut": {
+    "saved": 345,
+    "savedUncalled": 138,
+    "savedNoRecord": 0,
+    "testFiles": 3
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/activity/activity-route.tsx",
+   "claimed": 916,
+   "claimedShare": 0.003664558932636686,
+   "hops": 3,
+   "edges": [
+    "packages/web/src/routes/activity/activity-route.tsx -> packages/web/src/routes/activity/activity-header.tsx",
+    "packages/web/src/routes/activity/activity-route.tsx -> packages/web/src/routes/activity/activity-model.ts",
+    "packages/web/src/routes/activity/activity-route.tsx -> packages/web/src/routes/activity/activity-motion.css"
+   ],
+   "edgeCut": {
+    "saved": 8,
+    "savedUncalled": 8,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 204,
+    "savedUncalled": 127,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/api-client/src/contract/live.ts",
+   "claimed": 910,
+   "claimedShare": 0.0036398638633033616,
+   "hops": 1,
+   "edges": [
+    "packages/api-client/src/contract/live.ts -> packages/contract/src/live.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/waits-parity-closed-cells.testkit.ts",
+   "claimed": 882,
+   "claimedShare": 0.003530024451531444,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/workflows/waits-parity-closed-cells.testkit.ts -> packages/cezar/src/workflows/run.ts",
+    "packages/cezar/src/workflows/waits-parity-closed-cells.testkit.ts -> packages/cezar/src/workflows/turn-end.ts",
+    "packages/cezar/src/workflows/waits-parity-closed-cells.testkit.ts -> packages/cezar/src/workflows/waits-parity.testkit.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/api-client/src/contract/runs.ts",
+   "claimed": 870,
+   "claimedShare": 0.0034785430276581797,
+   "hops": 1,
+   "edges": [
+    "packages/api-client/src/contract/runs.ts -> packages/contract/src/runs.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/waits-parity-entries-cells.testkit.ts",
+   "claimed": 856,
+   "claimedShare": 0.00342315677124694,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/workflows/waits-parity-entries-cells.testkit.ts -> packages/cezar/src/workflows/run.ts",
+    "packages/cezar/src/workflows/waits-parity-entries-cells.testkit.ts -> packages/cezar/src/workflows/turn-end.ts",
+    "packages/cezar/src/workflows/waits-parity-entries-cells.testkit.ts -> packages/cezar/src/workflows/waits-parity.testkit.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/server/fake-run-manager.testkit.ts",
+   "claimed": 853,
+   "claimedShare": 0.003412111927608909,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/server/fake-run-manager.testkit.ts -> packages/cezar/src/workflows/run/launch-read-resolver.ts",
+    "packages/cezar/src/server/fake-run-manager.testkit.ts -> packages/contract/src/waits.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/task-thread.tsx",
+   "claimed": 851,
+   "claimedShare": 0.00340590074216686,
+   "hops": 10,
+   "edges": [
+    "packages/web/src/routes/task-thread/task-thread.tsx -> packages/web/src/routes/task-thread/ask-card.tsx",
+    "packages/web/src/routes/task-thread/task-thread.tsx -> packages/web/src/routes/task-thread/permission-card.tsx",
+    "packages/web/src/routes/task-thread/task-thread.tsx -> packages/web/src/routes/task-thread/session-layout.css",
+    "packages/web/src/routes/task-thread/task-thread.tsx -> packages/web/src/routes/task-thread/decision-zone.tsx",
+    "packages/web/src/routes/task-thread/task-thread.tsx -> packages/web/src/components/run-diff.tsx",
+    "packages/web/src/routes/task-thread/task-thread.tsx -> packages/web/src/routes/task-thread/run-activity-header.tsx",
+    "packages/web/src/routes/task-thread/task-thread.tsx -> packages/api-client/src/contract/waits.ts",
+    "packages/web/src/routes/task-thread/task-thread.tsx -> packages/web/src/components/status-dot.tsx"
+   ],
+   "edgeCut": {
+    "saved": 1025,
+    "savedUncalled": 718,
+    "savedNoRecord": 272,
+    "testFiles": 35
+   },
+   "nodeCut": {
+    "saved": 1039,
+    "savedUncalled": 725,
+    "savedNoRecord": 278,
+    "testFiles": 35
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/runs/task-result-builder.ts",
+   "claimed": 825,
+   "claimedShare": 0.0033016504572255176,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/runs/task-result-builder.ts -> packages/cezar/src/git-worktree.ts",
+    "packages/cezar/src/runs/task-result-builder.ts -> packages/cezar/src/task-files/artifact-kind.ts"
+   ],
+   "edgeCut": {
+    "saved": 3546,
+    "savedUncalled": 2684,
+    "savedNoRecord": 862,
+    "testFiles": 159
+   },
+   "nodeCut": {
+    "saved": 3702,
+    "savedUncalled": 2778,
+    "savedNoRecord": 910,
+    "testFiles": 160
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/server/projects-routes.ts",
+   "claimed": 819,
+   "claimedShare": 0.0032746827343686437,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/server/projects-routes.ts -> packages/cezar/src/server/create-project.ts",
+    "packages/cezar/src/server/projects-routes.ts -> packages/contract/src/projects.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/harness-parity-session.cells.testkit.ts",
+   "claimed": 784,
+   "claimedShare": 0.0031367320549963067,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/core/harness-parity-session.cells.testkit.ts -> packages/cezar/src/preview/host.ts",
+    "packages/cezar/src/core/harness-parity-session.cells.testkit.ts -> packages/cezar/src/core/runner-runtime.ts"
+   ],
+   "edgeCut": {
+    "saved": 260,
+    "savedUncalled": 3,
+    "savedNoRecord": 257,
+    "testFiles": 8
+   },
+   "nodeCut": {
+    "saved": 260,
+    "savedUncalled": 3,
+    "savedNoRecord": 257,
+    "testFiles": 8
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/waits-parity-asks-cells.testkit.ts",
+   "claimed": 763,
+   "claimedShare": 0.0030541180076817114,
+   "hops": 5,
+   "edges": [
+    "packages/cezar/src/workflows/waits-parity-asks-cells.testkit.ts -> packages/cezar/src/workflows/turn-end.ts",
+    "packages/cezar/src/workflows/waits-parity-asks-cells.testkit.ts -> packages/contract/src/attention.ts",
+    "packages/cezar/src/workflows/waits-parity-asks-cells.testkit.ts -> packages/contract/src/runs.ts",
+    "packages/cezar/src/workflows/waits-parity-asks-cells.testkit.ts -> packages/cezar/src/workflows/run.ts",
+    "packages/cezar/src/workflows/waits-parity-asks-cells.testkit.ts -> packages/cezar/src/workflows/waits-parity.testkit.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/api/reports.ts",
+   "claimed": 749,
+   "claimedShare": 0.002995640716141521,
+   "hops": 1,
+   "edges": [
+    "packages/web/src/api/reports.ts -> packages/web/src/api/reports-live.ts"
+   ],
+   "edgeCut": {
+    "saved": 713,
+    "savedUncalled": 552,
+    "savedNoRecord": 154,
+    "testFiles": 38
+   },
+   "nodeCut": {
+    "saved": 754,
+    "savedUncalled": 572,
+    "savedNoRecord": 175,
+    "testFiles": 38
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/ci-wait/tools.testkit.ts",
+   "claimed": 730,
+   "claimedShare": 0.0029189417282469354,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/ci-wait/tools.testkit.ts -> packages/cezar/src/built-in-tools.ts"
+   ],
+   "edgeCut": {
+    "saved": 108,
+    "savedUncalled": 89,
+    "savedNoRecord": 19,
+    "testFiles": 14
+   },
+   "nodeCut": {
+    "saved": 113,
+    "savedUncalled": 89,
+    "savedNoRecord": 24,
+    "testFiles": 14
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/run-fixture.testkit.ts",
+   "claimed": 710,
+   "claimedShare": 0.0028412495232791814,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/workflows/run-fixture.testkit.ts -> packages/cezar/src/runs/store.ts",
+    "packages/cezar/src/workflows/run-fixture.testkit.ts -> packages/cezar/src/workspace/semaphore.ts"
+   ],
+   "edgeCut": {
+    "saved": 104,
+    "savedUncalled": 0,
+    "savedNoRecord": 38,
+    "testFiles": 15
+   },
+   "nodeCut": {
+    "saved": 451,
+    "savedUncalled": 202,
+    "savedNoRecord": 99,
+    "testFiles": 16
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/cli-boot.testkit.ts",
+   "claimed": 709,
+   "claimedShare": 0.0028382404009628676,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/cli-boot.testkit.ts -> packages/cezar/src/built-in-cli-commands.ts"
+   ],
+   "edgeCut": {
+    "saved": 16,
+    "savedUncalled": 16,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 26,
+    "savedUncalled": 26,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workspaces/core-workspace-port.testkit.ts",
+   "claimed": 702,
+   "claimedShare": 0.0028092160109945675,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/workspaces/core-workspace-port.testkit.ts -> packages/cezar/src/workspaces/workspace.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/question-tab.tsx",
+   "claimed": 699,
+   "claimedShare": 0.0027979428367204085,
+   "hops": 4,
+   "edges": [
+    "packages/web/src/routes/task-thread/question-tab.tsx -> packages/web/src/routes/task-thread/decision-zone.tsx",
+    "packages/web/src/routes/task-thread/question-tab.tsx -> packages/web/src/routes/task-thread/question-view.tsx",
+    "packages/web/src/routes/task-thread/question-tab.tsx -> packages/web/src/routes/task-thread/run-relationships.tsx",
+    "packages/web/src/routes/task-thread/question-tab.tsx -> packages/web/src/routes/task-thread/run-actions.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/workflows/run.ts",
+   "claimed": 696,
+   "claimedShare": 0.00278245258928172,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/workflows/run.ts -> packages/cezar/src/workflows/turn-end.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 5355,
+    "savedUncalled": 2243,
+    "savedNoRecord": 1608,
+    "testFiles": 260
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/api-client/src/contract/attention.ts",
+   "claimed": 675,
+   "claimedShare": 0.0027006318800679415,
+   "hops": 1,
+   "edges": [
+    "packages/api-client/src/contract/attention.ts -> packages/contract/src/attention.ts"
+   ],
+   "edgeCut": {
+    "saved": 8,
+    "savedUncalled": 2,
+    "savedNoRecord": 3,
+    "testFiles": 12
+   },
+   "nodeCut": {
+    "saved": 8,
+    "savedUncalled": 2,
+    "savedNoRecord": 3,
+    "testFiles": 12
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/activity-hero.tsx",
+   "claimed": 647,
+   "claimedShare": 0.0025879225820631645,
+   "hops": 4,
+   "edges": [
+    "packages/web/src/routes/task-thread/activity-hero.tsx -> packages/web/src/routes/task-thread/activity-board.css",
+    "packages/web/src/routes/task-thread/activity-hero.tsx -> packages/web/src/routes/task-thread/activity-waits.tsx",
+    "packages/web/src/routes/task-thread/activity-hero.tsx -> packages/web/src/routes/task-thread/step-rail.tsx",
+    "packages/web/src/routes/task-thread/activity-hero.tsx -> packages/web/src/components/status-dot.tsx"
+   ],
+   "edgeCut": {
+    "saved": 248,
+    "savedUncalled": 182,
+    "savedNoRecord": 66,
+    "testFiles": 38
+   },
+   "nodeCut": {
+    "saved": 248,
+    "savedUncalled": 182,
+    "savedNoRecord": 66,
+    "testFiles": 38
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/git-worktree.ts",
+   "claimed": 644,
+   "claimedShare": 0.00257669535629573,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/git-worktree.ts -> packages/cezar/src/git-worktree-lock.ts"
+   ],
+   "edgeCut": {
+    "saved": 5,
+    "savedUncalled": 1,
+    "savedNoRecord": 1,
+    "testFiles": 5
+   },
+   "nodeCut": {
+    "saved": 5,
+    "savedUncalled": 1,
+    "savedNoRecord": 1,
+    "testFiles": 5
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/components/task-table.tsx",
+   "claimed": 643,
+   "claimedShare": 0.0025722725615127976,
+   "hops": 5,
+   "edges": [
+    "packages/web/src/components/task-table.tsx -> packages/web/src/components/pin-toggle.tsx",
+    "packages/web/src/components/task-table.tsx -> packages/web/src/components/reference-overflow.tsx",
+    "packages/web/src/components/task-table.tsx -> packages/web/src/components/run-row-actions.tsx",
+    "packages/web/src/components/task-table.tsx -> packages/web/src/components/task-section-card.tsx",
+    "packages/web/src/components/task-table.tsx -> packages/web/src/components/unread-mark.tsx"
+   ],
+   "edgeCut": {
+    "saved": 59,
+    "savedUncalled": 38,
+    "savedNoRecord": 8,
+    "testFiles": 10
+   },
+   "nodeCut": {
+    "saved": 88,
+    "savedUncalled": 38,
+    "savedNoRecord": 37,
+    "testFiles": 10
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/waits-parity-registration-cells.testkit.ts",
+   "claimed": 639,
+   "claimedShare": 0.0025562375231086114,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/workflows/waits-parity-registration-cells.testkit.ts -> packages/cezar/src/task-cli/task-tools-schemas.ts",
+    "packages/cezar/src/workflows/waits-parity-registration-cells.testkit.ts -> packages/contract/src/task-wait.ts"
+   ],
+   "edgeCut": {
+    "saved": 148,
+    "savedUncalled": 0,
+    "savedNoRecord": 148,
+    "testFiles": 6
+   },
+   "nodeCut": {
+    "saved": 148,
+    "savedUncalled": 0,
+    "savedNoRecord": 148,
+    "testFiles": 6
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/features/automations/agent-tools.testkit.ts",
+   "claimed": 637,
+   "claimedShare": 0.002548747831660057,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/features/automations/agent-tools.testkit.ts -> packages/cezar/src/built-in-tools.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-thread/decision-zone.tsx",
+   "claimed": 629,
+   "claimedShare": 0.0025174910132931714,
+   "hops": 9,
+   "edges": [
+    "packages/web/src/routes/task-thread/decision-zone.tsx -> packages/web/src/routes/task-thread/step-rail.tsx",
+    "packages/web/src/routes/task-thread/decision-zone.tsx -> packages/web/src/components/reference-overflow.tsx",
+    "packages/web/src/routes/task-thread/decision-zone.tsx -> packages/web/src/routes/task-thread/question-view.tsx",
+    "packages/web/src/routes/task-thread/decision-zone.tsx -> packages/api-client/src/contract/waits.ts",
+    "packages/web/src/routes/task-thread/decision-zone.tsx -> packages/web/src/components/status-dot.tsx",
+    "packages/web/src/routes/task-thread/decision-zone.tsx -> packages/web/src/lib/task-groups.ts",
+    "packages/web/src/routes/task-thread/decision-zone.tsx -> packages/web/src/routes/task-thread/ask-card.tsx",
+    "packages/web/src/routes/task-thread/decision-zone.tsx -> packages/web/src/routes/task-thread/run-actions.ts"
+   ],
+   "edgeCut": {
+    "saved": 435,
+    "savedUncalled": 311,
+    "savedNoRecord": 125,
+    "testFiles": 14
+   },
+   "nodeCut": {
+    "saved": 470,
+    "savedUncalled": 311,
+    "savedNoRecord": 159,
+    "testFiles": 14
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/api-client/src/contract/run-limits.ts",
+   "claimed": 623,
+   "claimedShare": 0.00249242521439035,
+   "hops": 1,
+   "edges": [
+    "packages/api-client/src/contract/run-limits.ts -> packages/contract/src/run-limits.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/lib/attention.ts",
+   "claimed": 619,
+   "claimedShare": 0.0024763817871097382,
+   "hops": 1,
+   "edges": [
+    "packages/web/src/lib/attention.ts -> packages/api-client/src/contract/attention.ts"
+   ],
+   "edgeCut": {
+    "saved": 7,
+    "savedUncalled": 2,
+    "savedNoRecord": 1,
+    "testFiles": 11
+   },
+   "nodeCut": {
+    "saved": 7,
+    "savedUncalled": 2,
+    "savedNoRecord": 1,
+    "testFiles": 11
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/built-in-wait-kinds.testkit.ts",
+   "claimed": 596,
+   "claimedShare": 0.002386136868514842,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/built-in-wait-kinds.testkit.ts -> packages/cezar/src/built-in-wait-kinds.ts"
+   ],
+   "edgeCut": {
+    "saved": 13,
+    "savedUncalled": 10,
+    "savedNoRecord": 3,
+    "testFiles": 3
+   },
+   "nodeCut": {
+    "saved": 13,
+    "savedUncalled": 10,
+    "savedNoRecord": 3,
+    "testFiles": 3
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/discovery/cli.ts",
+   "claimed": 596,
+   "claimedShare": 0.0023823363667435362,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/discovery/cli.ts -> packages/cezar/src/task-cli/discovery.ts",
+    "packages/cezar/src/discovery/cli.ts -> packages/cezar/src/task-cli/http.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/core/skill-resume-engine.testkit.ts",
+   "claimed": 592,
+   "claimedShare": 0.002366446253197,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/core/skill-resume-engine.testkit.ts -> packages/cezar/src/runs/store.ts"
+   ],
+   "edgeCut": {
+    "saved": 237,
+    "savedUncalled": 0,
+    "savedNoRecord": 36,
+    "testFiles": 9
+   },
+   "nodeCut": {
+    "saved": 2248,
+    "savedUncalled": 1206,
+    "savedNoRecord": 339,
+    "testFiles": 9
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/api-client/src/contract/reports.ts",
+   "claimed": 589,
+   "claimedShare": 0.0023570572787705306,
+   "hops": 1,
+   "edges": [
+    "packages/api-client/src/contract/reports.ts -> packages/contract/src/reports.ts"
+   ],
+   "edgeCut": {
+    "saved": 477,
+    "savedUncalled": 374,
+    "savedNoRecord": 102,
+    "testFiles": 39
+   },
+   "nodeCut": {
+    "saved": 477,
+    "savedUncalled": 374,
+    "savedNoRecord": 102,
+    "testFiles": 39
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/contract/src/create-run-input.ts",
+   "claimed": 554,
+   "claimedShare": 0.002216888600934527,
+   "hops": 1,
+   "edges": [
+    "packages/contract/src/create-run-input.ts -> packages/contract/src/attachments.ts"
+   ],
+   "edgeCut": {
+    "saved": 3,
+    "savedUncalled": 0,
+    "savedNoRecord": 3,
+    "testFiles": 5
+   },
+   "nodeCut": {
+    "saved": 3,
+    "savedUncalled": 0,
+    "savedNoRecord": 3,
+    "testFiles": 5
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/activity/activity-supervision-view.tsx",
+   "claimed": 530,
+   "claimedShare": 0.0021184871938255668,
+   "hops": 4,
+   "edges": [
+    "packages/web/src/routes/activity/activity-supervision-view.tsx -> packages/web/src/routes/activity/activity-queue.tsx",
+    "packages/web/src/routes/activity/activity-supervision-view.tsx -> packages/web/src/routes/activity/activity-triage-drawer.tsx",
+    "packages/web/src/routes/activity/activity-supervision-view.tsx -> packages/web/src/routes/activity/activity-model.ts",
+    "packages/web/src/routes/activity/activity-supervision-view.tsx -> packages/web/src/routes/activity/activity-queue-model.ts"
+   ],
+   "edgeCut": {
+    "saved": 242,
+    "savedUncalled": 152,
+    "savedNoRecord": 90,
+    "testFiles": 5
+   },
+   "nodeCut": {
+    "saved": 802,
+    "savedUncalled": 454,
+    "savedNoRecord": 340,
+    "testFiles": 27
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/task-git/task-files.tsx",
+   "claimed": 528,
+   "claimedShare": 0.0021135490874388116,
+   "hops": 2,
+   "edges": [
+    "packages/web/src/routes/task-git/task-files.tsx -> packages/api-client/src/contract/artifacts.ts",
+    "packages/web/src/routes/task-git/task-files.tsx -> packages/web/src/routes/task-git/linked-file-preview.tsx"
+   ],
+   "edgeCut": {
+    "saved": 1047,
+    "savedUncalled": 776,
+    "savedNoRecord": 255,
+    "testFiles": 33
+   },
+   "nodeCut": {
+    "saved": 1053,
+    "savedUncalled": 776,
+    "savedNoRecord": 261,
+    "testFiles": 33
+   }
+  },
+  {
+   "kind": "barrel",
+   "gateway": "packages/api-client/src/contract/hosts.ts",
+   "claimed": 493,
+   "claimedShare": 0.0019731993652952603,
+   "hops": 1,
+   "edges": [
+    "packages/api-client/src/contract/hosts.ts -> packages/contract/src/hosts.ts"
+   ],
+   "edgeCut": {
+    "saved": 33,
+    "savedUncalled": 33,
+    "savedNoRecord": 0,
+    "testFiles": 10
+   },
+   "nodeCut": {
+    "saved": 33,
+    "savedUncalled": 33,
+    "savedNoRecord": 0,
+    "testFiles": 10
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/waits-wake.testkit.ts",
+   "claimed": 478,
+   "claimedShare": 0.0019131215134787678,
+   "hops": 4,
+   "edges": [
+    "packages/cezar/src/workflows/waits-wake.testkit.ts -> packages/cezar/src/workflows/waits-parity.testkit.ts",
+    "packages/cezar/src/workflows/waits-wake.testkit.ts -> packages/cezar/src/workflows/waits.testkit.ts",
+    "packages/cezar/src/workflows/waits-wake.testkit.ts -> packages/cezar/src/ci-wait/supervisor.ts",
+    "packages/cezar/src/workflows/waits-wake.testkit.ts -> packages/contract/src/attention.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/workflows/run/completion-gate.ts",
+   "claimed": 475,
+   "claimedShare": 0.0019010483990434918,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/workflows/run/completion-gate.ts -> packages/cezar/src/workflows/waits.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/features/jobs/jobs.testkit.ts",
+   "claimed": 465,
+   "claimedShare": 0.0018586560882537532,
+   "hops": 3,
+   "edges": [
+    "packages/cezar/src/features/jobs/jobs.testkit.ts -> packages/cezar/src/features/jobs/removal-slot.ts",
+    "packages/cezar/src/features/jobs/jobs.testkit.ts -> packages/cezar/src/built-in-run-slots.ts",
+    "packages/cezar/src/features/jobs/jobs.testkit.ts -> packages/cezar/src/built-in-cli-commands.ts"
+   ],
+   "edgeCut": {
+    "saved": 120,
+    "savedUncalled": 106,
+    "savedNoRecord": 14,
+    "testFiles": 3
+   },
+   "nodeCut": {
+    "saved": 120,
+    "savedUncalled": 106,
+    "savedNoRecord": 14,
+    "testFiles": 3
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/routes/activity/activity-board.tsx",
+   "claimed": 465,
+   "claimedShare": 0.0018586351394911064,
+   "hops": 3,
+   "edges": [
+    "packages/web/src/routes/activity/activity-board.tsx -> packages/web/src/routes/activity/activity-card.tsx",
+    "packages/web/src/routes/activity/activity-board.tsx -> packages/web/src/routes/activity/activity-header.tsx",
+    "packages/web/src/routes/activity/activity-board.tsx -> packages/web/src/routes/activity/activity-model.ts"
+   ],
+   "edgeCut": {
+    "saved": 197,
+    "savedUncalled": 103,
+    "savedNoRecord": 64,
+    "testFiles": 7
+   },
+   "nodeCut": {
+    "saved": 215,
+    "savedUncalled": 103,
+    "savedNoRecord": 64,
+    "testFiles": 7
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/cezar/src/workflows/run/run-workspace.ts",
+   "claimed": 463,
+   "claimedShare": 0.001853888377053218,
+   "hops": 1,
+   "edges": [
+    "packages/cezar/src/workflows/run/run-workspace.ts -> packages/cezar/src/git-worktree.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 21,
+    "savedUncalled": 3,
+    "savedNoRecord": 18,
+    "testFiles": 2
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/cezar/src/workflows/worker-questions.testkit.ts",
+   "claimed": 447,
+   "claimedShare": 0.0017898218948318753,
+   "hops": 2,
+   "edges": [
+    "packages/cezar/src/workflows/worker-questions.testkit.ts -> packages/cezar/src/workflows/waits.testkit.ts",
+    "packages/cezar/src/workflows/worker-questions.testkit.ts -> packages/cezar/src/workflows/run/worker-questions.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 39,
+    "savedUncalled": 10,
+    "savedNoRecord": 0,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "declared input",
+   "gateway": ".github/scripts/**",
+   "claimed": 442,
+   "claimedShare": 0.001767649567208212,
+   "hops": 0,
+   "edges": [],
+   "edgeCut": {
+    "saved": 644,
+    "savedUncalled": 595,
+    "savedNoRecord": 49,
+    "testFiles": 117
+   },
+   "nodeCut": null
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/web/src/components/command-palette-hosts.testkit.tsx",
+   "claimed": 437,
+   "claimedShare": 0.001748820180134868,
+   "hops": 1,
+   "edges": [
+    "packages/web/src/components/command-palette-hosts.testkit.tsx -> packages/web/src/routes.tsx"
+   ],
+   "edgeCut": {
+    "saved": 445,
+    "savedUncalled": 0,
+    "savedNoRecord": 445,
+    "testFiles": 1
+   },
+   "nodeCut": {
+    "saved": 445,
+    "savedUncalled": 0,
+    "savedNoRecord": 445,
+    "testFiles": 1
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/lib/tasks-table.ts",
+   "claimed": 434,
+   "claimedShare": 0.00173725274547091,
+   "hops": 3,
+   "edges": [
+    "packages/web/src/lib/tasks-table.ts -> packages/api-client/src/contract/run-labels.ts",
+    "packages/web/src/lib/tasks-table.ts -> packages/api-client/src/contract/waits.ts",
+    "packages/web/src/lib/tasks-table.ts -> packages/web/src/lib/task-groups.ts"
+   ],
+   "edgeCut": {
+    "saved": 0,
+    "savedUncalled": 0,
+    "savedNoRecord": 0,
+    "testFiles": 0
+   },
+   "nodeCut": {
+    "saved": 79,
+    "savedUncalled": 78,
+    "savedNoRecord": 0,
+    "testFiles": 8
+   }
+  },
+  {
+   "kind": "transitive",
+   "gateway": "packages/web/src/components/task-quick-list.tsx",
+   "claimed": 431,
+   "claimedShare": 0.0017229443460706944,
+   "hops": 7,
+   "edges": [
+    "packages/web/src/components/task-quick-list.tsx -> packages/web/src/components/reference-overflow.tsx",
+    "packages/web/src/components/task-quick-list.tsx -> packages/web/src/components/run-row-actions.tsx",
+    "packages/web/src/components/task-quick-list.tsx -> packages/web/src/components/status-dot.tsx",
+    "packages/web/src/components/task-quick-list.tsx -> packages/web/src/components/task-section-card.tsx",
+    "packages/web/src/components/task-quick-list.tsx -> packages/web/src/components/unread-mark.tsx",
+    "packages/web/src/components/task-quick-list.tsx -> packages/web/src/lib/task-groups.ts",
+    "packages/web/src/components/task-quick-list.tsx -> packages/web/src/lib/use-age-dropped.ts"
+   ],
+   "edgeCut": {
+    "saved": 98,
+    "savedUncalled": 87,
+    "savedNoRecord": 0,
+    "testFiles": 4
+   },
+   "nodeCut": {
+    "saved": 98,
+    "savedUncalled": 87,
+    "savedNoRecord": 0,
+    "testFiles": 4
+   }
+  },
+  {
+   "kind": "test helper",
+   "gateway": "packages/web/src/routes/github/github.testkit.tsx",
+   "claimed": 430,
+   "claimedShare": 0.0017190060623057685,
+   "hops": 2,
+   "edges": [
+    "packages/web/src/routes/github/github.testkit.tsx -> packages/web/src/routes/github/github.tsx",
+    "packages/web/src/routes/github/github.testkit.tsx -> packages/api-client/src/contract/github.ts"
+   ],
+   "edgeCut": {
+    "saved": 409,
+    "savedUncalled": 133,
+    "savedNoRecord": 56,
+    "testFiles": 4
+   },
+   "nodeCut": {
+    "saved": 585,
+    "savedUncalled": 277,
+    "savedNoRecord": 89,
+    "testFiles": 4
+   }
+  }
+ ]
+}
