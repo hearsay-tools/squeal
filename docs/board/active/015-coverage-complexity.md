@@ -22,9 +22,3 @@ Spec: `specifications/015-coverage-complexity/spec.md`, approved by the human 20
 |---|---|---|---|
 | 015-123 edit history survives a removed worktree (R2-4) | proposed (after 015's release; touches store pruning, spec 001 D8) | Squeal lost 110 of 521 edits with 10 removed worktrees in 7.7 h. Keep each watch edit's paths and time for the window. | The human or the owning spec decides. |
 | 015-124 measure and profile the read, the named view first (R2-6) | proposed | 8 to 15 s at load 15 to 18; one named path costs more than the whole report. | A profile at low load, and a row if a cut is found. |
-
-### Wave 33: hybrid `impact` CLI primitives and `/squeal:impact` skill research (authorized by the human 2026-12-07 in task 77f97389; brief `specifications/015-coverage-complexity/research/impact-skill-brief.md`)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 015-133 research hybrid impact CLI primitives and `/squeal:impact` skill | running (2026-12-07, worker 21a4b4b3, claude/opus/high) | Compare single-path `squeal impact` attribution against multi-path counterfactual cuts on copied `squeal` and `cezar` stores, design minimal CLI data/graph primitives, audit `src/core/reach/*` for heuristic cleanup, and define the `/squeal:impact` skill workflow and open D11 choices (`research/impact-skill-brief.md`). | `docs/specifications/015-coverage-complexity/research/impact-skill.md` and `probes/impact-skill/**` committed with tagged answers to all five questions and `pnpm run check:private` clean. |
