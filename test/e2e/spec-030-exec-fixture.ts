@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -21,7 +21,6 @@ import {
   type DaemonSuite,
   type FixtureRepo,
   type SpawnedProcess,
-  spawnCli,
   waitFor,
   withStore,
 } from "../daemon/helpers.js";
@@ -123,13 +122,33 @@ function remoteNode(dir: string): { readonly node: string; readonly installBin: 
   return { node, installBin };
 }
 
-/** `squeal <args>` in `repo` as its own process, not awaited. */
+/**
+ * `squeal <args>` in `repo` as its own process, not awaited, with the flag
+ * the plugin's `bin/squeal` passes: Node 22's SQLite warning stays off the
+ * output the cases compare whole.
+ */
 export function cliProcess(
   suite: DaemonSuite,
   repo: FixtureRepo,
   ...args: string[]
 ): SpawnedProcess {
-  return spawnCli(suite.cli, args, { cwd: repo.root, env: repo.env });
+  const child = spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", suite.cli, ...args],
+    { cwd: repo.root, env: repo.env, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let out = "";
+  let err = "";
+  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    out += chunk;
+  });
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    err += chunk;
+  });
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) =>
+    child.on("exit", (code, signal) => done({ code, signal })),
+  );
+  return { child, exited, stdout: () => out, stderr: () => err };
 }
 
 /** `squeal <args>` in `repo`: its code, stdout and stderr. */
