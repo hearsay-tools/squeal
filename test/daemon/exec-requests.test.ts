@@ -198,7 +198,8 @@ describe("exec-begin and exec-end on the daemon (row 030-03)", () => {
       addCommandHold(store, d.worktreeId, hold("long", 60_000));
     });
     await d.settle<ExecBeginResponse>({ type: "exec-begin", token: "short" });
-    expect(d.reconciled.at(-1)).toEqual(["long", "short"]);
+    // Until a command was placed, a hold's read frees nothing and reads no more.
+    expect(d.reconciled).toEqual([]);
     await waitFor(
       () => d.reconciled.at(-1)?.join(",") === "long",
       10_000,
@@ -207,5 +208,9 @@ describe("exec-begin and exec-end on the daemon (row 030-03)", () => {
     expect(
       withStore(d.repo, (store) => readCommandHolds(store, d.worktreeId)).map((e) => e.token),
     ).toEqual(["long"]);
+    // Freed once: later heartbeats find no placed command and reconcile nothing.
+    const freed = d.reconciled.length;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(d.reconciled).toHaveLength(freed);
   });
 });
