@@ -161,14 +161,16 @@ describe("createdByRun runtime files checked where the run ran (row 026-113)", S
   });
 
   it.each([
-    ["on", scoped, declared],
-    ["off", declared, scoped],
+    ["on", scoped, declared, () => [] as string[]],
+    ["off", declared, scoped, () => [] as string[]],
+    // Review 0.1.782 B1: a stale remote unmade list (including fail-closed) must not suppress rerun when createdByRun turns off.
+    ["off with remote unmade", declared, scoped, () => [DATA]],
   ])(
     "stores nothing from a remote run during which a policy reload turned createdByRun %s",
-    async (_, before, after) => {
+    async (_, before, after, unmadeOnRemote) => {
       const { h, store } = await fresh(before, () => after);
       makesHere(h);
-      remotely(h, () => []);
+      remotely(h, unmadeOnRemote);
       let release = () => {};
       const gate = new Promise<void>((resolve) => {
         release = resolve;

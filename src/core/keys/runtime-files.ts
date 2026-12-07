@@ -96,14 +96,19 @@ export class RuntimeFiles {
    * selected; else one naming the applied `createdByRun` paths, so a flip
    * of the flag moves it, and those `unmade` now (`unmadeRuntimePaths`).
    * Row 026-113: `unmadeOverride`, those unmade on the remote tree a run of
-   * `ref` ran on, stands for this disk's check. Absent: this disk's.
+   * `ref` ran on, stands for this disk's check, filtered by the current
+   * `createdByRun` rules just as `this.unmade(ref)` is so stale paths never
+   * suppress a rerun when `createdByRun` turns off mid-run (review 0.1.782 B1).
    */
   runPolicy(
     ref: TestFileRef,
     application: RuntimeFileApplication,
     unmadeOverride?: readonly string[],
   ): string {
-    const unmade = unmadeOverride ?? this.unmade(ref);
+    const unmade =
+      unmadeOverride === undefined
+        ? this.unmade(ref)
+        : this.createdByRun(ref).filter((path) => unmadeOverride.includes(path));
     const created = application.createdByRun ?? [];
     if (created.length === 0 && unmade.length === 0)
       return runtimeIdentity(application.paths, application.missing);
