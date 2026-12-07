@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { testCommandDenied } from "../../src/core/delivery/test-command-denied.js";
 import { omittedTestFilesMetaKey } from "../../src/core/scheduler/omitted-test-files.js";
+import { DEFAULT_POLICY } from "../../src/core/types/policy.js";
 import { runHook } from "../../src/harness/claude-code/hooks.js";
 import type { HookResult } from "../../src/harness/claude-code/run.js";
 import type { AdapterHookDeps } from "../../src/harness/shared/hook.js";
 import { recognizeTestCommand } from "../../src/harness/shared/test-command.js";
-import type { CommandContext } from "../../src/runners/descriptions.js";
+import { commandContext } from "../../src/runners/descriptions.js";
 import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
 
 /*
@@ -19,7 +20,6 @@ import { recorded, type SquealRepo, squealRepo } from "./helpers.js";
 const SILENT: HookResult = { stdout: "", stderr: "", exitCode: 0 };
 const deps: AdapterHookDeps = { env: {}, ensureDaemon: async () => "alive" };
 const ON = { testCommand: { denyWhenCurrent: true } };
-const CONTEXT: CommandContext = { scripts: { test: "vitest run" }, nodeTest: [] };
 
 /** Each wrapper of a test command 005 D8 recognizes when run raw. */
 const WRAPPED = [
@@ -53,13 +53,19 @@ async function answered(): Promise<SquealRepo> {
 }
 
 describe("squeal exec and squeal hold are exempt from the test-command deny (spec 030 D7.1)", () => {
+  const { root } = squealRepo();
+  const context = commandContext(DEFAULT_POLICY, root, root);
+
   it("recognizes the raw commands it wraps", () => {
-    expect(recognizeTestCommand("vitest run", CONTEXT)).toEqual({ runner: "vitest", filters: [] });
-    expect(recognizeTestCommand("npm test", CONTEXT)).toEqual({ runner: "vitest", filters: [] });
+    expect(recognizeTestCommand("vitest run", context)).toEqual({ runner: "vitest", filters: [] });
+    expect(recognizeTestCommand("npx vitest run math", context)).toEqual({
+      runner: "vitest",
+      filters: ["math"],
+    });
   });
 
   it.each(WRAPPED)("recognizes no test command in %s", (command) => {
-    expect(recognizeTestCommand(command, CONTEXT)).toBeNull();
+    expect(recognizeTestCommand(command, context)).toBeNull();
   });
 
   it("runs each wrapped command while every file it names is current", async () => {
