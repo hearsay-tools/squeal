@@ -112,6 +112,6 @@ The proposed `retry-untriggered-group` row is now [gh-359](../proposed/gh-359.md
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 011-496 demote every revision a superseded refinement covers | planned (the human, 2026-12-07, task d3f0cb7a; Opus verification e30c4854; brief `tasks/wave-156.md`) | `src/core/scheduler/{revision,superseded,refinement,edit-cut}.ts`: carry `revision` on `RevisionEdit` (`editsOf`), and in `applyRunnerPart` demote every covered revision in both the catch-up loop and `demote()` instead of only `last.number`, preserving newer revisions that arrived mid-refinement. | `test/scheduler/superseded-cut.test.ts` pins superseded R1+R2 high-fanout demotion to backlog, mid-refinement R3 preservation, and superseded catch-up demotion; lint, typecheck, and review PASS. |
+| 011-496 demote every revision a superseded refinement covers | running (worker `34b160c4`, claude opus medium, 2026-12-07; brief `tasks/wave-156.md`; coordinator d3f0cb7a) | `src/core/scheduler/{revision,superseded,refinement,edit-cut}.ts`: carry `revision` on `RevisionEdit` (`editsOf`), and in `applyRunnerPart` demote every covered revision in both the catch-up loop and `demote()` instead of only `last.number`, preserving newer revisions that arrived mid-refinement. | `test/scheduler/superseded-cut.test.ts` pins superseded R1+R2 high-fanout demotion to backlog, mid-refinement R3 preservation, and superseded catch-up demotion; lint, typecheck, and review PASS. |
 
 
