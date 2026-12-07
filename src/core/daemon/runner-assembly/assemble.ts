@@ -5,7 +5,7 @@ import type { DaemonRemote, DaemonRemoteOptions } from "../../runner-host/remote
 import { awaitsInstall } from "../../scheduler/install.js";
 import type { RunnerGate } from "../../scheduler/runner-gate.js";
 import type { AbsolutePath, EpochMs } from "../../types/common.js";
-import type { RemoteSleepOutcome } from "../../types/daemon.js";
+import type { ExecBeginOutcome, ExecEndOutcome, RemoteSleepOutcome } from "../../types/daemon.js";
 import type { DormantListingCall } from "../../types/dormant-listing.js";
 import type { Policy } from "../../types/policy.js";
 import type { RunnerAdapter } from "../../types/runner.js";
@@ -92,6 +92,12 @@ export interface RunnerAssembly {
   sleepRemote(): Promise<RemoteSleepOutcome> | undefined;
   /** Row 026-108 S1: an explicit request reaches a lost remote past its backoff (`DaemonRemote.reachNow`). */
   reachRemote(): void;
+  /** Spec 030 D3.1 (row 030-03): `DaemonRemote.execBegin`; `undefined` without a remote that takes one. */
+  execBegin(token: string): Promise<ExecBeginOutcome> | undefined;
+  /** Spec 030 D3.2: `DaemonRemote.execEnd`; `undefined` without one. */
+  execEnd(token: string): Promise<ExecEndOutcome> | undefined;
+  /** Spec 030 D3.3: `DaemonRemote.execReconcile`; `undefined` without one. */
+  execReconcile(live: ReadonlySet<string>): Promise<void> | undefined;
   reconcileContainers(policy: Policy): void;
   closeRunner(): Promise<void> | undefined;
   idleListing(): Promise<void> | undefined;
@@ -268,6 +274,9 @@ export function assembleRunners(host: AssemblyHost, parts: AssemblyParts = {}): 
     reachRemote: () => {
       remoteSlot?.reachNow?.();
     },
+    execBegin: (token) => remoteSlot?.execBegin?.(token),
+    execEnd: (token) => remoteSlot?.execEnd?.(token),
+    execReconcile: (live) => remoteSlot?.execReconcile?.(live),
     reconcileContainers: (policy) => {
       reconcileSlot(policy);
     },
