@@ -59,6 +59,13 @@ export interface SchedulerContext {
    * (`CalendarSteps.local`). Absent, a clock with no step.
    */
   readonly steps?: CalendarSteps;
+  /**
+   * Row 018-86 (spec 018 D14 as amended 2026-12-07): runs `work`, holding
+   * the list changes keying tells meanwhile, and tells them once when the
+   * outermost work ends, each file once, also when it throws. Absent, each
+   * change is told at once.
+   */
+  readonly batchListChanges?: <T>(work: () => Promise<T>) => Promise<T>;
 }
 
 /** Paths that changed at no revision: for baseline and `run --all` ordering. */

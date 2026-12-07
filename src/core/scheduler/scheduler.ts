@@ -488,6 +488,7 @@ class TierScheduler implements Scheduler {
         () => keys.extraFiles(),
         (message) => this.#note(message),
       );
+      const lists = listChangeBatch((testFiles) => options.onListsChanged?.(testFiles));
       const keys: WorktreeKeys = new WorktreeKeys({
         root: options.root,
         worktreeId: options.worktreeId,
@@ -497,7 +498,7 @@ class TierScheduler implements Scheduler {
         policy: options.policy,
         squealVersion: options.squealVersion,
         onExtraFiles: (paths) => options.onExtraFiles?.(paths),
-        onListChanged: (testFile) => options.onListsChanged?.([testFile]),
+        onListChanged: lists.changed,
         note: (message) => this.#note(message),
         ignored: (paths) => marks.among(paths),
         now: this.#now,
@@ -529,6 +530,7 @@ class TierScheduler implements Scheduler {
         quiet: this.#quiet,
         wakes: this.#wakes,
         steps: this.#steps,
+        batchListChanges: lists.batch,
       };
       const ledger = new Ledger(context);
       // Spec 019 D5 step 1 (row 019-22): a commit asks the `commit` groups' lanes for its files.
@@ -2008,3 +2010,35 @@ const PUMP_ENDED: SchedulerEvent = { kind: "pump-ended" };
 /** The events of a hold's start and of a pass's missing install (row 011-366). */
 const HOLD_BEGAN: SchedulerEvent = { kind: "hold-began" };
 const INSTALL_MISSING: SchedulerEvent = { kind: "install-missing" };
+
+/**
+ * Row 018-86 (spec 018 D14 as amended 2026-12-07): keying's list changes,
+ * told to `tell` at once outside a batch, and held inside one (an async
+ * closure walk, `resolveClosures`) until the outermost batch ends, then
+ * told once, each file once, also when the batch throws. A walk of 1,434
+ * files told a daemon's reader every 3 to 4 files, and the reader decoded
+ * its whole kept export each time.
+ */
+function listChangeBatch(tell: (testFiles: readonly TestFileRef[]) => void) {
+  let depth = 0;
+  const held = new Map<string, TestFileRef>();
+  return {
+    changed(testFile: TestFileRef): void {
+      if (depth === 0) tell([testFile]);
+      else held.set(testFileId(testFile), testFile);
+    },
+    async batch<T>(work: () => Promise<T>): Promise<T> {
+      depth += 1;
+      try {
+        return await work();
+      } finally {
+        depth -= 1;
+        if (depth === 0 && held.size > 0) {
+          const flushed = [...held.values()];
+          held.clear();
+          tell(flushed);
+        }
+      }
+    },
+  };
+}

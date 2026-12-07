@@ -379,21 +379,25 @@ export async function resolveClosures(
   failures: Failures,
   bound: RunnerPartBound,
 ): Promise<KeyChange[]> {
-  const changes: KeyChange[] = [];
-  const resolved: TestFileRef[] = [];
-  const closures: RunnerClosure[] = [];
-  for (const ref of refs) {
-    const closure = await resolveClosure(context, ref, bound, (reason, notRun) =>
-      failed(failures, ref.project, reason, notRun),
-    );
-    if (closure === null) continue;
-    changes.push(...context.keys.setClosure(closure));
-    resolved.push(ref);
-    closures.push(closure);
-  }
-  changes.push(...(await context.keys.trackUntracked()));
-  storeClosures(context, resolved, { closures });
-  return changes;
+  // Row 018-86: the walk's list changes are told once, after it, not once per awaited file.
+  const batch = context.batchListChanges ?? ((work) => work());
+  return batch(async () => {
+    const changes: KeyChange[] = [];
+    const resolved: TestFileRef[] = [];
+    const closures: RunnerClosure[] = [];
+    for (const ref of refs) {
+      const closure = await resolveClosure(context, ref, bound, (reason, notRun) =>
+        failed(failures, ref.project, reason, notRun),
+      );
+      if (closure === null) continue;
+      changes.push(...context.keys.setClosure(closure));
+      resolved.push(ref);
+      closures.push(closure);
+    }
+    changes.push(...(await context.keys.trackUntracked()));
+    storeClosures(context, resolved, { closures });
+    return changes;
+  });
 }
 
 /** Fetches a test file's closure from the runner. `null` when the runner failed. */
