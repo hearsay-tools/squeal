@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { compare } from "../fs/compare.js";
 import type { RelativePath } from "../types/common.js";
 import {
@@ -9,7 +10,6 @@ import {
   type TestModel,
 } from "./multi-path.js";
 import { isModulePath } from "./names.js";
-import { BROAD_READS, broadGroups } from "./observers.js";
 import {
   type BucketFact,
   type CoverageSplit,
@@ -32,6 +32,23 @@ import {
  * that re-runs on at least `BROAD_READS` modules outside its imports,
  * setup and declared inputs); each file's and test file's reach.
  */
+
+/** A test file that re-runs on at least this many modules outside its imports, setup and declared inputs reads broadly. */
+export const BROAD_READS = 10;
+
+/** Each broad reader's group: `<dir>/*` when its folder holds several of them, else the test file. */
+export function broadGroups(readers: Iterable<RelativePath>): ReadonlyMap<RelativePath, string> {
+  const byFolder = new Map<string, RelativePath[]>();
+  for (const test of new Set(readers)) {
+    const folder = posix.dirname(test);
+    byFolder.set(folder, [...(byFolder.get(folder) ?? []), test]);
+  }
+  const out = new Map<RelativePath, string>();
+  for (const [folder, tests] of byFolder) {
+    for (const test of tests) out.set(test, tests.length > 1 ? `${folder}/*` : test);
+  }
+  return out;
+}
 
 /** The window's re-run seconds: each automatic test file once per edit that re-ran it. */
 export function windowSeconds(model: ReachModel): number {

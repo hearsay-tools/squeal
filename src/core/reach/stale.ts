@@ -4,6 +4,7 @@ import type { EpochMs, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Store } from "../types/store.js";
 import type { StaleFallback } from "./types.js";
+import type { StaleCoverageSummary, StaleFallbackV3 } from "./v3-types.js";
 
 /*
  * Spec 015 D11 as amended 2026-11-22 (row 015-128): `squeal impact`'s
@@ -77,5 +78,26 @@ export function staleReader(store: Store, strict: ImportGraph | null): StaleRead
         newestAt: Math.max(...times),
       };
     },
+  };
+}
+
+/**
+ * Row 015-135: the report's `stale`, the closures and walks with the
+ * coverage records that fell back; its span covers all three. `null` when
+ * nothing fell back.
+ */
+export function staleFallback(
+  stale: StaleFallback | null,
+  coverage: StaleCoverageSummary | null,
+): StaleFallbackV3 | null {
+  if (coverage === null) return stale;
+  const times = [coverage.oldestAt, coverage.newestAt];
+  if (stale !== null) times.push(stale.oldestAt, stale.newestAt);
+  return {
+    closures: stale?.closures ?? 0,
+    walks: stale?.walks ?? 0,
+    oldestAt: Math.min(...times),
+    newestAt: Math.max(...times),
+    coverage,
   };
 }
