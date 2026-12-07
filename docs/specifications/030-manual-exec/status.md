@@ -18,9 +18,11 @@ Started: 2026-12-07
   - Default agent `squeal status` stays minimal (`holds` entry only, matching `018-84` / `#365`); process and permit details live in `squeal ps`.
   - Keep `hold.ts` exit `125` on store write lock (`BUSY_BOUND_MS`) now that `017-42` + `018-85` prune the SQLite stores.
   - Drafted `spec.md` (D1 to D9) on `origin/main` `ae094d1ba1` (`0.1.772`) for human review; Wave 1 starts after `d3f0cb7a` Wave B lands on `main`.
+- 2026-12-07, the human (task `9930844b`): settled all three open questions:
+  - Share `capacity.hostSlots` only in v1 (no `capacity.execSlots` config knob).
+  - Keep `120 s` bounded permit wait and `Math.max(1, Math.floor(hostSlots / 2))` initial assumed cores as built-in behavior, with no `--permit-wait` or `--cores` CLI flags.
+  - Confirmed `squeal start` preserves a live remote `exec` hold until `exec-end` or `holderGone`.
 
 ## Open questions
 
-- Optional `capacity.execSlots` ceiling in `~/.config/squeal/config.json` in v1 vs sharing `capacity.hostSlots` only. Owner: human.
-- Confirm default `--permit-wait` (`120s`) and default unmeasured assumed cores (`Math.max(1, Math.floor(hostSlots / 2))`). Owner: human.
-- Confirm `squeal start` preserves a live remote `exec` hold until `exec-end` or `holderGone`. Owner: human.
+None (awaiting approval to move Stage to `approved` and start Wave 1 after `d3f0cb7a` Wave B lands).

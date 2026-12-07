@@ -36,6 +36,7 @@ Squeal already ships `squeal hold -- <cmd>` (`src/cli/hold.ts`), which holds the
 - Storing results from `squeal exec` in `store.sqlite`, advancing Squeal's validation state, or running affected-test selection.
 - Output reformatting or filtering in v1 (stdio passes through untouched; optional formatting can layer on later).
 - Adding `--remote` or `--local` placement flags to `squeal exec` (`exec` follows the `pools.json` stack; `hold` is local).
+- Adding CLI tuning flags (`--cores`, `--permit-wait`) or a separate `capacity.execSlots` config knob in v1 (share `capacity.hostSlots` with built-in defaults; add a separate count cap later only if low-CPU/high-RAM local commands need one).
 - Bypassing a dead or wedged daemon directly to a remote machine (unsafe for lease expiry and tree ownership; falls back to local policy instead).
 - Syncing git-ignored local files (`dist/`, `.env`) to the remote tree or reverting in-place writes inside `node_modules/`.
 - Claiming `pools.json` `local.maxLeases` slots for `exec` or `hold` (`local.maxLeases` counts bound worktrees per daemon, not processes or CPU).
@@ -48,8 +49,8 @@ Squeal already ships `squeal hold -- <cmd>` (`src/cli/hold.ts`), which holds the
 Add one top-level command sharing `src/cli/hold.ts`'s hold lifecycle:
 
 ```text
-squeal exec [--max <duration>] [--cores <n>] [--permit-wait <duration>] -- <command> [args...]
-squeal hold [--max <duration>] [--cores <n>] [--permit-wait <duration>] -- <command> [args...]
+squeal exec [--max <duration>] -- <command> [args...]
+squeal hold [--max <duration>] -- <command> [args...]
 ```
 
 1. **Placement split without flags:**
@@ -57,9 +58,7 @@ squeal hold [--max <duration>] [--cores <n>] [--permit-wait <duration>] -- <comm
    - `squeal hold` always runs locally on the host. Existing local callers (`squeal hold -- pnpm run build`, pre-PR scripts that expect local filesystem outputs) keep their exact behavior, and `squeal hold` serves as the explicit local escape hatch when a remote pool refuses local fallback (`whenLost: "not-run"`).
 2. **Verb choice:** `exec` follows `pnpm exec`, `docker exec`, and `kubectl exec` ("run my command inside an existing environment"). `bypass` is rejected because the command goes through Squeal's hold, pool stack, and capacity permits rather than skipping them. `HELP` (`src/cli/main.ts`) contrasts `squeal run` (validates and stores results) with `squeal exec` (runs your command as-is and stores nothing).
 3. **Options:**
-   - `--max <duration>`: hold bound (default `COMMAND_HOLD_MAX_MS`, 3 h), as in `hold.ts`.
-   - `--cores <n>`: positive integer overriding the initial assumed core count for local permit admission (D5). Ignored when running remotely.
-   - `--permit-wait <duration>`: maximum time to wait for a local host permit before failing (default `120s`, D5). Ignored when running remotely.
+   - `--max <duration>`: hold bound (default `COMMAND_HOLD_MAX_MS`, 3 h), as in `hold.ts`. No placement or permit-tuning flags in v1.
 4. **Stdio and exit codes:** stdin, stdout, and stderr inherit/stream directly. Exit codes match `hold.ts`: child exit code, `128 + signal`, `127`/`126` when the command cannot start, `2` on usage error, and `125` (`HOLD_NOT_STARTED`) when Squeal refuses to start the command (store lock past `BUSY_BOUND_MS`, remote refusal under `whenLost: "not-run"`, or local permit wait timeout).
 5. **Start line (stderr):** prints one line naming placement, environment (remote machine id, pool, and remote Node/platform, or local with permit), hold bound, and an explicit provenance notice: `output is not recorded; Squeal's stored results are unchanged`.
 
@@ -127,8 +126,7 @@ Extend `owner.json` (`src/core/runner-host/remote/tree-owner.ts:130-155`) with a
 Local `squeal exec` and `squeal hold` runs share Squeal's existing host-wide `LockFilePool` (`src/core/capacity/pool.ts`), configured under `capacity` in `~/.config/squeal/config.json` (`src/core/daemon/user-config.ts`). They never claim `pools.json` `local.maxLeases` slots.
 
 1. **Configuration:**
-   - Reuses `capacity.hostSlots` (default `CPUs - 1`, capped at CPU count).
-   - Optional `capacity.execSlots` (positive integer, capped at `hostSlots`) in `~/.config/squeal/config.json` to bound concurrent local `exec`/`hold` permits if desired; when omitted, shares `hostSlots`.
+   - Shares the existing `capacity.hostSlots` (default `CPUs - 1`, capped at CPU count). No new config key in v1.
 2. **Permit acquisition and mark identity:**
    - Takes **1 permit** from `LockFilePool` gated by `gatedPermits` (`src/core/capacity/cores.ts:81-101`) as a fast-lane checkpoint.
    - Writes **its own mark file** keyed by the hold token (`pool.mark.exec.<sha256(token)[:16]>`) rather than `pool.mark.<sha(worktreeId)>`, so it never overwrites the worktree daemon's mark.
@@ -136,10 +134,10 @@ Local `squeal exec` and `squeal hold` runs share Squeal's existing host-wide `Lo
    - Remote `squeal exec` runs take **0 local permits** and write **no local mark**.
 3. **Closing the simultaneous-burst hole:**
    - Today an unmeasured permit counts as 1 core (`cores.ts:67-68`), allowing 8 commands started within the same second (such as `fa50e1d2`) to pass the gate before the first CPU sample.
-   - For `exec`/`hold` marks before the first `TreeCpu.read()` sample, the mark records an initial assumed core count: `--cores <n>` (clamped to `[1, hostSlots]`) if provided, otherwise `Math.max(1, Math.floor(hostSlots / 2))`. Once the first real sample arrives, measured cores take over.
+   - For `exec`/`hold` marks before the first `TreeCpu.read()` sample, the mark records a built-in initial assumed core count of `Math.max(1, Math.floor(hostSlots / 2))`. Once the first real sample arrives, measured cores take over.
 4. **Waiting and reporting:**
-   - If the gate cannot admit immediately, print one stderr line naming the current marked cores vs `hostSlots` and wait up to `--permit-wait` (default `120s`), polling at the pool cadence (re-printing at most once every 15 s if still waiting).
-   - If the deadline expires without a permit, remove the hold record, print the blocking permit holders, and exit `125`. Never block silently.
+   - If the gate cannot admit immediately, print one stderr line naming the current marked cores vs `hostSlots` and wait up to `120 s` (built-in bound), polling at the pool cadence (re-printing at most once every 15 s if still waiting).
+   - If the `120 s` deadline expires without a permit, remove the hold record, print the blocking permit holders, and exit `125`. Never block silently.
 
 ### D6. Observability: `squeal ps` and `squeal status` (amends Spec 014, aligns with `018-84` and `#365`)
 
@@ -163,7 +161,7 @@ Local `squeal exec` and `squeal hold` runs share Squeal's existing host-wide `Lo
 Spec 030 amends:
 
 - **Spec 011 C9 (`hold`):** `CommandHoldEntry.placement` / `remoteMachineId`, `squeal start` preserving live remote `exec` holds, shared hold core used by `squeal exec`.
-- **Spec 011 C10 / Spec 001 D11 / Spec 021 D18 (capacity):** external CLI permits with separate mark files, initial unmeasured core assumption, optional `capacity.execSlots`, and zero local permits for remote `exec` (aligned with `021-46`).
+- **Spec 011 C10 / Spec 001 D11 / Spec 021 D18 (capacity):** external CLI permits with separate mark files, built-in initial unmeasured core assumption and `120 s` wait, sharing `capacity.hostSlots`, and zero local permits for remote `exec` (aligned with `021-46`).
 - **Spec 026 D15.4 and D16.4:** daemon `exec-begin`/`exec-end` busy lane blocking idle sleep and lease release; `owner.json` `dirty` mark swept on next attach while keeping `installed.json`.
 - **Spec 014 (`squeal ps`):** held commands and external permits listed and excluded from orphan flags.
 - **Spec 005 D7 and D8:** `exec`/`hold` exempt from `denyWhenCurrent`, unwrapped for D7 adoption counting, and documented in `SKILL.md`.
@@ -174,7 +172,7 @@ Spec 030 amends:
 
 | Wave | Proposed rows | Scope |
 |---|---|---|
-| Wave 1 | `030-01` (permits + burst cores), `030-02` (`owner.json` `dirty` mark + exec sweep) | Disjoint core seams: `src/core/capacity/` + `user-config.ts` (`execSlots`, external mark, initial assumed cores, wait loop) and `src/core/runner-host/remote/tree-owner.ts` + `tree-host.ts` (`dirty` mark ignored by `holds()`, crash-safe sweep keeping `installed.json`). |
+| Wave 1 | `030-01` (permits + burst cores), `030-02` (`owner.json` `dirty` mark + exec sweep) | Disjoint core seams: `src/core/capacity/` (external mark, initial assumed cores `floor(hostSlots / 2)`, `120 s` wait loop) and `src/core/runner-host/remote/tree-owner.ts` + `tree-host.ts` (`dirty` mark ignored by `holds()`, crash-safe sweep keeping `installed.json`). |
 | Wave 2 | `030-03` (daemon `exec-begin`/`exec-end` + `MachineShare` busy lane), `030-04` (`squeal exec` + permit-gated `squeal hold` CLI + SSH runner) | Protocol + CLI wiring: socket requests, `MachineShare` busy-lane guard with heartbeat/hold-pruning recovery, SSH launch with remote `envPath` and signal forwarding, `CommandHoldEntry.placement`, `squeal start` remote-hold guard. |
 | Wave 3 | `030-05` (`squeal ps` held-command & permit visibility), `030-06` (005 D7 telemetry unwrap + `SKILL.md` / `commands.md` / `HELP`) | Observability, adoption metrics, and harness docs. |
 | Wave 4 | `030-07` (loopback `sshd` E2E + crash-recovery + burst-permit proof + live dogfooding) | End-to-end verification of remote exec, `SIGKILL` recovery, 8-way local burst throttling, `whenLost: "not-run"` refusal, and live dogfooding in `lessons.md`. |
@@ -183,7 +181,7 @@ Spec 030 amends:
 
 1. **Unit tests (Node 26 and Node 22.19 floor):**
    - `tree-owner.ts` / `tree-host.ts`: `dirty: true` keeps `holds()` true; normal `exec-end` sweeps extras and clears `dirty`; simulated `SIGKILL` leaves `dirty: true` and the next `tree()` attach sweeps extras, reconciles `files.json`, and preserves `installed.json`.
-   - `capacity/`: external mark file does not clobber daemon mark; 8 concurrent local `exec` starts within one window are throttled by initial assumed cores (`hostSlots / 2`) and `--cores <n>`; `--permit-wait` timeout cleans up hold and exits `125`; OS releases lock file on `SIGKILL`.
+   - `capacity/`: external mark file does not clobber daemon mark; 8 concurrent local `exec` starts within one window are throttled by initial assumed cores (`floor(hostSlots / 2)`); `120 s` wait timeout cleans up hold and exits `125`; OS releases lock file on `SIGKILL`.
    - `MachineShare` / `socket-requests.ts`: `exec-begin` blocks idle sleep past `idleSleepMinutes`; `exec-end` re-enables idle sleep; dead CLI process causes daemon heartbeat to clear busy lane and prune hold; `whenFull: "wait"` never blocks interactive `exec-begin`.
    - `squeal ps`: renders active `exec`/`hold` rows and external permits, includes local CPU/RAM in totals, and never flags them as leftovers.
    - `005`: `denyWhenCurrent` exempts `squeal exec -- vitest run` and `squeal hold -- vitest run`; D7 telemetry counts them as manual test runs.
@@ -196,9 +194,7 @@ Spec 030 amends:
 
 ## Open questions
 
-1. **`capacity.execSlots` knob:** include optional `capacity.execSlots` in `~/.config/squeal/config.json` in v1, or share `capacity.hostSlots` only until real host usage shows a need for a separate ceiling? Owner: human.
-2. **Permit wait and burst defaults:** confirm default `--permit-wait` (`120s`) and default unmeasured assumed cores (`Math.max(1, Math.floor(hostSlots / 2))`). Owner: human.
-3. **`squeal start` during live remote `exec`:** confirm `squeal start` preserves a live remote `exec` hold (unlike local holds) so restarting a daemon cannot run tests concurrently inside a dirty remote tree. Owner: human.
+None. All v1 design decisions are settled (awaiting human approval to move Stage from `draft` to `approved` and begin Wave 1 after `d3f0cb7a` Wave B lands on `main`).
 
 ## References
 
