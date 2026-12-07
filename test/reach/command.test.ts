@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { countFile } from "../../src/core/code/count/index.js";
@@ -34,13 +34,40 @@ describe("squeal impact", () => {
       ["--offset"],
       ...bad.map((value) => ["--offset", value]),
       ...bad.map((value) => [`--offset=${value}`]),
+      // Row 015-135: the cut flags.
+      ["--cut"],
+      ["--cut", ""],
+      ["--cut=:src/one.ts"],
+      ["--cut", "src/one.ts:"],
+      ["--cut", "../elsewhere.ts"],
+      ["--cut", "src/one.ts:../elsewhere.ts"],
+      ["--without-input"],
+      ["--without-input", " "],
+      ["--group", "tests"],
+      ["--group", "=edit"],
+      ["--group", "tests=soon"],
+      ["--group=nightly=edit"],
     ]) {
       const r = await run(repo.main, args);
       expect(r.code, args.join(" ")).toBe(2);
-      expect(r.stderr).toContain(
-        "Usage: squeal impact [<path>...] [--limit <n>] [--offset <n>] [--json]",
+      expect(r.stderr, args.join(" ")).toContain(
+        "Usage: squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]",
       );
     }
+  });
+
+  it("names a lint group and an unknown group in --group's usage error (row 015-135)", async () => {
+    const { repo } = seeded({
+      ...ON,
+      lint: { enabled: true },
+      checks: [{ name: "style", lint: true, at: "commit" }],
+    });
+    const lint = await run(repo.main, ["--group", "style=edit"]);
+    expect(lint.code).toBe(2);
+    expect(lint.stderr).toContain('--group "style" is a lint group; it moves test groups only');
+    const none = await run(repo.main, ["--group=nightly=edit"]);
+    expect(none.stderr).toContain('--group "nightly" names no test group; the test groups are ');
+    expect(none.stderr).toContain("tests");
   });
 
   it("names squeal start, not the warm-up's cost, while no daemon listed the worktree (015-116, P9)", async () => {
@@ -88,21 +115,55 @@ describe("squeal impact", () => {
     expect(changeMarker(store)).toEqual(before);
     const report = JSON.parse(r.stdout) as ReachReport;
     expect(report).toMatchObject({
-      v: 2,
+      v: 3,
       history: true,
       stale: null,
       suite: { testFiles: 2, seconds: 3, withoutSeconds: 0, withoutClosure: 0, leftOut: 0 },
-      window: { from: Date.UTC(2026, 10, 2), to: Date.UTC(2026, 10, 3), edits: 2 },
+      window: {
+        from: Date.UTC(2026, 10, 2),
+        to: Date.UTC(2026, 10, 3),
+        edits: 2,
+        rerunSeconds: 6,
+        editMomentSeconds: 6,
+      },
       coverage: "on",
+      coverageSource: "current",
       edges: false,
       notRecorded: 0,
       proposals: [],
     });
-    expect(report.files.map((f) => [f.files, f.avoidableSeconds, f.seconds, f.edits])).toEqual([
-      [["src/one.ts"], 2, 3, 2],
-      [["src/two.ts"], 2, 2, 1],
+    expect(report.files.map((f) => [f.path, f.seconds, f.edits, f.editSeconds])).toEqual([
+      ["src/one.ts", 3, 2, 6],
+      ["src/two.ts", 2, 1, 3],
     ]);
-    expect(report.files[0]?.coverage).toEqual({ called: 1 / 3, "loaded only": 2 / 3 });
+    expect(report.files[0]?.coverage).toMatchObject({ called: 1, loadedOnly: 2 });
+    expect(report.testFiles.map((t) => [t.path, t.coverageFresh])).toEqual([
+      [B, true],
+      [A, true],
+    ]);
+  });
+
+  it("reads an older key's coverage record as stale while coverage is off, and never makes the code store", async () => {
+    const off = { complexity: { enabled: false }, coverage: { enabled: false } };
+    const fresh = seeded(off);
+    await run(fresh.repo.main, ["--json"]);
+    expect(existsSync(join(fresh.repo.commonDir, "squeal", "code.sqlite"))).toBe(false);
+    const { repo } = seeded(off);
+    records(repo);
+    const report = JSON.parse((await run(repo.main, ["--json"])).stdout) as ReachReport;
+    expect(report).toMatchObject({
+      coverage: "off",
+      coverageSource: "stale",
+      stale: { closures: 0, walks: 0, coverage: { testFiles: 2 } },
+    });
+    expect(report.files[0]?.coverage).toMatchObject({ called: 1, loadedOnly: 2 });
+    expect(report.proposals).toContainEqual(
+      expect.objectContaining({ kind: "coverage", stale: true }),
+    );
+    const text = (await run(repo.main, [])).stdout;
+    expect(text).toContain(
+      "Coverage is off; 2 test files read the newest coverage record stored at older inputs, a proxy: the code may have changed since.",
+    );
   });
 
   it("lists --limit entries per part and gives a named file in full", async () => {
@@ -112,16 +173,20 @@ describe("squeal impact", () => {
     // 015-118: the list by the window's edits takes --limit and --json as the other lists do.
     expect(limited).toMatchObject({ moreFiles: 1, moreTestFiles: 1, moreByEdits: 1 });
     expect(limited.files).toHaveLength(1);
-    expect(limited.byEdits.map((e: { files: string[] }) => e.files)).toEqual([["src/one.ts"]]);
+    expect(limited.byEdits.map((e: { path: string }) => e.path)).toEqual(["src/one.ts"]);
     const named = await run(join(repo.main, "src"), ["one.ts"]);
     expect(named.code).toBe(0);
     expect(named.stdout).toContain(
       "src/one.ts: re-runs 100% of the suite: 2 test files, 3 s; 2 edits in the window re-ran 6 s, 100% of the window's re-run seconds\n" +
+        "  routes: import 3 s (alone 3 s)\n" +
         "  coverage: loaded only 67%, called 33%\n" +
-        "  import: 2 test files, 3 s; loaded only 67%, called 33%\n" +
-        "    test/b.test.ts  2 s  loaded only\n" +
-        "    test/a.test.ts  1 s  called\n",
+        "  test files:\n" +
+        "    test/b.test.ts  2 s  import  loaded only\n" +
+        "    test/a.test.ts  1 s  import  called\n",
     );
+    expect(
+      named.stdout.endsWith("For a code-aware audit and refactoring plan, run /squeal:impact.\n"),
+    ).toBe(true);
   });
 
   it("takes --offset <n> and --offset=<n>, and names a bad one (row 015-129)", async () => {
@@ -140,7 +205,7 @@ describe("squeal impact", () => {
     const bad = await run(repo.main, ["--offset", "-1"]);
     expect(bad.stderr).toBe(
       'squeal impact: --offset takes a whole number of entries, 0 or more, not "-1"\n\n' +
-        "Usage: squeal impact [<path>...] [--limit <n>] [--offset <n>] [--json]\n",
+        `${"Usage: squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]"}\n`,
     );
   });
 
@@ -148,14 +213,23 @@ describe("squeal impact", () => {
     const { repo } = seeded({ ...ON, inputs: { "test/b.test.ts": ["src/two.ts"] } });
     const named = JSON.parse((await run(repo.main, ["src", "--json"])).stdout).named;
     expect(named.map((f: { path: string }) => f.path)).toEqual(["src/one.ts", "src/two.ts"]);
-    expect(named[1].suggestion.text).toBe(
-      'the input "src/two.ts" in squeal.config.json gives src/two.ts to the test files "test/b.test.ts" matches: 1 test file here',
-    );
+    expect(named[1].tests).toEqual([
+      expect.objectContaining({ path: B, mechanisms: ["declared", "import"] }),
+    ]);
     const list = seeded({ ...ON, inputs: ["src/one.ts"] });
-    const kinds = JSON.parse(
-      (await run(list.repo.main, ["src/one.ts", "--json"])).stdout,
-    ).named[0].routes.map((r: { kind: string }) => r.kind);
-    expect(kinds).toEqual(["declared input"]);
+    const one = JSON.parse((await run(list.repo.main, ["src/one.ts", "--json"])).stdout).named[0];
+    expect(one.tests.map((t: { mechanisms: string[] }) => t.mechanisms)).toEqual([
+      ["declared", "import"],
+      ["declared", "import"],
+    ]);
+    // No walk is stored, so nothing shows the closure's src/one.ts is not an import: dropping the rule saves nothing.
+    const without = JSON.parse(
+      (await run(list.repo.main, ["--json", "--without-input", "src/one.ts"])).stdout,
+    );
+    expect(without.simulation).toMatchObject({
+      spec: { withoutInputs: ["src/one.ts"] },
+      saved: { windowSeconds: 0 },
+    });
   });
 
   it("reads real stored edges through the real reader: a barrel gateway and a setup path", async () => {
@@ -233,28 +307,45 @@ describe("squeal impact", () => {
     );
     const report = JSON.parse((await run(repo.main, ["--json"])).stdout) as ReachReport;
     expect(report).toMatchObject({ edges: true, notRecorded: 0 });
-    expect(report.files.find((e) => e.files.includes("src/reporter.ts"))).toMatchObject({
+    expect(report.files.find((e) => e.path === "src/reporter.ts")).toMatchObject({
       testFiles: 2,
-      kinds: { setup: 1 },
-      gateway: {
-        kind: "setup",
-        gateway: "vitest.config.ts",
-        chain: ["vitest.config.ts", "src/reporter.ts"],
-      },
-      suggestion: {
-        text: "vitest.config.ts imports src/reporter.ts: name it by path, or load it only where it is used",
-      },
+      mechanisms: { setup: 3 },
+      exclusive: { setup: 3 },
     });
     const one = JSON.parse((await run(repo.main, ["src/one.ts", "--json"])).stdout).named[0];
-    expect(one.routes).toEqual([
-      expect.objectContaining({ kind: "direct", gateway: B, chain: [B, "src/one.ts"] }),
+    expect(
+      one.tests.map((t: { path: string; mechanisms: string[] }) => [t.path, t.mechanisms]),
+    ).toEqual([
+      [B, ["import"]],
+      [A, ["import"]],
+    ]);
+    // A reaches src/one.ts only through the barrel: the barrel's edge is a cut that saves A's re-runs.
+    expect(one.cuts).toContainEqual(
       expect.objectContaining({
-        kind: "barrel",
-        gateway: "src/index.ts",
-        chain: [A, "src/index.ts", "src/one.ts"],
+        kind: "import-edge",
+        from: "src/index.ts",
+        to: "src/one.ts",
         testFiles: 1,
       }),
-    ]);
+    );
+    expect(report.cuts).toContainEqual(
+      expect.objectContaining({ kind: "import-node", from: "src/index.ts", barrel: true }),
+    );
+    const cut = JSON.parse(
+      (await run(repo.main, ["--json", "--cut", "src/index.ts:src/one.ts"])).stdout,
+    ) as ReachReport;
+    expect(cut.cuts).toEqual([]);
+    // Two edits of src/one.ts no longer re-run A (1 s); B imports it directly.
+    expect(cut.simulation).toMatchObject({
+      spec: { cuts: [{ from: "src/index.ts", to: "src/one.ts" }] },
+      saved: { windowSeconds: 2, editMomentSeconds: 2 },
+      testFiles: 1,
+    });
+    const node = JSON.parse(
+      (await run(join(repo.main, "src"), ["--json", "--cut=index.ts"])).stdout,
+    ) as ReachReport;
+    expect(node.simulation?.spec.cuts).toEqual([{ from: "src/index.ts", to: null }]);
+    expect(node.simulation?.saved.windowSeconds).toBe(2);
   });
 
   it("reads a real record's called first-line function called, and its load-only control loaded only (R1 B1)", async () => {
@@ -302,9 +393,8 @@ describe("squeal impact", () => {
     code.close();
     const report = JSON.parse((await run(repo.main, ["--json"])).stdout) as ReachReport;
     expect(report.files[0]).toMatchObject({
-      files: ["src/answer.mjs"],
-      avoidableSeconds: 2,
-      coverage: { called: 1 / 3, "loaded only": 2 / 3 },
+      path: "src/answer.mjs",
+      coverage: { called: 1, loadedOnly: 2 },
     });
     expect(report.testFiles.find((t) => t.path === A)).toMatchObject({ called: 1 });
   });
@@ -314,13 +404,11 @@ describe("squeal impact", () => {
     const r = await run(repo.main, []);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain(
-      "Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the path kinds are a proxy.",
+      "Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the route mechanisms are a proxy.",
     );
-    // 015-116 (P8): the order's seconds are the import seconds, since called is unknown.
     expect(r.stdout).toContain(
-      "  1. src/one.ts\n" +
-        "     re-runs 100% of the suite: 2 test files, 3 s; 2 edits in the window re-ran 6 s\n" +
-        "     coverage: called: unknown; on import paths with called unknown 3 s\n",
+      "  1. src/one.ts: 2 edits re-ran 6 s, 100% of the window's re-run seconds; one edit re-runs 2 test files, 3 s, 100% of the suite\n" +
+        "     routes: import 3 s (alone 3 s); coverage: called: unknown\n",
     );
     expect(r.stdout).toContain(
       'Proposal: set `"coverage": { "enabled": true }` in squeal.config.json, then run squeal warmup',
@@ -351,7 +439,7 @@ describe("squeal impact", () => {
     const { repo } = seeded(ON, { staleB: true });
     const r = await run(repo.main, []);
     expect(r.stdout).toContain(
-      "2 test files have no coverage record at the current inputs, 100% of the suite's seconds, so their pairs read no record.\n" +
+      "2 test files have no coverage record at the current inputs, 100% of the suite's seconds, so their pairs read no record or an older inputs' record.\n" +
         "1 test file has no result at the current inputs: `squeal retry test/b.test.ts` runs it once.\n" +
         "1 test file has a result and no record: test/a.test.ts. Squeal re-runs a current result only in a forced checkpoint, squeal run --all --force, which re-runs every test file, about one run of the whole suite.\n",
     );

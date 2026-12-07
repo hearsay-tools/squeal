@@ -87,9 +87,10 @@ describe("stale-key fallback", () => {
     const report = JSON.parse((await run(repo.main, ["--json"])).stdout) as ReachReport;
     expect(report.stale).toEqual({ closures: 1, walks: 1, oldestAt: DAY(4), newestAt: DAY(5) });
     expect(report.suite.withoutClosure).toBe(0);
-    const two = report.files.find((e) => e.files.includes("src/two.ts"));
-    // The stale walk splits B's imports: direct, not unsplit.
-    expect(two?.kinds).toEqual({ direct: 1 });
+    const two = report.files.find((e) => e.path === "src/two.ts");
+    // The stale walk reaches B's imports, so they read walked and an import cut applies.
+    expect(two?.mechanisms).toEqual({ import: two?.seconds });
+    expect(report.cuts).toContainEqual(expect.objectContaining({ from: B, to: "src/one.ts" }));
   });
 
   it("names the fallback and the commands that refresh it in the text header", async () => {
@@ -135,7 +136,7 @@ describe("squeal reach, the hidden deprecated alias", () => {
     const json = io(repo.main);
     expect(await main(["reach", "--json"], json.cli)).toBe(0);
     expect(json.out.stderr).toBe("");
-    expect(JSON.parse(json.out.stdout)).toMatchObject({ v: 2 });
+    expect(JSON.parse(json.out.stdout)).toMatchObject({ v: 3 });
   });
 
   it("passes --offset on to squeal impact (row 015-129)", async () => {
@@ -151,13 +152,13 @@ describe("squeal reach, the hidden deprecated alias", () => {
     const help = io(".");
     main(["--help"], help.cli);
     expect(help.out.stdout).toContain(
-      "  squeal impact [<path>...] [--limit <n>] [--offset <n>] [--json]\n",
+      "  squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...]\n" +
+        "                [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]\n",
     );
     expect(help.out.stdout).not.toContain("squeal reach");
     const own = io(".");
     await main(["reach", "--help"], own.cli);
-    expect(own.out.stdout).toMatch(
-      /^Usage:\n {2}squeal impact \[<path>\.\.\.\] \[--limit <n>\] \[--offset <n>\] \[--json\]\n/,
-    );
+    expect(own.out.stdout).toMatch(/^Usage:\n {2}squeal impact \[<path>\.\.\.\] \[--cut <from>/);
+    expect(own.out.stdout).toContain("--group <name>=<moment> ...");
   });
 });
