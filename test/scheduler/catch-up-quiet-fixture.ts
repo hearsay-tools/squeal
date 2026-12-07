@@ -32,3 +32,35 @@ export function catchUpEnd(side: CatchUpSide): number | undefined {
   expect(ends.length).toBeLessThanOrEqual(1);
   return ends[0];
 }
+
+/** A held runner part: its first runner call (`invalidate`) waits for `release`. */
+export interface HeldRunnerPart {
+  /** Resolves once the runner part called `invalidate` and waits. */
+  readonly entered: Promise<void>;
+  release(): void;
+}
+
+/**
+ * Review 0.1.772 B1: holds the next runner part at its first runner call,
+ * so a pass can report a commit while the part is in flight. One part only:
+ * the call after `release` is the runner's own.
+ */
+export function holdRunnerPart(side: CatchUpSide): HeldRunnerPart {
+  const { runner } = side;
+  const invalidate = runner.invalidate;
+  let entered = () => {};
+  let release = () => {};
+  const reached = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const open = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  runner.invalidate = async (...args) => {
+    runner.invalidate = invalidate;
+    entered();
+    await open;
+    return invalidate(...args);
+  };
+  return { entered: reached, release };
+}

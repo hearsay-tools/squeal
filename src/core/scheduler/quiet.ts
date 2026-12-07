@@ -1,5 +1,5 @@
 import { testFileId } from "../keys/reverse-index.js";
-import type { EpochMs, WorktreeId } from "../types/common.js";
+import type { EpochMs, RevisionNumber, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { FileChange } from "../types/revision.js";
 import { type Store, worktreeMetaKey } from "../types/store.js";
@@ -45,10 +45,19 @@ export const QUIET_RECHECK_MS = 1_000;
  *
  * As amended 2026-10-23 (row 011-153), catch-up of an edit waits too, cancel
  * or not: a lane whose edit made catch-up (`caughtUp`) starts none of its
- * catch-up until `CATCHUP_QUIET_MS` pass with no revision whose re-key
- * queues a test file of the lane. A catch-up revision, as a pull, starts no
- * such wait but starts one again, as any revision does. The edit's tiers, a
- * promoted file and the rest of the backlog are not held.
+ * catch-up until `CATCHUP_QUIET_MS` pass with no revision that queues or
+ * re-keys a catch-up file of the lane (row 011-495, 2026-12-07): a file
+ * queued as catch-up after the settle, or before it (`catchUpIds`). A pure
+ * leaf edit starts only the wait after a cancel again; a catch-up revision,
+ * as a pull, starts no such wait but starts an active one again. The edit's
+ * tiers, a promoted file and the rest of the backlog are not held.
+ *
+ * Row 011-495: a move of `HEAD` to a commit with no report ends every
+ * lane's catch-up wait (`endCatchUp`) and releases the revisions through
+ * the one it was seen at: their work that applies later, a runner part in
+ * flight or queued by the same pass, starts no catch-up wait again (review
+ * 0.1.772 B1). A later revision's does. The waits after a cancel are
+ * independent: the commit ends none, and released work starts them again.
  *
  * `squeal run --all` ends every wait. The waits are the daemon's memory: a
  * daemon that starts has none. Each change is told to `publish`, for status
@@ -59,6 +68,8 @@ export class BacklogQuiet {
   readonly #until = new Map<string, EpochMs>();
   /** When each lane's wait for its catch-up ends, as `#until`. */
   readonly #catchUp = new Map<string, EpochMs>();
+  /** The newest revision a new commit released (`endCatchUp`); `null` before one. */
+  #released: RevisionNumber | null = null;
 
   constructor(
     private readonly publish: (
@@ -78,18 +89,23 @@ export class BacklogQuiet {
    * A revision's re-key queued a test file of `lane` at `now`: the wait after
    * a cancel starts again; catch-up's only when `catchUp`, a file of the lane
    * queued as catch-up or one that was before the re-key (row 011-495): a
-   * pure leaf edit leaves the lane's catch-up its 120 s.
+   * pure leaf edit leaves the lane's catch-up its 120 s, as does `revision`
+   * when a commit released it (`releases`).
    */
-  queued(lane: string, now: EpochMs, catchUp = false): void {
+  queued(lane: string, now: EpochMs, catchUp = false, revision?: RevisionNumber): void {
     const backlog = this.waits(lane, now);
-    const caught = catchUp && this.catchUpWaits(lane, now);
+    const caught = catchUp && !this.releases(revision) && this.catchUpWaits(lane, now);
     if (backlog) this.#until.set(lane, now + BACKLOG_QUIET_MS);
     if (caught) this.#catchUp.set(lane, now + CATCHUP_QUIET_MS);
     if (backlog || caught) this.#told(now);
   }
 
-  /** An edit's revision made catch-up in `lane` at `now`: the lane's wait for it starts. */
-  caughtUp(lane: string, now: EpochMs): void {
+  /**
+   * An edit's revision made catch-up in `lane` at `now`: the lane's wait for
+   * it starts, unless a commit released `revision` (`releases`).
+   */
+  caughtUp(lane: string, now: EpochMs, revision?: RevisionNumber): void {
+    if (this.releases(revision)) return;
     this.#catchUp.set(lane, now + CATCHUP_QUIET_MS);
     this.#told(now);
   }
@@ -106,10 +122,12 @@ export class BacklogQuiet {
    * Row 024-01 (spec 024 D1): a named wait on a source path selected more
    * files than it promotes: every lane's catch-up starts now. Row 011-495:
    * so does a move of `HEAD` to a commit with no report (`reportHeadMove`).
-   * The waits after a cancel (`#until`) stay; an edit's revision starts
-   * catch-up's wait again.
+   * The waits after a cancel (`#until`) stay. A commit passes the revision
+   * it was seen at, `through`: work of that revision or an earlier one starts
+   * no catch-up wait again (review 0.1.772 B1); a later revision's does.
    */
-  endCatchUp(now: EpochMs): void {
+  endCatchUp(now: EpochMs, through?: RevisionNumber): void {
+    if (through !== undefined) this.#released = Math.max(this.#released ?? through, through);
     if (this.#catchUp.size === 0) return;
     this.#catchUp.clear();
     this.#told(now);
@@ -125,6 +143,11 @@ export class BacklogQuiet {
     for (const until of [this.#until, this.#catchUp])
       for (const [lane, end] of until) until.set(lane, (end + ms) as EpochMs);
     this.#told(at);
+  }
+
+  /** Whether a new commit released `revision`: none is `undefined`, work of no revision. */
+  releases(revision: RevisionNumber | undefined): boolean {
+    return revision !== undefined && this.#released !== null && revision <= this.#released;
   }
 
   /** Whether `lane` waits for quiet at `now`. */
@@ -173,7 +196,9 @@ function after(until: ReadonlyMap<string, EpochMs>, now: EpochMs): ReadonlyMap<s
  * Row 011-495: a lane's catch-up wait starts again only for a miss queued
  * as catch-up now, or one in `wasCatchUp`, the ids queued as catch-up
  * before the settle (`catchUpIds`): an edit's settle makes such a file
- * recent until its cut demotes it.
+ * recent until its cut demotes it. `revision` is the settle's, the newest
+ * of a superseding part's: one a new commit released restarts no catch-up
+ * wait (`BacklogQuiet.releases`).
  */
 export function quietQueued(
   context: SchedulerContext,
@@ -181,6 +206,7 @@ export function quietQueued(
   misses: readonly FileState[],
   changes: readonly FileChange[] = [],
   wasCatchUp: ReadonlySet<string> = NO_IDS,
+  revision?: RevisionNumber,
 ): void {
   const { quiet } = context;
   if (quiet === undefined || onlyEditorScratch(changes)) return;
@@ -192,7 +218,7 @@ export function quietQueued(
     const catchUp = wasCatchUp.has(id) || ledger.queue.isCatchUp(ref);
     lanes.set(lane, (lanes.get(lane) ?? false) || catchUp);
   }
-  for (const [lane, catchUp] of lanes) quiet.queued(lane, now, catchUp);
+  for (const [lane, catchUp] of lanes) quiet.queued(lane, now, catchUp, revision);
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
@@ -207,12 +233,14 @@ export function catchUpIds(ledger: Ledger, refs: Iterable<TestFileRef>): Readonl
 /**
  * Calls `BacklogQuiet.caughtUp` once for each lane of the files `ids` that
  * is queued as catch-up: an edit's reach after its cut (`demote`). A lane
- * that runs its backlog in slots never waits (row 011-153).
+ * that runs its backlog in slots never waits (row 011-153), nor does a
+ * `revision` a new commit released (review 0.1.772 B1).
  */
 export function quietCaughtUp(
   context: SchedulerContext,
   ledger: Ledger,
   ids: Iterable<string>,
+  revision?: RevisionNumber,
 ): void {
   const { quiet } = context;
   if (quiet === undefined) return;
@@ -224,7 +252,7 @@ export function quietCaughtUp(
       continue;
     lanes.add(laneOf(context, ref));
   }
-  for (const lane of lanes) quiet.caughtUp(lane, now);
+  for (const lane of lanes) quiet.caughtUp(lane, now, revision);
 }
 
 /**

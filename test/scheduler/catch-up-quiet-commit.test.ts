@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { readCommitReports } from "../../src/core/commit/store.js";
+import { createFsHasher } from "../../src/core/hash/hasher.js";
+import { statCandidates } from "../../src/core/revision/reconcile.js";
 import { CATCHUP_QUIET_MS } from "../../src/core/scheduler/quiet.js";
 import { git } from "../hash/git-repo.js";
 import type { CatchUpSide } from "./catch-up-fixture.js";
-import { A, allCurrent, catchUpEnd, catchUpRuns, FILES } from "./catch-up-quiet-fixture.js";
+import {
+  A,
+  allCurrent,
+  catchUpEnd,
+  catchUpRuns,
+  FILES,
+  holdRunnerPart,
+} from "./catch-up-quiet-fixture.js";
 import { started } from "./edit-cut-fixture.js";
 import { settle } from "./tier-yields-fixture.js";
 
@@ -16,6 +25,11 @@ import { settle } from "./tier-yields-fixture.js";
  * batch, which reports nothing (a rebase's steps), end none. Through the
  * scheduler on a virtual clock that moves only on `advance`. That the waits
  * after a cancel stay is `BacklogQuiet.endCatchUp`'s (`quiet-wake.test.ts`).
+ *
+ * Review 0.1.772 B1: the commit releases every revision through the one it
+ * was seen at. A runner part of such a revision that applies after the
+ * report, made by the same pass or in flight then, starts no wait again;
+ * an edit after the commit starts one as any edit does.
  */
 
 const head = (side: CatchUpSide) => git(side.root, ["rev-parse", "HEAD"]).trim();
@@ -102,5 +116,63 @@ describe("a new commit ends the wait before catch-up (row 011-495)", { timeout: 
     await settle(side);
     expect(catchUpRuns(side, before).length).toBeGreaterThan(0);
     expect(allCurrent(side)).toBe(true);
+  });
+
+  it("an edit committed before its reconciliation: the pass's own runner part starts no wait again", async () => {
+    const { side } = await started(FILES, { clock: "virtual" });
+    const before = await edited(side);
+    side.advance(10_000);
+    side.touch(A);
+    const sha = commit(side, "c1");
+
+    const at = side.now();
+    await side.scheduler.handleBatch({
+      trigger: "interval",
+      paths: await statCandidates([A], createFsHasher(side.root, "sha1")),
+    });
+    await settle(side);
+    expect(reported(side, sha)).toBe(true);
+    // Red before review 0.1.772 B1's repair: the runner part waited 120 s from here.
+    expect(catchUpEnd(side)).toBeUndefined();
+    expect(catchUpRuns(side, before).length).toBeGreaterThan(0);
+    expect(allCurrent(side)).toBe(true);
+    expect(side.now() - at).toBeLessThan(CATCHUP_QUIET_MS - 10_000);
+
+    // An edit after the commit waits again, its full 120 s.
+    const after = await edited(side);
+    side.advance(CATCHUP_QUIET_MS - 1_000);
+    await settle(side);
+    expect(catchUpRuns(side, after)).toEqual([]);
+    side.advance(1_000);
+    await settle(side);
+    expect(catchUpRuns(side, after).length).toBeGreaterThan(0);
+    expect(allCurrent(side)).toBe(true);
+  });
+
+  it("a runner part in flight when the commit is reported starts no wait again", async () => {
+    const { side } = await started(FILES, { clock: "virtual" });
+    const before = await edited(side);
+    side.advance(10_000);
+    const held = holdRunnerPart(side);
+    await side.edit("watch", A);
+    await held.entered;
+    const sha = commit(side, "c1");
+
+    const at = side.now();
+    await side.scheduler.handleBatch({ trigger: "interval", paths: [] });
+    expect(reported(side, sha)).toBe(true);
+    expect(catchUpEnd(side)).toBeUndefined();
+
+    held.release();
+    await settle(side);
+    // Red before review 0.1.772 B1's repair: the held part's cut started the wait again.
+    expect(catchUpEnd(side)).toBeUndefined();
+    expect(catchUpRuns(side, before).length).toBeGreaterThan(0);
+    expect(allCurrent(side)).toBe(true);
+    expect(side.now() - at).toBeLessThan(CATCHUP_QUIET_MS - 10_000);
+
+    // An edit after the commit waits again.
+    const after = await edited(side);
+    expect(catchUpRuns(side, after)).toEqual([]);
   });
 });

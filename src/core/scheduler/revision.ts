@@ -147,7 +147,7 @@ export function rekeyContent(
   // Row 011-495: read before the settle makes an edit's re-keyed catch-up recent.
   const wasCatchUp = catchUpIds(ledger, touched);
   const misses = ledger.settle(touched, paths, { keyedAt: revision.number, catchUp });
-  quietQueued(context, ledger, misses, changes, wasCatchUp);
+  quietQueued(context, ledger, misses, changes, wasCatchUp, revision.number);
   const recent = touched.filter((ref) => ledger.queue.isRecent(ref));
   return {
     rekeyed,

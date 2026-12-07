@@ -10,6 +10,7 @@ import {
   BacklogQuiet,
   CATCHUP_QUIET_MS,
   catchUpIds,
+  quietCaughtUp,
   quietQueued,
 } from "../../src/core/scheduler/quiet.js";
 import { laneOf } from "../../src/core/scheduler/tiers.js";
@@ -176,5 +177,30 @@ describe("quietQueued: per lane, catch-up queued or queued so before the settle 
     const now = at.now as EpochMs;
     expect(quiet.ends(now).get(laneA)).toBe(T0 + BACKLOG_QUIET_MS);
     expect(quiet.catchUpEnds(now).get(laneA)).toBe(T0 + CATCHUP_QUIET_MS);
+  });
+});
+
+describe("a commit's release reaches its revisions' late work (review 0.1.772 B1)", () => {
+  it("through the released revision neither helper starts catch-up's wait; the wait after a cancel does", () => {
+    const { ledger, context, quiet, at, laneA } = setup();
+    const file = queue(ledger, "test/a0.test.ts", true);
+    quiet.cancelled(laneA, T0);
+    quiet.caughtUp(laneA, T0, 7);
+    at.now = T0 + 10_000;
+    quiet.endCatchUp(at.now as EpochMs, 7);
+
+    at.now = T0 + 12_000;
+    quietQueued(context, ledger, [file], [], new Set(), 7);
+    quietCaughtUp(context, ledger, [file.id], 7);
+    const now = at.now as EpochMs;
+    expect(quiet.catchUpWaits(laneA, now)).toBe(false);
+    expect(quiet.ends(now).get(laneA)).toBe(now + BACKLOG_QUIET_MS);
+
+    // A revision after the commit's waits again.
+    quietCaughtUp(context, ledger, [file.id], 8);
+    expect(quiet.catchUpEnds(now).get(laneA)).toBe(now + CATCHUP_QUIET_MS);
+    at.now = T0 + 15_000;
+    quietQueued(context, ledger, [file], [], new Set(), 8);
+    expect(quiet.catchUpEnds(at.now as EpochMs).get(laneA)).toBe(at.now + CATCHUP_QUIET_MS);
   });
 });

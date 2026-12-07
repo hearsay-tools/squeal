@@ -61,6 +61,39 @@ describe("BacklogQuiet.endCatchUp", () => {
 
     expect(quiet.catchUpEnds(at(20)).get("vitest")).toBe(20 + CATCHUP_QUIET_MS);
   });
+
+  it("through a commit's revision: its late work starts no catch-up wait; a later revision does", () => {
+    const quiet = new BacklogQuiet();
+    quiet.cancelled("vitest", at(0));
+    quiet.caughtUp("vitest", at(0), 4);
+    quiet.endCatchUp(at(10), 5);
+
+    // Review 0.1.772 B1: revisions 4 and 5 were released by the commit.
+    quiet.caughtUp("vitest", at(20), 5);
+    quiet.queued("vitest", at(20), true, 4);
+    expect(quiet.catchUpWaits("vitest", at(20))).toBe(false);
+    // The wait after a cancel still starts again.
+    expect(quiet.ends(at(20)).get("vitest")).toBe(20 + BACKLOG_QUIET_MS);
+
+    // An older release never lowers the boundary.
+    quiet.endCatchUp(at(25), 3);
+    quiet.caughtUp("vitest", at(25), 5);
+    expect(quiet.catchUpWaits("vitest", at(25))).toBe(false);
+
+    quiet.caughtUp("vitest", at(30), 6);
+    expect(quiet.catchUpEnds(at(30)).get("vitest")).toBe(30 + CATCHUP_QUIET_MS);
+    quiet.queued("vitest", at(40), true, 6);
+    expect(quiet.catchUpEnds(at(40)).get("vitest")).toBe(40 + CATCHUP_QUIET_MS);
+  });
+
+  it("an end with no revision releases none", () => {
+    const quiet = new BacklogQuiet();
+    quiet.caughtUp("vitest", at(0), 4);
+    quiet.endCatchUp(at(10));
+
+    quiet.caughtUp("vitest", at(20), 4);
+    expect(quiet.catchUpEnds(at(20)).get("vitest")).toBe(20 + CATCHUP_QUIET_MS);
+  });
 });
 
 const A = "src/a.ts";

@@ -389,7 +389,9 @@ export async function applyRunnerPart(
   // Row 011-495: read before the settle makes an edit's re-keyed catch-up recent.
   const wasCatchUp = catchUpIds(ledger, touched.values());
   const misses = ledger.settle(touched.values(), changed, options);
-  quietQueued(context, ledger, misses, part.revision.changes, wasCatchUp);
+  // Review 0.1.772 B1: a superseding part's revision is its newest (`supersede`).
+  const { number } = part.revision;
+  quietQueued(context, ledger, misses, part.revision.changes, wasCatchUp, number);
   settleFailures(ledger, part.failures, part.retrying, changed, options);
   if (!catchUp && keyedAt !== undefined && part.cut !== undefined) {
     // The rest of a small revision's reach is catch-up (011 C4 step 4 as amended for 011-25).
@@ -398,7 +400,7 @@ export async function applyRunnerPart(
     const ids = [...reached, ...(part.recent ?? []).map(testFileId)];
     demote(ledger, ids, kept, keyedAt);
     // Its catch-up waits for quiet (011 C4 step 5 as amended 2026-10-23, row 011-153).
-    quietCaughtUp(context, ledger, ids);
+    quietCaughtUp(context, ledger, ids, number);
   }
   return stale;
 }

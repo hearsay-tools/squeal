@@ -70,7 +70,9 @@ export function rememberHead(context: SchedulerContext, ledger: Ledger): void {
  * the new `HEAD` once. `HEAD` unchanged, the newest report may take its one
  * update (`updateCommitReport`). It holds nothing. Row 011-495: a move to
  * a commit with no stored report ends every lane's wait before catch-up
- * (`BacklogQuiet.endCatchUp`); the waits after a cancel stay.
+ * (`BacklogQuiet.endCatchUp`); the waits after a cancel stay. It releases
+ * the ledger's revision, so that revision's runner part, queued by this
+ * pass or in flight, starts no wait again (review 0.1.772 B1).
  */
 export async function reportHeadMove(context: SchedulerContext, ledger: Ledger): Promise<void> {
   rememberHead(context, ledger);
@@ -84,7 +86,7 @@ export async function reportHeadMove(context: SchedulerContext, ledger: Ledger):
     (r) => r.commit === head,
   );
   // Row 011-495: a new commit ends the wait before catch-up; a pump follows the pass.
-  if (reported === undefined) context.quiet?.endCatchUp(context.now());
+  if (reported === undefined) context.quiet?.endCatchUp(context.now(), ledger.revision.number);
   const report = reported ?? (await commitReport(context, ledger, head, before));
   writeCommitReports(store.meta, worktreeId, head, report);
 }
