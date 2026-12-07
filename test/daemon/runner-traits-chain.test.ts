@@ -135,7 +135,11 @@ describe("runner traits: every layer carries the object it was given", () => {
       gc.track(inner),
       lane,
     ];
-    for (const layer of layers) expect(layer.traits).toBe(traits);
+    for (const layer of layers.slice(0, 3)) expect(layer.traits).toBe(traits);
+    // Row 021-46: the remote lane states its own two; every other answer is the inner runner's.
+    expect(answers(lane.traits)).toEqual(answers(traits));
+    expect(lane.traits.backgroundRunsRemotely(A)).toBe(false);
+    expect(lane.traits.remoteGrant(A)).toBeNull();
     await lane.close();
   });
 });
@@ -212,5 +216,30 @@ describe("runner traits by holder: the composite across two owners", () => {
     ]).toEqual([2, 3, 5]);
     expect(traits.omittedTestFiles()).toBe(5);
     expect(answers(traits, OTHER)).toEqual({ ...DEFAULTS, omitted: 5, lane: "vitest+node-test" });
+  });
+
+  it("answers whether a background tier goes remote, and its last grant, from the owner (row 021-46)", async () => {
+    const composite = createCompositeRunner([
+      member(
+        "vitest",
+        ["", "b"],
+        declareTraits({
+          backgroundRunsRemotely: (file) => file.path !== A.path,
+          remoteGrant: () => 6,
+        }),
+      ),
+      member("node-test", ["unit"], declareTraits({})),
+    ]);
+    const { traits } = composite;
+    // No owner yet: the defaults, so every tier takes its local grant.
+    expect([traits.backgroundRunsRemotely(b), traits.remoteGrant(b)]).toEqual([false, null]);
+    await composite.environment();
+    expect([A, b, unit, OTHER].map((file) => traits.backgroundRunsRemotely(file))).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+    expect([A, b, unit, OTHER].map((file) => traits.remoteGrant(file))).toEqual([6, 6, null, null]);
   });
 });

@@ -135,6 +135,9 @@ export function createCompositeRunner(
     focuses: (testFile) => of(testFile)?.focuses(testFile),
     // A project no adapter listed yet has the composite's lane: its run fails on its own.
     lane: (testFile) => owners.get(testFile.project)?.name ?? members.map((a) => a.name).join("+"),
+    // Row 021-46: the owner's lane says whether its background runs leave this machine.
+    backgroundRunsRemotely: (testFile) => of(testFile)?.backgroundRunsRemotely(testFile),
+    remoteGrant: (testFile) => of(testFile)?.remoteGrant(testFile),
   });
 
   return {

@@ -72,6 +72,23 @@ export interface RunnerTraits {
    * one lane, so one tier at a time.
    */
   readonly lane: (testFile: TestFileRef) => string;
+  /**
+   * Row 021-46 (spec 021 D18 as amended 2026-12-07): whether a background
+   * tier holding `testFile` runs on another machine, so it takes no permit
+   * of this machine's pool to start. The remote lane answers `true` only
+   * while it sends background runs there, the file is not routed to stay
+   * here, and the lane is ready or leaves a lost run not run. A run that
+   * comes back here waits for local permits first (`LocalPermits.back`).
+   * Default `false`: the tier takes its local grant.
+   */
+  readonly backgroundRunsRemotely: (testFile: TestFileRef) => boolean;
+  /**
+   * Row 021-46: the workers the remote machine last granted a run of the
+   * lane holding `testFile` (`admitRun`), which sizes its next backlog tier
+   * in place of this machine's offer. Default `null`: none yet, the tier
+   * is sized at its full width.
+   */
+  readonly remoteGrant: (testFile: TestFileRef) => number | null;
 }
 
 /**
@@ -88,11 +105,12 @@ export type TraitStatement = {
  * A runner's traits from what its kind states (`stated`): the one place
  * every default and clamp is written. A trait it does not state, or answers
  * `undefined` for, answers its default; a width answers at least 1, and a
- * slot `null` or a whole number of files, at least 1.
+ * slot `null` or a whole number of files, at least 1; a remote grant `null`
+ * or a whole number of workers, at least 1.
  */
 export function declareTraits(stated: TraitStatement = {}): RunnerTraits {
   const { omittedTestFiles, slowWidth, tierWidth, tierPart, besideBacklog, backlogSlot } = stated;
-  const { focuses, lane } = stated;
+  const { focuses, lane, backgroundRunsRemotely, remoteGrant } = stated;
   return {
     omittedTestFiles: () => omittedTestFiles?.() ?? 0,
     slowWidth: (testFiles) => Math.max(1, slowWidth?.(testFiles) ?? testFiles.length),
@@ -105,6 +123,11 @@ export function declareTraits(stated: TraitStatement = {}): RunnerTraits {
     },
     focuses: (testFile) => focuses?.(testFile) ?? false,
     lane: (testFile) => lane?.(testFile) ?? "",
+    backgroundRunsRemotely: (testFile) => backgroundRunsRemotely?.(testFile) ?? false,
+    remoteGrant: (testFile) => {
+      const grant = remoteGrant?.(testFile) ?? null;
+      return grant === null || !(grant >= 1) ? null : Math.floor(grant);
+    },
   };
 }
 
@@ -126,5 +149,7 @@ export function liveTraits(current: () => RunnerTraits): RunnerTraits {
     backlogSlot: (testFile) => current().backlogSlot(testFile),
     focuses: (testFile) => current().focuses(testFile),
     lane: (testFile) => current().lane(testFile),
+    backgroundRunsRemotely: (testFile) => current().backgroundRunsRemotely(testFile),
+    remoteGrant: (testFile) => current().remoteGrant(testFile),
   };
 }

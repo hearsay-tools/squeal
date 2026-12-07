@@ -95,10 +95,11 @@ function act(
     return tier === null ? { unstarted: [] } : { tier, grant: tier.files.length };
   }
   const ask = candidate.width;
+  const remote = startsRemote(context, candidate);
   // Row 011-309: a refusal holds the lane's files, unless the batch's tier goes on as an edit's;
   // a grant ends the lane's wait either way (review 0.1.413 B2).
   const taken =
-    ask === null
+    ask === null || remote
       ? null
       : context.capacity?.take(ask.want, "fast", ask.least, ask.kind, ask.lane, ask.refusalWaits);
   if (taken === WAIT_FOR_CAPACITY) return { refused: "pool" };
@@ -118,6 +119,7 @@ function act(
         : startTier(context, ledger, files, candidate.kind, lease ?? undefined, {
             promoted: candidate.promoted,
             beside: candidate.beside,
+            remote,
             at,
           });
   } finally {
@@ -131,6 +133,24 @@ function act(
   if (candidate.counts === "batch") batchStarted(context, ledger, tier, grant, at);
   else if (candidate.counts === "tier") ledger.queue.tierSelected(candidate.tookBacklog, at);
   return { tier, grant };
+}
+
+/**
+ * Row 021-46 (spec 021 D18 as amended 2026-12-07, reversing row 021-21's
+ * local grant first): a background tier of the runner's own lane whose
+ * every file goes to the remote (`RunnerTraits.backgroundRunsRemotely`)
+ * takes no local permit to start; the remote machine admits it. One file
+ * that stays here, a batch's tier, a tier beside one, or a slow or group
+ * lane's takes its local grant as before.
+ */
+function startsRemote(context: SchedulerContext, candidate: Candidate): boolean {
+  if (candidate.width === null || candidate.promoted || candidate.beside) return false;
+  if (candidate.kind !== "backlog" && candidate.kind !== "turn") return false;
+  const { traits } = context.runner;
+  return candidate.files.every(
+    ({ file }) =>
+      traits.lane(file.ref) === candidate.lane && traits.backgroundRunsRemotely(file.ref),
+  );
 }
 
 /**

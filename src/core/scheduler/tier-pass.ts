@@ -194,15 +194,17 @@ function candidateOf(
   shape: Shape,
   pick: Pick & { readonly lane: string },
 ): Candidate {
-  const { backlog, asEdit, offer } = shape;
+  const { backlog, asEdit } = shape;
   const { files, turnTier, slot, lane } = pick;
+  // Row 021-46: a remote backlog tier is offered and budgeted at the remote's grant.
+  const { offer, budgetAt } = pick.sizing;
   const batch = shape.batch !== null;
   const granted = (backlog || turnTier) && !asEdit;
   // The turn's slot is a slot as any other; its runner cannot cancel it (C4 step 5).
   const kind = backlog || (turnTier && slot !== null) ? "backlog" : turnTier ? "turn" : "edit";
   const width = slot !== null ? 1 : granted ? widest(view, files) : 0;
   const atGrant = grantFit(view, [...files], {
-    ...{ budgetAt: shape.budgetAt, offer, width, slot, trimmed: pick.trimmed, backlog, batch },
+    ...{ budgetAt, offer, width, slot, trimmed: pick.trimmed, backlog, batch },
     tierSize: view.runner.tierSize,
   });
   return {

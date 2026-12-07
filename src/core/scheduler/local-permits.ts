@@ -31,7 +31,7 @@ export class TierPermits implements LocalPermits {
 
   constructor(
     capacity: TierCapacity,
-    lease: PoolLease,
+    lease: PoolLease | null,
     least: number,
     recheckMs = CAPACITY_RECHECK_MS,
     waitKey: string | null = null,
@@ -41,6 +41,24 @@ export class TierPermits implements LocalPermits {
     this.#least = least;
     this.#recheckMs = recheckMs;
     this.#waitKey = waitKey;
+  }
+
+  /**
+   * Row 021-46: the permits of a background tier the scheduler started for
+   * the remote without a local grant (`RunnerTraits.backgroundRunsRemotely`):
+   * already away, as if it had given back `want` workers. A run that comes
+   * back here waits for them (`back`); one that goes there holds none.
+   */
+  static away(
+    capacity: TierCapacity,
+    want: number,
+    least: number,
+    recheckMs = CAPACITY_RECHECK_MS,
+    waitKey: string | null = null,
+  ): TierPermits {
+    const permits = new TierPermits(capacity, null, least, recheckMs, waitKey);
+    permits.#gaveBack = Math.max(1, want);
+    return permits;
   }
 
   /** What the tier holds now, which its tail shrinks; `null` while its run is away. */

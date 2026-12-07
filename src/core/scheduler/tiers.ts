@@ -14,12 +14,13 @@ import type { FileState } from "./files.js";
 import type { Ledger, RevisionState } from "./ledger.js";
 import { TierPermits } from "./local-permits.js";
 import { NOTHING_OBSERVED, type TierObservations } from "./observed.js";
+import { cancelledRun } from "./placement/not-placed.js";
 import { runWaitKey } from "./pool-wait.js";
 import { endRecord, recordFile, tierRecord } from "./record-tier.js";
 import { tierLoad } from "./retries.js";
 import { backlogSlot } from "./slots.js";
 import { groupView, laneFor } from "./slow.js";
-import { fewest } from "./tier-width.js";
+import { fewest, widest } from "./tier-width.js";
 
 /** One test file of a tier and the key it runs under. */
 export interface TierFile {
@@ -123,6 +124,14 @@ export interface Tier {
    * passes it as `RunOptions.priority` (row 019-12).
    */
   readonly priority?: CheckPriority;
+  /**
+   * Row 021-46 (spec 021 D18 as amended 2026-12-07): a background tier
+   * started for the remote with no local grant, every file of it
+   * `RunnerTraits.backgroundRunsRemotely`. Its run holds no local permit
+   * and counts no local CPU while it is there; a run of it that comes back
+   * here waits for local permits first (`TierPermits.away`).
+   */
+  readonly remote?: boolean;
 }
 
 /**
@@ -177,8 +186,9 @@ export function startTier(
   {
     promoted = false,
     beside = false,
+    remote = false,
     at,
-  }: { promoted?: boolean; beside?: boolean; at?: EpochMs | undefined } = {},
+  }: { promoted?: boolean; beside?: boolean; remote?: boolean; at?: EpochMs | undefined } = {},
 ): Tier | null {
   const { store } = context;
   return store.transaction(() => {
@@ -195,6 +205,7 @@ export function startTier(
       ...(slot ? { slot: true } : {}),
       ...(promoted ? { promoted: true } : {}),
       ...(beside ? { beside: true } : {}),
+      ...(remote ? { remote: true } : {}),
     };
     lease?.shrinkTo(files.length);
     for (const { file, key } of files) {
@@ -318,8 +329,10 @@ export async function executeTier(
     if (left > 0) (permits === null ? tier.lease : permits.lease)?.shrinkTo(left);
     onFileEnd?.();
   };
-  const unleased = tier.lease === undefined ? context.capacity?.running(tier.files.length) : null;
+  const unleased = unleasedCpu(context, tier, permits);
   try {
+    const workers = await workersAtStart(context, tier, permits, signal);
+    if (workers === null) return cancelledRun();
     return await context.runner.run(
       tier.files.map((f) => f.file.ref),
       {
@@ -333,7 +346,7 @@ export async function executeTier(
         // Spec 019 D3 (rows 019-10, 019-12): the group's priority sets the run's I/O class.
         ...(tier.priority === undefined ? {} : { priority: tier.priority }),
         ...(observeIgnored ? { observeIgnored } : {}),
-        ...(tier.lease === undefined ? {} : { workers: tier.lease.grant }),
+        ...(workers === undefined ? {} : { workers }),
         // Spec 021 D12 (row 021-14): only a backlog tier or turn may go remote; a batch is waited for.
         ...(background(tier) ? { background: true as const } : {}),
         ...(permits === null ? {} : { permits }),
@@ -356,16 +369,59 @@ export async function executeTier(
   }
 }
 
-/** Spec 021 D18 (row 021-21): a leased background tier's permits, which a run sent away gives back. */
+/**
+ * Spec 021 D18 (row 021-21): a leased background tier's permits, which a
+ * run sent away gives back. Row 021-46: a tier started for the remote has
+ * none to give, so its permits start away, at the width it would ask.
+ */
 function tierPermits(context: SchedulerContext, tier: Tier): TierPermits | null {
-  if (tier.lease === undefined || !background(tier) || context.capacity === undefined) return null;
-  return new TierPermits(
+  if (!background(tier) || context.capacity === undefined) return null;
+  const { traits } = context.runner;
+  const least = fewest(traits, tier.files);
+  const key = runWaitKey(tier.runId);
+  if (tier.lease !== undefined) {
+    return new TierPermits(context.capacity, tier.lease, least, CAPACITY_RECHECK_MS, key);
+  }
+  if (tier.remote !== true) return null;
+  return TierPermits.away(
     context.capacity,
-    tier.lease,
-    fewest(context.runner.traits, tier.files),
+    widest(traits, tier.files),
+    least,
     CAPACITY_RECHECK_MS,
-    runWaitKey(tier.runId),
+    key,
   );
+}
+
+/**
+ * A tier without a lease, an edit's, told to the pool while it runs (row
+ * 011-98). Row 021-46: one started for the remote counts no local CPU; a
+ * run of it back here holds the permits it waited for.
+ */
+function unleasedCpu(
+  context: SchedulerContext,
+  tier: Tier,
+  permits: TierPermits | null,
+): (() => void) | null | undefined {
+  if (tier.lease !== undefined || permits !== null) return null;
+  return context.capacity?.running(tier.files.length);
+}
+
+/**
+ * The workers the tier's run starts with: its lease's grant, none without
+ * one. Row 021-46: a tier started for the remote whose files no longer all
+ * go there (a reload moved its lane or its routing) waits for local
+ * permits first; `null` when its cancel or a stop came meanwhile.
+ */
+async function workersAtStart(
+  context: SchedulerContext,
+  tier: Tier,
+  permits: TierPermits | null,
+  signal: AbortSignal | undefined,
+): Promise<number | null | undefined> {
+  if (tier.remote !== true || permits === null) return tier.lease?.grant;
+  const { traits } = context.runner;
+  if (tier.files.every(({ file }) => traits.backgroundRunsRemotely(file.ref))) return undefined;
+  return permits.back(signal);
 }
 
 /** A backlog tier or the backlog's turn, not a named wait's batch (`RunOptions.background`). */

@@ -57,6 +57,12 @@ export function liveView(
     tierWidth: (ref, grant) => traits.tierWidth(ref, grant),
     tierPart: (ref) => traits.tierPart(ref),
     backlogSlot: (ref) => backlogSlot(context, ref),
+    // Row 021-46: only the runner's own lane sends its backlog there (`startsRemote`).
+    runsRemotely: (ref) => {
+      const { traits } = context.runner;
+      return laneOf(context, ref) === traits.lane(ref) && traits.backgroundRunsRemotely(ref);
+    },
+    remoteGrant: (ref) => context.runner.traits.remoteGrant(ref),
     file: (ref) => ledger.file(ref),
     inputs: (ref) => context.keys.stabilityPaths(ref),
     runtimePolicy: (ref) => context.keys.runtimePolicy(ref),

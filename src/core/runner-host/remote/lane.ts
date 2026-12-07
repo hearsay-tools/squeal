@@ -476,6 +476,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    */
   let unlisted: RemoteHost | null = null;
   let closed = false;
+  /** Row 021-46: the workers the remote machine last granted a background run; `null` before one. */
+  let lastGrant: number | null = null;
   /** Ends when a sleep in flight asked its machine; a planning call waits for it. */
   let sleepEnd: Promise<void> = Promise.resolve();
   let why = "not connected yet";
@@ -1187,6 +1189,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         return { lost: lostReport(testFiles) };
       }
       if (grant === null) return { cancelled: cancelledRun() };
+      if (run.background === true && grant > 0) lastGrant = grant;
       // Row 026-30: the Git lease from the grant on, never across the wait for permits.
       const end = await (options.gitLease?.() ?? NO_LEASE);
       const { permits: _permits, ...sent } = run;
@@ -1292,13 +1295,29 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     return remoteKey ? tagReportCore(report, localCore()) : report;
   };
 
-  /** A run that never goes remote: here, as the scheduler admitted it, the runner here now opened. */
+  /**
+   * A run that never goes remote: here, as the scheduler admitted it, the
+   * runner here now opened. Row 021-46: a background tier the scheduler
+   * started for the remote holds no local permit, so a run with permits
+   * waits for them here first (`LocalPermits.back`); a cancel meanwhile
+   * answers a cancelled run.
+   */
   const runDirect = async (
     testFiles: readonly TestFileRef[],
     run: RunOptions,
   ): Promise<RunReport> => {
+    const { permits, ...rest } = run;
+    let workers = run.workers;
+    if (permits !== undefined) {
+      const granted = await permits.back(cancelOf(run));
+      if (granted === null) return cancelledRun();
+      workers = granted;
+    }
     opened = true;
-    const report = await here.run(testFiles, run);
+    const report = await here.run(testFiles, {
+      ...rest,
+      ...(workers === undefined ? {} : { workers }),
+    });
     return remoteKey ? tagReportCore(report, localCore()) : report;
   };
 
@@ -1568,7 +1587,16 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     ...here,
     name: local.name,
     adapterVersion: local.adapterVersion,
-    traits: local.traits,
+    traits: {
+      ...local.traits,
+      // Row 021-46: a background tier of a file that goes there takes no local permit to start.
+      backgroundRunsRemotely: (testFile) =>
+        tiers.includes("background") &&
+        !closed &&
+        (state.kind === "ready" || options.whenLost === "not-run") &&
+        route.split([testFile]).there.length === 1,
+      remoteGrant: () => lastGrant,
+    },
     invalidate(paths) {
       const names = paths.map((p) => p.path);
       blobCache.evict(names);
