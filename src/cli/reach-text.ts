@@ -162,8 +162,11 @@ export function cutsPart(report: ReachReport): string[] {
     ? "Cuts, by the seconds each alone saves over the window's edits (together they do not add up; --cut, --without-input and --group measure a combination):"
     : "Cuts, by the seconds each alone saves per edit of the files with the most reach (no edits are recorded):";
   if (report.totalCuts === 0) {
+    if (report.suite.testFiles === 0) {
+      return ["Cuts: none evaluated (no automatic test file in the suite)."];
+    }
     return [
-      "Cuts: none found; no import edge, import node or declared input on the edited files' routes drops a test file alone.",
+      "Cuts: none of the evaluated import edge, import node or declared input candidates drops a test file alone.",
     ];
   }
   const { offset, cuts } = report;

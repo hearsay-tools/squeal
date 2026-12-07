@@ -72,6 +72,13 @@ export function parseImpactArgs(args: readonly string[]): ImpactArgs | { readonl
         if (value === undefined || value.trim() === "") {
           return { error: `${listed} takes a value, not "${value ?? ""}"` };
         }
+        if (listed === "--cut") {
+          const check = parseCutSyntax(value);
+          if ("error" in check) return check;
+        } else if (listed === "--group") {
+          const check = parseGroupSyntax(value);
+          if ("error" in check) return check;
+        }
         lists[listed].push(value);
       }
     } else if (arg.startsWith("--")) return { error: `unknown option "${arg}"` };
@@ -126,16 +133,25 @@ export function cutSpecOf(
   return { cuts, withoutInputs: args.withoutInputs, groups };
 }
 
-/** `<from>` (a node cut) or `<from>:<to>` (an edge cut). */
-function cutOf(
+function parseCutSyntax(
   value: string,
-  { root, cwd }: { readonly root: string; readonly cwd: string },
-): ImportCut | { readonly error: string } {
+): readonly [string, string | null] | { readonly error: string } {
   const colon = value.indexOf(":");
   const [from, to] = colon < 0 ? [value, null] : [value.slice(0, colon), value.slice(colon + 1)];
   if (from === "" || to === "") {
     return { error: `--cut takes <from> or <from>:<to>, both paths, not "${value}"` };
   }
+  return [from, to];
+}
+
+/** `<from>` (a node cut) or `<from>:<to>` (an edge cut). */
+function cutOf(
+  value: string,
+  { root, cwd }: { readonly root: string; readonly cwd: string },
+): ImportCut | { readonly error: string } {
+  const parsed = parseCutSyntax(value);
+  if ("error" in parsed) return parsed;
+  const [from, to] = parsed;
   const paths = [from, ...(to === null ? [] : [to])].map((p) => worktreePath(root, cwd, p));
   const outside = paths.indexOf(null);
   if (outside >= 0) {
@@ -149,8 +165,7 @@ function cutOf(
   return { from: fromPath as RelativePath, to: toPath };
 }
 
-/** `<name>=<moment>`, a test group and a moment. */
-function groupOf(value: string, known: KnownGroups): TestGroup | { readonly error: string } {
+function parseGroupSyntax(value: string): TestGroup | { readonly error: string } {
   const at = value.indexOf("=");
   const name = at < 0 ? "" : value.slice(0, at);
   const moment = at < 0 ? "" : value.slice(at + 1);
@@ -159,6 +174,14 @@ function groupOf(value: string, known: KnownGroups): TestGroup | { readonly erro
       error: `--group takes <name>=<moment>, the moment one of ${MOMENTS.join(", ")}, not "${value}"`,
     };
   }
+  return { name, at: moment as CheckMoment };
+}
+
+/** `<name>=<moment>`, a test group and a moment. */
+function groupOf(value: string, known: KnownGroups): TestGroup | { readonly error: string } {
+  const parsed = parseGroupSyntax(value);
+  if ("error" in parsed) return parsed;
+  const { name, at } = parsed;
   if (known.lint.includes(name)) {
     return { error: `--group "${name}" is a lint group; it moves test groups only` };
   }
@@ -166,5 +189,5 @@ function groupOf(value: string, known: KnownGroups): TestGroup | { readonly erro
     const names = known.tests.map((g) => g.name).join(", ");
     return { error: `--group "${name}" names no test group; the test groups are ${names}` };
   }
-  return { name, at: moment as CheckMoment };
+  return { name, at };
 }

@@ -312,6 +312,17 @@ describe("named files", () => {
         "    … and 1 more test file; --offset 2 lists the next page, or --limit lists more.\n",
     );
     expect(text).toContain("src/none.ts: no test file of the suite re-runs on an edit of it.\n");
+    // Review 0.1.779 B3: named views skip global ranking and must not print a false global no-cut line.
+    expect(text).not.toContain("Cuts:");
+  });
+
+  it("omits global no-cut text for a named folder while showing its named file cuts (review 0.1.779 B3)", () => {
+    const folder = report(snap, { paths: ["src"] });
+    const text = formatImpact(folder);
+    expect(text).not.toContain("Cuts:");
+    expect(text).toContain(
+      "  cuts:\n    import edge src/kit.ts -> src/x.ts: saves 3 s, 50% of the window's re-run seconds, 3 s per edit; 2 test files; loaded only 100%\n",
+    );
   });
 
   it("scores a named file with no edits per edit of it", () => {
@@ -327,7 +338,9 @@ describe("named files", () => {
     const withAbsent = testFile("test/a.test.ts", ["test/a.test.ts", "src/x.ts", "src/ghost.ts"], {
       seconds: 2,
     });
-    const folder = report(snapshot([withAbsent], { missing: ["src/ghost.ts"] }), { paths: ["src"] });
+    const folder = report(snapshot([withAbsent], { missing: ["src/ghost.ts"] }), {
+      paths: ["src"],
+    });
     expect(folder.named?.map((f) => f.path)).toEqual(["src/x.ts"]);
     const exact = report(snapshot([withAbsent], { missing: ["src/ghost.ts"] }), {
       paths: ["src/ghost.ts"],
@@ -355,6 +368,25 @@ describe("coverage source and stale fallback", () => {
     expect(report(snapshot([t])).coverageSource).toBe("none");
     expect(report(snapshot([stale], { staleCoverage: old })).coverageSource).toBe("stale");
     expect(report(snapshot([fresh, stale], { staleCoverage: old })).coverageSource).toBe("mixed");
+  });
+
+  it("does not claim every test file has a coverage record when only some do (review 0.1.779 S2)", () => {
+    const called = testFile("test/a.test.ts", ["test/a.test.ts", "src/a.ts"], {
+      seconds: 1,
+      coverage: record(["src/a.ts"]),
+    });
+    const missing = testFile("test/b.test.ts", ["test/b.test.ts", "src/a.ts"], {
+      seconds: 1,
+      coverage: NONE,
+    });
+    const r = report(snapshot([called, missing]));
+    expect(r.coverageSource).toBe("current");
+    expect(r.files[0]?.coverage).toMatchObject({ called: 1, noRecord: 1 });
+    const text = formatImpact(r);
+    expect(text).toContain(
+      "Coverage: on, read from available records at current inputs (1 test file without a record).\n",
+    );
+    expect(text).not.toContain("from each test file's record");
   });
 
   it("spans closures, walks and coverage in one stale summary", () => {
@@ -476,5 +508,61 @@ describe("proposals", () => {
     expect(r.files[0]?.coverage.unknown).toBe(1);
     expect(r.proposals).toEqual([]);
     expect(formatImpact(r)).toContain("pytest gives no coverage records: its pairs read unknown.");
+  });
+
+  it("simulates a promoted manual group when the baseline automatic suite is empty or unmeasured (review 0.1.779 B2)", () => {
+    const nightly = testFile("e2e/n.test.ts", ["e2e/n.test.ts", "src/a.ts"], {
+      seconds: 5,
+      group: MANUAL,
+    });
+    const promote = {
+      cuts: [],
+      withoutInputs: [],
+      groups: [{ name: "nightly", at: "edit" as const }],
+    };
+    const manualOnly = report(snapshot([nightly], { edits: [{ at: 10, paths: ["src/a.ts"] }] }), {
+      spec: promote,
+      listed: 1,
+    });
+    expect(manualOnly.history).toBe(true);
+    expect(manualOnly.groups).toContainEqual(
+      expect.objectContaining({ name: "nightly", at: "manual", inSuite: false, editSeconds: 5 }),
+    );
+    expect(manualOnly.simulation).toMatchObject({
+      before: { windowSeconds: 0, editMomentSeconds: 0 },
+      after: { windowSeconds: 5, editMomentSeconds: 5 },
+      saved: { windowSeconds: -5, editMomentSeconds: -5 },
+    });
+    expect(manualOnly.proposals).toEqual([]);
+    const manualText = formatImpact(manualOnly);
+    expect(manualText).toContain("Simulation of --group nightly=edit, applied together:\n");
+    expect(manualText).toContain("  the window's re-run seconds: 0 s -> 5 s, adds 5 s\n");
+    expect(manualText).not.toContain("no test file of this worktree has a recorded result");
+
+    // Without --group, an all-manual recorded suite still reports its groups and does not propose warmup.
+    const manualPlain = report(snapshot([nightly], { edits: [{ at: 10, paths: ["src/a.ts"] }] }), {
+      listed: 1,
+    });
+    expect(manualPlain.history).toBe(true);
+    expect(manualPlain.proposals).toEqual([]);
+    expect(formatImpact(manualPlain)).toContain(
+      "Cuts: none evaluated (no automatic test file in the suite).\n",
+    );
+
+    // Unmeasured automatic baseline + recorded manual group promoted with --group.
+    const unmeasuredAuto = testFile("test/a.test.ts", ["test/a.test.ts", "src/a.ts"], {
+      seconds: null,
+    });
+    const mixed = report(
+      snapshot([unmeasuredAuto, nightly], { edits: [{ at: 10, paths: ["src/a.ts"] }] }),
+      { spec: promote, listed: 2 },
+    );
+    expect(mixed.history).toBe(true);
+    expect(mixed.simulation).toMatchObject({
+      before: { windowSeconds: 0, editMomentSeconds: 0 },
+      after: { windowSeconds: 5, editMomentSeconds: 5 },
+      saved: { windowSeconds: -5, editMomentSeconds: -5 },
+    });
+    expect(mixed.proposals).toEqual([{ kind: "seconds", command: "squeal warmup", testFiles: 1 }]);
   });
 });
