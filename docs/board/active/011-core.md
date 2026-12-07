@@ -108,10 +108,5 @@ The proposed `retry-untriggered-group` row is now [gh-359](../proposed/gh-359.md
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 
-### Wave 156: superseded revisions demote their covered `recentBy` entries (the human, 2026-12-07, task d3f0cb7a; Opus verification e30c4854; brief `specifications/011-core/tasks/wave-156.md`; coordinator d3f0cb7a)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 011-496 demote every revision a superseded refinement covers | review (`cand/0.1.773-r2`; worker `34b160c4`, 2026-12-07; round 1 `reviews/0.1.773.md` clean on 011-496) | `src/core/scheduler/{revision,superseded,refinement,edit-cut}.ts`: carry `revision` on `RevisionEdit` (`editsOf`), and in `applyRunnerPart` demote every covered revision in both the catch-up loop and `demote()` instead of only `last.number`, preserving newer revisions that arrived mid-refinement. | `test/scheduler/superseded-cut.test.ts` pins superseded R1+R2 high-fanout demotion to backlog, mid-refinement R3 preservation, and superseded catch-up demotion; lint, typecheck, and review PASS. |
 
 
