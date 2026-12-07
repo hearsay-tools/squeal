@@ -3580,10 +3580,16 @@ function readCommandHolds(store, worktreeId) {
   try {
     const row = JSON.parse(raw);
     if (!isRecord(row) || row.v !== 1 || !Array.isArray(row.entries)) return [];
-    return row.entries.filter(isCommandHold);
+    return row.entries.filter(isCommandHold).map(placedAsRead);
   } catch {
     return [];
   }
+}
+function placedAsRead(entry) {
+  const { placement, remoteMachineId, ...rest } = entry;
+  if (placement !== "local" && placement !== "remote") return rest;
+  if (placement === "local" || typeof remoteMachineId !== "string") return { ...rest, placement };
+  return { ...rest, placement, remoteMachineId };
 }
 function isCommandHold(entry) {
   if (!isRecord(entry)) return false;
