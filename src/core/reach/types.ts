@@ -1,13 +1,11 @@
-import type { ImportGraph } from "../store/import-graph.js";
 import type { EpochMs, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
-import type { Policy } from "../types/policy.js";
 import type { ConfigKey } from "../types/runner-kinds.js";
 
 /*
  * Spec 015 D11 (row 015-109): what `squeal impact` reads, as plain data. The
- * analysis in this folder is pure over a `ReachSnapshot`; only `read.ts`
- * touches the stores and the files.
+ * engine in this folder is pure over an `ImpactSnapshot` (`v3-types.ts`);
+ * only `read.ts` touches the stores and the files.
  */
 
 /**
@@ -57,26 +55,12 @@ export interface ReachEdit {
   readonly paths: readonly RelativePath[];
 }
 
-/** What the analysis asks about a module; `read.ts` answers from its bytes and the code store. */
+/** What the engine asks about a module; `read.ts` answers from its bytes. */
 export interface ModuleFacts {
   /** A module of imports and re-exports only. */
   barrel(path: RelativePath): boolean;
-  /** The targets `barrel` re-exports with `export *` (not `export type *`), in `test`'s keyed walk. */
-  starTargets(path: RelativePath, test: TestFileRef): ReadonlySet<RelativePath>;
-  /**
-   * Whether the module exports a runtime value, read from its bytes: false
-   * for one of types only (015-116, P4); `null` when it cannot be read.
-   */
-  exportsValue(path: RelativePath): boolean | null;
   /** Whether the file exists in the worktree (015-116, P2: an absent import target is a leaf). */
   hasBytes(path: RelativePath): boolean;
-}
-
-/** The `squeal.config.json` `inputs` entry that gives `path` to a test file: its test glob and input glob. */
-export interface DeclaredPattern {
-  /** The test-file glob of a map entry; `null` for the list shape, which applies to every test file. */
-  readonly tests: string | null;
-  readonly input: string;
 }
 
 /** The coverage policy as the report reads it. */
@@ -98,20 +82,4 @@ export interface StaleFallback {
   readonly walks: number;
   readonly oldestAt: EpochMs;
   readonly newestAt: EpochMs;
-}
-
-/** Everything the report reads from the stores, the policy and the files. */
-export interface ReachSnapshot {
-  readonly testFiles: readonly ReachTestFile[];
-  readonly edits: readonly ReachEdit[];
-  readonly coverage: ReachCoverage;
-  /** Row 015-108's stored edges and environment files; `null` while the store has none. */
-  readonly graph: ImportGraph | null;
-  readonly modules: ModuleFacts;
-  /** The `inputs` entry that gives `path` to the test file at `testPath`; `null` when none does. */
-  declared(testPath: RelativePath, path: RelativePath): DeclaredPattern | null;
-  /** `baseline.onStart`: whether `squeal start` runs the test files its lookups find no result for (015-116, P9). */
-  readonly onStart: Policy["baseline"]["onStart"];
-  /** Row 015-128: what read the newest stored closures and walks; absent or `null` when nothing did. */
-  readonly stale?: StaleFallback | null;
 }
