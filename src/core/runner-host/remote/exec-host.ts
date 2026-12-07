@@ -136,7 +136,7 @@ export async function execTreeOver(
       nodeVersion: core.nodeVersion,
       platform: core.platform,
       sweep: async () =>
-        (await on.request("sweepDirty", [], deadlines.installMs)) as { readonly deleted: number },
+        (await on.request("sweepDirty", [], callMs)) as { readonly deleted: number },
       close,
     };
   } catch (error) {
