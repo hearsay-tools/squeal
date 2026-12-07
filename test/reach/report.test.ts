@@ -334,6 +334,12 @@ describe("coverage source and stale fallback", () => {
     });
     const stale = { ...fresh, coverageFresh: false };
     expect(report(snapshot([fresh])).coverageSource).toBe("current");
+    expect(formatImpact(report(snapshot([fresh])))).toContain(
+      "Coverage: on, read from each test file's record at its current inputs.\n",
+    );
+    expect(formatImpact(report(snapshot([t])))).toContain(
+      "Coverage: on, and no test file has a record yet, so its pairs read no record.\n",
+    );
     expect(report(snapshot([t])).coverageSource).toBe("none");
     expect(report(snapshot([stale], { staleCoverage: old })).coverageSource).toBe("stale");
     expect(report(snapshot([fresh, stale], { staleCoverage: old })).coverageSource).toBe("mixed");

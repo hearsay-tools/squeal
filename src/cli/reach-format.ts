@@ -45,8 +45,14 @@ function coverageLines(report: ReachReport): string[] {
       ? [COVERAGE_OFF]
       : [`Coverage is off; ${older}. Called, loaded only and not loaded come from those records.`];
   }
+  const source =
+    stale !== undefined
+      ? `Coverage: ${older}.`
+      : report.coverageSource === "current"
+        ? "Coverage: on, read from each test file's record at its current inputs."
+        : "Coverage: on, and no test file has a record yet, so its pairs read no record.";
   return [
-    ...(stale === undefined ? [] : [`Coverage: ${older}.`]),
+    source,
     ...report.unmeasured.map(
       (runner) => `${runner} gives no coverage records: its pairs read unknown.`,
     ),
