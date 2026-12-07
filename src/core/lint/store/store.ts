@@ -1,6 +1,7 @@
 import { str } from "../../store/codec.js";
 import type { Connection } from "../../store/connection.js";
 import type { AbsolutePath } from "../../types/common.js";
+import { pruneLintSlices, pruneLintStore } from "./prune.js";
 import { createResultRepo } from "./results.js";
 import { createStateRepo } from "./states.js";
 import { createTransitionRepo } from "./transitions.js";
@@ -23,6 +24,8 @@ export function createLintStore(
     views: createViewRepo(conn),
     transaction: (fn) => conn.transaction(fn),
     read: (fn) => conn.read(fn),
+    prune: (options) => pruneLintStore(conn, options),
+    pruneSlices: (options, counts) => pruneLintSlices(conn, options, counts),
     close: () => conn.close(),
   };
 }

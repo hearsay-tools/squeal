@@ -3,6 +3,8 @@ import { noCodeRemoved } from "../code/store/prune.js";
 import { pruneCodeSlicesAfter } from "../code/store/prune-main.js";
 import { dropGoneHarnesses, dropLeft, expireConsumers, lastDeparture } from "../delivery/expiry.js";
 import { OBSERVED_META_KEYS } from "../keys/observed-rows.js";
+import { noLintRemoved } from "../lint/store/prune.js";
+import { pruneLintSlicesAfter } from "../lint/store/prune-main.js";
 import { markRest, recordHeartbeat } from "../presence/events.js";
 import type { BusyWaits } from "../store/busy.js";
 import { logLongWrites, longWriteLine } from "../store/long-write.js";
@@ -521,7 +523,20 @@ export function startTimers(context: TimerContext): () => void {
         void pruning.run(
           () =>
             pruneCodeSlicesAfter(store, context.commonDir, context.policy, now(), noCodeRemoved()),
-          undefined,
+          // Spec 017 D6 (row 017-42): the lint store after the code store, by the same driver.
+          () =>
+            void pruning.run(
+              () =>
+                pruneLintSlicesAfter(
+                  store,
+                  context.commonDir,
+                  context.policy,
+                  now(),
+                  noLintRemoved(),
+                ),
+              undefined,
+              "lint prune",
+            ),
           "code prune",
         );
       },

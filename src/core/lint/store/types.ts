@@ -1,3 +1,4 @@
+import type { PruneSlice } from "../../store/prune.js";
 import type { AbsolutePath, EpochMs, RelativePath, WorktreeId } from "../../types/common.js";
 import type { Consumer } from "../../types/delivery.js";
 import type { CheckKey } from "../../types/keys.js";
@@ -87,7 +88,43 @@ export interface LintStore {
   transaction<T>(fn: () => T): T;
   /** One read transaction: every statement in `fn` sees one committed state, and nothing is written. */
   read<T>(fn: () => T): T;
+  /** Row 017-42: 011 C7 for the lint store, every slice at once. */
+  prune(options: LintPruneOptions): LintPruneReport;
+  /** Row 017-42: `prune` as slices, one transaction each; `counts` fills in as they run. */
+  pruneSlices(options: LintPruneOptions, counts: LintPruneCounts): Iterable<PruneSlice>;
   close(): void;
+}
+
+/** A worktree the main store still names, as the lint prune keeps it (row 017-42). */
+export interface LintPruneWorktree {
+  readonly id: WorktreeId;
+  /** Its root: oxlint's cache entry is kept by root (`oxlint.cache:<root>`). */
+  readonly root: AbsolutePath;
+}
+
+/** What the lint prune keeps (row 017-42, after `CodePruneOptions`). */
+export interface LintPruneOptions {
+  readonly now: EpochMs;
+  readonly retentionDays: number;
+  /** The live worktrees when the prune starts; the others' rows go. */
+  readonly worktrees: readonly LintPruneWorktree[];
+  readonly consumers: readonly Consumer[];
+  /**
+   * The live worktrees now, asked again under the write lock before each
+   * delete of a worktree's rows, so a worktree registered after the prune
+   * read `worktrees` keeps what it wrote meanwhile. Absent: `worktrees`.
+   */
+  readonly relist?: () => readonly LintPruneWorktree[];
+}
+
+/** What a lint prune removed so far, filled in as its slices run (row 017-42). */
+export type LintPruneCounts = { -readonly [K in keyof LintPruneReport]: LintPruneReport[K] };
+
+export interface LintPruneReport {
+  readonly worktreesRemoved: number;
+  readonly viewsRemoved: number;
+  readonly resultsRemoved: number;
+  readonly checksRemoved: number;
 }
 
 /**

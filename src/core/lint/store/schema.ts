@@ -90,3 +90,15 @@ export const LINT_MIGRATIONS: readonly Migration[] = [(db) => db.exec(V1)];
 
 /** The lint store's `user_version` this Squeal writes and understands. */
 export const LINT_SCHEMA_VERSION = LINT_MIGRATIONS.length;
+
+/**
+ * Additive indexes, by name, made at open when the file lacks one, with no
+ * `user_version` raise, as `CODE_INDEXES` (spec 015 D4; row 017-42). An
+ * older daemon's statements never name them.
+ *
+ * - `views_by_check`: the prune's test that no view names a check, one
+ *   search per check instead of a scan of every view (`./prune.ts`).
+ */
+export const LINT_INDEXES: Readonly<Record<string, string>> = {
+  views_by_check: "CREATE INDEX views_by_check ON views (check_id)",
+};

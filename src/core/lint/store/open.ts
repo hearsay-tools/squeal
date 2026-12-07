@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { Connection } from "../../store/connection.js";
+import { Connection, rollback } from "../../store/connection.js";
 import {
   CONNECTION_PRAGMAS,
   DEFAULT_BUSY_TIMEOUT_MS,
@@ -13,7 +13,7 @@ import { storePaths } from "../../store/paths.js";
 import { migrate, userVersion } from "../../store/schema.js";
 import type { AbsolutePath } from "../../types/common.js";
 import type { Policy } from "../../types/policy.js";
-import { LINT_MIGRATIONS, LINT_SCHEMA_VERSION } from "./schema.js";
+import { LINT_INDEXES, LINT_MIGRATIONS, LINT_SCHEMA_VERSION } from "./schema.js";
 import { createLintStore } from "./store.js";
 import type { LintStore, LintStoreOpenFailure } from "./types.js";
 
@@ -43,7 +43,9 @@ export function isLintStoreOpenFailure(
  * it off nothing on disk is touched (goal 1). The code store's rules apply
  * (015 D4, 011 C7): WAL, `synchronous=NORMAL`, a busy timeout, and
  * migrations up to `LINT_SCHEMA_VERSION` in one `BEGIN IMMEDIATE` that
- * re-reads the version, so concurrent openers migrate once. A newer
+ * re-reads the version, so concurrent openers migrate once; an opener that
+ * may create the file then makes each of `LINT_INDEXES` it lacks (row
+ * 017-42). A newer
  * `user_version` is refused without touching the file; a corrupt file is
  * reported, never moved.
  */
@@ -80,10 +82,31 @@ export function openLintStore(
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
     for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, LINT_MIGRATIONS);
+    if (options.create !== false) makeIndexes(db);
     return createLintStore(new Connection(db), version, path);
   } catch (error) {
     db?.close();
     if (isCorruption(error)) return { reason: "corrupt", error: String(error) };
+    throw error;
+  }
+}
+
+/**
+ * Each of `LINT_INDEXES` the file lacks, looked for again under the write
+ * lock, as the code store's opener does (row 017-42). A file that holds
+ * every one takes no write lock.
+ */
+function makeIndexes(db: DatabaseSync): void {
+  const found = db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?");
+  const absent = () =>
+    Object.entries(LINT_INDEXES).filter(([name]) => found.get(name) === undefined);
+  if (absent().length === 0) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const [, sql] of absent()) db.exec(sql);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db);
     throw error;
   }
 }
