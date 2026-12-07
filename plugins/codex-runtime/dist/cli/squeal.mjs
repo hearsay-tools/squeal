@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.778";
+  if (true) return "0.1.779";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -148,8 +148,8 @@ var init_version = __esm({
 });
 
 // src/core/text.ts
-function plural(count5, word2) {
-  return `${count5} ${word2}${count5 === 1 ? "" : "s"}`;
+function plural(count4, word2) {
+  return `${count4} ${word2}${count4 === 1 ? "" : "s"}`;
 }
 function testFileText({ project, path }) {
   return project === "" ? path : `${project}: ${path}`;
@@ -236,7 +236,7 @@ function slotWaitText(slot2, why2) {
 }
 function slotHeld(slot2) {
   if (slot2 === void 0) return false;
-  const held4 = slot2.holders.reduce((sum3, h) => sum3 + h.permits, 0);
+  const held4 = slot2.holders.reduce((sum2, h) => sum2 + h.permits, 0);
   return held4 >= slot2.permits && slot2.holders.every((h) => h.kind === "live" && h.self !== true);
 }
 function clockText(at2) {
@@ -1475,10 +1475,10 @@ async function terminate(found4, table = PROC) {
 }
 function describe(stopped2, what) {
   if (stopped2.length === 0) return null;
-  const count5 = stopped2.length === 1 ? "1 process" : `${stopped2.length} processes`;
+  const count4 = stopped2.length === 1 ? "1 process" : `${stopped2.length} processes`;
   const list3 = stopped2.map(entryText).join("; ");
   const commands2 = stopped2.map(({ args: args2 }) => args2);
-  return { text: `stopped ${count5} ${what}: ${list3}`, stopped: { what, commands: commands2 } };
+  return { text: `stopped ${count4} ${what}: ${list3}`, stopped: { what, commands: commands2 } };
 }
 function entryText({ pid, args: args2, ppid, parent: parent2, ageSeconds, killed, run: run9 }) {
   const ended2 = killed ? `SIGKILL after ${GRACE_MS / 1e3} s` : "SIGTERM";
@@ -1953,10 +1953,10 @@ function capped(entries3) {
     const entry4 = entries3[i3];
     const check3 = identity(entry4.check);
     const id = JSON.stringify([check3, entry4.key, entry4.provenance.runId]);
-    const count5 = perCheck.get(check3) ?? 0;
-    if (seen2.has(id) || count5 >= REPLACED_PER_CHECK) continue;
+    const count4 = perCheck.get(check3) ?? 0;
+    if (seen2.has(id) || count4 >= REPLACED_PER_CHECK) continue;
     seen2.add(id);
-    perCheck.set(check3, count5 + 1);
+    perCheck.set(check3, count4 + 1);
     kept6.push(entry4);
   }
   return kept6.reverse();
@@ -2204,12 +2204,12 @@ function* dropImports(conn, cutoff) {
 }
 function* dropExpiredGroups(conn, cutoff) {
   if (!conn.read(() => hasIndexes(conn, "known_states_import_origin"))) return;
-  let groups3 = [];
+  let groups2 = [];
   yield () => {
-    groups3 = conn.read(() => prunableGroups(conn, cutoff));
+    groups2 = conn.read(() => prunableGroups(conn, cutoff));
     return false;
   };
-  for (const id of groups3) {
+  for (const id of groups2) {
     let done = false;
     while (!done) {
       yield () => {
@@ -5023,14 +5023,14 @@ function resolveEntry(group, index) {
     }
   };
 }
-function groupOf(groups3, check3) {
-  return groups3.find((group) => selects(group.select, check3)) ?? null;
+function groupOf(groups2, check3) {
+  return groups2.find((group) => selects(group.select, check3)) ?? null;
 }
-function namedGroup(policy, groups3, name3) {
-  const declared = groups3.find((group) => group.name === name3);
+function namedGroup(policy, groups2, name3) {
+  const declared = groups2.find((group) => group.name === name3);
   if (declared !== void 0) return declared;
   if (name3 !== IMPLICIT_LINT_GROUP) return null;
-  const tools2 = implicitLintTools(policy, groups3);
+  const tools2 = implicitLintTools(policy, groups2);
   if (tools2.length === 0) return null;
   return {
     name: name3,
@@ -5043,10 +5043,10 @@ function namedGroup(policy, groups3, name3) {
     select: { kind: "lint", tools: tools2 }
   };
 }
-function implicitLintTools(policy, groups3) {
+function implicitLintTools(policy, groups2) {
   if (!policy.lint.enabled) return [];
   return policy.lint.tools.filter(
-    (tool) => groupOf(groups3, { kind: "lint", tool, path: "" }) === null
+    (tool) => groupOf(groups2, { kind: "lint", tool, path: "" }) === null
   );
 }
 function selects(selector, check3) {
@@ -5130,25 +5130,25 @@ var init_classify = __esm({
 function groupView(policy) {
   let view = groupViews.get(policy);
   if (view === void 0) {
-    const groups3 = resolveGroups(policy);
+    const groups2 = resolveGroups(policy);
     const owners = /* @__PURE__ */ new Map();
     const of = (ref3) => {
       const id = testFileId(ref3);
       let owner2 = owners.get(id);
       if (owner2 === void 0) {
         const check3 = { kind: "test", runner: runnerOf(policy, ref3.project), ...ref3 };
-        owner2 = groupOf(groups3, check3) ?? fallback(groups3);
+        owner2 = groupOf(groups2, check3) ?? fallback(groups2);
         owners.set(id, owner2);
       }
       return owner2;
     };
-    view = { groups: groups3, of };
+    view = { groups: groups2, of };
     groupViews.set(policy, view);
   }
   return view;
 }
-function fallback(groups3) {
-  const tests2 = groups3.find((group) => group.index === null && group.name === TESTS_GROUP);
+function fallback(groups2) {
+  const tests2 = groups2.find((group) => group.index === null && group.name === TESTS_GROUP);
   if (tests2 === void 0) throw new Error("the default tests group is missing");
   return tests2;
 }
@@ -5159,9 +5159,9 @@ function slowView(policy) {
   let view = views.get(policy);
   if (view === void 0) {
     const globs4 = slowGlobs(policy, projectsOf(policy, "node-test"));
-    const groups3 = groupView(policy);
+    const groups2 = groupView(policy);
     view = {
-      isSlow: (ref3) => groups3.of(ref3).name !== TESTS_GROUP,
+      isSlow: (ref3) => groups2.of(ref3).name !== TESTS_GROUP,
       globs: globs4,
       declared: globs4.length > 0
     };
@@ -5290,9 +5290,9 @@ function fileRunners(policy, testFiles3) {
   }
   return [...runners2];
 }
-function runnersOf(groups3) {
+function runnersOf(groups2) {
   const runners2 = /* @__PURE__ */ new Set();
-  for (const { select: select3 } of groups3) {
+  for (const { select: select3 } of groups2) {
     if (select3.kind === "lint") continue;
     if (select3.kind !== "tests") return CHECK_RUNNERS;
     runners2.add(select3.runner);
@@ -5970,7 +5970,7 @@ async function unpackFiles(write5) {
       );
     }
   }
-  const total = write5.files.reduce((sum3, file) => sum3 + file.size, 0);
+  const total = write5.files.reduce((sum2, file) => sum2 + file.size, 0);
   if (!Number.isSafeInteger(total)) {
     throw new Error(`runner host: a write's sizes add up past a byte count: ${total}`);
   }
@@ -6361,10 +6361,10 @@ function addMissingEntries(store, key3, entries3, shape = "map") {
   return added;
 }
 function merge2(sets2, entry4, paths) {
-  const known4 = sets2.get(entry4) ?? /* @__PURE__ */ new Set();
-  const added = paths.filter((p) => !known4.has(p));
-  for (const path of added) known4.add(path);
-  sets2.set(entry4, known4);
+  const known3 = sets2.get(entry4) ?? /* @__PURE__ */ new Set();
+  const added = paths.filter((p) => !known3.has(p));
+  for (const path of added) known3.add(path);
+  sets2.set(entry4, known3);
   return added;
 }
 function format(entries3, shape) {
@@ -6661,8 +6661,8 @@ var init_observed = __esm({
           const at2 = rest2.indexOf("/");
           const name3 = at2 < 0 ? rest2 : rest2.slice(0, at2);
           const names9 = entries3.get(directory) ?? /* @__PURE__ */ new Map();
-          const count5 = (names9.get(name3) ?? 0) + by;
-          if (count5 > 0) names9.set(name3, count5);
+          const count4 = (names9.get(name3) ?? 0) + by;
+          if (count4 > 0) names9.set(name3, count4);
           else names9.delete(name3);
           entries3.set(directory, names9);
           if (at2 < 0) return;
@@ -6703,10 +6703,10 @@ function isClosurePath(path) {
   }
 }
 function createDeclaredInputs(inputs2, files6) {
-  const known4 = [...files6];
+  const known3 = [...files6];
   const select3 = (globs4) => {
     const matches5 = createInputMatcher(globs4);
-    return known4.filter((file) => matches5(file)).sort(compare);
+    return known3.filter((file) => matches5(file)).sort(compare);
   };
   if (isInputList(inputs2)) {
     const selected2 = select3(inputs2);
@@ -6723,7 +6723,7 @@ function createDeclaredInputs(inputs2, files6) {
   };
 }
 function unmatchedInputs(inputs2, testFiles3, files6) {
-  const known4 = [...files6];
+  const known3 = [...files6];
   const matchesNone = (glob2, paths) => {
     const matches5 = createInputMatcher([glob2]);
     return !paths.some((path) => matches5(path));
@@ -6732,7 +6732,7 @@ function unmatchedInputs(inputs2, testFiles3, files6) {
   const testGlobs = isInputList(inputs2) ? [] : Object.keys(inputs2).filter((glob2) => matchesNone(glob2, tests2));
   return {
     testGlobs: testGlobs.sort(compare),
-    inputGlobs: inputGlobs(inputs2).filter((glob2) => matchesNone(glob2, known4)).sort(compare)
+    inputGlobs: inputGlobs(inputs2).filter((glob2) => matchesNone(glob2, known3)).sort(compare)
   };
 }
 function inputGlobs(inputs2) {
@@ -7631,15 +7631,15 @@ function worktreeStatesOf(states) {
   return counts;
 }
 function countStates(states) {
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   const own2 = /* @__PURE__ */ new Map();
   for (const state of states) {
     const origin = state.validity === "current" ? state.origin : null;
     const id = JSON.stringify([state.check.kind, state.validity, state.outcome, origin]);
-    const group = groups3.get(id);
+    const group = groups2.get(id);
     if (group === void 0) {
       const { validity, outcome: outcome2 } = state;
-      groups3.set(id, { kind: state.check.kind, validity, outcome: outcome2, origin, count: 1 });
+      groups2.set(id, { kind: state.check.kind, validity, outcome: outcome2, origin, count: 1 });
     } else group.count++;
     const file = testFileKeyOf(state.check);
     const list3 = own2.get(file);
@@ -7648,7 +7648,7 @@ function countStates(states) {
   }
   const files6 = /* @__PURE__ */ new Map();
   for (const [id, list3] of own2) files6.set(id, fileStatesOf(list3));
-  return { groups: [...groups3.values()], files: files6, notable: states.filter(isNotable) };
+  return { groups: [...groups2.values()], files: files6, notable: states.filter(isNotable) };
 }
 function fileStatesOf(own2) {
   let currentAt = null;
@@ -7853,11 +7853,11 @@ function scratchMovedListings(store, worktreeId, after3, changed2, listings) {
 }
 function scratchUnstable(context2, tier, growth = /* @__PURE__ */ new Map()) {
   const listings = /* @__PURE__ */ new Set();
-  const add3 = (paths) => {
+  const add4 = (paths) => {
     for (const path of paths) if (listedDirectory(path) !== null) listings.add(path);
   };
-  for (const file of tier.files) add3(file.inputs);
-  for (const grown2 of growth.values()) add3(grown2.growth);
+  for (const file of tier.files) add4(file.inputs);
+  for (const grown2 of growth.values()) add4(grown2.growth);
   const { store, worktreeId } = context2;
   return scratchMovedListings(store, worktreeId, tier.revision.number, tier.changes, listings);
 }
@@ -9150,7 +9150,7 @@ function createStateSink(store, options = {}) {
     const keys = new Map(
       store.testFileKeys.list(worktreeId, files6).map((k) => [testFileId(k.testFile), k])
     );
-    const keyOf4 = (state) => keys.get(testFileKeyOf(state.check));
+    const keyOf3 = (state) => keys.get(testFileKeyOf(state.check));
     const prior = (state) => previous.get(checkIdentity(state.check)) ?? null;
     const commit = (revision, next, checkpointId) => {
       const at2 = now();
@@ -9179,30 +9179,30 @@ function createStateSink(store, options = {}) {
       recordBaselineFindings(store, worktreeId, checkpointId, recorded2);
       return recorded2;
     };
-    return { previous, keys, keyOf: keyOf4, prior, commit };
+    return { previous, keys, keyOf: keyOf3, prior, commit };
   }
   return {
     applyResults: (worktreeId, revision, results3, provenance) => store.transaction(() => {
-      const { keyOf: keyOf4, prior, commit } = begin2(
+      const { keyOf: keyOf3, prior, commit } = begin2(
         worktreeId,
         results3.map((r) => testFileOf(r.check))
       );
       const next = results3.map(
-        (r) => stateFromResult(worktreeId, revision, r, keyOf4(r), prior(r))
+        (r) => stateFromResult(worktreeId, revision, r, keyOf3(r), prior(r))
       );
       recordFailureKeys(store, worktreeId, failureKeys(results3));
       recordFailureProducers(store, worktreeId, results3);
       return commit(revision, next, provenance.checkpointId);
     }),
     markUnknown: (worktreeId, revision, testFiles3, reason3) => store.transaction(() => {
-      const { previous, keyOf: keyOf4, commit } = begin2(worktreeId, testFiles3);
+      const { previous, keyOf: keyOf3, commit } = begin2(worktreeId, testFiles3);
       const files6 = new Set(testFiles3.map(testFileId));
       const head2 = store.revisions.get(worktreeId, revision)?.head ?? null;
-      const next = [...previous.values()].filter((s) => files6.has(testFileKeyOf(s.check))).map((s) => unknownState(s, revision, keyOf4(s), reason3, head2));
+      const next = [...previous.values()].filter((s) => files6.has(testFileKeyOf(s.check))).map((s) => unknownState(s, revision, keyOf3(s), reason3, head2));
       return commit(revision, next, null);
     }),
     refresh: (worktreeId, revision, provenance, testFiles3) => store.transaction(() => {
-      const { previous, keys, keyOf: keyOf4, prior, commit } = begin2(worktreeId, testFiles3);
+      const { previous, keys, keyOf: keyOf3, prior, commit } = begin2(worktreeId, testFiles3);
       const only2 = testFiles3 === void 0 ? null : new Set(testFiles3.map(testFileId));
       const included = (file) => only2 === null || only2.has(file);
       const at2 = now();
@@ -9224,7 +9224,7 @@ function createStateSink(store, options = {}) {
       recordFailureKeys(store, worktreeId, failureKeys(hits));
       recordFailureProducers(store, worktreeId, hits);
       for (const [id, state] of previous) {
-        const key3 = keyOf4(state);
+        const key3 = keyOf3(state);
         if (key3 === void 0 || next.has(id)) continue;
         if (included(testFileId(key3.testFile))) next.set(id, stateWithoutResult(state, key3));
       }
@@ -9665,7 +9665,7 @@ var init_promotions = __esm({
        * open or awaits its run: that wait has ended, and a CLI sends no
        * request then (task 011-11).
        */
-      add(refs2, until2, queued, facts = NO_FACTS, lead = false, ordered2 = false) {
+      add(refs2, until2, queued, facts = NO_FACTS, lead = false, ordered = false) {
         let changed2 = this.#settle(queued);
         const files6 = new Map(refs2.map((ref3) => [testFileId(ref3), ref3]));
         const taken2 = this.#members();
@@ -9680,9 +9680,9 @@ var init_promotions = __esm({
         let formed = null;
         if (until2 > this.#now() && (open8.length > 0 || awaits)) {
           const seq = this.#seq++;
-          const rank4 = lead ? -(seq + 1) : seq;
-          const promotion = { files: files6, until: until2, seq, rank: rank4, members, estimatedEnd: null, seen: seen2 };
-          const places = ordered2 ? new Map([...files6.keys()].map((id, at2) => [id, at2])) : null;
+          const rank3 = lead ? -(seq + 1) : seq;
+          const promotion = { files: files6, until: until2, seq, rank: rank3, members, estimatedEnd: null, seen: seen2 };
+          const places = ordered ? new Map([...files6.keys()].map((id, at2) => [id, at2])) : null;
           this.#promotions.push({ ...promotion, facts, keys, places });
           changed2 = true;
           formed = seq;
@@ -9731,8 +9731,8 @@ var init_promotions = __esm({
        * The batch whose order is `rank` started a tier estimated to end at
        * `estimatedEnd` (row 011-268): status names it.
        */
-      started(rank4, estimatedEnd) {
-        const at2 = this.#promotions.findIndex((p) => p.rank === rank4);
+      started(rank3, estimatedEnd) {
+        const at2 = this.#promotions.findIndex((p) => p.rank === rank3);
         const promotion = this.#promotions[at2];
         if (promotion === void 0 || promotion.estimatedEnd === estimatedEnd) return;
         this.#promotions = this.#promotions.with(at2, { ...promotion, estimatedEnd });
@@ -9862,24 +9862,24 @@ function priorityOf(file, changed2, direct2 = NO_DIRECT_IMPORTERS) {
 }
 function sorted(entries3, durationOf2, turn, promoted, ranked = false) {
   const evidence = (entry4) => ranked ? entry4.evidence.size : 0;
-  const rank4 = (entry4) => promoted.get(entry4)?.rank ?? Number.POSITIVE_INFINITY;
+  const rank3 = (entry4) => promoted.get(entry4)?.rank ?? Number.POSITIVE_INFINITY;
   const order2 = GROUP_ORDER[turn ? "turn" : "edits"];
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   const classes = /* @__PURE__ */ new Map();
   const durations2 = /* @__PURE__ */ new Map();
   for (const entry4 of entries3) {
     const group2 = groupOf2(entry4, promoted.has(entry4));
     const catchUp = group2 === Group.catchUp;
-    groups3.set(entry4, order2.indexOf(group2));
+    groups2.set(entry4, order2.indexOf(group2));
     classes.set(entry4, catchUp ? catchUpClass(entry4.priority) : entry4.priority);
     const unknown3 = catchUp ? Number.POSITIVE_INFINITY : unknownDuration(entry4.priority);
     durations2.set(entry4, durationOf2(entry4.ref) ?? unknown3);
   }
-  const group = (entry4) => groups3.get(entry4) ?? 0;
+  const group = (entry4) => groups2.get(entry4) ?? 0;
   const classOf3 = (entry4) => classes.get(entry4) ?? 0;
   const duration2 = (entry4) => durations2.get(entry4) ?? Number.POSITIVE_INFINITY;
   return [...entries3].sort(
-    (a, b) => group(a) - group(b) || byDuration(rank4(a), rank4(b)) || byDuration(placeOf(promoted, a), placeOf(promoted, b)) || classOf3(a) - classOf3(b) || evidence(b) - evidence(a) || byDuration(duration2(a), duration2(b)) || a.seq - b.seq || compare(a.ref.project, b.ref.project) || compare(a.ref.path, b.ref.path)
+    (a, b) => group(a) - group(b) || byDuration(rank3(a), rank3(b)) || byDuration(placeOf(promoted, a), placeOf(promoted, b)) || classOf3(a) - classOf3(b) || evidence(b) - evidence(a) || byDuration(duration2(a), duration2(b)) || a.seq - b.seq || compare(a.ref.project, b.ref.project) || compare(a.ref.path, b.ref.path)
   ).map((entry4) => entry4.ref);
 }
 function groupOf2(entry4, promoted) {
@@ -9977,8 +9977,8 @@ var init_queue = __esm({
        * Nothing joins a running tier; the tier may yield to it (`TierYields`, C4
        * step 5 as amended 2026-10-21, row 011-51).
        */
-      promote(refs2, until2, facts, lead = false, ordered2 = false) {
-        return this.#promotions.add(refs2, until2, this.#queued, facts, lead, ordered2);
+      promote(refs2, until2, facts, lead = false, ordered = false) {
+        return this.#promotions.add(refs2, until2, this.#queued, facts, lead, ordered);
       }
       /** A reading of the promotions' clock. */
       promotionsNow() {
@@ -10011,8 +10011,8 @@ var init_queue = __esm({
        * `now`, the decision's reading (row 011-372).
        */
       batchStarted(ref3, estimatedEnd, now) {
-        const rank4 = this.#promotions.rankOf(testFileId(ref3), now);
-        if (rank4 !== null) this.#promotions.started(rank4, estimatedEnd);
+        const rank3 = this.#promotions.rankOf(testFileId(ref3), now);
+        if (rank3 !== null) this.#promotions.started(rank3, estimatedEnd);
       }
       /**
        * Whether `ref`'s entry is queued and promoted at `now`, the decision's
@@ -10335,8 +10335,8 @@ var init_queue = __esm({
         const ranks = /* @__PURE__ */ new Map();
         const at2 = now ?? this.#promotions.now();
         for (const [id, entry4] of this.#entries) {
-          const rank4 = this.#promotions.rankAt(id, at2);
-          if (rank4 !== null) ranks.set(entry4, rank4);
+          const rank3 = this.#promotions.rankAt(id, at2);
+          if (rank3 !== null) ranks.set(entry4, rank3);
         }
         return ranks;
       }
@@ -10368,8 +10368,8 @@ function readMoves(store, worktreeId) {
     if (!isRecord(entry4) || !isRecord(entry4.resolved)) continue;
     const resolved2 = {};
     for (const [revision, at2] of Object.entries(entry4.resolved)) {
-      const pair2 = asPair(at2);
-      if (pair2 !== null) resolved2[revision] = pair2;
+      const pair = asPair(at2);
+      if (pair !== null) resolved2[revision] = pair;
     }
     files6[id] = { open: asPair(entry4.open), resolved: resolved2 };
   }
@@ -10778,8 +10778,8 @@ function addAskedKeys(store, records, held4 = heldIn(store)) {
   for (const r of records) {
     const id = factId(r.testFile, r.key);
     const entry4 = { ...r.testFile, key: r.key, askedAt: r.askedAt };
-    const known4 = fresh2.get(id)?.askedAt ?? kept6.get(id);
-    if (known4 !== void 0 && known4 >= r.askedAt || lapsed(entry4, held4, now)) continue;
+    const known3 = fresh2.get(id)?.askedAt ?? kept6.get(id);
+    if (known3 !== void 0 && known3 >= r.askedAt || lapsed(entry4, held4, now)) continue;
     fresh2.set(id, entry4);
   }
   if (fresh2.size === 0) return;
@@ -11018,9 +11018,9 @@ function gateClosedSince(records) {
   return times.length === 0 ? null : Math.min(...times);
 }
 function markGateClosed(store, pending, testFile, key3, at2) {
-  const known4 = retriesAt(pending, testFile, key3);
-  const since = gateClosedSince(known4);
-  if (since !== null && known4.every((r) => r.gateClosedAt !== void 0)) return since;
+  const known3 = retriesAt(pending, testFile, key3);
+  const since = gateClosedSince(known3);
+  if (since !== null && known3.every((r) => r.gateClosedAt !== void 0)) return since;
   return store.transaction(() => {
     const records = readRetries(store);
     const open8 = pendingAt(testFile, key3);
@@ -11863,8 +11863,8 @@ var init_ledger = __esm({
        * the order and the drain's filter both (review 0.1.520 B1).
        */
       ordered(turn = this.queue.backlogTurn(), now) {
-        const ordered2 = this.queue.ordered((ref3) => this.file(ref3)?.durationMs ?? null, turn, now);
-        return this.backlogPaused ? ordered2.filter((ref3) => this.#drains(ref3, now)) : ordered2;
+        const ordered = this.queue.ordered((ref3) => this.file(ref3)?.durationMs ?? null, turn, now);
+        return this.backlogPaused ? ordered.filter((ref3) => this.#drains(ref3, now)) : ordered;
       }
       /** The promoted files in the order a batch's tier takes them (`RunQueue.orderedBatches`, row 011-268). */
       orderedBatches(now) {
@@ -12505,14 +12505,14 @@ var init_ledger = __esm({
         );
       }
       #byCheckpoint(rows) {
-        const groups3 = /* @__PURE__ */ new Map();
+        const groups2 = /* @__PURE__ */ new Map();
         for (const { testFile } of rows) {
           const id = this.checkpoints.idFor(testFile);
-          const group = groups3.get(id);
+          const group = groups2.get(id);
           if (group) group.push(testFile);
-          else groups3.set(id, [testFile]);
+          else groups2.set(id, [testFile]);
         }
-        return groups3;
+        return groups2;
       }
       /**
        * The file has a result, or is `unknown`, at its key: its attribution is
@@ -12934,8 +12934,8 @@ async function observedGrowth(context2, report4, run9) {
   const tracked = [];
   const grown2 = [];
   for (const [at2, { observed: observed3, closure }] of reads2.entries()) {
-    const add3 = inputs2[at2] ?? [];
-    const kept6 = /* @__PURE__ */ new Set([...closure, ...add3]);
+    const add4 = inputs2[at2] ?? [];
+    const kept6 = /* @__PURE__ */ new Set([...closure, ...add4]);
     keys.markDirect(
       observed3.testFile,
       (observed3.direct ?? []).filter((path) => kept6.has(path))
@@ -12944,19 +12944,19 @@ async function observedGrowth(context2, report4, run9) {
       observed3.testFile,
       (observed3.modules ?? []).filter((path) => kept6.has(path))
     );
-    const known4 = keys.observedOf(observed3.testFile).filter((path) => !closure.has(path));
-    const growth = keys.effectiveObserved(observed3.testFile, [.../* @__PURE__ */ new Set([...known4, ...add3])]);
-    if (growth.length === 0 && add3.length === 0) continue;
+    const known3 = keys.observedOf(observed3.testFile).filter((path) => !closure.has(path));
+    const growth = keys.effectiveObserved(observed3.testFile, [.../* @__PURE__ */ new Set([...known3, ...add4])]);
+    if (growth.length === 0 && add4.length === 0) continue;
     for (const path of growth) if (listedDirectory(path) === null) tracked.push(path);
-    grown2.push({ testFile: observed3.testFile, add: add3, growth });
+    grown2.push({ testFile: observed3.testFile, add: add4, growth });
   }
   await keys.track(tracked);
-  for (const { testFile, add: add3, growth } of grown2) {
+  for (const { testFile, add: add4, growth } of grown2) {
     const hashed = growth.filter(
       (path) => listedDirectory(path) === null && path !== GIT_ENTRY && keys.firstHashedDuringRun(path, run9)
     );
     const firstSeen = [...hashed, ...ignoredListings(growth, ignored)];
-    out2.set(testFileId(testFile), { add: add3, growth, firstSeen });
+    out2.set(testFileId(testFile), { add: add4, growth, firstSeen });
   }
   return out2;
 }
@@ -14595,8 +14595,8 @@ var init_run_evidence = __esm({
 function isBackgroundShare(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 }
-function backgroundCeiling(share2, cpus3) {
-  return Math.round(share2 * cpus3 * 100) / 100;
+function backgroundCeiling(share4, cpus3) {
+  return Math.round(share4 * cpus3 * 100) / 100;
 }
 function backlogShareSlots(ceiling, hostSlots, least = 1) {
   return Math.max(1, Math.min(hostSlots, Math.max(Math.ceil(ceiling), least)));
@@ -14963,8 +14963,8 @@ function partnerRuns(dir2, group, permits, own2, now = Date.now()) {
     if (!existsSync4(path)) continue;
     for (const run9 of ranOf(path, own2, now - RAN_FRESH_MS)) {
       const id = `${run9.project}\0${run9.path}`;
-      const known4 = first2.get(id);
-      if (known4 === void 0 || run9.at < known4.at) first2.set(id, run9);
+      const known3 = first2.get(id);
+      if (known3 === void 0 || run9.at < known3.at) first2.set(id, run9);
     }
   }
   return [...first2.values()].sort((a, b) => a.at - b.at);
@@ -15085,8 +15085,8 @@ function acquireSlowSlot(request) {
     throw error;
   }
   if (held4.length === 0) return null;
-  const keep = (count5) => {
-    for (const db of held4.splice(count5)) db.close();
+  const keep = (count4) => {
+    for (const db of held4.splice(count4)) db.close();
     if (held4.length === 0) signal4?.removeEventListener("abort", release3);
   };
   const release3 = () => keep(0);
@@ -15095,7 +15095,7 @@ function acquireSlowSlot(request) {
     get permits() {
       return held4.length;
     },
-    shrinkTo: (count5) => keep(Math.max(1, count5)),
+    shrinkTo: (count4) => keep(Math.max(1, count4)),
     holding: (files7) => {
       for (const db of held4) recordHolding(db, files7);
     },
@@ -15233,21 +15233,21 @@ function below(table, pids3) {
   return [...all2];
 }
 function sumCosts(costs) {
-  const sum3 = (value, out2) => {
-    const known4 = costs.flatMap((c) => value(c) ?? []);
+  const sum2 = (value, out2) => {
+    const known3 = costs.flatMap((c) => value(c) ?? []);
     const skipped3 = costs.filter(out2).length;
-    const total = known4.length === 0 && skipped3 > 0 ? null : known4.reduce((a, b) => a + b, 0);
+    const total = known3.length === 0 && skipped3 > 0 ? null : known3.reduce((a, b) => a + b, 0);
     return { total, skipped: skipped3 };
   };
-  const cpu = sum3(
+  const cpu = sum2(
     (c) => c.cpuPct,
     (c) => c.cpuPct === null ? c.reapedBy === null : c.reaperUnknown || c.childCpuUnread
   );
-  const memory = sum3(
+  const memory = sum2(
     (c) => c.privateBytes,
     (c) => c.privateBytes === null && !c.left
   );
-  const swap = sum3(
+  const swap = sum2(
     (c) => c.swapBytes,
     (c) => c.swapBytes === null && !c.left
   );
@@ -15301,7 +15301,7 @@ var init_measure = __esm({
         return null;
       };
       const counted4 = /* @__PURE__ */ new Map();
-      const count5 = (home, ticks) => {
+      const count4 = (home, ticks) => {
         if (home !== null) counted4.set(home, (counted4.get(home) ?? 0) + ticks);
       };
       const endedUnder = /* @__PURE__ */ new Map();
@@ -15311,8 +15311,8 @@ var init_measure = __esm({
         const after3 = second.table.get(pid);
         if (after3 !== void 0 && after3.startTicks === before5.startTicks) {
           const home = homeOf(pid);
-          if (!rows.has(pid)) count5(home, after3.cpuTicks - before5.cpuTicks);
-          count5(home, (after3.childTicks ?? 0) - (before5.childTicks ?? 0));
+          if (!rows.has(pid)) count4(home, after3.cpuTicks - before5.cpuTicks);
+          count4(home, (after3.childTicks ?? 0) - (before5.childTicks ?? 0));
           continue;
         }
         endedUnder.set(before5.ppid, [...endedUnder.get(before5.ppid) ?? [], before5]);
@@ -15324,7 +15324,7 @@ var init_measure = __esm({
         const home = homeOf(ppid);
         if (parent2 === void 0 || parent2.childTicks === null || home === null) continue;
         const had = ended2.reduce((n, p) => n + p.cpuTicks + (p.childTicks ?? 0), 0);
-        count5(home, -had);
+        count4(home, -had);
         const later = second.table.get(ppid);
         const grew = later === void 0 || later.childTicks === null ? null : later.childTicks - parent2.childTicks;
         const waited = lived(ppid) && later?.state !== "Z" && grew !== null && grew >= had;
@@ -15335,7 +15335,7 @@ var init_measure = __esm({
       }
       for (const [pid, after3] of second.table) {
         if (first2.table.get(pid)?.startTicks === after3.startTicks) continue;
-        count5(homeAfter(pid), after3.cpuTicks + (after3.childTicks ?? 0));
+        count4(homeAfter(pid), after3.cpuTicks + (after3.childTicks ?? 0));
       }
       const costs = /* @__PURE__ */ new Map();
       for (const pid of pids3) {
@@ -15953,10 +15953,10 @@ var init_escaped = __esm({
         for (let round2 = 0; round2 < ROUNDS; round2++) {
           const entries3 = await snapshot();
           const found4 = (await this.#find(entries3, scope3)).filter(({ entry: entry4 }) => !seen2.has(key(entry4)));
-          const known4 = new Set(found4.map(({ entry: entry4 }) => key(entry4)));
+          const known3 = new Set(found4.map(({ entry: entry4 }) => key(entry4)));
           if (round2 === 0)
             found4.push(
-              ...left.filter((entry4) => !known4.has(key(entry4))).map((entry4) => ({ entry: entry4, own: true }))
+              ...left.filter((entry4) => !known3.has(key(entry4))).map((entry4) => ({ entry: entry4, own: true }))
             );
           if (found4.length === 0) break;
           for (const { entry: entry4 } of found4) seen2.add(key(entry4));
@@ -16301,7 +16301,7 @@ function gatedPermits(marks2, own2, hostSlots, want, background2 = null) {
     for (; taken2 < want && cores < background2.ceiling; taken2++) cores++;
     return taken2;
   }
-  let grants = marks2.reduce((sum3, m) => sum3 + m.grant, own2.grant);
+  let grants = marks2.reduce((sum2, m) => sum2 + m.grant, own2.grant);
   for (; taken2 < want && (cores < hostSlots || grants < hostSlots / 2); taken2++) {
     cores++;
     grants++;
@@ -16309,7 +16309,7 @@ function gatedPermits(marks2, own2, hostSlots, want, background2 = null) {
   return taken2;
 }
 function gatedCores(marks2, own2, busy2 = null) {
-  const marked4 = marks2.reduce((sum3, m) => sum3 + (m.cores ?? m.grant), own2);
+  const marked4 = marks2.reduce((sum2, m) => sum2 + (m.cores ?? m.grant), own2);
   return Math.max(marked4, busy2 ?? 0);
 }
 function createTreeCpu(options = {}) {
@@ -16570,7 +16570,7 @@ function fairShares(hostSlots, demands) {
       slots2,
       members.map((m) => ({ id: m.id, want: capped5.get(m.id) ?? 1 }))
     );
-    for (const [id, share2] of shares2) capped5.set(id, share2);
+    for (const [id, share4] of shares2) capped5.set(id, share4);
   }
   const shares = waterFill(
     hostSlots,
@@ -16581,12 +16581,12 @@ function fairShares(hostSlots, demands) {
 }
 function raiseToLeast(senior, shares, capped5) {
   senior.forEach((demand, i3) => {
-    const share2 = shares.get(demand.id) ?? 0;
+    const share4 = shares.get(demand.id) ?? 0;
     const least = Math.min(demand.least ?? 1, capped5.get(demand.id) ?? 1);
-    if (share2 === 0 || share2 >= least) return;
+    if (share4 === 0 || share4 >= least) return;
     const juniors = senior.slice(i3 + 1).reverse();
-    if (juniors.reduce((sum3, j) => sum3 + (shares.get(j.id) ?? 0), 0) < least - share2) return;
-    let short6 = least - share2;
+    if (juniors.reduce((sum2, j) => sum2 + (shares.get(j.id) ?? 0), 0) < least - share4) return;
+    let short6 = least - share4;
     for (const junior of juniors) {
       const taken2 = Math.min(short6, shares.get(junior.id) ?? 0);
       shares.set(junior.id, (shares.get(junior.id) ?? 0) - taken2);
@@ -16654,10 +16654,10 @@ function createPermitPool(options) {
 function grantOf(lease) {
   return lease.permits.length;
 }
-function servedBefore(o, lane, rank4) {
+function servedBefore(o, lane, rank3) {
   if (o.since === null) return false;
-  if (o.slow === true) return lane === "slow" && o.since < rank4;
-  return lane === "slow" || o.since < rank4;
+  if (o.slow === true) return lane === "slow" && o.since < rank3;
+  return lane === "slow" || o.since < rank3;
 }
 var MARK_REFRESH_MS, HOST_WINDOW_MIN_MS, LockFilePool;
 var init_pool = __esm({
@@ -16744,9 +16744,9 @@ var init_pool = __esm({
           fewest2
         );
         const slow = lane === "slow";
-        const rank4 = this.#since ?? now;
-        const reserve = others.filter((o) => servedBefore(o, lane, rank4)).reduce((sum3, o) => sum3 + Math.max(0, (shares.get(o.id) ?? 0) - o.grant), 0);
-        const gated = this.#gated(others, inUse, target, kind, lane, rank4, fewest2);
+        const rank3 = this.#since ?? now;
+        const reserve = others.filter((o) => servedBefore(o, lane, rank3)).reduce((sum2, o) => sum2 + Math.max(0, (shares.get(o.id) ?? 0) - o.grant), 0);
+        const gated = this.#gated(others, inUse, target, kind, lane, rank3, fewest2);
         const allowed = Math.min(target, gated);
         const permits = allowed < fewest2 ? [] : this.#take(allowed, reserve);
         if (permits.length < fewest2) for (const db of permits.splice(0)) db.close();
@@ -16862,7 +16862,7 @@ var init_pool = __esm({
         let target = entitled;
         if (project !== void 0) {
           const theirs = others.filter((o) => o.project?.id === project.id);
-          const held4 = theirs.reduce((sum3, o) => sum3 + o.grant, 0);
+          const held4 = theirs.reduce((sum2, o) => sum2 + o.grant, 0);
           target = Math.min(target, Math.max(0, project.slots - held4 - inUse));
         }
         return { others, inUse, demand, shares, entitled, target };
@@ -16891,12 +16891,12 @@ var init_pool = __esm({
        * Up to `count` free permits, after leaving `reserve` for older waiters.
        * Takes up to both, so what is free is counted, then returns the excess.
        */
-      #take(count5, reserve) {
-        if (count5 === 0) return [];
+      #take(count4, reserve) {
+        if (count4 === 0) return [];
         const { dir: dir2, owner: owner2 } = this.#options;
         const held4 = [];
         try {
-          for (let i3 = 0; i3 < this.#hostSlots && held4.length < count5 + reserve; i3++) {
+          for (let i3 = 0; i3 < this.#hostSlots && held4.length < count4 + reserve; i3++) {
             const db = takePermit(join22(dir2, poolPermitFile(i3)), owner2);
             if (db !== null) held4.push(db);
           }
@@ -16904,7 +16904,7 @@ var init_pool = __esm({
           for (const db of held4) db.close();
           throw error;
         }
-        const keep = Math.min(count5, Math.max(0, held4.length - reserve));
+        const keep = Math.min(count4, Math.max(0, held4.length - reserve));
         for (const db of held4.splice(keep)) db.close();
         return held4;
       }
@@ -16999,7 +16999,7 @@ var init_pool = __esm({
        * the floor when the ceiling leaves it fewer (spec 021 D18, row 021-18).
        * `rank` is since when the tier of `lane` waits, now for one that does not.
        */
-      #gated(others, inUse, want, kind, lane, rank4, fewest2 = 1) {
+      #gated(others, inUse, want, kind, lane, rank3, fewest2 = 1) {
         const cores = this.#cores();
         const background2 = kind === "backlog";
         const busy2 = cores !== null && background2 ? this.#busy(cores) : null;
@@ -17007,7 +17007,7 @@ var init_pool = __esm({
           busyCores: cores === null ? null : gatedCores(others, cores, busy2),
           cpus: this.#cpus,
           hostSlots: this.#hostSlots,
-          grants: others.reduce((sum3, m) => sum3 + m.grant, 0)
+          grants: others.reduce((sum2, m) => sum2 + m.grant, 0)
         };
         this.#floored = false;
         this.#hostRead = busy2 !== null;
@@ -17017,7 +17017,7 @@ var init_pool = __esm({
         const ceiling = { busy: busy2, ceiling: this.#ceiling };
         const permits = gatedPermits(others, own2, this.#hostSlots, want, ceiling);
         if (permits >= fewest2 || this.#backgroundHeld() > 0) return permits;
-        if (!others.every((o) => backgroundOf(o) === 0 && !servedBefore(o, lane, rank4))) return permits;
+        if (!others.every((o) => backgroundOf(o) === 0 && !servedBefore(o, lane, rank3))) return permits;
         this.#floored = true;
         return fewest2;
       }
@@ -17058,9 +17058,9 @@ var init_pool = __esm({
       }
       /** The permits this daemon's background tiers hold (D18). */
       #backgroundHeld() {
-        let sum3 = 0;
-        for (const lease of this.#leases) if (lease.kind === "backlog") sum3 += grantOf(lease);
-        return sum3;
+        let sum2 = 0;
+        for (const lease of this.#leases) if (lease.kind === "backlog") sum2 += grantOf(lease);
+        return sum2;
       }
       /**
        * A backlog tier's view of the host (row 011-182): its busy cores beyond
@@ -17088,15 +17088,15 @@ var init_pool = __esm({
         return tree;
       }
       #inUse() {
-        let sum3 = 0;
-        for (const lease of this.#leases) sum3 += grantOf(lease);
-        return sum3;
+        let sum2 = 0;
+        for (const lease of this.#leases) sum2 += grantOf(lease);
+        return sum2;
       }
       /** What the held leases' tiers want, each at least what it holds. */
       #demand() {
-        let sum3 = 0;
-        for (const lease of this.#leases) sum3 += Math.max(lease.want, grantOf(lease));
-        return sum3;
+        let sum2 = 0;
+        for (const lease of this.#leases) sum2 += Math.max(lease.want, grantOf(lease));
+        return sum2;
       }
       #publish(want, grant) {
         const { dir: dir2, owner: owner2, project } = this.#options;
@@ -17750,9 +17750,9 @@ function packageFolders(dir2, workspaceFolders) {
     if (!entry4.isSymbolicLink() && !entry4.isDirectory()) return;
     const link2 = entry4.isSymbolicLink();
     folders.push({ path, link: link2, mtimeMs: lstatSync5(join23(dir2, path)).mtimeMs });
-    if (!link2) walk8(`${path}/node_modules`);
+    if (!link2) walk7(`${path}/node_modules`);
   };
-  const walk8 = (modules) => {
+  const walk7 = (modules) => {
     for (const entry4 of entriesOf2(join23(dir2, modules))) {
       if (entry4.name.startsWith(".")) continue;
       const path = `${modules}/${entry4.name}`;
@@ -17764,7 +17764,7 @@ function packageFolders(dir2, workspaceFolders) {
     }
   };
   for (const path of ["", ...workspaceFolders])
-    walk8(path === "" ? "node_modules" : `${path}/node_modules`);
+    walk7(path === "" ? "node_modules" : `${path}/node_modules`);
   return folders;
 }
 function entriesOf2(path) {
@@ -17855,24 +17855,24 @@ var init_package_scans = __esm({
       scanMs = 0;
       /** Whether the package at `dir` ships no file Node could load. */
       typesOnly(identity5, dir2) {
-        let known4 = this.#typesOnly.get(identity5);
-        if (known4 === void 0) {
-          known4 = !hasRuntimeFile(dir2);
-          this.#typesOnly.set(identity5, known4);
+        let known3 = this.#typesOnly.get(identity5);
+        if (known3 === void 0) {
+          known3 = !hasRuntimeFile(dir2);
+          this.#typesOnly.set(identity5, known3);
         }
-        return known4;
+        return known3;
       }
       /** Whether the code of the package at `dir` references an opaque builtin. */
       opaque(identity5, dir2) {
-        let known4 = this.#opaque.get(identity5);
-        if (known4 === void 0) {
+        let known3 = this.#opaque.get(identity5);
+        if (known3 === void 0) {
           const start2 = performance.now();
-          known4 = referencesOpaque(dir2);
+          known3 = referencesOpaque(dir2);
           this.scanMs += performance.now() - start2;
           this.scanned += 1;
-          this.#opaque.set(identity5, known4);
+          this.#opaque.set(identity5, known3);
         }
-        return known4;
+        return known3;
       }
     };
   }
@@ -18078,15 +18078,15 @@ function readPnpmLockfile(text4) {
     const body2 = line.slice(indent2);
     if (body2 === "" || body2.startsWith("#")) continue;
     if (/^\s/.test(body2) || indent2 % 2 !== 0) return null;
-    const known4 = indent2 === 0 ? readTopLevel(reader, body2) : reader.part === "packages" ? readPackageLine(reader, indent2, body2) : reader.part === null || readEntryLine(reader, reader.part, indent2, body2);
-    if (!known4) return null;
+    const known3 = indent2 === 0 ? readTopLevel(reader, body2) : reader.part === "packages" ? readPackageLine(reader, indent2, body2) : reader.part === null || readEntryLine(reader, reader.part, indent2, body2);
+    if (!known3) return null;
   }
   return lockfileOf(reader);
 }
 function readTopLevel(reader, body2) {
-  const pair2 = pairOf(body2);
-  if (pair2 === null) return false;
-  const [key3, value] = pair2;
+  const pair = pairOf(body2);
+  if (pair === null) return false;
+  const [key3, value] = pair;
   if (key3 === "lockfileVersion") {
     if (!/^9\.\d+$/.test(value)) return false;
     reader.version = true;
@@ -18097,9 +18097,9 @@ function readTopLevel(reader, body2) {
 }
 function readPackageLine(reader, indent2, body2) {
   if (indent2 > 4) return true;
-  const pair2 = pairOf(body2);
-  if (pair2 === null) return false;
-  const [key3, value] = pair2;
+  const pair = pairOf(body2);
+  if (pair === null) return false;
+  const [key3, value] = pair;
   if (indent2 === 2) {
     if (value !== "") return false;
     reader.id = key3;
@@ -18113,9 +18113,9 @@ function readPackageLine(reader, indent2, body2) {
 function readEntryLine(reader, part2, indent2, body2) {
   if (indent2 > 4 && !reader.reading) return true;
   if (indent2 > (part2 === "importers" ? 8 : 6) || body2.startsWith("- ")) return false;
-  const pair2 = pairOf(body2);
-  if (pair2 === null) return false;
-  const [key3, value] = pair2;
+  const pair = pairOf(body2);
+  if (pair === null) return false;
+  const [key3, value] = pair;
   if (indent2 === 2) {
     if (value !== "" && value !== "{}") return false;
     reader.entry = /* @__PURE__ */ new Map();
@@ -18130,7 +18130,7 @@ function readEntryLine(reader, part2, indent2, body2) {
     return reader.reading ? value === "" : UNREAD[part2].has(key3);
   }
   if (part2 === "snapshots") return isRef2(value) && setOnce(entry4, key3, value);
-  return readDependencyLine(reader, entry4, indent2, pair2);
+  return readDependencyLine(reader, entry4, indent2, pair);
 }
 function readDependencyLine(reader, entry4, indent2, [key3, value]) {
   if (indent2 === 6) {
@@ -18155,8 +18155,8 @@ function isRef2(value) {
   return value !== "" && !value.startsWith("{") && !value.startsWith("[");
 }
 function setOnce(map, name3, value) {
-  const known4 = map.get(name3);
-  if (known4 !== void 0 && known4 !== "" && known4 !== value) return false;
+  const known3 = map.get(name3);
+  if (known3 !== void 0 && known3 !== "" && known3 !== value) return false;
   map.set(name3, value);
   return true;
 }
@@ -18559,17 +18559,17 @@ function pnpmPackageFoldersFingerprint(dir2, importers) {
     }
   }
   const entries3 = [];
-  const walk8 = (at2) => {
+  const walk7 = (at2) => {
     for (const name3 of namesIn(join27(dir2, at2))) {
       const path = `${at2}/${name3}`;
       const link2 = lstatSync6(join27(dir2, path)).isSymbolicLink();
       entries3.push(
         link2 ? [path, "link", readlinkSync4(join27(dir2, path))] : [path, ...manifestOf(dir2, path)]
       );
-      if (!link2) walk8(`${path}/node_modules`);
+      if (!link2) walk7(`${path}/node_modules`);
     }
   };
-  for (const at2 of [...roots].sort(compare)) walk8(at2);
+  for (const at2 of [...roots].sort(compare)) walk7(at2);
   return createHash12("sha256").update(JSON.stringify([PACKAGE_FOLDERS_ENCODING2, entries3])).digest("hex");
 }
 function namesIn(modules) {
@@ -18968,11 +18968,11 @@ function fileResults({ ref: ref3, report: report4, previousChecks }, inFile) {
     (s) => s.testFile.project === ref3.project && s.testFile.path === ref3.path
   );
   if (skipped3 !== true) return listed16;
-  const known4 = previousChecks.filter(
+  const known3 = previousChecks.filter(
     (check3) => check3.kind === "test" && inFile(check3)
   );
-  if (known4.length === 0) return listed16;
-  return known4.map((check3) => ({
+  if (known3.length === 0) return listed16;
+  return known3.map((check3) => ({
     check: check3,
     outcome: "skip",
     durationMs: 0,
@@ -19175,15 +19175,15 @@ function recordImportGraph(source2, fetched, written2 = /* @__PURE__ */ new Map(
   };
   conn.transaction(() => writeImportGraph(conn, write5));
 }
-function insertWalk(conn, memo2, walk8, now) {
-  const { project, path } = walk8.testFile;
+function insertWalk(conn, memo2, walk7, now) {
+  const { project, path } = walk7.testFile;
   const fileId3 = `${project}\0${path}`;
-  const serialized = serializeImports(walk8.imports);
+  const serialized = serializeImports(walk7.imports);
   const walkHash2 = hashData(serialized);
   const prev = memo2.get(fileId3);
   let bytes2 = null;
   let bytesHash = "";
-  if (prev !== void 0 && prev.walkHash === walkHash2 && prev.key !== walk8.key) {
+  if (prev !== void 0 && prev.walkHash === walkHash2 && prev.key !== walk7.key) {
     const source2 = conn.get(
       "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
       project,
@@ -19206,12 +19206,12 @@ function insertWalk(conn, memo2, walk8, now) {
      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path, key) DO NOTHING`,
     project,
     path,
-    walk8.key,
-    walk8.environment,
+    walk7.key,
+    walk7.environment,
     bytes2,
     now
   );
-  if (inserted > 0) rememberWalk(memo2, fileId3, { walkHash: walkHash2, bytesHash, key: walk8.key });
+  if (inserted > 0) rememberWalk(memo2, fileId3, { walkHash: walkHash2, bytesHash, key: walk7.key });
 }
 function walkPruner(conn, listed16) {
   let keep;
@@ -19260,18 +19260,18 @@ function writeImportGraph(conn, write5) {
   writeListWalks(conn, write5.lists ?? [], write5.walkless ?? [], write5.now);
   const prune8 = walkPruner(conn, (write5.lists?.length ?? 0) > 0);
   const memo2 = walkMemoFor(conn);
-  for (const walk8 of write5.walks) {
-    const { project, path } = walk8.testFile;
+  for (const walk7 of write5.walks) {
+    const { project, path } = walk7.testFile;
     if (conn.get(
       "SELECT 1 AS found FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
       project,
       path,
-      walk8.key
+      walk7.key
     ) === null) {
-      insertWalk(conn, memo2, walk8, write5.now);
+      insertWalk(conn, memo2, walk7, write5.now);
     }
-    prune8(walk8);
-    if (hasPathsTable()) pruneClosurePathsAfterWalk(conn, walk8.testFile, walk8.key);
+    prune8(walk7);
+    if (hasPathsTable()) pruneClosurePathsAfterWalk(conn, walk7.testFile, walk7.key);
   }
   const read8 = new Set(write5.environments.map((env) => `${env.project}\0${env.hash}`));
   const projects2 = /* @__PURE__ */ new Set([
@@ -19699,8 +19699,8 @@ async function listTestFilesOf(context2, bound) {
   }
   return listed16;
 }
-function recordOmittedTestFiles(store, worktreeId, count5) {
-  store.meta.set(omittedTestFilesMetaKey(worktreeId), String(count5));
+function recordOmittedTestFiles(store, worktreeId, count4) {
+  store.meta.set(omittedTestFilesMetaKey(worktreeId), String(count4));
 }
 var init_omitted_test_files = __esm({
   "src/core/scheduler/omitted-test-files.ts"() {
@@ -20861,9 +20861,9 @@ function estimateMs(traits, files6, grant) {
   const first2 = files6[0]?.file.ref;
   if (first2 === void 0) return 0;
   const durations2 = files6.map(({ file }) => file.durationMs ?? 0);
-  const sum3 = durations2.reduce((total, ms2) => total + ms2, 0);
+  const sum2 = durations2.reduce((total, ms2) => total + ms2, 0);
   const width = Math.min(files6.length, traits.tierWidth(first2, grant));
-  return wallEstimate(sum3, Math.max(0, ...durations2), width);
+  return wallEstimate(sum2, Math.max(0, ...durations2), width);
 }
 var init_tier_width = __esm({
   "src/core/scheduler/tier-width.ts"() {
@@ -21110,8 +21110,8 @@ function shareBudget(budget2, workers, full) {
   if (full === null) return budget2;
   return budget2 * Math.min(1, Math.max(0, workers) / Math.max(1, full));
 }
-function wallEstimate(sum3, longest2, width) {
-  return sum3 / width + (1 - 1 / width) * longest2;
+function wallEstimate(sum2, longest2, width) {
+  return sum2 / width + (1 - 1 / width) * longest2;
 }
 var BACKLOG_TIER_BUDGET_MS, BacklogWall;
 var init_backlog = __esm({
@@ -21285,8 +21285,8 @@ function pickFiles(view, asks, p, shape) {
     if (!shape.free(ref3) || lane !== null && at2 !== lane) continue;
     if (p.rest && view.isFirstGroup(ref3)) continue;
     if (focusWaits.has(testFileId(ref3))) continue;
-    const rank4 = batch === null ? null : view.rankAt(ref3, now);
-    if (batchRank !== null && rank4 !== batchRank) break;
+    const rank3 = batch === null ? null : view.rankAt(ref3, now);
+    if (batchRank !== null && rank3 !== batchRank) break;
     if (view.quietHolds(ref3, at2, { backlog: backlog && batch === null, turn }, now)) continue;
     const file = view.file(ref3);
     const key3 = file?.key ?? null;
@@ -21331,7 +21331,7 @@ function pickFiles(view, asks, p, shape) {
     }
     tookBacklog ||= !recent && !view.isPromoted(ref3);
     lane = at2;
-    batchRank ??= rank4;
+    batchRank ??= rank3;
     size = Math.min(cap2, slot2 ?? cap2);
     const checkpointId = view.checkpointIdFor(ref3);
     const inputs2 = view.inputs(ref3);
@@ -21561,8 +21561,8 @@ function startsSooner(cut, promoted, marks2) {
   const own2 = orderOf(promoted.file, promoted.rank, promoted.priority);
   const ahead = [];
   const behind2 = [];
-  for (const { file, rank: rank4 } of cut.files) {
-    const order2 = rank4 === null ? null : orderOf(file, rank4.rank, priorityOf(file, NOTHING_CHANGED));
+  for (const { file, rank: rank3 } of cut.files) {
+    const order2 = rank3 === null ? null : orderOf(file, rank3.rank, priorityOf(file, NOTHING_CHANGED));
     if (order2 !== null && compare2(order2, own2) < 0) ahead.push({ file, order: order2 });
     else behind2.push(file);
   }
@@ -21585,9 +21585,9 @@ function startsSooner(cut, promoted, marks2) {
     for (const { file } of next.files) view.started(file.ref);
   }
 }
-function orderOf(file, rank4, priority) {
+function orderOf(file, rank3, priority) {
   const unknown3 = priority === Priority.edited ? 0 : Number.POSITIVE_INFINITY;
-  return [rank4, priority, file.durationMs ?? unknown3];
+  return [rank3, priority, file.durationMs ?? unknown3];
 }
 function compare2(a, b) {
   for (let i3 = 0; i3 < a.length; i3++) {
@@ -21690,19 +21690,19 @@ function waitedFor(context2, ledger, tier, revision, beat2, marks2, notes) {
   if (edit && !forWait) return "edit";
   let later = false;
   let named5 = false;
-  const sooner = (ref3, rank4) => {
+  const sooner = (ref3, rank3) => {
     const file = ledger.file(ref3);
     const priority = queue.priorityOf(ref3);
     if (file === void 0 || priority === null) return false;
     const remainderMs = remainder(context2, tier);
     const size = context2.policy.runner.tierSize;
     const cut = { files: beat2.files, size, past: remainderMs < 0, remainderMs };
-    return startsSooner(cut, { file, rank: rank4, priority }, marks2);
+    return startsSooner(cut, { file, rank: rank3, priority }, marks2);
   };
   const runsSooner = (ref3) => {
     if (!inLane(ref3)) return false;
-    const rank4 = queue.rankAt(ref3, now)?.rank ?? Infinity;
-    if (rank4 >= beat2.rank || !sooner(ref3, rank4)) {
+    const rank3 = queue.rankAt(ref3, now)?.rank ?? Infinity;
+    if (rank3 >= beat2.rank || !sooner(ref3, rank3)) {
       named5 = true;
       return false;
     }
@@ -21719,7 +21719,7 @@ function waitedFor(context2, ledger, tier, revision, beat2, marks2, notes) {
   return later ? "recheck" : named5 || forWait ? "named" : null;
 }
 function selected(beat2) {
-  return beat2.files.some(({ rank: rank4 }) => rank4 !== null);
+  return beat2.files.some(({ rank: rank3 }) => rank3 !== null);
 }
 function rankToBeat(context2, ledger, tier) {
   const at2 = context2.now();
@@ -21728,7 +21728,7 @@ function rankToBeat(context2, ledger, tier) {
     rank: ledger.queue.rankAt(file.ref, at2)
   }));
   let least = Infinity;
-  for (const { rank: rank4 } of files6) if (rank4 !== null && rank4.rank < least) least = rank4.rank;
+  for (const { rank: rank3 } of files6) if (rank3 !== null && rank3.rank < least) least = rank3.rank;
   return { rank: least, files: files6 };
 }
 function recreates(context2, ledger, revision, lane) {
@@ -21763,9 +21763,9 @@ var init_yield_waits = __esm({
 });
 
 // src/core/scheduler/lead-cut.ts
-function tooFewStored(known4, files6) {
-  if (known4 >= files6) return false;
-  return known4 * 5 < files6 || known4 < STORED_LEAST && known4 * 2 < files6;
+function tooFewStored(known3, files6) {
+  if (known3 >= files6) return false;
+  return known3 * 5 < files6 || known3 < STORED_LEAST && known3 * 2 < files6;
 }
 function leadCut(context2, ledger, tier, marked4, margin) {
   if (tier.cancel === null || tier.slot === true) return false;
@@ -21776,14 +21776,14 @@ function leadCut(context2, ledger, tier, marked4, margin) {
   const rankOf = (entry4) => ledger.queue.rankAt(entry4.file.ref, at2)?.rank ?? null;
   let lead = 0;
   for (const entry4 of tier.files) {
-    const rank4 = rankOf(entry4);
-    if (rank4 !== null && rank4 < lead) lead = rank4;
+    const rank3 = rankOf(entry4);
+    if (rank3 !== null && rank3 < lead) lead = rank3;
   }
   if (lead === 0) return false;
   const own2 = left.filter((entry4) => rankOf(entry4) === lead);
   if (own2.length === left.length) return false;
-  const known4 = tier.files.filter(({ file }) => file.durationMs !== null).length;
-  if (tooFewStored(known4, tier.files.length)) return left.length - own2.length > UNKNOWN_CUT_FILES;
+  const known3 = tier.files.filter(({ file }) => file.durationMs !== null).length;
+  if (tooFewStored(known3, tier.files.length)) return left.length - own2.length > UNKNOWN_CUT_FILES;
   const ms2 = own2.map(({ file }) => file.durationMs ?? 0);
   const ownMs = Math.max(0, ...ms2, ms2.reduce((a, m) => a + m, 0) / widthOf(tier));
   return workLeft(context2, tier) - ownMs > margin;
@@ -21791,12 +21791,12 @@ function leadCut(context2, ledger, tier, marked4, margin) {
 function workLeft(context2, tier) {
   const ms2 = ({ file }) => file.durationMs ?? 0;
   const width = widthOf(tier);
-  const sum3 = (files6) => files6.reduce((total, f) => total + ms2(f), 0);
+  const sum2 = (files6) => files6.reduce((total, f) => total + ms2(f), 0);
   const left = unfinished(tier);
   const longest2 = Math.max(0, ...left.map(ms2));
   const ran = elapsed(context2, tier);
-  const whole = Math.max(longest2, sum3(tier.files) / width) - ran;
-  return Math.max(longest2 - ran, Math.min(whole, sum3(left) / width));
+  const whole = Math.max(longest2, sum2(tier.files) / width) - ran;
+  return Math.max(longest2 - ran, Math.min(whole, sum2(left) / width));
 }
 function elapsed(context2, tier) {
   const { startedAt } = tier;
@@ -23337,8 +23337,8 @@ function legacyLint({ findings, notDetermined, running: running4 }) {
 function commitLine(report4) {
   const line = { commit: report4.commit, text: commitReportText(report4) };
   if (isFailedReport(report4)) return line;
-  const { notDetermined: count5, notDeterminedFiles: files6 = [] } = report4.tests;
-  return count5 > 0 && files6.length > 0 ? { ...line, notDetermined: { count: count5, files: files6 } } : line;
+  const { notDetermined: count4, notDeterminedFiles: files6 = [] } = report4.tests;
+  return count4 > 0 && files6.length > 0 ? { ...line, notDetermined: { count: count4, files: files6 } } : line;
 }
 var commitText;
 var init_text3 = __esm({
@@ -23453,20 +23453,20 @@ function keyingStep(tool) {
   return tool === "eslint" ? "keying lint checks" : `keying ${tool} lint checks`;
 }
 async function requestGroup(scheduler, group, held4, paths, options, policy) {
-  const groups3 = scheduler;
-  if (typeof groups3.requestGroup !== "function") throw new Error(GROUP_NOT_SUPPORTED);
-  if (paths !== void 0 && typeof groups3.requestGroupPaths !== "function") {
+  const groups2 = scheduler;
+  if (typeof groups2.requestGroup !== "function") throw new Error(GROUP_NOT_SUPPORTED);
+  if (paths !== void 0 && typeof groups2.requestGroupPaths !== "function") {
     throw new Error(NARROW_NOT_SUPPORTED);
   }
   const stop2 = held4 === void 0 ? void 0 : watchHolder(scheduler, held4);
   if (stop2 === void 0) held4?.(null);
   try {
     if (paths !== void 0 && policy !== void 0 && lintGroup(policy, group)) {
-      return await groups3.requestGroup.call(scheduler, group, paths);
+      return await groups2.requestGroup.call(scheduler, group, paths);
     }
     if (paths !== void 0)
       return await scheduler.requestGroupPaths?.(group, paths, options ?? {}) ?? null;
-    return await groups3.requestGroup.call(scheduler, group);
+    return await groups2.requestGroup.call(scheduler, group);
   } finally {
     stop2?.();
   }
@@ -23809,9 +23809,9 @@ function slowPolicyView(policy) {
   const nodeTest = projectsOf(policy, "node-test");
   const globs4 = slowGlobs(policy, nodeTest);
   if (globs4.length === 0) return null;
-  const groups3 = groupView(policy);
+  const groups2 = groupView(policy);
   return {
-    isSlow: policy.checks.length === 0 ? slowFiles(policy, nodeTest) : (ref3) => groups3.of(ref3).name === SLOW_GROUP,
+    isSlow: policy.checks.length === 0 ? slowFiles(policy, nodeTest) : (ref3) => groups2.of(ref3).name === SLOW_GROUP,
     slowGlobs: globs4,
     stopWaitMs: stopSlowWaitMs(policy),
     maxHolds: Math.max(1, policy.stop.maxHolds),
@@ -24297,13 +24297,13 @@ function slowTierField(store, worktreeId, keys, { view, slowLane }, reads2) {
   const activity = liveActivity(store, worktreeId, keys, view.isSlow, SLOW_GROUP, reads2);
   return { slowTier: slowTierOf({ ...slowLane, activity }, view) };
 }
-function groupFields(store, worktreeId, keys, { groups: groups3 }, reads2) {
-  if (groups3 === void 0) return {};
+function groupFields(store, worktreeId, keys, { groups: groups2 }, reads2) {
+  if (groups2 === void 0) return {};
   const commitLine2 = readCommitLine(store, worktreeId);
   return {
-    groupTiers: groupTiersOf(store, worktreeId, keys, groups3.lanes, reads2),
-    lanePending: groups3.lanePending,
-    ...groups3.testsAtEdit ? {} : { noTestsAtEdit: true },
+    groupTiers: groupTiersOf(store, worktreeId, keys, groups2.lanes, reads2),
+    lanePending: groups2.lanePending,
+    ...groups2.testsAtEdit ? {} : { noTestsAtEdit: true },
     ...commitLine2 === void 0 ? {} : { commitLine: commitLine2 }
   };
 }
@@ -24758,9 +24758,9 @@ function kindOf(was, outcome2, value) {
   }
   return outcome2 === "fail" ? "pass-to-fail" : "fail-to-pass";
 }
-function evidenceOf2({ file, count: count5, coverage }, only2, before5) {
+function evidenceOf2({ file, count: count4, coverage }, only2, before5) {
   const functions = { ...before5?.functions };
-  count5.functions.forEach((fn, i3) => {
+  count4.functions.forEach((fn, i3) => {
     const cov = coverage[i3];
     if (cov === void 0 || only2 !== void 0 && !only2.has(functionKey(fn))) return;
     functions[functionKey(fn)] = [
@@ -24954,7 +24954,7 @@ var init_seed = __esm({
         const paths = files6.map((f) => f.path);
         const now = new Map(store.files.list(worktreeId, paths).map((f) => [f.path, f]));
         const { measures: measures2, excluded } = this.#checks;
-        const known4 = new Set(
+        const known3 = new Set(
           this.#again ? [] : measures2.flatMap(
             (measure2) => store.states.list(worktreeId, { measure: measure2, paths }).map((s) => `${measure2}\0${functionKey(s.check)}\0${s.check.path}`)
           )
@@ -24969,7 +24969,7 @@ var init_seed = __esm({
           if (file === void 0 || excluded(path)) continue;
           for (const fn of chosen) {
             for (const measure2 of measures2) {
-              if (known4.has(`${measure2}\0${functionKey(fn)}\0${path}`)) continue;
+              if (known3.has(`${measure2}\0${functionKey(fn)}\0${path}`)) continue;
               states.push({
                 worktreeId,
                 check: checkOf(path, fn),
@@ -25010,10 +25010,10 @@ var init_seed = __esm({
       }
       /** The functions `then`'s count had, read once. */
       #hadOf(store, then2) {
-        const known4 = this.#had.get(then2.path);
-        if (known4 !== void 0) return known4;
-        const count5 = store.counts.get(then2.blob, then2.language, then2.counterVersion);
-        const had = count5 === null ? null : new Set(count5.functions.map(functionKey));
+        const known3 = this.#had.get(then2.path);
+        if (known3 !== void 0) return known3;
+        const count4 = store.counts.get(then2.blob, then2.language, then2.counterVersion);
+        const had = count4 === null ? null : new Set(count4.functions.map(functionKey));
         this.#had.set(then2.path, had);
         return had;
       }
@@ -25363,7 +25363,7 @@ function readMark(path) {
   try {
     const { at: at2, problem, found: found4, file } = JSON.parse(text4);
     if (typeof at2 === "number" && typeof problem === "string") {
-      const finder2 = MARK_FINDERS.find((known4) => known4 === found4);
+      const finder2 = MARK_FINDERS.find((known3) => known3 === found4);
       const named5 = fileOf(file);
       return {
         at: at2,
@@ -26397,15 +26397,15 @@ function createCountRepo(conn) {
       );
       return row2 === null ? null : toCount(row2);
     },
-    put(count5, at2) {
+    put(count4, at2) {
       conn.run(
         `INSERT INTO counts (blob, language, counter_version, functions, errors, counted_at)
          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-        count5.blob,
-        count5.language,
-        count5.counterVersion,
-        JSON.stringify(count5.functions),
-        JSON.stringify(count5.errors),
+        count4.blob,
+        count4.language,
+        count4.counterVersion,
+        JSON.stringify(count4.functions),
+        JSON.stringify(count4.errors),
         at2
       );
     }
@@ -26724,16 +26724,16 @@ function createCoverageRepo(conn, sent) {
   const writeParts2 = ({ key: key3, record: record2, at: at2 }) => {
     const before5 = storedAt2(key3);
     const stored4 = before5 === null ? at2 : Math.max(at2, before5 + 1);
-    const known4 = /* @__PURE__ */ new Map();
+    const known3 = /* @__PURE__ */ new Map();
     for (const row2 of conn.all(
       `SELECT j.key AS i, p.used_at FROM json_each(?) j JOIN coverage_parts p ON p.hash = j.value`,
       JSON.stringify(record2.parts.map((p) => p.hash))
     )) {
-      known4.set(record2.parts[num(row2, "i")]?.hash ?? "", num(row2, "used_at"));
+      known3.set(record2.parts[num(row2, "i")]?.hash ?? "", num(row2, "used_at"));
     }
     for (const part2 of record2.parts) {
-      if (known4.has(part2.hash)) continue;
-      known4.set(part2.hash, stored4);
+      if (known3.has(part2.hash)) continue;
+      known3.set(part2.hash, stored4);
       conn.run(
         `INSERT INTO coverage_parts (hash, part, used_at) VALUES (?, ?, ?)
          ON CONFLICT (hash) DO UPDATE SET used_at = max(used_at, excluded.used_at)`,
@@ -26742,7 +26742,7 @@ function createCoverageRepo(conn, sent) {
         stored4
       );
     }
-    const stale3 = [...known4].filter(([, usedAt]) => usedAt < stored4 - PART_REFRESH_MS);
+    const stale3 = [...known3].filter(([, usedAt]) => usedAt < stored4 - PART_REFRESH_MS);
     if (stale3.length > 0) {
       conn.run(
         `UPDATE coverage_parts SET used_at = ?
@@ -26837,11 +26837,11 @@ var init_ranges = __esm({
         const ranges = functions.flatMap((fn) => fn.ranges).map((r) => ({ start: r.startOffset - wrapper, end: r.endOffset - wrapper, count: r.count })).filter((r) => r.end > r.start).sort((a, b) => a.start - b.start || b.end - a.end);
         const open8 = [];
         let at2 = Number.NEGATIVE_INFINITY;
-        const emit = (to, count5) => {
+        const emit = (to, count4) => {
           if (to > at2) {
             this.#starts.push(at2);
             this.#ends.push(to);
-            this.#counts.push(count5);
+            this.#counts.push(count4);
           }
           at2 = Math.max(at2, to);
         };
@@ -27019,10 +27019,10 @@ function linesOf(source2, starts, positions2, counts) {
     for (const [column, sourceLine, sourceColumn] of positions2.segments(line, text4)) {
       const at2 = original === null ? text4.charAt(column) : (original[sourceLine] ?? "").charAt(sourceColumn);
       if (CLOSING.test(at2)) continue;
-      const count5 = counts.at(start2 + column);
-      if (count5 === null) continue;
+      const count4 = counts.at(start2 + column);
+      if (count4 === null) continue;
       lines.add(sourceLine);
-      if (count5 > 0) covered.add(sourceLine);
+      if (count4 > 0) covered.add(sourceLine);
     }
   }
   return { lines, covered };
@@ -27106,9 +27106,9 @@ function mergeRecords(own2, others) {
   const unread = new Set(records.flatMap((record2) => record2.unread));
   const byPath4 = /* @__PURE__ */ new Map();
   for (const source2 of records.flatMap((record2) => record2.sources)) {
-    const known4 = byPath4.get(source2.path);
-    if (known4 === void 0) byPath4.set(source2.path, [source2]);
-    else known4.push(source2);
+    const known3 = byPath4.get(source2.path);
+    if (known3 === void 0) byPath4.set(source2.path, [source2]);
+    else known3.push(source2);
   }
   const sources = [];
   for (const [path, entries3] of byPath4) {
@@ -27139,15 +27139,15 @@ function mergeFunctions(entries3) {
       if (!spans2.has(span)) spans2.set(span, { hits: /* @__PURE__ */ new Set(), split: false, fn });
     }
     for (const [span, hits] of own2) {
-      const known4 = spans2.get(span);
-      known4.split ||= hits.size > 1;
-      for (const hit of hits) known4.hits.add(hit);
+      const known3 = spans2.get(span);
+      known3.split ||= hits.size > 1;
+      for (const hit of hits) known3.hits.add(hit);
     }
   }
   const functions = [];
-  for (const { hits, split: split6, fn } of spans2.values()) {
+  for (const { hits, split: split5, fn } of spans2.values()) {
     const [startLine, startColumn, endLine, endColumn] = fn;
-    const kept6 = split6 ? [...hits] : [hits.has(1) ? 1 : 0];
+    const kept6 = split5 ? [...hits] : [hits.has(1) ? 1 : 0];
     for (const hit of kept6) functions.push([startLine, startColumn, endLine, endColumn, hit]);
   }
   return functions.sort(byFunction);
@@ -27180,8 +27180,8 @@ function scriptPath(url) {
 function blobOf(path, executed, format2, blobs) {
   const sha1 = executed.sha1;
   if (sha1 === void 0) return null;
-  const known4 = blobs.get(sha1);
-  if (known4 !== void 0) return known4;
+  const known3 = blobs.get(sha1);
+  if (known3 !== void 0) return known3;
   const content = executed.map?.sourcesContent?.[0];
   for (const read8 of [() => readFileSync19(path), () => Buffer.from(content ?? "", "utf8")]) {
     let bytes2;
@@ -28095,7 +28095,7 @@ function containerSummaryText(entries3) {
 }
 function containerSummaries() {
   const entries3 = /* @__PURE__ */ new Map();
-  const keyOf4 = (e) => `${e.runner}\0${e.project}`;
+  const keyOf3 = (e) => `${e.runner}\0${e.project}`;
   let last = "";
   const changed2 = () => {
     const text4 = containerSummaryText([...entries3.values()]);
@@ -28105,11 +28105,11 @@ function containerSummaries() {
   };
   return {
     set(entry4) {
-      entries3.set(keyOf4(entry4), entry4);
+      entries3.set(keyOf3(entry4), entry4);
       return changed2();
     },
     reconcile(active) {
-      const targets3 = new Map(active.map((a) => [keyOf4(a), a.target]));
+      const targets3 = new Map(active.map((a) => [keyOf3(a), a.target]));
       for (const [key3, entry4] of entries3) {
         if (targets3.get(key3) !== entry4.target) entries3.delete(key3);
       }
@@ -28485,7 +28485,7 @@ function awaiting(meta, worktreeId, states, which) {
 }
 function awaitingPause(meta, worktreeId, states) {
   const byGroup3 = awaiting(meta, worktreeId, states, (held4) => pauseReleases(held4.at));
-  return [...byGroup3.values()].reduce((sum3, n) => sum3 + n, 0);
+  return [...byGroup3.values()].reduce((sum2, n) => sum2 + n, 0);
 }
 function awaitingRun(meta, worktreeId, states) {
   const byGroup3 = awaiting(meta, worktreeId, states, (held4) => held4.at === "manual");
@@ -29808,8 +29808,8 @@ function probe(binary2, args2, options) {
   const stat11 = fileStat(binary2);
   if (stat11 === null || !stat11.isFile() || (stat11.mode & 73) === 0) return null;
   const key3 = [binary2, ...args2, stat11.ino, stat11.size, stat11.mtimeMs, options.cwd ?? ""].join("\0");
-  const known4 = answers.get(key3);
-  if (known4 !== void 0) return known4;
+  const known3 = answers.get(key3);
+  if (known3 !== void 0) return known3;
   let said;
   try {
     said = execFileSync2(binary2, args2, {
@@ -31234,12 +31234,12 @@ var init_width = __esm({
         const first2 = testFiles3[0] === void 0 ? void 0 : this.#byName.get(testFiles3[0].project);
         if (first2 === void 0) return testFiles3.length;
         const width = tierWidth(testFiles3.length, first2.ceiling ?? void 0, first2.floor) ?? testFiles3.length;
-        let count5 = 0;
+        let count4 = 0;
         for (const { project } of testFiles3) {
-          if (count5 >= width || this.#byName.get(project)?.group !== first2.group) break;
-          count5++;
+          if (count4 >= width || this.#byName.get(project)?.group !== first2.group) break;
+          count4++;
         }
-        return Math.max(1, count5);
+        return Math.max(1, count4);
       }
       /**
        * The workers a run of `project`'s files takes at a grant of `grant` (spec
@@ -31247,8 +31247,8 @@ var init_width = __esm({
        * floor. An unknown project's run fails on its own: `grant`, at least 1.
        */
       of(project, grant) {
-        const known4 = this.#byName.get(project);
-        return tierWidth(grant, known4?.ceiling ?? void 0, known4?.floor) ?? Math.max(1, grant);
+        const known3 = this.#byName.get(project);
+        return tierWidth(grant, known3?.ceiling ?? void 0, known3?.floor) ?? Math.max(1, grant);
       }
     };
     Widths = class extends WidthAnswers {
@@ -31802,9 +31802,9 @@ function executedSources(file, paths, interned = /* @__PURE__ */ new Map()) {
     if (path === null || typeof code !== "string" || typeof sha1 !== "string") continue;
     const map = mapOf(source2.map);
     const key3 = `${path}\0${sha1}`;
-    const known4 = interned.get(key3);
-    if (known4 !== void 0 && known4.code === code && sameMap(known4.map, map)) {
-      sources.set(at2, known4);
+    const known3 = interned.get(key3);
+    if (known3 !== void 0 && known3.code === code && sameMap(known3.map, map)) {
+      sources.set(at2, known3);
       continue;
     }
     const executed = { path, code, map, sha1 };
@@ -31863,12 +31863,12 @@ function dropPayload(payload) {
 }
 function coverageGroups(files6, covered) {
   if (covered === void 0) return [{ files: [...files6], covered: false }];
-  const groups3 = [
+  const groups2 = [
     { files: [], covered: true },
     { files: [], covered: false }
   ];
-  for (const file of files6) (covered(file) ? groups3[0] : groups3[1])?.files.push(file);
-  return groups3.filter((g2) => g2.files.length > 0);
+  for (const file of files6) (covered(file) ? groups2[0] : groups2[1])?.files.push(file);
+  return groups2.filter((g2) => g2.files.length > 0);
 }
 var JEST_COVERAGE_ARGS, COVERAGE_DIR_VARIABLE, INSPECTOR, ProjectCoverage;
 var init_coverage2 = __esm({
@@ -32146,7 +32146,7 @@ function fileReport(event2, testFile, paths) {
     testFile,
     results: results3,
     fileError: errors.length === 0 ? null : { testFile, errors },
-    durationMs: Math.round(event2.durationMs ?? results3.reduce((sum3, r) => sum3 + r.durationMs, 0)),
+    durationMs: Math.round(event2.durationMs ?? results3.reduce((sum2, r) => sum2 + r.durationMs, 0)),
     loaded: loaded.length === 0 || loaded.includes(testFile.path) ? loaded : [testFile.path, ...loaded].sort(),
     reads: event2.reads ?? []
   };
@@ -32592,14 +32592,14 @@ function baseEnv(options, config) {
   };
 }
 function observed(options, env) {
-  const { observe } = options;
-  if (observe === void 0) return unobservedEnv(env);
+  const { observe: observe2 } = options;
+  if (observe2 === void 0) return unobservedEnv(env);
   const settings = {
-    out: observe.out,
+    out: observe2.out,
     root: options.root,
-    skip: [...observe.skip, options.logDir]
+    skip: [...observe2.skip, options.logDir]
   };
-  return observeEnv(observe.recorder, settings, env.NODE_OPTIONS);
+  return observeEnv(observe2.recorder, settings, env.NODE_OPTIONS);
 }
 function warmPoolOf(options) {
   const { project } = options;
@@ -32857,10 +32857,10 @@ function ending2(batches2, done, expired3, tier) {
   const unfinished3 = batches2.filter((b) => b.files.some((f) => !done.has(f.testFile)));
   const total = tier.total;
   if (expired3) {
-    const count5 = total - done.size;
+    const count4 = total - done.size;
     return {
       end: "timed-out",
-      failure: `deadline of ${tier.timeoutMs} ms passed with ${count5} of ${total} test files unfinished`
+      failure: `deadline of ${tier.timeoutMs} ms passed with ${count4} of ${total} test files unfinished`
     };
   }
   if (unfinished3.length === 0) return { end: "completed", failure: null };
@@ -33922,8 +33922,8 @@ function refusedFlags(inherited2, project) {
 }
 function refusalNote(project, refused) {
   const where3 = (source2) => source2 === "pytest" ? "in pytest's resolved options" : `in ${source2}`;
-  const flags3 = refused.map((r) => `${r.flag} (${where3(r.source)})`).join(", ");
-  return `pytest project "${project.name}": Squeal does not run pytest with ${flags3}, which change what runs or wait for input; its checks stay unknown until the flag is removed.`;
+  const flags4 = refused.map((r) => `${r.flag} (${where3(r.source)})`).join(", ");
+  return `pytest project "${project.name}": Squeal does not run pytest with ${flags4}, which change what runs or wait for input; its checks stay unknown until the flag is removed.`;
 }
 function pytestArgs(inputs2, cwd) {
   const { project, config } = inputs2;
@@ -34016,12 +34016,12 @@ function observedInputs(recorded2, completed2, paths) {
   const git = paths.toAbsolute(".git");
   const directories = /* @__PURE__ */ new Map();
   const isDirectory5 = (abs) => {
-    let known4 = directories.get(abs);
-    if (known4 === void 0) {
-      known4 = statSync18(abs, { throwIfNoEntry: false })?.isDirectory() === true;
-      directories.set(abs, known4);
+    let known3 = directories.get(abs);
+    if (known3 === void 0) {
+      known3 = statSync18(abs, { throwIfNoEntry: false })?.isDirectory() === true;
+      directories.set(abs, known3);
     }
-    return known4;
+    return known3;
   };
   for (const testFile of completed2) {
     const entry4 = recorded2.get(paths.toAbsolute(testFile.path));
@@ -34101,26 +34101,26 @@ function observeBatch(edges, files6, paths) {
   const session2 = /* @__PURE__ */ new Set();
   const conftests = /* @__PURE__ */ new Set();
   const imports2 = [];
-  const add3 = (map, from, to) => {
+  const add4 = (map, from, to) => {
     const set = map.get(from) ?? /* @__PURE__ */ new Set();
     set.add(to);
     map.set(from, set);
   };
   for (const edge of edges) {
     if (edge.type === "written") {
-      add3(written2, edge.ctx, edge.path);
+      add4(written2, edge.ctx, edge.path);
       continue;
     }
     if (edge.type === "spawned") {
-      add3(children, edge.ctx, edge.to);
-      add3(spawned, edge.ctx, edge.to);
+      add4(children, edge.ctx, edge.to);
+      add4(spawned, edge.ctx, edge.to);
       continue;
     }
     imports2.push(edge);
     if (edge.to.endsWith(`${sep8}conftest.py`)) conftests.add(edge.to);
     const from = edge.from ?? edge.ctx;
     if (from === null) session2.add(edge.to);
-    else add3(children, from, edge.to);
+    else add4(children, from, edge.to);
   }
   const relative46 = (all2) => [...all2].flatMap((p) => {
     const path = paths.toRelative(p);
@@ -34192,7 +34192,7 @@ function readBatch(events, files6, rootdir, paths, basetemp = null) {
       results: results3,
       fileError: failed7 === void 0 ? null : { testFile: file.testFile, errors: [collectionError(failed7.longrepr, paths, scrub)] },
       skipped: skip === void 0 ? null : skipReason(skip.longrepr),
-      durationMs: Math.round(results3.reduce((sum3, r) => sum3 + r.durationMs, 0)),
+      durationMs: Math.round(results3.reduce((sum2, r) => sum2 + r.durationMs, 0)),
       ...texts2 === void 0 ? {} : {
         focused: {
           testFile: file.testFile,
@@ -34239,7 +34239,7 @@ function joinPhases(item, testFile, phases, rootdir, paths, scrubAll) {
       fullName: item.nodeid.slice(item.nodeid.indexOf("::") + 2)
     },
     outcome: outcome2,
-    durationMs: own2.reduce((sum3, p) => sum3 + p.duration * 1e3, 0),
+    durationMs: own2.reduce((sum2, p) => sum2 + p.duration * 1e3, 0),
     location: first2 === void 0 ? null : checkLocation(first2, testFile, rootdir, paths),
     errors
   };
@@ -34412,8 +34412,8 @@ async function runPytest(options) {
   const trusted3 = batches2.filter((b) => {
     const code = b.exit?.code;
     if (b.read !== null && b.read.refused.length > 0) {
-      const flags3 = b.read.refused.map((flag3) => ({ flag: flag3, source: "pytest" }));
-      refusedAtRun ??= refusalNote(project, flags3);
+      const flags4 = b.read.refused.map((flag3) => ({ flag: flag3, source: "pytest" }));
+      refusedAtRun ??= refusalNote(project, flags4);
       return false;
     }
     if (code === 5 && !b.files.every((f) => f.texts !== void 0))
@@ -35254,9 +35254,9 @@ function header(path, size) {
   block3.write("0", 156, 1, "ascii");
   block3.write("ustar\x0000", 257, 8, "ascii");
   block3.write(prefix, 345, 155, "utf8");
-  let sum3 = 0;
-  for (const byte of block3) sum3 += byte;
-  block3.write(`${sum3.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+  let sum2 = 0;
+  for (const byte of block3) sum2 += byte;
+  block3.write(`${sum2.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
   return block3;
 }
 function split3(path) {
@@ -35287,15 +35287,15 @@ function readBundle(cli) {
   if (!cli.endsWith(".mjs")) return null;
   const root = dirname28(dirname28(cli));
   const files6 = [];
-  const walk8 = (dir2, rel2) => {
+  const walk7 = (dir2, rel2) => {
     for (const entry4 of readdirSync19(dir2, { withFileTypes: true })) {
       const path = rel2 === "" ? entry4.name : `${rel2}/${entry4.name}`;
-      if (entry4.isDirectory()) walk8(join59(dir2, entry4.name), path);
+      if (entry4.isDirectory()) walk7(join59(dir2, entry4.name), path);
       else if (entry4.isFile() && rel2 !== "") files6.push(path);
     }
   };
   try {
-    walk8(root, "");
+    walk7(root, "");
   } catch {
     return null;
   }
@@ -35619,9 +35619,9 @@ function runScript(script2, place2) {
     });
   });
 }
-function lastLines(output, count5 = 5) {
+function lastLines(output, count4 = 5) {
   const lines = output.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
-  return lines.slice(-count5).join(" | ");
+  return lines.slice(-count4).join(" | ");
 }
 function setupRefusal(path, destination, answer4) {
   const end2 = lastLines(answer4.output);
@@ -35761,8 +35761,8 @@ async function statAll(root, paths) {
       if (info2 !== null) result.set(path, info2);
     }
   };
-  const count5 = Math.min(STAT_CONCURRENCY, paths.length);
-  await Promise.all(Array.from({ length: count5 }, worker));
+  const count4 = Math.min(STAT_CONCURRENCY, paths.length);
+  await Promise.all(Array.from({ length: count4 }, worker));
   return result;
 }
 function sameDiskStat(a, b) {
@@ -36373,7 +36373,7 @@ async function prepareTree(on, options, prepared) {
   let wire = 0;
   for (const write5 of await writesFor(root, missing2, paths)) {
     await on.request("write", [write5], callMs);
-    bytes2 += write5.files.reduce((sum3, file) => sum3 + file.size, 0);
+    bytes2 += write5.files.reduce((sum2, file) => sum2 + file.size, 0);
     wire += write5.gzip.length;
   }
   log(
@@ -36408,9 +36408,9 @@ ${output}`}`
 function invalidateLine(paths, writes) {
   const shown3 = paths.slice(0, 10).map((p) => `${p.kind} ${p.path}`);
   if (paths.length > 10) shown3.push(`${paths.length - 10} more`);
-  const files6 = writes.reduce((sum3, write5) => sum3 + write5.files.length, 0);
+  const files6 = writes.reduce((sum2, write5) => sum2 + write5.files.length, 0);
   const bytes2 = writes.reduce(
-    (sum3, write5) => sum3 + write5.files.reduce((n, file) => n + file.size, 0),
+    (sum2, write5) => sum2 + write5.files.reduce((n, file) => n + file.size, 0),
     0
   );
   const s = (n) => n === 1 ? "" : "s";
@@ -36727,13 +36727,13 @@ async function stagedIndex(root, dir2) {
   );
   const here2 = byPath(staged);
   const empty3 = (await run5("git", ["-C", root, "hash-object", "-t", "blob", "/dev/null"])).stdout.trim();
-  const zero2 = "0".repeat(empty3.length);
+  const zero = "0".repeat(empty3.length);
   const out2 = [];
   const blobs = /* @__PURE__ */ new Set();
   for (const path of /* @__PURE__ */ new Set([...head2.keys(), ...here2.keys()])) {
     const mine = here2.get(path) ?? [];
     if (mine.join("\n") === (head2.get(path) ?? []).join("\n")) continue;
-    out2.push(`0 ${zero2}	${path}`, ...mine);
+    out2.push(`0 ${zero}	${path}`, ...mine);
     for (const line of mine) {
       const [mode, object2] = line.split(" ");
       if (mode !== GITLINK2 && object2 !== void 0 && object2 !== empty3) blobs.add(object2);
@@ -36758,8 +36758,8 @@ function intentToAdd(debug) {
       path = line;
       continue;
     }
-    const flags3 = /flags: ([0-9a-f]+)\s*$/.exec(line)?.[1];
-    if (flags3 !== void 0 && (Number.parseInt(flags3, 16) & INTENT_TO_ADD) !== 0) out2.push(path);
+    const flags4 = /flags: ([0-9a-f]+)\s*$/.exec(line)?.[1];
+    if (flags4 !== void 0 && (Number.parseInt(flags4, 16) & INTENT_TO_ADD) !== 0) out2.push(path);
   }
   return out2;
 }
@@ -36833,8 +36833,8 @@ function scriptCommand(script2, args2) {
   return ["sh", "-c", script2, "sh", ...args2].map(shellQuote).join(" ");
 }
 async function ensureNode(target, node2, version2, deadlineMs, signal4) {
-  const bare4 = version2.replace(/^v/, "");
-  const result = await sshRun(target, scriptCommand(NODE_SCRIPT, [node2, bare4]), {
+  const bare3 = version2.replace(/^v/, "");
+  const result = await sshRun(target, scriptCommand(NODE_SCRIPT, [node2, bare3]), {
     deadlineMs,
     ...signal4 === void 0 ? {} : { signal: signal4 }
   });
@@ -37230,8 +37230,8 @@ var init_bootstrap = __esm({
 });
 
 // src/core/runner-host/remote/providers/config.ts
-function unknownKey2(config, known4) {
-  const unknown3 = Object.keys(config).find((key3) => !known4.includes(key3));
+function unknownKey2(config, known3) {
+  const unknown3 = Object.keys(config).find((key3) => !known3.includes(key3));
   return unknown3 === void 0 ? null : `has unknown key "${unknown3}"`;
 }
 function plainString(value) {
@@ -41151,14 +41151,14 @@ function remoteUrls(commonDir) {
   }
   return urls;
 }
-function setOf(value, known4) {
-  if (value === "all") return known4;
+function setOf(value, known3) {
+  if (value === "all") return known3;
   if (!Array.isArray(value) || value.length === 0) return null;
-  return value.every((v) => known4.includes(v)) ? value : null;
+  return value.every((v) => known3.includes(v)) ? value : null;
 }
-function oneOf6(value, known4, fallback2) {
+function oneOf6(value, known3, fallback2) {
   if (value === void 0) return fallback2;
-  return known4.includes(value) ? value : null;
+  return known3.includes(value) ? value : null;
 }
 function laneOf2(entry4, keys = ENTRY_KEYS) {
   if (!isRecord(entry4)) return { problem: `must be an object, got ${JSON.stringify(entry4)}` };
@@ -41363,7 +41363,7 @@ var init_settings = __esm({
       "node",
       "cache"
     ];
-    quoted2 = (known4) => known4.map((k) => `"${k}"`).join(", ");
+    quoted2 = (known3) => known3.map((k) => `"${k}"`).join(", ");
     LIST_WHEN_DORMANT_PROBLEM = '"listWhenDormant" must be true or false';
     repositories = (value) => {
       if (!isRecord(value)) return "an object from repository root path or remote URL to a lane";
@@ -43029,7 +43029,7 @@ function singleString(value) {
   return Array.isArray(value) && value.length === 1 && typeof value[0] === "string" ? value[0] : null;
 }
 function validLengths(lengths) {
-  return Array.isArray(lengths) && lengths.length > 0 && lengths.length <= MAX_SEGMENTS && lengths.every((n) => Number.isSafeInteger(n) && n >= 0) && Number.isSafeInteger(lengths.reduce((sum3, n) => sum3 + n + 1, 0));
+  return Array.isArray(lengths) && lengths.length > 0 && lengths.length <= MAX_SEGMENTS && lengths.every((n) => Number.isSafeInteger(n) && n >= 0) && Number.isSafeInteger(lengths.reduce((sum2, n) => sum2 + n + 1, 0));
 }
 function inlineMap(url) {
   if (typeof url !== "string" || url.length > MAX_MAP) return null;
@@ -43242,9 +43242,9 @@ function workerMapper(worker, options, onFailure) {
   let runsMade = 0;
   let failed7 = null;
   const idOf4 = (sources) => {
-    const known4 = ids.get(sources) ?? runsMade++;
-    ids.set(sources, known4);
-    return known4;
+    const known3 = ids.get(sources) ?? runsMade++;
+    ids.set(sources, known3);
+    return known3;
   };
   const fail3 = (error, told2) => {
     if (failed7 !== null) return;
@@ -43823,7 +43823,7 @@ import { basename as basename16, dirname as dirname44, extname as extname2, join
 async function importClosure(project, entries3) {
   const files6 = /* @__PURE__ */ new Set();
   const missing2 = /* @__PURE__ */ new Set();
-  const bare4 = /* @__PURE__ */ new Map();
+  const bare3 = /* @__PURE__ */ new Map();
   const builtins = /* @__PURE__ */ new Set();
   const rooted2 = /* @__PURE__ */ new Set();
   const edges = /* @__PURE__ */ new Map();
@@ -43837,14 +43837,14 @@ async function importClosure(project, entries3) {
     files6.add(file);
     if (file.includes("node_modules")) return;
     const hop = await importTargets(project, file);
-    if (hop.bare.length > 0) bare4.set(file, new Set(hop.bare));
+    if (hop.bare.length > 0) bare3.set(file, new Set(hop.bare));
     for (const name3 of hop.builtins) builtins.add(name3);
     if (hop.environment !== null && entrySet.has(file)) rooted2.add(hop.environment);
     if (hop.edges !== null) edges.set(file, hop.edges);
     await Promise.all(hop.targets.map(visit3));
   };
   await Promise.all(entries3.map(visit3));
-  return { files: files6, missing: missing2, bare: bare4, builtins, rooted: rooted2, root: project.config.root, edges };
+  return { files: files6, missing: missing2, bare: bare3, builtins, rooted: rooted2, root: project.config.root, edges };
 }
 async function directImports(project, file) {
   const files6 = /* @__PURE__ */ new Set();
@@ -43853,12 +43853,12 @@ async function directImports(project, file) {
   for (const target of hop.targets) {
     (existsSync40(target) ? files6 : missing2).add(target);
   }
-  const bare4 = new Map(hop.bare.length > 0 ? [[file, new Set(hop.bare)]] : []);
+  const bare3 = new Map(hop.bare.length > 0 ? [[file, new Set(hop.bare)]] : []);
   const rooted2 = new Set(hop.environment === null ? [] : [hop.environment]);
   return {
     files: files6,
     missing: missing2,
-    bare: bare4,
+    bare: bare3,
     builtins: new Set(hop.builtins),
     rooted: rooted2,
     root: project.config.root
@@ -43878,14 +43878,14 @@ async function importTargets(project, file) {
   if (!transformed) return NO_TARGETS;
   const targets3 = [];
   const edges = { static: [], dynamic: [] };
-  const bare4 = [];
+  const bare3 = [];
   const builtins = [];
-  const add3 = (specifier) => {
+  const add4 = (specifier) => {
     const builtin = builtinOf(specifier);
     if (builtin !== null) builtins.push(builtin);
     else {
       const name3 = packageName(specifier);
-      if (name3 !== null) bare4.push(isManifest2(specifier, name3) ? specifier : name3);
+      if (name3 !== null) bare3.push(isManifest2(specifier, name3) ? specifier : name3);
     }
   };
   const deps = [
@@ -43894,7 +43894,7 @@ async function importTargets(project, file) {
   ];
   for (const [dep, kind] of deps) {
     const target = depToPath(dep, file, project.config.root);
-    if (target === null) add3(dep);
+    if (target === null) add4(dep);
     else {
       targets3.push(target);
       kind.push(target);
@@ -43907,13 +43907,13 @@ async function importTargets(project, file) {
       const target = requireTarget(file, specifier);
       if (target === null) builtins.push("module");
       else targets3.push(target);
-    } else if (builtinOf(specifier) !== null || packageName(specifier) !== null) add3(specifier);
+    } else if (builtinOf(specifier) !== null || packageName(specifier) !== null) add4(specifier);
     else builtins.push("module");
   }
   if (loads2.unnamed) builtins.push("module");
   edges.static.push(...targets3.slice(fromDeps));
   const named5 = loads2.environment === null ? null : environmentPackage(loads2.environment);
-  return { targets: targets3, bare: bare4, builtins, environment: named5, edges };
+  return { targets: targets3, bare: bare3, builtins, environment: named5, edges };
 }
 function fileImports(closure, paths, readHash, shared2) {
   const relative46 = (files6) => [
@@ -44012,16 +44012,16 @@ function missingCandidates(closure, extensions) {
 }
 function resolutionBases(path, extensions) {
   const ext = extname2(path);
-  const bases4 = [path];
-  if (ext === "") return bases4;
+  const bases5 = [path];
+  if (ext === "") return bases5;
   if (extensions.includes(ext)) {
-    bases4.push(path.slice(0, -ext.length));
-    if (basename16(path) === `index${ext}`) bases4.push(dirname44(path));
+    bases5.push(path.slice(0, -ext.length));
+    if (basename16(path) === `index${ext}`) bases5.push(dirname44(path));
   }
   for (const [js, twins] of Object.entries(TYPESCRIPT_TWINS)) {
-    if (twins.includes(ext)) bases4.push(path.slice(0, -ext.length) + js);
+    if (twins.includes(ext)) bases5.push(path.slice(0, -ext.length) + js);
   }
-  return bases4;
+  return bases5;
 }
 function isMissingTarget(closure, path) {
   if (closure.missing.has(path)) return true;
@@ -44228,7 +44228,7 @@ async function environmentGraph(configs, project, inputs2, paths, readHash) {
   const walks = [inputs2.setup, inputs2.globalSetup, await importClosure(project, configs)];
   const shared2 = /* @__PURE__ */ new Map();
   return {
-    imports: [...new Set(walks.flatMap((walk8) => fileImports(walk8, paths, readHash, shared2)))],
+    imports: [...new Set(walks.flatMap((walk7) => fileImports(walk7, paths, readHash, shared2)))],
     roots: [...roots].sort(compare)
   };
 }
@@ -45614,9 +45614,9 @@ var init_keying = __esm({
             "--exclude-standard"
           ])
         );
-        const known4 = new Set(listed16);
+        const known3 = new Set(listed16);
         const candidates2 = new Set(this.#runtime.candidates());
-        const unlisted4 = [...this.cache.paths()].filter((path) => !known4.has(path));
+        const unlisted4 = [...this.cache.paths()].filter((path) => !known3.has(path));
         const scratch = [];
         for (const path of await checkIgnored(this.options.root, unlisted4)) {
           if (candidates2.has(path)) {
@@ -45833,21 +45833,21 @@ var init_keying = __esm({
           this.#declared = createDeclaredInputs(policy.inputs, this.#declarable());
           changes.push(...[...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner)));
         }
-        const observe = previous.observe.runtimeInputs !== policy.observe.runtimeInputs;
-        if (observe) {
+        const observe2 = previous.observe.runtimeInputs !== policy.observe.runtimeInputs;
+        if (observe2) {
           changes.push(...[...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner)));
         }
         const allowlist = !sameList(previous.env.allowlist, policy.env.allowlist);
-        if (allowlist || observe) {
+        if (allowlist || observe2) {
           const moved4 = [
             ["env.allowlist", policy.env.allowlist],
-            ["observe", observe]
+            ["observe", observe2]
           ];
           for (const project of this.#environments.keys()) {
             changes.push(...this.#provisional(project, moved4));
           }
         }
-        return { changes, environment: allowlist || observe };
+        return { changes, environment: allowlist || observe2 };
       }
       /**
        * True when a change to `path` can change an environment hash: a runner
@@ -45949,12 +45949,12 @@ var init_keying = __esm({
         return this.#runtimeReaders([...paths]).map(([, runner]) => runner.testFile);
       }
       #runtimeReaders(paths) {
-        const touches2 = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+        const touches3 = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
         const candidates2 = this.#runtime.candidates();
-        if (!paths.some((path) => candidates2.some((runtime) => touches2(path, runtime)))) return [];
+        if (!paths.some((path) => candidates2.some((runtime) => touches3(path, runtime)))) return [];
         return [...this.#runnerClosures].filter(([, runner]) => {
           const selected2 = this.#runtime.selected(runner.testFile);
-          return paths.some((path) => selected2.some((runtime) => touches2(path, runtime)));
+          return paths.some((path) => selected2.some((runtime) => touches3(path, runtime)));
         });
       }
       #assemble(runner, saved) {
@@ -46549,15 +46549,15 @@ function exportedRows(conn, worktreeId) {
 function holdsKey(conn, key3) {
   return conn.get("SELECT 1 AS found FROM results WHERE key = ? LIMIT 1", key3) !== null;
 }
-function groupBy(items, keyOf4) {
-  const groups3 = /* @__PURE__ */ new Map();
+function groupBy(items, keyOf3) {
+  const groups2 = /* @__PURE__ */ new Map();
   for (const item of items) {
-    const key3 = keyOf4(item);
-    const group = groups3.get(key3);
-    if (group === void 0) groups3.set(key3, [item]);
+    const key3 = keyOf3(item);
+    const group = groups2.get(key3);
+    if (group === void 0) groups2.set(key3, [item]);
     else group.push(item);
   }
-  return groups3;
+  return groups2;
 }
 function addClosures(store, files6, importId, now) {
   let closures = 0;
@@ -46753,7 +46753,7 @@ function listTestFiles(root, project) {
   const include = createInputMatcher(project.include);
   const exclude = createInputMatcher(project.exclude ?? []);
   const found4 = [];
-  const walk8 = (dir2) => {
+  const walk7 = (dir2) => {
     let entries3;
     try {
       entries3 = readdirSync29(dir2, { withFileTypes: true });
@@ -46763,14 +46763,14 @@ function listTestFiles(root, project) {
     for (const entry4 of entries3) {
       if (SKIPPED2.has(entry4.name)) continue;
       const path = join99(dir2, entry4.name);
-      if (entry4.isDirectory()) walk8(path);
+      if (entry4.isDirectory()) walk7(path);
       else if (entry4.isFile()) {
         const fromCwd = slashes(relative12(cwd, path));
         if (include(fromCwd) && !exclude(fromCwd)) found4.push(slashes(relative12(root, path)));
       }
     }
   };
-  for (const base of bases(project.include)) walk8(join99(cwd, base));
+  for (const base of bases(project.include)) walk7(join99(cwd, base));
   return found4.sort(compare);
 }
 function includesTestFile(root, project, path) {
@@ -47632,12 +47632,12 @@ var init_acorn = __esm({
     prototypeAccessors.canAwait.get = function() {
       for (var i3 = this.scopeStack.length - 1; i3 >= 0; i3--) {
         var ref3 = this.scopeStack[i3];
-        var flags3 = ref3.flags;
-        if (flags3 & (SCOPE_CLASS_STATIC_BLOCK | SCOPE_CLASS_FIELD_INIT)) {
+        var flags4 = ref3.flags;
+        if (flags4 & (SCOPE_CLASS_STATIC_BLOCK | SCOPE_CLASS_FIELD_INIT)) {
           return false;
         }
-        if (flags3 & SCOPE_FUNCTION) {
-          return (flags3 & SCOPE_ASYNC) > 0;
+        if (flags4 & SCOPE_FUNCTION) {
+          return (flags4 & SCOPE_ASYNC) > 0;
         }
       }
       return this.inModule && this.options.ecmaVersion >= 13 || this.options.allowAwaitOutsideFunction;
@@ -47653,8 +47653,8 @@ var init_acorn = __esm({
     };
     prototypeAccessors.allowSuper.get = function() {
       var ref3 = this.currentThisScope();
-      var flags3 = ref3.flags;
-      return (flags3 & SCOPE_SUPER) > 0 || this.options.allowSuperOutsideMethod;
+      var flags4 = ref3.flags;
+      return (flags4 & SCOPE_SUPER) > 0 || this.options.allowSuperOutsideMethod;
     };
     prototypeAccessors.allowDirectSuper.get = function() {
       return (this.currentThisScope().flags & SCOPE_DIRECT_SUPER) > 0;
@@ -47665,8 +47665,8 @@ var init_acorn = __esm({
     prototypeAccessors.allowNewDotTarget.get = function() {
       for (var i3 = this.scopeStack.length - 1; i3 >= 0; i3--) {
         var ref3 = this.scopeStack[i3];
-        var flags3 = ref3.flags;
-        if (flags3 & (SCOPE_CLASS_STATIC_BLOCK | SCOPE_CLASS_FIELD_INIT) || flags3 & SCOPE_FUNCTION && !(flags3 & SCOPE_ARROW)) {
+        var flags4 = ref3.flags;
+        if (flags4 & (SCOPE_CLASS_STATIC_BLOCK | SCOPE_CLASS_FIELD_INIT) || flags4 & SCOPE_FUNCTION && !(flags4 & SCOPE_ARROW)) {
           return true;
         }
       }
@@ -47674,11 +47674,11 @@ var init_acorn = __esm({
     };
     prototypeAccessors.allowUsing.get = function() {
       var ref3 = this.currentScope();
-      var flags3 = ref3.flags;
-      if (flags3 & SCOPE_SWITCH) {
+      var flags4 = ref3.flags;
+      if (flags4 & SCOPE_SWITCH) {
         return false;
       }
-      if (!this.inModule && flags3 & SCOPE_TOP) {
+      if (!this.inModule && flags4 & SCOPE_TOP) {
         return false;
       }
       return true;
@@ -50450,14 +50450,14 @@ var init_acorn = __esm({
       }
     };
     pp$3 = Parser.prototype;
-    Scope = function Scope2(flags3) {
-      this.flags = flags3;
+    Scope = function Scope2(flags4) {
+      this.flags = flags4;
       this.var = [];
       this.lexical = [];
       this.functions = [];
     };
-    pp$3.enterScope = function(flags3) {
-      this.scopeStack.push(new Scope(flags3));
+    pp$3.enterScope = function(flags4) {
+      this.scopeStack.push(new Scope(flags4));
     };
     pp$3.exitScope = function() {
       this.scopeStack.pop();
@@ -50645,12 +50645,12 @@ var init_acorn = __esm({
       this.backReferenceNames = [];
       this.branchID = null;
     };
-    RegExpValidationState.prototype.reset = function reset(start2, pattern2, flags3) {
-      var unicodeSets = flags3.indexOf("v") !== -1;
-      var unicode = flags3.indexOf("u") !== -1;
+    RegExpValidationState.prototype.reset = function reset(start2, pattern2, flags4) {
+      var unicodeSets = flags4.indexOf("v") !== -1;
+      var unicode = flags4.indexOf("u") !== -1;
       this.start = start2 | 0;
       this.source = pattern2 + "";
-      this.flags = flags3;
+      this.flags = flags4;
       if (unicodeSets && this.parser.options.ecmaVersion >= 15) {
         this.switchU = true;
         this.switchV = true;
@@ -50727,15 +50727,15 @@ var init_acorn = __esm({
     };
     pp$1.validateRegExpFlags = function(state) {
       var validFlags = state.validFlags;
-      var flags3 = state.flags;
+      var flags4 = state.flags;
       var u = false;
       var v = false;
-      for (var i3 = 0; i3 < flags3.length; i3++) {
-        var flag3 = flags3.charAt(i3);
+      for (var i3 = 0; i3 < flags4.length; i3++) {
+        var flag3 = flags4.charAt(i3);
         if (validFlags.indexOf(flag3) === -1) {
           this.raise(state.start, "Invalid regular expression flag");
         }
-        if (flags3.indexOf(flag3, i3 + 1) > -1) {
+        if (flags4.indexOf(flag3, i3 + 1) > -1) {
           this.raise(state.start, "Duplicate regular expression flag");
         }
         if (flag3 === "u") {
@@ -51109,10 +51109,10 @@ var init_acorn = __esm({
           state.raise("Invalid group");
         }
         var trackDisjunction = this.options.ecmaVersion >= 16;
-        var known4 = state.groupNames[state.lastStringValue];
-        if (known4) {
+        var known3 = state.groupNames[state.lastStringValue];
+        if (known3) {
           if (trackDisjunction) {
-            for (var i3 = 0, list3 = known4; i3 < list3.length; i3 += 1) {
+            for (var i3 = 0, list3 = known3; i3 < list3.length; i3 += 1) {
               var altID = list3[i3];
               if (!altID.separatedFrom(state.branchID)) {
                 state.raise("Duplicate capture group name");
@@ -51123,7 +51123,7 @@ var init_acorn = __esm({
           }
         }
         if (trackDisjunction) {
-          (known4 || (state.groupNames[state.lastStringValue] = [])).push(state.branchID);
+          (known3 || (state.groupNames[state.lastStringValue] = [])).push(state.branchID);
         } else {
           state.groupNames[state.lastStringValue] = true;
         }
@@ -51708,11 +51708,11 @@ var init_acorn = __esm({
       return result;
     };
     pp$1.regexp_classString = function(state) {
-      var count5 = 0;
+      var count4 = 0;
       while (this.regexp_eatClassSetCharacter(state)) {
-        count5++;
+        count4++;
       }
-      return count5 === 1 ? CharSetOk : CharSetString;
+      return count4 === 1 ? CharSetOk : CharSetString;
     };
     pp$1.regexp_eatClassSetCharacter = function(state) {
       var start2 = state.pos;
@@ -52287,20 +52287,20 @@ var init_acorn = __esm({
       var pattern2 = this.input.slice(start2, this.pos);
       ++this.pos;
       var flagsStart = this.pos;
-      var flags3 = this.readWord1();
+      var flags4 = this.readWord1();
       if (this.containsEsc) {
         this.unexpected(flagsStart);
       }
       var state = this.regexpState || (this.regexpState = new RegExpValidationState(this));
-      state.reset(start2, pattern2, flags3);
+      state.reset(start2, pattern2, flags4);
       this.validateRegExpFlags(state);
       this.validateRegExpPattern(state);
       var value = null;
       try {
-        value = new RegExp(pattern2, flags3);
+        value = new RegExp(pattern2, flags4);
       } catch (e) {
       }
-      return this.finishToken(types$1.regexp, { pattern: pattern2, flags: flags3, value });
+      return this.finishToken(types$1.regexp, { pattern: pattern2, flags: flags4, value });
     };
     pp.readInt = function(radix, len, maybeLegacyOctalNumericLiteral) {
       var allowSeparators = this.options.ecmaVersion >= 12 && len === void 0;
@@ -55290,16 +55290,16 @@ var require_graceful_fs = __commonJS({
       var fs$copyFile = fs4.copyFile;
       if (fs$copyFile)
         fs4.copyFile = copyFile3;
-      function copyFile3(src, dest, flags3, cb) {
-        if (typeof flags3 === "function") {
-          cb = flags3;
-          flags3 = 0;
+      function copyFile3(src, dest, flags4, cb) {
+        if (typeof flags4 === "function") {
+          cb = flags4;
+          flags4 = 0;
         }
-        return go$copyFile(src, dest, flags3, cb);
-        function go$copyFile(src2, dest2, flags4, cb2, startTime) {
-          return fs$copyFile(src2, dest2, flags4, function(err2) {
+        return go$copyFile(src, dest, flags4, cb);
+        function go$copyFile(src2, dest2, flags5, cb2, startTime) {
+          return fs$copyFile(src2, dest2, flags5, function(err2) {
             if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
-              enqueue([go$copyFile, [src2, dest2, flags4, cb2], err2, startTime || Date.now(), Date.now()]);
+              enqueue([go$copyFile, [src2, dest2, flags5, cb2], err2, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -55451,14 +55451,14 @@ var require_graceful_fs = __commonJS({
       }
       var fs$open = fs4.open;
       fs4.open = open8;
-      function open8(path, flags3, mode, cb) {
+      function open8(path, flags4, mode, cb) {
         if (typeof mode === "function")
           cb = mode, mode = null;
-        return go$open(path, flags3, mode, cb);
-        function go$open(path2, flags4, mode2, cb2, startTime) {
-          return fs$open(path2, flags4, mode2, function(err2, fd) {
+        return go$open(path, flags4, mode, cb);
+        function go$open(path2, flags5, mode2, cb2, startTime) {
+          return fs$open(path2, flags5, mode2, function(err2, fd) {
             if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
-              enqueue([go$open, [path2, flags4, mode2, cb2], err2, startTime || Date.now(), Date.now()]);
+              enqueue([go$open, [path2, flags5, mode2, cb2], err2, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -58147,8 +58147,8 @@ var require_fileURLToPath = __commonJS({
         return `\\\\${hostname3}${pathname}`;
       }
       const letter = (pathname.codePointAt(1) || 0) | 32;
-      const sep48 = pathname.charAt(2);
-      if (letter < CHAR_LOWERCASE_A || letter > CHAR_LOWERCASE_Z || sep48 !== ":") {
+      const sep49 = pathname.charAt(2);
+      if (letter < CHAR_LOWERCASE_A || letter > CHAR_LOWERCASE_Z || sep49 !== ":") {
         throw new TypeError("File URL path must be absolute");
       }
       return pathname.slice(1);
@@ -60134,13 +60134,13 @@ var require_Resolver = __commonJS({
        * @returns {number} size
        */
       get size() {
-        let count5 = this.preSeeded ? this.preSeeded.size : 0;
+        let count4 = this.preSeeded ? this.preSeeded.size : 0;
         let node2 = this;
         while (node2) {
-          count5++;
+          count4++;
           node2 = node2.parent;
         }
-        return count5;
+        return count4;
       }
       /**
        * Iterate entries from oldest (root) to newest (tip), matching how a
@@ -63079,10 +63079,10 @@ function readTsconfigPaths(file, read8) {
     files6.push(config);
     const json3 = parseJsonc(read8(config));
     const raw = json3?.extends;
-    const bases4 = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
+    const bases5 = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
     let pathsFile = null;
     let baseUrl = null;
-    for (const base of bases4) {
+    for (const base of bases5) {
       if (typeof base !== "string") continue;
       const target = locate(base, dirname48(config), read8);
       if (target === null || seen2.has(target)) continue;
@@ -63868,7 +63868,7 @@ async function openProject(context2) {
     const listed16 = (result) => discover2(asked) ? { ...result, relist: true } : result;
     return changed2.length === 0 ? Promise.resolve(listed16({ recreatedProjects: [] })) : rest2(changed2).then(listed16);
   };
-  const bare4 = /* @__PURE__ */ new Set();
+  const bare3 = /* @__PURE__ */ new Set();
   const adapter = {
     name: NODE_TEST_LANE,
     adapterVersion: context2.adapterVersion,
@@ -63949,7 +63949,7 @@ async function openProject(context2) {
         const payloads = coveragePayloads(logDir, testFiles3, ran.completedFiles);
         coverage.collect(runOptions.runId, payloads, root);
       }
-      const named6 = bareNote(seen2, bare4, declaresInputs(options.inputs?.() ?? []));
+      const named6 = bareNote(seen2, bare3, declaresInputs(options.inputs?.() ?? []));
       if (named6 !== null) note(named6);
       const observed3 = observedOf2(seen2, files6, graph.preloads().paths);
       return { ...ran, ...reads2 === void 0 ? {} : { reads: reads2 }, ...observed3 };
@@ -63963,8 +63963,8 @@ function observedOf2(seen2, files6, preloadStatic) {
   const listed16 = new Set(files6);
   const own2 = seen2.filter((c) => listed16.has(c.testFile.path));
   const project = own2[0]?.testFile.project;
-  const known4 = new Set(preloadStatic);
-  const preloads = [...new Set(own2.flatMap((c) => c.preloadPaths))].filter((path) => !known4.has(path)).sort(compare);
+  const known3 = new Set(preloadStatic);
+  const preloads = [...new Set(own2.flatMap((c) => c.preloadPaths))].filter((path) => !known3.has(path)).sort(compare);
   const observed3 = own2.map(({ testFile, paths, direct: direct2, written: written2 }) => ({
     testFile,
     paths,
@@ -64193,12 +64193,12 @@ var init_related = __esm({
 import { existsSync as existsSync43 } from "node:fs";
 async function affectedTestFiles(vitest, specs, changed2) {
   if (changed2.length === 0) return { direct: [], transitive: [] };
-  const known4 = new Map(specs.map((s) => [specKey(s), s]));
+  const known3 = new Map(specs.map((s) => [specKey(s), s]));
   const affected2 = /* @__PURE__ */ new Map();
   const imported = /* @__PURE__ */ new Set();
   const direct2 = /* @__PURE__ */ new Set();
-  const add3 = (spec, through) => {
-    const current2 = known4.get(specKey(spec));
+  const add4 = (spec, through) => {
+    const current2 = known3.get(specKey(spec));
     if (!current2) return;
     affected2.set(specKey(spec), current2);
     if (through === "graph") imported.add(specKey(spec));
@@ -64210,22 +64210,22 @@ async function affectedTestFiles(vitest, specs, changed2) {
   } catch {
     related = await walkRelated(specs, changed2);
   }
-  for (const spec of related) add3(spec, "graph");
+  for (const spec of related) add4(spec, "graph");
   const gone6 = changed2.filter((p) => !existsSync43(p));
   const snapshots = changed2.filter((p) => p.endsWith(".snap"));
   for (const project of vitest.projects) {
     const projectSpecs = specs.filter((s) => s.project === project);
     const inputs2 = await projectInputs(vitest, project);
     if (changed2.some((p) => isProjectInput(inputs2, p))) {
-      for (const spec of projectSpecs) add3(spec, "environment");
+      for (const spec of projectSpecs) add4(spec, "environment");
     }
     for (const spec of projectSpecs) {
-      if (snapshots.includes(snapshotPath(project, spec.moduleId))) add3(spec, "snapshot");
+      if (snapshots.includes(snapshotPath(project, spec.moduleId))) add4(spec, "snapshot");
     }
     if (gone6.length === 0) continue;
     for (const spec of projectSpecs) {
       const closure = await importClosure(project, [spec.moduleId]);
-      if (gone6.some((p) => isMissingTarget(closure, p))) add3(spec, "graph");
+      if (gone6.some((p) => isMissingTarget(closure, p))) add4(spec, "graph");
     }
   }
   for (const id of imported) {
@@ -64292,8 +64292,8 @@ var init_empty_closed = __esm({
 import { writeFileSync as writeFileSync16 } from "node:fs";
 import { join as join108 } from "node:path";
 function cancelled(reason3) {
-  const known4 = typeof reason3 === "string" && Object.hasOwn(CANCEL_CAUSES, reason3);
-  return known4 ? `${CANCELLED}: ${CANCEL_CAUSES[reason3]}` : CANCELLED;
+  const known3 = typeof reason3 === "string" && Object.hasOwn(CANCEL_CAUSES, reason3);
+  return known3 ? `${CANCELLED}: ${CANCEL_CAUSES[reason3]}` : CANCELLED;
 }
 async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce) {
   if (signal4?.aborted) {
@@ -64424,8 +64424,8 @@ function unattributedErrors(collector) {
 }
 function focusedOf2(collector, completed2) {
   const focused = completed2.flatMap((ref3) => {
-    const count5 = collector.focused.get(refKey(ref3));
-    return count5 === void 0 ? [] : [count5];
+    const count4 = collector.focused.get(refKey(ref3));
+    return count4 === void 0 ? [] : [count4];
   });
   return focused.length === 0 ? {} : { focused };
 }
@@ -64620,9 +64620,9 @@ var init_config_stamps = __esm({
       }
       takenAt;
       stamps;
-      static async take(paths, known4, now = Date.now) {
+      static async take(paths, known3, now = Date.now) {
         const takenAt = now();
-        const files6 = /* @__PURE__ */ new Set([...known4, ...await rootScripts2(paths)]);
+        const files6 = /* @__PURE__ */ new Set([...known3, ...await rootScripts2(paths)]);
         const stamps = /* @__PURE__ */ new Map();
         await mapConcurrent([...files6], async (file) => {
           const hashedAt = now();
@@ -64778,12 +64778,12 @@ function staleTransforms(vitest, added, deleted, manifests = []) {
       const scopes2 = [...added, ...deleted, ...manifests].filter(isPackageJson).map((p) => `${dirname50(p)}/`);
       const directories = [...scopes2];
       for (const path of added) {
-        const bases4 = resolutionBases(path, extensions);
-        for (const base of bases4) {
+        const bases5 = resolutionBases(path, extensions);
+        for (const base of bases5) {
           for (const candidate of resolutionCandidates(base, extensions)) targets3.add(candidate);
           if (base !== dirname50(path)) directories.push(`${base}/`);
         }
-        for (const dir2 of entryDirectories(path, bases4, project.config.root)) {
+        for (const dir2 of entryDirectories(path, bases5, project.config.root)) {
           directories.push(`${dir2}/`);
         }
       }
@@ -64809,13 +64809,13 @@ function staleTransforms(vitest, added, deleted, manifests = []) {
   }
   return stale3;
 }
-function entryDirectories(path, bases4, root) {
+function entryDirectories(path, bases5, root) {
   const found4 = [];
   for (let dir2 = dirname50(path); dir2.startsWith(`${root}/`); dir2 = dirname50(dir2)) {
     const manifest = join110(dir2, "package.json");
     if (!existsSync44(manifest)) continue;
     const named5 = packageEntries(manifest).map((entry4) => join110(dir2, entry4).replace(/\/+$/, ""));
-    if (named5.some((entry4) => bases4.includes(entry4))) found4.push(dir2);
+    if (named5.some((entry4) => bases5.includes(entry4))) found4.push(dir2);
   }
   return found4;
 }
@@ -64839,12 +64839,12 @@ function isUnresolvedBare(dep) {
   return !dep.startsWith("/") && !dep.startsWith(".") && !dep.startsWith("\0") && !dep.includes(":") && !isBuiltin2(dep);
 }
 function knowsSoftInvalidation(vitest, module2) {
-  let known4 = tracksSoftInvalidation.get(vitest);
-  if (known4 === void 0) {
-    known4 = "invalidationState" in module2;
-    tracksSoftInvalidation.set(vitest, known4);
+  let known3 = tracksSoftInvalidation.get(vitest);
+  if (known3 === void 0) {
+    known3 = "invalidationState" in module2;
+    tracksSoftInvalidation.set(vitest, known3);
   }
-  return known4;
+  return known3;
 }
 function cachedTransform(module2) {
   if (module2.transformResult) return module2.transformResult;
@@ -65409,9 +65409,9 @@ async function unknownExclusions(node2, root, names9) {
     return [];
   }
 }
-function unknownIn(names9, known4) {
+function unknownIn(names9, known3) {
   return names9.flatMap(
-    (name3, index) => known4.some((project) => matches2(name3, project)) ? [] : [
+    (name3, index) => known3.some((project) => matches2(name3, project)) ? [] : [
       `"vitest.excludeProjects[${index}]" names no Vitest project (${JSON.stringify(name3)}); it is left out`
     ]
   );
@@ -65997,15 +65997,15 @@ async function moduleSpecifiers(file, source2, parse18) {
   const program = await parsing.catch(() => null);
   if (program === null) return null;
   const subpaths = /* @__PURE__ */ new Set();
-  const bare4 = /* @__PURE__ */ new Set();
+  const bare3 = /* @__PURE__ */ new Set();
   walk(program, (node2) => {
     const specifier = specifierOf(node2);
     if (specifier === null) return;
     const path = specifier.split("?")[0] ?? specifier;
     if (path.startsWith("#")) subpaths.add(path);
-    else if (builtinOf(path) === null && packageName(path) !== null) bare4.add(path);
+    else if (builtinOf(path) === null && packageName(path) !== null) bare3.add(path);
   });
-  return { subpaths: [...subpaths], bare: [...bare4] };
+  return { subpaths: [...subpaths], bare: [...bare3] };
 }
 function specifierOf(node2) {
   const kind = node2.type;
@@ -66071,14 +66071,14 @@ async function moduleResolutionInputs(file, targets3, paths, parse18) {
   const own2 = { nearest: nearest2, data: manifestOf2(ownManifest) };
   const out2 = new Set(specifiers.subpaths.length > 0 ? nearest2 : []);
   const ownDir = dirname54(ownManifest ?? file);
-  const bare4 = [
+  const bare3 = [
     ...specifiers.bare.map((s) => [s, dirname54(file)]),
     ...specifiers.subpaths.flatMap(
       (s) => importsTargets(own2.data?.imports, s).filter((t) => !t.startsWith(".")).map((t) => [t, ownDir])
     )
   ];
   const roots = /* @__PURE__ */ new Set();
-  for (const [specifier, from] of bare4) {
+  for (const [specifier, from] of bare3) {
     const root = packageRoot(specifier, from, own2, paths);
     if (root === null) continue;
     if (own2.data?.name === packageName(specifier)) for (const m of own2.nearest) out2.add(m);
@@ -66278,15 +66278,15 @@ var init_touched = __esm({
       constructor(vitest, paths) {
         for (const environment of environments(vitest)) {
           const index = /* @__PURE__ */ new Map();
-          const add3 = (file, node2) => {
+          const add4 = (file, node2) => {
             const nodes = index.get(file) ?? /* @__PURE__ */ new Set();
             index.set(file, nodes.add(node2));
           };
           const graph = environment.moduleGraph;
-          for (const [file, nodes] of graph.fileToModulesMap) for (const node2 of nodes) add3(file, node2);
+          for (const [file, nodes] of graph.fileToModulesMap) for (const node2 of nodes) add4(file, node2);
           for (const [id, node2] of graph.idToModuleMap) {
             const file = sourceOf(id, paths);
-            if (file !== null) add3(file, node2);
+            if (file !== null) add4(file, node2);
           }
           this.#byEnvironment.set(environment, index);
         }
@@ -66422,7 +66422,7 @@ var init_adapter2 = __esm({
        * out terminating, during a run or the instance's close (row 020-50).
        */
       constructor(paths, vitest, note = () => {
-      }, observe = () => false, childEnv2 = {}, hints = NO_HINTS, optimizer = () => {
+      }, observe2 = () => false, childEnv2 = {}, hints = NO_HINTS, optimizer = () => {
       }, exclude = () => [], excludeFiles = () => [], coverage, cache2, started2, teardown) {
         this.paths = paths;
         this.#teardown = teardown;
@@ -66437,7 +66437,7 @@ var init_adapter2 = __esm({
         this.#childEnv = childEnv2;
         this.#hints = hints;
         this.#note = note;
-        this.#observer = new VitestObserver(paths, observe);
+        this.#observer = new VitestObserver(paths, observe2);
       }
       paths;
       name = "vitest";
@@ -66718,11 +66718,11 @@ var init_adapter2 = __esm({
        * reconciled yet, which then never makes a revision.
        */
       invalidate(paths) {
-        const touches2 = paths.filter((p) => p.kind === "touch");
+        const touches3 = paths.filter((p) => p.kind === "touch");
         const vitest = this.#vitest;
-        const touched2 = touches2.map((p) => this.#absolute(p.path));
+        const touched2 = touches3.map((p) => this.#absolute(p.path));
         const relist2 = vitest !== null && relistFor(vitest, touched2).length > 0;
-        this.#touches.hear(touches2.filter((p) => p.named !== true).map((p) => p.path));
+        this.#touches.hear(touches3.filter((p) => p.named !== true).map((p) => p.path));
         const changed2 = paths.filter((p) => p.kind !== "touch");
         if (changed2.length === 0) {
           return Promise.resolve({ recreatedProjects: [], ...relist2 ? { relist: relist2 } : {} });
@@ -67113,12 +67113,12 @@ var init_vitest = __esm({
       /** Spec 011 C14 (row 011-329): Vitest's, from its widths and its last listing. */
       traits;
       #widths;
-      constructor(widths, paths, vitest, note, observe, childEnv2, optimizer, exclude, excludeFiles, coverage, cache2, started2, teardown) {
+      constructor(widths, paths, vitest, note, observe2, childEnv2, optimizer, exclude, excludeFiles, coverage, cache2, started2, teardown) {
         super(
           paths,
           vitest,
           note,
-          observe,
+          observe2,
           childEnv2,
           widths,
           optimizer,
@@ -68598,8 +68598,8 @@ async function Module2(moduleArg = {}) {
       } else if (subsectionType === WASM_DYLINK_NEEDED) {
         customSection.neededDynlibs = getStringList();
       } else if (subsectionType === WASM_DYLINK_EXPORT_INFO) {
-        var count5 = getLEB();
-        while (count5--) {
+        var count4 = getLEB();
+        while (count4--) {
           var symname = getString();
           var flags22 = getLEB();
           if (flags22 & WASM_SYMBOL_TLS) {
@@ -68607,8 +68607,8 @@ async function Module2(moduleArg = {}) {
           }
         }
       } else if (subsectionType === WASM_DYLINK_IMPORT_INFO) {
-        var count5 = getLEB();
-        while (count5--) {
+        var count4 = getLEB();
+        while (count4--) {
           var modname = getString();
           var symname = getString();
           var flags22 = getLEB();
@@ -68767,9 +68767,9 @@ async function Module2(moduleArg = {}) {
     }
     return func2;
   }, "getWasmTableEntry");
-  var updateTableMap = /* @__PURE__ */ __name((offset2, count5) => {
+  var updateTableMap = /* @__PURE__ */ __name((offset2, count4) => {
     if (functionsInTableMap) {
-      for (var i22 = offset2; i22 < offset2 + count5; i22++) {
+      for (var i22 = offset2; i22 < offset2 + count4; i22++) {
         var item = getWasmTableEntry(i22);
         if (item) {
           functionsInTableMap.set(item, i22);
@@ -70227,12 +70227,12 @@ var init_web_tree_sitter = __esm({
           throw new TypeError("Argument must be a Tree");
         }
         C2._ts_tree_get_changed_ranges_wasm(this[0], other[0]);
-        const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+        const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
         const buffer = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
-        const result = new Array(count5);
-        if (count5 > 0) {
+        const result = new Array(count4);
+        if (count4 > 0) {
           let address = buffer;
-          for (let i22 = 0; i22 < count5; i22++) {
+          for (let i22 = 0; i22 < count4; i22++) {
             result[i22] = unmarshalRange(address);
             address += SIZE_OF_RANGE;
           }
@@ -70243,12 +70243,12 @@ var init_web_tree_sitter = __esm({
       /** Get the included ranges that were used to parse the syntax tree. */
       getIncludedRanges() {
         C2._ts_tree_included_ranges_wasm(this[0]);
-        const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+        const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
         const buffer = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
-        const result = new Array(count5);
-        if (count5 > 0) {
+        const result = new Array(count4);
+        if (count4 > 0) {
           let address = buffer;
-          for (let i22 = 0; i22 < count5; i22++) {
+          for (let i22 = 0; i22 < count4; i22++) {
             result[i22] = unmarshalRange(address);
             address += SIZE_OF_RANGE;
           }
@@ -70778,12 +70778,12 @@ var init_web_tree_sitter = __esm({
       childrenForFieldId(fieldId) {
         marshalNode(this);
         C2._ts_node_children_by_field_id_wasm(this.tree[0], fieldId);
-        const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+        const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
         const buffer = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
-        const result = new Array(count5);
-        if (count5 > 0) {
+        const result = new Array(count4);
+        if (count4 > 0) {
           let address = buffer;
-          for (let i22 = 0; i22 < count5; i22++) {
+          for (let i22 = 0; i22 < count4; i22++) {
             result[i22] = unmarshalNode(this.tree, address);
             address += SIZE_OF_NODE;
           }
@@ -70855,12 +70855,12 @@ var init_web_tree_sitter = __esm({
         if (!this._children) {
           marshalNode(this);
           C2._ts_node_children_wasm(this.tree[0]);
-          const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+          const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
           const buffer = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
-          this._children = new Array(count5);
-          if (count5 > 0) {
+          this._children = new Array(count4);
+          if (count4 > 0) {
             let address = buffer;
-            for (let i22 = 0; i22 < count5; i22++) {
+            for (let i22 = 0; i22 < count4; i22++) {
               this._children[i22] = unmarshalNode(this.tree, address);
               address += SIZE_OF_NODE;
             }
@@ -70878,12 +70878,12 @@ var init_web_tree_sitter = __esm({
         if (!this._namedChildren) {
           marshalNode(this);
           C2._ts_node_named_children_wasm(this.tree[0]);
-          const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+          const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
           const buffer = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
-          this._namedChildren = new Array(count5);
-          if (count5 > 0) {
+          this._namedChildren = new Array(count4);
+          if (count4 > 0) {
             let address = buffer;
-            for (let i22 = 0; i22 < count5; i22++) {
+            for (let i22 = 0; i22 < count4; i22++) {
               this._namedChildren[i22] = unmarshalNode(this.tree, address);
               address += SIZE_OF_NODE;
             }
@@ -71246,12 +71246,12 @@ var init_web_tree_sitter = __esm({
        */
       get supertypes() {
         C2._ts_language_supertypes_wasm(this[0]);
-        const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+        const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
         const buffer = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
-        const result = new Array(count5);
-        if (count5 > 0) {
+        const result = new Array(count4);
+        if (count4 > 0) {
           let address = buffer;
-          for (let i22 = 0; i22 < count5; i22++) {
+          for (let i22 = 0; i22 < count4; i22++) {
             result[i22] = C2.getValue(address, "i16");
             address += SIZE_OF_SHORT;
           }
@@ -71263,12 +71263,12 @@ var init_web_tree_sitter = __esm({
        */
       subtypes(supertype) {
         C2._ts_language_subtypes_wasm(this[0], supertype);
-        const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+        const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
         const buffer = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
-        const result = new Array(count5);
-        if (count5 > 0) {
+        const result = new Array(count4);
+        if (count4 > 0) {
           let address = buffer;
-          for (let i22 = 0; i22 < count5; i22++) {
+          for (let i22 = 0; i22 < count4; i22++) {
             result[i22] = C2.getValue(address, "i16");
             address += SIZE_OF_SHORT;
           }
@@ -71526,12 +71526,12 @@ ${JSON.stringify(symbolNames, null, 2)}`);
       /** Get the ranges of text that the parser will include when parsing. */
       getIncludedRanges() {
         C2._ts_parser_included_ranges_wasm(this[0]);
-        const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+        const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
         const buffer = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
-        const result = new Array(count5);
-        if (count5 > 0) {
+        const result = new Array(count4);
+        if (count4 > 0) {
           let address = buffer;
-          for (let i22 = 0; i22 < count5; i22++) {
+          for (let i22 = 0; i22 < count4; i22++) {
             result[i22] = unmarshalRange(address);
             address += SIZE_OF_RANGE;
           }
@@ -71930,14 +71930,14 @@ ${JSON.stringify(symbolNames, null, 2)}`);
           matchLimit,
           maxStartDepth
         );
-        const count5 = C2.getValue(TRANSFER_BUFFER, "i32");
+        const count4 = C2.getValue(TRANSFER_BUFFER, "i32");
         const startAddress = C2.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
         const didExceedMatchLimit = C2.getValue(TRANSFER_BUFFER + 2 * SIZE_OF_INT, "i32");
         const result = new Array();
         this.exceededMatchLimit = Boolean(didExceedMatchLimit);
         const captures = new Array();
         let address = startAddress;
-        for (let i22 = 0; i22 < count5; i22++) {
+        for (let i22 = 0; i22 < count4; i22++) {
           const patternIndex = C2.getValue(address, "i32");
           address += SIZE_OF_INT;
           const captureCount = C2.getValue(address, "i32");
@@ -72943,14 +72943,14 @@ function namesakeCut(testFiles3, paths, reached, held4) {
   for (const ref3 of testFiles3)
     byPath4.set(ref3.path, [...byPath4.get(ref3.path) ?? [], testFileId(ref3)]);
   const namesakes = /* @__PURE__ */ new Map();
-  const bare4 = /* @__PURE__ */ new Set();
+  const bare3 = /* @__PURE__ */ new Set();
   for (const path of new Set(paths)) {
     if (byPath4.has(path) || !held4(path)) continue;
     const ids = namesakesOf(path, byPath4.keys()).flatMap((name3) => byPath4.get(name3) ?? []);
     namesakes.set(path, ids);
-    if (!ids.some((id) => reached.has(id))) bare4.add(path);
+    if (!ids.some((id) => reached.has(id))) bare3.add(path);
   }
-  return { namesakes, bare: bare4 };
+  return { namesakes, bare: bare3 };
 }
 function selectEditWork(input) {
   const { files: files6, named: named5, reached, cut, direct: direct2, within: within4 } = input;
@@ -73261,10 +73261,10 @@ function reportLine(counts, was) {
   const here2 = Object.keys(REASONS3).map(
     (why2) => [why2, counts.fallback[why2] - was.fallback[why2]]
   );
-  const direct2 = here2.reduce((n, [, count5]) => n + count5, 0);
+  const direct2 = here2.reduce((n, [, count4]) => n + count4, 0);
   const failed7 = counts.failed - was.failed;
   if (counts.sent === was.sent && direct2 === 0 && failed7 === 0) return null;
-  const reasons = here2.map(([why2, count5]) => `${REASONS3[why2]} ${count5}`).join(", ");
+  const reasons = here2.map(([why2, count4]) => `${REASONS3[why2]} ${count4}`).join(", ");
   return `code store: last minute: ${counts.sent - was.sent} batches through the store process, ${direct2} written here (${reasons}), ${failed7} failed`;
 }
 var REASONS3, noFallback;
@@ -74441,9 +74441,9 @@ function readRuns(file) {
   if (!isRecord(value) || value.v !== RECORD_VERSION || !Array.isArray(value.runs)) return [];
   return value.runs.flatMap((run9) => {
     if (!isRecord(run9)) return [];
-    const { token: token2, runId, groups: groups3 } = run9;
+    const { token: token2, runId, groups: groups2 } = run9;
     if (typeof token2 !== "string" || token2.length < 16 || typeof runId !== "string") return [];
-    return [{ token: token2, runId, groups: Array.isArray(groups3) ? groups3.flatMap(groupOf3) : [] }];
+    return [{ token: token2, runId, groups: Array.isArray(groups2) ? groups2.flatMap(groupOf3) : [] }];
   });
 }
 function groupOf3(value) {
@@ -74490,13 +74490,13 @@ var init_run_groups = __esm({
         this.#write();
       }
       /** Adds `groups` to the run of `token`, those it lacks. */
-      saw(token2, groups3) {
-        const run9 = this.#runs.find((known4) => known4.token === token2);
+      saw(token2, groups2) {
+        const run9 = this.#runs.find((known3) => known3.token === token2);
         if (run9 === void 0) return;
-        const fresh2 = groups3.filter((group) => !run9.groups.some((known4) => sameGroup(known4, group)));
+        const fresh2 = groups2.filter((group) => !run9.groups.some((known3) => sameGroup(known3, group)));
         if (fresh2.length === 0) return;
         const next = { ...run9, groups: [...run9.groups, ...fresh2] };
-        this.#runs = this.#runs.map((known4) => known4 === run9 ? next : known4);
+        this.#runs = this.#runs.map((known3) => known3 === run9 ? next : known3);
         this.#write();
       }
       remove(tokens) {
@@ -74519,8 +74519,8 @@ var init_run_groups = __esm({
 import { readdirSync as readdirSync45, readFileSync as readFileSync82 } from "node:fs";
 import { setTimeout as sleep19 } from "node:timers/promises";
 async function stopRuns(runs2, worker = () => false, table = PROC_RUNS) {
-  const groups3 = /* @__PURE__ */ new Map();
-  if (runs2.length === 0 || table === null) return { stopped: [], spared: [], groups: groups3 };
+  const groups2 = /* @__PURE__ */ new Map();
+  if (runs2.length === 0 || table === null) return { stopped: [], spared: [], groups: groups2 };
   const byToken = new Map(runs2.map((run9) => [run9.token, run9]));
   const stopped2 = [];
   let spared = [];
@@ -74528,7 +74528,7 @@ async function stopRuns(runs2, worker = () => false, table = PROC_RUNS) {
   try {
     for (let round2 = 0; round2 < ROUNDS2; round2++) {
       const look = targets2(byToken, table.list(), table, worker);
-      for (const [token2, led] of look.groups) groups3.set(token2, merged(groups3.get(token2), led));
+      for (const [token2, led] of look.groups) groups2.set(token2, merged(groups2.get(token2), led));
       if (round2 === 0) spared = look.spared;
       const found4 = look.found.filter(({ entry: entry4 }) => !seen2.has(`${entry4.pid}:${entry4.start}`));
       if (found4.length === 0) break;
@@ -74544,11 +74544,11 @@ async function stopRuns(runs2, worker = () => false, table = PROC_RUNS) {
   } catch {
   }
   const left = spared.filter(({ pid }) => !stopped2.some((one) => one.pid === pid));
-  return { stopped: stopped2, spared: left, groups: groups3 };
+  return { stopped: stopped2, spared: left, groups: groups2 };
 }
-function merged(known4 = [], more2) {
-  const fresh2 = more2.filter((g2) => !known4.some((k) => k.pgid === g2.pgid && k.start === g2.start));
-  return [...known4, ...fresh2];
+function merged(known3 = [], more2) {
+  const fresh2 = more2.filter((g2) => !known3.some((k) => k.pgid === g2.pgid && k.start === g2.start));
+  return [...known3, ...fresh2];
 }
 function targets2(byToken, entries3, table, worker) {
   const self = process.pid;
@@ -74560,13 +74560,13 @@ function targets2(byToken, entries3, table, worker) {
     if (run9 !== void 0 && !worker(entry4, table)) runOf5.set(entry4.pid, run9);
   }
   const leaders = /* @__PURE__ */ new Map();
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   for (const entry4 of others) {
     const run9 = runOf5.get(entry4.pid);
     if (run9 === void 0 || entry4.pgrp !== entry4.pid) continue;
     leaders.set(entry4.pid, run9);
     const led = { pgid: entry4.pid, start: entry4.start };
-    groups3.set(run9.token, [...groups3.get(run9.token) ?? [], led]);
+    groups2.set(run9.token, [...groups2.get(run9.token) ?? [], led]);
   }
   const found4 = [];
   const spared = [];
@@ -74579,7 +74579,7 @@ function targets2(byToken, entries3, table, worker) {
     const of = sparedBy(byToken, entry4);
     if (of !== null) spared.push({ pid: entry4.pid, pgid: entry4.pgrp, runId: of.runId });
   }
-  return { found: found4, spared, groups: groups3 };
+  return { found: found4, spared, groups: groups2 };
 }
 function sparedBy(byToken, entry4) {
   for (const run9 of byToken.values())
@@ -74611,9 +74611,9 @@ function runStopNote(stop2) {
 }
 function sparedText(spared) {
   if (spared.length === 0) return null;
-  const count5 = spared.length === 1 ? "1 process" : `${spared.length} processes`;
+  const count4 = spared.length === 1 ? "1 process" : `${spared.length} processes`;
   const list3 = spared.map(({ pid, pgid, runId }) => `${pid} (group ${pgid}, run ${runId})`).join("; ");
-  return `left ${count5} running in a group a \`--run\` run's process led: ${list3}; the leader is gone and no mark of the run is on it, so Squeal cannot prove it is the run's (${NOT_COVERED})`;
+  return `left ${count4} running in a group a \`--run\` run's process led: ${list3}; the leader is gone and no mark of the run is on it, so Squeal cannot prove it is the run's (${NOT_COVERED})`;
 }
 async function gone3(entries3) {
   const deadline = Date.now() + GRACE_MS;
@@ -74731,9 +74731,9 @@ var init_run_groups_watch = __esm({
       /** The scheduler accepted a request of `id`, its covered-files id, selecting `files`. */
       accepted(id, files6) {
         if (files6.length === 0) return;
-        const known4 = this.#requests.get(id)?.files ?? /* @__PURE__ */ new Set();
-        for (const file of files6) known4.add(testFileId(file));
-        this.#requests.set(id, { until: this.#now() + AT_RUN_TTL_MS, files: known4 });
+        const known3 = this.#requests.get(id)?.files ?? /* @__PURE__ */ new Set();
+        for (const file of files6) known3.add(testFileId(file));
+        this.#requests.set(id, { until: this.#now() + AT_RUN_TTL_MS, files: known3 });
       }
       flagged(testFiles3) {
         const now = this.#now();
@@ -75513,8 +75513,8 @@ var init_admission = __esm({
       /** The group lanes the pump asks, in `GroupTiers.lanes` order. */
       get ask() {
         if (this.#facts.groups === null) return [];
-        const groups3 = this.#facts.lanes().map(({ group }) => group);
-        return groups3.filter((group) => this.asked(group) === null);
+        const groups2 = this.#facts.lanes().map(({ group }) => group);
+        return groups2.filter((group) => this.asked(group) === null);
       }
       /**
        * Nothing in flight (the pump then also ends a drained pass), or files of
@@ -75876,7 +75876,7 @@ function createLintKeyer(basis, blobOf4) {
   let paths = null;
   let segments2 = [];
   const around = /* @__PURE__ */ new Map();
-  const split6 = (at2) => {
+  const split5 = (at2) => {
     let parts3 = around.get(at2);
     if (parts3 === void 0) {
       parts3 = [segments2.slice(0, at2).join(""), segments2.slice(at2).join("")];
@@ -75896,7 +75896,7 @@ function createLintKeyer(basis, blobOf4) {
     }
     const at2 = sortedIndex(paths, path);
     const own2 = paths[at2] === path ? "" : encodeSegment(path, blobOf4(path));
-    const [before5, after3] = split6(at2);
+    const [before5, after3] = split5(at2);
     const dependencies = inputs2.wholeProgram ? `program:${segment2}` : "";
     return keyFromSegments(environment, { project, path }, [before5, own2, after3], dependencies);
   };
@@ -76007,8 +76007,8 @@ function tallyOf2(tools2, tool) {
 function unlistedPaths(states, side, behind2) {
   const unlisted4 = /* @__PURE__ */ new Map();
   for (const tool of behind2) {
-    const known4 = new Set(states.filter((s) => s.check.tool === tool).map((s) => s.check.path));
-    const paths = [...side.changed].filter((p) => side.committed.has(p) && !known4.has(p)).sort();
+    const known3 = new Set(states.filter((s) => s.check.tool === tool).map((s) => s.check.path));
+    const paths = [...side.changed].filter((p) => side.committed.has(p) && !known3.has(p)).sort();
     if (paths.length > 0) unlisted4.set(tool, paths);
   }
   return unlisted4;
@@ -76038,11 +76038,11 @@ function withNotRun2(store, worktreeId, tools2, counts, waits2 = false) {
   return { ...counts, notRun };
 }
 function perScope(worktreeId, read8) {
-  const known4 = /* @__PURE__ */ new Map();
+  const known3 = /* @__PURE__ */ new Map();
   return (state) => {
     const scope3 = lintScope(worktreeId, state.check.tool);
-    if (!known4.has(scope3)) known4.set(scope3, read8(scope3));
-    return known4.get(scope3);
+    if (!known3.has(scope3)) known3.set(scope3, read8(scope3));
+    return known3.get(scope3);
   };
 }
 function lintViewOf(store, worktreeId) {
@@ -76195,8 +76195,8 @@ async function keyRead(root, path, cached) {
   if (path.includes("\n") || path.startsWith('"')) return null;
   const readAt2 = Date.now();
   try {
-    const flags3 = constants14.O_RDONLY | constants14.O_NOFOLLOW | constants14.O_NONBLOCK;
-    const handle2 = await open4(join159(root, path), flags3);
+    const flags4 = constants14.O_RDONLY | constants14.O_NOFOLLOW | constants14.O_NONBLOCK;
+    const handle2 = await open4(join159(root, path), flags4);
     try {
       const stats = await handle2.stat();
       if (!stats.isFile()) return null;
@@ -76238,9 +76238,9 @@ function attachCommitLanes(context2, lanes) {
   lanesOf.set(context2, lanes);
 }
 function testGroups(context2, at2) {
-  const { groups: groups3 } = groupView(context2.policy);
+  const { groups: groups2 } = groupView(context2.policy);
   return new Set(
-    groups3.filter((g2) => g2.index !== null && at2(g2.at) && g2.select.kind === "tests").map((g2) => g2.name)
+    groups2.filter((g2) => g2.index !== null && at2(g2.at) && g2.select.kind === "tests").map((g2) => g2.name)
   );
 }
 function commitGroups(context2) {
@@ -76248,8 +76248,8 @@ function commitGroups(context2) {
 }
 function askCommitGroups(context2, ledger, change4) {
   const lanes = lanesOf.get(context2);
-  const groups3 = commitGroups(context2);
-  if (lanes === void 0 || groups3.size === 0 || change4.environment) return;
+  const groups2 = commitGroups(context2);
+  if (lanes === void 0 || groups2.size === 0 || change4.environment) return;
   const { keys } = context2;
   const everyFile = [...change4.changed].some((path) => keys.isEnvironmentInput(path));
   const { of } = groupView(context2.policy);
@@ -76258,7 +76258,7 @@ function askCommitGroups(context2, ledger, change4) {
   for (const file of ledger.files.values()) {
     const group = of(file.ref).name;
     const { key: key3 } = file;
-    if (!groups3.has(group) || key3 === null || file.blocked !== null) continue;
+    if (!groups2.has(group) || key3 === null || file.blocked !== null) continue;
     if (classify2(file) === "current") continue;
     const closure = keys.index.closure(file.ref)?.paths;
     if (closure === void 0 || closure.some((path) => change4.differing.has(path))) continue;
@@ -76274,10 +76274,10 @@ function askCommitGroups(context2, ledger, change4) {
 }
 function heldTestFile(context2) {
   const lanes = lanesOf.get(context2);
-  const groups3 = testGroups(context2, heldUntilAsked);
-  if (groups3.size === 0) return () => false;
+  const groups2 = testGroups(context2, heldUntilAsked);
+  if (groups2.size === 0) return () => false;
   const { of } = groupView(context2.policy);
-  return (ref3) => groups3.has(of(ref3).name) && lanes?.asked(ref3) !== true;
+  return (ref3) => groups2.has(of(ref3).name) && lanes?.asked(ref3) !== true;
 }
 function askedTestFile(context2) {
   const lanes = lanesOf.get(context2);
@@ -76553,17 +76553,17 @@ function besideFiles(context2, ledger, inFlight2, at2) {
   const inLanes = (ref3) => lanes.has(laneOf(context2, ref3));
   const sums = /* @__PURE__ */ new Map();
   for (const ref3 of ledger.orderedBatches(at2)) {
-    const rank4 = rankOf(ref3);
-    if (rank4 === null || running4.has(rank4) || !inLanes(ref3)) continue;
+    const rank3 = rankOf(ref3);
+    if (rank3 === null || running4.has(rank3) || !inLanes(ref3)) continue;
     const ms2 = ledger.file(ref3)?.durationMs ?? Number.POSITIVE_INFINITY;
-    sums.set(rank4, (sums.get(rank4) ?? 0) + ms2);
+    sums.set(rank3, (sums.get(rank3) ?? 0) + ms2);
   }
-  const small = new Set([...sums].filter(([, ms2]) => ms2 <= BESIDE_BATCH_MS).map(([rank4]) => rank4));
+  const small = new Set([...sums].filter(([, ms2]) => ms2 <= BESIDE_BATCH_MS).map(([rank3]) => rank3));
   const takes = (ref3) => {
     if (overrun.has(laneOf(context2, ref3))) return true;
     if (!inLanes(ref3)) return false;
-    const rank4 = rankOf(ref3);
-    return queue.isRecent(ref3) || rank4 !== null && small.has(rank4);
+    const rank3 = rankOf(ref3);
+    return queue.isRecent(ref3) || rank3 !== null && small.has(rank3);
   };
   return queue.hasFast(takes) ? takes : null;
 }
@@ -76627,19 +76627,19 @@ async function fetchEditCut(context2, testFiles3, paths, affected2, bound, closu
   for (const ref3 of keys.index.reverse.referencing(paths)) reached.add(testFileId(ref3));
   const fetched = new Set(closures.flatMap((closure) => closure.paths));
   const held4 = (path) => fetched.has(path) || keys.index.reverse.referencing([path]).length > 0;
-  const { namesakes, bare: bare4 } = namesakeCut(testFiles3, paths, reached, held4);
+  const { namesakes, bare: bare3 } = namesakeCut(testFiles3, paths, reached, held4);
   const direct2 = affected2.direct.map(testFileId);
   const transitive = new Set(affected2.transitive.map(testFileId));
-  if (bare4.size === 0) return { namesakes, bare: bare4, fallback: /* @__PURE__ */ new Set(), transitive };
-  if (bare4.size === namesakes.size)
-    return { namesakes, bare: bare4, fallback: new Set(direct2), transitive };
-  const own2 = stored4?.([...bare4]) ?? await tryRunner(
+  if (bare3.size === 0) return { namesakes, bare: bare3, fallback: /* @__PURE__ */ new Set(), transitive };
+  if (bare3.size === namesakes.size)
+    return { namesakes, bare: bare3, fallback: new Set(direct2), transitive };
+  const own2 = stored4?.([...bare3]) ?? await tryRunner(
     context2,
-    `affected (${listPaths([...bare4])})`,
-    () => bound.call(() => runner.affected([...bare4]))
+    `affected (${listPaths([...bare3])})`,
+    () => bound.call(() => runner.affected([...bare3]))
   );
   const fallback2 = new Set(own2 === null ? direct2 : own2.direct.map(testFileId));
-  return { namesakes, bare: bare4, fallback: fallback2, transitive };
+  return { namesakes, bare: bare3, fallback: fallback2, transitive };
 }
 function editWork(context2, ledger, cut, changed2, direct2, observedDirect = /* @__PURE__ */ new Set(), within4 = () => true) {
   const reached = ledger.recentOf(changed2, /* @__PURE__ */ new Set([...direct2, ...observedDirect]));
@@ -76744,11 +76744,11 @@ function graphAffected(source2, ask2, paths) {
       continue;
     }
     const key3 = keyBefore(source2, ask2, ref3);
-    const walk8 = key3 === null ? void 0 : source2.walk(ref3, key3);
-    const own2 = walk8?.find(([path]) => path === ref3.path);
-    if (walk8 === void 0 || own2 === void 0) return null;
+    const walk7 = key3 === null ? void 0 : source2.walk(ref3, key3);
+    const own2 = walk7?.find(([path]) => path === ref3.path);
+    if (walk7 === void 0 || own2 === void 0) return null;
     if ([...own2[1], ...own2[2]].some((target) => changed2.has(target))) direct2.push(ref3);
-    else if (walk8.some((entry4) => visits(entry4, changed2))) transitive.push(ref3);
+    else if (walk7.some((entry4) => visits(entry4, changed2))) transitive.push(ref3);
   }
   return { direct: direct2.sort(byRef), transitive: transitive.sort(byRef) };
 }
@@ -77329,9 +77329,9 @@ function unprovenBy(ref3, list3, facts) {
   const snapshot3 = defaultSnapshotPath(ref3.path);
   const absent4 = (path) => path !== snapshot3 && facts.absent(path);
   if (!list3.some(absent4)) return null;
-  const walk8 = facts.writerWalk();
-  if (walk8 === void 0) return NO_WRITER_WALK;
-  for (const [path, statics, dynamics] of walk8) {
+  const walk7 = facts.writerWalk();
+  if (walk7 === void 0) return NO_WRITER_WALK;
+  for (const [path, statics, dynamics] of walk7) {
     if (absent4(path) || statics.some(absent4) || dynamics.some(absent4)) {
       return "resolved-target-absent";
     }
@@ -77372,9 +77372,9 @@ function walkReader(context2) {
       key3
     );
     if (row2 === null || !(row2.imports instanceof Uint8Array)) return void 0;
-    const walk8 = inflateRawSync5(row2.imports);
-    if (walkHash(walk8) !== hash4) return void 0;
-    return JSON.parse(walk8.toString("utf8"));
+    const walk7 = inflateRawSync5(row2.imports);
+    if (walkHash(walk7) !== hash4) return void 0;
+    return JSON.parse(walk7.toString("utf8"));
   };
 }
 function provenWalks(files6, walkedAt, listOf2, unproven2) {
@@ -77443,14 +77443,14 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     store.testFileKeys.list(worktreeId).map((row2) => [testFileId(row2.testFile), row2])
   );
   const refs2 = listed16 ?? [...previousKeys.values()].map((row2) => row2.testFile);
-  const known4 = knownChecks(context2, ledger);
-  const deferred = keepDeferred(context2, ledger, listed16, previousKeys.values(), known4);
+  const known3 = knownChecks(context2, ledger);
+  const deferred = keepDeferred(context2, ledger, listed16, previousKeys.values(), known3);
   const fromStore = /* @__PURE__ */ new Set();
   const unresolved = [];
   const trust = listTrust(context2);
   for (const ref3 of refs2) {
     const file = ledger.addFile(ref3);
-    restore(file, known4.get(file.id));
+    restore(file, known3.get(file.id));
     const record2 = store.testFiles.get(ref3);
     const proven2 = record2 !== null && trust(ref3, record2.closure.paths) === null;
     if (record2 !== null && proven2 && !keys.runtimeSelected(ref3)) {
@@ -77467,7 +77467,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     keys.unverifyRuntime(listed16 === null ? [null] : [...failures.keys()]);
     await keys.trackUntracked();
   }
-  if (listed16 !== null) retireUnlisted(ledger, listed16, previousKeys.values(), known4);
+  if (listed16 !== null) retireUnlisted(ledger, listed16, previousKeys.values(), known3);
   const runtimeRevision = await keys.reconcileRuntime(context2.head);
   if (runtimeRevision !== null) {
     ledger.revision = {
@@ -77590,12 +77590,12 @@ async function reachOf(context2, ledger, paths, holds6, missed, bound, reach2) {
 }
 function deferredStart(context2, ledger) {
   const { store, keys, worktreeId } = context2;
-  const known4 = knownChecks(context2, ledger);
+  const known3 = knownChecks(context2, ledger);
   const rows = store.testFileKeys.list(worktreeId);
   ledger.keepPredecessorRows(rows);
   for (const row2 of rows) {
     const file = ledger.addFile(row2.testFile);
-    restore(file, known4.get(file.id));
+    restore(file, known3.get(file.id));
     const record2 = store.testFiles.get(row2.testFile);
     if (record2 !== null)
       keys.setClosure({ testFile: row2.testFile, paths: record2.closure.paths }, true);
@@ -77605,11 +77605,11 @@ function deferredStart(context2, ledger) {
 async function dormantLookup(context2, ledger, listing) {
   const { store, keys, worktreeId } = context2;
   await keys.setEnvironments(listing.environments);
-  const known4 = knownChecks(context2, ledger);
+  const known3 = knownChecks(context2, ledger);
   const trust = listTrust(context2);
   for (const ref3 of listing.testFiles) {
     const file = ledger.addFile(ref3);
-    restore(file, known4.get(file.id));
+    restore(file, known3.get(file.id));
     const record2 = store.testFiles.get(ref3);
     if (record2 === null) continue;
     if (trust(ref3, record2.closure.paths) !== null) {
@@ -77620,7 +77620,7 @@ async function dormantLookup(context2, ledger, listing) {
     if (keys.runtimeSelected(ref3)) keys.keyTentatively(stored4);
     else keys.setClosure(stored4, true);
   }
-  retireUnlistedOf(ledger, listing, known4);
+  retireUnlistedOf(ledger, listing, known3);
   await keys.trackUntracked();
   const runtimeRevision = await keys.reconcileRuntime(context2.head);
   if (runtimeRevision !== null) {
@@ -77653,41 +77653,41 @@ async function dormantLookup(context2, ledger, listing) {
     misses: misses.filter((file) => !unkeyed.has(file.id)).length
   };
 }
-function keepDeferred(context2, ledger, listed16, rows, known4) {
+function keepDeferred(context2, ledger, listed16, rows, known3) {
   const kept6 = /* @__PURE__ */ new Set();
   if (listed16 === null || listingGap(listed16) === null) return kept6;
   const ids = new Set(listed16.map(testFileId));
   for (const { testFile } of rows) {
     if (ids.has(testFileId(testFile)) || listsInFull(listed16, testFile)) continue;
     const file = ledger.addFile(testFile);
-    restore(file, known4.get(file.id));
+    restore(file, known3.get(file.id));
     const record2 = context2.store.testFiles.get(testFile);
     if (record2 !== null) context2.keys.setClosure({ testFile, paths: record2.closure.paths }, true);
     kept6.add(file.id);
   }
   return kept6;
 }
-function retireUnlisted(ledger, listed16, rows, known4) {
+function retireUnlisted(ledger, listed16, rows, known3) {
   const ids = new Set(listed16.map(testFileId));
   const refs2 = /* @__PURE__ */ new Map();
   for (const { testFile } of rows) refs2.set(testFileId(testFile), testFile);
   for (const file of ledger.files.values()) refs2.set(file.id, file.ref);
   for (const [id, ref3] of refs2) {
     if (ids.has(id) || !listsInFull(listed16, ref3)) continue;
-    retire(ledger, ref3, known4);
+    retire(ledger, ref3, known3);
   }
 }
-function retireUnlistedOf(ledger, listing, known4) {
+function retireUnlistedOf(ledger, listing, known3) {
   const projects2 = new Set(listing.environments.map((environment) => environment.project));
   const ids = new Set(listing.testFiles.map(testFileId));
   for (const file of [...ledger.files.values()]) {
     if (ids.has(file.id) || !projects2.has(file.ref.project)) continue;
-    retire(ledger, file.ref, known4);
+    retire(ledger, file.ref, known3);
   }
 }
-function retire(ledger, ref3, known4) {
+function retire(ledger, ref3, known3) {
   const file = ledger.file(ref3) ?? ledger.addFile(ref3);
-  if (file.checks.length === 0) restore(file, known4.get(file.id));
+  if (file.checks.length === 0) restore(file, known3.get(file.id));
   ledger.removeFile(file);
 }
 async function commitFirst(ledger, options, handed) {
@@ -77731,20 +77731,20 @@ function knownChecks(context2, ledger) {
   ledger.setups.restore(states);
   for (const state of states) {
     const id = testFileId({ project: state.check.project, path: state.check.testPath });
-    let known4 = byFile.get(id);
-    if (!known4) {
-      known4 = { checks: [], failing: false };
-      byFile.set(id, known4);
+    let known3 = byFile.get(id);
+    if (!known3) {
+      known3 = { checks: [], failing: false };
+      byFile.set(id, known3);
     }
-    known4.checks.push(state.check);
-    known4.failing ||= state.outcome === "fail";
+    known3.checks.push(state.check);
+    known3.failing ||= state.outcome === "fail";
   }
   return byFile;
 }
-function restore(file, known4) {
-  if (!known4) return;
-  file.checks = [...known4.checks];
-  file.failing = known4.failing;
+function restore(file, known3) {
+  if (!known3) return;
+  file.checks = [...known3.checks];
+  file.failing = known3.failing;
 }
 var init_bootstrap2 = __esm({
   "src/core/scheduler/bootstrap.ts"() {
@@ -78116,7 +78116,7 @@ function recordFocusedTier(context2, ledger, tier, report4, ended2) {
     const changed2 = f.inputs.filter((path) => moved4.has(path) || tier.changes.has(path));
     const discard = (ended2.installMoved ? "the install moved during the run" : null) ?? (withheld2.has(f.file.id) ? report4.failure ?? "the runner withheld the run" : null) ?? (changed2.length > 0 ? `${changed2.slice(0, 3).join(", ")} changed during the run` : null);
     const end2 = discard !== null ? "discarded" : completed2.has(f.file.id) ? "completed" : ended2.cancelled ? "cancelled" : report4.end === "completed" ? "crashed" : report4.end;
-    const count5 = report4.focused?.find((c) => testFileId(c.testFile) === f.file.id);
+    const count4 = report4.focused?.find((c) => testFileId(c.testFile) === f.file.id);
     const checks = end2 === "completed" ? failingFirst(focusedChecks(context2, report4, ref3)) : [];
     return {
       testFile: ref3,
@@ -78129,8 +78129,8 @@ function recordFocusedTier(context2, ledger, tier, report4, ended2) {
       endedAt: now,
       end: end2,
       reason: discard ?? (end2 === "crashed" || end2 === "timed-out" ? report4.failure : null),
-      collected: count5?.collected ?? null,
-      matched: end2 === "completed" ? count5?.matched ?? null : null,
+      collected: count4?.collected ?? null,
+      matched: end2 === "completed" ? count4?.matched ?? null : null,
       checks: checks.slice(0, FOCUSED_CHECKS),
       more: Math.max(0, checks.length - FOCUSED_CHECKS),
       outcomes: outcomesOf(checks)
@@ -78162,8 +78162,8 @@ function failingFirst(checks) {
   ];
 }
 function outcomesOf(checks) {
-  const count5 = (outcome2) => checks.filter((c) => c.outcome === outcome2).length;
-  return { pass: count5("pass"), fail: count5("fail"), skip: count5("skip") };
+  const count4 = (outcome2) => checks.filter((c) => c.outcome === outcome2).length;
+  return { pass: count4("pass"), fail: count4("fail"), skip: count4("skip") };
 }
 function requeueFocusedTier(context2, ledger, tier) {
   endTier(context2, ledger, tier);
@@ -78435,11 +78435,11 @@ function newestStoredWalk(store) {
   };
 }
 function environments2(conn) {
-  const known4 = /* @__PURE__ */ new Map();
+  const known3 = /* @__PURE__ */ new Map();
   return (project, hash4) => {
     const id = `${project}\0${hash4}`;
-    if (!known4.has(id)) known4.set(id, environmentOf3(conn, project, hash4));
-    return known4.get(id);
+    if (!known3.has(id)) known3.set(id, environmentOf3(conn, project, hash4));
+    return known3.get(id);
   };
 }
 function decodeImports(row2) {
@@ -79088,7 +79088,7 @@ async function selectNarrow(context2, ledger, paths) {
     reached: /* @__PURE__ */ new Set(),
     unmatched: []
   };
-  const add3 = (id, path) => {
+  const add4 = (id, path) => {
     const group = groupOf6.get(id);
     if (group === void 0) return;
     selection.selected.set(group, (selection.selected.get(group) ?? /* @__PURE__ */ new Set()).add(id));
@@ -79099,7 +79099,7 @@ async function selectNarrow(context2, ledger, paths) {
   for (const path of new Set(paths)) {
     const own2 = refs2.filter((ref3) => ref3.path === path);
     if (own2.length > 0) {
-      for (const ref3 of own2) add3(testFileId(ref3), path);
+      for (const ref3 of own2) add4(testFileId(ref3), path);
       continue;
     }
     const affected2 = await tryRunner(
@@ -79113,19 +79113,19 @@ async function selectNarrow(context2, ledger, paths) {
     const changed2 = /* @__PURE__ */ new Set([path]);
     const { reached } = editWork(context2, ledger, cut, changed2, direct2, observed3);
     for (const id of reached) selection.reached.add(id);
-    const groups3 = new Set([...reached].flatMap((id) => groupOf6.get(id) ?? []));
+    const groups2 = new Set([...reached].flatMap((id) => groupOf6.get(id) ?? []));
     let any = false;
-    for (const group of groups3) {
+    for (const group of groups2) {
       const within4 = (id) => groupOf6.get(id) === group;
       const { kept: kept6 } = editWork(context2, ledger, cut, changed2, direct2, observed3, within4);
-      for (const id of kept6) add3(id, path);
+      for (const id of kept6) add4(id, path);
       any ||= kept6.size > 0;
     }
     if (!any) selection.unmatched.push(path);
   }
   return selection;
 }
-function narrowRequest(group, paths, groups3, options = {}) {
+function narrowRequest(group, paths, groups2, options = {}) {
   return {
     operation: `taking a squeal run ${group} <path>... request`,
     runnerWake: {
@@ -79163,8 +79163,8 @@ function narrowRequest(group, paths, groups3, options = {}) {
       stage: (context2, ledger, { revision, selection }, id) => {
         const selected2 = selection.selected.get(group) ?? /* @__PURE__ */ new Set();
         const { queued, asks, newly } = queueNarrow(ledger, selected2);
-        groups3.lanes(context2.policy);
-        groups3.get(group)?.narrow.add(asks, ledger);
+        groups2.lanes(context2.policy);
+        groups2.get(group)?.narrow.add(asks, ledger);
         promoteNarrow(context2, ledger, selected2, options.lead === true, options.at === true);
         const narrow2 = narrowAnswer(context2, ledger, group, selection, null);
         const covered = selectedOf(ledger, group, selection);
@@ -79175,11 +79175,11 @@ function narrowRequest(group, paths, groups3, options = {}) {
     wake: { lane: group, checkYields: true }
   };
 }
-function promoteNarrow(context2, ledger, ids, lead, ordered2) {
+function promoteNarrow(context2, ledger, ids, lead, ordered) {
   const refs2 = [...ids].flatMap((id) => ledger.files.get(id)?.ref ?? []);
   if (refs2.length === 0) return null;
   const until2 = context2.now() + NARROW_PROMOTION_MS;
-  return ledger.queue.promote(refs2, until2, answeredOf(context2, ledger), lead, ordered2);
+  return ledger.queue.promote(refs2, until2, answeredOf(context2, ledger), lead, ordered);
 }
 function selectedOf(ledger, group, selection) {
   const selected2 = selection.selected.get(group) ?? /* @__PURE__ */ new Set();
@@ -79206,11 +79206,11 @@ function narrowAnswer(context2, ledger, group, selection, waiting2) {
     const file = ledger.files.get(id);
     return file === void 0 ? [] : [file.ref];
   };
-  const { of, groups: groups3 } = groupView(context2.policy);
+  const { of, groups: groups2 } = groupView(context2.policy);
   const reached = [...selection.reached].filter(
     (id) => !own2.has(id) && refOf5(id).some((ref3) => of(ref3).name === group)
   );
-  const others = groups3.flatMap(({ name: name3 }) => {
+  const others = groups2.flatMap(({ name: name3 }) => {
     const ids = selection.selected.get(name3);
     if (name3 === group || ids === void 0 || ids.size === 0) return [];
     return [{ group: name3, files: ids.size, paths: [...selection.paths.get(name3) ?? []] }];
@@ -79394,12 +79394,12 @@ var init_outage_recovery = __esm({
 // src/core/scheduler/proven-observed.ts
 async function provenObserved(keys, root, observed3) {
   const ref3 = observed3.testFile;
-  const known4 = /* @__PURE__ */ new Set([...keys.index.closure(ref3)?.paths ?? [], ...keys.observedOf(ref3)]);
-  const fresh2 = observed3.paths.filter((path) => !known4.has(path));
+  const known3 = /* @__PURE__ */ new Set([...keys.index.closure(ref3)?.paths ?? [], ...keys.observedOf(ref3)]);
+  const fresh2 = observed3.paths.filter((path) => !known3.has(path));
   const written2 = observed3.written ?? [];
   const ignored = written2.length === 0 || fresh2.length === 0 ? /* @__PURE__ */ new Set() : await checkIgnored(root, fresh2);
   const scratch = scratchOf(written2, ignored);
-  const kept6 = observed3.paths.filter((path) => known4.has(path) || !scratch(path));
+  const kept6 = observed3.paths.filter((path) => known3.has(path) || !scratch(path));
   return keys.effectiveObserved(ref3, kept6);
 }
 var init_proven_observed = __esm({
@@ -80151,14 +80151,14 @@ var init_group_limits = __esm({
 function followPartner(refs2, ledger, at2, runs2) {
   if (refs2.length < 2) return refs2;
   const ranks = refs2.map((ref3) => ledger.queue.rankAt(ref3, at2));
-  if (!ranks.some((rank4) => rank4?.place !== void 0)) return refs2;
+  if (!ranks.some((rank3) => rank3?.place !== void 0)) return refs2;
   const lead = ranks[0];
   for (const run9 of runs2()) {
     const index = refs2.findIndex((r) => r.project === run9.project && r.path === run9.path);
     if (index === 0) return refs2;
-    const rank4 = ranks[index];
-    if (index < 0 || rank4?.place === void 0) continue;
-    if (lead != null && lead.rank < 0 && rank4.rank > lead.rank) continue;
+    const rank3 = ranks[index];
+    if (index < 0 || rank3?.place === void 0) continue;
+    if (lead != null && lead.rank < 0 && rank3.rank > lead.rank) continue;
     return [refs2[index], ...refs2.filter((_, i3) => i3 !== index)];
   }
   return refs2;
@@ -80219,8 +80219,8 @@ function noSlot(want) {
     get permits() {
       return permits;
     },
-    shrinkTo(count5) {
-      permits = Math.min(permits, Math.max(1, count5));
+    shrinkTo(count4) {
+      permits = Math.min(permits, Math.max(1, count4));
     },
     holding() {
     },
@@ -80233,8 +80233,8 @@ function slotFileOf(file) {
   return { project: file.ref.project, path: file.ref.path, durationMs: file.durationMs };
 }
 function longest(durations2) {
-  const known4 = durations2.filter((ms2) => ms2 !== null);
-  return known4.length === 0 ? null : Math.max(...known4);
+  const known3 = durations2.filter((ms2) => ms2 !== null);
+  return known3.length === 0 ? null : Math.max(...known3);
 }
 function queueGroup(context2, ledger, group) {
   const { of } = groupView(context2.policy);
@@ -80469,9 +80469,9 @@ var init_slow_tier = __esm({
        * How many of `count` files the tier may take: up to its full width when
        * the admission's width is wide, else one (spec 019 D3).
        */
-      #want(view, group, guard, count5) {
+      #want(view, group, guard, count4) {
         const wide = this.#admitted(view, group, guard.idle).width === "wide";
-        return wide ? Math.min(fullWidth(group, view.context.policy), count5) : 1;
+        return wide ? Math.min(fullWidth(group, view.context.policy), count4) : 1;
       }
       /**
        * The group's slot for `want` files; a group without `maxParallel` takes
@@ -80917,9 +80917,9 @@ function focusRequest(testFiles3, texts2, withinMs) {
     wake: { checkYields: true }
   };
 }
-function groupRequest(group, groups3, passes, paths) {
+function groupRequest(group, groups2, passes, paths) {
   const named5 = (policy) => namedGroup(policy, groupView(policy).groups, group);
-  const known4 = (policy) => named5(policy) !== null;
+  const known3 = (policy) => named5(policy) !== null;
   const groupFiles = (policy, ledger) => {
     const view = groupView(policy);
     return [...ledger.files.values()].filter((f) => view.of(f.ref).name === group);
@@ -80933,7 +80933,7 @@ function groupRequest(group, groups3, passes, paths) {
     },
     // Row 011-324: the answer names why nothing was queued, as the narrow run's does.
     installWait: {
-      stage: (context2, ledger, id, reason3) => known4(context2.policy) ? {
+      stage: (context2, ledger, id, reason3) => known3(context2.policy) ? {
         answer: {
           revision: ledger.revision.number,
           queued: 0,
@@ -80962,14 +80962,14 @@ function groupRequest(group, groups3, passes, paths) {
       },
       stage: (context2, ledger, _, id) => {
         const revision = ledger.revision.number;
-        if (!known4(context2.policy)) return { answer: null, covered: [] };
+        if (!known3(context2.policy)) return { answer: null, covered: [] };
         if (paths !== void 0) {
           throw new Error(
             `group ${group} is no longer a lint group: squeal run ${group} <path>...`
           );
         }
-        groups3.lanes(context2.policy);
-        groups3.get(group)?.request();
+        groups2.lanes(context2.policy);
+        groups2.get(group)?.request();
         const queued = queueGroup(context2, ledger, group);
         const covered = groupFiles(context2.policy, ledger);
         return { answer: { revision, queued, coveredId: id }, covered };
@@ -82255,8 +82255,8 @@ var init_runner_work = __esm({
         this.#tasks.push({
           run: () => {
             const { context: context2, ledger } = this.host.started();
-            const touches2 = [...paths.keys()].sort().map((path) => touchOf(path, paths.get(path)));
-            return this.#refine(unchanged(context2, ledger), NO_CONTENT, null, touches2);
+            const touches3 = [...paths.keys()].sort().map((path) => touchOf(path, paths.get(path)));
+            return this.#refine(unchanged(context2, ledger), NO_CONTENT, null, touches3);
           },
           cancel: () => {
           },
@@ -83435,10 +83435,10 @@ var init_wakes = __esm({
     init_clock();
     init_step_events();
     Slot = class {
-      constructor(reason3, fire, rank4, seq, state, from) {
+      constructor(reason3, fire, rank3, seq, state, from) {
         this.reason = reason3;
         this.fire = fire;
-        this.rank = rank4;
+        this.rank = rank3;
         this.seq = seq;
         this.state = state;
         this.from = from;
@@ -83543,9 +83543,9 @@ var init_wakes = __esm({
         return promise2;
       }
       /** The `Mutex` count hook: how many of its tasks are queued or running. */
-      locked(count5) {
-        this.#locked = count5;
-        if (count5 === 0) this.#poke();
+      locked(count4) {
+        this.#locked = count4;
+        if (count4 === 0) this.#poke();
       }
       /** Disarms the timer: no owner runs again. Counting goes on, so `rest` still answers. */
       close() {
@@ -84048,7 +84048,7 @@ var init_scheduler2 = __esm({
       /** Queued files wait on claims (task 001-205): the store's marker is polled at this wake. */
       #claimsWake;
       #claimWindow = null;
-      #lock = new Mutex(this.#now, (count5) => this.#wakes.locked(count5));
+      #lock = new Mutex(this.#now, (count4) => this.#wakes.locked(count4));
       /** Row 015-117: the once-after-upgrade re-walk, made at its first chunk. */
       #rewalk = null;
       #runnerWork = new RunnerWork({
@@ -84850,8 +84850,8 @@ var init_scheduler2 = __esm({
           const { index } = this.#context.keys;
           const picked = /* @__PURE__ */ new Map();
           const pick = (path) => {
-            const known4 = picked.get(path);
-            if (known4 !== void 0) return known4;
+            const known3 = picked.get(path);
+            if (known3 !== void 0) return known3;
             const yes = picks(path);
             picked.set(path, yes);
             return yes;
@@ -84913,9 +84913,9 @@ var init_scheduler2 = __esm({
       #drainable() {
         const { context: context2, ledger } = this.#started();
         const lanes = this.#groups.lanes(context2.policy);
-        const { groups: groups3, of } = groupView(context2.policy);
+        const { groups: groups2, of } = groupView(context2.policy);
         const waiting2 = new Map(
-          groups3.filter((g2) => heldUntilAsked(g2.at)).flatMap((g2) => {
+          groups2.filter((g2) => heldUntilAsked(g2.at)).flatMap((g2) => {
             const lane = lanes.find((l) => l.group === g2.name);
             return lane?.requested === true ? [] : [[g2.name, lane]];
           })
@@ -87177,12 +87177,12 @@ var init_chokidar = __esm({
         let timeoutObject;
         const clear = () => {
           const item = action.get(path);
-          const count5 = item ? item.count : 0;
+          const count4 = item ? item.count : 0;
           action.delete(path);
           clearTimeout(timeoutObject);
           if (item)
             clearTimeout(item.timeoutObject);
-          return count5;
+          return count4;
         };
         timeoutObject = setTimeout(clear, timeout);
         const thr = { timeoutObject, clear, count: 0 };
@@ -88634,12 +88634,12 @@ var init_linked_watch = __esm({
           for (const [link2, target] of this.linkTargets) {
             if (!rel2.startsWith(`${link2}/`)) continue;
             const abs = join174(target, rel2.slice(link2.length + 1));
-            let share2 = byTarget.get(target);
-            if (share2 === void 0) {
-              share2 = /* @__PURE__ */ new Map();
-              byTarget.set(target, share2);
+            let share4 = byTarget.get(target);
+            if (share4 === void 0) {
+              share4 = /* @__PURE__ */ new Map();
+              byTarget.set(target, share4);
             }
-            share2.set(abs, ino);
+            share4.set(abs, ino);
             break;
           }
         }
@@ -89618,7 +89618,7 @@ var init_report_merge = __esm({
         (worst, { report: report4 }) => SEVERITY[report4.end] > SEVERITY[worst] ? report4.end : worst,
         "completed"
       ),
-      durationMs: (parts3) => parts3.reduce((sum3, { report: report4 }) => sum3 + report4.durationMs, 0),
+      durationMs: (parts3) => parts3.reduce((sum2, { report: report4 }) => sum2 + report4.durationMs, 0),
       completedFiles: listed10((report4) => report4.completedFiles),
       results: listed10((report4) => report4.results),
       fileErrors: listed10((report4) => report4.fileErrors),
@@ -89716,7 +89716,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
   };
   const of = (testFile) => owners.get(testFile.project)?.traits;
   const traits = declareTraits({
-    omittedTestFiles: () => members.reduce((sum3, adapter) => sum3 + adapter.traits.omittedTestFiles(), 0),
+    omittedTestFiles: () => members.reduce((sum2, adapter) => sum2 + adapter.traits.omittedTestFiles(), 0),
     // The parts run one after another: a slow tier starts only the first file's owner's (004 D2).
     slowWidth(testFiles3) {
       const owner2 = testFiles3[0] === void 0 ? void 0 : owners.get(testFiles3[0].project);
@@ -89794,15 +89794,15 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
     environment,
     async run(testFiles3, options) {
       if (testFiles3.some((f) => !owners.has(f.project))) await environment();
-      const groups3 = /* @__PURE__ */ new Map();
+      const groups2 = /* @__PURE__ */ new Map();
       for (const testFile of testFiles3) {
         const owner2 = owners.get(testFile.project) ?? await ownerOf4(testFile);
-        groups3.set(owner2, [...groups3.get(owner2) ?? [], testFile]);
+        groups2.set(owner2, [...groups2.get(owner2) ?? [], testFile]);
       }
-      const order2 = [...members, ...[...groups3.keys()].filter((a) => !members.includes(a))];
+      const order2 = [...members, ...[...groups2.keys()].filter((a) => !members.includes(a))];
       const parts3 = [];
       for (const adapter of order2) {
-        const files6 = groups3.get(adapter);
+        const files6 = groups2.get(adapter);
         if (files6 === void 0 || options.stop?.aborted === true) continue;
         if (flights.left(adapter)) parts3.push({ adapter, report: withheld(files6, 0) });
         else parts3.push({ adapter, report: await flights.run(adapter, files6, options) });
@@ -91215,7 +91215,7 @@ async function createJestAdapter(project, options) {
     );
     const recorder = observed3 ? observeRecorder() : null;
     const out2 = join180(logDir, "observed");
-    const observe = recorder !== null && makeLogDir(out2) ? { recorder, out: out2, skip: skipped2(root) } : null;
+    const observe2 = recorder !== null && makeLogDir(out2) ? { recorder, out: out2, skip: skipped2(root) } : null;
     const { tempDir } = options;
     const batchSize = options.batchSize?.();
     const ran = await runJest({
@@ -91236,20 +91236,20 @@ async function createJestAdapter(project, options) {
       },
       childEnv: { ...options.childEnv, ...runOptions.childEnv },
       ...runOptions.stop === void 0 ? {} : { signal: runOptions.stop },
-      ...observe === null ? {} : { observe },
+      ...observe2 === null ? {} : { observe: observe2 },
       ...warmPool === void 0 ? {} : { warmPool, hasGlobalHooks: hasGlobalHooks(read8) },
       ...covered === void 0 ? {} : { coverage: { dir: join180(logDir, "cov"), covered } },
       idleIo: isLowRun(runOptions)
     });
     const { report: report4 } = ran;
     if (covered !== void 0) coverage.collect(runOptions.runId, ran.coverage, paths);
-    if (observe === null) return report4;
+    if (observe2 === null) return report4;
     const recorded2 = withoutBuiltinProbes(
       observedInputs(takeRecorded(out2), report4.completedFiles, paths),
       paths
     );
-    const withTransform = withReads(recorded2, ran.transformReads ?? [], paths, observe.skip);
-    const seen2 = withHostModules(withTransform, ran.hostObserved ?? [], paths, observe.skip);
+    const withTransform = withReads(recorded2, ran.transformReads ?? [], paths, observe2.skip);
+    const seen2 = withHostModules(withTransform, ran.hostObserved ?? [], paths, observe2.skip);
     addDirs(loadedDirs, root, seen2);
     return seen2.length === 0 ? report4 : { ...report4, observed: seen2 };
   }
@@ -91921,17 +91921,17 @@ function listTestFiles2(root, project, note) {
   const isTest = (path) => listed16(path) && pythonFiles.some((pattern2) => fnmatchEx(pattern2, path));
   const found4 = [];
   const skipped3 = [];
-  const walk8 = (dir2) => {
+  const walk7 = (dir2) => {
     for (const entry4 of entries(dir2)) {
       const path = join183(dir2, entry4.name);
       if (entry4.isDirectory()) {
         if (!canWalk(path)) continue;
-        if (!norecursedirs.some((pattern2) => fnmatchEx(pattern2, path))) walk8(path);
+        if (!norecursedirs.some((pattern2) => fnmatchEx(pattern2, path))) walk7(path);
         else if (holds3(path, canWalk, isTest)) skipped3.push(slashes6(relative29(root, path)));
       } else if (entry4.isFile() && listed16(path)) found4.push(slashes6(relative29(root, path)));
     }
   };
-  for (const base of bases2(project.include)) walk8(join183(cwd, base));
+  for (const base of bases2(project.include)) walk7(join183(cwd, base));
   if (skipped3.length > 0) note?.(skippedNote(skipped3.sort(compare)));
   return found4.sort(compare);
 }
@@ -92788,12 +92788,12 @@ function importRoots(env) {
   const pthPaths = [];
   const mapped = [];
   if (site !== null) {
-    const known4 = /* @__PURE__ */ new Set([site]);
+    const known3 = /* @__PURE__ */ new Set([site]);
     for (const name3 of pthFiles(site)) {
       const lines = readPthLines(site, name3);
       for (const path of lines.paths) {
-        if (known4.has(path) || !existsSync67(path)) continue;
-        known4.add(path);
+        if (known3.has(path) || !existsSync67(path)) continue;
+        known3.add(path);
         pthPaths.push(path);
       }
       for (const module2 of lines.imports) mapped.push(...finderLiterals(site, module2));
@@ -92827,10 +92827,10 @@ function finderLiterals(site, module2) {
   const found4 = [];
   const mapping = MAPPING.exec(text4)?.[1];
   if (mapping !== void 0) {
-    for (const pair2 of mapping.matchAll(PAIR)) {
+    for (const pair of mapping.matchAll(PAIR)) {
       found4.push({
-        module: unquote(pair2[2]),
-        path: unquote(pair2[4]),
+        module: unquote(pair[2]),
+        path: unquote(pair[4]),
         finder: "setuptools"
       });
     }
@@ -93259,7 +93259,7 @@ var init_modules3 = __esm({
         const pkg = isPackage2 ? parts3 : parts3.slice(0, -1);
         const deps = /* @__PURE__ */ new Set();
         const candidates2 = /* @__PURE__ */ new Set();
-        const add3 = (r, into) => {
+        const add4 = (r, into) => {
           for (const file of r.files) into.add(file);
           for (const c of r.candidates) candidates2.add(c);
         };
@@ -93280,12 +93280,12 @@ var init_modules3 = __esm({
             target = module2 === "" ? base : `${base}.${module2}`;
           }
           const chain = this.resolver.resolve(target);
-          add3(chain, deps);
+          add4(chain, deps);
           if (!chain.resolved) continue;
-          for (const n of names9) add3(this.resolver.member(`${target}.${n}`), deps);
+          for (const n of names9) add4(this.resolver.member(`${target}.${n}`), deps);
         }
         const plugins = /* @__PURE__ */ new Set();
-        for (const plugin of parsed5.pytestPlugins) add3(this.resolver.resolve(plugin), plugins);
+        for (const plugin of parsed5.pytestPlugins) add4(this.resolver.resolve(plugin), plugins);
         if (parsed5.pytestPluginsComputed !== null) {
           incomplete2.push(`${where3(parsed5.pytestPluginsComputed)}: computed pytest_plugins`);
         }
@@ -93507,7 +93507,7 @@ function deriveRoots(root) {
   if (nameOf4(top2) !== void 0 && isPackage(top2)) installed3.set(root, top2);
   const members = workspaceMembers(root, top2, notes);
   const seen2 = /* @__PURE__ */ new Set();
-  const walk8 = (dir2, project) => {
+  const walk7 = (dir2, project) => {
     const sources = get(project, "tool", "uv", "sources") ?? get(top2, "tool", "uv", "sources") ?? {};
     for (const dep of dependencyNames(project)) {
       if (seen2.has(dep)) continue;
@@ -93516,7 +93516,7 @@ function deriveRoots(root) {
       const member2 = members.get(dep);
       if (member2 !== void 0 && (source2 === void 0 || source2.workspace === true)) {
         if (isPackage(member2.project)) installed3.set(member2.dir, member2.project);
-        walk8(member2.dir, member2.project);
+        walk7(member2.dir, member2.project);
       } else if (typeof source2?.path === "string" && source2.editable === true) {
         const path = resolve47(dir2, source2.path);
         const inside2 = path.startsWith(root + sep36);
@@ -93527,7 +93527,7 @@ function deriveRoots(root) {
       }
     }
   };
-  walk8(root, top2);
+  walk7(root, top2);
   for (const [dir2, project] of installed3) {
     layout(dir2, project, {
       entry: (pth, path) => entries3.push({ pth, path }),
@@ -93763,10 +93763,10 @@ function searchPath(inputs2) {
     notes = derived.notes;
   }
   const front = [];
-  const known4 = /* @__PURE__ */ new Set([inputs2.cwd]);
+  const known3 = /* @__PURE__ */ new Set([inputs2.cwd]);
   const insert = (path) => {
-    if (known4.has(path)) return;
-    known4.add(path);
+    if (known3.has(path)) return;
+    known3.add(path);
     front.unshift(path);
   };
   for (const path of inputs2.pythonpath.toReversed()) insert(path);
@@ -93780,8 +93780,8 @@ function searchPath(inputs2) {
   ];
   if (inputs2.importMode === "append") {
     for (const path of basedirs) {
-      if (known4.has(path)) continue;
-      known4.add(path);
+      if (known3.has(path)) continue;
+      known3.add(path);
       locations.push(basedirLocation(path));
     }
   }
@@ -94532,7 +94532,7 @@ function merged3(parts3) {
   return {
     environments: parts3.flatMap((part2) => part2.listing.environments),
     testFiles: parts3.flatMap((part2) => part2.listing.testFiles),
-    omitted: parts3.reduce((sum3, part2) => sum3 + part2.listing.omitted, 0)
+    omitted: parts3.reduce((sum2, part2) => sum2 + part2.listing.omitted, 0)
   };
 }
 function unlessAborted(signal4) {
@@ -94810,9 +94810,9 @@ function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote, s
       else host.log("remote recovery: the daemon's scheduler never started; nothing re-queued");
       return;
     }
-    void scheduler.requeueUnknown?.(healsOnRecovery2).then((count5) => {
-      if (count5 > 0 && !silenced()) {
-        host.log(`remote recovery: re-queued ${count5} unknown test file(s)`);
+    void scheduler.requeueUnknown?.(healsOnRecovery2).then((count4) => {
+      if (count4 > 0 && !silenced()) {
+        host.log(`remote recovery: re-queued ${count4} unknown test file(s)`);
       }
     }).catch((error) => {
       if (!silenced()) {
@@ -95480,16 +95480,16 @@ async function execTreeOver(channel2, options) {
   }
 }
 function execLanes(options) {
-  const { share: share2, log } = options;
+  const { share: share4, log } = options;
   const lanes = /* @__PURE__ */ new Map();
   const free = (token2) => {
     lanes.delete(token2);
-    share2.execIdle(token2);
+    share4.execIdle(token2);
   };
   const open8 = async (token2, lane) => {
-    const { machine, ssh } = await share2.reach();
-    if (machine.capabilities.hasGitRepository) await share2.refreshGit();
-    const tree = await share2.serial(() => options.open(machine, ssh));
+    const { machine, ssh } = await share4.reach();
+    if (machine.capabilities.hasGitRepository) await share4.refreshGit();
+    const tree = await share4.serial(() => options.open(machine, ssh));
     if (lane().dropped) {
       await tree.close();
       throw new Error(`the hold of squeal exec ${token2} ended while its tree was prepared`);
@@ -95505,7 +95505,7 @@ function execLanes(options) {
         log(`squeal exec ${token2}: refused (${reason3})`);
         return { placement: "refused", reason: reason3 };
       }
-      share2.execBusy(token2);
+      share4.execBusy(token2);
       let failure2 = null;
       let placed2 = null;
       const lane = {
@@ -95548,7 +95548,7 @@ function execLanes(options) {
     async end(token2) {
       const lane = lanes.get(token2);
       if (lane === void 0) {
-        share2.execIdle(token2);
+        share4.execIdle(token2);
         return { kind: "none", reason: `no squeal exec ${token2} is on the remote machine` };
       }
       const tree = await lane.opening;
@@ -95568,7 +95568,7 @@ function execLanes(options) {
       }
     },
     async reconcile(live) {
-      const gone6 = [.../* @__PURE__ */ new Set([...lanes.keys(), ...share2.execTokens()])].filter(
+      const gone6 = [.../* @__PURE__ */ new Set([...lanes.keys(), ...share4.execTokens()])].filter(
         (token2) => !live.has(token2)
       );
       await Promise.all(
@@ -95682,15 +95682,15 @@ function createRunPlacement(ports) {
     await there.refresh();
     const wait = there.beforeSplit(run10);
     if (wait !== null) await wait;
-    const split6 = route.split(testFiles3);
-    if (split6.there.length === 0) return localHost.direct(testFiles3, run10);
-    if (split6.here.length === 0) return remoteTier(split6.there, run10);
-    const own2 = await localHost.run(split6.here, run10, "repository");
+    const split5 = route.split(testFiles3);
+    if (split5.there.length === 0) return localHost.direct(testFiles3, run10);
+    if (split5.here.length === 0) return remoteTier(split5.there, run10);
+    const own2 = await localHost.run(split5.here, run10, "repository");
     if (run10.stop?.aborted === true) return own2;
-    if (own2.startupFailure !== void 0) return deferredTo2(own2, split6.there);
+    if (own2.startupFailure !== void 0) return deferredTo2(own2, split5.there);
     return merge3([
       { adapter: { name: "here" }, report: own2 },
-      { adapter: { name: `remote ${target}` }, report: await remoteTier(split6.there, run10) }
+      { adapter: { name: `remote ${target}` }, report: await remoteTier(split5.there, run10) }
     ]);
   };
   return { run: run9 };
@@ -95930,8 +95930,8 @@ function createBlobCache(root, now = Date.now) {
           if (path !== void 0) result[path] = await blobOf4(path);
         }
       };
-      const count5 = Math.min(BLOB_CONCURRENCY, unique3.length);
-      await Promise.all(Array.from({ length: count5 }, worker));
+      const count4 = Math.min(BLOB_CONCURRENCY, unique3.length);
+      await Promise.all(Array.from({ length: count4 }, worker));
       return result;
     },
     evict(paths) {
@@ -96211,19 +96211,19 @@ var init_disk_recheck = __esm({
 function lackOf(needs, there) {
   const missing2 = /* @__PURE__ */ new Set();
   const differing = [];
-  const unmeasured = /* @__PURE__ */ new Set();
+  const unmeasured2 = /* @__PURE__ */ new Set();
   for (const need of needs) {
-    if (!there.checked.includes(need.command)) unmeasured.add(need.command);
+    if (!there.checked.includes(need.command)) unmeasured2.add(need.command);
     else if (there.missing.includes(need.command)) missing2.add(need.command);
     else if (need.version !== void 0) {
       const fact = versionFact(there.versions, need);
-      if (fact === void 0) unmeasured.add(`${need.command} ${need.version}`);
+      if (fact === void 0) unmeasured2.add(`${need.command} ${need.version}`);
       else if (versionDiffers(fact) && !differing.some((d) => d.command === fact.command)) {
         differing.push({ command: fact.command, here: fact.here, there: fact.there });
       }
     }
   }
-  return { missing: [...missing2], differing, unmeasured: [...unmeasured] };
+  return { missing: [...missing2], differing, unmeasured: [...unmeasured2] };
 }
 function commandRoute(required, there, target) {
   const needs = commandNeeds(required);
@@ -96231,7 +96231,7 @@ function commandRoute(required, there, target) {
     const globs5 = needs.files.map((file) => file.glob);
     return { globs: globs5, text: null, provisional: globs5.length > 0 };
   }
-  const groups3 = [
+  const groups2 = [
     ...needs.all.length === 0 ? [] : [{ glob: EVERY_FILE, needs: needs.all }],
     ...needs.files
   ];
@@ -96239,8 +96239,8 @@ function commandRoute(required, there, target) {
   const lacking = [];
   const fixes = /* @__PURE__ */ new Set();
   const unchecked2 = [];
-  for (const { glob: glob2, needs: own2 } of groups3) {
-    const { missing: missing2, differing, unmeasured } = lackOf(own2, there);
+  for (const { glob: glob2, needs: own2 } of groups2) {
+    const { missing: missing2, differing, unmeasured: unmeasured2 } = lackOf(own2, there);
     const files6 = glob2 === EVERY_FILE ? "every test file" : glob2;
     for (const name3 of [...missing2, ...differing.map((diff) => diff.command)]) fixes.add(name3);
     if (missing2.length > 0) lacking.push(`${target} lacks ${missing2.join(", ")} for ${files6}`);
@@ -96249,10 +96249,10 @@ function commandRoute(required, there, target) {
         `${target} has ${diff.command} ${JSON.stringify(diff.there)}, this machine ${JSON.stringify(diff.here)}, for ${files6}`
       );
     }
-    if (unmeasured.length > 0) {
-      unchecked2.push(`${unmeasured.join(", ")} not yet looked for on ${target} for ${files6}`);
+    if (unmeasured2.length > 0) {
+      unchecked2.push(`${unmeasured2.join(", ")} not yet looked for on ${target} for ${files6}`);
     }
-    if (missing2.length + differing.length + unmeasured.length > 0) globs4.push(glob2);
+    if (missing2.length + differing.length + unmeasured2.length > 0) globs4.push(glob2);
   }
   const parts3 = [];
   if (lacking.length > 0) {
@@ -96648,18 +96648,18 @@ function globMatcher(globs4) {
 }
 function notARepository(report4) {
   const files6 = /* @__PURE__ */ new Map();
-  const add3 = (file) => files6.set(testFileId(file), file);
+  const add4 = (file) => files6.set(testFileId(file), file);
   for (const result of report4.results) {
     if (result.outcome === "fail" && result.errors.some(missingRepository)) {
-      add3({ project: result.check.project, path: result.check.testPath });
+      add4({ project: result.check.project, path: result.check.testPath });
     }
   }
   for (const error of report4.fileErrors) {
-    if (error.errors.some(missingRepository)) add3(error.testFile);
+    if (error.errors.some(missingRepository)) add4(error.testFile);
   }
   const startup = report4.startupFailure;
   if (startup !== void 0 && missingRepository(startup.error)) {
-    for (const file of startup.testFiles) add3(file);
+    for (const file of startup.testFiles) add4(file);
   }
   return [...files6.values()];
 }
@@ -96798,11 +96798,11 @@ function shown2(paths) {
 function ignoredReason(paths) {
   return `git-ignored input ${shown2(paths)} exists locally and is not synced to remote`;
 }
-function ignoredHereStatus(count5, paths) {
-  return `ran ${count5} files here whose git-ignored inputs are not synced to remote: ${shown2(paths)}`;
+function ignoredHereStatus(count4, paths) {
+  return `ran ${count4} files here whose git-ignored inputs are not synced to remote: ${shown2(paths)}`;
 }
-function ignoredRefusedStatus(count5, paths, then2, notRun) {
-  const refused = `refused ${count5} files whose git-ignored inputs are not synced to remote: ${shown2(paths)}; ${then2}`;
+function ignoredRefusedStatus(count4, paths, then2, notRun) {
+  const refused = `refused ${count4} files whose git-ignored inputs are not synced to remote: ${shown2(paths)}; ${then2}`;
   return notRun ? `${refused}; to run them: delete those outputs, list the test files in remote.alwaysLocal, set remote.ignoredInputs to "here", or set whenLost to "local"` : refused;
 }
 function remoteOnlyReason(paths) {
@@ -96902,9 +96902,9 @@ function withRemoteLane(options) {
   let notRun = 0;
   let hadOutage = false;
   let wasReady = false;
-  const leftNotRun = (count5) => {
-    notRun += count5;
-    if (count5 > 0) hadOutage = true;
+  const leftNotRun = (count4) => {
+    notRun += count4;
+    if (count4 > 0) hadOutage = true;
   };
   let remoteRuns = 0;
   let planningCalls = 0;
@@ -96927,7 +96927,7 @@ function withRemoteLane(options) {
   const queue = (paths) => {
     for (const path of paths) pending.set(path.path, coalesced(pending.get(path.path), path));
   };
-  const coverageOf4 = /* @__PURE__ */ new WeakMap();
+  const coverageOf3 = /* @__PURE__ */ new WeakMap();
   const sentOf = /* @__PURE__ */ new WeakMap();
   let commandsKnown = null;
   let commandsSaid = null;
@@ -97143,36 +97143,36 @@ function withRemoteLane(options) {
     tally2.parts.push(part2);
     return part2.report.startupFailure !== void 0;
   };
-  const setupFailed = (host, tally2, files6, { split: split6, syncable }, paths) => {
+  const setupFailed = (host, tally2, files6, { split: split5, syncable }, paths) => {
     if (syncable.length > 0) {
       options.log(`remote ${target}: tree differs at ${shown2(syncable)}; the next run sends it`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
-    const unproved = split6 === null ? [] : files6.filter((file) => !split6.proven.includes(file));
+    const unproved = split5 === null ? [] : files6.filter((file) => !split5.proven.includes(file));
     const joined2 = joinParts(tally2.parts, `remote ${target}`);
     proven2(host, paths);
     const listed16 = new Set(joined2.report.startupFailure?.testFiles.map(testFileId));
     const later = [...tally2.ignoredFiles, ...unproved].filter((f) => !listed16.has(testFileId(f)));
     const report5 = later.length === 0 ? joined2.report : deferredTo(joined2.report, later);
-    if (joined2.coverage.length > 0) coverageOf4.set(report5, joined2.coverage);
+    if (joined2.coverage.length > 0) coverageOf3.set(report5, joined2.coverage);
     return report5;
   };
-  const next = (tally2, files6, { ran, split: split6, syncable, remoteOnly, observed: observed3 }, counted4, inputs2) => {
-    if (split6 === null) return { again: [], spent: true };
-    const spent = ran || syncable.length > 0 || split6.unsyncable.length === 0;
+  const next = (tally2, files6, { ran, split: split5, syncable, remoteOnly, observed: observed3 }, counted4, inputs2) => {
+    if (split5 === null) return { again: [], spent: true };
+    const spent = ran || syncable.length > 0 || split5.unsyncable.length === 0;
     const limit = !again2("differs", counted4 + (spent ? 1 : 0));
-    const retried2 = ran ? split6.retry : files6.filter((file) => !split6.unsyncable.includes(file));
+    const retried2 = ran ? split5.retry : files6.filter((file) => !split5.unsyncable.includes(file));
     const persisted = limit ? syncable.filter((path) => tally2.resent.has(path)) : [];
     const staying = taintedBy(files6, inputs2, observed3, persisted);
     const stays2 = [
-      ...split6.syncableToo.filter((f) => !split6.onlyThere.includes(f) && staying.includes(f)),
+      ...split5.syncableToo.filter((f) => !split5.onlyThere.includes(f) && staying.includes(f)),
       ...limit ? retried2.filter((file) => staying.includes(file)) : []
     ];
     tally2.stayedFiles.push(...stays2);
     if (limit) tally2.deferredFiles.push(...retried2.filter((file) => !staying.includes(file)));
-    tally2.ignoredFiles.push(...split6.unsyncable.filter((file) => !stays2.includes(file)));
-    for (const file of split6.onlyThere) tally2.remoteOnlyFiles.add(testFileId(file));
-    for (const path of split6.ignored) tally2.ignored.add(path);
+    tally2.ignoredFiles.push(...split5.unsyncable.filter((file) => !stays2.includes(file)));
+    for (const file of split5.onlyThere) tally2.remoteOnlyFiles.add(testFileId(file));
+    for (const path of split5.ignored) tally2.ignored.add(path);
     for (const path of remoteOnly) tally2.remoteOnly.add(path);
     if (syncable.length > 0) {
       if (limit) tally2.stayed = persisted;
@@ -97181,9 +97181,9 @@ function withRemoteLane(options) {
       options.log(`remote ${target}: tree differs at ${shown2(syncable)}; ${then2}`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
-    if (split6.unsyncable.length > 0) {
+    if (split5.unsyncable.length > 0) {
       options.log(
-        `remote ${target}: ${unsyncableReason(split6.ignored, tally2.remoteOnly)}; refused ${split6.unsyncable.map((f) => f.path).join(", ")}`
+        `remote ${target}: ${unsyncableReason(split5.ignored, tally2.remoteOnly)}; refused ${split5.unsyncable.map((f) => f.path).join(", ")}`
       );
     }
     return { again: limit ? [] : retried2, spent };
@@ -97192,7 +97192,7 @@ function withRemoteLane(options) {
     const joined2 = joinParts(tally2.parts, `remote ${target}`);
     if (joined2 !== null) {
       proven2(host, paths);
-      if (joined2.coverage.length > 0) coverageOf4.set(joined2.report, joined2.coverage);
+      if (joined2.coverage.length > 0) coverageOf3.set(joined2.report, joined2.coverage);
     }
     const runsHere2 = (options.ignoredInputs?.() ?? "here") === "here";
     const here3 = runsHere2 ? tally2.ignoredFiles.filter((file) => !tally2.remoteOnlyFiles.has(testFileId(file))) : [];
@@ -97239,8 +97239,8 @@ function withRemoteLane(options) {
     options.log(`remote ${target}: ${deferred.map((f) => f.path).join(", ")} run again later`);
     if (report5 === null) return withheld(deferred, 0);
     const kept6 = { ...report5, withheld: [...report5.withheld ?? [], ...deferred] };
-    const coverage = coverageOf4.get(report5);
-    if (coverage !== void 0) coverageOf4.set(kept6, coverage);
+    const coverage = coverageOf3.get(report5);
+    if (coverage !== void 0) coverageOf3.set(kept6, coverage);
     return kept6;
   };
   const withHere = (joined2, local4) => {
@@ -97249,7 +97249,7 @@ function withRemoteLane(options) {
       { adapter: { name: `remote ${target}` }, report: joined2.report },
       { adapter: { name: "here" }, report: local4 }
     ]);
-    if (joined2.coverage.length > 0) coverageOf4.set(report5, joined2.coverage);
+    if (joined2.coverage.length > 0) coverageOf3.set(report5, joined2.coverage);
     return report5;
   };
   const tellSettled = (tally2, stayed, here3, unsyncable) => {
@@ -97295,10 +97295,10 @@ function withRemoteLane(options) {
       const part3 = provenPart(report5, reply.coverage, []);
       return { ran, split: null, syncable: [], remoteOnly: [], part: part3 };
     }
-    const { syncable, remoteOnly, split: split6 } = await splitBy(files6, inputs2, reply, differ, observed3);
-    const unproved = files6.filter((file) => !split6.proven.includes(file));
-    const part2 = ran && split6.proven.length > 0 ? provenPart(report5, reply.coverage, unproved) : null;
-    return { ran, split: split6, syncable, remoteOnly, part: part2, observed: observed3 };
+    const { syncable, remoteOnly, split: split5 } = await splitBy(files6, inputs2, reply, differ, observed3);
+    const unproved = files6.filter((file) => !split5.proven.includes(file));
+    const part2 = ran && split5.proven.length > 0 ? provenPart(report5, reply.coverage, unproved) : null;
+    return { ran, split: split5, syncable, remoteOnly, part: part2, observed: observed3 };
   };
   const differing = async (reply, expected, sent) => {
     const proof2 = reply.proof ?? {};
@@ -97574,12 +97574,12 @@ function withRemoteLane(options) {
       notRun = 0;
     },
     /** `count` files left not run, and status told. */
-    leftNotRun: (count5) => {
-      leftNotRun(count5);
+    leftNotRun: (count4) => {
+      leftNotRun(count4);
       tell();
     },
     /** D9: the coverage records recorded for a proven remote report. */
-    coverage: (report5) => coverageOf4.get(report5) ?? []
+    coverage: (report5) => coverageOf3.get(report5) ?? []
   };
   const policy = {
     whenLost: () => options.whenLost,
@@ -98574,8 +98574,8 @@ function shareMachine(options) {
     execTokens: () => [...execs]
   };
 }
-function execBusyText(count5) {
-  return count5 === 1 ? "a squeal exec command runs on it" : `${count5} squeal exec commands run on it`;
+function execBusyText(count4) {
+  return count4 === 1 ? "a squeal exec command runs on it" : `${count4} squeal exec commands run on it`;
 }
 function heldSlotIndex(slot2) {
   const held4 = slot2?.held() ?? null;
@@ -99339,7 +99339,7 @@ function poolRemote(context2) {
     context2.summary(
       dormancy.dormant() ? dormantLine2(lane.provider, dormantMachine(options.machineRecords, context2.key, lane)) : idleReleased !== null && !released ? idleReleasedLine(idleReleased) : remoteSummaryLine({
         provider: lane.provider,
-        machine: share2.current()?.id ?? lane.target ?? null,
+        machine: share4.current()?.id ?? lane.target ?? null,
         lanes: lane.lanes,
         runners: lane.runners,
         planning: lane.planning,
@@ -99347,11 +99347,11 @@ function poolRemote(context2) {
         reports,
         degradedDisk,
         released,
-        sleepsOnIdle: share2.current()?.capabilities.sleepOnIdle === true
+        sleepsOnIdle: share4.current()?.capabilities.sleepOnIdle === true
       })
     );
   };
-  const share2 = shareMachine({
+  const share4 = shareMachine({
     lane,
     request: {
       repositoryKey: context2.key,
@@ -99382,7 +99382,7 @@ function poolRemote(context2) {
       summarize2();
     }
   });
-  const execs = poolExecs(context2, share2);
+  const execs = poolExecs(context2, share4);
   return {
     lane,
     dormancy,
@@ -99394,7 +99394,7 @@ function poolRemote(context2) {
     },
     ownLanes: () => [...own2],
     reach: async () => {
-      await share2.reach();
+      await share4.reach();
     },
     summarize: summarize2,
     wrap: (spec) => {
@@ -99407,7 +99407,7 @@ function poolRemote(context2) {
       const topic = spec.name === void 0 ? REMOTE_TOPIC : `${REMOTE_TOPIC}:${spec.name}`;
       const counted4 = spec.perPass !== true;
       const lazy = spec.perPass === true || !eagerRunner(options, spec.runner);
-      const made = laneOver(share2, spec, tiers, {
+      const made = laneOver(share4, spec, tiers, {
         target,
         key: context2.key,
         lane,
@@ -99430,13 +99430,13 @@ function poolRemote(context2) {
       }
       return made;
     },
-    sleepRemote: () => share2.sleep(),
+    sleepRemote: () => share4.sleep(),
     reachNow: () => {
       for (const made of own2) made.reachNow();
     },
-    beginExit: () => share2.beginExit(),
+    beginExit: () => share4.beginExit(),
     release: async () => {
-      await share2.release();
+      await share4.release();
       released = true;
       try {
         summarize2();
@@ -99446,11 +99446,11 @@ function poolRemote(context2) {
     }
   };
 }
-function poolExecs(context2, share2) {
+function poolExecs(context2, share4) {
   const { options, lane } = context2;
   const launch = options.launch;
   return execLanes({
-    share: share2,
+    share: share4,
     pool: lane.name ?? null,
     whenLost: context2.whenLost ?? (() => lane.whenLost),
     log: options.log,
@@ -99486,21 +99486,21 @@ function ranHere(adapter, version2) {
     }
   });
 }
-function laneOver(share2, spec, tiers, context2) {
+function laneOver(share4, spec, tiers, context2) {
   const { options, target } = context2;
   const { root, version: version2 } = options;
   const launch = options.launch;
   const adapter = withRemoteLane({
     target,
     // Row 026-28 (spec 026 D12): a remote failure names the machine that ran it.
-    remoteLabel: () => share2.current()?.id ?? target,
+    remoteLabel: () => share4.current()?.id ?? target,
     eager: context2.eager,
     lanes: tiers,
     // Row 026-59: the lane's retry and the disk's recheck read one clock.
     ...options.now === void 0 ? {} : { now: options.now },
     // A lane made per pass waits for its connect while the machine is known awake; while it is
     // asleep or lost, its first tier runs here as the connect goes on, not after a failing one.
-    ...spec.perPass === true && share2.awake() ? { awaitConnect: true } : {},
+    ...spec.perPass === true && share4.awake() ? { awaitConnect: true } : {},
     // D20.8: a full pool at a later reach goes by the stack's `whenFull` (`PoolContext.whenLost`).
     get whenLost() {
       return context2.whenLost();
@@ -99508,11 +99508,11 @@ function laneOver(share2, spec, tiers, context2) {
     ...context2.poolFull === void 0 ? {} : { poolFull: context2.poolFull },
     planning: context2.lane.planning,
     environmentMode: context2.lane.environmentMode,
-    hasGitRepository: () => share2.gitCurrent(),
-    refreshRepository: (signal4) => share2.refreshGit(signal4),
-    gitLease: () => share2.gitLease(),
+    hasGitRepository: () => share4.gitCurrent(),
+    refreshRepository: (signal4) => share4.refreshGit(signal4),
+    gitLease: () => share4.gitLease(),
     // Row 026-30: the exit ends a wait for remote permits and starts no reconnect.
-    exitSignal: share2.exitSignal,
+    exitSignal: share4.exitSignal,
     ...options.onRecovered === void 0 ? {} : { onRecovered: options.onRecovered },
     ...options.outageBefore === void 0 ? {} : { outageBefore: options.outageBefore },
     ...options.onVerifiedMachine === void 0 ? {} : {
@@ -99526,17 +99526,17 @@ function laneOver(share2, spec, tiers, context2) {
         else options.remoteCoverage?.(runId, remote.testFile, record2);
       }
     },
-    ending: () => share2.ending(),
+    ending: () => share4.ending(),
     root,
     version: version2,
     local: spec.local,
     ...spec.here === void 0 ? {} : { here: spec.here },
     // One host starts at a time on the machine: the first sends the tree and installs, and the
     // next finds both done, instead of two writing and installing in one tree at once.
-    connect: (signal4) => share2.serial(async () => {
-      const gone6 = () => signal4.aborted || share2.ending();
+    connect: (signal4) => share4.serial(async () => {
+      const gone6 = () => signal4.aborted || share4.ending();
       const start2 = async () => {
-        const { ssh, machine } = await share2.reach();
+        const { ssh, machine } = await share4.reach();
         if (gone6()) throw new MachineEnding("its lane closed");
         const probe2 = options.probeDisk ?? probeDisk;
         const mapped = context2.lane.coverage === "remote";
@@ -99553,7 +99553,7 @@ function laneOver(share2, spec, tiers, context2) {
           log: options.log,
           commands: options.policy().requires.commands,
           setup: options.policy().remote.setup,
-          diskCheck: () => share2.checkDisk(machine, () => probe2(ssh, machine.places)),
+          diskCheck: () => share4.checkDisk(machine, () => probe2(ssh, machine.places)),
           coverage: context2.lane.coverage,
           ...mapped ? { coverageFormat: await readObjectFormat(root) } : {}
         });
@@ -99576,10 +99576,10 @@ function laneOver(share2, spec, tiers, context2) {
     repository: context2.repository,
     status: context2.status,
     log: options.log,
-    activity: () => share2.activity(),
-    lost: () => share2.lost()
+    activity: () => share4.activity(),
+    lost: () => share4.lost()
   });
-  const leave = share2.join(adapter);
+  const leave = share4.join(adapter);
   const close = adapter.close.bind(adapter);
   adapter.close = async () => {
     leave();
@@ -100113,8 +100113,8 @@ var init_loader_map = __esm({
       }
       /** The `loaderSet` of `path`'s loaders, made again only once the test files in its list change. */
       set(path) {
-        const known4 = this.#sets.get(path);
-        if (known4 !== void 0) return known4;
+        const known3 = this.#sets.get(path);
+        if (known3 !== void 0) return known3;
         const set = loaderSet(this.of(path));
         this.#sets.set(path, set);
         return set;
@@ -100276,8 +100276,8 @@ var init_cache = __esm({
       }
       /** A source's condition from the loader map. */
       condition(path, loaders) {
-        const known4 = this.#conditions.get(path);
-        if (known4 !== void 0) return known4;
+        const known3 = this.#conditions.get(path);
+        if (known3 !== void 0) return known3;
         const condition = fileCondition(loaders.of(path), loaders.listed, () => loaders.set(path));
         this.#conditions.set(path, condition);
         return condition;
@@ -100290,8 +100290,8 @@ var init_cache = __esm({
       signature(file, threshold, loaders, early = false) {
         const signatures = early ? this.#early : this.#signatures;
         const at2 = `${file.blob}\0${file.counterVersion}\0${threshold}`;
-        const known4 = signatures.get(file.path);
-        if (known4?.at === at2) return known4.value;
+        const known3 = signatures.get(file.path);
+        if (known3?.at === at2) return known3.value;
         const value = signatureOf2(file, threshold, loaders);
         signatures.set(file.path, { at: at2, value });
         return value;
@@ -100303,8 +100303,8 @@ var init_cache = __esm({
        * `work` (`null` past it). A full judgement drops it (`judged`).
        */
       failing(file, read8, work) {
-        const known4 = this.#failing.get(file.path);
-        if (known4?.blob === file.blob) return known4.failing;
+        const known3 = this.#failing.get(file.path);
+        if (known3?.blob === file.blob) return known3.failing;
         if (!work()) return null;
         const failing = read8();
         this.#failing.set(file.path, { blob: file.blob, failing });
@@ -100332,15 +100332,15 @@ var init_cache = __esm({
       }
       /** The record at `key`, decoded once in a chain while its bytes stay; `null` when the store holds none. */
       record(coverage, key3) {
-        const known4 = this.#records.get(key3);
-        if (known4?.epoch === this.#epoch) return known4.record;
+        const known3 = this.#records.get(key3);
+        if (known3?.epoch === this.#epoch) return known3.record;
         const bytes2 = coverage.get({ resultKey: key3, providerVersion: COVERAGE_RECORD_VERSION });
         if (bytes2 === null) {
           this.#records.delete(key3);
           return null;
         }
         const digest2 = createHash65("sha1").update(bytes2).digest("hex");
-        const record2 = known4?.digest === digest2 ? known4.record : decodeRecord(bytes2);
+        const record2 = known3?.digest === digest2 ? known3.record : decodeRecord(bytes2);
         this.#records.set(key3, { digest: digest2, record: record2, epoch: this.#epoch });
         return record2;
       }
@@ -100668,7 +100668,7 @@ function createCoverageWriter(options) {
     for (const job of batch) {
       let key3;
       try {
-        key3 = told2(job) ? keyOf4(job) : job.key;
+        key3 = told2(job) ? keyOf3(job) : job.key;
       } catch (error) {
         drop2(job, "no-result", String(error));
         continue;
@@ -100749,7 +100749,7 @@ function createCoverageWriter(options) {
     timer.unref();
     held4.set(timer, job);
   };
-  const keyOf4 = (job) => {
+  const keyOf3 = (job) => {
     const told3 = recorded2.storedKey(job.runId, job.testFile);
     if (told3 === void 0) return options.resultKey(job.runId, job.testFile);
     if (told3 === null) return null;
@@ -100760,7 +100760,7 @@ function createCoverageWriter(options) {
   const place2 = (job, record2) => {
     if (job.key === void 0 || told2(job)) {
       if (job.key === void 0) job.attempt++;
-      const key3 = keyOf4(job);
+      const key3 = keyOf3(job);
       if (key3 === null) {
         discard(job);
         return;
@@ -101107,9 +101107,9 @@ function walk6(at2, files6) {
       if (before5 !== void 0) next[file.path] = before5;
       continue;
     }
-    const count5 = at2.countOf(file);
-    if (count5 === null) continue;
-    const coverage = coverageOf2(file, count5.functions, condition.loaders, record2);
+    const count4 = at2.countOf(file);
+    if (count4 === null) continue;
+    const coverage = coverageOf2(file, count4.functions, condition.loaders, record2);
     if (coverage === "unread") {
       early(file, condition.loaders, {
         state: "unknown",
@@ -101121,7 +101121,7 @@ function walk6(at2, files6) {
     }
     next[file.path] = { state: "judged", blob: file.blob, signature, loaders: set };
     const ready2 = condition.loaders.length;
-    judged2.add({ file, count: count5, coverage, loaders: ready2, ...recounted ? { quiet: true } : {} });
+    judged2.add({ file, count: count4, coverage, loaders: ready2, ...recounted ? { quiet: true } : {} });
     quiet.delete(file.path);
     cache2.judged(file.path);
   }
@@ -101145,15 +101145,15 @@ function judgeEarly(w2, file, ready2, kept6, drop2) {
   const { coverage: records } = input.store;
   const keys = ready2.map((l) => l.key);
   if (!cache2.decode(records, keys, work) || !work()) return null;
-  const count5 = w2.at.countOf(file);
-  if (count5 === null) return kept6;
+  const count4 = w2.at.countOf(file);
+  if (count4 === null) return kept6;
   const record2 = (key3) => cache2.record(records, key3);
-  const coverage = coverageOf2(file, count5.functions, ready2, record2, true);
+  const coverage = coverageOf2(file, count4.functions, ready2, record2, true);
   if (coverage === "unread") return kept6;
   const marks2 = marksOf(w2.quiet.has(file.path), drop2, skipped3);
   w2.judged.add({
     file,
-    count: count5,
+    count: count4,
     coverage,
     loaders: ready2.length,
     early: true,
@@ -101287,11 +101287,11 @@ function runCoverageStep(given3) {
   const start2 = summary === null || summary.provider !== COVERAGE_RECORD_VERSION;
   const counts = /* @__PURE__ */ new Map();
   const countOf2 = (file) => {
-    const known4 = counts.get(file.path);
-    if (known4 !== void 0) return known4;
-    const count5 = store.counts.get(file.blob, file.language, file.counterVersion);
-    if (count5 !== null) counts.set(file.path, count5);
-    return count5;
+    const known3 = counts.get(file.path);
+    if (known3 !== void 0) return known3;
+    const count4 = store.counts.get(file.blob, file.language, file.counterVersion);
+    if (count4 !== null) counts.set(file.path, count4);
+    return count4;
   };
   if (start2 || input.reseed) {
     const seed = cache2.seed(() => beginSeed(input, start2, summary));
@@ -101423,11 +101423,11 @@ async function countMissing(ctx, entries3, failed7, attempt2) {
     byBlob.set(key3, [...byBlob.get(key3) ?? [], e]);
   }
   const size = ctx.sliceFiles ?? SLICE_FILES;
-  const groups3 = [...byBlob.values()];
+  const groups2 = [...byBlob.values()];
   const missing2 = [];
-  for (let start2 = 0; start2 < groups3.length; start2 += size) {
+  for (let start2 = 0; start2 < groups2.length; start2 += size) {
     if (start2 > 0) await nextTurn4();
-    for (const group of groups3.slice(start2, start2 + size)) {
+    for (const group of groups2.slice(start2, start2 + size)) {
       const [e] = group;
       const stored4 = e === void 0 || store.counts.get(e.file.hash, e.language, counter.version);
       if (stored4 === null) missing2.push(group);
@@ -101447,20 +101447,20 @@ async function countMissing(ctx, entries3, failed7, attempt2) {
     }
     store.transaction(() => {
       slice.forEach((group, i3) => {
-        const count5 = counts[i3] ?? "held";
-        if (count5 === "link") for (const e of group) links.add(e.path);
-        if (count5 === "link") return;
-        if (count5 === "moved") for (const e of group) ctx.retry.add(e.path);
-        if (typeof count5 === "object" && "error" in count5) {
+        const count4 = counts[i3] ?? "held";
+        if (count4 === "link") for (const e of group) links.add(e.path);
+        if (count4 === "link") return;
+        if (count4 === "moved") for (const e of group) ctx.retry.add(e.path);
+        if (typeof count4 === "object" && "error" in count4) {
           for (const e of group.filter((g2) => mayCount(failed7, g2.path, g2.file.hash, now))) {
-            fail2(ctx, failed7, e, count5.error, attempt2);
+            fail2(ctx, failed7, e, count4.error, attempt2);
           }
         }
-        if (typeof count5 !== "object" || "error" in count5) {
+        if (typeof count4 !== "object" || "error" in count4) {
           for (const e of group) skipped3.add(e.path);
           return;
         }
-        store.counts.put(count5, ctx.now());
+        store.counts.put(count4, ctx.now());
         counted4++;
       });
       writeUncountable(store.meta, ctx.worktreeId, failed7);
@@ -101698,8 +101698,8 @@ function bodiesOf(store, states, languages, counterVersion) {
     const language = languages.get(path) ?? CODE_EXTENSIONS[extname13(path)];
     if (language === void 0 || read8.has(`${path}\0${state.blob}`)) continue;
     read8.add(`${path}\0${state.blob}`);
-    const count5 = store.counts.get(state.blob, language, counterVersion);
-    for (const fn of count5?.functions ?? []) bodies2.set(checkKey2({ path, ...fn }), fn.bodyHash);
+    const count4 = store.counts.get(state.blob, language, counterVersion);
+    for (const fn of count4?.functions ?? []) bodies2.set(checkKey2({ path, ...fn }), fn.bodyHash);
   }
   return bodies2;
 }
@@ -101770,7 +101770,7 @@ function judgedFiles2(ctx, entries3, {
 function editEnd(ctx, end2, plan2, bodies2) {
   const { store, worktreeId } = ctx;
   const { latest } = end2;
-  const after3 = plan2.files.map(({ count: count5, ...file }) => ({ ...file, count: count5() }));
+  const after3 = plan2.files.map(({ count: count4, ...file }) => ({ ...file, count: count4() }));
   return store.transaction(() => {
     store.files.removeMany(worktreeId, [...plan2.links]);
     const before5 = store.states.list(worktreeId, { measure: "complexity", paths: [...plan2.paths] });
@@ -102108,7 +102108,7 @@ async function readParts(ctx, end2, plan2) {
       quiet: false,
       before: before5,
       bodies: bodiesOf(store, before5, plan2.languages, ctx.counter.version),
-      after: files6.map(({ count: count5, ...file }) => ({ ...file, count: count5() }))
+      after: files6.map(({ count: count4, ...file }) => ({ ...file, count: count4() }))
     };
     parts3.push({ input, sides: sidesOf({ ...input, at: 0 }) });
   });
@@ -102715,19 +102715,19 @@ var init_keyer = __esm({
           const given3 = await this.provider.inputs(missing2);
           for (const path of missing2) this.#inputs.set(path, given3.get(path) ?? null);
         }
-        const known4 = /* @__PURE__ */ new Map();
+        const known3 = /* @__PURE__ */ new Map();
         for (const path of paths) {
           const inputs2 = this.#inputs.get(path);
-          if (inputs2) known4.set(path, inputs2);
+          if (inputs2) known3.set(path, inputs2);
         }
-        return known4;
+        return known3;
       }
       /** The keys of those of `paths` ESLint lints and that have a file now. */
       async keys(paths) {
         const keyed = /* @__PURE__ */ new Map();
-        let count5 = 0;
+        let count4 = 0;
         for (const [path, inputs2] of await this.inputs(paths)) {
-          if (++count5 % YIELD_EVERY === 0) await nextTurn8();
+          if (++count4 % YIELD_EVERY === 0) await nextTurn8();
           const blob = this.blobOf(path);
           if (blob === null) continue;
           const segment2 = inputs2.wholeProgram ? this.segment : "";
@@ -102865,7 +102865,7 @@ function configIn(root, dir2) {
 async function findConfigs(root, timeoutMs) {
   const ignored = await ignoredFolders(root, timeoutMs);
   const found4 = [];
-  const walk8 = (dir2) => {
+  const walk7 = (dir2) => {
     let entries3;
     try {
       entries3 = readdirSync50(join202(root, dir2), { withFileTypes: true });
@@ -102875,12 +102875,12 @@ async function findConfigs(root, timeoutMs) {
     for (const entry4 of entries3) {
       const rel2 = dir2 === "" ? entry4.name : `${dir2}/${entry4.name}`;
       if (entry4.isDirectory()) {
-        if (!SKIP.has(entry4.name) && !ignored.has(rel2)) walk8(rel2);
+        if (!SKIP.has(entry4.name) && !ignored.has(rel2)) walk7(rel2);
       } else if (CONFIG_NAMES3.includes(entry4.name))
         found4.push(rel2);
     }
   };
-  walk8("");
+  walk7("");
   return found4.sort();
 }
 async function ignoredFolders(root, timeoutMs) {
@@ -103702,10 +103702,10 @@ function statesOf3(ctx, paths) {
   const filter = paths === void 0 ? { tool: ctx.tool } : { paths, tool: ctx.tool };
   return new Map(ctx.store.states.list(ctx.worktreeId, filter).map((s) => [s.check.path, s]));
 }
-async function inputsOf2(ctx, keyer, plan2, known4) {
+async function inputsOf2(ctx, keyer, plan2, known3) {
   const offered = plan2.candidates.filter(offeredSet(ctx.source.ignored()));
   const selected2 = selectedSet(ctx.lint);
-  const extensions = new Set(plan2.mode === "edit" ? known4 : []);
+  const extensions = new Set(plan2.mode === "edit" ? known3 : []);
   const picked = offered.filter(selected2);
   const extra = offered.filter((p) => !selected2(p) && !holdsBlob(p, extensions));
   const all2 = await keyer.inputs([...picked, ...extra]);
@@ -103739,9 +103739,9 @@ async function judgeAll(ctx, plan2, keys) {
     edit ? readQuiet(store.meta, scope3) : /* @__PURE__ */ new Set(),
     edit ? readEdited(store.meta, scope3) : /* @__PURE__ */ new Set()
   );
-  let count5 = 0;
+  let count4 = 0;
   for (const path of plan2.candidates) {
-    if (++count5 % YIELD_EVERY === 0) await nextTurn10();
+    if (++count4 % YIELD_EVERY === 0) await nextTurn10();
     const prior = plan2.states.get(path) ?? null;
     const keyed = keys.get(path);
     const cause = edit && !writes.quiet.has(path) ? "edit" : "config";
@@ -105948,12 +105948,12 @@ function checkPartsText({ tests: tests2, testFiles: testFiles3, setups = 0 }, fi
     ...setups > 0 ? [plural(setups, "global setup")] : []
   ].join(", ");
 }
-function partsSuffix(count5, fileLevel, fileLevelWord) {
-  if (count5 === 0 || fileLevel === void 0) return "";
-  return ` (${checkPartsText({ tests: count5 - fileLevel, testFiles: fileLevel }, fileLevelWord)})`;
+function partsSuffix(count4, fileLevel, fileLevelWord) {
+  if (count4 === 0 || fileLevel === void 0) return "";
+  return ` (${checkPartsText({ tests: count4 - fileLevel, testFiles: fileLevel }, fileLevelWord)})`;
 }
-function countedText(count5, label3, fileLevel) {
-  return `${count5} ${label3}${partsSuffix(count5, fileLevel)}`;
+function countedText(count4, label3, fileLevel) {
+  return `${count4} ${label3}${partsSuffix(count4, fileLevel)}`;
 }
 function failureCountText(checks) {
   if (checks.length === 0) return "0";
@@ -106050,8 +106050,8 @@ function commitLines(line, full) {
   ];
 }
 function commitHiddenParts(line) {
-  const count5 = line?.notDetermined?.count ?? 0;
-  return count5 === 0 ? [] : [`the commit's ${plural(count5, "test file")} not determined`];
+  const count4 = line?.notDetermined?.count ?? 0;
+  return count4 === 0 ? [] : [`the commit's ${plural(count4, "test file")} not determined`];
 }
 function notDeterminedText(file) {
   const name3 = `${testFileText(file)} is not determined`;
@@ -106209,21 +106209,21 @@ function runtimeFilesStatus(store, worktreeId, root) {
 function runtimeFilesLines(status4) {
   if (status4 === void 0) return [];
   const prefix = status4.pending ? "Last applied runtime file" : "Runtime file";
-  const groups3 = /* @__PURE__ */ new Map();
-  const add3 = (head2, testFile) => {
-    const files6 = groups3.get(head2) ?? /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
+  const add4 = (head2, testFile) => {
+    const files6 = groups2.get(head2) ?? /* @__PURE__ */ new Map();
     files6.set(testFileId(testFile), testFile);
-    groups3.set(head2, files6);
+    groups2.set(head2, files6);
   };
   for (const reader of status4.readers) {
     for (const path of reader.paths)
-      add3(`${prefix}: ${path} (observed bytes excluded by policy)`, reader.testFile);
+      add4(`${prefix}: ${path} (observed bytes excluded by policy)`, reader.testFile);
     for (const conflict of reader.conflicts)
-      add3(`Runtime file conflict: ${conflict.path} (${conflict.reason})`, reader.testFile);
+      add4(`Runtime file conflict: ${conflict.path} (${conflict.reason})`, reader.testFile);
   }
   return [
     ...status4.pending ? ["Runtime files: pending policy; classification is unverified"] : [],
-    ...[...groups3].map(([head2, files6]) => `${head2}${readersSuffix([...files6.values()])}`),
+    ...[...groups2].map(([head2, files6]) => `${head2}${readersSuffix([...files6.values()])}`),
     ...status4.notes,
     "Cached test results do not prove a runtime server is alive."
   ];
@@ -106357,7 +106357,7 @@ function unknownReasons(store, worktreeId, states, root, now) {
     lookupOnly2 ??= root !== void 0 && readPolicy(root).baseline.onStart === "lookup-only";
     return lookupOnly2;
   };
-  const reason3 = (row2, count5, own2) => {
+  const reason3 = (row2, count4, own2) => {
     const summary = own2.find((s) => s.validity === "unknown")?.summary ?? null;
     if (summary !== null) {
       const run9 = unknownRuns().get(testFileId(row2.testFile));
@@ -106379,8 +106379,8 @@ function unknownReasons(store, worktreeId, states, root, now) {
     const claimant = claimantOf(store, worktreeId, row2.testFile, row2.key, now);
     if (claimant !== null)
       return { reason: `${claimant.worktree.root}'s daemon is running its key` };
-    if (count5 > 0) return { reason: null };
-    if (pendingListing() && keyedUnlisted(row2, refined(), count5)) {
+    if (count4 > 0) return { reason: null };
+    if (pendingListing() && keyedUnlisted(row2, refined(), count4)) {
       const queues = row2.revision === latest() ? "its listing" : `the listing of revision ${latest()}`;
       return {
         reason: `revision ${row2.revision}, which keys it, is not listed yet; ${queues} queues it`
@@ -106393,7 +106393,7 @@ function unknownReasons(store, worktreeId, states, root, now) {
       cause: "never-run"
     };
   };
-  const ofCounted = (row2, count5, own2) => {
+  const ofCounted = (row2, count4, own2) => {
     const entry4 = recorded2.get(testFileId(row2.testFile));
     if (entry4 !== void 0 && entry4.key === row2.key) {
       const { ran, reason: reason4, samples, cause, notRun } = entry4;
@@ -106406,7 +106406,7 @@ function unknownReasons(store, worktreeId, states, root, now) {
         ...notRun == null ? {} : { notRun }
       };
     }
-    return { testFile: row2.testFile, ran: false, samples: [], ...reason3(row2, count5, own2) };
+    return { testFile: row2.testFile, ran: false, samples: [], ...reason3(row2, count4, own2) };
   };
   return { of: (row2, own2) => ofCounted(row2, own2.length, own2), ofCounted };
 }
@@ -106427,8 +106427,8 @@ function unknownFileText(f) {
   const samples = f.samples.length === 0 ? "" : ` (paths: ${f.samples.join(", ")})`;
   return `${name3}: ${what}: ${why2}${samples}`;
 }
-function keyedUnlisted(row2, refined, count5) {
-  return count5 === 0 && row2.key !== null && row2.pending === null && refined !== null && refined !== void 0 && row2.revision > refined;
+function keyedUnlisted(row2, refined, count4) {
+  return count4 === 0 && row2.key !== null && row2.pending === null && refined !== null && refined !== void 0 && row2.revision > refined;
 }
 
 // src/core/status/status-detail.ts
@@ -106525,17 +106525,17 @@ function notesLines(s, command, all2) {
     const since = new Date(first2.at).toISOString();
     return `${text4} (${same5.length} notes since ${since}; \`${command} status --notes\` lists each)`;
   };
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   const kept6 = [];
   for (const note of s.daemonNotes) {
     const exit2 = note.exitOf === void 0 ? void 0 : exits.get(note.text);
     if (exit2 !== void 0 && exit2[exit2.length - 1] !== note) continue;
     const what = all2 ? void 0 : note.stopped?.what;
     if (what === void 0) kept6.push(note);
-    else groups3.set(what, [...groups3.get(what) ?? [], note]);
+    else groups2.set(what, [...groups2.get(what) ?? [], note]);
   }
   const folded2 = [];
-  for (const [what, list3] of groups3) {
+  for (const [what, list3] of groups2) {
     const [only2] = list3;
     if (list3.length === 1 && only2 !== void 0) kept6.push(only2);
     else folded2.push(foldedText(what, list3, command));
@@ -106549,7 +106549,7 @@ function foldedText(what, list3, command) {
   for (const line of list3.flatMap((note) => note.stopped?.commands ?? [])) {
     counts.set(line, (counts.get(line) ?? 0) + 1);
   }
-  const total = [...counts.values()].reduce((sum3, n) => sum3 + n, 0);
+  const total = [...counts.values()].reduce((sum2, n) => sum2 + n, 0);
   const byCommand = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([line, n]) => `${n} \xD7 ${line}`);
   const since = new Date(Math.min(...list3.map((note) => note.at))).toISOString();
   const processes3 = total === 1 ? "1 process" : `${total} processes`;
@@ -106730,19 +106730,19 @@ function parseCheck(name3) {
   if (match2 === null) return null;
   const project = match2[1] ?? "";
   const rest2 = match2[2] ?? "";
-  const split6 = rest2.indexOf(" > ");
-  if (split6 === -1 && rest2.endsWith(GLOBAL_SETUP)) {
+  const split5 = rest2.indexOf(" > ");
+  if (split5 === -1 && rest2.endsWith(GLOBAL_SETUP)) {
     return { kind: "setup", project, testPath: rest2.slice(0, -GLOBAL_SETUP.length).trimEnd() };
   }
-  if (split6 === -1) {
+  if (split5 === -1) {
     const testPath = rest2.endsWith(FILE_LEVEL) ? rest2.slice(0, -FILE_LEVEL.length) : rest2;
     return { kind: "file", project, testPath };
   }
   return {
     kind: "test",
     project,
-    testPath: rest2.slice(0, split6),
-    fullName: rest2.slice(split6 + 3)
+    testPath: rest2.slice(0, split5),
+    fullName: rest2.slice(split5 + 3)
   };
 }
 
@@ -106853,7 +106853,7 @@ var JEST = {
   coverage: ({ projects: projects2 }) => ({ jest: projects2 }),
   excluded: () => null,
   context: (policy, root, cwd) => ({ jest: jestHere(root, cwd, policy.jest) }),
-  command: (words, context2, split6) => jestCommand(words, context2.jest ?? [], split6),
+  command: (words, context2, split5) => jestCommand(words, context2.jest ?? [], split5),
   resolves: () => true,
   files: (command, listing) => command.runner === "jest" ? jestFiles(command, listing) : null,
   // The daemon reads `jest[].slow` from the policy itself, as `pytest[].slow` (004 D1).
@@ -106894,7 +106894,7 @@ function discovers(dir2, config) {
   const found4 = realPath(candidates2[0]);
   return found4 !== null && found4 === realPath(config);
 }
-function jestCommand(words, here2, split6) {
+function jestCommand(words, here2, split5) {
   if (here2.length !== 1) return null;
   const at2 = here2[0];
   if (Object.keys(at2.project.env).length > 0) return null;
@@ -106903,7 +106903,7 @@ function jestCommand(words, here2, split6) {
     const { scripts } = at2;
     if (!Object.hasOwn(scripts, "test")) return null;
     if (Object.hasOwn(scripts, "pretest") || Object.hasOwn(scripts, "posttest")) return null;
-    const script2 = split6(scripts.test);
+    const script2 = split5(scripts.test);
     const command = script2 === null ? null : direct(script2, at2);
     return command?.paths === null ? command : null;
   }
@@ -107128,7 +107128,7 @@ var VITEST = {
   context: (_policy, root, cwd) => ({
     scripts: cwd === root ? rootScripts(root) : {}
   }),
-  command: (words, context2, split6) => context2.atRoot === false ? null : vitestCommand(words) ?? npmCommand(words, context2, split6),
+  command: (words, context2, split5) => context2.atRoot === false ? null : vitestCommand(words) ?? npmCommand(words, context2, split5),
   // 004 D7: a file `vitest.exclude` drops is one a bare Vitest command still runs; read live, so
   // an exclusion added since the last listing counts too (review 004 wave-12 B2).
   resolves: (live) => live.vitest.exclude.length === 0,
@@ -107164,13 +107164,13 @@ function vitestCommand(words) {
   }
   return { runner: "vitest", filters };
 }
-function npmCommand(words, { scripts }, split6) {
+function npmCommand(words, { scripts }, split5) {
   if (words[0] !== "npm") return null;
   const name3 = words.length === 2 && words[1] === "test" ? "test" : words.length === 3 && words[1] === "run" ? words[2] : void 0;
   if (name3 === void 0) return null;
   if (!Object.hasOwn(scripts, name3)) return null;
   if (Object.hasOwn(scripts, `pre${name3}`) || Object.hasOwn(scripts, `post${name3}`)) return null;
-  const script2 = split6(scripts[name3]);
+  const script2 = split5(scripts[name3]);
   return script2 === null ? null : vitestCommand(script2);
 }
 function vitestFiles(command, listing) {
@@ -107439,14 +107439,14 @@ function read3(store, worktreeId) {
 var identity2 = (keys) => JSON.stringify(Object.entries(keys).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 function packSnapshots(named5) {
   const snapshots = [];
-  const indexOf = /* @__PURE__ */ new Map();
+  const indexOf2 = /* @__PURE__ */ new Map();
   const slots2 = {};
   for (const [at2, keys] of named5) {
     const id = identity2(keys);
-    let index = indexOf.get(id);
+    let index = indexOf2.get(id);
     if (index === void 0) {
       index = snapshots.push(keys) - 1;
-      indexOf.set(id, index);
+      indexOf2.set(id, index);
     }
     slots2[at2] = index;
   }
@@ -107638,7 +107638,7 @@ function codeStatusOf(store, worktreeId, at2, shell) {
   const without2 = idle2.length === 0 ? {} : { withoutCoverage: idle2 };
   const source2 = codeSource(commonDir, at2.root);
   const since = () => codeSince(store, worktreeId, shell);
-  const coverageOf4 = (code) => {
+  const coverageOf3 = (code) => {
     const coverage = coverageOn(policy) ? coverageStatusOf(code, worktreeId, policy) : void 0;
     return coverage === void 0 ? {} : { coverage };
   };
@@ -107658,7 +107658,7 @@ function codeStatusOf(store, worktreeId, at2, shell) {
         files: total,
         unknown: counts.unknown,
         ...uncountable === 0 ? {} : { uncountable },
-        ...coverageOf4(code),
+        ...coverageOf3(code),
         ...without2
       };
     })
@@ -108131,7 +108131,7 @@ function lintStatusLines(status4, command) {
   const counted4 = status4.linting === void 0 || status4.failing > 0 || status4.stale > 0;
   const awaiting2 = status4.awaitingPause ?? 0;
   const runs2 = status4.awaitingRun ?? [];
-  const notLinted = status4.pending - awaiting2 - runs2.reduce((sum3, r) => sum3 + r.checks, 0);
+  const notLinted = status4.pending - awaiting2 - runs2.reduce((sum2, r) => sum2 + r.checks, 0);
   const parts3 = [
     `${plural(status4.failing, "file")} with findings`,
     ...status4.since === null ? [] : [`${status4.sinceRegistration} ${SINCE2[status4.since]}`],
@@ -108504,11 +108504,11 @@ function slowSlotOf(store, worktreeId, root, header2, alive4, now) {
   } catch {
     return void 0;
   }
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   for (const { record: record2 } of held4) {
     const id = record2.kind === "holder" ? `${record2.pid}\0${record2.worktreeId}` : `\0${record2.kind}`;
-    const group = groups3.get(id);
-    if (group === void 0) groups3.set(id, { record: record2, permits: 1 });
+    const group = groups2.get(id);
+    if (group === void 0) groups2.set(id, { record: record2, permits: 1 });
     else {
       group.permits++;
       if (record2.kind === "holder" && group.record.kind === "holder") {
@@ -108516,7 +108516,7 @@ function slowSlotOf(store, worktreeId, root, header2, alive4, now) {
       }
     }
   }
-  const holders2 = [...groups3.values()].map(
+  const holders2 = [...groups2.values()].map(
     ({ record: record2, permits: n }) => holderOf2(store, worktreeId, record2, n, now)
   );
   return { permits, holders: holders2.sort(longestFirst) };
@@ -108574,7 +108574,7 @@ function slotHoldersText(slot2) {
     const holder = holders2[0];
     return holder.kind === "live" || holder.kind === "stale" ? `held by ${byText(holder)}` : `held; ${recordText(holder.kind, "its")}`;
   }
-  const held4 = holders2.reduce((sum3, h) => sum3 + h.permits, 0);
+  const held4 = holders2.reduce((sum2, h) => sum2 + h.permits, 0);
   const parts3 = holders2.map(
     (h) => h.kind === "live" || h.kind === "stale" ? `${h.permits} by ${byText(h)}` : `${h.permits} whose ${recordText(h.kind, "").trimStart()}`
   );
@@ -108621,8 +108621,8 @@ function laneText(lane) {
 function runText(lane, since, files6, ended2) {
   const at2 = since === null ? "" : ` since ${timeText(since)}`;
   if (files6 === void 0 || files6 <= 1) return `running${at2} in the ${laneText(lane)} lane`;
-  const count5 = ended2 === void 0 ? "" : `, ${ended2} of them ended`;
-  return `in the ${laneText(lane)} tier of ${files6} test files running${at2}${count5}`;
+  const count4 = ended2 === void 0 ? "" : `, ${ended2} of them ended`;
+  return `in the ${laneText(lane)} tier of ${files6} test files running${at2}${count4}`;
 }
 function waitedRunText(run9) {
   return runText(run9.lane, run9.since, run9.files, run9.ended).replace(/^in /, "");
@@ -108946,11 +108946,11 @@ var OUTSTANDING_FILES_SHOWN = 3;
 var LOCKED_TEXT = "a daemon holds this worktree's lock but does not serve yet: it is starting or stopping";
 var SPAWNED_TEXT = "a hook started a daemon that does not serve yet: it is starting";
 function outstandingLines(s, now, command, options = {}) {
-  const groups3 = splitByGate(groupsOf(s), s, now);
-  if (groups3.length === 0) return [];
-  const shown3 = options.all === true ? groups3 : groups3.slice(0, OUTSTANDING_GROUPS_SHOWN);
-  const rest2 = groups3.slice(shown3.length);
-  const files6 = rest2.reduce((sum3, g2) => sum3 + g2.files.length, 0);
+  const groups2 = splitByGate(groupsOf(s), s, now);
+  if (groups2.length === 0) return [];
+  const shown3 = options.all === true ? groups2 : groups2.slice(0, OUTSTANDING_GROUPS_SHOWN);
+  const rest2 = groups2.slice(shown3.length);
+  const files6 = rest2.reduce((sum2, g2) => sum2 + g2.files.length, 0);
   const more2 = rest2.length === 0 ? [] : [
     `  and ${plural(files6, "test file")} in ${plural(rest2.length, "more group")} (\`${command} status --full\` lists every group)`
   ];
@@ -109076,11 +109076,11 @@ function gateTimes(s) {
   }
   return times;
 }
-function splitByGate(groups3, s, now) {
+function splitByGate(groups2, s, now) {
   const load = loadOf2(s);
   const closed = load.oneMinute !== null && !loadAllows(load);
   const gates = gateTimes(s);
-  return groups3.flatMap((group) => {
+  return groups2.flatMap((group) => {
     const { standing: standing4, files: files6 } = group;
     if (!closed || standing4.kind !== "retry" || !gatedBy(standing4)) return [group];
     const since = (f) => gates.get(testFileId(f));
@@ -109325,8 +109325,8 @@ function affected(s, command) {
     [s.counts.stale, "stale", files6?.stale],
     [s.counts.unknown + currentByOutcome.unknown, "unknown", unknownFiles2]
   ];
-  for (const [count5, label3, fileLevel] of optional) {
-    if (count5 > 0) parts3.push(countedText(count5, label3, fileLevel));
+  for (const [count4, label3, fileLevel] of optional) {
+    if (count4 > 0) parts3.push(countedText(count4, label3, fileLevel));
   }
   return `${parts3.join(", ")}${slowAffectedText(s.slowPending, command)}${freshText(s)}`;
 }
@@ -109351,7 +109351,7 @@ function durationsOf(results3) {
   const sorted6 = timed3.map((r) => r.durationMs).sort((a, b) => a - b);
   const max = sorted6.at(-1);
   if (max === void 0) return null;
-  const rank4 = (p) => sorted6[Math.max(0, Math.ceil(p * sorted6.length) - 1)] ?? max;
+  const rank3 = (p) => sorted6[Math.max(0, Math.ceil(p * sorted6.length) - 1)] ?? max;
   const fail3 = timed3.filter((r) => r.outcome === "fail").length;
   return {
     results: timed3.length,
@@ -109359,8 +109359,8 @@ function durationsOf(results3) {
     fail: fail3,
     skip: results3.length - timed3.length,
     minMs: sorted6[0] ?? max,
-    medianMs: rank4(0.5),
-    p95Ms: rank4(0.95),
+    medianMs: rank3(0.5),
+    p95Ms: rank3(0.95),
     maxMs: max
   };
 }
@@ -109840,7 +109840,7 @@ init_state();
 init_reverse_index();
 function closureTrust(store, worktreeId) {
   const keys = /* @__PURE__ */ new Map();
-  const keyOf4 = (id, ref3) => {
+  const keyOf3 = (id, ref3) => {
     let byFile = keys.get(id);
     if (byFile === void 0) {
       byFile = new Map(store.testFileKeys.list(id).map((r) => [testFileId(r.testFile), r.key]));
@@ -109850,8 +109850,8 @@ function closureTrust(store, worktreeId) {
   };
   return (record2) => {
     if (record2.updatedBy === worktreeId) return true;
-    const key3 = keyOf4(worktreeId, record2.testFile);
-    return key3 !== null && key3 === keyOf4(record2.updatedBy, record2.testFile);
+    const key3 = keyOf3(worktreeId, record2.testFile);
+    return key3 !== null && key3 === keyOf3(record2.updatedBy, record2.testFile);
   };
 }
 function closureFor(store, worktreeId) {
@@ -109999,13 +109999,13 @@ function stateCounts(conn, worktreeId) {
      ${FROM} GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9`,
     worktreeId
   );
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   const files6 = /* @__PURE__ */ new Map();
   for (const row2 of rows) {
     const current2 = row2.validity === "current";
     const origin = current2 ? [row2.origin_kind, row2.origin_worktree, row2.origin_commit] : [];
     const id = JSON.stringify([row2.kind, row2.validity, row2.outcome, ...origin]);
-    const same5 = groups3.get(id);
+    const same5 = groups2.get(id);
     const group = same5 ?? {
       kind: oneOf(row2, "kind", KINDS5),
       validity: oneOf(row2, "validity", VALIDITIES2),
@@ -110014,10 +110014,10 @@ function stateCounts(conn, worktreeId) {
       count: 0
     };
     const n = num(row2, "n");
-    groups3.set(id, { ...group, count: group.count + n });
+    groups2.set(id, { ...group, count: group.count + n });
     addToFile(files6, row2, group, n);
   }
-  return { groups: [...groups3.values()], files: files6 };
+  return { groups: [...groups2.values()], files: files6 };
 }
 function addToFile(files6, row2, group, n) {
   const testFile = { project: str(row2, "project"), path: str(row2, "test_path") };
@@ -110627,7 +110627,7 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
       () => keys.filter((row3) => fileAnswer(row3, tally2(row3.testFile)).state !== "current").length
     )
   };
-  const entryOf4 = (ref3, id, given3) => {
+  const entryOf3 = (ref3, id, given3) => {
     const row3 = rows.get(id);
     const own2 = tally2(ref3);
     const answer4 = resolveAnswer(given3, row3, own2);
@@ -110736,8 +110736,8 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
     return files6.map((ref3) => {
       const id = testFileId(ref3);
       const given3 = givenById?.get(id);
-      if (given3?.asked !== true) return entryOf4(ref3, id, given3);
-      entryOf4(ref3, id, void 0);
+      if (given3?.asked !== true) return entryOf3(ref3, id, given3);
+      entryOf3(ref3, id, void 0);
       return { testFile: ref3, state: "pending", standing: { kind: "asked" } };
     });
   };
@@ -110754,8 +110754,8 @@ function claimBound(policy, now) {
 }
 function pauseOnlyIds(store, worktreeId, root, files6, daemon, now) {
   const policy = readPolicy(root);
-  const groups3 = groupView(policy);
-  const slow = files6.filter((ref3) => outsideTurn(groups3.of(ref3)));
+  const groups2 = groupView(policy);
+  const slow = files6.filter((ref3) => outsideTurn(groups2.of(ref3)));
   if (slow.length === 0) return /* @__PURE__ */ new Set();
   const rows = new Map(
     store.testFileKeys.list(worktreeId, slow).map((row2) => [testFileId(row2.testFile), row2])
@@ -110920,12 +110920,12 @@ function outstandingOf(store, worktreeId, root, reads2, now, load) {
   const retries = retryStandings(reads2, worktreeId, policy);
   const refs2 = reads2.keys.map((row2) => row2.testFile).sort((a, b) => testFileId(a).localeCompare(testFileId(b)));
   const files6 = standingsOf(store, worktreeId, root, daemon, now, load, reads2)(refs2);
-  const groups3 = /* @__PURE__ */ new Map();
-  const add3 = (standing4, ref3) => {
+  const groups2 = /* @__PURE__ */ new Map();
+  const add4 = (standing4, ref3) => {
     const id = groupId(standing4) + waitsId(standing4);
-    const group = groups3.get(id);
+    const group = groups2.get(id);
     if (group === void 0) {
-      groups3.set(id, { standing: standing4, files: ref3 === null ? [] : [ref3] });
+      groups2.set(id, { standing: standing4, files: ref3 === null ? [] : [ref3] });
       return;
     }
     if (ref3 !== null) group.files.push(ref3);
@@ -110934,21 +110934,21 @@ function outstandingOf(store, worktreeId, root, reads2, now, load) {
   for (const file of files6) {
     const retry2 = retries.get(testFileId(file.testFile));
     if (retry2 !== void 0) {
-      add3(retry2, file.testFile);
+      add4(retry2, file.testFile);
       continue;
     }
     const standing4 = file.state === "current" ? void 0 : file.standing ?? file.pending;
     if (standing4 === void 0) continue;
     const held4 = standing4.kind === "running" && standing4.setup !== void 0;
     if (slow.isSlow(file.testFile) && !held4) continue;
-    add3(standing4, file.testFile);
+    add4(standing4, file.testFile);
   }
-  const said = [...groups3.values()].some((g2) => g2.standing.kind === "unlisted");
-  if (header2.runnerPartPending === true && !said) add3(unlisted2(header2, policy), null);
+  const said = [...groups2.values()].some((g2) => g2.standing.kind === "unlisted");
+  if (header2.runnerPartPending === true && !said) add4(unlisted2(header2, policy), null);
   if (reads2.checkpoint !== void 0 && !reads2.checkpoint.owed) {
-    add3({ kind: "checkpoint" }, null);
+    add4({ kind: "checkpoint" }, null);
   }
-  return [...groups3.values()].sort(
+  return [...groups2.values()].sort(
     (a, b) => ORDER.indexOf(a.standing.kind) - ORDER.indexOf(b.standing.kind)
   );
 }
@@ -110966,12 +110966,12 @@ function unlisted2(header2, policy) {
 }
 function retryStandings(reads2, worktreeId, policy) {
   const { header: header2, runs: runs2 } = reads2;
-  const groups3 = groupView(policy);
+  const groups2 = groupView(policy);
   const queue = {
     isSlow: slowView(policy).isSlow,
     activity: header2.slowTier?.activity ?? null,
     runs: runs2,
-    groupOf: groupLanesOf(header2.groupTiers, (ref3) => groups3.of(ref3).name)
+    groupOf: groupLanesOf(header2.groupTiers, (ref3) => groups2.of(ref3).name)
   };
   const retries = /* @__PURE__ */ new Map();
   for (const r of reads2.pendingRetries?.retries ?? []) {
@@ -111169,13 +111169,13 @@ function importsOf(store, worktreeId, keys, root, detail2) {
   };
 }
 function inheritedSources(store, states) {
-  const groups3 = /* @__PURE__ */ new Map();
-  let count5 = 0;
+  const groups2 = /* @__PURE__ */ new Map();
+  let count4 = 0;
   for (const s of states.groups) {
     if (s.validity !== "current" || s.origin?.kind !== "inherited") continue;
-    count5 += s.count;
+    count4 += s.count;
     const id = JSON.stringify([s.origin.worktreeId, s.origin.commit]);
-    const group = groups3.get(id) ?? {
+    const group = groups2.get(id) ?? {
       worktreeId: s.origin.worktreeId,
       commit: s.origin.commit,
       count: 0,
@@ -111183,18 +111183,18 @@ function inheritedSources(store, states) {
     };
     group.count += s.count;
     if (s.kind === "file") group.fileLevelCount += s.count;
-    groups3.set(id, group);
+    groups2.set(id, group);
   }
-  const sources = [...groups3.values()].map((g2) => ({ ...g2, worktreeRoot: store.worktrees.get(g2.worktreeId)?.root ?? null })).sort(
+  const sources = [...groups2.values()].map((g2) => ({ ...g2, worktreeRoot: store.worktrees.get(g2.worktreeId)?.root ?? null })).sort(
     (a, b) => b.count - a.count || a.worktreeId.localeCompare(b.worktreeId) || String(a.commit).localeCompare(String(b.commit))
-  ).map(({ worktreeId, worktreeRoot: worktreeRoot2, commit, count: count6, fileLevelCount }) => ({
+  ).map(({ worktreeId, worktreeRoot: worktreeRoot2, commit, count: count5, fileLevelCount }) => ({
     worktreeId,
     worktreeRoot: worktreeRoot2,
     commit,
-    count: count6,
+    count: count5,
     fileLevelCount
   }));
-  return { count: count5, sources };
+  return { count: count4, sources };
 }
 function openFiles(runs2) {
   return new Set(runs2.flatMap((run9) => run9.testFiles.map(testFileId)));
@@ -111864,9 +111864,9 @@ function runnerName2(key3) {
   }
   return key3;
 }
-function checksText(policy, groups3, store, command, notCovered2, facts = {}) {
-  const unlisted4 = unlistedOwners(groups3, policy, facts.containers?.unlistedProjects ?? []);
-  const blocks = groups3.flatMap((group) => {
+function checksText(policy, groups2, store, command, notCovered2, facts = {}) {
+  const unlisted4 = unlistedOwners(groups2, policy, facts.containers?.unlistedProjects ?? []);
+  const blocks = groups2.flatMap((group) => {
     const owned = unlisted4.get(group.name) ?? [];
     const shown3 = group.index !== null || owned.length > 0 || defaultShown(group, policy, store);
     return shown3 ? [groupBlock(group, policy, store, command, facts, owned)] : [];
@@ -111919,11 +111919,11 @@ function groupBlock(group, policy, store, command, facts, unlisted4) {
   return `${lines.join("\n")}
 `;
 }
-function unlistedOwners(groups3, policy, projects2) {
+function unlistedOwners(groups2, policy, projects2) {
   const owners = /* @__PURE__ */ new Map();
   for (const name3 of projects2) {
     const runner = policy.pytest.some((p) => p.name === name3) ? "pytest" : "nodeTest";
-    for (const group of groups3) {
+    for (const group of groups2) {
       const owns = ownership(group, runner, name3);
       if (owns === "none") continue;
       owners.set(group.name, [...owners.get(group.name) ?? [], name3]);
@@ -112151,13 +112151,13 @@ function functionName(check3) {
   return check3.occurrence === 0 ? check3.qualifiedName : `${check3.qualifiedName} (occurrence ${check3.occurrence + 1})`;
 }
 function toldOverWords({
-  count: count5,
+  count: count4,
   threshold,
   crap,
   uncovered
 }) {
   const parts3 = [
-    ...count5 === 0 ? [] : [[count5, `over ${threshold}`]],
+    ...count4 === 0 ? [] : [[count4, `over ${threshold}`]],
     ...crap === void 0 ? [] : [[crap.count, `over CRAP ${crap.threshold}`]],
     ...uncovered === void 0 ? [] : [[uncovered, "untested"]]
   ];
@@ -112246,9 +112246,9 @@ var groupTiersToldRow = defineRow({
     part: (names9) => ({ groupTiersChanged: names9 })
   }
 });
-function groupTiersState(groups3) {
-  if (groups3 === void 0) return null;
-  return JSON.stringify(groups3.map((group) => [group.name, groupKind(group)]));
+function groupTiersState(groups2) {
+  if (groups2 === void 0) return null;
+  return JSON.stringify(groups2.map((group) => [group.name, groupKind(group)]));
 }
 function toldKinds(stored4) {
   if (typeof stored4 !== "string") return /* @__PURE__ */ new Map();
@@ -112579,18 +112579,18 @@ function isRegularFile(path) {
 }
 function listTree(root) {
   const files6 = [];
-  const walk8 = (dir2, prefix) => {
+  const walk7 = (dir2, prefix) => {
     for (const name3 of readdirSync21(dir2).sort()) {
       const path = join79(dir2, name3);
       const rel2 = prefix === "" ? name3 : `${prefix}/${name3}`;
       const stat11 = lstatSync10(path);
-      if (stat11.isDirectory()) walk8(path, rel2);
+      if (stat11.isDirectory()) walk7(path, rel2);
       else if (!stat11.isFile()) throw invalid(root, `${rel2} is not a regular file or directory`);
       else if (stat11.nlink > 1) throw invalid(root, `${rel2} is hard-linked`);
       else files6.push(rel2);
     }
   };
-  walk8(root, "");
+  walk7(root, "");
   return files6;
 }
 function verifyTree(root, node2) {
@@ -113105,13 +113105,13 @@ function storeView(store, root, view) {
       counts.set(group.name, { files: 0, pass: 0, fail: 0, notCurrent: 0 });
   }
   for (const row2 of store.testFileKeys.list(worktreeId)) {
-    const count5 = counts.get(view.of(row2.testFile).name);
-    if (count5 === void 0) continue;
+    const count4 = counts.get(view.of(row2.testFile).name);
+    if (count4 === void 0) continue;
     const states = own2.get(testFileId(row2.testFile)) ?? [];
-    count5.files += 1;
-    if (fileClassOf(row2, states) !== "current") count5.notCurrent += 1;
-    else if (states.some((state) => state.outcome === "fail")) count5.fail += 1;
-    else count5.pass += 1;
+    count4.files += 1;
+    if (fileClassOf(row2, states) !== "current") count4.notCurrent += 1;
+    else if (states.some((state) => state.outcome === "fail")) count4.fail += 1;
+    else count4.pass += 1;
   }
   const results3 = counts;
   return { revision: store.revisions.latest(worktreeId)?.number ?? null, results: results3 };
@@ -113217,14 +113217,14 @@ async function committedInputs(root, commit) {
   const out2 = await runGit(root, lsTreeArgs(commit), { timeoutMs: LS_TREE_TIMEOUT_MS });
   const blobs = /* @__PURE__ */ new Map();
   const names9 = /* @__PURE__ */ new Map();
-  const add3 = (path) => {
+  const add4 = (path) => {
     for (let child = path; ; ) {
       const slash = child.lastIndexOf("/");
       const directory = slash < 0 ? "" : child.slice(0, slash);
-      const known4 = names9.get(directory);
-      if (known4 === void 0) names9.set(directory, /* @__PURE__ */ new Set([child.slice(slash + 1)]));
-      else known4.add(child.slice(slash + 1));
-      if (directory === "" || known4 !== void 0) return;
+      const known3 = names9.get(directory);
+      if (known3 === void 0) names9.set(directory, /* @__PURE__ */ new Set([child.slice(slash + 1)]));
+      else known3.add(child.slice(slash + 1));
+      if (directory === "" || known3 !== void 0) return;
       child = directory;
     }
   };
@@ -113234,7 +113234,7 @@ async function committedInputs(root, commit) {
     const [, type, object2] = entry4.slice(0, tab).split(" ");
     const path = entry4.slice(tab + 1);
     if (type === "blob" && object2 !== void 0) blobs.set(path, object2);
-    add3(path);
+    add4(path);
   }
   const listings = /* @__PURE__ */ new Map();
   const at2 = (path) => {
@@ -113276,9 +113276,9 @@ function readRecorded(dir2) {
   for (const line of lines) {
     for (const [path, value] of Object.entries(line.e ?? {})) {
       if (typeof value !== "string" && value !== null) continue;
-      const known4 = values.get(path);
-      if (known4 === void 0) values.set(path, value);
-      else if (known4 !== value) conflicting.add(path);
+      const known3 = values.get(path);
+      if (known3 === void 0) values.set(path, value);
+      else if (known3 !== value) conflicting.add(path);
     }
     for (const path of line.w ?? []) if (typeof path === "string") written2.add(path);
     for (const path of line.t ?? []) if (typeof path === "string") trees.add(path);
@@ -113328,10 +113328,10 @@ function evidenceLines(dir2) {
 function writtenBelow(trees) {
   if (trees.has("")) return () => true;
   return (path) => {
-    const bare4 = path.endsWith("/") ? path.slice(0, -1) : path;
-    if (trees.has(bare4)) return true;
-    for (let at2 = bare4.indexOf("/"); at2 >= 0; at2 = bare4.indexOf("/", at2 + 1)) {
-      if (trees.has(bare4.slice(0, at2))) return true;
+    const bare3 = path.endsWith("/") ? path.slice(0, -1) : path;
+    if (trees.has(bare3)) return true;
+    for (let at2 = bare3.indexOf("/"); at2 >= 0; at2 = bare3.indexOf("/", at2 + 1)) {
+      if (trees.has(bare3.slice(0, at2))) return true;
     }
     return false;
   };
@@ -113387,8 +113387,8 @@ async function listingOf2(root, directory) {
 var ENDPOINTS_CHILD = "endpoints-child";
 var STDERR_TAIL = 2e3;
 function hashInChild(relaunch, work, clock, stop2) {
-  const [command = process.execPath, ...flags3] = relaunch;
-  const child = spawn12(command, [...flags3, "ci", ENDPOINTS_CHILD], {
+  const [command = process.execPath, ...flags4] = relaunch;
+  const child = spawn12(command, [...flags4, "ci", ENDPOINTS_CHILD], {
     cwd: work.root,
     detached: !WINDOWS,
     stdio: ["ignore", "ignore", "pipe", "ipc"]
@@ -113454,9 +113454,9 @@ function serveEnd() {
   const clock = {
     over: false,
     begin: (total) => send({ begin: total }),
-    hashed: (count5) => {
+    hashed: (count4) => {
       if (pending === 0) setImmediate(flush);
-      pending += count5;
+      pending += count4;
     }
   };
   return new Promise((resolve62) => {
@@ -113540,12 +113540,12 @@ function limited(limit, work) {
   };
   const clock = {
     over: false,
-    begin(count5) {
-      total = count5;
+    begin(count4) {
+      total = count4;
       begun = performance2.now();
     },
-    hashed(count5) {
-      done += count5;
+    hashed(count4) {
+      done += count4;
       lastDone = performance2.now();
     }
   };
@@ -113648,9 +113648,9 @@ function readPart(file) {
   }
   if (typeof value !== "object" || value === null) return `${file}: not a part`;
   const format2 = value.format;
-  if (!PART_FORMATS.some((known4) => known4 === format2)) {
-    const known4 = PART_FORMATS.map((f) => JSON.stringify(f)).join(" or ");
-    return `${file}: format ${JSON.stringify(format2)}, not ${known4}`;
+  if (!PART_FORMATS.some((known3) => known3 === format2)) {
+    const known3 = PART_FORMATS.map((f) => JSON.stringify(f)).join(" or ");
+    return `${file}: format ${JSON.stringify(format2)}, not ${known3}`;
   }
   const part2 = value;
   if (!Array.isArray(part2.projects) || !Array.isArray(part2.testFiles) || !part2.header) {
@@ -113834,8 +113834,8 @@ function shardOf(execArgv) {
   const shard = flags2(execArgv).findLast((f) => f.flag === "--test-shard")?.value;
   const match2 = /^(\d+)\/(\d+)$/.exec(shard ?? "");
   const index = Number(match2?.[1]);
-  const count5 = Number(match2?.[2]);
-  return match2 !== null && index >= 1 && index <= count5 ? { index, count: count5 } : { index: 1, count: 1 };
+  const count4 = Number(match2?.[2]);
+  return match2 !== null && index >= 1 && index <= count4 ? { index, count: count4 } : { index: 1, count: 1 };
 }
 var PRELOADS = /* @__PURE__ */ new Set(["--require", "-r", "--import"]);
 function pathOf2(specifier) {
@@ -114484,14 +114484,14 @@ function costOf(parts3) {
     for (const file of testFiles3) testMs += file.durationMs ?? 0;
   }
   if (commands2.size === 0) return null;
-  const sum3 = (field) => [...commands2.values()].reduce((total, cost) => total + cost[field], 0);
+  const sum2 = (field) => [...commands2.values()].reduce((total, cost) => total + cost[field], 0);
   const hashed = [...commands2.values()].flatMap((cost) => cost.endpointsMs ?? []);
   const endpointsMs = hashed.reduce((total, ms2) => total + ms2, 0);
   return {
     commands: commands2.size,
-    hooksMs: sum3("hooksMs"),
-    threads: sum3("threads"),
-    afterMs: sum3("afterMs"),
+    hooksMs: sum2("hooksMs"),
+    threads: sum2("threads"),
+    afterMs: sum2("afterMs"),
     ...hashed.length === 0 ? {} : { endpointsMs },
     testMs,
     without: without2,
@@ -114502,11 +114502,11 @@ var seconds3 = (ms2) => `${(ms2 / 1e3).toFixed(ms2 < 1e4 ? 2 : 1)} s`;
 function costText(cost) {
   const threads = cost.threads === 1 ? "1 process or thread" : `${cost.threads} processes and threads`;
   const of = cost.commands === 1 ? "" : ` of ${cost.commands} commands`;
-  const share2 = cost.testMs > 0 ? `${(100 * cost.hooksMs / cost.testMs).toFixed(1)}% of the test time (${seconds3(cost.testMs)})` : "no test time recorded";
+  const share4 = cost.testMs > 0 ? `${(100 * cost.hooksMs / cost.testMs).toFixed(1)}% of the test time (${seconds3(cost.testMs)})` : "no test time recorded";
   const after3 = `${seconds3(cost.afterMs)} more after the command${cost.commands === 1 ? "" : "s"}`;
   const hashing2 = cost.endpointsMs === void 0 ? "" : `; ${seconds3(cost.endpointsMs)} hashing the checkout before and after ${cost.commands === 1 ? "it" : "them"}`;
   const older = cost.without === 0 ? "" : `; ${cost.without} of ${cost.parts} parts hold no cost (an older Squeal made them)`;
-  return `Squeal's recording took ${seconds3(cost.hooksMs)} in ${threads}${of}, ${share2}; ${after3}${hashing2}${older}`;
+  return `Squeal's recording took ${seconds3(cost.hooksMs)} in ${threads}${of}, ${share4}; ${after3}${hashing2}${older}`;
 }
 
 // src/core/ci/export.ts
@@ -114885,10 +114885,10 @@ function touchedTest(touched2) {
   if (set.has("")) return () => true;
   return (path) => {
     if (set.has(path)) return true;
-    const bare4 = listedDirectory(path) ?? path;
-    if (set.has(bare4)) return true;
-    for (let at2 = bare4.indexOf("/"); at2 >= 0; at2 = bare4.indexOf("/", at2 + 1)) {
-      if (set.has(bare4.slice(0, at2))) return true;
+    const bare3 = listedDirectory(path) ?? path;
+    if (set.has(bare3)) return true;
+    for (let at2 = bare3.indexOf("/"); at2 >= 0; at2 = bare3.indexOf("/", at2 + 1)) {
+      if (set.has(bare3.slice(0, at2))) return true;
     }
     return false;
   };
@@ -115158,25 +115158,25 @@ function sequenceRefusal(parts3, prefix) {
   const refused = (text4) => ({ kind: "shards", text: `${prefix}${text4}` });
   const counts = [...new Set(parts3.map((p) => p.part.header.shard.count))].sort((a, b) => a - b);
   if (counts.length > 1) return refused(`the parts come from runs of ${counts.join(", ")} shards`);
-  const count5 = counts[0];
+  const count4 = counts[0];
   const byIndex = /* @__PURE__ */ new Map();
   for (const { file, part: part2 } of parts3) {
     const { index } = part2.header.shard;
     byIndex.set(index, [...byIndex.get(index) ?? [], file]);
   }
   for (const [index, held4] of [...byIndex].sort(([a], [b]) => a - b)) {
-    if (index < 1 || index > count5) {
-      return refused(`${held4.join(", ")} names shard ${index}/${count5}`);
+    if (index < 1 || index > count4) {
+      return refused(`${held4.join(", ")} names shard ${index}/${count4}`);
     }
     if (held4.length > 1) {
       return refused(
-        `shard ${index}/${count5} has ${held4.length} parts: ${held4.join(", ")}; export takes one per shard`
+        `shard ${index}/${count4} has ${held4.length} parts: ${held4.join(", ")}; export takes one per shard`
       );
     }
   }
-  const missing2 = Array.from({ length: count5 }, (_, i3) => i3 + 1).filter((i3) => !byIndex.has(i3));
+  const missing2 = Array.from({ length: count4 }, (_, i3) => i3 + 1).filter((i3) => !byIndex.has(i3));
   if (missing2.length === 0) return null;
-  const named5 = missing2.map((i3) => `${i3}/${count5}`).join(", ");
+  const named5 = missing2.map((i3) => `${i3}/${count4}`).join(", ");
   return refused(
     `no part of shard ${named5}: export the parts of every shard, after all of them passed`
   );
@@ -115288,17 +115288,17 @@ function allowlistRefusal(project, entry4, runs2) {
 function shardsRefusal(project, parts3) {
   const counts = [...new Set(parts3.map((p) => p.part.header.shard.count))].sort((a, b) => a - b);
   if (counts.length > 1) return `${project} ran in runs of ${counts.join(", ")} shards`;
-  const count5 = counts[0];
+  const count4 = counts[0];
   const indices = parts3.map((p) => p.part.header.shard.index);
-  const outside2 = indices.find((index) => index < 1 || index > count5);
-  if (outside2 !== void 0) return `${project} names shard ${outside2}/${count5}`;
+  const outside2 = indices.find((index) => index < 1 || index > count4);
+  if (outside2 !== void 0) return `${project} names shard ${outside2}/${count4}`;
   const twice = indices.find((index, at2) => indices.indexOf(index) !== at2);
-  if (twice !== void 0) return `${project} has two parts of shard ${twice}/${count5}`;
-  const missing2 = Array.from({ length: count5 }, (_, i3) => i3 + 1).filter(
+  if (twice !== void 0) return `${project} has two parts of shard ${twice}/${count4}`;
+  const missing2 = Array.from({ length: count4 }, (_, i3) => i3 + 1).filter(
     (i3) => !indices.includes(i3)
   );
   if (missing2.length === 0) return null;
-  return `${project} has no part of shard ${missing2.map((i3) => `${i3}/${count5}`).join(", ")}`;
+  return `${project} has no part of shard ${missing2.map((i3) => `${i3}/${count4}`).join(", ")}`;
 }
 
 // src/core/ci/export-node-test.ts
@@ -115326,19 +115326,19 @@ function entryArgv(execArgv) {
 function assignNodeTest(parts3, entries3, head2) {
   const lines = [];
   let leftOut3 = 0;
-  const leave = (count5, line) => {
-    leftOut3 += count5;
+  const leave = (count4, line) => {
+    leftOut3 += count4;
     lines.push(line);
   };
   const processes3 = owning(parts3.map((named5) => processOf(named5, entries3, head2)));
   for (const { named: named5, unusable: unusable3, entries: matched } of processes3) {
     const { file, part: part2 } = named5;
-    const count5 = part2.testFiles.length;
+    const count4 = part2.testFiles.length;
     if (part2.header.nodeTest?.noFiles !== void 0) {
       lines.push(`${file}: ${part2.header.nodeTest.noFiles}`);
-    } else if (unusable3 !== null) leave(count5, `${file}: ${unusable3}: left out${filesText3(count5)}`);
+    } else if (unusable3 !== null) leave(count4, `${file}: ${unusable3}: left out${filesText3(count4)}`);
     else if (matched.length === 0)
-      leave(count5, `${file}: ${unmatchedText(part2)}: left out${filesText3(count5)}`);
+      leave(count4, `${file}: ${unmatchedText(part2)}: left out${filesText3(count4)}`);
   }
   const refused = /* @__PURE__ */ new Map();
   for (const entry4 of entries3) {
@@ -115388,13 +115388,13 @@ function owning(processes3) {
     const paths = p.named.part.testFiles.map((f) => f.path);
     return p.entries.filter((entry4) => paths.some((path) => entry4.files.has(path)));
   });
-  const sharded = (entry4, count5) => processes3.some(
-    (p, at2) => filed[at2]?.includes(entry4) && p.named.part.header.shard.count === count5
+  const sharded = (entry4, count4) => processes3.some(
+    (p, at2) => filed[at2]?.includes(entry4) && p.named.part.header.shard.count === count4
   );
   return processes3.map((p, at2) => {
     if (p.named.part.testFiles.length > 0) return { ...p, owners: filed[at2] ?? [] };
-    const { count: count5 } = p.named.part.header.shard;
-    const owners = count5 > 1 ? p.entries.filter((entry4) => sharded(entry4, count5)) : [];
+    const { count: count4 } = p.named.part.header.shard;
+    const owners = count4 > 1 ? p.entries.filter((entry4) => sharded(entry4, count4)) : [];
     return { ...p, owners };
   });
 }
@@ -115403,13 +115403,13 @@ function processOf(named5, entries3, head2) {
   if (nodeTest === void 0) {
     return { named: named5, unusable: "a node:test part without its nodeTest header", entries: [] };
   }
-  const flags3 = recordedFlags(nodeTest);
-  if (flags3 === null) {
+  const flags4 = recordedFlags(nodeTest);
+  if (flags4 === null) {
     const unusable3 = "a node:test part that does not say what NODE_OPTIONS its process had";
     return { named: named5, unusable: unusable3, entries: [] };
   }
   const matched = entries3.filter(
-    (entry4) => entry4.cwd === nodeTest.cwd && sameList3(entryFlags(entry4), flags3)
+    (entry4) => entry4.cwd === nodeTest.cwd && sameList3(entryFlags(entry4), flags4)
   );
   return { named: named5, unusable: partUnusable2(named5.part, head2), entries: matched };
 }
@@ -115444,9 +115444,9 @@ function entryFlags(entry4) {
 function unmatchedText(part2) {
   const nodeTest = part2.header.nodeTest;
   const where3 = nodeTest.cwd === "" ? "the root" : nodeTest.cwd;
-  const flags3 = JSON.stringify(recordedFlags(nodeTest));
+  const flags4 = JSON.stringify(recordedFlags(nodeTest));
   const options = (nodeTest.nodeOptions ?? []).length > 0 ? ", NODE_OPTIONS first" : "";
-  return `no nodeTest entry here runs in ${where3} with flags ${flags3}${options}`;
+  return `no nodeTest entry here runs in ${where3} with flags ${flags4}${options}`;
 }
 function sameList3(a, b) {
   return a.length === b.length && a.every((value, i3) => value === b[i3]);
@@ -115457,8 +115457,8 @@ function namesText(names9) {
   const more2 = sorted6.length > NAMED ? ` and ${sorted6.length - NAMED} more` : "";
   return `${sorted6.slice(0, NAMED).join(", ")}${more2}`;
 }
-function filesText3(count5) {
-  return count5 === 0 ? "" : ` (${count5} test file${count5 === 1 ? "" : "s"})`;
+function filesText3(count4) {
+  return count4 === 0 ? "" : ` (${count4} test file${count4 === 1 ? "" : "s"})`;
 }
 
 // src/core/ci/export-node-test-here.ts
@@ -115531,8 +115531,8 @@ async function withStartup(root, keys, environments3, assignment) {
   }
   if (refused.size === 0) return assignment;
   const left = (part2) => part2.part.testFiles.filter((f) => refused.has(f.project));
-  const count5 = (project) => assignment.parts.flatMap(left).filter((f) => f.project === project).length;
-  const lines = [...refused].sort(([a], [b]) => compare(a, b)).map(([project, why2]) => `${why2}: left out (${filesText4(count5(project))})`);
+  const count4 = (project) => assignment.parts.flatMap(left).filter((f) => f.project === project).length;
+  const lines = [...refused].sort(([a], [b]) => compare(a, b)).map(([project, why2]) => `${why2}: left out (${filesText4(count4(project))})`);
   const parts3 = assignment.parts.flatMap((named5) => {
     const testFiles3 = named5.part.testFiles.filter((f) => !refused.has(f.project));
     return testFiles3.length === 0 ? [] : [{ ...named5, part: { ...named5.part, testFiles: testFiles3 } }];
@@ -115546,8 +115546,8 @@ async function withStartup(root, keys, environments3, assignment) {
 function projectsOf3(part2) {
   return [...new Set(part2.testFiles.map((f) => f.project))];
 }
-function filesText4(count5) {
-  return `${count5} test file${count5 === 1 ? "" : "s"}`;
+function filesText4(count4) {
+  return `${count4} test file${count4 === 1 ? "" : "s"}`;
 }
 
 // src/core/ci/export-parts.ts
@@ -115929,7 +115929,7 @@ function targetOf(tokens) {
 }
 function tokenize(sql) {
   const tokens = [];
-  const push = (kind, text4) => tokens.push({ kind, text: text4, upper: text4.toUpperCase() });
+  const push2 = (kind, text4) => tokens.push({ kind, text: text4, upper: text4.toUpperCase() });
   let i3 = 0;
   while (i3 < sql.length) {
     const c = sql[i3];
@@ -115944,14 +115944,14 @@ function tokenize(sql) {
     } else if (c === "'" || c === '"' || c === "`" || c === "[") {
       const end2 = quoteEnd(sql, i3);
       if (end2 < 0) return null;
-      push(c === "'" ? "other" : "name", sql.slice(i3 + 1, end2 - 1));
+      push2(c === "'" ? "other" : "name", sql.slice(i3 + 1, end2 - 1));
       i3 = end2;
     } else if (/[A-Za-z_]/.test(c)) {
       const word2 = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(sql.slice(i3))?.[0] ?? c;
-      push("word", word2);
+      push2("word", word2);
       i3 += word2.length;
     } else {
-      push(c === ";" ? "end" : c === "." ? "dot" : "other", c);
+      push2(c === ";" ? "end" : c === "." ? "dot" : "other", c);
       i3++;
     }
   }
@@ -116276,8 +116276,8 @@ init_remote_status();
 init_refined();
 init_text();
 function progressOf2(rows) {
-  const count5 = (phase) => rows.filter((row2) => row2.pending === phase).length;
-  return { listed: rows.length, queued: count5("queued"), running: count5("running") };
+  const count4 = (phase) => rows.filter((row2) => row2.pending === phase).length;
+  return { listed: rows.length, queued: count4("queued"), running: count4("running") };
 }
 function addedPaths(store, worktreeId, rels) {
   const refined = readRefined(store, worktreeId);
@@ -116476,9 +116476,9 @@ function timeoutText(wait, result, command) {
     return cover === null ? why3 : `${cover}; ${why3}`;
   }
   if (reason3 === "unlisted") return unlistedClause2(wait, holding2, outage, these, command);
-  const groups3 = reasonGroups(holding2, command, wait.selection.base);
+  const groups2 = reasonGroups(holding2, command, wait.selection.base);
   const why2 = noVerdictText(verdict);
-  const said = why2 === null ? "no result yet" : groups3 === "" ? why2 : `${why2}: ${groups3}`;
+  const said = why2 === null ? "no result yet" : groups2 === "" ? why2 : `${why2}: ${groups2}`;
   return outage === null ? said : `${said}; ${outageNamed(wait, outage, command)}`;
 }
 function unlistedClause2(wait, holding2, outage, these, command) {
@@ -116489,9 +116489,9 @@ function unlistedClause2(wait, holding2, outage, these, command) {
   const listed16 = wait.result.refinedRevision;
   const cover = coverText(holding2, listed16 != null && listed16 < verdict.revision ? listed16 : null);
   const why2 = outage === null ? unlistedText4(wait.result, verdict.revision, cover === null ? null : these) : `revision ${verdict.revision} is not listed: ${outageText(outage)}; it is listed once the remote is ready`;
-  const groups3 = reasonGroups(holding2, command, wait.selection.base);
+  const groups2 = reasonGroups(holding2, command, wait.selection.base);
   const said = cover === null ? why2 : `${cover}; ${why2}`;
-  return groups3 === "" ? said : `${said}: ${groups3}`;
+  return groups2 === "" ? said : `${said}: ${groups2}`;
 }
 function outageNamed(wait, outage, command) {
   const step2 = wait.result.testFilesListed === false ? "they are listed once the remote is ready" : `once the remote is ready, ${retryText3(command, namedPaths(wait))}`;
@@ -116854,14 +116854,14 @@ function classLines(files6, command, base) {
   });
 }
 function groupsOf2(files6) {
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   for (const f of files6) {
     const standing4 = standingOf(f);
     const id = standing4 === void 0 ? `verdict ${f.verdict}` : groupId(standing4) + retriedId(standing4) + fileEndId(f.end);
-    const group = groups3.get(id);
+    const group = groups2.get(id);
     if (group === void 0) {
       const words = f.verdict ?? "not listed in this worktree";
-      groups3.set(id, {
+      groups2.set(id, {
         files: [f.testFile],
         ...standing4 === void 0 ? {} : { standing: standing4 },
         ...f.end === void 0 ? {} : { end: f.end },
@@ -116874,7 +116874,7 @@ function groupsOf2(files6) {
       group.standing = widest2(group.standing, standing4);
     }
   }
-  return [...groups3.values()].map(({ files: refs2, standing: standing4, end: end2, words }) => ({
+  return [...groups2.values()].map(({ files: refs2, standing: standing4, end: end2, words }) => ({
     files: refs2,
     next: standing4 === void 0 ? null : withFileEnd(namedStep(standing4), end2),
     words
@@ -116899,7 +116899,7 @@ function reasonGroups(files6, command, base) {
   const shown3 = all2.slice(0, REASON_GROUPS_SHOWN).map((g2) => groupShort(g2, command, base));
   const rest2 = all2.slice(REASON_GROUPS_SHOWN);
   if (rest2.length === 0) return shown3.join(", ");
-  const more2 = rest2.reduce((sum3, { files: of }) => sum3 + of.length, 0);
+  const more2 = rest2.reduce((sum2, { files: of }) => sum2 + of.length, 0);
   const others = rest2.length === 1 ? "1 other reason" : `${rest2.length} other reasons`;
   return [...shown3, `and ${more2} more for ${others}`].join(", ");
 }
@@ -116947,8 +116947,8 @@ function startsText(starts) {
   if (starts === void 0 || starts.length === 0) return "";
   const shown3 = starts.slice(0, 5).join(", ");
   const more2 = starts.length > 5 ? ` and ${starts.length - 5} more` : "";
-  const count5 = plural(starts.length, "listed test file");
-  return `; it is not a file or folder; ${count5} start${starts.length === 1 ? "s" : ""} with it: ${shown3}${more2}; name them`;
+  const count4 = plural(starts.length, "listed test file");
+  return `; it is not a file or folder; ${count4} start${starts.length === 1 ? "s" : ""} with it: ${shown3}${more2}; name them`;
 }
 function failureBlock(f) {
   return [
@@ -117033,8 +117033,8 @@ function partialLine(selection, command) {
   const revision = selection.partial?.revision ?? null;
   const target = revision === null ? "your latest edits" : `revision ${revision}`;
   const n = selection.files.length;
-  const count5 = n === 0 ? "no test file yet" : `at least ${plural(n, "test file")}`;
-  return `Selection: ${count5}; the list is partial while Squeal catches up with ${target}`;
+  const count4 = n === 0 ? "no test file yet" : `at least ${plural(n, "test file")}`;
+  return `Selection: ${count4}; the list is partial while Squeal catches up with ${target}`;
 }
 function unknownLine2(outage, found4) {
   const why2 = outage.reason === null ? "" : ` (${outage.reason})`;
@@ -117465,9 +117465,9 @@ function fileLines(file, texts2, base) {
   const took = focusedTookText(run9);
   const ended2 = run9.end === "completed" ? "" : `, ended ${run9.end}${run9.reason === null ? "" : ` (${run9.reason})`}`;
   const own2 = run9.collected === null ? "" : ` (${plural(run9.collected, "check")})`;
-  const count5 = tally2.total === null ? `at least ${plural(run9.checks.length, "check")}` : plural(tally2.total, "check");
+  const count4 = tally2.total === null ? `at least ${plural(run9.checks.length, "check")}` : plural(tally2.total, "check");
   return [
-    `Focused: ${count5} of ${path} at revision ${run9.revision}, ${took}${ended2}; not the file's verdict.`,
+    `Focused: ${count4} of ${path} at revision ${run9.revision}, ${took}${ended2}; not the file's verdict.`,
     ...focusedCheckLines(run9.checks, run9.more, "  "),
     `  A first run each, not re-run; the file's own run${own2} decides.`
   ];
@@ -117904,8 +117904,8 @@ function isFunctionSpan(value) {
 function isLocation(value) {
   return isFields(value) && isPath2(value.path) && isCount4(value.line, false) && isCount4(value.column, false) && unknownField(value, ["path", "line", "column"]) === null;
 }
-function unknownField(value, known4) {
-  return Object.keys(value).find((field) => !known4.includes(field)) ?? null;
+function unknownField(value, known3) {
+  return Object.keys(value).find((field) => !known3.includes(field)) ?? null;
 }
 function isFields(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -118521,8 +118521,8 @@ function parsePromote(request) {
   }
   const refs2 = testFiles3.map(({ project, path }) => ({ project, path }));
   const wake = wakeCatchUp === true ? { wakeCatchUp: true } : {};
-  const count5 = selected2 === void 0 ? {} : { selected: selected2 };
-  return { type: "promote", testFiles: refs2, withinMs, ...wake, ...count5 };
+  const count4 = selected2 === void 0 ? {} : { selected: selected2 };
+  return { type: "promote", testFiles: refs2, withinMs, ...wake, ...count4 };
 }
 function parseFocus(request) {
   const { testFiles: testFiles3, texts: texts2, withinMs } = request;
@@ -119474,8 +119474,8 @@ var StoredWalks = class {
     const readWalk2 = this.#reader(store);
     let readPaths2;
     return rows.filter((row2) => {
-      const walk8 = readWalk2(row2);
-      if (walk8 !== void 0) return walk8.visited.has(rel2);
+      const walk7 = readWalk2(row2);
+      if (walk7 !== void 0) return walk7.visited.has(rel2);
       readPaths2 ??= this.#pathsReader(store);
       return readPaths2(row2)?.has(rel2) === true;
     });
@@ -119496,8 +119496,8 @@ var StoredWalks = class {
     return (row2) => {
       if (row2.key === null) return void 0;
       const id = `${testFileId(row2.testFile)}\0${row2.key}`;
-      const known4 = this.#walks.get(id);
-      if (known4 !== void 0) return known4;
+      const known3 = this.#walks.get(id);
+      if (known3 !== void 0) return known3;
       conn ??= walkConnection(store);
       const stored4 = conn?.get(
         "SELECT imports FROM test_file_imports WHERE project = ? AND path = ? AND key = ?",
@@ -119515,9 +119515,9 @@ var StoredWalks = class {
           if (path === row2.testFile.path) imports2.add(target);
         }
       }
-      const walk8 = { visited, imports: imports2 };
-      this.#walks.set(id, walk8);
-      return walk8;
+      const walk7 = { visited, imports: imports2 };
+      this.#walks.set(id, walk7);
+      return walk7;
     };
   }
   /** Reads a row's cache-served closure path list in one statement, lazily if the table exists. */
@@ -119526,8 +119526,8 @@ var StoredWalks = class {
     return (row2) => {
       if (row2.key === null) return void 0;
       const id = `${row2.worktreeId}\0${testFileId(row2.testFile)}\0${row2.key}`;
-      const known4 = this.#closurePaths.get(id);
-      if (known4 !== void 0) return known4;
+      const known3 = this.#closurePaths.get(id);
+      if (known3 !== void 0) return known3;
       conn ??= closurePathsConnection(store);
       const stored4 = conn?.get(
         `SELECT paths FROM ${CLOSURE_PATHS_TABLE}
@@ -120185,12 +120185,12 @@ function namedLintOf(store, worktreeId, named5, now, at2) {
   }
   if (files6.length === 0) return null;
   files6.sort((a, b) => a.path.localeCompare(b.path) || a.tool.localeCompare(b.tool));
-  const count5 = (pick) => files6.filter(pick).length;
+  const count4 = (pick) => files6.filter(pick).length;
   return {
-    done: count5((f) => f.outcome === "pass" || f.outcome === "fail"),
-    pending: count5((f) => f.outcome === "pending"),
-    failing: count5((f) => f.outcome === "fail"),
-    unknown: count5((f) => f.outcome === "unknown"),
+    done: count4((f) => f.outcome === "pass" || f.outcome === "fail"),
+    pending: count4((f) => f.outcome === "pending"),
+    failing: count4((f) => f.outcome === "fail"),
+    unknown: count4((f) => f.outcome === "unknown"),
     files: files6
   };
 }
@@ -120545,11 +120545,11 @@ function namedPoll(cwd, paths, options) {
       const held4 = selection.files.filter((f) => !paused2.has(testFileId(f)));
       const classes = leftForPause.length === 0 ? all2 : countsOf4(readSelected(store, id, held4, fixed));
       const own2 = ready2 && (checks.length > 0 || !promoted) ? ownNamedFiles(root, cwd, paths, selection) : [];
-      const usage3 = checkUsage(checks, ready2, own2);
-      if (usage3 !== null) {
+      const usage4 = checkUsage(checks, ready2, own2);
+      if (usage4 !== null) {
         return {
           act: async () => {
-            throw new CheckUsageError(usage3.usage);
+            throw new CheckUsageError(usage4.usage);
           }
         };
       }
@@ -120740,13 +120740,13 @@ init_covered_files();
 // src/cli/run-lanes.ts
 init_policy2();
 init_slow();
-function runLanes(flags3) {
-  const fast = flags3.has("--fast");
-  const slow = flags3.has("--slow");
+function runLanes(flags4) {
+  const fast = flags4.has("--fast");
+  const slow = flags4.has("--slow");
   if (fast && slow) return "both";
   if (fast) return "fast";
   if (slow) return "slow";
-  return flags3.has("--all") ? "both" : null;
+  return flags4.has("--all") ? "both" : null;
 }
 var LANE_FLAGS = ["--all", "--fast", "--slow"];
 function laneText2(checkpoint2, asked) {
@@ -121031,8 +121031,8 @@ function readOnce2({ store, root }, cwd, paths, sync, now, checks, env, how2) {
   const liveness = daemonLiveness(record2, now);
   const ready2 = liveness.state === "alive" && selectionReady(current2, all2, fallbackOf(ROW2, true));
   const own2 = ownNamedFiles(root, cwd, paths, selection);
-  const usage3 = checkUsage(checks, ready2, own2);
-  if (usage3 !== null) return usage3;
+  const usage4 = checkUsage(checks, ready2, own2);
+  if (usage4 !== null) return usage4;
   const paused2 = new Set(
     ready2 ? pauseOnlyIds(store, id, root, selection.files, liveness, now) : []
   );
@@ -121292,11 +121292,11 @@ function nothingRunsByItself(snapshot3) {
   if (phases.running + phases.queued + tests2.running + tests2.queued + files6.stale > 0) return false;
   return (phases.onRequest ?? 0) + files6.unknown > 0;
 }
-function nothingRunsLine(snapshot3, groups3, command) {
+function nothingRunsLine(snapshot3, groups2, command) {
   if (!nothingRunsByItself(snapshot3)) return null;
-  if (groups3.length === 0) return NOTHING_RUNS_TEXT;
-  const runs2 = groups3.map((name3) => `\`${command} run ${name3} --wait\``);
-  const names9 = listText3(groups3);
+  if (groups2.length === 0) return NOTHING_RUNS_TEXT;
+  const runs2 = groups2.map((name3) => `\`${command} run ${name3} --wait\``);
+  const names9 = listText3(groups2);
   const run9 = runs2.length === 1 ? "runs" : "run";
   const wait = runs2.length === 1 ? "waits" : "wait";
   return `${NOTHING_RUNS_TEXT} The edits affect ${names9} test files that do not run by themselves: ${listText3(runs2)} ${run9} them and ${wait} for their results.`;
@@ -121529,13 +121529,13 @@ function editPoll(options) {
   };
 }
 function endOf5({ store, root }, id, { outcome: outcome2, view, window: window2, seen: seen2, held: held4, slowLeft, news, daemon, hold }, watch2, now, imports2) {
-  const groups3 = window2 === void 0 || seen2 === null ? [] : onRequestGroupsOf(store, id, window2.files, seen2.states);
+  const groups2 = window2 === void 0 || seen2 === null ? [] : onRequestGroupsOf(store, id, window2.files, seen2.states);
   const edit = window2 === void 0 ? void 0 : {
     since: window2.since,
     testFiles: window2.ids.size,
     pending: seen2 === null ? 0 : heldPending(window2, seen2.keys),
     otherTransitions: splitNews(window2, readHeld2(store, id, view, null).news).other - news.slowNews,
-    ...groups3.length === 0 ? {} : { onRequestGroups: groups3 }
+    ...groups2.length === 0 ? {} : { onRequestGroups: groups2 }
   };
   const result = buildSnapshot(store, root, now(), { imports: imports2 });
   const slow = held4 === void 0 ? {} : { slow: { held: held4.size, pending: slowLeft, transitions: news.slowNews } };
@@ -121854,7 +121854,7 @@ function namedLine(wait, command = "squeal") {
     }
     case "settled": {
       const why2 = noVerdictText(verdict);
-      const groups3 = reasonGroups(
+      const groups2 = reasonGroups(
         wait.files.filter((f) => f.state !== "pending"),
         command,
         wait.selection.base
@@ -121867,7 +121867,7 @@ function namedLine(wait, command = "squeal") {
         );
         beside = "";
       } else {
-        line = why2 === null ? `Named test files at revision ${verdict.revision}: ${counted4}` : none3(groups3 === "" ? why2 : `${why2}: ${groups3}`);
+        line = why2 === null ? `Named test files at revision ${verdict.revision}: ${counted4}` : none3(groups2 === "" ? why2 : `${why2}: ${groups2}`);
         const left = (wait.leftForPause ?? []).length > 0;
         if (why2 === null && !snapshot3 && !left) nothing = nothingRunsLine(wait.result, [], command);
       }
@@ -122790,7 +122790,7 @@ async function publishExport(input) {
   }
   deleted.sort((a, b) => (position2.get(a) ?? 0) - (position2.get(b) ?? 0));
   const ref3 = refOf3(prefix, commit);
-  const push = await gitCall(
+  const push2 = await gitCall(
     root,
     [
       "push",
@@ -122802,8 +122802,8 @@ async function publishExport(input) {
     ],
     { timeoutMs, env }
   );
-  const updates = porcelain(push.stdout.toString("utf8"));
-  if (!updates.get(ref3)) return { refused: `cannot push ${ref3}: ${failureOf(push, timeoutMs)}` };
+  const updates = porcelain(push2.stdout.toString("utf8"));
+  if (!updates.get(ref3)) return { refused: `cannot push ${ref3}: ${failureOf(push2, timeoutMs)}` };
   const shallow = textOf(await local3(["rev-parse", "--is-shallow-repository"])) === "true";
   return {
     ref: ref3,
@@ -123147,10 +123147,10 @@ var PARSE = "it is in a parse error, so its complexity is not judged";
 var NOT_JUDGED = "the coverage step has not judged this file's current bytes yet";
 var CAUSE_UNKNOWN = "cause unknown";
 function pendingWords2({ reason: reason3, waiting: waiting2 }, command = SQUEAL_COMMAND) {
-  const count5 = waiting2 > 1 ? ` (${plural(waiting2, "test file")} wait)` : "";
+  const count4 = waiting2 > 1 ? ` (${plural(waiting2, "test file")} wait)` : "";
   const them = waiting2 > 1 ? "them" : "it";
   const run9 = reason3 === "run" ? `; ${command} run --all runs ${them}` : "";
-  return `${PENDING3[reason3]}${count5}${run9}`;
+  return `${PENDING3[reason3]}${count4}${run9}`;
 }
 function crapFor(states, file, blob, crapOn, command = SQUEAL_COMMAND) {
   const { crap, complexity } = states;
@@ -123241,9 +123241,9 @@ function coverageByFunction(code, worktreeId, paths, options = {}) {
     const { path } = any.check;
     const crap = crapFor(m, summary.files[path], blobs.get(path), crapOn, options.command);
     if (crap === null && m.uncovered === void 0) continue;
-    const unmeasured = unmeasuredOf(summary, path, m);
-    if (unmeasured !== null) {
-      out2.set(id, unmeasured);
+    const unmeasured2 = unmeasuredOf(summary, path, m);
+    if (unmeasured2 !== null) {
+      out2.set(id, unmeasured2);
       continue;
     }
     const states2 = {
@@ -123288,7 +123288,7 @@ function coverageReport(code, worktreeId, keep, since, told2) {
   );
   const proved = new Set(states.filter(measured).map((s) => s.check.path));
   const unmeasuredBy = (path) => proved.has(path) ? null : notMeasuredBy(summary, path);
-  const unmeasured = waiting2.flatMap((path) => unmeasuredBy(path) ?? []);
+  const unmeasured2 = waiting2.flatMap((path) => unmeasuredBy(path) ?? []);
   const notMeasured = waiting2.filter((path) => unmeasuredBy(path) !== null).length;
   const loaderless = waiting2.filter((path) => !proved.has(path) && notLoaded(summary, path));
   const unloaded = withFunctions(code, worktreeId, loaderless);
@@ -123297,7 +123297,7 @@ function coverageReport(code, worktreeId, keep, since, told2) {
     functions,
     uncovered: states.filter((s) => s.measure === "uncovered" && s.outcome === "fail").length,
     notJudged: waiting2.length - notMeasured - loaderless.length,
-    ...notMeasured === 0 ? {} : { notMeasured: { files: notMeasured, runners: [...new Set(unmeasured)].sort() } },
+    ...notMeasured === 0 ? {} : { notMeasured: { files: notMeasured, runners: [...new Set(unmeasured2)].sort() } },
     ...unloaded === 0 ? {} : { notLoaded: unloaded },
     ...summary.checks === void 0 ? {} : { checks: summary.checks },
     ...summary.children === true ? { children: true } : {}
@@ -123311,8 +123311,8 @@ function notMeasuredWords(c) {
 function coverageWords(c) {
   if (c === void 0) return "";
   if (c.excluded === true) return "; coverage not checked (coverage.exclude)";
-  const unmeasured = notMeasuredWords(c);
-  if (unmeasured !== null) return unmeasured;
+  const unmeasured2 = notMeasuredWords(c);
+  if (unmeasured2 !== null) return unmeasured2;
   const waits2 = (outcome2) => outcome2 === "pending" || outcome2 === "unknown";
   if (waits2(c.crap?.outcome)) {
     return `; CRAP ${c.crap?.outcome}${c.crap?.reason === void 0 ? "" : `: ${c.crap.reason}`}`;
@@ -123350,7 +123350,7 @@ function coverageLines(c, changed2, command, told2) {
   if (c === void 0) return [];
   const head2 = told2 !== void 0 ? toldHead(c, told2) : changed2 ? `Coverage: ${plural(c.functions.length, "change")} since the registration` : allHead(c, command);
   const wait = c.notJudged === 0 ? [] : [`  ${plural(c.notJudged, "file")} not judged yet keep their last states`];
-  const unmeasured = c.notMeasured === void 0 ? [] : [
+  const unmeasured2 = c.notMeasured === void 0 ? [] : [
     `  ${plural(c.notMeasured.files, "file")} not measured: ${noCoverageWords(c.notMeasured.runners)}`
   ];
   const unloaded = c.notLoaded === void 0 ? [] : [`  ${plural(c.notLoaded, "file")} not measured: ${NOT_LOADED_FILES}`];
@@ -123364,7 +123364,7 @@ function coverageLines(c, changed2, command, told2) {
     }),
     ...failing ? [c.children ? MEASURED_CHILDREN : MEASURED] : [],
     ...wait,
-    ...unmeasured,
+    ...unmeasured2,
     ...unloaded
   ];
 }
@@ -123431,9 +123431,9 @@ function stateOf3(judged2, uses, cc) {
   }
   return ccOver ? accepted : evidence;
 }
-function baseOf2(row2, bases4) {
+function baseOf2(row2, bases5) {
   if (row2.change !== "edited") return null;
-  const at2 = bases4.get(row2.path)?.find((f) => f.qualifiedName === row2.qualifiedName && f.occurrence === row2.occurrence);
+  const at2 = bases5.get(row2.path)?.find((f) => f.qualifiedName === row2.qualifiedName && f.occurrence === row2.occurrence);
   return at2 ?? null;
 }
 function unusedWhy(entry4, rows, baseCommit) {
@@ -123443,14 +123443,14 @@ function unusedWhy(entry4, rows, baseCommit) {
 }
 var names4 = (entry4, row2) => entry4.path === row2.path && entry4.qualifiedName === row2.qualifiedName && entry4.bodyHash === row2.bodyHash;
 function applyExceptions(judged2, entries3, baseCounted, rules) {
-  const bases4 = new Map(baseCounted.map((c) => [c.path, c.functions]));
+  const bases5 = new Map(baseCounted.map((c) => [c.path, c.functions]));
   const applies = entries3.filter((e) => e.baseCommit === rules.baseCommit);
   const used = /* @__PURE__ */ new Set();
   const functions = judged2.map((j) => {
     const mine = applies.filter((e) => names4(e, j.row)).sort(byEntry);
     if (mine.length === 0) return j.row;
     for (const entry4 of mine) used.add(entry4);
-    const base = baseOf2(j.row, bases4);
+    const base = baseOf2(j.row, bases5);
     const baseComplexity = base?.complexity ?? null;
     const uses = mine.map((entry4) => ({
       entry: entry4,
@@ -123543,11 +123543,11 @@ async function omittedFunctions(skipped3, ctx) {
     if (counts.length === 0) continue;
     const hunks = ctx.untracked.has(path) ? null : await headHunks(ctx, path);
     const same5 = new Set(ctx.bases.get(path)?.functions.map(sameKey));
-    for (const count5 of counts) {
-      if (hunks !== null && !hunks.some((h) => touches(h, count5.range))) continue;
-      const at2 = { path, qualifiedName: count5.qualifiedName, occurrence: count5.occurrence };
-      const line = count5.range.startLine;
-      const base = same5.has(sameKey(count5)) ? void 0 : first2.get(count5.bodyHash);
+    for (const count4 of counts) {
+      if (hunks !== null && !hunks.some((h) => touches(h, count4.range))) continue;
+      const at2 = { path, qualifiedName: count4.qualifiedName, occurrence: count4.occurrence };
+      const line = count4.range.startLine;
+      const base = same5.has(sameKey(count4)) ? void 0 : first2.get(count4.bodyHash);
       omitted.push(
         base === void 0 ? { ...at2, line, reason: "unchanged" } : { ...at2, line, reason: "moved", base }
       );
@@ -123561,8 +123561,8 @@ function byIdentity(a, b) {
 function sameKey(f) {
   return `${f.qualifiedName}\0${f.occurrence}\0${f.bodyHash}`;
 }
-function firstByBody(bases4) {
-  const all2 = [...bases4].flatMap(
+function firstByBody(bases5) {
+  const all2 = [...bases5].flatMap(
     ([path, c]) => c.functions.map((f) => ({
       path,
       qualifiedName: f.qualifiedName,
@@ -123577,9 +123577,9 @@ function firstByBody(bases4) {
   for (const { bodyHash: bodyHash2, ...at2 } of all2) if (!first2.has(bodyHash2)) first2.set(bodyHash2, at2);
   return first2;
 }
-function touches({ start: start2, count: count5 }, range) {
-  if (count5 === 0) return range.startLine <= start2 && start2 < range.endLine;
-  return start2 <= range.endLine && start2 + count5 - 1 >= range.startLine;
+function touches({ start: start2, count: count4 }, range) {
+  if (count4 === 0) return range.startLine <= start2 && start2 < range.endLine;
+  return start2 <= range.endLine && start2 + count4 - 1 >= range.startLine;
 }
 var HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
 async function headHunks(ctx, path) {
@@ -123691,19 +123691,19 @@ function retriedText(runs2) {
     const paths = retried2.filter(([, r]) => r.outcome === outcome2).map(([path]) => path);
     return paths.length === 0 ? [] : [`${paths.length} ${said} (${listPaths(paths.sort(compare), RETRIED_NAMES)})`];
   });
-  const count5 = retried2.length === 1 ? "1 test file" : `${retried2.length} test files`;
+  const count4 = retried2.length === 1 ? "1 test file" : `${retried2.length} test files`;
   const load = `${highest.load} on ${highest.cpus} CPUs`;
-  return `squeal code: ${count5} failed while the host load was at or over its CPU count (${load}) and ran once more: ${outcomes2.join(", ")}.
+  return `squeal code: ${count4} failed while the host load was at or over its CPU count (${load}) and ran once more: ${outcomes2.join(", ")}.
 `;
 }
-function storedToRerun(chosen, known4) {
-  return chosen.filter((ref3) => known4.get(ref3)?.storedRerun !== void 0);
+function storedToRerun(chosen, known3) {
+  return chosen.filter((ref3) => known3.get(ref3)?.storedRerun !== void 0);
 }
-function afterStoredRerun(testFiles3, known4, reruns) {
+function afterStoredRerun(testFiles3, known3, reruns) {
   const replaced = /* @__PURE__ */ new Map();
   for (const { files: files6, ran } of reruns) {
     files6.forEach((ref3, i3) => {
-      const stored4 = known4.get(ref3);
+      const stored4 = known3.get(ref3);
       const second = ran[i3];
       if (stored4 === void 0 || second?.completed !== true) return;
       const outcome2 = second.failed.length > 0 ? "failed" : "passed";
@@ -123791,10 +123791,10 @@ function runsOf(evidence, durationsMs) {
     ];
   });
 }
-var withoutRunner = ({ seconds: seconds8, files: files6, known: known4, width, load }) => ({
+var withoutRunner = ({ seconds: seconds8, files: files6, known: known3, width, load }) => ({
   seconds: seconds8,
   files: files6,
-  known: known4,
+  known: known3,
   width,
   // Row 020-57: the host's load scaled `seconds`; `load.unscaled` keeps the stored durations' own.
   ...load === void 0 ? {} : { load }
@@ -123834,8 +123834,8 @@ function childFilesOf(files6) {
   const counted4 = files6.flatMap((f) => f.children === void 0 ? [] : [f.children]);
   if (counted4.length === 0) return null;
   return {
-    read: counted4.reduce((sum3, c) => sum3 + c.read, 0),
-    dropped: counted4.reduce((sum3, c) => sum3 + c.dropped, 0)
+    read: counted4.reduce((sum2, c) => sum2 + c.read, 0),
+    dropped: counted4.reduce((sum2, c) => sum2 + c.dropped, 0)
   };
 }
 
@@ -123846,13 +123846,13 @@ init_policy();
 var isTestGroup = (group) => group.select.kind !== "lint";
 var LINT_ONLY = "is a lint group, and the gate runs test groups only";
 function readScope(policy) {
-  const groups3 = resolveGroups(policy);
+  const groups2 = resolveGroups(policy);
   const names9 = policy.gate.groups;
-  if (names9 === null) return { base: { groups: groups3, configured: null }, problems: [] };
+  if (names9 === null) return { base: { groups: groups2, configured: null }, problems: [] };
   const problems = [];
   const configured = [];
   for (const name3 of new Set(names9)) {
-    const group = groups3.find((g2) => g2.name === name3);
+    const group = groups2.find((g2) => g2.name === name3);
     if (group === void 0) {
       problems.push(
         `gate.groups: "${name3}" names no test group of "checks", "tests" or "slow"; it is dropped`
@@ -123861,7 +123861,7 @@ function readScope(policy) {
       problems.push(`gate.groups: "${name3}" ${LINT_ONLY}; it is dropped`);
     } else configured.push(name3);
   }
-  return { base: { groups: groups3, configured }, problems };
+  return { base: { groups: groups2, configured }, problems };
 }
 function resolveScope(given3, added, narrow2 = false) {
   const base = given3 ?? readScope(DEFAULT_POLICY).base;
@@ -123869,14 +123869,14 @@ function resolveScope(given3, added, narrow2 = false) {
   for (const name3 of added) {
     const group = base.groups.find((g2) => g2.name === name3);
     if (group === void 0) {
-      const known4 = tests2.map((g2) => g2.name).join(", ");
+      const known3 = tests2.map((g2) => g2.name).join(", ");
       return {
-        error: `--group ${name3}: no test group of that name at the merge base; its test groups are ${known4}`
+        error: `--group ${name3}: no test group of that name at the merge base; its test groups are ${known3}`
       };
     }
     if (!isTestGroup(group)) return { error: `--group ${name3}: "${name3}" ${LINT_ONLY}` };
   }
-  const sourceOf3 = (group) => {
+  const sourceOf4 = (group) => {
     if (narrow2) return narrowSource(base, added, group.name);
     if (base.configured === null) {
       if (group.at !== "manual") return "default";
@@ -123884,7 +123884,7 @@ function resolveScope(given3, added, narrow2 = false) {
     return added.includes(group.name) ? "--group" : null;
   };
   const inScope = tests2.flatMap((group) => {
-    const from = sourceOf3(group);
+    const from = sourceOf4(group);
     return from === null ? [] : [{ name: group.name, at: group.at, from }];
   });
   return { groups: base.groups, inScope };
@@ -123914,7 +123914,7 @@ function leftOutLoaders(files6, path) {
 }
 function tallyScope(scope3) {
   const counts = /* @__PURE__ */ new Map();
-  const count5 = (place2) => {
+  const count4 = (place2) => {
     let tally2 = counts.get(place2.group);
     if (tally2 === void 0) {
       tally2 = { at: place2.at, files: 0, selected: 0, tests: 0 };
@@ -123929,7 +123929,7 @@ function tallyScope(scope3) {
         const place2 = placeFile(scope3, runner, ref3);
         listedAll += 1;
         if (place2.inScope) listedInScope += 1;
-        else count5(place2).files += 1;
+        else count4(place2).files += 1;
       }
       const run9 = [];
       const leftOut3 = [];
@@ -123938,10 +123938,10 @@ function tallyScope(scope3) {
         if (place2.inScope) run9.push(ref3);
         else if (tests2.has(ref3.path)) {
           run9.push(ref3);
-          count5(place2).tests += 1;
+          count4(place2).tests += 1;
         } else {
           leftOut3.push({ ref: ref3, group: place2.group });
-          count5(place2).selected += 1;
+          count4(place2).selected += 1;
         }
       }
       return { run: run9, leftOut: leftOut3 };
@@ -124009,15 +124009,15 @@ function pathEvidence(counted4, path, blob, files6) {
   return { expected, measured: measured3, missing: missing2, skipped: skipped3, joined: joined2 };
 }
 function report2(fn, measures2, judgement) {
-  const { count: count5 } = fn;
+  const { count: count4 } = fn;
   return {
     path: fn.path,
-    qualifiedName: count5.qualifiedName,
-    occurrence: count5.occurrence,
-    line: count5.range.startLine,
-    bodyHash: count5.bodyHash,
+    qualifiedName: count4.qualifiedName,
+    occurrence: count4.occurrence,
+    line: count4.range.startLine,
+    bodyHash: count4.bodyHash,
     change: fn.change,
-    complexity: count5.complexity,
+    complexity: count4.complexity,
     ...measures2,
     ...judgement
   };
@@ -124034,8 +124034,8 @@ function coverageOf(fn, ev, ctx) {
   const index = ctx.counted(fn.path)?.functions.findIndex((f) => f.qualifiedName === qualifiedName && f.occurrence === occurrence);
   const joined2 = index === void 0 || index < 0 ? void 0 : ev.joined?.[index];
   if (joined2 === void 0 || joined2.ran === null) return null;
-  const { lines, covered, coverage: share2, ran } = joined2;
-  return { lines, covered, share: share2, ran };
+  const { lines, covered, coverage: share4, ran } = joined2;
+  return { lines, covered, share: share4, ran };
 }
 function judge(fn, ctx) {
   const { complexity } = fn.count;
@@ -124105,8 +124105,8 @@ function evaluate(changed2, evidence, policy, versions2, times, exceptions) {
     leftOut: (path) => leftOutLoaders(evidence.scope?.files ?? [], path),
     evidenceOf: ({ path, blob }) => {
       const key3 = `${path}\0${blob}`;
-      const known4 = cache2.get(key3);
-      if (known4 !== void 0) return known4;
+      const known3 = cache2.get(key3);
+      if (known3 !== void 0) return known3;
       const ev = pathEvidence(counted4.get(path), path, blob, evidence.testFiles);
       cache2.set(key3, ev);
       return ev;
@@ -124222,7 +124222,7 @@ function teardownLines(warned, files6) {
     );
     if (ran.length === 0) continue;
     const completed2 = ran.filter((f) => f.completed);
-    const failed7 = completed2.reduce((sum3, f) => sum3 + f.failed.length, 0);
+    const failed7 = completed2.reduce((sum2, f) => sum2 + f.failed.length, 0);
     const failures = failed7 === 0 ? "" : `, ${failed7 === 1 ? "1 failed test" : `${failed7} failed tests`} included`;
     const what = completed2.length === ran.length ? `the file completed, so its result counts in this report${failures}` : completed2.length === 0 ? "the report lists the file as not finished, so its result does not count" : `the file completed in ${completed2.length} of its ${ran.length} projects, so its result counts in this report for those only${failures}`;
     lines.push(`squeal code: Vitest timed out terminating the worker of ${path}; ${what}.
@@ -124262,7 +124262,7 @@ async function keptLogs(keep, ended2) {
       logDirs: offered.map((run9) => run9.logDir),
       report: {
         end: offered.find((run9) => run9.report?.end !== "completed")?.report?.end ?? "completed",
-        durationMs: offered.reduce((sum3, run9) => sum3 + (run9.report?.durationMs ?? 0), 0)
+        durationMs: offered.reduce((sum2, run9) => sum2 + (run9.report?.durationMs ?? 0), 0)
       }
     });
     if (path !== null) logs.push({ runner, path });
@@ -124308,15 +124308,15 @@ function refusedLines(runs2) {
       if (files6.length === 0) return [];
       const outcomes2 = files6.map(([path]) => outcomeOf3(run9, path));
       const where3 = OUTCOMES12.flatMap(([outcome2, said]) => {
-        const count6 = outcomes2.filter((o) => o === outcome2).length;
-        return count6 === 0 ? [] : [`${count6} ${said}`];
+        const count5 = outcomes2.filter((o) => o === outcome2).length;
+        return count5 === 0 ? [] : [`${count5} ${said}`];
       }).join(", ");
       const names9 = files6.slice(0, REFUSED_NAMES).map(([path, r]) => r.input === void 0 ? path : `${path}: ${r.input}`);
       const more2 = files6.length > REFUSED_NAMES ? `, and ${files6.length - REFUSED_NAMES} more` : "";
-      const count5 = files6.length === 1 ? "1 test file" : `${files6.length} test files`;
+      const count4 = files6.length === 1 ? "1 test file" : `${files6.length} test files`;
       const runner = RUNNER_NAMES[run9.runner];
       return [
-        `squeal code: ${runner}: ${count5} not taken from the parts, ${where3}: ${text4} (${names9.join(", ")}${more2})
+        `squeal code: ${runner}: ${count4} not taken from the parts, ${where3}: ${text4} (${names9.join(", ")}${more2})
 `
       ];
     });
@@ -124356,7 +124356,7 @@ async function changedFunctions(cwd, ref3, policy) {
   ]);
   const paths = countedPaths(all2, policy);
   if (head2.head === null) throw new BaseRefError("HEAD names no commit");
-  const bases4 = await countsAtBase(cwd, baseCommit, paths, policy.maxFileBytes);
+  const bases5 = await countsAtBase(cwd, baseCommit, paths, policy.maxFileBytes);
   const heads = /* @__PURE__ */ new Map();
   const uncounted = [];
   for (const [path, language] of paths) {
@@ -124373,7 +124373,7 @@ async function changedFunctions(cwd, ref3, policy) {
     heads.set(path, now);
     if (now.errors.length > 0) uncounted.push({ path, reason: "parse-error", blob: now.blob });
   }
-  const atBase2 = bodies(bases4.values());
+  const atBase2 = bodies(bases5.values());
   const atHead = bodies(heads.values());
   const functions = [];
   const inErrors = [];
@@ -124382,21 +124382,21 @@ async function changedFunctions(cwd, ref3, policy) {
   for (const [path, now] of heads) {
     counted4.push({ path, blob: now.blob, functions: now.functions });
     const edited = new Set(
-      bases4.get(path)?.functions.filter((f) => !atHead.has(f.bodyHash)).map(identity3)
+      bases5.get(path)?.functions.filter((f) => !atHead.has(f.bodyHash)).map(identity3)
     );
     const unjudged = [];
     skipped3.set(path, unjudged);
-    for (const count5 of now.functions) {
-      if (atBase2.has(count5.bodyHash)) {
-        unjudged.push(count5);
+    for (const count4 of now.functions) {
+      if (atBase2.has(count4.bodyHash)) {
+        unjudged.push(count4);
         continue;
       }
-      const change4 = edited.has(identity3(count5)) ? "edited" : "added";
-      const into = now.errors.some((e) => overlaps(count5.range, e)) ? inErrors : functions;
-      into.push({ path, blob: now.blob, change: change4, count: count5 });
+      const change4 = edited.has(identity3(count4)) ? "edited" : "added";
+      const into = now.errors.some((e) => overlaps(count4.range, e)) ? inErrors : functions;
+      into.push({ path, blob: now.blob, change: change4, count: count4 });
     }
   }
-  const omitted = await omittedFunctions(skipped3, { cwd, baseCommit, bases: bases4, untracked });
+  const omitted = await omittedFunctions(skipped3, { cwd, baseCommit, bases: bases5, untracked });
   return {
     ref: ref3,
     baseCommit,
@@ -124407,7 +124407,7 @@ async function changedFunctions(cwd, ref3, policy) {
     counted: counted4,
     inErrors,
     uncounted,
-    baseCounted: [...bases4].map(([path, c]) => ({ path, blob: c.blob, functions: c.functions })).sort((a, b) => compare(a.path, b.path)),
+    baseCounted: [...bases5].map(([path, c]) => ({ path, blob: c.blob, functions: c.functions })).sort((a, b) => compare(a.path, b.path)),
     omitted
   };
 }
@@ -124494,7 +124494,7 @@ import { join as join123 } from "node:path";
 // src/core/code/gate/container.ts
 init_text();
 async function heldInContainer(picked, at2) {
-  const known4 = /* @__PURE__ */ new Map();
+  const known3 = /* @__PURE__ */ new Map();
   const unheld = [];
   const containers = [];
   for (const pick of picked) {
@@ -124511,12 +124511,12 @@ async function heldInContainer(picked, at2) {
     const notRun = [];
     for (const ref3 of pick.run) {
       const evidence = await evidenceOf5(pick.runner, ref3, null, /* @__PURE__ */ new Map(), at2.children);
-      known4.set(ref3, { ...evidence, inContainer: target });
+      known3.set(ref3, { ...evidence, inContainer: target });
       notRun.push(ref3.path);
     }
     containers.push({ project: project.name, target, notRun });
   }
-  return { known: known4, unheld, containers };
+  return { known: known3, unheld, containers };
 }
 
 // src/core/code/gate/events.ts
@@ -124546,13 +124546,13 @@ function chunksFor2(pick, files6, at2) {
   if (at2.chunkFiles !== void 0) return chunksOf(files6, Math.max(1, Math.floor(at2.chunkFiles)));
   const bound = at2.seconds ?? CHUNK_SECONDS;
   const stored4 = files6.map((ref3) => at2.durations?.(ref3) ?? null);
-  const known4 = stored4.filter((s) => s !== null).sort((a, b) => a - b);
-  if (known4.length === 0) return [[...files6]];
-  const median3 = known4[Math.floor(known4.length / 2)] ?? 0;
+  const known3 = stored4.filter((s) => s !== null).sort((a, b) => a - b);
+  if (known3.length === 0) return [[...files6]];
+  const median3 = known3[Math.floor(known3.length / 2)] ?? 0;
   const grant = pick.kind === "vitest" ? vitestWidth() : at2.tierSize;
   const width = Math.max(1, ...files6.map((ref3) => pick.adapter.traits.tierWidth(ref3, grant)));
   const work = stored4.map((s) => (s ?? median3) / width);
-  if (work.reduce((sum3, w2) => sum3 + w2, 0) < 2 * bound) return [[...files6]];
+  if (work.reduce((sum2, w2) => sum2 + w2, 0) < 2 * bound) return [[...files6]];
   const chunks2 = [];
   let chunk = [];
   let held4 = 0;
@@ -124610,7 +124610,7 @@ function joinDir(from, into) {
 function joinedReport(reports) {
   return {
     end: reports.find((r) => r.end !== "completed")?.end ?? "completed",
-    durationMs: reports.reduce((sum3, r) => sum3 + r.durationMs, 0),
+    durationMs: reports.reduce((sum2, r) => sum2 + r.durationMs, 0),
     completedFiles: reports.flatMap((r) => r.completedFiles),
     results: reports.flatMap((r) => r.results),
     fileErrors: reports.flatMap((r) => r.fileErrors),
@@ -124645,18 +124645,18 @@ function median2(values) {
   const upper2 = sorted6[half];
   return sorted6.length % 2 === 1 ? upper2 : (sorted6[half - 1] + upper2) / 2;
 }
-function estimateRun(runner, groups3) {
-  const stored4 = groups3.flatMap((g2) => g2.seconds.filter((s) => s !== null));
-  const files6 = groups3.reduce((sum3, g2) => sum3 + g2.seconds.length, 0);
-  const width = Math.max(1, ...groups3.filter((g2) => g2.seconds.length > 0).map((g2) => g2.width));
+function estimateRun(runner, groups2) {
+  const stored4 = groups2.flatMap((g2) => g2.seconds.filter((s) => s !== null));
+  const files6 = groups2.reduce((sum2, g2) => sum2 + g2.seconds.length, 0);
+  const width = Math.max(1, ...groups2.filter((g2) => g2.seconds.length > 0).map((g2) => g2.width));
   const middle = median2(stored4);
   if (middle === null) return { runner, seconds: null, files: files6, known: 0, width };
   let total = 0;
-  for (const group of groups3) {
+  for (const group of groups2) {
     const each = group.seconds.map((s) => s ?? middle);
-    const sum3 = each.reduce((a, b) => a + b, 0);
+    const sum2 = each.reduce((a, b) => a + b, 0);
     const longest2 = each.reduce((a, b) => Math.max(a, b), 0);
-    total += Math.max(longest2, sum3 / Math.max(1, group.width));
+    total += Math.max(longest2, sum2 / Math.max(1, group.width));
   }
   return { runner, seconds: Math.ceil(total), files: files6, known: stored4.length, width };
 }
@@ -124668,27 +124668,27 @@ function runSeconds(runners2) {
 }
 function estimateAll(runners2) {
   const stored4 = runners2.flatMap(
-    ({ groups: groups3 }) => groups3.flatMap((g2) => g2.seconds.filter((s) => s !== null))
+    ({ groups: groups2 }) => groups2.flatMap((g2) => g2.seconds.filter((s) => s !== null))
   );
   const middle = median2(stored4);
   if (middle === null) return { seconds: null, known: 0 };
-  const each = runners2.map(({ runner, groups: groups3 }) => {
-    const own2 = estimateRun(runner, groups3).seconds;
+  const each = runners2.map(({ runner, groups: groups2 }) => {
+    const own2 = estimateRun(runner, groups2).seconds;
     if (own2 !== null) return own2;
-    const atMedian = groups3.map((g2) => ({ ...g2, seconds: g2.seconds.map(() => middle) }));
+    const atMedian = groups2.map((g2) => ({ ...g2, seconds: g2.seconds.map(() => middle) }));
     return estimateRun(runner, atMedian).seconds ?? 0;
   });
   return { seconds: runSeconds(each), known: stored4.length };
 }
 function fitBudget(run9, budget2) {
-  const { seconds: seconds8, known: known4, load } = run9;
+  const { seconds: seconds8, known: known3, load } = run9;
   const { leftSeconds } = budget2;
-  const fit = { leftSeconds, seconds: seconds8, known: known4, ...load === void 0 ? {} : { load } };
+  const fit = { leftSeconds, seconds: seconds8, known: known3, ...load === void 0 ? {} : { load } };
   if (seconds8 === null || seconds8 <= leftSeconds) return fit;
   const spent = Math.max(0, budget2.budgetSeconds - leftSeconds);
-  const rerunSeconds2 = Math.ceil((spent + RERUN_FACTOR * seconds8) / 60) * 60;
-  const early = seconds8 >= EARLY_FACTOR * leftSeconds && known4 >= EARLY_KNOWN;
-  return { ...fit, rerunSeconds: rerunSeconds2, ...early ? { early: true } : {} };
+  const rerunSeconds = Math.ceil((spent + RERUN_FACTOR * seconds8) / 60) * 60;
+  const early = seconds8 >= EARLY_FACTOR * leftSeconds && known3 >= EARLY_KNOWN;
+  return { ...fit, rerunSeconds, ...early ? { early: true } : {} };
 }
 
 // src/core/code/gate/order.ts
@@ -124699,11 +124699,11 @@ function loaderOrder(files6, changed2, inputs2) {
   const byPath4 = new Map(
     changed2.map((path) => [path, { path, loaders: [], seconds: 0 }])
   );
-  const known4 = [];
+  const known3 = [];
   for (const [i3, ref3] of files6.entries()) {
     const loads2 = inputs2.loads(ref3);
     if (loads2 === null) continue;
-    known4.push(ref3);
+    known3.push(ref3);
     for (const path of new Set(loads2)) {
       const entry4 = byPath4.get(path);
       if (entry4 === void 0) continue;
@@ -124715,7 +124715,7 @@ function loaderOrder(files6, changed2, inputs2) {
   const given3 = /* @__PURE__ */ new Set();
   const give = (ref3) => given3.add(ref3);
   for (const { loaders } of paths) loaders.forEach(give);
-  known4.forEach(give);
+  known3.forEach(give);
   files6.forEach(give);
   return [...given3];
 }
@@ -124734,14 +124734,14 @@ function splitEarly(files6, functions, inputs2) {
 // src/core/code/gate/runner-order.ts
 function runnerOrder(runners2) {
   const stored4 = runners2.flatMap(
-    ({ groups: groups3 }) => groups3.flatMap((g2) => g2.seconds.filter((s) => s !== null))
+    ({ groups: groups2 }) => groups2.flatMap((g2) => g2.seconds.filter((s) => s !== null))
   );
   const middle = median2(stored4);
-  const cost = ({ runner, groups: groups3 }) => {
-    if (middle === null) return groups3.reduce((sum3, g2) => sum3 + g2.seconds.length, 0);
-    const own2 = estimateRun(runner, groups3).seconds;
+  const cost = ({ runner, groups: groups2 }) => {
+    if (middle === null) return groups2.reduce((sum2, g2) => sum2 + g2.seconds.length, 0);
+    const own2 = estimateRun(runner, groups2).seconds;
     if (own2 !== null) return own2;
-    const atMedian = groups3.map((g2) => ({ ...g2, seconds: g2.seconds.map(() => middle) }));
+    const atMedian = groups2.map((g2) => ({ ...g2, seconds: g2.seconds.map(() => middle) }));
     return estimateRun(runner, atMedian).seconds ?? 0;
   };
   return runners2.map((r) => ({ runner: r.runner, cost: cost(r) })).sort((a, b) => a.cost - b.cost).map((r) => r.runner);
@@ -124749,24 +124749,24 @@ function runnerOrder(runners2) {
 
 // src/core/code/gate/plan.ts
 var vitestWidth2 = () => Math.max(1, availableParallelism7() - 1);
-function orderRuns(picked, known4, context2) {
+function orderRuns(picked, known3, context2) {
   const seconds8 = context2.durations ?? (() => null);
   const runs2 = picked.map((pick, index) => {
-    return { pick, index, files: pick.run.filter((ref3) => !known4.has(ref3)) };
+    return { pick, index, files: pick.run.filter((ref3) => !known3.has(ref3)) };
   });
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   for (const { pick, files: files6 } of runs2) {
-    const own2 = groups3.get(pick.kind) ?? [];
-    groups3.set(pick.kind, own2);
+    const own2 = groups2.get(pick.kind) ?? [];
+    groups2.set(pick.kind, own2);
     const grant = pick.kind === "vitest" ? vitestWidth2() : context2.tierSize;
     const width = (ref3) => pick.adapter.traits.tierWidth(ref3, grant);
     own2.push(...byWidth(files6, width, seconds8));
   }
-  const runners2 = [...groups3].map(([runner, of]) => ({ runner, groups: of }));
+  const runners2 = [...groups2].map(([runner, of]) => ({ runner, groups: of }));
   const kinds2 = runnerOrder(runners2);
   const factor = loadFactor(context2.load);
   const estimates = kinds2.flatMap((kind) => {
-    const of = groups3.get(kind) ?? [];
+    const of = groups2.get(kind) ?? [];
     return of.length === 0 ? [] : [scaleEstimate(estimateRun(kind, of), factor)];
   });
   const whole = scaleEstimate(estimateAll(runners2.filter((r) => r.groups.length > 0)), factor);
@@ -124802,18 +124802,18 @@ async function stoppedEarly(runner, run9, children) {
 }
 var defaultRerun = (ref3) => (seconds8) => `squeal code --base ${shellWord(ref3)} --timeout ${seconds8}`;
 function budgetTold(fit, runs2, command) {
-  const { rerunSeconds: rerunSeconds2 } = fit;
-  if (rerunSeconds2 === void 0) return { fit };
-  const rerun = { seconds: rerunSeconds2, command: command(rerunSeconds2) };
+  const { rerunSeconds } = fit;
+  if (rerunSeconds === void 0) return { fit };
+  const rerun = { seconds: rerunSeconds, command: command(rerunSeconds) };
   if (fit.early !== true) return { fit, rerun };
   const overBudget = runs2.flatMap((r) => (r.overBudget ?? []).map((ref3) => ref3.path));
-  const run9 = runs2.reduce((sum3, r) => sum3 + r.files.length, 0);
+  const run9 = runs2.reduce((sum2, r) => sum2 + r.files.length, 0);
   return { fit, rerun, early: { run: run9, overBudget: [...new Set(overBudget)].sort(compare) } };
 }
 async function inLoaderOrder(runs2, context2) {
   const seconds8 = context2.durations ?? (() => null);
   const { early } = context2;
-  const ordered2 = [];
+  const ordered = [];
   for (const run9 of runs2) {
     const loads2 = /* @__PURE__ */ new Map();
     for (const ref3 of run9.files) {
@@ -124822,26 +124822,26 @@ async function inLoaderOrder(runs2, context2) {
     const inputs2 = { loads: (ref3) => loads2.get(ref3) ?? null, seconds: seconds8 };
     const files6 = loaderOrder(run9.files, context2.changed, inputs2);
     if (early === void 0) {
-      ordered2.push({ ...run9, files: files6 });
+      ordered.push({ ...run9, files: files6 });
       continue;
     }
     const declared = new Set((run9.pick.byInputs ?? []).map(testFileId));
     const kept6 = (ref3) => early.tests.includes(ref3.path) || declared.has(testFileId(ref3));
-    const split6 = splitEarly(files6, early.functions, { loads: inputs2.loads, kept: kept6 });
-    const skipped3 = split6.overBudget.length === 0 ? {} : { overBudget: split6.overBudget };
-    ordered2.push({ ...run9, files: split6.run, ...skipped3 });
+    const split5 = splitEarly(files6, early.functions, { loads: inputs2.loads, kept: kept6 });
+    const skipped3 = split5.overBudget.length === 0 ? {} : { overBudget: split5.overBudget };
+    ordered.push({ ...run9, files: split5.run, ...skipped3 });
   }
-  return ordered2;
+  return ordered;
 }
 function byWidth(refs2, width, seconds8) {
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   for (const ref3 of refs2) {
     const at2 = Math.max(1, width(ref3));
-    const group = groups3.get(at2) ?? [];
+    const group = groups2.get(at2) ?? [];
     group.push(seconds8(ref3));
-    groups3.set(at2, group);
+    groups2.set(at2, group);
   }
-  return [...groups3].map(([w2, s]) => ({ width: w2, seconds: s }));
+  return [...groups2].map(([w2, s]) => ({ width: w2, seconds: s }));
 }
 
 // src/core/code/gate/records.ts
@@ -125068,9 +125068,9 @@ function whyText2(ended2, budgetEnded, base) {
 
 // src/core/code/gate/steps.ts
 async function storedOf2(picked, options) {
-  const known4 = /* @__PURE__ */ new Map();
+  const known3 = /* @__PURE__ */ new Map();
   const stored4 = options.sources?.stored;
-  if (stored4 === void 0) return known4;
+  if (stored4 === void 0) return known3;
   for (const { runner, run: chosen } of picked) {
     if (chosen.length === 0) continue;
     if (runner.project?.container !== void 0) continue;
@@ -125078,10 +125078,10 @@ async function storedOf2(picked, options) {
     const closure = (ref3) => runner.adapter.closure(ref3).catch(() => null);
     const environment = () => runner.adapter.environment();
     for (const [ref3, evidence] of await stored4(runner.kind, chosen, closure, environment)) {
-      known4.set(ref3, evidence);
+      known3.set(ref3, evidence);
     }
   }
-  return known4;
+  return known3;
 }
 async function preparedBefore(runner, chosen, at2) {
   if (runner.project?.container !== void 0) {
@@ -125097,14 +125097,14 @@ async function preparedBefore(runner, chosen, at2) {
     { ...at2, base: options.prepares, output }
   );
   if (prepared === null) return { known: /* @__PURE__ */ new Map(), prepares: [], budgetEnded: false };
-  const known4 = /* @__PURE__ */ new Map();
+  const known3 = /* @__PURE__ */ new Map();
   if (prepared.run.outcome !== "passed") {
     for (const ref3 of chosen) {
       const evidence = await evidenceOf5(runner, ref3, null, /* @__PURE__ */ new Map(), at2.children);
-      known4.set(ref3, { ...evidence, notPrepared: true });
+      known3.set(ref3, { ...evidence, notPrepared: true });
     }
   }
-  return { known: known4, prepares: [prepared.run], budgetEnded: prepared.budgetEnded };
+  return { known: known3, prepares: [prepared.run], budgetEnded: prepared.budgetEnded };
 }
 function tellEstimates(estimated, estimates, told2, wholeProjects2) {
   if (estimates.length === 0) return {};
@@ -125297,14 +125297,14 @@ async function leftOutFailures(picked, lookup) {
   for (const { kind, leftOut: leftOut3, runner } of picked) {
     if (runner?.project?.container !== void 0) continue;
     if (leftOut3.length === 0) continue;
-    const groups3 = new Map(leftOut3.map(({ ref: ref3, group }) => [ref3, group]));
-    const known4 = await lookup(
+    const groups2 = new Map(leftOut3.map(({ ref: ref3, group }) => [ref3, group]));
+    const known3 = await lookup(
       kind,
       leftOut3.map((l) => l.ref)
     ).catch(() => /* @__PURE__ */ new Map());
-    for (const [ref3, evidence] of known4) {
+    for (const [ref3, evidence] of known3) {
       if (evidence.failed.length === 0) continue;
-      const group = groups3.get(ref3) ?? "tests";
+      const group = groups2.get(ref3) ?? "tests";
       failures.push({ runner: kind, path: ref3.path, group, tests: [...evidence.failed].sort() });
     }
   }
@@ -125325,7 +125325,7 @@ async function narrowRun(input) {
       durationMs: seconds8 === null ? null : seconds8 * 1e3
     });
   }
-  const groups3 = new Map(run9.map((ref3) => [testFileId(ref3), input.groupOf?.(ref3) ?? ""]));
+  const groups2 = new Map(run9.map((ref3) => [testFileId(ref3), input.groupOf?.(ref3) ?? ""]));
   const kept6 = /* @__PURE__ */ new Set();
   const named5 = /* @__PURE__ */ new Set([...paths, ...tests2]);
   for (const ref3 of run9) if (named5.has(ref3.path)) kept6.add(testFileId(ref3));
@@ -125340,11 +125340,11 @@ async function narrowRun(input) {
     const observedDirect = new Set([...stored4("directOf")].filter((id) => !direct2.has(id)));
     const read8 = stored4("readsOf");
     const reached = /* @__PURE__ */ new Set([...direct2, ...observedDirect, ...transitive, ...read8]);
-    const { namesakes, bare: bare4 } = namesakeCut(listed16, [source2], reached, () => reached.size > 0);
-    const cut = { namesakes, bare: bare4, fallback: bare4.size > 0 ? direct2 : /* @__PURE__ */ new Set() };
+    const { namesakes, bare: bare3 } = namesakeCut(listed16, [source2], reached, () => reached.size > 0);
+    const cut = { namesakes, bare: bare3, fallback: bare3.size > 0 ? direct2 : /* @__PURE__ */ new Set() };
     const reads2 = (id) => transitive.has(id) || read8.has(id);
-    for (const group of new Set(groups3.values())) {
-      const within4 = (id) => groups3.get(id) === group;
+    for (const group of new Set(groups2.values())) {
+      const within4 = (id) => groups2.get(id) === group;
       const selection = { files: files6, named: /* @__PURE__ */ new Set([source2]), reached, cut, direct: direct2, observedDirect };
       for (const id of selectEditWork({ ...selection, reads: reads2, tierSize, within: within4 })) kept6.add(id);
     }
@@ -125416,7 +125416,7 @@ function measures(evidence, path, blob) {
   if (record2 === null || blob === void 0 || record2.unread.includes(path)) return false;
   return record2.sources.some((source2) => source2.path === path && source2.blob === blob);
 }
-function wholeProjects(inputs2, changed2, known4) {
+function wholeProjects(inputs2, changed2, known3) {
   const runners2 = [...new Set(inputs2.map((i3) => i3.runner))];
   return runners2.flatMap((runner) => {
     const hit = inputs2.filter(
@@ -125434,22 +125434,22 @@ function wholeProjects(inputs2, changed2, known4) {
         setupFiles: setupFiles2,
         projects: projects2,
         files: selected2.length,
-        run: selected2.filter((ref3) => !known4.has(ref3)).length
+        run: selected2.filter((ref3) => !known3.has(ref3)).length
       }
     ];
   });
 }
 
 // src/core/code/gate/prerun.ts
-function runsHere(known4, ref3) {
-  const evidence = known4.get(ref3);
+function runsHere(known3, ref3) {
+  const evidence = known3.get(ref3);
   return evidence === void 0 || evidence.storedRerun !== void 0;
 }
 async function tellSelection(tell, picked, changed2, context2) {
   if (tell === void 0) return;
-  const { scope: scope3, tally: tally2, known: known4, planned, excluded = () => false } = context2;
+  const { scope: scope3, tally: tally2, known: known3, planned, excluded = () => false } = context2;
   const leftOut3 = tally2?.evidence([]).leftOut ?? [];
-  const summary = await summarize(picked, changed2, { scope: scope3, leftOut: leftOut3, known: known4, planned, excluded });
+  const summary = await summarize(picked, changed2, { scope: scope3, leftOut: leftOut3, known: known3, planned, excluded });
   tell(context2.children === true ? withChildren2(summary) : summary);
 }
 function withChildren2(summary) {
@@ -125458,20 +125458,20 @@ function withChildren2(summary) {
   return { ...rest2, unloaded: [], childMayLoad: unloaded };
 }
 async function summarize(picked, changed2, context2) {
-  const { known: known4 } = context2;
+  const { known: known3 } = context2;
   const kinds2 = [...new Set(picked.map((p) => p.kind))];
   const runners2 = kinds2.map((runner) => {
     const of = picked.filter((p) => p.kind === runner);
     const selected2 = of.flatMap((p) => p.run);
-    const from = (where3) => selected2.filter((ref3) => !runsHere(known4, ref3) && known4.get(ref3)?.from === where3).length;
-    const again3 = selected2.filter((ref3) => known4.get(ref3)?.storedRerun !== void 0).length;
-    const held4 = selected2.filter((ref3) => known4.get(ref3)?.inContainer !== void 0).length;
+    const from = (where3) => selected2.filter((ref3) => !runsHere(known3, ref3) && known3.get(ref3)?.from === where3).length;
+    const again3 = selected2.filter((ref3) => known3.get(ref3)?.storedRerun !== void 0).length;
+    const held4 = selected2.filter((ref3) => known3.get(ref3)?.inContainer !== void 0).length;
     const declared = new Set(of.flatMap((p) => p.byInputs ?? []).map(testFileId));
     const byInputs = selected2.filter((ref3) => declared.has(testFileId(ref3))).map((r) => r.path);
     return {
       runner,
       files: selected2.length,
-      run: selected2.filter((ref3) => runsHere(known4, ref3)).length,
+      run: selected2.filter((ref3) => runsHere(known3, ref3)).length,
       ...again3 === 0 ? {} : { storedRerun: again3 },
       known: { store: from("store"), parts: from("parts") },
       ...held4 === 0 ? {} : { inContainer: held4 },
@@ -125479,7 +125479,7 @@ async function summarize(picked, changed2, context2) {
       ...byInputs.length === 0 ? {} : { byInputs: [...new Set(byInputs)].sort(compare) }
     };
   });
-  const runs2 = picked.map((p) => ({ ...p, run: p.run.filter((ref3) => runsHere(known4, ref3)) }));
+  const runs2 = picked.map((p) => ({ ...p, run: p.run.filter((ref3) => runsHere(known3, ref3)) }));
   const setups = (await Promise.all(runs2.map(setupsOf2))).flat();
   const candidates2 = [...new Set(changed2.functions.map((f) => f.path))].filter(
     (path) => !context2.excluded(path)
@@ -125488,14 +125488,14 @@ async function summarize(picked, changed2, context2) {
   const blobs = new Map(changed2.functions.map((f) => [f.path, f.blob]));
   const loaders = {
     planned: context2.planned,
-    known: known4,
+    known: known3,
     blob: (path) => blobs.get(path)
   };
   const setupFiles2 = loadedSetupFiles(inputs2, loaders);
-  const unloaded = (await unloadedPaths(picked, candidates2, known4)).filter(
+  const unloaded = (await unloadedPaths(picked, candidates2, known3)).filter(
     (p) => !setupFiles2.has(p)
   );
-  const whole = wholeProjects(inputs2, changed2.paths, known4);
+  const whole = wholeProjects(inputs2, changed2.paths, known3);
   const { leftOut: leftOut3 } = context2;
   return {
     runners: runners2,
@@ -125521,13 +125521,13 @@ async function setupsOf2(picked) {
   const entries3 = await picked.adapter.globalSetups();
   return entries3.filter((e) => e.root || projects2.has(e.project));
 }
-async function unloadedPaths(picked, candidates2, known4) {
+async function unloadedPaths(picked, candidates2, known3) {
   const listed16 = new Set(picked.flatMap((p) => p.listed.map((ref3) => ref3.path)));
   const left = new Set(candidates2.filter((path) => !listed16.has(path)));
   for (const { adapter, run: run9, leftOut: leftOut3 } of picked) {
     for (const ref3 of [...run9, ...leftOut3.map((l) => l.ref)]) {
       if (left.size === 0) return [];
-      const held4 = known4.get(ref3);
+      const held4 = known3.get(ref3);
       if (held4?.inContainer !== void 0) {
         if (held4.loads === null) return [];
         for (const path of held4.loads) left.delete(path);
@@ -125755,9 +125755,9 @@ async function collectEvidence(cwd, changed2, options) {
     const picked = await select(runners2, { paths, ...options }, tally2, narrowed2);
     const held4 = await heldInContainer(picked, { children, note });
     const stored4 = await storedOf2(held4.unheld, options);
-    const known4 = new Map([...held4.known, ...stored4]);
+    const known3 = new Map([...held4.known, ...stored4]);
     const load = (options.hostLoad ?? hostLoad)();
-    const order2 = orderRuns(picked, known4, { durations: durations2, tierSize: policy.runner.tierSize, load });
+    const order2 = orderRuns(picked, known3, { durations: durations2, tierSize: policy.runner.tierSize, load });
     const inOrder3 = order2.runs.map((run9) => run9.pick);
     const { runs: runs2, told: told2 } = await fitRuns(order2, changed2, { ...options, deadline });
     const scheduled = new Set(runs2.flatMap((run9) => run9.files).map(testFileId));
@@ -125771,7 +125771,7 @@ async function collectEvidence(cwd, changed2, options) {
       },
       inOrder3,
       changed2,
-      { ...options, tally: tally2, known: known4, planned }
+      { ...options, tally: tally2, known: known3, planned }
     );
     const gaps = tellClosures(lists, picked, note);
     const estimates = tellEstimates(
@@ -125782,7 +125782,7 @@ async function collectEvidence(cwd, changed2, options) {
     );
     const blobs = /* @__PURE__ */ new Map();
     const mapping = { format: format2, blobs, provider, children, note };
-    const context2 = { root, deadline, note, options, children, temp, known: known4, mapping, progress: progress2 };
+    const context2 = { root, deadline, note, options, children, temp, known: known3, mapping, progress: progress2 };
     const lanes = await runLanes2(runs2, { ...context2, tierSize }).finally(() => progress2.close());
     const { testFiles: testFiles3, prepares, timedOut: timedOut2 } = lanes;
     const logs = await keptLogs(options.keepLog, lanes.ended);
@@ -125819,24 +125819,24 @@ async function select(runners2, {
     const { kind, adapter } = runner;
     const narrow2 = narrowingOf(runner, narrowed2);
     const chosen = /* @__PURE__ */ new Map();
-    const add3 = (ref3) => chosen.set(testFileId(ref3), ref3);
+    const add4 = (ref3) => chosen.set(testFileId(ref3), ref3);
     const listed16 = await adapter.testFiles();
     for (const ref3 of listed16) {
-      if (named5.has(ref3.path)) add3(ref3);
+      if (named5.has(ref3.path)) add4(ref3);
       matched.add(ref3.path);
     }
     if (paths.length > 0) {
       const affected2 = await adapter.affected(paths);
-      for (const ref3 of [...affected2.direct, ...affected2.transitive]) add3(ref3);
-      for (const ref3 of observedCandidates(listed16, paths, narrow2, observed3)) add3(ref3);
+      for (const ref3 of [...affected2.direct, ...affected2.transitive]) add4(ref3);
+      for (const ref3 of observedCandidates(listed16, paths, narrow2, observed3)) add4(ref3);
     }
     const byInputs = listed16.filter(
       (ref3) => !chosen.has(testFileId(ref3)) && (declared?.for(ref3.path).length ?? 0) > 0
     );
-    for (const ref3 of byInputs) add3(ref3);
+    for (const ref3 of byInputs) add4(ref3);
     const all2 = [...chosen.values()].sort(byPath2);
-    const split6 = tally2?.split(kind, listed16, all2, new Set(tests2));
-    let [run9, leftOut3] = [split6?.run ?? all2, split6?.leftOut ?? []];
+    const split5 = tally2?.split(kind, listed16, all2, new Set(tests2));
+    let [run9, leftOut3] = [split5?.run ?? all2, split5?.leftOut ?? []];
     if (narrow2 !== null) {
       const cut = await narrow2(kind, adapter, listed16, run9);
       [run9, leftOut3] = [cut.run, [...leftOut3, ...cut.leftOut]];
@@ -126159,9 +126159,9 @@ function partsEvidence(options) {
     why2.set(reason3, [...why2.get(reason3) ?? [], name3]);
   }
   for (const [reason3, names9] of why2) {
-    const count5 = names9.length === 1 ? "1 part gives" : `${names9.length} parts give`;
+    const count4 = names9.length === 1 ? "1 part gives" : `${names9.length} parts give`;
     const first2 = `${names9[0]}${names9.length > 1 ? ", \u2026" : ""}`;
-    options.note?.(`${count5} no evidence, so its test files run: ${reason3} (${first2})`);
+    options.note?.(`${count4} no evidence, so its test files run: ${reason3} (${first2})`);
   }
   let here2 = null;
   const told2 = /* @__PURE__ */ new Set();
@@ -126217,12 +126217,12 @@ async function treeAt2(root, commit) {
 }
 function contentHere(root, format2) {
   const of = hereOf2(root, (path) => hashFile(join126(root, path), format2).catch(() => void 0));
-  const known4 = /* @__PURE__ */ new Map();
+  const known3 = /* @__PURE__ */ new Map();
   return (path) => {
-    let hash4 = known4.get(path);
+    let hash4 = known3.get(path);
     if (hash4 === void 0) {
       hash4 = Promise.resolve(of(path));
-      known4.set(path, hash4);
+      known3.set(path, hash4);
     }
     return hash4;
   };
@@ -126483,12 +126483,12 @@ function perhapsKept(left, why2) {
   }
   return `${completed(left)} may not be kept in the stores: ${first2}, and the other ${left - 1} were not written; the next run reads what was kept and runs the rest again`;
 }
-function notKept(count5) {
-  return `${completed(count5)} ${count5 === 1 ? "was" : "were"} not kept in the stores`;
+function notKept(count4) {
+  return `${completed(count4)} ${count4 === 1 ? "was" : "were"} not kept in the stores`;
 }
-function changedAfterLoss(count5) {
-  const they = count5 === 1 ? "it" : "they";
-  return `${notKept(count5)}: ${they} changed after a write the daemon never received; ${again(count5)}`;
+function changedAfterLoss(count4) {
+  const they = count4 === 1 ? "it" : "they";
+  return `${notKept(count4)}: ${they} changed after a write the daemon never received; ${again(count4)}`;
 }
 function keptCount(counts) {
   const { completed: all2, early } = counts;
@@ -126510,11 +126510,11 @@ function keptCount(counts) {
   const are = kept6 === 1 ? "is" : "are";
   return `${kept6} of ${all2} completed test files ${are} kept in the stores${during}; the next run on the same bytes ${runs2}`;
 }
-function completed(count5) {
-  return `${count5} completed test ${count5 === 1 ? "file" : "files"}`;
+function completed(count4) {
+  return `${count4} completed test ${count4 === 1 ? "file" : "files"}`;
 }
-function again(count5) {
-  return `the next run will run ${count5 === 1 ? "it" : "them"} again`;
+function again(count4) {
+  return `the next run will run ${count4 === 1 ? "it" : "them"} again`;
 }
 
 // src/core/code/gate/keep-seen.ts
@@ -126524,11 +126524,11 @@ function seenOf(keys, report4, files6, decided) {
   for (const { ref: ref3 } of files6) {
     const id = testFileId(ref3);
     const at2 = decided.get(id)?.decision;
-    const add3 = at2 !== void 0 && "growth" in at2 ? at2.growth?.add ?? [] : [];
+    const add4 = at2 !== void 0 && "growth" in at2 ? at2.growth?.add ?? [] : [];
     const observed3 = reported.get(id);
     const direct2 = among(() => keys.directOf(ref3), observed3?.direct);
     const modules = among(() => keys.modulesOf(ref3), observed3?.modules);
-    if (add3.length + direct2.length + modules.length > 0) out2.push({ ref: ref3, add: add3, direct: direct2, modules });
+    if (add4.length + direct2.length + modules.length > 0) out2.push({ ref: ref3, add: add4, direct: direct2, modules });
   }
   return out2;
 }
@@ -126537,8 +126537,8 @@ function atStoreKey(keys, before5, file, decided) {
   if (decision.kind !== "store" || decision.at === "ran" || decision.growth === void 0) {
     return file;
   }
-  const { add: add3, growth } = decision.growth;
-  keys.addObserved(file.ref, add3);
+  const { add: add4, growth } = decision.growth;
+  keys.addObserved(file.ref, add4);
   const key3 = keys.index.key(file.ref);
   if (key3 === null) return null;
   copyMissing(before5, keys.cache, growth);
@@ -126548,11 +126548,11 @@ function mergeSeen(store, seen2) {
   const observed3 = new ObservedSets(store);
   const modules = new ModuleSets(store);
   let lacking = false;
-  for (const { ref: ref3, add: add3, direct: direct2, modules: loads2 } of seen2) {
-    if (add3.length > 0 && observed3.see(ref3, add3).length > 0) lacking = true;
+  for (const { ref: ref3, add: add4, direct: direct2, modules: loads2 } of seen2) {
+    if (add4.length > 0 && observed3.see(ref3, add4).length > 0) lacking = true;
     if (direct2.length > 0 && observed3.mark(ref3, direct2).length > 0) lacking = true;
-    const known4 = new Set(loads2.length === 0 ? [] : modules.of(ref3));
-    const newLoads = loads2.filter((path) => !known4.has(path));
+    const known3 = new Set(loads2.length === 0 ? [] : modules.of(ref3));
+    const newLoads = loads2.filter((path) => !known3.has(path));
     if (newLoads.length > 0) {
       modules.mark(ref3, newLoads);
       lacking = true;
@@ -126930,13 +126930,13 @@ function runTime(runs2) {
 function runShare(run9, left) {
   const { durationMs: durationMs2, fileDurations = [] } = run9.report;
   const own2 = new Map(fileDurations.map((d) => [testFileId(d.testFile), d.durationMs]));
-  let sum3 = 0;
+  let sum2 = 0;
   for (const file of left) {
     const ms2 = own2.get(testFileId(file.ref));
     if (ms2 === void 0) return durationMs2;
-    sum3 += ms2;
+    sum2 += ms2;
   }
-  return Math.min(sum3, durationMs2);
+  return Math.min(sum2, durationMs2);
 }
 function holderOf3(database) {
   return describeHolders(refusedLockHolders(database));
@@ -127825,9 +127825,9 @@ async function collectWithStores(root, env, changed2, options, keying, parts3 = 
   );
   let evidence;
   try {
-    const known4 = inOrder([fromParts, stored4?.stored]);
-    const sources = known4 === null ? void 0 : {
-      stored: known4,
+    const known3 = inOrder([fromParts, stored4?.stored]);
+    const sources = known3 === null ? void 0 : {
+      stored: known3,
       // Spec 026 D5.1 + D17.3: left-out lookup and keep queue travel only with the stores (rule 3).
       ...stored4 === null ? {} : { stores: { leftOut: stored4.peek, ran: stored4.ran } }
     };
@@ -127884,8 +127884,8 @@ function inOrder(sources) {
     for (const source2 of given3) {
       const left = files6.filter((ref3) => !found4.has(ref3));
       if (left.length === 0) break;
-      const known4 = await source2(runner, left, closure, environment);
-      for (const [ref3, evidence] of known4) found4.set(ref3, evidence);
+      const known3 = await source2(runner, left, closure, environment);
+      for (const [ref3, evidence] of known3) found4.set(ref3, evidence);
     }
     return found4;
   };
@@ -127919,13 +127919,13 @@ var RANK2 = {
 function orderedStream(listen) {
   let highest = null;
   return (event2) => {
-    const rank4 = RANK2[event2.kind];
-    if (rank4 !== void 0) {
-      if (highest !== null && rank4 < highest.rank) {
+    const rank3 = RANK2[event2.kind];
+    if (rank3 !== void 0) {
+      if (highest !== null && rank3 < highest.rank) {
         throw new Error(`gate session: ${event2.kind} after ${highest.kind}`);
       }
-      if (highest === null || rank4 > highest.rank) {
-        highest = { kind: event2.kind, rank: rank4 };
+      if (highest === null || rank3 > highest.rank) {
+        highest = { kind: event2.kind, rank: rank3 };
       }
     }
     listen(event2);
@@ -128315,7 +128315,7 @@ function parseGateArgs(args2) {
     } else if (arg.startsWith("--")) return { error: `unknown option "${arg}"` };
     else draft.paths.push(arg);
   }
-  const { ref: ref3, budget: budget2, exceptions, json: json3, rerunStored, narrow: narrow2, paths, tests: tests2, parts: parts3, groups: groups3 } = draft;
+  const { ref: ref3, budget: budget2, exceptions, json: json3, rerunStored, narrow: narrow2, paths, tests: tests2, parts: parts3, groups: groups2 } = draft;
   if (ref3 === null) return { error: "--base names no ref" };
   const budgetSeconds = budget2 ?? DEFAULT_BUDGET_SECONDS;
   return {
@@ -128326,7 +128326,7 @@ function parseGateArgs(args2) {
     json: json3,
     ...exceptions === null ? {} : { exceptions },
     ...parts3.length === 0 ? {} : { parts: parts3 },
-    ...groups3.length === 0 ? {} : { groups: groups3 },
+    ...groups2.length === 0 ? {} : { groups: groups2 },
     ...rerunStored ? { rerunStoredFailures: true } : {},
     ...narrow2 ? { narrow: true } : {}
   };
@@ -128427,18 +128427,18 @@ function descendantGroups(pid, table) {
   const children = /* @__PURE__ */ new Map();
   for (const row2 of table) children.set(row2.ppid, [...children.get(row2.ppid) ?? [], row2]);
   const own2 = table.find((row2) => row2.pid === pid)?.pgid ?? pid;
-  const groups3 = /* @__PURE__ */ new Set();
+  const groups2 = /* @__PURE__ */ new Set();
   const seen2 = /* @__PURE__ */ new Set([pid]);
   const next = [pid];
   for (let at2 = next.shift(); at2 !== void 0; at2 = next.shift()) {
     for (const child of children.get(at2) ?? []) {
       if (seen2.has(child.pid)) continue;
       seen2.add(child.pid);
-      if (child.pgid !== own2) groups3.add(child.pgid);
+      if (child.pgid !== own2) groups2.add(child.pgid);
       next.push(child.pid);
     }
   }
-  return [...groups3].sort((a, b) => a - b);
+  return [...groups2].sort((a, b) => a - b);
 }
 
 // src/cli/code-gate-prerun.ts
@@ -128446,14 +128446,14 @@ init_text();
 
 // src/cli/code-gate-text-left-out.ts
 init_text();
-function loadsChangedText(selected2, add3) {
+function loadsChangedText(selected2, add4) {
   const one = selected2 === 1;
-  return `${one ? "loads" : "load"} changed code; add ${add3} to run ${one ? "it" : "them"}`;
+  return `${one ? "loads" : "load"} changed code; add ${add4} to run ${one ? "it" : "them"}`;
 }
-function leftOutCountText({ files: files6, selected: selected2, add: add3, tests: tests2 = 0 }) {
+function leftOutCountText({ files: files6, selected: selected2, add: add4, tests: tests2 = 0 }) {
   const loads2 = (n) => n === 0 ? "none" : `${n}`;
   const others = files6 - tests2;
-  const changed2 = selected2 === 0 ? "loads changed code" : loadsChangedText(selected2, add3);
+  const changed2 = selected2 === 0 ? "loads changed code" : loadsChangedText(selected2, add4);
   if (tests2 === 0) {
     return `${loads2(selected2)} of its ${plural(files6, "test file")} ${changed2}`;
   }
@@ -128479,10 +128479,10 @@ function testText(report4) {
   return ` To run only ${which} of them, add ${named5.join(" ")}${more2}; the other selected test files in scope still run, with their setup.`;
 }
 function leftOutText(report4) {
-  const groups3 = (report4.scope?.leftOut ?? []).filter((g2) => g2.selected > 0);
-  if (groups3.length === 0) return "";
-  const lines = groups3.map(({ name: name3, at: at2, selected: selected2, add: add3 }) => {
-    const files6 = `${plural(selected2, "test file")} ${loadsChangedText(selected2, add3)}`;
+  const groups2 = (report4.scope?.leftOut ?? []).filter((g2) => g2.selected > 0);
+  if (groups2.length === 0) return "";
+  const lines = groups2.map(({ name: name3, at: at2, selected: selected2, add: add4 }) => {
+    const files6 = `${plural(selected2, "test file")} ${loadsChangedText(selected2, add4)}`;
     return ` ${name3} (${at2}) did not run: ${files6}.`;
   });
   return `${lines.join("")}${testText(report4)}`;
@@ -128519,10 +128519,10 @@ function narrowAndFailuresText(report4) {
 
 // src/cli/code-gate-prerun.ts
 function runnerLine(selection) {
-  const { runner, files: files6, run: run9, known: known4, groups: groups3 } = selection;
+  const { runner, files: files6, run: run9, known: known3, groups: groups2 } = selection;
   const name3 = RUNNER_NAMES[runner];
   if (files6 === 0) return `${name3}: no test file to run`;
-  const byGroup3 = groups3.length === 0 ? "" : ` (${groups3.map((g2) => `${g2.name} ${g2.files}`).join(", ")})`;
+  const byGroup3 = groups2.length === 0 ? "" : ` (${groups2.map((g2) => `${g2.name} ${g2.files}`).join(", ")})`;
   const declared = byInputsText(selection.byInputs ?? []);
   const again3 = selection.storedRerun ?? 0;
   const rerun = again3 === 0 ? "" : ` (${again3} once more after a stored failure)`;
@@ -128531,8 +128531,8 @@ function runnerLine(selection) {
   }
   const held4 = selection.inContainer ?? 0;
   const read8 = [
-    ...known4.parts === 0 ? [] : [`${known4.parts} read from the parts`],
-    ...known4.store === 0 ? [] : [`${known4.store} read from the stores`],
+    ...known3.parts === 0 ? [] : [`${known3.parts} read from the parts`],
+    ...known3.store === 0 ? [] : [`${known3.store} read from the stores`],
     ...held4 === 0 ? [] : [`${held4} in a container`]
   ];
   const runs2 = `${run9 === 0 ? "none" : run9} to run${rerun}`;
@@ -128601,11 +128601,11 @@ function wholeRunText({ seconds: seconds8, leftSeconds, load }) {
 }
 var WAYS_OUT = "To fit it: a longer --timeout, paths that narrow the changed files, fewer check groups (gate.groups at the base, --group), or CI's results with --parts. The run starts anyway.";
 function estimateText(estimates, leftSeconds, budget2) {
-  const lines = estimates.map(({ runner, seconds: seconds8, files: files6, known: known4, width, load }) => {
+  const lines = estimates.map(({ runner, seconds: seconds8, files: files6, known: known3, width, load }) => {
     const name3 = RUNNER_NAMES[runner];
     const run9 = `${plural(files6, "test file")} to run here, up to ${width} at once`;
     if (seconds8 === null) return `${name3}: ${run9}; no stored duration, so the time is unknown`;
-    const from = known4 < files6 ? `the stored durations of ${known4} (the others at their median)` : files6 === 1 ? "its stored duration" : "their stored durations";
+    const from = known3 < files6 ? `the stored durations of ${known3} (the others at their median)` : files6 === 1 ? "its stored duration" : "their stored durations";
     const over2 = seconds8 > leftSeconds ? `, over the ${leftSeconds} s left of the budget. ${WAYS_OUT}` : "";
     return `${name3}: ${run9}: about ${seconds8} s from ${from}${scaledText(load)}${over2}`;
   });
@@ -128714,12 +128714,12 @@ async function readAll2(pipe, exited2) {
 }
 var how = (e) => e.signal === null ? `with exit code ${e.code}` : `on ${e.signal}`;
 async function relaunchGate(relaunch, args2, io, signals = process) {
-  const [command = process.execPath, ...flags3] = relaunch;
+  const [command = process.execPath, ...flags4] = relaunch;
   const marks2 = {
     [REPORT_FD_VARIABLE]: String(REPORT_FD),
     [PARENT_PID_VARIABLE]: String(process.pid)
   };
-  const child = spawn15(command, [...flags3, "code", ...args2], {
+  const child = spawn15(command, [...flags4, "code", ...args2], {
     cwd: io.cwd ?? process.cwd(),
     env: { ...io.env ?? process.env, ...marks2 },
     stdio: ["inherit", 2, "inherit", "pipe"],
@@ -128830,7 +128830,7 @@ function outsideOf(f) {
 function causeText2(failed7) {
   const first2 = failed7[0];
   const named5 = first2 === void 0 ? "" : `${first2.path} \u203A ${first2.tests[0] ?? ""}`;
-  const more2 = failed7.reduce((sum3, t) => sum3 + t.tests.length, 0) - 1;
+  const more2 = failed7.reduce((sum2, t) => sum2 + t.tests.length, 0) - 1;
   return more2 > 0 ? `${named5} and ${plural(more2, "more failed test")}` : named5;
 }
 function outsideWords(f) {
@@ -128846,14 +128846,14 @@ function foldedLine(group) {
   return `  ${plural(group.length, "changed function")}: incomplete: a selected test failed outside their loaders: ${cause} (first: ${where3}; --json lists them all)`;
 }
 function foldOutside(functions) {
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   for (const f of functions) {
     const failed7 = outsideOf(f);
     if (failed7 === null) continue;
     const key3 = causeKey(failed7);
-    groups3.set(key3, [...groups3.get(key3) ?? [], f]);
+    groups2.set(key3, [...groups2.get(key3) ?? [], f]);
   }
-  const shared2 = [...groups3.values()].filter((group) => group.length > 1);
+  const shared2 = [...groups2.values()].filter((group) => group.length > 1);
   const folded2 = new Set(shared2.flat());
   return { listed: functions.filter((f) => !folded2.has(f)), folded: shared2.map(foldedLine) };
 }
@@ -128933,7 +128933,7 @@ function crapText(value, limit) {
   }
   return `${value}`;
 }
-var percent = (share2) => `${Math.round(share2 * 100)}%`;
+var percent = (share4) => `${Math.round(share4 * 100)}%`;
 function measureText(f, report4) {
   const { complexityThreshold: ccLimit, crapThreshold: crapLimit } = report4.base.policy;
   const cc = `CC ${f.complexity}${f.complexity > ccLimit ? ` over ${ccLimit}` : ""}`;
@@ -129166,9 +129166,9 @@ function wantsJson(args2) {
   return !("error" in parsed5) && parsed5.json;
 }
 async function gate(args2, io, adapters, afterReport) {
-  const fail3 = (text4, usage3 = false) => {
+  const fail3 = (text4, usage4 = false) => {
     io.stderr(`squeal code: ${text4}
-${usage3 ? `
+${usage4 ? `
 Usage: ${CODE_GATE_USAGE}
 ` : ""}`);
     return 2;
@@ -129275,8 +129275,8 @@ function fromState(functionsOf, s) {
   };
 }
 function counted2(code, file) {
-  const count5 = code.counts.get(file.blob, file.language, file.counterVersion);
-  return new Map((count5?.functions ?? []).map((f) => [key2({ ...f, path: file.path }), f]));
+  const count4 = code.counts.get(file.blob, file.language, file.counterVersion);
+  return new Map((count4?.functions ?? []).map((f) => [key2({ ...f, path: file.path }), f]));
 }
 function fileFunctions(code, file, states) {
   return [...counted2(code, file).values()].map((f) => {
@@ -129341,9 +129341,9 @@ function notJudged(code, files6, states, behind2, uncountable) {
     if (spent !== void 0) {
       return [{ path: f.path, reason: "could-not-count", size: f.size, error: spent.error }];
     }
-    const count5 = code.counts.get(f.blob, f.language, f.counterVersion);
-    if (count5 === null) return [{ path: f.path, reason: "not-counted", size: f.size }];
-    if (count5.errors.length === 0) return [];
+    const count4 = code.counts.get(f.blob, f.language, f.counterVersion);
+    if (count4 === null) return [{ path: f.path, reason: "not-counted", size: f.size }];
+    if (count4.errors.length === 0) return [];
     return [
       { path: f.path, reason: "parse-error", size: f.size, unknown: unknown3.get(f.path) ?? 0 }
     ];
@@ -130986,7 +130986,7 @@ function workspaceDirs(root, manifest) {
     }
   }
   const dirs = [];
-  const walk8 = (dir2, depth) => {
+  const walk7 = (dir2, depth) => {
     for (const entry4 of readdirSync38(join135(root, dir2), { withFileTypes: true })) {
       if (!entry4.isDirectory() || entry4.name === "node_modules" || entry4.name.startsWith(".")) {
         continue;
@@ -130996,10 +130996,10 @@ function workspaceDirs(root, manifest) {
       if (reachable2.length === 0) continue;
       const listed16 = reachable2.some((p) => p.regexp.test(path)) && !exclude.some((p) => p.test(path));
       if (listed16 && hasManifest(root, path)) dirs.push(path);
-      walk8(path, depth + 1);
+      walk7(path, depth + 1);
     }
   };
-  walk8("", 0);
+  walk7("", 0);
   return dirs.sort();
 }
 function pattern(glob2) {
@@ -131148,8 +131148,8 @@ function hookHash(event2, matcher5, handler) {
 }
 function hookHashes(file, keySource) {
   const trust = [];
-  for (const [event2, groups3] of Object.entries(file.hooks)) {
-    groups3.forEach((group, g2) => {
+  for (const [event2, groups2] of Object.entries(file.hooks)) {
+    groups2.forEach((group, g2) => {
       group.hooks.forEach((handler, h) => {
         if (handler.type !== "command") return;
         trust.push({
@@ -131211,8 +131211,8 @@ function quotable(what, path) {
 function launcherConfig(pluginRoot, hooks, data2 = codexPluginData()) {
   const exported2 = `export PLUGIN_ROOT=${quotable("plugin", pluginRoot)} PLUGIN_DATA=${quotable("plugin data", data2)}; `;
   const expanded = {};
-  for (const [event2, groups3] of Object.entries(hooks.hooks)) {
-    expanded[event2] = groups3.map((group) => ({
+  for (const [event2, groups2] of Object.entries(hooks.hooks)) {
+    expanded[event2] = groups2.map((group) => ({
       ...group,
       hooks: group.hooks.map((h) => ({
         ...h,
@@ -131221,7 +131221,7 @@ function launcherConfig(pluginRoot, hooks, data2 = codexPluginData()) {
     }));
   }
   const config = {};
-  for (const [event2, groups3] of Object.entries(expanded)) config[`hooks.${event2}`] = groups3;
+  for (const [event2, groups2] of Object.entries(expanded)) config[`hooks.${event2}`] = groups2;
   config["hooks.state"] = Object.fromEntries(
     hookHashes({ hooks: expanded }, LAUNCHER_KEY_SOURCE).map(({ key: key3, hash: hash4 }) => [
       key3,
@@ -133652,8 +133652,8 @@ var CommitDesk = class {
     for (const ask2 of snapshot3.asks) this.#forwarded.delete(ask2.owner);
   }
   ask(request) {
-    const known4 = this.#snapshot.asks.some((ask2) => ask2.owner === request.owner);
-    if (!known4 && !this.#forwarded.has(request.owner)) {
+    const known3 = this.#snapshot.asks.some((ask2) => ask2.owner === request.owner);
+    if (!known3 && !this.#forwarded.has(request.owner)) {
       this.#forwarded.add(request.owner);
       this.#forward(request);
     }
@@ -136101,10 +136101,10 @@ init_policy2();
 // src/core/daemon/promotion-log.ts
 init_text();
 function promotionLogLine(files6, withinMs, capped5, selected2) {
-  const count5 = selected2 === void 0 ? "selected unknown" : `${selected2} selected`;
+  const count4 = selected2 === void 0 ? "selected unknown" : `${selected2} selected`;
   const yes = capped5 ? "yes" : "no";
   const within4 = Math.round(withinMs / 1e3);
-  return `promotion: ${plural(files6, "test file")} for ${within4} s, ${count5}, capped: ${yes}, catch-up woken: ${yes}`;
+  return `promotion: ${plural(files6, "test file")} for ${within4} s, ${count4}, capped: ${yes}, catch-up woken: ${yes}`;
 }
 
 // src/core/daemon/daemon.ts
@@ -138841,14 +138841,14 @@ var Provider = class {
     }
     return { ctx: this.context(this.install, this.configs.javascript), configs: this.configs };
   }
-  context(install, observe) {
+  context(install, observe2) {
     if (this.preload === null) throw new Error("the oxlint provider is not open");
     return {
       root: this.options.root,
       node: this.options.node ?? process.execPath,
       install,
       preload: this.preload,
-      observe,
+      observe: observe2,
       format: this.format,
       env: this.env,
       guardMs: this.guardMs,
@@ -139305,10 +139305,10 @@ function formatFailures(report4) {
 `;
   const { perCheck } = report4.selection;
   const counted4 = report4.total > report4.failures.length;
-  const count5 = counted4 ? `newest ${report4.failures.length} of ${report4.total}${perCheck ? " checks" : ""}` : plural(report4.total, perCheck ? "check" : "failure");
+  const count4 = counted4 ? `newest ${report4.failures.length} of ${report4.total}${perCheck ? " checks" : ""}` : plural(report4.total, perCheck ? "check" : "failure");
   const replaced = report4.replaced > 0 ? `, ${report4.replaced} replaced` : "";
   const each = perCheck ? ", newest failure of each" : "";
-  const lines = [`Failures in ${scope3}${window2} (${count5}${replaced}${each}, newest first):`];
+  const lines = [`Failures in ${scope3}${window2} (${count4}${replaced}${each}, newest first):`];
   for (const f of report4.failures) lines.push(...failureLines(report4, f));
   lines.push("", "squeal why '<check>' prints a failure's full output.");
   return `${lines.join("\n")}
@@ -140724,7 +140724,7 @@ function excludeTargets(plan2, testFiles3, globs4) {
 function addExcludes(config, plan2, testFiles3, globs4) {
   const lines = [];
   const targets3 = excludeTargets(plan2, testFiles3, globs4);
-  const add3 = (holder, glob2, where3) => {
+  const add4 = (holder, glob2, where3) => {
     const list3 = Array.isArray(holder.exclude) ? [...holder.exclude] : [];
     if (list3.includes(glob2)) return holder;
     lines.push(`added ${glob2} to ${where3} in ${POLICY_FILE}`);
@@ -140732,7 +140732,7 @@ function addExcludes(config, plan2, testFiles3, globs4) {
   };
   for (const target of targets3) {
     if (target.runner === "vitest") {
-      config.vitest = add3(
+      config.vitest = add4(
         isRecord(config.vitest) ? config.vitest : {},
         target.glob,
         "vitest.exclude"
@@ -140747,7 +140747,7 @@ function addExcludes(config, plan2, testFiles3, globs4) {
       );
       continue;
     }
-    projects2[at2] = add3(
+    projects2[at2] = add4(
       projects2[at2],
       target.glob,
       `nodeTest "${target.project}" exclude`
@@ -140969,7 +140969,7 @@ function compound(line, pattern2) {
   const testSpans = spans2.filter((span) => pattern2.test(span));
   const commands2 = testSpans.length > 0 ? testSpans : [line.trim()];
   const every = new RegExp(pattern2.source, "g");
-  const runs2 = commands2.reduce((sum3, command) => sum3 + (command.match(every)?.length ?? 0), 0);
+  const runs2 = commands2.reduce((sum2, command) => sum2 + (command.match(every)?.length ?? 0), 0);
   if (runs2 > 1) return "runs the test command more than once";
   for (const command of commands2) {
     const at2 = pattern2.exec(command).index;
@@ -141047,7 +141047,7 @@ async function seedJest(root, tracked, env, taken2 = /* @__PURE__ */ new Set()) 
   }));
   const notes = [];
   const entries3 = [];
-  const add3 = (entry4) => {
+  const add4 = (entry4) => {
     const same5 = (e) => e.config === entry4.config && e.project === entry4.project;
     if (!entries3.some(same5)) entries3.push(entry4);
   };
@@ -141058,7 +141058,7 @@ async function seedJest(root, tracked, env, taken2 = /* @__PURE__ */ new Set()) 
       notes.push(
         `Jest config ${config} lists ${listed16.length} project${listed16.length === 1 ? "" : "s"}: Squeal seeds each, not the config itself`
       );
-      for (const entry4 of await expand(root, candidate, listed16, env, notes)) add3(entry4);
+      for (const entry4 of await expand(root, candidate, listed16, env, notes)) add4(entry4);
       continue;
     }
     const skip = catchAll(candidate, found4);
@@ -141072,7 +141072,7 @@ async function seedJest(root, tracked, env, taken2 = /* @__PURE__ */ new Set()) 
       );
       continue;
     }
-    add3({ config, read: read8 });
+    add4({ config, read: read8 });
   }
   const names9 = new Set(taken2);
   const projects2 = [];
@@ -141721,8 +141721,8 @@ async function ignoredAncestors(facts, pkg, literals) {
   for (const { file, strings: strings10 } of literals) {
     for (const s of strings10) {
       if (!s.includes("/") || s.startsWith("/") || s.includes("${")) continue;
-      const bases4 = /^\.\.?\//.test(s) ? [posix27.dirname(file)] : [posix27.dirname(file), pkg, ""];
-      for (const base of bases4) {
+      const bases5 = /^\.\.?\//.test(s) ? [posix27.dirname(file)] : [posix27.dirname(file), pkg, ""];
+      for (const base of bases5) {
         const path = posix27.join(base, s);
         if (!path.startsWith("../")) chains.add(posix27.dirname(path));
       }
@@ -141804,19 +141804,19 @@ async function slowCandidates(facts, policy, runners2) {
   const fullUniverse = [.../* @__PURE__ */ new Set([...facts.testFiles.paths, ...all2.flatMap((p) => p.files)])];
   const universe = fullUniverse.filter((f) => !owned(f));
   const reasons = /* @__PURE__ */ new Map();
-  const add3 = (file, why2) => {
+  const add4 = (file, why2) => {
     reasons.set(file, (reasons.get(file) ?? /* @__PURE__ */ new Set()).add(why2));
   };
   for (const file of universe) {
-    if (file.split("/").slice(0, -1).includes("e2e")) add3(file, "under a directory named e2e");
-    if (posix28.basename(file).includes(".e2e.")) add3(file, "named *.e2e.*");
+    if (file.split("/").slice(0, -1).includes("e2e")) add4(file, "under a directory named e2e");
+    if (posix28.basename(file).includes(".e2e.")) add4(file, "named *.e2e.*");
   }
-  const unresolvedScripts = slowScripts(facts, universe, add3);
-  for (const p of projects2) for (const file of p.files) add3(file, `${NODE_TEST3} ${p.name}`);
+  const unresolvedScripts = slowScripts(facts, universe, add4);
+  for (const p of projects2) for (const file of p.files) add4(file, `${NODE_TEST3} ${p.name}`);
   const declared = globMatcher2(policy.slow.include);
   const slowProject = new Set(projects2.filter((p) => p.slow).flatMap((p) => p.files));
   const isDeclared = (file) => declared(file) || slowProject.has(file);
-  for (const file of universe) if (isDeclared(file)) add3(file, "declared slow");
+  for (const file of universe) if (isDeclared(file)) add4(file, "declared slow");
   const byDir = /* @__PURE__ */ new Map();
   for (const file of [...reasons.keys()].sort()) {
     const dir2 = posix28.dirname(file);
@@ -141827,10 +141827,10 @@ async function slowCandidates(facts, policy, runners2) {
     outputs.set(dir2, (await buildOutputCandidates(facts, dir2, files6)).filter(testsBuildOutput));
   }
   const evidenced = new Set([...outputs.values()].flatMap(evidencedFiles));
-  const groups3 = [];
+  const groups2 = [];
   for (const [dir2, files6] of byDir) {
     const why2 = [...new Set(files6.flatMap((f) => [...reasons.get(f) ?? []]))];
-    groups3.push({
+    groups2.push({
       dir: dir2,
       files: files6,
       reasons: why2,
@@ -141842,10 +141842,10 @@ async function slowCandidates(facts, policy, runners2) {
       exclude: excludeProposal(dir2, files6, evidenced, fullUniverse, runners2, isVitest)
     });
   }
-  return { groups: groups3, unresolvedScripts };
+  return { groups: groups2, unresolvedScripts };
 }
-function slowScripts(facts, universe, add3) {
-  const known4 = new Set(universe);
+function slowScripts(facts, universe, add4) {
+  const known3 = new Set(universe);
   const unresolved = [];
   for (const manifest of facts.manifests) {
     if (manifest.dir.split("/").some((s) => SKIPPED_SEGMENTS.has(s))) continue;
@@ -141854,7 +141854,7 @@ function slowScripts(facts, universe, add3) {
       const where3 = `${manifest.dir || "."}:${name3}`;
       const files6 = scriptFiles(facts, manifest, name3, universe, 0);
       if (files6 === null) unresolved.push(`${where3} = ${text4}`);
-      else for (const file of files6) if (known4.has(file)) add3(file, `run by npm script ${where3}`);
+      else for (const file of files6) if (known3.has(file)) add4(file, `run by npm script ${where3}`);
     }
   }
   return unresolved;
@@ -141878,8 +141878,8 @@ function runsOf2(facts, policy, runners2, nodeTest) {
   return runs2;
 }
 function checksOwned(policy, runs2) {
-  const groups3 = resolveGroups(policy).filter((g2) => g2.index !== null);
-  const owns = ({ runner, project, path }) => groups3.some(
+  const groups2 = resolveGroups(policy).filter((g2) => g2.index !== null);
+  const owns = ({ runner, project, path }) => groups2.some(
     ({ select: select3 }) => (project !== null || select3.kind === "tests" && select3.project === null) && selects(select3, { kind: "test", runner, project: project ?? "", path })
   );
   const byPath4 = /* @__PURE__ */ new Map();
@@ -142039,9 +142039,9 @@ function seedPytest(root, tracked, env) {
     const project = { ...entry4, args: [], env: {} };
     const refused = refusedFlags(inheritedArgs(found4, env), project);
     if (refused.length > 0) {
-      const flags3 = refused.map((r) => `${r.flag} (in ${r.source})`).join(", ");
+      const flags4 = refused.map((r) => `${r.flag} (in ${r.source})`).join(", ");
       notes.push(
-        `pytest project "${name3}": Squeal does not run pytest with ${flags3}, which change what runs or wait for input; remove it there, or its checks stay unknown`
+        `pytest project "${name3}": Squeal does not run pytest with ${flags4}, which change what runs or wait for input; remove it there, or its checks stay unknown`
       );
     }
     const discovery = discoverEnvironment(root, project);
@@ -142060,8 +142060,8 @@ function seededEntry(name3, dir2, config, nested) {
   };
   const testpaths = value("testpaths") ?? [];
   const pythonFiles = value("python_files") ?? PYTHON_FILES2;
-  const bases4 = testpaths.length === 0 ? [""] : testpaths;
-  const include = bases4.flatMap(
+  const bases5 = testpaths.length === 0 ? [""] : testpaths;
+  const include = bases5.flatMap(
     (base) => pythonFiles.map((pattern2) => posix29.join(base, "**", pattern2))
   );
   const exclude = unique2([
@@ -142344,8 +142344,8 @@ function warmupOf(facts, runners2, projects2, jestPaths = [], containers = []) {
   }
   const vitestRuns = runners2.vitest ? testFiles3.runs ?? testFiles3.paths.length : 0;
   const nodeTest = projects2.map((p) => projectFiles(facts, p));
-  const jest = (runners2.jest ?? []).reduce((sum3, p) => sum3 + (p.testFiles ?? 0), 0);
-  const runs2 = nodeTest.reduce((sum3, files6) => sum3 + files6.length, vitestRuns + jest);
+  const jest = (runners2.jest ?? []).reduce((sum2, p) => sum2 + (p.testFiles ?? 0), 0);
+  const runs2 = nodeTest.reduce((sum2, files6) => sum2 + files6.length, vitestRuns + jest);
   const paths = (/* @__PURE__ */ new Set([
     ...runners2.vitest ? testFiles3.paths : [],
     ...nodeTest.flat(),
@@ -142359,12 +142359,12 @@ function warmupOf(facts, runners2, projects2, jestPaths = [], containers = []) {
   };
 }
 function unlistedContainers(facts, listed16, containers) {
-  const known4 = new Set(listed16);
+  const known3 = new Set(listed16);
   const files6 = /* @__PURE__ */ new Set();
   const targets3 = /* @__PURE__ */ new Set();
   for (const project of containers) {
     const own2 = projectFiles(facts, project);
-    if (own2.length === 0 || own2.some((file) => known4.has(file))) continue;
+    if (own2.length === 0 || own2.some((file) => known3.has(file))) continue;
     for (const file of own2) files6.add(file);
     targets3.add(project.container);
   }
@@ -143265,8 +143265,8 @@ function importsOf2(input) {
 function stops2(imports2) {
   return imports2 !== null && imports2.unsettled.length > 0;
 }
-function unusedPaths(paths, known4) {
-  const all2 = new Set(known4.flat());
+function unusedPaths(paths, known3) {
+  const all2 = new Set(known3.flat());
   return paths.filter((path) => !all2.has(path));
 }
 
@@ -143892,8 +143892,8 @@ async function endRunGroups(root) {
       const named5 = stopped2.map(
         ({ pid, args: args2, run: run9 }) => `${pid} ${args2}`.trimEnd().concat(run9 === void 0 ? "" : ` (${run9})`)
       );
-      const count5 = stopped2.length === 1 ? "1 process" : `${stopped2.length} processes`;
-      lines.push(`Ended ${count5} a \`--run\` run started: ${named5.join("; ")}
+      const count4 = stopped2.length === 1 ? "1 process" : `${stopped2.length} processes`;
+      lines.push(`Ended ${count4} a \`--run\` run started: ${named5.join("; ")}
 `);
     }
     const left = sparedText(spared);
@@ -144418,8 +144418,8 @@ function realCommitDaemons(starts = {}) {
   const start2 = starts.start ?? spawnCommitDaemon;
   const sockets = /* @__PURE__ */ new Map();
   const socketOf = async (root, deadline) => {
-    const known4 = sockets.get(root);
-    if (known4 !== void 0) return known4;
+    const known3 = sockets.get(root);
+    if (known3 !== void 0) return known3;
     const socket = await (starts.socket ?? daemonSocket)(root, socketBound(deadline));
     sockets.set(root, socket);
     return socket;
@@ -145209,10 +145209,10 @@ function baseOptions(args2) {
   if (json3 && base === null) return "--json needs --base <ref>";
   return { base, json: json3, name: name3, paths };
 }
-async function runGroupCommand(args2, io, usage3) {
+async function runGroupCommand(args2, io, usage4) {
   const usageError = (problem) => {
     io.stderr(`squeal run: ${problem}
-${usage3}${GROUP_USAGE}`);
+${usage4}${GROUP_USAGE}`);
     return 2;
   };
   const options = baseOptions(args2.rest);
@@ -145221,12 +145221,12 @@ ${usage3}${GROUP_USAGE}`);
   const root = worktreeRoot(void 0, io);
   if (root === null) return 1;
   const policy = readPolicy(root);
-  const { groups: groups3 } = groupView(policy);
-  const group = namedGroup(policy, groups3, name3);
+  const { groups: groups2 } = groupView(policy);
+  const group = namedGroup(policy, groups2, name3);
   if (group === null) {
     const why2 = name3 === IMPLICIT_LINT_GROUP ? noImplicitLint(policy) : "";
     return usageError(
-      `no group "${name3}"${why2}; the groups are ${andList2(groups3.map((g2) => g2.name))}`
+      `no group "${name3}"${why2}; the groups are ${andList2(groups2.map((g2) => g2.name))}`
     );
   }
   if (group.index === null && group.select.kind === "lint" && options.base !== null) {
@@ -145322,8 +145322,8 @@ async function takenRequest(socketPath, first2, deadline, group, unsupported = G
       return `the daemon's policy has no group "${outcome2.answer.group}" yet; it reloads squeal.config.json when it sees the file change`;
     case "failed": {
       const { error } = outcome2;
-      const known4 = error === GROUP_NOT_SUPPORTED || error === NARROW_NOT_SUPPORTED;
-      return known4 ? error : runFailed(group, error);
+      const known3 = error === GROUP_NOT_SUPPORTED || error === NARROW_NOT_SUPPORTED;
+      return known3 ? error : runFailed(group, error);
     }
     case "stopped":
       return "the daemon stopped before taking the request";
@@ -145664,22 +145664,22 @@ function namedRun(runs2, call3, running4, seconds8, at2) {
   if (run9 === void 0 || named5 === void 0) return null;
   const all2 = run9.testFiles.map(seconds8);
   const files6 = all2.length;
-  const known4 = all2.filter((s) => s !== null);
+  const known3 = all2.filter((s) => s !== null);
   const ran = Math.max(0, Math.round((at2.now - run9.startedAt) / 1e3));
-  const whole = wholeSeconds(all2, known4, Math.min(at2.width, files6), at2);
+  const whole = wholeSeconds(all2, known3, Math.min(at2.width, files6), at2);
   const left = whole === null ? null : Math.max(0, whole - ran);
   const { startedAt } = run9;
-  const out2 = { named: named5, files: files6, startedAt, ran, known: known4.length, seconds: left };
+  const out2 = { named: named5, files: files6, startedAt, ran, known: known3.length, seconds: left };
   return alone ? { ...out2, alone: true } : out2;
 }
-function wholeSeconds(all2, known4, width, at2) {
+function wholeSeconds(all2, known3, width, at2) {
   const { rate } = at2;
   if (rate !== void 0 && rate !== null && rate.done >= MEASURED_LEAST && rate.ms > 0) {
     const rated = Math.ceil(all2.length * rate.ms / 1e3 / rate.done);
-    return Math.max(rated, Math.ceil(Math.max(0, ...known4) * (at2.factor ?? 1)));
+    return Math.max(rated, Math.ceil(Math.max(0, ...known3) * (at2.factor ?? 1)));
   }
-  const middle = median2(known4);
-  if (middle === null || tooFew(known4.length, all2.length)) return null;
+  const middle = median2(known3);
+  if (middle === null || tooFew(known3.length, all2.length)) return null;
   const filled = all2.map((s) => s ?? middle);
   const whole = Math.max(Math.max(0, ...filled), sum(filled) / Math.max(1, width));
   return Math.ceil(whole * (at2.factor ?? 1));
@@ -145736,9 +145736,9 @@ function stripGroup(part2) {
 function partOf(g2, index, measured3, width, factor) {
   const group = g2.name ?? `group ${index + 1}`;
   const files6 = g2.seconds.length;
-  const known4 = g2.seconds.filter((s) => s !== null).length;
+  const known3 = g2.seconds.filter((s) => s !== null).length;
   const wide = Math.max(1, Math.min(files6, groupWidth(g2, width)));
-  const at2 = { group, files: files6, width: wide, known: known4 };
+  const at2 = { group, files: files6, width: wide, known: known3 };
   const own2 = g2.done ?? 0;
   const seconds8 = Math.round(measured3.ms / 1e3);
   if (own2 >= MEASURED_LEAST) {
@@ -145748,9 +145748,9 @@ function partOf(g2, index, measured3, width, factor) {
     return { ...at2, seconds: time, basis: "measured", rate: { done: own2, seconds: seconds8 } };
   }
   const elsewhere = { done: measured3.done, own: own2, seconds: seconds8 };
-  const run9 = tooFew(known4, files6) ? null : groupedSeconds([g2], width);
+  const run9 = tooFew(known3, files6) ? null : groupedSeconds([g2], width);
   if (run9 === null) return { ...at2, seconds: null, basis: "unknown", elsewhere };
-  const basis = known4 * 2 < files6 ? "guess" : "durations";
+  const basis = known3 * 2 < files6 ? "guess" : "durations";
   if (factor === null) return { ...at2, seconds: run9, basis, elsewhere };
   return { ...at2, seconds: Math.ceil(run9 * factor), basis, load: factor, elsewhere };
 }
@@ -145768,19 +145768,19 @@ function groupWidth(group, width) {
   const byPool = Math.max(1, Math.floor(width / group.perFile));
   return Math.max(1, Math.min(group.cap ?? byPool, byPool));
 }
-function groupedSeconds(groups3, width) {
+function groupedSeconds(groups2, width) {
   const middle = median2(
-    groups3.flatMap((g2) => [...g2.seconds, ...g2.shared]).filter((s) => s !== null)
+    groups2.flatMap((g2) => [...g2.seconds, ...g2.shared]).filter((s) => s !== null)
   );
   if (middle === null) return null;
-  const sum3 = (list3) => list3.reduce((a, s) => a + (s ?? middle), 0);
+  const sum2 = (list3) => list3.reduce((a, s) => a + (s ?? middle), 0);
   let pool2 = 0;
   let slowest = 0;
-  for (const group of groups3) {
-    const own2 = sum3(group.seconds);
+  for (const group of groups2) {
+    const own2 = sum2(group.seconds);
     pool2 += own2 * group.perFile;
     const longest2 = Math.max(0, ...group.seconds.map((s) => s ?? middle));
-    const slot2 = group.cap === null || group.shared.length === 0 ? 0 : (own2 + sum3(group.shared)) / group.cap;
+    const slot2 = group.cap === null || group.shared.length === 0 ? 0 : (own2 + sum2(group.shared)) / group.cap;
     slowest = Math.max(slowest, longest2, own2 / groupWidth(group, width), slot2);
   }
   return Math.ceil(Math.max(pool2 / Math.max(1, width), slowest));
@@ -145829,8 +145829,8 @@ function holderText2(holder, who) {
   const last = paths.at(-1) ?? "";
   const list3 = paths.length < 2 ? last : `${paths.slice(0, -1).join(", ")} and ${last}`;
   const durations2 = holder.files.map((file) => file.durationMs);
-  const known4 = durations2.every((ms2) => ms2 !== null);
-  const leftMs = known4 ? Math.max(...durations2) - holder.heldMs : 0;
+  const known3 = durations2.every((ms2) => ms2 !== null);
+  const leftMs = known3 ? Math.max(...durations2) - holder.heldMs : 0;
   const left = leftMs >= 1e3 ? `, about ${durationText(leftMs)} left` : "";
   return `, which ${who}'s run of ${list3} holds (running for ${durationText(holder.heldMs)}${left})`;
 }
@@ -145905,10 +145905,10 @@ function waitOf2(store, side, ids) {
   const { root, id, queued } = side;
   if (root === null || id === null || queued.length === 0 || !existsSync87(root)) return null;
   const view = groupView(readPolicy(root));
-  const groups3 = new Map(queued.map((ref3) => [view.of(ref3).name, view.of(ref3)]));
+  const groups2 = new Map(queued.map((ref3) => [view.of(ref3).name, view.of(ref3)]));
   const waits2 = [];
   const who = SIDE_NAMES[ids.indexOf(id)] ?? "this worktree";
-  for (const group of groups3.values()) {
+  for (const group of groups2.values()) {
     const activity = readGroupActivity(store, id, group.name);
     const own2 = queued.filter((ref3) => view.of(ref3).name === group.name);
     const stale3 = staleRunWait(store, id, activity, own2, who, Date.now());
@@ -145958,9 +145958,9 @@ function waitText3(group, activity) {
 
 // src/cli/status-at-estimate.ts
 var MEASURED_LEAST = 10;
-function tooFew(known4, files6) {
-  if (known4 >= files6) return false;
-  return known4 * 5 < files6 || known4 < MEASURED_LEAST && known4 * 2 < files6;
+function tooFew(known3, files6) {
+  if (known3 >= files6) return false;
+  return known3 * 5 < files6 || known3 < MEASURED_LEAST && known3 * 2 < files6;
 }
 function oneGroup(seconds8) {
   return { seconds: seconds8, cap: null, perFile: 1, shared: [] };
@@ -145986,7 +145986,7 @@ function estimateSide(work, width, factor) {
   const all2 = work.groups.flatMap((g2) => g2.seconds);
   const files6 = all2.length;
   if (files6 === 0) return null;
-  const known4 = all2.filter((s) => s !== null).length;
+  const known3 = all2.filter((s) => s !== null).length;
   const limits2 = work.limitsUnknown === true ? { limits: "unknown" } : {};
   const runs2 = work.groups.filter((g2) => g2.seconds.length > 0);
   const atOnce = (g2) => Math.min(g2.seconds.length, groupWidth(g2, width));
@@ -145994,24 +145994,24 @@ function estimateSide(work, width, factor) {
     1,
     Math.min(
       width,
-      runs2.reduce((sum3, g2) => sum3 + atOnce(g2), 0)
+      runs2.reduce((sum2, g2) => sum2 + atOnce(g2), 0)
     )
   );
   const longest2 = Math.max(0, ...all2.map((s) => s ?? 0));
   const { measured: measured3 } = work;
-  const split6 = byGroup2(runs2, measured3, width, factor);
-  if (split6 !== null) return { files: files6, width: wide, known: known4, ...limits2, ...split6 };
+  const split5 = byGroup2(runs2, measured3, width, factor);
+  if (split5 !== null) return { files: files6, width: wide, known: known3, ...limits2, ...split5 };
   if (measured3 !== null && measured3.done >= MEASURED_LEAST && measured3.ms > 0) {
     const rated = Math.ceil(files6 * measured3.ms / 1e3 / measured3.done);
     const seconds8 = Math.max(rated, Math.ceil(longest2 * (factor ?? 1)));
     const rate = { done: measured3.done, seconds: Math.round(measured3.ms / 1e3) };
-    return { files: files6, width: wide, seconds: seconds8, basis: "measured", known: known4, rate, ...limits2 };
+    return { files: files6, width: wide, seconds: seconds8, basis: "measured", known: known3, rate, ...limits2 };
   }
-  const run9 = tooFew(known4, files6) ? null : groupedSeconds(runs2, width);
+  const run9 = tooFew(known3, files6) ? null : groupedSeconds(runs2, width);
   if (run9 === null)
-    return { files: files6, width: wide, seconds: null, basis: "unknown", known: known4, ...limits2 };
-  const basis = known4 * 2 < files6 ? "guess" : "durations";
-  const at2 = { files: files6, width: wide, basis, known: known4, ...limits2 };
+    return { files: files6, width: wide, seconds: null, basis: "unknown", known: known3, ...limits2 };
+  const basis = known3 * 2 < files6 ? "guess" : "durations";
+  const at2 = { files: files6, width: wide, basis, known: known3, ...limits2 };
   if (factor === null) return { ...at2, seconds: run9 };
   return { ...at2, seconds: Math.ceil(run9 * factor), load: factor };
 }
@@ -146291,14 +146291,14 @@ function fileLines2(files6, at2, full, named5 = false) {
   }
   for (const f of files6.filter((file) => file.change === "unchanged" && thisRunOnly(file)))
     lines.push(`${f.ref.path}: ${changeText(f, at2)}`);
-  const groups3 = /* @__PURE__ */ new Map();
+  const groups2 = /* @__PURE__ */ new Map();
   for (const f of files6.filter((file) => file.change === "unknown" && !unchangeable(file))) {
     const text4 = changeText(f, at2);
-    groups3.set(text4, [...groups3.get(text4) ?? [], f]);
+    groups2.set(text4, [...groups2.get(text4) ?? [], f]);
   }
   let folded2 = false;
-  const ordered2 = [...groups3].sort(([, a], [, b]) => b.length - a.length);
-  for (const [text4, group] of ordered2) {
+  const ordered = [...groups2].sort(([, a], [, b]) => b.length - a.length);
+  for (const [text4, group] of ordered) {
     if (full || group.length <= GROUP_SHOWN) {
       for (const f of group) lines.push(`${f.ref.path}: ${text4}`);
       continue;
@@ -146313,26 +146313,26 @@ function fileLines2(files6, at2, full, named5 = false) {
   return { lines, folded: folded2 || fixed.folded };
 }
 function namedLines(files6, at2) {
-  const rank4 = (f) => f.change === "unchanged" ? 1 : f.change === "unknown" ? 2 : 0;
+  const rank3 = (f) => f.change === "unchanged" ? 1 : f.change === "unknown" ? 2 : 0;
   const sizes = /* @__PURE__ */ new Map();
   for (const f of files6) sizes.set(changeText(f, at2), (sizes.get(changeText(f, at2)) ?? 0) + 1);
-  const ordered2 = [...files6].sort(
-    (a, b) => rank4(a) - rank4(b) || (rank4(a) === 2 ? (sizes.get(changeText(b, at2)) ?? 0) - (sizes.get(changeText(a, at2)) ?? 0) : 0)
+  const ordered = [...files6].sort(
+    (a, b) => rank3(a) - rank3(b) || (rank3(a) === 2 ? (sizes.get(changeText(b, at2)) ?? 0) - (sizes.get(changeText(a, at2)) ?? 0) : 0)
   );
-  const lines = ordered2.slice(0, NAMED_SHOWN).map((f) => `${f.ref.path}: ${changeText(f, at2)}`);
-  const groups3 = /* @__PURE__ */ new Map();
-  for (const f of ordered2.slice(NAMED_SHOWN)) {
+  const lines = ordered.slice(0, NAMED_SHOWN).map((f) => `${f.ref.path}: ${changeText(f, at2)}`);
+  const groups2 = /* @__PURE__ */ new Map();
+  for (const f of ordered.slice(NAMED_SHOWN)) {
     const text4 = changeText(f, at2, true);
-    groups3.set(text4, [...groups3.get(text4) ?? [], f]);
+    groups2.set(text4, [...groups2.get(text4) ?? [], f]);
   }
-  for (const [text4, group] of groups3) {
+  for (const [text4, group] of groups2) {
     const paths = group.map((f) => f.ref.path);
     const n = paths.length;
     lines.push(
       `${n} more test file${n === 1 ? "" : "s"}: ${text4}: ${listPaths(paths, GROUP_SHOWN)}`
     );
   }
-  return { lines, folded: groups3.size > 0 };
+  return { lines, folded: groups2.size > 0 };
 }
 function notSelectedLines(files6, at2, full) {
   const paths = files6.filter(unchangeable).map((f) => f.ref.path);
@@ -146439,7 +146439,7 @@ function elsewhereText(failed7, there) {
   return `; ${there}, of them: ${parts3.join(", ")}`;
 }
 function failedThere(failed7, where3) {
-  const n = failed7.setupFailed.reduce((sum3, f) => sum3 + (f.elsewhere?.running ?? 0), 0);
+  const n = failed7.setupFailed.reduce((sum2, f) => sum2 + (f.elsewhere?.running ?? 0), 0);
   return n === 0 ? "" : `${n} of them in a batch whose setup failed ${where3}`;
 }
 function namedLine2(run9, at2) {
@@ -147289,8 +147289,8 @@ function realDaemons(starts = {}) {
   const startWorktree = starts.startWorktree ?? ((root, bound) => quietStart(root, note, bound));
   const sockets = /* @__PURE__ */ new Map();
   const resolveSocket = async (root, timeoutMs) => {
-    const known4 = sockets.get(root);
-    if (known4 !== void 0) return known4;
+    const known3 = sockets.get(root);
+    if (known3 !== void 0) return known3;
     const socket = await (starts.socket ?? daemonSocket)(root, timeoutMs);
     sockets.set(root, socket);
     return socket;
@@ -148325,7 +148325,7 @@ function recordAt(path) {
   }
 }
 async function runInChild(run9) {
-  const [command, ...flags3] = run9.relaunch ?? [];
+  const [command, ...flags4] = run9.relaunch ?? [];
   if (command === void 0) return { error: "no command to start the run's process with" };
   const { checkout } = run9;
   const request = join234(checkout.folder, "at-run-request.json");
@@ -148345,7 +148345,7 @@ async function runInChild(run9) {
   writeFileSync35(request, JSON.stringify(asked));
   rmSync45(answer4, { force: true });
   rmSync45(progress2, { force: true });
-  const child = spawn23(command, [...flags3, "status", "--at", checkout.commit], {
+  const child = spawn23(command, [...flags4, "status", "--at", checkout.commit], {
     cwd: checkout.tree,
     env: {
       ...run9.env,
@@ -148542,10 +148542,10 @@ async function runFiles2(input, checkout, toRun2, change4, files6) {
     for (const file of left) {
       const id = testFileId(file.ref);
       const side = sides.get(id) ?? budgetSide();
-      const count5 = (runs2.get(id) ?? 0) + (side.from === "run" ? 1 : 0);
-      runs2.set(id, count5);
+      const count4 = (runs2.get(id) ?? 0) + (side.from === "run" ? 1 : 0);
+      runs2.set(id, count4);
       if (side.from === "run") made++;
-      files6.set(id, { ...side, runs: count5 });
+      files6.set(id, { ...side, runs: count4 });
       if (side.end.end === "pass") next.push(file);
     }
     left = next;
@@ -149228,7 +149228,7 @@ function workGroups(sides, seconds8) {
   const counts = read8.map(
     (buckets, i3) => buckets === null ? null : countsOf8(buckets, sides[i3]?.done)
   );
-  const groups3 = sides.map((side, i3) => {
+  const groups2 = sides.map((side, i3) => {
     const buckets = read8[i3];
     if (buckets === null || buckets === void 0) return [oneGroup(side.files.map(seconds8))];
     const normal = [...buckets.values()].some((b) => b.group.limits.priority !== "low");
@@ -149253,7 +149253,7 @@ function workGroups(sides, seconds8) {
     const view = groupView(policy);
     return (ref3) => done.get(view.of(ref3).name) ?? 0;
   });
-  return { groups: groups3, unknown: unknown3, doneIn };
+  return { groups: groups2, unknown: unknown3, doneIn };
 }
 function countsOf8(buckets, done) {
   const policy = buckets.values().next().value?.policy;
@@ -149335,12 +149335,12 @@ async function queueBoth(input, side) {
     const now = read8.side;
     const withoutNow = now.refs.filter((ref3) => now.state(ref3).state === "no result");
     const named5 = (ref3) => paths !== null && selects3(paths, ref3.path);
-    const ordered2 = (refs2) => atOrder(paths ?? [], refs2);
-    const first2 = ordered2(
+    const ordered = (refs2) => atOrder(paths ?? [], refs2);
+    const first2 = ordered(
       side.run.allMissing ? withoutNow : withoutNow.filter((ref3) => changed2.includes(ref3.path) || named5(ref3))
     );
     if (read8.asked.kind === "read") {
-      const chosen = later.then((files7) => ordered2(withoutNow.filter(takenBy(files7))));
+      const chosen = later.then((files7) => ordered(withoutNow.filter(takenBy(files7))));
       return worktreeTwice({ ...queue, files: first2 }, root, chosen);
     }
     const ids = new Set(first2.map(testFileId));
@@ -149424,9 +149424,9 @@ function recoveryAsk(asked, named5) {
   ) ?? null;
 }
 function idleOf2(after3, asked, paths, command) {
-  const known4 = (s) => s.state === "pass" || s.state === "fail";
+  const known3 = (s) => s.state === "pass" || s.state === "fail";
   const idle2 = (s) => s.state === "no result" && s.pending === void 0 && s.notSelected !== true;
-  const them = (here2, there) => after3.refs.filter((ref3) => known4(there(ref3)) && idle2(here2(ref3)));
+  const them = (here2, there) => after3.refs.filter((ref3) => known3(there(ref3)) && idle2(here2(ref3)));
   const commit = them(after3.at.state, after3.current.state);
   const now = them(after3.current.state, after3.at.state);
   if (commit.length + now.length === 0) return {};
@@ -149512,9 +149512,9 @@ function queuedRun(input, waitMs, [atQueue, nowQueue], after3, queue) {
 }
 function resolvedOf(after3) {
   if (after3.began === void 0) return {};
-  const known4 = (s) => s.state === "pass" || s.state === "fail";
+  const known3 = (s) => s.state === "pass" || s.state === "fail";
   const done = (files6, state) => [
-    ...new Set(files6.filter((ref3) => known4(state(ref3))).map((ref3) => ref3.path))
+    ...new Set(files6.filter((ref3) => known3(state(ref3))).map((ref3) => ref3.path))
   ];
   const commit = done(after3.began.commit, after3.at.state);
   const now = done(after3.began.now, after3.current.state);
@@ -149891,12 +149891,12 @@ async function rowsSide(main2, input) {
   const treeId = tree === null ? null : idOf3(tree);
   const rows = main2 === null || treeId === null ? [] : main2.testFileKeys.list(treeId);
   const sources = /* @__PURE__ */ new Map();
-  const add3 = (path, refs3) => sources.set(path, [
+  const add4 = (path, refs3) => sources.set(path, [
     ...new Map([...sources.get(path) ?? [], ...refs3].map((r) => [testFileId(r), r])).values()
   ]);
   for (const ask2 of asked.asks)
-    for (const [path, refs3] of Object.entries(ask2.readers)) add3(path, refs3);
-  for (const [path, refs3] of asked.readers ?? []) add3(path, refs3);
+    for (const [path, refs3] of Object.entries(ask2.readers)) add4(path, refs3);
+  for (const [path, refs3] of asked.readers ?? []) add4(path, refs3);
   const read8 = new Set([...sources.values()].flat().map(testFileId));
   const refs2 = rows.map((row2) => row2.testFile).filter((ref3) => paths === null || selects3(paths, ref3.path) || read8.has(testFileId(ref3)));
   const committed = await committedBlobs(input.root, input.commit);
@@ -150487,7 +150487,7 @@ function parseAt(args2) {
   const wait = takeAtWait(args2);
   if (typeof wait === "string") return wait;
   const values = /* @__PURE__ */ new Map();
-  const flags3 = /* @__PURE__ */ new Set();
+  const flags4 = /* @__PURE__ */ new Set();
   const paths = [];
   const rest2 = wait.rest;
   for (let i3 = 0; i3 < rest2.length; i3++) {
@@ -150498,16 +150498,16 @@ function parseAt(args2) {
       if (values.has(option.name)) return `${option.name} is given twice`;
       values.set(option.name, option.value);
       i3 += option.taken;
-    } else if (FLAGS2.has(arg)) flags3.add(arg);
+    } else if (FLAGS2.has(arg)) flags4.add(arg);
     else if (arg.startsWith("--")) return `unknown option "${arg}" with --at`;
     else paths.push(arg);
   }
   const commit = values.get("--at");
   if (commit === void 0 || commit === "") return "--at needs a commit";
-  const run9 = runOf3(flags3);
+  const run9 = runOf3(flags4);
   if (typeof run9 === "string") return run9;
-  const json3 = flags3.has("--json");
-  const full = flags3.has("--full") ? { full: true } : {};
+  const json3 = flags4.has("--json");
+  const full = flags4.has("--full") ? { full: true } : {};
   const waitMs = wait.waitMs === null ? {} : { waitMs: wait.waitMs };
   return { commit, paths, json: json3, ...full, run: run9, ...waitMs };
 }
@@ -150527,9 +150527,9 @@ function takeAtWait(args2) {
     return { waitMs: Number(next), rest: args2.filter((_, i3) => i3 !== at2 && i3 !== at2 + 1) };
   return { waitMs: Number.POSITIVE_INFINITY, rest: args2.filter((_, i3) => i3 !== at2) };
 }
-function runOf3(flags3) {
-  const run9 = flags3.has("--run");
-  const allMissing = flags3.has("--all-missing");
+function runOf3(flags4) {
+  const run9 = flags4.has("--run");
+  const allMissing = flags4.has("--all-missing");
   if (!run9 && allMissing) return "--all-missing needs --run";
   return run9 ? { allMissing } : null;
 }
@@ -150965,13 +150965,13 @@ function rerunCommand2(args2, conditions) {
   return [...commandWords(args2, conditions, given3), "--timeout", String(seconds8)].join(" ");
 }
 function withRerunCommand(args2, conditions, more2) {
-  const add3 = (given3, extra) => [
+  const add4 = (given3, extra) => [
     ...given3,
     ...extra.filter((path) => !given3.includes(path))
   ];
   const paths = {
-    with: add3(args2.with ?? [], more2.with),
-    source: add3(args2.source ?? [], more2.source)
+    with: add4(args2.with ?? [], more2.with),
+    source: add4(args2.source ?? [], more2.source)
   };
   const timeout = args2.timeoutSeconds === PROOF_TIMEOUT_SECONDS ? [] : ["--timeout", String(args2.timeoutSeconds)];
   return [...commandWords(args2, conditions, paths), ...timeout].join(" ");
@@ -151982,7 +151982,7 @@ function fileFlags(model) {
   };
 }
 function staleSockets(model, unknown3) {
-  const flags3 = [];
+  const flags4 = [];
   for (const socket of model.discovery.sockets) {
     if (socket.daemonPid !== null) continue;
     if (socket.listening === true) {
@@ -151990,7 +151990,7 @@ function staleSockets(model, unknown3) {
       unknown3.push({ what: `socket ${socket.path}`, why: why2 });
       continue;
     }
-    flags3.push({
+    flags4.push({
       flag: "stale-socket",
       reason: `no live daemon of worktree ${socket.worktreeId} holds its lock; changed ${dateOf(socket.mtimeMs)}`,
       path: socket.path,
@@ -151999,10 +151999,10 @@ function staleSockets(model, unknown3) {
       command: `rm ${shellWord(socket.path)}`
     });
   }
-  return flags3;
+  return flags4;
 }
 function stalePoolMarks(model) {
-  const flags3 = [];
+  const flags4 = [];
   for (const dir2 of poolDirs(model.places)) {
     for (const name3 of names8(dir2)) {
       if (!MARK3.test(name3)) continue;
@@ -152010,7 +152010,7 @@ function stalePoolMarks(model) {
       const stat11 = lstatOrNull2(path);
       if (stat11 === null || !stat11.isFile() || model.now - stat11.mtimeMs <= SLOT_WAITER_FRESH_MS)
         continue;
-      flags3.push({
+      flags4.push({
         flag: "stale-pool-mark",
         reason: `unchanged since ${dateOf(stat11.mtimeMs)}; readers skip a mark older than ${SLOT_WAITER_FRESH_MS / 1e3} s`,
         path,
@@ -152020,11 +152020,11 @@ function stalePoolMarks(model) {
       });
     }
   }
-  return flags3;
+  return flags4;
 }
 function unflagged(model) {
   const counts = /* @__PURE__ */ new Map();
-  const count5 = (kind) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const count4 = (kind) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
   const commonDirs = new Set(
     [...model.discovery.daemons.map((d) => d.commonDir), model.places.commonDir].filter(
       (dir2) => dir2 !== null
@@ -152032,18 +152032,18 @@ function unflagged(model) {
   );
   for (const dir2 of commonDirs) {
     for (const name3 of names8(storePaths(dir2).locksDir)) {
-      if (lockFileWorktreeId(name3) !== null) count5("lock");
-      else if (WAITER_LOCK.test(name3)) count5("waiter-lock");
+      if (lockFileWorktreeId(name3) !== null) count4("lock");
+      else if (WAITER_LOCK.test(name3)) count4("waiter-lock");
     }
   }
   for (const dir2 of poolDirs(model.places)) {
     for (const name3 of names8(dir2)) {
       const i3 = PERMIT.exec(name3)?.[1];
-      if (i3 !== void 0 && Number(i3) >= model.pool.pool.slots) count5("surplus-permit");
+      if (i3 !== void 0 && Number(i3) >= model.pool.pool.slots) count4("surplus-permit");
     }
   }
   for (const dir2 of sessionDirs(model.places)) {
-    for (const _ of names8(dir2)) count5("session-root");
+    for (const _ of names8(dir2)) count4("session-root");
   }
   const kinds2 = [
     "lock",
@@ -152412,11 +152412,11 @@ function addMark(held4, exec, roots, table) {
     return;
   }
   const worktreeId = exec.worktreeId;
-  const known4 = roots.get(worktreeId);
+  const known3 = roots.get(worktreeId);
   held4.push({
-    root: known4?.root ?? null,
+    root: known3?.root ?? null,
     worktreeId,
-    commonDir: known4?.commonDir ?? null,
+    commonDir: known3?.commonDir ?? null,
     command: exec.command,
     // D5: only a local command takes a host permit and writes a mark.
     placement: "local",
@@ -152519,7 +152519,7 @@ function measuredPids(held4) {
 }
 function heldShape(held4, costOf3, now) {
   const costs = held4.placement === "remote" ? [] : held4.pids.flatMap((pid) => costOf3(pid) ?? []);
-  const sum3 = costs.length === 0 ? null : sumCosts(costs);
+  const sum2 = costs.length === 0 ? null : sumCosts(costs);
   return {
     root: held4.root,
     worktreeId: held4.worktreeId,
@@ -152528,9 +152528,9 @@ function heldShape(held4, costOf3, now) {
     remoteMachineId: held4.remoteMachineId,
     pid: held4.childPid ?? held4.wrapperPid,
     wrapperPid: held4.wrapperPid,
-    cpuPct: sum3?.cpuPct ?? null,
-    privateBytes: sum3?.privateBytes ?? null,
-    swapBytes: sum3?.swapBytes ?? null,
+    cpuPct: sum2?.cpuPct ?? null,
+    privateBytes: sum2?.privateBytes ?? null,
+    swapBytes: sum2?.swapBytes ?? null,
     permitIndex: held4.permitIndex,
     until: held4.until,
     remainingMs: held4.until === null ? null : Math.max(0, held4.until - now)
@@ -152573,19 +152573,19 @@ function orphans(c) {
   const table = model.second.sample.table;
   const byPid = /* @__PURE__ */ new Map();
   const held4 = heldPids(model.heldCommands ?? []);
-  const add3 = (pid, flag3, reason3) => {
+  const add4 = (pid, flag3, reason3) => {
     if (held4.has(pid)) return;
     byPid.set(pid, [...byPid.get(pid) ?? [], { flag: flag3, reason: reason3, command: `kill ${pid}` }]);
   };
-  for (const { pid, reason: reason3 } of orphanTestProcesses(c)) add3(pid, "orphan-test-process", reason3);
+  for (const { pid, reason: reason3 } of orphanTestProcesses(c)) add4(pid, "orphan-test-process", reason3);
   const host = model.first.sample.table;
   for (const row2 of host.values()) {
     if (!NODE_COMMS.has(row2.comm) || row2.uid !== null && row2.uid !== model.places.uid) continue;
     if (!(model.source.cmdline(row2.pid) ?? []).some((a) => WAITER.test(a))) continue;
     const parent2 = host.get(row2.ppid);
-    if (parent2 === void 0) add3(row2.pid, "orphan-waiter", `its parent ${row2.ppid} is gone`);
+    if (parent2 === void 0) add4(row2.pid, "orphan-waiter", `its parent ${row2.ppid} is gone`);
     else if (row2.ppid === 1 || parent2.comm === "systemd")
-      add3(
+      add4(
         row2.pid,
         "orphan-waiter",
         `its parent is ${parent2.comm} ${row2.ppid}: its session is gone`
@@ -152593,14 +152593,14 @@ function orphans(c) {
   }
   for (const { pid, path } of model.pool.foreign)
     if (table.has(pid) || host.has(pid))
-      add3(pid, "foreign-permit", `it holds the pool permit ${path} and is no daemon`);
-  return [...byPid].sort(([a], [b]) => a - b).map(([pid, flags3]) => {
+      add4(pid, "foreign-permit", `it holds the pool permit ${path} and is no daemon`);
+  return [...byPid].sort(([a], [b]) => a - b).map(([pid, flags4]) => {
     const row2 = table.get(pid) ?? host.get(pid);
     return {
       pid,
       comm: row2?.comm ?? "",
       startedAt: row2 === void 0 ? null : c.startOf(row2),
-      flags: flags3
+      flags: flags4
     };
   });
 }
@@ -152679,14 +152679,14 @@ ${why2}`);
   const daemons = /* @__PURE__ */ new Map();
   const states = /* @__PURE__ */ new Map();
   const drainLeftMs2 = /* @__PURE__ */ new Map();
-  const add3 = (pid, flags3) => daemons.set(pid, [...daemons.get(pid) ?? [], ...flags3]);
+  const add4 = (pid, flags4) => daemons.set(pid, [...daemons.get(pid) ?? [], ...flags4]);
   for (const d of model.discovery.daemons) {
-    const { flags: flags3, state, drainLeft } = daemonFlags(c, d);
-    add3(d.row.pid, flags3);
+    const { flags: flags4, state, drainLeft } = daemonFlags(c, d);
+    add4(d.row.pid, flags4);
     if (state !== null) states.set(d.row.pid, state);
     if (drainLeft !== null) drainLeftMs2.set(d.row.pid, drainLeft);
   }
-  for (const [pid, flags3] of duplicates(c)) add3(pid, flags3);
+  for (const [pid, flags4] of duplicates(c)) add4(pid, flags4);
   const files6 = fileFlags(model);
   return {
     daemons,
@@ -152715,23 +152715,23 @@ function daemonFlags(c, d) {
   const pid = d.row.pid;
   const work = model.second.work.get(pid) ?? model.first.work.get(pid) ?? null;
   const phase = c.phase(d, work, model.now);
-  const flags3 = [];
-  const add3 = (flag3, reason3, command) => flags3.push({ flag: flag3, reason: reason3, command });
+  const flags4 = [];
+  const add4 = (flag3, reason3, command) => flags4.push({ flag: flag3, reason: reason3, command });
   const kill = `kill ${pid}`;
   const stop2 = d.root === null ? kill : `squeal stop ${shellWord(d.root)}`;
   if (d.root === null) c.name(`daemon ${pid} flag root-gone`, "its root argument is relative");
   else {
     const gone6 = rootGone(d.root);
-    if (gone6 !== null) add3("root-gone", gone6, kill);
+    if (gone6 !== null) add4("root-gone", gone6, kill);
   }
   const bundle = bundleOf2(d.script);
-  if (!existsSync101(bundle)) add3("install-gone", `its bundle ${bundle} is missing`, stop2);
+  if (!existsSync101(bundle)) add4("install-gone", `its bundle ${bundle} is missing`, stop2);
   const older = olderOf(c, d, work);
   const life = phase === "serving" && work?.record != null ? lifeOf2(c, pid, work, work.record.heartbeatIntervalMs) : null;
   let state = life?.state ?? null;
   if (typeof older === "string") state ??= older;
   else if (older !== null) {
-    if (state === null) add3("older", older.reason, stop2);
+    if (state === null) add4("older", older.reason, stop2);
     else state = `${state}, older`;
   }
   const age3 = c.ageOf(d.row);
@@ -152739,28 +152739,28 @@ function daemonFlags(c, d) {
     const bound = noLockBound(d);
     if (age3 === null) c.name(`daemon ${pid} flag no-lock`, NO_BOOT);
     else if (age3 > bound)
-      add3(
+      add4(
         "no-lock",
         `it has waited ${sentenceDuration(age3)} for its lock, past ${bound / 1e3} s`,
         kill
       );
   }
   const hung = hungOf(c, d);
-  if (hung !== null) add3("hung", hung, `kill ${pid}; sleep 5; kill -9 ${pid}`);
-  if (life?.flag != null) add3(life.flag.flag, life.flag.reason, stop2);
-  for (const reason3 of deadConsumers(c, pid)) add3("dead-consumer", reason3, null);
+  if (hung !== null) add4("hung", hung, `kill ${pid}; sleep 5; kill -9 ${pid}`);
+  if (life?.flag != null) add4(life.flag.flag, life.flag.reason, stop2);
+  for (const reason3 of deadConsumers(c, pid)) add4("dead-consumer", reason3, null);
   const home = model.places.home;
   const installed3 = d.harness !== null && within3(d.script, home) || within3(d.script, join246(home, ".local"));
   if (!installed3 && d.root !== null && within3(d.root, model.places.tempDir)) {
     if (age3 === null) c.name(`daemon ${pid} flag not-installed`, NO_BOOT);
     else if (age3 > NOT_INSTALLED_MS)
-      add3(
+      add4(
         "not-installed",
         `its bundle is in no plugin cache, its root is under ${model.places.tempDir}, and it has run ${sentenceDuration(age3)}`,
         kill
       );
   }
-  return { flags: flags3, state, drainLeft: life?.drainLeft ?? null };
+  return { flags: flags4, state, drainLeft: life?.drainLeft ?? null };
 }
 function noLockBound(d) {
   return d.lockWaitMs + NO_LOCK_MARGIN_MS;
@@ -152902,7 +152902,7 @@ function duplicates(c) {
   for (const d of c.model.discovery.daemons)
     if (d.root !== null) byRoot2.set(d.root, [...byRoot2.get(d.root) ?? [], d]);
   const out2 = /* @__PURE__ */ new Map();
-  const add3 = (d, reason3, command) => out2.set(d.row.pid, [{ flag: "duplicate", reason: reason3, command }]);
+  const add4 = (d, reason3, command) => out2.set(d.row.pid, [{ flag: "duplicate", reason: reason3, command }]);
   for (const [root, group] of byRoot2) {
     if (group.length < 2) continue;
     const waited = (d) => {
@@ -152914,7 +152914,7 @@ function duplicates(c) {
       if (!group.every(waited)) continue;
       for (const d of group) {
         const others = pids(group.filter((o) => o !== d));
-        add3(
+        add4(
           d,
           `daemon ${others} has its root ${root} too; which holds the lock is unknown`,
           `kill ${d.row.pid}  # or ${others}: whichever holds no lock`
@@ -152934,7 +152934,7 @@ function duplicates(c) {
       else if (d.holdsLock) {
         const others = [...byLock].flatMap(([lock2, ds]) => lock2 === d.lockPath ? [] : ds);
         if (others.length > 0)
-          add3(
+          add4(
             d,
             `${heldBy4(others)} a lock of its root ${root} too`,
             `kill ${d.row.pid}  # or ${pids(others)}: keep one`
@@ -152943,7 +152943,7 @@ function duplicates(c) {
         const mine = byLock.get(d.lockPath);
         const by = mine ?? [...byLock.values()].flat();
         const turn = (mine?.length ?? 0) > 1 ? " in turn" : "";
-        add3(d, `${heldBy4(by)} the lock of its root ${root}${turn}`, `kill ${d.row.pid}`);
+        add4(d, `${heldBy4(by)} the lock of its root ${root}${turn}`, `kill ${d.row.pid}`);
       }
     }
   }
@@ -153096,9 +153096,9 @@ function firstLine7(s) {
   ];
   for (const f of all2) names9.set(f.flag, (names9.get(f.flag) ?? 0) + 1);
   const listed16 = [...names9].map(([name3, n]) => n === 1 ? name3 : `${name3} \xD7${n}`).join(", ");
-  const flags3 = s.flags === 0 ? "no flags" : `${count2(s.flags, "flag")}: ${listed16}`;
+  const flags4 = s.flags === 0 ? "no flags" : `${count2(s.flags, "flag")}: ${listed16}`;
   const processes3 = count2(s.squeal.testProcesses, "test process", "test processes");
-  return `squeal ps \xB7 ${count2(s.squeal.daemons, "daemon")}, ${processes3} \xB7 ${flags3}`;
+  return `squeal ps \xB7 ${count2(s.squeal.daemons, "daemon")}, ${processes3} \xB7 ${flags4}`;
 }
 function hostLine(h, pool2) {
   const load = h.load === null ? "load unknown" : `load ${h.load.map((l) => l.toFixed(1)).join(" ")}`;
@@ -153197,7 +153197,7 @@ function runnerHostLine(h, at2) {
 }
 function processLines(p, at2, full) {
   const d = p.descendants;
-  const and = (own2, sum3) => d.count === 0 ? own2 : own2 === null || sum3 === null ? null : own2 + sum3;
+  const and = (own2, sum2) => d.count === 0 ? own2 : own2 === null || sum2 === null ? null : own2 + sum2;
   const plus = (text4, out2) => out2 > 0 && text4 !== UNKNOWN4 ? `${text4}+` : text4;
   const children = d.count === 0 ? [] : [`+${count2(d.count, "child", "children")}`];
   const lines = [
@@ -153252,8 +153252,8 @@ function checkoutLines(c, at2) {
     ...flagLines(c.flags)
   ];
 }
-function flagLines(flags3) {
-  return flags3.flatMap((f) => [
+function flagLines(flags4) {
+  return flags4.flatMap((f) => [
     `${DETAIL}${f.flag}: ${f.reason}`,
     `${DETAIL}ends it: ${f.command ?? "none"}`
   ]);
@@ -153416,14 +153416,14 @@ function capacityOf(path, cpus3) {
 }
 function permitFiles(places) {
   const files6 = [];
-  const add3 = (dir2, permit) => {
+  const add4 = (dir2, permit) => {
     for (const name3 of names8(dir2)) if (permit.test(name3)) files6.push(join248(dir2, name3));
   };
   for (const base of poolDirs(places)) {
-    add3(base, PERMIT2);
+    add4(base, PERMIT2);
     for (const name3 of names8(base)) {
       const dir2 = join248(base, name3);
-      if (isRepositorySlotDir(dir2)) add3(dir2, REPOSITORY_PERMIT);
+      if (isRepositorySlotDir(dir2)) add4(dir2, REPOSITORY_PERMIT);
     }
   }
   return files6;
@@ -153712,7 +153712,7 @@ function shapeOf3(r, findings, o) {
   };
   const processOf2 = (p) => {
     const row2 = table.get(p.pid);
-    const sum3 = sumCosts(p.descendants.flatMap((pid) => costs.get(pid) ?? []));
+    const sum2 = sumCosts(p.descendants.flatMap((pid) => costs.get(pid) ?? []));
     return {
       pid: p.pid,
       lane: p.lane,
@@ -153726,7 +153726,7 @@ function shapeOf3(r, findings, o) {
       startedAt: row2 === void 0 ? null : startOf4(row2.startTicks),
       descendants: {
         count: p.descendants.length,
-        ...sum3,
+        ...sum2,
         list: !o.full ? null : p.descendants.map((pid) => ({
           pid,
           comm: table.get(pid)?.comm ?? "",
@@ -153899,7 +153899,7 @@ async function takeSnapshot(options) {
     const why2 = error instanceof Error ? error.message : String(error);
     unknown3 = [...unknown3, { what: "checkouts", why: `not read: ${why2}` }];
   }
-  const flags3 = checkouts.reduce((n, c) => n + c.flags.length, 0);
+  const flags4 = checkouts.reduce((n, c) => n + c.flags.length, 0);
   const storeProcesses = read8.model.discovery.storeProcesses ?? [];
   const containers = listed16 === void 0 ? {} : { containers: await listed16 };
   return {
@@ -153907,7 +153907,7 @@ async function takeSnapshot(options) {
     checkouts,
     storeProcesses,
     ...containers,
-    flags: shape.flags + flags3,
+    flags: shape.flags + flags4,
     unknown: unknown3
   };
 }
@@ -154065,8 +154065,8 @@ ${USAGE8}`);
   return shape.flags === 0 ? 0 : 1;
 }
 function parseArgs(args2) {
-  const known4 = /* @__PURE__ */ new Set(["--repo", "--full", "--json", "--locks"]);
-  const unknown3 = args2.find((a) => !known4.has(a));
+  const known3 = /* @__PURE__ */ new Set(["--repo", "--full", "--json", "--locks"]);
+  const unknown3 = args2.find((a) => !known3.has(a));
   if (unknown3 !== void 0) return `unknown option "${unknown3}"`;
   if (args2.includes("--locks") && args2.includes("--full"))
     return "--full does not apply to --locks";
@@ -154130,172 +154130,54 @@ function containerLister(options) {
 }
 
 // src/cli/reach.ts
-import { relative as relative45, resolve as resolve57 } from "node:path";
+init_policy2();
 
 // src/core/reach/modules.ts
 init_lexer();
 import { existsSync as existsSync103, readFileSync as readFileSync105 } from "node:fs";
-import { join as join249, posix as posix33 } from "node:path";
-
-// src/core/reach/chains.ts
-init_compare();
-
-// src/core/reach/names.ts
-import { posix as posix32 } from "node:path";
-var HELPER_FOLDERS = /* @__PURE__ */ new Set([
-  "test",
-  "tests",
-  "__tests__",
-  "testing",
-  "test-utils",
-  "test-helpers",
-  "testkit",
-  "fixtures",
-  "__fixtures__",
-  "__mocks__",
-  "mocks",
-  "e2e"
-]);
-var HELPER_NAME = /\.(?:testkit|test-utils|test-helpers|fixtures?|mocks?)\.[^.]+$|^test-[^/]*\.[^.]+$/;
-function isHelperPath(path) {
-  const segments2 = path.split("/");
-  const name3 = segments2.pop() ?? "";
-  return segments2.some((s) => HELPER_FOLDERS.has(s)) || HELPER_NAME.test(name3);
-}
-function isConfigPath(path) {
-  return /(?:^|\/)(?:vitest|vite)\.(?:config|workspace)\.[^/]+$/.test(path);
-}
-function suffixOf(name3) {
-  const at2 = name3.lastIndexOf("-");
-  return at2 < 0 ? name3 : name3.slice(at2 + 1);
-}
-var INDEX2 = /^index\.[^.]+$/;
-function areSiblings(a, b) {
-  if (a === b) return false;
-  const [da, db] = [posix32.dirname(a), posix32.dirname(b)];
-  const [na, nb] = [posix32.basename(a), posix32.basename(b)];
-  if (da === db) return suffixOf(na) === suffixOf(nb) && na !== nb;
-  if (INDEX2.test(na)) return false;
-  return na === nb && da !== "." && db !== "." && posix32.dirname(da) === posix32.dirname(db);
-}
-function siblingsAmong(file, targets3) {
-  return targets3.filter((t) => t === file || areSiblings(t, file));
-}
-function isModulePath(path) {
-  return /\.(?:[mc]?[jt]s|[jt]sx|py)$/.test(path);
-}
-
-// src/core/reach/chains.ts
-var known3 = /* @__PURE__ */ new WeakMap();
-function targetsIn(imports2, path) {
-  let byPath4 = known3.get(imports2);
-  if (byPath4 === void 0) {
-    byPath4 = /* @__PURE__ */ new Map();
-    known3.set(imports2, byPath4);
-  }
-  if (byPath4.has(path)) return byPath4.get(path);
-  const entry4 = imports2.get(path);
-  const sorted6 = entry4 === void 0 ? void 0 : [.../* @__PURE__ */ new Set([...[...entry4.static].sort(compare), ...[...entry4.dynamic].sort(compare)])];
-  byPath4.set(path, sorted6);
-  return sorted6;
-}
-function walk7(imports2, starts, hasBytes) {
-  const parent2 = /* @__PURE__ */ new Map();
-  let incomplete2 = false;
-  let frontier = [...starts];
-  for (const start2 of starts) parent2.set(start2, null);
-  while (frontier.length > 0) {
-    const next = [];
-    for (const from of frontier) {
-      const targets3 = targetsIn(imports2, from);
-      if (targets3 === void 0) {
-        if (isModulePath(from) && hasBytes(from)) incomplete2 = true;
-        continue;
-      }
-      for (const to of targets3) {
-        if (parent2.has(to)) continue;
-        parent2.set(to, from);
-        next.push(to);
-      }
-    }
-    frontier = next;
-  }
-  return {
-    incomplete: incomplete2,
-    chain(path) {
-      if (!parent2.has(path)) return null;
-      const chain = [];
-      for (let at2 = path; at2 != null; at2 = parent2.get(at2)) {
-        chain.push(at2);
-      }
-      return chain.reverse();
-    }
-  };
-}
-function setupWalk(environment, hasBytes) {
-  return walk7(environment.imports, [...environment.roots].sort(compare), hasBytes);
-}
-
-// src/core/reach/modules.ts
+import { join as join249 } from "node:path";
 var lexerReady = init2();
 var LEXED = /\.(?:[mc]?[jt]s|[jt]sx)$/;
-function lex(root, path) {
-  if (!LEXED.test(path)) return null;
+function isBarrel(root, path) {
+  if (!LEXED.test(path)) return false;
   try {
-    const [imports2, exports, facade] = parse9(readFileSync105(join249(root, path), "utf8"), path);
+    const [imports2, , facade] = parse9(readFileSync105(join249(root, path), "utf8"), path);
     const values = imports2.filter(
       (i3) => (i3.type === "static" || i3.type === "reexport-star") && !i3.typeOnly
     );
-    return {
-      barrel: facade && values.length > 0,
-      stars: values.flatMap(
-        (i3) => i3.type === "reexport-star" && typeof i3.specifier === "string" ? [i3.specifier] : []
-      ),
-      value: exports.some((e) => !e.typeOnly)
-    };
+    return facade && values.length > 0;
   } catch {
-    return null;
+    return false;
   }
 }
-var bare3 = (path) => path.replace(/\.[^./]+$/, "").replace(/\/index$/, "");
-function moduleFacts(root, graph) {
-  const lexed = /* @__PURE__ */ new Map();
-  const of = (path) => {
-    if (!lexed.has(path)) lexed.set(path, lex(root, path));
-    return lexed.get(path) ?? null;
-  };
+function moduleFacts(root) {
+  const barrels = /* @__PURE__ */ new Map();
   const present4 = /* @__PURE__ */ new Map();
   return {
-    barrel: (path) => of(path)?.barrel === true,
-    exportsValue: (path) => of(path)?.value ?? null,
-    hasBytes(path) {
-      let known4 = present4.get(path);
-      if (known4 === void 0) {
-        known4 = existsSync103(join249(root, path));
-        present4.set(path, known4);
+    barrel(path) {
+      let known3 = barrels.get(path);
+      if (known3 === void 0) {
+        known3 = isBarrel(root, path);
+        barrels.set(path, known3);
       }
-      return known4;
+      return known3;
     },
-    starTargets(path, test) {
-      const stars = of(path)?.stars ?? [];
-      const walked = graph?.walk(test);
-      const targets3 = walked === void 0 ? [] : targetsIn(walked.imports, path) ?? [];
-      const wanted = new Set(
-        stars.filter((s) => s.startsWith(".")).map((s) => bare3(posix33.normalize(posix33.join(posix33.dirname(path), s))))
-      );
-      return new Set(targets3.filter((t) => wanted.has(bare3(t))));
+    hasBytes(path) {
+      let known3 = present4.get(path);
+      if (known3 === void 0) {
+        known3 = existsSync103(join249(root, path));
+        present4.set(path, known3);
+      }
+      return known3;
     }
   };
 }
 
 // src/core/reach/read.ts
-init_record();
 init_runtime2();
 init_policy2();
 init_compare();
 init_git_layout();
-init_closure();
-init_glob();
 init_observed();
 init_files();
 init_slow();
@@ -154326,35 +154208,71 @@ function readEdits(store) {
 init_store2();
 init_runner_kinds();
 
-// src/core/reach/called.ts
-var before3 = (a, line, column) => a[0] < line || a[0] === line && a[1] <= column;
-var after2 = (a, line, column) => a[2] > line || a[2] === line && a[3] >= column;
-var encloses = (outer, inner) => before3(outer, inner[0], inner[1]) && after2(outer, inner[2], inner[3]);
-function lastLine(bitset2) {
-  const bytes2 = Buffer.from(bitset2, "base64");
-  for (let at2 = bytes2.length - 1; at2 >= 0; at2--) {
-    const byte = bytes2[at2] ?? 0;
-    if (byte !== 0) return at2 * 8 + (31 - Math.clz32(byte)) + 1;
-  }
-  return null;
-}
-function topLevel(source2) {
-  const last = lastLine(source2.lines);
-  const { functions } = source2;
-  return functions.filter(
-    (e) => e[0] === 1 && e[1] === 0 && (last === null || e[2] >= last) && functions.every((other) => other === e || encloses(e, other))
+// src/core/reach/declared.ts
+init_glob();
+function buildDeclaredIndex(inputs2, presentPaths, suite) {
+  const present4 = [...presentPaths];
+  const entries3 = Array.isArray(
+    inputs2
+  ) ? [{ tests: null, globs: inputs2 }] : Object.entries(inputs2).map(
+    ([tests2, globs4]) => ({ tests: tests2, globs: globs4 })
   );
+  const matched = /* @__PURE__ */ new Map();
+  const pathsOf = (glob2) => {
+    let paths = matched.get(glob2);
+    if (paths === void 0) {
+      const matches5 = createInputMatcher([glob2]);
+      paths = new Set(present4.filter((path) => matches5(path)));
+      matched.set(glob2, paths);
+    }
+    return paths;
+  };
+  const every = new Set(suite.keys());
+  const rules = entries3.flatMap(({ tests: tests2, globs: globs4 }) => {
+    const applies = tests2 === null ? null : createInputMatcher([tests2]);
+    const testIndexes = applies === null ? every : new Set([...suite.keys()].filter((i3) => applies(suite[i3])));
+    return globs4.map(
+      (input) => ({ tests: tests2, input, testIndexes, paths: pathsOf(input) })
+    );
+  });
+  return indexOf(rules);
 }
-function sourceCalls(source2, firstLineFunction) {
-  const hits = source2.functions.filter((e) => e[4] === 1);
-  if (hits.length === 0) return "loaded only";
-  const tops = topLevel(source2);
-  if (hits.some((e) => !tops.includes(e))) return "called";
-  if (tops.length > 1) {
-    return tops.filter((e) => e[4] === 1).length === 1 ? "loaded only" : "uncertain";
+function indexOf(rules) {
+  const byPath4 = /* @__PURE__ */ new Map();
+  for (const rule3 of rules) {
+    for (const path of rule3.paths) {
+      const known3 = byPath4.get(path);
+      if (known3 === void 0) byPath4.set(path, [rule3]);
+      else known3.push(rule3);
+    }
   }
-  if (source2.functions.length > 1) return "loaded only";
-  return firstLineFunction === false ? "loaded only" : "uncertain";
+  const perTest = /* @__PURE__ */ new Map();
+  const index = {
+    rules,
+    patternsFor(testIndex, path) {
+      const found4 = byPath4.get(path);
+      if (found4 === void 0) return [];
+      return found4.filter((rule3) => rule3.testIndexes.has(testIndex));
+    },
+    pathsFor(testIndex) {
+      let paths = perTest.get(testIndex);
+      if (paths === void 0) {
+        const all2 = /* @__PURE__ */ new Set();
+        for (const rule3 of rules) {
+          if (rule3.testIndexes.has(testIndex)) for (const path of rule3.paths) all2.add(path);
+        }
+        paths = all2;
+        perTest.set(testIndex, paths);
+      }
+      return paths;
+    },
+    withoutPatterns(removed) {
+      if (removed.length === 0) return index;
+      const drop2 = new Set(removed);
+      return indexOf(rules.filter((rule3) => !drop2.has(rule3.input)));
+    }
+  };
+  return index;
 }
 
 // src/core/reach/stale.ts
@@ -154390,10 +154308,10 @@ function staleReader(store, strict) {
         closureTimes.set(testFileId(ref3), record2.updatedAt);
         return record2.closure.paths;
       }
-      const walk8 = strict === null ? void 0 : staleWalk(ref3);
-      if (walk8 === void 0) return null;
+      const walk7 = strict === null ? void 0 : staleWalk(ref3);
+      if (walk7 === void 0) return null;
       closureTimes.set(testFileId(ref3), walkTimes.get(testFileId(ref3)));
-      return paths(walk8);
+      return paths(walk7);
     },
     summary() {
       const times = [...walkTimes.values(), ...closureTimes.values()];
@@ -154407,93 +154325,191 @@ function staleReader(store, strict) {
     }
   };
 }
+function staleFallback(stale3, coverage) {
+  if (coverage === null) return stale3;
+  const times = [coverage.oldestAt, coverage.newestAt];
+  if (stale3 !== null) times.push(stale3.oldestAt, stale3.newestAt);
+  return {
+    closures: stale3?.closures ?? 0,
+    walks: stale3?.walks ?? 0,
+    oldestAt: Math.min(...times),
+    newestAt: Math.max(...times),
+    coverage
+  };
+}
 
-// src/core/reach/read.ts
-function readSnapshot({ store, root, code }) {
-  const policy = readPolicy(root);
-  const id = worktreeIdFor(root);
-  const rows = store.testFileKeys.list(id);
-  const closure = closureFor(store, id);
-  const strict = hasImportGraphTables(connectionOf(store)) ? readImportGraph(store, id) : null;
-  const stale3 = staleReader(store, strict);
-  const graph = stale3.graph;
-  const observed3 = new ObservedSets(store);
-  const groups3 = groupView(policy);
-  const on = coverageOn(policy);
-  const counted4 = countedFunctions(code, id);
-  const walkPaths = closureOfWalk(store, id, policy);
-  const testFiles3 = rows.map(({ testFile: ref3, key: key3 }) => {
-    const runner = RUNNER_KINDS[kindOfProject(policy, ref3.project)].key;
-    const atKey2 = store.results.byKey(key3, 0);
-    const ms2 = durationOf(atKey2) ?? durationOf(store.results.newestForTestFile(ref3));
-    const inSuite = groups3.of(ref3).at !== "manual";
-    const childProcess = new Set(observed3.directOf(ref3));
-    const runtimeRead = new Set(observed3.of(ref3));
-    const reads2 = [...childProcess, ...runtimeRead];
-    let fileClosure = null;
-    if (inSuite) {
-      const exact = strict?.walk(ref3);
-      graph?.walk(ref3);
-      fileClosure = closure(ref3) ?? (exact === void 0 ? null : walkPaths(ref3, exact, reads2)) ?? stale3.closure(ref3, (walk8) => walkPaths(ref3, walk8, reads2));
+// src/core/reach/stale-coverage.ts
+init_record();
+init_open2();
+init_reverse_index();
+init_codec();
+init_connection();
+init_store2();
+import { existsSync as existsSync104 } from "node:fs";
+
+// src/core/reach/called.ts
+var before3 = (a, line, column) => a[0] < line || a[0] === line && a[1] <= column;
+var after2 = (a, line, column) => a[2] > line || a[2] === line && a[3] >= column;
+var encloses = (outer, inner) => before3(outer, inner[0], inner[1]) && after2(outer, inner[2], inner[3]);
+function lastLine(bitset2) {
+  const bytes2 = Buffer.from(bitset2, "base64");
+  for (let at2 = bytes2.length - 1; at2 >= 0; at2--) {
+    const byte = bytes2[at2] ?? 0;
+    if (byte !== 0) return at2 * 8 + (31 - Math.clz32(byte)) + 1;
+  }
+  return null;
+}
+function topLevel(source2) {
+  const last = lastLine(source2.lines);
+  const { functions } = source2;
+  return functions.filter(
+    (e) => e[0] === 1 && e[1] === 0 && (last === null || e[2] >= last) && functions.every((other) => other === e || encloses(e, other))
+  );
+}
+function sourceCalls(source2, firstLineFunction) {
+  const hits = source2.functions.filter((e) => e[4] === 1);
+  if (hits.length === 0) return "loaded only";
+  const tops = topLevel(source2);
+  if (hits.some((e) => !tops.includes(e))) return "called";
+  if (tops.length > 1) {
+    return tops.filter((e) => e[4] === 1).length === 1 ? "loaded only" : "uncertain";
+  }
+  if (source2.functions.length > 1) return "loaded only";
+  return firstLineFunction === false ? "loaded only" : "uncertain";
+}
+
+// src/core/reach/stale-coverage.ts
+function openExistingCodeStore(commonDir, busyTimeoutMs) {
+  if (!existsSync104(codeStorePath(commonDir))) return null;
+  let conn;
+  const code = openCodeStore(
+    commonDir,
+    { complexity: { enabled: true } },
+    {
+      create: false,
+      busyTimeoutMs,
+      connection: (db) => {
+        conn = new Connection(db);
+        return conn;
+      }
     }
-    return {
-      ref: ref3,
-      runner,
-      inSuite,
-      seconds: ms2 === null ? null : ms2 / 1e3,
-      current: atKey2.length > 0,
-      closure: fileClosure,
-      childProcess,
-      runtimeRead,
-      coverage: !on || runner === "pytest" ? { kind: "unknown" } : coverageView(code, key3, counted4)
-    };
+  );
+  if (isCodeStoreOpenFailure(code) || conn === void 0) return null;
+  const reader = conn;
+  return Object.assign(code, {
+    storedRecords: (providerVersion) => storedRecords(reader, providerVersion)
   });
-  const snapshot3 = {
-    testFiles: testFiles3,
-    edits: readEdits(store),
-    coverage: {
-      on,
-      coverageEnabled: policy.coverage.enabled,
-      complexityEnabled: policy.complexity.enabled
-    },
-    graph,
-    modules: moduleFacts(root, graph),
-    declared: declaredPatterns(policy.inputs),
-    onStart: policy.baseline.onStart,
-    stale: stale3.summary()
-  };
-  return { snapshot: snapshot3, listed: rows.length === 0 ? null : rows.length };
 }
-function closureOfWalk(store, id, policy) {
-  let declared;
-  return (ref3, walk8, observed3) => {
-    declared ??= createDeclaredInputs(
-      policy.inputs,
-      store.fileHashes.list(id).map((row2) => row2.path)
-    );
-    const paths = /* @__PURE__ */ new Set([ref3.path, ...declared.for(ref3.path), ...observed3]);
-    for (const [path, targets3] of walk8.imports) {
-      paths.add(path);
-      for (const target of [...targets3.static, ...targets3.dynamic]) paths.add(target);
+function storedRecords(conn, providerVersion) {
+  const indexed = conn.get(
+    "SELECT 1 AS found FROM sqlite_master WHERE type = 'index' AND name = ?",
+    "coverage_stored"
+  ) !== null;
+  const by = indexed ? "coverage INDEXED BY coverage_stored" : "coverage";
+  return conn.all(
+    `SELECT result_key, recorded_at FROM ${by} WHERE provider_version = ?
+       ORDER BY recorded_at DESC, result_key DESC`,
+    providerVersion
+  ).map((row2) => ({ resultKey: str(row2, "result_key"), recordedAt: num(row2, "recorded_at") }));
+}
+function readStaleCoverage(store, code, refs2, { current: current2, counted: counted4 }) {
+  const missing2 = current2 ? { kind: "none" } : { kind: "unknown" };
+  const views2 = refs2.map(({ key: key3, runner }) => {
+    if (runner === "pytest") return { view: { kind: "unknown" }, fresh: false };
+    if (!current2 || code === null || key3 === null) return { view: missing2, fresh: false };
+    const bytes2 = code.coverage.get({ resultKey: key3, providerVersion: COVERAGE_RECORD_VERSION });
+    const view = bytes2 === null ? null : coverageViewOf(bytes2, counted4);
+    return view === null ? { view: missing2, fresh: false } : { view, fresh: true };
+  });
+  const { wanted, uniqueByPath } = wantedRequests(refs2, views2);
+  const times = [];
+  if (code !== null && wanted.size > 0) {
+    for (const [resultKey, { indexes, at: at2 }] of winners(store, code, wanted, uniqueByPath)) {
+      const bytes2 = code.coverage.get({ resultKey, providerVersion: COVERAGE_RECORD_VERSION });
+      const view = bytes2 === null ? null : coverageViewOf(bytes2, void 0);
+      if (view === null) continue;
+      for (const i3 of indexes) views2[i3] = { view, fresh: false };
+      times.push(at2);
     }
-    return [...paths].sort(compare);
+  }
+  const fresh2 = views2.some((v) => v.fresh);
+  const stale3 = times.length > 0;
+  return {
+    views: views2,
+    source: fresh2 && stale3 ? "mixed" : fresh2 ? "current" : stale3 ? "stale" : "none",
+    summary: stale3 ? {
+      testFiles: views2.filter((v) => !v.fresh && v.view.kind === "record").length,
+      oldestAt: Math.min(...times),
+      newestAt: Math.max(...times)
+    } : null
   };
 }
-function coverageView(code, key3, counted4) {
-  if (code === null || key3 === null) return { kind: "none" };
-  const bytes2 = code.coverage.get({ resultKey: key3, providerVersion: COVERAGE_RECORD_VERSION });
-  if (bytes2 === null) return { kind: "none" };
+function wantedRequests(refs2, views2) {
+  const wanted = /* @__PURE__ */ new Map();
+  const pathCount = /* @__PURE__ */ new Map();
+  for (const { ref: ref3 } of refs2) pathCount.set(ref3.path, (pathCount.get(ref3.path) ?? 0) + 1);
+  const uniqueByPath = /* @__PURE__ */ new Map();
+  for (const [i3, { ref: ref3, runner }] of refs2.entries()) {
+    if (runner === "pytest" || views2[i3]?.fresh === true) continue;
+    const id = testFileId(ref3);
+    wanted.set(id, [...wanted.get(id) ?? [], i3]);
+    if (pathCount.get(ref3.path) === 1) uniqueByPath.set(ref3.path, [i3]);
+  }
+  return { wanted, uniqueByPath };
+}
+function winners(store, code, wanted, uniqueByPath) {
+  const records = "storedRecords" in code ? code.storedRecords(COVERAGE_RECORD_VERSION) : [];
+  const conn = connectionOf(store);
+  const exactFound = /* @__PURE__ */ new Map();
+  const pathFallback = /* @__PURE__ */ new Map();
+  const matched = /* @__PURE__ */ new Set();
+  const doneExact = /* @__PURE__ */ new Set();
+  const addExact = (key3, at2, indexes) => {
+    const known3 = exactFound.get(key3);
+    if (known3 === void 0) exactFound.set(key3, { indexes: [...indexes], at: at2 });
+    else known3.indexes.push(...indexes);
+    for (const i3 of indexes) matched.add(i3);
+  };
+  for (const { resultKey, recordedAt: recordedAt2 } of records) {
+    if (doneExact.size === wanted.size) break;
+    const owners = conn.all(
+      `SELECT DISTINCT c.project, c.test_path FROM results r JOIN checks c ON c.id = r.check_id
+       WHERE r.key = ? AND c.kind = 'file'`,
+      resultKey
+    );
+    for (const row2 of owners) {
+      const path = str(row2, "test_path");
+      const id = testFileId({ project: str(row2, "project"), path });
+      const indexes = wanted.get(id);
+      if (indexes !== void 0 && !doneExact.has(id)) {
+        doneExact.add(id);
+        addExact(resultKey, recordedAt2, indexes);
+        continue;
+      }
+      const fallback2 = uniqueByPath.get(path);
+      if (fallback2 !== void 0 && !pathFallback.has(path)) {
+        pathFallback.set(path, { key: resultKey, at: recordedAt2, indexes: [...fallback2] });
+      }
+    }
+  }
+  for (const { key: key3, at: at2, indexes } of pathFallback.values()) {
+    const remaining = indexes.filter((i3) => !matched.has(i3));
+    if (remaining.length > 0) addExact(key3, at2, remaining);
+  }
+  return exactFound;
+}
+function coverageViewOf(bytes2, counted4) {
   let record2;
   try {
     record2 = decodeRecord(bytes2);
   } catch {
-    return { kind: "none" };
+    return null;
   }
   const called = /* @__PURE__ */ new Set();
   const loaded = /* @__PURE__ */ new Set();
   const unread = new Set(record2.unread);
   for (const source2 of record2.sources) {
-    const firstLine8 = counted4(source2.path)?.some((f) => f.range.startLine === 1) ?? null;
+    const firstLine8 = counted4?.(source2.path)?.some((f) => f.range.startLine === 1) ?? null;
     const calls = sourceCalls(source2, firstLine8);
     if (calls === "uncertain") unread.add(source2.path);
     else loaded.add(source2.path);
@@ -154501,64 +154517,455 @@ function coverageView(code, key3, counted4) {
   }
   return { kind: "record", called, loaded, unread };
 }
-function countedFunctions(code, id) {
-  const known4 = /* @__PURE__ */ new Map();
-  return (path) => {
-    if (code === null) return null;
-    if (known4.has(path)) return known4.get(path) ?? null;
-    const [file] = code.files.list(id, [path]);
-    const count5 = file === void 0 ? null : code.counts.get(file.blob, file.language, file.counterVersion);
-    known4.set(path, count5?.functions ?? null);
-    return count5?.functions ?? null;
+
+// src/core/reach/read.ts
+function checkGroupsOf(policy) {
+  const { groups: groups2 } = groupView(policy);
+  return {
+    tests: groups2.filter((g2) => g2.select.kind !== "lint").map(({ name: name3, at: at2 }) => ({ name: name3, at: at2 })),
+    lint: groups2.filter((g2) => g2.select.kind === "lint").map((g2) => g2.name)
   };
 }
-function declaredPatterns(inputs2) {
-  const rules = (Array.isArray(inputs2) ? inputs2.map((input) => ({ tests: null, input })) : Object.entries(inputs2).flatMap(
-    ([tests2, globs4]) => globs4.map((input) => ({ tests: tests2, input }))
-  )).map((rule3) => ({
-    rule: rule3,
-    applies: rule3.tests === null ? () => true : createInputMatcher([rule3.tests]),
-    matches: createInputMatcher([rule3.input])
-  }));
-  return (testPath, path) => rules.find((r) => r.applies(testPath) && r.matches(path))?.rule ?? null;
+function readSnapshot({ store, root, code, promotedGroups = /* @__PURE__ */ new Set() }) {
+  const policy = readPolicy(root);
+  const id = worktreeIdFor(root);
+  const rows = store.testFileKeys.list(id);
+  const closure = closureFor(store, id);
+  const strict = hasImportGraphTables(connectionOf(store)) ? readImportGraph(store, id) : null;
+  const stale3 = staleReader(store, strict);
+  const observed3 = new ObservedSets(store);
+  const groups2 = groupView(policy);
+  const on = coverageOn(policy);
+  const suite = rows.map((row2) => row2.testFile.path);
+  const present4 = store.fileHashes.list(id).map((row2) => row2.path);
+  let hashed;
+  const walkPaths = closureOfWalk(() => {
+    hashed ??= buildDeclaredIndex(policy.inputs, present4, suite);
+    return hashed;
+  });
+  const fallsBack = (ref3) => {
+    const group = groups2.of(ref3);
+    return group.at !== "manual" || promotedGroups.has(group.name);
+  };
+  const read8 = rows.map(({ testFile: ref3, key: key3 }, index) => {
+    const runner = RUNNER_KINDS[kindOfProject(policy, ref3.project)].key;
+    const atKey2 = store.results.byKey(key3, 0);
+    const ms2 = durationOf(atKey2) ?? durationOf(store.results.newestForTestFile(ref3));
+    const childProcess = new Set(observed3.directOf(ref3));
+    const runtimeRead = new Set(observed3.of(ref3));
+    const reads2 = [...childProcess, ...runtimeRead];
+    const exact = strict?.walk(ref3);
+    let fileClosure = closure(ref3) ?? (exact === void 0 ? null : walkPaths(index, ref3, exact, reads2));
+    if (fallsBack(ref3)) {
+      stale3.graph?.walk(ref3);
+      fileClosure ??= stale3.closure(ref3, (walk7) => walkPaths(index, ref3, walk7, reads2));
+    }
+    return {
+      ref: ref3,
+      runner,
+      inSuite: groups2.of(ref3).at !== "manual",
+      seconds: ms2 === null ? null : ms2 / 1e3,
+      current: atKey2.length > 0,
+      closure: fileClosure,
+      childProcess,
+      runtimeRead,
+      coverage: { kind: "unknown" }
+    };
+  });
+  const coverage = readStaleCoverage(
+    store,
+    code,
+    rows.map(({ testFile, key: key3 }, i3) => ({
+      ref: testFile,
+      key: key3,
+      runner: read8[i3].runner
+    })),
+    { current: on, counted: countedFunctions(code, id) }
+  );
+  const paths = new Set(present4);
+  for (const test of read8) for (const path of test.closure ?? []) paths.add(path);
+  const declaredIndex = buildDeclaredIndex(policy.inputs, paths, suite);
+  const testFiles3 = read8.map((test, i3) => {
+    const { view, fresh: fresh2 } = coverage.views[i3] ?? { view: test.coverage, fresh: false };
+    const { name: name3, at: at2 } = groups2.of(test.ref);
+    return { ...test, coverage: view, coverageFresh: fresh2, group: { name: name3, at: at2 } };
+  });
+  const snapshot3 = {
+    testFiles: testFiles3,
+    testGroups: checkGroupsOf(policy).tests,
+    edits: readEdits(store),
+    coverage: {
+      on,
+      coverageEnabled: policy.coverage.enabled,
+      complexityEnabled: policy.complexity.enabled
+    },
+    graph: strictFor(stale3.graph, strict, fallsBack),
+    modules: moduleFacts(root),
+    declaredIndex,
+    onStart: policy.baseline.onStart,
+    stale: stale3.summary(),
+    staleCoverage: coverage.summary
+  };
+  return { snapshot: snapshot3, listed: rows.length === 0 ? null : rows.length };
+}
+function strictFor(fallback2, strict, fallsBack) {
+  if (fallback2 === null || strict === null) return fallback2;
+  return { walk: (ref3) => fallsBack(ref3) ? fallback2.walk(ref3) : strict.walk(ref3) };
+}
+function closureOfWalk(declared) {
+  return (index, ref3, walk7, observed3) => {
+    const paths = /* @__PURE__ */ new Set([ref3.path, ...declared().pathsFor(index), ...observed3]);
+    for (const [path, targets3] of walk7.imports) {
+      paths.add(path);
+      for (const target of [...targets3.static, ...targets3.dynamic]) paths.add(target);
+    }
+    return [...paths].sort(compare);
+  };
+}
+function countedFunctions(code, id) {
+  const known3 = /* @__PURE__ */ new Map();
+  return (path) => {
+    if (code === null) return null;
+    if (known3.has(path)) return known3.get(path) ?? null;
+    const [file] = code.files.list(id, [path]);
+    const count4 = file === void 0 ? null : code.counts.get(file.blob, file.language, file.counterVersion);
+    known3.set(path, count4?.functions ?? null);
+    return count4?.functions ?? null;
+  };
 }
 
 // src/core/reach/report.ts
 init_compare();
 init_runner_kinds();
 
-// src/core/reach/gateways.ts
+// src/core/reach/cuts.ts
 init_compare();
-init_text();
 
-// src/core/reach/observers.ts
+// src/core/reach/names.ts
+function isModulePath(path) {
+  return /\.(?:[mc]?[jt]s|[jt]sx|py)$/.test(path);
+}
+
+// src/core/reach/v3-types.ts
+var IMPACT_REPORT_VERSION = 3;
+var ROUTE_MECHANISMS = [
+  "setup",
+  "declared",
+  "import",
+  "childProcess",
+  "runtimeRead"
+];
+var PAIR_COVERAGE = [
+  "called",
+  "loadedOnly",
+  "notLoaded",
+  "outside",
+  "noRecord",
+  "unknown"
+];
+var NO_CUT = { cuts: [], withoutInputs: [], groups: [] };
+
+// src/core/reach/multi-path.ts
+var ROUTE = {
+  importWalk: 1,
+  unwalked: 2,
+  setupWalk: 4,
+  setupUnwalked: 8,
+  declared: 16,
+  runtimeRead: 32,
+  childProcess: 64
+};
+var BITS = {
+  setup: ROUTE.setupWalk | ROUTE.setupUnwalked,
+  declared: ROUTE.declared,
+  import: ROUTE.importWalk | ROUTE.unwalked,
+  childProcess: ROUTE.childProcess,
+  runtimeRead: ROUTE.runtimeRead
+};
+function mechanismsOf(bits2) {
+  return ROUTE_MECHANISMS.filter((m) => (bits2 & BITS[m]) !== 0);
+}
+var adjacencies = /* @__PURE__ */ new WeakMap();
+function adjacency(imports2) {
+  let known3 = adjacencies.get(imports2);
+  if (known3 === void 0) {
+    known3 = new Map([...imports2].map(([path, t]) => [path, [...t.static, ...t.dynamic]]));
+    adjacencies.set(imports2, known3);
+  }
+  return known3;
+}
+function reachOf2(imports2, starts, cut, parents, until2) {
+  const seen2 = new Set(starts);
+  let left = until2 === void 0 ? -1 : [...until2].filter((p) => !seen2.has(p)).length;
+  let frontier = [...starts];
+  while (frontier.length > 0 && left !== 0) {
+    const next = [];
+    for (const from of frontier) {
+      for (const to of imports2.get(from) ?? []) {
+        if (seen2.has(to) || cut?.(from, to)) continue;
+        seen2.add(to);
+        if (until2?.has(to) === true) left--;
+        parents?.set(to, from);
+        next.push(to);
+      }
+    }
+    frontier = next;
+  }
+  return seen2;
+}
+function buildReachModel(snapshot3) {
+  const tests2 = snapshot3.testFiles.map(
+    (file, index) => testModel(snapshot3, file, index, snapshot3.declaredIndex)
+  );
+  const byPath4 = /* @__PURE__ */ new Map();
+  const selfOf = /* @__PURE__ */ new Map();
+  for (const [index, test] of tests2.entries()) {
+    for (const path of test.routes.keys()) push(byPath4, path, index);
+    push(selfOf, test.file.ref.path, index);
+  }
+  const kept6 = snapshot3.edits.flatMap((edit) => {
+    const paths = [...new Set(edit.paths)].filter((p) => snapshot3.modules.hasBytes(p));
+    return paths.length === 0 ? [] : [{ at: edit.at, paths }];
+  });
+  return withEdits({ snapshot: snapshot3, tests: tests2, byPath: byPath4, selfOf }, kept6);
+}
+function withEdits(model, kept6) {
+  const editsOf3 = /* @__PURE__ */ new Map();
+  const testEdits = model.tests.map(() => []);
+  for (const [at2, edit] of kept6.entries()) {
+    for (const path of edit.paths) push(editsOf3, path, at2);
+    const rerun = /* @__PURE__ */ new Set();
+    for (const path of edit.paths) {
+      for (const index of model.byPath.get(path) ?? []) rerun.add(index);
+      for (const index of model.selfOf.get(path) ?? []) rerun.add(index);
+    }
+    for (const index of rerun) testEdits[index]?.push(at2);
+  }
+  const testEdited = model.tests.map(
+    (test) => [...test.routes.keys()].filter((path) => editsOf3.has(path))
+  );
+  return { ...model, kept: kept6, editsOf: editsOf3, testEdits, testEdited };
+}
+function push(map, key3, value) {
+  const known3 = map.get(key3);
+  if (known3 === void 0) map.set(key3, [value]);
+  else known3.push(value);
+}
+function testModel(snapshot3, file, index, declared) {
+  const walked = file.closure === null ? void 0 : snapshot3.graph?.walk(file.ref);
+  const imports2 = walked === void 0 ? null : adjacency(walked.imports);
+  const env = walked?.environment;
+  const environment = env === void 0 ? null : { roots: env.roots, imports: adjacency(env.imports) };
+  const importReach = imports2 === null ? /* @__PURE__ */ new Set() : reachOf2(imports2, [file.ref.path], null);
+  const envReach = environment === null ? /* @__PURE__ */ new Set() : reachOf2(environment.imports, environment.roots, null);
+  const envFiles = new Set(env?.files ?? []);
+  const routes = /* @__PURE__ */ new Map();
+  const bitsOf = (path) => routeBits(path, {
+    file,
+    index,
+    declared,
+    walked: imports2 !== null,
+    importReach,
+    envReach,
+    envFiles
+  });
+  for (const path of file.closure === null ? [] : [...file.closure, ...envFiles]) {
+    if (path === file.ref.path || path.endsWith("/") || routes.has(path)) continue;
+    routes.set(path, bitsOf(path));
+  }
+  return { file, seconds: file.seconds ?? 0, routes, imports: imports2, environment, importReach, envReach };
+}
+function routeBits(path, of) {
+  let bits2 = 0;
+  if (of.importReach.has(path)) bits2 |= ROUTE.importWalk;
+  if (of.envFiles.has(path)) bits2 |= of.envReach.has(path) ? ROUTE.setupWalk : ROUTE.setupUnwalked;
+  if (of.declared.patternsFor(of.index, path).length > 0) bits2 |= ROUTE.declared;
+  if (of.file.runtimeRead.has(path)) bits2 |= ROUTE.runtimeRead;
+  if (of.file.childProcess.has(path)) bits2 |= ROUTE.childProcess;
+  if (!of.walked && (bits2 & ROUTE.declared) !== 0 && isModulePath(path)) bits2 |= ROUTE.unwalked;
+  if (bits2 === 0) bits2 = isModulePath(path) ? ROUTE.unwalked : ROUTE.runtimeRead;
+  return bits2;
+}
+function pairCoverage(view, path, bits2) {
+  if (view.kind === "unknown") return "unknown";
+  if (view.kind === "none") return "noRecord";
+  if (view.called.has(path)) return "called";
+  if (view.loaded.has(path)) return "loadedOnly";
+  if (view.unread.has(path)) return "unknown";
+  return (bits2 & BITS.import) !== 0 ? "notLoaded" : "outside";
+}
+var automatic = (at2) => at2 !== "manual";
+var atEdit = (at2) => at2 === "edit";
+
+// src/core/reach/cuts.ts
+var zeroSplit = () => Object.fromEntries(PAIR_COVERAGE.map((s) => [s, 0]));
+function cutEdge(cuts) {
+  if (cuts.length === 0) return null;
+  const nodes = /* @__PURE__ */ new Set();
+  const edges = /* @__PURE__ */ new Map();
+  for (const { from, to } of cuts) {
+    if (to === null) nodes.add(from);
+    else edges.set(from, (edges.get(from) ?? /* @__PURE__ */ new Set()).add(to));
+  }
+  return (from, to) => nodes.has(from) || edges.get(from)?.has(to) === true;
+}
+function momentOf(model, spec) {
+  const known3 = new Set(model.snapshot.testGroups.map((g2) => g2.name));
+  const moved4 = /* @__PURE__ */ new Map();
+  for (const group of spec.groups) {
+    if (!known3.has(group.name)) throw new Error(`squeal impact: no test group named ${group.name}`);
+    moved4.set(group.name, group.at);
+  }
+  return (test) => moved4.get(test.file.group.name) ?? test.file.group.at;
+}
+var CUTTABLE = ROUTE.importWalk | ROUTE.setupWalk | ROUTE.declared;
+var NONE8 = /* @__PURE__ */ new Set();
+var cuttables = /* @__PURE__ */ new WeakMap();
+function cuttableEdited(model, index) {
+  let known3 = cuttables.get(model);
+  if (known3 === void 0) {
+    known3 = [];
+    cuttables.set(model, known3);
+  }
+  let paths = known3[index];
+  if (paths === void 0) {
+    const routes = model.tests[index].routes;
+    paths = (model.testEdited[index] ?? []).filter((p) => ((routes.get(p) ?? 0) & ~CUTTABLE) === 0);
+    known3[index] = paths;
+  }
+  return paths;
+}
+var touches2 = (froms, reach2) => {
+  for (const from of froms) if (reach2.has(from)) return true;
+  return false;
+};
+function droppedPaths(model, index, cut) {
+  const test = model.tests[index];
+  const walkImports = cut.edge !== null && test.imports !== null && touches2(cut.froms, test.importReach);
+  const walkSetup = cut.edge !== null && test.environment !== null && touches2(cut.froms, test.envReach);
+  if (!walkImports && !walkSetup && cut.declared === null) return NONE8;
+  const edited = cuttableEdited(model, index);
+  if (edited.length === 0) return NONE8;
+  const bitsOf = (path) => test.routes.get(path) ?? 0;
+  const wanted = (bit) => new Set(edited.filter((p) => (bitsOf(p) & bit) !== 0));
+  const imports2 = walkImports && test.imports !== null ? reachOf2(test.imports, [test.file.ref.path], cut.edge, void 0, wanted(ROUTE.importWalk)) : test.importReach;
+  const env = test.environment;
+  const setup2 = walkSetup && env !== null ? reachOf2(env.imports, env.roots, cut.edge, void 0, wanted(ROUTE.setupWalk)) : test.envReach;
+  const gone6 = /* @__PURE__ */ new Set();
+  for (const path of edited) {
+    let bits2 = test.routes.get(path) ?? 0;
+    if (!imports2.has(path)) bits2 &= ~ROUTE.importWalk;
+    if (!setup2.has(path)) bits2 &= ~ROUTE.setupWalk;
+    if (cut.declared?.patternsFor(index, path).length === 0) bits2 &= ~ROUTE.declared;
+    if (bits2 === 0) gone6.add(path);
+  }
+  return gone6;
+}
+function strongest(test, paths) {
+  let best = PAIR_COVERAGE.length - 1;
+  for (const path of paths) {
+    const state = path === test.file.ref.path ? "called" : pairCoverage(test.file.coverage, path, test.routes.get(path) ?? 0);
+    best = Math.min(best, PAIR_COVERAGE.indexOf(state));
+  }
+  return PAIR_COVERAGE[best];
+}
+var add3 = (tally2, at2, seconds8) => {
+  if (automatic(at2)) tally2.window += seconds8;
+  if (atEdit(at2)) tally2.editMoment += seconds8;
+};
+var bases4 = /* @__PURE__ */ new WeakMap();
+function baseTotals(model) {
+  let base = bases4.get(model);
+  if (base === void 0) {
+    const tally2 = { window: 0, editMoment: 0 };
+    for (const [i3, test] of model.tests.entries()) {
+      add3(tally2, test.file.group.at, test.seconds * (model.testEdits[i3]?.length ?? 0));
+    }
+    base = tally2;
+    bases4.set(model, base);
+  }
+  return base;
+}
+function simulateTest(model, index, at2, gone6, sim) {
+  const test = model.tests[index];
+  const self = test.file.ref.path;
+  const was = test.file.group.at;
+  let saved = false;
+  for (const e of model.testEdits[index] ?? []) {
+    const paths = model.kept[e]?.paths ?? [];
+    const lost = gone6.size > 0 && !paths.some((p) => p === self || test.routes.has(p) && !gone6.has(p));
+    add3(sim.after, was, -test.seconds);
+    if (!lost) add3(sim.after, at2, test.seconds);
+    const window2 = automatic(was) && (lost || !automatic(at2));
+    const editMoment = atEdit(was) && (lost || !atEdit(at2));
+    if (!window2 && !editMoment) continue;
+    saved = true;
+    const pairs = paths.filter((p) => lost ? gone6.has(p) : p === self || test.routes.has(p));
+    const state = strongest(test, pairs);
+    if (editMoment) sim.byCoverage.editMomentSeconds[state] += test.seconds;
+    if (!window2) continue;
+    sim.byCoverage.windowSeconds[state] += test.seconds;
+    for (const path of pairs) {
+      const file = sim.files.get(path) ?? { seconds: 0, tests: /* @__PURE__ */ new Set() };
+      file.seconds += test.seconds;
+      file.tests.add(index);
+      sim.files.set(path, file);
+    }
+  }
+  return saved;
+}
+function simulateCuts(model, spec, topFiles = 10) {
+  const now = momentOf(model, spec);
+  const cut = {
+    edge: cutEdge(spec.cuts),
+    froms: new Set(spec.cuts.map((c) => c.from)),
+    declared: spec.withoutInputs.length === 0 ? null : model.snapshot.declaredIndex.withoutPatterns(spec.withoutInputs)
+  };
+  const base = baseTotals(model);
+  const sim = {
+    before: base,
+    after: { ...base },
+    byCoverage: { windowSeconds: zeroSplit(), editMomentSeconds: zeroSplit() },
+    files: /* @__PURE__ */ new Map()
+  };
+  let testFiles3 = 0;
+  for (const [index, test] of model.tests.entries()) {
+    if ((model.testEdits[index] ?? []).length === 0) continue;
+    const at2 = now(test);
+    const gone6 = droppedPaths(model, index, cut);
+    if (gone6.size === 0 && at2 === test.file.group.at) continue;
+    if (simulateTest(model, index, at2, gone6, sim)) testFiles3++;
+  }
+  const { before: before5, after: after3 } = sim;
+  const totals = (t) => ({ windowSeconds: t.window, editMomentSeconds: t.editMoment });
+  return {
+    spec,
+    before: totals(before5),
+    after: totals(after3),
+    saved: {
+      windowSeconds: before5.window - after3.window,
+      editMomentSeconds: before5.editMoment - after3.editMoment
+    },
+    byCoverage: sim.byCoverage,
+    testFiles: testFiles3,
+    topFiles: [...sim.files].map(
+      ([path, f]) => ({
+        path,
+        savedEditSeconds: f.seconds,
+        testFiles: f.tests.size
+      })
+    ).sort((a, b) => b.savedEditSeconds - a.savedEditSeconds || compare(a.path, b.path)).slice(0, topFiles)
+  };
+}
+
+// src/core/reach/facts.ts
 init_compare();
-init_reverse_index();
-init_text();
-import { posix as posix34 } from "node:path";
+import { posix as posix32 } from "node:path";
 var BROAD_READS = 10;
-var OBSERVED_KINDS = /* @__PURE__ */ new Set(["child process", "runtime read"]);
-function outsideModules(pairs) {
-  return pairs.filter((p) => OBSERVED_KINDS.has(p.kind) && isModulePath(p.path)).length;
-}
-function isBroadPair(pair2, outside2) {
-  return OBSERVED_KINDS.has(pair2.kind) && outside2 >= BROAD_READS && isModulePath(pair2.path);
-}
-var noObservers = () => ({ inProcess: 0, child: 0, broad: /* @__PURE__ */ new Map() });
-function addObserver(observers, pair2, test, outside2) {
-  if (pair2.kind === "child process") observers.child++;
-  else if (pair2.kind === "runtime read" && outside2 >= BROAD_READS)
-    observers.broad.set(testFileId(test), { path: test.path, outside: outside2 });
-  else if (pair2.kind === "runtime read") observers.inProcess++;
-}
-function observerKey(observers) {
-  const broad = [...observers.broad].sort(([a], [b]) => compare(a, b)).map(([id, r]) => `${id}=${r.outside}`).join(",");
-  return `${observers.inProcess}\0${observers.child}\0${broad}`;
-}
 function broadGroups(readers) {
   const byFolder = /* @__PURE__ */ new Map();
   for (const test of new Set(readers)) {
-    const folder = posix34.dirname(test);
+    const folder = posix32.dirname(test);
     byFolder.set(folder, [...byFolder.get(folder) ?? [], test]);
   }
   const out2 = /* @__PURE__ */ new Map();
@@ -154567,845 +154974,394 @@ function broadGroups(readers) {
   }
   return out2;
 }
-function readerText(broad, groups3) {
-  const byGroup3 = /* @__PURE__ */ new Map();
-  for (const { path, outside: outside2 } of broad.values()) {
-    const group = groups3.get(path) ?? path;
-    byGroup3.set(group, [...byGroup3.get(group) ?? [], outside2]);
-  }
-  const ranked = [...byGroup3].sort((a, b) => b[1].length - a[1].length || compare(a[0], b[0]));
-  const parts3 = ranked.slice(0, 3).map(([group, counts]) => {
-    const low = Math.min(...counts);
-    const high = Math.max(...counts);
-    const modules = low === high ? plural(low, "module") : `${low} to ${high} modules each`;
-    return counts.length === 1 ? `${group} (${modules})` : `${group} (${counts.length}, ${modules})`;
-  });
-  const more2 = ranked.length > 3 ? ` and ${ranked.length - 3} more` : "";
-  return `${parts3.join(", ")}${more2}`;
-}
-function observedNote(path, observers, groups3, editShare) {
-  const { inProcess, broad, child } = observers;
-  const verb = (n, base) => `${plural(n, "test file")} ${n === 1 ? `${base}s` : base}`;
-  const parts3 = [
-    ...inProcess === 0 ? [] : [
-      `${verb(inProcess, "read")} ${path} at run time in ${inProcess === 1 ? "its" : "their"} own process`
-    ],
-    ...broad.size === 0 ? [] : [
-      `${verb(broad.size, "read")} ${path} among many source modules, as tests that start or bundle the program from source do: ${readerText(broad, groups3)}`
-    ],
-    ...child === 0 ? [] : [
-      `${verb(child, "load")} ${path} in a process ${child === 1 ? "it starts" : "they start"}`
-    ]
-  ];
-  const total = inProcess + broad.size + child;
-  const share2 = editShare === null ? "" : `; ${path === "these files" ? "their" : "its"} edits re-ran ${pctText(editShare)} of the window's re-run seconds`;
-  const facts = parts3.length === 1 ? `${parts3[0]}, outside ${total === 1 ? "its" : "their"} imports` : `${plural(total, "test file")} re-run on it outside their imports: ${parts3.join("; ")}`;
-  return `${facts}${share2}`;
-}
-var pctText = (share2) => share2 > 0 && share2 < 5e-3 ? "<1%" : `${Math.round(share2 * 100)}%`;
-
-// src/core/reach/gateways.ts
-var GatewayPairs = class {
-  /** Per edited path, per gateway key, the suite's indexes of its test files there. */
-  #byPath = /* @__PURE__ */ new Map();
-  #groups = /* @__PURE__ */ new Map();
-  /** Adds `pair` of the suite's test file at `index`, which re-runs on `outside` modules outside its walk. */
-  add(pair2, test, index, outside2) {
-    const group = groupOf5(pair2, test, outside2);
-    if (group === null) return;
-    const key3 = keyOf2(group);
-    this.#groups.set(key3, group);
-    let byKey2 = this.#byPath.get(pair2.path);
-    if (byKey2 === void 0) {
-      byKey2 = /* @__PURE__ */ new Map();
-      this.#byPath.set(pair2.path, byKey2);
-    }
-    byKey2.set(key3, (byKey2.get(key3) ?? /* @__PURE__ */ new Set()).add(index));
-  }
-  /**
-   * The entries, by edit seconds; `readers` names each broad reader's
-   * group, `tests` gives each test file of the suite, `edits` each path's
-   * edits in the window.
-   */
-  entries(input) {
-    const { byPath: byPath4, groups: groups3 } = this.#merged(input.readers);
-    const totals = /* @__PURE__ */ new Map();
-    for (const edit of input.kept) {
-      const sets2 = /* @__PURE__ */ new Map();
-      for (const path of edit.paths) {
-        for (const [key3, set] of byPath4.get(path) ?? [])
-          sets2.set(key3, [...sets2.get(key3) ?? [], set]);
-      }
-      for (const [key3, parts3] of sets2) {
-        const union4 = parts3.length === 1 ? parts3[0] : new Set(parts3.flatMap((p) => [...p]));
-        const total = totals.get(key3) ?? { seconds: 0, edits: 0, tests: /* @__PURE__ */ new Set() };
-        for (const index of union4) {
-          total.seconds += input.tests(index).seconds;
-          total.tests.add(index);
-        }
-        total.edits++;
-        totals.set(key3, total);
-      }
-    }
-    const files6 = /* @__PURE__ */ new Map();
-    for (const [path, byKey2] of byPath4) {
-      for (const key3 of byKey2.keys()) {
-        const known4 = files6.get(key3);
-        if (known4 === void 0) files6.set(key3, [path]);
-        else known4.push(path);
-      }
-    }
-    const entries3 = [...totals].map(([key3, total]) => {
-      const group = groups3.get(key3);
-      const edited = (files6.get(key3) ?? []).sort(
-        (a, b) => (input.edits.get(b) ?? 0) - (input.edits.get(a) ?? 0) || compare(a, b)
-      );
-      const advice2 = adviceOf(group, edited, [...total.tests].map(input.tests), input.readers);
-      return {
-        kind: group.kind,
-        gateway: group.gateway,
-        ...group.mode === void 0 ? {} : { mode: group.mode },
-        ...group.declared === void 0 ? {} : { declared: group.declared },
-        editedFiles: edited.length,
-        edits: total.edits,
-        testFiles: total.tests.size,
-        editSeconds: total.seconds,
-        editShare: input.rerunSeconds > 0 ? total.seconds / input.rerunSeconds : 0,
-        sampleFiles: edited.slice(0, 3),
-        suggestion: advice2.suggestion,
-        ...advice2.note === void 0 ? {} : { note: advice2.note }
-      };
-    });
-    return entries3.sort(
-      (a, b) => b.editSeconds - a.editSeconds || b.testFiles - a.testFiles || compare(a.gateway, b.gateway)
-    );
-  }
-  /** The broad readers' keys merged into their groups'. */
-  #merged(readers) {
-    const rename7 = /* @__PURE__ */ new Map();
-    const groups3 = /* @__PURE__ */ new Map();
-    for (const [key3, group] of this.#groups) {
-      if (group.reader === void 0) {
-        groups3.set(key3, group);
-        continue;
-      }
-      const resolved2 = {
-        kind: group.kind,
-        gateway: readers.get(group.reader) ?? group.reader,
-        mode: "broad test reader"
-      };
-      const merged6 = keyOf2(resolved2);
-      rename7.set(key3, merged6);
-      groups3.set(merged6, resolved2);
-    }
-    const byPath4 = /* @__PURE__ */ new Map();
-    for (const [path, byKey2] of this.#byPath) {
-      const out2 = /* @__PURE__ */ new Map();
-      for (const [key3, set] of byKey2) {
-        const to = rename7.get(key3) ?? key3;
-        out2.set(to, /* @__PURE__ */ new Set([...out2.get(to) ?? [], ...set]));
-      }
-      byPath4.set(path, out2);
-    }
-    return { byPath: byPath4, groups: groups3 };
-  }
-};
-var keyOf2 = (g2) => `${g2.kind}\0${g2.mode ?? ""}\0${g2.reader ?? g2.gateway}\0${g2.declared?.tests ?? ""}`;
-function groupOf5(pair2, test, outside2) {
-  switch (pair2.kind) {
-    case "setup":
-      return { kind: "setup", gateway: pair2.chain[0] ?? pair2.path };
-    case "test helper":
-    case "barrel":
-    case "transitive":
-      return pair2.gateway === null ? null : { kind: pair2.kind, gateway: pair2.gateway };
-    case "declared input":
-      return pair2.declared === void 0 ? null : { kind: pair2.kind, gateway: pair2.declared.input, declared: pair2.declared };
-    default:
-      if (!OBSERVED_KINDS.has(pair2.kind)) return null;
-      return isBroadPair(pair2, outside2) ? { kind: pair2.kind, gateway: test, mode: "broad test reader", reader: test } : { kind: pair2.kind, gateway: pair2.path, mode: "observed path" };
-  }
-}
-function adviceOf(group, edited, tests2, readers) {
-  const one = edited.length === 1;
-  const them = one ? edited[0] : "these files";
-  const it = one ? "it" : "them";
-  const suggest = (text4) => ({ suggestion: { kind: group.kind, text: text4 } });
-  const { gateway } = group;
-  switch (group.kind) {
-    case "setup":
-      return isConfigPath(gateway) ? suggest(`${gateway} imports ${them}: name ${it} by path, or load ${it} only where used`) : suggest(
-        `keep the imports of ${gateway} leaf-only, or load ${them} only in the tests that use ${it}`
-      );
-    case "test helper":
-      return suggest(`split ${gateway}, so each test file loads only the parts it uses`);
-    case "barrel":
-      return suggest(
-        `import ${them} from ${one ? "its own path" : "their own paths"}, or split ${gateway}`
-      );
-    case "transitive":
-      return suggest(
-        `load ${them} only where used: each test file that loads ${gateway} loads ${it} too`
-      );
-    case "declared input": {
-      const tests3 = group.declared?.tests ?? null;
-      const scope3 = tests3 === null ? "every test file" : `the test files "${tests3}" matches`;
-      return suggest(
-        `narrow the input "${gateway}" in squeal.config.json, which gives ${them} to ${scope3}`
-      );
-    }
-    default:
-      return { suggestion: null, note: observedText(group, edited, tests2, readers) };
-  }
-}
-function observedText(group, edited, tests2, readers) {
-  const broad = new Map(
-    tests2.filter((t) => t.outside >= BROAD_READS).map((t) => [t.id, { path: t.path, outside: t.outside }])
-  );
-  const like = "as tests that start or bundle the program from source do";
-  if (group.kind === "child process") {
-    return `${plural(tests2.length, "test file")} load ${group.mode === "broad test reader" ? plural(edited.length, "edited module") : group.gateway} in a process they start, outside their imports`;
-  }
-  if (group.mode === "broad test reader") {
-    return `${readerText(broad, readers)} read source modules at run time, outside their imports, ${like}; ${plural(edited.length, "edited module")} re-ran them`;
-  }
-  const own2 = tests2.length - broad.size;
-  const parts3 = [
-    ...own2 === 0 ? [] : [`${own2} in their own process`],
-    ...broad.size === 0 ? [] : [`${broad.size} among many source modules, ${like}: ${readerText(broad, readers)}`]
-  ];
-  return `${plural(tests2.length, "test file")} read ${group.gateway} at run time, outside their imports: ${parts3.join("; ")}`;
-}
-
-// src/core/reach/pairs.ts
-var PATH_KINDS = [
-  "setup",
-  "declared input",
-  "child process",
-  "runtime read",
-  "direct",
-  "barrel",
-  "test helper",
-  "transitive",
-  "import"
-];
-var IMPORT_KINDS = /* @__PURE__ */ new Set([
-  "direct",
-  "barrel",
-  "test helper",
-  "transitive",
-  "import"
-]);
-var AVOIDABLE_KINDS = /* @__PURE__ */ new Set([...IMPORT_KINDS, "setup"]);
-var COVERAGE_STATES = [
-  "called",
-  "loaded only",
-  "not loaded",
-  "unread",
-  "no record",
-  "outside the test's process",
-  "unknown"
-];
-var PairContext = class {
-  constructor(snapshot3) {
-    this.snapshot = snapshot3;
-    this.tests = new Set(snapshot3.testFiles.map((t) => t.ref.path));
-  }
-  snapshot;
-  #setups = /* @__PURE__ */ new WeakMap();
-  tests;
-  /** The environment files of `walk`'s key and their setup walk; `null` without a stored one. */
-  setup(walked) {
-    const environment = walked?.environment;
-    if (environment === void 0) return null;
-    let setup2 = this.#setups.get(environment);
-    if (setup2 === void 0) {
-      const walked2 = setupWalk(environment, (path) => this.snapshot.modules.hasBytes(path));
-      setup2 = { files: new Set(environment.files), walk: walked2 };
-      this.#setups.set(environment, setup2);
-    }
-    return setup2;
-  }
-  /** A listed test file is never a source; a closure's listing paths (`dir/`) are not files. */
-  isSource(test, path) {
-    return path !== test.ref.path && !path.endsWith("/") && !this.tests.has(path);
-  }
-  isHelper(path) {
-    return !this.tests.has(path) && isHelperPath(path);
-  }
-};
-function pairsOf(test, context2) {
-  const walked = context2.snapshot.graph?.walk(test.ref);
-  const setup2 = context2.setup(walked);
-  const paths = new Set(test.closure ?? []);
-  for (const file of setup2?.files ?? []) paths.add(file);
-  let imports2;
-  const importWalk = (found4) => {
-    imports2 ??= walk7(
-      found4.imports,
-      [test.ref.path],
-      (path) => context2.snapshot.modules.hasBytes(path)
-    );
-    return imports2;
-  };
-  const pairs = [];
-  for (const path of paths) {
-    if (!context2.isSource(test, path)) continue;
-    if (setup2?.files.has(path) === true) {
-      const chain = setup2.walk.chain(path);
-      const known4 = {
-        ...pair(test, path, "setup", chain ?? [], chain?.at(-2) ?? null),
-        coverage: setupCoverage(test.coverage, path, chain ?? [])
-      };
-      const modules = context2.snapshot.modules;
-      const gap = chain === null && isModulePath(path) && modules.hasBytes(path);
-      pairs.push(gap ? { ...known4, notRecorded: true } : known4);
-    } else {
-      pairs.push(closurePair(test, path, context2, walked, importWalk));
-    }
-  }
-  return pairs;
-}
-function closurePair(test, path, context2, walked, importWalk) {
-  const declared = context2.snapshot.declared(test.ref.path, path);
-  if (declared !== null) return { ...pair(test, path, "declared input", [], null), declared };
-  const imports2 = walked === void 0 ? void 0 : importWalk(walked);
-  const chain = imports2?.chain(path) ?? null;
-  if (chain !== null) return importPair(test, path, chain, context2);
-  if (test.childProcess.has(path)) return pair(test, path, "child process", [], null);
-  if (test.runtimeRead.has(path)) return pair(test, path, "runtime read", [], null);
-  if (!isModulePath(path)) return pair(test, path, "runtime read", [], null);
-  const unsplit = pair(test, path, "import", [], null);
-  const gap = imports2 === void 0 ? context2.snapshot.graph !== null && test.runner === "vitest" : imports2.incomplete;
-  return gap ? { ...unsplit, notRecorded: true } : unsplit;
-}
-function pair(test, path, kind, chain, gateway) {
-  return { path, kind, coverage: coverageOf3(test.coverage, path, kind), chain, gateway };
-}
-function importPair(test, path, chain, context2) {
-  const between = chain.slice(1, -1);
-  for (let at2 = between.length - 1; at2 >= 0; at2--) {
-    const module2 = between[at2];
-    if (context2.snapshot.modules.barrel(module2)) return pair(test, path, "barrel", chain, module2);
-    if (context2.isHelper(module2)) return pair(test, path, "test helper", chain, module2);
-  }
-  const importer = chain.at(-2) ?? test.ref.path;
-  return pair(test, path, between.length === 0 ? "direct" : "transitive", chain, importer);
-}
-var OUTSIDE2 = /* @__PURE__ */ new Set([
-  "setup",
-  "declared input",
-  "child process",
-  "runtime read"
-]);
-function setupCoverage(view, path, chain) {
-  const state = coverageOf3(view, path, "setup");
-  if (state !== "outside the test's process" || view.kind !== "record") return state;
-  const [root] = chain;
-  const ran = root !== void 0 && (view.loaded.has(root) || view.unread.has(root));
-  return ran ? "not loaded" : state;
-}
-function coverageOf3(view, path, kind) {
-  if (view.kind === "unknown") return "unknown";
-  if (view.kind === "none") return "no record";
-  if (view.called.has(path)) return "called";
-  if (view.loaded.has(path)) return "loaded only";
-  if (view.unread.has(path)) return "unread";
-  return OUTSIDE2.has(kind) ? "outside the test's process" : "not loaded";
-}
-
-// src/core/reach/window.ts
-function windowEdits(snapshot3) {
-  const kept6 = snapshot3.edits.flatMap((edit) => {
-    const paths = [...new Set(edit.paths)].filter((p) => snapshot3.modules.hasBytes(p));
-    return paths.length === 0 ? [] : [{ at: edit.at, paths }];
-  });
-  const edits = /* @__PURE__ */ new Map();
-  const editsOf4 = /* @__PURE__ */ new Map();
-  for (const [at2, edit] of kept6.entries()) {
-    for (const path of edit.paths) {
-      edits.set(path, (edits.get(path) ?? 0) + 1);
-      const known4 = editsOf4.get(path);
-      if (known4 === void 0) editsOf4.set(path, [at2]);
-      else known4.push(at2);
-    }
-  }
-  return { kept: kept6, edits, editsOf: editsOf4 };
-}
-function rerunSeconds(kept6, reaches2, suite) {
-  const indexesOf = /* @__PURE__ */ new Map();
-  for (const [index, test] of suite.entries()) {
-    const known4 = indexesOf.get(test.ref.path);
-    if (known4 === void 0) indexesOf.set(test.ref.path, [index]);
-    else known4.push(index);
-  }
+function windowSeconds(model) {
   let total = 0;
-  for (const edit of kept6) {
-    const rerun = /* @__PURE__ */ new Set();
-    for (const path of edit.paths) {
-      for (const index of reaches2.get(path)?.reach ?? []) rerun.add(index);
-      for (const index of indexesOf.get(path) ?? []) rerun.add(index);
-    }
-    for (const index of rerun) total += suite[index]?.seconds ?? 0;
+  for (const [i3, test] of model.tests.entries()) {
+    if (automatic(test.file.group.at)) total += test.seconds * (model.testEdits[i3]?.length ?? 0);
   }
   return total;
 }
-
-// src/core/reach/analyze.ts
-var zero = (keys) => Object.fromEntries(keys.map((k) => [k, 0]));
-var UNCALLED = /* @__PURE__ */ new Set(["loaded only", "not loaded"]);
-function rankedSeconds(route) {
-  if (!AVOIDABLE_KINDS.has(route.kind)) return 0;
-  const { coverage } = route;
-  const avoidable = coverage["loaded only"] + coverage["not loaded"];
-  return IMPORT_KINDS.has(route.kind) ? avoidable + coverage.unknown : avoidable;
-}
-var MEASURED3 = /* @__PURE__ */ new Set(["called", "loaded only", "not loaded"]);
-function analyze(snapshot3, detail2 = () => false) {
-  const context2 = new PairContext(snapshot3);
-  const suite = snapshot3.testFiles.filter((t) => t.inSuite);
-  const { kept: kept6, edits, editsOf: editsOf4 } = windowEdits(snapshot3);
-  const files6 = /* @__PURE__ */ new Map();
-  const gateways = new GatewayPairs();
-  const tests2 = suite.map((test, index) => {
-    const pairs = test.closure === null ? [] : pairsOf(test, context2);
-    const outside2 = outsideModules(pairs);
-    for (const pair2 of pairs) {
-      const file = addPair(files6, pair2, test, index, detail2(pair2.path));
-      addObserver(file.observers, pair2, test.ref, outside2);
-      if (edits.has(pair2.path)) gateways.add(pair2, test.ref.path, index, outside2);
+var share2 = (seconds8, of) => of === 0 ? 0 : seconds8 / of;
+function groupFacts(model) {
+  const window2 = windowSeconds(model);
+  return model.snapshot.testGroups.map(({ name: name3, at: at2 }) => {
+    let testFiles3 = 0;
+    let seconds8 = 0;
+    let editSeconds = 0;
+    for (const [i3, test] of model.tests.entries()) {
+      if (test.file.group.name !== name3) continue;
+      testFiles3++;
+      seconds8 += test.seconds;
+      editSeconds += test.seconds * (model.testEdits[i3]?.length ?? 0);
     }
-    return { ...testReach(test, pairs, kept6), outside: outside2 };
-  });
-  const readers = broadGroups(
-    tests2.filter((t) => t.outside >= BROAD_READS).map((t) => t.test.ref.path)
-  );
-  return {
-    suite: {
-      testFiles: suite.length,
-      seconds: suite.reduce((sum3, t) => sum3 + (t.seconds ?? 0), 0),
-      withoutSeconds: suite.filter((t) => t.seconds === null).length,
-      withoutClosure: suite.filter((t) => t.closure === null).length,
-      leftOut: snapshot3.testFiles.length - suite.length
-    },
-    files: files6,
-    tests: tests2,
-    edits,
-    kept: kept6,
-    editsOf: editsOf4,
-    rerunSeconds: rerunSeconds(kept6, files6, suite),
-    readers,
-    gateways
-  };
-}
-function addPair(files6, pair2, test, index, detail2) {
-  let file = files6.get(pair2.path);
-  if (file === void 0) {
-    file = {
-      path: pair2.path,
-      testFiles: 0,
-      withoutSeconds: 0,
-      seconds: 0,
-      avoidable: 0,
-      unknown: 0,
-      kinds: zero(PATH_KINDS),
-      coverage: zero(COVERAGE_STATES),
-      routes: /* @__PURE__ */ new Map(),
-      reach: [],
-      notRecorded: 0,
-      through: /* @__PURE__ */ new Map(),
-      observers: noObservers()
-    };
-    files6.set(pair2.path, file);
-  }
-  const seconds8 = test.seconds ?? 0;
-  file.testFiles++;
-  if (test.seconds === null) file.withoutSeconds++;
-  file.seconds += seconds8;
-  file.kinds[pair2.kind] += seconds8;
-  file.coverage[pair2.coverage] += seconds8;
-  if (AVOIDABLE_KINDS.has(pair2.kind) && UNCALLED.has(pair2.coverage)) file.avoidable += seconds8;
-  if (IMPORT_KINDS.has(pair2.kind) && pair2.coverage === "unknown") file.unknown += seconds8;
-  if (pair2.notRecorded === true) file.notRecorded++;
-  if (IMPORT_KINDS.has(pair2.kind) && pair2.chain.length > 2) {
-    const importer = pair2.chain.at(-2);
-    const evidence = file.through.get(importer) ?? { testFiles: 0, uncalled: 0, measured: 0 };
-    count3(evidence, pair2.coverage);
-    file.through.set(importer, evidence);
-  }
-  file.reach.push(index);
-  const declared = pair2.declared === void 0 ? "" : `${pair2.declared.tests}\0${pair2.declared.input}`;
-  const key3 = `${pair2.kind}\0${pair2.gateway ?? ""}\0${declared}`;
-  let route = file.routes.get(key3);
-  if (route === void 0) {
-    route = {
-      kind: pair2.kind,
-      gateway: pair2.gateway,
-      chain: pair2.chain,
-      test: test.ref,
-      testFiles: 0,
-      seconds: 0,
-      uncalled: 0,
-      measured: 0,
-      coverage: zero(COVERAGE_STATES),
-      ...pair2.declared === void 0 ? {} : { declared: pair2.declared },
-      ...detail2 ? { tests: [] } : {}
-    };
-    file.routes.set(key3, route);
-  }
-  route.seconds += seconds8;
-  route.coverage[pair2.coverage] += seconds8;
-  count3(route, pair2.coverage);
-  route.tests?.push({ path: test.ref.path, seconds: test.seconds, coverage: pair2.coverage });
-  return file;
-}
-function count3(evidence, coverage) {
-  evidence.testFiles++;
-  if (UNCALLED.has(coverage)) evidence.uncalled++;
-  if (MEASURED3.has(coverage)) evidence.measured++;
-}
-function testReach(test, pairs, edits) {
-  const imports2 = pairs.filter((p) => IMPORT_KINDS.has(p.kind));
-  const uncalled = imports2.filter((p) => UNCALLED.has(p.coverage));
-  const uncalledVia = /* @__PURE__ */ new Map();
-  for (const pair2 of uncalled) {
-    const via = pair2.chain[1];
-    if (via !== void 0) uncalledVia.set(via, (uncalledVia.get(via) ?? 0) + 1);
-  }
-  const reach2 = new Set(pairs.map((p) => p.path)).add(test.ref.path);
-  const tells = test.coverage.kind === "record";
-  return {
-    test,
-    sources: pairs.length,
-    imports: imports2.length,
-    called: tells ? imports2.filter((p) => p.coverage === "called").length : null,
-    uncalled: uncalled.length,
-    uncalledVia,
-    edits: edits.filter((e) => e.paths.some((p) => reach2.has(p))).length
-  };
-}
-
-// src/core/reach/entries.ts
-init_compare();
-init_reverse_index();
-import { createHash as createHash73 } from "node:crypto";
-import { posix as posix35 } from "node:path";
-
-// src/core/reach/suggest.ts
-init_text();
-var chainText = (chain) => chain.join(" \u2192 ");
-function typesOnlyThrough(file, route, snapshot3) {
-  const { modules } = snapshot3;
-  if (route.kind !== "barrel" || route.gateway === null) return false;
-  if (modules.exportsValue(file) !== false) return false;
-  return modules.starTargets(route.gateway, route.test).has(file);
-}
-function suggestionFor(files6, route, snapshot3, lead) {
-  const text4 = textFor(files6, route, snapshot3, lead);
-  return text4 === null ? null : { kind: route.kind, text: text4 };
-}
-function textFor(files6, route, snapshot3, lead) {
-  const [first2 = ""] = files6;
-  const them = files6.length === 1 ? first2 : "these files";
-  const { gateway } = route;
-  switch (route.kind) {
-    case "barrel":
-      return gateway === null ? null : barrelText(files6, them, gateway, route, snapshot3);
-    case "test helper":
-      return gateway === null ? null : helperText(them, gateway, route);
-    case "transitive": {
-      if (gateway === null) return null;
-      const evidence = lead.through.get(gateway);
-      return siblingText(first2, them, gateway, route.test, snapshot3, evidence);
-    }
-    case "setup":
-      return setupText(them, route.chain);
-    case "declared input": {
-      const declared = route.declared;
-      if (declared === void 0) return null;
-      const scope3 = declared.tests === null ? "every test file" : `the test files "${declared.tests}" matches`;
-      return `the input "${declared.input}" in squeal.config.json gives ${them} to ${scope3}: ${plural(route.testFiles, "test file")} here`;
-    }
-    default:
-      return null;
-  }
-}
-function barrelText(files6, them, barrel, route, snapshot3) {
-  if (files6.every((f) => typesOnlyThrough(f, route, snapshot3))) {
-    const [exports, it] = files6.length === 1 ? ["exports", "it"] : ["export", "them"];
-    return `${exports} no runtime value: tests re-run because ${barrel} re-exports ${it} with \`export *\`; \`export type *\` takes ${it} out of their closure`;
-  }
-  const own2 = files6.length === 1 ? "its own path" : "their own paths";
-  return `import ${them} from ${own2} in the files that use ${files6.length === 1 ? "it" : "them"}, or split ${barrel}`;
-}
-function helperText(them, helper, route) {
-  const loads2 = `${plural(route.testFiles, "test file")} that load ${them} through it`;
-  if (route.measured === 0)
-    return `split ${helper}: Squeal cannot tell which of the ${loads2} call it`;
-  if (route.uncalled === 0) return null;
-  return `split ${helper}: ${route.uncalled} of the ${loads2} never call it`;
-}
-function secondGateway(files6, route, snapshot3, lead) {
-  if (route.kind !== "barrel" && route.kind !== "test helper") return null;
-  const file = route.chain.at(-1);
-  const importer = route.chain.at(-2);
-  if (file === void 0 || importer === void 0 || importer === route.gateway) return null;
-  const them = files6.length === 1 ? file : "these files";
-  const evidence = lead.through.get(importer);
-  const text4 = siblingText(file, them, importer, route.test, snapshot3, evidence);
-  return text4 === null ? null : { gateway: importer, suggestion: { kind: "transitive", text: text4 } };
-}
-function siblingText(file, them, importer, test, snapshot3, evidence) {
-  const walked = snapshot3.graph?.walk(test);
-  const targets3 = walked === void 0 ? void 0 : targetsIn(walked.imports, importer);
-  const siblings = siblingsAmong(file, targets3 ?? []);
-  if (siblings.length < 2 || evidence === void 0) return null;
-  const [where3, it] = them === file ? ["it is", "it"] : ["they are", "them"];
-  const loads2 = `${plural(evidence.testFiles, "test file")} that load ${them} through ${importer}`;
-  let count5;
-  if (evidence.measured === 0) count5 = `Squeal cannot tell which of the ${loads2} call ${it}`;
-  else if (evidence.uncalled === 0) return null;
-  else count5 = `${evidence.uncalled} of the ${loads2} never call ${it}`;
-  return `load ${them} only where ${where3} used: ${importer} imports ${siblings.length} sibling modules, so each test file that loads it loads them all; ${count5}; for example, a registry that each test fills`;
-}
-function setupText(them, chain) {
-  if (chain.length === 0) {
-    return `keep the setup's imports leaf-only; the chain from a setup or config file to ${them} is not recorded`;
-  }
-  const [root = ""] = chain;
-  if (isConfigPath(root) && chain.length === 2) {
-    return them === "these files" ? `${root} imports these files: name them by path, or load them only where they are used` : `${root} imports ${them}: name it by path, or load it only where it is used`;
-  }
-  if (chain.length < 2) {
-    return them === "these files" ? "these files are setup files: keep their imports leaf-only" : `${them} is a setup file: keep its imports leaf-only`;
-  }
-  return `keep the setup's imports leaf-only: ${chainText(chain)}`;
-}
-
-// src/core/reach/entries.ts
-function split5(seconds8, total) {
-  const out2 = {};
-  for (const [key3, value] of Object.entries(seconds8)) {
-    if (value > 0 && total > 0) out2[key3] = value / total;
-  }
-  return out2;
-}
-function mainRoute(file) {
-  const routes = [...file.routes.values()];
-  const ranked = routes.filter((r) => rankedSeconds(r) > 0);
-  let best = null;
-  for (const route of ranked.length > 0 ? ranked : routes) {
-    if (best === null || better(route, best)) best = route;
-  }
-  return best;
-}
-function better(a, b) {
-  const byRank = rankedSeconds(a) - rankedSeconds(b);
-  if (byRank !== 0) return byRank > 0;
-  return a.seconds > b.seconds || a.seconds === b.seconds && a.testFiles > b.testFiles;
-}
-function routeOf(route) {
-  const { kind, gateway, chain, testFiles: testFiles3, seconds: seconds8 } = route;
-  return { kind, gateway, chain, testFiles: testFiles3, seconds: seconds8, coverage: split5(route.coverage, seconds8) };
-}
-function observedOutweighsImports(kinds2) {
-  let observed3 = 0;
-  let imports2 = 0;
-  for (const [kind, seconds8] of Object.entries(kinds2)) {
-    if (OBSERVED_KINDS.has(kind)) observed3 += seconds8;
-    if (IMPORT_KINDS.has(kind)) imports2 += seconds8;
-  }
-  return observed3 > imports2;
-}
-function noteOf(files6, kinds2, analysis, editShare) {
-  if (!observedOutweighsImports(kinds2)) return {};
-  const share2 = analysis.kept.length === 0 ? null : editShare;
-  const [first2] = files6;
-  const name3 = files6.length === 1 ? first2.path : "these files";
-  return { note: observedNote(name3, first2.observers, analysis.readers, share2) };
-}
-function editsOf3(files6, analysis) {
-  const edits = new Set(files6.flatMap((f) => analysis.editsOf.get(f.path) ?? [])).size;
-  const editSeconds = edits * (files6[0]?.seconds ?? 0);
-  const { rerunSeconds: rerunSeconds2 } = analysis;
-  return { edits, editSeconds, editShare: rerunSeconds2 > 0 ? editSeconds / rerunSeconds2 : 0 };
-}
-function fileEntries(analysis, snapshot3) {
-  const present4 = [...analysis.files.values()].filter((f) => snapshot3.modules.hasBytes(f.path));
-  const ranked = groups2(present4, snapshot3).map((group) => entryOf3(group, analysis, snapshot3)).sort(
-    (a, b) => rank3(b) - rank3(a) || b.seconds - a.seconds || compare(a.files[0] ?? "", b.files[0] ?? "")
-  );
-  const files6 = ranked.map((entry4, at2) => ({ ...entry4, rank: at2 + 1 }));
-  const byEdits = files6.filter((e) => e.editSeconds > 0).sort((a, b) => b.editSeconds - a.editSeconds || a.rank - b.rank);
-  return { files: files6, byEdits, absent: analysis.files.size - present4.length };
-}
-var rank3 = (e) => e.avoidableSeconds + e.unknownSeconds;
-function groups2(files6, snapshot3) {
-  const out2 = /* @__PURE__ */ new Map();
-  for (const file of files6) {
-    const route = mainRoute(file);
-    const reach2 = createHash73("sha1").update(file.reach.join(",")).digest("hex");
-    const via = route?.gateway ?? `${route?.declared?.tests}\0${route?.declared?.input}`;
-    const typesOnly = route !== null && typesOnlyThrough(file.path, route, snapshot3);
-    const second = route === null ? null : secondGateway([file.path], route, snapshot3, file);
-    const observed3 = observedOutweighsImports(file.kinds) ? createHash73("sha1").update(observerKey(file.observers)).digest("hex") : "";
-    const apart = `${typesOnly}\0${second?.gateway ?? ""}\0${observed3}`;
-    const key3 = route === null ? `\0${file.path}` : `${route.kind}\0${via}\0${reach2}\0${apart}`;
-    const group = out2.get(key3) ?? { files: [], route, lead: file };
-    group.files.push(file);
-    if (route !== null && group.route !== null && better(route, group.route)) {
-      group.route = route;
-      group.lead = file;
-    }
-    out2.set(key3, group);
-  }
-  return [...out2.values()];
-}
-function entryOf3({ files: files6, route, lead }, analysis, snapshot3) {
-  const paths = files6.map((f) => f.path).sort(compare);
-  const [first2] = files6;
-  const mean = (f) => files6.reduce((s, x) => s + f(x), 0) / files6.length;
-  const kinds2 = sum2(files6.map((f) => f.kinds));
-  const seconds8 = mean((f) => f.seconds);
-  const total = analysis.suite.seconds;
-  const edits = editsOf3(files6, analysis);
-  return {
-    files: paths,
-    folder: paths.length > 1 ? commonFolder(paths) : null,
-    testFiles: first2.testFiles,
-    seconds: seconds8,
-    share: total > 0 ? seconds8 / total : 0,
-    avoidableSeconds: mean((f) => f.avoidable),
-    unknownSeconds: mean((f) => f.unknown),
-    ...edits,
-    coverage: split5(sum2(files6.map((f) => f.coverage)), seconds8 * files6.length),
-    kinds: split5(kinds2, seconds8 * files6.length),
-    kind: route?.kind ?? "import",
-    gateway: route?.gateway == null ? null : routeOf(route),
-    second: route === null ? null : secondGateway(paths, route, snapshot3, lead),
-    suggestion: route === null ? null : suggestionFor(paths, route, snapshot3, lead),
-    ...noteOf(files6, kinds2, analysis, edits.editShare)
-  };
-}
-function sum2(parts3) {
-  const out2 = { ...parts3[0] };
-  for (const part2 of parts3.slice(1)) {
-    for (const [k, v] of Object.entries(part2)) out2[k] += v;
-  }
-  return out2;
-}
-function commonFolder(paths) {
-  let folder = posix35.dirname(paths[0] ?? "");
-  while (folder !== "." && !paths.every((p) => p.startsWith(`${folder}/`))) {
-    folder = posix35.dirname(folder);
-  }
-  return folder;
-}
-function testEntries(analysis) {
-  const entries3 = analysis.tests.filter((t) => t.imports > 0).map((t) => {
-    const seconds8 = t.test.seconds ?? 0;
-    let via = null;
-    for (const [path, uncalled] of t.uncalledVia) {
-      if (via === null || uncalled > via.uncalled) via = { path, uncalled };
-    }
-    const entry4 = {
-      project: t.test.ref.project,
-      path: t.test.ref.path,
-      seconds: t.test.seconds,
-      sources: t.imports,
-      called: t.called,
-      edits: t.edits,
-      via,
-      avoidablePairSeconds: seconds8 * t.uncalled
-    };
-    const unknown3 = t.test.coverage.kind === "unknown";
+    const inSuite = automatic(at2);
     return {
-      entry: entry4,
-      rank: seconds8 * (unknown3 ? t.imports : t.uncalled),
-      all: seconds8 * t.sources
+      name: name3,
+      at: at2,
+      inSuite,
+      testFiles: testFiles3,
+      seconds: seconds8,
+      editSeconds,
+      editShare: share2(editSeconds, window2)
     };
   });
-  entries3.sort((a, b) => b.rank - a.rank || b.all - a.all || compare(a.entry.path, b.entry.path));
-  return entries3.map(({ entry: entry4 }) => entry4);
 }
-function gatewayEntries(analysis) {
-  return analysis.gateways.entries({
-    kept: analysis.kept,
-    rerunSeconds: analysis.rerunSeconds,
-    readers: analysis.readers,
-    tests: (index) => {
-      const test = analysis.tests[index];
-      return {
-        id: test === void 0 ? String(index) : testFileId(test.test.ref),
-        path: test?.test.ref.path ?? "",
-        seconds: test?.test.seconds ?? 0,
-        outside: test?.outside ?? 0
-      };
-    },
-    edits: analysis.edits
+var OBSERVED = ROUTE.runtimeRead | ROUTE.childProcess;
+function outsideModules(test) {
+  let outside2 = 0;
+  for (const [path, bits2] of test.routes) {
+    if ((bits2 & OBSERVED) !== 0 && (bits2 & ~OBSERVED) === 0 && isModulePath(path)) outside2++;
+  }
+  return outside2;
+}
+function observe(o, mode, group, index, seconds8) {
+  const key3 = `${mode}\0${group}`;
+  const known3 = o.get(key3) ?? { mode, group, seconds: 0, tests: /* @__PURE__ */ new Set() };
+  known3.seconds += seconds8;
+  known3.tests.add(index);
+  o.set(key3, known3);
+}
+function readerGroups(model) {
+  return broadGroups(
+    model.tests.flatMap(
+      (test, i3) => automatic(test.file.group.at) && (model.testEdits[i3]?.length ?? 0) > 0 && outsideModules(test) >= BROAD_READS ? [test.file.ref.path] : []
+    )
+  );
+}
+function bucketFacts(model, observersLimit = 10) {
+  const window2 = windowSeconds(model);
+  const sum2 = new Map(ROUTE_MECHANISMS.map((m) => [m, { all: 0, alone: 0 }]));
+  const observers = /* @__PURE__ */ new Map([
+    ["runtimeRead", /* @__PURE__ */ new Map()],
+    ["childProcess", /* @__PURE__ */ new Map()]
+  ]);
+  const readers = readerGroups(model);
+  for (const [index, test] of model.tests.entries()) {
+    if (!automatic(test.file.group.at)) continue;
+    const reader = readers.get(test.file.ref.path);
+    for (const e of model.testEdits[index] ?? []) {
+      const paths = model.kept[e]?.paths ?? [];
+      let union4 = 0;
+      for (const path of paths) union4 |= test.routes.get(path) ?? 0;
+      const mechanisms = mechanismsOf(union4);
+      const alone = mechanisms.length === 1 && !paths.includes(test.file.ref.path);
+      for (const m of mechanisms) {
+        const s = sum2.get(m);
+        s.all += test.seconds;
+        if (alone) s.alone += test.seconds;
+        const o = observers.get(m);
+        if (o === void 0) continue;
+        if (reader !== void 0) {
+          observe(o, "broad test reader", reader, index, test.seconds);
+          continue;
+        }
+        const bit = m === "runtimeRead" ? ROUTE.runtimeRead : ROUTE.childProcess;
+        for (const path of paths) {
+          if (((test.routes.get(path) ?? 0) & bit) !== 0) {
+            observe(o, "observed path", path, index, test.seconds);
+          }
+        }
+      }
+    }
+  }
+  return ROUTE_MECHANISMS.map((mechanism) => {
+    const { all: all2, alone } = sum2.get(mechanism);
+    const o = observers.get(mechanism);
+    return {
+      mechanism,
+      editSeconds: all2,
+      editShare: share2(all2, window2),
+      exclusiveEditSeconds: alone,
+      exclusiveEditShare: share2(alone, window2),
+      ...o === void 0 ? {} : { observers: observerFacts(o, window2, observersLimit) }
+    };
+  });
+}
+function observerFacts(o, window2, limit) {
+  return [...o.values()].sort((a, b) => b.seconds - a.seconds || compare(a.group, b.group)).slice(0, limit).map(({ mode, group, seconds: seconds8, tests: tests2 }) => ({
+    mode,
+    group,
+    testFiles: tests2.size,
+    editSeconds: seconds8,
+    editShare: share2(seconds8, window2)
+  }));
+}
+function fileFacts2(model) {
+  const window2 = windowSeconds(model);
+  const suite = model.tests.reduce((s, t) => s + (automatic(t.file.group.at) ? t.seconds : 0), 0);
+  const perEdit = model.kept.map(() => 0);
+  for (const [i3, test] of model.tests.entries()) {
+    if (!automatic(test.file.group.at)) continue;
+    for (const e of model.testEdits[i3] ?? []) perEdit[e] = (perEdit[e] ?? 0) + test.seconds;
+  }
+  const facts = [];
+  for (const [path, indexes] of model.byPath) {
+    const fact = fileFact(model, path, indexes);
+    if (fact.testFiles === 0) continue;
+    const edits = model.editsOf.get(path) ?? [];
+    const editSeconds = edits.reduce((s, e) => s + (perEdit[e] ?? 0), 0);
+    facts.push({
+      path,
+      ...fact,
+      share: share2(fact.seconds, suite),
+      edits: edits.length,
+      editSeconds,
+      editShare: share2(editSeconds, window2)
+    });
+  }
+  return facts.sort((a, b) => b.seconds - a.seconds || compare(a.path, b.path));
+}
+function fileFact(model, path, indexes) {
+  const mechanisms = {};
+  const exclusive = {};
+  const coverage = Object.fromEntries(PAIR_COVERAGE.map((s) => [s, 0]));
+  let testFiles3 = 0;
+  let seconds8 = 0;
+  for (const i3 of indexes) {
+    const test = model.tests[i3];
+    if (!automatic(test.file.group.at)) continue;
+    const bits2 = test.routes.get(path) ?? 0;
+    const of = mechanismsOf(bits2);
+    testFiles3++;
+    seconds8 += test.seconds;
+    for (const m of of) mechanisms[m] = (mechanisms[m] ?? 0) + test.seconds;
+    const [only2] = of;
+    if (of.length === 1 && only2 !== void 0) {
+      exclusive[only2] = (exclusive[only2] ?? 0) + test.seconds;
+    }
+    coverage[pairCoverage(test.file.coverage, path, bits2)] += test.seconds;
+  }
+  return { testFiles: testFiles3, seconds: seconds8, mechanisms, exclusive, coverage };
+}
+function testFileFacts(model) {
+  return model.tests.flatMap((test, i3) => {
+    if (!automatic(test.file.group.at)) return [];
+    const view = test.file.coverage;
+    let called = null;
+    if (view.kind === "record") {
+      called = 0;
+      for (const path of test.routes.keys()) if (view.called.has(path)) called++;
+    }
+    return [
+      {
+        project: test.file.ref.project,
+        path: test.file.ref.path,
+        seconds: test.file.seconds,
+        sources: test.routes.size,
+        called,
+        edits: model.testEdits[i3]?.length ?? 0,
+        outside: outsideModules(test),
+        coverageFresh: test.file.coverageFresh
+      }
+    ];
   });
 }
 
 // src/core/reach/named.ts
 init_compare();
+
+// src/core/reach/rank.ts
+init_compare();
+var KIND_ORDER = ["import-edge", "import-node", "declared-input"];
+function rankCandidateCuts(model, options = {}) {
+  const { edges = 20, nodes = 10, inputs: inputs2 = 10, topReach = 50 } = options;
+  const pseudo = model.kept.length === 0;
+  const scoring = pseudo ? withEdits(model, topReachEdits(model, topReach)) : model;
+  if (scoring.kept.length === 0) return [];
+  const window2 = simulateCuts(model, NO_CUT).before.windowSeconds;
+  const weights = chainWeights(scoring);
+  const best = (map, n) => [...map].sort((a, b) => b[1] - a[1] || compare(a[0], b[0])).slice(0, n).map(([key3]) => key3);
+  const candidates2 = [
+    ...best(weights.edges, edges).map((key3) => {
+      const [from, to] = key3.split("\0");
+      return {
+        kind: "import-edge",
+        from,
+        to,
+        spec: { ...NO_CUT, cuts: [{ from, to }] },
+        extra: {}
+      };
+    }),
+    ...best(weights.nodes, nodes).map((from) => ({
+      kind: "import-node",
+      from,
+      to: null,
+      spec: { ...NO_CUT, cuts: [{ from, to: null }] },
+      extra: { barrel: scoring.snapshot.modules.barrel(from) }
+    })),
+    ...firingInputs(scoring, inputs2).map(({ input, tests: tests2 }) => ({
+      kind: "declared-input",
+      from: input,
+      to: null,
+      spec: { ...NO_CUT, withoutInputs: [input] },
+      extra: { tests: tests2 }
+    }))
+  ];
+  const scored = candidates2.flatMap(({ kind, from, to, spec, extra }) => {
+    const result = simulateCuts(scoring, spec, 0);
+    const saved = result.saved.windowSeconds;
+    if (saved <= 0) return [];
+    return [
+      {
+        kind,
+        from,
+        to,
+        ...extra,
+        savedEditSeconds: pseudo ? 0 : saved,
+        savedEditShare: pseudo || window2 === 0 ? 0 : saved / window2,
+        savedPerEditSeconds: saved / scoring.kept.length,
+        testFiles: result.testFiles,
+        byCoverage: result.byCoverage.windowSeconds
+      }
+    ];
+  });
+  return scored.sort(
+    (a, b) => b.savedPerEditSeconds - a.savedPerEditSeconds || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || compare(a.from, b.from) || compare(a.to ?? "", b.to ?? "")
+  );
+}
+function topReachEdits(model, n) {
+  const seconds8 = [...model.byPath].filter(([path]) => model.snapshot.modules.hasBytes(path)).map(([path, indexes]) => {
+    let sum2 = 0;
+    for (const i3 of indexes) {
+      const test = model.tests[i3];
+      if (automatic(test.file.group.at)) sum2 += test.seconds;
+    }
+    return [path, sum2];
+  }).filter(([, sum2]) => sum2 > 0).sort((a, b) => b[1] - a[1] || compare(a[0], b[0]));
+  return seconds8.slice(0, n).map(([path], at2) => ({ at: at2, paths: [path] }));
+}
+function chainWeights(model) {
+  const edges = /* @__PURE__ */ new Map();
+  const nodes = /* @__PURE__ */ new Map();
+  const credit = (parents, path, w2) => {
+    for (let child = path, parent2 = parents.get(child); parent2 !== void 0; parent2 = parents.get(child)) {
+      const targets3 = edges.get(parent2) ?? /* @__PURE__ */ new Map();
+      targets3.set(child, (targets3.get(child) ?? 0) + w2);
+      edges.set(parent2, targets3);
+      if (!model.selfOf.has(parent2)) nodes.set(parent2, (nodes.get(parent2) ?? 0) + w2);
+      child = parent2;
+    }
+  };
+  const setupParents = /* @__PURE__ */ new WeakMap();
+  for (const [index, test] of model.tests.entries()) {
+    const edited = model.testEdited[index] ?? [];
+    if (edited.length === 0 || !automatic(test.file.group.at)) continue;
+    let own2;
+    const env = test.environment;
+    for (const path of edited) {
+      const bits2 = test.routes.get(path) ?? 0;
+      const w2 = test.seconds * (model.editsOf.get(path)?.length ?? 0);
+      if ((bits2 & ROUTE.importWalk) !== 0 && test.imports !== null) {
+        if (own2 === void 0) {
+          own2 = /* @__PURE__ */ new Map();
+          reachOf2(test.imports, [test.file.ref.path], null, own2);
+        }
+        credit(own2, path, w2);
+      }
+      if ((bits2 & ROUTE.setupWalk) !== 0 && env !== null) {
+        let parents = setupParents.get(env.imports);
+        if (parents === void 0) {
+          parents = /* @__PURE__ */ new Map();
+          reachOf2(env.imports, env.roots, null, parents);
+          setupParents.set(env.imports, parents);
+        }
+        credit(parents, path, w2);
+      }
+    }
+  }
+  const flat = /* @__PURE__ */ new Map();
+  for (const [from, targets3] of edges) for (const [to, w2] of targets3) flat.set(`${from}\0${to}`, w2);
+  return { edges: flat, nodes };
+}
+function firingInputs(model, n) {
+  const fired = /* @__PURE__ */ new Map();
+  for (const rule3 of model.snapshot.declaredIndex.rules) {
+    let seconds8 = 0;
+    for (const path of rule3.paths) {
+      const edits = model.editsOf.get(path)?.length ?? 0;
+      if (edits === 0) continue;
+      for (const i3 of model.byPath.get(path) ?? []) {
+        if (rule3.testIndexes.has(i3)) seconds8 += (model.tests[i3]?.seconds ?? 0) * edits;
+      }
+    }
+    if (seconds8 === 0) continue;
+    const known3 = fired.get(rule3.input) ?? { seconds: 0, tests: /* @__PURE__ */ new Set() };
+    known3.seconds += seconds8;
+    known3.tests.add(rule3.tests);
+    fired.set(rule3.input, known3);
+  }
+  return [...fired].sort((a, b) => b[1].seconds - a[1].seconds || compare(a[0], b[0])).slice(0, n).map(([input, { tests: tests2 }]) => ({ input, tests: [...tests2] }));
+}
+
+// src/core/reach/named.ts
 var named4 = (paths) => (path) => paths.some((p) => p === "" || path === p || path.startsWith(`${p}/`));
 function page(items, offset2, limit) {
   const shown3 = items.slice(offset2, offset2 + limit);
   return [shown3, Math.max(0, items.length - offset2 - shown3.length)];
 }
-function namedFiles(analysis, snapshot3, paths, limit, offset2 = 0) {
+var NAMED_CUTS = 3;
+var NAMED_RANK = { edges: 5, nodes: 5, inputs: 3 };
+function namedFiles(model, facts, paths, options) {
   const isNamed = named4(paths);
-  const total = analysis.suite.seconds;
-  const files6 = [...analysis.files.values()].filter((f) => isNamed(f.path));
-  const found4 = new Set(files6.map((f) => f.path));
-  const absent4 = paths.filter((p) => ![...found4].some((f) => named4([p])(f)));
+  const exact = new Set(paths);
+  const files6 = facts.filter(
+    (f) => isNamed(f.path) && (exact.has(f.path) || model.snapshot.modules.hasBytes(f.path))
+  ).sort((a, b) => compare(a.path, b.path));
+  const absent4 = paths.filter((p) => !files6.some((f) => named4([p])(f.path)));
   return [
-    ...files6.sort((a, b) => compare(a.path, b.path)).map((file) => {
-      const route = mainRoute(file);
-      const routes = [...file.routes.values()].sort((a, b) => b.seconds - a.seconds);
-      const edits = editsOf3([file], analysis);
-      return {
-        path: file.path,
-        testFiles: file.testFiles,
-        seconds: file.seconds,
-        share: total > 0 ? file.seconds / total : 0,
-        ...edits,
-        coverage: split5(file.coverage, file.seconds),
-        routes: routes.slice(0, limit).map((r) => {
-          const tests2 = [...r.tests ?? []].sort(
-            (a, b) => (b.seconds ?? 0) - (a.seconds ?? 0) || compare(a.path, b.path)
-          );
-          const [shown3, moreTests] = page(tests2, offset2, limit);
-          return { ...routeOf(r), tests: shown3, moreTests };
-        }),
-        moreRoutes: Math.max(0, routes.length - limit),
-        second: route === null ? null : secondGateway([file.path], route, snapshot3, file),
-        suggestion: route === null ? null : suggestionFor([file.path], route, snapshot3, file),
-        ...noteOf([file], file.kinds, analysis, edits.editShare)
-      };
-    }),
-    ...absent4.map((path) => ({
-      path,
-      testFiles: 0,
-      seconds: 0,
-      share: 0,
-      edits: analysis.edits.get(path) ?? 0,
-      editSeconds: 0,
-      editShare: 0,
-      coverage: {},
-      routes: [],
-      moreRoutes: 0,
-      second: null,
-      suggestion: null
-    }))
+    ...files6.map((fact) => namedFact(model, fact, options)),
+    ...absent4.map((path) => emptyFact(model, path))
   ];
+}
+function namedFact(model, fact, options) {
+  const tests2 = (model.byPath.get(fact.path) ?? []).map((i3) => model.tests[i3]).filter((test) => automatic(test.file.group.at)).map((test) => {
+    const bits2 = test.routes.get(fact.path) ?? 0;
+    return {
+      project: test.file.ref.project,
+      path: test.file.ref.path,
+      seconds: test.file.seconds,
+      mechanisms: mechanismsOf(bits2),
+      coverage: pairCoverage(test.file.coverage, fact.path, bits2)
+    };
+  }).sort((a, b) => (b.seconds ?? 0) - (a.seconds ?? 0) || compare(a.path, b.path));
+  const [shown3, moreTests] = page(tests2, options.offset, options.limit);
+  return { ...fact, cuts: pathCuts(model, fact.path, options.window), tests: shown3, moreTests };
+}
+function pathCuts(model, path, window2) {
+  const own2 = (model.editsOf.get(path) ?? []).flatMap((e) => model.kept[e] ?? []);
+  const none3 = own2.length === 0;
+  const scoring = withEdits(model, none3 ? [{ at: 0, paths: [path] }] : own2);
+  return rankCandidateCuts(scoring, NAMED_RANK).slice(0, NAMED_CUTS).map((cut) => ({
+    ...cut,
+    savedEditSeconds: none3 ? 0 : cut.savedEditSeconds,
+    savedEditShare: none3 || window2 === 0 ? 0 : cut.savedEditSeconds / window2
+  }));
+}
+function emptyFact(model, path) {
+  const zero = Object.fromEntries(PAIR_COVERAGE.map((s) => [s, 0]));
+  return {
+    path,
+    testFiles: 0,
+    seconds: 0,
+    share: 0,
+    edits: model.editsOf.get(path)?.length ?? 0,
+    editSeconds: 0,
+    editShare: 0,
+    mechanisms: {},
+    exclusive: {},
+    coverage: zero,
+    cuts: [],
+    tests: [],
+    moreTests: 0
+  };
 }
 
 // src/core/reach/proposals.ts
 init_compare();
 var COVERAGE_KEY = '"coverage": { "enabled": true }';
 var COMPLEXITY_KEY = '"complexity": { "enabled": true }';
-function proposals(snapshot3, analysis, history2, { command, listed: listed16 }) {
+function proposals(snapshot3, report4, { command, listed: listed16 }) {
+  const { history: history2, suite } = report4;
   const warmup = `${command} warmup`;
   if (!history2) {
     if (listed16 === null) {
@@ -155415,7 +155371,7 @@ function proposals(snapshot3, analysis, history2, { command, listed: listed16 })
     return [{ kind: "warmup", command: warmup, testFiles: listed16 }];
   }
   const out2 = [];
-  const { withoutSeconds, seconds: seconds8 } = analysis.suite;
+  const { withoutSeconds, seconds: seconds8 } = suite;
   if (withoutSeconds > 0) out2.push({ kind: "seconds", command: warmup, testFiles: withoutSeconds });
   const { coverage } = snapshot3;
   if (!coverage.on) {
@@ -155423,10 +155379,12 @@ function proposals(snapshot3, analysis, history2, { command, listed: listed16 })
       ...coverage.coverageEnabled ? [] : [COVERAGE_KEY],
       ...coverage.complexityEnabled ? [] : [COMPLEXITY_KEY]
     ];
-    out2.push({ kind: "coverage", keys, command: warmup });
+    out2.push({ kind: "coverage", keys, command: warmup, stale: report4.coverageSource !== "none" });
     return out2;
   }
-  const none3 = analysis.tests.map((t) => t.test).filter((t) => t.coverage.kind === "none" && t.seconds !== null);
+  const none3 = snapshot3.testFiles.filter(
+    (t) => automatic(t.group.at) && t.seconds !== null && (t.coverage.kind === "none" || t.coverage.kind === "record" && !t.coverageFresh)
+  );
   if (none3.length > 0) {
     const missing2 = none3.reduce((s, t) => s + (t.seconds ?? 0), 0);
     const paths = (current2) => [
@@ -155446,57 +155404,114 @@ function proposals(snapshot3, analysis, history2, { command, listed: listed16 })
 }
 
 // src/core/reach/report-types.ts
-var REACH_REPORT_VERSION = 2;
+var REACH_REPORT_VERSION = IMPACT_REPORT_VERSION;
 
 // src/core/reach/report.ts
 function buildReport2(snapshot3, options) {
-  const isNamed = options.paths === null ? () => false : named4(options.paths);
-  const analysis = analyze(snapshot3, isNamed);
-  const { suite } = analysis;
+  const model = buildReachModel(snapshot3);
+  const suite = suiteOf(snapshot3);
   const history2 = suite.testFiles > 0 && suite.withoutSeconds < suite.testFiles;
-  const times = analysis.kept.map((e) => e.at);
-  const { files: files6, byEdits, absent: absent4 } = history2 ? fileEntries(analysis, snapshot3) : { files: [], byEdits: [], absent: 0 };
-  const tests2 = history2 ? testEntries(analysis) : [];
-  const gateways = history2 ? gatewayEntries(analysis) : [];
+  const totals = simulateCuts(model, NO_CUT, 0).before;
+  const times = model.kept.map((e) => e.at);
+  const coverageSource = sourceOf3(snapshot3);
   const limit = options.limit ?? Number.POSITIVE_INFINITY;
   const offset2 = options.offset ?? 0;
-  const [gatewayPage, moreGateways] = page(gateways, offset2, limit);
-  const [filePage, moreFiles] = page(files6, offset2, limit);
+  const spec = options.spec ?? null;
+  const facts = history2 ? fileFacts2(model) : [];
+  const present4 = facts.filter((f) => snapshot3.modules.hasBytes(f.path));
+  const byEdits = present4.filter((f) => f.editSeconds > 0).sort(
+    (a, b) => b.editSeconds - a.editSeconds || b.seconds - a.seconds || compare(a.path, b.path)
+  );
+  const tests2 = history2 ? testFileFacts(model).sort(byTestCost) : [];
+  const cuts = history2 && spec === null && options.paths === null ? rankCandidateCuts(model) : [];
+  const [cutPage, moreCuts] = page(cuts, offset2, limit);
+  const [filePage, moreFiles] = page(present4, offset2, limit);
   const [editPage, moreByEdits] = page(byEdits, offset2, limit);
   const [testPage, moreTestFiles] = page(tests2, offset2, limit);
-  const unmeasured = snapshot3.coverage.on ? analysis.tests.filter((t) => t.test.coverage.kind === "unknown").map((t) => runnerName3(t.test.runner)) : [];
+  const head2 = { history: history2, suite, coverageSource };
   return {
     v: REACH_REPORT_VERSION,
-    history: history2,
-    suite,
+    ...head2,
     window: times.length === 0 ? null : {
       from: Math.min(...times),
       to: Math.max(...times),
       edits: times.length,
-      rerunSeconds: analysis.rerunSeconds
+      rerunSeconds: totals.windowSeconds,
+      editMomentSeconds: totals.editMomentSeconds
     },
-    stale: snapshot3.stale ?? null,
+    stale: staleFallback(snapshot3.stale, snapshot3.staleCoverage),
     coverage: snapshot3.coverage.on ? "on" : "off",
-    unmeasured: [...new Set(unmeasured)].sort(compare),
+    unmeasured: unmeasured(snapshot3),
     edges: snapshot3.graph !== null,
-    notRecorded: [...analysis.files.values()].reduce((n, f) => n + f.notRecorded, 0),
-    absent: absent4,
+    notRecorded: history2 ? notRecorded(model) : 0,
+    absent: facts.length - present4.length,
     offset: offset2,
-    totalGateways: gateways.length,
-    totalFiles: files6.length,
-    totalByEdits: byEdits.length,
-    totalTestFiles: tests2.length,
-    gateways: gatewayPage,
-    moreGateways,
-    files: filePage,
-    moreFiles,
+    groups: history2 ? groupFacts(model) : [],
+    buckets: history2 ? bucketFacts(model) : [],
+    cuts: cutPage,
+    totalCuts: cuts.length,
+    moreCuts,
     byEdits: editPage,
+    totalByEdits: byEdits.length,
     moreByEdits,
+    files: filePage,
+    totalFiles: present4.length,
+    moreFiles,
     testFiles: testPage,
+    totalTestFiles: tests2.length,
     moreTestFiles,
-    ...options.paths === null || !history2 ? {} : { named: namedFiles(analysis, snapshot3, options.paths, limit, offset2) },
-    proposals: proposals(snapshot3, analysis, history2, options)
+    ...options.paths === null || !history2 ? {} : {
+      named: namedFiles(model, facts, options.paths, {
+        limit,
+        offset: offset2,
+        window: totals.windowSeconds
+      })
+    },
+    ...spec === null || !history2 ? {} : { simulation: simulateCuts(model, spec) },
+    proposals: proposals(snapshot3, head2, options)
   };
+}
+function suiteOf(snapshot3) {
+  const suite = snapshot3.testFiles.filter((t) => automatic(t.group.at));
+  return {
+    testFiles: suite.length,
+    seconds: suite.reduce((sum2, t) => sum2 + (t.seconds ?? 0), 0),
+    withoutSeconds: suite.filter((t) => t.seconds === null).length,
+    withoutClosure: suite.filter((t) => t.closure === null).length,
+    leftOut: snapshot3.testFiles.length - suite.length
+  };
+}
+function sourceOf3(snapshot3) {
+  const fresh2 = snapshot3.testFiles.some((t) => t.coverageFresh);
+  const stale3 = snapshot3.staleCoverage !== null;
+  if (fresh2) return stale3 ? "mixed" : "current";
+  return stale3 ? "stale" : "none";
+}
+function unmeasured(snapshot3) {
+  if (!snapshot3.coverage.on) return [];
+  const names9 = snapshot3.testFiles.filter((t) => automatic(t.group.at) && t.coverage.kind === "unknown").map((t) => runnerName3(t.runner));
+  return [...new Set(names9)].sort(compare);
+}
+var WALKED = ROUTE.importWalk | ROUTE.setupWalk;
+var UNWALKED = ROUTE.unwalked | ROUTE.setupUnwalked;
+function notRecorded(model) {
+  if (model.snapshot.graph === null) return 0;
+  let n = 0;
+  for (const test of model.tests) {
+    if (!automatic(test.file.group.at)) continue;
+    if (test.file.runner !== "vitest" && test.imports === null) continue;
+    for (const [path, bits2] of test.routes) {
+      if ((bits2 & UNWALKED) !== 0 && (bits2 & WALKED) === 0 && model.snapshot.modules.hasBytes(path)) {
+        n++;
+      }
+    }
+  }
+  return n;
+}
+function byTestCost(a, b) {
+  const edit = (t) => (t.seconds ?? 0) * t.edits;
+  const uncalled = (t) => (t.seconds ?? 0) * (t.sources - (t.called ?? 0));
+  return edit(b) - edit(a) || uncalled(b) - uncalled(a) || compare(a.path, b.path) || compare(a.project, b.project);
 }
 function runnerName3(key3) {
   for (const kind of KINDS2) {
@@ -155508,12 +155523,127 @@ function runnerName3(key3) {
 // src/cli/reach.ts
 init_open3();
 
+// src/cli/reach-args.ts
+init_check_groups();
+import { isAbsolute as isAbsolute40, relative as relative45, resolve as resolve57, sep as sep47 } from "node:path";
+var IMPACT_USAGE = "squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]";
+var COUNTS = { "--limit": 1, "--offset": 0 };
+var LISTS2 = ["--cut", "--without-input", "--group"];
+function count3(value, least) {
+  if (value === void 0 || !/^\d+$/.test(value)) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= least ? n : null;
+}
+var optionOf = (options, arg) => options.find((o) => arg === o || arg.startsWith(`${o}=`));
+function parseImpactArgs(args2) {
+  let json3 = false;
+  const counts = { "--limit": null, "--offset": 0 };
+  const lists = {
+    "--cut": [],
+    "--without-input": [],
+    "--group": []
+  };
+  const paths = [];
+  for (let at2 = 0; at2 < args2.length; at2++) {
+    const arg = args2[at2];
+    const counted4 = optionOf(Object.keys(COUNTS), arg);
+    const listed16 = optionOf(LISTS2, arg);
+    const option = counted4 ?? listed16;
+    if (arg === "--json") json3 = true;
+    else if (option !== void 0) {
+      const value = arg === option ? args2[++at2] : arg.slice(option.length + 1);
+      if (counted4 !== void 0) {
+        const least = COUNTS[counted4];
+        const n = count3(value, least);
+        if (n === null) {
+          return {
+            error: `${counted4} takes a whole number of entries, ${least} or more, not "${value ?? ""}"`
+          };
+        }
+        counts[counted4] = n;
+      } else if (listed16 !== void 0) {
+        if (value === void 0 || value.trim() === "") {
+          return { error: `${listed16} takes a value, not "${value ?? ""}"` };
+        }
+        lists[listed16].push(value);
+      }
+    } else if (arg.startsWith("--")) return { error: `unknown option "${arg}"` };
+    else paths.push(arg);
+  }
+  return {
+    json: json3,
+    limit: counts["--limit"] ?? null,
+    offset: counts["--offset"] ?? 0,
+    paths,
+    cuts: lists["--cut"],
+    withoutInputs: lists["--without-input"],
+    groups: lists["--group"]
+  };
+}
+function worktreePath3(root, cwd, path) {
+  const rel2 = relative45(root, resolve57(cwd, path));
+  if (rel2 === ".." || rel2.startsWith(`..${sep47}`) || isAbsolute40(rel2)) return null;
+  return rel2.split(sep47).join("/");
+}
+function cutSpecOf(args2, where3, known3) {
+  if (args2.cuts.length + args2.withoutInputs.length + args2.groups.length === 0) return null;
+  const cuts = [];
+  for (const value of args2.cuts) {
+    const cut = cutOf(value, where3);
+    if ("error" in cut) return cut;
+    cuts.push(cut);
+  }
+  const groups2 = [];
+  for (const value of args2.groups) {
+    const group = groupOf5(value, known3);
+    if ("error" in group) return group;
+    groups2.push(group);
+  }
+  return { cuts, withoutInputs: args2.withoutInputs, groups: groups2 };
+}
+function cutOf(value, { root, cwd }) {
+  const colon = value.indexOf(":");
+  const [from, to] = colon < 0 ? [value, null] : [value.slice(0, colon), value.slice(colon + 1)];
+  if (from === "" || to === "") {
+    return { error: `--cut takes <from> or <from>:<to>, both paths, not "${value}"` };
+  }
+  const paths = [from, ...to === null ? [] : [to]].map((p) => worktreePath3(root, cwd, p));
+  const outside2 = paths.indexOf(null);
+  if (outside2 >= 0) {
+    return { error: `--cut path "${outside2 === 0 ? from : to}" is outside the worktree ${root}` };
+  }
+  const whole = paths.indexOf("");
+  if (whole >= 0) {
+    return { error: `--cut path "${whole === 0 ? from : to}" names the worktree, not a file` };
+  }
+  const [fromPath, toPath = null] = paths;
+  return { from: fromPath, to: toPath };
+}
+function groupOf5(value, known3) {
+  const at2 = value.indexOf("=");
+  const name3 = at2 < 0 ? "" : value.slice(0, at2);
+  const moment2 = at2 < 0 ? "" : value.slice(at2 + 1);
+  if (name3 === "" || !CHECK_MOMENTS.includes(moment2)) {
+    return {
+      error: `--group takes <name>=<moment>, the moment one of ${CHECK_MOMENTS.join(", ")}, not "${value}"`
+    };
+  }
+  if (known3.lint.includes(name3)) {
+    return { error: `--group "${name3}" is a lint group; it moves test groups only` };
+  }
+  if (!known3.tests.some((g2) => g2.name === name3)) {
+    const names9 = known3.tests.map((g2) => g2.name).join(", ");
+    return { error: `--group "${name3}" names no test group; the test groups are ${names9}` };
+  }
+  return { name: name3, at: moment2 };
+}
+
 // src/cli/reach-format.ts
 init_text();
 
 // src/cli/reach-proposals.ts
 init_text();
-var pct = (share2) => share2 > 0 && share2 < 5e-3 ? "<1%" : `${Math.round(share2 * 100)}%`;
+var pct = (share4) => share4 > 0 && share4 < 5e-3 ? "<1%" : `${Math.round(share4 * 100)}%`;
 var has2 = (n) => n === 1 ? "has" : "have";
 var NAMED_PATHS = 10;
 function pathList(paths) {
@@ -155525,13 +155655,13 @@ function pathList(paths) {
 }
 function recordsLines(proposal) {
   const { noResult: noResult2, current: current2, testFiles: testFiles3 } = proposal;
-  const count5 = (n) => `${plural(n, "test file")} ${has2(n)}`;
+  const count4 = (n) => `${plural(n, "test file")} ${has2(n)}`;
   const retry2 = noResult2.length <= NAMED_PATHS ? `: \`${proposal.retry} ${noResult2.join(" ")}\` runs ${noResult2.length === 1 ? "it" : "each"} once.` : `; \`${proposal.retry} <test file>...\` runs each once: ${pathList(noResult2)}.`;
   return [
-    `${count5(testFiles3)} no coverage record at the current inputs, ${pct(proposal.share)} of the suite's seconds, so their pairs read no record.`,
-    ...noResult2.length === 0 ? [] : [`${count5(noResult2.length)} no result at the current inputs${retry2}`],
+    `${count4(testFiles3)} no coverage record at the current inputs, ${pct(proposal.share)} of the suite's seconds, so their pairs read no record or an older inputs' record.`,
+    ...noResult2.length === 0 ? [] : [`${count4(noResult2.length)} no result at the current inputs${retry2}`],
     ...current2.length === 0 ? [] : [
-      `${count5(current2.length)} a result and no record: ${pathList(current2)}. Squeal re-runs a current result only in a forced checkpoint, ${proposal.command}, which re-runs every test file, about one run of the whole suite.`
+      `${count4(current2.length)} a result and no record: ${pathList(current2)}. Squeal re-runs a current result only in a forced checkpoint, ${proposal.command}, which re-runs every test file, about one run of the whole suite.`
     ]
   ];
 }
@@ -155545,11 +155675,11 @@ function proposalLines(proposal, coverage) {
       ];
     }
     case "warmup": {
-      const count5 = proposal.testFiles === null ? "" : ` (${plural(proposal.testFiles, "test file")} listed)`;
+      const count4 = proposal.testFiles === null ? "" : ` (${plural(proposal.testFiles, "test file")} listed)`;
       const extra = coverage === "on" ? "; with coverage on, each test file's coverage record costs about a tenth more CPU in each run" : "";
       return [
         "Impact: no test file of this worktree has a recorded result, so Squeal cannot tell yet what an edit re-runs.",
-        `Proposal: ${proposal.command} runs every test file without a current result${count5}. It costs about one run of the whole suite${extra}. squeal impact starts nothing.`
+        `Proposal: ${proposal.command} runs every test file without a current result${count4}. It costs about one run of the whole suite${extra}. squeal impact starts nothing.`
       ];
     }
     case "seconds":
@@ -155558,8 +155688,9 @@ function proposalLines(proposal, coverage) {
       ];
     case "coverage": {
       const keys = proposal.keys.map((k) => `\`${k}\``).join(" and ");
+      const now = proposal.stale ? "tell from current records which tests call each file, not from older inputs' records, a proxy" : "tell which tests call each file";
       return [
-        `Proposal: set ${keys} in squeal.config.json, then run ${proposal.command}, so Squeal can tell which tests call each file. Cost: every ${joined(recordingNames(), "and")} file runs once more, because turning coverage on changes their keys, and each later run takes about a tenth more CPU; turning it off again re-runs them once more. squeal impact does not turn coverage on.`
+        `Proposal: set ${keys} in squeal.config.json, then run ${proposal.command}, so Squeal can ${now}. Cost: every ${joined(recordingNames(), "and")} file runs once more, because turning coverage on changes their keys, and each later run takes about a tenth more CPU; turning it off again re-runs them once more. squeal impact does not turn coverage on.`
       ];
     }
     case "records":
@@ -155569,291 +155700,299 @@ function proposalLines(proposal, coverage) {
 
 // src/cli/reach-text.ts
 init_text();
-var pct2 = (share2) => share2 > 0 && share2 < 5e-3 ? "<1%" : `${Math.round(share2 * 100)}%`;
+var pct2 = (share4) => share4 > 0 && share4 < 5e-3 ? "<1%" : `${Math.round(share4 * 100)}%`;
 var secs = (s) => `${s < 10 ? Math.round(s * 10) / 10 : Math.round(s)} s`;
 var day = (at2) => new Date(at2).toISOString().slice(0, 10);
+var share3 = (part2, of) => of === 0 ? 0 : part2 / of;
+var MECHANISM = {
+  import: "import",
+  setup: "setup",
+  declared: "declared input",
+  runtimeRead: "runtime read",
+  childProcess: "child process"
+};
+var COVERAGE = {
+  called: "called",
+  loadedOnly: "loaded only",
+  notLoaded: "not loaded",
+  outside: "outside the test's process",
+  noRecord: "no record",
+  unknown: "unknown"
+};
+function coverageText(split5) {
+  const total = Object.values(split5).reduce((s, v) => s + v, 0);
+  const parts3 = Object.entries(split5).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  if (parts3.length === 1 && parts3[0]?.[0] === "unknown") return "called: unknown";
+  return parts3.map(([k, v]) => `${COVERAGE[k]} ${pct2(share3(v, total))}`).join(", ") || "none";
+}
+function mechanismText(all2, alone) {
+  return Object.entries(all2).sort((a, b) => b[1] - a[1]).map(([m, s]) => {
+    const only2 = alone[m] ?? 0;
+    return `${MECHANISM[m]} ${secs(s)}${only2 > 0 ? ` (alone ${secs(only2)})` : ""}`;
+  }).join(", ");
+}
 function staleLine(stale3, command) {
   const uses = (n) => n === 1 ? "uses" : "use";
+  const what = (n, thing) => n === 0 ? [] : [`${plural(n, "test file")} ${uses(n)} the newest stored ${thing}`];
   const read8 = [
-    ...stale3.closures === 0 ? [] : [
-      `${plural(stale3.closures, "test file")} ${uses(stale3.closures)} the newest stored closure`
-    ],
-    ...stale3.walks === 0 ? [] : [`${plural(stale3.walks, "test file")} ${uses(stale3.walks)} the newest stored import walk`]
+    ...what(stale3.closures, "closure"),
+    ...what(stale3.walks, "import walk"),
+    ...what(stale3.coverage?.testFiles ?? 0, "coverage record")
   ].join(" and ");
+  const missing2 = stale3.coverage === void 0 ? "closure or walk" : "closure, walk or coverage record";
   const span = day(stale3.oldestAt) === day(stale3.newestAt) ? `stored on ${day(stale3.oldestAt)}` : `stored from ${day(stale3.oldestAt)} to ${day(stale3.newestAt)}`;
-  return `Stale: this worktree has no closure or walk at its current inputs for some test files, so ${read8}, ${span}; ${command} start or ${command} warmup refreshes them.`;
-}
-function gatewayName(entry4) {
-  const mode = entry4.mode === void 0 ? "" : ` (${entry4.mode})`;
-  return `${entry4.kind}${mode} ${entry4.gateway}`;
-}
-function gatewayLines(entry4, at2) {
-  const files6 = entry4.editedFiles === 1 ? "" : ` of ${plural(entry4.editedFiles, "file")}`;
-  return [
-    `  ${at2}. ${gatewayName(entry4)}: ${plural(entry4.edits, "edit")}${files6} re-ran ${secs(entry4.editSeconds)}, ${pct2(entry4.editShare)} of the window's re-run seconds, through ${plural(entry4.testFiles, "test file")}`,
-    ...entry4.editedFiles === 1 ? [] : [`     for example ${entry4.sampleFiles.join(", ")}`],
-    ...entry4.suggestion === null ? [] : [`     suggestion: ${entry4.suggestion.text}`],
-    ...entry4.note === void 0 ? [] : [`     note: ${entry4.note}`]
-  ];
+  return `Stale: this worktree has no ${missing2} at its current inputs for some test files, so ${read8}, ${span}; ${command} start or ${command} warmup refreshes them.`;
 }
 function more(n, next, noun) {
   if (n === 0) return [];
   const what = noun === void 0 ? "" : ` ${noun}${n === 1 ? "" : "s"}`;
-  const page2 = next === null ? "" : ` --offset ${next} lists the next page, or`;
-  return [`  \u2026 and ${n} more${what};${page2} --limit lists more.`];
+  return [`  \u2026 and ${n} more${what}; --offset ${next} lists the next page, or --limit lists more.`];
 }
 var pastEnd = (offset2, total) => `  none at offset ${offset2} (${total} in all).`;
-function gatewaysPart(report4) {
-  const title = "Top gateways, by seconds re-run over the window's edits";
-  if (report4.window === null) return [`${title}: none ranked, because no edits are recorded yet.`];
-  if (report4.totalGateways === 0) {
+function groupsPart(report4) {
+  if (report4.groups.length === 0) return [];
+  return [
+    "Groups:",
+    ...report4.groups.filter((g2) => g2.testFiles > 0).map((g2) => {
+      const moment2 = g2.inSuite ? g2.at : `${g2.at}, not in the suite`;
+      const edits = report4.window === null ? "" : g2.inSuite ? `; the window's edits re-ran ${secs(g2.editSeconds)}, ${pct2(g2.editShare)}` : `; the window's edits would re-run ${secs(g2.editSeconds)}`;
+      return `  ${g2.name} (${moment2}): ${plural(g2.testFiles, "test file")}, ${secs(g2.seconds)}${edits}`;
+    })
+  ];
+}
+function bucketLines(bucket) {
+  const alone = bucket.exclusiveEditSeconds === 0 ? "" : `; alone ${secs(bucket.exclusiveEditSeconds)}, ${pct2(bucket.exclusiveEditShare)}`;
+  return [
+    `  ${MECHANISM[bucket.mechanism]}: ${secs(bucket.editSeconds)}, ${pct2(bucket.editShare)}${alone}`,
+    ...(bucket.observers ?? []).map(
+      (o) => `    ${o.mode} ${o.group}: ${plural(o.testFiles, "test file")}, ${secs(o.editSeconds)}, ${pct2(o.editShare)}`
+    )
+  ];
+}
+function bucketsPart(report4) {
+  if (report4.window === null) return [];
+  const shown3 = report4.buckets.filter((b) => b.editSeconds > 0);
+  if (shown3.length === 0) return [];
+  return [
+    "Routes, by the window's re-run seconds through each (a re-run with several routes counts under each; alone: through no other):",
+    ...shown3.flatMap(bucketLines)
+  ];
+}
+function cutName(cut) {
+  if (cut.kind === "import-edge") return `import edge ${cut.from} -> ${cut.to}`;
+  if (cut.kind === "import-node") return `import node ${cut.from}${cut.barrel ? " (barrel)" : ""}`;
+  return `declared input "${cut.from}"`;
+}
+function cutLine(cut, edits) {
+  const saves = edits ? `saves ${secs(cut.savedEditSeconds)}, ${pct2(cut.savedEditShare)} of the window's re-run seconds, ${secs(cut.savedPerEditSeconds)} per edit` : `saves ${secs(cut.savedPerEditSeconds)} per edit`;
+  return `${cutName(cut)}: ${saves}; ${plural(cut.testFiles, "test file")}; ${coverageText(cut.byCoverage)}`;
+}
+function cutsPart(report4) {
+  const edits = report4.window !== null;
+  const title = edits ? "Cuts, by the seconds each alone saves over the window's edits (together they do not add up; --cut, --without-input and --group measure a combination):" : "Cuts, by the seconds each alone saves per edit of the files with the most reach (no edits are recorded):";
+  if (report4.totalCuts === 0) {
     return [
-      `${title}: none; no edit in the window went through a setup file, helper, barrel, input, shared module or runtime read.`
+      "Cuts: none found; no import edge, import node or declared input on the edited files' routes drops a test file alone."
     ];
   }
-  const { offset: offset2, gateways } = report4;
-  if (gateways.length === 0) return [`${title}:`, pastEnd(offset2, `${report4.totalGateways}`)];
+  const { offset: offset2, cuts } = report4;
+  if (cuts.length === 0) return [title, pastEnd(offset2, `${report4.totalCuts}`)];
   return [
-    `${title}:`,
-    ...gateways.flatMap((e, i3) => gatewayLines(e, offset2 + i3 + 1)),
-    ...more(report4.moreGateways, offset2 + gateways.length)
+    title,
+    ...cuts.map((c, i3) => `  ${offset2 + i3 + 1}. ${cutLine(c, edits)}`),
+    ...more(report4.moreCuts, offset2 + cuts.length)
+  ];
+}
+function flags3(sim) {
+  return [
+    ...sim.spec.cuts.map((c) => `--cut ${c.from}${c.to === null ? "" : `:${c.to}`}`),
+    ...sim.spec.withoutInputs.map((g2) => `--without-input ${g2}`),
+    ...sim.spec.groups.map((g2) => `--group ${g2.name}=${g2.at}`)
+  ].join(" ");
+}
+function simulationPart(sim) {
+  const { before: before5, after: after3, saved } = sim;
+  const line = (what, b, a, s) => `  ${what}: ${secs(b)} -> ${secs(a)}, ${s < 0 ? "adds" : "saves"} ${secs(Math.abs(s))}${b === 0 ? "" : ` (${pct2(share3(Math.abs(s), b))})`}`;
+  return [
+    `Simulation of ${flags3(sim)}, applied together:`,
+    line(
+      "the window's re-run seconds",
+      before5.windowSeconds,
+      after3.windowSeconds,
+      saved.windowSeconds
+    ),
+    line(
+      "of them at the edit",
+      before5.editMomentSeconds,
+      after3.editMomentSeconds,
+      saved.editMomentSeconds
+    ),
+    `  ${plural(sim.testFiles, "test file")} no longer re-run on some edit; saved seconds by coverage: ${coverageText(sim.byCoverage.windowSeconds)}`,
+    ...sim.topFiles.length === 0 ? [] : [
+      `  most saved on edits of: ${sim.topFiles.slice(0, 5).map(
+        (f) => `${f.path} ${secs(f.savedEditSeconds)} (${plural(f.testFiles, "test file")})`
+      ).join(", ")}`
+    ]
   ];
 }
 
 // src/cli/reach-format.ts
-function splitText(split6) {
-  const parts3 = Object.entries(split6).sort((a, b) => b[1] - a[1]);
-  if (parts3.length === 1 && parts3[0]?.[0] === "unknown") return "called: unknown";
-  return parts3.map(([k, v]) => `${k} ${pct2(v)}`).join(", ") || "none";
-}
-var COVERAGE_OFF = "Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the path kinds are a proxy.";
-function head(report4, command) {
-  const { suite, window: window2 } = report4;
-  const left = suite.leftOut === 0 ? "" : `; ${plural(suite.leftOut, "test file")} of manual groups left out`;
+var SKILL_LINE = "For a code-aware audit and refactoring plan, run /squeal:impact.";
+var COVERAGE_OFF = "Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the route mechanisms are a proxy.";
+function coverageLines2(report4) {
+  const stale3 = report4.stale?.coverage;
+  const older = stale3 === void 0 ? "" : `${plural(stale3.testFiles, "test file")} read the newest coverage record stored at older inputs, a proxy: the code may have changed since`;
+  if (report4.coverage === "off") {
+    return stale3 === void 0 ? [COVERAGE_OFF] : [`Coverage is off; ${older}. Called, loaded only and not loaded come from those records.`];
+  }
+  const source2 = stale3 !== void 0 ? `Coverage: ${older}.` : report4.coverageSource === "current" ? "Coverage: on, read from each test file's record at its current inputs." : "Coverage: on, and no test file has a record yet, so its pairs read no record.";
   return [
-    `Impact: what edits of each file re-run, of ${plural(suite.testFiles, "test file")} and ${secs(suite.seconds)} recorded${left}.`,
-    window2 === null ? "Edits: none recorded of files this worktree has (watch revisions in which HEAD did not move)." : `Edits: ${window2.edits} from ${day(window2.from)} to ${day(window2.to)}, every worktree's watch revisions in which HEAD did not move, of files this worktree has; they re-ran ${secs(window2.rerunSeconds)} in all.`,
-    ...report4.stale === null ? [] : [staleLine(report4.stale, command)],
-    ...report4.absent === 0 ? [] : [
-      `${plural(report4.absent, "path")} with no bytes in this worktree ${report4.absent === 1 ? "is" : "are"} left out of the lists: files of other worktrees or commits, or paths tests look for at run time.`
-    ],
-    ...report4.edges ? [] : [
-      "Import chains are not stored yet, so import paths read unsplit and setup files are not listed."
-    ],
-    ...suite.withoutClosure === 0 ? [] : [
-      suite.withoutClosure === 1 ? "1 test file has no import closure Squeal trusts at its current inputs, so its reach is not counted; its next run stores one." : `${suite.withoutClosure} test files have no import closure Squeal trusts at their current inputs, so their reach is not counted; their next runs store them.`
-    ],
-    ...report4.notRecorded === 0 ? [] : [
-      // 015-116 (P2): only Vitest walks are counted, and a run is not what reads them again under lookup-only.
-      `${plural(report4.notRecorded, "pair")} read import, path not recorded yet: Squeal stored no complete walk of their test files' imports at the current inputs; the daemon stores one when it reads those imports again.`
-    ],
-    ...report4.coverage === "off" ? [COVERAGE_OFF] : [],
+    source2,
     ...report4.unmeasured.map(
       (runner) => `${runner} gives no coverage records: its pairs read unknown.`
     )
   ];
 }
-function routeLine(route) {
-  const through = route.gateway === null ? "" : ` through ${route.gateway}`;
-  return `${route.kind}${through}`;
-}
-function entryName2(entry4) {
-  const [first2 = ""] = entry4.files;
-  if (entry4.files.length === 1) return first2;
-  const via = entry4.gateway === null ? ` (${entry4.kind})` : ` through ${entry4.gateway.gateway}`;
-  return `${entry4.files.length} files in ${entry4.folder}/${via}`;
-}
-function ordered(entry4) {
-  const unknown3 = `on import paths with called unknown ${secs(entry4.unknownSeconds)}`;
-  if (entry4.unknownSeconds === 0) return `avoidable ${secs(entry4.avoidableSeconds)}`;
-  if (entry4.avoidableSeconds === 0) return unknown3;
-  return `avoidable ${secs(entry4.avoidableSeconds)}, ${unknown3}`;
-}
-function advice(entry4, indent2) {
+function head(report4, command) {
+  const { suite, window: window2 } = report4;
+  const left = suite.leftOut === 0 ? "" : `; ${plural(suite.leftOut, "test file")} of manual groups left out`;
   return [
-    ...entry4.second === null ? [] : [
-      `${indent2}second gateway: ${entry4.second.gateway}`,
-      `${indent2}suggestion: ${entry4.second.suggestion.text}`
+    `Impact: what edits of each file re-run, of ${plural(suite.testFiles, "test file")} and ${secs(suite.seconds)} recorded${left}.`,
+    window2 === null ? "Edits: none recorded of files this worktree has (watch revisions in which HEAD did not move)." : `Edits: ${window2.edits} from ${day(window2.from)} to ${day(window2.to)}, every worktree's watch revisions in which HEAD did not move, of files this worktree has; they re-ran ${secs(window2.rerunSeconds)} in all, ${secs(window2.editMomentSeconds)} of it at the edit.`,
+    ...report4.stale === null ? [] : [staleLine(report4.stale, command)],
+    ...report4.absent === 0 ? [] : [
+      `${plural(report4.absent, "path")} with no bytes in this worktree ${report4.absent === 1 ? "is" : "are"} left out of the lists: files of other worktrees or commits, or paths tests look for at run time.`
     ],
-    ...entry4.suggestion === null ? [] : [`${indent2}suggestion: ${entry4.suggestion.text}`],
-    ...entry4.note === void 0 ? [] : [`${indent2}note: ${entry4.note}`]
-  ];
-}
-function fileLines5(entry4) {
-  const each = entry4.files.length === 1 ? "" : " (each)";
-  const edits = entry4.edits === 0 ? "no edits in the window" : `${plural(entry4.edits, "edit")} in the window re-ran ${secs(entry4.editSeconds)}`;
-  return [
-    `  ${entry4.rank}. ${entryName2(entry4)}`,
-    `     re-runs ${pct2(entry4.share)} of the suite${each}: ${plural(entry4.testFiles, "test file")}, ${secs(entry4.seconds)}; ${edits}`,
-    `     coverage: ${splitText(entry4.coverage)}; ${ordered(entry4)}`,
-    `     paths: ${splitText(entry4.kinds)}`,
-    ...entry4.gateway === null ? [] : [
-      `     gateway: ${routeLine(entry4.gateway)}, for example ${chainText(entry4.gateway.chain)}`
+    ...report4.edges ? [] : [
+      "Import walks are not stored yet, so no import cut applies and setup files are not listed."
     ],
-    ...advice(entry4, "     ")
-  ];
-}
-function editLines(entry4, at2) {
-  const each = entry4.files.length === 1 ? "each" : "each file";
-  return [
-    `  ${at2}. ${entryName2(entry4)}: ${plural(entry4.edits, "edit")} re-ran ${secs(entry4.editSeconds)}, ${pct2(entry4.editShare)} of the window's re-run seconds, ${secs(entry4.seconds)} ${each}; ${ordered(entry4)}; rank ${entry4.rank} below`,
-    `     paths: ${splitText(entry4.kinds)}`,
-    ...entry4.gateway === null ? [] : [
-      `     gateway: ${routeLine(entry4.gateway)}, for example ${chainText(entry4.gateway.chain)}`
+    ...suite.withoutClosure === 0 ? [] : [
+      suite.withoutClosure === 1 ? "1 test file has no import closure Squeal trusts at its current inputs, so its reach is not counted; its next run stores one." : `${suite.withoutClosure} test files have no import closure Squeal trusts at their current inputs, so their reach is not counted; their next runs store them.`
     ],
-    ...advice(entry4, "     ")
+    ...report4.notRecorded === 0 ? [] : [
+      `${plural(report4.notRecorded, "pair")} read import, path not recorded yet: Squeal stored no complete walk of their test files' imports at the current inputs, so no import cut removes them; the daemon stores one when it reads those imports again.`
+    ],
+    ...coverageLines2(report4)
   ];
 }
-function editsPart(report4) {
-  const title = "Files, by seconds re-run over the window's edits";
-  if (report4.window === null) return [`${title}: none ranked, because no edits are recorded yet.`];
-  if (report4.totalByEdits === 0) {
-    return [`${title}: none; no edit in the window changed a file that a test re-runs on.`];
-  }
-  const { offset: offset2, byEdits } = report4;
-  if (byEdits.length === 0) return [`${title}:`, pastEnd(offset2, `${report4.totalByEdits}`)];
+function fileLines5(file, at2, edits) {
+  const reach2 = `${plural(file.testFiles, "test file")}, ${secs(file.seconds)}, ${pct2(file.share)} of the suite`;
+  const first2 = edits ? `  ${at2}. ${file.path}: ${plural(file.edits, "edit")} re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds; one edit re-runs ${reach2}` : `  ${at2}. ${file.path}: one edit re-runs ${reach2}`;
   return [
-    `${title}:`,
-    ...byEdits.flatMap((e, i3) => editLines(e, offset2 + i3 + 1)),
-    ...more(report4.moreByEdits, offset2 + byEdits.length)
+    first2,
+    `     routes: ${mechanismText(file.mechanisms, file.exclusive)}; coverage: ${coverageText(file.coverage)}`
   ];
 }
-function testLines(entry4, rank4) {
-  const name3 = entry4.project === "" ? entry4.path : `${entry4.project}: ${entry4.path}`;
-  const calls = entry4.called === null ? "calls unknown" : `calls ${entry4.called}`;
+function filesPart(report4) {
+  const edits = report4.window !== null && report4.totalByEdits > 0;
+  const [list3, total, rest2] = edits ? [report4.byEdits, report4.totalByEdits, report4.moreByEdits] : [report4.files, report4.totalFiles, report4.moreFiles];
+  const title = edits ? "Files, by seconds re-run over the window's edits:" : `Files, by seconds one edit re-runs${report4.window === null ? "" : " (no edit in the window changed a file a test re-runs on)"}:`;
+  const { offset: offset2 } = report4;
+  if (total === 0) return [`${title.slice(0, -1)}: none.`];
+  if (list3.length === 0) return [title, pastEnd(offset2, `${total}`)];
   return [
-    `  ${rank4}. ${name3}, ${entry4.seconds === null ? "no recorded seconds" : secs(entry4.seconds)}`,
-    `     loads ${plural(entry4.sources, "source file")} on import paths, ${calls}; ${plural(entry4.edits, "edit")} in the window re-ran it`,
-    ...entry4.via === null ? [] : [`     most uncalled files come through ${entry4.via.path} (${entry4.via.uncalled})`]
+    title,
+    ...list3.flatMap((f, i3) => fileLines5(f, offset2 + i3 + 1, edits)),
+    ...more(rest2, offset2 + list3.length)
   ];
 }
-function titles(report4) {
-  if (report4.coverage === "off") {
-    return {
-      files: "Files, by seconds re-run on import paths per edit (called is unknown), then seconds re-run:",
-      tests: "Test files, by pair-seconds on import paths (seconds times the source files they load; called is unknown), then seconds re-run:"
-    };
-  }
-  const some = report4.unmeasured.length > 0;
-  return {
-    files: `Files, by avoidable seconds per edit${some ? ", or seconds on import paths where called is unknown" : ""}, then seconds re-run:`,
-    tests: `Test files, by avoidable pair-seconds (seconds times the source files they load on import paths and never call${some ? ", or every one where called is unknown" : ""}), then seconds re-run:`
-  };
-}
-function namedEdits(file) {
-  const edits = `${plural(file.edits, "edit")} in the window`;
-  if (file.editSeconds === 0) return edits;
-  return `${edits} re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds`;
-}
-function namedLines2(file, offset2) {
+function namedLines2(file, report4) {
   if (file.testFiles === 0) {
     return [`${file.path}: no test file of the suite re-runs on an edit of it.`];
   }
+  const { offset: offset2 } = report4;
+  const edits = file.editSeconds === 0 ? `${plural(file.edits, "edit")} in the window` : `${plural(file.edits, "edit")} in the window re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds`;
+  const tests2 = file.tests.map((t) => {
+    const name3 = t.project === "" ? t.path : `${t.project}: ${t.path}`;
+    const s = t.seconds === null ? "no recorded seconds" : secs(t.seconds);
+    const routes = t.mechanisms.map((m) => MECHANISM[m]).join(", ");
+    return `    ${name3}  ${s}  ${routes}  ${COVERAGE[t.coverage]}`;
+  });
   return [
-    `${file.path}: re-runs ${pct2(file.share)} of the suite: ${plural(file.testFiles, "test file")}, ${secs(file.seconds)}; ${namedEdits(file)}`,
-    `  coverage: ${splitText(file.coverage)}`,
-    ...file.routes.flatMap((route) => [
-      `  ${routeLine(route)}: ${plural(route.testFiles, "test file")}, ${secs(route.seconds)}; ${splitText(route.coverage)}`,
-      ...route.chain.length === 0 ? [] : [`    chain: ${chainText(route.chain)}`],
-      ...route.tests.map(
-        (t) => `    ${t.path}  ${t.seconds === null ? "no recorded seconds" : secs(t.seconds)}  ${t.coverage}`
-      ),
-      ...route.testFiles > 0 && route.tests.length === 0 && offset2 > 0 ? [`  ${pastEnd(offset2, plural(route.testFiles, "test file"))}`] : [],
-      ...more(route.moreTests, offset2 + route.tests.length, "test file").map((line) => `  ${line}`)
-    ]),
-    ...more(file.moreRoutes, null, "route"),
-    ...advice(file, "  ")
+    `${file.path}: re-runs ${pct2(file.share)} of the suite: ${plural(file.testFiles, "test file")}, ${secs(file.seconds)}; ${edits}`,
+    `  routes: ${mechanismText(file.mechanisms, file.exclusive)}`,
+    `  coverage: ${coverageText(file.coverage)}`,
+    ...file.cuts.length === 0 ? [] : ["  cuts:", ...file.cuts.map((c) => `    ${cutLine(c, file.editSeconds > 0)}`)],
+    "  test files:",
+    ...tests2,
+    ...file.tests.length === 0 && offset2 > 0 ? [`  ${pastEnd(offset2, plural(file.testFiles, "test file"))}`] : [],
+    ...more(file.moreTests, offset2 + file.tests.length, "test file").map((line) => `  ${line}`)
   ];
 }
 function formatImpact(report4, command = "squeal") {
-  if (!report4.history) {
-    return `${report4.proposals.flatMap((p) => proposalLines(p, report4.coverage)).join("\n")}
-`;
-  }
-  const { named: named5, offset: offset2 } = report4;
-  const title = titles(report4);
-  const past2 = (shown3, total) => total > 0 && shown3 === 0 ? [pastEnd(offset2, `${total}`)] : [];
-  const perEdit = [
-    title.files,
-    ...report4.files.flatMap(fileLines5),
-    ...past2(report4.files.length, report4.totalFiles),
-    ...more(report4.moreFiles, offset2 + report4.files.length),
-    "",
-    title.tests,
-    ...report4.testFiles.flatMap((e, i3) => testLines(e, offset2 + i3 + 1)),
-    ...past2(report4.testFiles.length, report4.totalTestFiles),
-    ...more(report4.moreTestFiles, offset2 + report4.testFiles.length)
-  ];
-  const byEdits = [...gatewaysPart(report4), "", ...editsPart(report4)];
-  const ranked = report4.window === null || report4.totalByEdits === 0 ? [...perEdit, "", ...byEdits] : [...byEdits, "", ...perEdit];
-  const body2 = named5 === void 0 ? ["", ...ranked] : ["", ...named5.flatMap((file) => namedLines2(file, offset2))];
   const proposals2 = report4.proposals.flatMap((p) => proposalLines(p, report4.coverage));
-  return `${[...head(report4, command), ...body2, ...proposals2.length === 0 ? [] : ["", ...proposals2]].join("\n")}
+  if (!report4.history) return `${proposals2.join("\n")}
+`;
+  const sections = [
+    groupsPart(report4),
+    bucketsPart(report4),
+    report4.simulation === void 0 ? cutsPart(report4) : simulationPart(report4.simulation),
+    report4.named === void 0 ? filesPart(report4) : report4.named.flatMap((file) => namedLines2(file, report4)),
+    proposals2
+  ].filter((lines) => lines.length > 0);
+  const body2 = sections.flatMap((lines) => ["", ...lines]);
+  return `${[...head(report4, command), ...body2, "", SKILL_LINE].join("\n")}
 `;
 }
 
 // src/cli/reach.ts
-var IMPACT_USAGE = "squeal impact [<path>...] [--limit <n>] [--offset <n>] [--json]";
 var REACH_DEPRECATED = "squeal reach is deprecated: use squeal impact, which gives the same answer.\n";
 var REACH_LIMIT = 10;
-function count4(value, least) {
-  if (value === void 0 || !/^\d+$/.test(value)) return null;
-  const n = Number(value);
-  return Number.isSafeInteger(n) && n >= least ? n : null;
-}
-var countError = (option, least, value) => `${option} takes a whole number of entries, ${least} or more, not "${value ?? ""}"`;
-function parseArgs2(args2) {
-  let json3 = false;
-  const counts = { "--limit": null, "--offset": 0 };
-  const least = { "--limit": 1, "--offset": 0 };
-  const paths = [];
-  for (let at2 = 0; at2 < args2.length; at2++) {
-    const arg = args2[at2];
-    const option = Object.keys(least).find((o) => arg === o || arg.startsWith(`${o}=`));
-    if (arg === "--json") json3 = true;
-    else if (option !== void 0) {
-      const value = arg === option ? args2[++at2] : arg.slice(option.length + 1);
-      const n = count4(value, least[option]);
-      if (n === null) return { error: countError(option, least[option], value) };
-      counts[option] = n;
-    } else if (arg.startsWith("--")) return { error: `unknown option "${arg}"` };
-    else paths.push(arg);
-  }
-  return { json: json3, limit: counts["--limit"] ?? null, offset: counts["--offset"] ?? 0, paths };
-}
 function reachCommand(args2, io) {
   if (!args2.includes("--json")) io.stderr(REACH_DEPRECATED);
   return impactCommand(args2, io);
 }
-async function impactCommand(args2, io) {
-  const parsed5 = parseArgs2(args2);
-  if ("error" in parsed5) {
-    io.stderr(`squeal impact: ${parsed5.error}
+var usage2 = (io, error) => {
+  io.stderr(`squeal impact: ${error}
 
 Usage: ${IMPACT_USAGE}
 `);
-    return 2;
-  }
+  return 2;
+};
+async function impactCommand(args2, io) {
+  const parsed5 = parseImpactArgs(args2);
+  if ("error" in parsed5) return usage2(io, parsed5.error);
   await lexerReady;
   const cwd = io.cwd ?? process.cwd();
   const command = statusCommand(io.env ?? process.env);
   const limit = parsed5.limit ?? (parsed5.json ? null : REACH_LIMIT);
   const read8 = withStatusStore(cwd, { busyRetryMs: CLI_READ_RETRY_MS }, (context2) => {
     const { root } = context2;
-    const paths = parsed5.paths.map((p) => relative45(root, resolve57(cwd, p)));
-    const outside2 = paths.find((p) => p.startsWith(".."));
-    if (outside2 !== void 0) return { message: `"${outside2}" is outside the worktree ${root}` };
-    const run9 = (code) => {
-      const { snapshot: snapshot3, listed: listed16 } = readSnapshot({ store: context2.store, root, code });
-      const named5 = parsed5.paths.length === 0 ? null : paths;
-      return buildReport2(snapshot3, { paths: named5, limit, offset: parsed5.offset, command, listed: listed16 });
-    };
-    const withCodeStore = withCode2(
-      codeSource(context2.commonDir, root),
-      ({ store }) => store.read(() => run9(store))
+    const spec = cutSpecOf(parsed5, { root, cwd }, checkGroupsOf(readPolicy(root)));
+    if (spec !== null && "error" in spec) return { usage: spec.error };
+    const paths = parsed5.paths.map((p) => [p, worktreePath3(root, cwd, p)]);
+    const outside2 = paths.find(([, p]) => p === null);
+    if (outside2 !== void 0)
+      return { message: `"${outside2[0]}" is outside the worktree ${root}` };
+    const named5 = paths.length === 0 ? null : paths.map(([, p]) => p);
+    const promotedGroups = new Set(
+      (spec?.groups ?? []).filter((g2) => g2.at !== "manual").map((g2) => g2.name)
     );
-    return withCodeStore === null || withCodeStore === "missing" ? run9(null) : withCodeStore;
+    const run9 = (code2) => {
+      const { snapshot: snapshot3, listed: listed16 } = readSnapshot({
+        store: context2.store,
+        root,
+        code: code2,
+        promotedGroups
+      });
+      return buildReport2(snapshot3, {
+        paths: named5,
+        limit,
+        offset: parsed5.offset,
+        command,
+        listed: listed16,
+        spec
+      });
+    };
+    const code = openExistingCodeStore(context2.commonDir, CLI_READ_RETRY_MS);
+    if (code === null) return run9(null);
+    try {
+      return code.read(() => run9(code));
+    } finally {
+      code.close();
+    }
   });
+  if ("usage" in read8) return usage2(io, read8.usage);
   if (!("v" in read8)) {
     const answer4 = "available" in read8 ? read8 : { v: 1, available: false, message: read8.message };
     io.stdout(parsed5.json ? `${JSON.stringify(answer4, null, 2)}
@@ -155873,8 +156012,8 @@ init_prune4();
 init_prune_unused2();
 init_settings();
 init_slot_lease();
-import { existsSync as existsSync104, realpathSync as realpathSync45 } from "node:fs";
-import { resolve as resolve58, sep as sep47 } from "node:path";
+import { existsSync as existsSync105, realpathSync as realpathSync45 } from "node:fs";
+import { resolve as resolve58, sep as sep48 } from "node:path";
 
 // src/cli/remote-list.ts
 init_ensure();
@@ -156048,7 +156187,7 @@ function list2(io, env, json3) {
 }
 function recordsOf2(machines, path) {
   const holding2 = machines.filter(
-    (m) => !isSlot(m) && (path === m.worktreeRoot || path.startsWith(`${m.worktreeRoot}${sep47}`))
+    (m) => !isSlot(m) && (path === m.worktreeRoot || path.startsWith(`${m.worktreeRoot}${sep48}`))
   );
   const longest2 = Math.max(...holding2.map((m) => m.worktreeRoot.length));
   return holding2.filter((m) => m.worktreeRoot.length === longest2);
@@ -156057,7 +156196,7 @@ async function sleep33(io, env, worktree, deps) {
   const read8 = machinesOf(io, env);
   if (read8 === null) return FAILED2;
   const asked = resolve58(io.cwd ?? process.cwd(), worktree ?? ".");
-  const path = existsSync104(asked) ? realpathSync45(asked) : asked;
+  const path = existsSync105(asked) ? realpathSync45(asked) : asked;
   const records = recordsOf2(read8.machines, path);
   if (records.length === 0) {
     io.stderr(`squeal pools sleep: no remote machine is tracked for ${path}
@@ -156205,21 +156344,21 @@ var SETTERS = /* @__PURE__ */ new Map([
   ]
 ]);
 function parse15(args2) {
-  const [provider, id, ...flags3] = args2;
+  const [provider, id, ...flags4] = args2;
   if (provider !== "agent37" || !validInstanceId(id)) return null;
   const into = {
     keyEnv: "AGENT37_API_KEY",
     host: tunnelHost(TUNNEL_HOST_TEMPLATE, id),
     port: 443
   };
-  for (let i3 = 0; i3 < flags3.length; i3++) {
-    const flag3 = flags3[i3] ?? "";
+  for (let i3 = 0; i3 < flags4.length; i3++) {
+    const flag3 = flags4[i3] ?? "";
     if (flag3 === "--no-proxy") {
       if (!setProxy(into, { proxy: false })) return null;
       continue;
     }
     const set = SETTERS.get(flag3);
-    const value = flags3[i3 + 1];
+    const value = flags4[i3 + 1];
     if (set === void 0 || value === void 0 || !set(value, into)) return null;
     i3 += 1;
   }
@@ -156257,7 +156396,7 @@ init_json();
 init_open();
 init_paths();
 init_paths5();
-import { existsSync as existsSync105, lstatSync as lstatSync20, readdirSync as readdirSync55, readFileSync as readFileSync106, rmSync as rmSync48 } from "node:fs";
+import { existsSync as existsSync106, lstatSync as lstatSync20, readdirSync as readdirSync55, readFileSync as readFileSync106, rmSync as rmSync48 } from "node:fs";
 import { basename as basename48, dirname as dirname94, join as join250 } from "node:path";
 import { setTimeout as sleep34 } from "node:timers/promises";
 var STOP_WAIT_MS = 5e3;
@@ -156289,7 +156428,7 @@ async function removeCommand(args2, io, options = {}) {
       failed7.push(`${path}: could not delete it (${code}); delete it by hand`);
     }
   };
-  if (existsSync105(storeDir)) {
+  if (existsSync106(storeDir)) {
     const worktrees = recordedWorktrees(commonDir);
     const stopped2 = [];
     for (const worktree of worktrees) if (await askToStop(worktree)) stopped2.push(worktree.root);
@@ -156312,7 +156451,7 @@ ${stopped2.map((r) => `  ${r}
       for (const lock2 of locks) lock2.release();
     }
   }
-  if (config && existsSync105(configPath2)) {
+  if (config && existsSync106(configPath2)) {
     const tracked = await isTracked(root, "squeal.config.json");
     remove2(
       configPath2,
@@ -156340,7 +156479,7 @@ ${removed.map((line) => `  ${line}
   io.stdout("Still there:\n");
   for (const line of failed7) io.stdout(`  ${line}
 `);
-  if (existsSync105(configPath2)) {
+  if (existsSync106(configPath2)) {
     io.stdout(
       `  ${configPath2}: the next Claude Code session here starts Squeal again. It is committed; delete it, or run squeal remove --config.
 `
@@ -156384,7 +156523,7 @@ async function isTracked(root, path) {
 }
 async function otherConfigs(root) {
   const out2 = await runGit(root, ["worktree", "list", "--porcelain", "-z"]).catch(() => "");
-  return splitNul(out2).filter((field) => field.startsWith("worktree ") && field !== `worktree ${root}`).map((field) => join250(field.slice("worktree ".length), "squeal.config.json")).filter((path) => existsSync105(path));
+  return splitNul(out2).filter((field) => field.startsWith("worktree ") && field !== `worktree ${root}`).map((field) => join250(field.slice("worktree ".length), "squeal.config.json")).filter((path) => existsSync106(path));
 }
 function recordedWorktrees(commonDir) {
   const store = openStore(commonDir, { create: false, busyTimeoutMs: CLI_SOCKET_TIMEOUT_MS });
@@ -156396,7 +156535,7 @@ function recordedWorktrees(commonDir) {
   }
 }
 async function askToStop(worktree) {
-  const socketPath = existsSync105(worktree.root) ? (await locateDaemon(worktree.root, CLI_SOCKET_TIMEOUT_MS, { record: worktree.daemon })).socketPath : worktree.daemon?.socketPath ?? socketPathFor(worktree.id);
+  const socketPath = existsSync106(worktree.root) ? (await locateDaemon(worktree.root, CLI_SOCKET_TIMEOUT_MS, { record: worktree.daemon })).socketPath : worktree.daemon?.socketPath ?? socketPathFor(worktree.id);
   const response = await askDaemon(socketPath, { type: "stop" }).catch(() => null);
   return response?.ok === true;
 }
@@ -156405,13 +156544,13 @@ async function holdDaemonLocks(commonDir, waitMs) {
   const names9 = safeList2(locksDir).filter(
     (name3) => name3.endsWith(".sqlite") && !name3.startsWith("waiter-")
   );
-  const ordered2 = [
+  const ordered = [
     ...names9.filter((name3) => storeProcessLockFile(name3) === null),
     ...names9.filter((name3) => storeProcessLockFile(name3) !== null)
   ];
   const held4 = [];
   const deadline = Date.now() + waitMs;
-  for (const name3 of ordered2) {
+  for (const name3 of ordered) {
     const lockPath = join250(locksDir, name3);
     const store = storeProcessLockFile(name3);
     for (; ; ) {
@@ -156442,7 +156581,7 @@ async function askStoreProcessToStop(commonDir, file, deadline) {
   await askDaemon(socketPath, { type: "stop" }, timeoutMs).catch(() => null);
 }
 function tempDirs(commonDir, worktrees) {
-  if (!existsSync105(join250(storePaths(commonDir).dir, "repository-id"))) return [];
+  if (!existsSync106(join250(storePaths(commonDir).dir, "repository-id"))) return [];
   const uid = currentUid();
   const dirs = [];
   for (const { root } of worktrees) {
@@ -156451,7 +156590,7 @@ function tempDirs(commonDir, worktrees) {
     if (isPrivate(scratch.userDir, uid)) {
       const tmp = dirname94(scratch.tempDir);
       dirs.push(...entries2(tmp).filter((path) => isOwnDir(path, uid, `${scratch.tempDir}.old-`)));
-      if (existsSync105(scratch.tempDir)) dirs.push(scratch.tempDir);
+      if (existsSync106(scratch.tempDir)) dirs.push(scratch.tempDir);
     }
     const fallback2 = `${userTmpDir(uid)}-${key3}-`;
     dirs.push(...entries2(dirname94(fallback2)).filter((path) => isOwnDir(path, uid, fallback2)));
@@ -156488,7 +156627,7 @@ init_paths2();
 init_load();
 init_records();
 init_text2();
-import { isAbsolute as isAbsolute40, resolve as resolve59 } from "node:path";
+import { isAbsolute as isAbsolute41, resolve as resolve59 } from "node:path";
 init_fingerprint();
 init_remote_status();
 init_text();
@@ -156510,9 +156649,9 @@ function queueReads(store, worktreeId, states) {
   const tier = view === null ? null : readSlowTier(store, worktreeId, states, keys, view);
   const runs2 = openRunsOf(store, worktreeId, daemon);
   if (policy === null) return { isSlow, activity: tier?.activity ?? null, runs: runs2 };
-  const groups3 = groupView(policy);
+  const groups2 = groupView(policy);
   const tiers = readGroupTiers(store, worktreeId, states, keys, policy);
-  const groupOf6 = groupLanesOf(tiers, (ref3) => groups3.of(ref3).name);
+  const groupOf6 = groupLanesOf(tiers, (ref3) => groups2.of(ref3).name);
   return { isSlow, activity: tier?.activity ?? null, runs: runs2, groupOf: groupOf6 };
 }
 
@@ -156590,7 +156729,7 @@ function parse16(args2) {
   return { kind: "ask", reason: reason3, paths };
 }
 function inWorktree(root, cwd, path) {
-  return toRelative(root, isAbsolute40(path) ? path : resolve59(cwd, path));
+  return toRelative(root, isAbsolute41(path) ? path : resolve59(cwd, path));
 }
 function busyLine(not, shown3, { busyMs }) {
   return refuse2(
@@ -156719,8 +156858,8 @@ async function cancelLine(store, row2, { worktreeId, shown: shown3, write: write
   );
   if (isBusyAnswer(withdrawn)) return busyLine("Not withdrawn", shown3, withdrawn);
   if (withdrawn.length === 0) return refuse2(`No pending retry of ${shown3} at its current inputs.`);
-  const count5 = withdrawn.length === 1 ? "1 request" : `${withdrawn.length} requests`;
-  return { ok: true, text: `Retry withdrawn: ${shown3} (${count5}).` };
+  const count4 = withdrawn.length === 1 ? "1 request" : `${withdrawn.length} requests`;
+  return { ok: true, text: `Retry withdrawn: ${shown3} (${count4}).` };
 }
 function pendingOf(store, row2) {
   return retriesAt(readRetries(store), row2.testFile, row2.key).filter(
@@ -156758,13 +156897,13 @@ function takeWait(args2) {
 
 // src/cli/run-slow.ts
 var RECORD_WAIT_MS7 = 1e4;
-async function runSlowCommand(args2, io, usage3) {
+async function runSlowCommand(args2, io, usage4) {
   const wait = takeWait(args2);
   const extra = typeof wait === "string" ? void 0 : wait.rest.find((a) => a !== "--slow" && a !== "--all");
   if (typeof wait === "string" || extra !== void 0) {
     const problem = typeof wait === "string" ? wait : `unknown argument "${extra}" with --slow`;
     io.stderr(`squeal run: ${problem}
-${usage3}`);
+${usage4}`);
     return 2;
   }
   const root = worktreeRoot(void 0, io);
@@ -156862,8 +157001,8 @@ async function taken(socketPath, first2, io, deadline) {
 var USAGE12 = "usage: squeal run --all|--fast [--force] [--wait [<ms>]]\n       squeal run --slow [--wait <ms>]\n";
 var RECORD_WAIT_MS8 = 1e4;
 async function runCommand4(args2, io, internal = {}) {
-  const flags3 = new Set(args2);
-  const lanes = runLanes(flags3);
+  const flags4 = new Set(args2);
+  const lanes = runLanes(flags4);
   if (lanes === "slow") return runSlowCommand(args2, io, USAGE12);
   const lane = lanes === "fast" ? lanes : null;
   const wait = takeAllWait(args2);
@@ -156892,7 +157031,7 @@ ${USAGE12}`);
   const socketPath = await daemonSocket(root);
   const request = {
     type: "run-all",
-    force: flags3.has("--force"),
+    force: flags4.has("--force"),
     ...internal.observeIgnored === true ? { observeIgnored: true } : {},
     ...lane === null ? {} : { lane }
   };
@@ -157110,13 +157249,13 @@ import { basename as basename50, dirname as dirname96, join as join253 } from "n
 // src/core/runner-host/remote/tree-git.ts
 init_tree_wire();
 import { spawn as spawn24 } from "node:child_process";
-import { existsSync as existsSync106 } from "node:fs";
+import { existsSync as existsSync107 } from "node:fs";
 import { join as join251 } from "node:path";
 var SHA1_HEX = /^[0-9a-f]{40}$/;
 async function materializeFromGit(root, entries3, writeEntry) {
   const done = /* @__PURE__ */ new Set();
   const gitDir = join251(root, ".git");
-  if (entries3.length === 0 || !existsSync106(gitDir)) return done;
+  if (entries3.length === 0 || !existsSync107(gitDir)) return done;
   const byBlob = /* @__PURE__ */ new Map();
   for (const entry4 of entries3) {
     if (!SHA1_HEX.test(entry4.blob)) continue;
@@ -157448,7 +157587,7 @@ async function sweep2(root, given3) {
       parents.add(path.slice(0, at2));
   }
   let deleted = 0;
-  const walk8 = async (rel2) => {
+  const walk7 = async (rel2) => {
     const dir2 = rel2 === "" ? root : join252(root, rel2);
     const found4 = await readdir13(dir2, { withFileTypes: true }).catch(() => []);
     let kept6 = false;
@@ -157456,7 +157595,7 @@ async function sweep2(root, given3) {
       const path = rel2 === "" ? entry4.name : `${rel2}/${entry4.name}`;
       if (entry4.name === "node_modules" || rel2 === "" && entry4.name === ".git") kept6 = true;
       else if (entry4.isDirectory()) {
-        if (await walk8(path) && !parents.has(path)) {
+        if (await walk7(path) && !parents.has(path)) {
           await rm7(join252(root, path), { recursive: true, force: true });
           deleted += 1;
         } else kept6 = true;
@@ -157468,7 +157607,7 @@ async function sweep2(root, given3) {
     }
     return !kept6;
   };
-  await walk8("");
+  await walk7("");
   return deleted;
 }
 async function empty2(dir2, kept6, live) {
@@ -158346,8 +158485,8 @@ function inRootWhileAnswering(root, away) {
 function parse17(args2) {
   const [root, flag3, runner, ...rest2] = args2;
   if (root === void 0 || root.startsWith("-") || flag3 !== "--runner") return null;
-  const known4 = HOST_RUNNERS.find((name3) => name3 === runner);
-  if (known4 === void 0) return null;
+  const known3 = HOST_RUNNERS.find((name3) => name3 === runner);
+  if (known3 === void 0) return null;
   let tree = false;
   let nice;
   for (let i3 = 0; i3 < rest2.length; i3++) {
@@ -158364,7 +158503,7 @@ function parse17(args2) {
       return null;
     }
   }
-  return { root, runner: known4, tree, ...nice === void 0 ? {} : { nice } };
+  return { root, runner: known3, tree, ...nice === void 0 ? {} : { nice } };
 }
 function takeStdout() {
   const own2 = process.stdout.write.bind(process.stdout);
@@ -158587,10 +158726,10 @@ async function warmUp(root, io) {
 }
 function ignoredReadText(read8) {
   const bound = read8.moreAtMost === true && read8.more > 0;
-  const count5 = bound ? read8.paths.length : read8.paths.length + read8.more;
+  const count4 = bound ? read8.paths.length : read8.paths.length + read8.more;
   const more2 = read8.more > 0 ? [`and ${bound ? "up to " : ""}${read8.more} more`] : [];
   const listed16 = [...read8.paths, ...more2];
-  return `${read8.path} read ${bound ? "at least " : ""}${plural(count5, "gitignored path")}, unkeyed: a change to ${count5 === 1 ? "it" : "them"} re-runs nothing, and no input declaration keys a gitignored path; a test of build output Squeal does not produce belongs in its runner's exclude (vitest.exclude, or its project's exclude), for you or CI to run${listed16.map((p) => `
+  return `${read8.path} read ${bound ? "at least " : ""}${plural(count4, "gitignored path")}, unkeyed: a change to ${count4 === 1 ? "it" : "them"} re-runs nothing, and no input declaration keys a gitignored path; a test of build output Squeal does not produce belongs in its runner's exclude (vitest.exclude, or its project's exclude), for you or CI to run${listed16.map((p) => `
     ${p}`).join("")}`;
 }
 function ignoredReadNotes({ reads: reads2, unobserved: unobserved2 }) {
@@ -159225,16 +159364,16 @@ ${SETUP_USAGE}`);
 }
 var HARNESS_VALUES = ["claude-code", "codex", "antigravity", "none"];
 function parseSetupArgs(args2) {
-  const flags3 = new Set(args2);
+  const flags4 = new Set(args2);
   const allowing = args2.some(
     (a) => a.startsWith("--allow-container") || a.startsWith("--compose-project")
   );
   if (allowing) return parseAllowArgs(args2);
-  if (flags3.has("--plan") || flags3.has("--check")) {
+  if (flags4.has("--plan") || flags4.has("--check")) {
     const unknown4 = args2.find((arg) => !["--plan", "--check", "--json"].includes(arg));
     if (unknown4 !== void 0) return `unknown argument "${unknown4}"`;
-    if (flags3.has("--plan") && flags3.has("--check")) return "takes --plan or --check, not both";
-    return { mode: flags3.has("--check") ? "check" : "plan", json: flags3.has("--json") };
+    if (flags4.has("--plan") && flags4.has("--check")) return "takes --plan or --check, not both";
+    return { mode: flags4.has("--check") ? "check" : "plan", json: flags4.has("--json") };
   }
   const blocks = [];
   const harnesses = [];
@@ -159322,7 +159461,7 @@ async function namedSnapshotCommand(paths, how2, io, options) {
 init_git_layout();
 init_call_timing();
 init_paths();
-import { appendFileSync as appendFileSync4, existsSync as existsSync107, mkdirSync as mkdirSync42 } from "node:fs";
+import { appendFileSync as appendFileSync4, existsSync as existsSync108, mkdirSync as mkdirSync42 } from "node:fs";
 import { join as join254 } from "node:path";
 function cliLogFor(commonDir, worktreeId) {
   return join254(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
@@ -159367,7 +159506,7 @@ function writeRecord2(timing, args2, io, code) {
   try {
     const root = findWorktreeRoot(io.cwd ?? process.cwd());
     const commonDir = root === null ? null : resolveCommonDir(root);
-    if (root === null || commonDir === null || !existsSync107(storePaths(commonDir).dir)) return;
+    if (root === null || commonDir === null || !existsSync108(storePaths(commonDir).dir)) return;
     const log = cliLogFor(commonDir, worktreeIdFor(root));
     mkdirSync42(join254(storePaths(commonDir).dir, "logs"), { recursive: true });
     const line = `${at2} slow status call: ${timing.total} ms (${callTimingText(timing)}), exit ${exit2 ?? "thrown"}: squeal status ${args2.join(" ")}
@@ -159381,13 +159520,13 @@ function writeRecord2(timing, args2, io, code) {
 init_log_file();
 init_paths5();
 import { realpathSync as realpathSync48 } from "node:fs";
-import { isAbsolute as isAbsolute41 } from "node:path";
+import { isAbsolute as isAbsolute42 } from "node:path";
 
 // src/core/store-process/server.ts
 init_open2();
 init_lock();
 init_paths4();
-import { existsSync as existsSync109, statSync as statSync59 } from "node:fs";
+import { existsSync as existsSync110, statSync as statSync59 } from "node:fs";
 import { DatabaseSync as DatabaseSync17 } from "node:sqlite";
 init_test_pause();
 init_version();
@@ -159404,10 +159543,10 @@ var Batches = class {
     this.#queue = queue;
   }
   queued(worktreeId, seq, queued) {
-    this.#waiting.set(keyOf3(worktreeId, seq), queued);
+    this.#waiting.set(keyOf2(worktreeId, seq), queued);
   }
   ended(worktreeId, seq, written2) {
-    const key3 = keyOf3(worktreeId, seq);
+    const key3 = keyOf2(worktreeId, seq);
     this.#waiting.delete(key3);
     this.#ended.set(key3, written2);
     for (const old of this.#ended.keys()) {
@@ -159417,7 +159556,7 @@ var Batches = class {
   }
   /** Withdraws the batch when the writer has not begun it; else says where it stands. */
   cancel(request) {
-    const key3 = keyOf3(request.worktreeId, request.seq);
+    const key3 = keyOf2(request.worktreeId, request.seq);
     const answer4 = (state) => ({
       schemaVersion: PAYLOAD_SCHEMA_VERSION,
       ok: true,
@@ -159435,7 +159574,7 @@ var Batches = class {
     return answer4(written2 === void 0 ? "unknown" : written2 ? "written" : "failed");
   }
 };
-function keyOf3(worktreeId, seq) {
+function keyOf2(worktreeId, seq) {
   return `${worktreeId} ${seq}`;
 }
 
@@ -159519,8 +159658,8 @@ var WriteQueue = class {
   }
 };
 function before4(a, b) {
-  const rank4 = RANK3[a.kind] - RANK3[b.kind];
-  return rank4 < 0 || rank4 === 0 && a.arrival < b.arrival;
+  const rank3 = RANK3[a.kind] - RANK3[b.kind];
+  return rank3 < 0 || rank3 === 0 && a.arrival < b.arrival;
 }
 
 // src/core/store-process/stats.ts
@@ -159564,7 +159703,7 @@ var WriteStats = class {
 // src/core/store-process/writer.ts
 init_open2();
 init_idle_checkpoint();
-import { existsSync as existsSync108 } from "node:fs";
+import { existsSync as existsSync109 } from "node:fs";
 import { fileURLToPath as fileURLToPath25 } from "node:url";
 import { Worker as Worker5 } from "node:worker_threads";
 init_connection();
@@ -159633,11 +159772,11 @@ function runJob(writer, job, schema) {
 function writerScript(module2 = new URL(import.meta.url)) {
   for (const name3 of ["./writer-thread.js", "./store-writer.mjs"]) {
     const script2 = fileURLToPath25(new URL(name3, module2));
-    if (existsSync108(script2)) return { script: script2 };
+    if (existsSync109(script2)) return { script: script2 };
   }
   const source2 = fileURLToPath25(new URL("./writer-thread.ts", module2));
   const loader = process.execArgv.some((arg) => arg === "--import" || arg.startsWith("--import="));
-  return loader && existsSync108(source2) ? { script: source2 } : null;
+  return loader && existsSync109(source2) ? { script: source2 } : null;
 }
 function startWriter(commonDir, script2, log) {
   return script2 === null ? inThread2(commonDir, log) : inWorker2(commonDir, script2, log);
@@ -159863,7 +160002,7 @@ async function startStoreProcess(options) {
     if ([...desks.values()].some((desk) => desk.leased) || queue.size > 0) lastClient = now();
     else if (now() - lastClient >= graceMs) void stop2("idle");
     if (fileSchema() > ready2.schema) void stop2("newer-schema");
-    if (!existsSync109(codeStorePath(commonDir))) void stop2("removed");
+    if (!existsSync110(codeStorePath(commonDir))) void stop2("removed");
   };
   const timer = setInterval(check3, Math.min(options.checkMs ?? CHECK_MS2, graceMs));
   const report4 = setInterval(() => {
@@ -159957,7 +160096,7 @@ function fileSchemaReader(path, read8 = readUserVersion) {
 var USAGE14 = "usage: squeal store-process <common dir> --store code\n";
 async function storeProcessCommand(args2, io) {
   const [dir2, flag3, file] = args2;
-  if (dir2 === void 0 || !isAbsolute41(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
+  if (dir2 === void 0 || !isAbsolute42(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
     io.stderr(USAGE14);
     return 2;
   }
@@ -160007,7 +160146,7 @@ import {
   chmodSync as chmodSync7,
   constants as constants18,
   copyFileSync as copyFileSync6,
-  existsSync as existsSync111,
+  existsSync as existsSync112,
   mkdtempSync as mkdtempSync16,
   readdirSync as readdirSync57,
   readFileSync as readFileSync112,
@@ -160017,10 +160156,10 @@ import { tmpdir as tmpdir19 } from "node:os";
 import { delimiter as delimiter13, join as join257 } from "node:path";
 
 // src/cli/antigravity/update.ts
-import { existsSync as existsSync110 } from "node:fs";
+import { existsSync as existsSync111 } from "node:fs";
 function antigravityUpdate(env) {
   const dir2 = antigravityPluginDir(env);
-  if (!existsSync110(dir2)) return { state: "absent" };
+  if (!existsSync111(dir2)) return { state: "absent" };
   const plugin = antigravityPlugin(env);
   if (plugin === null) {
     return {
@@ -160346,17 +160485,17 @@ function pluginDirs(env) {
   for (const { installPath } of claudeInstalls(join257(config, "plugins"), MARKETPLACE_NAME))
     if (installPath !== null) dirs.push(installPath);
   const cache2 = codexCache(env);
-  if (existsSync111(cache2)) {
+  if (existsSync112(cache2)) {
     for (const version2 of readdirSync57(cache2))
       if (!isAdapterRoot(join257(cache2, version2))) dirs.push(join257(cache2, version2));
   }
   const runtime = codexLauncherDir(env);
   if (runtime !== null) dirs.push(runtime);
   for (const packages of [packagesHome("pi", env), packagesHome("opencode", env)]) {
-    if (existsSync111(packages))
+    if (existsSync112(packages))
       for (const version2 of readdirSync57(packages)) dirs.push(join257(packages, version2));
   }
-  if (existsSync111(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
+  if (existsSync112(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
   return dirs;
 }
 function onPath5(name3, env) {
@@ -160519,21 +160658,23 @@ Usage:
                                 block; --json: the squeal-code-gate/1 report; exit 0
                                 pass, 1 violations, 3 incomplete, 2 on a usage or
                                 setup error
-  squeal impact [<path>...] [--limit <n>] [--offset <n>] [--json]
+  squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...]
+                [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]
                                 What edits re-run, from the stores, with no daemon
-                                and no test run: with edits recorded, first the
-                                gateways (setup files, test helpers, barrels, inputs,
-                                shared modules, runtime reads) and the files ranked
-                                by the seconds the window's edits re-ran; then files
-                                and test files ranked by the seconds their tests load
-                                but do not call, then by seconds re-run; each file's
-                                share of the suite, coverage split, path kinds,
-                                gateway and one suggestion or note; paths give those
-                                files in full; --limit lists more than 10 per part;
-                                --offset skips that many entries (default 0);
-                                a test file with no closure at its current inputs
-                                reads its newest stored one, named as stale; without
-                                history it proposes squeal warmup
+                                and no test run: every route of each (file, test
+                                file) pair kept, the window's re-run seconds by
+                                test group and by route, the exact cuts that would
+                                save most (import edges, import nodes, declared
+                                inputs), the files by the seconds the window's edits
+                                re-ran, each with its coverage split; paths give
+                                those files in full with their test files and cuts;
+                                --cut, --without-input and --group simulate those
+                                changes together; --limit lists more than 10 per
+                                part; --offset skips that many entries (default 0);
+                                a test file with no closure, walk or coverage record
+                                at its current inputs reads its newest stored one,
+                                named as stale; without history it proposes squeal
+                                warmup; /squeal:impact audits the code behind it
   squeal lint [<path>...] [--changed] [--json]
                                 With lint.enabled: every file with ESLint findings,
                                 newest first, each finding with its line, severity,
@@ -160833,18 +160974,18 @@ ${more2}`}`;
 }
 function status3(args2, io) {
   const wait = takeWait(args2);
-  if (typeof wait === "string") return usage2("status", wait, io);
+  if (typeof wait === "string") return usage3("status", wait, io);
   const { waitMs } = wait;
   const taken2 = takeChecks(wait.rest);
-  if (typeof taken2 === "string") return usage2("status", taken2, io);
+  if (typeof taken2 === "string") return usage3("status", taken2, io);
   const { checks } = taken2;
   const allNotes = taken2.rest.includes("--notes");
   const full = allNotes || taken2.rest.includes("--full");
   const rest2 = taken2.rest.filter((arg) => arg !== "--notes" && arg !== "--full");
-  const parsed5 = parseArgs3("status", rest2, io);
+  const parsed5 = parseArgs2("status", rest2, io);
   if (parsed5 === null) return 2;
   if (checks.length > 0 && parsed5.positional.length === 0) {
-    return usage2("status", CHECK_NEEDS_TEST_FILE, io);
+    return usage3("status", CHECK_NEEDS_TEST_FILE, io);
   }
   const named5 = { full, allNotes, ...checks.length === 0 ? {} : { checks } };
   const now = io.now ?? Date.now;
@@ -160872,16 +161013,16 @@ function statusAt(args2, io) {
 `);
     return 2;
   }
-  return typeof at2 === "string" ? usage2("status", at2, io) : statusAtCommand(at2, io);
+  return typeof at2 === "string" ? usage3("status", at2, io) : statusAtCommand(at2, io);
 }
 function proof(args2, io) {
   const parsed5 = parseProof(args2);
-  if ("usage" in parsed5) return usage2("proof", parsed5.usage, io);
+  if ("usage" in parsed5) return usage3("proof", parsed5.usage, io);
   return proofCommand2(parsed5, io);
 }
 function why(args2, io) {
   const includeLogs = args2.includes("--include-logs");
-  const parsed5 = parseArgs3(
+  const parsed5 = parseArgs2(
     "why",
     args2.filter((arg) => arg !== "--include-logs"),
     io
@@ -160889,7 +161030,7 @@ function why(args2, io) {
   if (parsed5 === null) return 2;
   const [name3] = parsed5.positional;
   if (name3 === void 0 || parsed5.positional.length > 1) {
-    return usage2("why", "expected one check name", io);
+    return usage3("why", "expected one check name", io);
   }
   const cwd = io.cwd ?? process.cwd();
   const env = io.env ?? process.env;
@@ -160908,19 +161049,19 @@ function whySession(env) {
   const pi = env.PI_SESSION_ID === "" ? void 0 : env.PI_SESSION_ID;
   return shell.session !== null || pi === void 0 ? shell : { session: pi, agent: null };
 }
-function parseArgs3(command, args2, io) {
+function parseArgs2(command, args2, io) {
   let isJson = false;
   const positional = [];
   for (const arg of args2) {
     if (arg === "--json") isJson = true;
     else if (arg.startsWith("--")) {
-      usage2(command, `unknown option "${arg}"`, io);
+      usage3(command, `unknown option "${arg}"`, io);
       return null;
     } else positional.push(arg);
   }
   return { json: isJson, positional };
 }
-function usage2(command, problem, io) {
+function usage3(command, problem, io) {
   io.stderr(`squeal ${command}: ${problem}
 
 ${HELP}`);

@@ -327,7 +327,9 @@ describe("named files", () => {
     const withAbsent = testFile("test/a.test.ts", ["test/a.test.ts", "src/x.ts", "src/ghost.ts"], {
       seconds: 2,
     });
-    const folder = report(snapshot([withAbsent], { missing: ["src/ghost.ts"] }), { paths: ["src"] });
+    const folder = report(snapshot([withAbsent], { missing: ["src/ghost.ts"] }), {
+      paths: ["src"],
+    });
     expect(folder.named?.map((f) => f.path)).toEqual(["src/x.ts"]);
     const exact = report(snapshot([withAbsent], { missing: ["src/ghost.ts"] }), {
       paths: ["src/ghost.ts"],
