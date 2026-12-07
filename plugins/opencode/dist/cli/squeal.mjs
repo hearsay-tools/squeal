@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.780";
+  if (true) return "0.1.781";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -155862,7 +155862,7 @@ function simulationPart(sim) {
 }
 
 // src/cli/reach-format.ts
-var SKILL_LINE = "For a code-aware audit and refactoring plan, run /squeal:impact.";
+var SKILL_LINE = "For a code-aware audit and refactoring plan, run /squeal:optimize.";
 var COVERAGE_OFF = "Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the route mechanisms are a proxy.";
 function coverageLines2(report4) {
   const stale3 = report4.stale?.coverage;
@@ -160710,7 +160710,7 @@ Usage:
                                 a test file with no closure, walk or coverage record
                                 at its current inputs reads its newest stored one,
                                 named as stale; without history it proposes squeal
-                                warmup; /squeal:impact audits the code behind it
+                                warmup; /squeal:optimize audits the code behind it
   squeal lint [<path>...] [--changed] [--json]
                                 With lint.enabled: every file with ESLint findings,
                                 newest first, each finding with its line, severity,
