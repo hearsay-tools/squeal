@@ -1,7 +1,8 @@
 # 030 Manual command execution (`squeal exec`): status
 
-Stage: approved
+Stage: shipped
 Started: 2026-12-07
+Shipped: 2026-12-07 (`0.1.779`)
 
 ## Decisions so far
 
@@ -28,6 +29,7 @@ Started: 2026-12-07
 - 2026-12-07, coordinator `282d7e4d` (Wave 2 amendment to D3): `exec-begin`/`exec-end` use the daemon's non-blocking `remembered(...)` + `exec-begin-status`/`exec-end-status` wire shape (`{ requestId, settled, outcome, error }`, matching `hold` and `remote-sleep`) so the socket handler stays within its 100 ms memory-only budget.
 - 2026-12-07, coordinator `282d7e4d`: Wave 2 (`030-03`, `030-04`) landed on `main` in `0.1.777` after repairing reviews `0.1.777` (B1/B2/S1/S2) and `0.1.777-r2` (B3), `reviews/0.1.777-r3.md` PASS, and green candidate CI `47853501320`.
 - 2026-12-07, coordinator `282d7e4d`: Wave 3 (`030-05`, `030-06`) landed on `main` in `0.1.778` after repairing reviews `0.1.778` (B1/B2 + remote-hold status guidance) and CI `47863543281` (`worktree-meta` JSDoc literal + quoted-basename regex), `reviews/0.1.778-r3.md` PASS, and green candidate CI `47866487899`.
+- 2026-12-07, coordinator `282d7e4d`: Wave 4 (`030-07`) landed on `main` in `0.1.779` after loopback `sshd` E2E + live dogfooding (`lessons.md`, fixing same-worktree `tmp/coverage/` sweep in `tree-owner.ts`), `reviews/0.1.779.md` PASS, and green candidate CI `47875205354`. All 7 rows (`030-01`..`030-07`) archived; Stage moved to `shipped`.
 
 ## Open questions
 

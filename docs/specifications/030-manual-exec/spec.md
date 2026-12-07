@@ -1,6 +1,6 @@
 # Manual command execution (`squeal exec`)
 
-Stage: approved (2026-12-07, task `282d7e4d`). Grounded in multi-agent fallback audits (Squawk task `b2557d18`, Squeal task `db598f09`), an independent read-only Opus 5.5 verification against `main` (`d54cd955a2`, task `222a24ea`), and alignment with the Wave A/B fixes in task `d3f0cb7a` (`011-496`, `018-83`, `017-42`, `018-84`, `018-85`, `021-46`, `#365`).
+Stage: shipped (2026-12-07, task `282d7e4d`, `0.1.775`–`0.1.779`). Grounded in multi-agent fallback audits (Squawk task `b2557d18`, Squeal task `db598f09`), an independent read-only Opus 5.5 verification against `main` (`d54cd955a2`, task `222a24ea`), and alignment with the Wave A/B fixes in task `d3f0cb7a` (`011-496`, `018-83`, `017-42`, `018-84`, `018-85`, `021-46`, `#365`).
 
 ## Problem
 
