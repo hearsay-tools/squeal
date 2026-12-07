@@ -2300,6 +2300,13 @@ CREATE TABLE views (
 var LINT_MIGRATIONS = [(db) => db.exec(V13)];
 var LINT_SCHEMA_VERSION = LINT_MIGRATIONS.length;
 
+// src/core/lint/store/prune.ts
+var DAY_MS3 = 24 * 60 * 60 * 1e3;
+var AFTER_PREFIX = "substr(key, instr(key, ':') + 1)";
+var LINT_META_OF_DEAD = `key LIKE 'lint-%:%' AND substr(${AFTER_PREFIX} || ':', 1,
+    instr(${AFTER_PREFIX} || ':', ':') - 1) NOT IN (SELECT value FROM json_each(?))`;
+var OXLINT_CACHE_OF_DEAD = `key LIKE 'oxlint.cache:%' AND ${AFTER_PREFIX} NOT IN (SELECT value FROM json_each(?))`;
+
 // src/core/presence/once.ts
 function once(read2) {
   let value = null;

@@ -7019,6 +7019,122 @@ CREATE TABLE views (
 `;
 var LINT_MIGRATIONS = [(db) => db.exec(V13)];
 var LINT_SCHEMA_VERSION = LINT_MIGRATIONS.length;
+var LINT_INDEXES = {
+  views_by_check: "CREATE INDEX views_by_check ON views (check_id)"
+};
+
+// src/core/lint/store/prune.ts
+var DAY_MS3 = 24 * 60 * 60 * 1e3;
+function pruneLintStore(conn, options) {
+  const counts = noLintRemoved();
+  for (const slice of pruneLintSlices(conn, options, counts)) slice();
+  return { ...counts };
+}
+function noLintRemoved() {
+  return { worktreesRemoved: 0, viewsRemoved: 0, resultsRemoved: 0, checksRemoved: 0 };
+}
+var PER_WORKTREE2 = [
+  ["states", ["worktree_id", "check_id"]],
+  ["views", ["worktree_id", "session_id", "agent_id", "check_id"]],
+  ["transitions", ["worktree_id", "check_id", "id"]]
+];
+var AFTER_PREFIX = "substr(key, instr(key, ':') + 1)";
+var LINT_META_OF_DEAD = `key LIKE 'lint-%:%' AND substr(${AFTER_PREFIX} || ':', 1,
+    instr(${AFTER_PREFIX} || ':', ':') - 1) NOT IN (SELECT value FROM json_each(?))`;
+var OXLINT_CACHE_OF_DEAD = `key LIKE 'oxlint.cache:%' AND ${AFTER_PREFIX} NOT IN (SELECT value FROM json_each(?))`;
+var UNUSED_RESULT = `used_at < ? AND NOT EXISTS (SELECT 1 FROM states s
+    WHERE s.worktree_id IN (SELECT value FROM json_each(?)) AND s.check_id = results.check_id
+      AND s.judged_key = results.key)`;
+var UNUSED_CHECK2 = `NOT EXISTS (SELECT 1 FROM states s
+    WHERE s.worktree_id IN (SELECT value FROM json_each(?)) AND s.check_id = checks.id)
+  AND NOT EXISTS (SELECT 1 FROM transitions t
+    WHERE t.worktree_id IN (SELECT value FROM json_each(?)) AND t.check_id = checks.id)
+  AND NOT EXISTS (SELECT 1 FROM views v WHERE v.check_id = checks.id)
+  AND NOT EXISTS (SELECT 1 FROM results r WHERE r.check_id = checks.id)`;
+function* pruneLintSlices(conn, options, counts) {
+  const cutoff = options.now - options.retentionDays * DAY_MS3;
+  const relist = options.relist ?? (() => options.worktrees);
+  const liveIds = () => JSON.stringify(relist().map((w) => w.id));
+  const liveRoots = () => JSON.stringify(relist().map((w) => w.root));
+  const rule = (r) => deleteByKey(conn, r);
+  const dead = conn.read(
+    () => deadWorktrees2(
+      conn,
+      options.worktrees.map((w) => w.id)
+    )
+  );
+  for (const id of dead) {
+    const stillDead = () => relist().some((w) => w.id === id) ? 0 : 1;
+    for (const [table, key] of PER_WORKTREE2) {
+      yield* rule({
+        table,
+        key,
+        search: "worktree_id = ?",
+        searchParams: [id],
+        recheck: "worktree_id = ? AND ? = 1",
+        recheckParams: () => [id, stillDead()]
+      });
+    }
+  }
+  const relisted = new Set(relist().map((w) => w.id));
+  counts.worktreesRemoved = dead.filter((id) => !relisted.has(id)).length;
+  yield* rule({
+    table: "meta",
+    key: ["key"],
+    search: LINT_META_OF_DEAD,
+    searchParams: [liveIds()],
+    recheckParams: () => [liveIds()]
+  });
+  yield* rule({
+    table: "meta",
+    key: ["key"],
+    search: OXLINT_CACHE_OF_DEAD,
+    searchParams: [liveRoots()],
+    recheckParams: () => [liveRoots()]
+  });
+  yield* rule({
+    table: "views",
+    key: PER_WORKTREE2[1][1],
+    search: `(worktree_id, session_id, agent_id) NOT IN (
+       SELECT value ->> 'worktreeId', value ->> 'sessionId', value ->> 'agentId'
+       FROM json_each(?))`,
+    searchParams: [JSON.stringify(options.consumers)],
+    removed: (n) => {
+      counts.viewsRemoved += n;
+    }
+  });
+  yield* rule({
+    table: "results",
+    key: ["check_id", "key"],
+    search: UNUSED_RESULT,
+    searchParams: [cutoff, conn.read(() => worktreeIdList(conn, "states"))],
+    recheckParams: () => [cutoff, worktreeIdList(conn, "states")],
+    removed: (n) => {
+      counts.resultsRemoved += n;
+    }
+  });
+  if (conn.read(() => hasIndexes(conn, "views_by_check"))) {
+    yield* rule({
+      table: "checks",
+      key: ["id"],
+      search: `id NOT IN (SELECT check_id FROM states UNION SELECT check_id FROM views
+         UNION SELECT check_id FROM transitions UNION SELECT check_id FROM results)`,
+      recheck: UNUSED_CHECK2,
+      recheckParams: () => [worktreeIdList(conn, "states"), worktreeIdList(conn, "transitions")],
+      removed: (n) => {
+        counts.checksRemoved += n;
+      }
+    });
+  }
+  yield* vacuum(conn);
+}
+function deadWorktrees2(conn, live) {
+  const kept2 = new Set(live);
+  const found2 = new Set(
+    PER_WORKTREE2.flatMap(([table]) => conn.all(worktreeIdsOf(table)).map((row) => str(row, "id")))
+  );
+  return [...found2].filter((id) => !kept2.has(id));
+}
 
 // src/core/lint/store/results.ts
 function createResultRepo2(conn) {
@@ -7315,6 +7431,8 @@ function createLintStore(conn, schemaVersion, path) {
     views: createViewRepo3(conn),
     transaction: (fn) => conn.transaction(fn),
     read: (fn) => conn.read(fn),
+    prune: (options) => pruneLintStore(conn, options),
+    pruneSlices: (options, counts) => pruneLintSlices(conn, options, counts),
     close: () => conn.close()
   };
 }
@@ -7372,10 +7490,24 @@ function openLintStore(commonDir, policy, options = {}) {
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
     for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, LINT_MIGRATIONS);
+    if (options.create !== false) makeIndexes3(db);
     return createLintStore(new Connection(db), version, path);
   } catch (error) {
     db?.close();
     if (isCorruption(error)) return { reason: "corrupt", error: String(error) };
+    throw error;
+  }
+}
+function makeIndexes3(db) {
+  const found2 = db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?");
+  const absent2 = () => Object.entries(LINT_INDEXES).filter(([name2]) => found2.get(name2) === void 0);
+  if (absent2().length === 0) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const [, sql] of absent2()) db.exec(sql);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db);
     throw error;
   }
 }
@@ -14121,7 +14253,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.772";
+  if (true) return "0.1.773";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

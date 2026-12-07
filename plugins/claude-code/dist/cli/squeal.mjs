@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.772";
+  if (true) return "0.1.773";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -5034,6 +5034,7 @@ function mergeContent(older, newer) {
 function editsOf({ revision, content }) {
   return content.edits ?? [
     {
+      revision: revision.number,
       paths: new Set(revision.changes.map((change4) => change4.path)),
       catchUp: content.catchUp === true
     }
@@ -8811,8 +8812,8 @@ function shownResult(worktreeId, knownState2, key3, results3, held4, observedSin
   if (origin === null) return null;
   const names9 = (r) => r.outcome === knownState2.outcome && sameFingerprint(fingerprintOf(r), knownState2.fingerprint) && r.provenance.commit === knownState2.commit && (origin.kind === "own" ? r.provenance.worktreeId === worktreeId && r.provenance.revision === knownState2.observedAt : r.provenance.worktreeId === originWorktree(origin) && observedSince2 !== null && r.provenance.recordedAt <= observedSince2);
   if (knownState2.validity === "current" && key3 !== null) {
-    const atKey = results3.find((r) => r.key === key3);
-    return atKey !== void 0 && names9(atKey) ? atKey : null;
+    const atKey2 = results3.find((r) => r.key === key3);
+    return atKey2 !== void 0 && names9(atKey2) ? atKey2 : null;
   }
   const named5 = results3.filter(names9);
   return named5.length === 1 ? named5[0] ?? null : null;
@@ -23659,12 +23660,12 @@ function onRequestFiles(store, worktreeId, keys, policy, reads2 = laneReads(stor
   const { narrow: narrow2, commit, requested } = reads2.requests();
   const waiting2 = new Set(held4.filter((group) => !requested.has(group.name)));
   if (waiting2.size === 0) return NONE_ON_REQUEST;
-  const atKey = (asks, id, key3) => key3 !== null && asks.get(id) === key3;
+  const atKey2 = (asks, id, key3) => key3 !== null && asks.get(id) === key3;
   const out2 = /* @__PURE__ */ new Set();
   for (const row2 of keys) {
     if (row2.pending !== "queued" || !waiting2.has(view.of(row2.testFile))) continue;
     const id = testFileId(row2.testFile);
-    if (atKey(narrow2, id, row2.key) || atKey(commit, id, row2.key)) continue;
+    if (atKey2(narrow2, id, row2.key) || atKey2(commit, id, row2.key)) continue;
     out2.add(id);
   }
   return out2;
@@ -28428,7 +28429,7 @@ var init_open3 = __esm({
 });
 
 // src/core/lint/store/schema.ts
-var V13, LINT_MIGRATIONS, LINT_SCHEMA_VERSION;
+var V13, LINT_MIGRATIONS, LINT_SCHEMA_VERSION, LINT_INDEXES;
 var init_schema3 = __esm({
   "src/core/lint/store/schema.ts"() {
     "use strict";
@@ -28498,6 +28499,131 @@ CREATE TABLE views (
 `;
     LINT_MIGRATIONS = [(db) => db.exec(V13)];
     LINT_SCHEMA_VERSION = LINT_MIGRATIONS.length;
+    LINT_INDEXES = {
+      views_by_check: "CREATE INDEX views_by_check ON views (check_id)"
+    };
+  }
+});
+
+// src/core/lint/store/prune.ts
+function pruneLintStore(conn, options) {
+  const counts = noLintRemoved();
+  for (const slice of pruneLintSlices(conn, options, counts)) slice();
+  return { ...counts };
+}
+function noLintRemoved() {
+  return { worktreesRemoved: 0, viewsRemoved: 0, resultsRemoved: 0, checksRemoved: 0 };
+}
+function* pruneLintSlices(conn, options, counts) {
+  const cutoff = options.now - options.retentionDays * DAY_MS3;
+  const relist2 = options.relist ?? (() => options.worktrees);
+  const liveIds = () => JSON.stringify(relist2().map((w2) => w2.id));
+  const liveRoots = () => JSON.stringify(relist2().map((w2) => w2.root));
+  const rule3 = (r) => deleteByKey(conn, r);
+  const dead = conn.read(
+    () => deadWorktrees2(
+      conn,
+      options.worktrees.map((w2) => w2.id)
+    )
+  );
+  for (const id of dead) {
+    const stillDead = () => relist2().some((w2) => w2.id === id) ? 0 : 1;
+    for (const [table, key3] of PER_WORKTREE2) {
+      yield* rule3({
+        table,
+        key: key3,
+        search: "worktree_id = ?",
+        searchParams: [id],
+        recheck: "worktree_id = ? AND ? = 1",
+        recheckParams: () => [id, stillDead()]
+      });
+    }
+  }
+  const relisted = new Set(relist2().map((w2) => w2.id));
+  counts.worktreesRemoved = dead.filter((id) => !relisted.has(id)).length;
+  yield* rule3({
+    table: "meta",
+    key: ["key"],
+    search: LINT_META_OF_DEAD,
+    searchParams: [liveIds()],
+    recheckParams: () => [liveIds()]
+  });
+  yield* rule3({
+    table: "meta",
+    key: ["key"],
+    search: OXLINT_CACHE_OF_DEAD,
+    searchParams: [liveRoots()],
+    recheckParams: () => [liveRoots()]
+  });
+  yield* rule3({
+    table: "views",
+    key: PER_WORKTREE2[1][1],
+    search: `(worktree_id, session_id, agent_id) NOT IN (
+       SELECT value ->> 'worktreeId', value ->> 'sessionId', value ->> 'agentId'
+       FROM json_each(?))`,
+    searchParams: [JSON.stringify(options.consumers)],
+    removed: (n) => {
+      counts.viewsRemoved += n;
+    }
+  });
+  yield* rule3({
+    table: "results",
+    key: ["check_id", "key"],
+    search: UNUSED_RESULT,
+    searchParams: [cutoff, conn.read(() => worktreeIdList(conn, "states"))],
+    recheckParams: () => [cutoff, worktreeIdList(conn, "states")],
+    removed: (n) => {
+      counts.resultsRemoved += n;
+    }
+  });
+  if (conn.read(() => hasIndexes(conn, "views_by_check"))) {
+    yield* rule3({
+      table: "checks",
+      key: ["id"],
+      search: `id NOT IN (SELECT check_id FROM states UNION SELECT check_id FROM views
+         UNION SELECT check_id FROM transitions UNION SELECT check_id FROM results)`,
+      recheck: UNUSED_CHECK2,
+      recheckParams: () => [worktreeIdList(conn, "states"), worktreeIdList(conn, "transitions")],
+      removed: (n) => {
+        counts.checksRemoved += n;
+      }
+    });
+  }
+  yield* vacuum(conn);
+}
+function deadWorktrees2(conn, live) {
+  const kept6 = new Set(live);
+  const found4 = new Set(
+    PER_WORKTREE2.flatMap(([table]) => conn.all(worktreeIdsOf(table)).map((row2) => str(row2, "id")))
+  );
+  return [...found4].filter((id) => !kept6.has(id));
+}
+var DAY_MS3, PER_WORKTREE2, AFTER_PREFIX, LINT_META_OF_DEAD, OXLINT_CACHE_OF_DEAD, UNUSED_RESULT, UNUSED_CHECK2;
+var init_prune3 = __esm({
+  "src/core/lint/store/prune.ts"() {
+    "use strict";
+    init_codec();
+    init_prune_keyed();
+    init_prune_vacuum();
+    DAY_MS3 = 24 * 60 * 60 * 1e3;
+    PER_WORKTREE2 = [
+      ["states", ["worktree_id", "check_id"]],
+      ["views", ["worktree_id", "session_id", "agent_id", "check_id"]],
+      ["transitions", ["worktree_id", "check_id", "id"]]
+    ];
+    AFTER_PREFIX = "substr(key, instr(key, ':') + 1)";
+    LINT_META_OF_DEAD = `key LIKE 'lint-%:%' AND substr(${AFTER_PREFIX} || ':', 1,
+    instr(${AFTER_PREFIX} || ':', ':') - 1) NOT IN (SELECT value FROM json_each(?))`;
+    OXLINT_CACHE_OF_DEAD = `key LIKE 'oxlint.cache:%' AND ${AFTER_PREFIX} NOT IN (SELECT value FROM json_each(?))`;
+    UNUSED_RESULT = `used_at < ? AND NOT EXISTS (SELECT 1 FROM states s
+    WHERE s.worktree_id IN (SELECT value FROM json_each(?)) AND s.check_id = results.check_id
+      AND s.judged_key = results.key)`;
+    UNUSED_CHECK2 = `NOT EXISTS (SELECT 1 FROM states s
+    WHERE s.worktree_id IN (SELECT value FROM json_each(?)) AND s.check_id = checks.id)
+  AND NOT EXISTS (SELECT 1 FROM transitions t
+    WHERE t.worktree_id IN (SELECT value FROM json_each(?)) AND t.check_id = checks.id)
+  AND NOT EXISTS (SELECT 1 FROM views v WHERE v.check_id = checks.id)
+  AND NOT EXISTS (SELECT 1 FROM results r WHERE r.check_id = checks.id)`;
   }
 });
 
@@ -28826,6 +28952,8 @@ function createLintStore(conn, schemaVersion, path) {
     views: createViewRepo3(conn),
     transaction: (fn) => conn.transaction(fn),
     read: (fn) => conn.read(fn),
+    prune: (options) => pruneLintStore(conn, options),
+    pruneSlices: (options, counts) => pruneLintSlices(conn, options, counts),
     close: () => conn.close()
   };
 }
@@ -28851,6 +28979,7 @@ var init_store5 = __esm({
   "src/core/lint/store/store.ts"() {
     "use strict";
     init_codec();
+    init_prune3();
     init_results2();
     init_states3();
     init_transitions3();
@@ -28896,10 +29025,24 @@ function openLintStore(commonDir, policy, options = {}) {
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
     for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
     const version2 = migrate(db, LINT_MIGRATIONS);
+    if (options.create !== false) makeIndexes3(db);
     return createLintStore(new Connection(db), version2, path);
   } catch (error) {
     db?.close();
     if (isCorruption(error)) return { reason: "corrupt", error: String(error) };
+    throw error;
+  }
+}
+function makeIndexes3(db) {
+  const found4 = db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?");
+  const absent4 = () => Object.entries(LINT_INDEXES).filter(([name3]) => found4.get(name3) === void 0);
+  if (absent4().length === 0) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const [, sql] of absent4()) db.exec(sql);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db);
     throw error;
   }
 }
@@ -29773,19 +29916,64 @@ function importFiles(store, importId) {
   if (conn === null) return [];
   return conn.all("SELECT * FROM import_files WHERE import_id = ? ORDER BY project, path", importId).map(toImportFile);
 }
-function identityFiles(store, importId) {
-  const conn = readable(store);
-  if (conn === null || !hasIdentities(conn)) return [];
-  return conn.all(
-    `SELECT f.* FROM import_files f JOIN import_identities i ON i.id = f.import_id
-       WHERE i.import_id = ? ORDER BY i.slot, f.project, f.path`,
-    importId
-  ).map(toImportFile);
-}
-function exportedFiles(store, importId) {
-  const conn = readable(store);
-  if (conn === null || !hasExported(conn)) return [];
-  return conn.all("SELECT * FROM import_exported_files WHERE import_id = ? ORDER BY project, path", importId).map(toImportFile);
+function listedImportFiles(store, importIds, listed16) {
+  let conn;
+  try {
+    conn = connectionOf(store);
+  } catch {
+    return () => NO_FILES;
+  }
+  const tables = new Set(
+    conn.all(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?))",
+      JSON.stringify([
+        ...Object.keys(IMPORT_TABLES),
+        "import_exported_files",
+        "import_identities"
+      ])
+    ).map((row2) => String(row2.name))
+  );
+  if (!Object.keys(IMPORT_TABLES).every((t) => tables.has(t))) return () => NO_FILES;
+  const ids = JSON.stringify(importIds);
+  const files6 = JSON.stringify(listed16.map((f) => [f.project, f.path]));
+  const byImport = (rows, of) => {
+    const out2 = /* @__PURE__ */ new Map();
+    for (const row2 of rows) {
+      const id = String(row2[of]);
+      const at2 = out2.get(id) ?? [];
+      at2.push(toImportFile(row2));
+      out2.set(id, at2);
+    }
+    return out2;
+  };
+  const read8 = (table) => byImport(
+    conn.all(
+      LISTED(`SELECT f.* FROM ${table} f`, "f.import_id", "f.import_id, f.project, f.path"),
+      ids,
+      files6
+    ),
+    "import_id"
+  );
+  const stored4 = read8("import_files");
+  const exported2 = tables.has("import_exported_files") ? read8("import_exported_files") : /* @__PURE__ */ new Map();
+  const further = !tables.has("import_identities") ? /* @__PURE__ */ new Map() : byImport(
+    conn.all(
+      LISTED(
+        `SELECT i.import_id AS identity_of, f.* FROM import_identities i
+             JOIN import_files f ON f.import_id = i.id`,
+        "i.import_id",
+        "i.import_id, i.slot, f.project, f.path"
+      ),
+      ids,
+      files6
+    ),
+    "identity_of"
+  );
+  return (id) => ({
+    stored: stored4.get(id) ?? [],
+    exported: exported2.get(id) ?? [],
+    further: further.get(id) ?? []
+  });
 }
 function toImportFile(row2) {
   return {
@@ -29813,7 +30001,7 @@ function isHeader(value) {
   const source2 = h.source;
   return typeof h.squealVersion === "string" && typeof h.keyFormat === "number" && (typeof h.commit === "string" || h.commit === null) && typeof h.dirty === "boolean" && typeof h.createdAt === "number" && typeof source2 === "object" && source2 !== null && (source2.kind === "local" || source2.kind === "github");
 }
-var IMPORT_TABLES, EXPORTED_TABLE;
+var IMPORT_TABLES, EXPORTED_TABLE, NO_FILES, LISTED;
 var init_imports = __esm({
   "src/core/store/imports.ts"() {
     "use strict";
@@ -29853,6 +30041,12 @@ CREATE TABLE import_exported_files (
   PRIMARY KEY (import_id, project, path)
 ) STRICT, WITHOUT ROWID;
 `;
+    NO_FILES = { stored: [], exported: [], further: [] };
+    LISTED = (from, ids, order2) => `${from}
+  WHERE ${ids} IN (SELECT value FROM json_each(?))
+    AND (f.project, f.path) IN
+      (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))
+  ORDER BY ${order2}`;
   }
 });
 
@@ -74866,7 +75060,7 @@ function until(work, signal4) {
   });
 }
 var UNKNOWN3;
-var init_prune3 = __esm({
+var init_prune4 = __esm({
   "src/core/runner-host/remote/prune.ts"() {
     "use strict";
     init_ensure();
@@ -76108,10 +76302,11 @@ function heldBeyondInputs(context2, changed2) {
   }
   return ids;
 }
-function demote(ledger, ids, kept6, revision) {
+function demote(ledger, ids, kept6, revisions) {
   for (const id of ids) {
     const file = ledger.files.get(id);
-    if (file !== void 0 && !kept6.has(id)) ledger.queue.toCatchUp(file.ref, revision);
+    if (file === void 0 || kept6.has(id)) continue;
+    for (const revision of revisions) ledger.queue.toCatchUp(file.ref, revision);
   }
 }
 function observedDirectOf(keys, paths, direct2) {
@@ -76413,8 +76608,11 @@ async function applyRunnerPart(context2, ledger, part2, changedMeanwhile, keyedA
   touch(part2.reresolved);
   const observedDirect = observedDirectOf(keys, changed2, part2.direct);
   const catchUp = isCatchUpPart(context2, ledger, part2, changed2, keyedAt);
-  if (catchUp && part2.catchUp !== true && keyedAt !== void 0) {
-    for (const ref3 of part2.recent ?? []) ledger.queue.toCatchUp(ref3, keyedAt);
+  const covered = coveredBy(part2, keyedAt);
+  if (catchUp && part2.catchUp !== true) {
+    for (const ref3 of part2.recent ?? []) {
+      for (const revision of covered) ledger.queue.toCatchUp(ref3, revision);
+    }
   }
   const options = {
     direct: /* @__PURE__ */ new Set([...part2.direct, ...observedDirect]),
@@ -76430,7 +76628,7 @@ async function applyRunnerPart(context2, ledger, part2, changedMeanwhile, keyedA
     const { direct: direct2 } = part2;
     const { kept: kept6, reached } = editWork(context2, ledger, part2.cut, changed2, direct2, observedDirect);
     const ids = [...reached, ...(part2.recent ?? []).map(testFileId)];
-    demote(ledger, ids, kept6, keyedAt);
+    demote(ledger, ids, kept6, covered);
     quietCaughtUp(context2, ledger, ids, number);
   }
   return stale3;
@@ -76445,8 +76643,12 @@ function contentFields(content) {
 function isCatchUpPart(context2, ledger, part2, changed2, keyedAt) {
   if (part2.catchUp === true) return true;
   if (keyedAt === void 0) return false;
-  const edits = part2.edits ?? [{ paths: changed2, catchUp: false }];
+  const edits = part2.edits ?? [{ revision: keyedAt, paths: changed2, catchUp: false }];
   return edits.every((edit) => edit.catchUp || isCatchUp(context2, ledger, edit.paths));
+}
+function coveredBy(part2, keyedAt) {
+  if (part2.edits !== void 0) return part2.edits.map((edit) => edit.revision);
+  return keyedAt === void 0 ? [] : [keyedAt];
 }
 function refsOf(ledger, listed16) {
   return listed16 ?? [...ledger.files.values()].map((file) => file.ref);
@@ -88802,14 +89004,14 @@ function withoutImports(closure) {
   const { imports: _, ...rest2 } = closure;
   return rest2;
 }
-var DeferredClosureError, NO_FILES, CompositeGate;
+var DeferredClosureError, NO_FILES2, CompositeGate;
 var init_composite_gate = __esm({
   "src/core/daemon/composite-gate.ts"() {
     "use strict";
     init_reverse_index();
     DeferredClosureError = class extends Error {
     };
-    NO_FILES = { direct: [], transitive: [] };
+    NO_FILES2 = { direct: [], transitive: [] };
     CompositeGate = class {
       constructor(gate2) {
         this.gate = gate2;
@@ -88849,7 +89051,7 @@ var init_composite_gate = __esm({
         const shut = this.#shut(adapter);
         if (shut === null) return adapter.affected(changedPaths5);
         this.gate?.missed(shut);
-        return NO_FILES;
+        return NO_FILES2;
       }
       async closure(adapter, testFile) {
         const shut = this.#shut(adapter);
@@ -109247,10 +109449,16 @@ function readImportsOf(store, worktreeId, keys, counts) {
   const imports2 = exportImports(store);
   if (imports2.length === 0) return [];
   const here = hereOf(store, worktreeId, keys, counts());
+  const listed16 = listedImportFiles(
+    store,
+    imports2.map((i3) => i3.id),
+    keys.map((k) => k.testFile)
+  );
   return imports2.flatMap((record2) => {
-    const exported2 = new Map(exportedFiles(store, record2.id).map((f) => [testFileId(f), f]));
-    const further = identityFiles(store, record2.id);
-    const files6 = importFiles(store, record2.id).filter((f) => here.keys.has(testFileId(f))).map((f) => ownOf(f, further, exported2.get(testFileId(f)), here));
+    const rows = listed16(record2.id);
+    const exported2 = new Map(rows.exported.map((f) => [testFileId(f), f]));
+    const further = byKey(rows.further);
+    const files6 = rows.stored.filter((f) => here.keys.has(testFileId(f))).map((f) => ownOf(f, further, exported2.get(testFileId(f)), here));
     if (files6.length === 0) return [];
     const notCurrent = {
       sameKeyKept: 0,
@@ -109283,17 +109491,23 @@ function readImportsOf(store, worktreeId, keys, counts) {
         currentFiles,
         notCurrent,
         ...missing2.size === 0 ? {} : { noKeyInputs: [...missing2.values()].sort((a, b) => a.path < b.path ? -1 : 1) },
-        ...notCurrent.environment === 0 ? { environmentDifferences: [] } : environmentOf(store, worktreeId, files6)
+        ...notCurrent.environment === 0 ? { environmentDifferences: [] } : environmentOf(here, files6)
       }
     ];
   });
+}
+var atKey = (file, key3) => `${testFileId(file)}\0${key3}`;
+function byKey(further) {
+  const out2 = /* @__PURE__ */ new Map();
+  for (const f of further) if (!out2.has(atKey(f, f.key))) out2.set(atKey(f, f.key), f);
+  return out2;
 }
 function ownOf(stored4, further, exported2, here) {
   const own2 = here.rekey(stored4);
   if (own2?.key === null || own2?.key === void 0) {
     const key3 = here.keys.get(testFileId(stored4))?.key;
     if (exported2 === void 0 || key3 === stored4.key) return stored4;
-    const at2 = further.find((f) => f.key === key3 && testFileId(f) === testFileId(stored4));
+    const at2 = key3 === null || key3 === void 0 ? void 0 : further.get(atKey(stored4, key3));
     return at2 === void 0 ? exported2 : { ...at2, importId: stored4.importId };
   }
   return {
@@ -109311,7 +109525,7 @@ function reasonOf4(file, here) {
   const refused = here.rekey(file)?.refused;
   if (refused === "environment") return "environment";
   if (refused === "list" || refused === "unproven") return "closure";
-  const environment = here.environments.get(file.project);
+  const environment = here.environments.get(file.project)?.hash;
   if (environment !== void 0 && environment !== file.environment) {
     if (!here.rekeys(file.project, file.environment)) return "environment";
   }
@@ -109343,21 +109557,27 @@ function hereOf(store, worktreeId, keys, current2) {
     importRekeys(store, worktreeId).map((r) => [`${r.importId}\0${testFileId(r)}`, r])
   );
   const missing2 = missingInputs(store, worktreeId);
+  const descriptorOf = memoBy(String, (hash4) => readEnvironment(store, hash4));
+  const results3 = memoBy(String, (key3) => store.results.byKey(key3, 0));
   return {
     missing: (file) => missing2.get(testFileId(file)) ?? [],
     keys: new Map(keys.map((k) => [testFileId(k.testFile), k])),
     current: folded(current2, importOf),
-    stored: (importId, key3) => store.results.byKey(key3, 0).some((r) => {
-      const id = importIdOf(r.provenance.worktreeId);
-      return id !== null && importOf(id) === importId;
-    }),
-    environments: new Map(local3.map((e) => [e.project, e.hash])),
+    stored: memoBy(
+      (importId, key3) => `${importId}\0${key3}`,
+      (importId, key3) => results3(key3).some((r) => {
+        const id = importIdOf(r.provenance.worktreeId);
+        return id !== null && importOf(id) === importId;
+      })
+    ),
+    environments: new Map(local3.map((e) => [e.project, e])),
+    environment: descriptorOf,
     rekey: (file) => rekeys.get(`${file.importId}\0${testFileId(file)}`),
     rekeys: memoBy(
       (project, environment) => `${project}\0${environment}`,
       (project, environment) => {
         const ours = local3.find((e) => e.project === project) ?? null;
-        const theirs = { hash: environment, descriptor: readEnvironment(store, environment) };
+        const theirs = { hash: environment, descriptor: descriptorOf(environment) };
         return rekeyedHash(theirs, ours) !== null;
       }
     ),
@@ -109409,8 +109629,8 @@ function memoBy(idOf4, make) {
     return value;
   };
 }
-function environmentOf(store, worktreeId, files6) {
-  const local3 = new Map(worktreeEnvironments(store, worktreeId).map((e) => [e.project, e]));
+function environmentOf(here, files6) {
+  const local3 = here.environments;
   const projects2 = new Set(files6.map((f) => f.project)).size;
   const differing = /* @__PURE__ */ new Map();
   for (const f of files6) {
@@ -109422,7 +109642,7 @@ function environmentOf(store, worktreeId, files6) {
   const named5 = [];
   const gaps = [];
   for (const [project, [hash4, ours]] of differing) {
-    const theirs = readEnvironment(store, hash4);
+    const theirs = here.environment(hash4);
     const texts2 = blockingDifferences(theirs, ours.descriptor);
     if (texts2.length === 0) continue;
     gaps.push(nodeGap(theirs, ours.descriptor));
@@ -109430,9 +109650,9 @@ function environmentOf(store, worktreeId, files6) {
   }
   const versions2 = gaps.find((g2) => g2.versions !== null)?.versions;
   if (versions2 === void 0 || versions2 === null) return { environmentDifferences: named5 };
-  const [theirNode, here] = versions2;
+  const [theirNode, ourNode] = versions2;
   const only2 = gaps.every((g2) => g2.onlyNode);
-  return { environmentDifferences: named5, node: { exported: theirNode, here, only: only2 } };
+  return { environmentDifferences: named5, node: { exported: theirNode, here: ourNode, only: only2 } };
 }
 
 // src/core/status/snapshot.ts
@@ -110498,9 +110718,9 @@ init_producers();
 init_state();
 function replacement(store, knownState2, key3, all2, shown3) {
   if (shown3 !== null || knownState2?.validity !== "current" || key3 === null) return void 0;
-  const atKey = all2.find((r) => r.key === key3);
-  if (atKey === void 0) return void 0;
-  const { runId, worktreeId, recordedAt: recordedAt2 } = atKey.provenance;
+  const atKey2 = all2.find((r) => r.key === key3);
+  if (atKey2 === void 0) return void 0;
+  const { runId, worktreeId, recordedAt: recordedAt2 } = atKey2.provenance;
   return { runId, worktreeId, recordedAt: recordedAt2, key: key3, logDir: store.runs.get(runId)?.logDir ?? null };
 }
 function unshownLog(store, worktreeId, knownState2, key3, replaced, logOf) {
@@ -127206,7 +127426,7 @@ var VALUED2 = {
     return null;
   }
 };
-var LISTED = {
+var LISTED2 = {
   "--test": (files6, into) => {
     if (files6.length === 0 || files6.includes("")) return "--test names no file";
     into.tests.push(...files6);
@@ -127245,7 +127465,7 @@ function parseGateArgs(args2) {
     const arg = args2[i3];
     const [flag3, inline] = split4(arg);
     const valued2 = VALUED2[flag3];
-    const take = valued2 === void 0 ? LISTED[flag3] : (values, into) => valued2(values[0] ?? "", into);
+    const take = valued2 === void 0 ? LISTED2[flag3] : (values, into) => valued2(values[0] ?? "", into);
     if (flag3 === "--changed" || flag3 === "--told") {
       return {
         error: `--base does not combine with ${flag3}: each chooses the functions another way`
@@ -134466,6 +134686,37 @@ function idle(record2, cutoff) {
 }
 
 // src/core/daemon/lifecycle.ts
+init_prune3();
+
+// src/core/lint/store/prune-main.ts
+init_open4();
+init_prune3();
+function* pruneLintSlicesAfter(main2, commonDir, policy, now, counts, opened4 = () => {
+}) {
+  const lint2 = openLintStore(commonDir, policy, { create: false });
+  if (isLintStoreOpenFailure(lint2)) return;
+  opened4();
+  try {
+    yield* lint2.pruneSlices(keptBy2(main2, policy, now), counts);
+  } finally {
+    lint2.close();
+  }
+}
+function keptBy2(main2, policy, now) {
+  const live = () => main2.worktrees.list().map(({ id, root }) => ({ id, root }));
+  const worktrees = live();
+  const consumers = worktrees.flatMap((w2) => main2.consumers.list(w2.id).map((r) => r.consumer));
+  return {
+    now,
+    retentionDays: policy.store.retentionDays,
+    worktrees,
+    consumers,
+    // A worktree registered after this read keeps what it wrote (asked again under the lock).
+    relist: live
+  };
+}
+
+// src/core/daemon/lifecycle.ts
 init_events4();
 
 // src/core/store/long-write.ts
@@ -134948,7 +135199,18 @@ function startTimers(context2) {
         if (!turn.claimed) return;
         void pruning.run(
           () => pruneCodeSlicesAfter(store, context2.commonDir, context2.policy, now(), noCodeRemoved()),
-          void 0,
+          // Spec 017 D6 (row 017-42): the lint store after the code store, by the same driver.
+          () => void pruning.run(
+            () => pruneLintSlicesAfter(
+              store,
+              context2.commonDir,
+              context2.policy,
+              now(),
+              noLintRemoved()
+            ),
+            void 0,
+            "lint prune"
+          ),
           "code prune"
         );
       },
@@ -135440,7 +135702,7 @@ var Daemon = class {
     const signal4 = this.#pruning.signal;
     const env = this.options.env ?? process.env;
     void Promise.all([
-      Promise.resolve().then(() => (init_prune3(), prune_exports)),
+      Promise.resolve().then(() => (init_prune4(), prune_exports)),
       Promise.resolve().then(() => (init_presence(), presence_exports)),
       Promise.resolve().then(() => (init_prune_unused2(), prune_unused_exports))
     ]).then(
@@ -139576,8 +139838,8 @@ async function vitestListing(root, policy) {
   };
 }
 function distinctEntries(entries3) {
-  const byKey = new Map(entries3.map((e) => [`${e.path}\0${e.project}`, e]));
-  return [...byKey.values()].sort(
+  const byKey2 = new Map(entries3.map((e) => [`${e.path}\0${e.project}`, e]));
+  return [...byKey2.values()].sort(
     (a, b) => compare3(a.path, b.path) || compare3(a.project, b.project)
   );
 }
@@ -144758,10 +145020,10 @@ function countsOf6(files6) {
   return counts;
 }
 var KEPT_DAYS = 7;
-var DAY_MS3 = 864e5;
+var DAY_MS4 = 864e5;
 function pastRetention(files6, commitTimeMs, nowMs) {
   const missing2 = files6.filter((f) => f.at.state === "no result").length;
-  return missing2 * 2 > files6.length && nowMs - commitTimeMs > KEPT_DAYS * DAY_MS3;
+  return missing2 * 2 > files6.length && nowMs - commitTimeMs > KEPT_DAYS * DAY_MS4;
 }
 var short2 = (sha) => sha === null ? "none" : sha.slice(0, 9);
 function nowText(now) {
@@ -144814,7 +145076,7 @@ function formatAt(report4, nowMs, full = false) {
   if (report4.run !== void 0 && report4.failure === null)
     lines.push(...queuedLines(report4.run, at2));
   if (pastRetention(report4.files, report4.commitTimeMs, nowMs)) {
-    const days = Math.floor((nowMs - report4.commitTimeMs) / DAY_MS3);
+    const days = Math.floor((nowMs - report4.commitTimeMs) / DAY_MS4);
     lines.push(
       `Results are kept ${KEPT_DAYS} days; ${at2} is ${days} days old, so most of its files have no result.`
     );
@@ -151143,7 +151405,7 @@ init_measure();
 var PS_SHAPE_VERSION = 1;
 
 // src/core/ps/snapshot-unknown.ts
-var LISTED2 = 10;
+var LISTED3 = 10;
 function unknownOf3({ shape, named: named5, costs }) {
   const all2 = /* @__PURE__ */ new Map();
   const name3 = (what, why2) => {
@@ -151258,7 +151520,7 @@ function were(entries3) {
   return `${counted3(entries3)} ${entries3.length === 1 ? "was" : "were"}`;
 }
 function pids2(entries3) {
-  const listed16 = entries3.slice(0, LISTED2).map(([pid]) => pid);
+  const listed16 = entries3.slice(0, LISTED3).map(([pid]) => pid);
   const more2 = entries3.length - listed16.length;
   return `pid ${listed16.join(", ")}${more2 > 0 ? ` and ${more2} more` : ""}`;
 }
@@ -152259,8 +152521,8 @@ function readSnapshot({ store, root, code }) {
   const walkPaths = closureOfWalk(store, id, policy);
   const testFiles3 = rows.map(({ testFile: ref3, key: key3 }) => {
     const runner = RUNNER_KINDS[kindOfProject(policy, ref3.project)].key;
-    const atKey = store.results.byKey(key3, 0);
-    const ms2 = durationOf(atKey) ?? durationOf(store.results.newestForTestFile(ref3));
+    const atKey2 = store.results.byKey(key3, 0);
+    const ms2 = durationOf(atKey2) ?? durationOf(store.results.newestForTestFile(ref3));
     const inSuite = groups3.of(ref3).at !== "manual";
     const childProcess = new Set(observed3.directOf(ref3));
     const runtimeRead = new Set(observed3.of(ref3));
@@ -152276,7 +152538,7 @@ function readSnapshot({ store, root, code }) {
       runner,
       inSuite,
       seconds: ms2 === null ? null : ms2 / 1e3,
-      current: atKey.length > 0,
+      current: atKey2.length > 0,
       closure: fileClosure,
       childProcess,
       runtimeRead,
@@ -152450,12 +152712,12 @@ var GatewayPairs = class {
     if (group === null) return;
     const key3 = keyOf2(group);
     this.#groups.set(key3, group);
-    let byKey = this.#byPath.get(pair2.path);
-    if (byKey === void 0) {
-      byKey = /* @__PURE__ */ new Map();
-      this.#byPath.set(pair2.path, byKey);
+    let byKey2 = this.#byPath.get(pair2.path);
+    if (byKey2 === void 0) {
+      byKey2 = /* @__PURE__ */ new Map();
+      this.#byPath.set(pair2.path, byKey2);
     }
-    byKey.set(key3, (byKey.get(key3) ?? /* @__PURE__ */ new Set()).add(index));
+    byKey2.set(key3, (byKey2.get(key3) ?? /* @__PURE__ */ new Set()).add(index));
   }
   /**
    * The entries, by edit seconds; `readers` names each broad reader's
@@ -152483,8 +152745,8 @@ var GatewayPairs = class {
       }
     }
     const files6 = /* @__PURE__ */ new Map();
-    for (const [path, byKey] of byPath4) {
-      for (const key3 of byKey.keys()) {
+    for (const [path, byKey2] of byPath4) {
+      for (const key3 of byKey2.keys()) {
         const known4 = files6.get(key3);
         if (known4 === void 0) files6.set(key3, [path]);
         else known4.push(path);
@@ -152534,9 +152796,9 @@ var GatewayPairs = class {
       groups3.set(merged6, resolved2);
     }
     const byPath4 = /* @__PURE__ */ new Map();
-    for (const [path, byKey] of this.#byPath) {
+    for (const [path, byKey2] of this.#byPath) {
       const out2 = /* @__PURE__ */ new Map();
-      for (const [key3, set] of byKey) {
+      for (const [key3, set] of byKey2) {
         const to = rename7.get(key3) ?? key3;
         out2.set(to, /* @__PURE__ */ new Set([...out2.get(to) ?? [], ...set]));
       }
@@ -153704,7 +153966,7 @@ Usage: ${IMPACT_USAGE}
 // src/cli/remote.ts
 init_machines_store();
 init_presence();
-init_prune3();
+init_prune4();
 init_prune_unused2();
 init_settings();
 init_slot_lease();
