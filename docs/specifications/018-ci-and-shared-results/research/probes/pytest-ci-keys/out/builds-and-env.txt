@@ -1,0 +1,30 @@
+# Interpreter builds: version, bundled libraries
+/usr/bin/python3.12
+  3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0] | OpenSSL 3.0.13 30 Jan 2024 | sqlite 3.45.1 | expat_2.6.1 | zlib 1.3 | SOABI cpython-312-x86_64-linux-gnu
+$TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin/python3.12
+  3.12.3 (main, Apr 15 2024, 18:25:56) [Clang 17.0.6 ] | OpenSSL 3.0.13 30 Jan 2024 | sqlite 3.45.1 | expat_2.5.0 | zlib 1.2.13 | SOABI cpython-312-x86_64-linux-gnu
+~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin/python3.13
+  3.13.14 (main, Aug  5 2026, 15:44:26) [Clang 22.1.3 ] | OpenSSL 3.5.7 9 Jun 2026 | sqlite 3.53.1 | expat_2.8.2 | zlib 1.3.2 | SOABI cpython-313-x86_64-linux-gnu
+
+# PYTHONOPTIMIZE / PYTHONWARNINGS on pytest 9.1.1 (dev venv), files in $TMPDIR/opt
+== env: none
+FAILED test_o.py::test_bad - assert 1 == 2
+FAILED test_h.py::test_h - AssertionError
+2 failed, 1 passed, 1 warning in 0.02s
+== env: PYTHONOPTIMIZE=1
+FAILED test_o.py::test_bad - assert 1 == 2
+1 failed, 2 passed, 2 warnings in 0.02s
+== env: PYTHONWARNINGS=error
+FAILED test_o.py::test_bad - assert 1 == 2
+FAILED test_o.py::test_warn - DeprecationWarning: old
+FAILED test_h.py::test_h - AssertionError
+3 failed in 0.02s
+
+# WHEEL Tag lines vs RECORD across installers (md5 of all dist-infos)
+dev            WHEEL:a32ea65f WHEEL-without-pip:a32ea65f RECORD:1b3c4062
+same           WHEEL:a32ea65f WHEEL-without-pip:a32ea65f RECORD:38fc1fd6
+copy           WHEEL:a32ea65f WHEEL-without-pip:a32ea65f RECORD:190251d9
+uvold          WHEEL:a32ea65f WHEEL-without-pip:a32ea65f RECORD:7f8df518
+uvvenv         WHEEL:a32ea65f WHEEL-without-pip:a32ea65f RECORD:0cf6cb17
+stdvenv-uvpip  WHEEL:12762ba4 WHEEL-without-pip:a32ea65f RECORD:e1d5d8a4
+stdvenv-pip    WHEEL:12762ba4 WHEEL-without-pip:a32ea65f RECORD:226190ee

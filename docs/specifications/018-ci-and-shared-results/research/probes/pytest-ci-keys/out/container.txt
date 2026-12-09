@@ -1,0 +1,13 @@
+# container-parity.sh (2026-12-09): one image, two checkouts
+== container: host path vs /__w path (venv in the checkout), diff_inputs.py:
+equal
+== host dev clone vs container local, diff_inputs.py:
+
+  extra.libc: A=['glibc', '2.39'] | B=['glibc', '2.36']
+  extra.prefix: A=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu | B=/usr/local/python
+  files..venv/pyvenv.cfg (raw): A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = /usr/local/python/bin\nimplementation = CPython\nuv = 0.12.2\nversion_info = 3.13.14\ninclude-system-si
+  hash.pyvenvCfg: A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = /usr/local/python/bin\nimplementation = CPython\nuv = 0.12.2\nversion_info = 3.13.14\ninclude-system-si
+  hash.realPath: A=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin/python3.13 | B=/usr/local/python/bin/python3.13
+  pyvenvFields.home: A=~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin | B=/usr/local/python/bin
+  pyvenvFields.prompt: A=app | B=-
+  pyvenvFields.version_info: A=3.13 | B=3.13.14

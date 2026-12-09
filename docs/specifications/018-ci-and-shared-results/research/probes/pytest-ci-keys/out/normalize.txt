@@ -1,0 +1,20 @@
+# normalize.py inputs-dev.json <variants>
+variant          N0     N1     N2     N3    
+same             equal  equal  equal  equal 
+civars           equal  equal  equal  equal 
+copy             differ equal  equal  equal 
+uvold            differ equal  equal  equal 
+uvvenv           differ equal  equal  equal 
+stdvenv-uvpip    differ differ equal  equal 
+stdvenv-pip      differ differ equal  equal 
+py312-sys        differ differ differ differ
+py312-uv         differ differ differ differ
+ctr-local        differ equal  equal  equal 
+
+# normalize.py inputs-py312-sys.json inputs-py312-uv.json
+variant          N0     N1     N2     N3    
+py312-uv         differ differ differ equal 
+
+# normalize.py inputs-ctr-local.json inputs-ctr-ci.json (one image, host path vs /__w path)
+variant          N0     N1     N2     N3    
+ctr-ci           equal  equal  equal  equal 

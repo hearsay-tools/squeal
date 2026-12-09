@@ -1,0 +1,106 @@
+== dev vs same
+equal
+== dev vs copy
+
+  extra.prefix: A=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu | B=$TMPDIR/pck/copy/opt/hostedtoolcache/Python/3.13.14/x64
+  files..venv/pyvenv.cfg (raw): A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = $TMPDIR/pck/copy/opt/hostedtoolcache/Python/3.13.14/x64/bin\n
+  hash.pyvenvCfg: A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = $TMPDIR/pck/copy/opt/hostedtoolcache/Python/3.13.14/x64/bin\n
+  hash.realPath: A=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin/python3.13 | B=$TMPDIR/pck/copy/opt/hostedtoolcache/Python/3.13.14/x64/bin/python3.
+  pyvenvFields.home: A=~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin | B=$TMPDIR/pck/copy/opt/hostedtoolcache/Python/3.13.14/x64/bin
+  pyvenvFields.version_info: A=3.13 | B=3.13.14
+== dev vs uvvenv
+
+  files..venv/pyvenv.cfg (raw): A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0.
+  hash.pyvenvCfg: A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0.
+  pyvenvFields.prompt: A=app | B=-
+== dev vs stdvenv-uvpip
+
+  files..venv/pyvenv.cfg (raw): A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = ~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin\ninclude-system-site-packages =
+  hash.pth: A=[['__editable__.other-0.1.0.pth', '<worktree>/packages/other/src\n'], ['_editable_impl_app.pth', '<worktree>/s | B=[['__editable__.other-0.1.0.pth', '<worktree>/packages/other/src\n'], ['_editable_impl_app.pth', '<worktree>/s
+  hash.pyvenvCfg: A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = ~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin\ninclude-system-site-packages =
+  hash.siteEntries[_virtualenv.pth]: A=True | B=-
+  hash.siteEntries[_virtualenv.py]: A=True | B=-
+  hash.siteEntries[pip-26.1.2.dist-info]: A=- | B=True
+  hash.siteEntries[pip]: A=- | B=True
+  installers.pip-26.1.2.dist-info: A=- | B=pip
+  pyvenvFields.command: A=- | B=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin/python3.13 -m venv ~/project
+  pyvenvFields.executable: A=- | B=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin/python3.13
+  pyvenvFields.home: A=~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin | B=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin
+  pyvenvFields.implementation: A=CPython | B=-
+  pyvenvFields.prompt: A=app | B=-
+  pyvenvFields.uv: A=0.12.2 | B=-
+  pyvenvFields.version: A=- | B=3.13.14
+  pyvenvFields.version_info: A=3.13 | B=-
+== dev vs stdvenv-pip
+
+  files..venv/pyvenv.cfg (raw): A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = ~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin\ninclude-system-site-packages =
+  hash.directUrls: A=[['app-0.1.0.dist-info', '{"url":"file://<worktree>","dir_info":{"editable":true}}'], ['other-0.1.0.dist-info' | B=[['app-0.1.0.dist-info', '{"dir_info": {"editable": true}, "url": "file://<worktree>"}'], ['other-0.1.0.dist-i
+  hash.pth: A=[['__editable__.other-0.1.0.pth', '<worktree>/packages/other/src\n'], ['_editable_impl_app.pth', '<worktree>/s | B=[['__editable__.other-0.1.0.pth', '<worktree>/packages/other/src\n'], ['_editable_impl_app.pth', '<worktree>/s
+  hash.pyvenvCfg: A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = ~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin\ninclude-system-site-packages =
+  hash.siteEntries[_virtualenv.pth]: A=True | B=-
+  hash.siteEntries[_virtualenv.py]: A=True | B=-
+  hash.siteEntries[pip-26.1.2.dist-info]: A=- | B=True
+  hash.siteEntries[pip]: A=- | B=True
+  installers.app-0.1.0.dist-info: A=uv | B=pip
+  installers.iniconfig-2.3.1.dist-info: A=uv | B=pip
+  installers.other-0.1.0.dist-info: A=uv | B=pip
+  installers.packaging-26.3.dist-info: A=uv | B=pip
+  installers.pip-26.1.2.dist-info: A=- | B=pip
+  installers.pluggy-1.6.0.dist-info: A=uv | B=pip
+  installers.pygments-2.21.0.dist-info: A=uv | B=pip
+  installers.pytest-9.1.1.dist-info: A=uv | B=pip
+  installers.pytest_mock-3.16.0.dist-info: A=uv | B=pip
+  pyvenvFields.command: A=- | B=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin/python3.13 -m venv ~/project
+  pyvenvFields.executable: A=- | B=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin/python3.13
+  pyvenvFields.home: A=~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin | B=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin
+  pyvenvFields.implementation: A=CPython | B=-
+  pyvenvFields.prompt: A=app | B=-
+  pyvenvFields.uv: A=0.12.2 | B=-
+  pyvenvFields.version: A=- | B=3.13.14
+  pyvenvFields.version_info: A=3.13 | B=-
+== dev vs uvold
+
+  files..venv/pyvenv.cfg (raw): A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = ~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin\nimplementation = CPython\nuv =
+  hash.pyvenvCfg: A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = ~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin\nimplementation = CPython\nuv =
+  pyvenvFields.home: A=~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin | B=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin
+  pyvenvFields.uv: A=0.12.2 | B=0.11.0
+  pyvenvFields.version_info: A=3.13 | B=3.13.14
+== dev vs py312-sys
+
+  extra.cc: A=cc -pthread | B=x86_64-linux-gnu-gcc
+  extra.config_args: A='--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tool | B='--enable-shared' '--prefix=/usr' '--libdir=/usr/lib/x86_64-linux-gnu' '--enable-ipv6' '--enable-loadable-sqli
+  extra.gil_disabled: A=0 | B=-
+  extra.hexversion: A=51187440 | B=51119088
+  extra.prefix: A=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu | B=/usr
+  extra.soabi: A=cpython-313-x86_64-linux-gnu | B=cpython-312-x86_64-linux-gnu
+  files..venv/pyvenv.cfg (raw): A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = /usr/bin\nimplementation = CPython\nuv = 0.12.2\nversion_info = 3.12.3\ninclude-system-site-packages = 
+  hash.cacheTag: A=cpython-313 | B=cpython-312
+  hash.pyvenvCfg: A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = /usr/bin\nimplementation = CPython\nuv = 0.12.2\nversion_info = 3.12.3\ninclude-system-site-packages = 
+  hash.realPath: A=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin/python3.13 | B=/usr/bin/python3.12
+  hash.version: A=3.13.14 (main, Aug  5 2026, 15:44:26) [Clang 22.1.3 ] | B=3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]
+  pyvenvFields.home: A=~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin | B=/usr/bin
+  pyvenvFields.version_info: A=3.13 | B=3.12.3
+== dev vs py312-uv
+
+  extra.config_args: A='--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tool | B='--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tool
+  extra.gil_disabled: A=0 | B=-
+  extra.hexversion: A=51187440 | B=51119088
+  extra.prefix: A=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu | B=$TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu
+  extra.soabi: A=cpython-313-x86_64-linux-gnu | B=cpython-312-x86_64-linux-gnu
+  files..venv/pyvenv.cfg (raw): A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = $TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin\nimplem
+  hash.cacheTag: A=cpython-313 | B=cpython-312
+  hash.pyvenvCfg: A=home = ~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin\nimplementation = CPython\nuv = 0. | B=home = $TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin\nimplem
+  hash.realPath: A=~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/bin/python3.13 | B=$TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin/python3.12
+  hash.version: A=3.13.14 (main, Aug  5 2026, 15:44:26) [Clang 22.1.3 ] | B=3.12.3 (main, Apr 15 2024, 18:25:56) [Clang 17.0.6 ]
+  pyvenvFields.home: A=~/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin | B=$TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin
+  pyvenvFields.version_info: A=3.13 | B=3.12.3
+== py312-sys vs py312-uv
+
+  extra.cc: A=x86_64-linux-gnu-gcc | B=cc -pthread
+  extra.config_args: A='--enable-shared' '--prefix=/usr' '--libdir=/usr/lib/x86_64-linux-gnu' '--enable-ipv6' '--enable-loadable-sqli | B='--build=x86_64-unknown-linux-gnu' '--host=x86_64-unknown-linux-gnu' '--prefix=/install' '--with-openssl=/tool
+  extra.prefix: A=/usr | B=$TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu
+  files..venv/pyvenv.cfg (raw): A=home = /usr/bin\nimplementation = CPython\nuv = 0.12.2\nversion_info = 3.12.3\ninclude-system-site-packages =  | B=home = $TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin\nimplem
+  hash.pyvenvCfg: A=home = /usr/bin\nimplementation = CPython\nuv = 0.12.2\nversion_info = 3.12.3\ninclude-system-site-packages =  | B=home = $TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin\nimplem
+  hash.realPath: A=/usr/bin/python3.12 | B=$TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin/python3.12
+  hash.version: A=3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0] | B=3.12.3 (main, Apr 15 2024, 18:25:56) [Clang 17.0.6 ]
+  pyvenvFields.home: A=/usr/bin | B=$TMPDIR/tools/pys/cpython-3.12.3-linux-x86_64-gnu/bin
