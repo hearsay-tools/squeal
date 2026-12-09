@@ -1,0 +1,17 @@
+{
+ "name": "xdist4",
+ "args": [
+  "-n",
+  "4",
+  "tests"
+ ],
+ "exit": 0,
+ "processes": 5,
+ "nested": 0,
+ "ci_files": 200,
+ "not_whole": [],
+ "not_completed": [],
+ "checks_differ": [],
+ "closure_differ": [],
+ "equal": 200
+}

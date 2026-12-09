@@ -13,6 +13,11 @@ written in the line format `src/runners/ci-runtime/evidence.cjs` writes and
   `shutil.rmtree` (as `t`), `shutil.move`: `w` (or `t`) the paths named.
 - `subprocess.Popen` with an `env` that lacks `SQUEAL_PROBE_CI`: `t` the root
   (the child withholds its reads, as `children.cjs` treats a Node child).
+- With `SQUEAL_PROBE_CANDIDATES=1`: on every import statement (a wrapped
+  `builtins.__import__`, cached modules included), the content or absence of
+  `<location>/<name>.py` and `<location>/<name>/__init__.py` in each search
+  location of each dotted prefix, as spec 007 D4's candidates; once per path
+  per process.
 
 Only paths under `SQUEAL_PYTEST_ROOT` are written, relative with `/`; a
 listing path ends in `/` (`./` the root). One line per event, appended with
@@ -155,6 +160,9 @@ def install(ci_dir):
         "shutil.move", "shutil.copytree", "shutil.rmtree", "subprocess.Popen",
     }
 
+    if os.environ.get("SQUEAL_PROBE_CANDIDATES") == "1":
+        _probe_candidates(rel, blob, emit)
+
     import atexit
 
     def last():
@@ -163,3 +171,67 @@ def install(ci_dir):
 
     atexit.register(last)
     sys.addaudithook(hook)
+
+
+def _probe_candidates(rel, blob, emit):
+    import builtins
+    import importlib
+
+    original = builtins.__import__
+    probed = set()
+
+    def probe(path):
+        if path in probed:
+            return
+        probed.add(path)
+        r = rel(path)
+        if r is None:
+            return
+        value = blob(path)
+        if value != "?":
+            emit({"e": {r: value}})
+
+    def names(name, globals, fromlist, level):
+        if level:
+            package = (globals or {}).get("__package__") or ""
+            try:
+                name = importlib._bootstrap._resolve_name(name, package, level) if name else package
+            except Exception:
+                return []
+        out = [name] if name else []
+        for item in fromlist or ():
+            if isinstance(item, str) and item != "*" and name:
+                out.append(name + "." + item)
+        return out
+
+    def candidates(fullname):
+        parts = fullname.split(".")
+        for i, tail in enumerate(parts):
+            if i == 0:
+                locations = list(sys.path)
+            else:
+                parent = sys.modules.get(".".join(parts[:i]))
+                locations = list(getattr(parent, "__path__", None) or [])
+            for location in locations:
+                if not isinstance(location, str):
+                    continue
+                location = location or os.getcwd()
+                probe(os.path.join(location, tail + ".py"))
+                probe(os.path.join(location, tail, "__init__.py"))
+
+    def wrapped(name, globals=None, locals=None, fromlist=(), level=0):
+        try:
+            return original(name, globals, locals, fromlist, level)
+        finally:
+            # Also when the import fails: `try: import x_fast except ImportError`.
+            if not getattr(_local, "busy", False):
+                _local.busy = True
+                try:
+                    for full in names(name, globals, fromlist, level):
+                        candidates(full)
+                except Exception:
+                    pass
+                finally:
+                    _local.busy = False
+
+    builtins.__import__ = wrapped

@@ -1,0 +1,15 @@
+{
+ "name": "plain",
+ "args": [
+  "tests"
+ ],
+ "exit": 0,
+ "processes": 1,
+ "nested": 0,
+ "ci_files": 3,
+ "not_whole": [],
+ "not_completed": [],
+ "checks_differ": [],
+ "closure_differ": [],
+ "equal": 3
+}

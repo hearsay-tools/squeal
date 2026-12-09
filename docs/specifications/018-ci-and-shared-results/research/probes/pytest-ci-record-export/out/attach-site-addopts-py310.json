@@ -1,0 +1,163 @@
+[
+ {
+  "scenario": "bin-pytest",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "ci": 1,
+   "ci:main": 1,
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "selection": 1,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "env-addopts-x",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "ci": 1,
+   "ci:main": 1,
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "selection": 1,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "python-I",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 0,
+  "events": {}
+ },
+ {
+  "scenario": "python-E",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 0,
+  "events": {}
+ },
+ {
+  "scenario": "cov",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "ci": 1,
+   "ci:main": 1,
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "selection": 1,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "xdist-n2",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 3,
+  "events": {
+   "ci": 3,
+   "ci:gw0": 1,
+   "ci:gw1": 1,
+   "ci:main": 1,
+   "collect": 18,
+   "collected": 2,
+   "import": 121,
+   "item": 8,
+   "phase": 48,
+   "selection": 2,
+   "session": 3,
+   "start": 3,
+   "written": 12
+  }
+ },
+ {
+  "scenario": "pytester-nested",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 2,
+  "events": {
+   "ci": 2,
+   "ci:main": 2,
+   "collect": 9,
+   "collected": 2,
+   "import": 9,
+   "item": 3,
+   "phase": 9,
+   "selection": 2,
+   "session": 2,
+   "spawned": 3,
+   "start": 2,
+   "written": 3
+  }
+ },
+ {
+  "scenario": "outcomes",
+  "exit": [
+   2,
+   2
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "ci": 1,
+   "ci:main": 1,
+   "collect": 14,
+   "collected": 1,
+   "import": 12,
+   "selection": 1,
+   "session": 1,
+   "start": 1,
+   "written": 18
+  }
+ }
+]

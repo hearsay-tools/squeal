@@ -1,0 +1,4 @@
+{"file": "tests/test_entry_plugin.py", "inputs": 18, "absent": 10, "endpoints": 8, "audit": 18, "both": 18, "all": 18, "left_out_by_both": []}
+{"file": "tests/test_resources.py", "inputs": 32, "absent": 22, "endpoints": 10, "audit": 32, "both": 32, "all": 32, "left_out_by_both": []}
+{"file": "tests/unit/test_core.py", "inputs": 75, "absent": 50, "endpoints": 25, "audit": 75, "both": 75, "all": 75, "left_out_by_both": []}
+{"files_fully_certified": {"files": 3, "endpoints": 0, "audit": 3, "both": 3, "all": 3}}

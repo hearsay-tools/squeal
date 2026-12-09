@@ -1,0 +1,5 @@
+load (0.7822265625, 1.42919921875, 1.56103515625) args ['tests', '-q']
+plain       wall   1.07s (   +0%)  cpu   1.07s (   +0%)  stdout equal: True  walls [1.11, 1.02, 1.07, 1.02, 1.07]
+events      wall   1.39s (  +30%)  cpu   1.39s (  +30%)  stdout equal: True  walls [1.44, 1.38, 1.39, 1.39, 1.4]
+audit       wall   1.95s (  +83%)  cpu   1.95s (  +83%)  stdout equal: True  walls [1.99, 2.03, 1.95, 1.95, 1.93]
+audit+cand  wall   2.58s ( +142%)  cpu   2.58s ( +142%)  stdout equal: True  walls [2.58, 2.6, 2.56, 2.63, 2.58]

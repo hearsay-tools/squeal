@@ -1,0 +1,23 @@
+{
+ "name": "shard0",
+ "args": [
+  "--shard-id",
+  "0",
+  "--num-shards",
+  "2",
+  "tests"
+ ],
+ "exit": 0,
+ "processes": 1,
+ "nested": 0,
+ "ci_files": 3,
+ "not_whole": [
+  "tests/test_entry_plugin.py",
+  "tests/test_resources.py",
+  "tests/unit/test_core.py"
+ ],
+ "not_completed": [],
+ "checks_differ": [],
+ "closure_differ": [],
+ "equal": 0
+}

@@ -1,0 +1,20 @@
+{
+ "name": "outcomes",
+ "args": [
+  "outcomes/test_pass.py",
+  "outcomes/test_fail.py",
+  "outcomes/test_phases.py",
+  "outcomes/test_module_skip.py",
+  "outcomes/test_spawn_module.py",
+  "outcomes/test_spawn_script.py"
+ ],
+ "exit": 1,
+ "processes": 2,
+ "nested": 0,
+ "ci_files": 6,
+ "not_whole": [],
+ "not_completed": [],
+ "checks_differ": [],
+ "closure_differ": [],
+ "equal": 6
+}

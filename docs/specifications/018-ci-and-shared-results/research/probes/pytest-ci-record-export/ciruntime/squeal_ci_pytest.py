@@ -50,7 +50,7 @@ def pytest_configure(config):
             "workerinput": None if workerinput is None else {k: workerinput.get(k) for k in ("workerid", "workercount", "testrunuid")},
             "argv": sys.argv,
             "executable": sys.executable,
-            "flags": {k: getattr(sys.flags, k) for k in ("isolated", "ignore_environment", "no_site", "safe_path", "optimize", "dont_write_bytecode")},
+            "flags": {k: getattr(sys.flags, k, None) for k in ("isolated", "ignore_environment", "no_site", "safe_path", "optimize", "dont_write_bytecode")},
             "cwd": os.getcwd(),
             "rootpath": str(config.rootpath),
             "inipath": None if config.inipath is None else str(config.inipath),

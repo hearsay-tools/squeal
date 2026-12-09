@@ -1,0 +1,288 @@
+[
+ {
+  "scenario": "bin-pytest",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "python-m-pytest",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "path-pytest",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "uv-run-no-sync",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "verbose-header",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "env-addopts-x",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "autoload-off",
+  "exit": [
+   1,
+   1
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 53,
+   "item": 8,
+   "phase": 23,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "block-squeal",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "import": 54,
+   "start": 1
+  }
+ },
+ {
+  "scenario": "python-I",
+  "exit": [
+   0,
+   1
+  ],
+  "stdout_equal": false,
+  "stderr_equal": false,
+  "processes": 0,
+  "events": {}
+ },
+ {
+  "scenario": "python-E",
+  "exit": [
+   0,
+   1
+  ],
+  "stdout_equal": false,
+  "stderr_equal": false,
+  "processes": 0,
+  "events": {}
+ },
+ {
+  "scenario": "python-S",
+  "exit": [
+   1,
+   1
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 0,
+  "events": {}
+ },
+ {
+  "scenario": "project-pythonpath",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "cov",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 9,
+   "collected": 1,
+   "import": 55,
+   "item": 8,
+   "phase": 24,
+   "session": 1,
+   "start": 1,
+   "written": 9
+  }
+ },
+ {
+  "scenario": "xdist-n2",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 3,
+  "events": {
+   "collect": 18,
+   "collected": 2,
+   "import": 120,
+   "item": 8,
+   "phase": 48,
+   "session": 3,
+   "start": 3,
+   "written": 12
+  }
+ },
+ {
+  "scenario": "pytester-nested",
+  "exit": [
+   0,
+   0
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 4,
+   "collected": 1,
+   "import": 5,
+   "item": 2,
+   "phase": 6,
+   "session": 1,
+   "spawned": 3,
+   "start": 1,
+   "written": 3
+  }
+ },
+ {
+  "scenario": "outcomes",
+  "exit": [
+   2,
+   2
+  ],
+  "stdout_equal": true,
+  "stderr_equal": true,
+  "processes": 1,
+  "events": {
+   "collect": 14,
+   "collected": 1,
+   "import": 12,
+   "session": 1,
+   "start": 1,
+   "written": 18
+  }
+ }
+]
