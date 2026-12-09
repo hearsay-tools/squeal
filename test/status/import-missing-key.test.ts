@@ -134,7 +134,7 @@ function imported(
     importId: "imp",
     fileHash: "h",
     now: 10,
-    rekeying: { worktreeId: HERE, blobs, closure: list },
+    rekeying: { worktreeId: HERE, blobs, gitEntry: null, closure: list },
   });
   return store;
 }

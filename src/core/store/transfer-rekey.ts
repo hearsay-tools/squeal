@@ -1,6 +1,12 @@
 import { encodeSegment, keyFromSegments } from "../keys/check-key.js";
 import { importDifferences } from "../keys/environment-descriptor.js";
-import { ABSENT_LISTING, listedDirectory, namesHash } from "../keys/observed.js";
+import {
+  ABSENT_LISTING,
+  GIT_ENTRY,
+  gitKindHash,
+  listedDirectory,
+  namesHash,
+} from "../keys/observed.js";
 import { testFileId } from "../keys/reverse-index.js";
 import type { ProjectName, RelativePath, WorktreeId } from "../types/common.js";
 import type { CheckKey, EnvironmentHash, FileHash, TestFileRef } from "../types/keys.js";
@@ -41,6 +47,13 @@ export interface Rekeying {
   readonly worktreeId: WorktreeId;
   /** Each file's blob id at the export's commit (`committedBlobs`); `null` when the commit is not here. */
   readonly blobs: ReadonlyMap<RelativePath, FileHash> | null;
+  /**
+   * Row 018-75: this worktree's `.git` keyed by its kind, as its daemon
+   * holds it (`gitEntryHash`); `null` when the worktree holds none. The
+   * commit's blobs never hold `.git`, so `commitSegments` encodes it
+   * absent, which no worktree's key does.
+   */
+  readonly gitEntry: FileHash | null;
   /**
    * Row 018-79: the list this worktree keys `ref` by, observed paths
    * included; `undefined` when it keys the file by none yet. Read once per
@@ -129,7 +142,13 @@ export function rekeyFiles(
       const paths = entries(map, file.project)[file.path];
       if (paths !== undefined) observed[map] = paths;
     }
-    const key = keyOver(here, ref, closure, at, file.keyParts ?? NO_PARTS);
+    const key = keyOver(
+      here,
+      ref,
+      closure,
+      gitEntryAt(at, rekeying.gitEntry),
+      file.keyParts ?? NO_PARTS,
+    );
     out.set(id, { key, environment: here, closure, observed });
   }
   return out;
@@ -143,7 +162,31 @@ export function proven(
 ): boolean {
   if (file.closure === null) return false;
   const parts = file.keyParts ?? NO_PARTS;
-  return keyOver(environment.hash, file, file.closure.paths, at, parts) === file.key;
+  const { paths } = file.closure;
+  if (keyOver(environment.hash, file, paths, at, parts) === file.key) return true;
+  if (!paths.includes(GIT_ENTRY)) return false;
+  // Row 018-75: `.git` is in no commit's blobs, so `at` encodes it absent,
+  // while the export's worktree keys it by its kind; the key is proven when
+  // it reproduces with `.git` as a file, a directory or absent.
+  return GIT_ENTRY_HASHES.some(
+    (hash) => keyOver(environment.hash, file, paths, gitEntryAt(at, hash), parts) === file.key,
+  );
+}
+
+/** `.git`'s hash in a key: each kind a worktree's daemon encodes, or absent (row 018-75). */
+const GIT_ENTRY_HASHES: readonly (FileHash | null)[] = [
+  gitKindHash("file"),
+  gitKindHash("directory"),
+  null,
+];
+
+/** `at` with `.git` encoded of `hash` — a worktree's kind hash, `null` when it holds none (row 018-75). */
+export function gitEntryAt(
+  at: (path: RelativePath) => string,
+  hash: FileHash | null,
+): (path: RelativePath) => string {
+  const segment = encodeSegment(GIT_ENTRY, hash);
+  return (path) => (path === GIT_ENTRY ? segment : at(path));
 }
 
 /** Whether `here` holds every path of `exported`: a re-key may add inputs to a key, never drop one (review wave-5 B1). */

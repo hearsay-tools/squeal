@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LS_TREE_TIMEOUT_MS, lsTreeArgs } from "../commit/tree.js";
 import { compare } from "../fs/compare.js";
@@ -7,6 +6,7 @@ import { runGit, splitNul } from "../fs/git.js";
 import {
   ABSENT_LISTING,
   GIT_ENTRY,
+  gitEntryHash,
   Listings,
   listedDirectory,
   listingPath,
@@ -40,14 +40,6 @@ export function listingHash(root: AbsolutePath, directory: RelativePath): FileHa
   } catch {
     return ABSENT_LISTING;
   }
-}
-
-/** The worktree's `.git` by its kind, as a key holds it (`gitEntryByKind`); `null` when absent. */
-export function gitEntryHash(root: AbsolutePath): FileHash | null {
-  const entry = statSync(join(root, GIT_ENTRY), { throwIfNoEntry: false });
-  if (entry === undefined) return null;
-  const kind = entry.isDirectory() ? "directory" : "file";
-  return createHash("sha1").update(`.git ${kind}`).digest("hex");
 }
 
 /**

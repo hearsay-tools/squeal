@@ -101,11 +101,20 @@ export function gitEntryByKind(root: AbsolutePath, hashOf: HashSource): HashSour
   return (path) => {
     const hash = hashOf(path);
     if (path !== GIT_ENTRY || hash === undefined) return hash;
-    const entry = statSync(join(root, path), { throwIfNoEntry: false });
-    if (entry === undefined) return null;
-    const kind = entry.isDirectory() ? "directory" : "file";
-    return createHash("sha1").update(`.git ${kind}`).digest("hex");
+    return gitEntryHash(root);
   };
+}
+
+/** The worktree's `.git` by its kind, as a key holds it (`gitEntryByKind`); `null` when absent. */
+export function gitEntryHash(root: AbsolutePath): FileHash | null {
+  const entry = statSync(join(root, GIT_ENTRY), { throwIfNoEntry: false });
+  if (entry === undefined) return null;
+  return gitKindHash(entry.isDirectory() ? "directory" : "file");
+}
+
+/** `.git`'s hash of `kind` as a key holds it (`gitEntryHash`). */
+export function gitKindHash(kind: "file" | "directory"): FileHash {
+  return createHash("sha1").update(`.git ${kind}`).digest("hex");
 }
 
 /**

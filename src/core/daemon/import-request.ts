@@ -69,7 +69,14 @@ export async function importInDaemon(
   }
   const blobs = await exportCommitBlobs(context.root, bundle.header.commit);
   const { store, worktreeId } = context;
-  const rekeying = rekeyingHere(store, worktreeId, blobs, context.inputs ?? [], context.closure);
+  const rekeying = rekeyingHere(
+    store,
+    worktreeId,
+    context.root,
+    blobs,
+    context.inputs ?? [],
+    context.closure,
+  );
   // Row 018-79: kept beside the import, so a worktree re-keys it later without a fetch.
   if (request.dryRun !== true) keepExport(store, fileHash, bytes);
   let sliceFrom = Date.now();

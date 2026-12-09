@@ -350,7 +350,7 @@ describe("an import re-keyed over a store that holds tool artifacts (row 011-484
       fileHash: "h",
       now: 10,
       // Row 018-79: `squeal import` with no daemon keys over the stored list (`storedClosure`).
-      rekeying: rekeyingHere(store, "here", BLOBS, []),
+      rekeying: rekeyingHere(store, "here", "/no-git", BLOBS, []),
     });
     expect(result).toMatchObject({ results: 1, rekeyed: 1 });
     expect(store.results.byKey(keyAt("env-here", list), 0)).toHaveLength(1);
@@ -417,7 +417,7 @@ describe("an import re-keyed over a store that holds tool artifacts (row 011-484
       fileHash: "h2",
       now: 10,
       // Row 018-79: `squeal import` with no daemon keys over the stored list (`storedClosure`).
-      rekeying: rekeyingHere(store, "here", BLOBS, []),
+      rekeying: rekeyingHere(store, "here", "/no-git", BLOBS, []),
     });
     expect(result).toMatchObject({ results: 1, rekeyed: 1 });
     expect(store.results.byKey(keyAt("env-here", list), 0)).toHaveLength(1);

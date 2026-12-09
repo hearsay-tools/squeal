@@ -5,7 +5,7 @@ import { keptExport } from "../store/transfer-kept.js";
 import { rekeyingHere } from "../store/transfer-lists.js";
 import type { Rekeying } from "../store/transfer-rekey.js";
 import { importRekeys, rekeyedHere, rekeyListHash } from "../store/transfer-rekeys.js";
-import type { RelativePath, WorktreeId } from "../types/common.js";
+import type { AbsolutePath, RelativePath, WorktreeId } from "../types/common.js";
 import type { ImportCounts } from "../types/daemon-writes.js";
 import type { FileHash, TestFileRef } from "../types/keys.js";
 import type { Policy } from "../types/policy.js";
@@ -37,6 +37,7 @@ interface Current {
 
 export interface RekeyHereOptions {
   readonly worktreeId: WorktreeId;
+  readonly root: AbsolutePath;
   readonly store: Store;
   readonly policy: () => Policy;
   /** The list the worktree keys a file by (its daemon's key index); absent, the stored list (`storedClosure`). */
@@ -67,7 +68,14 @@ export class RekeyHere {
   /** The re-key of this worktree over the export commit's `blobs`. */
   rekeying(blobs: Blobs): Rekeying {
     const { worktreeId, store } = this.o;
-    return rekeyingHere(store, worktreeId, blobs, this.o.policy().inputs, this.o.closure);
+    return rekeyingHere(
+      store,
+      worktreeId,
+      this.o.root,
+      blobs,
+      this.o.policy().inputs,
+      this.o.closure,
+    );
   }
 
   /** Takes note of changed lists; whether a re-key of them is due now (`pending`). */

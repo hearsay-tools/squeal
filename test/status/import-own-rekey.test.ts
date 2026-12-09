@@ -117,7 +117,7 @@ function imported(local: EnvironmentDescriptor, list: readonly string[], importe
     importId: "imp",
     fileHash: "h",
     now: 10,
-    rekeying: { worktreeId: importer, blobs: BLOBS, closure: () => list },
+    rekeying: { worktreeId: importer, blobs: BLOBS, gitEntry: null, closure: () => list },
   });
   return store;
 }
