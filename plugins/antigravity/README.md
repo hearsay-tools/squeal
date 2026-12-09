@@ -25,7 +25,7 @@ To install from a checkout instead, run `agy plugin install plugins/antigravity`
 
 ## The `squeal` command
 
-A plugin puts nothing on the `PATH`. Squeal's messages name the command to run: the launcher `<plugin data>/bin/squeal`, or before the first kept copy, `node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`.
+Antigravity puts the plugin's `bin/` directory on the `PATH` of its agent shells, so `squeal` there runs this plugin's `bin/squeal`, which runs the plugin's own CLI. No `install.sh` copy in `~/.local/bin` is needed inside Antigravity. Squeal's messages also name the command by path: the launcher `<plugin data>/bin/squeal`, or before the first kept copy, `node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`. `bin/squeal-launcher` is the launcher every plugin ships, which `install.sh` copies to `~/.local/bin/squeal` for a terminal outside Antigravity.
 
 In an Antigravity shell where the hooks never registered the conversation, `squeal status` adds a line that says so and names the install command.
 
@@ -34,6 +34,7 @@ In an Antigravity shell where the hooks never registered the conversation, `sque
 - `plugin.json`: the manifest, at the root version.
 - `hooks.json`: the hooks, at the plugin root under the group `squeal`.
 - `hooks/run`: the POSIX `sh` fast path every hook runs through.
+- `bin/squeal`: the CLI on the agent shell's `PATH`, a committed source.
 - `dist/`, `skills/squeal/`, `bin/squeal-launcher`: written by `pnpm run build:plugin` (`src/harness/antigravity/build.ts`) and committed.
 
 ## License

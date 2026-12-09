@@ -17,7 +17,11 @@ const SHELLS = ["dash", "bash"].filter(
   (shell) => spawnSync("sh", ["-c", `command -v ${shell}`]).status === 0,
 );
 const HOOKS = ["plugins/claude-code/hooks/run", "plugins/antigravity/hooks/run"];
-const CLIS = ["plugins/claude-code/bin/squeal", "plugins/opencode/bin/squeal"];
+const CLIS = [
+  "plugins/claude-code/bin/squeal",
+  "plugins/opencode/bin/squeal",
+  "plugins/antigravity/bin/squeal",
+];
 const LAUNCHER = "plugins/claude-code/bin/squeal-launcher";
 const SCRIPTS = [...HOOKS, ...CLIS, LAUNCHER];
 const RESTORE =

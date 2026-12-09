@@ -149,6 +149,25 @@ describe("hooks/run (spec 024 D4)", () => {
   });
 });
 
+describe("bin/squeal (spec 024 D1, gh-369)", () => {
+  it("is executable, in git's index, and the OpenCode plugin's CLI script below its comment", () => {
+    // Antigravity puts the plugin's bin/ on its agent shells' PATH, so bare `squeal` runs this.
+    const bin = join(ANTIGRAVITY_PLUGIN_DIR, "bin/squeal");
+    expect(statSync(bin).mode & 0o755).toBe(0o755);
+    const staged = execFileSync("git", ["ls-files", "-s", "--", "plugins/antigravity/bin/squeal"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    });
+    expect(staged).toMatch(/^100755 /);
+    const body = (path: string) =>
+      readFileSync(path, "utf8")
+        .split("\n")
+        .filter((line) => !line.startsWith("#"));
+    expect(readFileSync(bin, "utf8")).toMatch(/^#!\/bin\/sh\n/);
+    expect(body(bin)).toEqual(body(join(REPO_ROOT, "plugins/opencode/bin/squeal")));
+  });
+});
+
 describe("the Antigravity skill note (spec 024 D1)", () => {
   it("follows the title and names the launcher, the plugin root's CLI and the kept skill", () => {
     const dir = join(tempDir("squeal-antigravity-skill-"), "squeal");
@@ -157,6 +176,7 @@ describe("the Antigravity skill note (spec 024 D1)", () => {
     const source = readFileSync(join(REPO_ROOT, SKILL_SOURCE, "SKILL.md"), "utf8");
     const copy = readFileSync(join(dir, "SKILL.md"), "utf8");
     expect(copy).toBe(source.replace("# Squeal\n", `# Squeal\n\n${ANTIGRAVITY_SKILL_NOTE}\n`));
+    expect(ANTIGRAVITY_SKILL_NOTE).toContain("`bin/squeal` is on the agent shell's PATH");
     expect(ANTIGRAVITY_SKILL_NOTE).toContain("`<plugin data>/bin/squeal`");
     expect(ANTIGRAVITY_SKILL_NOTE).toContain(`\`${NODE} "<plugin root>/dist/cli/squeal.mjs"\``);
     expect(ANTIGRAVITY_SKILL_NOTE).toContain("`<plugin data>/versions/<version>/skills/squeal/`");

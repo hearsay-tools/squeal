@@ -39,6 +39,7 @@ The adapter ships as a native Antigravity plugin in this repository at `plugins/
 - `hooks/run` (`0755`): the POSIX `sh` fast-path wrapper (D4).
 - `skills/squeal/`: copied from `plugins/claude-code/skills/squeal/` by `pnpm run build:plugin`, with a note after the `# Squeal` heading naming the CLI command (as `src/harness/pi/build.ts` adds `PI_SKILL_NOTE`).
 - `bin/squeal-launcher`: copied from `plugins/claude-code/bin/squeal-launcher` (`LAUNCHER_COPY`).
+- `bin/squeal` (`0755`): a committed POSIX `sh` script that runs the plugin's `dist/cli/squeal.mjs` (`dist/cli/ps.mjs` for `ps`), as the Claude Code and OpenCode plugins' `bin/squeal` do. Antigravity puts `<plugin root>/bin` on its agent shells' `PATH`, so bare `squeal` works there without `install.sh`'s `~/.local/bin/squeal` (amended 2026-12-09, gh-369).
 - `dist/`: committed bundles for the hook entries, `dist/cli/squeal.mjs`, `dist/cli/ps.mjs`, daemon workers, and runner/coverage/CI runtimes built by `src/harness/build.ts`.
 - `README.md`.
 

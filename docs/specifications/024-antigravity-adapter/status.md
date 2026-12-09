@@ -36,6 +36,7 @@ Started: 2026-11-22
 
 - 2026-11-23, the human on release and follow-ups:
   - Approved row `024-09` ("Do 024-09 polish first") and hub release afterwards. Row `024-09` landed in `0.1.606` (`reviews/0.1.606.md` PASS, exact-main CI `45147028917` green on `dcb470ec8`) and released through `hearsay-tools/marketplace` (`00589dc`) and GitHub Releases (`squeal--v0.1.606`, 3 assets verified). Row `024-10` remains proposed.
+- 2026-12-09, gh-369 (the human chose a direct fix on branch `cez/618bc988`): Antigravity puts `<plugin root>/bin` on its agent shells' `PATH` (the issue's probe on 0.1.782), but the plugin's `bin/` held only `squeal-launcher`, so bare `squeal` exited 127 without `install.sh`'s `~/.local/bin/squeal`. D1 amended: the plugin ships a committed `bin/squeal`, the same script as the OpenCode plugin's, running its own `dist/cli/squeal.mjs`; the skill note and README no longer say a plugin puts nothing on the `PATH`. The Codex plugins are unchanged: Codex puts no plugin `bin/` on an agent's `PATH` (002 `lessons.md` defect 4), so a `bin/squeal` there would not resolve.
 
 ## Open questions
 

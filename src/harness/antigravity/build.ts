@@ -48,13 +48,15 @@ export const ANTIGRAVITY_PLUGIN: PluginBuild = {
 
 /**
  * The line the Antigravity copy of the skill adds after its title (D1), as
- * the Codex copy's: a plugin puts nothing on the PATH, so the skill's
- * `squeal` examples run as the command the primer names, the launcher in
- * `$PLUGIN_DATA` once Squeal keeps its copies there. `plugin install` replaces
- * the plugin root in place, so the line names this version's kept skill.
+ * the Codex copy's, with one difference: Antigravity puts the plugin's `bin/`
+ * on its agent shells' PATH, so `bin/squeal` makes bare `squeal` work there
+ * (gh-369). The line still names the command the primer names, the launcher
+ * in `$PLUGIN_DATA` once Squeal keeps its copies there, for a shell without
+ * that PATH. `plugin install` replaces the plugin root in place, so the line
+ * names this version's kept skill.
  */
 export const ANTIGRAVITY_SKILL_NOTE =
-  'Under Antigravity `squeal` is not on the PATH: wherever this skill and its references say `squeal`, run the command the SQUEAL messages name. That is the launcher `<plugin data>/bin/squeal`, in the plugin data directory where Squeal keeps a copy of each version; before the first copy, it is `node --disable-warning=ExperimentalWarning "<plugin root>/dist/cli/squeal.mjs"`, the plugin root being the directory that holds `skills/squeal/`. The last line of a FAIL report names it too. A plugin update replaces the plugin root of the version a session started on; this skill stays readable at `<plugin data>/versions/<version>/skills/squeal/`, the path the SessionStart message names.';
+  "Under Antigravity the plugin's `bin/squeal` is on the agent shell's PATH, so `squeal` in this skill and its references runs the installed plugin's CLI. Where `squeal` does not resolve, run the command the SQUEAL messages name. That is the launcher `<plugin data>/bin/squeal`, in the plugin data directory where Squeal keeps a copy of each version; before the first copy, it is `node --disable-warning=ExperimentalWarning \"<plugin root>/dist/cli/squeal.mjs\"`, the plugin root being the directory that holds `skills/squeal/`. The last line of a FAIL report names it too. A plugin update replaces the plugin root of the version a session started on; this skill stays readable at `<plugin data>/versions/<version>/skills/squeal/`, the path the SessionStart message names.";
 
 const SKILL_TITLE = "# Squeal\n";
 
