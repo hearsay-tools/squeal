@@ -39,7 +39,6 @@ A row is finished when its status cell starts `done`, `dropped`, `released`, `su
 - [Feature 023: results at a commit](board/active/023-results-at-commit.md)
 - [Feature 024: Antigravity adapter](board/active/024-antigravity-adapter.md)
 - [Feature 026: tiered local checks and cloud sandboxes](board/active/026-tiered-and-cloud-execution.md)
-- [Feature 031: boat.dev remote provider](board/active/031-boat-remote-provider.md)
 - [Repository coordination](board/active/repository.md)
 - [Triage](board/active/triage.md)
 
@@ -77,6 +76,7 @@ Triage rows awaiting the human are one file each under `docs/board/proposed/`; r
 - [Feature 028: Jest runner](board/archived/028-jest-runner.md)
 - [Feature 029: Proxmox remote provider](board/archived/029-proxmox-remote-provider.md)
 - [Feature 030: manual command execution](board/archived/030-manual-exec.md)
+- [Feature 031: boat.dev remote provider](board/archived/031-boat-remote-provider.md)
 - [Releases](board/archived/releases.md)
 - [Repository coordination](board/archived/repository.md)
 - [Triage](board/archived/triage.md)
