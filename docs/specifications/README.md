@@ -44,3 +44,4 @@ Use `TEMPLATE.md` for a new spec. Reference code by commit hash or PR number; do
 | 028 | Jest runner (Jest 29/30 adapter implementing `RunnerAdapter` and the Spec 016 kit, VM `runtime` observer, multi-project discovery, subprocess then recycled warm host; the human, 2026-11-26) | approved |
 | 029 | Proxmox remote provider (built-in Proxmox VE provider for LXC and QEMU clone-from-template lifecycle behind Spec 026's `RemoteMachineProvider` seam; the human, 2026-11-30) | approved |
 | 030 | Manual command execution (`squeal exec`: stateless passthrough command holding the daemon, following the `pools.json` stack with crash-safe remote tree sweep, and gating local runs through host `capacity` permits; the human, 2026-12-06) | draft |
+| 031 | boat.dev remote provider (dedicated `boat.dev` remote provider behind Spec 026/029's `RemoteMachineProvider` seam; the human, 2026-12-09) | research |
