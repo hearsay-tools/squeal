@@ -1,0 +1,16 @@
+info: boat CLI 48 ms, node api.mjs 105 ms
+info: boat CLI 47 ms, node api.mjs 106 ms
+info: boat CLI 46 ms, node api.mjs 104 ms
+info: boat CLI 51 ms, node api.mjs 125 ms
+info: boat CLI 48 ms, node api.mjs 115 ms
+--- boat info --json keys (redacted):
+top: sandbox
+sandbox keys: access,archiveAfter,billingMultiplier,createdAt,createdBy,createdById,dataExpiredAt,degradedSince,desktopAvailable,desktopUrl,environment,environmentVersion,error,health,healthReason,holdsCreatorLogins,hydrated,hydratedAt,hydration,id,ip,labels,lastReboot,lastSnapshotAttemptAt,lastSnapshotStatus,machineProvider,memoryGB,monitoring,name,network,setupError,setupStatus,snapshotAvailable,snapshotCompletedAt,snapshotVerifiedAt,snapshots,sshEndpoint,state,stop,stoppedAt,subdomain,team,ttlSeconds,type,updatedAt,url,vcpu,visibility,wipePendingUntilRestart
+state: stopped
+--- boat info on a missing id:
+{"code":"not_found","error":"not found (404). check the sandbox ID with `boat list` (or use `current` if you created one in this shell)","event":"error","status":404}
+exit=0
+--- boat delete on a missing id:
+{"code":"api_key_action_forbidden","error":"This API key can delete only the sandboxes it created.","event":"error","status":403}
+--- boat list --json --all (ids hidden):
+top: pageInfo,sandboxes count 18 states stopped

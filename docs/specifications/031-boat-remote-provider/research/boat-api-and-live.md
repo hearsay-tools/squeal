@@ -1,0 +1,95 @@
+# Research: boat-api-and-live
+
+Topic `boat-api-and-live` of `README.md`. Researcher `68820ea9`, 2026-12-09 (UTC). It extends `../../026-tiered-and-cloud-execution/research/boat-sandboxes.md` (026-Q*) and `~/projects/notes/topics/boat-dev.md` without repeating them. Versions: boat CLI 1.0.103; docs.boat.dev and `openapi/boat-v1.yaml` ("Boat Public API v1" 1.0.0), fetched 2026-12-09; Squeal at `0d03c4e5b6`. Five starts (four creates, one resume), all `noEnv`, all deleted, about 12 machine-minutes, under $0.01. Probes and raw output: `probes/boat-api-and-live/` (`results/NN-*`).
+
+Tags: **[exp]** verified by experiment, **[docs]** read in official docs, **[src]** read in source code, **[inf]** inferred.
+
+**Verdict.** Build `boat` on the REST API with `node:http`/`node:https` and `providers/proxy.ts`, and connect with plain `ssh`. The API covers every step a provider needs, including an SSH endpoint and a host key to pin. A `default` sandbox went from the create call to a working `ssh` in 2.0 s. Two rules come from the live runs. Re-pin the host key on every wake: a resume more than 10 minutes after a stop moved the endpoint and the host key. Keep nothing under `~/.cache` or `/tmp`: both were lost on that resume, while `~/.squeal-remote` and `~/.local` survived.
+
+## Questions answered
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | REST vs CLI, auth, proxy | One REST API (`https://boat.dev/api/v1`, bearer key) that "does all that the boat CLI does, except billing". Direct HTTP worked through both of this host's routes, the `BOAT_API_URL` reverse proxy and `HTTPS_PROXY`. No capability forces the CLI **[docs][exp]** |
+| 2 | SSH, keys, host keys, ControlMaster | `POST /sandboxes/{id}/sshkey` takes our public key and returns `sshEndpoint`, `machineIp`, `sshUser` and `hostKey`. Plain `ssh` with that key pinned connected on the first try on every machine. A new-machine resume changes endpoint and host key. A stale ControlMaster holds a new command up to about 45 s **[docs][exp]** |
+| 3 | Lifecycle, TTL, persistence, limits | Every lifecycle call answers 202 within 2 s; poll `GET`. Stop and delete are idempotent. Labels plus `Idempotency-Key` recover an interrupted create. Bad TTLs are coerced, not refused. A new-machine resume keeps the home folder and system changes, and loses `~/.cache`, `/tmp`, `/var/tmp` and processes **[exp][docs]** |
+| 4 | Live timings | Create to `ssh` 2.0 s. Resume after 11 min to `ssh` 10.0 s. Stop 14.6 s. Delete under 0.2 s. Node 26.13.0 install 2.3 to 3.2 s. `chmod 0555` gives EACCES **[exp]** |
+| 5 | Config and traits | Kind `boat`; `sharing: "always"`; `template()` = `type` (+ `org`); `on-demand`; `refuse` + `replaceOnSlowDisk: true`; `sleepOnIdle` and `ephemeralHostKey` true **[inf]** |
+
+## Findings
+
+### Q1. REST API vs `boat` CLI, authentication, proxies
+
+- **Surface.** Envelope `{ ok, type, ... }`. Errors are `{ ok: false, type: "sandbox.error", status, code, message, error: { code, status, details }, requestId }`. A provider needs `GET/POST /sandboxes`, `GET/PATCH/DELETE /sandboxes/{id}`, `POST /sandboxes/{id}/{stop,resume,sshkey}`, `GET /sandboxes/{id}/usage`, `GET /deletion-operations/{id}` and `GET /limits`. Lists page by `limit` (1 to 200) and `cursor` and filter by `name`, `namePrefix`, `label=k=v` and `state`. An unknown parameter gives 400 `invalid_query` **[docs][exp]**.
+- **CLI only.** Billing, wallet, seats and plans, which Squeal does not need. Conveniences: the CLI's own key `~/.ssh/ascii_box_ed25519`, its own host-key pins, retries on `sandbox_restoring`. It does not retry a 429 (limits.md), and its `--json` says `stopped` where the API says `archived` **[docs][exp]**. `boat info --json` took 46 to 51 ms; one `node api.mjs` call took 104 to 125 ms, Node's start included (`results/11`) **[exp]**. Spawning the CLI adds a PATH and version dependency and buys nothing **[inf]**.
+- **Auth.** `Authorization: Bearer boat_...`. Scoped keys hold actions such as `sandbox.create`, `sandbox.delete-own` and `ssh`. The `ci` preset deletes only the sandboxes it created (api-keys/scopes.md) **[docs]**. This host's key behaves so: `DELETE` of a sandbox it did not create, or of a missing id, answered 403 `api_key_action_forbidden` ("can delete only the sandboxes it created"). `GET`, `stop`, `resume` and `sshkey` on a missing id answered 404 `not_found` (`results/01`) **[exp]**.
+- **This host's proxies.** `~/.local/bin/boat` is a shell wrapper. It exports `BOAT_API_URL=http://127.0.0.1:14323`, a placeholder `BOAT_API_KEY` and `BOAT_NO_UPDATE=1`, and adds `127.0.0.1` to `NO_PROXY`. The shell itself exports no `BOAT_*` variable **[src]**. `<BOAT_API_URL>/api/v1/...` with exactly that placeholder answered 200. With no bearer, another bearer, or a path outside `/api/v1`, the proxy answered 403 `"Boat API requests with the local placeholder are required"` **[exp]**. `https://boat.dev/api/v1/limits` through `HTTPS_PROXY` with the placeholder also answered 200, from curl and from Node (CONNECT, then TLS; `NODE_EXTRA_CA_CERTS` is set here). Direct, the placeholder got 401 **[exp]**. `boat status` calls `/api/v1/health`, which answers 403 `api_key_action_forbidden` for this key. Its "not healthy" is a scope refusal, not an outage **[exp]**.
+
+### Q2. SSH connectivity, keys, host keys, ControlMaster
+
+- **Key and endpoint.** `POST /sandboxes/{id}/sshkey {"key":"ssh-ed25519 ..."}` answered 200 in 113 to 204 ms with `machineIp`, `sshUser: "user"`, `sshEndpoint` and an `ssh-ed25519` `hostKey` **[exp]**. The OpenAPI summary calls `machineIp` "the host to connect to on port 22". The schema and ssh-access.md instead say to connect to `sshEndpoint` (`host:port`) when it is set, which happens when the machine has no public IPv4 **[docs]**. All 4 machines connected to had it set (ports 19047, 19050, 19051 where recorded), so the endpoint rule decides **[exp]**. The host key "comes over your API connection, not over SSH", and an authorized key stays across stop, resume and fork **[docs]**. The call needs a running machine (400 `machine_not_running`). It succeeded 1.26 s after a `default` create **[docs][exp]**. No gateway or ProxyCommand is involved.
+- **Plain ssh.** Arguments: `-p <port> -i <own key> -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<per-sandbox file> -o HostKeyAlias=<id> user@<host>`, plus Squeal's `BatchMode`, `ControlMaster=auto`, `ControlPersist` and `ServerAliveInterval=15`/`CountMax=3`. The first connection to an `idle` machine took 0.74 to 1.42 s; each later command over the master took 60 ms (`results/03`) **[exp]**.
+- **Across restarts.** A resume 10 min 59 s after the stop gave a new `ip`, `sshEndpoint`, `hostKey` and boot id, and another CPU class (BogoMIPS 7100.00, then 8583.88). The old pin failed with "REMOTE HOST IDENTIFICATION HAS CHANGED", exit 255. A new `sshkey` call fixed it (`results/12`) **[exp]**. A resume within 10 minutes "usually" keeps the machine, but boat "can release the machine early" (snapshots/stop.md) **[docs]**. 026-Q6 measured the same endpoint and 1.6 s to SSH for that case **[exp, 2026-11-23]**. It was not re-run here, to save a start.
+- **ControlMaster on an unexpected stop.** A command running over the master ended with exit 255 about 41 s after a manual stop finished, 52 s after an auto-stop and 58 s after a delete: the ServerAlive 15 × 3 budget. A new command sent through the stale master hung 39 s, then failed with `mux_client_request_session: ... Broken pipe` (`results/05`, `08`, `09`) **[exp]**.
+- **Login and image.** uid 1000 `user` (groups `user`, `docker`), `HOME=/home/user`, passwordless sudo, Ubuntu 24.04.4, kernel 6.8, x86_64. Preinstalled: Node v24.22.1, npm, pnpm 10.34.5, corepack, git 2.43, curl, wget, tar, xz, gzip, sha256sum, python3 3.12, docker 29.7, rsync, `libatomic.so.1`, Google Chrome 151 (no `chromium`). `rm` in a `chmod 0555` directory was refused with EACCES, so Squeal's permission tests can run. `/tmp` sits on the root ext4, not tmpfs **[exp]**.
+
+### Q3. Lifecycle, TTL, persistence, ownership, errors
+
+- **Create** takes `type` (`small`/`default`/`large`/`xlarge`), `ttlSeconds` (1 to 2,592,000, `null` for none, default 3600), `noEnv`, `name`, `labels` (up to 20; key `[A-Za-z0-9][A-Za-z0-9._/-]{0,62}`; value up to 256 bytes), `failFast`, `files`, `setupScript`, `from` (a saved snapshot), `org` and `network` **[docs]**. Its 202 came in 0.54 to 0.69 s, and once in 7.76 s. Errors seen: 400 `invalid_type`, 400 `invalid_labels`, 403 `machine_class_plan_required` for `xlarge` on this plan **[exp]**. `fork` and `from` are later work, not v1 **[inf]**.
+- **TTL is coerced, not validated.** `ttlSeconds` 0 on create, and 0 or -5 on PATCH, were stored as 3600. 2,592,001 was stored as 2,592,000. Both of those creates started a billed sandbox, which is how two of the five starts happened (`results/01`, `07`) **[exp]**. Squeal must check the range itself.
+- **States.** `init`, `provisioning`, `provisioned`, `cloning`, `ready`, `idle`, `running`, `archiving`, `archived`, `error`, `cancelled` (reported once, then 404) **[docs]**. A stopped sandbox has `stoppedAt`; `dataExpiredAt` stays null while its disk is kept, 14 days at least. After that, resume answers 409 `snapshot_data_expired`. A deleted id answers 404 at once **[docs][exp]**. `sandbox.stop` records only requested stops: it stayed `null` after the auto-stop **[exp]**.
+- **Ownership and abort.** `GET /sandboxes?label=squeal-research=031-01` listed exactly our machines. A create whose client dropped the socket 150 ms after sending was listed by its label 0.38 s later. A retry with the same `Idempotency-Key` returned the same id without counting a start. A `DELETE` during `cloning` removed it at once. The same key with another body answered 409 `idempotency_key_reused` (`results/09`, `10`) **[exp]**. Keys are kept 24 h **[docs]**.
+- **Stop.** 202 `sandbox.stopping` with `operation.id` and `statusUrl` in 1.87 s, then `archived` at 14.6 s. A second stop answered 200 with the completed operation (`results/05`) **[exp]**. A failing save is retried and ends `failed` after 5 minutes, with the sandbox still running and not billed; `force: true` discards writes since the last snapshot **[docs]**.
+- **Resume.** 202 `sandbox.resuming` in 0.55 s; `ready` at 4.4 s with `hydrated: false` **[exp]**. Omit `ttlSeconds` to keep the TTL. Errors: 409 `sandbox_stopping` (with `Retry-After`), 503 `no_ready_machine` or `service_unavailable`, 429 on start limits **[docs]**. One resume took 615 s on 2026-11-29 (notes).
+- **Delete.** Needs `X-Ascii-Confirm-Delete: <id>`; without it, 409 `delete_confirmation_required`. With it: 202 and a `bdop_...` operation in 0.11 to 0.20 s, from running, stopped or `cloning`, then 404 at once. A repeat answered 202 with the same operation **[exp]**. Treat 202, 404, and a 403 followed by a GET 404 as deleted **[inf]**.
+- **Billing.** `provisioning`, `archiving`, `archived` and `error` are not billed; `provisioned`, `cloning` and `ready` are. A stopped machine's 10 kept minutes are not billed (readiness.md, snapshots/stop.md) **[docs]**. `/usage` gives seconds and dollars per sandbox **[exp]**.
+- **Auto-stop vs `idleSleepMinutes`.** The TTL counts from create or resume. "Your own jobs do not move the deadline" (auto-stop.md) **[docs]**. After a PATCH to 60 s, the sandbox was `archived` 3.1 s past the deadline, and the ssh command running in it died. `PATCH {ttlSeconds, extendOnly: true}` only moves the deadline later (`results/07`, `08`) **[exp]**.
+- **Persistence across a new-machine resume** (`results/12`). Kept: `~/.squeal-remote/` (with `squeal/`), `~/.local/bin/`, `~/.local/node-v26.13.0/` (still runs), the `squeal-node` line in `~/.bashrc`, a repo's `.git` and `node_modules`, and `/opt`. Lost: `~/.cache` (including `~/.cache/squeal`), `/tmp`, `/var/tmp`, and a running process **[exp]**. whats-saved.md agrees: `~/.cache` is not saved except Playwright and Deno, and `.boatignore` excludes more **[docs]**. Squeal's disk check writes `${cache}/squeal`, and `cache` defaults to `.squeal-remote` (`settings.ts` `LANE_DEFAULTS`, `disk-check.ts` `diskDir`) **[src]**. The defaults are safe. A `cache` set under `~/.cache` would be lost at each new-machine resume **[inf]**.
+- **Limits.** Create and resume answers carry `RateLimit-Policy` entries `starts-minute` (q=12), `starts-hour` (60) and `starts-day` (200), and `RateLimit` names the tightest. An idempotent retry carried none, and `GET /limits` did not count it **[exp]**. When a start limit is hit: 429 `rate_limited` with `window`, `limit` and `Retry-After`. Above 100 concurrent sandboxes: 429 `limit_reached`. A refused start is not counted. 503 carries `retryAfterSeconds`. The IP limit is 10,000 requests in 60 s **[docs]**.
+
+### Q4. Live timings (2026-12-09)
+
+| Step | Measured | Machine (family-model, BogoMIPS) |
+|---|---|---|
+| Create call to 202 | 0.69 s `default`; 0.54 and 7.76 s `small` | |
+| `default` create to `sshkey` 200 / first `ssh` | 1.26 / 1.99 s | f26-m68 8583.78, 4 vCPU, 7,941 MiB |
+| First `ssh` to an idle `small`; later commands | 0.74, 1.42 s; 60 ms | f26-m2 7100.00; f25-m17 6499.99 |
+| Node 26.13.0 / 22.19.0 install (`ensure-node.sh`) | 2.3 to 3.2 s / 3.1 s | `small` |
+| `dd` 200 × 4 KiB `oflag=dsync`, home / `/tmp` | 0.47 to 0.97 / 0.51 to 2.24 ms per write | all three, under the 10 ms limit |
+| Stop to `archived` / auto-stop deadline to `archived` | 14.6 s / 3.1 s | `small` |
+| Resume 11 min after stop: 202 / `ready` / first `ssh` | 0.55 / 4.4 / 10.0 s | new machine, f26-m68 8583.88 |
+| Delete from running, stopped or `cloning` to 404 | under 0.2 s | |
+
+The image's Node is v24.22.1, so `ensureNode` runs on every fresh machine. It costs about 3 s once, because `~/.local` survives stop and resume. After the resume, the first `ssh` took 4.3 s, so keep `ssh-ready.ts`'s retry loop **[exp][inf]**. For disk and CPU per class, the 2026-12-08 survey stands: 0 of 51 starts failed the 10 ms check, with 0 false failures over 8 classes (notes). Today's f25-m17 machine had BogoMIPS 6499.99, which that table does not list. The whole chain ran through `api.mjs`, `sshkey.mjs` and plain `ssh`, with no CLI: create, inspect, `sshkey`, `ssh`, stop, resume, `sshkey`, `ssh`, delete **[exp]**.
+
+### Q5. Recommendation for the `boat` provider
+
+1. **Kind `"boat"`.** It matches the CLI and the API's own name, and the bare names `agent37` and `proxmox`. A dot reads like a host name in config and records **[inf]**.
+2. **Transport: direct HTTP.** Defaults: `apiBaseUrl` `https://boat.dev` (code adds `/api/v1`, as the CLI does with `BOAT_API_URL`) and `apiKeyEnv` `BOAT_API_KEY`; `proxy`/`proxyEnv` from `providers/proxy.ts`. All are transport-only and stay out of `template()`. This host would need `apiBaseUrl: "http://127.0.0.1:14323"` and a variable holding the exact placeholder, because the shell exports neither **[exp][inf]**.
+3. **Shape (`template()`):** `type` (default `"default"`) and `org` when set. Fixed in v1: `noEnv: true`, labels `squeal-repo=<repoHash8>`, `squeal-machine=<record id>`, `squeal-acquire=<idempotency key>`, name `squeal-<repoHash8>-<rand6>`, and an `Idempotency-Key` on each create **[inf]**.
+4. **`ttlSeconds`: default 14,400 (4 h).** Squeal validates it: 1 to 2,592,000, or `null`. Squeal's own idle stop does the real stopping, and the TTL is a backstop for a dead daemon. Lease renewals send `PATCH {ttlSeconds, extendOnly: true}` **[inf]**.
+5. **Traits.** `sharing: "always"`; `defaults.start: "on-demand"`; `defaults.onSlowDisk: "refuse"` and `replaceOnSlowDisk: true`, as `agent37`. Users cannot pick the CPU class, and a slow class existed until early December. After the 51-start survey a refusal should be rare, and a replacement costs one start of 12 a minute. Capabilities: `sleepOnIdle: true` (a stop ends billing); `ephemeralHostKey: true`, with `wake()` returning an `SshTarget` from a fresh `sshkey` call **[exp][inf]**.
+6. **Pin host keys; do not ignore them.** Write a per-machine `known_hosts` file from the API's `hostKey`, with `HostKeyAlias=<id>` and `StrictHostKeyChecking=yes`, on each create and wake. Squeal holds its own ed25519 key, or uses a configured `sshKeyPath`, never the CLI's key **[docs][exp][inf]**.
+7. **Liveness.** Use `ServerAliveInterval=5`, `ServerAliveCountMax=3`, so a stopped or deleted sandbox is seen in about 15 s rather than 41 to 58 s. On an ssh failure, read `GET`: `archived` means asleep (wake it), 404 means gone, `error` means resume or replace **[exp][inf]**.
+8. **Abort and retries.** Label the sandbox and store the idempotency key before acquire returns. A startup sweep deletes labelled sandboxes that no record owns. Retry 429 after `Retry-After` and 503 after `retryAfterSeconds`, within the acquire deadline. An hour or day limit is a refusal, not a retry loop **[docs][exp][inf]**.
+
+## Open questions for the human
+
+1. Default size `default` (4 vCPU, $0.036/h) or `small` (2 vCPU, half the price; 026-Q6 found it enough for one runner host)?
+2. Backstop TTL 4 h, or tied to `keepHours` (8 by default)?
+3. On a resume that lands on a new machine, rerun the disk check and replace a slow machine? Each replacement costs one start.
+
+## Not determined
+
+- A real 429 body: it needs 13 starts in a minute, beyond the budget. The documented shapes are quoted above.
+- Same-machine resume today: skipped to save a start; 026-Q6 and the 2026-11-29 notes cover it.
+- A DELETE of an id deleted long ago under a delete-own key, 403 or 404: only a fresh repeat was tested (202).
+- `ssh` to an IPv6 `machineIp` when `sshEndpoint` is null: no machine today lacked an endpoint.
+
+## Sources
+
+- Experiments: `probes/boat-api-and-live/` (scripts, `README.md`, `results/01` to `13`). Sandboxes `bx_avap4nfp`, `bx_cu6szdet`, `bx_2q57jnva` and `bx_tneykbq8` were deleted; `results/13-cleanup.txt` shows each answering 404 and 0 left under the research label. The 17 stopped sandboxes that existed before were not touched and are all still listed.
+- docs.boat.dev, fetched 2026-12-09: https://docs.boat.dev/llms.txt, /api/v1.md, /openapi/boat-v1.yaml, /api/reference/sandboxes/{create-sandbox,get-sandbox,update-sandbox,stop-and-archive-sandbox,resume-sandbox,permanently-delete-sandbox-data}.md, /api/reference/agent/configure-sandbox-ssh-key.md, /ssh-access.md, /long-running-tasks/auto-stop.md, /snapshots/stop.md, /snapshots/whats-saved.md, /readiness.md, /limits.md, /api-keys/scopes.md, /machines/fail-fast.md, /cli-reference.md.
+- CLI 1.0.103: `boat --version`, `boat --help`, `boat {new,info,stop,resume,delete,extend,ssh,list} --help`, `boat status --json` (fields only), `boat list --all --json`.
+- Notes: `~/projects/notes/topics/boat-dev.md` (2026-12-08 survey, 2026-11-29 resumes).
+- Squeal at `0d03c4e5b6`: `src/core/runner-host/remote/{provider,settings,ssh,disk-check}.ts`, `providers/bootstrap/node.ts`, `providers/agent37/index.ts`, `providers/proxmox/{index,machine}.ts`, `providers/proxy.ts`; `bench/boat-run.sh`; 026 `research/boat-sandboxes.md` and `probes/boat-sandboxes/sshargs.sh`.

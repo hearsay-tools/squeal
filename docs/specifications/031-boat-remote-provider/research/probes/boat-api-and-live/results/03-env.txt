@@ -1,0 +1,66 @@
+== bx_cu6szdet first ssh rc=0 1.420720590s, second over master .060720296s
+id: uid=1000(user) gid=1000(user) groups=1000(user),986(ascii-streaming-audio),988(docker)
+HOME=/home/user SHELL=/bin/bash PWD=/home/user
+sudo: passwordless
+os: Ubuntu 24.04.4 LTS kernel 6.8.0-117-generic arch x86_64
+cpu: AMD EPYC family 25 model 17 bogomips 6499.99 nproc 2
+mem: 3915 MiB total, 3030 MiB available
+boot_id: 3307a524
+tool node: /usr/local/bin/node v24.22.1
+tool npm: /usr/local/bin/npm 11.19.1
+tool pnpm: /usr/local/bin/pnpm 10.34.5
+tool corepack: /usr/bin/corepack 0.34.6
+tool git: /usr/bin/git git version 2.43.0
+tool curl: /usr/bin/curl curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3 brotli/1.1.0 zstd/1.5.5 libidn2/2.3.7 libpsl/0.21.2 (+libidn2/2.3.7) libssh/0.10.6/openssl/zlib nghttp2/1.59.0 librtmp/2.3 OpenLDAP/2.6.10
+tool wget: /usr/bin/wget GNU Wget 1.21.4 built on linux-gnu.
+tool tar: /usr/bin/tar tar (GNU tar) 1.35
+tool xz: /usr/bin/xz xz (XZ Utils) 5.4.5
+tool gzip: /usr/bin/gzip gzip 1.12
+tool sha256sum: /usr/bin/sha256sum sha256sum (GNU coreutils) 9.4
+tool python3: /usr/bin/python3 Python 3.12.3
+tool docker: /usr/bin/docker Docker version 29.7.0, build c1eba93
+tool chromium: missing
+tool chromium-browser: missing
+tool google-chrome: /usr/bin/google-chrome Google Chrome 151.0.7922.108 stable
+tool rsync: /usr/bin/rsync rsync  version 3.2.7  protocol version 31
+libatomic: /lib/x86_64-linux-gnu/libatomic.so.1
+libatomic: in ldconfig
+mounts: /      ext4 
+chmod 0555: rm refused (EACCES enforced)
+dsync home 200x4k: 819200 bytes (819 kB, 800 KiB) copied, 0.194894 s, 4.2 MB/s
+dsync tmp 200x4k: 819200 bytes (819 kB, 800 KiB) copied, 0.448803 s, 1.8 MB/s
+home entries: drwxr-x--- .;drwxr-xr-x ..;drwxr-xr-x .ascii;drwx------ .ascii-agent;-rw-r--r-- .base-apt-packages.txt;-rw-r--r-- .base-image-manifest.json;-rw-r--r-- .base-image-timestamp;-rw-r--r-- .base-image-version;-rw-r--r-- .base-snap-packages.txt;-rw-r--r-- .bash_logout;-rw-r--r-- .bashrc;drwxr-xr-x .cache;drwxr-xr-x .claude;-rw------- .claude.json;-rw-r--r-- .cloud-locale-test.skip;drwxr-xr-x .codex;drwx------ .config;drwxrwxr-x .cua-driver;drwx------ .dbus;drwxr-xr-x Desktop;drwxr-xr-x Documents;drwxr-xr-x Downloads;drwxr-xr-x .kimi-code;drwxr-xr-x .local;drwxr-xr-x Music;drwxrwxr-x .npm;drwxr-xr-x .nvm;drwxrwxr-x .pi;drwxr-xr-x Pictures;drwxr-xr-x .prime;-rw-r--r-- .profile;drwxr-xr-x Public;drwx------ .ssh;drwx------ .system-config;drwxr-xr-x Templates;drwxr-xr-x .vibe;drwxr-xr-x Videos;-rw------- .Xauthority;-rw------- .xsession-errors;-rw------- .xsession-errors.old;
+authorized_keys lines: 1
+== bx_avap4nfp first ssh rc=0 .743618099s, second over master .059847472s
+id: uid=1000(user) gid=1000(user) groups=1000(user),986(ascii-streaming-audio),988(docker)
+HOME=/home/user SHELL=/bin/bash PWD=/home/user
+sudo: passwordless
+os: Ubuntu 24.04.4 LTS kernel 6.8.0-117-generic arch x86_64
+cpu: AMD EPYC family 26 model 2 bogomips 7100.00 nproc 2
+mem: 3915 MiB total, 2994 MiB available
+boot_id: 0bd89f48
+tool node: /usr/local/bin/node v24.22.1
+tool npm: /usr/local/bin/npm 11.19.1
+tool pnpm: /usr/local/bin/pnpm 10.34.5
+tool corepack: /usr/bin/corepack 0.34.6
+tool git: /usr/bin/git git version 2.43.0
+tool curl: /usr/bin/curl curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3 brotli/1.1.0 zstd/1.5.5 libidn2/2.3.7 libpsl/0.21.2 (+libidn2/2.3.7) libssh/0.10.6/openssl/zlib nghttp2/1.59.0 librtmp/2.3 OpenLDAP/2.6.10
+tool wget: /usr/bin/wget GNU Wget 1.21.4 built on linux-gnu.
+tool tar: /usr/bin/tar tar (GNU tar) 1.35
+tool xz: /usr/bin/xz xz (XZ Utils) 5.4.5
+tool gzip: /usr/bin/gzip gzip 1.12
+tool sha256sum: /usr/bin/sha256sum sha256sum (GNU coreutils) 9.4
+tool python3: /usr/bin/python3 Python 3.12.3
+tool docker: /usr/bin/docker Docker version 29.7.0, build c1eba93
+tool chromium: missing
+tool chromium-browser: missing
+tool google-chrome: /usr/bin/google-chrome Google Chrome 151.0.7922.108 stable
+tool rsync: /usr/bin/rsync rsync  version 3.2.7  protocol version 31
+libatomic: /lib/x86_64-linux-gnu/libatomic.so.1
+libatomic: in ldconfig
+mounts: /      ext4 
+chmod 0555: rm refused (EACCES enforced)
+dsync home 200x4k: 819200 bytes (819 kB, 800 KiB) copied, 0.0945726 s, 8.7 MB/s
+dsync tmp 200x4k: 819200 bytes (819 kB, 800 KiB) copied, 0.101949 s, 8.0 MB/s
+home entries: drwxr-x--- .;drwxr-xr-x ..;drwxr-xr-x .ascii;drwx------ .ascii-agent;-rw-r--r-- .base-apt-packages.txt;-rw-r--r-- .base-image-manifest.json;-rw-r--r-- .base-image-timestamp;-rw-r--r-- .base-image-version;-rw-r--r-- .base-snap-packages.txt;-rw-r--r-- .bash_logout;-rw-r--r-- .bashrc;drwxr-xr-x .cache;drwxr-xr-x .claude;-rw------- .claude.json;-rw-r--r-- .cloud-locale-test.skip;drwxr-xr-x .codex;drwx------ .config;drwxrwxr-x .cua-driver;drwx------ .dbus;drwxr-xr-x Desktop;drwxr-xr-x Documents;drwxr-xr-x Downloads;drwxr-xr-x .kimi-code;drwxr-xr-x .local;drwxr-xr-x Music;drwxrwxr-x .npm;drwxr-xr-x .nvm;drwxrwxr-x .pi;drwxr-xr-x Pictures;drwxr-xr-x .prime;-rw-r--r-- .profile;drwxr-xr-x Public;drwx------ .ssh;drwx------ .system-config;drwxr-xr-x Templates;drwxr-xr-x .vibe;drwxr-xr-x Videos;-rw------- .Xauthority;-rw------- .xsession-errors;-rw------- .xsession-errors.old;
+authorized_keys lines: 1

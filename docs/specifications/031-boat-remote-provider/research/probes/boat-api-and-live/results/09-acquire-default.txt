@@ -1,0 +1,20 @@
+.687739753 s create 202 id=bx_2q57jnva state=provisioned
+.865851097 s retry same key: 202 sandbox.created id=bx_2q57jnva "ip";r=9997;t=60
+1.049077033 s same key other body: 409 idempotency_key_reused
+1.258713573 s sshkey ok (state now idle)
+1.994426656 s first ssh ok
+create headers {"content-type":"application/json;charset=utf-8","ratelimit":"\"ip\";r=9998;t=60, \"starts-minute\";r=11;t=60","ratelimit-policy":"\"ip\";q=10000;w=60, \"starts-minute\";q=12;w=60, \"starts-hour\";q=60;w=3600, \"starts-day\";q=200;w=86400"}
+id: uid=1000(user) gid=1000(user) groups=1000(user),986(ascii-streaming-audio),988(docker)
+sudo: passwordless
+cpu: AMD EPYC family 26 model 68 bogomips 8583.78 nproc 4
+mem: 7941 MiB total, 6999 MiB available
+tool node: /usr/local/bin/node v24.22.1
+chmod 0555: rm refused (EACCES enforced)
+dsync home 200x4k: 819200 bytes (819 kB, 800 KiB) copied, 0.127509 s, 6.4 MB/s
+dsync tmp 200x4k: 819200 bytes (819 kB, 800 KiB) copied, 0.135099 s, 6.1 MB/s
+--- usage before delete
+{"at":"2026-12-09T01:03:31.149Z","method":"GET","path":"/sandboxes/bx_2q57jnva/usage","status":200,"ms":50,"headers":{"content-type":"application/json;charset=utf-8","ratelimit":"\"ip\";r=9993;t=60","ratelimit-policy":"\"ip\";q=10000;w=60"},"body":{"ok":true,"type":"sandbox.usage","sandboxId":"bx_2q57jnva","sandboxType":"default","billingMultiplier":1,"since":"2026-12-09T01:03:16.567Z","until":"2026-12-09T01:03:31.126Z","seconds":14,"dollars":0.00014,"secondsPerDollar":100000,"running":true}}
+--- delete from running at 01:03:31
+{"at":"2026-12-09T01:03:31.340Z","method":"DELETE","path":"/sandboxes/bx_2q57jnva","status":202,"ms":130,"headers":{"content-type":"application/json;charset=utf-8","ratelimit":"\"ip\";r=9993;t=60","ratelimit-policy":"\"ip\";q=10000;w=60"},"body":{"ok":true,"type":"sandbox.deleting","operation":{"id":"bdop_b4e83756ddf242f997343104aea5d972","kind":"sandbox","targetId":"bx_2q57jnva","reason":"explicit","status":"pending","stage":"removing","expectedBy":null,"attemptCount":0,"requestedAt":"2026-12-09T01:03:31.268Z","completedAt":null}}}
+0.0s http 404 not_found
+running command over master ended rc=255 at 01:04:29, about 58 s after the delete at 01:03:31

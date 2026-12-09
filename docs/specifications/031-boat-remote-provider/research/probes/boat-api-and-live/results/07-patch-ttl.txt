@@ -1,0 +1,4 @@
+--- PATCH validation
+PATCH /sandboxes/bx_avap4nfp  200 sandbox.updated  ttl 3600 archiveAfter 2026-12-09T02:00:24.752Z
+PATCH /sandboxes/bx_avap4nfp  200 sandbox.updated  ttl 3600 archiveAfter 2026-12-09T02:00:25.165Z
+PATCH /sandboxes/bx_avap4nfp  200 sandbox.updated  ttl 3600 archiveAfter 2026-12-09T02:00:25.165Z

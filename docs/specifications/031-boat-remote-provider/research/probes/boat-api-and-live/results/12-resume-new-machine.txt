@@ -1,0 +1,33 @@
+--- resume at 01:12:42, stopped at 01:01:43
+202 546ms sandbox.resuming resuming state provisioned "\"ip\";r=9999;t=60, \"starts-minute\";r=11;t=60"
+0.1s state=provisioned stop=- hydrated=false health=ok setup=null error=-
+4.4s state=ready stop=- hydrated=false health=ok setup=null error=-
+5.091517965 s ready
+after resume: ip #2acba1ea sshEndpoint #5eb81504 ttl 1800 archiveAfter 2026-12-09T01:42:46.547Z hydrated false lastReboot null
+old endpoint, old pinned host key:
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+rc=255
+{"at":"2026-12-09T01:12:47.881Z","id":"bx_avap4nfp","status":200,"ms":204,"keys":["ok","type","success","machineIp","sshUser","sshEndpoint","hostKey"],"sshUser":"user","machineIp":"#2acba1ea","sshEndpoint":"#5eb81504","endpointPort":"19050","hostKeyType":"ssh-ed25519","hostKey":"#14402a50"}
+5.681852023 s sshkey re-called
+10.010163749 s first ssh ok on new endpoint and pinned key
+boot_id f212c784 bogomips 8583.88
+kept    ~/.squeal-remote/m
+kept    ~/.squeal-remote/squeal/m
+kept    ~/.local/bin/squeal-m
+kept    ~/.local/node-v26.13.0/bin/node
+LOST    ~/.cache/squeal/m
+LOST    ~/.cache/m
+kept    ~/repo/.git/HEAD
+kept    ~/repo/node_modules/x/m
+kept    ~/repo/f
+LOST    /tmp/squeal-m
+LOST    /var/tmp/squeal-m
+kept    /opt/squeal-m
+kept    ~/.bashrc squeal-node line
+node runs: v26.13.0
+git status: 1 changed, HEAD b7d11c8
+sleep 3600 process: gone
+uptime: 723.26 s
+authorized_keys lines: 1

@@ -1,0 +1,10 @@
+A usage before delete: 159 s 0.00159 $
+delete A from running: 202 145ms processing
+0.0s http 404 not_found
+--- label list:
+200 count 0
+boat list --all: 17 sandboxes; not pre-existing: [] ; pre-existing still there: 17 of 17 ; states stopped
+bx_avap4nfp: 404
+bx_cu6szdet: 404
+bx_2q57jnva: 404
+bx_tneykbq8: 404

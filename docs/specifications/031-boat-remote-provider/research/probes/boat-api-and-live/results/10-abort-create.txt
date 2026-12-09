@@ -1,0 +1,8 @@
+{"at":"2026-12-09T01:04:47.165Z","aborted":"client gone"}
+.378180434 s list by label: [bx_tneykbq8:provisioning]
+.501024533 s retry same key: 202 sandbox.created id=bx_tneykbq8 state=cloning | "ip";r=9999;t=60
+.608076784 s delete bx_tneykbq8 while state=cloning
+{"at":"2026-12-09T01:04:47.838Z","method":"DELETE","path":"/sandboxes/bx_tneykbq8","status":202,"ms":105,"headers":{"content-type":"application/json;charset=utf-8","ratelimit":"\"ip\";r=9999;t=60","ratelimit-policy":"\"ip\";q=10000;w=60"},"body":{"ok":true,"type":"sandbox.deleting","operation":{"id":"bdop_381caf2787b34c41ac65251a0be29fc4","kind":"sandbox","targetId":"bx_tneykbq8","reason":"explici
+0.0s http 404 not_found
+.977457318 s label list after delete: []
+{"unlimited":false,"minute":{"limit":12,"used":1,"remaining":11},"hour":{"limit":60,"used":4,"remaining":56},"day":{"limit":200,"used":55,"remaining":145}}

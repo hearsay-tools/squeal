@@ -1,0 +1,2 @@
+node 26.13.0: download .167281125 s, check+extract 3.068095324 s, total 3.235376449 s, runs: v26.13.0
+node 22.19.0: download .127378280 s, check+extract 2.958039105 s, total 3.085417385 s, runs: v22.19.0

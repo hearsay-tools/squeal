@@ -1,0 +1,8 @@
+--- PATCH ttl 60 at 01:00:35
+200 ttl 60 archiveAfter 2026-12-09T01:01:39.965Z
+0.5s state=idle stop=- hydrated=true health=ok setup=null error=-
+61.5s state=archiving stop=- hydrated=true health=ok setup=null error=-
+63.6s state=archived stop=- hydrated=true health=ok setup=null error=-
+archived at 01:01:43
+after auto-stop: state archived stoppedAt 2026-12-09T01:01:43.095Z stop null error null ip null sshEndpoint null
+01:03:16 appended: running command over master ended rc=255 at 01:02:35, 52 s after archived
