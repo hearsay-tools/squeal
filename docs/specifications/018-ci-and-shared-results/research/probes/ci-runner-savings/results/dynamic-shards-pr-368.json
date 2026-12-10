@@ -1,0 +1,19 @@
+{
+ "event": "pull_request",
+ "jobRe": "^Vitest shard",
+ "attempts": 499,
+ "fixedPerShardP50s": 66,
+ "shardCountHistogram": {
+  "1": 113,
+  "2": 9,
+  "3": 7,
+  "4": 22,
+  "5": 59,
+  "6": 209,
+  "7": 78,
+  "8": 2
+ },
+ "jobMinToday": 17059,
+ "jobMinSaved": 1732,
+ "pctSaved": 10.2
+}

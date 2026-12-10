@@ -1,0 +1,819 @@
+{
+ "repo": "squawk",
+ "window": {
+  "runs": 20234
+ },
+ "workflows": {
+  "CI | pull_request": {
+   "runs": 535,
+   "runSpanMin": 4364
+  },
+  "CI | merge_group": {
+   "runs": 298,
+   "runSpanMin": 3649.5
+  },
+  "PR Readiness | workflow_run": {
+   "runs": 3994,
+   "runSpanMin": 1252.6
+  },
+  "Review signal | pull_request_review_comment": {
+   "runs": 1907,
+   "runSpanMin": 574.3
+  },
+  "Publish PR Snapshot | workflow_run": {
+   "runs": 1173,
+   "runSpanMin": 505.1
+  },
+  "Rerun label-gated CI checks | pull_request_target": {
+   "runs": 879,
+   "runSpanMin": 404.2
+  },
+  "PR Readiness | pull_request_target": {
+   "runs": 903,
+   "runSpanMin": 387.1
+  },
+  "Transcript facts responsiveness | pull_request": {
+   "runs": 549,
+   "runSpanMin": 372.1
+  },
+  "CI | push": {
+   "runs": 255,
+   "runSpanMin": 365.9
+  },
+  "Repeat cockpit E2E spec | workflow_dispatch": {
+   "runs": 18,
+   "runSpanMin": 205
+  },
+  "Review signal | pull_request_review": {
+   "runs": 1159,
+   "runSpanMin": 196.2
+  },
+  "Nightly | schedule": {
+   "runs": 6,
+   "runSpanMin": 159.1
+  },
+  "Report Main CI, Release and Nightly Failures | workflow_run": {
+   "runs": 1178,
+   "runSpanMin": 147.6
+  },
+  "Windows test environment lease | pull_request": {
+   "runs": 44,
+   "runSpanMin": 131.8
+  },
+  "Mutation report comment | workflow_run": {
+   "runs": 2267,
+   "runSpanMin": 113.8
+  },
+  "Issue Intake | issues": {
+   "runs": 169,
+   "runSpanMin": 113.2
+  },
+  "Mutation report | pull_request": {
+   "runs": 2267,
+   "runSpanMin": 111.6
+  },
+  "CI | pull_request_target": {
+   "runs": 16,
+   "runSpanMin": 110.8
+  },
+  "Report Merge Queue Flakes | workflow_run": {
+   "runs": 1173,
+   "runSpanMin": 109.3
+  },
+  "Friction Intake | issues": {
+   "runs": 858,
+   "runSpanMin": 95.4
+  },
+  "CRAP Follow-up | push": {
+   "runs": 255,
+   "runSpanMin": 74.7
+  },
+  "Sweep Recurring CI Failures | schedule": {
+   "runs": 6,
+   "runSpanMin": 73.7
+  },
+  "npm preview cleanup | pull_request": {
+   "runs": 257,
+   "runSpanMin": 67.6
+  },
+  "Worker scope on native hosts | pull_request": {
+   "runs": 22,
+   "runSpanMin": 63.2
+  },
+  "Refresh test durations | schedule": {
+   "runs": 6,
+   "runSpanMin": 17.5
+  },
+  "Weekly cockpit shuffle | schedule": {
+   "runs": 1,
+   "runSpanMin": 15
+  },
+  "PR Readiness | workflow_dispatch": {
+   "runs": 17,
+   "runSpanMin": 8.8
+  },
+  "CI | workflow_dispatch": {
+   "runs": 1,
+   "runSpanMin": 8.6
+  },
+  "Escalate Main CI Failure | schedule": {
+   "runs": 17,
+   "runSpanMin": 3.4
+  },
+  "Worker scope on native hosts | workflow_dispatch": {
+   "runs": 1,
+   "runSpanMin": 2.7
+  },
+  "Weekly change coupling | schedule": {
+   "runs": 1,
+   "runSpanMin": 0.9
+  },
+  "Weekly mutation targets | schedule": {
+   "runs": 1,
+   "runSpanMin": 0.4
+  },
+  "Weekly workaround expiry | schedule": {
+   "runs": 1,
+   "runSpanMin": 0.3
+  }
+ },
+ "jobMinutesByWorkflowEvent": {
+  "CI | pull_request": 52394.4,
+  "CI | merge_group": 37375.8,
+  "Repeat cockpit E2E spec | workflow_dispatch": 1797.8,
+  "CI | pull_request_target": 1340.8,
+  "CI | push": 601.3,
+  "Rerun label-gated CI checks | pull_request_target": 315.1,
+  "CI | workflow_dispatch": 113.7,
+  "Refresh test durations | schedule": 17
+ },
+ "ciByEventCategory": {
+  "merge_group | build": {
+   "jobs": 298,
+   "jobMin": 965.2,
+   "setupMin": 109.2,
+   "workMin": 836.1,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 2.9,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 117.6,
+   "inCancelledRunMin": 3
+  },
+  "merge_group | control-other": {
+   "jobs": 2682,
+   "jobMin": 241.1,
+   "setupMin": 94,
+   "workMin": 60.7,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 3.8,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 22.8,
+   "inCancelledRunMin": 0.8
+  },
+  "merge_group | coverage-crap": {
+   "jobs": 596,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "merge_group | e2e-browser": {
+   "jobs": 2202,
+   "jobMin": 17924.4,
+   "setupMin": 902.6,
+   "workMin": 16649.4,
+   "inJobRerunMin": 181.7,
+   "artifactsMin": 51.9,
+   "postMin": 23,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 2296.1,
+   "inCancelledRunMin": 71.6
+  },
+  "merge_group | node-test": {
+   "jobs": 596,
+   "jobMin": 1310.7,
+   "setupMin": 212.1,
+   "workMin": 1057,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 5.8,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 167.3,
+   "inCancelledRunMin": 4.2
+  },
+  "merge_group | squeal-record-export": {
+   "jobs": 1192,
+   "jobMin": 2174.8,
+   "setupMin": 397.8,
+   "workMin": 1671,
+   "inJobRerunMin": 0,
+   "artifactsMin": 55.9,
+   "postMin": 5.7,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 241.2,
+   "inCancelledRunMin": 6.6
+  },
+  "merge_group | typecheck-lint-gates": {
+   "jobs": 1192,
+   "jobMin": 671.3,
+   "setupMin": 311,
+   "workMin": 306.5,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 7.9,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 83.4,
+   "inCancelledRunMin": 2.4
+  },
+  "merge_group | vitest": {
+   "jobs": 2202,
+   "jobMin": 14088.5,
+   "setupMin": 1085,
+   "workMin": 12560,
+   "inJobRerunMin": 231.7,
+   "artifactsMin": 69.9,
+   "postMin": 20.8,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 1906.9,
+   "inCancelledRunMin": 87.9
+  },
+  "pull_request | build": {
+   "jobs": 532,
+   "jobMin": 1719,
+   "setupMin": 191.3,
+   "workMin": 1491,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 4.9,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 200.1,
+   "inCancelledRunMin": 278.4
+  },
+  "pull_request | control-other": {
+   "jobs": 5082,
+   "jobMin": 816.8,
+   "setupMin": 279.7,
+   "workMin": 332.9,
+   "inJobRerunMin": 0,
+   "artifactsMin": 14,
+   "postMin": 10.4,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 47.1,
+   "inFailedRunMin": 67.1,
+   "inCancelledRunMin": 88.7
+  },
+  "pull_request | coverage-crap": {
+   "jobs": 1092,
+   "jobMin": 361.3,
+   "setupMin": 136.8,
+   "workMin": 96.8,
+   "inJobRerunMin": 0,
+   "artifactsMin": 64.4,
+   "postMin": 5.5,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 9.2,
+   "inFailedRunMin": 58.3,
+   "inCancelledRunMin": 21.2
+  },
+  "pull_request | e2e-browser": {
+   "jobs": 4039,
+   "jobMin": 28484,
+   "setupMin": 1665.7,
+   "workMin": 26528.5,
+   "inJobRerunMin": 0.1,
+   "artifactsMin": 2,
+   "postMin": 42,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 94.9,
+   "inFailedRunMin": 3777.2,
+   "inCancelledRunMin": 3390.6
+  },
+  "pull_request | node-test": {
+   "jobs": 1065,
+   "jobMin": 2357.6,
+   "setupMin": 388.6,
+   "workMin": 1887.8,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 9.9,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 2.2,
+   "inFailedRunMin": 284.6,
+   "inCancelledRunMin": 405.2
+  },
+  "pull_request | squeal-record-export": {
+   "jobs": 2384,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "pull_request | typecheck-lint-gates": {
+   "jobs": 2166,
+   "jobMin": 1526.4,
+   "setupMin": 604.8,
+   "workMin": 788.3,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 16.5,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 13.8,
+   "inFailedRunMin": 180.7,
+   "inCancelledRunMin": 258.1
+  },
+  "pull_request | vitest": {
+   "jobs": 4039,
+   "jobMin": 17129.2,
+   "setupMin": 2112.9,
+   "workMin": 14598.4,
+   "inJobRerunMin": 0,
+   "artifactsMin": 132.3,
+   "postMin": 39.8,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 70.4,
+   "inFailedRunMin": 2429.2,
+   "inCancelledRunMin": 2499.5
+  },
+  "pull_request_target | build": {
+   "jobs": 16,
+   "jobMin": 51.1,
+   "setupMin": 7.2,
+   "workMin": 42.4,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.1,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 24
+  },
+  "pull_request_target | control-other": {
+   "jobs": 153,
+   "jobMin": 27,
+   "setupMin": 8.7,
+   "workMin": 11.7,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0.3,
+   "postMin": 0.3,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 1.9,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 10.4
+  },
+  "pull_request_target | coverage-crap": {
+   "jobs": 32,
+   "jobMin": 7.2,
+   "setupMin": 3.5,
+   "workMin": 1.7,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0.8,
+   "postMin": 0.1,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 1.4
+  },
+  "pull_request_target | e2e-browser": {
+   "jobs": 122,
+   "jobMin": 702.6,
+   "setupMin": 48.1,
+   "workMin": 645,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 1.1,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 6.4,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 289.5
+  },
+  "pull_request_target | node-test": {
+   "jobs": 32,
+   "jobMin": 71.8,
+   "setupMin": 13.4,
+   "workMin": 55.7,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.4,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 34.8
+  },
+  "pull_request_target | squeal-record-export": {
+   "jobs": 72,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "pull_request_target | typecheck-lint-gates": {
+   "jobs": 65,
+   "jobMin": 53,
+   "setupMin": 18.4,
+   "workMin": 29.2,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 1,
+   "queueP50s": 3,
+   "queueP90s": 7,
+   "laterAttemptMin": 0.6,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 26
+  },
+  "pull_request_target | vitest": {
+   "jobs": 121,
+   "jobMin": 428.1,
+   "setupMin": 63.6,
+   "workMin": 349.7,
+   "inJobRerunMin": 0,
+   "artifactsMin": 2.4,
+   "postMin": 1.4,
+   "queueP50s": 2,
+   "queueP90s": 4,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 204.9
+  },
+  "push:main | build": {
+   "jobs": 255,
+   "jobMin": 6.4,
+   "setupMin": 0.8,
+   "workMin": 5.5,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 3.2
+  },
+  "push:main | control-other": {
+   "jobs": 2295,
+   "jobMin": 353.1,
+   "setupMin": 119.5,
+   "workMin": 157.4,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 5.2,
+   "queueP50s": 2,
+   "queueP90s": 2,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 2,
+   "inCancelledRunMin": 11.8
+  },
+  "push:main | coverage-crap": {
+   "jobs": 510,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "push:main | e2e-browser": {
+   "jobs": 269,
+   "jobMin": 106.8,
+   "setupMin": 6.5,
+   "workMin": 99.4,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.1,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 47.1
+  },
+  "push:main | node-test": {
+   "jobs": 257,
+   "jobMin": 9.3,
+   "setupMin": 1.2,
+   "workMin": 7.9,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.1,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 4.9
+  },
+  "push:main | squeal-record-export": {
+   "jobs": 1020,
+   "jobMin": 42.3,
+   "setupMin": 26.5,
+   "workMin": 2.8,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.7,
+   "queueP50s": 0,
+   "queueP90s": 2,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0.2,
+   "inCancelledRunMin": 2.3
+  },
+  "push:main | typecheck-lint-gates": {
+   "jobs": 1020,
+   "jobMin": 2.6,
+   "setupMin": 0.6,
+   "workMin": 1.8,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 1.1
+  },
+  "push:main | vitest": {
+   "jobs": 269,
+   "jobMin": 80.8,
+   "setupMin": 7.8,
+   "workMin": 71.8,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.2,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 39.1
+  },
+  "workflow_dispatch | build": {
+   "jobs": 1,
+   "jobMin": 3.1,
+   "setupMin": 0.5,
+   "workMin": 2.5,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 3,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | control-other": {
+   "jobs": 9,
+   "jobMin": 0.3,
+   "setupMin": 0.1,
+   "workMin": 0.1,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 1,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | coverage-crap": {
+   "jobs": 2,
+   "jobMin": 0.7,
+   "setupMin": 0.2,
+   "workMin": 0.3,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0.1,
+   "postMin": 0,
+   "queueP50s": 2,
+   "queueP90s": 2,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | e2e-browser": {
+   "jobs": 8,
+   "jobMin": 60.1,
+   "setupMin": 2.8,
+   "workMin": 56.8,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.1,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | node-test": {
+   "jobs": 2,
+   "jobMin": 4.3,
+   "setupMin": 0.6,
+   "workMin": 3.5,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 2,
+   "queueP90s": 2,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | squeal-record-export": {
+   "jobs": 4,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | typecheck-lint-gates": {
+   "jobs": 4,
+   "jobMin": 2.1,
+   "setupMin": 0.9,
+   "workMin": 1,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 2,
+   "queueP90s": 2,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | vitest": {
+   "jobs": 8,
+   "jobMin": 43.1,
+   "setupMin": 3.1,
+   "workMin": 39.3,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0.3,
+   "postMin": 0.1,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  }
+ },
+ "ciWallByEventAttemptOutcome": {
+  "merge_group | attempt 1 | failure": {
+   "n": 39,
+   "wallP50Min": 16,
+   "wallP90Min": 18.9,
+   "jobMinP50": 140.3,
+   "jobMinSum": 5011.7
+  },
+  "merge_group | attempt 1 | success": {
+   "n": 259,
+   "wallP50Min": 11.7,
+   "wallP90Min": 13.4,
+   "jobMinP50": 133.9,
+   "jobMinSum": 32364.1
+  },
+  "pull_request | attempt 1 | cancelled": {
+   "n": 8,
+   "wallP50Min": 9.2,
+   "wallP90Min": 9.7,
+   "jobMinP50": 82.7,
+   "jobMinSum": 479.1
+  },
+  "pull_request | attempt 1 | failure": {
+   "n": 173,
+   "wallP50Min": 8.6,
+   "wallP90Min": 9.5,
+   "jobMinP50": 109.2,
+   "jobMinSum": 16415.8
+  },
+  "pull_request | attempt 1 | success": {
+   "n": 351,
+   "wallP50Min": 9.7,
+   "wallP90Min": 10.4,
+   "jobMinP50": 113.5,
+   "jobMinSum": 35262.1
+  },
+  "pull_request | attempt >1 | failure": {
+   "n": 8,
+   "wallP50Min": 2.3,
+   "wallP90Min": 7.6,
+   "jobMinP50": 2.2,
+   "jobMinSum": 23.8
+  },
+  "pull_request | attempt >1 | success": {
+   "n": 56,
+   "wallP50Min": 1.5,
+   "wallP90Min": 8.4,
+   "jobMinP50": 1.4,
+   "jobMinSum": 213.7
+  },
+  "pull_request_target | attempt 1 | cancelled": {
+   "n": 1,
+   "wallP50Min": 9.7,
+   "wallP90Min": 9.7,
+   "jobMinP50": 77.3,
+   "jobMinSum": 77.3
+  },
+  "pull_request_target | attempt 1 | failure": {
+   "n": 9,
+   "wallP50Min": 4.8,
+   "wallP90Min": 9.3,
+   "jobMinP50": 77.3,
+   "jobMinSum": 744.9
+  },
+  "pull_request_target | attempt 1 | success": {
+   "n": 6,
+   "wallP50Min": 9.9,
+   "wallP90Min": 10.2,
+   "jobMinP50": 111.9,
+   "jobMinSum": 509.7
+  },
+  "pull_request_target | attempt >1 | success": {
+   "n": 2,
+   "wallP50Min": 7.3,
+   "wallP90Min": 7.3,
+   "jobMinP50": 7.2,
+   "jobMinSum": 8.8
+  },
+  "push:main | attempt 1 | cancelled": {
+   "n": 10,
+   "wallP50Min": 0.7,
+   "wallP90Min": 1.2,
+   "jobMinP50": 0.9,
+   "jobMinSum": 10
+  },
+  "push:main | attempt 1 | failure": {
+   "n": 20,
+   "wallP50Min": 0.2,
+   "wallP90Min": 2,
+   "jobMinP50": 0.2,
+   "jobMinSum": 101.7
+  },
+  "push:main | attempt 1 | success": {
+   "n": 225,
+   "wallP50Min": 1.4,
+   "wallP90Min": 1.6,
+   "jobMinP50": 1.7,
+   "jobMinSum": 489.6
+  },
+  "workflow_dispatch | attempt 1 | success": {
+   "n": 1,
+   "wallP50Min": 8.6,
+   "wallP90Min": 8.6,
+   "jobMinP50": 113.7,
+   "jobMinSum": 113.7
+  }
+ }
+}

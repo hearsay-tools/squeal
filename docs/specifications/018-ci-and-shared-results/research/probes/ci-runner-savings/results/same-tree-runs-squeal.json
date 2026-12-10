@@ -1,0 +1,16 @@
+{
+ "cand/*": {
+  "runs": 91,
+  "jobMin": 7323,
+  "sameTreeAsEarlierGreen": 2,
+  "sameTreeJobMin": 169,
+  "exactShaAsEarlierGreen": 0
+ },
+ "main": {
+  "runs": 70,
+  "jobMin": 5869,
+  "sameTreeAsEarlierGreen": 37,
+  "sameTreeJobMin": 3130,
+  "exactShaAsEarlierGreen": 6
+ }
+}

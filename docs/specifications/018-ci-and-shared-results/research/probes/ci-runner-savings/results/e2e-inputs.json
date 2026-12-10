@@ -1,0 +1,1794 @@
+{
+ "commit": "5915520729047e98aeb6ae416bc9fb3ba438b359",
+ "e2eFiles": 127,
+ "e2eCiSeconds": 3195,
+ "inputGlobs": 27,
+ "staticOnlyPaths": 233,
+ "mergedCommits": 254,
+ "e2eRekeyedToday": 215,
+ "e2eRekeyedNarrowed": 210,
+ "e2eKeptToday": 39,
+ "e2eKeptNarrowed": 44,
+ "narrowedFirstHitUnderScripts": 8,
+ "savedE2eCiSecondsPerMergeNarrowedVsToday": 63,
+ "rows": [
+  {
+   "sha": "5915520729",
+   "files": 5,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "e144a9f31b",
+   "files": 10,
+   "hitsToday": 7,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/cezar/src/features/conversations/launch-part.ts"
+  },
+  {
+   "sha": "90024af6d6",
+   "files": 28,
+   "hitsToday": 26,
+   "hitsNarrowed": 19,
+   "firstHit": "packages/cezar/src/core/question-card.ts"
+  },
+  {
+   "sha": "f930af6455",
+   "files": 9,
+   "hitsToday": 8,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/cezar/src/ci-wait/pr-wait-kind.ts"
+  },
+  {
+   "sha": "a1cdcfecb0",
+   "files": 7,
+   "hitsToday": 3,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/cezar/scripts/measure-transcript-facts-lag.mjs"
+  },
+  {
+   "sha": "034775e8ee",
+   "files": 4,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "ebdedf9dae",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/cezar/src/workflows/run/continuation-acceptance.ts"
+  },
+  {
+   "sha": "96bd23bdb7",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/settings-sidebar.e2e.ts"
+  },
+  {
+   "sha": "7495bc92fb",
+   "files": 1,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "6f03c206e5",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/cezar/src/file-length.baseline/packages/web/src/routes/tasks-overview.tsx.json"
+  },
+  {
+   "sha": "383e1003ec",
+   "files": 49,
+   "hitsToday": 45,
+   "hitsNarrowed": 35,
+   "firstHit": "packages/cezar/src/ci-wait/errors.ts"
+  },
+  {
+   "sha": "cd1ae78bd7",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/README.md"
+  },
+  {
+   "sha": "41eaa698af",
+   "files": 1,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "9232ae3093",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "0a4240d8d6",
+   "files": 6,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/cezar/src/branch-keepers.ts"
+  },
+  {
+   "sha": "1e2eeda2a2",
+   "files": 4,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "e09efed4ff",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/quick-list.e2e.ts"
+  },
+  {
+   "sha": "a0a43df25a",
+   "files": 9,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "d5942528f9",
+   "files": 16,
+   "hitsToday": 15,
+   "hitsNarrowed": 9,
+   "firstHit": "packages/cezar/src/server/start-task-card.ts"
+  },
+  {
+   "sha": "88e4407ebc",
+   "files": 25,
+   "hitsToday": 25,
+   "hitsNarrowed": 17,
+   "firstHit": "packages/cezar/src/ci-wait/pr-wait-port.ts"
+  },
+  {
+   "sha": "ee17eeecf0",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/tab-coordination.e2e.ts"
+  },
+  {
+   "sha": "36d22f4e8d",
+   "files": 1,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "b4b494a8a5",
+   "files": 16,
+   "hitsToday": 14,
+   "hitsNarrowed": 13,
+   "firstHit": "packages/cezar/src/file-length.baseline/packages/web/e2e/agent-browser.ts.json"
+  },
+  {
+   "sha": "4546a5b0de",
+   "files": 15,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "package.json"
+  },
+  {
+   "sha": "4e8e2871a1",
+   "files": 94,
+   "hitsToday": 87,
+   "hitsNarrowed": 66,
+   "firstHit": "packages/cezar/src/built-in-cli-commands.ts"
+  },
+  {
+   "sha": "dcb52350b7",
+   "files": 24,
+   "hitsToday": 24,
+   "hitsNarrowed": 17,
+   "firstHit": "packages/web/e2e/github-core.e2e.ts"
+  },
+  {
+   "sha": "3626842dc9",
+   "files": 6,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "1d5558ca5d",
+   "files": 3,
+   "hitsToday": 3,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/cezar/src/workspaces/receipt-replacement.testkit.ts"
+  },
+  {
+   "sha": "8fab5999ad",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/task-list-virtualization.e2e.ts"
+  },
+  {
+   "sha": "c52f9725ba",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/supervisor-cards.e2e.ts"
+  },
+  {
+   "sha": "1be35ed58c",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 0,
+   "firstHit": "packages/cezar/src/workspaces/workspace.test.ts"
+  },
+  {
+   "sha": "9cf3921aed",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/src/components/task-table.tsx"
+  },
+  {
+   "sha": "14b036f325",
+   "files": 33,
+   "hitsToday": 33,
+   "hitsNarrowed": 29,
+   "firstHit": "packages/web/e2e/git-sidebar.e2e.ts"
+  },
+  {
+   "sha": "e061612c07",
+   "files": 1,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "b71e68f1ae",
+   "files": 15,
+   "hitsToday": 13,
+   "hitsNarrowed": 10,
+   "firstHit": "packages/cezar/src/server/fake-run-manager.testkit.ts"
+  },
+  {
+   "sha": "ba6df617bf",
+   "files": 8,
+   "hitsToday": 5,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/e2e/README.md"
+  },
+  {
+   "sha": "1ce84da3c7",
+   "files": 12,
+   "hitsToday": 12,
+   "hitsNarrowed": 8,
+   "firstHit": "packages/web/e2e/automations-absent.e2e.ts"
+  },
+  {
+   "sha": "d55b0938f0",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/settings-sidebar.e2e.ts"
+  },
+  {
+   "sha": "753f65e348",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/src/components/task-quick-list.tsx"
+  },
+  {
+   "sha": "1e37f4a709",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/e2e/phone-ask-card.e2e.ts"
+  },
+  {
+   "sha": "d2e4760fea",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/src/components/composer/composer-parts.tsx"
+  },
+  {
+   "sha": "0f90913cba",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "b0cbab83a1",
+   "files": 9,
+   "hitsToday": 9,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/e2e/peer-conversation.e2e.ts"
+  },
+  {
+   "sha": "065dc58cc6",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/github-layout.e2e.ts"
+  },
+  {
+   "sha": "9304a76d03",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/activity/activity-diff.ts"
+  },
+  {
+   "sha": "65a67bbbfe",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/task-thread/run-header.css"
+  },
+  {
+   "sha": "3f9943adbd",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/src/components/diff/commit-detail.tsx"
+  },
+  {
+   "sha": "3d518dbfe0",
+   "files": 9,
+   "hitsToday": 9,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/src/components/sidebar-view-tabs.tsx"
+  },
+  {
+   "sha": "f8b7038802",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/src/components/html-report-frame.tsx"
+  },
+  {
+   "sha": "b41b75a335",
+   "files": 3,
+   "hitsToday": 3,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/settings/projects-section.tsx"
+  },
+  {
+   "sha": "8eaf65e72d",
+   "files": 3,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "b25e6d665d",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/src/components/sidebar-view-tabs.tsx"
+  },
+  {
+   "sha": "80dc09853e",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/src/routes/settings/accounts-section.tsx"
+  },
+  {
+   "sha": "44841eaf41",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/activity/activity-pulse.tsx"
+  },
+  {
+   "sha": "9ebcb0fcea",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/src/components/mobile-tab-bar.tsx"
+  },
+  {
+   "sha": "ec6e595d26",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/src/routes/task-thread/ask-card-parts.tsx"
+  },
+  {
+   "sha": "9bc479413e",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/src/components/github-item-detail.tsx"
+  },
+  {
+   "sha": "0454083d6e",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/src/routes/task-thread/ask-card.tsx"
+  },
+  {
+   "sha": "03510f7209",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/src/components/mobile-projects.tsx"
+  },
+  {
+   "sha": "19b67d0755",
+   "files": 9,
+   "hitsToday": 9,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/src/routes/settings/accounts-section.tsx"
+  },
+  {
+   "sha": "988bb916f0",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/src/routes/automations/automations-list.tsx"
+  },
+  {
+   "sha": "a2c846c7bf",
+   "files": 6,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/cezar/src/runs/agent-tmpdir.ts"
+  },
+  {
+   "sha": "f0152e44d3",
+   "files": 8,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/cezar/src/ci-wait/supervisor.ts"
+  },
+  {
+   "sha": "9b3474abbf",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 2,
+   "firstHit": ".ai/browsers/agent-browser.md"
+  },
+  {
+   "sha": "c97ae60f74",
+   "files": 18,
+   "hitsToday": 18,
+   "hitsNarrowed": 11,
+   "firstHit": "packages/cezar/src/core/git.ts"
+  },
+  {
+   "sha": "7b89975e65",
+   "files": 16,
+   "hitsToday": 16,
+   "hitsNarrowed": 10,
+   "firstHit": "packages/web/e2e/peer-conversation.e2e.ts"
+  },
+  {
+   "sha": "5cbaeb6238",
+   "files": 34,
+   "hitsToday": 33,
+   "hitsNarrowed": 28,
+   "firstHit": "packages/cezar/src/boot.ts"
+  },
+  {
+   "sha": "1a9a959854",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/src/routes/task-thread/activity-task-view.tsx"
+  },
+  {
+   "sha": "f953c98442",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/src/routes/activity/activity-model.ts"
+  },
+  {
+   "sha": "6961ad7fe4",
+   "files": 4,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "b4ccdb1081",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "c4bd491627",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/e2e/activity.e2e.ts"
+  },
+  {
+   "sha": "0a20b12d0a",
+   "files": 42,
+   "hitsToday": 42,
+   "hitsNarrowed": 35,
+   "firstHit": "packages/cezar/src/boot.ts"
+  },
+  {
+   "sha": "d4463810ab",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/quick-list.e2e.ts"
+  },
+  {
+   "sha": "ee5f295d75",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/multi-host.testkit.ts"
+  },
+  {
+   "sha": "207094fceb",
+   "files": 3,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "3c8325bd97",
+   "files": 16,
+   "hitsToday": 16,
+   "hitsNarrowed": 11,
+   "firstHit": "packages/cezar/src/lint/test-unpinned-clock-date.baseline.json"
+  },
+  {
+   "sha": "d100d0afa5",
+   "files": 69,
+   "hitsToday": 69,
+   "hitsNarrowed": 54,
+   "firstHit": "packages/cezar/src/activity/wait.ts"
+  },
+  {
+   "sha": "e9589283be",
+   "files": 4,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "2e4780f320",
+   "files": 31,
+   "hitsToday": 30,
+   "hitsNarrowed": 15,
+   "firstHit": "packages/cezar/src/lint/test-unpinned-clock-date.baseline.json"
+  },
+  {
+   "sha": "161318c58c",
+   "files": 58,
+   "hitsToday": 57,
+   "hitsNarrowed": 45,
+   "firstHit": "packages/cezar/src/lint/disclosure-chevron.ts"
+  },
+  {
+   "sha": "f81df94fb5",
+   "files": 3,
+   "hitsToday": 3,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/src/components/task-section-card.tsx"
+  },
+  {
+   "sha": "92af4ed346",
+   "files": 26,
+   "hitsToday": 26,
+   "hitsNarrowed": 18,
+   "firstHit": "packages/web/e2e/supervisor-cards.e2e.ts"
+  },
+  {
+   "sha": "e51e2d8896",
+   "files": 9,
+   "hitsToday": 9,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/e2e/selection-states.e2e.ts"
+  },
+  {
+   "sha": "f6ea4808e7",
+   "files": 67,
+   "hitsToday": 66,
+   "hitsNarrowed": 53,
+   "firstHit": "packages/api-client/src/contract/cards.ts"
+  },
+  {
+   "sha": "735f7154eb",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/e2e/new-task.e2e.ts"
+  },
+  {
+   "sha": "7aa6db6de5",
+   "files": 13,
+   "hitsToday": 10,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/cezar/src/lint/file-length.ts"
+  },
+  {
+   "sha": "987c25b1d2",
+   "files": 22,
+   "hitsToday": 22,
+   "hitsNarrowed": 17,
+   "firstHit": "packages/cezar/src/file-length.baseline/packages/web/src/routes/tasks-overview.tsx.json"
+  },
+  {
+   "sha": "16a1febaeb",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/src/api/model-catalog.ts"
+  },
+  {
+   "sha": "bf8b3780b8",
+   "files": 13,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "d9eb59ac4a",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "78434a86e1",
+   "files": 58,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/README.md"
+  },
+  {
+   "sha": "8511a789c9",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/multi-host-search-signals.e2e.ts"
+  },
+  {
+   "sha": "5d7d573929",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/task-pr-collection.e2e.ts"
+  },
+  {
+   "sha": "56da96a1ba",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/question-tab.e2e.ts"
+  },
+  {
+   "sha": "6c35992a4e",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/cezar/src/runners/claude/claude-cli-runner.ts"
+  },
+  {
+   "sha": "3cce1c86ab",
+   "files": 9,
+   "hitsToday": 9,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/api-client/src/contract/attention-constants.ts"
+  },
+  {
+   "sha": "3f83ad9a5f",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "b25456123e",
+   "files": 9,
+   "hitsToday": 9,
+   "hitsNarrowed": 8,
+   "firstHit": "packages/web/e2e/quick-list.e2e.ts"
+  },
+  {
+   "sha": "f3339e8469",
+   "files": 10,
+   "hitsToday": 9,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/cezar/src/server/delete-worker-family.ts"
+  },
+  {
+   "sha": "dafd5a2098",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/src/routes/task-thread/activity-tab.tsx"
+  },
+  {
+   "sha": "09a5f8f8c7",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/task-thread/ask-card-parts.tsx"
+  },
+  {
+   "sha": "acf08ac3ae",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "5066d16cdc",
+   "files": 1,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "499fb070b0",
+   "files": 9,
+   "hitsToday": 9,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/e2e/pending-question.e2e.ts"
+  },
+  {
+   "sha": "4dd347393a",
+   "files": 13,
+   "hitsToday": 13,
+   "hitsNarrowed": 9,
+   "firstHit": "packages/cezar/src/file-length.baseline/packages/web/src/routes/tasks-overview.tsx.json"
+  },
+  {
+   "sha": "b43214b7e9",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/e2e/new-task-picker-layout.e2e.ts"
+  },
+  {
+   "sha": "501e0f0e14",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/src/routes/github/github-filter-list.tsx"
+  },
+  {
+   "sha": "8b938a02c5",
+   "files": 9,
+   "hitsToday": 9,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/src/routes/activity/activity-flow.tsx"
+  },
+  {
+   "sha": "43a9b813fe",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "b89c83cf9f",
+   "files": 23,
+   "hitsToday": 23,
+   "hitsNarrowed": 15,
+   "firstHit": "packages/web/e2e/sidebar-reference-status.e2e.ts"
+  },
+  {
+   "sha": "92d5d2d266",
+   "files": 16,
+   "hitsToday": 16,
+   "hitsNarrowed": 8,
+   "firstHit": "packages/web/src/components/add-project-menu.tsx"
+  },
+  {
+   "sha": "f0a222ab93",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/src/components/task-table.tsx"
+  },
+  {
+   "sha": "ef4b6efe95",
+   "files": 10,
+   "hitsToday": 10,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/src/routes/settings/agent-config-section.tsx"
+  },
+  {
+   "sha": "6306c3ca52",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/activity/activity-pulse.tsx"
+  },
+  {
+   "sha": "4870a97033",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/cezar/src/runs/retention.ts"
+  },
+  {
+   "sha": "dde0423260",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/cezar/src/core/task-actor-policy.ts"
+  },
+  {
+   "sha": "a643b78680",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/cezar/src/runs/task-result-builder.ts"
+  },
+  {
+   "sha": "1ad7fb15de",
+   "files": 1,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "6fdd5bd20f",
+   "files": 10,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "8da3cbd5d1",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/cezar/src/serve-listener.ts"
+  },
+  {
+   "sha": "de7000b337",
+   "files": 3,
+   "hitsToday": 3,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/html-report-reader.e2e.ts"
+  },
+  {
+   "sha": "90c186cecb",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/task-handoff.e2e.ts"
+  },
+  {
+   "sha": "bfe575ac21",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/task-thread-layout.e2e.ts"
+  },
+  {
+   "sha": "ccdf683af7",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/task-header-phone.e2e.ts"
+  },
+  {
+   "sha": "d06dc9b9e2",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/multi-host-run-on.e2e.ts"
+  },
+  {
+   "sha": "e23233bdd8",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/no-boot-project.e2e.ts"
+  },
+  {
+   "sha": "bb9aac0a4a",
+   "files": 21,
+   "hitsToday": 19,
+   "hitsNarrowed": 15,
+   "firstHit": "packages/web/e2e/completion-controls.e2e.ts"
+  },
+  {
+   "sha": "deacfab763",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 0,
+   "firstHit": "packages/cezar/src/task-cli/task-tools.test.ts"
+  },
+  {
+   "sha": "3802bb247b",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/phone-sheet-swipe.e2e.ts"
+  },
+  {
+   "sha": "1b6cef6d76",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/tab-coordination.e2e.ts"
+  },
+  {
+   "sha": "59789cdfaf",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/new-task-picker-layout.e2e.ts"
+  },
+  {
+   "sha": "b85fc16e20",
+   "files": 13,
+   "hitsToday": 13,
+   "hitsNarrowed": 8,
+   "firstHit": "packages/web/e2e/completion-controls.e2e.ts"
+  },
+  {
+   "sha": "256b7a790e",
+   "files": 6,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": ".ai/scripts/test-env.inputs.json"
+  },
+  {
+   "sha": "b71b0ac8fd",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/activity.e2e.ts"
+  },
+  {
+   "sha": "c39f53234d",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 0,
+   "firstHit": "packages/cezar/src/task-cli/task-tools.test.ts"
+  },
+  {
+   "sha": "fbf24a34af",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/smoke.e2e.ts"
+  },
+  {
+   "sha": "6460af6a44",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 0,
+   "firstHit": "packages/web/src/routes/activity/global-activity-route.test.tsx"
+  },
+  {
+   "sha": "bd359a7b46",
+   "files": 23,
+   "hitsToday": 21,
+   "hitsNarrowed": 13,
+   "firstHit": "packages/cezar/src/core/forge-registry.ts"
+  },
+  {
+   "sha": "1fc85a619f",
+   "files": 1,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "a3a7805c14",
+   "files": 12,
+   "hitsToday": 12,
+   "hitsNarrowed": 8,
+   "firstHit": "packages/cezar/src/file-length.baseline/packages/web/src/routes/tasks-overview.tsx.json"
+  },
+  {
+   "sha": "c512463f13",
+   "files": 368,
+   "hitsToday": 352,
+   "hitsNarrowed": 136,
+   "firstHit": "packages/cezar/scripts/benchmark-conversation-lookup.ts"
+  },
+  {
+   "sha": "81211faf77",
+   "files": 23,
+   "hitsToday": 23,
+   "hitsNarrowed": 18,
+   "firstHit": "packages/cezar/src/file-length.baseline/packages/web/e2e/agent-browser.ts.json"
+  },
+  {
+   "sha": "9f010c33df",
+   "files": 12,
+   "hitsToday": 12,
+   "hitsNarrowed": 9,
+   "firstHit": "packages/web/e2e/fixtures/make-large-thread.ts"
+  },
+  {
+   "sha": "6805ec30b4",
+   "files": 22,
+   "hitsToday": 22,
+   "hitsNarrowed": 14,
+   "firstHit": "packages/web/e2e/github-fixture.ts"
+  },
+  {
+   "sha": "f6803fbd55",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/question-tab.e2e.ts"
+  },
+  {
+   "sha": "d1a283c8ff",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/activity/activity-pulse.tsx"
+  },
+  {
+   "sha": "510710050b",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/src/routes/automations/editor-schedule-fields.tsx"
+  },
+  {
+   "sha": "103e1c7fd5",
+   "files": 42,
+   "hitsToday": 39,
+   "hitsNarrowed": 20,
+   "firstHit": "packages/web/e2e/agents-dock.e2e.ts"
+  },
+  {
+   "sha": "ceceb2cb30",
+   "files": 179,
+   "hitsToday": 87,
+   "hitsNarrowed": 64,
+   "firstHit": ".ai/browsers/agent-browser.md"
+  },
+  {
+   "sha": "37a06d142c",
+   "files": 63,
+   "hitsToday": 58,
+   "hitsNarrowed": 37,
+   "firstHit": "packages/cezar/scripts/benchmark-runtime.ts"
+  },
+  {
+   "sha": "ea1ad54e92",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/src/lib/runner-pill-shown.ts"
+  },
+  {
+   "sha": "1677a4543d",
+   "files": 14,
+   "hitsToday": 14,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/src/components/app-shell.tsx"
+  },
+  {
+   "sha": "d0e2ef262a",
+   "files": 15,
+   "hitsToday": 14,
+   "hitsNarrowed": 8,
+   "firstHit": "packages/web/e2e/page-shell.e2e.ts"
+  },
+  {
+   "sha": "72e6963e89",
+   "files": 26,
+   "hitsToday": 24,
+   "hitsNarrowed": 16,
+   "firstHit": "packages/web/e2e/activity.e2e.ts"
+  },
+  {
+   "sha": "7c04ba3a3f",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "c23fb5bdb3",
+   "files": 333,
+   "hitsToday": 300,
+   "hitsNarrowed": 164,
+   "firstHit": "packages/api-client/src/protocol/ui-events.ts"
+  },
+  {
+   "sha": "0e9fec79d4",
+   "files": 522,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "39efa00d38",
+   "files": 25,
+   "hitsToday": 23,
+   "hitsNarrowed": 13,
+   "firstHit": "packages/cezar/src/core/product-env.ts"
+  },
+  {
+   "sha": "7469ee1ee6",
+   "files": 17,
+   "hitsToday": 15,
+   "hitsNarrowed": 10,
+   "firstHit": "packages/web/e2e/activity.e2e.ts"
+  },
+  {
+   "sha": "f91b09c47a",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/e2e/good-css.e2e.ts"
+  },
+  {
+   "sha": "7143a060ef",
+   "files": 6,
+   "hitsToday": 5,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/activity.e2e.ts"
+  },
+  {
+   "sha": "0b42423103",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/src/routes/automations/automations.css"
+  },
+  {
+   "sha": "73603a4052",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/src/components/app-shell.tsx"
+  },
+  {
+   "sha": "1eaa06c2fa",
+   "files": 11,
+   "hitsToday": 10,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/src/components/diff/commit-detail.tsx"
+  },
+  {
+   "sha": "a42832d0c9",
+   "files": 4,
+   "hitsToday": 3,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/task-tab-row-fold.e2e.ts"
+  },
+  {
+   "sha": "0c3172d902",
+   "files": 185,
+   "hitsToday": 183,
+   "hitsNarrowed": 96,
+   "firstHit": "packages/cezar/scripts/benchmark-family-reconcile.ts"
+  },
+  {
+   "sha": "82f92c4782",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/task-thread/run-header.tsx"
+  },
+  {
+   "sha": "5986193ace",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 0,
+   "firstHit": "packages/web/src/routes/reports-restore.test.tsx"
+  },
+  {
+   "sha": "f15a4747f7",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/live-preview.e2e.ts"
+  },
+  {
+   "sha": "78e1fd5170",
+   "files": 10,
+   "hitsToday": 8,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/task-list-virtualization.e2e.ts"
+  },
+  {
+   "sha": "e69f48dd6b",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/phone-ask-card.e2e.ts"
+  },
+  {
+   "sha": "e1b127e508",
+   "files": 16,
+   "hitsToday": 16,
+   "hitsNarrowed": 9,
+   "firstHit": "packages/web/e2e/git-sidebar.e2e.ts"
+  },
+  {
+   "sha": "965c4e576c",
+   "files": 30,
+   "hitsToday": 19,
+   "hitsNarrowed": 19,
+   "firstHit": ".ai/scripts/test-env-up.sh"
+  },
+  {
+   "sha": "e2404a5ea5",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/src/components/app-shell.tsx"
+  },
+  {
+   "sha": "4cadf4b5ef",
+   "files": 3,
+   "hitsToday": 3,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/multi-host-all-tasks.e2e.ts"
+  },
+  {
+   "sha": "5ff8d27bf4",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/cezar/src/runners/claude/__fixtures__/forked-skill.expected.json"
+  },
+  {
+   "sha": "a3f6037309",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/src/components/task-table.tsx"
+  },
+  {
+   "sha": "cbeda929d7",
+   "files": 4,
+   "hitsToday": 3,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/src/routes/activity/activity-margin-arcs.tsx"
+  },
+  {
+   "sha": "854025e504",
+   "files": 10,
+   "hitsToday": 9,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/e2e/automations-absent.e2e.ts"
+  },
+  {
+   "sha": "e34c931dc7",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "d114520178",
+   "files": 9,
+   "hitsToday": 8,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/src/routes/task-thread/activity-hero.tsx"
+  },
+  {
+   "sha": "a5b07d3844",
+   "files": 7,
+   "hitsToday": 6,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/question-tab.e2e.ts"
+  },
+  {
+   "sha": "201ac276d0",
+   "files": 5,
+   "hitsToday": 4,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/phone-ask-card.e2e.ts"
+  },
+  {
+   "sha": "975c0f20cb",
+   "files": 23,
+   "hitsToday": 19,
+   "hitsNarrowed": 12,
+   "firstHit": "packages/cezar/src/core/conversation-answer-delivery.testkit.ts"
+  },
+  {
+   "sha": "27c8da65f0",
+   "files": 15,
+   "hitsToday": 13,
+   "hitsNarrowed": 10,
+   "firstHit": "packages/web/e2e/supervised-task-activity.e2e.ts"
+  },
+  {
+   "sha": "ac5aff24e3",
+   "files": 3,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/cezar/src/delegation/provision.ts"
+  },
+  {
+   "sha": "816a47c549",
+   "files": 22,
+   "hitsToday": 21,
+   "hitsNarrowed": 15,
+   "firstHit": "packages/cezar/src/delegation/conversation-send.ts"
+  },
+  {
+   "sha": "41e8678377",
+   "files": 7,
+   "hitsToday": 6,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/e2e/github-layout.e2e.ts"
+  },
+  {
+   "sha": "13ea1d7b61",
+   "files": 14,
+   "hitsToday": 13,
+   "hitsNarrowed": 9,
+   "firstHit": "packages/web/e2e/question-tab.e2e.ts"
+  },
+  {
+   "sha": "8327809a46",
+   "files": 36,
+   "hitsToday": 34,
+   "hitsNarrowed": 23,
+   "firstHit": "packages/web/e2e/automations-absent.e2e.ts"
+  },
+  {
+   "sha": "7568bad707",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/quick-list.e2e.ts"
+  },
+  {
+   "sha": "3345cd0ebc",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "1ca6db9f61",
+   "files": 120,
+   "hitsToday": 116,
+   "hitsNarrowed": 70,
+   "firstHit": "packages/cezar/src/ci-wait/errors.ts"
+  },
+  {
+   "sha": "14e0ebb81c",
+   "files": 7,
+   "hitsToday": 7,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/src/routes/settings/agent-config-section.tsx"
+  },
+  {
+   "sha": "4f432a6fe3",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/e2e/git-sidebar.e2e.ts"
+  },
+  {
+   "sha": "a10786001f",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/settings-sidebar.e2e.ts"
+  },
+  {
+   "sha": "a9dc7a0e9a",
+   "files": 42,
+   "hitsToday": 38,
+   "hitsNarrowed": 22,
+   "firstHit": "packages/cezar/src/features/reports/reports-index.ts"
+  },
+  {
+   "sha": "b67cde8fbd",
+   "files": 20,
+   "hitsToday": 19,
+   "hitsNarrowed": 12,
+   "firstHit": "packages/web/e2e/repo-git.e2e.ts"
+  },
+  {
+   "sha": "50a2a1819a",
+   "files": 3,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/settings/agent-defaults-section.tsx"
+  },
+  {
+   "sha": "e9dd1abe03",
+   "files": 3,
+   "hitsToday": 3,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/components/task-table.tsx"
+  },
+  {
+   "sha": "a4d009e9bb",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/web/e2e/thread-scroll.e2e.ts"
+  },
+  {
+   "sha": "79166bebd6",
+   "files": 14,
+   "hitsToday": 14,
+   "hitsNarrowed": 10,
+   "firstHit": "packages/web/e2e/github-core.e2e.ts"
+  },
+  {
+   "sha": "a7578e70d2",
+   "files": 4,
+   "hitsToday": 3,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/phone-ask-card.e2e.ts"
+  },
+  {
+   "sha": "affc27f4ba",
+   "files": 6,
+   "hitsToday": 6,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/multi-host-all-tasks.e2e.ts"
+  },
+  {
+   "sha": "e271df1262",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/task-thread/run-relationships.tsx"
+  },
+  {
+   "sha": "c56d2a07af",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/src/routes/activity/activity-header.tsx"
+  },
+  {
+   "sha": "97fae859a6",
+   "files": 8,
+   "hitsToday": 8,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/cezar/src/server/repo-branches.ts"
+  },
+  {
+   "sha": "9c259cc910",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/skills.tsx"
+  },
+  {
+   "sha": "cec496b758",
+   "files": 10,
+   "hitsToday": 9,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/cezar/src/file-length.baseline/packages/web/src/routes/tasks-overview.tsx.json"
+  },
+  {
+   "sha": "f3f2db487d",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/components/app-shell.tsx"
+  },
+  {
+   "sha": "6e4c8bf4e3",
+   "files": 11,
+   "hitsToday": 10,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/src/components/html-report-frame.tsx"
+  },
+  {
+   "sha": "06a3c1b3ad",
+   "files": 4,
+   "hitsToday": 4,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/src/routes/settings/accounts-section.tsx"
+  },
+  {
+   "sha": "d87bb1aca2",
+   "files": 45,
+   "hitsToday": 44,
+   "hitsNarrowed": 28,
+   "firstHit": "packages/cezar/scripts/benchmark-runtime.ts"
+  },
+  {
+   "sha": "fa24368b88",
+   "files": 11,
+   "hitsToday": 10,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/web/e2e/task-header-phone.e2e.ts"
+  },
+  {
+   "sha": "efbcf10aa2",
+   "files": 74,
+   "hitsToday": 71,
+   "hitsNarrowed": 39,
+   "firstHit": "packages/cezar/src/built-in-launch-parts.testkit.ts"
+  },
+  {
+   "sha": "709c8171f1",
+   "files": 5,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "967f2e573d",
+   "files": 42,
+   "hitsToday": 38,
+   "hitsNarrowed": 20,
+   "firstHit": "packages/cezar/src/core/effort.ts"
+  },
+  {
+   "sha": "75c8b575d4",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "README.md"
+  },
+  {
+   "sha": "6acf7173a0",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "README.md"
+  },
+  {
+   "sha": "19818b7f33",
+   "files": 15,
+   "hitsToday": 14,
+   "hitsNarrowed": 7,
+   "firstHit": "packages/cezar/src/runs/owned-run-create.ts"
+  },
+  {
+   "sha": "b4fe32c5b8",
+   "files": 4,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "29fe2dde6f",
+   "files": 11,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/settings/worktree-commands-field.tsx"
+  },
+  {
+   "sha": "503f01659e",
+   "files": 39,
+   "hitsToday": 38,
+   "hitsNarrowed": 25,
+   "firstHit": "packages/cezar/src/core/process-stat.ts"
+  },
+  {
+   "sha": "8a4011a126",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "ff152fd08a",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "14ee2ad8ad",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/task-thread/preview/task-preview-layout.tsx"
+  },
+  {
+   "sha": "a83aea4b0d",
+   "files": 1,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/task-header-phone.e2e.ts"
+  },
+  {
+   "sha": "992384544d",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/commit-list.e2e.ts"
+  },
+  {
+   "sha": "45fb0b2f51",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/src/routes/new-task-controller.ts"
+  },
+  {
+   "sha": "ed9edc2873",
+   "files": 14,
+   "hitsToday": 12,
+   "hitsNarrowed": 6,
+   "firstHit": "packages/web/src/routes/reports.tsx"
+  },
+  {
+   "sha": "54cf760f1c",
+   "files": 9,
+   "hitsToday": 7,
+   "hitsNarrowed": 5,
+   "firstHit": "packages/cezar/src/runs/legacy-waits.ts"
+  },
+  {
+   "sha": "bd96a76112",
+   "files": 1,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "0b796e1e7f",
+   "files": 30,
+   "hitsToday": 30,
+   "hitsNarrowed": 16,
+   "firstHit": "packages/cezar/src/delegation/family-end.ts"
+  },
+  {
+   "sha": "10f8717c36",
+   "files": 7,
+   "hitsToday": 5,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/files-publication-link.e2e.ts"
+  },
+  {
+   "sha": "bcf3eb954f",
+   "files": 18,
+   "hitsToday": 18,
+   "hitsNarrowed": 11,
+   "firstHit": "packages/web/e2e/supervised-task-activity.e2e.ts"
+  },
+  {
+   "sha": "a55bdcc1ba",
+   "files": 5,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "0abc1e38b9",
+   "files": 8,
+   "hitsToday": 6,
+   "hitsNarrowed": 4,
+   "firstHit": "packages/web/e2e/task-tab-row-fold.e2e.ts"
+  },
+  {
+   "sha": "cb60527c9a",
+   "files": 2,
+   "hitsToday": 2,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/question-tab.e2e.ts"
+  },
+  {
+   "sha": "ca576d153b",
+   "files": 4,
+   "hitsToday": 3,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/web/e2e/activity.e2e.ts"
+  },
+  {
+   "sha": "5ae1ee9118",
+   "files": 31,
+   "hitsToday": 27,
+   "hitsNarrowed": 18,
+   "firstHit": "packages/web/e2e/agents-dock.e2e.ts"
+  },
+  {
+   "sha": "5dfca49a9d",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/cezar/src/workflows/run/compose.ts"
+  },
+  {
+   "sha": "b517e7710d",
+   "files": 33,
+   "hitsToday": 33,
+   "hitsNarrowed": 22,
+   "firstHit": "packages/cezar/src/delegation/worker-cleanup.ts"
+  },
+  {
+   "sha": "94e33dd242",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "da7443ed85",
+   "files": 5,
+   "hitsToday": 5,
+   "hitsNarrowed": 3,
+   "firstHit": "packages/web/src/routes/task-thread/answer-draft.ts"
+  },
+  {
+   "sha": "6bb1bd9921",
+   "files": 45,
+   "hitsToday": 43,
+   "hitsNarrowed": 24,
+   "firstHit": "packages/cezar/src/lint/test-unpinned-clock-date.baseline.json"
+  },
+  {
+   "sha": "c69734c526",
+   "files": 19,
+   "hitsToday": 1,
+   "hitsNarrowed": 1,
+   "firstHit": "packages/web/e2e/README.md"
+  },
+  {
+   "sha": "1ecfe5b0a3",
+   "files": 19,
+   "hitsToday": 17,
+   "hitsNarrowed": 11,
+   "firstHit": "packages/web/e2e/commit-list.e2e.ts"
+  },
+  {
+   "sha": "b984f29ec6",
+   "files": 19,
+   "hitsToday": 16,
+   "hitsNarrowed": 8,
+   "firstHit": "packages/cezar/src/ci-wait/fixtures/gh.mjs"
+  },
+  {
+   "sha": "ba9e18dbd6",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "e724a514f1",
+   "files": 10,
+   "hitsToday": 7,
+   "hitsNarrowed": 2,
+   "firstHit": "packages/cezar/src/core/module-imports.testkit.ts"
+  },
+  {
+   "sha": "6c36ddb747",
+   "files": 59,
+   "hitsToday": 54,
+   "hitsNarrowed": 35,
+   "firstHit": "packages/cezar/scripts/benchmark-worker-lifecycle.ts"
+  },
+  {
+   "sha": "5cd550ed19",
+   "files": 2,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  },
+  {
+   "sha": "6bbd656cfb",
+   "files": 14,
+   "hitsToday": 0,
+   "hitsNarrowed": 0,
+   "firstHit": null
+  }
+ ]
+}

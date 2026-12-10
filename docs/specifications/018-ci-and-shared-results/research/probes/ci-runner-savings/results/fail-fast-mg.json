@@ -1,0 +1,22 @@
+{
+ "event": "merge_group",
+ "attempts": 298,
+ "failedCombos": {
+  "(none)": 259,
+  "control-other+vitest": 16,
+  "control-other": 13,
+  "control-other+e2e-browser": 5,
+  "control-other+typecheck-lint-gates+vitest": 2,
+  "build+control-other": 1,
+  "control-other+typecheck-lint-gates": 1,
+  "control-other+node-test+squeal-record-export": 1
+ },
+ "attemptsWithCheaperJobFailed": 21,
+ "e2eMinAllAttempts": 17924,
+ "e2eMinInThoseAttempts": 1353,
+ "e2eMinAfterFirstCheaperFailure": 233,
+ "e2eAllPassedInThoseAttempts": 20,
+ "gatingAddsToGreenAttemptsP50s": 501,
+ "gatingAddsP90s": 538,
+ "greenAttempts": 259
+}

@@ -1,0 +1,29 @@
+{
+ "event": "pull_request",
+ "attempts": 596,
+ "failedCombos": {
+  "(none)": 415,
+  "control-other": 72,
+  "control-other+e2e-browser": 44,
+  "control-other+vitest": 29,
+  "control-other+typecheck-lint-gates": 22,
+  "control-other+typecheck-lint-gates+vitest": 2,
+  "build+control-other": 2,
+  "control-other+e2e-browser+vitest": 2,
+  "control-other+e2e-browser+typecheck-lint-gates": 2,
+  "build+control-other+vitest": 1,
+  "build+control-other+e2e-browser": 1,
+  "control-other+e2e-browser+typecheck-lint-gates+vitest": 1,
+  "build+control-other+typecheck-lint-gates": 1,
+  "control-other+node-test": 1,
+  "control-other+e2e-browser+node-test": 1
+ },
+ "attemptsWithCheaperJobFailed": 65,
+ "e2eMinAllAttempts": 28484,
+ "e2eMinInThoseAttempts": 3451,
+ "e2eMinAfterFirstCheaperFailure": 2074,
+ "e2eAllPassedInThoseAttempts": 42,
+ "gatingAddsToGreenAttemptsP50s": 388,
+ "gatingAddsP90s": 444,
+ "greenAttempts": 373
+}

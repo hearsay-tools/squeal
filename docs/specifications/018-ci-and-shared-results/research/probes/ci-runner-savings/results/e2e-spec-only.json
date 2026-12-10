@@ -1,0 +1,142 @@
+{
+ "specs": 127,
+ "e2eCiSeconds": 3195,
+ "specOnlyCommits": 19,
+ "meanSelectedPct": 12,
+ "failClosedCommits": 0,
+ "rows": [
+  {
+   "sha": "cd1ae78b",
+   "changed": 2,
+   "selectedSpecs": 121,
+   "selectedSec": 3114,
+   "failClosed": []
+  },
+  {
+   "sha": "8fab5999",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 211,
+   "failClosed": []
+  },
+  {
+   "sha": "c52f9725",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 33,
+   "failClosed": []
+  },
+  {
+   "sha": "c4bd4916",
+   "changed": 6,
+   "selectedSpecs": 121,
+   "selectedSec": 3114,
+   "failClosed": []
+  },
+  {
+   "sha": "d4463810",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 129,
+   "failClosed": []
+  },
+  {
+   "sha": "ee5f295d",
+   "changed": 1,
+   "selectedSpecs": 4,
+   "selectedSec": 76,
+   "failClosed": []
+  },
+  {
+   "sha": "8511a789",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 22,
+   "failClosed": []
+  },
+  {
+   "sha": "de7000b3",
+   "changed": 3,
+   "selectedSpecs": 3,
+   "selectedSec": 129,
+   "failClosed": []
+  },
+  {
+   "sha": "90c186ce",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 18,
+   "failClosed": []
+  },
+  {
+   "sha": "ccdf683a",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 46,
+   "failClosed": []
+  },
+  {
+   "sha": "d06dc9b9",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 10,
+   "failClosed": []
+  },
+  {
+   "sha": "e23233bd",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 6,
+   "failClosed": []
+  },
+  {
+   "sha": "1b6cef6d",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 73,
+   "failClosed": []
+  },
+  {
+   "sha": "59789cdf",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 48,
+   "failClosed": []
+  },
+  {
+   "sha": "b71b0ac8",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 19,
+   "failClosed": []
+  },
+  {
+   "sha": "fbf24a34",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 21,
+   "failClosed": []
+  },
+  {
+   "sha": "f15a4747",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 29,
+   "failClosed": []
+  },
+  {
+   "sha": "a83aea4b",
+   "changed": 1,
+   "selectedSpecs": 1,
+   "selectedSec": 46,
+   "failClosed": []
+  },
+  {
+   "sha": "cb60527c",
+   "changed": 2,
+   "selectedSpecs": 2,
+   "selectedSec": 118,
+   "failClosed": []
+  }
+ ]
+}

@@ -1,0 +1,355 @@
+{
+ "repo": "squeal",
+ "window": {
+  "runs": 461
+ },
+ "workflows": {
+  "CI | push": {
+   "runs": 161,
+   "runSpanMin": 2217.3
+  },
+  "Private material | push": {
+   "runs": 276,
+   "runSpanMin": 216.1
+  },
+  "CI | schedule": {
+   "runs": 6,
+   "runSpanMin": 152
+  },
+  "CI | workflow_dispatch": {
+   "runs": 2,
+   "runSpanMin": 12.5
+  },
+  "Issue Intake | issues": {
+   "runs": 12,
+   "runSpanMin": 10.2
+  },
+  "Private material | pull_request": {
+   "runs": 2,
+   "runSpanMin": 0
+  },
+  "CI | pull_request": {
+   "runs": 2,
+   "runSpanMin": 0
+  }
+ },
+ "jobMinutesByWorkflowEvent": {
+  "CI | push": 13192.1,
+  "CI | schedule": 776.7,
+  "Private material | push": 202.2,
+  "CI | workflow_dispatch": 79.7,
+  "Issue Intake | issues": 9.1
+ },
+ "ciByEventCategory": {
+  "push:cand/* | control-other": {
+   "jobs": 99,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "push:cand/* | nightly": {
+   "jobs": 99,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "push:cand/* | node22-shards": {
+   "jobs": 554,
+   "jobMin": 6271.3,
+   "setupMin": 459.6,
+   "workMin": 5760.5,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 8.6,
+   "queueP50s": 2,
+   "queueP90s": 2,
+   "laterAttemptMin": 94.6,
+   "inFailedRunMin": 615.6,
+   "inCancelledRunMin": 252.7
+  },
+  "push:cand/* | node24-26-lint-typecheck-version": {
+   "jobs": 182,
+   "jobMin": 1052.1,
+   "setupMin": 143.3,
+   "workMin": 892.6,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 3,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 104.4,
+   "inCancelledRunMin": 61.8
+  },
+  "push:main | control-other": {
+   "jobs": 70,
+   "jobMin": 51.2,
+   "setupMin": 46.5,
+   "workMin": 0.2,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.6,
+   "queueP50s": 2,
+   "queueP90s": 2,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 2.8,
+   "inCancelledRunMin": 0
+  },
+  "push:main | nightly": {
+   "jobs": 74,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "push:main | node22-shards": {
+   "jobs": 425,
+   "jobMin": 5002.3,
+   "setupMin": 348.3,
+   "workMin": 4616.3,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 6.5,
+   "queueP50s": 2,
+   "queueP90s": 2,
+   "laterAttemptMin": 58.7,
+   "inFailedRunMin": 289.3,
+   "inCancelledRunMin": 0
+  },
+  "push:main | node24-26-lint-typecheck-version": {
+   "jobs": 140,
+   "jobMin": 815.2,
+   "setupMin": 101.6,
+   "workMin": 702.1,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 2.1,
+   "queueP50s": 2,
+   "queueP90s": 2,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 44.6,
+   "inCancelledRunMin": 0
+  },
+  "schedule | control-other": {
+   "jobs": 6,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "schedule | nightly": {
+   "jobs": 36,
+   "jobMin": 776.7,
+   "setupMin": 31.9,
+   "workMin": 741.5,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.6,
+   "queueP50s": 2,
+   "queueP90s": 3,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 130.8,
+   "inCancelledRunMin": 0
+  },
+  "schedule | node22-shards": {
+   "jobs": 6,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "schedule | node24-26-lint-typecheck-version": {
+   "jobs": 12,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | control-other": {
+   "jobs": 2,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | nightly": {
+   "jobs": 2,
+   "jobMin": 0,
+   "setupMin": 0,
+   "workMin": 0,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 0,
+   "queueP90s": 0,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | node22-shards": {
+   "jobs": 12,
+   "jobMin": 68.8,
+   "setupMin": 4.7,
+   "workMin": 63.7,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0.1,
+   "queueP50s": 1,
+   "queueP90s": 2,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  },
+  "workflow_dispatch | node24-26-lint-typecheck-version": {
+   "jobs": 4,
+   "jobMin": 10.9,
+   "setupMin": 1.3,
+   "workMin": 9.5,
+   "inJobRerunMin": 0,
+   "artifactsMin": 0,
+   "postMin": 0,
+   "queueP50s": 1,
+   "queueP90s": 1,
+   "laterAttemptMin": 0,
+   "inFailedRunMin": 0,
+   "inCancelledRunMin": 0
+  }
+ },
+ "ciWallByEventAttemptOutcome": {
+  "push:cand/* | attempt 1 | cancelled": {
+   "n": 7,
+   "wallP50Min": 6.5,
+   "wallP90Min": 11.6,
+   "jobMinP50": 49.7,
+   "jobMinSum": 314.5
+  },
+  "push:cand/* | attempt 1 | failure": {
+   "n": 16,
+   "wallP50Min": 13.8,
+   "wallP90Min": 15.9,
+   "jobMinP50": 81.4,
+   "jobMinSum": 1310.3
+  },
+  "push:cand/* | attempt 1 | success": {
+   "n": 68,
+   "wallP50Min": 14,
+   "wallP90Min": 16.2,
+   "jobMinP50": 82.4,
+   "jobMinSum": 5604
+  },
+  "push:cand/* | attempt >1 | failure": {
+   "n": 1,
+   "wallP50Min": 14.1,
+   "wallP90Min": 14.1,
+   "jobMinP50": 14.1,
+   "jobMinSum": 14.1
+  },
+  "push:cand/* | attempt >1 | success": {
+   "n": 7,
+   "wallP50Min": 10.8,
+   "wallP90Min": 14.8,
+   "jobMinP50": 10.8,
+   "jobMinSum": 80.5
+  },
+  "push:main | attempt 1 | failure": {
+   "n": 8,
+   "wallP50Min": 15,
+   "wallP90Min": 16.8,
+   "jobMinP50": 83,
+   "jobMinSum": 662.5
+  },
+  "push:main | attempt 1 | success": {
+   "n": 62,
+   "wallP50Min": 13.8,
+   "wallP90Min": 15.9,
+   "jobMinP50": 83.5,
+   "jobMinSum": 5147.5
+  },
+  "push:main | attempt >1 | success": {
+   "n": 4,
+   "wallP50Min": 13.3,
+   "wallP90Min": 13.3,
+   "jobMinP50": 13.3,
+   "jobMinSum": 58.7
+  },
+  "schedule | attempt 1 | failure": {
+   "n": 1,
+   "wallP50Min": 25.7,
+   "wallP90Min": 25.7,
+   "jobMinP50": 130.8,
+   "jobMinSum": 130.8
+  },
+  "schedule | attempt 1 | success": {
+   "n": 5,
+   "wallP50Min": 25.5,
+   "wallP90Min": 27,
+   "jobMinP50": 130.3,
+   "jobMinSum": 645.8
+  },
+  "workflow_dispatch | attempt 1 | cancelled": {
+   "n": 1,
+   "wallP50Min": 0,
+   "wallP90Min": 0,
+   "jobMinP50": 0,
+   "jobMinSum": 0
+  },
+  "workflow_dispatch | attempt 1 | success": {
+   "n": 1,
+   "wallP50Min": 12.2,
+   "wallP90Min": 12.2,
+   "jobMinP50": 79.7,
+   "jobMinSum": 79.7
+  }
+ }
+}

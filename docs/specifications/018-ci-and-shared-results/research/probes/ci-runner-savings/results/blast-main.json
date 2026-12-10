@@ -1,0 +1,443 @@
+{
+ "commit": "5915520729047e98aeb6ae416bc9fb3ba438b359",
+ "squealVersion": "0.1.770",
+ "testFiles": 2316,
+ "ciSecondsByProject": {
+  "api-client": 0,
+  "contract": 20,
+  "e2e": 3195,
+  "root:test:unit": 330,
+  "server": 9627,
+  "test:unit": 185,
+  "web": 1919
+ },
+ "ciSecondsAll": 15276,
+ "closureSizeP50ByProject": {
+  "api-client": 3,
+  "contract": 11,
+  "e2e": 4930,
+  "root:test:unit": 254,
+  "server": 314,
+  "test:unit": 17,
+  "web": 69
+ },
+ "top": [
+  {
+   "path": "package.json",
+   "files": 2253,
+   "sec": 15210,
+   "pctAll": 99.6,
+   "pctByProject": {
+    "e2e": 100,
+    "root:test:unit": 86.9,
+    "server": 100,
+    "test:unit": 98.3,
+    "web": 100
+   }
+  },
+  {
+   "path": "packages/cezar/package.json",
+   "files": 2137,
+   "sec": 15016,
+   "pctAll": 98.3,
+   "pctByProject": {
+    "e2e": 100,
+    "root:test:unit": 27.3,
+    "server": 100,
+    "test:unit": 100,
+    "web": 100
+   }
+  },
+  {
+   "path": "packages/contract/package.json",
+   "files": 2120,
+   "sec": 14897,
+   "pctAll": 97.5,
+   "pctByProject": {
+    "e2e": 100,
+    "root:test:unit": 0.8,
+    "server": 100,
+    "test:unit": 82.8,
+    "web": 100
+   }
+  },
+  {
+   "path": "packages/web/package.json",
+   "files": 2118,
+   "sec": 14765,
+   "pctAll": 96.7,
+   "pctByProject": {
+    "e2e": 100,
+    "root:test:unit": 0.8,
+    "server": 100,
+    "test:unit": 11.7,
+    "web": 100
+   }
+  },
+  {
+   "path": "packages/api-client/package.json",
+   "files": 2116,
+   "sec": 14743,
+   "pctAll": 96.5,
+   "pctByProject": {
+    "e2e": 100,
+    "root:test:unit": 0.8,
+    "server": 100,
+    "web": 100
+   }
+  },
+  {
+   "path": "packages/contract/src/worker-outcome.ts",
+   "files": 1549,
+   "sec": 13914,
+   "pctAll": 91.1,
+   "pctByProject": {
+    "contract": 82,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 93.1,
+    "test:unit": 82.1,
+    "web": 79.3
+   }
+  },
+  {
+   "path": "packages/contract/src/effort.ts",
+   "files": 1633,
+   "sec": 13902,
+   "pctAll": 91,
+   "pctByProject": {
+    "contract": 83.6,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 94.6,
+    "test:unit": 0.9,
+    "web": 79
+   }
+  },
+  {
+   "path": "packages/contract/src/ask-schema.ts",
+   "files": 1629,
+   "sec": 13899,
+   "pctAll": 91,
+   "pctByProject": {
+    "contract": 81.5,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 94.6,
+    "test:unit": 0.9,
+    "web": 78.9
+   }
+  },
+  {
+   "path": "packages/contract/src/run-status.ts",
+   "files": 1539,
+   "sec": 13896,
+   "pctAll": 91,
+   "pctByProject": {
+    "contract": 76.1,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 93,
+    "test:unit": 82.1,
+    "web": 79
+   }
+  },
+  {
+   "path": "packages/contract/src/runner.ts",
+   "files": 1550,
+   "sec": 13761,
+   "pctAll": 90.1,
+   "pctByProject": {
+    "contract": 76.7,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 93.2,
+    "test:unit": 0.7,
+    "web": 79.1
+   }
+  },
+  {
+   "path": "packages/contract/src/conversations.ts",
+   "files": 1538,
+   "sec": 13754,
+   "pctAll": 90,
+   "pctByProject": {
+    "contract": 81.5,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 93.1,
+    "test:unit": 0.5,
+    "web": 78.9
+   }
+  },
+  {
+   "path": "packages/contract/src/agent-input.ts",
+   "files": 1535,
+   "sec": 13751,
+   "pctAll": 90,
+   "pctByProject": {
+    "contract": 79.2,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 93.1,
+    "test:unit": 0.5,
+    "web": 78.9
+   }
+  },
+  {
+   "path": "packages/contract/src/model-choices.ts",
+   "files": 1524,
+   "sec": 13733,
+   "pctAll": 89.9,
+   "pctByProject": {
+    "contract": 75.3,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 93,
+    "test:unit": 0.5,
+    "web": 78.7
+   }
+  },
+  {
+   "path": "packages/contract/src/delegation.ts",
+   "files": 1516,
+   "sec": 13727,
+   "pctAll": 89.9,
+   "pctByProject": {
+    "contract": 70.9,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 92.9,
+    "test:unit": 0.5,
+    "web": 78.6
+   }
+  },
+  {
+   "path": "packages/contract/src/task-workspace.ts",
+   "files": 1516,
+   "sec": 13727,
+   "pctAll": 89.9,
+   "pctByProject": {
+    "contract": 70.9,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 92.9,
+    "test:unit": 0.5,
+    "web": 78.6
+   }
+  },
+  {
+   "path": "packages/contract/src/usage-limit-hold.ts",
+   "files": 1505,
+   "sec": 13662,
+   "pctAll": 89.4,
+   "pctByProject": {
+    "contract": 69,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 92.2,
+    "test:unit": 0.5,
+    "web": 78.6
+   }
+  },
+  {
+   "path": "packages/contract/src/attention-constants.ts",
+   "files": 1508,
+   "sec": 13658,
+   "pctAll": 89.4,
+   "pctByProject": {
+    "contract": 73.8,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 92.2,
+    "test:unit": 0.5,
+    "web": 78.6
+   }
+  },
+  {
+   "path": "packages/contract/src/pull-request-urls.ts",
+   "files": 1508,
+   "sec": 13658,
+   "pctAll": 89.4,
+   "pctByProject": {
+    "contract": 69,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 92.2,
+    "test:unit": 0.5,
+    "web": 78.6
+   }
+  },
+  {
+   "path": "packages/contract/src/waiting-on.ts",
+   "files": 1499,
+   "sec": 13652,
+   "pctAll": 89.4,
+   "pctByProject": {
+    "contract": 69,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 92.1,
+    "test:unit": 0.5,
+    "web": 78.6
+   }
+  },
+  {
+   "path": "packages/contract/src/cards.ts",
+   "files": 1459,
+   "sec": 13474,
+   "pctAll": 88.2,
+   "pctByProject": {
+    "contract": 62,
+    "e2e": 100,
+    "root:test:unit": 19.2,
+    "server": 90.3,
+    "test:unit": 0.5,
+    "web": 78.4
+   }
+  },
+  {
+   "path": "packages/contract/src/utf8.ts",
+   "files": 1454,
+   "sec": 13471,
+   "pctAll": 88.2,
+   "pctByProject": {
+    "contract": 69,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 90.3,
+    "web": 78.5
+   }
+  },
+  {
+   "path": "packages/contract/src/ci-wait.ts",
+   "files": 1451,
+   "sec": 13468,
+   "pctAll": 88.2,
+   "pctByProject": {
+    "contract": 69,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 90.3,
+    "web": 78.5
+   }
+  },
+  {
+   "path": "packages/contract/src/wait-limits.ts",
+   "files": 1438,
+   "sec": 13449,
+   "pctAll": 88,
+   "pctByProject": {
+    "contract": 69,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 90.2,
+    "web": 77.6
+   }
+  },
+  {
+   "path": "packages/contract/src/waits.ts",
+   "files": 1438,
+   "sec": 13449,
+   "pctAll": 88,
+   "pctByProject": {
+    "contract": 69,
+    "e2e": 100,
+    "root:test:unit": 19.5,
+    "server": 90.2,
+    "web": 77.6
+   }
+  },
+  {
+   "path": "packages/contract/src/defined.ts",
+   "files": 1396,
+   "sec": 13278,
+   "pctAll": 86.9,
+   "pctByProject": {
+    "e2e": 100,
+    "root:test:unit": 19.2,
+    "server": 88.7,
+    "test:unit": 0.4,
+    "web": 76.9
+   }
+  },
+  {
+   "path": "packages/contract/src/attention.ts",
+   "files": 1333,
+   "sec": 13133,
+   "pctAll": 86,
+   "pctByProject": {
+    "contract": 25.4,
+    "e2e": 100,
+    "root:test:unit": 19.2,
+    "server": 86.9,
+    "test:unit": 0.5,
+    "web": 78.2
+   }
+  },
+  {
+   "path": "packages/contract/src/project-limits.ts",
+   "files": 1298,
+   "sec": 13100,
+   "pctAll": 85.8,
+   "pctByProject": {
+    "contract": 12.7,
+    "e2e": 100,
+    "root:test:unit": 19.2,
+    "server": 86.9,
+    "test:unit": 0.5,
+    "web": 76.6
+   }
+  },
+  {
+   "path": "packages/contract/src/task-options.ts",
+   "files": 1346,
+   "sec": 13067,
+   "pctAll": 85.5,
+   "pctByProject": {
+    "contract": 54.1,
+    "e2e": 100,
+    "root:test:unit": 19.2,
+    "server": 86.3,
+    "web": 77.7
+   }
+  },
+  {
+   "path": "packages/contract/src/events.ts",
+   "files": 1288,
+   "sec": 13066,
+   "pctAll": 85.5,
+   "pctByProject": {
+    "contract": 20.7,
+    "e2e": 100,
+    "root:test:unit": 19.2,
+    "server": 86.7,
+    "test:unit": 0.5,
+    "web": 76.1
+   }
+  },
+  {
+   "path": "packages/contract/src/workflows.ts",
+   "files": 1341,
+   "sec": 13059,
+   "pctAll": 85.5,
+   "pctByProject": {
+    "contract": 54.1,
+    "e2e": 100,
+    "root:test:unit": 19.2,
+    "server": 86.2,
+    "test:unit": 0.7,
+    "web": 77.7
+   }
+  }
+ ],
+ "hubsOverHalf": {
+  "api-client": 1,
+  "contract": 34,
+  "e2e": 2759,
+  "root:test:unit": 4,
+  "server": 613,
+  "test:unit": 20,
+  "web": 153
+ }
+}

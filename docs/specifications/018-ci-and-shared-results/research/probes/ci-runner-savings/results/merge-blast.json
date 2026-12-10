@@ -1,0 +1,26 @@
+{
+ "commit": "5915520729047e98aeb6ae416bc9fb3ba438b359",
+ "ciSecondsNonE2e": 12081,
+ "merges": 254,
+ "meanPctRekeyed": 17,
+ "buckets": {
+  "0": 54,
+  "1-10": 144,
+  "11-50": 8,
+  "51-90": 45,
+  "91-100": 3
+ },
+ "over50pctHubFolders": {
+  "packages/contract/src/*": 20,
+  "packages/cezar/src/core/*": 11,
+  "packages/cezar/src/workflows/run/*": 6,
+  "packages/cezar/src/runs/*": 3,
+  "packages/cezar/src/*": 2,
+  "packages/cezar/src/workspaces/*": 2,
+  "package.json": 1,
+  "packages/cezar/src/server/*": 1,
+  "packages/cezar/src/task-files/*": 1,
+  "packages/cezar/src/ci-wait/*": 1
+ },
+ "over50pctWhereHubAloneOver50": 47
+}

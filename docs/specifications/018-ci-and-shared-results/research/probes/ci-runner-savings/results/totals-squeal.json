@@ -1,0 +1,16 @@
+{
+ "ciJobMin": 14048,
+ "ciSetupMin": 1137,
+ "ciByCategory": {
+  "node22-shards": "11342 (80.7%)",
+  "node24-26-lint-typecheck-version": "1878 (13.4%)",
+  "nightly": "777 (5.5%)",
+  "control-other": "51 (0.4%)"
+ },
+ "jobMinByLabels": {
+  "ubuntu-latest": 14260
+ },
+ "concurrentJobsP50": 7,
+ "concurrentJobsP99": 27,
+ "concurrentJobsMax": 37
+}

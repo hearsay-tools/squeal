@@ -1,0 +1,22 @@
+{
+ "ciJobMin": 91826,
+ "ciSetupMin": 8825,
+ "ciByCategory": {
+  "e2e-browser": "47278 (51.5%)",
+  "vitest": "31770 (34.6%)",
+  "node-test": "3754 (4.1%)",
+  "build": "2745 (3%)",
+  "typecheck-lint-gates": "2255 (2.5%)",
+  "squeal-record-export": "2217 (2.4%)",
+  "control-other": "1438 (1.6%)",
+  "coverage-crap": "369 (0.4%)"
+ },
+ "jobMinByLabels": {
+  "ubuntu-24.04": 43856,
+  "ubuntu-latest": 50016,
+  "blacksmith-2vcpu-ubuntu-2404": 85
+ },
+ "concurrentJobsP50": 20,
+ "concurrentJobsP99": 92,
+ "concurrentJobsMax": 147
+}
