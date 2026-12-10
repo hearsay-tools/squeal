@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { failureOf, gitCall, textOf } from "../shared/git.js";
 import { refOf } from "../shared/refs.js";
 import type { AbsolutePath, EpochMs } from "../types/common.js";
+import { ownMap } from "./own-map.js";
 
 /*
  * Spec 018 D13 as amended 2026-12-10 (row 018-87): when the results commits
@@ -154,12 +155,13 @@ async function checkoutSettings(root: AbsolutePath): Promise<Array<[string, stri
 function configEnv(entries: ReadonlyArray<readonly [string, string]>): Record<string, string> {
   const own = Number(process.env.GIT_CONFIG_COUNT ?? "0");
   const start = Number.isInteger(own) && own > 0 ? own : 0;
-  const env: Record<string, string> = { GIT_CONFIG_COUNT: String(start + entries.length) };
-  entries.forEach(([key, value], i) => {
-    env[`GIT_CONFIG_KEY_${start + i}`] = key;
-    env[`GIT_CONFIG_VALUE_${start + i}`] = value;
-  });
-  return env;
+  return ownMap([
+    ["GIT_CONFIG_COUNT", String(start + entries.length)],
+    ...entries.flatMap(([key, value], i) => [
+      [`GIT_CONFIG_KEY_${start + i}`, key] as const,
+      [`GIT_CONFIG_VALUE_${start + i}`, value] as const,
+    ]),
+  ]);
 }
 
 /** A relative path names a directory from the checkout; anything else is used as it is. */
