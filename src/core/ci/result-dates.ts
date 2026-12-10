@@ -176,8 +176,5 @@ function offersFilter(trace: string): boolean {
   } catch {
     return false;
   }
-  return /packet:\s+\S+< fetch=([^\n]*)/
-    .exec(text)?.[1]
-    ?.split(" ")
-    .includes("filter") === true;
+  return /packet:\s+\S+< fetch=([^\n]*)/.exec(text)?.[1]?.split(" ").includes("filter") === true;
 }

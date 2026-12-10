@@ -152,17 +152,20 @@ describe("squeal ci publish prunes orphan refs (018 D13, 2026-12-10)", () => {
 });
 
 describe("squeal ci publish refuses a pull request run (018 D13, 2026-12-10)", () => {
-  it.each(["pull_request", "pull_request_target"])("refuses %s before it reads the export", async (event) => {
-    const { scratch, root, commits } = setup(1);
-    const refused = await publishExport({
-      root,
-      bytes: exportOf(commits[0] as string),
-      keep: 100,
-      event,
-      ...options,
-    });
-    expect(refused).toHaveProperty("refused");
-    expect((refused as { refused: string }).refused).toContain(event);
-    expect(remoteRefs(scratch)).toEqual([]);
-  });
+  it.each(["pull_request", "pull_request_target"])(
+    "refuses %s before it reads the export",
+    async (event) => {
+      const { scratch, root, commits } = setup(1);
+      const refused = await publishExport({
+        root,
+        bytes: exportOf(commits[0] as string),
+        keep: 100,
+        event,
+        ...options,
+      });
+      expect(refused).toHaveProperty("refused");
+      expect((refused as { refused: string }).refused).toContain(event);
+      expect(remoteRefs(scratch)).toEqual([]);
+    },
+  );
 });
