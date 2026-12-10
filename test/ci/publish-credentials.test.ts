@@ -102,4 +102,21 @@ describe("orphan dates reach the remote with the checkout's credentials (018 D13
     expect(remoteRefs(scratch)).toEqual([`refs/squeal/${commits[0]}`]);
     expect(recorder.sent()).toMatchObject({ packs: 1, blob: 0, commit: 1 });
   });
+
+  it("lets a step's header override an empty local reset, as git's own order does (review 0.1.784 S2)", async () => {
+    const { scratch, server, recorder, root, commits } = await setup();
+    git(root, ["config", `http.${server.url}.extraheader`, ""]);
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", `http.${server.url}.extraheader`);
+    vi.stubEnv("GIT_CONFIG_VALUE_0", TOKEN);
+    const published = await publishExport({
+      root,
+      bytes: exportOf(commits[0] as string),
+      ...options,
+    });
+    expect(published).toMatchObject({ orphans: [OLD], unplaced: 0, failed: [] });
+    expect(JSON.stringify(published)).not.toContain("t0ken");
+    expect(remoteRefs(scratch)).toEqual([`refs/squeal/${commits[0]}`]);
+    expect(recorder.sent()).toMatchObject({ packs: 1, blob: 0, commit: 1 });
+  });
 });

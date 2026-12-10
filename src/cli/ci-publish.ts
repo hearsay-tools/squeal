@@ -112,8 +112,8 @@ function publishedText(published: Published, keep: number): string {
   if (published.unplaced > 0) {
     const why = published.shallow
       ? "this checkout is shallow; check out with fetch-depth: 0 to prune them"
-      : published.undated !== undefined
-        ? `their commits are not on this commit's first-parent line, and their age cannot be read: ${published.undated}`
+      : published.unjudged !== undefined
+        ? `their commits are not on this commit's first-parent line, and ${published.unjudged}`
         : "their commits are not on this commit's first-parent line, and they are 24 hours old or younger, or undated";
     lines.push(
       `Kept ${published.unplaced} ref${published.unplaced === 1 ? "" : "s"} it cannot place: ${why}.`,

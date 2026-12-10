@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { publishExport } from "../../src/core/ci/publish.js";
@@ -66,7 +67,7 @@ describe("squeal ci publish prunes orphan refs (018 D13, 2026-12-10)", () => {
     expect(published.orphans).toEqual([OLD]);
     expect(published.failed).toEqual([]);
     expect(published.unplaced).toBe(2);
-    expect(published.undated).toBeUndefined();
+    expect(published.unjudged).toBeUndefined();
     expect(remoteRefs(scratch)).toEqual(
       [commits[2], last, YOUNG, UNDATED].map((sha) => `refs/squeal/${sha}`).sort(),
     );
@@ -130,9 +131,39 @@ describe("squeal ci publish prunes orphan refs (018 D13, 2026-12-10)", () => {
     if ("refused" in published) throw new Error(published.refused);
     expect(published.orphans).toEqual([]);
     expect(published.unplaced).toBe(1);
-    expect(published.undated).toContain("blob-free");
+    expect(published.unjudged).toContain("blob-free");
     expect(remoteRefs(scratch)).toContain(`refs/squeal/${OLD}`);
     expect(recorder.sent().packs).toBe(0);
+  });
+
+  it("does not count dates from a fetch whose own connection offered no filter (review 0.1.784 S1)", async () => {
+    const { scratch, root, commits } = setup(1);
+    orphanRef(scratch, OLD, hoursAgo(48));
+    const recorder = record(scratch);
+    // A git on the PATH that turns filtering off on the remote after the listing, as the fetch starts.
+    const bin = join(scratch.dir, "bin");
+    mkdirSync(bin);
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\ncase " $* " in *" fetch "*"--filter=blob:none"*) "${real}" -C "${scratch.remote}" config uploadpack.allowFilter false ;; esac\nexec "${real}" "$@"\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    const published = await publishExport({
+      root,
+      bytes: exportOf(commits[0] as string),
+      keep: 100,
+      ...options,
+    });
+    if ("refused" in published) throw new Error(published.refused);
+    expect(published).toMatchObject({ orphans: [], unplaced: 1 });
+    expect(published.unjudged).toBe(
+      "their age cannot be read: origin stopped offering blob-free fetches during the fetch",
+    );
+    expect(remoteRefs(scratch)).toContain(`refs/squeal/${OLD}`);
+    // git 2.43 cannot make the fetch fail instead: the blob came, and only its date went unused.
+    expect(recorder.sent().blob).toBe(1);
   });
 
   it("keeps every orphan without a clock", async () => {

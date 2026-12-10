@@ -18,10 +18,17 @@ import { ownMap } from "./own-map.js";
  * per ref. The scratch repository reaches the remote with the checkout's
  * URL and the checkout's own `http.*` and `credential.*` settings, includes
  * followed (where `actions/checkout` leaves its token), handed over as
- * `GIT_CONFIG_*` variables after any the process already has, so no
- * credential is written to disk. A server that does not offer `filter`
- * would send the blobs anyway with only a warning, so its capability is
- * read first from a listing's packet trace; without it nothing is fetched.
+ * `GIT_CONFIG_*` variables before those the process already has, which are
+ * given again after them: git reads a repository's config before the
+ * command's, so a step's own header still overrides a local reset (review
+ * 0.1.784 S2). No credential is written to disk.
+ *
+ * A server that does not offer `filter` sends the blobs anyway with only a
+ * warning, and git 2.43 has no option that makes such a fetch fail. So the
+ * capability is read first from a listing's packet trace, and nothing is
+ * fetched without it; the fetch's own trace is read too, and when its
+ * connection did not offer `filter` (review 0.1.784 S1), its dates are not
+ * used. That second check cannot stop the download; it only keeps the refs.
  */
 
 /** The remote's name inside the scratch repository. */
@@ -98,6 +105,7 @@ async function datesIn(scratch: AbsolutePath, request: DateRequest): Promise<Res
   }
   if (!offersFilter(trace)) return { unread: `${request.remote} offers no blob-free fetch` };
 
+  const fetchTrace = join(scratch, "fetch.trace");
   const fetched = await gitCall(
     repo,
     [
@@ -108,10 +116,13 @@ async function datesIn(scratch: AbsolutePath, request: DateRequest): Promise<Res
       SCRATCH_REMOTE,
       ...shas.map((sha) => `+${refOf(prefix, sha)}:${DATED}/${sha}`),
     ],
-    { timeoutMs, env },
+    { timeoutMs, env: { ...env, GIT_TRACE_PACKET: fetchTrace } },
   );
   if (fetched.code !== 0) {
     return { unread: `cannot fetch the results commits: ${failureOf(fetched, timeoutMs)}` };
+  }
+  if (!offersFilter(fetchTrace)) {
+    return { unread: `${request.remote} stopped offering blob-free fetches during the fetch` };
   }
   const listed = textOf(
     await gitCall(
@@ -151,17 +162,33 @@ async function checkoutSettings(root: AbsolutePath): Promise<Array<[string, stri
   return settings;
 }
 
-/** `GIT_CONFIG_*` variables for `entries`, after those the process already has. */
+/**
+ * `GIT_CONFIG_*` variables for `entries` followed by those the process
+ * already has, so the process's own win where git keeps the last value.
+ */
 function configEnv(entries: ReadonlyArray<readonly [string, string]>): Record<string, string> {
-  const own = Number(process.env.GIT_CONFIG_COUNT ?? "0");
-  const start = Number.isInteger(own) && own > 0 ? own : 0;
+  const all = [...entries, ...processConfig()];
   return ownMap([
-    ["GIT_CONFIG_COUNT", String(start + entries.length)],
-    ...entries.flatMap(([key, value], i) => [
-      [`GIT_CONFIG_KEY_${start + i}`, key] as const,
-      [`GIT_CONFIG_VALUE_${start + i}`, value] as const,
+    ["GIT_CONFIG_COUNT", String(all.length)],
+    ...all.flatMap(([key, value], i) => [
+      [`GIT_CONFIG_KEY_${i}`, key] as const,
+      [`GIT_CONFIG_VALUE_${i}`, value] as const,
     ]),
   ]);
+}
+
+/** The process's own `GIT_CONFIG_COUNT` entries, in order. */
+function processConfig(): Array<readonly [string, string]> {
+  const count = Number(process.env.GIT_CONFIG_COUNT ?? "0");
+  if (!Number.isInteger(count) || count <= 0) return [];
+  const entries: Array<readonly [string, string]> = [];
+  for (let i = 0; i < count; i++) {
+    entries.push([
+      process.env[`GIT_CONFIG_KEY_${i}`] ?? "",
+      process.env[`GIT_CONFIG_VALUE_${i}`] ?? "",
+    ]);
+  }
+  return entries;
 }
 
 /** A relative path names a directory from the checkout; anything else is used as it is. */

@@ -3,6 +3,7 @@ import { EXPORT_NAME, refOf, remoteExports } from "../shared/refs.js";
 import { sourceLabel } from "../store/imports.js";
 import { decodeBundle } from "../store/transfer-bundle.js";
 import type { AbsolutePath, EpochMs } from "../types/common.js";
+import { firstParentLine, remoteMainLine } from "./placement.js";
 import { resultDates } from "./result-dates.js";
 
 /*
@@ -20,8 +21,6 @@ import { resultDates } from "./result-dates.js";
 const LOCAL_TIMEOUT_MS = 30_000;
 /** A push of about 2 MB, or a listing, from a CI runner. */
 export const PUBLISH_NETWORK_TIMEOUT_MS = 120_000;
-/** First-parent commits walked to place the remote's refs. */
-const WALK_LIMIT = 100_000;
 /**
  * A ref off the first-parent line older than this is an orphan: no merge
  * queue keeps a group this long, so the ref of a group still in flight, or
@@ -61,12 +60,15 @@ export interface Published {
   readonly orphans: readonly string[];
   /** Commits whose refs the remote refused to delete, main commits' and orphans'. */
   readonly failed: readonly string[];
-  /** Refs kept because this checkout cannot place their commit on the first-parent line. */
+  /**
+   * Refs kept off this commit's first-parent line: not on the remote's
+   * default branch line either, and young, undated or not judged.
+   */
   readonly unplaced: number;
-  /** Why the age of no kept ref could be read, when it could not. */
-  readonly undated?: string;
   /** This checkout is shallow, so older refs may be among `unplaced`. */
   readonly shallow: boolean;
+  /** Why no ref off the line was judged an orphan this run, as a clause. */
+  readonly unjudged?: string;
 }
 
 export type PublishOutcome = Published | { readonly refused: string };
@@ -103,10 +105,8 @@ export async function publishExport(input: PublishInput): Promise<PublishOutcome
   if ("timedOut" in existing) {
     return { refused: `cannot list ${remote}'s results refs: ${failureOf(existing, timeoutMs)}` };
   }
-  const line = textOf(
-    await local(["rev-list", "--first-parent", `--max-count=${WALK_LIMIT}`, commit]),
-  );
-  const position = new Map((line ?? "").split("\n").map((sha, i) => [sha, i] as const));
+  const line = await firstParentLine(root, commit);
+  const position = new Map(line.shas.map((sha, i) => [sha, i] as const));
   const deleted: string[] = [];
   const off = new Map<string, string>();
   for (const [sha, target] of existing) {
@@ -116,7 +116,8 @@ export async function publishExport(input: PublishInput): Promise<PublishOutcome
   }
   deleted.sort((a, b) => (position.get(a) ?? 0) - (position.get(b) ?? 0));
   const shallow = textOf(await local(["rev-parse", "--is-shallow-repository"])) === "true";
-  const aged = await orphansOf(input, off, shallow, { timeoutMs, env });
+  const checkout = { shallow, incomplete: line.incomplete };
+  const aged = await orphansOf(input, off, checkout, { timeoutMs, env });
 
   const ref = refOf(prefix, commit);
   const push = await gitCall(
@@ -142,33 +143,46 @@ export async function publishExport(input: PublishInput): Promise<PublishOutcome
     deleted: deleted.filter(took),
     orphans: aged.orphans.filter(took),
     failed: [...deleted, ...aged.orphans].filter((sha) => !took(sha)),
-    unplaced: off.size - aged.orphans.length,
+    unplaced: off.size - aged.orphans.length - aged.onMain,
     shallow,
-    ...(aged.undated === undefined ? {} : { undated: aged.undated }),
+    ...(aged.unjudged === undefined ? {} : { unjudged: aged.unjudged }),
   };
 }
 
 /**
- * The refs in `off` (off the first-parent line) to delete: those whose
- * results commit is older than `ORPHAN_AGE_MS`. None from a shallow
- * checkout, which cannot place older main commits, and none without a
- * clock; a ref whose age cannot be read stays.
+ * The refs in `off` (off the published commit's first-parent line) to
+ * delete: those also off the remote's default branch line, whose results
+ * commit is older than `ORPHAN_AGE_MS`. None from a shallow checkout, which
+ * cannot place older main commits, none without a clock, and none when
+ * either line is not known in full (review 0.1.784 B1, B2); a ref whose age
+ * cannot be read stays. `onMain` counts the refs of main commits newer than
+ * the published one.
  */
 async function orphansOf(
   input: PublishInput,
   off: ReadonlyMap<string, string>,
-  shallow: boolean,
+  checkout: { readonly shallow: boolean; readonly incomplete: string | undefined },
   network: { readonly timeoutMs: number; readonly env: Readonly<Record<string, string>> },
-): Promise<{ readonly orphans: string[]; readonly undated?: string }> {
+): Promise<{ readonly orphans: string[]; readonly onMain: number; readonly unjudged?: string }> {
   const { now } = input;
-  if (shallow || now === undefined || off.size === 0) return { orphans: [] };
-  const dates = await resultDates({ ...input, refs: off, ...network });
-  if ("unread" in dates) return { orphans: [], undated: dates.unread };
-  const orphans = [...off.keys()].filter((sha) => {
+  if (checkout.shallow || now === undefined || off.size === 0) return { orphans: [], onMain: 0 };
+  if (checkout.incomplete !== undefined) {
+    return { orphans: [], onMain: 0, unjudged: checkout.incomplete };
+  }
+  const main = await remoteMainLine(input.root, input.remote, network);
+  if ("why" in main) return { orphans: [], onMain: 0, unjudged: main.why };
+  const candidates = new Map([...off].filter(([sha]) => !main.has(sha)));
+  const onMain = off.size - candidates.size;
+  if (candidates.size === 0) return { orphans: [], onMain };
+  const dates = await resultDates({ ...input, refs: candidates, ...network });
+  if ("unread" in dates) {
+    return { orphans: [], onMain, unjudged: `their age cannot be read: ${dates.unread}` };
+  }
+  const orphans = [...candidates.keys()].filter((sha) => {
     const date = dates.get(sha);
     return date !== undefined && now - date > ORPHAN_AGE_MS;
   });
-  return { orphans: orphans.sort() };
+  return { orphans: orphans.sort(), onMain };
 }
 
 /**
