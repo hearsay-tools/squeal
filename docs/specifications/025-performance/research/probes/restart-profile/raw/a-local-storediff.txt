@@ -1,0 +1,13 @@
+table                                before      after   only_after  only_before
+checkpoints                              10         11            1            0
+meta                                     36         36            9            9
+test_file_list_walks                   2297       2297          264          264
+test_files                             2731       2731          264          264
+worktrees                                 1          1            1            1
+total 3348
+drwxrwxr-x 2 user user    4096 Dec 10 22:15 .
+drwxrwxr-x 5 user user    4096 Dec 10 22:16 ..
+-rw------- 1 user user 1128149 Dec 10 22:15 CPU.20261210.221441.403998.0.001.cpuprofile
+-rw------- 1 user user  572781 Dec 10 22:15 CPU.20261210.221441.403998.1.002.cpuprofile
+-rw------- 1 user user  563986 Dec 10 22:15 CPU.20261210.221441.403998.2.003.cpuprofile
+-rw------- 1 user user 1150716 Dec 10 22:15 CPU.20261210.221442.404167.0.001.cpuprofile

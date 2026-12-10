@@ -1,0 +1,3 @@
+table                                before      after   only_after  only_before
+meta                                     37         37            8            8
+worktrees                                 1          1            1            1

@@ -1,0 +1,196 @@
+CPU.20261210.221441.403998.0.001.cpuprofile
+CPU.20261210.221441.403998.1.002.cpuprofile
+CPU.20261210.221441.403998.2.003.cpuprofile
+CPU.20261210.221442.404167.0.001.cpuprofile
+
+### sched.hold-checked -> scan.keys-bootstrap: 669 ms sampled, idle 131 ms
+  self:
+       247 ms  lstat 
+        50 ms  toAbsolute squeal.mjs:12666
+        45 ms  (program) 
+        22 ms  (garbage collector) 
+        18 ms  lstat promises:1871
+        17 ms  normalizeString node:path:92
+        16 ms  join node:path:1329
+        13 ms  spawn child_process:384
+        13 ms  (anonymous) squeal.mjs:4843
+         8 ms  bootstrap squeal.mjs:45661
+  total:
+       339 ms  worker squeal.mjs:13182
+       281 ms  lstat promises:1871
+       247 ms  lstat 
+       183 ms  (anonymous) squeal.mjs:14022
+       150 ms  stat squeal.mjs:44875
+       149 ms  (anonymous) squeal.mjs:13202
+       145 ms  isLinkedDir squeal.mjs:12707
+        72 ms  toAbsolute squeal.mjs:12666
+        58 ms  bootstrap squeal.mjs:45661
+        45 ms  (program) 
+
+### sched.missing-install -> baseline.environments: 431 ms sampled, idle 397 ms
+  self:
+         5 ms  all squeal.mjs:1257
+         4 ms  lstat 
+         3 ms  Socket.read node:net:1131
+         2 ms  spawn child_process:384
+         2 ms  readPnpmLockfile squeal.mjs:18115
+         1 ms  get writable:1049
+         1 ms  readPackageLine squeal.mjs:18149
+         1 ms  #closure squeal.mjs:18470
+         1 ms  readIfFile squeal.mjs:17703
+         1 ms  stat 
+  total:
+        11 ms  pnpmReading squeal.mjs:18523
+        11 ms  installedDependencies squeal.mjs:18703
+        11 ms  readPnpmInstall squeal.mjs:18509
+         6 ms  stalePnpmLockfile squeal.mjs:18543
+         6 ms  readEnvironments squeal.mjs:20372
+         5 ms  lstatSync node:fs:2136
+         5 ms  checkVirtualStore squeal.mjs:18557
+         5 ms  all squeal.mjs:1257
+         5 ms  transaction squeal.mjs:1268
+         4 ms  writeImportGraph squeal.mjs:19285
+
+### baseline.known -> baseline.closures-set: 1787 ms sampled, idle 0 ms
+  self:
+       360 ms  isObservedToolArtifact squeal.mjs:6322
+       224 ms  set squeal.mjs:912
+       178 ms  hashOf squeal.mjs:13116
+        82 ms  (anonymous) squeal.mjs:6328
+        70 ms  readdir 
+        66 ms  get squeal.mjs:1254
+        66 ms  (anonymous) squeal.mjs:77430
+        56 ms  (garbage collector) 
+        52 ms  RegExp: ^(?![A-Za-z]:)(?!\.\.?(?:\/|$))[^/\\]+(?:\/(?!\.\.?(?:\/|$))[^/\\]+)*$ 
+        47 ms  assembleClosure squeal.mjs:6751
+  total:
+      1727 ms  runMicrotasks 
+      1727 ms  processTicksAndRejections task_queues:72
+      1726 ms  baseline squeal.mjs:77498
+      1249 ms  setClosure squeal.mjs:45930
+      1247 ms  #assemble squeal.mjs:46014
+       473 ms  setClosure squeal.mjs:45136
+       454 ms  isObservedToolArtifact squeal.mjs:6322
+       402 ms  unprovenBy squeal.mjs:77391
+       402 ms  (anonymous) squeal.mjs:77414
+       400 ms  (anonymous) squeal.mjs:46016
+
+### baseline.closures-set -> baseline.unresolved-walked: 5539 ms sampled, idle 5019 ms
+  self:
+        63 ms  (garbage collector) 
+        52 ms  isObservedToolArtifact squeal.mjs:6322
+        49 ms  update hash:179
+        45 ms  lstat 
+        27 ms  (program) 
+        18 ms  handleErrorFromBinding promises:185
+        17 ms  keyFromSegments squeal.mjs:30568
+        16 ms  concat node:buffer:684
+        16 ms  readCleanIndexHashes squeal.mjs:35708
+        14 ms  recompute squeal.mjs:45204
+  total:
+       167 ms  trackUntracked squeal.mjs:46388
+        90 ms  rekey squeal.mjs:45172
+        85 ms  recompute squeal.mjs:45204
+        74 ms  #release squeal.mjs:46420
+        73 ms  (anonymous) squeal.mjs:20399
+        72 ms  keyOf squeal.mjs:45225
+        71 ms  processTicksAndRejections task_queues:72
+        68 ms  keyFromSegments squeal.mjs:30568
+        68 ms  effectiveObserved squeal.mjs:46221
+        67 ms  runMicrotasks 
+
+### baseline.reconciled -> baseline.lookup: 170 ms sampled, idle 0 ms
+  self:
+       103 ms  all squeal.mjs:1257
+        15 ms  changes squeal.mjs:1251
+         9 ms  currentChecks squeal.mjs:8466
+         8 ms  (garbage collector) 
+         4 ms  num squeal.mjs:1728
+         4 ms  str squeal.mjs:1720
+         4 ms  toResult squeal.mjs:1775
+         4 ms  strOrNull squeal.mjs:1725
+         4 ms  settle squeal.mjs:11995
+         3 ms  (anonymous) squeal.mjs:8469
+  total:
+       162 ms  settle squeal.mjs:11995
+       162 ms  lookup squeal.mjs:77553
+       162 ms  baseline squeal.mjs:77498
+       138 ms  probe squeal.mjs:12097
+       137 ms  acceptedAt squeal.mjs:8442
+       137 ms  byKey squeal.mjs:3068
+       103 ms  all squeal.mjs:1257
+        17 ms  applyResults squeal.mjs:12123
+        16 ms  toResult squeal.mjs:1775
+        15 ms  changes squeal.mjs:1251
+
+### baseline.commit-first -> baseline.unproven-walked: 853 ms sampled, idle 736 ms
+  self:
+         5 ms  runMicrotasks 
+         5 ms  all squeal.mjs:1257
+         4 ms  isObservedToolArtifact squeal.mjs:6322
+         4 ms  get squeal.mjs:1254
+         4 ms  acquire squeal.mjs:45237
+         4 ms  setClosure squeal.mjs:45930
+         3 ms  push squeal.mjs:22707
+         3 ms  unlink squeal.mjs:962
+         3 ms  changes squeal.mjs:1251
+         3 ms  call squeal.mjs:20198
+  total:
+        98 ms  runMicrotasks 
+        98 ms  processTicksAndRejections task_queues:72
+        77 ms  (anonymous) squeal.mjs:20399
+        56 ms  setClosure squeal.mjs:45930
+        52 ms  #assemble squeal.mjs:46014
+        23 ms  setClosure squeal.mjs:45136
+        16 ms  transaction squeal.mjs:1268
+        16 ms  transaction squeal.mjs:3871
+        15 ms  #dependencySegment squeal.mjs:45846
+        15 ms  storeClosures squeal.mjs:20430
+
+### ledger.write-end -> run.loop-started: 761 ms sampled, idle 287 ms
+  self:
+        92 ms  lstat 
+        43 ms  readdir 
+        32 ms  spawn child_process:384
+        23 ms  inNestedRepo squeal.mjs:87502
+        22 ms  toAbsolute squeal.mjs:12666
+        19 ms  stepListing squeal.mjs:88074
+        16 ms  normalizeString node:path:92
+        15 ms  toNamespacedPath node:path:1429
+        14 ms  (garbage collector) 
+        13 ms  excludes squeal.mjs:14162
+  total:
+       190 ms  runDrain squeal.mjs:87883
+       129 ms  statReconcilePaths squeal.mjs:13952
+        94 ms  lstatSync node:fs:2136
+        92 ms  lstat 
+        91 ms  stepListing squeal.mjs:88074
+        83 ms  scanFolder squeal.mjs:88030
+        83 ms  lstatOrNullSync squeal.mjs:13681
+        63 ms  ignored squeal.mjs:87851
+        62 ms  ignored squeal.mjs:87535
+        45 ms  (anonymous) squeal.mjs:87647
+
+### run.serving -> profile-end: 40305 ms sampled, idle 39879 ms
+  self:
+       102 ms  (garbage collector) 
+        88 ms  lstat 
+        24 ms  toAbsolute squeal.mjs:12666
+        20 ms  spawn child_process:384
+        19 ms  passiveCheckpoint squeal.mjs:73581
+        13 ms  spawn node:child_process:852
+        11 ms  (program) 
+        11 ms  tryIsInsideSync squeal.mjs:13765
+         9 ms  candidatesKey squeal.mjs:88929
+         8 ms  close squeal.mjs:1311
+  total:
+       131 ms  statReconcilePaths squeal.mjs:13952
+       102 ms  (garbage collector) 
+        88 ms  lstat 
+        78 ms  lstatOrNullSync squeal.mjs:13681
+        76 ms  lstatSync node:fs:2136
+        46 ms  reconcileNow squeal.mjs:89182
+        38 ms  (anonymous) squeal.mjs:4655
+        38 ms  runGit squeal.mjs:4651
+        36 ms  toAbsolute squeal.mjs:12666
+        34 ms  spawn node:child_process:852

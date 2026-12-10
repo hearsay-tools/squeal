@@ -1,0 +1,68 @@
+264|264|264|264|56752
+test/checkout/left-under.test.ts|static imports plus declared inputs|1023
+test/ci/export-container-parity.test.ts|static imports plus declared inputs|32541
+test/ci/export-object-names.test.ts|static imports plus declared inputs|28540
+test/ci/record-exit.test.ts|static imports plus declared inputs|40848
+test/cli/proof-with-node-test.test.ts|static imports plus declared inputs|49136
+test/cli/setup/jest.test.ts|static imports plus declared inputs|47713
+test/code/coverage/pace-shared.test.ts|static imports plus declared inputs|14722
+test/code/coverage/run-recorded.test.ts|static imports plus declared inputs|13755
+test/harness/codex/adapter/compile-cache.test.ts|static imports plus declared inputs|61564
+test/keys/key-format.test.ts|static imports plus declared inputs|17320
+test/keys/require-helper.test.ts|static imports plus declared inputs|20336
+test/keys/validity/adapters.test.ts|static imports plus declared inputs|17319
+test/keys/validity/compare.test.ts|static imports plus declared inputs|17317
+test/keys/validity/lock.test.ts|static imports plus declared inputs|6758
+test/keys/validity/pytest.test.ts|static imports plus declared inputs|17315
+test/keys/validity/reach.test.ts|static imports plus declared inputs|17313
+test/keys/validity/self-test.test.ts|static imports plus declared inputs|6665
+test/kit/jest.test.ts|static imports plus declared inputs|7147
+test/lint/surface/keyed-eslint.test.ts|static imports plus declared inputs|9834
+test/runner-host/remote/jest-remote.test.ts|static imports plus declared inputs|18787
+test/runners/boundaries.test.ts|static imports plus declared inputs|11852
+test/runners/jest/adapter.test.ts|static imports plus declared inputs|44987
+test/runners/jest/cold-first-seen.test.ts|static imports plus declared inputs|6426
+test/runners/jest/coverage.test.ts|static imports plus declared inputs|41930
+test/runners/jest/environment.test.ts|static imports plus declared inputs|6591
+test/runners/jest/graph/graph.test.ts|static imports plus declared inputs|5183
+test/runners/jest/named-touch.test.ts|static imports plus declared inputs|3129
+test/runners/jest/paused-inputs.test.ts|static imports plus declared inputs|6546
+test/runners/jest/runtime/observe-runtime.test.ts|static imports plus declared inputs|4499
+test/runners/jest/warm.test.ts|static imports plus declared inputs|3868
+test/runners/node-test/adapter-attribution.test.ts|static imports plus declared inputs|8084
+test/runners/node-test/adapter-preload-require.test.ts|static imports plus declared inputs|7996
+test/runners/node-test/ci-record-allowlist.test.ts|static imports plus declared inputs|30790
+test/runners/node-test/ci-record-endpoints.test.ts|static imports plus declared inputs|31083
+test/runners/node-test/ci-record-entries.test.ts|static imports plus declared inputs|30786
+test/runners/node-test/ci-record-inherited.test.ts|static imports plus declared inputs|33638
+test/runners/node-test/ci-record-manifest.test.ts|static imports plus declared inputs|30788
+test/runners/node-test/ci-record-nested.test.ts|static imports plus declared inputs|33345
+test/runners/node-test/ci-record-node-options.test.ts|static imports plus declared inputs|30796
+test/runners/node-test/ci-record-refused.test.ts|static imports plus declared inputs|30786
+test/runners/node-test/ci-record-reporter-faults.test.ts|static imports plus declared inputs|30849
+test/runners/node-test/ci-record-stdout.test.ts|static imports plus declared inputs|30915
+test/runners/node-test/ci-record.test.ts|static imports plus declared inputs|31039
+test/runners/node-test/graph-differential.test.ts|static imports plus declared inputs|7960
+test/runners/node-test/graph-packages.test.ts|static imports plus declared inputs|6345
+test/runners/node-test/graph-parse.test.ts|static imports plus declared inputs|5945
+test/runners/observe/direct.test.ts|static imports plus declared inputs|1054
+test/runners/observe/failed-import.test.ts|static imports plus declared inputs|1260
+test/runners/observe/realpath-cache.test.ts|static imports plus declared inputs|1262
+test/runners/vitest/closure-packages.test.ts|static imports plus declared inputs|5975
+test/runners/vitest/escapes.test.ts|static imports plus declared inputs|11983
+test/scheduler/warm-up-in-flight.test.ts|static imports plus declared inputs|22008
+test/scheduler/warm-up.test.ts|static imports plus declared inputs|22010
+test/bench/compare.test.ts|static imports plus declared inputs|98
+test/ci/apply-issue-intake.test.ts|static imports plus declared inputs|135
+test/ci/cost.test.ts|static imports plus declared inputs|88
+test/ci/export-node-test.test.ts|static imports plus declared inputs|312
+test/ci/issue-intake-candidates.test.ts|static imports plus declared inputs|150
+test/ci/issue-intake-workflow.test.ts|static imports plus declared inputs|137
+test/ci/jev-intake-client.test.ts|static imports plus declared inputs|212
+0|project|TEXT|1||1
+1|path|TEXT|1||2
+2|key|TEXT|1||0
+3|walk_hash|TEXT|1||0
+4|list_updated_at|INTEGER|1||0
+5|list_updated_by|TEXT|1||0
+6|recorded_at|INTEGER|1||0

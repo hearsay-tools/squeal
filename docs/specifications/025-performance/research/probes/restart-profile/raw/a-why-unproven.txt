@@ -1,0 +1,60 @@
+test/checkout/left-under.test.ts:no-writer-walk
+test/ci/export-container-parity.test.ts:no-writer-walk
+test/ci/export-object-names.test.ts:resolved-target-absent
+test/ci/record-exit.test.ts:resolved-target-absent
+test/cli/proof-with-node-test.test.ts:no-writer-walk
+test/cli/setup/jest.test.ts:no-writer-walk
+test/code/coverage/pace-shared.test.ts:no-writer-walk
+test/code/coverage/run-recorded.test.ts:no-writer-walk
+test/harness/codex/adapter/compile-cache.test.ts:no-writer-walk
+test/keys/key-format.test.ts:no-writer-walk
+test/keys/require-helper.test.ts:resolved-target-absent
+test/keys/validity/adapters.test.ts:resolved-target-absent
+test/keys/validity/compare.test.ts:resolved-target-absent
+test/keys/validity/lock.test.ts:resolved-target-absent
+test/keys/validity/pytest.test.ts:resolved-target-absent
+test/keys/validity/reach.test.ts:resolved-target-absent
+test/keys/validity/self-test.test.ts:resolved-target-absent
+test/kit/jest.test.ts:no-writer-walk
+test/lint/surface/keyed-eslint.test.ts:no-writer-walk
+test/runner-host/remote/jest-remote.test.ts:no-writer-walk
+test/runners/boundaries.test.ts:resolved-target-absent
+test/runners/jest/adapter.test.ts:no-writer-walk
+test/runners/jest/cold-first-seen.test.ts:resolved-target-absent
+test/runners/jest/coverage.test.ts:resolved-target-absent
+test/runners/jest/environment.test.ts:resolved-target-absent
+test/runners/jest/graph/graph.test.ts:resolved-target-absent
+test/runners/jest/named-touch.test.ts:resolved-target-absent
+test/runners/jest/paused-inputs.test.ts:resolved-target-absent
+test/runners/jest/runtime/observe-runtime.test.ts:resolved-target-absent
+test/runners/jest/warm.test.ts:resolved-target-absent
+test/runners/node-test/adapter-attribution.test.ts:resolved-target-absent
+test/runners/node-test/adapter-preload-require.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-allowlist.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-endpoints.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-entries.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-inherited.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-manifest.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-nested.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-node-options.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-refused.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-reporter-faults.test.ts:resolved-target-absent
+test/runners/node-test/ci-record-stdout.test.ts:resolved-target-absent
+test/runners/node-test/ci-record.test.ts:resolved-target-absent
+test/runners/node-test/graph-differential.test.ts:resolved-target-absent
+test/runners/node-test/graph-packages.test.ts:resolved-target-absent
+test/runners/node-test/graph-parse.test.ts:resolved-target-absent
+test/runners/observe/direct.test.ts:resolved-target-absent
+test/runners/observe/failed-import.test.ts:resolved-target-absent
+test/runners/observe/realpath-cache.test.ts:resolved-target-absent
+test/runners/vitest/closure-packages.test.ts:resolved-target-absent
+test/runners/vitest/escapes.test.ts:no-writer-walk
+test/scheduler/warm-up-in-flight.test.ts:no-writer-walk
+test/scheduler/warm-up.test.ts:no-writer-walk
+ABSENT test/runners/jest/warm.test.ts 116 ["src/runners/jest/jest/squeal-reporter.cjs","test/fixtures/jest/jest-29/","test/fixtures/jest/jest-30/","test/fixtures/jest/project/","test/fixtures/jest/project/src/","test/fixtures/jest/project/test/","test/runners/jest/__snapshots__/warm.test.ts.snap","test/runners/jest/helper.cjs"]
+ABSENT test/keys/validity/lock.test.ts 145 ["test/fixtures/keys/locks/npm/pnpm-lock.yaml","test/fixtures/keys/locks/pnpm/package-lock.json","test/keys/validity/__snapshots__/lock.test.ts.snap","test/keys/validity/cases/observe/dep.cjs","test/keys/validity/cases/observe/dep.cjs.js","test/keys/validity/cases/observe/dep.cjs.json","test/keys/validity/cases/observe/dep.cjs.jsx","test/keys/validity/cases/observe/dep.cjs.mjs"]
+ABSENT test/runners/observe/direct.test.ts 29 ["test/runners/observe/__snapshots__/direct.test.ts.snap","test/runners/observe/deep.cjs","test/runners/observe/deep.cjs.js","test/runners/observe/deep.cjs.json","test/runners/observe/deep.cjs.jsx","test/runners/observe/deep.cjs.mjs","test/runners/observe/deep.cjs.mts","test/runners/observe/deep.cjs.ts"]
+ABSENT test/checkout/left-under.test.ts 24 ["--user-data-dir=/tmp/squeal-1000/tmp/bd5aafb3ac91280e/squeal-left-Hn9ZyU/checkouts/mxi274pr-a80fdf35/run/profile","--user-data-dir=/tmp/squeal-1000/tmp/bd5aafb3ac91280e/squeal-left-fDTgza/checkouts/mxi3o1ua-c309df8e/run/profile","--user-data-dir=/tmp/squeal-1000/tmp/bd5aafb3ac91280e/squeal-left-oBPNHg/checkouts/mxi3szrb-b4b153c2/run/profile","test/checkout/__snapshots__/left-under.test.ts.snap"]
+ABSENT test/scheduler/warm-up.test.ts 660 ["src/runners/node-test/reporter.mjs","test/fixtures/postcss.config.cjs","test/fixtures/postcss.config.cts","test/fixtures/postcss.config.js","test/fixtures/postcss.config.mts","test/fixtures/postcss.config.ts","test/fixtures/scheduler/postcss.config.cjs","test/fixtures/scheduler/postcss.config.cts"]
+ABSENT test/keys/key-format.test.ts 459 ["test/keys/__snapshots__/key-format.test.ts.snap","test/keys/validity/cases/observe/dep.cjs","test/keys/validity/cases/observe/dep.cjs.js","test/keys/validity/cases/observe/dep.cjs.json","test/keys/validity/cases/observe/dep.cjs.jsx","test/keys/validity/cases/observe/dep.cjs.mjs","test/keys/validity/cases/observe/dep.cjs.mts","test/keys/validity/cases/observe/dep.cjs.ts"]
+ABSENT test/ci/record-exit.test.ts 1242 ["src/runners/ci/node-test-ci.cjs","src/runners/node-test/ci-runtime/evidence-hooks.cjs","src/runners/node-test/reporter.mjs","test/ci/__snapshots__/record-exit.test.ts.snap","test/runners/lib/b.cjs","test/runners/lib/b.cjs.js","test/runners/lib/b.cjs.json","test/runners/lib/b.cjs.jsx"]

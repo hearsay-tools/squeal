@@ -1,0 +1,491 @@
+diff --git a/src/core/daemon/daemon.ts b/src/core/daemon/daemon.ts
+index dee85bed6d..80e26610d8 100644
+--- a/src/core/daemon/daemon.ts
++++ b/src/core/daemon/daemon.ts
+@@ -1,4 +1,5 @@
+ import { randomUUID } from "node:crypto";
++import { startMark } from "../start-marks.js";
+ import { dirname } from "node:path";
+ import { setTimeout as sleep } from "node:timers/promises";
+ import { fileURLToPath } from "node:url";
+@@ -221,6 +222,7 @@ export interface RunningDaemon {
+  * included.
+  */
+ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon | DaemonExit> {
++  startMark("daemon.enter");
+   const now = options.now ?? Date.now;
+   const desk = prepareFrontDesk();
+   const opened = await openDaemon(options.root, now, options.awaitLockMs);
+@@ -229,6 +231,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
+     return opened;
+   }
+   pauseAt("store-open");
++  startMark("daemon.store-open");
+   let daemon: Daemon;
+   try {
+     // The socket's runtime dir comes from the environment hooks share, read before it changes.
+@@ -243,6 +246,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
+     desk.discard();
+     return abandon(opened, now, options.log, `daemon exited: could not start: ${message(error)}`);
+   }
++  startMark("daemon.constructed");
+   return daemon.start(desk);
+ }
+ 
+@@ -474,6 +478,7 @@ class Daemon {
+     }
+     try {
+       this.#desk = await this.#openDesk(desk);
++      startMark("daemon.desk-open");
+       // Spec 021 D2: sliced and tried again, the socket served between tries, within the start's bound.
+       await this.#writes.write(
+         "the daemon's registration",
+@@ -483,6 +488,7 @@ class Daemon {
+     } catch (error) {
+       return this.#startFailed(error, `could not start serving: ${message(error)}`);
+     }
++    startMark("daemon.registered");
+     this.#claimCommitWorktree();
+     this.#pruneRemoteMachines();
+     try {
+@@ -499,6 +505,7 @@ class Daemon {
+       return this.#startFailed(error, `daemon exited: could not start: ${message(error)}`);
+     }
+     // Spec 023 D7.3 as amended (row 023-40c): a commit daemon installs its worktree first.
++    startMark("daemon.policy-loaded");
+     this.#starting = this.#commitStart === null ? this.#run() : this.#commitStart.start();
+     const ready = this.#starting.catch(() => {});
+     return {
+@@ -812,6 +819,7 @@ class Daemon {
+   /** Runner, sink and loop. The heavy modules load here, after the socket is up. */
+   async #run(): Promise<void> {
+     const { root, worktreeId, store, commonDir } = this.opened;
++    startMark("run.enter");
+     try {
+       const [
+         { createDaemonLoop },
+@@ -844,11 +852,14 @@ class Daemon {
+         this.options.lintProviders === undefined ? null : import("../lint/pass/index.js"),
+         this.options.lintProviders === undefined ? null : import("../lint/pass/idle.js"),
+       ]);
++      startMark("run.imports");
+       const runners = assembleRunners(this.#assemblyHost());
+       this.#runners = runners;
+       const { loop: forLoop, provider } = await runners.opened;
++      startMark("run.runners-opened");
+       if (this.#phase === "stopping" || this.#stopRequested) return;
+       const format = await readObjectFormat(root);
++      startMark("run.object-format");
+       // Row 015-45: the writer and the coverage step keep to one half of the main thread together.
+       const pace = new Pace(this.#now);
+       const codeStore = this.#codeStore();
+@@ -904,6 +915,7 @@ class Daemon {
+         }),
+       );
+       this.#code = code;
++      startMark("run.code-pass");
+       // Spec 017 D7, D11: beside the code pass, one per tool with a provider, only with
+       // `lint.enabled` (goal 1). A pass whose tool `lint.tools` leaves out opens no provider; it
+       // removes that tool's states once.
+@@ -1012,10 +1024,12 @@ class Daemon {
+         // Row 018-79: a held import re-keys a file again over its changed list.
+         onListsChanged: (testFiles) => this.#shared?.listsChanged(testFiles),
+       });
++      startMark("run.loop-created");
+       this.#loop = loop;
+       // Row 018-28: an import after this point is read again at the retry request that follows it.
+       this.#imports = new ImportsSeen(store);
+       await loop.start();
++      startMark("run.loop-started");
+       // Spec 018 D14 (row 018-20): at start and when the nearest main commit changes (each batch
+       // looks), CI's export of that commit, fetched and imported in the background.
+       this.#shared = (await import("../shared/reader.js")).createSharedReader({
+@@ -1038,14 +1052,17 @@ class Daemon {
+       });
+       // A stop during the start closed nothing yet made: no fetch starts.
+       if (this.#exit !== null) this.#shared.close();
++      startMark("run.shared-created");
+       this.#shared.nudge();
+       // The first count, or what the revisions stored while no daemon ran changed.
+       code.nudge();
+       lint();
++      startMark("run.nudged");
+       // Past the start scan: a registration at a session's start from here on records this
+       // daemon as scanned, which "none of the files changed here" needs (D6). Its `HEAD` is what
+       // the no-daemon notice compares at revision 0 (row 026-w2-r3).
+       const head = await gitHead(root).catch(() => null);
++      startMark("run.git-head");
+       await this.#writes.write(
+         "the start's scan mark",
+         () => markScanned(store, worktreeId, this.#startedAt, head),
+@@ -1053,6 +1070,7 @@ class Daemon {
+       );
+       // Started: from here a write waits as long as a serving daemon's (task 001-161).
+       setBusyTimeout(store, DAEMON_BUSY_TIMEOUT_MS);
++      startMark("run.scan-marked");
+       // Idle counts from ready: the baseline is work, and the hook that spawned
+       // this daemon registers its consumer while it runs.
+       this.#lastActive = this.#now();
+@@ -1072,6 +1090,7 @@ class Daemon {
+           nice: this.#startNice,
+         });
+       }
++      startMark("run.serving");
+       this.#log(`serving ${root} on ${this.#socketPath}`);
+     } catch (error) {
+       void this.#startFailed(error, `daemon exited: could not start: ${message(error)}`);
+diff --git a/src/core/scheduler/bootstrap.ts b/src/core/scheduler/bootstrap.ts
+index 25b7a48677..2668da40ee 100644
+--- a/src/core/scheduler/bootstrap.ts
++++ b/src/core/scheduler/bootstrap.ts
+@@ -1,4 +1,5 @@
+ import { randomUUID } from "node:crypto";
++import { startMark } from "../start-marks.js";
+ import { testFileId } from "../keys/reverse-index.js";
+ import { type BusyRetry, retryWhileBusy } from "../store/busy.js";
+ import { isBusy } from "../store/connection.js";
+@@ -94,6 +95,7 @@ export async function scan(
+   const latest = store.revisions.latest(worktreeId);
+   const refined = readRefined(store, worktreeId) ?? latest?.number ?? 0;
+   const started = await keys.bootstrap(context.head);
++  startMark("scan.keys-bootstrap");
+   const revision = started ?? latest;
+   ledger.revision =
+     revision === null
+@@ -145,14 +147,18 @@ export async function baseline(
+   // The lookup below finds a file a heal left held as a miss (review wave 13i, B1).
+   takeHeldFiles(store, worktreeId);
+   await readEnvironments(context, failures, bound);
++  startMark("baseline.environments");
+   const listed = await tryRunner(context, "testFiles", () => listTestFilesOf(context, bound));
+   ledger.listingFailed = listed === null;
++  startMark("baseline.listed", `files=${listed?.length ?? -1}`);
+   const previousKeys = new Map(
+     store.testFileKeys.list(worktreeId).map((row) => [testFileId(row.testFile), row]),
+   );
+   const refs = listed ?? [...previousKeys.values()].map((row) => row.testFile);
+   const known = knownChecks(context, ledger);
+   const deferred = keepDeferred(context, ledger, listed, previousKeys.values(), known);
++  startMark("baseline.known");
++  const __why: string[] = [];
+   const fromStore = new Set<string>();
+   const unresolved: TestFileRef[] = [];
+   const trust = listTrust(context);
+@@ -162,6 +168,7 @@ export async function baseline(
+     const record = store.testFiles.get(ref);
+     // Row 011-487: a stored list not proven here is walked, as a file with none is.
+     const proven = record !== null && trust(ref, record.closure.paths) === null;
++    if (!proven || keys.runtimeSelected(ref)) __why.push(`${ref.path}:${record === null ? "no-record" : keys.runtimeSelected(ref) ? "runtime-selected" : trust(ref, record.closure.paths)}`);
+     if (record !== null && proven && !keys.runtimeSelected(ref)) {
+       keys.setClosure({ testFile: ref, paths: record.closure.paths }, true);
+       fromStore.add(file.id);
+@@ -171,7 +178,9 @@ export async function baseline(
+       unresolved.push(ref);
+     }
+   }
++  startMark("baseline.closures-set", `unresolved=${unresolved.length} why=${__why.join(",")}`);
+   await resolveClosures(context, unresolved, failures, bound);
++  startMark("baseline.unresolved-walked");
+   if (failures.size > 0 || listed === null) {
+     keys.unverifyRuntime(listed === null ? [null] : [...failures.keys()]);
+     await keys.trackUntracked();
+@@ -189,11 +198,13 @@ export async function baseline(
+     await readEnvironments(context, failures, bound);
+   }
+ 
++  startMark("baseline.reconciled");
+   const checkpointId = randomUUID();
+   const heldFails = new Set<string>();
+   const lookup = (files: Iterable<TestFileRef>) =>
+     ledger.settle(files, NOTHING_CHANGED, { checkpointId, queueMisses: false, heldFails });
+   const first = lookup(refs);
++  startMark("baseline.lookup", `first=${first.length}`);
+   const recheck = first.filter((file) => fromStore.has(file.id));
+   const lookupOnly = policy.baseline.onStart === "lookup-only";
+   // The handover reads the moves as the last daemon left them, before this ledger's first commit.
+@@ -205,7 +216,9 @@ export async function baseline(
+   if (lookupOnly && recheck.length > 0) {
+     await commitFirst(ledger, { refined: ledger.revision.number }, handedMisses);
+   }
++  startMark("baseline.commit-first", `recheck=${recheck.length}`);
+   await resolveClosures(context, unprovenWalks(context, recheck), failures, bound);
++  startMark("baseline.unproven-walked");
+   const misses = [
+     ...first.filter((file) => !fromStore.has(file.id)),
+     ...lookup(recheck.map((file) => file.ref)),
+@@ -243,6 +256,7 @@ export async function baseline(
+   if (lookupOnly) ledger.checkpoints.finish("abandoned");
+   // Only a predecessor's queued work runs, unless the start resumes a rest (011-33, 011-91).
+   const holds = lookupOnly && !resumesRest;
++  startMark("baseline.misses-read", `misses=${misses.length}`);
+   const handed = handover(context, ledger, previousKeys, open);
+   ledger.releasePredecessorRows();
+   // What no runner saw change is its revision's edit here, catch-up from 10 keyed paths (011-22).
+@@ -265,6 +279,7 @@ export async function baseline(
+     live === undefined
+       ? new Set<string>()
+       : await reachOf(context, ledger, live, false, missed, bound, reach);
++  startMark("baseline.reach");
+   const queued = misses.filter((file) => {
+     // A predecessor's queued work is handed over whatever the policy (011 C4, task 011-33);
+     // a resumed rest's reach too (011 C9, row 011-91), a live edit's (row 026-95), and a held
+@@ -280,7 +295,9 @@ export async function baseline(
+   resumeOwed(ledger, owed);
+   if (failures.size > 0) block(ledger, failures);
+   const { number } = ledger.revision;
++  startMark("baseline.queued");
+   await commitLast(ledger, { refined: number }, retry);
++  startMark("baseline.commit-last");
+   const persisted = persistedNoteTexts(store, worktreeId);
+   const testFiles = testFilePaths(ledger);
+   const unlisted = unlistedProjectDirs(context.policy, testFiles);
+@@ -291,6 +308,7 @@ export async function baseline(
+   )) {
+     if (!persisted.has(text)) context.note(text);
+   }
++  startMark("baseline.done");
+ }
+ 
+ /** The baseline's reach by queue: recent, catch-up, and the runner's direct readers (011-22, 011-25). */
+@@ -377,8 +395,11 @@ async function reachOf(
+  */
+ export function deferredStart(context: SchedulerContext, ledger: Ledger): void {
+   const { store, keys, worktreeId } = context;
++  startMark("deferred.enter");
+   const known = knownChecks(context, ledger);
++  startMark("deferred.known", `checks=${known.size}`);
+   const rows = store.testFileKeys.list(worktreeId);
++  startMark("deferred.rows", `rows=${rows.length}`);
+   ledger.keepPredecessorRows(rows);
+   for (const row of rows) {
+     const file = ledger.addFile(row.testFile);
+@@ -387,7 +408,9 @@ export function deferredStart(context: SchedulerContext, ledger: Ledger): void {
+     if (record !== null)
+       keys.setClosure({ testFile: row.testFile, paths: record.closure.paths }, true);
+   }
++  startMark("deferred.restored");
+   ledger.commit({ refined: ledger.revision.number });
++  startMark("deferred.committed");
+ }
+ 
+ /** What `dormantLookup` left owed: a held inherited failure, and the misses. */
+@@ -421,8 +444,11 @@ export async function dormantLookup(
+   listing: DormantListing,
+ ): Promise<DormantLookup> {
+   const { store, keys, worktreeId } = context;
++  startMark("dormant.enter");
+   await keys.setEnvironments(listing.environments);
++  startMark("dormant.environments");
+   const known = knownChecks(context, ledger);
++  startMark("dormant.known");
+   const trust = listTrust(context);
+   for (const ref of listing.testFiles) {
+     const file = ledger.addFile(ref);
+@@ -440,8 +466,11 @@ export async function dormantLookup(
+     if (keys.runtimeSelected(ref)) keys.keyTentatively(stored);
+     else keys.setClosure(stored, true);
+   }
++  startMark("dormant.keyed", `files=${listing.testFiles.length}`);
+   retireUnlistedOf(ledger, listing, known);
++  startMark("dormant.retired");
+   await keys.trackUntracked();
++  startMark("dormant.untracked");
+   const runtimeRevision = await keys.reconcileRuntime(context.head);
+   if (runtimeRevision !== null) {
+     ledger.revision = {
+@@ -451,6 +480,7 @@ export async function dormantLookup(
+     };
+     await keys.setEnvironments(listing.environments);
+   }
++  startMark("dormant.reconciled");
+   recordOmittedTestFiles(store, worktreeId, listing.omitted);
+   const heldFails = new Set<string>();
+   const misses = ledger.settle(listing.testFiles, NOTHING_CHANGED, {
+@@ -459,18 +489,21 @@ export async function dormantLookup(
+   });
+   // Row 026-101: a tentative key the lookup found no result at is dropped before the commit,
+   // and the ledger takes the file unkeyed; it is no miss, as before the row.
++  startMark("dormant.settled", `misses=${misses.length}`);
+   const back = keys.settleTentative((ref) => {
+     const file = ledger.file(ref);
+     return file !== undefined && classify(file) === "current";
+   });
+   ledger.settle(back, NOTHING_CHANGED, { queueMisses: false });
+   const unkeyed = new Set(back.map(testFileId));
++  startMark("dormant.tentative");
+   // In slices, as the baseline's (row 025-10); a busy store leaves it owed to the next commit (011-126).
+   try {
+     await ledger.commitInSlices({ refined: ledger.revision.number });
+   } catch (error) {
+     if (!isBusy(error)) throw error;
+   }
++  startMark("dormant.committed");
+   return {
+     heldFail: heldFails.size > 0,
+     misses: misses.filter((file) => !unkeyed.has(file.id)).length,
+diff --git a/src/core/scheduler/ledger.ts b/src/core/scheduler/ledger.ts
+index 4201d7a43c..1c53283cd0 100644
+--- a/src/core/scheduler/ledger.ts
++++ b/src/core/scheduler/ledger.ts
+@@ -1,4 +1,5 @@
+ import { testFileId } from "../keys/reverse-index.js";
++import { startMark } from "../start-marks.js";
+ import { fsRankSource, SlowRanker } from "../slow/rank.js";
+ import { metaTokenRecords, publishSlowEvidence, readSlowEvidence } from "../slow/rank-store.js";
+ import { isBusy } from "../store/connection.js";
+@@ -821,6 +822,9 @@ export class Ledger {
+     const { store, sink, worktreeId } = this.context;
+     const revision = this.revision.number;
+     const rows: TestFileKeyRecord[] = [];
++    const __t0 = performance.now();
++    const __parts: string[] = [];
++    const __lap = (name: string, from: number) => __parts.push(`${name}=${(performance.now() - from).toFixed(0)}`);
+     const { removed, applied, unknown, retired, setups } = drained;
+     const rekeyed = drained.rekeyed.flatMap(([id, moved]) => {
+       const file = this.files.get(id);
+@@ -855,12 +859,17 @@ export class Ledger {
+     const writer = { writer: this.context.incarnation ?? null };
+     // An idle daemon's pump commits each pass: nothing to write takes no write lock (task 001-412).
+     if (quiet && !movesWouldChange(store, worktreeId, revision, this.context.now(), writer)) return;
++    startMark("ledger.write-begin", `rows=${rows.length} removed=${removed.length} rekeyed=${rekeyed.length} applied=${applied.reduce((n, a) => n + a.results.length, 0)} unknown=${unknown.length} unknownFiles=${unknownFiles.length} retired=${retired.length} setups=${setups.length} ahead=${ahead} refined=${options.refined ?? "-"} prep=${(performance.now() - __t0).toFixed(0)}`);
++    const __tx = performance.now();
++    let __l = performance.now();
+     store.transaction(() => {
+       // Before this ledger's first row: what earlier writers left pending (review waves 13ac, 13ad B1).
+       const adopts =
+         !this.#adopted && adoptsAtFirstCommit(store, worktreeId, this.context.predecessor);
+       const before = adopts ? store.testFileKeys.list(worktreeId) : undefined;
++      __lap("adopt", __l); __l = performance.now();
+       if (rows.length > 0) store.testFileKeys.upsertMany(rows);
++      __lap("upsertKeys", __l); __l = performance.now();
+       if (removed.length > 0) store.testFileKeys.remove(worktreeId, removed);
+       // A slice ahead leaves the runtime applications to the last, which writes them for every file.
+       if (ahead === null) {
+@@ -868,6 +877,7 @@ export class Ledger {
+           [...this.files.values()].map((file) => file.ref),
+         );
+       }
++      __lap("runtimeApps", __l); __l = performance.now();
+       const removedIds = removed.map(testFileId);
+       recordRekeyed(store, worktreeId, rekeyed, removedIds);
+       // Before this commit's refined revision: refinement caught up only by an earlier commit.
+@@ -878,6 +888,7 @@ export class Ledger {
+           ...(before === undefined ? {} : { before }),
+         });
+       }
++      __lap("rekeyedMoves", __l); __l = performance.now();
+       if (ahead !== null) holdPending(store, worktreeId, ahead);
+       for (const { results, checkpointId } of mergeApplied(applied)) {
+         sink.applyResults(worktreeId, revision, results, { checkpointId });
+@@ -895,18 +906,23 @@ export class Ledger {
+           return file !== undefined && file.unknownKey === key && file.key === key;
+         });
+       }
++      __lap("applyUnknown", __l); __l = performance.now();
+       if (retired.length > 0) sink.retire(worktreeId, retired);
+       store.checks.recordRunners(worktreeId, runners(this.context.keys, rows, applied, setups));
+       for (const outcome of setups) sink.setupOutcome(worktreeId, revision, outcome);
++      __lap("retireRunnersSetups", __l); __l = performance.now();
+       // Only rows that changed: no other file's key, phase or validity moved.
+       // Each file is attributed to the checkpoint that requested it (review S9).
+       for (const [checkpointId, testFiles] of this.#byCheckpoint(rows)) {
+         this.#refresh(revision, checkpointId, testFiles);
+       }
++      __lap("refresh", __l); __l = performance.now();
+       if (options.refined !== undefined) {
+         recordRefinedApplied(store, worktreeId, options.refined);
+       }
+     });
++    __lap("tail+commit", __l);
++    startMark("ledger.write-end", `tx=${(performance.now() - __tx).toFixed(0)} ${__parts.join(" ")}`);
+     this.#adopted = true;
+   }
+ 
+diff --git a/src/core/scheduler/scheduler.ts b/src/core/scheduler/scheduler.ts
+index 6304c4cb27..9e2ea9b2f4 100644
+--- a/src/core/scheduler/scheduler.ts
++++ b/src/core/scheduler/scheduler.ts
+@@ -1,4 +1,5 @@
+ import { stat } from "node:fs/promises";
++import { startMark } from "../start-marks.js";
+ import { heldUntilAsked } from "../daemon/check-groups.js";
+ import { isMissing } from "../fs/errors.js";
+ import { readObjectFormat } from "../hash/git-index.js";
+@@ -478,6 +479,7 @@ class TierScheduler implements Scheduler {
+   async start(): Promise<void> {
+     await this.#lock.run(async () => {
+       if (this.#context) throw new Error("squeal scheduler: started twice");
++      startMark("sched.lock");
+       const { options } = this;
+       // Its keys read every import the store holds; an earlier daemon's wait is over.
+       clearImportsWaiting(options.store, options.worktreeId);
+@@ -532,6 +534,7 @@ class TierScheduler implements Scheduler {
+         steps: this.#steps,
+         batchListChanges: lists.batch,
+       };
++      startMark("sched.keys-made");
+       const ledger = new Ledger(context);
+       // Spec 019 D5 step 1 (row 019-22): a commit asks the `commit` groups' lanes for its files.
+       attachCommitLanes(context, {
+@@ -565,13 +568,17 @@ class TierScheduler implements Scheduler {
+       // A daemon starts on hold when git lists an unmerged path or a `squeal hold` holds (011 C9).
+       await this.#hold.check(true);
+       this.#commandHold.check();
++      startMark("sched.hold-checked");
+       this.#waitChanges = await scan(context, ledger, options.resumesRest === true);
++      startMark("sched.scanned");
+       // A daemon killed while waiting left its flag (review wave 11, N5); this one decides again.
+       stopWaiting(context);
+       const missing = await missingInstall(options.root);
+       this.#awaitingInstall = missing !== null;
++      startMark("sched.missing-install");
+       if (missing !== null) startWaiting(context, ledger, missing);
+       else await this.#runnerWake.inTurn({ kind: "start" }, { context, ledger });
++      startMark("sched.start-turn");
+       // A retry an earlier daemon or another worktree's session asked for (001-368).
+       if (missing === null && this.#takeRetries(context, ledger)) {
+         ledger.commit();
+@@ -580,9 +587,11 @@ class TierScheduler implements Scheduler {
+       }
+       this.#context = context;
+     }, "starting the scheduler");
++    startMark("sched.done");
+     this.#runnerWake.ask({ kind: "started" });
+     this.#pump();
+     this.#takeOwedRecoveries();
++    startMark("sched.pumped");
+   }
+ 
+   dormantListingSettled(): Promise<void> {
+diff --git a/src/core/start-marks.ts b/src/core/start-marks.ts
+new file mode 100644
+index 0000000000..72f2d65dc7
+--- /dev/null
++++ b/src/core/start-marks.ts
+@@ -0,0 +1,26 @@
++import { performance } from "node:perf_hooks";
++import { writeSync } from "node:fs";
++
++/*
++ * TEMPORARY probe instrumentation (research restart-profile, spec 025): not product code.
++ * With SQUEAL_START_MARKS=1, one line per mark to stdout (the daemon log):
++ * `start-mark <label> t=<ms since process start> cpu=<process CPU ms> elu=<event-loop utilization since last mark> hr=<monotonic us, the CPU profile's clock>`.
++ */
++const on = process.env.SQUEAL_START_MARKS === "1";
++let lastElu = performance.eventLoopUtilization();
++
++export function startMark(label: string, extra = ""): void {
++  if (!on) return;
++  const t = performance.now();
++  const c = process.cpuUsage();
++  const elu = performance.eventLoopUtilization(lastElu);
++  lastElu = performance.eventLoopUtilization();
++  writeSync(
++    1,
++    `start-mark ${label} t=${t.toFixed(1)} cpu=${((c.user + c.system) / 1000).toFixed(1)} elu=${elu.utilization.toFixed(2)} hr=${process.hrtime.bigint() / 1000n}${extra === "" ? "" : ` ${extra}`}\n`,
++  );
++}
++
++export function startMarksOn(): boolean {
++  return on;
++}

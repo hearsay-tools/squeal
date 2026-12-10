@@ -1,0 +1,7 @@
+table                                before      after   only_after  only_before
+meta                                     38         38            8            8
+worktrees                                 1          1            1            1
+== known_states
+worktree_id check_id outcome validity pending_phase observed_at commit_sha origin_kind origin_worktree origin_commit duration_ms location_path location_line location_column summary fingerprint 
+== test_file_keys
+worktree_id project path key revision pending 
