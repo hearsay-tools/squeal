@@ -104650,13 +104650,13 @@ async function onFirstParentLine(root, branch, commit, signal4) {
   if (walked === null) return false;
   return walked.split("\n").filter(Boolean).at(-1) === commit;
 }
-var LOCAL_TIMEOUT_MS3, local2, SEARCH_DEPTH, ADVERTISED_HEAD;
+var LOCAL_TIMEOUT_MS4, local2, SEARCH_DEPTH, ADVERTISED_HEAD;
 var init_choose = __esm({
   "src/core/shared/choose.ts"() {
     "use strict";
     init_git3();
-    LOCAL_TIMEOUT_MS3 = 3e4;
-    local2 = (signal4) => signal4 === void 0 ? { timeoutMs: LOCAL_TIMEOUT_MS3 } : { timeoutMs: LOCAL_TIMEOUT_MS3, signal: signal4 };
+    LOCAL_TIMEOUT_MS4 = 3e4;
+    local2 = (signal4) => signal4 === void 0 ? { timeoutMs: LOCAL_TIMEOUT_MS4 } : { timeoutMs: LOCAL_TIMEOUT_MS4, signal: signal4 };
     SEARCH_DEPTH = 1e3;
     ADVERTISED_HEAD = /^ref: refs\/heads\/(\S+)\tHEAD$/m;
   }
@@ -122802,6 +122802,46 @@ init_refs();
 init_imports();
 init_transfer_bundle();
 
+// src/core/ci/placement.ts
+init_git3();
+var LOCAL_TIMEOUT_MS = 3e4;
+var WALK_LIMIT = 1e5;
+var TIP = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\tHEAD$/m;
+async function firstParentLine(root, from, limit = WALK_LIMIT) {
+  const args2 = ["rev-list", "--first-parent", `--max-count=${limit}`, from];
+  const answer4 = await gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS });
+  const text4 = textOf(answer4);
+  if (text4 === null) {
+    return {
+      shas: [],
+      incomplete: `walking ${from}'s history failed: ${failureOf(answer4, LOCAL_TIMEOUT_MS)}`
+    };
+  }
+  const shas = text4.split("\n").filter(Boolean);
+  return shas.length >= limit ? { shas, incomplete: `walking ${from}'s history stopped at ${limit} commits` } : { shas };
+}
+async function remoteMainLine(root, remote, network) {
+  const listed16 = await gitCall(root, ["ls-remote", "--symref", remote, "HEAD"], network);
+  const text4 = textOf(listed16);
+  if (text4 === null) {
+    return {
+      why: `${remote}'s default branch cannot be read: ${failureOf(listed16, network.timeoutMs)}`
+    };
+  }
+  const tip = TIP.exec(text4)?.[1];
+  if (tip === void 0) return { why: `${remote} names no default branch` };
+  const held4 = await gitCall(root, ["cat-file", "-e", `${tip}^{commit}`], {
+    timeoutMs: LOCAL_TIMEOUT_MS
+  });
+  if (held4.code !== 0) {
+    return {
+      why: `this checkout does not hold ${tip}, the tip of ${remote}'s default branch, so it cannot tell newer main commits from orphans`
+    };
+  }
+  const line = await firstParentLine(root, tip);
+  return line.incomplete === void 0 ? new Set(line.shas) : { why: line.incomplete };
+}
+
 // src/core/ci/result-dates.ts
 init_git3();
 init_refs();
@@ -122810,7 +122850,7 @@ import { tmpdir as tmpdir12 } from "node:os";
 import { isAbsolute as isAbsolute28, join as join119, resolve as resolve31 } from "node:path";
 var SCRATCH_REMOTE = "squeal";
 var DATED = "refs/dated";
-var LOCAL_TIMEOUT_MS = 3e4;
+var LOCAL_TIMEOUT_MS2 = 3e4;
 var CREDENTIAL_KEYS = "^(http|credential)\\.";
 async function resultDates(request) {
   if (request.refs.size === 0) return /* @__PURE__ */ new Map();
@@ -122828,14 +122868,14 @@ async function resultDates(request) {
 }
 async function datesIn(scratch, request) {
   const { root, prefix, refs: refs2, timeoutMs } = request;
-  const checkout = (args2) => gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS });
+  const checkout = (args2) => gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS2 });
   const url = textOf(await checkout(["ls-remote", "--get-url", request.remote]));
   if (url === null || url === "") return { unread: `cannot read ${request.remote}'s URL` };
   const format2 = textOf(await checkout(["rev-parse", "--show-object-format"])) ?? "sha1";
   const settings = await checkoutSettings(root);
   const repo = join119(scratch, "repo.git");
   const made = await gitCall(scratch, ["init", "-q", "--bare", `--object-format=${format2}`, repo], {
-    timeoutMs: LOCAL_TIMEOUT_MS
+    timeoutMs: LOCAL_TIMEOUT_MS2
   });
   if (made.code !== 0) return { unread: `cannot make a scratch repository: ${failureOf(made, 0)}` };
   const env = {
@@ -122854,6 +122894,7 @@ async function datesIn(scratch, request) {
     return { unread: `cannot reach ${request.remote}: ${failureOf(listing, timeoutMs)}` };
   }
   if (!offersFilter(trace)) return { unread: `${request.remote} offers no blob-free fetch` };
+  const fetchTrace = join119(scratch, "fetch.trace");
   const fetched = await gitCall(
     repo,
     [
@@ -122864,16 +122905,19 @@ async function datesIn(scratch, request) {
       SCRATCH_REMOTE,
       ...shas.map((sha) => `+${refOf3(prefix, sha)}:${DATED}/${sha}`)
     ],
-    { timeoutMs, env }
+    { timeoutMs, env: { ...env, GIT_TRACE_PACKET: fetchTrace } }
   );
   if (fetched.code !== 0) {
     return { unread: `cannot fetch the results commits: ${failureOf(fetched, timeoutMs)}` };
+  }
+  if (!offersFilter(fetchTrace)) {
+    return { unread: `${request.remote} stopped offering blob-free fetches during the fetch` };
   }
   const listed16 = textOf(
     await gitCall(
       repo,
       ["for-each-ref", "--format=%(objectname) %(refname) %(committerdate:unix)", DATED],
-      { timeoutMs: LOCAL_TIMEOUT_MS, env }
+      { timeoutMs: LOCAL_TIMEOUT_MS2, env }
     )
   );
   if (listed16 === null) return { unread: "cannot read the results commits" };
@@ -122890,7 +122934,7 @@ async function checkoutSettings(root) {
   const answer4 = await gitCall(
     root,
     ["config", "--local", "--includes", "--null", "--get-regexp", CREDENTIAL_KEYS],
-    { timeoutMs: LOCAL_TIMEOUT_MS }
+    { timeoutMs: LOCAL_TIMEOUT_MS2 }
   );
   if (answer4.code !== 0) return [];
   const settings = [];
@@ -122901,15 +122945,26 @@ async function checkoutSettings(root) {
   return settings;
 }
 function configEnv(entries3) {
-  const own2 = Number(process.env.GIT_CONFIG_COUNT ?? "0");
-  const start2 = Number.isInteger(own2) && own2 > 0 ? own2 : 0;
+  const all2 = [...entries3, ...processConfig()];
   return ownMap([
-    ["GIT_CONFIG_COUNT", String(start2 + entries3.length)],
-    ...entries3.flatMap(([key3, value], i3) => [
-      [`GIT_CONFIG_KEY_${start2 + i3}`, key3],
-      [`GIT_CONFIG_VALUE_${start2 + i3}`, value]
+    ["GIT_CONFIG_COUNT", String(all2.length)],
+    ...all2.flatMap(([key3, value], i3) => [
+      [`GIT_CONFIG_KEY_${i3}`, key3],
+      [`GIT_CONFIG_VALUE_${i3}`, value]
     ])
   ]);
+}
+function processConfig() {
+  const count4 = Number(process.env.GIT_CONFIG_COUNT ?? "0");
+  if (!Number.isInteger(count4) || count4 <= 0) return [];
+  const entries3 = [];
+  for (let i3 = 0; i3 < count4; i3++) {
+    entries3.push([
+      process.env[`GIT_CONFIG_KEY_${i3}`] ?? "",
+      process.env[`GIT_CONFIG_VALUE_${i3}`] ?? ""
+    ]);
+  }
+  return entries3;
 }
 function remoteUrl(root, url) {
   const local3 = !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^[^/]+:/.test(url);
@@ -122926,9 +122981,8 @@ function offersFilter(trace) {
 }
 
 // src/core/ci/publish.ts
-var LOCAL_TIMEOUT_MS2 = 3e4;
+var LOCAL_TIMEOUT_MS3 = 3e4;
 var PUBLISH_NETWORK_TIMEOUT_MS = 12e4;
-var WALK_LIMIT = 1e5;
 var ORPHAN_AGE_MS = 24 * 36e5;
 var PULL_REQUEST_EVENTS = /* @__PURE__ */ new Set(["pull_request", "pull_request_target"]);
 var IDENTITY = { name: "Squeal", email: "squeal@invalid" };
@@ -122943,7 +122997,7 @@ async function publishExport(input) {
   if (typeof bundle === "string") return { refused: bundle };
   const commit = bundle.header.commit;
   if (commit === null) return { refused: "the export names no commit (an unborn HEAD)" };
-  const local3 = (args2, input2) => gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS2, ...input2 === void 0 ? {} : { input: input2 } });
+  const local3 = (args2, input2) => gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS3, ...input2 === void 0 ? {} : { input: input2 } });
   if ((await local3(["cat-file", "-e", `${commit}^{commit}`])).code !== 0) {
     return {
       refused: `this checkout does not hold commit ${commit}; publish from a checkout of it`
@@ -122957,10 +123011,8 @@ async function publishExport(input) {
   if ("timedOut" in existing2) {
     return { refused: `cannot list ${remote}'s results refs: ${failureOf(existing2, timeoutMs)}` };
   }
-  const line = textOf(
-    await local3(["rev-list", "--first-parent", `--max-count=${WALK_LIMIT}`, commit])
-  );
-  const position2 = new Map((line ?? "").split("\n").map((sha, i3) => [sha, i3]));
+  const line = await firstParentLine(root, commit);
+  const position2 = new Map(line.shas.map((sha, i3) => [sha, i3]));
   const deleted = [];
   const off = /* @__PURE__ */ new Map();
   for (const [sha, target] of existing2) {
@@ -122970,7 +123022,8 @@ async function publishExport(input) {
   }
   deleted.sort((a, b) => (position2.get(a) ?? 0) - (position2.get(b) ?? 0));
   const shallow = textOf(await local3(["rev-parse", "--is-shallow-repository"])) === "true";
-  const aged = await orphansOf(input, off, shallow, { timeoutMs, env });
+  const checkout = { shallow, incomplete: line.incomplete };
+  const aged = await orphansOf(input, off, checkout, { timeoutMs, env });
   const ref3 = refOf3(prefix, commit);
   const push2 = await gitCall(
     root,
@@ -122995,24 +123048,34 @@ async function publishExport(input) {
     deleted: deleted.filter(took),
     orphans: aged.orphans.filter(took),
     failed: [...deleted, ...aged.orphans].filter((sha) => !took(sha)),
-    unplaced: off.size - aged.orphans.length,
+    unplaced: off.size - aged.orphans.length - aged.onMain,
     shallow,
-    ...aged.undated === void 0 ? {} : { undated: aged.undated }
+    ...aged.unjudged === void 0 ? {} : { unjudged: aged.unjudged }
   };
 }
-async function orphansOf(input, off, shallow, network) {
+async function orphansOf(input, off, checkout, network) {
   const { now } = input;
-  if (shallow || now === void 0 || off.size === 0) return { orphans: [] };
-  const dates = await resultDates({ ...input, refs: off, ...network });
-  if ("unread" in dates) return { orphans: [], undated: dates.unread };
-  const orphans2 = [...off.keys()].filter((sha) => {
+  if (checkout.shallow || now === void 0 || off.size === 0) return { orphans: [], onMain: 0 };
+  if (checkout.incomplete !== void 0) {
+    return { orphans: [], onMain: 0, unjudged: checkout.incomplete };
+  }
+  const main2 = await remoteMainLine(input.root, input.remote, network);
+  if ("why" in main2) return { orphans: [], onMain: 0, unjudged: main2.why };
+  const candidates2 = new Map([...off].filter(([sha]) => !main2.has(sha)));
+  const onMain = off.size - candidates2.size;
+  if (candidates2.size === 0) return { orphans: [], onMain };
+  const dates = await resultDates({ ...input, refs: candidates2, ...network });
+  if ("unread" in dates) {
+    return { orphans: [], onMain, unjudged: `their age cannot be read: ${dates.unread}` };
+  }
+  const orphans2 = [...candidates2.keys()].filter((sha) => {
     const date = dates.get(sha);
     return date !== void 0 && now - date > ORPHAN_AGE_MS;
   });
-  return { orphans: orphans2.sort() };
+  return { orphans: orphans2.sort(), onMain };
 }
 async function resultCommit(root, bytes2, commit, header2) {
-  const call3 = (args2, input, env = {}) => gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS2, input, env });
+  const call3 = (args2, input, env = {}) => gitCall(root, args2, { timeoutMs: LOCAL_TIMEOUT_MS3, input, env });
   const blob = await call3(["hash-object", "-w", "--stdin"], bytes2);
   const blobId = textOf(blob);
   if (blobId === null) return { refused: `cannot store the export: ${failureOf(blob, 0)}` };
@@ -123139,7 +123202,7 @@ function publishedText(published, keep) {
     );
   }
   if (published.unplaced > 0) {
-    const why2 = published.shallow ? "this checkout is shallow; check out with fetch-depth: 0 to prune them" : published.undated !== void 0 ? `their commits are not on this commit's first-parent line, and their age cannot be read: ${published.undated}` : "their commits are not on this commit's first-parent line, and they are 24 hours old or younger, or undated";
+    const why2 = published.shallow ? "this checkout is shallow; check out with fetch-depth: 0 to prune them" : published.unjudged !== void 0 ? `their commits are not on this commit's first-parent line, and ${published.unjudged}` : "their commits are not on this commit's first-parent line, and they are 24 hours old or younger, or undated";
     lines.push(
       `Kept ${published.unplaced} ref${published.unplaced === 1 ? "" : "s"} it cannot place: ${why2}.`
     );
