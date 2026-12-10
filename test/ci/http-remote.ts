@@ -12,17 +12,13 @@ import type { AddressInfo } from "node:net";
 export interface HttpRemote {
   /** The base URL, `http://127.0.0.1:<port>/`; a repository is `<url><name>`. */
   readonly url: string;
-  /** Requests turned away for a missing or wrong header. */
-  readonly refused: () => number;
   readonly close: () => Promise<void>;
 }
 
 export async function httpRemote(projectRoot: string, authorization: string): Promise<HttpRemote> {
-  let refused = 0;
   const server = createServer((req, res) => {
     void body(req).then(async (input) => {
-      if (req.headers.authorization !== authorization) {
-        refused += 1;
+      if (scheme(req.headers.authorization) !== scheme(authorization)) {
         res.writeHead(401, { "WWW-Authenticate": 'Basic realm="squeal-test"' });
         res.end();
         return;
@@ -60,7 +56,6 @@ export async function httpRemote(projectRoot: string, authorization: string): Pr
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/`,
-    refused: () => refused,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
@@ -83,4 +78,12 @@ function backend(input: Buffer, cgi: Record<string, string>): Promise<Buffer> {
     child.stdin.on("error", () => {});
     child.stdin.end(input);
   });
+}
+
+/** An Authorization header with its scheme, which HTTP compares without case, in lower case. */
+function scheme(header: string | undefined): string | undefined {
+  const at = header?.indexOf(" ") ?? -1;
+  return header === undefined || at < 0
+    ? header
+    : `${header.slice(0, at).toLowerCase()}${header.slice(at)}`;
 }

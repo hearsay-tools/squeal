@@ -292,9 +292,9 @@ Set it up once:
    { "shared": { "ref": "refs/squeal", "lookAgain": { "everySeconds": 30, "forSeconds": 600 } } }
    ```
 
-   Known limitation: Squeal does not wait for CI results before queuing local tests. After pulling a fresh `main` commit whose results are not published yet, affected files queue immediately; any file still waiting when results arrive takes the CI result if its key and environment match. With a merge queue, making the export job a required check publishes results before `main` moves.
+   Known limitation: Squeal does not wait for CI results before queuing local tests. After pulling a fresh `main` commit whose results are not published yet, affected files queue immediately; any file still waiting when results arrive takes the CI result if its key and environment match. Until a new `main` commit's results appear, usually a minute or two after its tests pass, a developer's Squeal imports those of the nearest earlier commit that has them.
 
-3. Add the action and export job to your test workflow:
+3. Add the action and the export job to your test workflow:
 
 ```yaml
 name: Tests
@@ -355,6 +355,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -367,6 +368,11 @@ jobs:
           merge-multiple: true
       - run: squeal ci export --parts "$RUNNER_TEMP/squeal-parts" --out "$RUNNER_TEMP/squeal-results.json.gz"
       - run: squeal ci publish "$RUNNER_TEMP/squeal-results.json.gz" --keep 100
+        env:
+          SQUEAL_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$SQUEAL_TOKEN"; }; f'
 ```
 
 Notes on the workflow:
@@ -374,9 +380,11 @@ Notes on the workflow:
 - `uses: hearsay-tools/squeal/ci@v0` puts `squeal` on `PATH` after `actions/setup-node` (Node 22.19 or later required) without extra downloads.
 - `squeal ci record --out <dir> -- <command>` runs your test command unchanged, exits with its code, and writes one part file per Vitest or `node:test` process. Nothing may modify the tests' input files while recording.
 - For `node:test`, add `--test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr` beside your reporter on the developers' `.node-version`. An unrecorded node:test run on another Node can stay beside it.
-- `squeal-export` runs on `main` pushes after all shards pass, publishing `refs/squeal/<commit>` and pruning refs older than the newest 100.
-- **Merge queues:** upload parts and run export on `merge_group` instead of `push`, checking out `github.event.merge_group.head_sha`.
-- **Token isolation:** to keep `contents: write` away from dependency install scripts, split export (`contents: read`, uploads `squeal-results.json.gz`) from publish (`contents: write`, downloads by `pattern` and runs only `squeal ci publish`).
+- `squeal-export` runs on `main` pushes after all shards pass, and exports and publishes `refs/squeal/<commit>` in one job. The same push deletes the refs of `main` commits older than the newest 100, and the refs of commits that never reached `main` (a merge group that did not land) once their results are more than 24 hours old. It needs `fetch-depth: 0` to tell the two apart: a shallow checkout deletes no ref of a commit it cannot place.
+- **The token:** the job has `contents: write`, but `persist-credentials: false` keeps the token out of the checkout, so `npm ci` and `squeal ci export` run without it. Only the publish step gets it, as a git credential helper in `GIT_CONFIG_*` variables.
+- **Merge queues:** upload parts and run `squeal-export` on `merge_group` instead of `push`, checking out `github.event.merge_group.head_sha`. Keep `squeal-export` out of the queue's required checks: `main` then moves without waiting for it, and developers use the nearest published results for the minute or two before the new ones appear.
+- **Pull requests never publish:** `squeal ci publish` refuses a `pull_request` or `pull_request_target` run with "published nothing" (a warning through the action), so code a pull request brings cannot write results developers trust.
+- **Stricter token isolation:** to keep `contents: write` out of any job that runs your repository's code, split export (`contents: read`, uploads `squeal-results.json.gz`) from publish (`contents: write`, a `fetch-depth: 0` checkout without install, downloads the export and runs only `squeal ci publish`).
 
 ### Squeal never decides your CI result
 
