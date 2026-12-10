@@ -1,0 +1,533 @@
+[
+ {
+  "a": "f3339e84",
+  "b": "b2545612",
+  "id": "server|packages/cezar/src/core/runner-skills-parity.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-acp-sessions.mjs",
+   "packages/cezar/scripts/mock-ci-tool.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "f3339e84",
+  "b": "b2545612",
+  "id": "server|packages/cezar/src/runners/antigravity/harness-antigravity-settlement-parity.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "f3339e84",
+  "b": "b2545612",
+  "id": "server|packages/cezar/src/runners/codex/harness-codex-settlement-parity.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "f3339e84",
+  "b": "b2545612",
+  "id": "server|packages/cezar/src/runners/opencode/harness-opencode-settlement-parity.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "f3339e84",
+  "b": "b2545612",
+  "id": "server|packages/cezar/src/runs/store.test.ts",
+  "onlyA": [
+   "packages/cezar/src/package.json",
+   "packages/cezar/src/runs/package.json",
+   "packages/cezar/src/runs/transcript-facts-worker.ts",
+   "packages/contract/src/package.json"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "f3339e84",
+  "b": "b2545612",
+  "id": "server|packages/cezar/src/server/provider-action-gating-engine.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "f3339e84",
+  "b": "b2545612",
+  "id": "server|packages/cezar/src/server/provider-gate-accounts.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "f3339e84",
+  "b": "b2545612",
+  "id": "server|packages/cezar/src/server/run-ownership-controls.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "b2545612",
+  "b": "3f83ad9a",
+  "id": "server|packages/cezar/src/features/hosts/gateway.integration.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "b2545612",
+  "b": "3f83ad9a",
+  "id": "server|packages/cezar/src/runners/codex/harness-codex-settlement-parity.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "b2545612",
+  "b": "3f83ad9a",
+  "id": "server|packages/cezar/src/runners/opencode/harness-opencode-settlement-parity.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "b2545612",
+  "b": "3f83ad9a",
+  "id": "server|packages/cezar/src/server/provider-gate-accounts.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "b2545612",
+  "b": "3f83ad9a",
+  "id": "server|packages/cezar/src/server/run-ownership-controls.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "b2545612",
+  "b": "3f83ad9a",
+  "id": "server|packages/cezar/src/task-cli/cli-results.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "b2545612",
+  "b": "3f83ad9a",
+  "id": "server|packages/cezar/src/workflows/absent-reports-webhooks-features.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "6c35992a",
+  "b": "56da96a1",
+  "id": "server|packages/cezar/src/core/workflow-timeout-authored-and-standalone-parity.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-acp-sessions.mjs",
+   "packages/cezar/scripts/mock-ci-tool.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "6c35992a",
+  "b": "56da96a1",
+  "id": "server|packages/cezar/src/features/hosts/runs-index.integration.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "6c35992a",
+  "b": "56da96a1",
+  "id": "server|packages/cezar/src/runners/antigravity/antigravity-skill-catalog.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-acp-sessions.mjs",
+   "packages/cezar/scripts/mock-ci-tool.mjs",
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "6c35992a",
+  "b": "56da96a1",
+  "id": "server|packages/cezar/src/runners/codex/harness-codex-settlement-parity.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "6c35992a",
+  "b": "56da96a1",
+  "id": "server|packages/cezar/src/runners/opencode/harness-opencode-pending-request-parity.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "6c35992a",
+  "b": "56da96a1",
+  "id": "server|packages/cezar/src/runs/store.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/src/package.json",
+   "packages/cezar/src/runs/package.json",
+   "packages/cezar/src/runs/transcript-facts-worker.ts",
+   "packages/contract/src/package.json"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "6c35992a",
+  "b": "56da96a1",
+  "id": "server|packages/cezar/src/server/run-ownership-controls.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "6c35992a",
+  "b": "56da96a1",
+  "id": "server|packages/cezar/src/task-cli/cli-results.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "56da96a1",
+  "b": "5d7d5739",
+  "id": "server|packages/cezar/src/features/hosts/runs-index.integration.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "56da96a1",
+  "b": "5d7d5739",
+  "id": "server|packages/cezar/src/runners/codex/harness-codex-settlement-parity.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "56da96a1",
+  "b": "5d7d5739",
+  "id": "server|packages/cezar/src/server/provider-action-gating-engine.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "56da96a1",
+  "b": "5d7d5739",
+  "id": "server|packages/cezar/src/server/run-ownership-controls.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "56da96a1",
+  "b": "5d7d5739",
+  "id": "server|packages/cezar/src/task-cli/cli-results.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "56da96a1",
+  "b": "5d7d5739",
+  "id": "server|packages/cezar/src/workflows/absent-reports-webhooks-features.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/core/runner-skills-parity.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-acp-sessions.mjs",
+   "packages/cezar/scripts/mock-ci-tool.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/core/workflow-timeout-authored-and-standalone-parity.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-acp-sessions.mjs",
+   "packages/cezar/scripts/mock-ci-tool.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/runners/antigravity/antigravity-skill-catalog.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-acp-sessions.mjs",
+   "packages/cezar/scripts/mock-ci-tool.mjs",
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/runners/antigravity/harness-antigravity-pending-request-parity.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/runners/codex/harness-codex-settlement-parity.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/runners/opencode/harness-opencode-pending-request-parity.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/runs/store.test.ts",
+  "onlyA": [
+   "packages/cezar/src/package.json",
+   "packages/cezar/src/runs/package.json",
+   "packages/cezar/src/runs/transcript-facts-worker.ts",
+   "packages/contract/src/package.json"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/server/finishability.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/server/provider-action-gating-engine.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-skill-fixtures.mjs",
+   "packages/cezar/scripts/mock-skill-list-data.mjs",
+   "packages/cezar/scripts/mock-skill-list.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/server/provider-gate-accounts.test.ts",
+  "onlyA": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "onlyB": [],
+  "envA": true,
+  "rt": true
+ },
+ {
+  "a": "5d7d5739",
+  "b": "8511a789",
+  "id": "server|packages/cezar/src/server/run-ownership-controls.test.ts",
+  "onlyA": [],
+  "onlyB": [
+   "packages/cezar/scripts/mock-controls.mjs",
+   "packages/cezar/scripts/mock-lifecycle.mjs",
+   "packages/cezar/scripts/mock-nudge.mjs",
+   "packages/cezar/scripts/mock-provider-failures.mjs"
+  ],
+  "envA": true,
+  "rt": true
+ }
+]

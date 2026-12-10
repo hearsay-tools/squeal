@@ -1,0 +1,36 @@
+{
+ "pairs": 94,
+ "step": 1,
+ "tot": {
+  "vitest": {
+   "same/same": 149322,
+   "same/sameMs": 718866532.2673557,
+   "moved/moved": 27946,
+   "moved/movedMs": 199024357.2722776,
+   "same/moved": 565,
+   "same/movedMs": 5461554.376749992,
+   "moved/same": 11406,
+   "moved/sameMs": 52010380.21724382
+  },
+  "e2e": {
+   "moved/moved": 10124,
+   "moved/movedMs": 281978926.8220823,
+   "same/same": 1512,
+   "same/sameMs": 40548274.380288005,
+   "moved/same": 253,
+   "moved/sameMs": 7165376.782775002
+  },
+  "node:test": {
+   "same/same": 12926,
+   "same/sameMs": 46320588.30842182,
+   "moved/moved": 1448,
+   "moved/movedMs": 4234220.117029001,
+   "same/moved": 3,
+   "same/movedMs": 6435.541554,
+   "moved/same": 583,
+   "moved/sameMs": 2659579.6618339974
+  }
+ }
+}
+
+

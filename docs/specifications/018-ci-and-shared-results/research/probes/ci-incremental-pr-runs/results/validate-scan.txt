@@ -1,0 +1,4 @@
+node scripts/validate-scan.mjs 5915520729047e98aeb6ae416bc9fb3ba438b359   (2026-12-10, type-only imports skipped)
+{ files: 2189, reachedAvg: '242.3', closureCodeAvg: '306.0', extraAvg: '18.8', closureCodeNotReachedAvg: '82.8' }
+Per non-e2e test file: the scanner reaches 242.3 paths on average, 18.8 of them (7.8%) outside the exported closure;
+the exported closure holds 82.8 code paths the scanner does not reach (observed reads, declared inputs, dynamic loads).

@@ -1,0 +1,80 @@
+{
+ "5091:4": [
+  "completion-strip.e2e.ts"
+ ],
+ "5090:1": [
+  "sidebar-limits.e2e.ts",
+  "task-status-groups.e2e.ts"
+ ],
+ "5090:2": [
+  "sidebar-limits.e2e.ts"
+ ],
+ "5083:1": [
+  "selection-states.e2e.ts"
+ ],
+ "5083:2": [
+  "selection-states.e2e.ts"
+ ],
+ "5170:2": [
+  "task-list-virtualization.e2e.ts",
+  "touch-targets.e2e.ts"
+ ],
+ "5170:3": [
+  "task-list-virtualization.e2e.ts"
+ ],
+ "5171:2": [
+  "github-paging.e2e.ts"
+ ],
+ "5152:2": [
+  "src/workflows/supervisor-card-barrier.test.ts"
+ ],
+ "5146:3": [
+  "peer-conversation.e2e.ts",
+  "question-tab.e2e.ts",
+  "worker-conversation.e2e.ts"
+ ],
+ "5135:2": [
+  "question-tab.e2e.ts"
+ ],
+ "5114:1": [
+  "src/workflows/run/run-recovery.test.ts",
+  "src/workflows/worker-wait-capacity-finish-cancellation.test.ts",
+  "src/workflows/run-workflow-restart.test.ts"
+ ],
+ "5200:1": [
+  "src/features/workers/service-destroy-topology-repair.test.ts"
+ ],
+ "5200:2": [
+  "src/features/workers/service-destroy-topology-repair.test.ts"
+ ],
+ "5182:4": [
+  "settings-sidebar.e2e.ts"
+ ],
+ "5229:5": [
+  "mobile-tab-bar.e2e.ts"
+ ],
+ "5221:1": [
+  "activity.e2e.ts",
+  "multi-host-cockpit.e2e.ts",
+  "question-tab.e2e.ts"
+ ],
+ "5221:3": [
+  "mobile-tab-bar.e2e.ts"
+ ],
+ "5221:5": [
+  "mobile-tab-bar.e2e.ts"
+ ],
+ "5231:1": [
+  "src/core/conversation-delivery.test.ts"
+ ],
+ "5231:2": [
+  "src/core/conversation-delivery.test.ts"
+ ],
+ "5220:1": [
+  "sidebar-reference-status.e2e.ts",
+  "task-thread-layout.e2e.ts",
+  "touch-targets.e2e.ts",
+  "task-pr-collection.e2e.ts",
+  "quick-list.e2e.ts"
+ ]
+}

@@ -1,0 +1,6717 @@
+[
+ {
+  "branch": "cez/e3ea6413",
+  "pr": 5057,
+  "state": "closed",
+  "merged": "2026-12-07T08:05:21Z",
+  "base": "main",
+  "firstRun": "2026-12-06T23:30:21Z",
+  "pushes": [
+   {
+    "head": "20fbab60bd0d11a1fd69f75c45ac28897ac41d2c",
+    "runs": [
+     {
+      "id": 47716590344,
+      "attempt": 1,
+      "created": "2026-12-06T23:30:21Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:1,success:7",
+      "browser": "cancelled:7,success:1",
+      "vitestMin": 42.3,
+      "browserMin": 56.8,
+      "vitestWallMax": 415,
+      "allMin": 109.4
+     }
+    ]
+   },
+   {
+    "head": "aaed1c41128ff2b98903725e9dc14b4a31596cb3",
+    "runs": [
+     {
+      "id": 47717328330,
+      "attempt": 1,
+      "created": "2026-12-06T23:37:34Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 22.1,
+      "browserMin": 22.1,
+      "vitestWallMax": 167,
+      "allMin": 54.9
+     }
+    ]
+   },
+   {
+    "head": "f1476467e833f6b0eec5ca8125484b4b03166075",
+    "runs": [
+     {
+      "id": 47717636292,
+      "attempt": 1,
+      "created": "2026-12-06T23:40:44Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 19.1,
+      "browserMin": 19,
+      "vitestWallMax": 145,
+      "allMin": 48.8
+     }
+    ]
+   },
+   {
+    "head": "724b50bf2b05ace3c6c605b5454ae2522b28ba06",
+    "runs": [
+     {
+      "id": 47717923294,
+      "attempt": 1,
+      "created": "2026-12-06T23:43:41Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42.6,
+      "browserMin": 60.3,
+      "vitestWallMax": 398,
+      "allMin": 115.2
+     }
+    ]
+   },
+   {
+    "head": "34b1f8bab7c7e5999e8934bf7bbd9367c43efb24",
+    "runs": [
+     {
+      "id": 47719078425,
+      "attempt": 1,
+      "created": "2026-12-06T23:55:30Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.7,
+      "browserMin": 60.8,
+      "vitestWallMax": 427,
+      "allMin": 116.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/0c2a08cc",
+  "pr": 5055,
+  "state": "closed",
+  "merged": "2026-12-07T01:54:23Z",
+  "base": "main",
+  "firstRun": "2026-12-06T23:21:39Z",
+  "pushes": [
+   {
+    "head": "5379e3b0d3baab5f9c97224e5454307e102f52a7",
+    "runs": [
+     {
+      "id": 47715743366,
+      "attempt": 1,
+      "created": "2026-12-06T23:21:39Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:6,success:2",
+      "vitestMin": 48.1,
+      "browserMin": 60.8,
+      "vitestWallMax": 432,
+      "allMin": 119.7
+     }
+    ]
+   },
+   {
+    "head": "fa8b81145f6fc68c7fbb583085abd06301fb492a",
+    "runs": [
+     {
+      "id": 47716509229,
+      "attempt": 1,
+      "created": "2026-12-06T23:29:33Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "failure:1,success:7",
+      "vitestMin": 41.5,
+      "browserMin": 61.5,
+      "vitestWallMax": 392,
+      "allMin": 115.3
+     },
+     {
+      "id": 47716509229,
+      "attempt": 2,
+      "created": "2026-12-06T23:29:33Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.5,
+      "browserMin": 61,
+      "vitestWallMax": 392,
+      "allMin": -132.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/c252e2ad",
+  "pr": 5054,
+  "state": "closed",
+  "merged": "2026-12-06T23:34:07Z",
+  "base": "main",
+  "firstRun": "2026-12-06T23:13:08Z",
+  "pushes": [
+   {
+    "head": "c4387f4eb744f7613c1e640fa03b74af7ac8c053",
+    "runs": [
+     {
+      "id": 47714865810,
+      "attempt": 1,
+      "created": "2026-12-06T23:13:08Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 32,
+      "browserMin": 55.8,
+      "vitestWallMax": 332,
+      "allMin": 100
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "refactor/extract-attention-constants",
+  "pr": 5052,
+  "state": "closed",
+  "merged": "2026-12-06T23:16:11Z",
+  "base": "main",
+  "firstRun": "2026-12-06T22:52:59Z",
+  "pushes": [
+   {
+    "head": "b9c8d1725c2e3dce0ead4cb0738095ea86d04557",
+    "runs": [
+     {
+      "id": 47712781304,
+      "attempt": 1,
+      "created": "2026-12-06T22:52:59Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.3,
+      "browserMin": 60.1,
+      "vitestWallMax": 423,
+      "allMin": 118.2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "feat/supervisor-cards-s1a",
+  "pr": 5048,
+  "state": "closed",
+  "merged": null,
+  "base": "main",
+  "firstRun": "2026-12-06T21:57:08Z",
+  "pushes": [
+   {
+    "head": "32eb5f2b17ac88d0f3c43f0264eaaa9ac1801eaf",
+    "runs": [
+     {
+      "id": 47707029354,
+      "attempt": 1,
+      "created": "2026-12-06T21:57:08Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.9,
+      "browserMin": 62.2,
+      "vitestWallMax": 382,
+      "allMin": 114.9
+     }
+    ]
+   },
+   {
+    "head": "21b0b8f0498e74d822a8876a7d20089e0b2a7247",
+    "runs": [
+     {
+      "id": 47708639099,
+      "attempt": 1,
+      "created": "2026-12-06T22:12:18Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.1,
+      "browserMin": 61.7,
+      "vitestWallMax": 444,
+      "allMin": 122.9
+     }
+    ]
+   },
+   {
+    "head": "e75ce03d8903a7477ee78b8e511c39cb326c7787",
+    "runs": [
+     {
+      "id": 47709893591,
+      "attempt": 1,
+      "created": "2026-12-06T22:24:24Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 40.8,
+      "browserMin": 64.2,
+      "vitestWallMax": 371,
+      "allMin": 116.5
+     }
+    ]
+   },
+   {
+    "head": "9e850ff1d0a0702f01899e2e4aa4d1588d8d9a89",
+    "runs": [
+     {
+      "id": 47711131609,
+      "attempt": 1,
+      "created": "2026-12-06T22:36:28Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.7,
+      "browserMin": 61.2,
+      "vitestWallMax": 460,
+      "allMin": 120.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/80b77582",
+  "pr": 5047,
+  "state": "closed",
+  "merged": "2026-12-06T22:51:18Z",
+  "base": "main",
+  "firstRun": "2026-12-06T21:49:36Z",
+  "pushes": [
+   {
+    "head": "8e96d337d88f68d28297f47d1b8087bc1638e813",
+    "runs": [
+     {
+      "id": 47706270863,
+      "attempt": 1,
+      "created": "2026-12-06T21:49:36Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:6,failure:2",
+      "vitestMin": 46.3,
+      "browserMin": 61,
+      "vitestWallMax": 438,
+      "allMin": 119.2
+     }
+    ]
+   },
+   {
+    "head": "9e695d41f31c6861e52e09118b5106bb2ffca26d",
+    "runs": [
+     {
+      "id": 47709362677,
+      "attempt": 1,
+      "created": "2026-12-06T22:19:19Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 23.3,
+      "browserMin": 23.3,
+      "vitestWallMax": 176,
+      "allMin": 57.6
+     }
+    ]
+   },
+   {
+    "head": "004db0ad47c7f12dbfb6995ac374f21f7e52c2ad",
+    "runs": [
+     {
+      "id": 47709690856,
+      "attempt": 1,
+      "created": "2026-12-06T22:22:23Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41,
+      "browserMin": 62.3,
+      "vitestWallMax": 434,
+      "allMin": 117
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "docs/agents-squeal-validation",
+  "pr": 5050,
+  "state": "closed",
+  "merged": "2026-12-06T22:59:59Z",
+  "base": "main",
+  "firstRun": "2026-12-06T22:18:14Z",
+  "pushes": [
+   {
+    "head": "f034c763f4be474895352181be647dc58c70fb38",
+    "runs": [
+     {
+      "id": 47709253684,
+      "attempt": 1,
+      "created": "2026-12-06T22:18:14Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.5,
+      "browserMin": 59.9,
+      "vitestWallMax": 440,
+      "allMin": 117.9
+     },
+     {
+      "id": 47709253684,
+      "attempt": 2,
+      "created": "2026-12-06T22:18:14Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.5,
+      "browserMin": 59.9,
+      "vitestWallMax": 440,
+      "allMin": 99.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/42383f72",
+  "pr": 5044,
+  "state": "closed",
+  "merged": "2026-12-06T22:29:29Z",
+  "base": "main",
+  "firstRun": "2026-12-06T21:13:00Z",
+  "pushes": [
+   {
+    "head": "103ba22917c11439e802c14c4560308fada47ad6",
+    "runs": [
+     {
+      "id": 47702480770,
+      "attempt": 1,
+      "created": "2026-12-06T21:13:00Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:8",
+      "vitestMin": 28.8,
+      "browserMin": 43.3,
+      "vitestWallMax": 236,
+      "allMin": 84.5
+     }
+    ]
+   },
+   {
+    "head": "97c956ca583d75164317588bccbfc3ad760d3d74",
+    "runs": [
+     {
+      "id": 47703057859,
+      "attempt": 1,
+      "created": "2026-12-06T21:18:29Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:4,success:4",
+      "browser": "cancelled:8",
+      "vitestMin": 28.9,
+      "browserMin": 32.9,
+      "vitestWallMax": 248,
+      "allMin": 72.5
+     }
+    ]
+   },
+   {
+    "head": "1446ab53d4c8be1ffc91e2d4857088cabacd7f4f",
+    "runs": [
+     {
+      "id": 47703562064,
+      "attempt": 1,
+      "created": "2026-12-06T21:23:06Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 28.8,
+      "browserMin": 58.9,
+      "vitestWallMax": 284,
+      "allMin": 100.3
+     }
+    ]
+   },
+   {
+    "head": "4a04f4db2d6f5229116418b2d6c19191893a9cb0",
+    "runs": [
+     {
+      "id": 47704867562,
+      "attempt": 1,
+      "created": "2026-12-06T21:35:44Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 31.2,
+      "browserMin": 58.9,
+      "vitestWallMax": 317,
+      "allMin": 102.7
+     }
+    ]
+   },
+   {
+    "head": "e22e60401d029d238a4cb8346b27cf0602556e65",
+    "runs": [
+     {
+      "id": 47706074359,
+      "attempt": 1,
+      "created": "2026-12-06T21:47:38Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 30.9,
+      "browserMin": 59.7,
+      "vitestWallMax": 259,
+      "allMin": 103
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/d33752c7",
+  "pr": 5046,
+  "state": "closed",
+  "merged": "2026-12-06T21:58:50Z",
+  "base": "main",
+  "firstRun": "2026-12-06T21:37:38Z",
+  "pushes": [
+   {
+    "head": "e34b7bda20904a03b9ace2f557f6f21e8098c40e",
+    "runs": [
+     {
+      "id": 47705060929,
+      "attempt": 1,
+      "created": "2026-12-06T21:37:38Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.6,
+      "browserMin": 59.7,
+      "vitestWallMax": 92,
+      "allMin": 81.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "docs/direct-task-waits-and-worker-summary-scope",
+  "pr": 5045,
+  "state": "closed",
+  "merged": "2026-12-06T21:30:50Z",
+  "base": "main",
+  "firstRun": "2026-12-06T21:20:18Z",
+  "pushes": [
+   {
+    "head": "88af6f042e9da596a6bc786e33c656cd27caecd8",
+    "runs": [
+     {
+      "id": 47703251482,
+      "attempt": 1,
+      "created": "2026-12-06T21:20:18Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/174f8642",
+  "pr": 5043,
+  "state": "closed",
+  "merged": "2026-12-06T21:39:01Z",
+  "base": "main",
+  "firstRun": "2026-12-06T21:10:18Z",
+  "pushes": [
+   {
+    "head": "6d364331c73641f447d71ce5aabf9e45356461d1",
+    "runs": [
+     {
+      "id": 47702191577,
+      "attempt": 1,
+      "created": "2026-12-06T21:10:18Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:8",
+      "vitestMin": 11.5,
+      "browserMin": 52.4,
+      "vitestWallMax": 102,
+      "allMin": 75
+     }
+    ]
+   },
+   {
+    "head": "391d3451ff07bd69d125338cf70f809142836f4a",
+    "runs": [
+     {
+      "id": 47702910960,
+      "attempt": 1,
+      "created": "2026-12-06T21:17:07Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.5,
+      "browserMin": 60.7,
+      "vitestWallMax": 96,
+      "allMin": 84.5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "feat/5037-supervisor-cards-s1a",
+  "pr": 5042,
+  "state": "closed",
+  "merged": null,
+  "base": "main",
+  "firstRun": "2026-12-06T20:25:45Z",
+  "pushes": [
+   {
+    "head": "36a46b7bd106ea8bbeb8c55ee1728643066091c8",
+    "runs": [
+     {
+      "id": 47697580056,
+      "attempt": 1,
+      "created": "2026-12-06T20:25:45Z",
+      "conclusion": "failure",
+      "vitest": "success:7,failure:1",
+      "browser": "success:8",
+      "vitestMin": 47.5,
+      "browserMin": 62.2,
+      "vitestWallMax": 427,
+      "allMin": 121.9
+     }
+    ]
+   },
+   {
+    "head": "eebe78b9cd9f5b2202558b13708d7ca2a5c7bfb0",
+    "runs": [
+     {
+      "id": 47698960279,
+      "attempt": 1,
+      "created": "2026-12-06T20:39:12Z",
+      "conclusion": "failure",
+      "vitest": "success:6,failure:2",
+      "browser": "success:8",
+      "vitestMin": 42,
+      "browserMin": 61.8,
+      "vitestWallMax": 403,
+      "allMin": 115
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/2055acb4",
+  "pr": 5035,
+  "state": "closed",
+  "merged": "2026-12-06T19:33:28Z",
+  "base": "main",
+  "firstRun": "2026-12-06T18:15:37Z",
+  "pushes": [
+   {
+    "head": "85983318cea5545017dd593d87cf2c8fd0cc9254",
+    "runs": [
+     {
+      "id": 47684132856,
+      "attempt": 1,
+      "created": "2026-12-06T18:15:37Z",
+      "conclusion": "cancelled",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.9
+     }
+    ]
+   },
+   {
+    "head": "cda626ebc2fd3925410eef426c5ed7fe3f394772",
+    "runs": [
+     {
+      "id": 47684603329,
+      "attempt": 1,
+      "created": "2026-12-06T18:20:08Z",
+      "conclusion": "cancelled",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.7
+     }
+    ]
+   },
+   {
+    "head": "ad7789b42bd3f1fedcdda46dc6bb3de98a532937",
+    "runs": [
+     {
+      "id": 47685044649,
+      "attempt": 1,
+      "created": "2026-12-06T18:24:14Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/round6-finding2-mobile-question-dock",
+  "pr": 5034,
+  "state": "closed",
+  "merged": "2026-12-06T18:19:08Z",
+  "base": "main",
+  "firstRun": "2026-12-06T17:43:41Z",
+  "pushes": [
+   {
+    "head": "1afc39bc6d33c191e151e2f196c07eeba4dfbd35",
+    "runs": [
+     {
+      "id": 47680861875,
+      "attempt": 1,
+      "created": "2026-12-06T17:43:41Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.8,
+      "browserMin": 60.1,
+      "vitestWallMax": 415,
+      "allMin": 119.4
+     }
+    ]
+   },
+   {
+    "head": "a764603588e11cb364658382736b0a6dcb97aa2a",
+    "runs": [
+     {
+      "id": 47682227427,
+      "attempt": 1,
+      "created": "2026-12-06T17:57:19Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 49.6,
+      "browserMin": 65.1,
+      "vitestWallMax": 460,
+      "allMin": 128.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5029-worker-roster-new-task-not-landed",
+  "pr": 5032,
+  "state": "closed",
+  "merged": "2026-12-06T16:44:08Z",
+  "base": "main",
+  "firstRun": "2026-12-06T16:14:50Z",
+  "pushes": [
+   {
+    "head": "fd3c9acbff6e3e0788a87d3d6ed895b538eb01d3",
+    "runs": [
+     {
+      "id": 47671842776,
+      "attempt": 1,
+      "created": "2026-12-06T16:14:50Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:3,success:4,failure:1",
+      "vitestMin": 45.5,
+      "browserMin": 59.2,
+      "vitestWallMax": 416,
+      "allMin": 115.9
+     }
+    ]
+   },
+   {
+    "head": "0cf897ff905121e25f9c3cd3defbf0a7efdaa5ce",
+    "runs": [
+     {
+      "id": 47672708124,
+      "attempt": 1,
+      "created": "2026-12-06T16:23:09Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42.9,
+      "browserMin": 60.1,
+      "vitestWallMax": 415,
+      "allMin": 116.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5028-tasks-usage-pill-and-dots",
+  "pr": 5033,
+  "state": "closed",
+  "merged": "2026-12-06T17:14:27Z",
+  "base": "main",
+  "firstRun": "2026-12-06T16:19:47Z",
+  "pushes": [
+   {
+    "head": "8101407e6162ab95d62e52a9a1a1cd0f7e117c15",
+    "runs": [
+     {
+      "id": 47672350310,
+      "attempt": 1,
+      "created": "2026-12-06T16:19:47Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.9,
+      "browserMin": 59.7,
+      "vitestWallMax": 418,
+      "allMin": 115.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5027-github-detail-and-counts",
+  "pr": 5031,
+  "state": "closed",
+  "merged": "2026-12-06T16:35:51Z",
+  "base": "main",
+  "firstRun": "2026-12-06T16:14:45Z",
+  "pushes": [
+   {
+    "head": "5f7ba4fdf33a013d8dde8ae8d3fe44bdb896f00a",
+    "runs": [
+     {
+      "id": 47671833564,
+      "attempt": 1,
+      "created": "2026-12-06T16:14:45Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.1,
+      "browserMin": 59.5,
+      "vitestWallMax": 96,
+      "allMin": 82.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5026-activity-coverage",
+  "pr": 5030,
+  "state": "closed",
+  "merged": "2026-12-06T16:30:04Z",
+  "base": "main",
+  "firstRun": "2026-12-06T16:07:37Z",
+  "pushes": [
+   {
+    "head": "8f20119f0af2cd3df2b2995ae818d77565a24719",
+    "runs": [
+     {
+      "id": 47671105329,
+      "attempt": 1,
+      "created": "2026-12-06T16:07:37Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.7,
+      "browserMin": 64.5,
+      "vitestWallMax": 87,
+      "allMin": 88
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "ci/test-duration-refresh-47656675983-1",
+  "pr": 5025,
+  "state": "closed",
+  "merged": "2026-12-06T13:55:45Z",
+  "base": "main",
+  "firstRun": "2026-12-06T13:45:02Z",
+  "pushes": [
+   {
+    "head": "e8066c9f17e6bf21b4d3d52004df0086ed6c1fad",
+    "runs": [
+     {
+      "id": 47656785030,
+      "attempt": 1,
+      "created": "2026-12-06T13:45:02Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.4
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5006-5009-nav-chrome",
+  "pr": 5020,
+  "state": "closed",
+  "merged": "2026-12-06T11:22:44Z",
+  "base": "main",
+  "firstRun": "2026-12-06T10:37:21Z",
+  "pushes": [
+   {
+    "head": "9e003bb14e84c5acf3f8a8a3928f7d44f63dd902",
+    "runs": [
+     {
+      "id": 47639429924,
+      "attempt": 1,
+      "created": "2026-12-06T10:37:21Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:8",
+      "vitestMin": 9.1,
+      "browserMin": 54.9,
+      "vitestWallMax": 86,
+      "allMin": 75.7
+     }
+    ]
+   },
+   {
+    "head": "8d866ea87ef6ef66821c38a1578d664bf9cb872a",
+    "runs": [
+     {
+      "id": 47640046090,
+      "attempt": 1,
+      "created": "2026-12-06T10:44:23Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 36.6,
+      "browserMin": 61.5,
+      "vitestWallMax": 315,
+      "allMin": 111.4
+     }
+    ]
+   },
+   {
+    "head": "78212ed6b5e61615352df3631eea440189e42c9f",
+    "runs": [
+     {
+      "id": 47641472364,
+      "attempt": 1,
+      "created": "2026-12-06T11:00:44Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 38.9,
+      "browserMin": 63.4,
+      "vitestWallMax": 347,
+      "allMin": 115.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5010-ask-width-open-pr",
+  "pr": 5022,
+  "state": "closed",
+  "merged": "2026-12-06T11:06:10Z",
+  "base": "main",
+  "firstRun": "2026-12-06T10:41:35Z",
+  "pushes": [
+   {
+    "head": "8511d570e6ee47ed45cb3c1ce371178882fcf447",
+    "runs": [
+     {
+      "id": 47639803469,
+      "attempt": 1,
+      "created": "2026-12-06T10:41:35Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.5,
+      "browserMin": 60.4,
+      "vitestWallMax": 104,
+      "allMin": 84.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5008-settings-alignment",
+  "pr": 5021,
+  "state": "closed",
+  "merged": "2026-12-06T11:01:38Z",
+  "base": "main",
+  "firstRun": "2026-12-06T10:39:44Z",
+  "pushes": [
+   {
+    "head": "09be6aaf5bc4d15fe6a481ffe1a6e7eb7c66a95f",
+    "runs": [
+     {
+      "id": 47639630631,
+      "attempt": 1,
+      "created": "2026-12-06T10:39:44Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.5,
+      "browserMin": 61.8,
+      "vitestWallMax": 403,
+      "allMin": 115.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/d2e92df1",
+  "pr": 5018,
+  "state": "closed",
+  "merged": "2026-12-06T12:23:59Z",
+  "base": "main",
+  "firstRun": "2026-12-06T10:31:55Z",
+  "pushes": [
+   {
+    "head": "5a4dc9866ac92523b74fb49c3030978645cbd84f",
+    "runs": [
+     {
+      "id": 47638934421,
+      "attempt": 1,
+      "created": "2026-12-06T10:31:55Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "success:4,cancelled:4",
+      "vitestMin": 44.1,
+      "browserMin": 58.5,
+      "vitestWallMax": 423,
+      "allMin": 114.1
+     }
+    ]
+   },
+   {
+    "head": "3cadfa1040ad6f2bc2ed169cea55f30a87db8454",
+    "runs": [
+     {
+      "id": 47639621194,
+      "attempt": 1,
+      "created": "2026-12-06T10:39:37Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.8,
+      "browserMin": 61.1,
+      "vitestWallMax": 415,
+      "allMin": 117
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5007-mobile-activity-pulse",
+  "pr": 5019,
+  "state": "closed",
+  "merged": "2026-12-06T10:54:11Z",
+  "base": "main",
+  "firstRun": "2026-12-06T10:33:02Z",
+  "pushes": [
+   {
+    "head": "345d86f5af17f61742ec56dcd54d62f424f7e4b3",
+    "runs": [
+     {
+      "id": 47639036599,
+      "attempt": 1,
+      "created": "2026-12-06T10:33:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 9.1,
+      "browserMin": 60,
+      "vitestWallMax": 92,
+      "allMin": 81.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/c7f43b76",
+  "pr": 5017,
+  "state": "closed",
+  "merged": "2026-12-06T10:43:30Z",
+  "base": "main",
+  "firstRun": "2026-12-06T09:51:20Z",
+  "pushes": [
+   {
+    "head": "c642fb1ebb77dd40c23c67fb4ff4d99154757034",
+    "runs": [
+     {
+      "id": 47635315470,
+      "attempt": 1,
+      "created": "2026-12-06T09:51:20Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 31.5,
+      "browserMin": 59.4,
+      "vitestWallMax": 300,
+      "allMin": 103.2
+     }
+    ]
+   },
+   {
+    "head": "a3666cf45ed623555fbd4f19175bbfe417f12bc5",
+    "runs": [
+     {
+      "id": 47636273257,
+      "attempt": 1,
+      "created": "2026-12-06T10:02:20Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 29.9,
+      "browserMin": 62.1,
+      "vitestWallMax": 249,
+      "allMin": 104.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/c237f236",
+  "pr": 5013,
+  "state": "closed",
+  "merged": "2026-12-06T10:13:53Z",
+  "base": "main",
+  "firstRun": "2026-12-06T09:42:05Z",
+  "pushes": [
+   {
+    "head": "54783ababbe973e189f82d1d32081cce84f1f5a1",
+    "runs": [
+     {
+      "id": 47634509562,
+      "attempt": 1,
+      "created": "2026-12-06T09:42:05Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 36.9,
+      "browserMin": 61.1,
+      "vitestWallMax": 329,
+      "allMin": 111.1
+     }
+    ]
+   },
+   {
+    "head": "78c95ad7151634ab71ed646ec9134defbda3c186",
+    "runs": [
+     {
+      "id": 47635425737,
+      "attempt": 1,
+      "created": "2026-12-06T09:52:36Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 32.1,
+      "browserMin": 62.3,
+      "vitestWallMax": 333,
+      "allMin": 107.2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "docs/roadmap-last-step5-epic",
+  "pr": 5015,
+  "state": "closed",
+  "merged": "2026-12-06T10:01:21Z",
+  "base": "main",
+  "firstRun": "2026-12-06T09:46:58Z",
+  "pushes": [
+   {
+    "head": "4dfe83a13038c18a30b180ee165b84bb0406bbe7",
+    "runs": [
+     {
+      "id": 47634933353,
+      "attempt": 1,
+      "created": "2026-12-06T09:46:58Z",
+      "conclusion": "cancelled",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 10.9
+     }
+    ]
+   },
+   {
+    "head": "cb87cfd6dd92c9066294094521075f75963f6baa",
+    "runs": [
+     {
+      "id": 47635250554,
+      "attempt": 1,
+      "created": "2026-12-06T09:50:34Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/c237f236-conversations",
+  "pr": 5016,
+  "state": "closed",
+  "merged": "2026-12-06T10:37:35Z",
+  "base": "main",
+  "firstRun": "2026-12-06T09:48:37Z",
+  "pushes": [
+   {
+    "head": "be1e498af1995374550826acf38cd5aa9173eac0",
+    "runs": [
+     {
+      "id": 47635074633,
+      "attempt": 1,
+      "created": "2026-12-06T09:48:37Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 30.1,
+      "browserMin": 58.3,
+      "vitestWallMax": 276,
+      "allMin": 100.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/01ffe683",
+  "pr": 4993,
+  "state": "closed",
+  "merged": "2026-12-06T08:15:28Z",
+  "base": "main",
+  "firstRun": "2026-12-06T01:10:45Z",
+  "pushes": [
+   {
+    "head": "c37f7905745635234115f723add2fac090e397ac",
+    "runs": [
+     {
+      "id": 47591706875,
+      "attempt": 1,
+      "created": "2026-12-06T01:10:45Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.6
+     }
+    ]
+   },
+   {
+    "head": "bc404e85197d2ba9d3ad3db0f6a7a00c8d5d180e",
+    "runs": [
+     {
+      "id": 47594503431,
+      "attempt": 1,
+      "created": "2026-12-06T01:42:58Z",
+      "conclusion": "cancelled",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 10.2
+     }
+    ]
+   },
+   {
+    "head": "f5328a04e558aba6819153e07d0f482598b7e5c6",
+    "runs": [
+     {
+      "id": 47594760327,
+      "attempt": 1,
+      "created": "2026-12-06T01:46:02Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.8
+     }
+    ]
+   },
+   {
+    "head": "4b42d4ae252d91e1fa3101690f34812f0e79c010",
+    "runs": [
+     {
+      "id": 47599627170,
+      "attempt": 1,
+      "created": "2026-12-06T02:42:51Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.4
+     }
+    ]
+   },
+   {
+    "head": "c41bb291b09a108e446b230806eabc69f0de646e",
+    "runs": [
+     {
+      "id": 47623008143,
+      "attempt": 1,
+      "created": "2026-12-06T07:28:09Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12.2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/cf2dd98f",
+  "pr": 5003,
+  "state": "closed",
+  "merged": "2026-12-06T04:05:17Z",
+  "base": "main",
+  "firstRun": "2026-12-06T03:44:09Z",
+  "pushes": [
+   {
+    "head": "c4263e08f1c3d9c9a56396802d313ca3eef192f9",
+    "runs": [
+     {
+      "id": 47604741818,
+      "attempt": 1,
+      "created": "2026-12-06T03:44:09Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45,
+      "browserMin": 60.2,
+      "vitestWallMax": 428,
+      "allMin": 116.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/bfd143f2",
+  "pr": 5001,
+  "state": "closed",
+  "merged": "2026-12-06T04:19:12Z",
+  "base": "main",
+  "firstRun": "2026-12-06T03:30:10Z",
+  "pushes": [
+   {
+    "head": "8b33e68cd65cfb4fb98545b7d9aeb2312b472355",
+    "runs": [
+     {
+      "id": 47603573701,
+      "attempt": 1,
+      "created": "2026-12-06T03:30:10Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:8",
+      "vitestMin": 10.1,
+      "browserMin": 45.7,
+      "vitestWallMax": 82,
+      "allMin": 67.3
+     }
+    ]
+   },
+   {
+    "head": "8c720a60d0a392fab5441507baa62191e35f5e29",
+    "runs": [
+     {
+      "id": 47604078043,
+      "attempt": 1,
+      "created": "2026-12-06T03:35:58Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 9.9,
+      "browserMin": 57.9,
+      "vitestWallMax": 90,
+      "allMin": 80.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/e514745e",
+  "pr": 5002,
+  "state": "closed",
+  "merged": "2026-12-06T03:59:29Z",
+  "base": "main",
+  "firstRun": "2026-12-06T03:32:33Z",
+  "pushes": [
+   {
+    "head": "0f8bf1dca38f24bf72a6392be2543d31a8fa999e",
+    "runs": [
+     {
+      "id": 47603787551,
+      "attempt": 1,
+      "created": "2026-12-06T03:32:33Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 40.8,
+      "browserMin": 64.2,
+      "vitestWallMax": 441,
+      "allMin": 118.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/f3a31a3b",
+  "pr": 5000,
+  "state": "closed",
+  "merged": "2026-12-06T03:51:53Z",
+  "base": "main",
+  "firstRun": "2026-12-06T03:28:41Z",
+  "pushes": [
+   {
+    "head": "b40059c35a15ce69248778f0a183d37c5098451a",
+    "runs": [
+     {
+      "id": 47603446354,
+      "attempt": 1,
+      "created": "2026-12-06T03:28:41Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 38.9,
+      "browserMin": 62.5,
+      "vitestWallMax": 320,
+      "allMin": 113.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/758f7c50",
+  "pr": 4999,
+  "state": "closed",
+  "merged": "2026-12-06T03:47:51Z",
+  "base": "main",
+  "firstRun": "2026-12-06T03:24:59Z",
+  "pushes": [
+   {
+    "head": "ca6e21baebff083972989e1267f6cd557db31b10",
+    "runs": [
+     {
+      "id": 47603127775,
+      "attempt": 1,
+      "created": "2026-12-06T03:24:59Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.4,
+      "browserMin": 59,
+      "vitestWallMax": 459,
+      "allMin": 116.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/a1a0a6b6",
+  "pr": 4998,
+  "state": "closed",
+  "merged": "2026-12-06T03:39:55Z",
+  "base": "main",
+  "firstRun": "2026-12-06T03:18:45Z",
+  "pushes": [
+   {
+    "head": "8298e1233d91320cde3d3d5aac8bce7221e19882",
+    "runs": [
+     {
+      "id": 47602595406,
+      "attempt": 1,
+      "created": "2026-12-06T03:18:45Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.8,
+      "browserMin": 60.1,
+      "vitestWallMax": 425,
+      "allMin": 113.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/9992e0a2",
+  "pr": 4997,
+  "state": "closed",
+  "merged": "2026-12-06T03:36:09Z",
+  "base": "main",
+  "firstRun": "2026-12-06T03:14:57Z",
+  "pushes": [
+   {
+    "head": "c97e60bb41e67744486f38f99f9a26a77e18b96f",
+    "runs": [
+     {
+      "id": 47602262788,
+      "attempt": 1,
+      "created": "2026-12-06T03:14:57Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.4,
+      "browserMin": 59.7,
+      "vitestWallMax": 434,
+      "allMin": 119.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "feat/task-menu-settings-split",
+  "pr": 4969,
+  "state": "closed",
+  "merged": "2026-12-06T01:56:05Z",
+  "base": "main",
+  "firstRun": "2026-12-06T01:33:54Z",
+  "pushes": [
+   {
+    "head": "0f16892a56931816ab1084cbb65c020463d355f2",
+    "runs": [
+     {
+      "id": 47593719406,
+      "attempt": 1,
+      "created": "2026-12-06T01:33:54Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42,
+      "browserMin": 60.4,
+      "vitestWallMax": 403,
+      "allMin": 114.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/tab-coordination-cdp-detach",
+  "pr": 4992,
+  "state": "closed",
+  "merged": "2026-12-06T01:24:46Z",
+  "base": "main",
+  "firstRun": "2026-12-06T01:02:50Z",
+  "pushes": [
+   {
+    "head": "15061cafcf7e902bb9f78280cdc7a4c95bcf8211",
+    "runs": [
+     {
+      "id": 47591008151,
+      "attempt": 1,
+      "created": "2026-12-06T01:02:50Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.8,
+      "browserMin": 59.1,
+      "vitestWallMax": 382,
+      "allMin": 113.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/b6998dc8",
+  "pr": 4977,
+  "state": "closed",
+  "merged": "2026-12-06T01:36:36Z",
+  "base": "main",
+  "firstRun": "2026-12-06T00:09:09Z",
+  "pushes": [
+   {
+    "head": "6f4acfc1afcb50c772738667a37b90f7f1fdbae1",
+    "runs": [
+     {
+      "id": 47586207053,
+      "attempt": 1,
+      "created": "2026-12-06T00:09:09Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 8.7,
+      "browserMin": 61.3,
+      "vitestWallMax": 76,
+      "allMin": 82
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/cced33c0",
+  "pr": 5098,
+  "state": "closed",
+  "merged": "2026-12-08T04:25:17Z",
+  "base": "main",
+  "firstRun": "2026-12-07T21:28:31Z",
+  "pushes": [
+   {
+    "head": "6e4b55c890a36081eb96547433623f9a743d6ab0",
+    "runs": [
+     {
+      "id": 47923296148,
+      "attempt": 1,
+      "created": "2026-12-07T21:28:31Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45,
+      "browserMin": 61,
+      "vitestWallMax": 443,
+      "allMin": 119.1
+     }
+    ]
+   },
+   {
+    "head": "0bd396f5aa25575f217138bbf45db6a97f6c39b4",
+    "runs": [
+     {
+      "id": 47926126874,
+      "attempt": 1,
+      "created": "2026-12-07T21:43:38Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.8,
+      "browserMin": 63,
+      "vitestWallMax": 430,
+      "allMin": 121.7
+     }
+    ]
+   },
+   {
+    "head": "6519cf87b0b606e14ab56b6362dd3ffbfb4b910f",
+    "runs": [
+     {
+      "id": 47928741364,
+      "attempt": 1,
+      "created": "2026-12-07T21:57:44Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44,
+      "browserMin": 61.6,
+      "vitestWallMax": 432,
+      "allMin": 119.3
+     }
+    ]
+   },
+   {
+    "head": "a4000e49d83d37619ff3ce0506fc065db75ead8a",
+    "runs": [
+     {
+      "id": 47931207738,
+      "attempt": 1,
+      "created": "2026-12-07T22:10:49Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.5,
+      "browserMin": 63.9,
+      "vitestWallMax": 406,
+      "allMin": 123.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/47dc05c9",
+  "pr": 5099,
+  "state": "closed",
+  "merged": "2026-12-08T05:08:43Z",
+  "base": "main",
+  "firstRun": "2026-12-07T22:06:12Z",
+  "pushes": [
+   {
+    "head": "845a332ae615b992d1a0c0d80638042620aef02b",
+    "runs": [
+     {
+      "id": 47930332472,
+      "attempt": 1,
+      "created": "2026-12-07T22:06:12Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6.8,
+      "browserMin": 64.2,
+      "vitestWallMax": 57,
+      "allMin": 83.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "feat/fold-agent-messages",
+  "pr": 5096,
+  "state": "closed",
+  "merged": "2026-12-07T21:35:25Z",
+  "base": "main",
+  "firstRun": "2026-12-07T20:26:11Z",
+  "pushes": [
+   {
+    "head": "a61d96f6a677b616a8a690af1b1a2116b1e95856",
+    "runs": [
+     {
+      "id": 47911361680,
+      "attempt": 1,
+      "created": "2026-12-07T20:26:11Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.2,
+      "browserMin": 64.1,
+      "vitestWallMax": 422,
+      "allMin": 124.7
+     }
+    ]
+   },
+   {
+    "head": "f5799d478cca587375f34f71135c9ddc06a124b1",
+    "runs": [
+     {
+      "id": 47916118174,
+      "attempt": 1,
+      "created": "2026-12-07T20:51:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.8,
+      "browserMin": 65.8,
+      "vitestWallMax": 455,
+      "allMin": 123.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/565f5e61",
+  "pr": 5097,
+  "state": "closed",
+  "merged": "2026-12-07T21:48:04Z",
+  "base": "main",
+  "firstRun": "2026-12-07T20:34:59Z",
+  "pushes": [
+   {
+    "head": "968d044f7a5acb47f54bccfdca4b96664c183b24",
+    "runs": [
+     {
+      "id": 47913059306,
+      "attempt": 1,
+      "created": "2026-12-07T20:34:59Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43,
+      "browserMin": 64.5,
+      "vitestWallMax": 423,
+      "allMin": 120.4
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/4a34bd67",
+  "pr": 5092,
+  "state": "closed",
+  "merged": "2026-12-07T20:00:46Z",
+  "base": "main",
+  "firstRun": "2026-12-07T16:52:37Z",
+  "pushes": [
+   {
+    "head": "986380de5fadd11afec867ed9219ec8e97426cb5",
+    "runs": [
+     {
+      "id": 47871825957,
+      "attempt": 1,
+      "created": "2026-12-07T16:52:37Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43,
+      "browserMin": 62.9,
+      "vitestWallMax": 467,
+      "allMin": 119.7
+     }
+    ]
+   },
+   {
+    "head": "7137a80d240327df3b64bd6d1dee681ae9947d76",
+    "runs": [
+     {
+      "id": 47884636740,
+      "attempt": 1,
+      "created": "2026-12-07T17:55:58Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 49.3,
+      "browserMin": 62.6,
+      "vitestWallMax": 439,
+      "allMin": 124.5
+     }
+    ]
+   },
+   {
+    "head": "2d242fcd9fbc4ce3bf0d80353b685867888646bc",
+    "runs": [
+     {
+      "id": 47896180684,
+      "attempt": 1,
+      "created": "2026-12-07T18:54:43Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42.4,
+      "browserMin": 61.4,
+      "vitestWallMax": 361,
+      "allMin": 116
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/4e8d8f32",
+  "pr": 5091,
+  "state": "closed",
+  "merged": "2026-12-07T17:52:58Z",
+  "base": "main",
+  "firstRun": "2026-12-07T16:36:43Z",
+  "pushes": [
+   {
+    "head": "5ca1f21dd57a4782e254ff8b9fd0cb4a5bfd6915",
+    "runs": [
+     {
+      "id": 47868598044,
+      "attempt": 1,
+      "created": "2026-12-07T16:36:43Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:5,success:3",
+      "browser": "cancelled:8",
+      "vitestMin": 39.7,
+      "browserMin": 40.7,
+      "vitestWallMax": 314,
+      "allMin": 92
+     }
+    ]
+   },
+   {
+    "head": "6d1ccbd8a87cb7089ecffcd477a75b9ca2a47aec",
+    "runs": [
+     {
+      "id": 47869664564,
+      "attempt": 1,
+      "created": "2026-12-07T16:41:59Z",
+      "conclusion": "cancelled",
+      "vitest": "success:7,cancelled:1",
+      "browser": "cancelled:7,success:1",
+      "vitestMin": 44.6,
+      "browserMin": 56.3,
+      "vitestWallMax": 434,
+      "allMin": 113.7
+     }
+    ]
+   },
+   {
+    "head": "dcf243a332b3399412ceff4dd8ccc0ef3899fa42",
+    "runs": [
+     {
+      "id": 47871282401,
+      "attempt": 1,
+      "created": "2026-12-07T16:49:56Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 32.7,
+      "browserMin": 32.5,
+      "vitestWallMax": 246,
+      "allMin": 77.8
+     }
+    ]
+   },
+   {
+    "head": "d9e20ec44a28f46249cd629bea1e09eeb7262b4e",
+    "runs": [
+     {
+      "id": 47872213758,
+      "attempt": 1,
+      "created": "2026-12-07T16:54:33Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 44.5,
+      "browserMin": 63.7,
+      "vitestWallMax": 449,
+      "allMin": 123.8
+     }
+    ]
+   },
+   {
+    "head": "0795a678f4ed95921610b3b5cc4dd5c93814cf2e",
+    "runs": [
+     {
+      "id": 47875883976,
+      "attempt": 1,
+      "created": "2026-12-07T17:12:18Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 40.7,
+      "browserMin": 65.4,
+      "vitestWallMax": 330,
+      "allMin": 119.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/8335c80b",
+  "pr": 5090,
+  "state": "closed",
+  "merged": "2026-12-07T17:53:00Z",
+  "base": "main",
+  "firstRun": "2026-12-07T16:22:29Z",
+  "pushes": [
+   {
+    "head": "15d1cfb407dc057a1a92eef9f649117e069a3b84",
+    "runs": [
+     {
+      "id": 47865628310,
+      "attempt": 1,
+      "created": "2026-12-07T16:22:29Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:6,failure:2",
+      "vitestMin": 48.2,
+      "browserMin": 63.9,
+      "vitestWallMax": 441,
+      "allMin": 123.7
+     }
+    ]
+   },
+   {
+    "head": "682b1ec53487669d2b33a7a85418534ec0ee51b3",
+    "runs": [
+     {
+      "id": 47867899072,
+      "attempt": 1,
+      "created": "2026-12-07T16:33:23Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 42.6,
+      "browserMin": 65.5,
+      "vitestWallMax": 438,
+      "allMin": 124.8
+     }
+    ]
+   },
+   {
+    "head": "2d30dc92f86b373bcb4fb9b1ba9ba1a791b89ad4",
+    "runs": [
+     {
+      "id": 47870437473,
+      "attempt": 1,
+      "created": "2026-12-07T16:45:48Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 14.1,
+      "browserMin": 14,
+      "vitestWallMax": 109,
+      "allMin": 37.4
+     }
+    ]
+   },
+   {
+    "head": "c8224810fc7f38604577222af8344c6460f61200",
+    "runs": [
+     {
+      "id": 47870824055,
+      "attempt": 1,
+      "created": "2026-12-07T16:47:41Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.1,
+      "browserMin": 60.4,
+      "vitestWallMax": 466,
+      "allMin": 117.2
+     }
+    ]
+   },
+   {
+    "head": "b6a2757023fb993a7bea519636dfc8933a314cf8",
+    "runs": [
+     {
+      "id": 47873213424,
+      "attempt": 1,
+      "created": "2026-12-07T16:59:32Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 50.4,
+      "browserMin": 59.9,
+      "vitestWallMax": 459,
+      "allMin": 126.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "feat/audit-inter-task-transcript-shots",
+  "pr": 5088,
+  "state": "closed",
+  "merged": "2026-12-07T18:05:20Z",
+  "base": "main",
+  "firstRun": "2026-12-07T16:00:54Z",
+  "pushes": [
+   {
+    "head": "f417b7a70ee181c65b94a8d2ea62c8bffc8eb890",
+    "runs": [
+     {
+      "id": 47861101471,
+      "attempt": 1,
+      "created": "2026-12-07T16:00:54Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6.9,
+      "browserMin": 66.4,
+      "vitestWallMax": 70,
+      "allMin": 86
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/e195e600",
+  "pr": 5087,
+  "state": "closed",
+  "merged": "2026-12-07T15:42:25Z",
+  "base": "main",
+  "firstRun": "2026-12-07T15:16:27Z",
+  "pushes": [
+   {
+    "head": "d34343a57a79283ecc73ba2a5802f0f12375e6eb",
+    "runs": [
+     {
+      "id": 47852017616,
+      "attempt": 1,
+      "created": "2026-12-07T15:16:27Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.3,
+      "browserMin": 65.8,
+      "vitestWallMax": 438,
+      "allMin": 127.6
+     },
+     {
+      "id": 47852017616,
+      "attempt": 2,
+      "created": "2026-12-07T15:16:27Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.3,
+      "browserMin": 65.8,
+      "vitestWallMax": 438,
+      "allMin": 103
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/1823f428",
+  "pr": 5085,
+  "state": "closed",
+  "merged": "2026-12-07T15:03:12Z",
+  "base": "main",
+  "firstRun": "2026-12-07T14:26:56Z",
+  "pushes": [
+   {
+    "head": "625a58bbd9852339c6f2b32cf724531482780800",
+    "runs": [
+     {
+      "id": 47842000896,
+      "attempt": 1,
+      "created": "2026-12-07T14:26:56Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 39.9,
+      "browserMin": 63.2,
+      "vitestWallMax": 346,
+      "allMin": 115.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/27aa2cc4-row-fill",
+  "pr": 5083,
+  "state": "closed",
+  "merged": "2026-12-07T15:03:10Z",
+  "base": "main",
+  "firstRun": "2026-12-07T13:36:32Z",
+  "pushes": [
+   {
+    "head": "0d174160d5b3d05f37eee04920bc2d7405fd850a",
+    "runs": [
+     {
+      "id": 47832420614,
+      "attempt": 1,
+      "created": "2026-12-07T13:36:32Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "success:5,cancelled:2,failure:1",
+      "vitestMin": 10.7,
+      "browserMin": 63.9,
+      "vitestWallMax": 93,
+      "allMin": 87.4
+     }
+    ]
+   },
+   {
+    "head": "cd401898ea1a5d8c0382d245ef866e0d00ab647e",
+    "runs": [
+     {
+      "id": 47833990315,
+      "attempt": 1,
+      "created": "2026-12-07T13:45:14Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 47,
+      "browserMin": 58.5,
+      "vitestWallMax": 445,
+      "allMin": 117.4
+     }
+    ]
+   },
+   {
+    "head": "59a5983f4b56d151e6ce8612625231e6e857ad91",
+    "runs": [
+     {
+      "id": 47836685734,
+      "attempt": 1,
+      "created": "2026-12-07T13:59:55Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.7,
+      "browserMin": 62.5,
+      "vitestWallMax": 450,
+      "allMin": 120.2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/e85e90fc",
+  "pr": 5073,
+  "state": "closed",
+  "merged": "2026-12-07T13:33:07Z",
+  "base": "main",
+  "firstRun": "2026-12-07T10:50:36Z",
+  "pushes": [
+   {
+    "head": "7d8b9959b430a8e4a520277912025a902d7bf909",
+    "runs": [
+     {
+      "id": 47804135300,
+      "attempt": 1,
+      "created": "2026-12-07T10:50:36Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.8,
+      "browserMin": 60,
+      "vitestWallMax": 432,
+      "allMin": 117.5
+     }
+    ]
+   },
+   {
+    "head": "5ce5e98c6f8774067bbfdda6a0e809fb40cdd642",
+    "runs": [
+     {
+      "id": 47814278647,
+      "attempt": 1,
+      "created": "2026-12-07T11:51:54Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.6,
+      "browserMin": 60.4,
+      "vitestWallMax": 403,
+      "allMin": 117.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/bfa3c49f",
+  "pr": 5081,
+  "state": "closed",
+  "merged": "2026-12-07T11:58:08Z",
+  "base": "main",
+  "firstRun": "2026-12-07T11:23:26Z",
+  "pushes": [
+   {
+    "head": "dbe5c1fff31988450865f585a09fdadf2f2e34d7",
+    "runs": [
+     {
+      "id": 47809605853,
+      "attempt": 1,
+      "created": "2026-12-07T11:23:26Z",
+      "conclusion": "success",
+      "vitest": "success:7,failure:1",
+      "browser": "success:8",
+      "vitestMin": 43.6,
+      "browserMin": 62.1,
+      "vitestWallMax": 455,
+      "allMin": 117.3
+     },
+     {
+      "id": 47809605853,
+      "attempt": 2,
+      "created": "2026-12-07T11:23:26Z",
+      "conclusion": "success",
+      "vitest": "success:7,failure:1",
+      "browser": "success:8",
+      "vitestMin": 43.6,
+      "browserMin": 62.1,
+      "vitestWallMax": 455,
+      "allMin": 96.9
+     },
+     {
+      "id": 47809605853,
+      "attempt": 3,
+      "created": "2026-12-07T11:23:26Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43,
+      "browserMin": 62.1,
+      "vitestWallMax": 455,
+      "allMin": 81.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "feat/oxlint-file-length",
+  "pr": 5080,
+  "state": "closed",
+  "merged": "2026-12-07T11:40:50Z",
+  "base": "main",
+  "firstRun": "2026-12-07T11:10:22Z",
+  "pushes": [
+   {
+    "head": "7c78a77ed0dcbfe151d6aedad3a4b435b76ede94",
+    "runs": [
+     {
+      "id": 47807394208,
+      "attempt": 1,
+      "created": "2026-12-07T11:10:22Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:8",
+      "vitestMin": 9.1,
+      "browserMin": 44.2,
+      "vitestWallMax": 76,
+      "allMin": 64.5
+     }
+    ]
+   },
+   {
+    "head": "b1c79a3f2caef038252ea0658213ba3aa8a45045",
+    "runs": [
+     {
+      "id": 47808352862,
+      "attempt": 1,
+      "created": "2026-12-07T11:15:59Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 9.1,
+      "browserMin": 63.4,
+      "vitestWallMax": 84,
+      "allMin": 84.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/27aa2cc4",
+  "pr": 5071,
+  "state": "closed",
+  "merged": "2026-12-07T11:39:24Z",
+  "base": "main",
+  "firstRun": "2026-12-07T09:38:28Z",
+  "pushes": [
+   {
+    "head": "afd0aa8b9d649e041bb0d9837e47b9863fd52591",
+    "runs": [
+     {
+      "id": 47792022580,
+      "attempt": 1,
+      "created": "2026-12-07T09:38:28Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42.6,
+      "browserMin": 62.1,
+      "vitestWallMax": 428,
+      "allMin": 118.3
+     }
+    ]
+   },
+   {
+    "head": "ac07dc3fc367edec4018b6aa025e23f370f584dc",
+    "runs": [
+     {
+      "id": 47806770426,
+      "attempt": 1,
+      "created": "2026-12-07T11:06:41Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.5,
+      "browserMin": 62.3,
+      "vitestWallMax": 388,
+      "allMin": 118.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/ec41c234",
+  "pr": 5074,
+  "state": "closed",
+  "merged": "2026-12-07T11:13:40Z",
+  "base": "main",
+  "firstRun": "2026-12-07T10:51:44Z",
+  "pushes": [
+   {
+    "head": "7ceb121fc85f14cd1dc4c09919a8362e48a175b4",
+    "runs": [
+     {
+      "id": 47804321683,
+      "attempt": 1,
+      "created": "2026-12-07T10:51:44Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 40.6,
+      "browserMin": 63.5,
+      "vitestWallMax": 394,
+      "allMin": 117.1
+     },
+     {
+      "id": 47804321683,
+      "attempt": 2,
+      "created": "2026-12-07T10:51:44Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 40.6,
+      "browserMin": 63.5,
+      "vitestWallMax": 394,
+      "allMin": 92.4
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "ci/auto-merge-qualification-gate",
+  "pr": 5069,
+  "state": "closed",
+  "merged": "2026-12-07T09:46:18Z",
+  "base": "main",
+  "firstRun": "2026-12-07T08:37:01Z",
+  "pushes": [
+   {
+    "head": "7ffcb4880777035dc9d3590863719d909cd2383f",
+    "runs": [
+     {
+      "id": 47782009644,
+      "attempt": 1,
+      "created": "2026-12-07T08:37:01Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5.4,
+      "browserMin": 62.2,
+      "vitestWallMax": 49,
+      "allMin": 80.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/release-smoke-npm-exit",
+  "pr": 5064,
+  "state": "closed",
+  "merged": "2026-12-07T08:19:06Z",
+  "base": "main",
+  "firstRun": "2026-12-07T03:09:44Z",
+  "pushes": [
+   {
+    "head": "cb54b662d2ed9bc4625452777a7aaf8811b3330c",
+    "runs": [
+     {
+      "id": 47740443243,
+      "attempt": 1,
+      "created": "2026-12-07T03:09:44Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:8",
+      "vitestMin": 5.1,
+      "browserMin": 26.6,
+      "vitestWallMax": 44,
+      "allMin": 43
+     }
+    ]
+   },
+   {
+    "head": "9bf4b16f23622c75202ee7e643a6c9f1a6418876",
+    "runs": [
+     {
+      "id": 47740844751,
+      "attempt": 1,
+      "created": "2026-12-07T03:13:08Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 15.3,
+      "browserMin": 59.5,
+      "vitestWallMax": 670,
+      "allMin": 87.9
+     }
+    ]
+   },
+   {
+    "head": "9f933653d6cf8776de1efc31d8d14a6bef182675",
+    "runs": [
+     {
+      "id": 47742566338,
+      "attempt": 1,
+      "created": "2026-12-07T03:27:58Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 4.6,
+      "browserMin": 62.5,
+      "vitestWallMax": 41,
+      "allMin": 79
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/d304c0f6",
+  "pr": 5066,
+  "state": "closed",
+  "merged": "2026-12-07T03:33:42Z",
+  "base": "main",
+  "firstRun": "2026-12-07T03:12:18Z",
+  "pushes": [
+   {
+    "head": "021e17bb6ee6c23793aa81771827bc7fa9e0c73c",
+    "runs": [
+     {
+      "id": 47740746327,
+      "attempt": 1,
+      "created": "2026-12-07T03:12:18Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.6,
+      "browserMin": 58.9,
+      "vitestWallMax": 413,
+      "allMin": 113
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/6e8ee659",
+  "pr": 5063,
+  "state": "closed",
+  "merged": "2026-12-07T03:34:29Z",
+  "base": "main",
+  "firstRun": "2026-12-07T03:08:00Z",
+  "pushes": [
+   {
+    "head": "2ec29e71ee8f04e7de26333e9454432697a41019",
+    "runs": [
+     {
+      "id": 47740240342,
+      "attempt": 1,
+      "created": "2026-12-07T03:08:00Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.9,
+      "browserMin": 65.3,
+      "vitestWallMax": 461,
+      "allMin": 123.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/bb914df4",
+  "pr": 5170,
+  "state": "closed",
+  "merged": "2026-12-08T18:41:23Z",
+  "base": "main",
+  "firstRun": "2026-12-08T17:10:47Z",
+  "pushes": [
+   {
+    "head": "cf3c983f0e1d0479ec9f38b93e60b1d0f3cfd062",
+    "runs": [
+     {
+      "id": 48115096524,
+      "attempt": 1,
+      "created": "2026-12-08T17:10:47Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 18.7,
+      "browserMin": 18.6,
+      "vitestWallMax": 141,
+      "allMin": 48.6
+     }
+    ]
+   },
+   {
+    "head": "0923a3ffe5322ba039d9b6e9af39647e553ddc2b",
+    "runs": [
+     {
+      "id": 48115595979,
+      "attempt": 1,
+      "created": "2026-12-08T17:13:12Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "success:5,failure:2,cancelled:1",
+      "vitestMin": 44.6,
+      "browserMin": 60.3,
+      "vitestWallMax": 432,
+      "allMin": 117.8
+     }
+    ]
+   },
+   {
+    "head": "b3b19a1b78533f6320fe47be84d99cd92d778508",
+    "runs": [
+     {
+      "id": 48117502523,
+      "attempt": 1,
+      "created": "2026-12-08T17:22:33Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 52,
+      "browserMin": 61.3,
+      "vitestWallMax": 467,
+      "allMin": 125.9
+     }
+    ]
+   },
+   {
+    "head": "2db6564dc2c890e74ed495bba699afdf18b2e92c",
+    "runs": [
+     {
+      "id": 48122189319,
+      "attempt": 1,
+      "created": "2026-12-08T17:45:56Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.1,
+      "browserMin": 63,
+      "vitestWallMax": 410,
+      "allMin": 121.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "docs/friction-inbox-row",
+  "pr": 5172,
+  "state": "closed",
+  "merged": "2026-12-08T18:17:45Z",
+  "base": "main",
+  "firstRun": "2026-12-08T17:45:15Z",
+  "pushes": [
+   {
+    "head": "bcdc333ed16443ea12ca482eb027237d60834254",
+    "runs": [
+     {
+      "id": 48122047622,
+      "attempt": 1,
+      "created": "2026-12-08T17:45:15Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/f92c7277",
+  "pr": 5171,
+  "state": "closed",
+  "merged": "2026-12-08T18:27:04Z",
+  "base": "main",
+  "firstRun": "2026-12-08T17:22:14Z",
+  "pushes": [
+   {
+    "head": "65945aa3d7d2b170dea610fbef21032d7b8f32d8",
+    "runs": [
+     {
+      "id": 48117438398,
+      "attempt": 1,
+      "created": "2026-12-08T17:22:14Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:7,success:1",
+      "vitestMin": 47.3,
+      "browserMin": 62.4,
+      "vitestWallMax": 448,
+      "allMin": 122
+     }
+    ]
+   },
+   {
+    "head": "1f6ea25af243b514e71f8517b6ea2592ff24ded5",
+    "runs": [
+     {
+      "id": 48119055468,
+      "attempt": 1,
+      "created": "2026-12-08T17:30:18Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:1,success:7",
+      "vitestMin": 45.8,
+      "browserMin": 66.5,
+      "vitestWallMax": 409,
+      "allMin": 124.5
+     }
+    ]
+   },
+   {
+    "head": "314b448c9dbf9b22387b533efc001594bec5fc0f",
+    "runs": [
+     {
+      "id": 48121281653,
+      "attempt": 1,
+      "created": "2026-12-08T17:41:22Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.1,
+      "browserMin": 64.5,
+      "vitestWallMax": 447,
+      "allMin": 121.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/e1ff53ed",
+  "pr": 5168,
+  "state": "closed",
+  "merged": "2026-12-08T17:42:24Z",
+  "base": "main",
+  "firstRun": "2026-12-08T17:06:16Z",
+  "pushes": [
+   {
+    "head": "8cd41bfa8485bab7c5e7483d586c2f402c925310",
+    "runs": [
+     {
+      "id": 48114173064,
+      "attempt": 1,
+      "created": "2026-12-08T17:06:16Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 20.6,
+      "browserMin": 20.5,
+      "vitestWallMax": 157,
+      "allMin": 52
+     }
+    ]
+   },
+   {
+    "head": "03755b0e40b990266827a96f5d4469bbc85c7402",
+    "runs": [
+     {
+      "id": 48114733594,
+      "attempt": 1,
+      "created": "2026-12-08T17:09:01Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.9,
+      "browserMin": 61.9,
+      "vitestWallMax": 417,
+      "allMin": 117.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/b1b8e0ac",
+  "pr": 5167,
+  "state": "closed",
+  "merged": "2026-12-08T17:32:30Z",
+  "base": "main",
+  "firstRun": "2026-12-08T17:04:31Z",
+  "pushes": [
+   {
+    "head": "d167f1495b0b7579d09ee1475c14328fe357bb64",
+    "runs": [
+     {
+      "id": 48113806695,
+      "attempt": 1,
+      "created": "2026-12-08T17:04:31Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 18.7,
+      "browserMin": 18.5,
+      "vitestWallMax": 142,
+      "allMin": 47.9
+     }
+    ]
+   },
+   {
+    "head": "adbb0b53a75e43425cb454b2ffa511a37fa62d1c",
+    "runs": [
+     {
+      "id": 48114320932,
+      "attempt": 1,
+      "created": "2026-12-08T17:07:00Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.7,
+      "browserMin": 67,
+      "vitestWallMax": 456,
+      "allMin": 129
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/6ab58194",
+  "pr": 5166,
+  "state": "closed",
+  "merged": "2026-12-08T17:29:46Z",
+  "base": "main",
+  "firstRun": "2026-12-08T17:03:19Z",
+  "pushes": [
+   {
+    "head": "2a05db40030aaf3c595b2614cf5e646a40dc9e98",
+    "runs": [
+     {
+      "id": 48113556647,
+      "attempt": 1,
+      "created": "2026-12-08T17:03:19Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.6,
+      "browserMin": 64.9,
+      "vitestWallMax": 420,
+      "allMin": 124
+     },
+     {
+      "id": 48113556647,
+      "attempt": 2,
+      "created": "2026-12-08T17:03:19Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.6,
+      "browserMin": 64.9,
+      "vitestWallMax": 420,
+      "allMin": 99.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/5b52da5f",
+  "pr": 5160,
+  "state": "closed",
+  "merged": "2026-12-08T16:43:56Z",
+  "base": "main",
+  "firstRun": "2026-12-08T15:59:37Z",
+  "pushes": [
+   {
+    "head": "fe0da6ee9ca26b517338737912d8f07bef8f0cd5",
+    "runs": [
+     {
+      "id": 48100330330,
+      "attempt": 1,
+      "created": "2026-12-08T15:59:37Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 27.3,
+      "browserMin": 27,
+      "vitestWallMax": 206,
+      "allMin": 67
+     }
+    ]
+   },
+   {
+    "head": "265a72118b50dc0b39954b5ea8253b3b5ab73328",
+    "runs": [
+     {
+      "id": 48101063781,
+      "attempt": 1,
+      "created": "2026-12-08T16:03:07Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 27.1,
+      "browserMin": 27,
+      "vitestWallMax": 205,
+      "allMin": 65.9
+     }
+    ]
+   },
+   {
+    "head": "5ed762ec32af7a2dce07becf3f02265c1753bd80",
+    "runs": [
+     {
+      "id": 48101874017,
+      "attempt": 1,
+      "created": "2026-12-08T16:06:59Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.6,
+      "browserMin": 59.3,
+      "vitestWallMax": 428,
+      "allMin": 118.1
+     }
+    ]
+   },
+   {
+    "head": "a7a673441836635a159227e8ed1ae0eae7a03f47",
+    "runs": [
+     {
+      "id": 48104455752,
+      "attempt": 1,
+      "created": "2026-12-08T16:19:21Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 49.4,
+      "browserMin": 63.6,
+      "vitestWallMax": 448,
+      "allMin": 126.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/939ae8fb",
+  "pr": 5161,
+  "state": "closed",
+  "merged": "2026-12-08T16:27:37Z",
+  "base": "main",
+  "firstRun": "2026-12-08T16:00:05Z",
+  "pushes": [
+   {
+    "head": "995c8af696e684a824793f8938536e6223ec7955",
+    "runs": [
+     {
+      "id": 48100425062,
+      "attempt": 1,
+      "created": "2026-12-08T16:00:05Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 12.2,
+      "browserMin": 61.2,
+      "vitestWallMax": 112,
+      "allMin": 87.4
+     },
+     {
+      "id": 48100425062,
+      "attempt": 2,
+      "created": "2026-12-08T16:00:05Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 12.2,
+      "browserMin": 61.2,
+      "vitestWallMax": 112,
+      "allMin": 63.8
+     },
+     {
+      "id": 48100425062,
+      "attempt": 3,
+      "created": "2026-12-08T16:00:05Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 12.2,
+      "browserMin": 61.2,
+      "vitestWallMax": 112,
+      "allMin": 56.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "ci/test-duration-refresh-48096817450-1",
+  "pr": 5157,
+  "state": "closed",
+  "merged": "2026-12-08T15:54:28Z",
+  "base": "main",
+  "firstRun": "2026-12-08T15:43:27Z",
+  "pushes": [
+   {
+    "head": "3983c96f59ec2af7443168e24ccd06dad9f7ac61",
+    "runs": [
+     {
+      "id": 48097048697,
+      "attempt": 1,
+      "created": "2026-12-08T15:43:27Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/peer-wait-rematch-wake-budget",
+  "pr": 5156,
+  "state": "closed",
+  "merged": "2026-12-08T17:54:57Z",
+  "base": "main",
+  "firstRun": "2026-12-08T15:06:23Z",
+  "pushes": [
+   {
+    "head": "1ec6920a007064faefa18ee305f2823d1b81b0b0",
+    "runs": [
+     {
+      "id": 48089429730,
+      "attempt": 1,
+      "created": "2026-12-08T15:06:23Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 36.3,
+      "browserMin": 64.3,
+      "vitestWallMax": 340,
+      "allMin": 114.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/vite-fixture-fixed-names",
+  "pr": 5152,
+  "state": "closed",
+  "merged": "2026-12-08T17:45:05Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:32:43Z",
+  "pushes": [
+   {
+    "head": "f76522120c57bc26c5a5213ba1b9231ff53364ec",
+    "runs": [
+     {
+      "id": 48082665937,
+      "attempt": 1,
+      "created": "2026-12-08T14:32:43Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 50.5,
+      "browserMin": 61.2,
+      "vitestWallMax": 463,
+      "allMin": 128.2
+     }
+    ]
+   },
+   {
+    "head": "21bab2a5e56fef4332ac4842ed297b9aa886e099",
+    "runs": [
+     {
+      "id": 48085196049,
+      "attempt": 1,
+      "created": "2026-12-08T14:45:26Z",
+      "conclusion": "success",
+      "vitest": "success:7,failure:1",
+      "browser": "success:8",
+      "vitestMin": 47.3,
+      "browserMin": 64.1,
+      "vitestWallMax": 467,
+      "allMin": 123.1
+     },
+     {
+      "id": 48085196049,
+      "attempt": 2,
+      "created": "2026-12-08T14:45:26Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.1,
+      "browserMin": 64.1,
+      "vitestWallMax": 467,
+      "allMin": 102.4
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/effort-pill-compact-row",
+  "pr": 5154,
+  "state": "closed",
+  "merged": "2026-12-08T15:12:20Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:44:58Z",
+  "pushes": [
+   {
+    "head": "9f5627b92453977cd1638b0fe6c3f1a972d2d74f",
+    "runs": [
+     {
+      "id": 48085098142,
+      "attempt": 1,
+      "created": "2026-12-08T14:44:58Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.5,
+      "browserMin": 62.1,
+      "vitestWallMax": 438,
+      "allMin": 124.1
+     },
+     {
+      "id": 48085098142,
+      "attempt": 2,
+      "created": "2026-12-08T14:44:58Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.5,
+      "browserMin": 62.1,
+      "vitestWallMax": 438,
+      "allMin": 98.2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/bbf5d051",
+  "pr": 5153,
+  "state": "closed",
+  "merged": "2026-12-08T15:04:10Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:42:12Z",
+  "pushes": [
+   {
+    "head": "1a9c4f0c1517cf8f60dab82a427c4b7f86fb7a89",
+    "runs": [
+     {
+      "id": 48084552708,
+      "attempt": 1,
+      "created": "2026-12-08T14:42:12Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.4,
+      "browserMin": 66.2,
+      "vitestWallMax": 91,
+      "allMin": 91.3
+     },
+     {
+      "id": 48084552708,
+      "attempt": 2,
+      "created": "2026-12-08T14:42:12Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.4,
+      "browserMin": 66.2,
+      "vitestWallMax": 91,
+      "allMin": 65.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/44928284-reports",
+  "pr": 5151,
+  "state": "closed",
+  "merged": "2026-12-08T14:59:36Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:24:58Z",
+  "pushes": [
+   {
+    "head": "a12be3a0d7ac29000577dfd220d381ee6b4d08d4",
+    "runs": [
+     {
+      "id": 48081131723,
+      "attempt": 1,
+      "created": "2026-12-08T14:24:58Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.9,
+      "browserMin": 68.9,
+      "vitestWallMax": 438,
+      "allMin": 129.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/44928284",
+  "pr": 5146,
+  "state": "closed",
+  "merged": "2026-12-08T15:39:48Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:06:54Z",
+  "pushes": [
+   {
+    "head": "fca2265b5bf1028658fd8f505c865ed07489d6f6",
+    "runs": [
+     {
+      "id": 48077613750,
+      "attempt": 1,
+      "created": "2026-12-08T14:06:54Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 26.4,
+      "browserMin": 26.3,
+      "vitestWallMax": 200,
+      "allMin": 65.1
+     }
+    ]
+   },
+   {
+    "head": "fe4e82414ba7d25b1a58283befdbefe3b4a21b08",
+    "runs": [
+     {
+      "id": 48078261336,
+      "attempt": 1,
+      "created": "2026-12-08T14:10:18Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 10.2,
+      "browserMin": 10.1,
+      "vitestWallMax": 77,
+      "allMin": 28
+     }
+    ]
+   },
+   {
+    "head": "201474bf42545fbc52bcdd5501dc9c2cd333be10",
+    "runs": [
+     {
+      "id": 48078605021,
+      "attempt": 1,
+      "created": "2026-12-08T14:12:04Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:5,failure:3",
+      "vitestMin": 43.3,
+      "browserMin": 62,
+      "vitestWallMax": 448,
+      "allMin": 117.9
+     }
+    ]
+   },
+   {
+    "head": "4e4fe996f18a0b9a6f754e0df4e21bd7127aa242",
+    "runs": [
+     {
+      "id": 48081107230,
+      "attempt": 1,
+      "created": "2026-12-08T14:24:51Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.3,
+      "browserMin": 65.2,
+      "vitestWallMax": 405,
+      "allMin": 124.7
+     },
+     {
+      "id": 48081107230,
+      "attempt": 2,
+      "created": "2026-12-08T14:24:51Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.3,
+      "browserMin": 65.2,
+      "vitestWallMax": 405,
+      "allMin": 101.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/cb3a734d",
+  "pr": 5150,
+  "state": "closed",
+  "merged": "2026-12-08T14:47:08Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:08:57Z",
+  "pushes": [
+   {
+    "head": "0f69f9ccc80393c873750341fe7f43262a7679ba",
+    "runs": [
+     {
+      "id": 48078001081,
+      "attempt": 1,
+      "created": "2026-12-08T14:08:57Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.9,
+      "browserMin": 60.8,
+      "vitestWallMax": 99,
+      "allMin": 85
+     },
+     {
+      "id": 48078001081,
+      "attempt": 2,
+      "created": "2026-12-08T14:08:57Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.9,
+      "browserMin": 60.8,
+      "vitestWallMax": 99,
+      "allMin": 62.5
+     },
+     {
+      "id": 48078001081,
+      "attempt": 3,
+      "created": "2026-12-08T14:08:57Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.9,
+      "browserMin": 60.8,
+      "vitestWallMax": 99,
+      "allMin": 54.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/f451d0f4",
+  "pr": 5149,
+  "state": "closed",
+  "merged": "2026-12-08T14:46:35Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:08:12Z",
+  "pushes": [
+   {
+    "head": "7b5d3847bd70037a9df306cf885081718f5ade6e",
+    "runs": [
+     {
+      "id": 48077859085,
+      "attempt": 1,
+      "created": "2026-12-08T14:08:12Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.6,
+      "browserMin": 65.3,
+      "vitestWallMax": 95,
+      "allMin": 91.1
+     },
+     {
+      "id": 48077859085,
+      "attempt": 2,
+      "created": "2026-12-08T14:08:12Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.6,
+      "browserMin": 65.3,
+      "vitestWallMax": 95,
+      "allMin": 67
+     },
+     {
+      "id": 48077859085,
+      "attempt": 3,
+      "created": "2026-12-08T14:08:12Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.6,
+      "browserMin": 65.3,
+      "vitestWallMax": 95,
+      "allMin": 59
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/8cf2bf68-projects",
+  "pr": 5148,
+  "state": "closed",
+  "merged": "2026-12-08T14:33:47Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:07:06Z",
+  "pushes": [
+   {
+    "head": "5b5f1877142139f2446a17983f45f613acdd6b06",
+    "runs": [
+     {
+      "id": 48077650128,
+      "attempt": 1,
+      "created": "2026-12-08T14:07:06Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.3,
+      "browserMin": 64.9,
+      "vitestWallMax": 91,
+      "allMin": 89.2
+     },
+     {
+      "id": 48077650128,
+      "attempt": 2,
+      "created": "2026-12-08T14:07:06Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.3,
+      "browserMin": 64.9,
+      "vitestWallMax": 91,
+      "allMin": 63.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/8cf2bf68",
+  "pr": 5147,
+  "state": "closed",
+  "merged": "2026-12-08T14:34:25Z",
+  "base": "main",
+  "firstRun": "2026-12-08T14:07:02Z",
+  "pushes": [
+   {
+    "head": "03fc3c6fe2116fd965b5c37ebdaa436d070a4b99",
+    "runs": [
+     {
+      "id": 48077638256,
+      "attempt": 1,
+      "created": "2026-12-08T14:07:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.5,
+      "browserMin": 63.5,
+      "vitestWallMax": 434,
+      "allMin": 120
+     },
+     {
+      "id": 48077638256,
+      "attempt": 2,
+      "created": "2026-12-08T14:07:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.5,
+      "browserMin": 63.5,
+      "vitestWallMax": 434,
+      "allMin": 95.6
+     },
+     {
+      "id": 48077638256,
+      "attempt": 3,
+      "created": "2026-12-08T14:07:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.5,
+      "browserMin": 63.5,
+      "vitestWallMax": 434,
+      "allMin": 87.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/cd4fcbf9",
+  "pr": 5141,
+  "state": "closed",
+  "merged": "2026-12-08T13:32:13Z",
+  "base": "main",
+  "firstRun": "2026-12-08T13:05:49Z",
+  "pushes": [
+   {
+    "head": "9a79d208bf5438521a36dd811277132d4def19fe",
+    "runs": [
+     {
+      "id": 48066449437,
+      "attempt": 1,
+      "created": "2026-12-08T13:05:49Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:8",
+      "vitestMin": 10.6,
+      "browserMin": 24.9,
+      "vitestWallMax": 92,
+      "allMin": 47.7
+     }
+    ]
+   },
+   {
+    "head": "2930f87d7675d8c66bb75e980e0240574b915073",
+    "runs": [
+     {
+      "id": 48067021116,
+      "attempt": 1,
+      "created": "2026-12-08T13:09:04Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10,
+      "browserMin": 62.3,
+      "vitestWallMax": 92,
+      "allMin": 86.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/31eb9c4f",
+  "pr": 5140,
+  "state": "closed",
+  "merged": "2026-12-08T13:38:47Z",
+  "base": "main",
+  "firstRun": "2026-12-08T13:02:51Z",
+  "pushes": [
+   {
+    "head": "2b80b493daa725dfe2ce8cdfdcea71c449721936",
+    "runs": [
+     {
+      "id": 48065913529,
+      "attempt": 1,
+      "created": "2026-12-08T13:02:51Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "cancelled:8",
+      "vitestMin": 11.4,
+      "browserMin": 28.5,
+      "vitestWallMax": 102,
+      "allMin": 52.5
+     }
+    ]
+   },
+   {
+    "head": "6c0de7378cc1cabcf59188ed700f04613cc22f49",
+    "runs": [
+     {
+      "id": 48066594084,
+      "attempt": 1,
+      "created": "2026-12-08T13:06:38Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 12.7,
+      "browserMin": 63,
+      "vitestWallMax": 105,
+      "allMin": 88.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/9f9b3679",
+  "pr": 5139,
+  "state": "closed",
+  "merged": "2026-12-08T13:25:34Z",
+  "base": "main",
+  "firstRun": "2026-12-08T13:00:48Z",
+  "pushes": [
+   {
+    "head": "0ac3109873eea1a0ed460be4bc18960e906813aa",
+    "runs": [
+     {
+      "id": 48065546503,
+      "attempt": 1,
+      "created": "2026-12-08T13:00:48Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.8,
+      "browserMin": 61.9,
+      "vitestWallMax": 98,
+      "allMin": 86.7
+     },
+     {
+      "id": 48065546503,
+      "attempt": 2,
+      "created": "2026-12-08T13:00:48Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.8,
+      "browserMin": 61.9,
+      "vitestWallMax": 98,
+      "allMin": 64.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/02827682",
+  "pr": 5121,
+  "state": "closed",
+  "merged": "2026-12-08T13:51:58Z",
+  "base": "main",
+  "firstRun": "2026-12-08T11:03:32Z",
+  "pushes": [
+   {
+    "head": "f41a494b70a2f3e532a7d679d13032e96ef2de95",
+    "runs": [
+     {
+      "id": 48045931901,
+      "attempt": 1,
+      "created": "2026-12-08T11:03:32Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5.7,
+      "browserMin": 66.4,
+      "vitestWallMax": 51,
+      "allMin": 84.8
+     }
+    ]
+   },
+   {
+    "head": "e5ebf9a495059e918e0ad86c1db88745e3f3b740",
+    "runs": [
+     {
+      "id": 48064726097,
+      "attempt": 1,
+      "created": "2026-12-08T12:55:57Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.2,
+      "browserMin": 63.8,
+      "vitestWallMax": 451,
+      "allMin": 125.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/7c199012",
+  "pr": 5133,
+  "state": "closed",
+  "merged": "2026-12-08T13:05:00Z",
+  "base": "main",
+  "firstRun": "2026-12-08T12:14:25Z",
+  "pushes": [
+   {
+    "head": "ca96a09aee45713cabeedeae44321f1caef71b74",
+    "runs": [
+     {
+      "id": 48057591741,
+      "attempt": 1,
+      "created": "2026-12-08T12:14:25Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 12,
+      "browserMin": 64.6,
+      "vitestWallMax": 102,
+      "allMin": 89.7
+     },
+     {
+      "id": 48057591741,
+      "attempt": 2,
+      "created": "2026-12-08T12:14:25Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 12,
+      "browserMin": 64.6,
+      "vitestWallMax": 102,
+      "allMin": 65.3
+     }
+    ]
+   },
+   {
+    "head": "35f957fcbba2da73de863466a1a6759cf8640c45",
+    "runs": [
+     {
+      "id": 48060056885,
+      "attempt": 1,
+      "created": "2026-12-08T12:28:54Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.4,
+      "browserMin": 63.1,
+      "vitestWallMax": 94,
+      "allMin": 86.8
+     }
+    ]
+   },
+   {
+    "head": "b4e301a471aed4b3168718cbfa7a0bb03b9918db",
+    "runs": [
+     {
+      "id": 48062120692,
+      "attempt": 1,
+      "created": "2026-12-08T12:40:49Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.9,
+      "browserMin": 62.9,
+      "vitestWallMax": 105,
+      "allMin": 87.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/6db1e554",
+  "pr": 5135,
+  "state": "closed",
+  "merged": "2026-12-08T13:02:08Z",
+  "base": "main",
+  "firstRun": "2026-12-08T12:20:46Z",
+  "pushes": [
+   {
+    "head": "200b1537992770fd2d97229dbf00fc264ba8f38d",
+    "runs": [
+     {
+      "id": 48058676777,
+      "attempt": 1,
+      "created": "2026-12-08T12:20:46Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 33,
+      "browserMin": 32.9,
+      "vitestWallMax": 249,
+      "allMin": 77.3
+     }
+    ]
+   },
+   {
+    "head": "1fcaf85cf1fa8676ff193408272ba30f868fc8c1",
+    "runs": [
+     {
+      "id": 48059417118,
+      "attempt": 1,
+      "created": "2026-12-08T12:25:04Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 44.3,
+      "browserMin": 59.2,
+      "vitestWallMax": 448,
+      "allMin": 116.2
+     }
+    ]
+   },
+   {
+    "head": "72e5a1f5fa806c0db13a3e2b943fa77cff332006",
+    "runs": [
+     {
+      "id": 48061659756,
+      "attempt": 1,
+      "created": "2026-12-08T12:38:08Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42.7,
+      "browserMin": 65.7,
+      "vitestWallMax": 410,
+      "allMin": 121
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/521527b0",
+  "pr": 5134,
+  "state": "closed",
+  "merged": "2026-12-08T12:40:42Z",
+  "base": "main",
+  "firstRun": "2026-12-08T12:15:36Z",
+  "pushes": [
+   {
+    "head": "e9a586ae8cefd077f442f029760b6e6f75257226",
+    "runs": [
+     {
+      "id": 48057793578,
+      "attempt": 1,
+      "created": "2026-12-08T12:15:36Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.7,
+      "browserMin": 64,
+      "vitestWallMax": 110,
+      "allMin": 89.3
+     },
+     {
+      "id": 48057793578,
+      "attempt": 2,
+      "created": "2026-12-08T12:15:36Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 11.7,
+      "browserMin": 64,
+      "vitestWallMax": 110,
+      "allMin": 66.5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/0261ee8b",
+  "pr": 5129,
+  "state": "closed",
+  "merged": "2026-12-08T11:53:09Z",
+  "base": "main",
+  "firstRun": "2026-12-08T11:19:14Z",
+  "pushes": [
+   {
+    "head": "53998ce2ad0a7aa2ea14dfcb19a89f9bea22553d",
+    "runs": [
+     {
+      "id": 48048575913,
+      "attempt": 1,
+      "created": "2026-12-08T11:19:14Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.4,
+      "browserMin": 59.9,
+      "vitestWallMax": 355,
+      "allMin": 114
+     },
+     {
+      "id": 48048575913,
+      "attempt": 2,
+      "created": "2026-12-08T11:19:14Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.4,
+      "browserMin": 59.9,
+      "vitestWallMax": 355,
+      "allMin": 91.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/f3e7413d",
+  "pr": 5128,
+  "state": "closed",
+  "merged": "2026-12-08T11:52:06Z",
+  "base": "main",
+  "firstRun": "2026-12-08T11:18:37Z",
+  "pushes": [
+   {
+    "head": "94a4780bc0a0d8f5ec121eca69fa6addea0aab0c",
+    "runs": [
+     {
+      "id": 48048474839,
+      "attempt": 1,
+      "created": "2026-12-08T11:18:37Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.5,
+      "browserMin": 62.3,
+      "vitestWallMax": 91,
+      "allMin": 86.5
+     },
+     {
+      "id": 48048474839,
+      "attempt": 2,
+      "created": "2026-12-08T11:18:37Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.5,
+      "browserMin": 62.3,
+      "vitestWallMax": 91,
+      "allMin": 63.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/2678e94a",
+  "pr": 5127,
+  "state": "closed",
+  "merged": "2026-12-08T11:40:22Z",
+  "base": "main",
+  "firstRun": "2026-12-08T11:15:57Z",
+  "pushes": [
+   {
+    "head": "e4e85f7572fc6dff142422c090b6d84c9be18c09",
+    "runs": [
+     {
+      "id": 48048036185,
+      "attempt": 1,
+      "created": "2026-12-08T11:15:57Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 16.5,
+      "browserMin": 16.4,
+      "vitestWallMax": 125,
+      "allMin": 42.9
+     }
+    ]
+   },
+   {
+    "head": "73bb6f330c04411b4e74300cea43a2a2e21fa43c",
+    "runs": [
+     {
+      "id": 48048389405,
+      "attempt": 1,
+      "created": "2026-12-08T11:18:05Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.5,
+      "browserMin": 62.5,
+      "vitestWallMax": 466,
+      "allMin": 123
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/83a42998",
+  "pr": 5126,
+  "state": "closed",
+  "merged": "2026-12-08T11:38:45Z",
+  "base": "main",
+  "firstRun": "2026-12-08T11:15:26Z",
+  "pushes": [
+   {
+    "head": "3aacda496425befe7ba6ee178b4fb13eba6554b4",
+    "runs": [
+     {
+      "id": 48047949104,
+      "attempt": 1,
+      "created": "2026-12-08T11:15:26Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.3,
+      "browserMin": 66.7,
+      "vitestWallMax": 390,
+      "allMin": 126
+     },
+     {
+      "id": 48047949104,
+      "attempt": 2,
+      "created": "2026-12-08T11:15:26Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.3,
+      "browserMin": 66.7,
+      "vitestWallMax": 390,
+      "allMin": 99.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/b1ee570b",
+  "pr": 5120,
+  "state": "closed",
+  "merged": "2026-12-08T11:08:40Z",
+  "base": "main",
+  "firstRun": "2026-12-08T10:21:31Z",
+  "pushes": [
+   {
+    "head": "2097c5e118ad55ca5be2ad62024486188e9d0d11",
+    "runs": [
+     {
+      "id": 48038858222,
+      "attempt": 1,
+      "created": "2026-12-08T10:21:31Z",
+      "conclusion": "cancelled",
+      "vitest": "success:7,cancelled:1",
+      "browser": "cancelled:8",
+      "vitestMin": 34.2,
+      "browserMin": 42.2,
+      "vitestWallMax": 314,
+      "allMin": 88
+     }
+    ]
+   },
+   {
+    "head": "5dcb3fb3ee0d4948857159c5858c5bdb7beaf40d",
+    "runs": [
+     {
+      "id": 48039798319,
+      "attempt": 1,
+      "created": "2026-12-08T10:26:57Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42,
+      "browserMin": 60.7,
+      "vitestWallMax": 428,
+      "allMin": 115.5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/8f7dd0e1",
+  "pr": 5118,
+  "state": "closed",
+  "merged": "2026-12-08T10:26:15Z",
+  "base": "main",
+  "firstRun": "2026-12-08T07:02:35Z",
+  "pushes": [
+   {
+    "head": "9891ac54233305ca9c14d0ac38391f7210cc0dc3",
+    "runs": [
+     {
+      "id": 48007219160,
+      "attempt": 1,
+      "created": "2026-12-08T07:02:35Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 29.2,
+      "browserMin": 29.1,
+      "vitestWallMax": 220,
+      "allMin": 69.8
+     }
+    ]
+   },
+   {
+    "head": "8a83e4438c12f1adbe79b709b71a7165eb191efd",
+    "runs": [
+     {
+      "id": 48007768606,
+      "attempt": 1,
+      "created": "2026-12-08T07:06:24Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 54.6,
+      "browserMin": 60.4,
+      "vitestWallMax": 450,
+      "allMin": 128
+     }
+    ]
+   },
+   {
+    "head": "cb06be3245160de0088b9136d5fc6f8500a8c6a7",
+    "runs": [
+     {
+      "id": 48010050801,
+      "attempt": 1,
+      "created": "2026-12-08T07:22:21Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.8,
+      "browserMin": 62.2,
+      "vitestWallMax": 442,
+      "allMin": 124.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/2a6aa8a6",
+  "pr": 5119,
+  "state": "closed",
+  "merged": "2026-12-08T10:26:58Z",
+  "base": "main",
+  "firstRun": "2026-12-08T07:18:13Z",
+  "pushes": [
+   {
+    "head": "80e6c8eeaaeac0d7a4218d33257bc46b66c76cd3",
+    "runs": [
+     {
+      "id": 48009461255,
+      "attempt": 1,
+      "created": "2026-12-08T07:18:13Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.5,
+      "browserMin": 63.5,
+      "vitestWallMax": 391,
+      "allMin": 118.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/6b1bdf56",
+  "pr": 5114,
+  "state": "closed",
+  "merged": "2026-12-08T06:57:41Z",
+  "base": "main",
+  "firstRun": "2026-12-08T05:42:57Z",
+  "pushes": [
+   {
+    "head": "fab947a2781c2c8f125ee54f673ac8be24c38aee",
+    "runs": [
+     {
+      "id": 47996415977,
+      "attempt": 1,
+      "created": "2026-12-08T05:42:57Z",
+      "conclusion": "failure",
+      "vitest": "success:5,failure:3",
+      "browser": "success:8",
+      "vitestMin": 46.9,
+      "browserMin": 64.4,
+      "vitestWallMax": 465,
+      "allMin": 122.6
+     }
+    ]
+   },
+   {
+    "head": "d21988c8a981d05086ad8d4ced32c8532db61068",
+    "runs": [
+     {
+      "id": 47998965047,
+      "attempt": 1,
+      "created": "2026-12-08T06:02:39Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.2,
+      "browserMin": 64.7,
+      "vitestWallMax": 410,
+      "allMin": 122.1
+     }
+    ]
+   },
+   {
+    "head": "1375f1a7476fe0c0f1b7aa4a72e8f1fa39fe4f63",
+    "runs": [
+     {
+      "id": 48000865038,
+      "attempt": 1,
+      "created": "2026-12-08T06:16:27Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.1,
+      "browserMin": 67.6,
+      "vitestWallMax": 442,
+      "allMin": 127.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/ff0a91ec",
+  "pr": 5115,
+  "state": "closed",
+  "merged": "2026-12-08T06:57:42Z",
+  "base": "main",
+  "firstRun": "2026-12-08T05:53:44Z",
+  "pushes": [
+   {
+    "head": "cad66e03c0846bf8ffc66669cd889b673ca01491",
+    "runs": [
+     {
+      "id": 47997809346,
+      "attempt": 1,
+      "created": "2026-12-08T05:53:44Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.8,
+      "browserMin": 61.6,
+      "vitestWallMax": 397,
+      "allMin": 121.5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/ef853479",
+  "pr": 5113,
+  "state": "closed",
+  "merged": "2026-12-08T07:08:30Z",
+  "base": "main",
+  "firstRun": "2026-12-08T05:30:41Z",
+  "pushes": [
+   {
+    "head": "24f6639252413a04cd124940baed045b09a45539",
+    "runs": [
+     {
+      "id": 47994817792,
+      "attempt": 1,
+      "created": "2026-12-08T05:30:41Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.6,
+      "browserMin": 64.3,
+      "vitestWallMax": 402,
+      "allMin": 120.8
+     }
+    ]
+   },
+   {
+    "head": "ba73f57179c82f7abac9fdfb507cb82df0d4289b",
+    "runs": [
+     {
+      "id": 47996852470,
+      "attempt": 1,
+      "created": "2026-12-08T05:46:19Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.5,
+      "browserMin": 59.7,
+      "vitestWallMax": 442,
+      "allMin": 117.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/c0d43b95",
+  "pr": 5111,
+  "state": "closed",
+  "merged": "2026-12-08T05:29:35Z",
+  "base": "main",
+  "firstRun": "2026-12-08T05:06:56Z",
+  "pushes": [
+   {
+    "head": "b282a9c41d6adc25873031dd5e6b21adedbbb527",
+    "runs": [
+     {
+      "id": 47991696280,
+      "attempt": 1,
+      "created": "2026-12-08T05:06:56Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.9,
+      "browserMin": 64.6,
+      "vitestWallMax": 101,
+      "allMin": 88.5
+     },
+     {
+      "id": 47991696280,
+      "attempt": 2,
+      "created": "2026-12-08T05:06:56Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.9,
+      "browserMin": 64.6,
+      "vitestWallMax": 101,
+      "allMin": 63.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/f027e1d9",
+  "pr": 5110,
+  "state": "closed",
+  "merged": "2026-12-08T05:25:00Z",
+  "base": "main",
+  "firstRun": "2026-12-08T05:02:08Z",
+  "pushes": [
+   {
+    "head": "9c3208f8f3e3861673ff560b45be74b87fa8bec3",
+    "runs": [
+     {
+      "id": 47991074534,
+      "attempt": 1,
+      "created": "2026-12-08T05:02:08Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.9,
+      "browserMin": 59,
+      "vitestWallMax": 102,
+      "allMin": 83.5
+     },
+     {
+      "id": 47991074534,
+      "attempt": 2,
+      "created": "2026-12-08T05:02:08Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 10.9,
+      "browserMin": 59,
+      "vitestWallMax": 102,
+      "allMin": 62
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/audit-fixture-conversation-projections",
+  "pr": 5105,
+  "state": "closed",
+  "merged": "2026-12-08T05:08:41Z",
+  "base": "main",
+  "firstRun": "2026-12-08T04:26:40Z",
+  "pushes": [
+   {
+    "head": "daa17ff964a0c307da015b16c29690f08c1bb32e",
+    "runs": [
+     {
+      "id": 47986594301,
+      "attempt": 1,
+      "created": "2026-12-08T04:26:40Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5.1,
+      "browserMin": 63.7,
+      "vitestWallMax": 46,
+      "allMin": 82
+     }
+    ]
+   },
+   {
+    "head": "4b07c97064fe55ce2a89ef3336a8677b97ad8c5f",
+    "runs": [
+     {
+      "id": 47988113562,
+      "attempt": 1,
+      "created": "2026-12-08T04:38:31Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.6,
+      "browserMin": 62.2,
+      "vitestWallMax": 419,
+      "allMin": 120.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/quick-list-shuffle-read-state",
+  "pr": 5103,
+  "state": "closed",
+  "merged": "2026-12-08T03:38:11Z",
+  "base": "main",
+  "firstRun": "2026-12-08T03:17:05Z",
+  "pushes": [
+   {
+    "head": "7856a46a0550b2e8b7cc674c1e5e0ab6157da9b8",
+    "runs": [
+     {
+      "id": 47977592649,
+      "attempt": 1,
+      "created": "2026-12-08T03:17:05Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.1,
+      "browserMin": 60.9,
+      "vitestWallMax": 410,
+      "allMin": 114.6
+     },
+     {
+      "id": 47977592649,
+      "attempt": 2,
+      "created": "2026-12-08T03:17:05Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.1,
+      "browserMin": 60.9,
+      "vitestWallMax": 410,
+      "allMin": 91.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/cf7dda6c",
+  "pr": 5102,
+  "state": "closed",
+  "merged": "2026-12-08T04:28:12Z",
+  "base": "main",
+  "firstRun": "2026-12-08T03:15:55Z",
+  "pushes": [
+   {
+    "head": "f50be71322bd990ec0348bc43cc884076b2eb4d8",
+    "runs": [
+     {
+      "id": 47977432183,
+      "attempt": 1,
+      "created": "2026-12-08T03:15:55Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46,
+      "browserMin": 61.5,
+      "vitestWallMax": 429,
+      "allMin": 120.5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/7359190e",
+  "pr": 5101,
+  "state": "closed",
+  "merged": "2026-12-08T03:30:38Z",
+  "base": "main",
+  "firstRun": "2026-12-08T03:06:28Z",
+  "pushes": [
+   {
+    "head": "cda157de9cec726055584881ccdf130feb89403e",
+    "runs": [
+     {
+      "id": 47976166288,
+      "attempt": 1,
+      "created": "2026-12-08T03:06:28Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.5,
+      "browserMin": 63.3,
+      "vitestWallMax": 445,
+      "allMin": 122
+     },
+     {
+      "id": 47976166288,
+      "attempt": 2,
+      "created": "2026-12-08T03:06:28Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.5,
+      "browserMin": 63.3,
+      "vitestWallMax": 445,
+      "allMin": 97
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/4c7936f2",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-09T16:23:58Z",
+  "pushes": [
+   {
+    "head": "67b1cd3752fc10fe7932f85e0de46aa813609a77",
+    "runs": [
+     {
+      "id": 48348514298,
+      "attempt": 1,
+      "created": "2026-12-09T16:23:58Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.1,
+      "browserMin": 66.1,
+      "vitestWallMax": 478,
+      "allMin": 125.8
+     }
+    ]
+   },
+   {
+    "head": "534fc523662069e014e2c7b3e9de3d87bc23e2ec",
+    "runs": [
+     {
+      "id": 48362660830,
+      "attempt": 1,
+      "created": "2026-12-09T17:31:24Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 49.4,
+      "browserMin": 62.5,
+      "vitestWallMax": 460,
+      "allMin": 124.5
+     },
+     {
+      "id": 48362660830,
+      "attempt": 2,
+      "created": "2026-12-09T17:31:24Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 49.4,
+      "browserMin": 62.5,
+      "vitestWallMax": 460,
+      "allMin": -203.8
+     }
+    ]
+   },
+   {
+    "head": "f3f2575181a6e4852cbadcef9b267c73f2c0434d",
+    "runs": [
+     {
+      "id": 48395488926,
+      "attempt": 1,
+      "created": "2026-12-09T20:15:14Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 50.8,
+      "browserMin": 65.2,
+      "vitestWallMax": 531,
+      "allMin": 129.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/1c52ba19",
+  "pr": 5206,
+  "state": "closed",
+  "merged": "2026-12-09T20:33:24Z",
+  "base": "main",
+  "firstRun": "2026-12-09T19:04:47Z",
+  "pushes": [
+   {
+    "head": "bffe168d4b0c4f01ebbaa9304bfc9ae34442d3dc",
+    "runs": [
+     {
+      "id": 48381554497,
+      "attempt": 1,
+      "created": "2026-12-09T19:04:47Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12.5
+     }
+    ]
+   },
+   {
+    "head": "e8ed0fc911614901d340a6be647fb97914a3a153",
+    "runs": [
+     {
+      "id": 48384114659,
+      "attempt": 1,
+      "created": "2026-12-09T19:17:30Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12
+     }
+    ]
+   },
+   {
+    "head": "4ef1434dac1f106236293e9083c159d674f01120",
+    "runs": [
+     {
+      "id": 48387736152,
+      "attempt": 1,
+      "created": "2026-12-09T19:35:40Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12.7
+     }
+    ]
+   },
+   {
+    "head": "dff47584f8d39630da72c7ab1bbf37187219e231",
+    "runs": [
+     {
+      "id": 48388800826,
+      "attempt": 1,
+      "created": "2026-12-09T19:41:06Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.8
+     },
+     {
+      "id": 48388800826,
+      "attempt": 2,
+      "created": "2026-12-09T19:41:06Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": -229.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "ci/test-duration-refresh-48369363453-1",
+  "pr": 5205,
+  "state": "closed",
+  "merged": "2026-12-09T20:26:14Z",
+  "base": "main",
+  "firstRun": "2026-12-09T18:05:37Z",
+  "pushes": [
+   {
+    "head": "7c4d98f3da02a977b0faa70f983c5e92de3f95e3",
+    "runs": [
+     {
+      "id": 48369602623,
+      "attempt": 1,
+      "created": "2026-12-09T18:05:37Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12.4
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5192-destroy-landed-proof",
+  "pr": 5200,
+  "state": "closed",
+  "merged": "2026-12-09T20:26:13Z",
+  "base": "main",
+  "firstRun": "2026-12-09T14:22:00Z",
+  "pushes": [
+   {
+    "head": "297afd51e16cd78349de99bf829e3566881379d9",
+    "runs": [
+     {
+      "id": 48322946485,
+      "attempt": 1,
+      "created": "2026-12-09T14:22:00Z",
+      "conclusion": "failure",
+      "vitest": "success:7,failure:1",
+      "browser": "success:8",
+      "vitestMin": 35.3,
+      "browserMin": 60.8,
+      "vitestWallMax": 310,
+      "allMin": 108.6
+     }
+    ]
+   },
+   {
+    "head": "f1b978a883c54deaf70a09c84cb0754e02474d27",
+    "runs": [
+     {
+      "id": 48327156784,
+      "attempt": 1,
+      "created": "2026-12-09T14:42:34Z",
+      "conclusion": "cancelled",
+      "vitest": "success:7,failure:1",
+      "browser": "success:7,cancelled:1",
+      "vitestMin": 36.6,
+      "browserMin": 65.6,
+      "vitestWallMax": 370,
+      "allMin": 114
+     }
+    ]
+   },
+   {
+    "head": "34b6722ef7a28be39cb8d424ac66c89c1c3c8de2",
+    "runs": [
+     {
+      "id": 48329123647,
+      "attempt": 1,
+      "created": "2026-12-09T14:52:06Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "success:4,cancelled:4",
+      "vitestMin": 32.2,
+      "browserMin": 61,
+      "vitestWallMax": 269,
+      "allMin": 106.5
+     }
+    ]
+   },
+   {
+    "head": "25768b6fe96f270f97c6f47141bf229c8a2a82fa",
+    "runs": [
+     {
+      "id": 48330877250,
+      "attempt": 1,
+      "created": "2026-12-09T15:00:39Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 35.4,
+      "browserMin": 61.3,
+      "vitestWallMax": 310,
+      "allMin": 110.8
+     }
+    ]
+   },
+   {
+    "head": "427e7d1bed38d1d05fe926cd1941963038827976",
+    "runs": [
+     {
+      "id": 48334950362,
+      "attempt": 1,
+      "created": "2026-12-09T15:20:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 40,
+      "browserMin": 58.8,
+      "vitestWallMax": 368,
+      "allMin": 113.1
+     }
+    ]
+   },
+   {
+    "head": "1258e6c14bc36fd045d2ff9bfd472fa732a34153",
+    "runs": [
+     {
+      "id": 48340795310,
+      "attempt": 1,
+      "created": "2026-12-09T15:47:37Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 37.7,
+      "browserMin": 63.8,
+      "vitestWallMax": 363,
+      "allMin": 114.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/68bf9cdd",
+  "pr": 5201,
+  "state": "closed",
+  "merged": "2026-12-09T15:56:10Z",
+  "base": "main",
+  "firstRun": "2026-12-09T14:59:26Z",
+  "pushes": [
+   {
+    "head": "e71eda997ae4b057912f144f0809d28f7e65eceb",
+    "runs": [
+     {
+      "id": 48330619990,
+      "attempt": 1,
+      "created": "2026-12-09T14:59:26Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 49.3,
+      "browserMin": 59.9,
+      "vitestWallMax": 438,
+      "allMin": 122.4
+     }
+    ]
+   },
+   {
+    "head": "b077bc08a82165866650717bb1f3e95b29464b01",
+    "runs": [
+     {
+      "id": 48333258020,
+      "attempt": 1,
+      "created": "2026-12-09T15:11:59Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.4,
+      "browserMin": 60.5,
+      "vitestWallMax": 453,
+      "allMin": 120.2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/7e795513",
+  "pr": 5198,
+  "state": "closed",
+  "merged": "2026-12-09T16:02:07Z",
+  "base": "main",
+  "firstRun": "2026-12-09T12:53:18Z",
+  "pushes": [
+   {
+    "head": "4688117fbdf1a153c8dd314954e1e60af0ac8c38",
+    "runs": [
+     {
+      "id": 48306309754,
+      "attempt": 1,
+      "created": "2026-12-09T12:53:18Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6.8,
+      "browserMin": 62.8,
+      "vitestWallMax": 56,
+      "allMin": 82.1
+     }
+    ]
+   },
+   {
+    "head": "7e7a905e1cc0a17bf26944efcb6f0df22687e39f",
+    "runs": [
+     {
+      "id": 48308582853,
+      "attempt": 1,
+      "created": "2026-12-09T13:06:04Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 7.6,
+      "browserMin": 62.6,
+      "vitestWallMax": 97,
+      "allMin": 82.7
+     }
+    ]
+   },
+   {
+    "head": "2cb08cf7b9dd1162a15ed30511c9bfc10a8565e1",
+    "runs": [
+     {
+      "id": 48310240875,
+      "attempt": 1,
+      "created": "2026-12-09T13:15:17Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6.3,
+      "browserMin": 61.7,
+      "vitestWallMax": 58,
+      "allMin": 80.8
+     }
+    ]
+   },
+   {
+    "head": "0c70b849b274e7d898b30464901381cd94cbc5ba",
+    "runs": [
+     {
+      "id": 48316761690,
+      "attempt": 1,
+      "created": "2026-12-09T13:50:19Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5,
+      "browserMin": 60.6,
+      "vitestWallMax": 40,
+      "allMin": 78
+     }
+    ]
+   },
+   {
+    "head": "700da6a3c47a971d3495272a72373a1911178fb6",
+    "runs": [
+     {
+      "id": 48322061014,
+      "attempt": 1,
+      "created": "2026-12-09T14:17:34Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 7.3,
+      "browserMin": 62,
+      "vitestWallMax": 59,
+      "allMin": 83
+     }
+    ]
+   },
+   {
+    "head": "c74d5f0917c7d0a80b8cd95ffa23e61aef66b115",
+    "runs": [
+     {
+      "id": 48325844353,
+      "attempt": 1,
+      "created": "2026-12-09T14:36:11Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6.8,
+      "browserMin": 62.5,
+      "vitestWallMax": 62,
+      "allMin": 82.4
+     }
+    ]
+   },
+   {
+    "head": "18865a94d09c1be4122ccd4d311853605de2b943",
+    "runs": [
+     {
+      "id": 48330712084,
+      "attempt": 1,
+      "created": "2026-12-09T14:59:53Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6,
+      "browserMin": 64.6,
+      "vitestWallMax": 51,
+      "allMin": 85
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/beddb78d",
+  "pr": 5199,
+  "state": "closed",
+  "merged": "2026-12-09T14:29:54Z",
+  "base": "main",
+  "firstRun": "2026-12-09T13:40:51Z",
+  "pushes": [
+   {
+    "head": "21fc101a84249648403e64ac497652e8092d0847",
+    "runs": [
+     {
+      "id": 48314982322,
+      "attempt": 1,
+      "created": "2026-12-09T13:40:51Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6.2,
+      "browserMin": 60.2,
+      "vitestWallMax": 55,
+      "allMin": 79.9
+     }
+    ]
+   },
+   {
+    "head": "ae5e68713f29ff3f72e6898054487819040e5863",
+    "runs": [
+     {
+      "id": 48318182562,
+      "attempt": 1,
+      "created": "2026-12-09T13:57:52Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5,
+      "browserMin": 61.1,
+      "vitestWallMax": 45,
+      "allMin": 78.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/f00bc981",
+  "pr": 5197,
+  "state": "closed",
+  "merged": "2026-12-09T13:58:27Z",
+  "base": "main",
+  "firstRun": "2026-12-09T12:17:40Z",
+  "pushes": [
+   {
+    "head": "d1a5b7c24372b419df68dac6c73d94f276404aa4",
+    "runs": [
+     {
+      "id": 48300081232,
+      "attempt": 1,
+      "created": "2026-12-09T12:17:40Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.9,
+      "browserMin": 59.1,
+      "vitestWallMax": 404,
+      "allMin": 116.6
+     }
+    ]
+   },
+   {
+    "head": "8fb0a56c1820ed290163b714c3ab31cbe779310c",
+    "runs": [
+     {
+      "id": 48302490874,
+      "attempt": 1,
+      "created": "2026-12-09T12:31:34Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.2,
+      "browserMin": 62.4,
+      "vitestWallMax": 451,
+      "allMin": 121.1
+     }
+    ]
+   },
+   {
+    "head": "cb9f4cf480674dfb7100b971902fcae1ff871135",
+    "runs": [
+     {
+      "id": 48306411295,
+      "attempt": 1,
+      "created": "2026-12-09T12:53:52Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.3,
+      "browserMin": 63.4,
+      "vitestWallMax": 433,
+      "allMin": 122.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/fe95d137",
+  "pr": 5196,
+  "state": "closed",
+  "merged": "2026-12-09T12:23:51Z",
+  "base": "main",
+  "firstRun": "2026-12-09T11:01:48Z",
+  "pushes": [
+   {
+    "head": "8719543204cfc04042efd73b38597b05d313c0d1",
+    "runs": [
+     {
+      "id": 48287174223,
+      "attempt": 1,
+      "created": "2026-12-09T11:01:48Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.2,
+      "browserMin": 58.9,
+      "vitestWallMax": 456,
+      "allMin": 116.3
+     }
+    ]
+   },
+   {
+    "head": "7fca6daf7b1a79531bd80e52ad85817b664a92a8",
+    "runs": [
+     {
+      "id": 48292206323,
+      "attempt": 1,
+      "created": "2026-12-09T11:31:15Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.8,
+      "browserMin": 60.1,
+      "vitestWallMax": 447,
+      "allMin": 118.2
+     }
+    ]
+   },
+   {
+    "head": "d79a0c4f6f31683f9e6fbab23c7faba58a288e7c",
+    "runs": [
+     {
+      "id": 48296726422,
+      "attempt": 1,
+      "created": "2026-12-09T11:58:04Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.1,
+      "browserMin": 62.8,
+      "vitestWallMax": 324,
+      "allMin": 116.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/tab-fixture-413-read-whole-body",
+  "pr": 5186,
+  "state": "closed",
+  "merged": "2026-12-09T10:01:36Z",
+  "base": "main",
+  "firstRun": "2026-12-09T09:30:04Z",
+  "pushes": [
+   {
+    "head": "90bbe21ac7489e3ed456abb9fe2c8dad015870c8",
+    "runs": [
+     {
+      "id": 48271351120,
+      "attempt": 1,
+      "created": "2026-12-09T09:30:04Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.2,
+      "browserMin": 60.4,
+      "vitestWallMax": 407,
+      "allMin": 118.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/59b01ac8",
+  "pr": 5185,
+  "state": "closed",
+  "merged": "2026-12-09T09:51:42Z",
+  "base": "main",
+  "firstRun": "2026-12-09T09:14:27Z",
+  "pushes": [
+   {
+    "head": "72d169d8b78ca6f4ecf534c0bd4c7bc959581468",
+    "runs": [
+     {
+      "id": 48268692095,
+      "attempt": 1,
+      "created": "2026-12-09T09:14:27Z",
+      "conclusion": "cancelled",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 12.2
+     }
+    ]
+   },
+   {
+    "head": "587e8e8fcff7ac13eae0aa426c5607935e5ab826",
+    "runs": [
+     {
+      "id": 48269355984,
+      "attempt": 1,
+      "created": "2026-12-09T09:18:19Z",
+      "conclusion": "success",
+      "vitest": "",
+      "browser": "",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 11.8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/15853fe7",
+  "pr": 5179,
+  "state": "closed",
+  "merged": "2026-12-09T09:22:27Z",
+  "base": "main",
+  "firstRun": "2026-12-09T06:18:14Z",
+  "pushes": [
+   {
+    "head": "d1cdf8ada885e59a8cbf6a50e0b49b4e7b2126b5",
+    "runs": [
+     {
+      "id": 48242673419,
+      "attempt": 1,
+      "created": "2026-12-09T06:18:14Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6.9,
+      "browserMin": 63.4,
+      "vitestWallMax": 69,
+      "allMin": 82.9
+     }
+    ]
+   },
+   {
+    "head": "904f962baa7bfa894c39f5962e7ac5d16b50420d",
+    "runs": [
+     {
+      "id": 48245657195,
+      "attempt": 1,
+      "created": "2026-12-09T06:40:50Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5,
+      "browserMin": 56.6,
+      "vitestWallMax": 58,
+      "allMin": 74.7
+     }
+    ]
+   },
+   {
+    "head": "6a2cb5469bd55cd1a21e32ff22f5124108ad58c3",
+    "runs": [
+     {
+      "id": 48247913310,
+      "attempt": 1,
+      "created": "2026-12-09T06:57:35Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 6.9,
+      "browserMin": 65,
+      "vitestWallMax": 57,
+      "allMin": 84.4
+     }
+    ]
+   },
+   {
+    "head": "f3dc5eb842d7c37fdb035f60f3c1eee22aba0b34",
+    "runs": [
+     {
+      "id": 48249952719,
+      "attempt": 1,
+      "created": "2026-12-09T07:11:54Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5.3,
+      "browserMin": 59.4,
+      "vitestWallMax": 53,
+      "allMin": 77.8
+     }
+    ]
+   },
+   {
+    "head": "33f73a246b87b6b0c0345c09f84d22e9e6129b3c",
+    "runs": [
+     {
+      "id": 48252424596,
+      "attempt": 1,
+      "created": "2026-12-09T07:29:27Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5.1,
+      "browserMin": 62.2,
+      "vitestWallMax": 44,
+      "allMin": 79.7
+     }
+    ]
+   },
+   {
+    "head": "39d9ace923ad740255c107479921ff77bd7564c1",
+    "runs": [
+     {
+      "id": 48259312610,
+      "attempt": 1,
+      "created": "2026-12-09T08:16:28Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:2,success:6",
+      "browser": "cancelled:8",
+      "vitestMin": 44.9,
+      "browserMin": 51,
+      "vitestWallMax": 383,
+      "allMin": 107.4
+     }
+    ]
+   },
+   {
+    "head": "d79a40a2d4157d54a6689fabaa06ccea4ccc87e0",
+    "runs": [
+     {
+      "id": 48260299791,
+      "attempt": 1,
+      "created": "2026-12-09T08:22:54Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 35,
+      "browserMin": 34.9,
+      "vitestWallMax": 264,
+      "allMin": 81.5
+     }
+    ]
+   },
+   {
+    "head": "f65b89f7a283c838050ef1235a2796c299a9e34c",
+    "runs": [
+     {
+      "id": 48261060716,
+      "attempt": 1,
+      "created": "2026-12-09T08:27:50Z",
+      "conclusion": "cancelled",
+      "vitest": "success:4,cancelled:4",
+      "browser": "cancelled:8",
+      "vitestMin": 41.1,
+      "browserMin": 44.5,
+      "vitestWallMax": 336,
+      "allMin": 97
+     }
+    ]
+   },
+   {
+    "head": "e3d399ab840f343a3086fc963e7722001a4b1ebb",
+    "runs": [
+     {
+      "id": 48262043176,
+      "attempt": 1,
+      "created": "2026-12-09T08:33:57Z",
+      "conclusion": "cancelled",
+      "vitest": "success:7,cancelled:1",
+      "browser": "cancelled:8",
+      "vitestMin": 41.5,
+      "browserMin": 52.4,
+      "vitestWallMax": 397,
+      "allMin": 106.6
+     }
+    ]
+   },
+   {
+    "head": "d39fd17cf1f37fc34c117451b87e1669a2198c0f",
+    "runs": [
+     {
+      "id": 48263197788,
+      "attempt": 1,
+      "created": "2026-12-09T08:41:07Z",
+      "conclusion": "cancelled",
+      "vitest": "none:0",
+      "browser": "none:0",
+      "vitestMin": 0,
+      "browserMin": 0,
+      "vitestWallMax": 0,
+      "allMin": 0
+     }
+    ]
+   },
+   {
+    "head": "1857cba261aa176ecb6ffea83d37974e541ef27b",
+    "runs": [
+     {
+      "id": 48263227008,
+      "attempt": 1,
+      "created": "2026-12-09T08:41:18Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42.8,
+      "browserMin": 61.6,
+      "vitestWallMax": 438,
+      "allMin": 116.9
+     }
+    ]
+   },
+   {
+    "head": "94afc1e1b5cda2f5601ba6b32154f1584a6e1432",
+    "runs": [
+     {
+      "id": 48265406920,
+      "attempt": 1,
+      "created": "2026-12-09T08:54:45Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.2,
+      "browserMin": 61,
+      "vitestWallMax": 434,
+      "allMin": 119.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5117-e2e-harness-gaps",
+  "pr": 5184,
+  "state": "closed",
+  "merged": "2026-12-09T09:23:57Z",
+  "base": "main",
+  "firstRun": "2026-12-09T07:36:24Z",
+  "pushes": [
+   {
+    "head": "1975f4854142cb85656b1c439a15a73db192a9c4",
+    "runs": [
+     {
+      "id": 48253415550,
+      "attempt": 1,
+      "created": "2026-12-09T07:36:24Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.2,
+      "browserMin": 60,
+      "vitestWallMax": 442,
+      "allMin": 120.5
+     }
+    ]
+   },
+   {
+    "head": "04d5959110935de824eb5f042594b30565e5b969",
+    "runs": [
+     {
+      "id": 48255213735,
+      "attempt": 1,
+      "created": "2026-12-09T07:49:00Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.1,
+      "browserMin": 61.7,
+      "vitestWallMax": 440,
+      "allMin": 119
+     }
+    ]
+   },
+   {
+    "head": "b4513f54e3dd3357c13b9945d1695338eadd1a04",
+    "runs": [
+     {
+      "id": 48264751118,
+      "attempt": 1,
+      "created": "2026-12-09T08:50:43Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 39.6,
+      "browserMin": 63,
+      "vitestWallMax": 350,
+      "allMin": 115.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/4b4a4585",
+  "pr": 5182,
+  "state": "closed",
+  "merged": "2026-12-09T09:06:10Z",
+  "base": "main",
+  "firstRun": "2026-12-09T07:12:11Z",
+  "pushes": [
+   {
+    "head": "f82260ad4b0639bd34ae4512022ca2403495e4ff",
+    "runs": [
+     {
+      "id": 48249991189,
+      "attempt": 1,
+      "created": "2026-12-09T07:12:11Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.4,
+      "browserMin": 59.6,
+      "vitestWallMax": 448,
+      "allMin": 119.7
+     }
+    ]
+   },
+   {
+    "head": "8e1a0c07a0589aa1f136009580071e3234410f55",
+    "runs": [
+     {
+      "id": 48251878356,
+      "attempt": 1,
+      "created": "2026-12-09T07:25:28Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "success:5,cancelled:3",
+      "vitestMin": 47,
+      "browserMin": 61.7,
+      "vitestWallMax": 439,
+      "allMin": 120.3
+     }
+    ]
+   },
+   {
+    "head": "b60bd0156a4272a9e3088c711509f6ea90589e4f",
+    "runs": [
+     {
+      "id": 48253049354,
+      "attempt": 1,
+      "created": "2026-12-09T07:33:49Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 31.5,
+      "browserMin": 31.4,
+      "vitestWallMax": 237,
+      "allMin": 74.4
+     }
+    ]
+   },
+   {
+    "head": "9ab21a5ab07aad0df5afc8cc1f260968bf9b11e1",
+    "runs": [
+     {
+      "id": 48253693331,
+      "attempt": 1,
+      "created": "2026-12-09T07:38:24Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 43.7,
+      "browserMin": 60.3,
+      "vitestWallMax": 454,
+      "allMin": 117.5
+     },
+     {
+      "id": 48253693331,
+      "attempt": 2,
+      "created": "2026-12-09T07:38:24Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.7,
+      "browserMin": 60.7,
+      "vitestWallMax": 454,
+      "allMin": 98.5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/16758253",
+  "pr": 5181,
+  "state": "closed",
+  "merged": "2026-12-09T08:54:24Z",
+  "base": "main",
+  "firstRun": "2026-12-09T07:03:08Z",
+  "pushes": [
+   {
+    "head": "e9de9e06f0dbbb96ba613cd2330199366f712f4f",
+    "runs": [
+     {
+      "id": 48248698136,
+      "attempt": 1,
+      "created": "2026-12-09T07:03:08Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 49.6,
+      "browserMin": 61,
+      "vitestWallMax": 448,
+      "allMin": 124.4
+     }
+    ]
+   },
+   {
+    "head": "5790842dc92e249ab120fa0907cdb7cb3afdf4ca",
+    "runs": [
+     {
+      "id": 48251558055,
+      "attempt": 1,
+      "created": "2026-12-09T07:23:13Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 41.7,
+      "browserMin": 64.2,
+      "vitestWallMax": 334,
+      "allMin": 119.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/ade3e237",
+  "pr": 5180,
+  "state": "closed",
+  "merged": "2026-12-09T08:53:50Z",
+  "base": "main",
+  "firstRun": "2026-12-09T06:20:45Z",
+  "pushes": [
+   {
+    "head": "b2d4ed0ca85c91c1e2eefb1d30b7134baab05539",
+    "runs": [
+     {
+      "id": 48243005132,
+      "attempt": 1,
+      "created": "2026-12-09T06:20:45Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 4.8,
+      "browserMin": 59.1,
+      "vitestWallMax": 52,
+      "allMin": 76.9
+     }
+    ]
+   },
+   {
+    "head": "86257a73fb5191e315119fac5563a1210ced7ea8",
+    "runs": [
+     {
+      "id": 48245441946,
+      "attempt": 1,
+      "created": "2026-12-09T06:39:14Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 6.3,
+      "browserMin": 60.9,
+      "vitestWallMax": 57,
+      "allMin": 79.5
+     }
+    ]
+   },
+   {
+    "head": "1608a6f35dafb99f1ef02bb1139a16a244fe0877",
+    "runs": [
+     {
+      "id": 48248758543,
+      "attempt": 1,
+      "created": "2026-12-09T07:03:34Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 4.7,
+      "browserMin": 59.3,
+      "vitestWallMax": 42,
+      "allMin": 76
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/a3f60089-retention",
+  "pr": 5178,
+  "state": "closed",
+  "merged": "2026-12-09T03:56:29Z",
+  "base": "main",
+  "firstRun": "2026-12-09T03:35:03Z",
+  "pushes": [
+   {
+    "head": "13dbd2a7184b698e3171272d74f7bacf502500d3",
+    "runs": [
+     {
+      "id": 48221982640,
+      "attempt": 1,
+      "created": "2026-12-09T03:35:03Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 8.8,
+      "browserMin": 60.3,
+      "vitestWallMax": 76,
+      "allMin": 81.4
+     },
+     {
+      "id": 48221982640,
+      "attempt": 2,
+      "created": "2026-12-09T03:35:03Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 8.8,
+      "browserMin": 60.3,
+      "vitestWallMax": 76,
+      "allMin": 58.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/473b0239",
+  "pr": 5174,
+  "state": "closed",
+  "merged": "2026-12-09T03:44:01Z",
+  "base": "main",
+  "firstRun": "2026-12-09T03:03:15Z",
+  "pushes": [
+   {
+    "head": "f72d3c3419aa85c9cccab02f08277b2cfd6e091b",
+    "runs": [
+     {
+      "id": 48217895818,
+      "attempt": 1,
+      "created": "2026-12-09T03:03:15Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "success:7,cancelled:1",
+      "vitestMin": 49,
+      "browserMin": 63,
+      "vitestWallMax": 469,
+      "allMin": 124.4
+     }
+    ]
+   },
+   {
+    "head": "81707cf6c8539b1308f306269ac9cc509bffe4a3",
+    "runs": [
+     {
+      "id": 48219078144,
+      "attempt": 1,
+      "created": "2026-12-09T03:12:17Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42.6,
+      "browserMin": 57,
+      "vitestWallMax": 443,
+      "allMin": 113.5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/6d133a48",
+  "pr": 5176,
+  "state": "closed",
+  "merged": "2026-12-09T03:34:28Z",
+  "base": "main",
+  "firstRun": "2026-12-09T03:06:04Z",
+  "pushes": [
+   {
+    "head": "4f69bf07e07108247c9c910868fbcac6ef1d0780",
+    "runs": [
+     {
+      "id": 48218272509,
+      "attempt": 1,
+      "created": "2026-12-09T03:06:04Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.8,
+      "browserMin": 61.5,
+      "vitestWallMax": 436,
+      "allMin": 123
+     },
+     {
+      "id": 48218272509,
+      "attempt": 2,
+      "created": "2026-12-09T03:06:04Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.8,
+      "browserMin": 61.5,
+      "vitestWallMax": 436,
+      "allMin": 89.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/a3f60089",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-09T03:05:02Z",
+  "pushes": [
+   {
+    "head": "999ed2ff2d1769da34c6b8623a1c106c9c28fc24",
+    "runs": [
+     {
+      "id": 48218132051,
+      "attempt": 1,
+      "created": "2026-12-09T03:05:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 9.6,
+      "browserMin": 60.3,
+      "vitestWallMax": 96,
+      "allMin": 82.3
+     },
+     {
+      "id": 48218132051,
+      "attempt": 2,
+      "created": "2026-12-09T03:05:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 9.6,
+      "browserMin": 60.3,
+      "vitestWallMax": 96,
+      "allMin": 57.9
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "feat/card-dock-one-strip-one-card",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-10T14:45:47Z",
+  "pushes": [
+   {
+    "head": "173c360cf35d416987ce5c4bfe179704da600375",
+    "runs": [
+     {
+      "id": 48571764915,
+      "attempt": 1,
+      "created": "2026-12-10T14:45:47Z",
+      "conclusion": "failure",
+      "vitest": "success:7,failure:1",
+      "browser": "success:8",
+      "vitestMin": 47.5,
+      "browserMin": 61.9,
+      "vitestWallMax": 408,
+      "allMin": 121.8
+     }
+    ]
+   },
+   {
+    "head": "776803466390d4f8e0b8179f9ed804b7d3ecfb72",
+    "runs": [
+     {
+      "id": 48575571324,
+      "attempt": 1,
+      "created": "2026-12-10T15:04:11Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.1,
+      "browserMin": 62.7,
+      "vitestWallMax": 449,
+      "allMin": 123.8
+     }
+    ]
+   },
+   {
+    "head": "68da082c9d64a138b08b456bbe0b211bca79fb2e",
+    "runs": [
+     {
+      "id": 48578096520,
+      "attempt": 1,
+      "created": "2026-12-10T15:16:00Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.8,
+      "browserMin": 58.5,
+      "vitestWallMax": 441,
+      "allMin": 119.4
+     }
+    ]
+   },
+   {
+    "head": "71cd160227abdaad6f1e369957a205b4bc0b0bf5",
+    "runs": [
+     {
+      "id": 48581806229,
+      "attempt": 1,
+      "created": "2026-12-10T15:33:23Z",
+      "conclusion": null,
+      "vitest": "success:7,cancelled:1",
+      "browser": "cancelled:7,success:1",
+      "vitestMin": 47.1,
+      "browserMin": 61.8,
+      "vitestWallMax": 470,
+      "allMin": 121.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/dcccc209",
+  "pr": 5238,
+  "state": "open",
+  "merged": null,
+  "base": "main",
+  "firstRun": "2026-12-10T15:06:20Z",
+  "pushes": [
+   {
+    "head": "b24d5d2b7128656f31a7a7a69b9a1dc1b09b4d03",
+    "runs": [
+     {
+      "id": 48576034051,
+      "attempt": 1,
+      "created": "2026-12-10T15:06:20Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 50,
+      "browserMin": 58.9,
+      "vitestWallMax": 455,
+      "allMin": 123.4
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/71c898e1",
+  "pr": 5229,
+  "state": "closed",
+  "merged": "2026-12-10T13:39:59Z",
+  "base": "main",
+  "firstRun": "2026-12-10T11:45:46Z",
+  "pushes": [
+   {
+    "head": "892b46fb94cea11cb6a389c5a7083ce039ca5bec",
+    "runs": [
+     {
+      "id": 48538651571,
+      "attempt": 1,
+      "created": "2026-12-10T11:45:46Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 50.8,
+      "browserMin": 56.9,
+      "vitestWallMax": 457,
+      "allMin": 119.9
+     }
+    ]
+   },
+   {
+    "head": "8246df1f219cb7130861f1f2f4e748bf364c8795",
+    "runs": [
+     {
+      "id": 48540171233,
+      "attempt": 1,
+      "created": "2026-12-10T11:54:51Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.9,
+      "browserMin": 59,
+      "vitestWallMax": 441,
+      "allMin": 118.8
+     }
+    ]
+   },
+   {
+    "head": "72460e34682e7ec391ddfe4ffc25e195243db9c7",
+    "runs": [
+     {
+      "id": 48542181690,
+      "attempt": 1,
+      "created": "2026-12-10T12:06:43Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 16.3,
+      "browserMin": 16.3,
+      "vitestWallMax": 124,
+      "allMin": 42.6
+     }
+    ]
+   },
+   {
+    "head": "46e0e1766261bb50472fba5eb9cfbb8df54f3dd0",
+    "runs": [
+     {
+      "id": 48542548444,
+      "attempt": 1,
+      "created": "2026-12-10T12:08:53Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 30.7,
+      "browserMin": 30.6,
+      "vitestWallMax": 232,
+      "allMin": 72.8
+     }
+    ]
+   },
+   {
+    "head": "68ad200ab5e9b21b350a2e2ed791aa52694b76c5",
+    "runs": [
+     {
+      "id": 48543303608,
+      "attempt": 1,
+      "created": "2026-12-10T12:13:14Z",
+      "conclusion": "cancelled",
+      "vitest": "success:8",
+      "browser": "failure:1,success:6,cancelled:1",
+      "vitestMin": 46.7,
+      "browserMin": 59.3,
+      "vitestWallMax": 446,
+      "allMin": 118.6
+     }
+    ]
+   },
+   {
+    "head": "9f0a20356399a83832419bb69f20e79b56cc9dbb",
+    "runs": [
+     {
+      "id": 48544811973,
+      "attempt": 1,
+      "created": "2026-12-10T12:22:00Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 42.2,
+      "browserMin": 58.4,
+      "vitestWallMax": 433,
+      "allMin": 113.3
+     }
+    ]
+   },
+   {
+    "head": "01e8e2c9a66cf5a082c114f7dc414ece9e15098e",
+    "runs": [
+     {
+      "id": 48551688021,
+      "attempt": 1,
+      "created": "2026-12-10T13:01:15Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.4,
+      "browserMin": 58.4,
+      "vitestWallMax": 444,
+      "allMin": 120.5
+     }
+    ]
+   },
+   {
+    "head": "b1b0e781c3128261bec507208e24d247cf6d68f6",
+    "runs": [
+     {
+      "id": 48553771104,
+      "attempt": 1,
+      "created": "2026-12-10T13:12:49Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.8,
+      "browserMin": 57,
+      "vitestWallMax": 450,
+      "allMin": 116.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/f7c7ee6c",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-10T12:10:02Z",
+  "pushes": [
+   {
+    "head": "6e7a019e940b8bbe5dcc8784bebd1a2d360126d2",
+    "runs": [
+     {
+      "id": 48542744600,
+      "attempt": 1,
+      "created": "2026-12-10T12:10:02Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.4,
+      "browserMin": 59,
+      "vitestWallMax": 430,
+      "allMin": 119.9
+     }
+    ]
+   },
+   {
+    "head": "8e840011b0da436d235e32ada782609f96bb35ea",
+    "runs": [
+     {
+      "id": 48549508426,
+      "attempt": 1,
+      "created": "2026-12-10T12:48:56Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.7,
+      "browserMin": 60.2,
+      "vitestWallMax": 440,
+      "allMin": 120
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "feat/card-view-seam-question-view",
+  "pr": 5221,
+  "state": "closed",
+  "merged": "2026-12-10T13:28:03Z",
+  "base": "main",
+  "firstRun": "2026-12-10T10:58:44Z",
+  "pushes": [
+   {
+    "head": "05b828698ba64ea98498eb6d820d4cfd965fc3e4",
+    "runs": [
+     {
+      "id": 48530598924,
+      "attempt": 1,
+      "created": "2026-12-10T10:58:44Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:2,success:6",
+      "vitestMin": 48.5,
+      "browserMin": 61.6,
+      "vitestWallMax": 451,
+      "allMin": 123.5
+     }
+    ]
+   },
+   {
+    "head": "6079500c30937db1f3871fa2ec944fa9244bedbc",
+    "runs": [
+     {
+      "id": 48533444017,
+      "attempt": 1,
+      "created": "2026-12-10T11:14:56Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 45.9,
+      "browserMin": 62.2,
+      "vitestWallMax": 432,
+      "allMin": 121.8
+     }
+    ]
+   },
+   {
+    "head": "b3f132b7b702320e77b5b4ef7fad28a8109c3989",
+    "runs": [
+     {
+      "id": 48537220753,
+      "attempt": 1,
+      "created": "2026-12-10T11:37:15Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 51.2,
+      "browserMin": 59.5,
+      "vitestWallMax": 477,
+      "allMin": 123.8
+     },
+     {
+      "id": 48537220753,
+      "attempt": 2,
+      "created": "2026-12-10T11:37:15Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 51.2,
+      "browserMin": 59.6,
+      "vitestWallMax": 477,
+      "allMin": 104.8
+     }
+    ]
+   },
+   {
+    "head": "db76e41c7047445c6831ea8a44ebd8446b4a85e3",
+    "runs": [
+     {
+      "id": 48542382427,
+      "attempt": 1,
+      "created": "2026-12-10T12:07:53Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43,
+      "browserMin": 61.4,
+      "vitestWallMax": 398,
+      "allMin": 117.3
+     }
+    ]
+   },
+   {
+    "head": "ddc5e1b5c01e2a45e6ed8c3b868168173abb38d8",
+    "runs": [
+     {
+      "id": 48546481344,
+      "attempt": 1,
+      "created": "2026-12-10T12:31:34Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:7,failure:1",
+      "vitestMin": 48.4,
+      "browserMin": 58.2,
+      "vitestWallMax": 483,
+      "allMin": 119.4
+     },
+     {
+      "id": 48546481344,
+      "attempt": 2,
+      "created": "2026-12-10T12:31:34Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.4,
+      "browserMin": 57.3,
+      "vitestWallMax": 483,
+      "allMin": 98
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/617806cf",
+  "pr": 5231,
+  "state": "closed",
+  "merged": "2026-12-10T13:31:59Z",
+  "base": "main",
+  "firstRun": "2026-12-10T11:54:46Z",
+  "pushes": [
+   {
+    "head": "bf19d0323808227253e52e63886119c69cf07996",
+    "runs": [
+     {
+      "id": 48540157193,
+      "attempt": 1,
+      "created": "2026-12-10T11:54:46Z",
+      "conclusion": "failure",
+      "vitest": "success:7,failure:1",
+      "browser": "success:8",
+      "vitestMin": 35.5,
+      "browserMin": 60,
+      "vitestWallMax": 369,
+      "allMin": 107.5
+     }
+    ]
+   },
+   {
+    "head": "769895909a954e5f1d7cbda8e5cbeea7449cd040",
+    "runs": [
+     {
+      "id": 48543602606,
+      "attempt": 1,
+      "created": "2026-12-10T12:14:58Z",
+      "conclusion": "failure",
+      "vitest": "success:7,failure:1",
+      "browser": "success:8",
+      "vitestMin": 36.2,
+      "browserMin": 60.1,
+      "vitestWallMax": 343,
+      "allMin": 108.8
+     }
+    ]
+   },
+   {
+    "head": "2f60db48d1f90da7650c4cef56a4799b843fa009",
+    "runs": [
+     {
+      "id": 48545714181,
+      "attempt": 1,
+      "created": "2026-12-10T12:27:11Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 34.1,
+      "browserMin": 59.8,
+      "vitestWallMax": 332,
+      "allMin": 107.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/c3f9ea89",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-10T11:46:32Z",
+  "pushes": [
+   {
+    "head": "dec3b50aa0f70a8dc0ac1534132f2423ebd3b4a1",
+    "runs": [
+     {
+      "id": 48538779311,
+      "attempt": 1,
+      "created": "2026-12-10T11:46:32Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 43.5,
+      "browserMin": 58.8,
+      "vitestWallMax": 439,
+      "allMin": 115.6
+     }
+    ]
+   },
+   {
+    "head": "b2d168bb37bb9013246cbc8cd9ae9cb89de3a713",
+    "runs": [
+     {
+      "id": 48541406159,
+      "attempt": 1,
+      "created": "2026-12-10T12:02:14Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.8,
+      "browserMin": 59.8,
+      "vitestWallMax": 438,
+      "allMin": 122
+     }
+    ]
+   },
+   {
+    "head": "a3373a952fdbdbc915b22d69b9379b241ccaf3af",
+    "runs": [
+     {
+      "id": 48543119378,
+      "attempt": 1,
+      "created": "2026-12-10T12:12:10Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 47.8,
+      "browserMin": 58.3,
+      "vitestWallMax": 463,
+      "allMin": 119.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/question-card-settles-on-continue",
+  "pr": 5220,
+  "state": "closed",
+  "merged": "2026-12-10T11:33:56Z",
+  "base": "main",
+  "firstRun": "2026-12-10T10:52:12Z",
+  "pushes": [
+   {
+    "head": "dff64f6d5e3518fc0082dc627d5834a176e3732e",
+    "runs": [
+     {
+      "id": 48529494755,
+      "attempt": 1,
+      "created": "2026-12-10T10:52:12Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 33.6,
+      "browserMin": 63.1,
+      "vitestWallMax": 319,
+      "allMin": 109.4
+     }
+    ]
+   },
+   {
+    "head": "997b9035f949c10ca14c9ed7a12aff39864bfdb0",
+    "runs": [
+     {
+      "id": 48531792971,
+      "attempt": 1,
+      "created": "2026-12-10T11:05:29Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.1,
+      "browserMin": 60.9,
+      "vitestWallMax": 431,
+      "allMin": 122.1
+     },
+     {
+      "id": 48531792971,
+      "attempt": 2,
+      "created": "2026-12-10T11:05:29Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 48.1,
+      "browserMin": 60.9,
+      "vitestWallMax": 431,
+      "allMin": 100.7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5177-tasks-origin-chips-after-health",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-10T03:48:32Z",
+  "pushes": [
+   {
+    "head": "6ba8b080e6e67b971a25514044d2cc68ed209fd3",
+    "runs": [
+     {
+      "id": 48467170398,
+      "attempt": 1,
+      "created": "2026-12-10T03:48:32Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:3,failure:5",
+      "vitestMin": 48.5,
+      "browserMin": 61.1,
+      "vitestWallMax": 444,
+      "allMin": 121.8
+     },
+     {
+      "id": 48467170398,
+      "attempt": 2,
+      "created": "2026-12-10T03:48:32Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 48.5,
+      "browserMin": 61.1,
+      "vitestWallMax": 444,
+      "allMin": 99.8
+     }
+    ]
+   },
+   {
+    "head": "51c98a8c141f9a80ced3f1a61ccca0eeeb5b1af9",
+    "runs": [
+     {
+      "id": 48530640500,
+      "attempt": 1,
+      "created": "2026-12-10T10:58:59Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 46.4,
+      "browserMin": 59.4,
+      "vitestWallMax": 432,
+      "allMin": 118.5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/949caa13",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-10T05:21:52Z",
+  "pushes": [
+   {
+    "head": "83cf3aa559094658a15f536b3af4fba4ed263bf6",
+    "runs": [
+     {
+      "id": 48478964004,
+      "attempt": 1,
+      "created": "2026-12-10T05:21:52Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:3,failure:5",
+      "vitestMin": 7.2,
+      "browserMin": 64.1,
+      "vitestWallMax": 66,
+      "allMin": 84.2
+     },
+     {
+      "id": 48478964004,
+      "attempt": 2,
+      "created": "2026-12-10T05:21:52Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 7.2,
+      "browserMin": 64.1,
+      "vitestWallMax": 66,
+      "allMin": 63.6
+     }
+    ]
+   },
+   {
+    "head": "d105459337a5089dadef32b5e17c76e77cc9ccc9",
+    "runs": [
+     {
+      "id": 48530629036,
+      "attempt": 1,
+      "created": "2026-12-10T10:58:55Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 5.1,
+      "browserMin": 59.5,
+      "vitestWallMax": 42,
+      "allMin": 76.6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "fix/5177-sidebar-rows-after-health",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-10T03:22:25Z",
+  "pushes": [
+   {
+    "head": "3dc7606e2e117e374ca0f5543a9b5f4462819927",
+    "runs": [
+     {
+      "id": 48463847695,
+      "attempt": 1,
+      "created": "2026-12-10T03:22:25Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 37,
+      "browserMin": 36.8,
+      "vitestWallMax": 278,
+      "allMin": 85.4
+     }
+    ]
+   },
+   {
+    "head": "dde2284a1dc2290af23edbdf4671819344e4ae90",
+    "runs": [
+     {
+      "id": 48464455349,
+      "attempt": 1,
+      "created": "2026-12-10T03:27:08Z",
+      "conclusion": "cancelled",
+      "vitest": "cancelled:8",
+      "browser": "cancelled:8",
+      "vitestMin": 12.1,
+      "browserMin": 12.1,
+      "vitestWallMax": 92,
+      "allMin": 32.7
+     }
+    ]
+   },
+   {
+    "head": "ad7da23c7a611fc691243185780e636917749cab",
+    "runs": [
+     {
+      "id": 48464701559,
+      "attempt": 1,
+      "created": "2026-12-10T03:29:07Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "success:3,failure:5",
+      "vitestMin": 50.5,
+      "browserMin": 65.8,
+      "vitestWallMax": 461,
+      "allMin": 128.3
+     }
+    ]
+   },
+   {
+    "head": "385df02898d79e0ffdee33ddd549ce4150a5e37b",
+    "runs": [
+     {
+      "id": 48530629927,
+      "attempt": 1,
+      "created": "2026-12-10T10:58:55Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 44.6,
+      "browserMin": 59.2,
+      "vitestWallMax": 428,
+      "allMin": 117.3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/9928b08a",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-10T03:08:50Z",
+  "pushes": [
+   {
+    "head": "48f3b835644da1a40816f33cff529cfc5f91bc4d",
+    "runs": [
+     {
+      "id": 48462069093,
+      "attempt": 1,
+      "created": "2026-12-10T03:08:50Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 6.8,
+      "browserMin": 65.4,
+      "vitestWallMax": 59,
+      "allMin": 85.3
+     },
+     {
+      "id": 48462069093,
+      "attempt": 2,
+      "created": "2026-12-10T03:08:50Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 6.8,
+      "browserMin": 65.4,
+      "vitestWallMax": 59,
+      "allMin": 64.2
+     }
+    ]
+   },
+   {
+    "head": "2d18c12ca5804000a8b7ed25a24ecb131851acb3",
+    "runs": [
+     {
+      "id": 48465104728,
+      "attempt": 1,
+      "created": "2026-12-10T03:32:10Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 4.9,
+      "browserMin": 60.1,
+      "vitestWallMax": 44,
+      "allMin": 77.3
+     }
+    ]
+   },
+   {
+    "head": "6f865f0f1269db5282c5c85418ef823882f74e18",
+    "runs": [
+     {
+      "id": 48467693188,
+      "attempt": 1,
+      "created": "2026-12-10T03:52:42Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 5.8,
+      "browserMin": 63.7,
+      "vitestWallMax": 55,
+      "allMin": 81.2
+     }
+    ]
+   },
+   {
+    "head": "f53eb5aca691febb7f597228a0943639c21cc848",
+    "runs": [
+     {
+      "id": 48472941425,
+      "attempt": 1,
+      "created": "2026-12-10T04:34:14Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 6.8,
+      "browserMin": 63.1,
+      "vitestWallMax": 60,
+      "allMin": 81.4
+     },
+     {
+      "id": 48472941425,
+      "attempt": 2,
+      "created": "2026-12-10T04:34:14Z",
+      "conclusion": "failure",
+      "vitest": "success:8",
+      "browser": "failure:5,success:3",
+      "vitestMin": 6.8,
+      "browserMin": 63.1,
+      "vitestWallMax": 60,
+      "allMin": 39.2
+     }
+    ]
+   },
+   {
+    "head": "8b9725840aa326db185cfd58737d85bead22eae0",
+    "runs": [
+     {
+      "id": 48530579617,
+      "attempt": 1,
+      "created": "2026-12-10T10:58:37Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 4.8,
+      "browserMin": 56,
+      "vitestWallMax": 43,
+      "allMin": 73.1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "branch": "cez/d75f7f85",
+  "pr": null,
+  "merged": null,
+  "firstRun": "2026-12-10T04:00:47Z",
+  "pushes": [
+   {
+    "head": "a968e9ac275e71eebcaa7614520714156a544eb7",
+    "runs": [
+     {
+      "id": 48468702703,
+      "attempt": 1,
+      "created": "2026-12-10T04:00:47Z",
+      "conclusion": "success",
+      "vitest": "success:8",
+      "browser": "success:8",
+      "vitestMin": 51,
+      "browserMin": 58.5,
+      "vitestWallMax": 447,
+      "allMin": 123.2
+     }
+    ]
+   }
+  ]
+ }
+]

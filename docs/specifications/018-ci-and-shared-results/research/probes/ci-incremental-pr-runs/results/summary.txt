@@ -1,0 +1,157 @@
+PRs 22 pushes 98
+
+## Push 1 (main export only): 22 pushes
+group | files all | run main-only | run main+prev (opt) | run main+prev (scan) | s all | s main-only | s main+prev opt | s main+prev scan
+vitest | 44329 | 14278 (32.2%) | 14278 (32.2%) | 14278 (32.2%) | 223421 | 92716 (41.5%) | 92716 (41.5%) | 92716 (41.5%)
+node:test | 3503 | 791 (22.6%) | 791 (22.6%) | 791 (22.6%) | 12165 | 2988 (24.6%) | 2988 (24.6%) | 2988 (24.6%)
+e2e | 2787 | 2411 (86.5%) | 2411 (86.5%) | 2411 (86.5%) | 77696 | 67439 (86.8%) | 67439 (86.8%) | 67439 (86.8%)
+new test files (no export entry, always run): vitest 11, node:test 1, e2e 0; env-trigger pushes: 3
+
+## Pushes 2..K (all): 76 pushes
+group | files all | run main-only | run main+prev (opt) | run main+prev (scan) | s all | s main-only | s main+prev opt | s main+prev scan
+vitest | 153199 | 60512 (39.5%) | 27285 (17.8%) | 28090 (18.3%) | 769871 | 358275 (46.5%) | 173644 (22.6%) | 181924 (23.6%)
+node:test | 12107 | 3923 (32.4%) | 1822 (15.0%) | 1828 (15.1%) | 40798 | 12932 (31.7%) | 6178 (15.1%) | 6240 (15.3%)
+e2e | 9629 | 7744 (80.4%) | 7107 (73.8%) | 7233 (75.1%) | 264492 | 213059 (80.6%) | 195984 (74.1%) | 199481 (75.4%)
+new test files (no export entry, always run): vitest 35, node:test 11, e2e 0; env-trigger pushes: 18
+
+## Pushes 2..K with a previous completed push export: 60 pushes
+group | files all | run main-only | run main+prev (opt) | run main+prev (scan) | s all | s main-only | s main+prev opt | s main+prev scan
+vitest | 121046 | 59317 (49.0%) | 26090 (21.6%) | 26895 (22.2%) | 605676 | 349913 (57.8%) | 165281 (27.3%) | 173561 (28.7%)
+node:test | 9566 | 3863 (40.4%) | 1762 (18.4%) | 1768 (18.5%) | 32109 | 12636 (39.4%) | 5882 (18.3%) | 5944 (18.5%)
+e2e | 7608 | 6089 (80.0%) | 5452 (71.7%) | 5578 (73.3%) | 206625 | 165761 (80.2%) | 148686 (72.0%) | 152183 (73.7%)
+new test files (no export entry, always run): vitest 32, node:test 11, e2e 0; env-trigger pushes: 18
+
+## Pushes 2..K without one (earlier runs cancelled): 16 pushes
+group | files all | run main-only | run main+prev (opt) | run main+prev (scan) | s all | s main-only | s main+prev opt | s main+prev scan
+vitest | 32153 | 1195 (3.7%) | 1195 (3.7%) | 1195 (3.7%) | 164195 | 8362 (5.1%) | 8362 (5.1%) | 8362 (5.1%)
+node:test | 2541 | 60 (2.4%) | 60 (2.4%) | 60 (2.4%) | 8689 | 296 (3.4%) | 296 (3.4%) | 296 (3.4%)
+e2e | 2021 | 1655 (81.9%) | 1655 (81.9%) | 1655 (81.9%) | 57867 | 47298 (81.7%) | 47298 (81.7%) | 47298 (81.7%)
+new test files (no export entry, always run): vitest 3, node:test 0, e2e 0; env-trigger pushes: 0
+
+## Pushes 2..K that merged main in (rebase / update branch): 3 pushes
+group | files all | run main-only | run main+prev (opt) | run main+prev (scan) | s all | s main-only | s main+prev opt | s main+prev scan
+vitest | 6052 | 4038 (66.7%) | 1389 (23.0%) | 1389 (23.0%) | 31669 | 21883 (69.1%) | 10023 (31.6%) | 10023 (31.6%)
+node:test | 478 | 322 (67.4%) | 129 (27.0%) | 129 (27.0%) | 1506 | 1160 (77.0%) | 400 (26.6%) | 400 (26.6%)
+e2e | 381 | 381 (100.0%) | 381 (100.0%) | 381 (100.0%) | 10318 | 10318 (100.0%) | 10318 (100.0%) | 10318 (100.0%)
+new test files (no export entry, always run): vitest 0, node:test 0, e2e 0; env-trigger pushes: 2
+
+## Pushes 2..K on the same base: 73 pushes
+group | files all | run main-only | run main+prev (opt) | run main+prev (scan) | s all | s main-only | s main+prev opt | s main+prev scan
+vitest | 147147 | 56474 (38.4%) | 25896 (17.6%) | 26701 (18.1%) | 738201 | 336392 (45.6%) | 163621 (22.2%) | 171901 (23.3%)
+node:test | 11629 | 3601 (31.0%) | 1693 (14.6%) | 1699 (14.6%) | 39291 | 11772 (30.0%) | 5778 (14.7%) | 5839 (14.9%)
+e2e | 9248 | 7363 (79.6%) | 6726 (72.7%) | 6852 (74.1%) | 254174 | 202741 (79.8%) | 185666 (73.0%) | 189163 (74.4%)
+new test files (no export entry, always run): vitest 35, node:test 11, e2e 0; env-trigger pushes: 16
+
+## Pushes 2..K with a previous export, main moved since the previous push: 18 pushes
+group | files all | run main-only | run main+prev (opt) | run main+prev (scan) | s all | s main-only | s main+prev opt | s main+prev scan
+vitest | 36356 | 19417 (53.4%) | 6967 (19.2%) | 7532 (20.7%) | 189243 | 116096 (61.3%) | 53027 (28.0%) | 58837 (31.1%)
+node:test | 2873 | 1167 (40.6%) | 433 (15.1%) | 434 (15.1%) | 9953 | 4429 (44.5%) | 1276 (12.8%) | 1276 (12.8%)
+e2e | 2284 | 2030 (88.9%) | 1903 (83.3%) | 1903 (83.3%) | 61305 | 54553 (89.0%) | 51394 (83.8%) | 51394 (83.8%)
+new test files (no export entry, always run): vitest 11, node:test 1, e2e 0; env-trigger pushes: 7
+
+## Pushes 2..K with a previous export, main unchanged: 42 pushes
+group | files all | run main-only | run main+prev (opt) | run main+prev (scan) | s all | s main-only | s main+prev opt | s main+prev scan
+vitest | 84690 | 39900 (47.1%) | 19123 (22.6%) | 19363 (22.9%) | 416433 | 233817 (56.1%) | 112255 (27.0%) | 114725 (27.5%)
+node:test | 6693 | 2696 (40.3%) | 1329 (19.9%) | 1334 (19.9%) | 22156 | 8208 (37.0%) | 4607 (20.8%) | 4668 (21.1%)
+e2e | 5324 | 4059 (76.2%) | 3549 (66.7%) | 3675 (69.0%) | 145321 | 111209 (76.5%) | 97293 (67.0%) | 100790 (69.4%)
+new test files (no export entry, always run): vitest 21, node:test 10, e2e 0; env-trigger pushes: 11
+
+## Per push
+#5057 p1       exp-0 env=0 Δprev=- | vitest s 11369: main 60 opt 60 scan 60 | node 8/8 | e2e 3/3/3 of 125 | jobs v 42.3m b 56.8m | cancelled
+#5057 p2       exp-0 env=0 Δprev=- | vitest s 9796: main 59 opt 59 scan 59 | node 9/9 | e2e 3/3/3 of 125 | jobs v 22.1m b 22.1m | cancelled
+#5057 p3       exp-0 env=0 Δprev=- | vitest s 9796: main 59 opt 59 scan 59 | node 9/9 | e2e 3/3/3 of 125 | jobs v 19.1m b 19m | cancelled
+#5057 p4     C exp-0 env=0 Δprev=- | vitest s 9796: main 59 opt 59 scan 59 | node 9/9 | e2e 3/3/3 of 125 | jobs v 42.6m b 60.3m | success
+#5057 p5   P C exp-0 env=0 Δprev=1 | vitest s 9796: main 59 opt 0 scan 0 | node 9/0 | e2e 3/0/0 of 125 | jobs v 43.7m b 60.8m | success
+#5098 p1     C exp-0 env=0 Δprev=- | vitest s 10054: main 8873 opt 8873 scan 8873 | node 62/62 | e2e 126/126/126 of 126 | jobs v 45m b 61m | success
+#5098 p2   P C exp-0 env=0 Δprev=23 | vitest s 10742: main 9542 opt 2776 scan 8514 | node 70/68 | e2e 126/126/126 of 126 | jobs v 45.8m b 63m | success
+#5098 p3   P C exp-0 env=0 Δprev=10 | vitest s 9489: main 8424 opt 8424 scan 8424 | node 62/62 | e2e 126/126/126 of 126 | jobs v 44m b 61.6m | success
+#5098 p4   P C exp-0 env=0 Δprev=2 | vitest s 9489: main 8424 opt 0 scan 2293 | node 62/0 | e2e 126/0/126 of 126 | jobs v 46.5m b 63.9m | success
+#5091 p1       exp-0 env=0 Δprev=- | vitest s 10154: main 1138 opt 1138 scan 1138 | node 10/10 | e2e 126/126/126 of 126 | jobs v 39.7m b 40.7m | cancelled
+#5091 p2       exp-0 env=0 Δprev=- | vitest s 10154: main 1138 opt 1138 scan 1138 | node 10/10 | e2e 126/126/126 of 126 | jobs v 44.6m b 56.3m | cancelled
+#5091 p3       exp-0 env=0 Δprev=- | vitest s 10154: main 1138 opt 1138 scan 1138 | node 10/10 | e2e 126/126/126 of 126 | jobs v 32.7m b 32.5m | cancelled
+#5091 p4     C exp-0 env=0 Δprev=- | vitest s 10154: main 1138 opt 1138 scan 1138 | node 10/10 | e2e 126/126/126 of 126 | jobs v 44.5m b 63.7m | failure
+#5091 p5   P C exp-0 env=0 Δprev=1 | vitest s 10154: main 1138 opt 28 scan 28 | node 10/4 | e2e 126/126/126 of 126 | jobs v 40.7m b 65.4m | success
+#5090 p1     C exp-0 env=0 Δprev=- | vitest s 10154: main 8613 opt 8613 scan 8613 | node 64/64 | e2e 126/126/126 of 126 | jobs v 48.2m b 63.9m | failure
+#5090 p2   P C exp-0 env=0 Δprev=1 | vitest s 10154: main 8613 opt 41 scan 41 | node 64/4 | e2e 126/126/126 of 126 | jobs v 42.6m b 65.5m | failure
+#5090 p3   P   exp-0 env=0 Δprev=6 | vitest s 10154: main 8613 opt 134 scan 197 | node 64/9 | e2e 126/126/126 of 126 | jobs v 14.1m b 14m | cancelled
+#5090 p4   P C exp-0 env=0 Δprev=7 | vitest s 10154: main 8613 opt 134 scan 197 | node 64/9 | e2e 126/126/126 of 126 | jobs v 43.1m b 60.4m | success
+#5090 p5   P C exp-0 env=0 Δprev=1 | vitest s 10154: main 8613 opt 41 scan 41 | node 64/4 | e2e 126/126/126 of 126 | jobs v 50.4m b 59.9m | success
+#5083 p1       exp-0 env=0 Δprev=- | vitest s 9951: main 334 opt 334 scan 334 | node 7/7 | e2e 125/125/125 of 125 | jobs v 10.7m b 63.9m | cancelled
+#5083 p2     C exp-0 env=0 Δprev=- | vitest s 9951: main 342 opt 342 scan 342 | node 7/7 | e2e 125/125/125 of 125 | jobs v 47m b 58.5m | failure
+#5083 p3   P C exp-0 env=0 Δprev=1 | vitest s 9951: main 374 opt 44 scan 44 | node 10/4 | e2e 125/125/125 of 125 | jobs v 44.7m b 62.5m | success
+#5170 p1       exp-0 env=0 Δprev=- | vitest s 10124: main 297 opt 297 scan 297 | node 12/12 | e2e 127/127/127 of 127 | jobs v 18.7m b 18.6m | cancelled
+#5170 p2       exp-0 env=0 Δprev=- | vitest s 10124: main 297 opt 297 scan 297 | node 12/12 | e2e 127/127/127 of 127 | jobs v 44.6m b 60.3m | cancelled
+#5170 p3     C exp-0 env=0 Δprev=- | vitest s 10124: main 297 opt 297 scan 297 | node 12/12 | e2e 127/127/127 of 127 | jobs v 52m b 61.3m | failure
+#5170 p4   P C exp-0 env=0 Δprev=29 | vitest s 9878: main 296 opt 296 scan 296 | node 8/8 | e2e 127/127/127 of 127 | jobs v 44.1m b 63m | success
+#5171 p1       exp-0 env=0 Δprev=- | vitest s 10124: main 592 opt 592 scan 592 | node 15/15 | e2e 127/127/127 of 127 | jobs v 47.3m b 62.4m | cancelled
+#5171 p2     C exp-0 env=0 Δprev=- | vitest s 12180: main 1496 opt 1496 scan 1496 | node 15/15 | e2e 127/127/127 of 127 | jobs v 45.8m b 66.5m | failure
+#5171 p3   P C exp-0 env=0 Δprev=5 | vitest s 11161: main 1313 opt 87 scan 87 | node 9/9 | e2e 127/127/127 of 127 | jobs v 44.1m b 64.5m | success
+#5160 p1       exp-1 env=0 Δprev=- | vitest s 10600: main 480 opt 480 scan 480 | node 8/8 | e2e 127/127/127 of 127 | jobs v 27.3m b 27m | cancelled
+#5160 p2       exp-1 env=0 Δprev=- | vitest s 10600: main 523 opt 523 scan 523 | node 8/8 | e2e 127/127/127 of 127 | jobs v 27.1m b 27m | cancelled
+#5160 p3     C exp-1 env=0 Δprev=- | vitest s 10600: main 480 opt 480 scan 480 | node 8/8 | e2e 127/127/127 of 127 | jobs v 43.6m b 59.3m | success
+#5160 p4   P C exp-1 env=0 Δprev=2 | vitest s 10600: main 480 opt 363 scan 371 | node 8/6 | e2e 127/127/127 of 127 | jobs v 49.4m b 63.6m | success
+#5152 p1     C exp-0 env=1 Δprev=- | vitest s 11412: main 11412 opt 11412 scan 11412 | node 575/575 | e2e 127/127/127 of 127 | jobs v 50.5m b 61.2m | success
+#5152 p2 R P C exp-0 env=1 Δprev=12 | vitest s 11037: main 11037 opt 416 scan 416 | node 502/161 | e2e 127/127/127 of 127 | jobs v 94.4m b 128.2m | success/success#2
+#5146 p1       exp-0 env=0 Δprev=- | vitest s 11412: main 461 opt 461 scan 461 | node 9/9 | e2e 127/127/127 of 127 | jobs v 26.4m b 26.3m | cancelled
+#5146 p2       exp-0 env=0 Δprev=- | vitest s 11412: main 461 opt 461 scan 461 | node 9/9 | e2e 127/127/127 of 127 | jobs v 10.2m b 10.1m | cancelled
+#5146 p3     C exp-0 env=0 Δprev=- | vitest s 11412: main 461 opt 461 scan 461 | node 9/9 | e2e 127/127/127 of 127 | jobs v 43.3m b 62m | failure
+#5146 p4   P C exp-0 env=0 Δprev=8 | vitest s 11412: main 458 opt 452 scan 452 | node 11/11 | e2e 127/127/127 of 127 | jobs v 92.6m b 130.4m | success/success#2
+#5133 p1     C exp-0 env=0 Δprev=- | vitest s 8921: main 215 opt 215 scan 215 | node 7/7 | e2e 127/127/127 of 127 | jobs v 24m b 129.2m | success/success#2
+#5133 p2   P C exp-0 env=0 Δprev=2 | vitest s 8921: main 215 opt 148 scan 148 | node 7/7 | e2e 127/127/127 of 127 | jobs v 10.4m b 63.1m | success
+#5133 p3   P C exp-0 env=0 Δprev=9 | vitest s 10876: main 263 opt 185 scan 185 | node 7/7 | e2e 127/127/127 of 127 | jobs v 10.9m b 62.9m | success
+#5135 p1       exp-0 env=0 Δprev=- | vitest s 8921: main 415 opt 415 scan 415 | node 7/7 | e2e 127/127/127 of 127 | jobs v 33m b 32.9m | cancelled
+#5135 p2     C exp-0 env=0 Δprev=- | vitest s 8921: main 415 opt 415 scan 415 | node 7/7 | e2e 127/127/127 of 127 | jobs v 44.3m b 59.2m | failure
+#5135 p3   P C exp-0 env=0 Δprev=2 | vitest s 8921: main 415 opt 371 scan 371 | node 7/7 | e2e 127/127/127 of 127 | jobs v 42.7m b 65.7m | success
+#5118 p1       exp-0 env=0 Δprev=- | vitest s 9022: main 0 opt 0 scan 0 | node 153/153 | e2e 127/127/127 of 127 | jobs v 29.2m b 29.1m | cancelled
+#5118 p2     C exp-0 env=0 Δprev=- | vitest s 9022: main 0 opt 0 scan 0 | node 153/153 | e2e 127/127/127 of 127 | jobs v 54.6m b 60.4m | success
+#5118 p3 R P C exp-0 env=0 Δprev=20 | vitest s 9786: main 0 opt 0 scan 0 | node 152/152 | e2e 127/127/127 of 127 | jobs v 48.8m b 62.2m | success
+#5114 p1     C exp-0 env=0 Δprev=- | vitest s 10295: main 9137 opt 9137 scan 9137 | node 79/79 | e2e 127/127/127 of 127 | jobs v 46.9m b 64.4m | failure
+#5114 p2   P C exp-0 env=0 Δprev=14 | vitest s 10295: main 9135 opt 7457 scan 7499 | node 79/75 | e2e 127/127/127 of 127 | jobs v 45.2m b 64.7m | success
+#5114 p3   P C exp-0 env=0 Δprev=2 | vitest s 10295: main 9135 opt 480 scan 480 | node 79/12 | e2e 127/127/127 of 127 | jobs v 47.1m b 67.6m | success
+#5200 p1     C exp-0 env=0 Δprev=- | vitest s 10846: main 7390 opt 7390 scan 7390 | node 61/61 | e2e 127/127/127 of 127 | jobs v 35.3m b 60.8m | failure
+#5200 p2   P   exp-0 env=0 Δprev=14 | vitest s 10754: main 7263 opt 7263 scan 7263 | node 63/63 | e2e 127/127/127 of 127 | jobs v 36.6m b 65.6m | cancelled
+#5200 p3   P   exp-0 env=0 Δprev=15 | vitest s 10754: main 7263 opt 7263 scan 7263 | node 63/63 | e2e 127/127/127 of 127 | jobs v 32.2m b 61m | cancelled
+#5200 p4   P C exp-0 env=0 Δprev=15 | vitest s 10754: main 7263 opt 7263 scan 7263 | node 63/63 | e2e 127/127/127 of 127 | jobs v 35.4m b 61.3m | success
+#5200 p5   P C exp-0 env=0 Δprev=5 | vitest s 10754: main 7263 opt 7263 scan 7263 | node 63/63 | e2e 127/127/127 of 127 | jobs v 40m b 58.8m | success
+#5200 p6   P C exp-0 env=0 Δprev=5 | vitest s 10754: main 7263 opt 7263 scan 7263 | node 63/63 | e2e 127/127/127 of 127 | jobs v 37.7m b 63.8m | success
+#5198 p1     C exp-0 env=1 Δprev=- | vitest s 10971: main 10971 opt 10971 scan 10971 | node 696/696 | e2e 127/127/127 of 127 | jobs v 6.8m b 62.8m | success
+#5198 p2   P C exp-0 env=1 Δprev=2 | vitest s 10971: main 10971 opt 27 scan 27 | node 696/42 | e2e 127/0/0 of 127 | jobs v 7.6m b 62.6m | cancelled
+#5198 p3   P C exp-0 env=1 Δprev=3 | vitest s 10971: main 10971 opt 10971 scan 10971 | node 696/696 | e2e 127/127/127 of 127 | jobs v 6.3m b 61.7m | success
+#5198 p4   P C exp-0 env=1 Δprev=3 | vitest s 10971: main 10971 opt 30 scan 30 | node 696/54 | e2e 127/0/0 of 127 | jobs v 5m b 60.6m | success
+#5198 p5 R P C exp-0 env=1 Δprev=18 | vitest s 10846: main 10846 opt 9606 scan 9606 | node 505/88 | e2e 127/127/127 of 127 | jobs v 7.3m b 62m | success
+#5198 p6   P C exp-0 env=1 Δprev=11 | vitest s 10754: main 10754 opt 33 scan 33 | node 513/187 | e2e 127/0/0 of 127 | jobs v 6.8m b 62.5m | success
+#5198 p7   P C exp-0 env=1 Δprev=2 | vitest s 10754: main 10754 opt 30 scan 30 | node 513/27 | e2e 127/0/0 of 127 | jobs v 6m b 64.6m | success
+#5179 p1     C exp-0 env=0 Δprev=- | vitest s 8937: main 29 opt 29 scan 29 | node 153/153 | e2e 0/0/0 of 127 | jobs v 6.9m b 63.4m | success
+#5179 p2   P C exp-0 env=0 Δprev=2 | vitest s 8937: main 29 opt 0 scan 0 | node 153/0 | e2e 0/0/0 of 127 | jobs v 5m b 56.6m | success
+#5179 p3   P C exp-0 env=0 Δprev=3 | vitest s 8937: main 29 opt 3 scan 3 | node 153/151 | e2e 0/0/0 of 127 | jobs v 6.9m b 65m | success
+#5179 p4   P C exp-0 env=0 Δprev=2 | vitest s 8937: main 29 opt 0 scan 0 | node 153/0 | e2e 0/0/0 of 127 | jobs v 5.3m b 59.4m | success
+#5179 p5   P C exp-0 env=0 Δprev=2 | vitest s 8937: main 29 opt 0 scan 0 | node 153/0 | e2e 0/0/0 of 127 | jobs v 5.1m b 62.2m | success
+#5179 p6   P   exp-0 env=2 Δprev=4 | vitest s 8937: main 8937 opt 8937 scan 8937 | node 493/493 | e2e 127/127/127 of 127 | jobs v 44.9m b 51m | cancelled
+#5179 p7   P   exp-0 env=2 Δprev=4 | vitest s 8937: main 8937 opt 8937 scan 8937 | node 493/493 | e2e 127/127/127 of 127 | jobs v 35m b 34.9m | cancelled
+#5179 p8   P   exp-0 env=2 Δprev=4 | vitest s 8937: main 8937 opt 8937 scan 8937 | node 493/493 | e2e 127/127/127 of 127 | jobs v 41.1m b 44.5m | cancelled
+#5179 p9   P   exp-0 env=2 Δprev=4 | vitest s 8937: main 8937 opt 8937 scan 8937 | node 493/493 | e2e 127/127/127 of 127 | jobs v 41.5m b 52.4m | cancelled
+#5179 p10   P   exp-0 env=2 Δprev=4 | vitest s 8937: main 8937 opt 8937 scan 8937 | node 493/493 | e2e 127/127/127 of 127 | jobs v 0m b 0m | cancelled
+#5179 p11   P C exp-0 env=2 Δprev=4 | vitest s 8937: main 8937 opt 8937 scan 8937 | node 493/493 | e2e 127/127/127 of 127 | jobs v 42.8m b 61.6m | success
+#5179 p12   P C exp-0 env=2 Δprev=32 | vitest s 11859: main 11859 opt 685 scan 685 | node 703/16 | e2e 127/127/127 of 127 | jobs v 45.2m b 61m | success
+#5182 p1     C exp-0 env=0 Δprev=- | vitest s 8937: main 8387 opt 8387 scan 8387 | node 212/212 | e2e 127/127/127 of 127 | jobs v 47.4m b 59.6m | success
+#5182 p2   P   exp-0 env=0 Δprev=4 | vitest s 8937: main 8387 opt 2146 scan 2146 | node 212/61 | e2e 127/127/127 of 127 | jobs v 47m b 61.7m | cancelled
+#5182 p3   P   exp-0 env=0 Δprev=5 | vitest s 8937: main 8387 opt 2146 scan 2146 | node 212/61 | e2e 127/127/127 of 127 | jobs v 31.5m b 31.4m | cancelled
+#5182 p4   P C exp-0 env=0 Δprev=5 | vitest s 8937: main 8387 opt 2146 scan 2146 | node 212/61 | e2e 127/127/127 of 127 | jobs v 87.4m b 121m | success/success#2
+#5229 p1     C exp-0 env=0 Δprev=- | vitest s 10429: main 33 opt 33 scan 33 | node 9/9 | e2e 0/0/0 of 127 | jobs v 50.8m b 56.9m | cancelled
+#5229 p2   P C exp-0 env=0 Δprev=3 | vitest s 10429: main 33 opt 33 scan 33 | node 9/9 | e2e 0/0/0 of 127 | jobs v 46.9m b 59m | success
+#5229 p3   P   exp-0 env=0 Δprev=3 | vitest s 10429: main 33 opt 33 scan 33 | node 9/2 | e2e 0/0/0 of 127 | jobs v 16.3m b 16.3m | cancelled
+#5229 p4   P   exp-0 env=0 Δprev=3 | vitest s 10429: main 33 opt 33 scan 33 | node 9/2 | e2e 0/0/0 of 127 | jobs v 30.7m b 30.6m | cancelled
+#5229 p5   P   exp-0 env=0 Δprev=3 | vitest s 10429: main 33 opt 33 scan 33 | node 9/2 | e2e 0/0/0 of 127 | jobs v 46.7m b 59.3m | cancelled
+#5229 p6   P C exp-0 env=0 Δprev=7 | vitest s 10105: main 29 opt 29 scan 29 | node 10/10 | e2e 0/0/0 of 127 | jobs v 42.2m b 58.4m | success
+#5229 p7   P C exp-0 env=0 Δprev=10 | vitest s 10538: main 30 opt 30 scan 30 | node 15/15 | e2e 0/0/0 of 127 | jobs v 47.4m b 58.4m | success
+#5229 p8   P C exp-0 env=0 Δprev=2 | vitest s 10538: main 30 opt 27 scan 27 | node 15/3 | e2e 0/0/0 of 127 | jobs v 45.8m b 57m | success
+#5221 p1     C exp-0 env=1 Δprev=- | vitest s 10543: main 10543 opt 10543 scan 10543 | node 711/711 | e2e 127/127/127 of 127 | jobs v 48.5m b 61.6m | failure
+#5221 p2   P C exp-0 env=1 Δprev=58 | vitest s 10235: main 10235 opt 9312 scan 9312 | node 675/92 | e2e 127/127/127 of 127 | jobs v 45.9m b 62.2m | success
+#5221 p3   P C exp-0 env=1 Δprev=20 | vitest s 10429: main 10429 opt 7023 scan 7061 | node 490/74 | e2e 127/127/127 of 127 | jobs v 102.4m b 119.1m | success/success#2
+#5221 p4   P C exp-0 env=1 Δprev=7 | vitest s 10429: main 10429 opt 385 scan 385 | node 490/8 | e2e 127/127/127 of 127 | jobs v 43m b 61.4m | success
+#5221 p5   P C exp-0 env=1 Δprev=6 | vitest s 10105: main 10105 opt 210 scan 210 | node 501/175 | e2e 127/127/127 of 127 | jobs v 96.8m b 115.5m | success/success#2
+#5231 p1     C exp-0 env=0 Δprev=- | vitest s 10429: main 7323 opt 7323 scan 7323 | node 63/63 | e2e 127/127/127 of 127 | jobs v 35.5m b 60m | failure
+#5231 p2   P C exp-0 env=0 Δprev=5 | vitest s 10429: main 7323 opt 1841 scan 1841 | node 63/63 | e2e 127/127/127 of 127 | jobs v 36.2m b 60.1m | failure
+#5231 p3   P C exp-0 env=0 Δprev=5 | vitest s 10105: main 7134 opt 147 scan 147 | node 63/9 | e2e 127/127/127 of 127 | jobs v 34.1m b 59.8m | success
+#5220 p1     C exp-2 env=0 Δprev=- | vitest s 9815: main 6013 opt 6013 scan 6013 | node 63/63 | e2e 127/127/127 of 127 | jobs v 33.6m b 63.1m | failure
+#5220 p2   P C exp-0 env=0 Δprev=8 | vitest s 10543: main 6538 opt 6503 scan 6538 | node 81/81 | e2e 127/127/127 of 127 | jobs v 96.2m b 121.8m | success/success#2
