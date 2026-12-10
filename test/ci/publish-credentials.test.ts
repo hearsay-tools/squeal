@@ -83,4 +83,23 @@ describe("orphan dates reach the remote with the checkout's credentials (018 D13
     expect(remoteRefs(scratch)).toEqual([`refs/squeal/${commits[0]}`]);
     expect(recorder.sent()).toMatchObject({ packs: 1, blob: 0, commit: 1 });
   });
+
+  it("uses the README's credential helper, handed to the publish step", async () => {
+    const { scratch, recorder, root, commits } = await setup();
+    vi.stubEnv("SQUEAL_TOKEN", "t0ken");
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", "credential.helper");
+    vi.stubEnv(
+      "GIT_CONFIG_VALUE_0",
+      '!f() { echo username=x-access-token; echo "password=$SQUEAL_TOKEN"; }; f',
+    );
+    const published = await publishExport({
+      root,
+      bytes: exportOf(commits[0] as string),
+      ...options,
+    });
+    expect(published).toMatchObject({ orphans: [OLD], unplaced: 0, failed: [] });
+    expect(remoteRefs(scratch)).toEqual([`refs/squeal/${commits[0]}`]);
+    expect(recorder.sent()).toMatchObject({ packs: 1, blob: 0, commit: 1 });
+  });
 });
