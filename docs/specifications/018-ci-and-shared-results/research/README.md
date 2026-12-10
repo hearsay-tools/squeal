@@ -219,3 +219,66 @@ How should `squeal ci record` capture a project's CI pytest run, certify its inp
 6. **Recommendation, rough size, risks, and open questions for the human.** Propose the smallest useful first slice (e.g., plain/split pytest first vs xdist, endpoint-hashes + Python audit hook vs endpoint-only), estimate size relative to the node:test slice (D22-D29), and list the concrete design decisions the human needs to make.
 
 Findings to `research/pytest-ci-record-export.md`; probes under `research/probes/pytest-ci-record-export/`.
+
+## Topic: ci-incremental-pr-runs (2026-12-10)
+
+The human, 2026-12-10: research giving Squeal the ability to run in CI and execute only the tests a PR actually affected, and on a later push to the same PR only the tests affected since the prior push, reusing previous CI exports (`refs/squeal/<main>` and earlier PR exports) instead of starting from scratch.
+
+Prior context: `research/ci-reuse.md` (2026-11-01, Squeal 0.1.389) parked CI reuse when `refs/squeal` did not exist yet, `coverage` options broke PR/main key equality, and Squawk used `pull_request_target`. On 2026-12-10 an 11-PR baseline replay on `hearsay-tools/squawk` (`cd1ae78b..59155207`, PRs #5202, #5210, #5212, #5213, #5217, #5220, #5221, #5229, #5230, #5231, #5234) using live `refs/squeal/<sha>` exports showed Squeal cuts Vitest CPU by 63.4% (74.3% of files; ~192 runner-min vs 366 actual PR CI runner-min and 525.6 full merge-group runner-min), `node:test` CPU by 86.8%, and E2E by 27.2% (0/127 on 3/11 PRs; 127/127 on 8/11 PRs).
+
+1. **What changed since `ci-reuse.md` (2026-11-01).** Re-check every blocker and assumption from `ci-reuse.md` against Squeal 0.1.783 and current `hearsay-tools/squawk` (`~/projects/cezar` and GitHub): D10 coverage tolerance (`importDifferences`), `squeal ci record`/`export`/`publish` across Vitest + `node:test` + `e2e`, `pull_request` vs `pull_request_target`, `merge_group`, and `scripts/test-changed.mjs`. Name which blockers are gone and which remain (for example, PR coverage uploads when skipped files do not run).
+2. **Real multi-push PR replay (push 1 vs pushes 2..K, plus rebases).** Measure 15 to 20 recent multi-push PRs in `hearsay-tools/squawk` (and check `hearsay-tools/squeal` if multi-push PRs/candidates exist) using real commit histories and `refs/squeal/<sha>` closures/durations:
+   - Push 1 vs `main`: files and CI seconds run vs skipped.
+   - Pushes 2..K reusing push K-1's passing export + `refs/squeal/<main>`: additional files and CI seconds saved across later pushes (review tweaks, single-test fixes, flake reruns, rebases onto newer `main`).
+   - How combining two exports (latest `refs/squeal/<main>` + prior PR export) behaves after a rebase or merge from `main`.
+3. **Storage, transport, and trust for PR exports.** Compare options for carrying a PR's passing export across pushes and shard re-runs in GitHub Actions (and general CI):
+   - (a) `actions/cache` (PR merge-ref scope, branch scope, 7-day eviction, 10 GB cap, saving on partial/failed runs, CREEP cache-poisoning rules).
+   - (b) Workflow artifacts downloaded from a prior run of the same PR/branch (`gh`/API token permissions, retention, fork PRs).
+   - (c) Git refs (ephemeral PR refs vs `refs/squeal/<sha>`: write permissions on `pull_request`, fork PRs, repo bloat).
+   State the exact trust boundary: `main` and `merge_group` must never adopt PR exports; only PR runs read their own prior PR exports plus default-branch `refs/squeal/*`.
+4. **Execution shape and safety rules.** Compare Squeal running tests directly in CI vs wrapping the project's own runner (`squeal ci record` + selection/skipping). Address: never reusing failures (always re-run failed files on retry/next push), cold-start / missing-export fallback (fail-open to full suite), PR coverage report interaction (when a repo expects merged PR coverage), and `docs/vision.md` principle 5 / full-suite release/merge-queue guarantees.
+5. **Recommendation, risks, rough size, and open questions for the human.**
+
+Findings to `research/ci-incremental-pr-runs.md`; probes under `research/probes/ci-incremental-pr-runs/`. Read-only on GitHub and `~/projects/cezar`; clones and temporary stores go in `$TMPDIR`; start no daemon in another checkout; never edit product code, spec, or board; never commit absolute home paths (write `~`).
+
+## Topic: ci-select-command (2026-12-10)
+
+The human, 2026-12-10: research adding a Squeal CLI command that prints or saves the test files that should run for a commit range or a PR, so CI can feed that file into its own sharded test runners.
+
+Prior context: `hearsay-tools/squawk` currently uses a custom `scripts/test-changed.mjs` on PR Vitest shards, which fell back to the full suite on 8 of 11 recent PRs (`#5202, #5212, #5213, #5220, #5221, #5229, #5230, #5234`) due to unmapped paths, baselines, scripts, or e2e specs. Squeal already has static closures, declared `inputs`, `refs/squeal/<sha>` exports (with observed reads and exact CI `durationMs`), `src/core/commit/at-keys*.ts`, `src/core/store/transfer-rekey.ts`, `src/cli/run-group-base.ts`, and `src/cli/code-gate-files.ts`.
+
+1. **Selection algorithm and soundness (export-backed vs export-free).** Read Squeal's existing keying, closure, and `--base` code. Compare:
+   - Export-backed mode (`--from <export|ref>` or `refs/squeal/<base>` + optional prior PR export): re-keying each test file at `HEAD` over base closures + observed reads + declared inputs + new static imports + environment descriptor.
+   - Export-free / cold diff mode (no export available): static import graph + declared `inputs` + fail-closed triggers (lockfile, manifests, runner config/setup, `squeal.config.json`, unmapped inputs).
+   Audit every soundness edge case: deleted files, renamed files, newly added files matching globs or directory listings, edited `squeal.config.json`, runner config/setup changes, `runtimeFiles`, dynamic imports / `fs` reads, and runner-specific behavior across Vitest, `node:test`, `pytest`, and `jest`.
+2. **Cold-runner speed and dependency requirements.** Measure experimentally (in `$TMPDIR` clones of Squeal and Squawk) how fast a stateless selection command runs on a cold CI runner (no daemon, no SQLite store):
+   - Can it run in a lightweight pre-shard `plan` job without `pnpm install` / `node_modules`, or where do runner adapters require installed dependencies (Vitest config resolution, TS paths, workspace packages)?
+   - Measure wall time, CPU time, and peak memory over Squawk's ~2,316 test files.
+3. **Output format, sharding, and runner CLI integration.** Because `refs/squeal/<base>` already carries per-file CI `durationMs`, evaluate:
+   - Plain list vs structured JSON manifest (per project/check group, selected files, skipped files + reason, fallback flag, per-file estimated duration).
+   - Built-in duration-balanced shard planning (for example `--shards N` or dynamic shard count `--target-seconds T`, scaling 8 shards down to 0 or 1 when few tests are selected) and how GitHub Actions `strategy.matrix` consumes `fromJSON(...)`.
+   - How Vitest, `node --test`, `pytest`, and `jest` accept large explicit file lists (test CLI arg-length limits when 1,400+ files are selected, e.g. response files / `--` / stdin / custom sequencer / config file).
+4. **Reuse of existing Squeal code and comparison with existing commands.** Map exact reuse vs new code across `status --at`, `run <group> --base`, `code --base`, `impact`, and `ci export`, and verify against Squawk's `scripts/test-changed.mjs` on real PRs (precision, recall, fallback rate).
+5. **Recommendation, concrete CLI shape, risks, rough size, and open questions for the human.**
+
+Findings to `research/ci-select-command.md`; probes under `research/probes/ci-select-command/`. Read-only on GitHub and `~/projects/cezar`; clones and temporary stores go in `$TMPDIR`; start no daemon in another checkout; never edit product code, spec, or board; never commit absolute home paths (write `~`).
+
+## Topic: ci-runner-savings (2026-12-10)
+
+The human, 2026-12-10: research any other concrete ideas that could reduce CI runner time (job-minutes and wall time) using Squeal, grounded in real CI data and Squeal's architecture.
+
+Prior context: `docs/vision.md` sets the decision filter (fast, relevant, trustworthy validation; runner/CI-independent; policy-governed; no false confidence). Nothing may be tuned only to Squawk, though `hearsay-tools/squawk` and `hearsay-tools/squeal` are the two real-world measurement repos.
+
+1. **Where CI runner-minutes and wall time actually go today.** Pull a recent 7-day window of GitHub Actions runs for both `hearsay-tools/squawk` and `hearsay-tools/squeal`. Break down total job-minutes and p50/p90 wall time by event (`pull_request`, `merge_group`, `push` to `main`/`cand/*`), job category (Vitest shards, E2E browser shards, `node:test`, lint/typecheck/build, setup/install overhead, reruns/flakes, failed runs that burned parallel jobs).
+2. **Quantify candidate Squeal-enabled CI savings ideas beyond basic PR diff selection.** Measure each against real data from Squawk and Squeal (tag every number `[exp]`, `[src]`, `[docs]`, or `[inf]`):
+   - **Dynamic shard sizing + Squeal duration-balanced sharding:** using `refs/squeal` `durationMs` to eliminate fixed-matrix boot/install waste on small PRs, eliminate straggler shard imbalance, and replace manual duration-refresh workflows (`refresh-test-durations.yml`).
+   - **Single-file flake reruns in CI:** Squawk's `merge_group` currently reruns an entire 7 to 9 min shard on a 1-file flake; measure how often shard reruns happen and what targeted failed-file reruns would save in job-minutes and merge-queue wait.
+   - **Cutting CI blast radius via `squeal impact`:** on the 11-PR Squawk slice, 5/11 PRs hit 62 to 91% of Vitest CPU via central hubs (`packages/contract/src/index.ts`, `workflows/run/compose.ts`) and 8/11 hit 100% of E2E via broad `inputs` globs. Measure what `squeal impact`-guided cuts (and narrower E2E `inputs`, e.g. excluding `*.test.ts` and non-runtime scripts) save on CI runner-minutes, and whether Squeal can surface "CI blast radius" directly in `squeal impact` or PR checks.
+   - **Fine-grained E2E / browser selection:** can Squeal narrow E2E beyond all-or-nothing (narrower `inputs` globs, server/web split, or runtime route/module observation during E2E runs)? State what is sound vs unsound.
+   - **Fail-fast tiered CI gating:** running fast affected unit checks before spinning up expensive E2E browser shards; measure how many PR runner-minutes are currently burned on E2E shards during runs that already failed unit/lint/typecheck/build.
+   - **Reusing PR `squeal-parts` for coverage/CRAP gates & reducing `merge_group` / `pull_request` overlap:** e.g. avoiding duplicate `--coverage.enabled` runs when `squeal ci record` already captures coverage records, or scoping `merge_group` deltas safely (and whether `merge_group` must stay full-suite for trust/release rules).
+   - **Reducing `squeal ci record` overhead itself** (recorded ~6 to 16% shard overhead in `status.md`) and any other lever visible in the 7-day CI breakdown.
+3. **Ranked comparison matrix.** Score every idea on: runner-minutes saved (Squawk and Squeal), wall-time saved, soundness/trust risk, generality across projects, implementation size, and fit with `docs/vision.md`'s decision filter. Explicitly name ideas that look good on paper but do not pay off.
+4. **Recommendation and open questions for the human:** top 2 to 3 highest-ROI ideas to pursue (alongside or ahead of `ci-incremental-pr-runs` and `ci-select-command`), and what to reject.
+
+Findings to `research/ci-runner-savings.md`; probes under `research/probes/ci-runner-savings/`. Read-only on GitHub and `~/projects/cezar`; clones and temporary stores go in `$TMPDIR`; start no daemon in another checkout; never edit product code, spec, or board; never commit absolute home paths (write `~`).
