@@ -1,0 +1,9 @@
+{
+  "server": { "include": ["packages/cezar/src/**/*.test.ts"] },
+  "web": { "include": ["packages/web/src/**/*.test.{ts,tsx}"] },
+  "contract": { "include": ["packages/contract/src/**/*.test.ts"] },
+  "api-client": { "include": ["packages/api-client/src/**/*.test.ts"] },
+  "e2e": { "include": ["packages/web/e2e/*.e2e.ts"] },
+  "test:unit": { "include": ["packages/cezar/test/unit/*.test.ts"] },
+  "root:test:unit": { "include": [".github/scripts/*.test.cjs", "scripts/*.test.mjs", ".ai/skills/*/scripts/*.test.mjs"] }
+}

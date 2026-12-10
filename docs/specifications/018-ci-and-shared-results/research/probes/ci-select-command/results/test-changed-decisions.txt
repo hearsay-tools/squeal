@@ -1,0 +1,11 @@
+5202 [test:changed] full: Package input outside the import graph: packages/cezar/src/workflows/run/wait-input-defaults.fixture.json (+5 more)
+5210 [test:changed] changed: Vitest import graph plus declared readers
+5212 [test:changed] full: Package input outside the import graph: packages/web/e2e/settings-sidebar.e2e.ts
+5213 [test:changed] full: Package input outside the import graph: packages/cezar/src/file-length.baseline/packages/web/src/routes/tasks-overview.tsx.json
+5217 [test:changed] changed: Vitest import graph plus declared readers
+5220 [test:changed] full: Package input outside the import graph: packages/web/e2e/agent-browser.ts (+4 more)
+5221 [test:changed] full: Package input outside the import graph: packages/cezar/src/file-length.baseline/packages/web/src/routes/tasks-overview.tsx.json (+14 more)
+5229 [test:changed] full: Unmapped input: .github/pull_request_template.md (+3 more)
+5230 [test:changed] full: Package input outside the import graph: packages/cezar/scripts/measure-transcript-facts-lag.mjs (+2 more)
+5231 [test:changed] changed: Vitest import graph plus declared readers
+5234 [test:changed] full: Package input outside the import graph: packages/cezar/scripts/measure-transcript-facts-lag.mjs (+3 more)

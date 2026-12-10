@@ -1,0 +1,9 @@
+cold.sh on this host (16 vCPU VM, load 3 to 6), Node 26.13.0, git 2.43.0, GitHub over the network.
+Export ebdedf9d (refs/squeal/ebdedf9dae1b..., 9.6 MB gzip, 111 MB JSON, 2,316 test files), target 59155207 (62 changed paths).
+run  fetch trees (blob:none, depth 1, 2 commits)  fetch export ref  gunzip  select wall  select user+sys  max RSS
+1    0.75 s                                       0.69 s            1.03 s  1.69 s       1.06 s           515 MB
+2    2.70 s                                       0.82 s            2.93 s  3.29 s       1.12 s           515 MB
+3    0.73 s                                       2.28 s            1.19 s  1.58 s       1.08 s           515 MB
+select wall includes two lazy blob fetches of squeal.config.json (partial clone). .git 9.3 MB after the fetches.
+No node_modules, no daemon, no store. Selection result: 1,689 of 2,335 files kept, 646 selected (reasons: reads 1361? see note) -- see out.json in the run; not committed.
+Selection result for that run: 1,679 of 2,335 test files selected (62 changed paths include contract and server hubs).

@@ -1,0 +1,6 @@
+merge_group CI runs created since 2026-12-07 read: 100 (96 success, 4 failure); 5 had a jobs API 504 and were not read.
+First-run Vitest shard failures with a rerun: 1 (run 48128483449, shard 6/8, PR #5170 at 9cf3921a):
+  packages/cezar/src/workspaces/workspace.test.ts failed once, passed on rerun; select.mjs vs export 14b036f3 (its parent): not selected (8 changed paths, all web).
+node:test record failure: 1 (run 48370439898, PR #5205 at bc121dd4):
+  scripts/qa-fixture.test.mjs "the watcher stops the seeding server when up is interrupted during the seed"; select.mjs vs export 1e2eeda2: not selected (2 changed paths). PR #5217 later fixed the test itself.
+Both are failures on unchanged inputs (flakes); a PR-level selection skipping them is the intended behaviour.

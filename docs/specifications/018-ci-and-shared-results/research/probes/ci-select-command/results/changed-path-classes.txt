@@ -1,0 +1,12 @@
+5202 49 {"static closure (imports, declared inputs)":32,"test file":11,"listing":6}
+5210 4 {"static closure (imports, declared inputs)":3,"test file":1}
+5212 5 {"test file":2,"static closure (imports, declared inputs)":3}
+5213 7 {"static closure (imports, declared inputs)":6,"test file":1}
+5217 1 {"test file":1}
+5220 7 {"declared glob at HEAD only":1,"static closure (imports, declared inputs)":5,"test file":1}
+5221 28 {"declared glob at HEAD only":1,"test file":12,"static closure (imports, declared inputs)":9,"listing":6}
+5229 5 {"static closure (imports, declared inputs)":3,"declared glob at HEAD only":1,"test file":1}
+5230 7 {"test file":2,"static closure (imports, declared inputs)":3,"listing":2}
+5231 10 {"static closure (imports, declared inputs)":7,"test file":3}
+5234 9 {"static closure (imports, declared inputs)":7,"test file":2}
+total {"static closure (imports, declared inputs)":78,"test file":37,"listing":14,"declared glob at HEAD only":3}
