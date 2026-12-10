@@ -3,13 +3,22 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ciCommand } from "../../src/cli/ci.js";
 import { type CliIo, main } from "../../src/cli/main.js";
-import { cloneWith, exportOf, remoteRefs, type Scratch, scratchRemote } from "../shared/remote.js";
+import { hoursAgo, NOW, orphanRef } from "../ci/orphan-remote.js";
+import {
+  cloneWith,
+  exportOf,
+  git,
+  remoteRefs,
+  type Scratch,
+  scratchRemote,
+} from "../shared/remote.js";
 
 /*
  * Spec 018 D13 (row 018-20): `squeal ci publish <export> [--keep <n>]`'s
  * usage, its prefix from `shared.ref`, and what it refuses: exit 1, the
- * reason named, nothing pushed. `test/ci/publish.test.ts` tests the ref and
- * the pruning.
+ * reason named, nothing pushed; as amended 2026-12-10 (row 018-87), a pull
+ * request run refused before the export is read. `test/ci/publish.test.ts`
+ * and `test/ci/publish-orphans.test.ts` test the ref and the pruning.
  */
 
 const scratches: Scratch[] = [];
@@ -17,12 +26,18 @@ afterEach(() => {
   for (const s of scratches.splice(0)) s.cleanup();
 });
 
-function capture(cwd: string): { io: CliIo; text: () => string } {
+function capture(
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>> = {
+    ...process.env,
+    GITHUB_EVENT_NAME: undefined,
+  },
+): { io: CliIo; text: () => string } {
   let text = "";
   const add = (chunk: string) => {
     text += chunk;
   };
-  return { io: { stdout: add, stderr: add, cwd, env: process.env }, text: () => text };
+  return { io: { stdout: add, stderr: add, cwd, env, now: () => NOW }, text: () => text };
 }
 
 function setup(files: Record<string, string> = {}) {
@@ -89,5 +104,62 @@ describe("squeal ci publish (018 D13)", () => {
     const { io, text } = capture("/");
     expect(await ciCommand(["publish", "x.json.gz"], io)).toBe(1);
     expect(text()).toContain("is not inside a git worktree; published nothing");
+  });
+});
+
+describe("squeal ci publish and the CI event (018 D13, 2026-12-10)", () => {
+  it.each(["pull_request", "pull_request_target"])(
+    "refuses a %s run before it reads the export, and pushes nothing",
+    async (event) => {
+      const { scratch, root } = setup();
+      const { io, text } = capture(root, { ...process.env, GITHUB_EVENT_NAME: event });
+      expect(await ciCommand(["publish", "absent.json.gz"], io)).toBe(1);
+      expect(text()).toBe(
+        `squeal ci publish: a ${event} run never publishes (GITHUB_EVENT_NAME=${event}): code a pull request brings must not write results refs; published nothing\n`,
+      );
+      expect(remoteRefs(scratch)).toEqual([]);
+    },
+  );
+
+  it.each([["merge_group"], ["push"], [undefined]])("publishes from a %s run", async (event) => {
+    const { scratch, root, commits } = setup();
+    const sha = commits[1] as string;
+    writeFileSync(join(root, "r.json.gz"), exportOf(sha));
+    const { io } = capture(root, { ...process.env, GITHUB_EVENT_NAME: event });
+    expect(await ciCommand(["publish", "r.json.gz"], io)).toBe(0);
+    expect(remoteRefs(scratch)).toEqual([`refs/squeal/${sha}`]);
+  });
+});
+
+describe("squeal ci publish's orphan lines (018 D13, 2026-12-10)", () => {
+  it("names the orphans it deleted and why it kept the rest", async () => {
+    const { scratch, root, commits } = setup();
+    git(scratch.remote, ["config", "uploadpack.allowFilter", "true"]);
+    orphanRef(scratch, "a".repeat(40), hoursAgo(30));
+    orphanRef(scratch, "b".repeat(40), hoursAgo(25));
+    orphanRef(scratch, "c".repeat(40), hoursAgo(2));
+    writeFileSync(join(root, "r.json.gz"), exportOf(commits[1] as string));
+    const { io, text } = capture(root);
+    expect(await ciCommand(["publish", "r.json.gz"], io)).toBe(0);
+    expect(text()).toBe(
+      [
+        `Published refs/squeal/${commits[1]}; deleted 0 refs beyond the newest 100 main commits.`,
+        "Deleted 2 orphan refs: off this commit's first-parent line and older than 24 hours.",
+        "Kept 1 ref it cannot place: their commits are not on this commit's first-parent line, and they are 24 hours old or younger, or undated.",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("says why no orphan could be dated", async () => {
+    const { scratch, root, commits } = setup();
+    orphanRef(scratch, "a".repeat(40), hoursAgo(30));
+    writeFileSync(join(root, "r.json.gz"), exportOf(commits[1] as string));
+    const { io, text } = capture(root);
+    expect(await ciCommand(["publish", "r.json.gz"], io)).toBe(0);
+    expect(text()).toContain(
+      "Kept 1 ref it cannot place: their commits are not on this commit's first-parent line, and their age cannot be read: origin offers no blob-free fetch.",
+    );
+    expect(remoteRefs(scratch)).toContain(`refs/squeal/${"a".repeat(40)}`);
   });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type Published, publishExport } from "../core/ci/publish.js";
+import { eventRefusal, type Published, publishExport } from "../core/ci/publish.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { findWorktreeRoot } from "../core/fs/git-layout.js";
 import { DEFAULT_SHARED_REF } from "../core/shared/refs.js";
@@ -24,8 +24,10 @@ interface PublishArgs {
  * job, which alone has `contents: write`, pushes the export as
  * `<shared.ref>/<sha>` (default `refs/squeal/<sha>`) to `origin`, and in the
  * same push deletes the refs of main commits beyond the newest `n` (default
- * 100). Exit 0 when the ref was written, 1 when it was not, 2 on a usage
- * error.
+ * 100), and the refs of commits off this commit's first-parent line older
+ * than 24 hours (amended 2026-12-10, row 018-87). A pull request run
+ * (`GITHUB_EVENT_NAME`) publishes nothing. Exit 0 when the ref was written,
+ * 1 when it was not, 2 on a usage error.
  */
 export async function ciPublishCommand(args: readonly string[], io: CliIo): Promise<number> {
   const parsed = parsePublish(args);
@@ -34,6 +36,12 @@ export async function ciPublishCommand(args: readonly string[], io: CliIo): Prom
     return 2;
   }
   const say = (text: string) => io.stderr(`squeal ci publish: ${text}\n`);
+  const event = (io.env ?? process.env).GITHUB_EVENT_NAME;
+  const pullRequest = eventRefusal(event);
+  if (pullRequest !== null) {
+    say(`${pullRequest}; published nothing`);
+    return 1;
+  }
   const cwd = io.cwd ?? process.cwd();
   const root = findWorktreeRoot(cwd);
   if (root === null) {
@@ -49,7 +57,15 @@ export async function ciPublishCommand(args: readonly string[], io: CliIo): Prom
     return 1;
   }
   const prefix = readPolicy(root).shared.ref ?? DEFAULT_SHARED_REF;
-  const outcome = await publishExport({ root, bytes, keep: parsed.keep, remote: REMOTE, prefix });
+  const outcome = await publishExport({
+    root,
+    bytes,
+    keep: parsed.keep,
+    remote: REMOTE,
+    prefix,
+    now: (io.now ?? Date.now)(),
+    ...(event === undefined ? {} : { event }),
+  });
   if ("refused" in outcome) {
     say(`${outcome.refused}; published nothing`);
     return 1;
@@ -82,6 +98,12 @@ function publishedText(published: Published, keep: number): string {
   const lines = [
     `Published ${published.ref}; deleted ${n} ref${n === 1 ? "" : "s"} beyond the newest ${keep} main commits.`,
   ];
+  const orphans = published.orphans.length;
+  if (orphans > 0) {
+    lines.push(
+      `Deleted ${orphans} orphan ref${orphans === 1 ? "" : "s"}: off this commit's first-parent line and older than 24 hours.`,
+    );
+  }
   if (published.failed.length > 0) {
     lines.push(
       `${REMOTE} refused to delete ${published.failed.length}; the next publish tries again.`,
@@ -90,7 +112,9 @@ function publishedText(published: Published, keep: number): string {
   if (published.unplaced > 0) {
     const why = published.shallow
       ? "this checkout is shallow; check out with fetch-depth: 0 to prune them"
-      : "their commits are not on this commit's first-parent line";
+      : published.undated !== undefined
+        ? `their commits are not on this commit's first-parent line, and their age cannot be read: ${published.undated}`
+        : "their commits are not on this commit's first-parent line, and they are 24 hours old or younger, or undated";
     lines.push(
       `Kept ${published.unplaced} ref${published.unplaced === 1 ? "" : "s"} it cannot place: ${why}.`,
     );
