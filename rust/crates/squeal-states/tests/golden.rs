@@ -187,7 +187,12 @@ impl TablePolicy {
         let slow = match &v["slow"] {
             Value::Null => None,
             slow => Some(SlowFacts {
-                slow_globs: strings(&slow["slowGlobs"]),
+                slow_globs: slow["slowGlobs"]
+                    .as_array()
+                    .expect("a list")
+                    .iter()
+                    .map(|s| s.as_js_str().expect("a string").clone())
+                    .collect(),
                 stop_wait_ms: js_number(&slow["stopWaitMs"]),
                 max_holds: js_number(&slow["maxHolds"]).unwrap(),
                 pauses_only: slow["pausesOnly"].as_bool().unwrap(),

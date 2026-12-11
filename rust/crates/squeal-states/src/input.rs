@@ -3,7 +3,7 @@
 //! (row 032-11 reads the file; the glob matching and group resolution behind these facts are
 //! row 032-08's to wire), and the probes of processes and slot permits.
 
-use squeal_json::Value;
+use squeal_json::{JsString, Value};
 
 use crate::model::{TestFileRef, number};
 use crate::results::FingerprintRules;
@@ -73,7 +73,8 @@ pub fn held_until_asked(at: &str) -> bool {
 /// `slowPolicyView` without `isSlow`: present when the policy declares slow files.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlowFacts {
-    pub slow_globs: Vec<String>,
+    /// `slowGlobs`: the policy's globs, which may hold lone surrogates.
+    pub slow_globs: Vec<JsString>,
     /// `stopWaitMs`: `stopWaitBoundMs` when Stop waits, any finite number of at least 0.
     pub stop_wait_ms: Option<f64>,
     /// `max(1, stop.maxHolds)`: a whole number (`Number.isInteger`), possibly past `i64`.
