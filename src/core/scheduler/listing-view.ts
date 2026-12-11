@@ -159,8 +159,8 @@ export class StartListings implements ListingViews {
   /**
    * Once per process, at the start's reconciliation and inside its
    * transaction: reads every recorded directory, records what it read, and
-   * returns the listing paths touched (`isTouched`): the same view at a moved
-   * identity, or after a racy read. A pending record is read, never touched.
+   * returns the listing paths touched (`isTouched`): a moved identity, or a
+   * racy last read. A pending record is read, never touched.
    */
   check(): RelativePath[] {
     if (this.#checked) return [];
@@ -221,14 +221,16 @@ export class StartListings implements ListingViews {
 }
 
 /**
- * Whether a directory read as `now` is touched since `stored`: its view is
- * the same while its identity moved, or the stored read was racy. A pending
- * record is never touched. A view that moved is a change, not a touch: no
- * record stamped with the stored view proves anything at the new one, and a
- * return to the stored view moves the identity.
+ * Whether a directory read as `now` is touched since `stored`: its identity
+ * moved, or the stored read was racy. A pending record is never touched.
+ * Whatever the view: the rule's "entries the same" case is the one no view
+ * catches, and a changed view is no safer, since a later return to the
+ * stored view would leave a record stamped with it, by a walk that may have
+ * read another state, proving again (an entry's kind swapped during a walk,
+ * then changed and changed back across starts).
  */
 function isTouched(stored: ListingRecord, now: ListingRecord): boolean {
-  if (stored.identity === null || stored.view !== now.view) return false;
+  if (stored.identity === null) return false;
   return !stored.trusted || stored.identity !== now.identity;
 }
 
