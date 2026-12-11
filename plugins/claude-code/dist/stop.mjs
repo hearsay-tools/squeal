@@ -1454,6 +1454,30 @@ function flag(value) {
 import { existsSync, rmSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
+// src/core/store/listing-views.ts
+var LISTING_VIEWS_TABLE = "worktree_listing_views";
+var LISTING_VIEWS_TABLE_SQL = `
+CREATE TABLE ${LISTING_VIEWS_TABLE} (
+  worktree_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  identity TEXT,
+  trusted INTEGER NOT NULL,
+  view TEXT,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, path)
+) STRICT, WITHOUT ROWID;
+`;
+function hasTable(conn) {
+  return conn.get(
+    "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+    LISTING_VIEWS_TABLE
+  ) !== null;
+}
+function removeListingViews(conn, worktreeId) {
+  if (hasTable(conn))
+    conn.run(`DELETE FROM ${LISTING_VIEWS_TABLE} WHERE worktree_id = ?`, worktreeId);
+}
+
 // src/core/store/prune-checkpoint.ts
 function* checkpointAfterWrites(conn, slices2) {
   for (const slice of slices2) {
@@ -2260,6 +2284,7 @@ function* removeWorktree(conn, worktrees, worktree, counts) {
   }
   yield () => {
     if (!isGone(worktree.root)) return;
+    removeListingViews(conn, worktree.id);
     worktrees.remove(worktree.id);
     counts.worktreesRemoved++;
   };
@@ -5520,7 +5545,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.796";
+  if (true) return "0.1.798";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
