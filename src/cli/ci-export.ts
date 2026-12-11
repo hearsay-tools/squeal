@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { costOf, costText } from "../core/ci/cost.js";
 import {
-  type CiExport,
   type CiExportCounts,
   ciExport,
   isNodeTest,
@@ -12,6 +11,7 @@ import {
 import type { NamedPart } from "../core/ci/export-check.js";
 import { ownValue } from "../core/ci/own-map.js";
 import { readPartsIn } from "../core/ci/parts.js";
+import type { SelectPlan } from "../core/ci/select-types.js";
 import { coverageOn, coverageProvider } from "../core/code/coverage/runtime.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { squealVersion } from "../core/daemon/version.js";
@@ -35,22 +35,28 @@ import type { RunnerAdapter } from "../core/types/runner.js";
 import { createNodeTestAdapter } from "../runners/node-test/adapter.js";
 import { vitestResolves } from "../runners/vitest/ci-record.js";
 import { createVitestAdapter } from "../runners/vitest/index.js";
+import { EXPORT_USAGE, type ExportArgs, parseExport } from "./ci-export-args.js";
+import {
+  carries,
+  carryStage,
+  type Exported,
+  emptyExport,
+  planOf,
+  planRefusal,
+  takesNoPart,
+} from "./ci-export-carry.js";
 import { absoluteLines, sourceOf } from "./export.js";
 import type { CliIo } from "./main.js";
 
-/** An export that refused nothing. */
-type Exported = Exclude<CiExport, { readonly refused: unknown }>;
-
-export const EXPORT_USAGE = "usage: squeal ci export --parts <dir|file>... [--out <file>]\n";
-
-interface ExportArgs {
-  readonly parts: readonly string[];
-  readonly out: string | null;
-}
+export { EXPORT_USAGE };
 
 /**
  * `squeal ci export --parts <dir|file>... [--out <file>]` (spec 018 D9). A
  * path may be a directory of parts or one part file (row 018-63). Exit 0, 1, or 2 as before.
+ * D40 (row 018-93): `--carry`, `--select` and `--with-input-hashes` make a
+ * pull request's carry export (`ci-export-carry.ts`); with `--carry`
+ * beside a plan that selected nothing, it takes no part, and it writes
+ * the file even when it holds no test file.
  */
 export async function ciExportCommand(
   args: readonly string[],
@@ -66,24 +72,21 @@ export async function ciExportCommand(
   const say = (text: string) => io.stderr(`squeal ci export: ${text}; wrote nothing\n`);
   const root = findWorktreeRoot(cwd);
   if (root === null) return fail(say, `${cwd} is not inside a git worktree`);
-  const parts = partsOrExit(parsed.parts, cwd, io, say);
-  if (typeof parts === "number") return parts;
+  const planned = plannedParts(parsed, cwd, io, say);
+  if (typeof planned === "number") return planned;
+  const { plan, none, parts } = planned;
   // Row 018-29: what recording cost the shards, whatever the export does with their parts.
   const cost = costOf(parts.map(({ part }) => part));
   if (cost !== null) io.stderr(`squeal ci export: ${costText(cost)}\n`);
   const recorded = recordedRunners(root, parts);
   if (typeof recorded === "string") return fail(say, recorded);
   const policy = readPolicy(root);
-  const head = await readHead(root);
-  const header = {
-    squealVersion: squealVersion(),
-    keyFormat: KEY_FORMAT_VERSION,
-    commit: head.head,
-    // Provenance: a shard's checkout counts too (git status, untracked files included).
-    dirty: head.dirty || parts.some(({ part }) => part.header.dirty),
-    createdAt: (io.now ?? Date.now)(),
-    source: sourceOf(io.env ?? process.env),
-  };
+  const header = await headerOf(root, parts, io);
+  const commit8 = header.commit === null ? "unborn" : header.commit.slice(0, 8);
+  const file = resolve(cwd, parsed.out ?? `squeal-results-${commit8}.json.gz`);
+  const finish = (exported: Exported) =>
+    finishExport(exported, { args: parsed, root, cwd, parts, plan, file, io, say });
+  if (none) return finish(emptyExport(header));
   const temp = mkdtempSync(join(tempDir, "squeal-ci-export-"));
   const store = openStore(temp);
   try {
@@ -103,10 +106,10 @@ export async function ciExportCommand(
       parts,
       header,
       now: io.now ?? Date.now,
+      selected: plan !== null,
     });
     if ("refused" in exported) return fail(say, `refused: ${exported.refused.text}`);
-    const commit8 = header.commit === null ? "unborn" : header.commit.slice(0, 8);
-    return write(exported, resolve(cwd, parsed.out ?? `squeal-results-${commit8}.json.gz`), io);
+    return await finish(exported);
   } catch (error) {
     if (!(error instanceof AbsolutePathError)) throw error;
     return fail(say, error.message);
@@ -114,6 +117,69 @@ export async function ciExportCommand(
     if (!isStoreOpenFailure(store)) store.close();
     rmSync(temp, { recursive: true, force: true });
   }
+}
+
+/** The export's header: this checkout's commit, made now by this Squeal. */
+async function headerOf(root: AbsolutePath, parts: readonly NamedPart[], io: CliIo) {
+  const head = await readHead(root);
+  return {
+    squealVersion: squealVersion(),
+    keyFormat: KEY_FORMAT_VERSION,
+    commit: head.head,
+    // Provenance: a shard's checkout counts too (git status, untracked files included).
+    dirty: head.dirty || parts.some(({ part }) => part.header.dirty),
+    createdAt: (io.now ?? Date.now)(),
+    source: sourceOf(io.env ?? process.env),
+  };
+}
+
+/**
+ * D40: the `--select` plan, whether the export takes no part, and the
+ * parts, held to the plan's shards; or the exit code.
+ */
+function plannedParts(
+  args: ExportArgs,
+  cwd: string,
+  io: CliIo,
+  say: (text: string) => void,
+): { plan: SelectPlan | null; none: boolean; parts: NamedPart[] } | number {
+  const plan = planOf(args, cwd);
+  if (typeof plan === "string") return fail(say, plan);
+  const none = takesNoPart(args, plan);
+  if (!none && args.parts.length === 0) {
+    return fail(say, "no --parts, and the --select plan selected files to run");
+  }
+  const parts = none ? [] : partsOrExit(args.parts, cwd, io, say);
+  if (typeof parts === "number") return parts;
+  const notPlanned = planRefusal(parts, plan);
+  if (notPlanned !== null) return fail(say, `refused: ${notPlanned}`);
+  return { plan, none, parts };
+}
+
+/** Writes the export, after the D40 stage when the arguments ask for it. */
+async function finishExport(
+  exported: Exported,
+  ctx: {
+    readonly args: ExportArgs;
+    readonly root: AbsolutePath;
+    readonly cwd: string;
+    readonly parts: readonly NamedPart[];
+    readonly plan: SelectPlan | null;
+    readonly file: AbsolutePath;
+    readonly io: CliIo;
+    readonly say: (text: string) => void;
+  },
+): Promise<number> {
+  const { args, io } = ctx;
+  if (!carries(args)) return write(exported, ctx.file, io, false);
+  const staged = await carryStage(exported, args, ctx);
+  if (typeof staged === "string") return fail(ctx.say, staged);
+  for (const line of staged.lines) io.stderr(`squeal ci export: ${line}\n`);
+  if (args.carry.length > 0) {
+    const n = staged.carried;
+    io.stderr(`squeal ci export: carried ${n} test file${n === 1 ? "" : "s"} from --carry\n`);
+  }
+  return write(staged.exported, ctx.file, io, true);
 }
 
 /**
@@ -135,10 +201,11 @@ function partsOrExit(
 }
 
 /**
- * Writes `exported` to `file` unless it holds no test file; first names the
- * inputs that left the first few files out (`uncertifiedLines`).
+ * Writes `exported` to `file` unless it holds no test file and is no carry
+ * export (D40: the next push reads it even so); first names the inputs that
+ * left the first few files out (`uncertifiedLines`).
  */
-function write(exported: Exported, file: AbsolutePath, io: CliIo): number {
+function write(exported: Exported, file: AbsolutePath, io: CliIo, carry: boolean): number {
   for (const line of [
     ...uncertifiedLines(exported.uncertified),
     ...absoluteLines(exported.absolute),
@@ -146,7 +213,7 @@ function write(exported: Exported, file: AbsolutePath, io: CliIo): number {
   ]) {
     io.stderr(`squeal ci export: ${line}\n`);
   }
-  if (exported.counts.testFiles === 0) {
+  if (exported.counts.testFiles === 0 && !carry) {
     io.stderr(`squeal ci export: ${nothingText(exported.counts)}; wrote nothing\n`);
     return 1;
   }
@@ -170,31 +237,6 @@ function recordedRunners(
 function fail(say: (text: string) => void, text: string): number {
   say(text);
   return 1;
-}
-
-function parseExport(args: readonly string[]): ExportArgs | { readonly error: string } {
-  const parts: string[] = [];
-  let out: string | null = null;
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] as string;
-    if (arg === "--parts") {
-      const before = parts.length;
-      while (i + 1 < args.length && !(args[i + 1] as string).startsWith("--")) {
-        parts.push(args[++i] as string);
-      }
-      if (parts.length === before) return { error: "--parts names no directory" };
-    } else if (arg.startsWith("--parts=")) {
-      const value = arg.slice("--parts=".length);
-      if (value === "") return { error: "--parts names no directory" };
-      parts.push(value);
-    } else if (arg === "--out" || arg.startsWith("--out=")) {
-      const value = arg === "--out" ? args[++i] : arg.slice("--out=".length);
-      if (value === undefined || value === "") return { error: "--out names no file" };
-      out = value;
-    } else return { error: `unknown argument "${arg}"` };
-  }
-  if (parts.length === 0) return { error: "no --parts: name the directories the shards wrote" };
-  return { parts, out };
 }
 
 /**

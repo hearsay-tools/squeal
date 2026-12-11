@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
+import type { CarryState } from "../ci/select-types.js";
 import { compare } from "../fs/compare.js";
 import type { EnvironmentDescriptor } from "../keys/environment-descriptor.js";
 import { holdsAbsoluteOperand } from "../keys/test-patterns.js";
@@ -112,6 +113,13 @@ export interface ResultsBundle {
    * list when the root configures none. Absent: not recorded.
    */
   readonly projectDiscovery?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * D40: the checkout's git object ids, written by `ci export --carry` or
+   * `--with-input-hashes`, so `ci select` can compare the export with a
+   * later commit after its own commit is gone. Absent: not recorded.
+   * Readers take it through `carryStateOf`, which ignores a malformed one.
+   */
+  readonly carryState?: CarryState;
 }
 
 /** The gzipped file of `bundle`. */
@@ -236,6 +244,13 @@ export function absolutePathIn(bundle: ResultsBundle): string | null {
     ),
     ...Object.values(bundle.projectDiscovery ?? {}).flat(),
   ];
+  // D40: `carryState` names paths too; `git ls-tree` gives relative ones, and this holds it to that.
+  const carried = bundle.carryState;
+  if (carried !== undefined) {
+    paths.push(
+      ...[carried.blobs, carried.trees, carried.triggers].flatMap((map) => Object.keys(map)),
+    );
+  }
   return paths.find(isAbsolutePath) ?? globs.find(holdsAbsoluteOperand) ?? null;
 }
 
