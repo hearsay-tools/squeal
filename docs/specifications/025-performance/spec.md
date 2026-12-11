@@ -160,6 +160,16 @@ Follow-up measurements on Squeal's own repository (2026-11-24, task `05abfc9a` a
 - **D11 (`025-11`):** Replace full `knownStates.list(worktreeId)` in `src/core/status/snapshot.ts` (and its consumers `header-part.ts`, `imports.ts`, `outstanding.ts`, `named.ts`) with targeted SQL aggregations plus file-scoped reads for named waits.
 - **D12 (`025-12`):** Research/measurement row: measure Vitest `runner-host` cold-restart + first-edit latency and take one idle runner-host heap snapshot on Squeal's repo before deciding an idle runner-host exit policy; also measure `cli/status.mjs` (including `status --wait <path>`) on top of `NODE_COMPILE_CACHE` to decide whether a second CLI bundle pays for itself.
 
+### D13 to D16: a daemon restart repeats no work the store already holds (Wave 15, rows `025-49` to `025-53`)
+
+Findings `research/restart-profile.md` (boat.dev, 0.1.783, Squeal's own repository, medians of 8 no-change restarts to `serving`: normal start 11.4 s, dormant stack without listing 4.2 s, with listing 12.0 s). Decided by the human 2026-12-11.
+
+- **D13 (`025-49`): a list its own walk returned unchanged is proven here.** A walk in this worktree that returns a list equal to the stored one is recorded with its key, the list and the list's absent paths, for this worktree only. A later start proves the list when all three are equal (`listTrust`, `src/core/scheduler/proven-walks.ts`). A list another worktree wrote is proven only as before (row 011-487). Creating or deleting an absent path changes the absent set, so the file is walked. Target: the 53 files walked at every normal start (5.7 s) are walked once.
+- **D14 (`025-50`): each closure is assembled once per start.** An assembly whose inputs (runner paths, environment, observed set, runtime files) equal the last one's is not repeated; the artifact test (`isObservedToolArtifact`) is cheap per path. Same keys and closures as before. Target: about 3 s CPU on the dormant start with listing, 0.4 to 1.3 s on both.
+- **D15 (`025-51`): a start writes only what changed.** `deferredStart` no longer writes a per-check row for every file it unkeys; readers still see no result current until the listing applies (026 D1.2). A lookup result equal to the stored state is not written again. Target: no 2.1 s `deferredStart` write (hook writes wait behind it), 0.5 to 0.7 s of unchanged result writes gone.
+- **D16 (`025-52`, held): serve before the dormant listing's lookup finishes.** Decided after D13 to D15 land and a new restart measurement (the human, 2026-12-11).
+- **`025-53` (research):** why the same 211 files miss the first lookup at every start (`research/start-recheck-misses-brief.md`).
+
 ## Testing
 
 - Unit and integration tests per row (D1 through D5), verified with `squeal status --wait 60000 <paths>` and targeted `pnpm exec vitest run` runs, plus `pnpm run typecheck`, `pnpm run lint`, `pnpm run check:private`, `test/keys/key-format.test.ts`, and `test/version-sensitive.test.ts`.
