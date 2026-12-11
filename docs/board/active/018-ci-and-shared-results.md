@@ -25,15 +25,15 @@ Spec `specifications/018-ci-and-shared-results/spec.md` (stage: second slice bui
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 018-91 stateless `squeal ci select` with duration-balanced shards (D37, D38) | review on `cand/0.1.787` at `618675346a` (worker ff30dd89 claude opus high; reviewer 48871d2b codex gpt-6.1-sol high; candidate CI 48726519030) | Git-only selection from exports (no daemon, store or `node_modules`), D14 ref checks, target environment flags, listings, new projects, shallow-history and carry-state fallbacks, single-runner LPT shards, `--github-output`, list and args formats. | Spec Testing D37 and D38 pass. |
+| 018-91 stateless `squeal ci select` with duration-balanced shards (D37, D38) | landed on main at `27a47658aa` in `0.1.787`, release after exact-commit CI (worker ff30dd89 claude opus high; reviews `0.1.787.md` FAIL, `0.1.787-r2.md` PASS) | Git-only selection from exports (no daemon, store or `node_modules`), D14 ref checks, target environment flags, listings, new projects, shallow-history and carry-state fallbacks, single-runner LPT shards, `--github-output`, list and args formats. | Spec Testing D37 and D38 pass. |
 
 ### Wave 35: fifth slice, Wave C: Vitest filter, PR carry-forward, action and README (spec D39, D40, D42; after Wave 34 lands; coordinator ee5e5c6c)
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 018-92 `squeal ci record --select` in-process Vitest filter (D39) | running (worker 9df558bc, claude opus high; brief `tasks/wave-35.md`) | Proven-kept deny-list filter in `Vitest.prototype.start` on Vitest 4.1 and 5.0, Squeal shard header, empty-shard pass, export-less hash split, fail open on Vitest's own shard, changed or filters. | Spec Testing D39 passes on both Vitest versions. |
-| 018-93 opt-in PR carry-forward: `ci export --carry --select --with-input-hashes` (D40) | running (worker 05e99185, claude opus high; brief `tasks/wave-35.md`) | `carryState`, zero-part carry, environment merge rules, failures never carried, `carry` refused by import, publish and proof. | Spec Testing D40 passes. |
-| 018-94 `ci/action.yml`, `ci/lib.sh` fallbacks and README recipes (D42) | running (worker 01a00c80, claude opus medium; brief `tasks/wave-35.md`) | Full-fallback outputs for `ci select`, `proven=false` for `ci proof`, three README recipes with the empty-matrix guard and aggregator job. | Spec Testing D42 passes. |
+| 018-92 `squeal ci record --select` in-process Vitest filter (D39) | review on `cand/0.1.789` at `27f86811ee` (worker 9df558bc claude opus high; brief `tasks/wave-35.md`) | Proven-kept deny-list filter in `Vitest.prototype.start` on Vitest 4.1 and 5.0, Squeal shard header, empty-shard pass, export-less hash split, fail open on Vitest's own shard, changed or filters. | Spec Testing D39 passes on both Vitest versions. |
+| 018-93 opt-in PR carry-forward: `ci export --carry --select --with-input-hashes` (D40) | review on `cand/0.1.789` at `27f86811ee` (worker 05e99185 claude opus high; brief `tasks/wave-35.md`) | `carryState`, zero-part carry, environment merge rules, failures never carried, `carry` refused by import, publish and proof. | Spec Testing D40 passes. |
+| 018-94 `ci/action.yml`, `ci/lib.sh` fallbacks and README recipes (D42) | review on `cand/0.1.789` at `27f86811ee` (worker 01a00c80 claude opus medium; brief `tasks/wave-35.md`) | Full-fallback outputs for `ci select`, `proven=false` for `ci proof`, three README recipes with the empty-matrix guard and aggregator job. | Spec Testing D42 passes. |
 
 ### Wave 36: fifth slice, Wave D: proof in Squeal and Squawk (spec D43; proposals, each repository's CI change needs the human; after Waves 33 to 35 are released; coordinator ee5e5c6c)
 
