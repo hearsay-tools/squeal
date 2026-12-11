@@ -1,10 +1,19 @@
 import { expect, it } from "vitest";
 import type { Policy } from "../../src/core/types/policy.js";
 import type { RunnerPackages } from "../../src/core/types/runner.js";
+import { git } from "../hash/git-repo.js";
 import type { CatchUpRepo, CatchUpRunner } from "./catch-up-fixture.js";
 import { calls, dormantSide, fakeListing, keyOf, listingOf, UNIT } from "./dormant-fixture.js";
 import { groupPolicy } from "./group-lanes-fixture.js";
-import { FILES, packagesIn, packagesRepo, SRC, setImports, T } from "./stored-packages-fixture.js";
+import {
+  FILES,
+  installGraph,
+  packagesIn,
+  packagesRepo,
+  SRC,
+  setImports,
+  T,
+} from "./stored-packages-fixture.js";
 
 /*
  * Row 025-59 (spec 025 D22): the dormant start (spec 026 D28.3,
@@ -94,6 +103,26 @@ it("a dormant start over another branch's packages misses, and the file stays un
   setImports(repo.other, "ext2");
   const theirs = await ranBefore(repo, repo.other);
   expect(theirs).not.toBe(ours);
+  const a = await dormantMain(repo);
+  expect(keyOf(a.side, T)).not.toBe(ours);
+  expect(a.side.current(T)).toBe(false);
+  expect(calls(a.counts).closure ?? 0).toBe(0);
+});
+
+it("B1: a dormant start over another worktree's packages for other bytes reads nothing current", {
+  timeout: 120_000,
+}, async () => {
+  // Review 025-w17 B1: the other worktree's `ext` alone resolves as main's `ext` and `ext2` did.
+  const repo = packagesRepo();
+  for (const root of [repo.main, repo.other]) installGraph(root);
+  // Committed, so the dormant start sees no edit to wake the runner for.
+  setImports(repo.main, "ext", "ext2");
+  git(repo.main, ["commit", "-qam", "imports ext and ext2"]);
+  const ours = await ranBefore(repo, repo.main);
+  setImports(repo.other, "ext");
+  await ranBefore(repo, repo.other);
+  // Main's direct `ext2` moves; `ext` keeps `ext2@1`, so only the borrowed imports miss it.
+  installGraph(repo.main, true);
   const a = await dormantMain(repo);
   expect(keyOf(a.side, T)).not.toBe(ours);
   expect(a.side.current(T)).toBe(false);
