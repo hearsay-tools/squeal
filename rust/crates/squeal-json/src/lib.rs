@@ -2,18 +2,22 @@
 //!
 //! A [`Value`] keeps integers ([`Value::Int`]) apart from reals ([`Value::Real`]) end to end, so a
 //! count prints `3`, never `3.0`. Reals print by ECMAScript `Number::toString` ([`number`]).
-//! Objects keep JavaScript's property order ([`Object`]). [`to_string`] is `JSON.stringify(v)`,
+//! Strings are JavaScript's, code units with lone surrogates kept ([`JsString`]). Objects keep
+//! JavaScript's property order ([`Object`]). [`to_string`] is `JSON.stringify(v)`,
 //! [`to_string_pretty`] is `JSON.stringify(v, null, 2)`, and [`parse`] is `JSON.parse`.
 
+mod from;
 mod number;
 mod object;
 mod parse;
+mod string;
 mod write;
 
 pub use number::number;
 pub use object::Object;
 pub use parse::{ParseError, parse};
-pub use write::{quote, to_string, to_string_pretty};
+pub use string::JsString;
+pub use write::{quote, quote_js, to_string, to_string_pretty};
 
 /// The largest integer JavaScript holds exactly, `Number.MAX_SAFE_INTEGER`.
 pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
@@ -30,62 +34,110 @@ pub enum Value {
     Int(i64),
     /// A double. `NaN` and the infinities print `null`, as in `JSON.stringify`.
     Real(f64),
-    String(String),
+    String(JsString),
     Array(Vec<Value>),
     Object(Object),
 }
 
-impl From<bool> for Value {
-    fn from(value: bool) -> Self {
-        Value::Bool(value)
-    }
-}
+/// `value[key]` and `value[index]` read `Null` where JavaScript reads `undefined`.
+static NULL: Value = Value::Null;
 
-/// A safe integer stays a [`Value::Int`]; a larger one is the double JavaScript would hold.
-impl From<i64> for Value {
-    fn from(value: i64) -> Self {
-        if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&value) {
-            Value::Int(value)
-        } else {
-            // JavaScript holds the nearest double; this cast rounds to it.
-            #[allow(clippy::cast_precision_loss)]
-            Value::Real(value as f64)
+impl Value {
+    pub fn is_null(&self) -> bool {
+        matches!(self, Value::Null)
+    }
+
+    /// A well-formed string's text; `None` for any other value or a string with a lone surrogate.
+    pub fn as_str(&self) -> Option<&str> {
+        self.as_js_str().and_then(JsString::as_str)
+    }
+
+    pub fn as_js_str(&self) -> Option<&JsString> {
+        match self {
+            Value::String(text) => Some(text),
+            _ => None,
         }
     }
-}
 
-impl From<f64> for Value {
-    fn from(value: f64) -> Self {
-        Value::Real(value)
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Value::Int(n) => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Value::Bool(b) => Some(*b),
+            _ => None,
+        }
+    }
+
+    pub fn as_array(&self) -> Option<&Vec<Value>> {
+        match self {
+            Value::Array(items) => Some(items),
+            _ => None,
+        }
+    }
+
+    pub fn as_object(&self) -> Option<&Object> {
+        match self {
+            Value::Object(object) => Some(object),
+            _ => None,
+        }
+    }
+
+    /// An object's property; `None` for a missing one or a value that is no object.
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.as_object().and_then(|object| object.get(key))
     }
 }
 
-impl From<&str> for Value {
-    fn from(value: &str) -> Self {
-        Value::String(value.to_owned())
+impl std::ops::Index<&str> for Value {
+    type Output = Value;
+
+    fn index(&self, key: &str) -> &Value {
+        self.get(key).unwrap_or(&NULL)
     }
 }
 
-impl From<String> for Value {
-    fn from(value: String) -> Self {
-        Value::String(value)
+impl std::ops::Index<usize> for Value {
+    type Output = Value;
+
+    fn index(&self, index: usize) -> &Value {
+        self.as_array()
+            .and_then(|items| items.get(index))
+            .unwrap_or(&NULL)
     }
 }
 
-impl From<Vec<Value>> for Value {
-    fn from(value: Vec<Value>) -> Self {
-        Value::Array(value)
+impl PartialEq<&str> for Value {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == Some(*other)
     }
 }
 
-impl From<Object> for Value {
-    fn from(value: Object) -> Self {
-        Value::Object(value)
+impl PartialEq<i64> for Value {
+    fn eq(&self, other: &i64) -> bool {
+        self.as_i64() == Some(*other)
     }
 }
 
-impl<T: Into<Value>> From<Option<T>> for Value {
-    fn from(value: Option<T>) -> Self {
-        value.map_or(Value::Null, Into::into)
-    }
+/// `[a, b, ...]` as a [`Value::Array`], each item through `Value::from`.
+#[macro_export]
+macro_rules! array {
+    ($($item:expr),* $(,)?) => {
+        $crate::Value::Array(vec![$($crate::Value::from($item)),*])
+    };
+}
+
+/// `{ "key" => value, ... }` as a [`Value::Object`], inserted in order.
+#[macro_export]
+macro_rules! object {
+    ($($key:expr => $value:expr),* $(,)?) => {{
+        #[allow(unused_mut)]
+        let mut object = $crate::Object::new();
+        $(object.insert($key, $crate::Value::from($value));)*
+        $crate::Value::Object(object)
+    }};
 }

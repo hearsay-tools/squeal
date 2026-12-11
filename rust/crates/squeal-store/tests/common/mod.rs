@@ -132,9 +132,9 @@ pub fn load_section(section: &Section, rows: &str, path: &Path) -> Connection {
             let Value::Object(dumped) = squeal_json::parse(line).unwrap() else {
                 panic!("{line}")
             };
-            let text = |key: &str| match dumped.get(key) {
-                Some(Value::String(s)) => s.clone(),
-                other => panic!("{key}: {other:?}"),
+            let text = |key: &str| match dumped.get(key).and_then(Value::as_str) {
+                Some(s) => s.to_owned(),
+                None => panic!("{key}: {:?}", dumped.get(key)),
             };
             if text("db") != section.name {
                 return None;
@@ -142,7 +142,10 @@ pub fn load_section(section: &Section, rows: &str, path: &Path) -> Connection {
             let Some(Value::Object(row)) = dumped.get("row") else {
                 panic!("{line}")
             };
-            let row = row.iter().map(|(k, v)| (k.to_owned(), v.clone())).collect();
+            let row = row
+                .iter()
+                .map(|(k, v)| (k.as_str().expect("a column name").to_owned(), v.clone()))
+                .collect();
             Some((text("table"), row))
         })
         .collect();
@@ -193,17 +196,19 @@ fn bound(value: &Value) -> Sql {
         return Sql::Null;
     };
     let (class, inner) = typed.iter().next().expect("one storage class");
-    match (class, inner) {
+    match (class.as_str().expect("a storage class"), inner) {
         ("integer", Value::Int(n)) => Sql::Integer(*n),
         ("real", Value::Int(n)) => Sql::Real(*n as f64),
         ("real", Value::Real(x)) => Sql::Real(*x),
-        ("text", Value::String(s)) => Sql::Text(s.clone()),
-        ("blob", Value::String(hex)) => Sql::Blob(
+        // Node binds a JavaScript string as TEXT through UTF-8, a lone surrogate as U+FFFD.
+        ("text", Value::String(s)) => Sql::Text(s.to_string_lossy().into_owned()),
+        ("blob", Value::String(hex)) => Sql::Blob({
+            let hex = hex.as_str().expect("hex");
             (0..hex.len())
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                .collect(),
-        ),
+                .collect()
+        }),
         other => panic!("rows.jsonl: unknown value {other:?}"),
     }
 }

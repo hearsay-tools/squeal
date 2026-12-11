@@ -190,6 +190,20 @@ mod tests {
     }
 
     #[test]
+    fn decodes_an_error_message_with_a_lone_surrogate() {
+        // Review wave 1 B2: `storeFailureText(conn, null, [error])` for `new Error("\ud800")`'s
+        // fields, the `errors` text it stored (Node 26.13 and 22.19, both the same bytes).
+        let stored =
+            r#"[{"name":"Error","message":"\ud800","stack":null,"location":null,"diff":null}]"#;
+        let value = decode(&Stored::Text(stored.to_owned()), Encoding::Json)
+            .unwrap()
+            .unwrap();
+        let message = value[0]["message"].as_js_str().unwrap();
+        assert_eq!(message.units().collect::<Vec<_>>(), [0xD800]);
+        assert_eq!(squeal_json::to_string(&value), stored);
+    }
+
+    #[test]
     fn decodes_meta_values_only_when_they_are_objects_or_arrays() {
         let object = Stored::Text(r#"{"a":1}"#.to_owned());
         assert!(decode(&object, Encoding::JsonIfObject).unwrap().is_some());

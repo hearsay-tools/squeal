@@ -124,7 +124,7 @@ fn typed(value: &Stored) -> Result<Value, String> {
         Stored::Integer(n) => ("integer", Value::Int(*n)),
         Stored::Real(x) => ("real", Value::Real(*x)),
         Stored::Text(text) => ("text", Value::from(text.as_str())),
-        Stored::Blob(bytes) => ("blob", Value::String(hex(bytes))),
+        Stored::Blob(bytes) => ("blob", Value::from(hex(bytes))),
     };
     let mut object = Object::new();
     object.insert(class, json);

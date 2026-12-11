@@ -1,6 +1,6 @@
 //! Reading a vector's `input`: its fields as Rust values.
 
-use serde_json::Value;
+use squeal_json::Value;
 use std::collections::HashMap;
 
 pub fn text<'a>(value: &'a Value, field: &str) -> &'a str {
@@ -30,7 +30,13 @@ pub fn pairs(value: &Value) -> Vec<(String, String)> {
         .as_object()
         .unwrap_or_else(|| panic!("an object: {value}"))
         .iter()
-        .map(|(name, v)| (name.clone(), v.as_str().expect("a string value").to_owned()))
+        .map(|(name, v)| {
+            let name = name.as_str().expect("a well-formed name");
+            (
+                name.to_owned(),
+                v.as_str().expect("a string value").to_owned(),
+            )
+        })
         .collect()
 }
 
@@ -44,7 +50,10 @@ impl Table {
             .unwrap_or_else(|| panic!("a hash table: {value}"));
         Self(
             map.iter()
-                .map(|(p, h)| (p.clone(), h.as_str().map(str::to_owned)))
+                .map(|(p, h)| {
+                    let path = p.as_str().expect("a well-formed path").to_owned();
+                    (path, h.as_str().map(str::to_owned))
+                })
                 .collect(),
         )
     }

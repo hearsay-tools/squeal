@@ -10,11 +10,10 @@ publish.workspace = true
 [dependencies]
 # Lookarounds for the failure fingerprint's patterns (`volatile.rs`), which the `regex` crate lacks.
 fancy-regex = "0.21.0"
-# JSON.stringify of key arrays and failure texts (escaping matches, research 2); `preserve_order` keeps key order.
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
 # sha1: git blob ids, listing hashes and the 16-character text hashes.
 sha1 = "0.11.0"
-# ECMAScript number text and, later, JavaScript strings: the one JSON layer (spec 032 D9).
+# JSON.stringify and JSON.parse of key arrays, resolved configs and failure texts, with
+# JavaScript's strings and number text: the one JSON layer (spec 032 D9, review wave 1 N1).
 squeal-json = { path = "../squeal-json" }
 # sha256: environment hash, check keys, lint keys, ids, walk hashes and views.
 sha2 = "0.11.3"

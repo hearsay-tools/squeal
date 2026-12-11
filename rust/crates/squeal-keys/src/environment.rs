@@ -4,8 +4,7 @@
 
 use crate::digest::sha256_text;
 use crate::js::{compare_utf16, sorted_unique};
-use crate::json::{self, js_key_order, stringify};
-use serde_json::{Map, Value, json};
+use squeal_json::{JsString, Object, Value, array, object, to_string};
 use std::fmt;
 
 /// Raised when the encoding below changes, so old keys never collide with new ones.
@@ -105,8 +104,9 @@ pub struct EnvironmentDescriptor {
     pub env_names: Vec<String>,
     /// sha256 over the sorted `[name, value]` pairs.
     pub env_hash: String,
-    /// One hash per top-level field of the resolved config, sorted by name.
-    pub config: Vec<(String, String)>,
+    /// One hash per top-level field of the resolved config, sorted by name. A name is a
+    /// JavaScript string: `JSON.parse` keeps a lone surrogate in a key.
+    pub config: Vec<(JsString, String)>,
     pub files: Vec<HashedFile>,
     pub ci: bool,
     pub browser: bool,
@@ -115,28 +115,24 @@ pub struct EnvironmentDescriptor {
 impl EnvironmentDescriptor {
     /// The descriptor as TypeScript stores it, in its key order.
     pub fn to_json(&self) -> Value {
-        let config: Map<String, Value> = self
-            .config
-            .iter()
-            .map(|(name, hash)| (name.clone(), json!(hash)))
-            .collect();
-        json!({
-            "keyFormat": self.key_format,
-            "project": self.project,
-            "runnerName": self.runner_name,
-            "runnerVersion": self.runner_version,
-            "adapterVersion": self.adapter_version,
-            "nodeVersion": self.node_version,
-            "platform": self.platform,
-            "arch": self.arch,
-            "installedDependencies": self.installed_dependencies,
-            "env": { "names": self.env_names, "hash": self.env_hash },
-            // `Object.fromEntries` puts array-index names first.
-            "config": js_key_order(Value::Object(config)),
-            "files": self.files,
-            "ci": self.ci,
-            "browser": self.browser,
-        })
+        // `Object.fromEntries` puts array-index names first, as `Object` does.
+        let config: Object = self.config.iter().cloned().collect();
+        object! {
+            "keyFormat" => self.key_format,
+            "project" => &self.project,
+            "runnerName" => &self.runner_name,
+            "runnerVersion" => &self.runner_version,
+            "adapterVersion" => &self.adapter_version,
+            "nodeVersion" => &self.node_version,
+            "platform" => &self.platform,
+            "arch" => &self.arch,
+            "installedDependencies" => &self.installed_dependencies,
+            "env" => object! { "names" => &self.env_names, "hash" => &self.env_hash },
+            "config" => config,
+            "files" => &self.files,
+            "ci" => self.ci,
+            "browser" => self.browser,
+        }
     }
 }
 
@@ -157,11 +153,12 @@ pub fn environment_record(
         .and_then(Value::as_object)
         .and_then(|b| b.get("enabled"))
         .is_some_and(|enabled| *enabled == Value::Bool(true));
-    let mut fields: Vec<(String, String)> = config
+    let mut fields: Vec<(JsString, String)> = config
         .iter()
         .map(|(name, value)| (name.clone(), config_field_hash(value)))
         .collect();
-    fields.sort_by(|(a, _), (b, _)| compare_utf16(a, b));
+    // `JsString` orders by UTF-16 code units, as `compare` does.
+    fields.sort_by(|(a, _), (b, _)| a.cmp(b));
     let descriptor = EnvironmentDescriptor {
         key_format: format,
         project: runner.project.clone(),
@@ -173,7 +170,7 @@ pub fn environment_record(
         arch: core.arch.clone(),
         installed_dependencies: core.installed_dependencies.clone(),
         env_names: env.iter().map(|(name, _)| name.clone()).collect(),
-        env_hash: sha256_text(&stringify(&json!(env))),
+        env_hash: sha256_text(&to_string(&Value::from(&env))),
         config: fields,
         files: files.clone(),
         ci,
@@ -185,16 +182,18 @@ pub fn environment_record(
     })
 }
 
-/// The hash a descriptor holds for a config field resolved to `value`.
+/// The hash a descriptor holds for a config field resolved to `value`: sha256 of its
+/// `JSON.stringify`, which escapes a lone surrogate, so the hashed text is always UTF-8.
 pub fn config_field_hash(value: &Value) -> String {
-    sha256_text(&stringify(value))
+    sha256_text(&to_string(value))
 }
 
-/// The resolved config as an object; anything but a JSON object is one field, [`WHOLE_CONFIG`].
-fn config_object(resolved_config: &str) -> Map<String, Value> {
-    match json::parse(resolved_config) {
-        Some(Value::Object(map)) => map,
-        _ => Map::from_iter([(WHOLE_CONFIG.to_owned(), json!(resolved_config))]),
+/// The resolved config as an object (`JSON.parse`, lone surrogates and all); text that is no
+/// JSON object is one field, [`WHOLE_CONFIG`].
+fn config_object(resolved_config: &str) -> Object {
+    match squeal_json::parse(resolved_config) {
+        Ok(Value::Object(object)) => object,
+        _ => Object::from_iter([(WHOLE_CONFIG, resolved_config)]),
     }
 }
 
@@ -227,22 +226,22 @@ fn encode(
     runner: &RunnerEnvironment,
     files: &[HashedFile],
 ) -> String {
-    let encoded = json!([
+    let encoded = array![
         ENVIRONMENT_ENCODING,
         format,
-        core.node_version,
-        core.platform,
-        core.arch,
-        core.installed_dependencies,
+        &core.node_version,
+        &core.platform,
+        &core.arch,
+        &core.installed_dependencies,
         sorted_env(&core.env),
-        runner.project,
-        runner.runner_name,
-        runner.runner_version,
-        runner.adapter_version,
-        runner.resolved_config,
+        &runner.project,
+        &runner.runner_name,
+        &runner.runner_version,
+        &runner.adapter_version,
+        &runner.resolved_config,
         files,
-    ]);
-    sha256_text(&stringify(&encoded))
+    ];
+    sha256_text(&to_string(&encoded))
 }
 
 #[cfg(test)]
@@ -272,6 +271,41 @@ mod tests {
         let record =
             environment_record(&CoreEnvironment::default(), &runner, |_| None, false, 21).unwrap();
         assert_eq!(record.descriptor.config[0].0, WHOLE_CONFIG);
+        assert!(!record.descriptor.browser);
+    }
+
+    /// Review wave 1 B2: a config whose argument holds a lone surrogate keeps its fields.
+    /// TypeScript's `environmentRecord` with this runner, an empty core of `v26.13.0`, `linux`,
+    /// `x64` and `none`, at format 21 (`tsx`, Node 26.13 and 22.19, the same output).
+    #[test]
+    fn a_lone_surrogate_in_the_config_keeps_its_fields() {
+        let core = CoreEnvironment {
+            node_version: "v26.13.0".into(),
+            platform: "linux".into(),
+            arch: "x64".into(),
+            installed_dependencies: "none".into(),
+            env: vec![],
+        };
+        let runner = RunnerEnvironment {
+            project: "app".into(),
+            runner_name: "node:test".into(),
+            runner_version: "26.13.0".into(),
+            adapter_version: "1".into(),
+            resolved_config: r#"{"argv":["\ud800"]}"#.into(),
+            files: vec![],
+        };
+        let record = environment_record(&core, &runner, |_| None, false, 21).unwrap();
+        assert_eq!(
+            record.descriptor.config,
+            [(
+                "argv".into(),
+                "69119aac5ce42bc93c1667db0454297ffaa342c431efa2dfdf48af101c035106".to_owned()
+            )]
+        );
+        assert_eq!(
+            record.hash,
+            "b58c0b8dff4ad45d88cd608410fa6b828635819277fe121b406ee28a2da65688"
+        );
         assert!(!record.descriptor.browser);
     }
 }

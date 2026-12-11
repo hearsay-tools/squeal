@@ -1,6 +1,6 @@
 //! A JSON object in JavaScript's own property order.
 
-use crate::Value;
+use crate::{JsString, Value};
 
 /// An object's entries in the order JavaScript enumerates an ordinary object's own properties
 /// (ECMA-262 `OrdinaryOwnPropertyKeys`): array-index keys (`"0"` to `"4294967294"`, no leading
@@ -9,7 +9,7 @@ use crate::Value;
 /// as `JSON.stringify(JSON.parse(...))` prints it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Object {
-    entries: Vec<(String, Value)>,
+    entries: Vec<(JsString, Value)>,
 }
 
 impl Object {
@@ -19,7 +19,7 @@ impl Object {
 
     /// Sets `key` to `value`: a new key takes its place in property order; a key already there
     /// keeps its place.
-    pub fn insert(&mut self, key: impl Into<String>, value: impl Into<Value>) {
+    pub fn insert(&mut self, key: impl Into<JsString>, value: impl Into<Value>) {
         let key = key.into();
         let value = value.into();
         if let Some(entry) = self.entries.iter_mut().find(|(k, _)| *k == key) {
@@ -38,7 +38,7 @@ impl Object {
     }
 
     /// Builds an object from entries whose keys are unique, in insertion order.
-    pub(crate) fn from_unique(entries: Vec<(String, Value)>) -> Self {
+    pub(crate) fn from_unique(entries: Vec<(JsString, Value)>) -> Self {
         let (mut indexed, named): (Vec<_>, Vec<_>) = entries
             .into_iter()
             .partition(|(k, _)| array_index(k).is_some());
@@ -51,8 +51,9 @@ impl Object {
         self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Value)> {
-        self.entries.iter().map(|(k, v)| (k.as_str(), v))
+    /// The entries in property order; a key may hold a lone surrogate.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&JsString, &Value)> {
+        self.entries.iter().map(|(k, v)| (k, v))
     }
 
     pub fn len(&self) -> usize {
@@ -64,7 +65,7 @@ impl Object {
     }
 }
 
-impl<K: Into<String>, V: Into<Value>> FromIterator<(K, V)> for Object {
+impl<K: Into<JsString>, V: Into<Value>> FromIterator<(K, V)> for Object {
     fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
         let mut object = Object::new();
         for (key, value) in iter {
@@ -75,7 +76,8 @@ impl<K: Into<String>, V: Into<Value>> FromIterator<(K, V)> for Object {
 }
 
 /// `key` as an array index (ECMA-262 6.1.7): a canonical decimal integer below 2^32 - 1.
-fn array_index(key: &str) -> Option<u32> {
+fn array_index(key: &JsString) -> Option<u32> {
+    let key = key.as_str()?;
     if key.is_empty() || !key.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -115,14 +117,14 @@ mod tests {
     #[test]
     fn from_unique_orders_as_insert_does() {
         let entries = vec![
-            ("z".to_owned(), Value::Null),
-            ("7".to_owned(), Value::Null),
-            ("a".to_owned(), Value::Null),
-            ("3".to_owned(), Value::Null),
+            ("z".into(), Value::Null),
+            ("7".into(), Value::Null),
+            ("a".into(), Value::Null),
+            ("3".into(), Value::Null),
         ];
         let inserted: Object = entries.clone().into_iter().collect();
         assert_eq!(Object::from_unique(entries), inserted);
-        let keys: Vec<&str> = inserted.iter().map(|(k, _)| k).collect();
+        let keys: Vec<&str> = inserted.iter().filter_map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["3", "7", "z", "a"]);
     }
 }

@@ -3,10 +3,9 @@
 //! and the lint failure fingerprint.
 
 use crate::digest::sha1_16;
-use crate::js::{sort_utf16, strip_js_whitespace, utf16_slice};
-use crate::json::stringify;
+use crate::js::{sort_utf16, strip_js_whitespace};
 use fancy_regex::Regex;
-use serde_json::json;
+use squeal_json::{JsString, array, to_string};
 use std::sync::LazyLock;
 
 /// A line's hash with its whitespace removed, so a reindent keeps it (spec 017 D2).
@@ -17,7 +16,10 @@ pub fn line_hash(line: &str) -> String {
 /// A code body's hash (spec 021 D2): `text.slice(from, to)`, offsets in UTF-16
 /// code units, with its whitespace removed.
 pub fn body_hash(text: &str, from: usize, to: usize) -> String {
-    sha1_16(&strip_js_whitespace(&utf16_slice(text, from, to)))
+    let body = JsString::from(text).slice(from, to);
+    // `createHash().update(body)` encodes a lone half of a cut pair as U+FFFD, as this does;
+    // no lone surrogate is JavaScript whitespace, so stripping after the encoding agrees.
+    sha1_16(&strip_js_whitespace(&body.to_string_lossy()))
 }
 
 /// The rules whose message template names a line of the file, and that part of the template.
@@ -54,7 +56,7 @@ pub fn lint_fingerprint(findings: &[Finding<'_>]) -> Option<String> {
     }
     let mut pairs: Vec<String> = findings
         .iter()
-        .map(|f| stringify(&json!([f.rule, finding_message(f.rule, f.message)])))
+        .map(|f| to_string(&array![f.rule, finding_message(f.rule, f.message)]))
         .collect();
     sort_utf16(&mut pairs);
     Some(sha1_16(&format!("[{}]", pairs.join(","))))

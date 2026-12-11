@@ -3,7 +3,7 @@
 
 use crate::Outcome;
 use crate::input::{Table, bytes, int, pairs, text, texts};
-use serde_json::{Value, json};
+use squeal_json::{Value, object};
 use squeal_keys::check_key::{
     TestFile, check_key, encode_segment, key_from_segments, runtime_identity,
 };
@@ -23,7 +23,7 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
         "checkKey" => {
             let table = Table::of(&input["hashes"]);
             let closure = texts(&input["closure"]);
-            json!(check_key(
+            Value::from(check_key(
                 text(input, "env"),
                 test_file(&input["testFile"]),
                 &closure,
@@ -31,19 +31,17 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
                 text(input, "dependencies"),
             ))
         }
-        "encodeSegment" => {
-            json!(hex(encode_segment(
-                text(input, "path"),
-                input["hash"].as_str()
-            )
-            .as_bytes()))
-        }
+        "encodeSegment" => Value::from(hex(encode_segment(
+            text(input, "path"),
+            input["hash"].as_str(),
+        )
+        .as_bytes())),
         "keyFromSegments" => {
             let segments: Vec<String> = texts(&input["segments"])
                 .iter()
                 .map(|s| String::from_utf8(bytes(s)).expect("a segment is UTF-8"))
                 .collect();
-            json!(key_from_segments(
+            Value::from(key_from_segments(
                 text(input, "env"),
                 test_file(&input["testFile"]),
                 &segments,
@@ -51,31 +49,29 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
                 text(input, "runtime"),
             ))
         }
-        "runtimeIdentity" => {
-            json!(runtime_identity(
-                &texts(&input["paths"]),
-                &texts(&input["missing"])
-            ))
-        }
+        "runtimeIdentity" => Value::from(runtime_identity(
+            &texts(&input["paths"]),
+            &texts(&input["missing"]),
+        )),
         "blobHash" => {
             let format = match text(input, "format") {
                 "sha1" => ObjectFormat::Sha1,
                 "sha256" => ObjectFormat::Sha256,
                 other => panic!("object format {other}"),
             };
-            json!(blob_hash(&bytes(text(input, "bytes")), format))
+            Value::from(blob_hash(&bytes(text(input, "bytes")), format))
         }
-        "namesHash" => json!(names_hash(&texts(&input["names"]))),
-        "constant" => json!(ABSENT_LISTING),
-        "gitEntryByKind" => json!(git_entry_hash(git_entry(text(input, "kind")))),
-        "worktreeId" => json!(worktree_id(text(input, "realPath"))),
-        "cloneId" => json!(clone_id(text(input, "commonDir"))),
+        "namesHash" => Value::from(names_hash(&texts(&input["names"]))),
+        "constant" => Value::from(ABSENT_LISTING),
+        "gitEntryByKind" => Value::from(git_entry_hash(git_entry(text(input, "kind")))),
+        "worktreeId" => Value::from(worktree_id(text(input, "realPath"))),
+        "cloneId" => Value::from(clone_id(text(input, "commonDir"))),
         "compare" => {
             let mut values = texts(&input["values"]);
             sort_utf16(&mut values);
-            json!(values)
+            Value::from(values)
         }
-        "statMs" => json!(stat_ms(int(input, "sec"), int(input, "nsec"))),
+        "statMs" => Value::from(stat_ms(int(input, "sec"), int(input, "nsec"))),
         _ => return None,
     };
     Some(output)
@@ -119,9 +115,9 @@ fn environment(kind: &str, input: &Value) -> Value {
     let hash_of = |p: &str| Some(table.hash(p));
     let format = int(input, "format");
     if kind == "environmentHash" {
-        return json!(environment_hash(&core, &runner, hash_of, format).expect("hashed"));
+        return Value::from(environment_hash(&core, &runner, hash_of, format).expect("hashed"));
     }
     let ci = input["ci"].as_bool().expect("ci is a boolean");
     let record = environment_record(&core, &runner, hash_of, ci, format).expect("hashed");
-    json!({ "hash": record.hash, "descriptor": record.descriptor.to_json() })
+    object! { "hash" => record.hash, "descriptor" => record.descriptor.to_json() }
 }

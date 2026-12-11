@@ -2,8 +2,7 @@
 //! identity (`keys/runtime-files.ts`).
 
 use crate::digest::sha256_hex;
-use crate::json::stringify;
-use serde_json::{Value, json};
+use squeal_json::{Value, object, to_string};
 
 /// Raised when the encoding below changes, so old keys never collide with new ones.
 pub const KEY_ENCODING: &str = "squeal-check-key/2";
@@ -47,18 +46,18 @@ pub fn key_from_segments<S: AsRef<str>>(
     runtime: &str,
 ) -> String {
     let mut head = vec![
-        json!(KEY_ENCODING),
-        json!(env_hash),
-        json!(test_file.project),
-        json!(test_file.path),
-        json!(dependencies),
+        Value::from(KEY_ENCODING),
+        Value::from(env_hash),
+        Value::from(test_file.project),
+        Value::from(test_file.path),
+        Value::from(dependencies),
     ];
     if !runtime.is_empty() {
-        head.push(json!(runtime));
+        head.push(Value::from(runtime));
     }
     let joined: String = segments.iter().map(AsRef::as_ref).collect();
     sha256_hex(&[
-        stringify(&Value::Array(head)).as_bytes(),
+        to_string(&Value::Array(head)).as_bytes(),
         b"\0",
         joined.as_bytes(),
     ])
@@ -89,12 +88,12 @@ pub fn runtime_identity<S: AsRef<str>>(paths: &[S], missing: &[S]) -> String {
     if paths.is_empty() {
         return String::new();
     }
-    let list = |items: &[S]| Value::Array(items.iter().map(|p| json!(p.as_ref())).collect());
-    let mut identity = vec![json!(RUNTIME_IDENTITY), list(paths)];
+    let list = |items: &[S]| Value::from(items.iter().map(AsRef::as_ref).collect::<Vec<&str>>());
+    let mut identity = vec![Value::from(RUNTIME_IDENTITY), list(paths)];
     if !missing.is_empty() {
-        identity.push(json!({ "missing": list(missing) }));
+        identity.push(object! { "missing" => list(missing) });
     }
-    stringify(&Value::Array(identity))
+    to_string(&Value::Array(identity))
 }
 
 #[cfg(test)]
