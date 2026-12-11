@@ -42,7 +42,6 @@ parentPort.postMessage({
 
 /** The checks each runner's test file makes: each returns what it saw and what it should. */
 const CHECKS = `import { spawnSync } from "node:child_process";
-import { once } from "node:events";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 const node = process.execPath;
 const PATH = process.env.PATH;
@@ -53,12 +52,15 @@ const child = (env) => {
   const r = spawnSync(node, ["child.mjs"], { encoding: "utf8", ...(env ? { env } : {}) });
   return { ...JSON.parse(r.stdout), stderr: r.stderr };
 };
-const worker = async (data, env) => {
-  const w = new Worker(new URL("./worker.cjs", import.meta.url), { workerData: data, ...(env === undefined ? {} : { env }) });
-  const [seen] = await once(w, "message");
-  await once(w, "exit");
-  return seen;
-};
+// A Worker that fails says why at once: an error, or its exit code without a message.
+const worker = (data, env) =>
+  new Promise((resolve, reject) => {
+    const w = new Worker(new URL("./worker.cjs", import.meta.url), { workerData: data, ...(env === undefined ? {} : { env }) });
+    let seen;
+    w.on("message", (message) => { seen = message; });
+    w.on("error", reject);
+    w.on("exit", (code) => (code === 0 && seen !== undefined ? resolve(seen) : reject(new Error("Worker exit " + code))));
+  });
 export const CHECKS = {
   "the test's own env holds no NODE_OPTIONS and no SQUEAL_CI_ name": () => [
     [process.env.NODE_OPTIONS ?? null, mine().filter((k) => k.startsWith("SQUEAL_CI_"))],
@@ -120,7 +122,7 @@ const RUNNERS = {
     files: {
       ...COMMON,
       "vitest.config.mjs":
-        'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["children.test.mjs"] } });\n',
+        'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["children.test.mjs"], testTimeout: 60_000 } });\n',
       "children.test.mjs": [
         'import { expect, it } from "vitest";',
         'import { CHECKS } from "./checks.mjs";',
