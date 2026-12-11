@@ -1,0 +1,30 @@
+{
+  "base": "ff9fe58ad573a529e348ce4994ce26e10bbf118e",
+  "exportRef": "refs/squeal/ff9fe58ad573a529e348ce4994ce26e10bbf118e",
+  "node": "26.13.0",
+  "squeal": "0.1.795",
+  "cases": [
+    {
+      "path": "packages/web/src/routes/new-task.tsx",
+      "commit": "a5045177fc2c7c053ab07eab34c83e92ba058295",
+      "selected": 129,
+      "kept": 0,
+      "full": false,
+      "reasons": {
+        "closure": 129
+      },
+      "cliSummary": "squeal ci select: 178 selected, 2169 kept, 1 shard(s)"
+    },
+    {
+      "path": "packages/web/src/routes/task-thread/task-menu.tsx",
+      "commit": "48cff861aae5acb9837ecab8ecfae66fb6dd94f7",
+      "selected": 129,
+      "kept": 0,
+      "full": false,
+      "reasons": {
+        "closure": 129
+      },
+      "cliSummary": "squeal ci select: 190 selected, 2157 kept, 1 shard(s)"
+    }
+  ]
+}
