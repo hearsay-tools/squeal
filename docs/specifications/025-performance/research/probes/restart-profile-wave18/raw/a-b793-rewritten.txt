@@ -1,0 +1,29 @@
+# 0.1.793, path (a): the test_files rows one no-change restart rewrites (a-b793-snap, updated_at differs),
+# and whether test_file_list_package_views holds a row for each (all 0). The store held 203 such rows after
+# the 0.1.793 series; they were written at the series' first restart and not rewritten after (not in the storediff).
+# Groups: the 13 walked before the lookup (`baseline.closures-set unresolved=13`, reasons from the `why=` field,
+# a-b793/run-3.log), the 8 the recheck walks (`baseline.commit-first recheck=9 walk=8`), and left-under (the full
+# run left it unknown; it misses at every start, as in start-recheck-misses.md).
+path|package view rows|group
+test/checkout/left-under.test.ts|0|miss, not walked (no result at any key)
+test/cli/setup/jest.test.ts|0|unresolved: no-writer-walk
+test/kit/jest.test.ts|0|unresolved: no-writer-walk
+test/runner-host/remote/jest-remote.test.ts|0|unresolved: no-writer-walk
+test/runners/jest/adapter.test.ts|0|unresolved: no-writer-walk
+test/runners/boundaries.test.ts|0|unresolved: resolved-target-absent
+test/runners/jest/cold-first-seen.test.ts|0|unresolved: resolved-target-absent
+test/runners/jest/coverage.test.ts|0|unresolved: resolved-target-absent
+test/runners/jest/environment.test.ts|0|unresolved: resolved-target-absent
+test/runners/jest/graph/graph.test.ts|0|unresolved: resolved-target-absent
+test/runners/jest/named-touch.test.ts|0|unresolved: resolved-target-absent
+test/runners/jest/paused-inputs.test.ts|0|unresolved: resolved-target-absent
+test/runners/jest/runtime/observe-runtime.test.ts|0|unresolved: resolved-target-absent
+test/runners/jest/warm.test.ts|0|unresolved: resolved-target-absent
+test/evals/bin-imports.test.ts|0|recheck walk
+test/harness/shared/names-no-harness.test.ts|0|recheck walk
+test/harness/shared/names-no-runner.test.ts|0|recheck walk
+test/lint/replay.test.ts|0|recheck walk
+test/runner-host/remote/provider-boundaries.test.ts|0|recheck walk
+test/runners/pytest/graph/derive-roots.test.ts|0|recheck walk
+test/runners/pytest/graph/search-path.test.ts|0|recheck walk
+test/version-sensitive.test.ts|0|recheck walk

@@ -1,0 +1,14 @@
+2026-12-11T11:16:38Z
+Squeal daemon spawned for ~/proj
+
+Revision: 0
+Squeal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.
+Full-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)
+Outstanding:
+  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it
+Complexity: no file counted yet.
+Not run: Vitest test files matching "test/e2e/**", excluded by squeal.config.json
+More: `squeal status --full` adds the worktree and daemon and 1 note
+run exit=3
+full run 2710 s
+FULLRUN-DONE

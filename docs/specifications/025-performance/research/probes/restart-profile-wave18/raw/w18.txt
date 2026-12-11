@@ -1,0 +1,177 @@
+## ~/rp/a-b790
+run-1.log {"serving":19883,"closuresSet":949,"unresolved":710,"untrustedWalk":13928,"firstMisses":209,"recheckWalked":209,"recheckWalk":812,"missesAfter":1,"keyRowsWritten":418,"ledgerWrites":17,"schedDone":19009,"watching":19351,"batchIn":19837,"batchTake":19837,"reconciled":19881,"loopStarted":19881,"scanMarkWritten":19882,"batchWait":0}
+run-2.log {"serving":10669,"closuresSet":1460,"unresolved":13,"untrustedWalk":5256,"firstMisses":212,"recheckWalked":211,"recheckWalk":838,"missesAfter":1,"keyRowsWritten":422,"ledgerWrites":17,"schedDone":9943,"watching":10280,"batchIn":10632,"batchTake":10632,"reconciled":10667,"loopStarted":10667,"scanMarkWritten":10669,"batchWait":0}
+run-3.log {"serving":10106,"closuresSet":1466,"unresolved":13,"untrustedWalk":4653,"firstMisses":212,"recheckWalked":211,"recheckWalk":857,"missesAfter":1,"keyRowsWritten":422,"ledgerWrites":17,"schedDone":9413,"watching":9722,"batchIn":10072,"batchTake":10072,"reconciled":10104,"loopStarted":10105,"scanMarkWritten":10106,"batchWait":0}
+run-4.log {"serving":10501,"closuresSet":1505,"unresolved":13,"untrustedWalk":4997,"firstMisses":212,"recheckWalked":211,"recheckWalk":820,"missesAfter":1,"keyRowsWritten":422,"ledgerWrites":17,"schedDone":9822,"watching":10119,"batchIn":10464,"batchTake":10464,"reconciled":10499,"loopStarted":10499,"scanMarkWritten":10500,"batchWait":0}
+run-5.log {"serving":10779,"closuresSet":1537,"unresolved":13,"untrustedWalk":4952,"firstMisses":212,"recheckWalked":211,"recheckWalk":921,"missesAfter":1,"keyRowsWritten":422,"ledgerWrites":17,"schedDone":10094,"watching":10397,"batchIn":10745,"batchTake":10745,"reconciled":10777,"loopStarted":10777,"scanMarkWritten":10778,"batchWait":0}
+run-6.log {"serving":10228,"closuresSet":1452,"unresolved":13,"untrustedWalk":4883,"firstMisses":212,"recheckWalked":211,"recheckWalk":825,"missesAfter":1,"keyRowsWritten":422,"ledgerWrites":17,"schedDone":9594,"watching":9885,"batchIn":10194,"batchTake":10194,"reconciled":10226,"loopStarted":10227,"scanMarkWritten":10228,"batchWait":0}
+run-7.log {"serving":10140,"closuresSet":1418,"unresolved":13,"untrustedWalk":4847,"firstMisses":212,"recheckWalked":211,"recheckWalk":825,"missesAfter":1,"keyRowsWritten":422,"ledgerWrites":17,"schedDone":9370,"watching":9697,"batchIn":10101,"batchTake":10101,"reconciled":10137,"loopStarted":10138,"scanMarkWritten":10139,"batchWait":0}
+run-8.log {"serving":11899,"closuresSet":1737,"unresolved":13,"untrustedWalk":5627,"firstMisses":212,"recheckWalked":211,"recheckWalk":1025,"missesAfter":1,"keyRowsWritten":422,"ledgerWrites":17,"schedDone":11138,"watching":11487,"batchIn":11859,"batchTake":11859,"reconciled":11896,"loopStarted":11897,"scanMarkWritten":11898,"batchWait":0}
+median runs 2..n:
+  serving: 10501 (10106-11899) n=7
+  closuresSet: 1466 (1418-1737) n=7
+  unresolved: 13 (13-13) n=7
+  untrustedWalk: 4952 (4653-5627) n=7
+  firstMisses: 212 (212-212) n=7
+  recheckWalked: 211 (211-211) n=7
+  recheckWalk: 838 (820-1025) n=7
+  missesAfter: 1 (1-1) n=7
+  keyRowsWritten: 422 (422-422) n=7
+  ledgerWrites: 17 (17-17) n=7
+  schedDone: 9822 (9370-11138) n=7
+  watching: 10119 (9697-11487) n=7
+  batchIn: 10464 (10072-11859) n=7
+  batchTake: 10464 (10072-11859) n=7
+  reconciled: 10499 (10104-11896) n=7
+  loopStarted: 10499 (10105-11897) n=7
+  scanMarkWritten: 10500 (10106-11898) n=7
+  batchWait: 0 (0-0) n=7
+## ~/rp/a-b793
+run-1.log {"serving":11659,"closuresSet":1615,"unresolved":13,"untrustedWalk":5837,"firstMisses":212,"recheckWalked":211,"recheckWalk":1059,"missesAfter":1,"keyRowsWritten":224,"ledgerWrites":17,"schedDone":11212,"watching":11649,"batchIn":12066,"batchTake":12066,"reconciled":12101,"loopStarted":11650,"startPassIn":12101,"scanMarkWritten":12102,"batchWait":0}
+run-2.log {"serving":9569,"closuresSet":1550,"unresolved":13,"untrustedWalk":5253,"firstMisses":9,"recheckWalked":8,"recheckWalk":71,"missesAfter":1,"keyRowsWritten":16,"ledgerWrites":15,"schedDone":9242,"watching":9562,"batchIn":9893,"batchTake":9893,"reconciled":9928,"loopStarted":9562,"startPassIn":9928,"scanMarkWritten":9929,"batchWait":0}
+run-3.log {"serving":8903,"closuresSet":1447,"unresolved":13,"untrustedWalk":4946,"firstMisses":9,"recheckWalked":8,"recheckWalk":68,"missesAfter":1,"keyRowsWritten":16,"ledgerWrites":15,"schedDone":8597,"watching":8894,"batchIn":9234,"batchTake":9234,"reconciled":9264,"loopStarted":8895,"startPassIn":9264,"scanMarkWritten":9265,"batchWait":0}
+run-4.log {"serving":10346,"closuresSet":1504,"unresolved":13,"untrustedWalk":5836,"firstMisses":9,"recheckWalked":8,"recheckWalk":70,"missesAfter":1,"keyRowsWritten":16,"ledgerWrites":15,"schedDone":9987,"watching":10338,"batchIn":10701,"batchTake":10701,"reconciled":10743,"loopStarted":10339,"startPassIn":10743,"scanMarkWritten":10743,"batchWait":0}
+run-5.log {"serving":10330,"closuresSet":1686,"unresolved":13,"untrustedWalk":5490,"firstMisses":9,"recheckWalked":8,"recheckWalk":76,"missesAfter":1,"keyRowsWritten":16,"ledgerWrites":15,"schedDone":9959,"watching":10321,"batchIn":10907,"batchTake":10907,"reconciled":10968,"loopStarted":10321,"startPassIn":10969,"scanMarkWritten":10970,"batchWait":0}
+run-6.log {"serving":9248,"closuresSet":1400,"unresolved":13,"untrustedWalk":5162,"firstMisses":9,"recheckWalked":8,"recheckWalk":49,"missesAfter":1,"keyRowsWritten":16,"ledgerWrites":15,"schedDone":8902,"watching":9240,"batchIn":9563,"batchTake":9563,"reconciled":9589,"loopStarted":9241,"startPassIn":9589,"scanMarkWritten":9590,"batchWait":0}
+run-7.log {"serving":9388,"closuresSet":1495,"unresolved":13,"untrustedWalk":5140,"firstMisses":9,"recheckWalked":8,"recheckWalk":81,"missesAfter":1,"keyRowsWritten":16,"ledgerWrites":15,"schedDone":9044,"watching":9379,"batchIn":9773,"batchTake":9773,"reconciled":9819,"loopStarted":9380,"startPassIn":9819,"scanMarkWritten":9819,"batchWait":0}
+run-8.log {"serving":8826,"closuresSet":1444,"unresolved":13,"untrustedWalk":4703,"firstMisses":9,"recheckWalked":8,"recheckWalk":53,"missesAfter":1,"keyRowsWritten":16,"ledgerWrites":15,"schedDone":8524,"watching":8817,"batchIn":9154,"batchTake":9154,"reconciled":9182,"loopStarted":8817,"startPassIn":9182,"scanMarkWritten":9182,"batchWait":0}
+median runs 2..n:
+  serving: 9388 (8826-10346) n=7
+  closuresSet: 1495 (1400-1686) n=7
+  unresolved: 13 (13-13) n=7
+  untrustedWalk: 5162 (4703-5836) n=7
+  firstMisses: 9 (9-9) n=7
+  recheckWalked: 8 (8-8) n=7
+  recheckWalk: 70 (49-81) n=7
+  missesAfter: 1 (1-1) n=7
+  keyRowsWritten: 16 (16-16) n=7
+  ledgerWrites: 15 (15-15) n=7
+  schedDone: 9044 (8524-9987) n=7
+  watching: 9379 (8817-10338) n=7
+  batchIn: 9773 (9154-10907) n=7
+  batchTake: 9773 (9154-10907) n=7
+  reconciled: 9819 (9182-10968) n=7
+  loopStarted: 9380 (8817-10339) n=7
+  startPassIn: 9819 (9182-10969) n=7
+  scanMarkWritten: 9819 (9182-10970) n=7
+  batchWait: 0 (0-0) n=7
+## ~/rp/b0-b790
+run-1.log {"serving":8382,"keyRowsWritten":2731,"ledgerWrites":1,"deferredRestored":1314,"deferredWrite":3957,"deferredTx":3956,"schedDone":7420,"watching":7818,"batchIn":8307,"batchTake":8307,"reconciled":8377,"loopStarted":8379,"scanMarkWritten":8380,"longWriteMs":3954,"longWriteRows":54442,"batchWait":0}
+run-2.log {"serving":3530,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1212,"deferredWrite":240,"deferredTx":238,"schedDone":2763,"watching":3100,"batchIn":3493,"batchTake":3493,"reconciled":3528,"loopStarted":3528,"scanMarkWritten":3529,"batchWait":0}
+run-3.log {"serving":3833,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1279,"deferredWrite":260,"deferredTx":258,"schedDone":3028,"watching":3388,"batchIn":3791,"batchTake":3791,"reconciled":3830,"loopStarted":3831,"scanMarkWritten":3832,"longWriteMs":257,"longWriteRows":2,"batchWait":0}
+run-4.log {"serving":3512,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1207,"deferredWrite":223,"deferredTx":222,"schedDone":2780,"watching":3106,"batchIn":3476,"batchTake":3476,"reconciled":3509,"loopStarted":3510,"scanMarkWritten":3511,"batchWait":0}
+run-5.log {"serving":3424,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1139,"deferredWrite":224,"deferredTx":222,"schedDone":2687,"watching":3028,"batchIn":3390,"batchTake":3390,"reconciled":3422,"loopStarted":3422,"scanMarkWritten":3423,"batchWait":0}
+run-6.log {"serving":3749,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1275,"deferredWrite":271,"deferredTx":268,"schedDone":2975,"watching":3322,"batchIn":3711,"batchTake":3711,"reconciled":3746,"loopStarted":3747,"scanMarkWritten":3748,"longWriteMs":268,"longWriteRows":2,"batchWait":0}
+run-7.log {"serving":3379,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1172,"deferredWrite":245,"deferredTx":244,"schedDone":2707,"watching":3024,"batchIn":3342,"batchTake":3342,"reconciled":3377,"loopStarted":3377,"scanMarkWritten":3378,"batchWait":0}
+run-8.log {"serving":3272,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1064,"deferredWrite":235,"deferredTx":233,"schedDone":2589,"watching":2897,"batchIn":3239,"batchTake":3239,"reconciled":3270,"loopStarted":3270,"scanMarkWritten":3271,"batchWait":0}
+median runs 2..n:
+  serving: 3512 (3272-3833) n=7
+  keyRowsWritten: 0 (0-0) n=7
+  ledgerWrites: 1 (1-1) n=7
+  deferredRestored: 1207 (1064-1279) n=7
+  deferredWrite: 240 (223-271) n=7
+  deferredTx: 238 (222-268) n=7
+  schedDone: 2763 (2589-3028) n=7
+  watching: 3100 (2897-3388) n=7
+  batchIn: 3476 (3239-3791) n=7
+  batchTake: 3476 (3239-3791) n=7
+  reconciled: 3509 (3270-3830) n=7
+  loopStarted: 3510 (3270-3831) n=7
+  scanMarkWritten: 3511 (3271-3832) n=7
+  batchWait: 0 (0-0) n=7
+  longWriteMs: 262.5 (257-268) n=2
+  longWriteRows: 2 (2-2) n=2
+## ~/rp/b0-b793
+run-1.log {"serving":3531,"keyRowsWritten":2731,"ledgerWrites":1,"deferredRestored":1007,"deferredWrite":963,"deferredTx":961,"schedDone":3242,"watching":3524,"batchIn":3844,"batchTake":3844,"reconciled":3873,"loopStarted":3525,"startPassIn":3873,"scanMarkWritten":3874,"longWriteMs":961,"longWriteRows":78931,"batchWait":0}
+run-2.log {"serving":2628,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":978,"deferredWrite":185,"deferredTx":184,"schedDone":2324,"watching":2620,"batchIn":2926,"batchTake":2926,"reconciled":2953,"loopStarted":2621,"startPassIn":2953,"scanMarkWritten":2953,"batchWait":0}
+run-3.log {"serving":2555,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":978,"deferredWrite":214,"deferredTx":213,"schedDone":2243,"watching":2547,"batchIn":2865,"batchTake":2865,"reconciled":2891,"loopStarted":2548,"startPassIn":2891,"scanMarkWritten":2891,"batchWait":0}
+run-4.log {"serving":2708,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1051,"deferredWrite":207,"deferredTx":206,"schedDone":2402,"watching":2700,"batchIn":3030,"batchTake":3030,"reconciled":3056,"loopStarted":2701,"startPassIn":3056,"scanMarkWritten":3056,"batchWait":0}
+run-5.log {"serving":2851,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1018,"deferredWrite":195,"deferredTx":193,"schedDone":2538,"watching":2844,"batchIn":3188,"batchTake":3188,"reconciled":3221,"loopStarted":2845,"startPassIn":3221,"scanMarkWritten":3221,"batchWait":0}
+run-6.log {"serving":2878,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1071,"deferredWrite":223,"deferredTx":221,"schedDone":2542,"watching":2869,"batchIn":3248,"batchTake":3248,"reconciled":3279,"loopStarted":2870,"startPassIn":3279,"scanMarkWritten":3280,"batchWait":0}
+run-7.log {"serving":2704,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":1011,"deferredWrite":212,"deferredTx":210,"schedDone":2412,"watching":2698,"batchIn":3019,"batchTake":3019,"reconciled":3045,"loopStarted":2698,"startPassIn":3046,"scanMarkWritten":3046,"batchWait":0}
+run-8.log {"serving":2566,"keyRowsWritten":0,"ledgerWrites":1,"deferredRestored":975,"deferredWrite":201,"deferredTx":200,"schedDone":2264,"watching":2559,"batchIn":2922,"batchTake":2922,"reconciled":2951,"loopStarted":2559,"startPassIn":2951,"scanMarkWritten":2951,"batchWait":0}
+median runs 2..n:
+  serving: 2704 (2555-2878) n=7
+  keyRowsWritten: 0 (0-0) n=7
+  ledgerWrites: 1 (1-1) n=7
+  deferredRestored: 1011 (975-1071) n=7
+  deferredWrite: 207 (185-223) n=7
+  deferredTx: 206 (184-221) n=7
+  schedDone: 2402 (2243-2542) n=7
+  watching: 2698 (2547-2869) n=7
+  batchIn: 3019 (2865-3248) n=7
+  batchTake: 3019 (2865-3248) n=7
+  reconciled: 3045 (2891-3279) n=7
+  loopStarted: 2698 (2548-2870) n=7
+  startPassIn: 3046 (2891-3279) n=7
+  scanMarkWritten: 3046 (2891-3280) n=7
+  batchWait: 0 (0-0) n=7
+## ~/rp/b1-b790
+run-1.log {"serving":7715,"firstMisses":212,"keyRowsWritten":2718,"ledgerWrites":15,"deferredRestored":1002,"deferredWrite":221,"deferredTx":220,"schedDone":2288,"dormantEnter":2929,"setEnvironments":329,"filesKeyed":908,"trackUntracked":2402,"dormantCommitted":7668,"applyTake":2924,"applyFree":7668,"watching":2614,"batchIn":4550,"batchTake":7668,"reconciled":7697,"loopStarted":7713,"scanMarkWritten":7714,"batchWait":3118}
+run-2.log {"serving":9107,"firstMisses":212,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1010,"deferredWrite":2200,"deferredTx":2198,"schedDone":4443,"dormantEnter":4950,"setEnvironments":396,"filesKeyed":772,"trackUntracked":1929,"dormantCommitted":9051,"applyTake":4927,"applyFree":9051,"watching":4747,"batchIn":6372,"batchTake":9051,"reconciled":9082,"loopStarted":9106,"scanMarkWritten":9107,"longWriteMs":2197,"longWriteRows":48816,"batchWait":2679}
+run-3.log {"serving":9631,"firstMisses":212,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1036,"deferredWrite":2311,"deferredTx":2310,"schedDone":4648,"dormantEnter":5179,"setEnvironments":432,"filesKeyed":810,"trackUntracked":2066,"dormantCommitted":9563,"applyTake":5166,"applyFree":9563,"watching":4977,"batchIn":6664,"batchTake":9563,"reconciled":9613,"loopStarted":9629,"scanMarkWritten":9630,"longWriteMs":2309,"longWriteRows":48816,"batchWait":2899}
+run-4.log {"serving":9433,"firstMisses":212,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1046,"deferredWrite":2238,"deferredTx":2236,"schedDone":4655,"dormantEnter":5163,"setEnvironments":434,"filesKeyed":796,"trackUntracked":1965,"dormantCommitted":9390,"applyTake":5150,"applyFree":9390,"watching":4974,"batchIn":6640,"batchTake":9390,"reconciled":9419,"loopStarted":9431,"scanMarkWritten":9432,"longWriteMs":2236,"longWriteRows":48816,"batchWait":2750}
+run-5.log {"serving":10162,"firstMisses":212,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1112,"deferredWrite":2531,"deferredTx":2529,"schedDone":4939,"dormantEnter":5541,"setEnvironments":475,"filesKeyed":921,"trackUntracked":2082,"dormantCommitted":10103,"applyTake":5520,"applyFree":10103,"watching":5315,"batchIn":7196,"batchTake":10103,"reconciled":10136,"loopStarted":10157,"scanMarkWritten":10161,"longWriteMs":2528,"longWriteRows":48816,"batchWait":2907}
+run-6.log {"serving":10108,"firstMisses":212,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1019,"deferredWrite":2278,"deferredTx":2277,"schedDone":4723,"dormantEnter":5231,"setEnvironments":416,"filesKeyed":892,"trackUntracked":2410,"dormantCommitted":10053,"applyTake":5211,"applyFree":10054,"watching":5026,"batchIn":6966,"batchTake":10054,"reconciled":10089,"loopStarted":10107,"scanMarkWritten":10108,"longWriteMs":2276,"longWriteRows":48816,"batchWait":3088}
+run-7.log {"serving":9572,"firstMisses":212,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":986,"deferredWrite":2375,"deferredTx":2373,"schedDone":4702,"dormantEnter":5231,"setEnvironments":413,"filesKeyed":855,"trackUntracked":1986,"dormantCommitted":9516,"applyTake":5211,"applyFree":9516,"watching":5021,"batchIn":6753,"batchTake":9516,"reconciled":9545,"loopStarted":9567,"scanMarkWritten":9571,"longWriteMs":2372,"longWriteRows":48816,"batchWait":2763}
+run-8.log {"serving":9638,"firstMisses":212,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1037,"deferredWrite":2322,"deferredTx":2318,"schedDone":4741,"dormantEnter":5261,"setEnvironments":481,"filesKeyed":812,"trackUntracked":1977,"dormantCommitted":9555,"applyTake":5249,"applyFree":9555,"watching":5078,"batchIn":6818,"batchTake":9555,"reconciled":9606,"loopStarted":9626,"scanMarkWritten":9627,"longWriteMs":2318,"longWriteRows":48816,"batchWait":2737}
+median runs 2..n:
+  serving: 9631 (9107-10162) n=7
+  firstMisses: 212 (212-212) n=7
+  keyRowsWritten: 5436 (5436-5436) n=7
+  ledgerWrites: 15 (15-15) n=7
+  deferredRestored: 1036 (986-1112) n=7
+  deferredWrite: 2311 (2200-2531) n=7
+  deferredTx: 2310 (2198-2529) n=7
+  schedDone: 4702 (4443-4939) n=7
+  dormantEnter: 5231 (4950-5541) n=7
+  setEnvironments: 432 (396-481) n=7
+  filesKeyed: 812 (772-921) n=7
+  trackUntracked: 1986 (1929-2410) n=7
+  dormantCommitted: 9555 (9051-10103) n=7
+  applyTake: 5211 (4927-5520) n=7
+  applyFree: 9555 (9051-10103) n=7
+  watching: 5021 (4747-5315) n=7
+  batchIn: 6753 (6372-7196) n=7
+  batchTake: 9555 (9051-10103) n=7
+  reconciled: 9606 (9082-10136) n=7
+  loopStarted: 9626 (9106-10157) n=7
+  scanMarkWritten: 9627 (9107-10161) n=7
+  longWriteMs: 2309 (2197-2528) n=7
+  longWriteRows: 48816 (48816-48816) n=7
+  batchWait: 2763 (2679-3088) n=7
+## ~/rp/b1-b793
+run-1.log {"serving":2596,"firstMisses":9,"keyRowsWritten":2718,"ledgerWrites":15,"deferredRestored":1006,"deferredWrite":223,"deferredTx":221,"schedDone":2301,"dormantEnter":2830,"setEnvironments":362,"filesKeyed":849,"trackUntracked":1958,"dormantCommitted":7093,"applyTake":2809,"applyFree":7093,"watching":2589,"batchIn":4281,"batchTake":7094,"reconciled":7123,"loopStarted":2590,"startPassIn":7137,"scanMarkWritten":7138,"batchWait":2813}
+run-2.log {"serving":3598,"firstMisses":9,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1035,"deferredWrite":968,"deferredTx":966,"schedDone":3263,"dormantEnter":3823,"setEnvironments":431,"filesKeyed":893,"trackUntracked":2068,"dormantCommitted":8242,"applyTake":3812,"applyFree":8242,"watching":3589,"batchIn":5393,"batchTake":8242,"reconciled":8272,"loopStarted":3590,"startPassIn":8288,"scanMarkWritten":8288,"longWriteMs":965,"longWriteRows":78134,"batchWait":2849}
+run-3.log {"serving":4060,"firstMisses":9,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1139,"deferredWrite":992,"deferredTx":990,"schedDone":3706,"dormantEnter":4294,"setEnvironments":422,"filesKeyed":916,"trackUntracked":2005,"dormantCommitted":8667,"applyTake":4273,"applyFree":8667,"watching":4051,"batchIn":5903,"batchTake":8668,"reconciled":8696,"loopStarted":4052,"startPassIn":8707,"scanMarkWritten":8709,"longWriteMs":989,"longWriteRows":78134,"batchWait":2765}
+run-4.log {"serving":3483,"firstMisses":9,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":958,"deferredWrite":933,"deferredTx":932,"schedDone":3178,"dormantEnter":3673,"setEnvironments":402,"filesKeyed":811,"trackUntracked":1930,"dormantCommitted":7766,"applyTake":3650,"applyFree":7766,"watching":3476,"batchIn":5132,"batchTake":7766,"reconciled":7818,"loopStarted":3476,"startPassIn":7839,"scanMarkWritten":7841,"longWriteMs":931,"longWriteRows":78134,"batchWait":2634}
+run-5.log {"serving":3767,"firstMisses":9,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1019,"deferredWrite":965,"deferredTx":963,"schedDone":3447,"dormantEnter":3955,"setEnvironments":417,"filesKeyed":820,"trackUntracked":1958,"dormantCommitted":8096,"applyTake":3942,"applyFree":8096,"watching":3759,"batchIn":5437,"batchTake":8096,"reconciled":8123,"loopStarted":3760,"startPassIn":8136,"scanMarkWritten":8136,"longWriteMs":963,"longWriteRows":78134,"batchWait":2659}
+run-6.log {"serving":3909,"firstMisses":9,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1124,"deferredWrite":967,"deferredTx":965,"schedDone":3564,"dormantEnter":4109,"setEnvironments":440,"filesKeyed":957,"trackUntracked":2088,"dormantCommitted":8682,"applyTake":4099,"applyFree":8682,"watching":3902,"batchIn":5763,"batchTake":8682,"reconciled":8714,"loopStarted":3902,"startPassIn":8730,"scanMarkWritten":8731,"longWriteMs":964,"longWriteRows":78134,"batchWait":2919}
+run-7.log {"serving":4863,"firstMisses":9,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1522,"deferredWrite":1111,"deferredTx":1109,"schedDone":4330,"dormantEnter":4999,"setEnvironments":422,"filesKeyed":1076,"trackUntracked":2398,"dormantCommitted":10197,"applyTake":4998,"applyFree":10197,"watching":4853,"batchIn":6965,"batchTake":10197,"reconciled":10232,"loopStarted":4854,"startPassIn":10251,"scanMarkWritten":10252,"longWriteMs":1108,"longWriteRows":78134,"batchWait":3232}
+run-8.log {"serving":3769,"firstMisses":9,"keyRowsWritten":5436,"ledgerWrites":15,"deferredRestored":1106,"deferredWrite":987,"deferredTx":986,"schedDone":3424,"dormantEnter":3959,"setEnvironments":462,"filesKeyed":903,"trackUntracked":2002,"dormantCommitted":8360,"applyTake":3946,"applyFree":8360,"watching":3760,"batchIn":5570,"batchTake":8360,"reconciled":8390,"loopStarted":3761,"startPassIn":8403,"scanMarkWritten":8409,"longWriteMs":985,"longWriteRows":78134,"batchWait":2790}
+median runs 2..n:
+  serving: 3769 (3483-4863) n=7
+  firstMisses: 9 (9-9) n=7
+  keyRowsWritten: 5436 (5436-5436) n=7
+  ledgerWrites: 15 (15-15) n=7
+  deferredRestored: 1106 (958-1522) n=7
+  deferredWrite: 968 (933-1111) n=7
+  deferredTx: 966 (932-1109) n=7
+  schedDone: 3447 (3178-4330) n=7
+  dormantEnter: 3959 (3673-4999) n=7
+  setEnvironments: 422 (402-462) n=7
+  filesKeyed: 903 (811-1076) n=7
+  trackUntracked: 2005 (1930-2398) n=7
+  dormantCommitted: 8360 (7766-10197) n=7
+  applyTake: 3946 (3650-4998) n=7
+  applyFree: 8360 (7766-10197) n=7
+  watching: 3760 (3476-4853) n=7
+  batchIn: 5570 (5132-6965) n=7
+  batchTake: 8360 (7766-10197) n=7
+  reconciled: 8390 (7818-10232) n=7
+  loopStarted: 3761 (3476-4854) n=7
+  startPassIn: 8403 (7839-10251) n=7
+  scanMarkWritten: 8409 (7841-10252) n=7
+  longWriteMs: 965 (931-1108) n=7
+  longWriteRows: 78134 (78134-78134) n=7
+  batchWait: 2790 (2634-3232) n=7

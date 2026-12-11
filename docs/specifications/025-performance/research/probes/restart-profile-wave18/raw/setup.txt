@@ -1,0 +1,14 @@
+Computing checksum with sha256sum
+3
+1
+3
+1
+v26.13.0
+4
+bogomips	: 6290.54
+model name	: AMD EPYC
+cpu family	: 26
+model		: 2
+819200 bytes (819 kB, 800 KiB) copied, 0.0718677 s, 11.4 MB/s
+819200 bytes (819 kB, 800 KiB) copied, 0.0447768 s, 18.3 MB/s
+SETUP-DONE
