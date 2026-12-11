@@ -128,3 +128,14 @@ This is a possible defect in D37's fallback universe, outside this row.
 - **The pin changes Squawk's merge-group recorder from 0.1.784 to 0.1.788.** That adds test patterns and project discovery to exports, and the `dot: true` patterns. The PR's own run does not exercise merge-group paths; the first merge group after merge does. Squeal's action never fails a job.
 - **Older developer Squeal.** A developer or agent whose Squeal is older than 0.1.786 reads the `!` glob as a config problem until they update.
 - **Brief deviation.** Squawk's `AGENTS.md` asks for ready (not draft) PRs. The row requires a draft, so the PR is a draft and its body says why.
+
+## 6. Review follow-up (row `018-101`, 2026-12-11)
+
+CodeRabbit's review of hearsay-tools/squawk#5265 had one inline finding and one failed description check. Both are addressed on `ci/squeal-select-shadow`, head `9440a0d4`.
+
+- **Fallback plan.** Verified: Squeal's fallback (`ci/fallback.sh`, `fullPlan` in `src/cli/ci-select.ts`) writes `full: true` with `projects: []`. The shadow script counted that as zero files, warned of an empty plan and listed every discovered file as unknown. Now:
+  - a full plan with no project list is reported as a full run, every discovered project counts as full, and the counts are the discovered files with no time estimate (`n/a`);
+  - a full project counts every file discovered in it as selected, because the export's list can leave files out (section 3); other projects keep their own selected and kept sets.
+- **Tests.** Two new cases in `squeal-select-shadow.test.cjs`. They fail against `8d9bdeaf` (5 pass, 2 fail) and pass on `9440a0d4` (7 of 7). `npm run prepr` on `9440a0d4`: `prepr: PASS`. `docs/sdlc/ci.md` § Squeal selection in shadow states the rule.
+- **Description.** The body now opens with the no-issue reason where the template's closing reference goes, has a three-sentence Summary and Verification as command → result lines. Evidence, Design decision, Left undone and Merge Danger are unchanged, apart from qualified PR citations.
+- **Reply.** Posted on the review thread (`discussion_r4886399645`); the thread stays open for the owner, as Squawk's `docs/sdlc/ci.md` says.
