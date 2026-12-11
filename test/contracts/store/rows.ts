@@ -1,7 +1,7 @@
 import { CLOSURE_METHOD } from "../../../src/core/keys/closure.js";
-import { globListingsMetaKey } from "../../../src/core/keys/glob-listings.js";
-import { observedModulesMetaKey } from "../../../src/core/keys/modules.js";
-import { observedDirectMetaKey, observedMetaKey } from "../../../src/core/keys/observed.js";
+import { GlobListings } from "../../../src/core/keys/glob-listings.js";
+import { ModuleSets } from "../../../src/core/keys/modules.js";
+import { ObservedSets } from "../../../src/core/keys/observed.js";
 import { worktreeMetaKey } from "../../../src/core/types/store.js";
 import {
   at,
@@ -204,9 +204,22 @@ function writeMainRows({ store }: OpenedStores): void {
       toldAt: at(10),
     },
   ]);
-  store.meta.set(observedMetaKey(PROJECT), JSON.stringify({ [TEST_FILE.path]: ["src"] }));
-  store.meta.set(observedDirectMetaKey(PROJECT), JSON.stringify({ [TEST_FILE.path]: [] }));
-  store.meta.set(observedModulesMetaKey(PROJECT), JSON.stringify({ [TEST_FILE.path]: ["vitest"] }));
-  store.meta.set(globListingsMetaKey(PROJECT), JSON.stringify({ [TEST_FILE.path]: ["src/*.ts"] }));
+  // The shared observed sets go through their production writers (review
+  // wave-0 B1), so a change to their encoding moves rows.jsonl. Inputs are
+  // unsorted and repeat a path, so the writers' sorting and merging show.
+  const observed = new ObservedSets(store);
+  observed.see(TEST_FILE, ["src/b.ts", "src/", "src/a.ts", "src/b.ts"]);
+  observed.mark(TEST_FILE, ["src/b.ts", "src/a.ts"]);
+  observed.write();
+  const modules = new ModuleSets(store);
+  modules.mark(TEST_FILE, ["vitest", "node:fs", "@scope/pkg"]);
+  modules.write();
+  const globs = new GlobListings(store);
+  globs.see(
+    PROJECT,
+    [{ path: "src/b.ts", directories: ["src/data", "src/deep"], recursive: ["src/deep"] }],
+    (directory) => [`${directory}/z/`, `${directory}/`],
+  );
+  globs.write();
   store.meta.set(worktreeMetaKey("editTimings", WORKTREE), JSON.stringify({ v: 1, edits: [] }));
 }
