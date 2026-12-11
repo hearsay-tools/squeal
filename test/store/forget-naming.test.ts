@@ -44,7 +44,12 @@ function seed(store: Store): void {
     for (const [testFile, paths] of LISTS) {
       store.testFiles.put({
         testFile,
-        closure: { testFile, paths: paths as RelativePath[], complete: true, method: CLOSURE_METHOD },
+        closure: {
+          testFile,
+          paths: paths as RelativePath[],
+          complete: true,
+          method: CLOSURE_METHOD,
+        },
         updatedAt: 1,
         updatedBy: "w1",
       });

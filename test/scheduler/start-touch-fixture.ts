@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { expect } from "vitest";
 import { createFsHasher, type Hasher } from "../../src/core/hash/hasher.js";
 import { statCandidates } from "../../src/core/revision/reconcile.js";
+import { LIST_PACKAGES_TABLE } from "../../src/core/store/list-packages.js";
+import { LIST_WALKS_TABLE, OWN_WALKS_TABLE } from "../../src/core/store/list-walks.js";
 import { connectionOf } from "../../src/core/store/store.js";
 import type { RelativePath } from "../../src/core/types/common.js";
 import type { Policy } from "../../src/core/types/policy.js";
@@ -239,3 +241,32 @@ export function touchSame(root: string, path: string): void {
   const bytes = readFileSync(join(root, path));
   writeFileSync(join(root, path), bytes);
 }
+
+/** The stored records of one test file, by kind: what a start that found its list touched deletes. */
+export interface Records {
+  readonly lists: number;
+  readonly packages: number;
+  readonly listWalks: number;
+  readonly ownWalks: number;
+}
+
+/** `path`'s stored list, package view, recorded walk and own walks (any worktree), counted. */
+export function recordsOf(side: CatchUpSide, path: string): Records {
+  const conn = connectionOf(side.store);
+  const count = (table: string) => {
+    const exists = conn.get(
+      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+      table,
+    );
+    if (exists === null) return 0;
+    return Number(conn.get(`SELECT COUNT(*) AS n FROM ${table} WHERE path = ?`, path)?.n ?? 0);
+  };
+  return {
+    lists: count("test_files"),
+    packages: count(LIST_PACKAGES_TABLE),
+    listWalks: count(LIST_WALKS_TABLE),
+    ownWalks: count(OWN_WALKS_TABLE),
+  };
+}
+
+export const NO_RECORDS: Records = { lists: 0, packages: 0, listWalks: 0, ownWalks: 0 };

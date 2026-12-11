@@ -11,6 +11,8 @@ import { groupPolicy } from "./group-lanes-fixture.js";
 import {
   drop,
   EXT_ONLY,
+  NO_RECORDS,
+  recordsOf,
   type StartOptions,
   seeded,
   seen,
@@ -20,12 +22,11 @@ import {
 import { FILES, install, installGraph, packagesRepo, SRC, T } from "./stored-packages-fixture.js";
 
 /*
- * Row 025-65 repair (review 025-w20 B1): a path a start found touched keeps
- * every stored record naming it unproven until a walk of each test file
- * whose list names it succeeds. The stat cache holds the touch: its stored
- * row keeps an unknown stat (the bytes' hash kept) until then, so a failed
- * walk, a dormant start, a normal close and a crash all leave the touch for
- * the next start, which reads it as touched again (`touchedUnchanged`).
+ * Row 025-65 (review 025-w20 B1; repair 2, the human 2026-12-11: "Delete
+ * records instead"): the reconciliation that finds a path touched deletes,
+ * in the transaction that stores its new stat, every stored record naming
+ * it. A failed walk, a dormant start, a normal close and a crash then leave
+ * no record a later start could trust: the next walk writes fresh ones.
  */
 
 /** A start's walks of the files in `opts.files` (default `FILES`), closed again. */
@@ -98,8 +99,12 @@ describe("a failed or missing walk keeps a start's touch (review 025-w20 B1)", (
 
   it("a crash between the start's reconciliation and its walk", SLOW, async () => {
     const repo = packagesRepo();
-    expect(await walksOf(repo, { runMissing: true })).toEqual([T]);
+    const seed = await startSide(repo, repo.main, { runMissing: true, walkEntries: true });
+    await seed.close();
+    expect(seed.walked()).toEqual([T]);
+    expect(recordsOf(seed.side, T)).toMatchObject({ lists: 1, packages: 1, listWalks: 1 });
     touchSame(repo.main, SRC);
+    let atCrash: ReturnType<typeof recordsOf> | undefined;
     let reached = (): void => undefined;
     const atWalk = new Promise<void>((resolve) => {
       reached = resolve;
@@ -111,9 +116,11 @@ describe("a failed or missing walk keeps a start's touch (review 025-w20 B1)", (
     let hold = true;
     // The first start stops inside its walk and writes nothing more: a daemon killed there.
     const crashed = startSide(repo, repo.main, {
-      during: async () => {
+      during: async (_path, side) => {
         if (!hold) return;
         hold = false;
+        // The reconciliation committed; the walk has not returned: no record names `SRC`.
+        atCrash = recordsOf(side.side, T);
         reached();
         await gate;
       },
@@ -122,6 +129,7 @@ describe("a failed or missing walk keeps a start's touch (review 025-w20 B1)", (
     const next = await walksOf(repo);
     release();
     await (await crashed).close();
+    expect(atCrash).toEqual(NO_RECORDS);
     expect(next).toEqual([T]);
   });
 });
@@ -179,44 +187,54 @@ function sharingRepo(files: readonly CatchUpFile[] = SHARING) {
 }
 
 describe("one touched path two lists name (review 025-w20 B1)", () => {
-  it("only one walk succeeds: the next start walks the other again", SLOW, async () => {
+  it("only one walk succeeds: the next start walks the other alone", SLOW, async () => {
     const repo = sharingRepo();
     const opts = { files: SHARING };
     expect(await walksOf(repo, { ...opts, runMissing: true })).toEqual([A, B]);
     expect(await walksOf(repo, opts)).toEqual([]);
     touchSame(repo.main, SHARED);
     expect(await walksOf(repo, { ...opts, throwOn: B })).toEqual([A, B]);
-    // The touch stays on the path until every file naming it walked: both lists are walked again.
-    expect(await walksOf(repo, opts)).toEqual([A, B]);
+    // `A`'s walk wrote a fresh list; `B`'s list went with the touch and none replaced it.
+    expect(await walksOf(repo, opts)).toEqual([B]);
     expect(await walksOf(repo, opts)).toEqual([]);
   });
 
-  it("a held row reads only as a touch: no revision, no other file walked", SLOW, async () => {
-    const files = [...SHARING, { path: U, ms: 1, imports: ["src/u.ts"] }];
-    const repo = sharingRepo(files);
-    const a = await startSide(repo, repo.main, { files, runMissing: true });
-    await a.close();
-    touchSame(repo.main, SHARED);
-    const failed = await startSide(repo, repo.main, { files, throwOn: B });
-    await failed.close();
-    const held = rowOf(failed.side, SHARED);
-    const disk = lstatSync(join(repo.main, SHARED));
-    // The stored row keeps the bytes' hash beside an unknown stat (row 011-204's `unknownStat`).
-    expect(held).toMatchObject({ mtimeMs: -1, ctimeMs: -1, size: disk.size });
-    expect(held?.hash).toBe(git(repo.main, ["hash-object", SHARED]).trim());
-    const before = failed.side.store.revisions.latest(failed.side.worktreeId)?.number ?? 0;
-    const uKey = failed.key(U);
-    const next = await startSide(repo, repo.main, { files });
-    await next.close();
-    expect(next.walked().sort()).toEqual([A, B]);
-    expect(next.side.store.revisions.latest(next.side.worktreeId)?.number ?? 0).toBe(before);
-    expect(next.key(U)).toBe(uKey);
-    // Answered: the real stat is stored, and a no-change start walks nothing.
-    const real = rowOf(next.side, SHARED);
-    const now = lstatSync(join(repo.main, SHARED));
-    expect(real).toMatchObject({ mtimeMs: now.mtimeMs, ctimeMs: now.ctimeMs, size: now.size });
-    expect(await walksOf(repo, { files })).toEqual([]);
-  });
+  it(
+    "the touch deletes the lists naming it, nothing else: no revision, no other file walked",
+    SLOW,
+    async () => {
+      const files = [...SHARING, { path: U, ms: 1, imports: ["src/u.ts"] }];
+      const repo = sharingRepo(files);
+      const a = await startSide(repo, repo.main, { files, runMissing: true, walkEntries: true });
+      await a.close();
+      for (const path of [A, B, U]) {
+        expect(recordsOf(a.side, path)).toMatchObject({ lists: 1, packages: 1, listWalks: 1 });
+      }
+      const before = a.side.store.revisions.latest(a.side.worktreeId)?.number ?? 0;
+      const uKey = a.key(U);
+      touchSame(repo.main, SHARED);
+      // `A`'s walk fails: it keeps no record; `B`'s walk writes fresh ones.
+      const failed = await startSide(repo, repo.main, { files, walkEntries: true, throwOn: A });
+      await failed.close();
+      expect(failed.walked().sort()).toEqual([A, B]);
+      expect(recordsOf(failed.side, A)).toEqual(NO_RECORDS);
+      expect(recordsOf(failed.side, B)).toMatchObject({ lists: 1, packages: 1, listWalks: 1 });
+      expect(recordsOf(failed.side, U)).toMatchObject({ lists: 1, packages: 1, listWalks: 1 });
+      // The real stat is stored at once, and a touch makes no revision.
+      const now = lstatSync(join(repo.main, SHARED));
+      expect(rowOf(failed.side, SHARED)).toMatchObject({
+        mtimeMs: now.mtimeMs,
+        ctimeMs: now.ctimeMs,
+      });
+      expect(failed.side.store.revisions.latest(failed.side.worktreeId)?.number ?? 0).toBe(before);
+      expect(failed.key(U)).toBe(uKey);
+      const next = await startSide(repo, repo.main, { files, walkEntries: true });
+      await next.close();
+      expect(next.walked()).toEqual([A]);
+      expect(next.key(U)).toBe(uKey);
+      expect(await walksOf(repo, { files, walkEntries: true })).toEqual([]);
+    },
+  );
 
   it("a touch no list names walks nothing and stores its real stat at once", SLOW, async () => {
     const repo = sharingRepo();
