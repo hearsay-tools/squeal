@@ -146,6 +146,11 @@ describe("squeal ci select when Squeal cannot run", () => {
     const listed = squeal(at, ["ci", "select", "--format=list", "--out", out]);
     expect(listed.code).toBe(0);
     expect(readFileSync(out, "utf8")).toBe("");
+    // Like the CLI (row 018-97), `--out` into a directory that does not exist creates it.
+    const nested = join(dir, "new", "plan.json");
+    const planned = squeal(at, ["ci", "select", "--out", nested]);
+    expect(planned.code).toBe(0);
+    expect(asPlan(readFileSync(nested, "utf8")).full).toBe(true);
   });
 
   it("has every key without GITHUB_OUTPUT's file failing the step", () => {
