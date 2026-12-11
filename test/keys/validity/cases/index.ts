@@ -37,6 +37,7 @@ import { REWRITTEN } from "./assemble/rewritten.js";
 import { RUNTIME_FILES } from "./assemble/runtime.js";
 import { RUNTIME_CREATED } from "./assemble/runtime-created.js";
 import { RUNTIME_MISSING } from "./assemble/runtime-missing.js";
+import { PROOF_IGNORE } from "./assemble/proof-ignore.js";
 import { SHARED_REF } from "./assemble/shared-ref.js";
 import { TENTATIVE } from "./assemble/tentative.js";
 import { TEST_NEEDS } from "./assemble/test-needs.js";
@@ -93,6 +94,7 @@ export const CASES: readonly Case[] = [
   ...PREPARE,
   ...GATE_GROUPS,
   ...SHARED_REF,
+  ...PROOF_IGNORE,
   ...TEST_NEEDS,
   ...RUNTIME_FILES,
   ...RUNTIME_MISSING,
