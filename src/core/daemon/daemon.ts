@@ -384,8 +384,8 @@ class Daemon {
       note: (text) => this.#note(text),
       log: this.#log,
       stopping: () => this.#phase === "stopping",
-      // Spec 025 D17 (row 025-54): the code-store relay thread's heap is collected with it;
-      // D19 (row 025-56): each SQLite connection the daemon holds gives its cache back.
+      // Spec 025 D19 (rows 025-54, 025-56): at idle the relay thread's fallback connection and
+      // each SQLite connection the daemon holds give their page cache back.
       release: () => {
         this.#relay?.collect();
         this.#shrinkConnections();
