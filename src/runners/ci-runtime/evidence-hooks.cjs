@@ -96,6 +96,24 @@ const READS = [
   "realpathSync",
 ];
 const LISTINGS = ["readdir", "readdirSync", "opendir", "opendirSync"];
+
+/**
+ * Row 018-107 (a): whether the call itself opens and closes the file it
+ * reads, so that a lock this process holds on it goes with or without the
+ * hook, and the evidence needs no held check (`evidence.cjs` `ofPath`): a
+ * whole-file read of a path, and the `realpath` Node's module loader calls
+ * (with its cache, a symbol-keyed option) before it reads the module.
+ */
+function closes(name, args) {
+  if (name === "readFile" || name === "readFileSync") return typeof args[0] !== "number";
+  if (name !== "realpath" && name !== "realpathSync") return false;
+  const options = args[1];
+  return (
+    options !== null &&
+    typeof options === "object" &&
+    Object.getOwnPropertySymbols(options).length > 0
+  );
+}
 const WRITES = [
   "writeFile",
   "writeFileSync",
@@ -117,7 +135,9 @@ function wrapFs(evidence) {
   // A removal or a rename acts on the entry: a link's target stays as it was.
   const entry = { ...tree, entry: true };
   for (const target of [fs, promises]) {
-    for (const name of READS) around(target, name, (args) => evidence.read(args[0]));
+    for (const name of READS) {
+      around(target, name, (args) => evidence.read(args[0], closes(name, args)));
+    }
     for (const name of LISTINGS) {
       around(target, name, (args) => evidence.list(args[0], recursive(args[1])));
     }
@@ -142,7 +162,7 @@ function wrapFs(evidence) {
     }
     for (const name of ["copyFile", "copyFileSync", "cp", "cpSync"]) {
       around(target, name, (args) => {
-        evidence.read(args[0]);
+        evidence.read(args[0], true);
         evidence.write(args[1], tree);
       });
     }
