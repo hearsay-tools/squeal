@@ -91,6 +91,11 @@ export class RunnerWakeOpen {
    * for a lease owes, kept as their declarations by key and replayed through `take`.
    */
   readonly leaseOwed = new Map<string, Request<unknown, unknown>>();
+  /**
+   * Row 011-498: the owed edits (`forgetOwed`) a baseline that threw was
+   * given; the next wake's baseline takes them with what is owed then.
+   */
+  #givenBack: ReadonlySet<RelativePath> = new Set();
 
   constructor(
     private readonly host: WakeOpenHost,
@@ -380,10 +385,19 @@ export class RunnerWakeOpen {
       return false;
     }
     this.baselineOwed = false;
-    const changed = this.host.work.forgetOwed();
+    const changed = new Set([...this.#givenBack, ...this.host.work.forgetOwed()]);
+    this.#givenBack = new Set();
     // Row 026-95: with a group at `edit`, the owed paths are edits the dormant remote alone kept
     // from running, so their reach runs now, under `lookup-only` too; a deferred keying's do not.
-    await this.runBaseline(context, ledger, changed, !this.keyingDeferred());
+    try {
+      await this.runBaseline(context, ledger, changed, !this.keyingDeferred());
+    } catch (error) {
+      // Row 011-498 (gh-371): a baseline that threw or was stopped by the close is still owed,
+      // with its edits, so the next wake runs it. It held the lock, so none ran meanwhile.
+      this.baselineOwed = true;
+      this.#givenBack = changed;
+      throw error;
+    }
     return true;
   }
 }
