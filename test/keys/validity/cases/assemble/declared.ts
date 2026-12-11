@@ -60,6 +60,41 @@ export const DECLARED: readonly Case[] = [
   },
   {
     kind: "assemble",
+    name: "declared inputs with an ordered ! glob, per rule",
+    why: "018-88 (D35): a ! glob removes from its own rule only; a release before D35 refuses the list and keys with no inputs",
+    input: {
+      files: {
+        ...files({
+          [SLOW]: ["fixtures/**", "!fixtures/big.json"],
+          [FAST]: ["fixtures/big.json"],
+        }),
+        "fixtures/big.json": "[]\n",
+      },
+      closures,
+      unmatched: true,
+    },
+  },
+  {
+    kind: "assemble",
+    name: "declared inputs with a dead ! glob and a glob that matches no file",
+    why: "018-88 (D35): the dead negation and the unmatched glob are noted per rule; a release before D35 refuses the list",
+    input: {
+      files: files({
+        [SLOW]: ["fixtures/**", "!fixtures/*.yaml", "fixture/*.json"],
+        [FAST]: ["src/**", "!fixtures/data.json"],
+      }),
+      closures,
+      unmatched: true,
+    },
+  },
+  {
+    kind: "assemble",
+    name: "a bare ! in inputs",
+    why: "018-88 (D35): refused at both trees, so the inputs default applies alike",
+    input: { files: files({ [SLOW]: ["fixtures/**", "!"] }), closures, unmatched: true },
+  },
+  {
+    kind: "assemble",
     name: "a fast file with no inputs",
     why: "12->13 case 5: a closure of imports alone",
     input: { files: files({}, []), closures },

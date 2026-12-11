@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorktreeKeys } from "../../src/core/scheduler/keying.js";
-import type { FileHash } from "../../src/core/types/common.js";
+import type { FileHash } from "../../src/core/types/keys.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import {
   DESCRIPTOR,
