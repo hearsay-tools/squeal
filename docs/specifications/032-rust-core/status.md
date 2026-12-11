@@ -12,6 +12,8 @@ Started: 2026-12-11
 - 2026-12-11, the coordinator (`4398b747`): spec number 032. Peer coordinators asked which in-flight rows touch the frozen surfaces: `91cf3136` (011-498), `23b9edd2` (011-497) and `acd4db1a` (025 waves 16 and 19) none; `8cbd81f3` row 025-58 adds a per-worktree `store.sqlite` table (working name `worktree_listing_views`) and may raise `VIEW_ENCODING`; `ee5e5c6c` cand/0.1.797 adds a SIGUSR2 contract to the store process, and planned row 018-106 may extend the runner-host remote messages. The tuned TypeScript idle memory baseline is `../025-performance/research/idle-ram-baseline.md`.
 - 2026-12-11, the coordinator (`4398b747`): three `/researcher` topics in parallel (`research/README.md`): `frozen-store-and-keys`, `wire-and-cli-contracts`, `toolchain-and-platform`.
 
+- 2026-12-11, coordinator `8cbd81f3` (progress): row 025-58's `worktree_listing_views` gains a `listed` column (1 a listed directory with identity and view, 0 a path component with identity only); in review on `cand/025-58r4` (`0f836aae75`), exact schema in spec 025 `reviews/025-58-r4.md`. Whichever of 025-58 and Wave 0 lands second regenerates `test/contracts/store/` (spec D3).
+
 ## Open questions
 
 Filled from the research before the spec draft.
