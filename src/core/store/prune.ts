@@ -3,6 +3,7 @@ import { join, resolve, sep } from "node:path";
 import type { PruneOptions, PruneReport, WorktreeRepo } from "../types/store.js";
 import { num, str } from "./codec.js";
 import type { Connection } from "./connection.js";
+import { removeListingViews } from "./listing-views.js";
 import { emptyLoadedModules } from "./loaded-modules.js";
 import type { StorePaths } from "./paths.js";
 import { dropImports } from "./prune-imports.js";
@@ -203,6 +204,9 @@ function* removeWorktree(
   }
   yield () => {
     if (!isGone(worktree.root)) return;
+    // Row 025-58: an additive per-worktree table, here rather than in `remove`, so the
+    // key-format alarm's bundle holds none of it (no validity case records a listing).
+    removeListingViews(conn, worktree.id);
     worktrees.remove(worktree.id);
     counts.worktreesRemoved++;
   };

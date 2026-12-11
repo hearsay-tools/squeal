@@ -1,3 +1,5 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   LISTING_VIEWS_TABLE,
@@ -7,12 +9,12 @@ import {
 } from "../../src/core/store/listing-views.js";
 import { connectionOf } from "../../src/core/store/store.js";
 import type { RelativePath } from "../../src/core/types/common.js";
-import { fakeCommonDir, open, worktree } from "./helpers.js";
+import { fakeCommonDir, open, tempDir, worktree } from "./helpers.js";
 
 /*
  * Row 025-58: this worktree's listed directories as its last start read them
  * (`worktree_listing_views`). Additive: a store without the table reads none
- * and the first write makes it; a worktree's rows go with it.
+ * and the first write makes it; a removed worktree's rows go at a prune.
  */
 
 const record = (path: string, over: Partial<ListingRecord> = {}): ListingRecord => ({
@@ -59,22 +61,27 @@ describe("worktree_listing_views (row 025-58)", () => {
     expect(hasTable(store)).toBe(false);
   });
 
-  it("goes with its worktree (WorktreeRepo.remove), another worktree's rows stay", () => {
+  it("goes with its removed worktree at a prune; a live worktree's rows stay", () => {
     const store = open(fakeCommonDir());
     const conn = connectionOf(store);
     for (const id of ["gone", "kept"]) {
-      store.worktrees.upsert(worktree(id, `/${id}`));
+      const root = tempDir();
+      writeFileSync(join(root, ".git"), "gitdir: elsewhere\n");
+      if (id === "gone") rmSync(join(root, ".git"));
+      store.worktrees.upsert(worktree(id, root));
       store.transaction(() => writeListingViews(conn, id, [record("data/")], 1));
     }
-    store.worktrees.remove("gone");
-    expect(readListingViews(conn, "gone").size).toBe(0);
+    store.prune({ now: Date.now(), retentionDays: 7, maxSizeMb: null });
+    expect(store.worktrees.get("gone"), "the worktree went").toBeNull();
+    expect(readListingViews(conn, "gone").size, "and its listings").toBe(0);
     expect(readListingViews(conn, "kept").size).toBe(1);
   });
 
-  it("a worktree removed before any listing was recorded removes with no table", () => {
+  it("a worktree removed before any listing was recorded prunes with no table", () => {
     const store = open(fakeCommonDir());
-    store.worktrees.upsert(worktree("gone", "/gone"));
-    expect(() => store.worktrees.remove("gone")).not.toThrow();
+    store.worktrees.upsert(worktree("gone", join(tempDir(), "none")));
+    store.prune({ now: Date.now(), retentionDays: 7, maxSizeMb: null });
+    expect(store.worktrees.get("gone")).toBeNull();
     expect(hasTable(store)).toBe(false);
   });
 });
