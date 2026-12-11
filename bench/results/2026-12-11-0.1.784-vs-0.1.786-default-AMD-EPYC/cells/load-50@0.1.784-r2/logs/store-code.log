@@ -1,0 +1,12 @@
+2026-12-11T07:42:41.310Z [593795] store process: serving /home/user/results/cells/load-50@0.1.784-r2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/load-50@0.1.784-r2/work/run/squeal-code-770d8e7659fd8af6.sock
+2026-12-11T07:43:41.316Z [593795] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 497 ms; record: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 292 ms
+2026-12-11T07:44:41.319Z [593795] store process: last minute: record: 77 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 882 ms
+2026-12-11T07:45:41.319Z [593795] store process: last minute: record: 37 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 341 ms
+2026-12-11T07:46:41.324Z [593795] store process: last minute: edit: 7 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 123 ms; record: 11 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 132 ms
+2026-12-11T07:47:41.326Z [593795] store process: last minute: edit: 11 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 140 ms; record: 72 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1185 ms
+2026-12-11T07:48:41.326Z [593795] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 94 ms; record: 77 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 707 ms
+2026-12-11T07:49:41.326Z [593795] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 56 ms; record: 53 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 139 ms
+2026-12-11T07:50:41.326Z [593795] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 8 ms; record: 22 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 157 ms
+2026-12-11T07:51:41.326Z [593795] store process: last minute: record: 20 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 122 ms
+2026-12-11T07:51:42.716Z [593795] store process: stopping (stopped): record: 7 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 30 ms
+2026-12-11T07:51:42.738Z [593795] store process: ended (stopped)

@@ -1,0 +1,31 @@
+2026-12-11T08:02:27.096Z [629244] squeal daemon: serving /home/user/results/cells/load-50@0.1.786-r3/work/wt0 on /home/user/results/cells/load-50@0.1.786-r3/work/run/squeal-a8ba3ed6d36ebb04.sock
+2026-12-11T08:02:27.134Z [629244] squeal daemon: full integrity check: ok
+2026-12-11T08:03:24.466Z [629244] squeal daemon: code store: last minute: 98 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T08:04:19.503Z [629244] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 303 to 228 MiB in a 34 ms pause
+2026-12-11T08:04:24.445Z [629244] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T08:04:26.166Z [629244] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T08:04:41.283Z [629244] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-11T08:04:49.726Z [629244] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-11T08:05:01.723Z [629244] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-11T08:05:08.474Z [629244] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T08:05:24.453Z [629244] squeal daemon: hook writes: 12 taken, queue wait p95 3 ms max 3 ms
+2026-12-11T08:05:24.466Z [629244] squeal daemon: code store: last minute: 78 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T08:05:27.015Z [629244] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T08:05:52.384Z [629244] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T08:06:08.962Z [629244] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T08:06:24.526Z [629244] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T08:06:24.526Z [629244] squeal daemon: code store: last minute: 99 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T08:06:32.095Z [629244] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-11T08:06:43.343Z [629244] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T08:06:51.656Z [629244] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-11T08:06:51.980Z [629244] squeal daemon: busy, heap in use 50 MiB over twice the last live size of 24 MiB: a last-resort GC took private memory from 268 to 215 MiB in a 99 ms pause; 27 MiB of heap in use after it
+2026-12-11T08:06:59.778Z [629244] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-11T08:07:24.527Z [629244] squeal daemon: hook writes: 17 taken, queue wait p95 2 ms max 2 ms
+2026-12-11T08:07:24.528Z [629244] squeal daemon: code store: last minute: 73 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T08:07:28.410Z [629244] squeal daemon: promotion: 0 test files for 299 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-11T08:08:24.526Z [629244] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T08:08:24.528Z [629244] squeal daemon: code store: last minute: 21 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T08:09:24.526Z [629244] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T08:09:24.527Z [629244] squeal daemon: code store: last minute: 21 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T08:09:24.869Z [629244] squeal daemon: daemon stopped: squeal stop
+2026-12-11T08:09:24.962Z [629244] squeal daemon: daemon stopped: squeal stop

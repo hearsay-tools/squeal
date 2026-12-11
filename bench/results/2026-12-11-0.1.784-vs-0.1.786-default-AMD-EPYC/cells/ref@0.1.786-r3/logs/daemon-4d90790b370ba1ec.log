@@ -1,0 +1,30 @@
+2026-12-11T05:17:46.636Z [92194] squeal daemon: serving /home/user/results/cells/ref@0.1.786-r3/work/wt0 on /home/user/results/cells/ref@0.1.786-r3/work/run/squeal-4d90790b370ba1ec.sock
+2026-12-11T05:17:46.677Z [92194] squeal daemon: full integrity check: ok
+2026-12-11T05:18:43.834Z [92194] squeal daemon: code store: last minute: 98 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T05:19:28.885Z [92194] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 311 to 215 MiB in a 38 ms pause
+2026-12-11T05:19:43.808Z [92194] squeal daemon: hook writes: 4 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T05:19:43.835Z [92194] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T05:19:46.784Z [92194] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-11T05:19:55.047Z [92194] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-11T05:20:06.993Z [92194] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-11T05:20:12.552Z [92194] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T05:20:30.007Z [92194] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T05:20:43.807Z [92194] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T05:20:43.835Z [92194] squeal daemon: code store: last minute: 98 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T05:20:55.382Z [92194] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T05:21:11.009Z [92194] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T05:21:34.333Z [92194] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-11T05:21:43.808Z [92194] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T05:21:43.836Z [92194] squeal daemon: code store: last minute: 83 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T05:21:52.727Z [92194] squeal daemon: busy, heap in use 50 MiB over twice the last live size of 24 MiB: a last-resort GC took private memory from 255 to 197 MiB in a 50 ms pause; 27 MiB of heap in use after it
+2026-12-11T05:21:52.848Z [92194] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-11T05:21:59.600Z [92194] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-11T05:22:26.837Z [92194] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-11T05:22:43.461Z [92194] squeal daemon: long write: store.sqlite write lock held 258 ms by #write < #record; 4603 rows written
+2026-12-11T05:22:43.808Z [92194] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T05:22:43.888Z [92194] squeal daemon: code store: last minute: 64 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T05:23:00.577Z [92194] squeal daemon: long write: store.sqlite write lock held 264 ms by #write < #record; 4603 rows written
+2026-12-11T05:23:09.778Z [92194] squeal daemon: daemon stopped: squeal stop
+2026-12-11T05:23:09.785Z [92194] squeal daemon: code store: last minute: 31 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T05:23:09.893Z [92194] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T05:23:09.895Z [92194] squeal daemon: daemon stopped: squeal stop
