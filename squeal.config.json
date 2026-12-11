@@ -9,6 +9,11 @@
     "enabled": false,
     "exclude": ["test/**", "src/runners/node-test/runtime/**", "src/runners/vitest/ci-runtime/**"]
   },
+  "ci": {
+    "proof": {
+      "ignore": ["docs/**", "!docs/**/probes/**"]
+    }
+  },
   "remote": {
     "alwaysLocal": ["test/ps/proc-live.test.ts", "test/harness/**/latency.test.ts"]
   },

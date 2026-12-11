@@ -53,11 +53,67 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  proof:
+    # Spec 018 D41, D43 (row 018-95): a main push whose tree equals, outside `ci.proof.ignore` in
+    # squeal.config.json, the tree of a candidate whose full CI passed skips its tests: the three
+    # test jobs below wait for this one and run unless it proved the push. The candidates are the
+    # newest passing `cand/**` push runs of this workflow; a candidate push always runs every
+    # test job, since this job runs only on main pushes, so a proof never rests on another proof.
+    # `cand/**` pushes, pull requests and dispatched runs skip this job and run every test.
+    # `squeal ci proof` never ignores squeal.config.json or a path `inputs` names (the board files
+    # `test/policy/board-layout.test.ts` reads). No export is published yet (Squeal's file-list
+    # shards cannot make one), so it does not see the paths a test reads outside `inputs`: the
+    # `!docs/**/probes/**` in `ci.proof.ignore` keeps the docs paths tests read today.
+    name: Proof of an earlier full run
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # `gh run list`: which candidates' full runs passed, newest first.
+      actions: read
+    outputs:
+      proven: ${{ steps.proof.outputs.proven }}
+      matched_commit: ${{ steps.proof.outputs.matched_commit }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      # The action of this commit, so the squeal that proves is the one this commit ships. It never
+      # fails the job: when Squeal cannot run, `squeal ci proof` writes proven=false (D42).
+      - uses: ./ci
+      - name: Prove against the newest passing candidates
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Up to ten candidates, each fetched by its commit; one that cannot be fetched (a branch
+        # pushed over since) is left out. With none, the tests run.
+        run: |
+          candidates=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --status success --limit 100 --json headSha,headBranch --jq '.[] | select(.headBranch | startswith("cand/")) | .headSha') || candidates=
+          seen=
+          set --
+          for commit in $candidates; do
+            case " $seen " in *" $commit "*) continue ;; esac
+            seen="$seen $commit"
+            git fetch --no-tags --depth=1 origin "$commit" || continue
+            set -- "$@" --against "$commit"
+            [ $# -lt 20 ] || break
+          done
+          if [ $# -eq 0 ]; then
+            echo "No candidate's full run passed recently; the tests run."
+            printf 'proven=false\nmatched_commit=\ndiff_count=0\n' >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          squeal ci proof "$@" --github-output
+
   node22:
     # Spec 010 D4, D5: the full suite on the engines floor, each shard read on its own. Row 010-35:
     # six shards of about equal measured duration instead of Vitest's three of equal file count.
+    # Row 018-95: skipped when `proof` proved the push; `!cancelled()`, so a pull request, a
+    # candidate or a proof job that failed still runs it.
     name: Node 22 (${{ matrix.shard }}/6)
-    if: github.event_name != 'schedule'
+    needs: proof
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -130,7 +186,9 @@ jobs:
     # result can depend on the Node version. Some run pytest beside node:test (`idle-pass`), so
     # the job installs uv and both Pythons as the full suite does.
     name: Node 24 (lint, typecheck, version-sensitive)
-    if: github.event_name != 'schedule'
+    # Row 018-95: skipped, as the Node 22 shards, when `proof` proved the push.
+    needs: proof
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -174,7 +232,9 @@ jobs:
     # files as on Node 24, without the lint, typecheck and build that job already runs; the full
     # suite runs on Node 26 in the nightly.
     name: Node 26 (version-sensitive)
-    if: github.event_name != 'schedule'
+    # Row 018-95: skipped, as the Node 22 shards, when `proof` proved the push.
+    needs: proof
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -269,3 +329,31 @@ jobs:
         # The script needs no package: pnpm 12 would install every one before `run` (017-11), and
         # passes a `--` on to the script.
         run: pnpm --config.verify-deps-before-run=false run check:version "$BASE" HEAD
+
+  result:
+    # Row 018-95: one check that reads the same whether the tests ran or `proof` skipped them. It
+    # fails when a test job failed or was cancelled, or when one was skipped without a proof; on a
+    # proven push it names the candidate whose passing full run stands for this commit
+    # (docs/process.md step 6a).
+    name: CI result
+    needs: [proof, node22, node24, node26]
+    if: ${{ always() && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the test jobs
+        env:
+          TESTS: ${{ needs.node22.result }} ${{ needs.node24.result }} ${{ needs.node26.result }}
+          PROVEN: ${{ needs.proof.outputs.proven }}
+          MATCHED: ${{ needs.proof.outputs.matched_commit }}
+        run: |
+          case " $TESTS " in
+            *" failure "* | *" cancelled "*) echo "::error::A test job failed or was cancelled: $TESTS"; exit 1 ;;
+          esac
+          if [ "$PROVEN" = true ]; then
+            echo "Proven: outside ci.proof.ignore, this commit's tree equals $MATCHED's, whose full CI passed. The tests did not run again." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case " $TESTS " in
+            *" skipped "*) echo "::error::A test job was skipped without a proof: $TESTS"; exit 1 ;;
+          esac
+          echo "The tests ran and passed: $TESTS"
