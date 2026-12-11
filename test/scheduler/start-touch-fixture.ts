@@ -6,6 +6,7 @@ import { createFsHasher, type Hasher } from "../../src/core/hash/hasher.js";
 import { statCandidates } from "../../src/core/revision/reconcile.js";
 import { connectionOf } from "../../src/core/store/store.js";
 import type { RelativePath } from "../../src/core/types/common.js";
+import type { Policy } from "../../src/core/types/policy.js";
 import {
   type CatchUpFile,
   type CatchUpRepo,
@@ -36,6 +37,8 @@ export interface StartOptions {
   readonly throwFirst?: boolean;
   /** `baseline.onStart: "lookup-then-run-missing"`; else lookup-only. */
   readonly runMissing?: boolean;
+  /** More policy, over the baseline's. */
+  readonly policy?: Partial<Policy>;
   /** The walk returns walk entries (`imports`), as vitest and node:test do. */
   readonly walkEntries?: boolean;
   /** Runs inside each walk, before it reads; `fire` hands the scheduler a batch it awaits later. */
@@ -97,7 +100,10 @@ export async function startSide(
   const side: CatchUpSide = catchUpSide(repo, root, {
     files,
     hostSlots: 1,
-    policy: { baseline: { onStart: opts.runMissing ? "lookup-then-run-missing" : "lookup-only" } },
+    policy: {
+      baseline: { onStart: opts.runMissing ? "lookup-then-run-missing" : "lookup-only" },
+      ...opts.policy,
+    },
     ...(opts.hasher === undefined
       ? {}
       : { scheduler: { hasher: opts.hasher(hasher, () => started) } }),
