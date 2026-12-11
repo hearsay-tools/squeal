@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { compare } from "../fs/compare.js";
 import { isRecord } from "../fs/json.js";
+import { type ChangeMarker, changeMarker } from "../store/store.js";
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { Store } from "../types/store.js";
 
@@ -74,6 +75,11 @@ export function pathTableOf(store: Store): PathTable {
   return table;
 }
 
+/** Equal markers: no connection committed and this one wrote nothing between them. */
+export function sameMarker(a: ChangeMarker | null, b: ChangeMarker | null): boolean {
+  return a !== null && b !== null && a.others === b.others && a.own === b.own;
+}
+
 /** An entry's paths: their numbers in `PathTable`, ascending, each once. */
 type PathIds = readonly number[];
 
@@ -94,13 +100,15 @@ const NO_IDS: PathIds = [];
  * the store, and no committed result is keyed with the path.
  *
  * Row 025-55 (spec 025 D18): the view keeps the digest of the value it last
- * merged, not the text, and each entry's paths as numbers into the store's
+ * merged, not the text, reads it only when the store's change marker moved, and each entry's paths as numbers into the store's
  * `PathTable`: an array of 8-byte numbers where a `Set` of strings was.
  */
 export class SharedPaths {
   readonly #sets = new Map<string, PathIds>();
   /** The digest of the stored value last merged into the view; `undefined` until the first read. */
   #read: string | null | undefined = undefined;
+  /** The store's change marker before the last read; `null` for a store without one. */
+  #marker: ChangeMarker | null = null;
   /** Per entry: the paths `see` added that no `write` has found stored yet. */
   readonly #unwritten = new Map<string, Set<RelativePath>>();
   readonly #table: PathTable;
@@ -120,9 +128,16 @@ export class SharedPaths {
     return (this.#sets.get(entry) ?? NO_IDS).map((id) => table.path(id)).sort(compare);
   }
 
-  /** Merges what the store holds into the view, when it changed. Returns the entries that grew. */
+  /**
+   * Merges what the store holds into the view, when it changed. Returns the entries that grew.
+   * Row 025-55: with the store's change marker as it was before the last read, the value is not
+   * read at all; the marker is taken before the read, so a commit between the two reads again.
+   */
   refresh(): string[] {
     const { key } = this;
+    const marker = changeMarker(this.store);
+    if (this.#read !== undefined && sameMarker(marker, this.#marker)) return [];
+    this.#marker = marker;
     let raw = this.store.meta.get(key);
     const digest = metaDigest(raw);
     if (digest === this.#read) return [];
