@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { parse, type Token, tokTypes } from "acorn";
-import type { OutputFile, Plugin } from "esbuild";
+import type { Metafile } from "esbuild";
 
 /*
  * Spec 025 D20 (row 025-57): V8 keeps a script's source as a one-byte string
@@ -102,38 +102,18 @@ export function asciiOnly(code: string, name = "bundle"): string {
 const BUNDLE = /\.(mjs|js)$/;
 
 /**
- * The esbuild plugin that runs `asciiOnly` over every JavaScript output:
- * the files written to disk, or `outputFiles` under `write: false`.
+ * Runs `asciiOnly` over every JavaScript output `metafile` names, as esbuild
+ * wrote them under `root` (its `absWorkingDir`), rewriting only those that
+ * change. Synchronous and outside esbuild, so an async `build` and a
+ * `buildSync` (which takes no plugin) finish their bundles the same way
+ * (review 0.1.788, B3).
  */
-export function asciiPlugin(): Plugin {
-  return {
-    name: "squeal-ascii",
-    setup(build) {
-      const cwd = build.initialOptions.absWorkingDir ?? process.cwd();
-      build.onEnd((result) => {
-        if (result.errors.length > 0) return;
-        if (result.outputFiles !== undefined) {
-          result.outputFiles = result.outputFiles.map((file) => asciiFile(file));
-          return;
-        }
-        for (const path of Object.keys(result.metafile?.outputs ?? {})) {
-          if (!BUNDLE.test(path)) continue;
-          const absolute = isAbsolute(path) ? path : join(cwd, path);
-          const code = readFileSync(absolute, "utf8");
-          const ascii = asciiOnly(code, path);
-          if (ascii !== code) writeFileSync(absolute, ascii);
-        }
-      });
-    },
-  };
-}
-
-/** `file` with ASCII contents; the same object when it is not a bundle or already ASCII. */
-function asciiFile(file: OutputFile): OutputFile {
-  if (!BUNDLE.test(file.path)) return file;
-  const text = file.text;
-  const ascii = asciiOnly(text, file.path);
-  if (ascii === text) return file;
-  const contents = Buffer.from(ascii, "utf8");
-  return { path: file.path, contents, hash: file.hash, text: ascii };
+export function asciiBundles(metafile: Metafile, root: string): void {
+  for (const path of Object.keys(metafile.outputs)) {
+    if (!BUNDLE.test(path)) continue;
+    const absolute = isAbsolute(path) ? path : join(root, path);
+    const code = readFileSync(absolute, "utf8");
+    const ascii = asciiOnly(code, path);
+    if (ascii !== code) writeFileSync(absolute, ascii);
+  }
 }

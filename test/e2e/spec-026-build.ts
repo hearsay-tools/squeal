@@ -2,6 +2,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { expect } from "vitest";
+import { asciiBundles } from "../../src/harness/ascii.js";
 import {
   bundleOptions,
   copyCiRuntime,
@@ -10,6 +11,7 @@ import {
   copyNodeTestRuntime,
   copyObserveRuntime,
   copyPytestRuntime,
+  REPO_ROOT,
 } from "../../src/harness/build.js";
 import { CLAUDE_CODE_PLUGIN } from "../../src/harness/claude-code/build.js";
 import type { BuildOptions, BuiltCli } from "../daemon/helpers.js";
@@ -47,7 +49,12 @@ export function buildPluginDist(
       recipe: JSON.stringify(options("<outdir>")),
       // A source file added or removed can change what an import resolves to (review 0.1.629 B2).
       members: () => compilerSources("tsconfig.build.json"),
-      build: (out) => observeMetafile(buildSync({ ...options(out), metafile: true }).metafile),
+      build: (out) => {
+        const { metafile } = buildSync({ ...options(out), metafile: true });
+        // The shipped bundles' ASCII step, so this `cli/squeal.mjs` is the plugin's byte for byte.
+        asciiBundles(metafile, REPO_ROOT);
+        return observeMetafile(metafile);
+      },
     },
     outdir,
   );

@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type BuildOptions, build, type Metafile } from "esbuild";
+import { asciiBundles } from "../ascii.js";
 import {
   bundleOptions,
   copyCiRuntime,
@@ -85,6 +86,7 @@ export function pluginBundleOptions(outdir: string): BuildOptions {
  */
 export async function buildOpencodeDist(outdir: string): Promise<Metafile> {
   const bridge = await build({ ...bridgeBundleOptions(outdir), metafile: true });
+  asciiBundles(bridge.metafile, REPO_ROOT); // Spec 025 D20 (row 025-57), as `buildDist`.
   const plugin = await build({ ...pluginBundleOptions(outdir), metafile: true });
   copyNodeTestRuntime(outdir);
   copyObserveRuntime(outdir);
