@@ -300,3 +300,7 @@ test/ci/record-exit
 # patterns; the merge cases name nodeTest entries beside them.
 test/ci/export-patterns
 test/cli/ci-select-node-args
+# Spec 032 row 032-16 (review wave-2c N2): node:sqlite cuts TEXT at a NUL byte on Node 22.19 and
+# 24.15 and keeps it whole on 24.22 and 26, so the host-probes contract expects the TypeScript form
+# by the running Node.
+test/contracts/host-probes/host-probes.test.ts
