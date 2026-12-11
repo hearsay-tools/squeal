@@ -139,7 +139,55 @@ function projectOf(project) {
     name: project.name,
     config: project.serializedConfig,
     globalSetup: typeof globalSetup === "string" ? [globalSetup] : [...(globalSetup ?? [])],
+    patterns: patternsOf(project.config),
   };
+}
+
+/**
+ * Spec 018 D36 (row 018-89): the globs `globTestFiles` lists the project's
+ * test files with, from `dir` or else `root`, as the resolved config holds
+ * them; `ci-runs.ts` makes them relative and decides what Squeal can read.
+ * `null` when they do not read.
+ */
+function patternsOf(config) {
+  try {
+    const strings = (value) => (Array.isArray(value) ? value.map(String) : []);
+    const typecheck = config.typecheck ?? {};
+    return {
+      root: String(config.root),
+      dir: typeof config.dir === "string" && config.dir !== "" ? config.dir : null,
+      include: strings(config.include),
+      exclude: strings(config.exclude),
+      includeSource: strings(config.includeSource),
+      typecheck: {
+        enabled: typecheck.enabled === true,
+        only: typecheck.only === true,
+        include: strings(typecheck.include),
+        exclude: strings(typecheck.exclude),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * D36: the root config's `projects` definitions that name paths or globs,
+ * `<rootDir>` replaced as Vitest replaces it, and the root they are
+ * relative to; `projects: null` when it declares none. Inline and function
+ * definitions discover nothing on disk and are left out.
+ */
+function discoveryOf(config) {
+  try {
+    const root = String(config.root);
+    if (!Array.isArray(config.projects)) return { root, projects: null };
+    const projects = config.projects
+      .filter((definition) => typeof definition === "string")
+      .map((definition) => definition.replace("<rootDir>", root));
+    return { root, projects };
+  } catch {
+    return null;
+  }
 }
 
 function reporterFor(vitest, file, settings, fail, modules) {
@@ -175,6 +223,7 @@ function reporterFor(vitest, file, settings, fail, modules) {
           typeof error?.VITEST_TEST_PATH === "string" ? error.VITEST_TEST_PATH : null,
         ),
         projects: vitest.projects.map(projectOf),
+        discovery: discoveryOf(vitest.config),
         modules: coveredModules(modules, covered),
         coverage: covered.header,
         env,
