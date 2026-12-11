@@ -384,11 +384,14 @@ class Daemon {
       note: (text) => this.#note(text),
       log: this.#log,
       stopping: () => this.#phase === "stopping",
-      // Spec 025 D17 (row 025-54): the code-store relay thread's heap is collected with it.
-      release: () => this.#relay?.collect(),
+      // Spec 025 D17 (row 025-54): the code-store relay thread's heap is collected with it;
+      // D19 (row 025-56): each SQLite connection the daemon holds gives its cache back.
+      release: () => {
+        this.#relay?.collect();
+        this.#shrinkConnections();
+      },
       ...(options.gc === undefined ? {} : { lookup: options.gc }),
       ...(options.heapInUse === undefined ? {} : { heapInUse: options.heapInUse }),
-      release: () => this.#shrinkConnections(),
     });
     this.#held.hold(connectionOf(opened.store).db);
     this.#storeFault = storeFaults({
