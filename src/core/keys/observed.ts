@@ -70,10 +70,20 @@ const TOOL_ARTIFACT_DIRS = new Set([
 export function isObservedToolArtifact(path: RelativePath): boolean {
   const target = listedDirectory(path) ?? path;
   if (target === "") return false;
-  const segments = target.split("/");
-  const last = segments[segments.length - 1] ?? "";
-  if (last.endsWith(".pyc") || last.endsWith(".pyo")) return true;
-  return segments.some((segment) => TOOL_ARTIFACT_DIRS.has(segment) || segment.startsWith(".venv"));
+  if (target.endsWith(".pyc") || target.endsWith(".pyo")) return true;
+  // Row 025-50: every artifact directory starts with `.` or `__`; a path with no segment that
+  // does is no artifact, found without splitting it (most paths of most closures).
+  if (!mayHoldArtifactDir(target)) return false;
+  return target
+    .split("/")
+    .some((segment) => TOOL_ARTIFACT_DIRS.has(segment) || segment.startsWith(".venv"));
+}
+
+/** Whether a segment of `path` starts with `.` or `__`, as each `TOOL_ARTIFACT_DIRS` name and `.venv` do. */
+function mayHoldArtifactDir(path: string): boolean {
+  return (
+    path.startsWith(".") || path.startsWith("__") || path.includes("/.") || path.includes("/__")
+  );
 }
 
 /** The listing paths whose entry names an add or delete of `path` can change: every ancestor's. */
