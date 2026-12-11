@@ -1,0 +1,144 @@
+{
+  "startedAt": "2026-12-11T04:08:08.546Z",
+  "squealVersion": "0.1.784 vs 0.1.785",
+  "plugins": [
+    {
+      "version": "0.1.784",
+      "label": "0.1.784"
+    },
+    {
+      "version": "0.1.785",
+      "label": "0.1.785"
+    }
+  ],
+  "repeat": 3,
+  "node": "v24.22.1",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "freeMemGiB": 6.4,
+  "sha256MiBPerS": [
+    1900.6666666666667,
+    1920,
+    1929.6666666666667
+  ],
+  "loadavgAtStart": "0.21 0.07 0.01 1/392 7792",
+  "cells": [
+    {
+      "name": "ref@0.1.784-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.784",
+      "rep": 1
+    },
+    {
+      "name": "ref@0.1.785-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.785",
+      "rep": 1
+    },
+    {
+      "name": "ref@0.1.785-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.785",
+      "rep": 2
+    },
+    {
+      "name": "ref@0.1.784-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.784",
+      "rep": 2
+    },
+    {
+      "name": "ref@0.1.784-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.784",
+      "rep": 3
+    },
+    {
+      "name": "ref@0.1.785-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "base": "ref",
+      "plugin": "0.1.785",
+      "rep": 3
+    },
+    {
+      "name": "wt-3@0.1.785-r1",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.785",
+      "rep": 1
+    },
+    {
+      "name": "wt-3@0.1.784-r1",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.784",
+      "rep": 1
+    },
+    {
+      "name": "wt-3@0.1.784-r2",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.784",
+      "rep": 2
+    },
+    {
+      "name": "wt-3@0.1.785-r2",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.785",
+      "rep": 2
+    },
+    {
+      "name": "wt-3@0.1.785-r3",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.785",
+      "rep": 3
+    },
+    {
+      "name": "wt-3@0.1.784-r3",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.784",
+      "rep": 3
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "endedAt": "2026-12-11T05:26:28.146Z"
+}
