@@ -11,10 +11,19 @@ import type { SchedulerContext } from "./context.js";
 
 /*
  * Row 025-49 (spec 025 D13): what a walk of a test file reads, as far as its
- * list names it here: the project's environment hash and, for each listed
- * path in order, its hash or its absence. Two equal views over one list give
- * the walk the same files, so the walk that returned that list here returns
- * it again (`listTrust`, `test_file_own_walks`).
+ * list names it here: the project's environment hash, the project's whole
+ * installed-dependency fingerprint and, for each listed path in order, its
+ * hash or its absence. Two equal views over one list give the walk the same
+ * files, so the walk that returned that list here returns it again
+ * (`listTrust`, `test_file_own_walks`).
+ *
+ * Review 0.1.785 B1: the environment hash alone can stand while installed
+ * packages move: a key's dependency segment (`DependencyKeys.of`) and a
+ * runner's resolution can read packages the environment leaves out. The
+ * whole fingerprint covers every segment the key could take, so any install
+ * change moves the view. `VIEW_ENCODING` names this content: a record made
+ * by an earlier view holds no fingerprint and never equals one now, so it
+ * proves nothing and its list is walked.
  *
  * The key over the list is no stand-in at a start's first lookup: the start
  * asks for proof before it assembles the key. The view needs every present
@@ -25,6 +34,9 @@ import type { SchedulerContext } from "./context.js";
  * a file, is absent.
  */
 
+/** Bumped when the view's content changes; an earlier record then matches no view. */
+const VIEW_ENCODING = "squeal-walk-view/2";
+
 /** The view of `list` for `ref` here; `undefined` when one present path is not hashed yet. */
 export type WalkView = (ref: TestFileRef, list: readonly RelativePath[]) => string | undefined;
 
@@ -33,8 +45,9 @@ export function walkViews(context: Pick<SchedulerContext, "root" | "keys">): Wal
   const hashOf = gitEntryByKind(context.root, (path) => context.keys.cache.hashOf(path));
   return (ref, list) => {
     const environment = context.keys.index.environment(ref.project);
-    if (environment === undefined) return undefined;
-    const view = createHash("sha256").update(`${environment}\0`);
+    const installed = context.keys.installedOf(ref.project);
+    if (environment === undefined || installed === undefined) return undefined;
+    const view = createHash("sha256").update(`${VIEW_ENCODING}\0${environment}\0${installed}\0`);
     for (const path of list) {
       let hash = hashOf(path);
       if (hash === undefined) {

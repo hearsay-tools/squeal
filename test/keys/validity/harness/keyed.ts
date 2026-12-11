@@ -62,6 +62,9 @@ export async function keyedOver(
     });
     await keys.bootstrap(() => readHead(root));
     await keys.setEnvironments([ENVIRONMENT]);
+    // Row 025-49 repair (review 0.1.785 B1): runs the walk view's getter of the installed
+    // fingerprint. Not recorded: it changes no key, and a release without it would differ.
+    keys.installedOf?.(ENVIRONMENT.project);
     keys.setClosure({ testFile, paths: [testFile.path, ...absent], packages });
     // An absent path is untracked until hashed as absent, as a daemon tracks it.
     await keys.trackUntracked();

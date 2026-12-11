@@ -13,6 +13,12 @@ export interface DependencyKeys {
   readonly environment: string;
   /** The installed-dependency segment of one test file's key. */
   of(packages: RunnerPackages | undefined): string;
+  /**
+   * The whole installed fingerprint the two above are read from: equal
+   * fingerprints give every test file the same segment (row 025-49 repair,
+   * review 0.1.785 B1, `walk-view.ts`).
+   */
+  readonly installed: string;
 }
 
 /**
@@ -34,6 +40,14 @@ export function dependencyKeys(
   installed: InstalledDependencies,
   environment: RunnerPackages | undefined,
 ): DependencyKeys {
+  return { ...segments(installed, environment), installed: installed.fingerprint };
+}
+
+/** `dependencyKeys` without the fingerprint it reads them from. */
+function segments(
+  installed: InstalledDependencies,
+  environment: RunnerPackages | undefined,
+): Omit<DependencyKeys, "installed"> {
   const { graph, fingerprint } = installed;
   if (graph === null || environment === undefined || isOpaque(environment)) {
     return { environment: fingerprint, of: () => "" };
