@@ -60,9 +60,10 @@ export async function release(
   leaving: boolean,
   { started = null, startingMs = STARTING_MS }: ReleaseOptions = {},
 ): Promise<void> {
-  // Then as before: a process that holds the lock, another daemon's or this one, still hears
-  // the release when it serves.
-  if (token === null && leaving && started?.running() === true) started.leave();
+  // Also with a lease (review of 0.1.797, round 2): an older one it started may still load
+  // after the one it leased stopped. Then as before: a process that holds the lock, another
+  // daemon's or this one, still hears the release when it serves.
+  if (leaving && started?.running() === true) started.leave();
   if (token === null && leaving) await untilServing(at, startingMs);
   if (token === null && !(leaving && existsSync(at.socketPath))) return;
   const request = {
