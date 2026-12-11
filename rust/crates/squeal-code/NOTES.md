@@ -1,0 +1,60 @@
+# squeal-code: notes (row 032-07, 2026-12-11)
+
+Pathless `squeal code` (`code`, `--json`, `--changed`, `--told`) in Rust, at parity with `src/cli/code.ts` and `src/cli/code-report.ts`. The parity cases are `test/contracts/cli/cases.ts` (40 cases); the CI leg is the `parity` job in `.github/workflows/rust.yml`.
+
+## Where things are
+
+- `squeal-policy`: `squeal.config.json` read through `squeal-json`; only the keys `code` reads (`complexity.enabled`, `complexity.threshold`, `complexity.maxFileBytes`, `coverage.enabled`), each falling back to its default on its own when missing or invalid. Row 032-11 adds the full validator behind `read_policy`.
+- `squeal-store/src/repos/`: main-store readers (worktree record and liveness, consumers, revisions, registered consumers per `revision-registered:<id>`, the shell's wait consumer from the harness session variables).
+- `squeal-code`: code-store reads (`store.rs`), `codeSince` and `toldTo` (`since.rs`), told and uncountable files (`told.rs`), the report (`report.rs`, `coverage.rs`), JSON (`json.rs`), text (`text.rs`, `words.rs`), collation (`collate.rs`).
+- `squeal-cli/src/code.rs`: argument parsing, the unavailable messages, printing and exit codes.
+
+## Collation
+
+TypeScript sorts with `localeCompare` and no locale, so the order follows the default locale ICU reads from the environment. `Collation::from_env` reads it as ICU does on POSIX (first non-empty `LC_ALL`, `LC_MESSAGES`, `LANG`; encoding and modifier dropped; `C`, `POSIX` or none is `en-US`, the root order) and builds an ICU4X `icu_collator` 2.4.1 collator with its compiled CLDR data.
+
+Corpus: `test/contracts/cli/collation.ts` makes 1,200 distinct path-like strings (59 chosen edge cases plus seeded generated paths: mixed case, digits, `/`, `_`, `-`, `.`, spaces, Polish, German, Nordic, French, Cyrillic, Greek, Japanese, an emoji, a combining accent, a NUL and a tab) and writes them in `Intl.Collator(locale).compare` order to `collation-en-US.txt` and `collation-pl-PL.txt` (8 ties in each). `collation.test.ts` regenerates both and fails on drift; `tests/collation.rs` checks every adjacent pair's sign with the Rust collator and that sorting the reversed list gives the file's order.
+
+Result: Node 26.13.0 and Node 22.19.0 give identical files; the Rust collator agrees on all 1,199 pairs in both locales. Checked that the test discriminates: the root collator on the `pl-PL` file gets 11 of 1,199 pairs wrong. Earlier probe: `pl_PL`, `de_DE`, `sv_SE`, `cs_CZ` and `C.UTF-8` from the environment matched Node's `localeCompare` under the same `LANG`.
+
+## Release binary size (`cargo build --locked --release -p squeal-cli`, no profile changes)
+
+| | bytes | stripped |
+|---|---|---|
+| before (HEAD 303c011086, `--version` only) | 451,744 | 341,584 |
+| after (this row) | 4,642,240 | 4,188,080 |
+
+Where the growth comes from, by a probe binary outside the repository: ICU4X's collator with root data only adds about 1.35 MB; reading the locale at run time (every locale's tailoring) adds about 35 KB more. The rest is bundled SQLite through `rusqlite` (already in `squeal-store`, first linked into the binary here) and this row's code.
+
+## Smoke run on this repository's stores (2026-12-11, release binary vs the committed TypeScript bundle 0.1.802 via `test/contracts/cli/squeal-ts.sh`)
+
+- This worktree (live daemon): `code` (8,627 bytes), `code --json` (23,943 bytes), and in this Claude Code session `code --changed` (205), `code --told` (65), `code --changed --json` (346), `code --told --json` (170): byte-identical, exit 0 on both sides.
+- The main checkout (no daemon, recorded file hashes): `code --json` (23,115 bytes) byte-identical; `code` text identical after TypeScript's first line, the no-daemon notice, which is the known gap `cli/code-dead-daemon-hashes` (Wave 3).
+- No field needed masking: pathless `code` prints no clock-derived value except inside that notice.
+
+## Known gaps (`test/contracts/binary-gaps.ts`, rust)
+
+- `cli/status-json`: `status` is row 032-08.
+- `cli/code-code-store-older`: TypeScript migrates an older `code.sqlite` and answers; Rust reads without migrating and prints "The code store cannot be read." (D8, until cutover). The binary runs first in the parity test so it sees the unmigrated store.
+- `cli/code-dead-daemon-hashes`: the no-daemon notice runs `git status`; Rust prints every other line (D10, Wave 3). `cli/code-dead-daemon` (no recorded hashes, no notice) passes.
+
+## Not in this build (exit 2, "not in this build (spec 032 D10, Slice 1a)")
+
+`code <paths>`, `code --base`, and `code --help`/`-h` (usage text with paths is Slice 1b's). Every other command prints "squeal: this build answers only --version and pathless code (spec 032 D10)" and exits 2.
+
+## Malformed rows: where Rust only approximates TypeScript
+
+The cases cover what Squeal writes. Where TypeScript would throw on a hand-damaged row, Rust returns a decode error, which prints "The code store cannot be read." (exit 1); TypeScript throws out of the command instead. Untested on purpose:
+
+- code meta `uncountable:<worktree>` holding JSON `null` (TypeScript: `Object.entries(null)` throws); an array there is read by index keys, as `Object.entries` does; any other non-object is empty.
+- a coverage file's `runners` that is not an array (TypeScript's `.map` throws); a non-string runner name is printed through `String(value)`.
+- a count without `range` (TypeScript reads `fn.range.startLine` and throws).
+- column type mismatches fail as `src/core/store/codec.ts` does, but the message is Rust's.
+
+## Decisions the brief did not settle
+
+- `.github/workflows/rust.yml`'s `paths` filter is unchanged, so a TypeScript-only change (`src/**`) does not run the parity leg. A TypeScript change that moves `code`'s output is caught on the next Rust-touching push or by the coordinator; adding `src/**` and `test/contracts/**` would run it on most pushes.
+- `statusCommand` (the command a session's harness prints) is not ported: pathless `code` prints it only in the no-daemon notice, which is the Wave 3 gap. Coverage lines use the literal `squeal`, and the per-function CRAP reasons that carry the command are read only with paths (`coverageByFunction` gets no paths). So the session cases exercise `waitConsumer` (whose changes `--changed` and `--told` report) rather than the command name.
+- `waitForPass` (TypeScript re-reads while a live daemon has `pending` files) is not ported: a file is `pending` only with paths, so a pathless report never waits.
+- Session variables: the cases cover Claude Code, Codex and Antigravity; Pi and OpenCode reach the wait consumer only from a bundle path (`PLUGIN_DATA`, `PLUGIN_ROOT`) or with both OpenCode ids, and the harness unsets all of them on both sides.
+- `squeal-code` depends on `rusqlite` directly (same version and features as `squeal-store`) for the joined reads `Snapshot::select` does not cover. No change was needed in `squeal-store/Cargo.toml`, `squeal-keys` or `squeal-json`.
