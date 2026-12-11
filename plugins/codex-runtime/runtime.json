@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "version": "0.1.787",
+  "version": "0.1.789",
   "nodeFloor": "22.19.0",
   "files": {
     ".codex-plugin/plugin.json": {
-      "sha256": "bc00e88d42bbadba47500e62edba856efdc2952e26ffd5baf9a69c05b8cee941",
+      "sha256": "36b0176c72b2891d88be073a60b48d1f1ef3058843b95e9002cc7c9ef9311eba",
       "mode": 420
     },
     "LICENSE": {
@@ -75,12 +75,16 @@
       "sha256": "f6750cd065e15433c4fa782d8dc45197f88cda5cdf8062c313d2fd7afea36018",
       "mode": 420
     },
+    "dist/ci/select-filter.cjs": {
+      "sha256": "37a53095a3fe7b76b5b9307923397b2d095b1e6d4709359a72c4a6012b697f49",
+      "mode": 420
+    },
     "dist/ci/shared.cjs": {
       "sha256": "633dbe077b427e94850ae0fd996080d5f3d4bcc477cf71c273b3874c1b10ecff",
       "mode": 420
     },
     "dist/ci/vitest-ci.cjs": {
-      "sha256": "136342cad28bc6c350e09ea3deb47435b6ba1d94767fdc41fc85cb2ac7ac4323",
+      "sha256": "dfe0ed848f767299b05537b9327d1c7489f79c37ef44dce837b16cb9648fda8b",
       "mode": 420
     },
     "dist/cli/coverage-map.mjs": {
@@ -100,7 +104,7 @@
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "35b6b8c247180ccc979fbe0a8adce97265d22dec4c9f563b916417654c890974",
+      "sha256": "9f066ab43fd8852eb6521f6c07315b0eefa615c481ab8cd22056fc40122da19b",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {
@@ -120,7 +124,7 @@
       "mode": 420
     },
     "dist/interrupt.mjs": {
-      "sha256": "a754144630c4b6d46f6302789fb91b57a9f8215662cd50f04bff67685eaf8aa2",
+      "sha256": "f3c029c8f6a3b4f309c1164b13900d6f7845eb7e1f1ebdbdd8c9ccf44dd346be",
       "mode": 420
     },
     "dist/jest/observe-runtime.cjs": {
@@ -160,11 +164,11 @@
       "mode": 420
     },
     "dist/post-tool-use.mjs": {
-      "sha256": "15a7ca3b7f7e91b3aec07531146fa0146003314b0c4bd69077289384d6be1d65",
+      "sha256": "e736ff651698499444a85c73aa7c364aebbc4cdd06dc31c25e3fb527ae7643fd",
       "mode": 420
     },
     "dist/pre-tool-use.mjs": {
-      "sha256": "985f053a6ef3681b3a9215f447811efb86704e9b61a8aafe4b0ebcb3e9089677",
+      "sha256": "bbfcf2af7253531843ee177525acddf2f01dff0b783d2fd9499025dc7a11bc70",
       "mode": 420
     },
     "dist/pytest/sitecustomize.py": {
@@ -184,35 +188,35 @@
       "mode": 493
     },
     "dist/runtime.mjs": {
-      "sha256": "986cf649350740e03e4083ad8a237a657ff318e72f99ea482015d4bfd1fdc399",
+      "sha256": "25fe0bc4a4d50b8f68fe53a7dcbfabc5afc561a7722851e892dd304fcff0123e",
       "mode": 420
     },
     "dist/session-end.mjs": {
-      "sha256": "74bda40476eafb598ff732526079ea22c2dc94c3a3eb4a203f2d99272936a6c7",
+      "sha256": "90bf294075a3e2a399e5c168fd27e56508cf65483aa60c7231978f52d3f82c9d",
       "mode": 420
     },
     "dist/session-start.mjs": {
-      "sha256": "bdb3c8c3b53e62631f15d078d53e23b067bd49488061bf8a6a682f5752b22791",
+      "sha256": "d1113a51a68072c00c0ef36912b85036c40b016a46d9c919249fce0d7ee636e7",
       "mode": 420
     },
     "dist/stop-slow.mjs": {
-      "sha256": "025f9f79c3947c06b0698f26786ed19bc38d3ae5a46ae71e70283bfafdfa237f",
+      "sha256": "8147698b3ab4b86a6623f4dffe90808863af9a5d60aced57c9f5ce5fd7442c73",
       "mode": 420
     },
     "dist/stop.mjs": {
-      "sha256": "c77331d257203c3080347cadc79c05b5a35c8113f3546450b6491c8f2fe77dc3",
+      "sha256": "06c81968e391a03061e9244a1be15664819aedc5d1aafd156ed258cd600b0d7d",
       "mode": 420
     },
     "dist/subagent-start.mjs": {
-      "sha256": "98ef5c51c8b5aa3542cddc21caff0b799ce3211f12e35bc04e3aca515c2a8685",
+      "sha256": "fde156873a8eedc4f9386e381d2ad7d0ff7c4d053c6a4b08df8b137bd36e2071",
       "mode": 420
     },
     "dist/subagent-stop.mjs": {
-      "sha256": "3d90be87d457a9732c9b0a9de87e61ed90df31fdac2c1b905e34d64e942bb8c8",
+      "sha256": "92d8777de46c9dbd1deb46a675b4958262d07a3f562a5c7d9d483282f1e5ca79",
       "mode": 420
     },
     "dist/user-prompt-submit.mjs": {
-      "sha256": "06e2853b638910c6ff660cd2459885dc9f2d0f1e8d2ac8da7097ce208383a57b",
+      "sha256": "1b9b57a01a16714774e2e554bce526ea8211637f4a3889ccb4a87f614843b8fc",
       "mode": 420
     },
     "skills/optimize/SKILL.md": {
