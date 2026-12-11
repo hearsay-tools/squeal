@@ -167,7 +167,7 @@ Findings `research/restart-profile.md` (boat.dev, 0.1.783, Squeal's own reposito
 - **D13 (`025-49`): a list its own walk returned unchanged is proven here.** A walk in this worktree that returns a list equal to the stored one is recorded with its key, the list and the list's absent paths, for this worktree only. A later start proves the list when all three are equal (`listTrust`, `src/core/scheduler/proven-walks.ts`). A list another worktree wrote is proven only as before (row 011-487). Creating or deleting an absent path changes the absent set, so the file is walked. Target: the 53 files walked at every normal start (5.7 s) are walked once.
 - **D14 (`025-50`): each closure is assembled once per start.** An assembly whose inputs (runner paths, environment, observed set, runtime files) equal the last one's is not repeated; the artifact test (`isObservedToolArtifact`) is cheap per path. Same keys and closures as before. Target: about 3 s CPU on the dormant start with listing, 0.4 to 1.3 s on both.
 - **D15 (`025-51`): a start writes only what changed.** A commit writes no `test_file_keys` row the store already holds with the same key, revision and phase (`Ledger.#write`), so a no-change start writes no key rows. Amended 2026-12-11 (coordinator `8cbd81f3`, not yet decided by the human): `deferredStart`'s per-check clear stays. Its rows are real changes (each check `current` to `stale`, the listing turns them back), and earlier releases read the stored validity from the shared store, so removing it needs the human's decision (Triage row `deferred-start-unkey-write`; worker notes `tasks/025-51-notes.md`). Target as built: unchanged key rows gone on every start; the 2.1 s `deferredStart` write on the dormant start with listing remains.
-- **D16 (`025-52`, held): serve before the dormant listing's lookup finishes.** Decided after D13 to D15 land and a new restart measurement (the human, 2026-12-11).
+- **D16 (`025-52`): serve before the dormant listing's lookup finishes.** Decided by the human 2026-12-11 after research row 025-61 (`research/start-writes.md`): the daemon serves without waiting for the start pass to pass the scheduler lock the lookup holds, and the scan mark is written only after the start pass is applied, so no session is told "none of the files changed here" before edits made during the start are in. Wave 18.
 - **`025-53` (research):** why the same 211 files miss the first lookup at every start (`research/start-recheck-misses-brief.md`).
 
 ### D17 to D20: an idle daemon keeps less memory (Wave 16, rows `025-54` to `025-57`)
@@ -187,6 +187,10 @@ Re-measured after 0.1.785 (`research/restart-profile-after.md`): normal start 10
 - **D22 (`025-59`, was row 026-69): a stored closure carries its packages.** The per-file package list is stored with the list it belongs to, in the same row and transaction, so the key from a stored closure equals the walked key. Removes the 211 first-lookup misses (`research/start-recheck-misses.md`).
 - **D23 (`025-60`, research): a cheaper `deferredStart` clear with the same meaning.** The rows at the end must be the ones written today, for readers of every release; only the cost may change.
 - **D24 (`025-61`, research, then row `025-52`): what holds `serving` on the dormant start with listing.** Traced before any change.
+
+### D25: the states write is an upsert (Wave 18, row `025-62`)
+
+- **D25 (`025-62`):** `known_states` is written with `INSERT ... ON CONFLICT DO UPDATE` instead of `INSERT OR REPLACE`: the same rows, trigger effects, birth marks and states marker for readers of every release, in about a quarter of the time on the dormant start's clear (2.05 to 0.58 s, `research/start-writes.md`). Decided by the human 2026-12-11.
 
 ## Testing
 
