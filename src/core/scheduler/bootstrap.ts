@@ -24,6 +24,7 @@ import { readRefined } from "./refined.js";
 import { openMoves } from "./rekeyed-moves.js";
 import { restoreReruns } from "./rerun.js";
 import { isCatchUp, readEnvironments, resolveClosures } from "./revision.js";
+import { retriedWrites } from "./busy-writes.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
 import { walkViews } from "./walk-view.js";
@@ -147,11 +148,21 @@ export async function baseline(
   const { store, keys, worktreeId, policy } = context;
   const bound = runnerPartBound(context);
   const failures: Failures = new Map();
+  // Row 011-498 (spec 021 D2): each write before the last commit is tried again on a busy store.
+  const writes = retriedWrites(retry, "scheduler:baseline");
   // The lookup below finds a file a heal left held as a miss (review wave 13i, B1).
   takeHeldFiles(store, worktreeId);
   await readEnvironments(context, failures, bound);
-  const listed = await tryRunner(context, "testFiles", () => listTestFilesOf(context, bound));
+  const listing = await tryRunner(context, "testFiles", () => listTestFilesOf(context, bound));
+  const listed = listing?.listed ?? null;
   ledger.listingFailed = listed === null;
+  const omitted = listing?.omitted ?? null;
+  // Row 011-498: after the call, so a busy store's refusal is no failed listing.
+  if (omitted !== null) {
+    await writes("the listing's omitted count", () =>
+      recordOmittedTestFiles(store, worktreeId, omitted),
+    );
+  }
   const previousKeys = new Map(
     store.testFileKeys.list(worktreeId).map((row) => [testFileId(row.testFile), row]),
   );
