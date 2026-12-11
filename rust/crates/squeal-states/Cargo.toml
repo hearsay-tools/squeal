@@ -17,6 +17,9 @@ squeal-code = { path = "../squeal-code" }
 # JavaScript's; the version and features `squeal-keys` already locks.
 fancy-regex = { version = "0.21.0", default-features = false, features = ["perf", "std", "unicode"] }
 squeal-json = { path = "../squeal-json" }
+# The policy facts (`PolicyView`) computed from `squeal.config.json`: the one port of the loader,
+# the groups and the glob matching (row 032-15).
+squeal-policy = { path = "../squeal-policy" }
 # Failure fingerprints (`describeFailure`, the temp-root rules of `renormalizeFingerprint`) and
 # JavaScript's whitespace for the stack-frame patterns: the one port of each.
 squeal-keys = { path = "../squeal-keys" }

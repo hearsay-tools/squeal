@@ -516,6 +516,7 @@ dependencies = [
  "squeal-code",
  "squeal-json",
  "squeal-keys",
+ "squeal-policy",
  "squeal-store",
 ]
 

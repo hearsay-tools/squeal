@@ -27,6 +27,7 @@ mod not_run;
 mod outstanding;
 mod pending;
 mod pending_file;
+pub mod policy_facts;
 mod published;
 pub mod reads;
 mod remote;
@@ -52,6 +53,7 @@ use squeal_store::{Snapshot, StoreError};
 pub use input::{
     DaemonView, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView, Probes, SlowFacts,
 };
+pub use policy_facts::PolicyFacts;
 pub use results::FingerprintRules;
 
 /// The states sections of the worktree `inputs.worktree_id`, as `snapshot()` makes them, in the

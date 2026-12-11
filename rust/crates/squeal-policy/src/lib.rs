@@ -13,14 +13,18 @@
 mod checks;
 mod containers;
 mod defaults;
+pub mod facts;
 mod file;
 mod glob;
+mod glob_match;
+mod groups;
 mod leaves;
 mod merge;
 mod path;
 mod policy;
 mod projects;
 mod remote;
+mod runners;
 mod runtime;
 mod settle;
 mod shape;
@@ -31,7 +35,10 @@ mod v8_json;
 use squeal_json::{JsString, Object};
 
 pub use file::{ConfigFile, POLICY_FILE, read_config};
+pub use glob_match::InputMatcher;
+pub use groups::{ResolvedGroup, SLOW_GROUP, TESTS_GROUP};
 pub use policy::{ComplexityPolicy, CoveragePolicy, Policy};
+pub use runners::Kind;
 
 /// What `loadPolicy(root)` returns (`LoadedPolicy` in `src/core/types/policy.ts`).
 #[derive(Debug, Clone, PartialEq)]

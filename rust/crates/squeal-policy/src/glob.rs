@@ -1,12 +1,11 @@
-//! Whether a glob compiles, and the problem when it does not (`globToRegExp` and
-//! `compileInputGlob` in `src/core/keys/glob.ts`, `compiles` in `policy-node-test.ts`,
-//! `compilesInputGlobs` in `policy.ts`).
+//! Glob compiling as `src/core/keys/glob.ts` does it: whether a glob compiles, and the problem
+//! when it does not (`globToRegExp` and `compileInputGlob`, `compiles` in `policy-node-test.ts`,
+//! `compilesInputGlobs` in `policy.ts`), and the compiled form [`crate::glob_match`] matches.
 //!
-//! The policy keeps the glob text; only the verdict is needed. The compiler is ported to its
-//! regular-expression source, because `new RegExp(source, "s")` can still throw: in a
-//! character class a range whose ends are out of order (`[z-a]`, or `[!-+]`, which becomes
-//! `[^/-+]`). Without the `u` flag a class compares UTF-16 code units, so the source is built
-//! from code units, and the error quotes it.
+//! The compiler is ported to its regular-expression source, as [`Node`]s, because
+//! `new RegExp(source, "s")` can still throw: in a character class a range whose ends are out of
+//! order (`[z-a]`, or `[!-+]`, which becomes `[^/-+]`). Without the `u` flag a class compares
+//! UTF-16 code units, so the source is built from code units, and the error quotes it.
 
 use squeal_json::JsString;
 
@@ -42,20 +41,42 @@ const CLOSE: u16 = b']' as u16;
 const BRACE: u16 = b'{' as u16;
 const UNBRACE: u16 = b'}' as u16;
 const BACKSLASH: u16 = b'\\' as u16;
+const DASH: u16 = b'-' as u16;
+const CARET: u16 = b'^' as u16;
 
-fn compile_input_glob(glob: &JsString) -> Result<(), JsString> {
+/// One piece of a compiled glob's source, between `^` and `$`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Node {
+    /// One code unit, `\`-escaped in the source when the regular expression would read it.
+    Unit(u16),
+    /// `[^/]*`: `*`, or `**` that is not a whole segment.
+    Segment,
+    /// `[^/]`: `?`.
+    SegmentUnit,
+    /// `.+`: a trailing whole-segment `**`.
+    Rest,
+    /// `(?:.+/)?`: a whole-segment `**/`.
+    Dirs,
+    /// `[...]`: the class's source between the brackets.
+    Class(Vec<u16>),
+    /// `(?:a|b)`: `{a,b}`.
+    Either(Vec<Vec<Node>>),
+}
+
+/// `compileInputGlob(glob)`: whether a leading `!` negates it, and its compiled pattern.
+pub(crate) fn compile_input_glob(glob: &JsString) -> Result<(bool, Vec<Node>), JsString> {
     let units: Vec<u16> = glob.units().collect();
     if units.first() != Some(&BANG) {
-        return glob_to_regexp(glob);
+        return glob_to_regexp(glob).map(|nodes| (false, nodes));
     }
     if units.len() == 1 {
         return Err(js!("squeal: negated input glob names no path: ", glob));
     }
-    glob_to_regexp(&JsString::from_utf16(units[1..].to_vec()))
+    glob_to_regexp(&JsString::from_utf16(units[1..].to_vec())).map(|nodes| (true, nodes))
 }
 
-/// `globToRegExp(glob)`: `Ok` when it compiles, else the error's message.
-fn glob_to_regexp(glob: &JsString) -> Result<(), JsString> {
+/// `globToRegExp(glob)`: the pattern when it compiles, else the error's message.
+pub(crate) fn glob_to_regexp(glob: &JsString) -> Result<Vec<Node>, JsString> {
     let units: Vec<u16> = glob.units().collect();
     if units.first() == Some(&BANG) {
         return Err(js!("squeal: negated input glob is not supported: ", glob));
@@ -64,27 +85,63 @@ fn glob_to_regexp(glob: &JsString) -> Result<(), JsString> {
         return Err(js!("squeal: input glob must be relative: ", glob));
     }
     let source = units.strip_prefix(&[b'.' as u16, SLASH]).unwrap_or(&units);
-    let mut classes = Vec::new();
-    let compiled = compile(source, glob, &mut classes)?;
-    if classes.iter().all(|class| in_order(class)) {
-        return Ok(());
+    let nodes = compile(source, glob)?;
+    if all_classes(&nodes, &|body| class_ranges(body).is_some()) {
+        return Ok(nodes);
     }
-    let mut pattern = JsString::from("^");
-    pattern.push_js(&JsString::from_utf16(compiled));
+    let mut pattern = vec![CARET];
+    write_source(&nodes, &mut pattern);
     Err(js!(
         "Invalid regular expression: /",
-        pattern,
+        JsString::from_utf16(pattern),
         "$/s: Range out of order in character class"
     ))
 }
 
-/// `compile`: the source for `glob`, each character class's body pushed to `classes`.
-fn compile(
-    glob: &[u16],
-    original: &JsString,
-    classes: &mut Vec<Vec<u16>>,
-) -> Result<Vec<u16>, JsString> {
-    let mut out: Vec<u16> = Vec::new();
+fn all_classes(nodes: &[Node], ok: &dyn Fn(&[u16]) -> bool) -> bool {
+    nodes.iter().all(|node| match node {
+        Node::Class(body) => ok(body),
+        Node::Either(alternatives) => alternatives.iter().all(|alt| all_classes(alt, ok)),
+        _ => true,
+    })
+}
+
+/// The regular expression's source of `nodes`, as `compile` writes it.
+fn write_source(nodes: &[Node], out: &mut Vec<u16>) {
+    for node in nodes {
+        match node {
+            Node::Unit(u) => {
+                if ".+^$()|\\{}]".encode_utf16().any(|special| special == *u) {
+                    out.push(BACKSLASH);
+                }
+                out.push(*u);
+            }
+            Node::Segment => out.extend("[^/]*".encode_utf16()),
+            Node::SegmentUnit => out.extend("[^/]".encode_utf16()),
+            Node::Rest => out.extend(".+".encode_utf16()),
+            Node::Dirs => out.extend("(?:.+/)?".encode_utf16()),
+            Node::Class(body) => {
+                out.push(OPEN);
+                out.extend(body);
+                out.push(CLOSE);
+            }
+            Node::Either(alternatives) => {
+                out.extend("(?:".encode_utf16());
+                for (n, alternative) in alternatives.iter().enumerate() {
+                    if n > 0 {
+                        out.push(b'|' as u16);
+                    }
+                    write_source(alternative, out);
+                }
+                out.push(b')' as u16);
+            }
+        }
+    }
+}
+
+/// `compile`: the pattern of `glob`.
+fn compile(glob: &[u16], original: &JsString) -> Result<Vec<Node>, JsString> {
+    let mut out = Vec::new();
     let mut i = 0;
     while i < glob.len() {
         let c = glob[i];
@@ -93,22 +150,20 @@ fn compile(
                 let at_start = i == 0 || glob[i - 1] == SLASH;
                 let at_end = i + 2 == glob.len() || glob[i + 2] == SLASH;
                 if at_start && at_end {
-                    out.extend(
-                        if i + 2 == glob.len() {
-                            ".+"
-                        } else {
-                            "(?:.+/)?"
-                        }
-                        .encode_utf16(),
-                    );
+                    // "**/" matches zero or more whole segments; a trailing "**" one or more.
+                    out.push(if i + 2 == glob.len() {
+                        Node::Rest
+                    } else {
+                        Node::Dirs
+                    });
                     i += 3;
                     continue;
                 }
             }
-            out.extend("[^/]*".encode_utf16());
+            out.push(Node::Segment);
             i += if glob.get(i + 1) == Some(&STAR) { 2 } else { 1 };
         } else if c == b'?' as u16 {
-            out.extend("[^/]".encode_utf16());
+            out.push(Node::SegmentUnit);
             i += 1;
         } else if c == OPEN {
             let end = glob
@@ -131,27 +186,18 @@ fn compile(
                 }
                 class.push(u);
             }
-            out.push(OPEN);
-            out.extend(&class);
-            out.push(CLOSE);
-            classes.push(class);
+            out.push(Node::Class(class));
             i = end + 1;
         } else if c == BRACE {
             let end = matching_brace(glob, i, original)?;
-            out.extend("(?:".encode_utf16());
-            for (n, alternative) in split_top_level(&glob[i + 1..end]).into_iter().enumerate() {
-                if n > 0 {
-                    out.push(b'|' as u16);
-                }
-                out.extend(compile(alternative, original, classes)?);
-            }
-            out.push(b')' as u16);
+            let alternatives = split_top_level(&glob[i + 1..end])
+                .into_iter()
+                .map(|alternative| compile(alternative, original))
+                .collect::<Result<_, _>>()?;
+            out.push(Node::Either(alternatives));
             i = end + 1;
         } else {
-            if ".+^$()|\\{}]".encode_utf16().any(|special| special == c) {
-                out.push(BACKSLASH);
-            }
-            out.push(c);
+            out.push(Node::Unit(c));
             i += 1;
         }
     }
@@ -189,10 +235,20 @@ fn split_top_level(body: &[u16]) -> Vec<&[u16]> {
     parts
 }
 
-/// Whether irregexp, without the `u` flag, accepts a class with this body (between `[` and
-/// `]`): every range's ends in code-unit order. The body's only escapes are `\\` and `\]`.
-fn in_order(body: &[u16]) -> bool {
-    let mut atoms = body.strip_prefix(&[b'^' as u16]).unwrap_or(body);
+/// A character class as irregexp reads it without the `u` flag: a leading `^` negates it, and
+/// it holds the code units of its ranges (a single atom is a range of one).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Class {
+    pub(crate) negated: bool,
+    pub(crate) ranges: Vec<(u16, u16)>,
+}
+
+/// The class whose source between `[` and `]` is `body`; `None` when irregexp refuses it, a
+/// range's ends out of code-unit order. The body's only escapes are `\\` and `\]`, each the
+/// unit it escapes; `-` between two atoms makes a range, and is itself an atom first or last.
+pub(crate) fn class_ranges(body: &[u16]) -> Option<Class> {
+    let negated = body.first() == Some(&CARET);
+    let mut atoms = if negated { &body[1..] } else { body };
     let next = |atoms: &mut &[u16]| -> Option<u16> {
         let (&first, rest) = atoms.split_first()?;
         if first == BACKSLASH {
@@ -203,16 +259,20 @@ fn in_order(body: &[u16]) -> bool {
         *atoms = rest;
         Some(first)
     };
+    let mut ranges = Vec::new();
     while let Some(from) = next(&mut atoms) {
-        if atoms.first() == Some(&(b'-' as u16)) && atoms.len() > 1 {
+        if atoms.first() == Some(&DASH) && atoms.len() > 1 {
             atoms = &atoms[1..];
             let to = next(&mut atoms).unwrap_or(from);
             if from > to {
-                return false;
+                return None;
             }
+            ranges.push((from, to));
+        } else {
+            ranges.push((from, from));
         }
     }
-    true
+    Some(Class { negated, ranges })
 }
 
 #[cfg(test)]
