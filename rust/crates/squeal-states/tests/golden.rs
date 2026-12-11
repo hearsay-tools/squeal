@@ -1,11 +1,15 @@
 //! `test/contracts/status-states/states.jsonl`: each case's store is loaded from its rows into a
 //! fresh database with `test/contracts/store/schema.sql`, and the sections Rust reads from it
-//! must equal TypeScript's, byte for byte as `JSON.stringify` writes them.
+//! must equal TypeScript's, byte for byte as `JSON.stringify` writes them. Each worktree's policy
+//! facts are computed from the files at its root (row 032-15), and must equal the facts the case
+//! records, which TypeScript's functions gave.
+
+mod common;
 
 use std::collections::HashMap;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
+
+use common::{TempDir, contract, facts_json, root_of, test_file};
 
 use rusqlite::Connection;
 use rusqlite::types::Value as Sql;
@@ -14,40 +18,10 @@ use squeal_json::Value;
 use squeal_keys::volatile::{TempRoots, VtPattern};
 use squeal_states::model::{TestFileRef, number};
 use squeal_states::{
-    DaemonView, FingerprintRules, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView,
-    Probes, SlowFacts, states_sections,
+    DaemonView, FingerprintRules, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyFacts,
+    PolicyView, Probes, states_sections,
 };
 use squeal_store::StoreKind;
-
-fn contract(name: &str) -> String {
-    let path = format!(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/contracts/{}"),
-        name
-    );
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!(
-            "squeal-states-{}-{}",
-            std::process::id(),
-            COUNT.fetch_add(1, Ordering::Relaxed)
-        );
-        let path = std::env::temp_dir().join(name);
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 /// `store.sqlite`'s section of `schema.sql`: `(tables, rest)`, by `test/contracts/store/README.md`.
 fn store_schema() -> (Vec<String>, Vec<String>) {
@@ -146,23 +120,6 @@ fn bound(value: &Value) -> Sql {
     }
 }
 
-/// A worktree's policy facts as the golden records them (`facts.ts`).
-struct TablePolicy {
-    checks: bool,
-    slow: Option<SlowFacts>,
-    groups: Vec<Group>,
-    stop_wait_bound_ms: f64,
-    slow_max_parallel: f64,
-    listing_runners: Vec<String>,
-    /// `testFileId` -> (group, slow).
-    files: HashMap<String, (String, bool)>,
-    on_start: String,
-    timeout_ms: Option<f64>,
-    slow_trigger: String,
-    /// Project -> `kindOfProject`.
-    runner_kinds: HashMap<String, String>,
-}
-
 /// A policy number as the JS number it is (`f64`): `quietMs` and the Stop wait take any finite
 /// number of at least 0, the counts any whole number, `i64` or not.
 fn js_number(value: &Value) -> Option<f64> {
@@ -170,126 +127,6 @@ fn js_number(value: &Value) -> Option<f64> {
         Value::Int(n) => Some(*n as f64),
         Value::Real(x) => Some(*x),
         _ => None,
-    }
-}
-
-fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .expect("a list")
-        .iter()
-        .map(|s| s.as_str().expect("a string").to_owned())
-        .collect()
-}
-
-impl TablePolicy {
-    fn of(v: &Value) -> Self {
-        let slow = match &v["slow"] {
-            Value::Null => None,
-            slow => Some(SlowFacts {
-                slow_globs: slow["slowGlobs"]
-                    .as_array()
-                    .expect("a list")
-                    .iter()
-                    .map(|s| s.as_js_str().expect("a string").clone())
-                    .collect(),
-                stop_wait_ms: js_number(&slow["stopWaitMs"]),
-                max_holds: js_number(&slow["maxHolds"]).unwrap(),
-                pauses_only: slow["pausesOnly"].as_bool().unwrap(),
-            }),
-        };
-        let groups = v["groups"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|g| Group {
-                name: g["name"].as_str().unwrap().to_owned(),
-                index: number(&g["index"]),
-                at: g["at"].as_str().unwrap().to_owned(),
-                after: strings(&g["after"]),
-                quiet_ms: js_number(&g["quietMs"]).unwrap(),
-                select: g["select"].as_str().unwrap().to_owned(),
-                stop_requires: g["stopRequires"].as_bool().unwrap(),
-            })
-            .collect();
-        let files = v["files"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|f| {
-                let file = TestFileRef::from_json(f).unwrap();
-                let group = f["group"].as_str().unwrap().to_owned();
-                (file.id(), (group, f["slow"].as_bool().unwrap()))
-            })
-            .collect();
-        Self {
-            checks: v["checks"].as_bool().unwrap(),
-            slow,
-            groups,
-            stop_wait_bound_ms: js_number(&v["stopWaitBoundMs"]).unwrap(),
-            slow_max_parallel: js_number(&v["slowMaxParallel"]).unwrap(),
-            listing_runners: strings(&v["listingRunners"]),
-            files,
-            on_start: v["onStart"].as_str().unwrap().to_owned(),
-            timeout_ms: js_number(&v["timeoutMs"]),
-            slow_trigger: v["slowTrigger"].as_str().unwrap().to_owned(),
-            runner_kinds: v["runnerKinds"]
-                .as_object()
-                .unwrap()
-                .iter()
-                .map(|(project, kind)| {
-                    let project = project.as_str().unwrap().to_owned();
-                    (project, kind.as_str().unwrap().to_owned())
-                })
-                .collect(),
-        }
-    }
-
-    fn file(&self, file: &TestFileRef) -> &(String, bool) {
-        self.files
-            .get(&file.id())
-            .unwrap_or_else(|| panic!("the golden has no policy facts for {file:?}"))
-    }
-}
-
-impl PolicyView for TablePolicy {
-    fn checks(&self) -> bool {
-        self.checks
-    }
-    fn slow(&self) -> Option<&SlowFacts> {
-        self.slow.as_ref()
-    }
-    fn groups(&self) -> &[Group] {
-        &self.groups
-    }
-    fn group_of(&self, file: &TestFileRef) -> &str {
-        &self.file(file).0
-    }
-    fn is_slow(&self, file: &TestFileRef) -> bool {
-        self.slow.is_some() && self.file(file).1
-    }
-    fn stop_wait_bound_ms(&self) -> f64 {
-        self.stop_wait_bound_ms
-    }
-    fn slow_max_parallel(&self) -> f64 {
-        self.slow_max_parallel
-    }
-    fn listing_runners(&self) -> &[String] {
-        &self.listing_runners
-    }
-    fn baseline_on_start(&self) -> &str {
-        &self.on_start
-    }
-    fn runner_timeout_ms(&self) -> Option<f64> {
-        self.timeout_ms
-    }
-    fn slow_trigger(&self) -> &str {
-        &self.slow_trigger
-    }
-    fn runner_kind(&self, project: &str) -> &str {
-        self.runner_kinds
-            .get(project)
-            .unwrap_or_else(|| panic!("the golden has no runner kind of project {project:?}"))
     }
 }
 
@@ -370,8 +207,46 @@ fn fingerprint_rules(facts: &Value) -> FingerprintRules {
     }
 }
 
+/// Each worktree root's policy facts, computed from its recorded files; each must equal the
+/// facts the case records for that root.
+fn policies_of(name: &str, input: &Value) -> HashMap<String, PolicyFacts> {
+    let recorded = input["policies"].as_object().expect("policies");
+    let files = input["rootFiles"].as_object().expect("rootFiles");
+    let roots = |o: &squeal_json::Object| -> Vec<String> {
+        o.iter()
+            .map(|(root, _)| root.as_str().expect("a root").to_owned())
+            .collect()
+    };
+    assert_eq!(roots(files), roots(recorded), "{name}: the roots");
+    files
+        .iter()
+        .map(|(root, files)| {
+            let root = root.as_str().unwrap();
+            let dir = root_of(files);
+            let absent = TempDir::new();
+            let at = dir
+                .as_ref()
+                .map_or(absent.0.join("absent"), |d| d.0.clone());
+            let facts = PolicyFacts::read(&at).unwrap_or_else(|e| panic!("{name}: {root}: {e}"));
+            let want = &input["policies"][root];
+            let refs: Vec<TestFileRef> = want["files"]
+                .as_array()
+                .expect("the recorded files")
+                .iter()
+                .map(test_file)
+                .collect();
+            assert_eq!(
+                squeal_json::to_string(&facts_json(&facts, &refs)),
+                squeal_json::to_string(want),
+                "{name}: the policy facts of {root}"
+            );
+            (root.to_owned(), facts)
+        })
+        .collect()
+}
+
 /// The sections Rust reads for one golden case.
-fn sections_of(input: &Value) -> Value {
+fn sections_of(name: &str, input: &Value) -> Value {
     let dir = TempDir::new();
     let path = dir.0.join("store.sqlite");
     load(&path, input["rows"].as_array().expect("rows"));
@@ -384,12 +259,7 @@ fn sections_of(input: &Value) -> Value {
         },
         cpus: number(&input["load"]["cpus"]).unwrap(),
     };
-    let policies: HashMap<String, TablePolicy> = input["policies"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .map(|(root, facts)| (root.as_str().unwrap().to_owned(), TablePolicy::of(facts)))
-        .collect();
+    let policies = policies_of(name, input);
     let probes = TableProbes {
         gone: list(&input["gone"]),
         running: list(&input["pidsRunning"]),
@@ -428,7 +298,7 @@ fn reproduces_every_golden_case() {
         assert_eq!(kind, "states", "unknown kind {kind:?} in states.jsonl");
         let name = case["name"].as_str().unwrap().to_owned();
         let expected = &case["output"];
-        let actual = sections_of(&case["input"]);
+        let actual = sections_of(&name, &case["input"]);
         cases += 1;
         for (key, want) in expected.as_object().unwrap().iter() {
             let key = key.as_str().unwrap();

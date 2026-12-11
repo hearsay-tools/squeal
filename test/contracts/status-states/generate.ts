@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { connectionOf } from "../../../src/core/store/store.js";
+import { rootFiles } from "../policy-facts/root-files.js";
 import { dumpRows } from "../store/row-dump.js";
 import { type Built, CASES } from "./cases.js";
 import { policyFacts } from "./facts.js";
@@ -14,8 +15,9 @@ import { slotProbes } from "./slot-probe.js";
  * Row 032-13 (spec 032 D10, Slice 1b): `states.jsonl`, one line per case:
  * `{"kind":"states","name","input","output"}`. `input` holds the store's rows
  * as `test/contracts/store/rows.jsonl` types them, the worktree, the moment,
- * the daemon view, the host load, the harness processes found gone and each
- * worktree's policy facts (`facts.ts`); `output` holds what `sections.ts`
+ * the daemon view, the host load, the harness processes found gone, each
+ * worktree's policy facts (`facts.ts`) and the files at its root they are
+ * computed from (`../policy-facts/root-files.ts`); `output` holds what `sections.ts`
  * makes of them. `status-states.test.ts` fails when the file drifts:
  * `pnpm exec tsx test/contracts/status-states/generate.ts --write`.
  */
@@ -81,13 +83,15 @@ async function caseLine(name: string, build: (scratch: Scratch) => Built): Promi
       .all("SELECT root FROM worktrees ORDER BY root")
       .map((row) => String(row.root));
     const policies = Object.fromEntries(roots.map((root) => [root, policyFacts(root, refs)]));
+    // Row 032-15: what Rust computes the facts from; the recorded facts stay as a cross-check.
+    const files = Object.fromEntries(roots.map((root) => [root, rootFiles(root)]));
     conn.run("UPDATE meta SET value = ? WHERE key LIKE 'states-marker.%'", MARKER_VALUE);
     conn.run("UPDATE meta SET value = ? WHERE key = 'closure-writes'", MARKER_VALUE);
     store.close();
     const rows = dumpRows("store.sqlite", join(repo.commonDir, "squeal", "store.sqlite"), new Set())
       .map((line) => JSON.parse(line) as { table: string; row: unknown })
       .map(({ table, row }) => ({ table, row }));
-    const input = { ...inputs, gone: built.gone ?? [], ...probes, policies, rows };
+    const input = { ...inputs, gone: built.gone ?? [], ...probes, policies, rootFiles: files, rows };
     const line = JSON.stringify({ kind: "states", name, input, output });
     return pinned(line, [
       ...(built.others ?? []).map((o) => [o.root, `/fixture/${o.name}`, o.id, o.fixedId] as const),
