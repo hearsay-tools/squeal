@@ -1,0 +1,15 @@
+# Spec 032 D1: the Rust core's workspace. Crates are added by the waves that need them.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+# Allowed only in a module that needs it (allocator, setsid), with a local `#[allow]`.
+unsafe_code = "deny"

@@ -1,0 +1,51 @@
+name: Rust
+
+# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
+# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
+# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
+on:
+  push:
+    branches: [main, "cand/**"]
+    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
+  pull_request:
+    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  cargo:
+    name: Cargo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustc --version && cargo clippy --version
+      - name: Cache the cargo registry and rust/target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

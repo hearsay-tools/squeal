@@ -5,3 +5,5 @@ dist/
 /coverage/
 .vite/
 /.agent-inbox/
+# Spec 032 D2: cargo output stays out of git, the watcher, the complexity pass and biome.
+/rust/target/
