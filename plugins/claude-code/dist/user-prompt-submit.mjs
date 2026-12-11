@@ -5416,7 +5416,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.794";
+  if (true) return "0.1.795";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -17540,6 +17540,18 @@ import { randomUUID as randomUUID3 } from "node:crypto";
 import { spawn as spawn2 } from "node:child_process";
 import { closeSync as closeSync2, existsSync as existsSync11, lstatSync as lstatSync6, mkdirSync as mkdirSync9 } from "node:fs";
 
+// src/core/env/arena-cap.ts
+var ARENA_MAX = "MALLOC_ARENA_MAX";
+var ARENA_CAP = "SQUEAL_ARENA_CAP";
+var CAPPED_ARENAS = "2";
+function userArenas(env) {
+  return env[ARENA_MAX] !== void 0 || /glibc\.malloc\.arena_max=/.test(env.GLIBC_TUNABLES ?? "");
+}
+function withArenaCap(env, platform = process.platform) {
+  if (platform !== "linux" || userArenas(env)) return env;
+  return { ...env, [ARENA_MAX]: CAPPED_ARENAS, [ARENA_CAP]: "1" };
+}
+
 // src/core/node-pin.ts
 import { execFileSync } from "node:child_process";
 import { readFileSync as readFileSync18, realpathSync as realpathSync5, statSync as statSync7 } from "node:fs";
@@ -17837,7 +17849,9 @@ async function ensureDaemonProcess(root, options = {}) {
         cwd,
         detached: true,
         stdio: log === null ? "ignore" : ["ignore", log, log],
-        env: pinned ? { ...process.env, PATH: pathFirst(node2.binary, process.env.PATH) } : process.env
+        env: withArenaCap(
+          pinned ? { ...process.env, PATH: pathFirst(node2.binary, process.env.PATH) } : process.env
+        )
       })
     );
     let ended = child.pid === void 0;

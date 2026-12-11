@@ -1561,6 +1561,18 @@ function openDaemonLog(path, maxBytes = DAEMON_LOG_MAX_BYTES) {
   }
 }
 
+// src/core/env/arena-cap.ts
+var ARENA_MAX = "MALLOC_ARENA_MAX";
+var ARENA_CAP = "SQUEAL_ARENA_CAP";
+var CAPPED_ARENAS = "2";
+function userArenas(env) {
+  return env[ARENA_MAX] !== void 0 || /glibc\.malloc\.arena_max=/.test(env.GLIBC_TUNABLES ?? "");
+}
+function withArenaCap(env, platform = process.platform) {
+  if (platform !== "linux" || userArenas(env)) return env;
+  return { ...env, [ARENA_MAX]: CAPPED_ARENAS, [ARENA_CAP]: "1" };
+}
+
 // src/core/process-label.ts
 import { basename as basename3, delimiter, dirname as dirname4, resolve } from "node:path";
 var PROJECT_MAX = 32;
@@ -1597,7 +1609,7 @@ function spawnStoreProcess(commonDir, launch, env = process.env) {
         cwd,
         detached: true,
         stdio: log === null ? "ignore" : ["ignore", log, log],
-        env
+        env: withArenaCap(env)
       }
     );
     child.on("error", () => {
