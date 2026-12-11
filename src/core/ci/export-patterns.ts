@@ -1,4 +1,9 @@
-import { compileTestPatterns, readsAsInputGlob } from "../keys/test-patterns.js";
+import {
+  compileTestPatterns,
+  discoveryWithoutAbsolute,
+  readsAsInputGlob,
+  withoutAbsoluteOperands,
+} from "../keys/test-patterns.js";
 import type { ExportedTestPatterns } from "../store/transfer-bundle.js";
 import type { ProjectName } from "../types/common.js";
 import type { NodeTestProject, Policy } from "../types/policy.js";
@@ -39,24 +44,32 @@ export function exportPatterns(vitestParts: readonly NamedPart[], policy: Policy
   }
   const vitest = new Map<ProjectName, ExportedTestPatterns>();
   const discovered = new Map<string, readonly string[]>();
+  let unsafe = false;
   for (const { part } of vitestParts) {
     for (const project of part.projects) {
       const name = project.descriptor.project;
-      const recorded = project.testPatterns;
+      // D2 (review 0.1.786 B2): a part is read from disk; its globs pass the same rule as the recorder's.
+      const recorded =
+        project.testPatterns === undefined
+          ? undefined
+          : withoutAbsoluteOperands(project.testPatterns);
       if (recorded !== undefined) {
         const held = vitest.get(name);
         vitest.set(name, held === undefined ? recorded : agreed(held, recorded));
       }
       const globs = project.projectDiscovery;
-      if (globs !== undefined) discovered.set(JSON.stringify(globs), globs);
+      if (globs === undefined) continue;
+      if (discoveryWithoutAbsolute(globs) === undefined) unsafe = true;
+      else discovered.set(JSON.stringify(globs), globs);
     }
   }
   for (const [name, patterns] of vitest) testPatterns.set(name, patterns);
-  // Parts that disagree on the root's globs record none: a reader cannot rely on either.
+  // Parts that disagree on the root's globs, or one holding an absolute operand, record none.
   const [only] = discovered.values();
+  const discovery = !unsafe && discovered.size === 1 ? only : undefined;
   return {
     testPatterns,
-    ...(discovered.size === 1 && only !== undefined ? { projectDiscovery: { vitest: only } } : {}),
+    ...(discovery === undefined ? {} : { projectDiscovery: { vitest: discovery } }),
   };
 }
 
@@ -75,12 +88,14 @@ export function nodeTestPatterns(entry: NodeTestProject): ExportedTestPatterns |
   const cwd = relativeCwd(entry.cwd);
   if (cwd === null) return undefined;
   const own = [...entry.include, ...(entry.exclude ?? [])];
-  const patterns: ExportedTestPatterns = {
+  // D2 (review 0.1.786 B2): a glob with an absolute operand is left out, never written.
+  const patterns = withoutAbsoluteOperands({
     ...(cwd === "" ? {} : { cwd }),
     include: [...entry.include],
     exclude: [...(entry.exclude ?? []), ...NODE_TEST_SKIPPED],
     dot: true,
-  };
+  });
+  if (patterns === undefined) return undefined;
   const unsupported =
     !own.every(readsAsInputGlob) || typeof compileTestPatterns(patterns) !== "function";
   return unsupported ? { ...patterns, unsupported: true } : patterns;

@@ -1,7 +1,12 @@
 import { isAbsolute, posix, relative, sep } from "node:path";
 import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
-import { compileTestPatterns, vitestExcludes } from "../../core/keys/test-patterns.js";
+import {
+  compileTestPatterns,
+  discoveryWithoutAbsolute,
+  vitestExcludes,
+  withoutAbsoluteOperands,
+} from "../../core/keys/test-patterns.js";
 import type { ExportedTestPatterns } from "../../core/store/transfer-bundle.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 
@@ -43,8 +48,9 @@ export interface RawDiscovery {
 
 /**
  * The project's patterns, or `undefined` when the hook recorded none or its
- * directory is outside the repository. Absolute globs are left out and mark
- * the patterns unsupported.
+ * directory is outside the repository. A glob with an absolute operand
+ * (itself, a brace alternative, after `!`) is left out and marks the
+ * patterns unsupported.
  */
 export function vitestTestPatterns(
   raw: RawPatterns | null | undefined,
@@ -58,23 +64,22 @@ export function vitestTestPatterns(
   const tests = typecheck.enabled && typecheck.only ? [] : [...raw.include, ...raw.includeSource];
   const include = [...tests, ...(typecheck.enabled ? typecheck.include : [])];
   const differs = typecheck.enabled && !sameSet(typecheck.exclude, raw.exclude);
-  const exclude = vitestExcludes(raw.exclude);
-  const absolute = [...include, ...exclude].some(isAbsolute);
-  const kept = (globs: readonly string[]) => [...new Set(globs.filter((g) => !isAbsolute(g)))];
-  const patterns: ExportedTestPatterns = {
+  // D2 (review 0.1.786 B2): a glob with an absolute operand anywhere is left out, never written.
+  const patterns = withoutAbsoluteOperands({
     ...(cwd === "" ? {} : { cwd }),
-    include: kept(include),
-    exclude: kept(exclude),
+    include: [...new Set(include)],
+    exclude: [...new Set(vitestExcludes(raw.exclude))],
     dot: true,
-  };
-  const unsupported = differs || absolute || typeof compileTestPatterns(patterns) !== "function";
+  });
+  if (patterns === undefined) return undefined;
+  const unsupported = differs || typeof compileTestPatterns(patterns) !== "function";
   return unsupported ? { ...patterns, unsupported: true } : patterns;
 }
 
 /**
  * The root's `projects` as repository-relative globs, sorted; `[]` when it
  * declares none; `undefined` when one cannot be written relative to the
- * repository.
+ * repository or holds an absolute operand.
  */
 export function vitestDiscovery(
   raw: RawDiscovery | null | undefined,
@@ -92,7 +97,8 @@ export function vitestDiscovery(
     if (from === null) return undefined;
     out.push(`${negated ? "!" : ""}${from}`);
   }
-  return [...new Set(out)].sort(compare);
+  // D2 (review 0.1.786 B2): an absolute operand inside a glob leaves the list out.
+  return discoveryWithoutAbsolute([...new Set(out)].sort(compare));
 }
 
 /** `glob`, relative to the Vitest root `base`, as relative to the repository; `null` outside it. */

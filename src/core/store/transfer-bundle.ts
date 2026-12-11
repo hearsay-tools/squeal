@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { compare } from "../fs/compare.js";
 import type { EnvironmentDescriptor } from "../keys/environment-descriptor.js";
+import { holdsAbsoluteOperand } from "../keys/test-patterns.js";
 import type { CheckId } from "../types/check.js";
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { CheckKey, EnvironmentHash } from "../types/keys.js";
@@ -227,13 +228,15 @@ export function absolutePathIn(bundle: ResultsBundle): string | null {
       ...(r.location === null ? [] : [r.location.path]),
     ]),
     ...bundle.environments.flatMap((e) => (e.descriptor?.files ?? []).map(([path]) => path)),
-    // D36: the builders leave absolute patterns out; this holds them to it.
+  ];
+  // D36: the builders leave out a glob with an absolute operand; this holds them to it, operand by operand.
+  const globs = [
     ...bundle.environments.flatMap(({ testPatterns: t }) =>
       t === undefined ? [] : [t.cwd ?? "", ...t.include, ...(t.exclude ?? [])],
     ),
     ...Object.values(bundle.projectDiscovery ?? {}).flat(),
   ];
-  return paths.find(isAbsolutePath) ?? null;
+  return paths.find(isAbsolutePath) ?? globs.find(holdsAbsoluteOperand) ?? null;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

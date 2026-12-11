@@ -6,9 +6,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   compileTestGlob,
   compileTestPatterns,
+  discoveryWithoutAbsolute,
+  holdsAbsoluteOperand,
   readsAsInputGlob,
   type TestFileMatcher,
   vitestExcludes,
+  withoutAbsoluteOperands,
 } from "../../src/core/keys/test-patterns.js";
 import type { ExportedTestPatterns } from "../../src/core/store/transfer-bundle.js";
 import type { RelativePath } from "../../src/core/types/common.js";
@@ -143,6 +146,29 @@ describe("the compiler beside Vitest's own list (spec 018 D36)", () => {
       "src/dist.test.ts",
     ]);
   });
+
+  // Review 0.1.786 B1: Vitest reads a brace without a comma as literal text.
+  it("refuses a brace without a comma, which Vitest lists as literal text, in include and exclude", {
+    timeout: 120_000,
+  }, () => {
+    const files = ["a.test.ts", "foo.test.ts", "{foo}.test.ts"];
+    const include = ["{foo}.test.ts"];
+    expect(vitestList(files, JSON.stringify({ test: { include } }))).toEqual(["{foo}.test.ts"]);
+    expect(compileTestPatterns({ include, dot: true })).toHaveProperty("unsupported");
+
+    const exclude = ["{foo}.test.ts"];
+    const config = JSON.stringify({ test: { include: ["**/*.test.ts"], exclude } });
+    expect(vitestList(files, config)).toEqual(["a.test.ts", "foo.test.ts"]);
+    const excluded = { include: ["**/*.test.ts"], exclude: vitestExcludes(exclude), dot: true };
+    expect(compileTestPatterns(excluded)).toHaveProperty("unsupported");
+
+    // Braces with a comma, and the group `@(..)` becomes, stay supported and match as Vitest lists.
+    const groups = ["{a,foo}.test.ts", "@(foo).test.ts"];
+    const listed = vitestList(files, JSON.stringify({ test: { include: groups } }));
+    const match = matcher({ include: groups, dot: true });
+    expect(files.filter((p) => match(p as RelativePath)).sort()).toEqual(listed);
+    expect(listed).toEqual(["a.test.ts", "foo.test.ts"]);
+  });
 });
 
 describe("dot: false (spec 018 D36)", () => {
@@ -209,6 +235,14 @@ describe("what the compiler refuses (spec 018 D36)", () => {
     "[[:alpha:]].test.ts",
     "?(a.test.ts",
     "{a,b.test.ts",
+    "{foo}.test.ts",
+    "src/{a,{b}}/*.test.ts",
+    "{}.test.ts",
+    // Review 0.1.786 B2: an absolute operand anywhere.
+    "{/private/secret/*.test.ts,**/*.test.ts}",
+    "!/private/secret/*.test.ts",
+    "@(/private/x|y).test.ts",
+    "{a,C:/x}/*.test.ts",
     "",
   ])("%j is unsupported", (glob) => {
     const compiled = compileTestPatterns({ include: [glob] });
@@ -216,6 +250,38 @@ describe("what the compiler refuses (spec 018 D36)", () => {
     expect(compileTestPatterns({ include: ["**/*.ts"], exclude: [glob] })).toHaveProperty(
       "unsupported",
     );
+  });
+
+  it("tells a glob with an absolute operand anywhere, and leaves such globs out", () => {
+    for (const glob of [
+      "/abs/*.ts",
+      "!/abs/*.ts",
+      "{x,/abs}/*.ts",
+      "@(a|/abs)",
+      "\\\\server\\x",
+      "{c:/x,y}",
+    ]) {
+      expect(holdsAbsoluteOperand(glob), glob).toBe(true);
+    }
+    for (const glob of ["**/*.{test,spec}.?(c|m)[jt]s?(x)", "a/{b,c}/d", "!**/skip/**"]) {
+      expect(holdsAbsoluteOperand(glob), glob).toBe(false);
+    }
+    const patterns = {
+      include: ["{/private/secret/*.test.ts,**/*.test.ts}", "src/*.test.ts"],
+      exclude: ["!/private/secret/x.ts"],
+      dot: true,
+    };
+    expect(withoutAbsoluteOperands(patterns)).toEqual({
+      include: ["src/*.test.ts"],
+      exclude: [],
+      dot: true,
+      unsupported: true,
+    });
+    expect(withoutAbsoluteOperands({ cwd: "/abs" as RelativePath, include: ["*.ts"] })).toBe(
+      undefined,
+    );
+    expect(discoveryWithoutAbsolute(["packages/*", "{apps/*,/private/x}"])).toBeUndefined();
+    expect(discoveryWithoutAbsolute(["packages/*"])).toEqual(["packages/*"]);
   });
 
   it("refuses patterns a runner marked unsupported", () => {
