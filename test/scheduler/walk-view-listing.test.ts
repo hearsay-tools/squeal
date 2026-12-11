@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assembleClosure } from "../../src/core/keys/closure.js";
@@ -9,7 +9,7 @@ import { writeOwnWalks } from "../../src/core/store/list-walks.js";
 import { connectionOf } from "../../src/core/store/store.js";
 import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../src/core/types/keys.js";
-import { createRepo, openRepoStore } from "./repo.js";
+import { addWorktree, createRepo, openRepoStore } from "./repo.js";
 
 /*
  * Row 025-58 (spec 025 D21): the own-walk view (`walk-view.ts`) reads a
@@ -98,7 +98,7 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     expect(trust(), "a listing holds names, as the key's does").toBeNull();
   });
 
-  it("an absent directory and a file at its path read alike, as the key reads them", () => {
+  it("absent, empty and a file at its path are three views; the key lists a file as absent", () => {
     const { root, view, record, trust } = setUp();
     const keyHash = () => new Listings(() => [], root as AbsolutePath).hashOf(DIR as RelativePath);
     const present = keyHash();
@@ -106,15 +106,18 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     rmSync(join(root, DIR), { recursive: true });
     const absent = view();
     const absentKey = keyHash();
-    expect(absent, "absent: the key's absent marker, never no view").toBeDefined();
+    expect(absent, "absent: a view, never no view").toBeDefined();
     expect(trust(), "the directory removed").toBe(NO_WRITER_WALK);
     writeFileSync(join(root, DIR), "a file\n");
-    expect(view(), "a file at the path lists as absent").toBe(absent);
-    expect(keyHash(), "and the key reads it so").toBe(absentKey);
+    const file = view();
+    expect(file, "a file at the path: its kind, review 025-w17 B2").toBeDefined();
+    expect(file).not.toBe(absent);
+    expect(keyHash(), "the key lists it as absent").toBe(absentKey);
     expect(absentKey).not.toBe(present);
     rmSync(join(root, DIR));
     mkdirSync(join(root, DIR));
     expect(view(), "empty is not absent").not.toBe(absent);
+    expect(view(), "nor a file").not.toBe(file);
     expect(keyHash(), "for the key either").not.toBe(absentKey);
   });
 
@@ -131,12 +134,7 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
 
   it("the worktree root's listing reads as any other", () => {
     const { root } = setUp();
-    const keys = {
-      installedOf: () => "fp-1",
-      cache: { hashOf: (path: RelativePath) => (path === "test/t.test.ts" ? "h-t" : undefined) },
-      index: { environment: () => "env-1", key: () => null },
-    };
-    const views = walkViews({ root: root as AbsolutePath, keys } as never);
+    const views = bareViews(root);
     const list = ["./", "test/t.test.ts"] as RelativePath[];
     const before = views(REF, list);
     expect(before).toBeDefined();
@@ -145,3 +143,96 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     expect(views(REF, list), "a name added at the root").not.toBe(before);
   });
 });
+
+/*
+ * Review 025-w17 B2: a walk reads a directory's entries by kind too (a walk
+ * selecting files skips a directory named `item.ts`), so each entry's kind
+ * is part of the view: file, directory, a symlink by what it resolves to,
+ * nothing. A kind that cannot be read gives no view, so the list is walked.
+ */
+describe("a listing's view holds each entry's kind (review 025-w17 B2)", () => {
+  it("an empty directory replaced by a file of its name moves the view", () => {
+    const { record, trust, at } = setUp();
+    mkdirSync(at("item.ts"));
+    record();
+    expect(trust(), "recorded").toBeNull();
+    rmSync(at("item.ts"), { recursive: true });
+    writeFileSync(at("item.ts"), "export const value = 2;\n");
+    expect(trust(), "the same name, a file now").toBe(NO_WRITER_WALK);
+    rmSync(at("item.ts"));
+    mkdirSync(at("item.ts"));
+    expect(trust(), "control: a directory of that name again").toBeNull();
+  });
+
+  it("a symlink reads as what it resolves to", () => {
+    const { root, view, at } = setUp();
+    mkdirSync(join(root, "src/real-dir"), { recursive: true });
+    writeFileSync(join(root, "src/real.ts"), "x\n");
+    writeFileSync(join(root, "src/other.ts"), "x\n");
+    const views = new Map<string, string | undefined>();
+    const as = (name: string, make: () => void) => {
+      rmSync(at("item.ts"), { recursive: true, force: true });
+      make();
+      views.set(name, view());
+    };
+    as("file", () => writeFileSync(at("item.ts"), "x\n"));
+    as("to a file", () => symlinkSync("../src/real.ts", at("item.ts")));
+    as("to another file", () => symlinkSync("../src/other.ts", at("item.ts")));
+    as("to a directory", () => symlinkSync("../src/real-dir", at("item.ts")));
+    as("dangling", () => symlinkSync("../src/none.ts", at("item.ts")));
+    as("a loop", () => symlinkSync("item.ts", at("item.ts")));
+    for (const [name, value] of views) expect(value, name).toBeDefined();
+    const distinct = new Set([...views].filter(([n]) => n !== "a loop").map(([, v]) => v));
+    expect(distinct.size, "file, two targets, a directory, nothing").toBe(5);
+    expect(views.get("a loop"), "a loop resolves to nothing").toBe(views.get("dangling"));
+    as("to a file again", () => symlinkSync("../src/real.ts", at("item.ts")));
+    expect(views.get("to a file again"), "read again, unchanged").toBe(views.get("to a file"));
+  });
+
+  it("the listed directory made a symlink to a directory of equal names moves the view", () => {
+    const { root, view } = setUp();
+    const before = view();
+    mkdirSync(join(root, "elsewhere"));
+    for (const name of ["one.txt", "two.txt"]) writeFileSync(join(root, "elsewhere", name), "x\n");
+    rmSync(join(root, DIR), { recursive: true });
+    symlinkSync("elsewhere", join(root, DIR));
+    const linked = view();
+    expect(linked).toBeDefined();
+    expect(linked, "a walk may read the target's paths").not.toBe(before);
+  });
+
+  it("equal worktrees read alike, a symlink inside each included", () => {
+    const repo = createRepo();
+    const other = addWorktree(repo.main, repo.dir, "other");
+    const views = [repo.main, other].map((root) => {
+      mkdirSync(join(root, DIR, "sub"), { recursive: true });
+      writeFileSync(join(root, "src.ts"), "x\n");
+      symlinkSync("../src.ts", join(root, DIR, "link.ts"));
+      return bareViews(root)(REF, [`${DIR}/`, "test/t.test.ts"] as RelativePath[]);
+    });
+    expect(views[0]).toBeDefined();
+    expect(views[1]).toBe(views[0]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("a directory it cannot read gives no view", () => {
+    const { root, view } = setUp();
+    expect(view()).toBeDefined();
+    chmodSync(join(root, DIR), 0o000);
+    try {
+      expect(view(), "unreadable: walked").toBeUndefined();
+    } finally {
+      chmodSync(join(root, DIR), 0o755);
+    }
+    expect(view()).toBeDefined();
+  });
+});
+
+/** Views at `root` whose cache hashes only the test file. */
+function bareViews(root: string) {
+  const keys = {
+    installedOf: () => "fp-1",
+    cache: { hashOf: (path: RelativePath) => (path === "test/t.test.ts" ? "h-t" : undefined) },
+    index: { environment: () => "env-1", key: () => null },
+  };
+  return walkViews({ root: root as AbsolutePath, keys } as never);
+}

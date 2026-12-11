@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OWN_WALKS_TABLE } from "../../src/core/store/list-walks.js";
@@ -113,8 +113,9 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     expect((await start(repo, repo.main, RUN_MISSING)).walks, "deleted").toBe(1);
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recorded absent").toBe(0);
     writeFileSync(join(repo.main, DIR), "a file\n");
-    // A file where the directory was lists as absent, for the key and the view alike.
-    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "a file there").toBe(0);
+    // The key lists a file there as absent; the view reads its kind (review 025-w17 B2).
+    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "a file there").toBe(1);
+    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recorded a file").toBe(0);
   });
 
   it("an entry added while the recording walk runs records nothing; the next start walks", async () => {
@@ -158,5 +159,115 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "unchanged").toBe(0);
     writeInstall(repo.main, { "node_modules/ext": { version: "2.0.0" } });
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "another install").toBe(1);
+  });
+});
+
+/*
+ * Review 025-w17 B2: a view of names alone let a walk that selects entries by
+ * kind go unwalked. `data/item.ts` starts as an empty directory; the walk
+ * lists `data/` and adds `data/item.ts` only when it reads as a regular file
+ * (`statSync`, so through a symlink). `src/gone.ts` is absent here, so row
+ * 011-487's rule alone never proves the list. The reviewer's probe, kept.
+ */
+const ITEM = `${DIR}/item.ts`;
+
+interface Kinded {
+  readonly walks: number;
+  /** The test file's key in this worktree after the start. */
+  readonly key: string | null | undefined;
+  /** Whether its checks read current. */
+  readonly current: boolean;
+  /** Deletes every own-walk record in the store: the control's start then walks. */
+  readonly forget: () => void;
+}
+
+/** A lookup-only start of `root` whose walk selects `data/item.ts` by its kind; `run` runs it once. */
+async function startKinds(repo: CatchUpRepo, root: string, run = false): Promise<Kinded> {
+  let walks = 0;
+  const side = catchUpSide(repo, root, {
+    files: FILES,
+    hostSlots: 1,
+    policy: LOOKUP_ONLY,
+    wrapRunner: (runner) => {
+      runner.closure = async (testFile) => {
+        walks++;
+        const file = statSync(join(root, ITEM), { throwIfNoEntry: false })?.isFile() === true;
+        return { testFile, paths: [T, GONE, `${DIR}/`, ...(file ? [ITEM] : [])] };
+      };
+      // A failing run, if any ran, would show an old pass replaced.
+      if (!run) runner.failing.add(T);
+      return runner;
+    },
+  });
+  await side.scheduler.start();
+  await side.quiet();
+  if (run) {
+    await side.scheduler.requestFullSuite();
+    await expect.poll(() => side.current(T)).toBe(true);
+    await side.quiet();
+  }
+  const key = side.store.testFileKeys.list(side.worktreeId).find((k) => k.testFile.path === T)?.key;
+  const current = side.current(T);
+  await side.scheduler.close();
+  side.stopBeat();
+  const forget = () => connectionOf(side.store).run(`DELETE FROM ${OWN_WALKS_TABLE}`);
+  return { walks, key, current, forget };
+}
+
+/** A pass at `data/item.ts`'s first kind, its unchanged walk recorded and proven; returns the pass's key. */
+async function provenAt(repo: CatchUpRepo): Promise<string | null | undefined> {
+  const { key } = await startKinds(repo, repo.main, true);
+  expect((await startKinds(repo, repo.main)).walks, "the start that records").toBe(1);
+  const steady = await startKinds(repo, repo.main);
+  expect(steady.walks, "proven").toBe(0);
+  expect(steady.current, "the pass stands").toBe(true);
+  expect(steady.key).toBe(key);
+  return key;
+}
+
+/** `data/item.ts` made a regular file; then a start, and a control start with no own-walk record. */
+async function afterKindChange(repo: CatchUpRepo, old: string | null | undefined) {
+  const changed = await startKinds(repo, repo.main);
+  changed.forget();
+  const control = await startKinds(repo, repo.main);
+  expect(control.walks, "control: no record, walked").toBe(1);
+  expect(control.key, "control: the walk takes the file").not.toBe(old);
+  expect(control.current, "control: the old pass is stale").toBe(false);
+  expect(changed.walks, "the entry's kind changed: walked").toBe(1);
+  expect(changed.key).toBe(control.key);
+  expect(changed.current, "never the old pass current at another walk's key").toBe(false);
+}
+
+describe("an entry's kind is part of a listing's view (review 025-w17 B2)", SLOW, () => {
+  it("an empty directory replaced by a file of its name forces a walk", async () => {
+    const repo = catchUpRepo(FILES);
+    mkdirSync(join(repo.main, ITEM), { recursive: true });
+    const old = await provenAt(repo);
+    rmSync(join(repo.main, ITEM), { recursive: true });
+    writeFileSync(join(repo.main, ITEM), "export const value = 2;\n");
+    await afterKindChange(repo, old);
+  });
+
+  it("control: the same names and kinds stay proven", async () => {
+    const repo = catchUpRepo(FILES);
+    mkdirSync(join(repo.main, ITEM), { recursive: true });
+    await provenAt(repo);
+    // Emptied and made again: equal names, equal kinds.
+    rmSync(join(repo.main, ITEM), { recursive: true });
+    mkdirSync(join(repo.main, ITEM));
+    const again = await startKinds(repo, repo.main);
+    expect(again.walks).toBe(0);
+    expect(again.current).toBe(true);
+  });
+
+  it("a symlink retargeted from a directory to a file forces a walk", async () => {
+    const repo = catchUpRepo(FILES, ["src/real.ts"]);
+    mkdirSync(join(repo.main, "src/real-dir"), { recursive: true });
+    mkdirSync(join(repo.main, DIR), { recursive: true });
+    symlinkSync("../src/real-dir", join(repo.main, ITEM));
+    const old = await provenAt(repo);
+    rmSync(join(repo.main, ITEM));
+    symlinkSync("../src/real.ts", join(repo.main, ITEM));
+    await afterKindChange(repo, old);
   });
 });
