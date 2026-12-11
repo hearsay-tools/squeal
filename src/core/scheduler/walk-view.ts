@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { sameList } from "../fs/compare.js";
 import { isFileSync } from "../keys/files.js";
-import { gitEntryByKind, listedDirectory } from "../keys/observed.js";
+import { gitEntryByKind, Listings, listedDirectory } from "../keys/observed.js";
 import { type OwnWalk, writeOwnWalks } from "../store/list-walks.js";
 import { connectionOf } from "../store/store.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
@@ -32,27 +32,39 @@ import type { SchedulerContext } from "./context.js";
  * this way and is walked as before. A path is read as the key's own file test
  * reads it (`listTrust`): a missing path, or a directory where the list names
  * a file, is absent.
+ *
+ * Row 025-58 (spec 025 D21): a listing path is read as the key reads it, by
+ * the key's own listing hash (`Listings.hashOf`), on demand: the names the
+ * directory holds on disk, a marker when it is absent (a file at its path
+ * too) or empty. The stat cache holds files only, so before this row every
+ * list naming a listing path had no view and was walked at each start. The
+ * view's `Listings` tracks no files: the key's own adds the names of tracked
+ * files a reconcile has not yet seen deleted, which no walk reads, and its
+ * names-seen state is the key's alone (`Listings.apply`), so the view never
+ * shares it. A walk reads the names on disk, so equal names give it the same
+ * entries; a name added or removed moves the view, so the list is walked.
  */
 
 /** Bumped when the view's content changes; an earlier record then matches no view. */
 const VIEW_ENCODING = "squeal-walk-view/2";
 
-/** The view of `list` for `ref` here; `undefined` when one present path is not hashed yet. */
+/** The view of `list` for `ref` here; `undefined` when one present file is not hashed yet. */
 export type WalkView = (ref: TestFileRef, list: readonly RelativePath[]) => string | undefined;
 
 /** Views read from the stat cache and the index's environments, as they stand at each call. */
 export function walkViews(context: Pick<SchedulerContext, "root" | "keys">): WalkView {
   const hashOf = gitEntryByKind(context.root, (path) => context.keys.cache.hashOf(path));
+  const listings = new Listings(() => [], context.root);
   return (ref, list) => {
     const environment = context.keys.index.environment(ref.project);
     const installed = context.keys.installedOf(ref.project);
     if (environment === undefined || installed === undefined) return undefined;
     const view = createHash("sha256").update(`${VIEW_ENCODING}\0${environment}\0${installed}\0`);
     for (const path of list) {
-      let hash = hashOf(path);
+      const directory = listedDirectory(path);
+      let hash = directory === null ? hashOf(path) : listings.hashOf(directory);
       if (hash === undefined) {
-        // A listing path the cache has not listed, or a present file it has not hashed.
-        if (listedDirectory(path) !== null) return undefined;
+        // A present file the cache has not hashed.
         if (isFileSync(join(context.root, path) as AbsolutePath)) return undefined;
         hash = null;
       }
