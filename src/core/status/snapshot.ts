@@ -366,7 +366,7 @@ export function openCheckpoint(
  * that differ only in Node, and keeps the newest alone (`newestImport`);
  * `none` reads no import table, so D19 names no Node.
  */
-function importsOf(
+export function importsOf(
   store: Store,
   worktreeId: WorktreeId,
   keys: readonly TestFileKeyRecord[],
