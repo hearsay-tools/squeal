@@ -52,6 +52,7 @@ import type {
 } from "../types/common.js";
 import type {
   CheckKey,
+  Closure,
   CoreEnvironmentInputs,
   EnvironmentHash,
   FileHash,
@@ -110,6 +111,27 @@ function kept(runner: RunnerClosure): KeptClosure {
   const { imports: _, ...rest } = runner;
   return rest;
 }
+
+/** Row 025-50: what one assembly of a closure took (`WorktreeKeys.#assemble`). */
+interface AssemblyInputs {
+  readonly paths: readonly RelativePath[];
+  readonly declared: readonly RelativePath[];
+  /** The observed and glob paths. */
+  readonly extra: readonly RelativePath[];
+  readonly dependencies: string;
+  readonly runtime: string;
+  readonly verified: boolean;
+  readonly pin?: CheckKey;
+}
+
+/** Row 025-50: the closure an assembly set in the index, with what it took beyond the runner's paths. */
+interface LastAssembly {
+  readonly closure: Closure;
+  readonly declared: readonly RelativePath[];
+  readonly extra: readonly RelativePath[];
+}
+
+const NONE: readonly RelativePath[] = [];
 
 /** Row 018-80: what `regrowDeferred` keyed: the key changes, and the files keyed tentatively. */
 export interface DeferredRegrow {
@@ -229,6 +251,14 @@ export class WorktreeKeys {
    */
   readonly #missing = new Map<string, string>();
   readonly #staged = new Set<RelativePath>();
+  /**
+   * Row 025-50: what each test file's closure in the index was last
+   * assembled from, beyond the runner's paths (`#runnerClosures`), by
+   * `testFileId`. An assembly from the same inputs is skipped.
+   */
+  readonly #assembled = new Map<string, LastAssembly>();
+  /** How many closures were assembled and set in the index (row 025-50); a test reads it. */
+  assemblies = 0;
   /** Stored observed paths closure assembly cannot take (row 011-310, issue #166). */
   readonly #refused: RefusedObserved;
 
@@ -674,20 +704,54 @@ export class WorktreeKeys {
   }
 
   #assemble(runner: RunnerClosure, saved: boolean): KeyChange[] {
-    // Row 011-36: a path the replaced closure named may be named by nothing now.
-    this.#rejudge(this.index.closure(runner.testFile)?.paths ?? []);
     // Row 011-484 (review 0.1.722 B1): a saved combined closure restored from `test_files`
     // can still hold tool-cache and virtualenv artifacts from a release before this row.
     const base = saved
       ? { ...runner, paths: runner.paths.filter((path) => !isObservedToolArtifact(path)) }
       : runner;
     const id = testFileId(base.testFile);
+    const previous = this.#runnerClosures.get(id);
     this.#runnerClosures.set(id, kept(base));
     if (saved) this.#saved.add(id);
     else {
       this.#saved.delete(id);
       this.#tentative.delete(id);
     }
+    const inputs = this.#assemblyInputs(base, saved);
+    // Row 025-50: the same inputs as the closure the index holds assemble the same closure.
+    if (previous !== undefined && this.#unchanged(base.testFile, previous, inputs))
+      return this.#keepAssembly(base.testFile);
+    // Row 011-36: a path the replaced closure named may be named by nothing now.
+    this.#rejudge(this.index.closure(base.testFile)?.paths ?? []);
+    this.assemblies += 1;
+    const before = this.index.closure(base.testFile)?.paths;
+    const { declared, extra } = inputs;
+    const assembled = assembleClosure(base, declared, extra);
+    const update = this.index.setClosure(
+      assembled,
+      inputs.dependencies,
+      inputs.runtime,
+      inputs.verified,
+      inputs.pin,
+    );
+    this.#assembled.set(id, { closure: assembled, declared, extra });
+    for (const path of update.untracked) this.#untracked.add(path);
+    // Row 018-79: an import re-keys a file over this worktree's list, again when it changes;
+    // told once the index holds the new list, which the re-key reads.
+    if (before === undefined || !sameList(before, assembled.paths)) {
+      this.options.onListChanged?.(base.testFile);
+    }
+    return update.changes;
+  }
+
+  /**
+   * What an assembly of `base` takes beyond the runner's paths, read now:
+   * the declared inputs, the observed and glob paths, and the segments and
+   * flags `KeyIndex.setClosure` keys with. Notes its glob folders and its
+   * missing runtime files on the way.
+   */
+  #assemblyInputs(base: RunnerClosure, saved: boolean): AssemblyInputs {
+    const id = testFileId(base.testFile);
     const observes = this.observes(base.testFile.project);
     const raw = this.#rawObserved(base.testFile);
     const observed = observes ? this.effectiveObserved(base.testFile, raw) : [];
@@ -701,25 +765,53 @@ export class WorktreeKeys {
     const tentative = pin !== undefined && application.conflicts.length === 0;
     if (saved) this.#missing.delete(id);
     else this.#missing.set(id, missingOf(application));
-    const before = this.index.closure(base.testFile)?.paths;
-    const assembled = assembleClosure(base, this.#declared.for(base.testFile.path), [
-      ...observed,
-      ...globbed,
-    ]);
-    const update = this.index.setClosure(
-      assembled,
-      this.#dependencySegment(base),
-      this.#runtimeSegment(base.testFile, raw, application),
-      !saved || !this.runtimeSelected(base.testFile) || tentative,
-      pin ?? undefined,
+    const declared = this.#declared.for(base.testFile.path);
+    const extra = observed.length + globbed.length === 0 ? NONE : [...observed, ...globbed];
+    return {
+      paths: base.paths,
+      declared,
+      extra,
+      dependencies: this.#dependencySegment(base),
+      runtime: this.#runtimeSegment(base.testFile, raw, application),
+      verified: !saved || !this.runtimeSelected(base.testFile) || tentative,
+      ...(pin === undefined || pin === null ? {} : { pin }),
+    };
+  }
+
+  /**
+   * Row 025-50 (spec 025 D14): whether `inputs` are those the index's
+   * closure of `ref` was assembled from: the runner's paths, the declared
+   * inputs, the observed and glob paths, and what `KeyIndex.setClosure`
+   * holds. A runtime-selected file is always assembled again: its runtime
+   * files are read from disk at each assembly.
+   */
+  #unchanged(ref: TestFileRef, previous: KeptClosure, inputs: AssemblyInputs): boolean {
+    if (this.runtimeSelected(ref)) return false;
+    const last = this.#assembled.get(testFileId(ref));
+    const held = this.index.inputsOf(ref);
+    return (
+      last !== undefined &&
+      held !== undefined &&
+      held.closure === last.closure &&
+      held.dependencies === inputs.dependencies &&
+      held.runtime === inputs.runtime &&
+      held.verified === inputs.verified &&
+      held.pin === inputs.pin &&
+      sameList(previous.paths, inputs.paths) &&
+      sameList(last.declared, inputs.declared) &&
+      sameList(last.extra, inputs.extra)
     );
-    for (const path of update.untracked) this.#untracked.add(path);
-    // Row 018-79: an import re-keys a file over this worktree's list, again when it changes;
-    // told once the index holds the new list, which the re-key reads.
-    if (before === undefined || !sameList(before, assembled.paths)) {
-      this.options.onListChanged?.(base.testFile);
-    }
-    return update.changes;
+  }
+
+  /**
+   * The closure of `ref` kept as the index holds it, each path's hash read
+   * again as a `setClosure` would: a path the stat cache tracked or moved
+   * since re-keys it, and one it still lacks stays untracked.
+   */
+  #keepAssembly(ref: TestFileRef): KeyChange[] {
+    const update = this.index.reread(ref);
+    for (const path of update?.untracked ?? []) this.#untracked.add(path);
+    return update?.changes ?? [];
   }
 
   /** What runs observed `ref` read, while its project observes; else none. */
@@ -1094,6 +1186,7 @@ export class WorktreeKeys {
     this.#tentative.delete(testFileId(ref));
     this.#missing.delete(testFileId(ref));
     // Row 011-36: what its closure or its runs named may be named by nothing now.
+    this.#assembled.delete(testFileId(ref));
     if (this.#runnerClosures.delete(testFileId(ref))) this.#rejudge(this.#inherited);
     this.index.removeTestFile(ref);
   }

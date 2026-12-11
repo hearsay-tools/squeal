@@ -30,6 +30,16 @@ export interface ClosureUpdate {
   readonly untracked: RelativePath[];
 }
 
+/** What `KeyIndex.setClosure` last took for a test file (`KeyIndex.inputsOf`, row 025-50). */
+export interface ClosureInputs {
+  readonly closure: Closure;
+  /** The installed-dependency segment it holds now: `setInstalled` moves it too. */
+  readonly dependencies: string;
+  readonly runtime: string;
+  readonly verified: boolean;
+  readonly pin?: CheckKey;
+}
+
 /** One closure path, shared by every closure that references it. */
 interface PathEntry {
   /** `undefined` while the hash source does not track the path. */
@@ -199,6 +209,38 @@ export class KeyIndex {
     const affected = this.reverse.referencing(stale).filter((ref) => testFileId(ref) !== id);
     const untracked = closure.paths.filter((_, i) => entries[i]?.hash === undefined);
     return { changes: this.recompute([closure.testFile, ...affected]), untracked };
+  }
+
+  /**
+   * What `setClosure` last took for `testFile`, its dependency segment as
+   * `setInstalled` left it; `undefined` before one or after
+   * `removeTestFile`. A caller that would pass the same again calls
+   * `reread` instead (row 025-50).
+   */
+  inputsOf(testFile: TestFileRef): ClosureInputs | undefined {
+    const keyed = this.keyed.get(testFileId(testFile));
+    if (keyed === undefined) return undefined;
+    const { closure, dependencies, runtime, verified, pin } = keyed;
+    return { closure, dependencies, runtime, verified, ...(pin === undefined ? {} : { pin }) };
+  }
+
+  /**
+   * Row 025-50: what `setClosure` of the closure `testFile` holds, with the
+   * same inputs, does: reads the hash of each of its paths again and re-keys
+   * the test files that reference one that moved, itself among them.
+   * `undefined` when it holds none.
+   */
+  reread(testFile: TestFileRef): ClosureUpdate | undefined {
+    const keyed = this.keyed.get(testFileId(testFile));
+    if (keyed === undefined) return undefined;
+    const { closure, entries } = keyed;
+    const moved = closure.paths.filter((path, i) => {
+      const entry = entries[i];
+      return entry !== undefined && this.refresh(path, entry);
+    });
+    const untracked = closure.paths.filter((_, i) => entries[i]?.hash === undefined);
+    const changes = moved.length === 0 ? [] : this.recompute(this.reverse.referencing(moved));
+    return { changes, untracked };
   }
 
   /** Forgets a deleted test file. Returns whether it was known. */
