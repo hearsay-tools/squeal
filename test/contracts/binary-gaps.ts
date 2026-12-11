@@ -14,7 +14,10 @@ export type Binary = "rust" | "typescript";
 export type BinaryGaps = Readonly<Record<Binary, Readonly<Record<string, Gap>>>>;
 
 export const BINARY_GAPS: BinaryGaps = {
-  rust: {},
+  rust: {
+    // Slice 1b: `status --json` comes with row 032-08 (Wave 2b); today the binary refuses it.
+    "cli/status-json": { spec: "032 D10 (row 032-08, Wave 2b)", fails: ["exit code", "stdout"] },
+  },
   // The reference: the bundle meets every contract it is built from.
   typescript: {},
 };
