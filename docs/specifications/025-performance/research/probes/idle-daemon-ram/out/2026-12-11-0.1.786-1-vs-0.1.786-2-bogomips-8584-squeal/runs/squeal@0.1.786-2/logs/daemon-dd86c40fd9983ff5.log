@@ -1,0 +1,8 @@
+2026-12-11T07:57:51.952Z [192363] squeal daemon: hook writes: 2 taken, queue wait p95 2 ms max 2 ms
+2026-12-11T07:58:02.403Z [192363] squeal daemon: long write: store.sqlite write lock held 3197 ms by storeClosures < squeal.mjs:20589 < process.processTicksAndRejections; 10996 rows written
+2026-12-11T07:58:03.742Z [192363] squeal daemon: serving /home/user/results/runs/squeal@0.1.786-2/work/wt0 on /home/user/results/runs/squeal@0.1.786-2/work/run/squeal-dd86c40fd9983ff5.sock
+2026-12-11T07:58:03.834Z [192363] squeal daemon: full integrity check: ok
+2026-12-11T07:58:52.016Z [192363] squeal daemon: code store: last minute: 202 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T07:59:07.681Z [192363] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 780 to 494 MiB in a 93 ms pause
+2026-12-11T08:06:07.961Z [192363] squeal daemon: daemon stopped: squeal stop
+2026-12-11T08:06:08.430Z [192363] squeal daemon: daemon stopped: squeal stop

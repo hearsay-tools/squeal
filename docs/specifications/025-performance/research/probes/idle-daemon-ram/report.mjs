@@ -2,14 +2,26 @@
 // The Markdown report of one probe.mjs output directory: one section per run,
 // then per scenario the median and range across runs (daemon metrics pooled over
 // every daemon of the version's runs), and with two versions the change of the median.
-// Also writes <out>/runs/<run>/run.md and <out>/summary.json.
+// Also writes <out>/runs/<run>/run.md and <out>/summary.json. With several
+// directories (runs of one sandbox from separate probe.mjs invocations, a base
+// and a candidate), it reports their runs together, prints to stdout only, and
+// writes no file.
 //
-// Usage: node report.mjs <out>
+// Usage: node report.mjs <out> [<out>...]
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const out = process.argv[2];
-const meta = JSON.parse(readFileSync(join(out, "meta.json"), "utf8"));
+const outs = process.argv.slice(2);
+const out = outs[0];
+const metas = outs.map((d) => JSON.parse(readFileSync(join(d, "meta.json"), "utf8")));
+const meta = {
+  ...metas[0],
+  plugins: metas.flatMap((m) => m.plugins),
+  scenarios: [...new Set(metas.flatMap((m) => m.scenarios))],
+  sha256MiBPerS: metas.flatMap((m) => m.sha256MiBPerS),
+  endedAt: metas.at(-1).endedAt,
+};
+const single = outs.length === 1;
 const MiB = 1024 * 1024;
 const f1 = (b) => (b === null || b === undefined || Number.isNaN(b) ? "n/a" : (b / MiB).toFixed(1));
 const sum = (xs) => xs.reduce((a, b) => a + (b ?? 0), 0);
@@ -68,8 +80,8 @@ const SCEN_ROWS = [
 
 /** PSS of one daemon in the series just before its idle GC and the lowest within 15 s after it. */
 function gcStep(run, root) {
-  const series = existsSync(join(out, "runs", run.name, "series.json"))
-    ? JSON.parse(readFileSync(join(out, "runs", run.name, "series.json"), "utf8"))
+  const series = existsSync(join(run.dir, "series.json"))
+    ? JSON.parse(readFileSync(join(run.dir, "series.json"), "utf8"))
     : [];
   const gc = run.idleGc?.find((g) => g.root === root)?.gc;
   if (!gc) return { before: null, after: null };
@@ -81,17 +93,24 @@ function gcStep(run, root) {
   return { before, after: after.length ? Math.min(...after) : null };
 }
 
-const runs = existsSync(join(out, "runs"))
-  ? readdirSync(join(out, "runs"))
-      .filter((n) => existsSync(join(out, "runs", n, "run.json")))
-      .map((n) => JSON.parse(readFileSync(join(out, "runs", n, "run.json"), "utf8")))
-      .filter((r) => r.reading1)
-  : [];
+const runs = outs
+  .flatMap((d) =>
+    existsSync(join(d, "runs"))
+      ? readdirSync(join(d, "runs"))
+          .filter((n) => existsSync(join(d, "runs", n, "run.json")))
+          .map((n) => ({ ...JSON.parse(readFileSync(join(d, "runs", n, "run.json"), "utf8")), dir: join(d, "runs", n) }))
+      : [],
+  )
+  .filter((r) => r.reading1);
 
 const lines = [];
 const p = (s = "") => lines.push(s);
-p(`# Idle daemon memory: ${meta.plugins.map((x) => x.label).join(" vs ")}`);
+p(`# Idle daemon memory: ${(single ? meta.plugins.map((x) => x.label) : [...new Set(meta.plugins.map((x) => x.version))]).join(" vs ")}`);
 p();
+if (!single) {
+  p(`Runs from ${outs.map((d) => `\`${d.split("/").filter(Boolean).pop()}\``).join(", ")}.`);
+  p();
+}
 p(
   `Machine: ${meta.cpuModel}, BogoMIPS ${meta.bogomips} (family ${meta.family} model ${meta.model}), ${meta.vcpus} vCPU, ${meta.memGiB} GiB, kernel ${meta.kernel}, ${meta.glibc ?? "glibc unknown"}. Node ${meta.node}. SHA-256 ${meta.sha256MiBPerS.map((x) => x.toFixed(0)).join("/")} MiB/s. Started ${meta.startedAt}, ended ${meta.endedAt ?? "running"}.`,
 );
@@ -155,14 +174,14 @@ for (const run of runs) {
     `Work ${(ph.work.ms / 1000).toFixed(0)} s${ph.runAll ? `, run --all ${(ph.runAll.ms / 1000).toFixed(0)} s (exit ${ph.runAll.code})` : ""}${ph.sessions ? `, sessions exit ${ph.sessions.map((s) => s.code).join("/")}` : ""}${ph.settle ? `, baseline settled ${ph.settle.settled} in ${(ph.settle.ms / 1000).toFixed(0)} s (waiting for ${ph.settle.waitingFor ?? "nothing"})` : ""}. Daemon node: ${[...new Set(run.daemons.map((d) => d.exe))].join(", ")}.`,
   );
   q();
-  q("| Daemon | idle GC after work | GC line | PSS before GC | after GC | reading 1 | reading 2 |");
+  q("| Daemon | idle GC after its session | GC line | PSS before GC | after GC | reading 1 | reading 2 |");
   q("|---|---:|---|---:|---:|---:|---:|");
   for (const d of run.daemons) {
     const g = run.idleGc?.find((x) => x.root === d.root);
     const step = gcStep(run, d.root);
     const r1 = run.reading1.daemons.find((x) => x.root === d.root);
     const r2 = run.reading2.daemons.find((x) => x.root === d.root);
-    const line = g?.gc ? g.gc.text.replace(/\|/g, "/") : `none seen${g?.lastBefore ? `; last before the work's end: ${g.lastBefore.text}` : ""}`;
+    const line = g?.gc ? `${g.gc.text.replace(/\|/g, "/")}${g.beforeOwnEnd ? " (before its session ended)" : ""}` : `none seen${g?.lastBefore ? `; last before the work's end: ${g.lastBefore.text}` : ""}`;
     q(
       `| ${d.root.split("/").pop()} (${d.pid}) | ${g?.secondsAfterWork?.toFixed(0) ?? "n/a"} s | ${line} | ${f1(step.before)} | ${f1(step.after)} | ${f1(r1?.rollup?.Pss)} | ${f1(r2?.rollup?.Pss)} |`,
     );
@@ -203,8 +222,8 @@ for (const run of runs) {
     for (const m of first.big.slice(0, 15)) q(`| ${m.start} | ${f1(m.size)} | ${m.perms} | ${m.cls} | ${f1(m.anon)} |`);
   }
   q();
-  writeFileSync(join(out, "runs", run.name, "run.md"), `${rl.join("\n")}\n`);
+  if (single) writeFileSync(join(run.dir, "run.md"), `${rl.join("\n")}\n`);
   lines.push(...rl);
 }
-writeFileSync(join(out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+if (single) writeFileSync(join(out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
 console.log(lines.join("\n"));

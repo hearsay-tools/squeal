@@ -1,0 +1,160 @@
+{
+  "squeal": {
+    "reading1.Daemon PSS": {
+      "0.1.786": [
+        392105984,
+        369518592
+      ]
+    },
+    "reading1.Daemon RSS": {
+      "0.1.786": [
+        438960128,
+        416231424
+      ]
+    },
+    "reading1.Daemon RssAnon": {
+      "0.1.786": [
+        372514816,
+        350007296
+      ]
+    },
+    "reading1.V8 heaps (anon below 0x4000_0000_0000, code range)": {
+      "0.1.786": [
+        177340416,
+        159035392
+      ]
+    },
+    "reading1.WebAssembly memory": {
+      "0.1.786": [
+        3727360,
+        3727360
+      ]
+    },
+    "reading1.glibc main arena ([heap])": {
+      "0.1.786": [
+        130420736,
+        126021632
+      ]
+    },
+    "reading1.glibc thread arenas": {
+      "0.1.786": [
+        45969408,
+        46145536
+      ]
+    },
+    "reading1.other native anon (mmapped malloc chunks, stacks)": {
+      "0.1.786": [
+        14663680,
+        14684160
+      ]
+    },
+    "reading1.file-backed PSS (node binary, libraries)": {
+      "0.1.786": [
+        19591168,
+        19511296
+      ]
+    },
+    "reading1.Daemon's child processes but store processes, PSS": {
+      "0.1.786": [
+        0,
+        0
+      ]
+    },
+    "reading1.Store processes, PSS": {
+      "0.1.786": [
+        117866496,
+        118087680
+      ]
+    },
+    "reading1.Total PSS (daemons, children, store processes)": {
+      "0.1.786": [
+        509972480,
+        487606272
+      ]
+    },
+    "reading1.Total PSS per worktree": {
+      "0.1.786": [
+        509972480,
+        487606272
+      ]
+    },
+    "reading2.Daemon PSS": {
+      "0.1.786": [
+        383846400,
+        368457728
+      ]
+    },
+    "reading2.Daemon RSS": {
+      "0.1.786": [
+        430751744,
+        415170560
+      ]
+    },
+    "reading2.Daemon RssAnon": {
+      "0.1.786": [
+        364240896,
+        348946432
+      ]
+    },
+    "reading2.V8 heaps (anon below 0x4000_0000_0000, code range)": {
+      "0.1.786": [
+        169066496,
+        157782016
+      ]
+    },
+    "reading2.WebAssembly memory": {
+      "0.1.786": [
+        3727360,
+        3727360
+      ]
+    },
+    "reading2.glibc main arena ([heap])": {
+      "0.1.786": [
+        130420736,
+        126021632
+      ]
+    },
+    "reading2.glibc thread arenas": {
+      "0.1.786": [
+        45969408,
+        46338048
+      ]
+    },
+    "reading2.other native anon (mmapped malloc chunks, stacks)": {
+      "0.1.786": [
+        14663680,
+        14684160
+      ]
+    },
+    "reading2.file-backed PSS (node binary, libraries)": {
+      "0.1.786": [
+        19605504,
+        19511296
+      ]
+    },
+    "reading2.Daemon's child processes but store processes, PSS": {
+      "0.1.786": [
+        0,
+        0
+      ]
+    },
+    "reading2.Store processes, PSS": {
+      "0.1.786": [
+        116509696,
+        117026816
+      ]
+    },
+    "reading2.Total PSS (daemons, children, store processes)": {
+      "0.1.786": [
+        500356096,
+        485484544
+      ]
+    },
+    "reading2.Total PSS per worktree": {
+      "0.1.786": [
+        500356096,
+        485484544
+      ]
+    }
+  }
+}

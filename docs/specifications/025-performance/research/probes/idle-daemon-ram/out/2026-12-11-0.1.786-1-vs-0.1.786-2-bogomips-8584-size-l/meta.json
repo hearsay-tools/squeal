@@ -1,0 +1,35 @@
+{
+  "startedAt": "2026-12-11T06:13:23.924Z",
+  "node": "v26.13.0",
+  "cpuModel": "AMD EPYC",
+  "bogomips": 8583.8,
+  "family": "26",
+  "model": "68",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "kernel": "6.8.0-117-generic",
+  "glibc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.8) 2.39",
+  "sha256MiBPerS": [
+    2396,
+    2417.3333333333335,
+    2379.3333333333335
+  ],
+  "plugins": [
+    {
+      "version": "0.1.786",
+      "label": "0.1.786-1"
+    },
+    {
+      "version": "0.1.786",
+      "label": "0.1.786-2"
+    }
+  ],
+  "scenarios": [
+    "size-l"
+  ],
+  "repeat": 1,
+  "steps": 24,
+  "afterGcMs": 120000,
+  "laterMs": 300000,
+  "note": "Stopped by hand after the size-l pair (2026-12-11T07:14Z); its wt-3 run waited for an idle GC from the wrong moment and was discarded. wt-3 and squeal ran again with the fixed probe in the same sandbox (folder without -size-l)."
+}

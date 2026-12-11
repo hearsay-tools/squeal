@@ -1,0 +1,30 @@
+[2026-12-11T07:15:05.611Z] machine AMD EPYC bogomips 8583.8 x4, node v26.13.0
+[2026-12-11T07:15:05.613Z] wt-3@0.1.786-1: setup
+[2026-12-11T07:15:06.189Z] wt-3@0.1.786-1: run --all
+[2026-12-11T07:15:45.247Z] wt-3@0.1.786-1: sessions
+[2026-12-11T07:20:24.963Z] wt-3@0.1.786-1: idle, waiting for the idle GC of 3 daemon(s)
+[2026-12-11T07:23:27.968Z] wt-3@0.1.786-1: reading 1
+[2026-12-11T07:28:27.999Z] wt-3@0.1.786-1: reading 2
+[2026-12-11T07:28:29.958Z] wt-3@0.1.786-1: done
+[2026-12-11T07:28:29.960Z] wt-3@0.1.786-2: setup
+[2026-12-11T07:28:31.324Z] wt-3@0.1.786-2: run --all
+[2026-12-11T07:29:19.349Z] wt-3@0.1.786-2: sessions
+[2026-12-11T07:34:22.490Z] wt-3@0.1.786-2: idle, waiting for the idle GC of 3 daemon(s)
+[2026-12-11T07:51:23.424Z] wt-3@0.1.786-2: reading 1
+[2026-12-11T07:56:23.455Z] wt-3@0.1.786-2: reading 2
+[2026-12-11T07:56:25.678Z] wt-3@0.1.786-2: done
+[2026-12-11T07:56:25.678Z] squeal@0.1.786-2: setup
+[2026-12-11T07:56:25.679Z] template squeal-1 from /home/user/up/src/squeal-1.tar.zst
+[2026-12-11T07:56:52.076Z] squeal@0.1.786-2: wait for the baseline
+[2026-12-11T07:58:14.818Z] squeal@0.1.786-2: idle, waiting for the idle GC of 1 daemon(s)
+[2026-12-11T08:01:07.684Z] squeal@0.1.786-2: reading 1
+[2026-12-11T08:06:07.727Z] squeal@0.1.786-2: reading 2
+[2026-12-11T08:06:11.138Z] squeal@0.1.786-2: done
+[2026-12-11T08:06:11.139Z] squeal@0.1.786-1: setup
+[2026-12-11T08:06:11.139Z] template squeal-0 from /home/user/up/src/squeal-0.tar.zst
+[2026-12-11T08:06:23.294Z] squeal@0.1.786-1: wait for the baseline
+[2026-12-11T08:07:25.006Z] squeal@0.1.786-1: idle, waiting for the idle GC of 1 daemon(s)
+[2026-12-11T08:10:20.440Z] squeal@0.1.786-1: reading 1
+[2026-12-11T08:15:20.468Z] squeal@0.1.786-1: reading 2
+[2026-12-11T08:15:23.019Z] squeal@0.1.786-1: done
+[2026-12-11T08:15:23.058Z] all done

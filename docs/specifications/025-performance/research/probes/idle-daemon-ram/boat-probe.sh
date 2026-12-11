@@ -77,7 +77,8 @@ else
   cp "$HERE"/*.mjs "$STAGE/up/probe/"
   cp bench/*.mjs "$STAGE/up/bench/"
   ARGS="--bench /home/user/up/bench --out /home/user/results --scenarios $SCENARIOS --repeat $REPEAT --steps $STEPS $EXTRA"
-  CHECK="test -f /home/user/up/probe/probe.mjs && test -f /home/user/up/bench/lib.mjs"
+  # A reused sandbox keeps an older up/; the check compares the probe's checksum, not only its presence.
+  CHECK="test -f /home/user/up/bench/lib.mjs && test \"\$(md5sum < /home/user/up/probe/probe.mjs)\" = \"$(md5sum < "$HERE/probe.mjs")\""
   for i in "${!REFS[@]}"; do
     mkdir -p "$STAGE/up/plugin-$i"
     git archive "${REFS[$i]}" plugins/claude-code | tar x -C "$STAGE/up/plugin-$i" --strip-components=2
@@ -97,6 +98,7 @@ else
   fi
   echo "sandbox $ID: $(boat ssh "$ID" -- 'grep -m1 bogomips /proc/cpuinfo' 2>/dev/null)"
   pushed() { boat ssh "$ID" -- "$CHECK" >/dev/null 2>&1; }
+  [ -n "$SANDBOX" ] && retry boat ssh "$ID" -- 'rm -rf /home/user/up' >/dev/null
   for _ in 1 2 3 4 5; do
     pushed && break
     boat push "$ID" "$STAGE/up" --to /home/user/up >/dev/null || true

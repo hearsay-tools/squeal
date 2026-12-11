@@ -21,6 +21,7 @@
 // store processes in full (reading 1); --later after that, read again (reading 2).
 // PSS and RSS of the same processes every 5 s from the work's end to reading 2.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -125,7 +126,8 @@ async function benchTemplate(files) {
   return dir;
 }
 async function squealTemplate(plugin) {
-  const key = `squeal-${plugin.index}`;
+  // Keyed by the source's content: a later run in the same sandbox may give another ref at the same position.
+  const key = `squeal-${createHash("sha256").update(readFileSync(plugin.source)).digest("hex").slice(0, 12)}`;
   if (templates.has(key)) return templates.get(key);
   const dir = join(`${out}-templates`, key);
   if (!existsSync(join(dir, "node_modules"))) {
@@ -188,6 +190,9 @@ function logLines(logDir) {
   }
   return lines;
 }
+
+/** Each worktree's session end in the running scenario, by root. */
+const ownEnd = new Map();
 
 /** Every keeper started, so a failed run's catch can end them. */
 const allKeepers = [];
@@ -275,6 +280,7 @@ async function runScenario(sc, plugin, name) {
       run.phases.settleOthers = await waitForBaselines(roots.slice(1), readStatus, { timeoutMs: 300_000 });
     }
     log(`${name}: sessions`);
+    ownEnd.clear();
     const sessions = roots.map(async (root, w) => {
       await sleep(w * 3000);
       const file = join(dir, `session-wt${w}.jsonl`);
@@ -292,11 +298,15 @@ async function runScenario(sc, plugin, name) {
         { env, cwd: root, timeoutMs: 3_600_000 },
       );
       if (r.code !== 0) writeFileSync(join(dir, `session-wt${w}.err`), r.stdout + r.stderr);
-      return { worktree: w, ms: r.ms, code: r.code };
+      ownEnd.set(root, Date.now());
+      return { worktree: w, ms: r.ms, code: r.code, endedAt: new Date().toISOString() };
     });
     run.phases.sessions = await Promise.all(sessions);
   }
   const workEnd = Date.now();
+  // Each worktree's own work ends with its own session: a daemon whose session ended first goes
+  // idle, and runs its idle GC, while the others still work (wt-3, 2026-12-11).
+  const endOf = (root) => ownEnd.get(root) ?? workEnd;
   run.phases.work = { ms: workEnd - t0, endedAt: new Date(workEnd).toISOString() };
   const daemons = daemonPids();
   run.daemons = [...daemons].map(([root, pid]) => ({ root, pid, exe: exe(pid) }));
@@ -314,13 +324,30 @@ async function runScenario(sc, plugin, name) {
   sample();
   const sampler = setInterval(sample, 5000);
   log(`${name}: idle, waiting for the idle GC of ${daemons.size} daemon(s)`);
+  // A daemon whose last tier ended over 60 s before its session did ran its idle GC before that
+  // end (the session's last status reads and Stop hook are no tier). Its latest GC line counts once
+  // its session ended 90 s ago and it used under 2% of a core over the last 30 s: no tier runs.
+  const cpu = new Map([...daemons.values()].map((pid) => [pid, []]));
+  const quiet = (pid) => {
+    const h = cpu.get(pid);
+    const now = h.at(-1);
+    const then = h.findLast((x) => x.t <= now.t - 30_000);
+    return then !== undefined && now.cpuS - then.cpuS < 0.02 * ((now.t - then.t) / 1000);
+  };
   const gcOf = () => {
     const lines = logLines(logDir);
+    const now = Date.now();
+    for (const [pid, h] of cpu) {
+      const st = procStat(pid);
+      if (st) h.push({ t: now, cpuS: st.ownCpuS });
+    }
     return [...daemons].map(([root, pid]) => {
       const own = lines.filter((l) => l.pid === pid);
-      const after = own.find((l) => IDLE_GC.test(l.text) && l.t >= workEnd - 2000);
+      const after = own.find((l) => IDLE_GC.test(l.text) && l.t >= endOf(root) - 2000);
       const last = own.filter((l) => IDLE_GC.test(l.text)).at(-1) ?? null;
-      return { root, pid, gc: after ?? null, lastBefore: after ? null : last };
+      if (after) return { root, pid, gc: after, beforeOwnEnd: false };
+      if (last && now >= endOf(root) + 90_000 && quiet(pid)) return { root, pid, gc: last, beforeOwnEnd: true };
+      return { root, pid, gc: null, lastBefore: last };
     });
   };
   let gcs = gcOf();
@@ -334,7 +361,7 @@ async function runScenario(sc, plugin, name) {
   run.idleGc = gcs.map((g) => ({
     ...g,
     around: g.gc ? lines.filter((l) => l.pid === g.pid && l.t >= g.gc.t - 1000 && l.t <= g.gc.t + 10_000).map((l) => l.text) : [],
-    secondsAfterWork: g.gc ? (g.gc.t - workEnd) / 1000 : null,
+    secondsAfterWork: g.gc ? (g.gc.t - endOf(g.root)) / 1000 : null,
   }));
   save();
   await sleep(Math.max(0, gcAt + AFTER_GC - Date.now()));
