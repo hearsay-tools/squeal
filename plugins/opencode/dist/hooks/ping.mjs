@@ -3607,7 +3607,9 @@ function readMergeHold(store, worktreeId, daemonStartedAt) {
   }
 }
 function readCommandHolds(store, worktreeId) {
-  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
+  return parseCommandHolds(store.meta.get(commandHoldMetaKey(worktreeId)));
+}
+function parseCommandHolds(raw) {
   if (raw === null) return [];
   try {
     const row = JSON.parse(raw);
