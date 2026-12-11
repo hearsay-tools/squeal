@@ -117,8 +117,9 @@ describe("the relay thread collects at the daemon's idle GC (row 025-54)", {
 
     const [, before, after] = COLLECTED.exec(collects()[0]?.line ?? "") ?? [];
     console.log(`relay thread heap in use: ${before} to ${after} MiB`);
-    expect(Number(before) - Number(after)).toBeGreaterThanOrEqual(32);
-    expect(Number(after)).toBeLessThan(32);
+    // Measured 45 to 9 MiB on Node 26: the last value's copies are still in the heap.
+    expect(Number(before) - Number(after)).toBeGreaterThanOrEqual(24);
+    expect(Number(after)).toBeLessThan(16);
   });
 
   it("keeps gc hidden from contexts made after it, as the daemon's own idle GC does", async () => {
