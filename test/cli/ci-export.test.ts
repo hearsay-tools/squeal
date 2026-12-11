@@ -194,7 +194,7 @@ describe("squeal ci export", () => {
     );
   });
 
-  it("exports from a part file path (row 018-63)", { timeout: 180_000 }, async () => {
+  it("exports from a part file path into a directory --out makes (rows 018-63, 018-97)", { timeout: 180_000 }, async () => {
     const origin = join(SCRATCH, `ci-export-file-${randomUUID()}`);
     mkdirSync(origin, { recursive: true });
     dirs.push(origin);
@@ -225,7 +225,7 @@ describe("squeal ci export", () => {
     );
     expect(names).toHaveLength(1);
     const file = join(out, names[0] as string);
-    const written = join(origin, "results.json.gz");
+    const written = join(origin, "exports/new/results.json.gz");
     const { io, text } = capture(origin);
     expect(await ciCommand(["export", "--parts", file, "--out", written], io)).toBe(0);
     expect(existsSync(written)).toBe(true);
