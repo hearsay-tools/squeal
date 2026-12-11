@@ -5,7 +5,7 @@ import {
   storeProcessLockPath,
   storeProcessSocketPath,
 } from "../../src/core/store-process/paths.js";
-import { release } from "../../src/core/store-process/release.js";
+import { release, type StartedStoreProcess } from "../../src/core/store-process/release.js";
 import {
   type RunningStoreProcess,
   STORE_PROCESS_GRACE_MS,
@@ -18,7 +18,20 @@ import { type Clone, clone, gatedWriter } from "./helpers.js";
  * Spec 021 D22.2, review of the rebuild B1: a daemon stopped on purpose
  * while its store process still starts (lock held, no socket yet) tells
  * it once it serves, so that process stops instead of waiting its grace.
+ * Row 021-47: one stopped before the process it started took its lock ends
+ * that process, which can have no client yet.
  */
+
+/** A store process the relay started, as its parent sees it; `ends` counts the `end` calls. */
+function startedFake(running: boolean): StartedStoreProcess & { ends: number } {
+  return {
+    ends: 0,
+    running: () => running,
+    end() {
+      this.ends++;
+    },
+  };
+}
 
 const clones: Clone[] = [];
 afterEach(async () => {
@@ -60,7 +73,9 @@ describe("a leaving relay's release", { timeout: 30_000 }, () => {
       worktreeId: "w1" as WorktreeId,
       socketPath,
     };
-    const released = release(target, null, true);
+    // Started by this relay or another: one that serves hears the release, it is not ended.
+    const mine = startedFake(true);
+    const released = release(target, null, true, starting ? {} : { started: mine });
     if (starting) {
       setTimeout(writer.open, 100);
       running = (await started) as RunningStoreProcess;
@@ -72,6 +87,38 @@ describe("a leaving relay's release", { timeout: 30_000 }, () => {
       new Promise((resolve) => setTimeout(resolve, 5_000, "still serving")),
     ]);
     expect(ended).toBe("stopped");
+    expect(mine.ends).toBe(0);
+  });
+
+  it("ends the store process it started that has not taken its lock yet (row 021-47)", async () => {
+    const at = clone();
+    clones.push(at);
+    const target = {
+      commonDir: at.commonDir as AbsolutePath,
+      worktreeId: "w1" as WorktreeId,
+      socketPath: storeProcessSocketPath(at.commonDir as AbsolutePath, "code", at.env),
+    };
+    const started = startedFake(true);
+    const begun = performance.now();
+    await release(target, null, true, { started });
+    expect(started.ends).toBe(1);
+    expect(performance.now() - begun).toBeLessThan(1_000);
+    // Not on a stop that is not on purpose: that daemon may come back within the grace.
+    await release(target, null, false, { started });
+    expect(started.ends).toBe(1);
+  });
+
+  it("leaves a store process it started that already exited", async () => {
+    const at = clone();
+    clones.push(at);
+    const target = {
+      commonDir: at.commonDir as AbsolutePath,
+      worktreeId: "w1" as WorktreeId,
+      socketPath: storeProcessSocketPath(at.commonDir as AbsolutePath, "code", at.env),
+    };
+    const started = startedFake(false);
+    await release(target, null, true, { started });
+    expect(started.ends).toBe(0);
   });
 
   it("returns at once when no store process holds the lock", async () => {

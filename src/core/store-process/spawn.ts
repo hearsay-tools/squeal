@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, mkdirSync } from "node:fs";
 import { openDaemonLog } from "../daemon/log-file.js";
 import { withArenaCap } from "../env/arena-cap.js";
@@ -34,6 +34,18 @@ export function spawnStoreProcess(
   launch: StoreProcessLaunch,
   env: NodeJS.ProcessEnv = process.env,
 ): number | null {
+  return launchStoreProcess(commonDir, launch, env)?.pid ?? null;
+}
+
+/**
+ * As `spawnStoreProcess`, the child itself: only its parent can tell that
+ * this pid is still the process it started (row 021-47, `release`).
+ */
+export function launchStoreProcess(
+  commonDir: AbsolutePath,
+  launch: StoreProcessLaunch,
+  env: NodeJS.ProcessEnv = process.env,
+): ChildProcess | null {
   let log: number | null = null;
   try {
     const cwd = storePaths(commonDir).dir;
@@ -56,7 +68,7 @@ export function spawnStoreProcess(
     // A failed spawn reports its error later; a daemon must never crash on it.
     child.on("error", () => {});
     child.unref();
-    return child.pid ?? null;
+    return child.pid === undefined ? null : child;
   } catch {
     return null;
   } finally {
