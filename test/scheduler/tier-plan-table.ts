@@ -118,6 +118,7 @@ export function tableOf(table: Table) {
     file: (r) => files.get(r.path),
     inputs: () => [],
     runtimePolicy: () => "",
+    declared: () => [],
     checkpointIdFor: () => null,
     checkpointActive: () => null,
     ordered: (turn) => {

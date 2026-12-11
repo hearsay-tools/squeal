@@ -805,7 +805,9 @@ export class SlowTier {
     if (waits && ledger.claims.holds(key)) return null;
     const inputs = context.keys.stabilityPaths(ref);
     const runtimePolicy = context.keys.runtimePolicy(ref);
-    return { file, key, inputs, runtimePolicy, checkpointId, forced, waits };
+    // Row 018-106 (review 0.1.800 B1): the key's declared inputs, read with it.
+    const declared = context.keys.declaredFor(ref.path);
+    return { file, key, inputs, runtimePolicy, declared, checkpointId, forced, waits };
   }
 
   /**

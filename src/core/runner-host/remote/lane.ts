@@ -260,13 +260,21 @@ export interface RemoteLaneOptions {
   readonly createdByRun?: (testFile: TestFileRef) => readonly RelativePath[];
   /**
    * Row 018-106 (spec 021 D11): each file's declared inputs, the files policy
-   * `inputs` selects for it, as its key holds them, read when a run is
-   * planned. They join the file's closure in the run's proof, so one missing
+   * `inputs` selects for it, as the key of the run `runId` (`RunOptions.runId`)
+   * holds them. Review 0.1.800 B1: the scheduler captured them with that key
+   * when it selected the run, so a policy or glob change while the run is
+   * planned never moves them; the lane reads them once per run, before it
+   * plans. They join the file's closure in the run's proof, so one missing
    * or different on the remote is sent before the run, or leaves it unproven
    * when it cannot be sent. Under D8.3 they still come from here: the
-   * remote's planner does not know the policy. Absent: none.
+   * remote's planner does not know the policy. `null`: the scheduler holds
+   * no such run, which keys no result; none then. Absent: none. No message
+   * to the host carries them beyond its `expected` paths.
    */
-  readonly declaredInputs?: (testFile: TestFileRef) => readonly RelativePath[];
+  readonly declaredInputs?: (
+    testFile: TestFileRef,
+    runId: string,
+  ) => readonly RelativePath[] | null;
   /** Spec 026 D13.2: `requires.commands`, whose per-file globs the connect's answer routes. Absent: none. */
   readonly requiredCommands?: () => RequiredCommands;
   /** Spec 026 D13.2: the line that names the files kept here for a command the remote lacks. Absent: `status`. */
@@ -775,7 +783,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     testFiles: readonly TestFileRef[],
     run: RunOptions,
   ): Promise<RemoteOutcome> => {
-    const inputs = await runInputs(host, testFiles).catch((error: Error) => error);
+    const inputs = await runInputs(host, testFiles, run.runId).catch((error: Error) => error);
     if (!(inputs instanceof Error)) return attemptTier(host, testFiles, run, inputs);
     if (!runnerHostGone(host.adapter)) throw inputs;
     down("the host ended", false, host);
@@ -1169,17 +1177,17 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
   const runInputs = async (
     host: RemoteHost,
     testFiles: readonly TestFileRef[],
+    runId: string,
   ): Promise<RunInputs> => {
+    // Review 0.1.800 B1: the run's own selection, read before any planning wait.
+    const declared = testFiles.map((file) => options.declaredInputs?.(file, runId) ?? []);
     const planner = remotePlans ? host.adapter : local;
     if (remotePlans) await sendPending(host);
     const closures = await Promise.all(testFiles.map((file) => planner.closure(file)));
     const configs = (await planner.environment()).flatMap((r) => r.files);
-    const declared = options.declaredInputs;
     return runInputsOf(
       testFiles,
-      closures.map((c, i) =>
-        declared === undefined ? c.paths : [...c.paths, ...declared(testFiles[i] as TestFileRef)],
-      ),
+      closures.map((c, i) => [...c.paths, ...(declared[i] ?? [])]),
       configs,
     );
   };

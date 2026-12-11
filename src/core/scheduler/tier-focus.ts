@@ -39,6 +39,8 @@ export function focusedCandidate(
     key,
     inputs: view.inputs(file.ref),
     runtimePolicy: view.runtimePolicy(file.ref),
+    // Row 018-106 (review 0.1.800 B1): the key's declared inputs, read with it.
+    declared: view.declared(file.ref),
     checkpointId: null,
     forced: false,
   }));

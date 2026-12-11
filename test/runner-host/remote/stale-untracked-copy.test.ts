@@ -147,6 +147,32 @@ describe("a declared input a remote run's proof covers (row 018-106, spec 021 D1
     expect(s.logs.at(-1)).toMatch(/^remote box: run proven over \d+ paths$/);
   });
 
+  // Review 0.1.800 B1: the selection is the run's, asked by its id once, before its planning;
+  // the resend and its retry prove the same paths.
+  it("asks for the run's selection once, by its id, through a resend and its retry", async () => {
+    const asked: string[] = [];
+    const s = await setup({
+      whenLost: "not-run",
+      before: (root) => {
+        mkdirSync(join(root, "ci"), { recursive: true });
+        writeFileSync(join(root, LIB), "lib here\n");
+      },
+      declaredInputs: (file, runId) => {
+        asked.push(`${runId} ${file.path}`);
+        return [LIB];
+      },
+    });
+    writeFileSync(join(s.remoteRoot, LIB), "lib there\n");
+
+    const report = await s.lane.run([REF], background({ runId: "run-1" }));
+    expect(s.logs).toContain(`remote box: tree differs at ${LIB}; sending again`);
+    expect(report.remote).toBe("box");
+    expect(asked).toEqual([`run-1 ${REF.path}`]);
+    expect(s.localCalls.concat(s.remoteCalls).filter((c) => c.startsWith("closure"))).toHaveLength(
+      1,
+    );
+  });
+
   // Spec 026 D8.5: the remote's result is not kept; the file runs here, on the local bytes.
   it("leaves the run unproven when Git ignores it here, so no resend can send it", async () => {
     const IGNORED = "ci/local.sh";

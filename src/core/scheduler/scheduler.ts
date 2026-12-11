@@ -1397,12 +1397,17 @@ class TierScheduler implements Scheduler {
   }
 
   /**
-   * Row 018-106 (spec 021 D11): `ref`'s declared inputs, the ones its key
-   * holds now, which a remote run proves with its closure; none before the
-   * scheduler starts.
+   * Row 018-106 (spec 021 D11; review 0.1.800 B1): `ref`'s declared inputs
+   * as the key the run `runId` was selected at holds them, which a remote
+   * run proves with its closure. Captured at the selection (`TierFile.declared`)
+   * and held while the run is in flight, so a policy or glob change during
+   * its planning never moves them. `null` when no run in flight is `runId`
+   * or it has no `ref`: such a run stores no result at a key.
    */
-  declaredInputs(ref: TestFileRef): readonly RelativePath[] {
-    return this.#context?.keys.declaredFor(ref.path) ?? [];
+  declaredInputs(ref: TestFileRef, runId: string): readonly RelativePath[] | null {
+    const id = testFileId(ref);
+    const file = this.#inFlight.get(runId)?.tier.files.find((f) => f.file.id === id);
+    return file?.declared ?? null;
   }
 
   /**
