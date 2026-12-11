@@ -295,7 +295,9 @@ async function selectIn(repo: SelectRepo, root: string): Promise<SelectPlan> {
   const { ciCommand } = await import("../../src/cli/ci.js");
   let out = "";
   const io = {
-    stdout: (t: string) => void (out += t),
+    stdout: (t: string) => {
+      out += t;
+    },
     stderr: () => {},
     cwd: root,
     env: { ...process.env, GITHUB_BASE_REF: undefined },
