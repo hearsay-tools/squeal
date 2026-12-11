@@ -112,7 +112,14 @@ describe("squeal ci export of disjoint sharded project sets (#276, row 018-78)",
       expect(job.counts.uncertified, JSON.stringify(job.uncertified)).toBe(0);
       expect(files(job.bundle)).toEqual(files(daemon));
       expect(results(job.bundle)).toEqual(results(daemon));
-      expect(sorted(job.bundle.environments)).toEqual(sorted(daemon.environments));
+      // Spec 018 D36: the CI export adds each project's test-file patterns, which a daemon's lacks.
+      const environments = job.bundle.environments.map(({ testPatterns: _t, ...e }) => e);
+      expect(sorted(environments)).toEqual(sorted(daemon.environments));
+      expect(sorted(job.bundle.environments).map((e) => e.testPatterns?.include)).toEqual([
+        ["e2e/**/*.test.ts"],
+        ["server/**/*.test.ts"],
+        ["web/**/*.test.ts"],
+      ]);
       expect(await proven(job.root, job.bundle)).toEqual(daemon.testFiles.map(() => true));
     }
 
