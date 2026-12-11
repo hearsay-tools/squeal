@@ -33,8 +33,20 @@ export interface DaemonLoopOptions
 /** A worktree's watcher feeding its scheduler. Task 001-30 runs one per daemon. */
 export interface DaemonLoop {
   readonly scheduler: Scheduler;
-  /** Starts the scheduler (baseline), then the change feed. */
-  start(): Promise<void>;
+  /**
+   * Starts the scheduler (baseline), then the change feed, and resolves once
+   * the feed's start pass went through the scheduler: `true` when its batch,
+   * or its retry's, was delivered (its revision, if any, stored); `false`
+   * when the pass failed for good or a close came first.
+   */
+  start(): Promise<boolean>;
+  /**
+   * Row 025-52 (spec 025 D16): resolves once the feed watches and its start
+   * pass is queued, before that pass waits for the scheduler's lock (a dormant
+   * listing's apply turn may hold it for seconds). Rejects as `start` does
+   * when the start failed before; a close first resolves it.
+   */
+  watching(): Promise<void>;
   /**
    * Queues a reconciliation pass and resolves once its revision, if any, is
    * stored (`status --wait`, lessons defect 30). Before `start`, resolves at once.
@@ -61,7 +73,8 @@ export interface DaemonLoop {
  * cache's paths and the extra files the baseline found (gitignored closure
  * paths and the installed lockfile, D2); later additions go to
  * `ChangeFeed.setExtraFiles`. The feed's own start reconciliation catches
- * what changed while the baseline ran. A `run --all` plans only after a pass
+ * what changed while the baseline ran; `watching` comes before it is
+ * applied, `start` after (row 025-52). A `run --all` plans only after a pass
  * that started after it was delivered (row 011-198): a lagging feed delays
  * it, and a failed or closed one gives it no checkpoint at an older revision.
  * Each delivered batch's start goes to the store for status (row 011-200),
@@ -73,6 +86,7 @@ export function createDaemonLoop(options: DaemonLoopOptions): DaemonLoop {
   let feed: ChangeFeed | null = null;
   let closing: Promise<void> | null = null;
   const deliveredRow = new FeedDeliveredRow(options.store, options.worktreeId, options.onError);
+  const watched = settler();
   const scheduler = createScheduler({
     ...rest,
     head: () => readHead(options.root),
@@ -92,33 +106,17 @@ export function createDaemonLoop(options: DaemonLoopOptions): DaemonLoop {
   return {
     scheduler,
     async start() {
-      await scheduler.start();
-      // A stop during the start (task 001-367): no feed is left for the close to miss.
-      if (closing !== null) return;
-      feed = createChangeFeed({
-        root: options.root,
-        onBatch: async (batch) => {
-          await scheduler.handleBatch(batch);
-          afterBatch?.();
-        },
-        onError: options.onError,
-        ...(options.busyWaits === undefined
-          ? {}
-          : { retry: passRetry(scheduler, options.busyWaits) }),
-        ...(onDropped === undefined ? {} : { onDropped }),
-        ...(backend === undefined ? {} : { backend }),
-        ...(timings === undefined ? {} : { timings }),
-        trackedPaths: () => scheduler.trackedPaths(),
-        extraFiles: scheduler.extraFiles(),
-        ...(clock === undefined ? {} : { now: () => clock.now() }),
-        onDelivered: (startedAt) => {
-          setImmediate(() => {
-            if (closing === null) deliveredRow.record(startedAt);
-          });
-        },
-      });
-      await feed.start();
+      try {
+        return await startLoop();
+      } catch (error) {
+        watched.fail(error);
+        throw error;
+      } finally {
+        // A close first, or a start that never reached the feed's pass: nothing to wait for.
+        watched.done();
+      }
     },
+    watching: () => watched.promise,
     async reconcile() {
       await feed?.reconcile("interval");
     },
@@ -132,6 +130,57 @@ export function createDaemonLoop(options: DaemonLoopOptions): DaemonLoop {
       return closing;
     },
   };
+
+  async function startLoop(): Promise<boolean> {
+    await scheduler.start();
+    // A stop during the start (task 001-367): no feed is left for the close to miss.
+    if (closing !== null) return false;
+    const started = createChangeFeed({
+      root: options.root,
+      onBatch: async (batch) => {
+        await scheduler.handleBatch(batch);
+        afterBatch?.();
+      },
+      onError: options.onError,
+      ...(options.busyWaits === undefined
+        ? {}
+        : { retry: passRetry(scheduler, options.busyWaits) }),
+      ...(onDropped === undefined ? {} : { onDropped }),
+      ...(backend === undefined ? {} : { backend }),
+      ...(timings === undefined ? {} : { timings }),
+      trackedPaths: () => scheduler.trackedPaths(),
+      extraFiles: scheduler.extraFiles(),
+      ...(clock === undefined ? {} : { now: () => clock.now() }),
+      onDelivered: (startedAt) => {
+        setImmediate(() => {
+          if (closing === null) deliveredRow.record(startedAt);
+        });
+      },
+    });
+    feed = started;
+    await started.startWatching();
+    if (closing !== null) return false;
+    // Row 025-52: the start pass is queued here, so a later pass (a named wait's) queues behind it.
+    const before = started.passesStarted;
+    const pass = started.reconcile("interval");
+    watched.done();
+    await pass;
+    // A batch a close met inside the scheduler counts as delivered; the start pass did not land.
+    return closing === null && (started.deliveredPass?.number ?? 0) > before;
+  }
+}
+
+/** A promise settled once, by `done` or `fail`; later calls do nothing. */
+function settler() {
+  let resolve: () => void = () => {};
+  let reject: (error: unknown) => void = () => {};
+  const promise = new Promise<void>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  // Its rejection is `start`'s too, which its caller handles.
+  promise.catch(() => {});
+  return { promise, done: () => resolve(), fail: (error: unknown) => reject(error) };
 }
 
 /** The pass's key in `BusyWaits`. */
