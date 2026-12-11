@@ -40,7 +40,8 @@ export const FLOOR = (
 /**
  * A stub CLI: it logs its arguments to `STUB_LOG`, prints 9.9.9 for
  * `--version`, runs `ci record`'s command and exits with its code. For
- * anything else it prints `STUB_OUT` and `STUB_ERR`, then throws
+ * anything else it appends `STUB_GITHUB_OUTPUT` to `$GITHUB_OUTPUT`, prints
+ * `STUB_OUT` and `STUB_ERR`, then throws
  * `STUB_THROW`, kills itself with `STUB_SIGNAL`, or exits with `STUB_EXIT`
  * (default 0).
  */
@@ -57,6 +58,7 @@ if (args[0] === "ci" && args[1] === "record") {
   const run = spawnSync(args[at + 1], args.slice(at + 2), { stdio: "inherit" });
   process.exit(run.status ?? 1);
 }
+if (process.env.STUB_GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, process.env.STUB_GITHUB_OUTPUT);
 if (process.env.STUB_OUT) process.stdout.write(process.env.STUB_OUT);
 if (process.env.STUB_ERR) process.stderr.write(process.env.STUB_ERR);
 if (process.env.STUB_THROW) throw new Error(process.env.STUB_THROW);
@@ -106,7 +108,8 @@ export function checkout(
   writeFileSync(join(root, NODE_TEST_REPORTER), NODE_TEST_REPORTER_STUB);
   const files = join(root, "files");
   mkdirSync(files);
-  for (const name of ["summary.md", "path", "env", "log"]) writeFileSync(join(files, name), "");
+  for (const name of ["summary.md", "path", "env", "log", "output"])
+    writeFileSync(join(files, name), "");
   return { root, action: join(root, "ci"), files };
 }
 
@@ -121,6 +124,8 @@ export interface Ran {
   readonly summary: string;
   /** The stub CLI's calls, one argument list each. */
   readonly calls: readonly (readonly string[])[];
+  /** What the step appended to `$GITHUB_OUTPUT`. */
+  readonly output: string;
 }
 
 /** Runs `program` with `args` as a workflow step would, with the checkout's workflow files. */
@@ -138,6 +143,7 @@ export function step(
       GITHUB_STEP_SUMMARY: join(files, "summary.md"),
       GITHUB_PATH: join(files, "path"),
       GITHUB_ENV: join(files, "env"),
+      GITHUB_OUTPUT: join(files, "output"),
       STUB_LOG: join(files, "log"),
       ...env,
     },
@@ -152,8 +158,9 @@ export function step(
       .split("\n")
       .filter((line) => line !== "")
       .map((line) => JSON.parse(line) as string[]),
+    output: read("output"),
   };
-  for (const name of ["summary.md", "log"]) writeFileSync(join(files, name), "");
+  for (const name of ["summary.md", "log", "output"]) writeFileSync(join(files, name), "");
   return ran;
 }
 

@@ -24,7 +24,7 @@ if [ -n "${GITHUB_ENV-}" ]; then
   { printf 'SQUEAL_NODE_TEST_REPORTER=%s\n' "$squeal_ci_root/plugins/claude-code/dist/ci/node-test-reporter.mjs" >>"$GITHUB_ENV"; } 2>/dev/null || :
 fi
 
-squeal_ci_passes="The squeal command passes through: squeal ci record runs the command without recording, and squeal ci export and squeal ci publish do nothing. Each squeal call checks again, so a Node that a later step puts on the PATH counts there."
+squeal_ci_passes="The squeal command passes through: squeal ci record runs the command without recording, squeal ci select plans the full suite, squeal ci proof proves nothing, and squeal ci export and squeal ci publish do nothing. Each squeal call checks again, so a Node that a later step puts on the PATH counts there."
 
 if ! squeal_ci_ready; then
   squeal_ci_warn "Squeal cannot run here: $squeal_ci_problem. $squeal_ci_passes"
@@ -32,7 +32,7 @@ if ! squeal_ci_ready; then
 fi
 squeal_ci_node=$(node -v)
 if squeal_ci_version=$(node --disable-warning=ExperimentalWarning "$squeal_ci_cli" --version 2>&1); then
-  echo "Squeal $squeal_ci_version on Node $squeal_ci_node: squeal ci record, squeal ci export and squeal ci publish are on the PATH."
+  echo "Squeal $squeal_ci_version on Node $squeal_ci_node: squeal ci record, select, export, publish and proof are on the PATH."
   exit 0
 fi
 squeal_ci_problem="Squeal's CLI does not start on Node $squeal_ci_node: $(squeal_ci_line "$squeal_ci_version")"
