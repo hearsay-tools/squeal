@@ -277,6 +277,24 @@ describe("CI shards by duration (row 010-35)", () => {
     const all = shards.flat();
     expect(new Set(all).size).toBe(all.length);
     expect(all.sort()).toEqual(files.filter((path) => path !== DISPOSE));
+    // Row 018-103: `squeal ci record --shard i/6` leaves a part only when Vitest runs, and
+    // `squeal ci export` refuses a set that misses a shard.
+    expect(shards.map((each) => each.length > 0)).toEqual(shards.map(() => true));
+  });
+
+  it("leaves no shard empty once it has a measured file per shard, whatever the pins (row 018-103)", () => {
+    // An empty shard weighs 0, so it is the lightest and takes the next measured file.
+    const measured = new Map([
+      ["m1", 50],
+      ["m2", 40],
+      ["m3", 30],
+    ]);
+    const pins = new Map([
+      ["p1", 1],
+      ["p2", 1],
+    ]);
+    const packed = shard.partition(["p1", "p2", "u1", "m1", "m2", "m3"], 3, measured, pins);
+    expect(packed.map((each) => each.files.length > 0)).toEqual([true, true, true]);
   });
 
   it("finds the history readers behind helpers: a release's tree, a released bundle, an old commit", () => {

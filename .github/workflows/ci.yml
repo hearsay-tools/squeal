@@ -54,20 +54,21 @@ concurrency:
 
 jobs:
   proof:
-    # Spec 018 D41, D43 (row 018-95): a main push whose tree equals, outside `ci.proof.ignore` in
-    # squeal.config.json, the tree of a candidate whose full CI passed skips its tests: the three
+    # Spec 018 D41, D43 (rows 018-95, 018-103): a main push whose tree equals, outside
+    # `ci.proof.ignore` in squeal.config.json, the tree of a candidate whose full CI passed and
+    # whose results `squeal-publish` published as `refs/squeal/<sha>` skips its tests: the three
     # test jobs below wait for this one and run unless it proved the push. The candidates are the
     # newest `cand/**` push runs of this workflow whose overall conclusion is success and in which
-    # every test job (the six Node 22 shards, Node 24, Node 26) passed; a candidate
-    # push always runs every test job, since this job runs only on main pushes, so a proof never
-    # rests on another proof. A proof skips the six Node 22 shards, Node 26 and Node 24's test
-    # step; lint, typecheck, Node 24's build and bundle checks, the version job and `CI result`
-    # always run.
+    # every test job (the six Node 22 shards, Node 24, Node 26) passed; a candidate push always
+    # runs every test job, since this job runs only on main pushes, so a proof never rests on
+    # another proof. A proof skips the six Node 22 shards, Node 26 and Node 24's test step; lint,
+    # typecheck, Node 24's build and bundle checks, the version job and `CI result` always run.
     # `cand/**` pushes, pull requests and dispatched runs skip this job and run every test.
-    # `squeal ci proof` never ignores squeal.config.json or a path `inputs` names (the board files
-    # `test/policy/board-layout.test.ts` reads). No export is published yet (Squeal's file-list
-    # shards cannot make one), so it does not see the paths a test reads outside `inputs`: the
-    # `!docs/**/probes/**` in `ci.proof.ignore` keeps the docs paths tests read today.
+    # The guard (D41): `squeal ci proof` never ignores squeal.config.json, a path `inputs` names
+    # (the board files `test/policy/board-layout.test.ts` reads), or a path the candidate's export
+    # says a test read: each test file's import closure, observed reads and listed directories.
+    # A proof counts only with that export guard (`guardCoverage` `inputs+export`); a candidate
+    # with no published results is not compared.
     name: Proof of an earlier full run
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -85,16 +86,18 @@ jobs:
         with:
           node-version-file: .node-version
       # The action of this commit, so the squeal that proves is the one this commit ships. It never
-      # fails the job: when Squeal cannot run, `squeal ci proof` writes proven=false (D42).
+      # fails the job: when Squeal cannot run, `squeal ci proof` proves nothing (D42).
       - uses: ./ci
       - name: Prove against the newest passing candidates
         id: proof
         env:
           GH_TOKEN: ${{ github.token }}
-        # Up to ten candidates, each fetched by its commit; one that cannot be fetched (a branch
-        # pushed over since) is left out. With none, the tests run.
+        # Up to ten candidates, each fetched by its commit with its results ref, so `ci proof`
+        # reads the export from `refs/squeal/<sha>`. One that has no ref or cannot be fetched (a
+        # branch pushed over since) is left out. With none, the tests run.
         run: |
           candidates=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --status success --limit 100 --json databaseId,headSha,headBranch --jq '.[] | select(.headBranch | startswith("cand/")) | "\(.databaseId):\(.headSha)"') || candidates=
+          published=$(git ls-remote origin 'refs/squeal/*') || published=
           seen=
           runs=
           set --
@@ -102,28 +105,35 @@ jobs:
             run=${candidate%%:*}
             commit=${candidate#*:}
             case " $seen " in *" $commit "*) continue ;; esac
+            case $published in *"refs/squeal/$commit"*) ;; *) continue ;; esac
             # The run passed as a whole, and each test job in it passed: six Node 22 shards, Node 24, Node 26.
             passed=$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion,jobs --jq '[.jobs[] | select(.conclusion == "success") | .name] as $ok | .conclusion == "success" and ([$ok[] | select(test("^Node 22 \\([1-6]/6\\)$"))] | unique | length) == 6 and ([$ok[] | select(startswith("Node 24 ") or startswith("Node 26 "))] | unique | length) == 2') || passed=false
             [ "$passed" = true ] || continue
             seen="$seen $commit"
-            git fetch --no-tags --depth=1 origin "$commit" || continue
+            git fetch --no-tags --depth=1 origin "$commit" "+refs/squeal/$commit:refs/squeal/$commit" || continue
             runs="$runs $commit:$run"
             set -- "$@" --against "$commit"
             [ $# -lt 20 ] || break
           done
           if [ $# -eq 0 ]; then
-            echo "No candidate's full run passed recently; the tests run."
+            echo "No candidate with published results passed its full run recently; the tests run."
             printf 'proven=false\nmatched_commit=\nmatched_run=\ndiff_count=0\n' >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          squeal ci proof "$@" --github-output
+          squeal ci proof "$@" --json >"$RUNNER_TEMP/proof.json" || true
+          # Proven only with the export guard; a candidate whose export did not read is guarded by
+          # `inputs` alone, and its proof does not count. No report (Squeal could not run): not proven.
+          jq -r '"Proof: proven=\(.proven), guard \(.guardCoverage), matched \(.matchedCommit // "none"), closest \(.comparedCommit // "none"), \(.diffCount) differing paths", (.treeDiffPaths[:20][] | "  \(.)"), (.warnings[] | "warning: \(.)")' "$RUNNER_TEMP/proof.json" || true
+          matched=$(jq -r 'if .proven == true and .guardCoverage == "inputs+export" then .matchedCommit else "" end' "$RUNNER_TEMP/proof.json" 2>/dev/null) || matched=
+          diff_count=$(jq -r '.diffCount // 0' "$RUNNER_TEMP/proof.json" 2>/dev/null) || diff_count=0
           # The run that stands for this commit, for `CI result` and the release (process.md 6a).
-          matched=$(sed -n 's/^matched_commit=//p' "$GITHUB_OUTPUT" | tail -n 1)
           matched_run=
           for pair in $runs; do
             [ -n "$matched" ] && [ "${pair%%:*}" = "$matched" ] && matched_run=${pair#*:}
           done
-          echo "matched_run=$matched_run" >>"$GITHUB_OUTPUT"
+          proven=false
+          [ -n "$matched_run" ] && proven=true
+          printf 'proven=%s\nmatched_commit=%s\nmatched_run=%s\ndiff_count=%s\n' "$proven" "${matched_run:+$matched}" "$matched_run" "${diff_count:-0}" >>"$GITHUB_OUTPUT"
 
   node22:
     # Spec 010 D4, D5: the full suite on the engines floor, each shard read on its own. Row 010-35:
@@ -175,16 +185,41 @@ jobs:
           key: ${{ runner.os }}-squeal-e2e-node-22-${{ hashFiles('pnpm-lock.yaml', 'test/e2e/install.ts', 'test/fixtures/e2e/node-test/packages/*/package.json') }}
       - name: Fill the e2e fixture installs
         run: node --import tsx --input-type=module -e 'await (await import("./test/e2e/install.ts")).fillInstalls()'
+      # Spec 018 D39, D43 (row 018-103): the `ci` action of this commit, so the squeal that records
+      # is the one this commit ships; shard 1's `Bundles match the build` holds its bundles to the
+      # build. When Squeal cannot run, `squeal ci record` runs the command unrecorded (D42).
+      - name: Squeal from this commit
+        uses: ./ci
+      # `squeal ci record --shard i/6` labels the parts with this job's own split (row 018-98) and
+      # exits with the command's code. Every shard leaves a part because no shard is empty:
+      # `scripts/ci-shard.mjs` gives an empty shard, the lightest, the next measured file, and
+      # `test/ci-shard.test.ts` checks the six shards each hold files. Were one empty, Vitest would
+      # not run there, `squeal ci export` would refuse the set for the missing shard, and nothing
+      # would be published (the tests of later pushes run). `--passWithNoTests` cannot stand in:
+      # the export refuses parts whose Vitest config differs from its own.
       - name: Test
         id: test
-        run: node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/6 $SHARD_ARGS
+        run: squeal ci record --shard ${{ matrix.shard }}/6 --out "$RUNNER_TEMP/squeal-parts" -- node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/6 $SHARD_ARGS
       # 010-16: this file's race must fit OpenCode's rebuild of a disposed instance inside the
       # plugin's 2,000 ms idle deadline, which a shard sharing 4 vCPUs with
       # `scheduler/backlog-tiers` misses on every attempt. It runs alone, after its shard's files,
-      # and reads as its own step even when they failed.
+      # and reads as its own step even when they failed. Row 018-103: recorded under shard 6 too;
+      # its file is in no shard's list (`--exclude`), so the two parts are disjoint.
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
-        run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
+        run: squeal ci record --shard 6/6 --out "$RUNNER_TEMP/squeal-parts" -- pnpm exec vitest run test/harness/opencode-dispose.test.ts
+      # Row 018-103: the parts for `squeal-export` (cand/** and main pushes); kept on every run, so
+      # a pull request's parts can be exported by hand (`squeal ci export --parts`).
+      - name: Keep the recorded results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: squeal-parts-${{ matrix.shard }}
+          path: ${{ runner.temp }}/squeal-parts/
+          if-no-files-found: warn
+          # A re-run of a failed shard uploads its parts again.
+          overwrite: true
+          retention-days: 7
       - name: Build
         if: matrix.shard == 1
         run: pnpm run build
@@ -284,6 +319,87 @@ jobs:
       - name: Test the version-sensitive files
         run: pnpm exec vitest run $(grep -Ev '^[[:space:]]*(#|$)' test/version-sensitive.txt)
 
+  squeal-export:
+    # Spec 018 D9, D13, D43 (row 018-103): the six Node 22 shards' recorded parts as one export,
+    # on `cand/**` and main pushes only: never a pull request, whose results no later push may
+    # trust. Only after every test job passed, so the export is a full-suite pass, the evidence
+    # `proof` compares against (D41); a push whose tests `proof` skipped skips this job and
+    # publishes nothing, so a proof never rests on another proof. Not a required check, and it
+    # cannot fail the run (`continue-on-error`): a refusal or a crash of `squeal ci export` is a
+    # warning that says why (D42), and `proof` then has no export for this commit. It installs
+    # the packages on the shards' Node, as export reads Vitest's environment from the checkout;
+    # read-only, so `squeal-publish` holds the write token without installing anything.
+    name: Squeal results (export)
+    needs: [node22, node24, node26]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/cand/'))
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: squeal-parts-*
+          path: ${{ runner.temp }}/squeal-parts
+          merge-multiple: true
+      # Refuses, and writes nothing, unless each of the six shards left its parts, all of this
+      # commit, with no test file in two (D9, D39).
+      - name: Export
+        run: squeal ci export --parts "$RUNNER_TEMP/squeal-parts" --out "$RUNNER_TEMP/squeal-results/squeal-results.json.gz"
+      - name: Keep the export
+        uses: actions/upload-artifact@v4
+        with:
+          name: squeal-results
+          path: ${{ runner.temp }}/squeal-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  squeal-publish:
+    # Spec 018 D13 (row 018-103): `refs/squeal/<sha>` for the export above. No install and no
+    # test code run here: the token reaches only the publish step, as a git credential helper.
+    # `fetch-depth: 0`: publish places refs on main's first-parent line. `--keep 100` keeps the
+    # newest 100 main commits' refs; a candidate's ref goes a day after its results once it is
+    # off main's first-parent line. Cannot fail the run either.
+    name: Squeal results (publish)
+    needs: squeal-export
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/cand/'))
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: ./ci
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: squeal-results
+          path: ${{ runner.temp }}/squeal-results
+      - name: Publish
+        env:
+          SQUEAL_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$SQUEAL_TOKEN"; }; f'
+        run: |
+          if [ ! -f "$RUNNER_TEMP/squeal-results/squeal-results.json.gz" ]; then
+            echo "::warning title=Squeal results::No export to publish (the export job says why): no refs/squeal/$GITHUB_SHA, so proof will not compare against this commit."
+            exit 0
+          fi
+          squeal ci publish "$RUNNER_TEMP/squeal-results/squeal-results.json.gz" --keep 100
+
   nightly:
     # Spec 010 D7: the whole suite on main's head once a night, on the Node versions the push
     # runs test only in part: Node 24 and, since row 010-35, Node 26. Main's Node 22 result comes
@@ -379,7 +495,7 @@ jobs:
             exit 1
           fi
           if [ "$PROVEN" = true ]; then
-            proof="Proven: outside ci.proof.ignore, commit $GITHUB_SHA has the tree of candidate commit $MATCHED, whose full CI run $MATCHED_RUN passed ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$MATCHED_RUN). The Node 22 shards, Node 26 and Node 24's tests did not run again; lint, typecheck and the build checks ran."
+            proof="Proven: outside ci.proof.ignore and every path the candidate's tests read (its published export), commit $GITHUB_SHA has the tree of candidate commit $MATCHED, whose full CI run $MATCHED_RUN passed ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$MATCHED_RUN). The Node 22 shards, Node 26 and Node 24's tests did not run again; lint, typecheck and the build checks ran."
             echo "::notice title=CI proof::$proof"
             echo "$proof" >>"$GITHUB_STEP_SUMMARY"
             exit 0
