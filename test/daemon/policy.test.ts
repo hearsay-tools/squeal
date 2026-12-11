@@ -205,8 +205,11 @@ describe("loadPolicy (spec 001 D11)", () => {
   });
 
   it("names an input glob Squeal cannot use, in either shape", () => {
-    expect(problems('{"inputs": ["!fixtures/**"]}')).toEqual([
-      '"inputs" has a glob Squeal cannot use: squeal: negated input glob is not supported: !fixtures/**',
+    expect(problems('{"inputs": ["!"]}')).toEqual([
+      '"inputs" has a glob Squeal cannot use: squeal: negated input glob names no path: !',
+    ]);
+    expect(problems('{"inputs": {"test/*.test.ts": ["a/**", "!/abs/*"]}}')).toEqual([
+      '"inputs" has a glob Squeal cannot use: squeal: input glob must be relative: /abs/*',
     ]);
     expect(problems('{"inputs": {"/abs/*.test.ts": ["fixtures/**"]}}')).toEqual([
       '"inputs" has a glob Squeal cannot use: squeal: input glob must be relative: /abs/*.test.ts',
@@ -214,7 +217,40 @@ describe("loadPolicy (spec 001 D11)", () => {
     expect(problems('{"inputs": {"test/*.test.ts": ["fixtures/[a"]}}')).toEqual([
       '"inputs" has a glob Squeal cannot use: squeal: unclosed [ in input glob: fixtures/[a',
     ]);
-    expect(loadPolicy(rootWith('{"inputs": ["!x"]}')).policy.inputs).toEqual([]);
+    expect(loadPolicy(rootWith('{"inputs": ["!"]}')).policy.inputs).toEqual([]);
+  });
+
+  // Spec 018 D35: ordered `!` globs in input glob lists, nowhere else.
+  it("accepts ordered ! globs in input glob lists of either shape", () => {
+    for (const inputs of [
+      ["e2e/**/*.ts", "!e2e/*.e2e.ts", "e2e/keep.e2e.ts"],
+      ["!fixtures/**"],
+      { "e2e/*.e2e.ts": ["e2e/**/*.ts", "!e2e/*.e2e.ts"] },
+    ]) {
+      expect(loadPolicy(rootWith(JSON.stringify({ inputs })))).toEqual({
+        policy: { ...DEFAULT_POLICY, inputs },
+        problems: [],
+      });
+    }
+  });
+
+  it("refuses ! in an inputs map key and in glob fields outside inputs", () => {
+    const refused = "has a glob Squeal cannot use: squeal: negated input glob is not supported";
+    expect(problems('{"inputs": {"!e2e/*.e2e.ts": ["e2e/**"]}}')).toEqual([
+      `"inputs" ${refused}: !e2e/*.e2e.ts`,
+    ]);
+    expect(problems('{"vitest": {"exclude": ["!e2e/**"]}}')).toEqual([
+      `"vitest.exclude" ${refused}: !e2e/**`,
+    ]);
+    expect(problems('{"slow": {"include": ["!e2e/**"]}}').join("\n")).toContain(
+      `${refused}: !e2e/**`,
+    );
+    expect(
+      problems('{"nodeTest": [{"name": "unit", "include": ["!test/**"]}]}').join("\n"),
+    ).toContain(`${refused}: !test/**`);
+    expect(
+      problems('{"pytest": [{"name": "app", "include": ["!tests/*.py"]}]}').join("\n"),
+    ).toContain(`${refused}: !tests/*.py`);
   });
 
   it("applies the defaults for the bad keys only and keeps every good one (review S3)", () => {

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { isRecord } from "../fs/json.js";
+import { compileInputGlob } from "../keys/glob.js";
 import { readDaemonNotes } from "../notes.js";
 import { keyingDeferred } from "../scheduler/deferred-keying.js";
 import type { WorktreeId } from "../types/common.js";
@@ -45,18 +46,40 @@ const strings: Leaf = (v) =>
 /**
  * Spec 001 D11 as amended: a list for every test file, or a map from
  * test-file glob to input globs. Every glob must compile, so a typo is a
- * problem when the file is read, not a daemon that cannot key.
+ * problem when the file is read, not a daemon that cannot key. Spec 018
+ * D35: an input glob list may hold ordered `!` globs; a map key may not.
  */
 const inputs: Leaf = (v) => {
   const isList = strings(v) === null;
   if (!isList && !(isRecord(v) && Object.values(v).every((globs) => strings(globs) === null))) {
     return "an array of strings, or an object from test-file glob to an array of strings";
   }
-  const globs = isList
-    ? (v as string[])
-    : Object.entries(v as Record<string, string[]>).flatMap(([test, input]) => [test, ...input]);
-  return compiles(globs);
+  const rules = isList ? [v as string[]] : Object.values(v as Record<string, string[]>);
+  const keys = compiles(isList ? [] : Object.keys(v as Record<string, string[]>));
+  if (keys !== null) return keys;
+  for (const globs of rules) {
+    const problem = compilesInputGlobs(globs);
+    if (problem !== null) return { problem };
+  }
+  return null;
 };
+
+/**
+ * Spec 018 D35: `null` when every glob of an ordered list compiles, `!`
+ * globs included, else the problem with the first that does not. For
+ * `inputs` lists and `ci.proof.ignore`; every other glob field keeps
+ * `compiles`, which refuses `!`.
+ */
+export function compilesInputGlobs(globs: readonly string[]): string | null {
+  for (const glob of globs) {
+    try {
+      compileInputGlob(glob);
+    } catch (error) {
+      return `has a glob Squeal cannot use: ${(error as Error).message}`;
+    }
+  }
+  return null;
+}
 
 const atLeastZero: Leaf = (v) => (isNumber(v) && v >= 0 ? null : "a number >= 0");
 const aboveZero: Leaf = (v) => (isNumber(v) && v > 0 ? null : "a number > 0");

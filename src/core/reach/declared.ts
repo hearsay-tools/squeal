@@ -1,4 +1,4 @@
-import { createInputMatcher } from "../keys/glob.js";
+import { compileInputGlob, createInputMatcher } from "../keys/glob.js";
 import type { RelativePath } from "../types/common.js";
 import type { PolicyInputs } from "../types/policy.js";
 
@@ -9,7 +9,9 @@ import type { PolicyInputs } from "../types/policy.js";
  * entry gives one rule per input glob to the test files its glob matches,
  * as `createDeclaredInputs` selects them. Each input glob is matched once
  * against the present paths and each test glob once against the test
- * paths, so a (test file, path) lookup is two set reads.
+ * paths, so a (test file, path) lookup is two set reads. Spec 018 D35:
+ * a `!` glob of an entry takes its paths out of the entry's earlier
+ * positive globs' rules (`keptAfter`) and gives no rule itself.
  */
 
 /** One input glob of one entry, with what it matched. */
@@ -19,7 +21,7 @@ export interface DeclaredRule {
   readonly input: string;
   /** Indexes, in the suite given, of the test files it applies to. */
   readonly testIndexes: ReadonlySet<number>;
-  /** Present paths its input glob matches. */
+  /** Present paths its input glob matches and no later `!` glob of its entry removes. */
   readonly paths: ReadonlySet<RelativePath>;
 }
 
@@ -51,8 +53,8 @@ export function buildDeclaredIndex(
   const pathsOf = (glob: string) => {
     let paths = matched.get(glob);
     if (paths === undefined) {
-      const matches = createInputMatcher([glob]);
-      paths = new Set(present.filter((path) => matches(path)));
+      const { pattern } = compileInputGlob(glob);
+      paths = new Set(present.filter((path) => pattern.test(path)));
       matched.set(glob, paths);
     }
     return paths;
@@ -64,11 +66,28 @@ export function buildDeclaredIndex(
       applies === null
         ? every
         : new Set([...suite.keys()].filter((i) => applies(suite[i] as RelativePath)));
-    return globs.map(
-      (input): DeclaredRule => ({ tests, input, testIndexes, paths: pathsOf(input) }),
+    return globs.flatMap((input, at): DeclaredRule[] =>
+      input.startsWith("!")
+        ? []
+        : [{ tests, input, testIndexes, paths: keptAfter(pathsOf(input), globs.slice(at + 1)) }],
     );
   });
   return indexOf(rules);
+}
+
+/**
+ * Spec 018 D35: the paths of a positive glob that no `!` glob after it in
+ * the same entry removes. A `!` glob gives no rule of its own; a path stays
+ * declared while one rule still holds it, so dropping a positive glob
+ * (`--without-input`) leaves exactly the paths the entry's other globs keep.
+ */
+function keptAfter(
+  paths: ReadonlySet<RelativePath>,
+  later: readonly string[],
+): ReadonlySet<RelativePath> {
+  const removing = later.filter((glob) => glob.startsWith("!")).map(compileInputGlob);
+  if (removing.length === 0) return paths;
+  return new Set([...paths].filter((path) => !removing.some((g) => g.pattern.test(path))));
 }
 
 function indexOf(rules: readonly DeclaredRule[]): DeclaredIndex {
