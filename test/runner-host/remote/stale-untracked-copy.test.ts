@@ -159,10 +159,13 @@ async function dormantWalk() {
         runsBefore.push(runner.runs.length);
         return { recreatedProjects: [] };
       };
+      // Review of 0.1.797 S1: its methods bound to the runner, whose private fields a proxy lacks.
       const named = new Proxy(runner, {
         get: (target, key) => {
           if (key === "name") return "vitest";
-          return key === "invalidate" ? invalidate : Reflect.get(target, key);
+          if (key === "invalidate") return invalidate;
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
         },
       });
       return createCompositeRunner([named], [], gate);
@@ -216,6 +219,8 @@ describe("the runner work owed while a dormant remote walks (row 018-102)", {
     await edited;
     await s.side.rest();
     expect(s.side.runner.runsOf(A).length).toBeGreaterThan(0);
+    // The run after the catch-up completed: its test file has a current result.
+    await expect.poll(() => s.side.current(A), { timeout: 20_000 }).toBe(true);
     // One invalidate of exactly the owed paths (a runner here re-reads no more), before the first run.
     expect(s.heard[0]).toEqual(["change src/core.ts", `add ${ADDED}`]);
     expect(s.runsBefore[0]).toBe(0);
