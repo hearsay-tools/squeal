@@ -1,6 +1,5 @@
 import {
   mkdirSync,
-  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -17,6 +16,7 @@ import type { Policy } from "../../src/core/types/policy.js";
 import { git } from "../hash/git-repo.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
 import { writeInstall } from "../keys/install.js";
+import { aged } from "./aged-dirs.js";
 import {
   type CatchUpFile,
   type CatchUpRepo,
@@ -46,27 +46,6 @@ interface Started {
   readonly walks: number;
   /** This repository's own-walk records after the start. */
   readonly records: number;
-}
-
-/**
- * Ages every directory under `root` (`.git` aside) changed in the last few
- * seconds, as a directory edited well before a start is: a start that reads
- * a listed directory changed within `RACY_WINDOW_MS` cannot tell a later
- * same-tick change from none, so the next start walks its lists (row 025-58,
- * `listing-snapshot.test.ts`). Setting the times moves the identity too, so
- * a test edits, then ages, then starts.
- */
-export function aged(root: string): void {
-  const past = new Date(Date.now() - 60_000);
-  const visit = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory() && !entry.isSymbolicLink() && entry.name !== ".git") {
-        visit(join(dir, entry.name));
-      }
-    }
-    if (Date.now() - statSync(dir).mtimeMs < 5_000) utimesSync(dir, past, past);
-  };
-  visit(root);
 }
 
 /** A start of `root` to its quiet point, then its close; `during` runs inside each walk. */
