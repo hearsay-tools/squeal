@@ -333,7 +333,7 @@ async function compared(
   }
   if (!carry && !ctx.fallback.includes("shallow-history")) ctx.fallback.push("shallow-history");
   return {
-    summary: { ...summary, ignored: "export-commit-unavailable" },
+    summary: { ...summary, ignored: carry ? "export-commit-unavailable" : "shallow-history" },
     bundle,
     comparison: null,
   };
