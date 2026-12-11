@@ -386,11 +386,245 @@ Notes on the workflow:
 - **Pull requests never publish:** `squeal ci publish` refuses a `pull_request` or `pull_request_target` run with "published nothing" (a warning through the action), so code a pull request brings cannot write results developers trust.
 - **Stricter token isolation:** to keep `contents: write` out of any job that runs your repository's code, split export (`contents: read`, uploads `squeal-results.json.gz`) from publish (`contents: write`, a `fetch-depth: 0` checkout without install, downloads the export and runs only `squeal ci publish`).
 
+### Run only the affected tests on pull requests
+
+`squeal ci select` reads the export of the nearest `main` commit that has one and lists, per project, the test files a pull request's commit must run: a file whose recorded inputs are all unchanged since that export is kept. It needs git history and Node, no install. It plans shards from the recorded durations and writes `full`, `selected_count`, `shard_count`, `matrix` and `export_commits` to the step's outputs with `--github-output`. When it has no export, or a lockfile or toolchain file changed, the plan is full and every shard runs a share of the whole suite.
+
+```yaml
+name: Pull request tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      shard_count: ${{ steps.select.outputs.shard_count }}
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: hearsay-tools/squeal/ci@v0
+      - id: select
+        run: |
+          mkdir -p "$RUNNER_TEMP/squeal-select"
+          squeal ci select --runner vitest --target-seconds 300 --max-shards 4 --out "$RUNNER_TEMP/squeal-select/plan.json" --github-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: squeal-select
+          path: ${{ runner.temp }}/squeal-select/
+          retention-days: 1
+
+  vitest:
+    needs: plan
+    if: needs.plan.outputs.shard_count != '0'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - uses: hearsay-tools/squeal/ci@v0
+      - uses: actions/download-artifact@v4
+        with:
+          name: squeal-select
+          path: ${{ runner.temp }}/squeal-select
+      - run: squeal ci record --select "$RUNNER_TEMP/squeal-select/plan.json" --shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_count }} --out "$RUNNER_TEMP/squeal-parts" -- npx vitest run
+
+  node-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - uses: hearsay-tools/squeal/ci@v0
+      - id: select
+        run: squeal ci select --runner node-test --format args -z --out "$RUNNER_TEMP/node-tests" --github-output
+      - if: steps.select.outputs.full != 'false'
+        run: squeal ci record --out "$RUNNER_TEMP/squeal-parts" -- node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr test/*.test.mjs
+      - if: steps.select.outputs.full == 'false'
+        run: xargs -0 -r squeal ci record --out "$RUNNER_TEMP/squeal-parts" -- node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr < "$RUNNER_TEMP/node-tests"
+
+  tests:
+    needs: [plan, vitest, node-test]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "plan: $PLAN, vitest: $VITEST ($SHARDS shards), node-test: $NODE_TEST"
+          [ "$PLAN" = success ] && [ "$NODE_TEST" = success ] || exit 1
+          [ "$VITEST" = success ] || { [ "$VITEST" = skipped ] && [ "$SHARDS" = 0 ]; }
+        env:
+          PLAN: ${{ needs.plan.result }}
+          VITEST: ${{ needs.vitest.result }}
+          NODE_TEST: ${{ needs.node-test.result }}
+          SHARDS: ${{ needs.plan.outputs.shard_count }}
+```
+
+Notes on the recipe:
+
+- **An empty plan:** when no Vitest file needs to run, `shard_count` is `0`. GitHub refuses a matrix with no entries, so the `vitest` job carries `if: needs.plan.outputs.shard_count != '0'` and is skipped. A full plan never has `0` shards.
+- **The required check:** make branch protection require `tests`, not the shard jobs. A skipped job counts as passing for branch protection, and the shard names change with the shard count; `tests` fails unless every job passed or the `vitest` shards were skipped on an empty plan.
+- **Vitest:** `squeal ci record --select <plan> --shard i/n` drops, inside Vitest, the files the plan proved unchanged and the files of other shards. It never drops a file the plan does not know, such as a new test file or a new project, and an empty shard passes. Do not pass Vitest a file list, `--shard` or `--changed`: Vitest's own filters are substring matches, and with them Squeal leaves the run as it is.
+- **Other runners take the file list:** always through `xargs -0 -r` (or a guard on `selected_count != '0'`), since `node --test`, `jest` or `pytest` with no file runs everything. Run the runner's whole command when `full` is not `false`:
+
+  ```sh
+  squeal ci select --runner node-test --format args -z | xargs -0 -r node --test
+  squeal ci select --runner jest --format args -z | xargs -0 -r npx jest
+  squeal ci select --runner pytest --format args -z | xargs -0 -r pytest
+  ```
+
+- **One runner per plan:** with `--github-output`, shards or `--format args`, name one runner with `--runner` or the projects with `--project`. Shard jobs read the plan job's `--out` file; they do not plan again, since a new export published meanwhile would split the files differently.
+- **The Node:** `ci select` compares the export's Node with `.node-version` (or `.nvmrc`); a matrix over several Node versions or systems plans once per entry with `--target-node`, `--target-platform` and `--target-arch`.
+- **`main` keeps the full suite:** pull request runs select; `main` and merge queue runs run everything and remain the only ones that publish.
+
+### Reuse an earlier push's passes in a pull request
+
+Optional. A later push of a pull request can keep the files that passed on its earlier push, not only those of `main`'s export. Each run saves its own export in a cache scoped to the pull request, and the next push's plan reads it beside `main`'s. Squeal checks the earlier export by the content of each input (git blob and tree ids), so it holds after a force-push or after `refs/pull/<N>/merge` moved. A file that failed is never carried: it runs again on the next push. These exports hold passes only, never coverage; keep this off if your pull requests need full coverage on every push. Pull requests from forks cannot save to the base repository's cache, so they plan against `main`'s export alone.
+
+Change the recipe above: the `plan` job restores the cache and plans with both exports, the `vitest` shards upload their parts, and a `squeal-carry` job writes and saves the new export.
+
+```yaml
+jobs:
+  plan:
+    # runs-on, outputs and the first three steps as above, then:
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/squeal-pr
+          key: squeal-pr-${{ github.event.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: squeal-pr-${{ github.event.number }}-
+      - id: main
+        run: squeal ci select --runner vitest --out "$RUNNER_TEMP/squeal-main.json" --github-output
+      - id: select
+        run: |
+          mkdir -p "$RUNNER_TEMP/squeal-select"
+          set --
+          for commit in $(printf '%s' "$MAIN_EXPORTS" | tr , ' '); do set -- "$@" --export "$commit"; done
+          if [ -f "$RUNNER_TEMP/squeal-pr/squeal-pr-results.json.gz" ]; then
+            cp "$RUNNER_TEMP/squeal-pr/squeal-pr-results.json.gz" "$RUNNER_TEMP/squeal-select/carry.json.gz"
+            set -- "$@" --export "$RUNNER_TEMP/squeal-select/carry.json.gz"
+          fi
+          squeal ci select --runner vitest --target-seconds 300 --max-shards 4 --out "$RUNNER_TEMP/squeal-select/plan.json" --github-output "$@"
+        env:
+          MAIN_EXPORTS: ${{ steps.main.outputs.export_commits }}
+      # then upload squeal-select as above
+
+  vitest:
+    # as above, then after the record step:
+    steps:
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: squeal-parts-${{ matrix.shard }}
+          path: ${{ runner.temp }}/squeal-parts/
+          retention-days: 1
+
+  squeal-carry:
+    needs: [plan, vitest]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - uses: hearsay-tools/squeal/ci@v0
+      - uses: actions/download-artifact@v4
+        with:
+          name: squeal-select
+          path: ${{ runner.temp }}/squeal-select
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: squeal-parts-*
+          path: ${{ runner.temp }}/squeal-parts
+          merge-multiple: true
+      - id: export
+        run: |
+          mkdir -p "$RUNNER_TEMP/squeal-parts" "$RUNNER_TEMP/squeal-pr"
+          set -- --select "$RUNNER_TEMP/squeal-select/plan.json" --with-input-hashes
+          if [ -f "$RUNNER_TEMP/squeal-select/carry.json.gz" ]; then set -- "$@" --carry "$RUNNER_TEMP/squeal-select/carry.json.gz"; fi
+          squeal ci export "$@" --parts "$RUNNER_TEMP/squeal-parts" --out "$RUNNER_TEMP/squeal-pr/squeal-pr-results.json.gz"
+          if [ -f "$RUNNER_TEMP/squeal-pr/squeal-pr-results.json.gz" ]; then echo "saved=true" >>"$GITHUB_OUTPUT"; fi
+      - uses: actions/cache/save@v4
+        if: steps.export.outputs.saved == 'true'
+        with:
+          path: ${{ runner.temp }}/squeal-pr
+          key: squeal-pr-${{ github.event.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+```
+
+- The `main` step finds the `main` export Squeal would read by itself; naming any `--export` turns that search off, so the `select` step names it beside the earlier push's export. A file is kept when either export proves it unchanged.
+- `squeal ci import` and `squeal ci publish` refuse these exports, and `squeal ci proof` does not take them as evidence: they never reach `refs/squeal/*`.
+
+### Skip a duplicate full run on main
+
+When a `main` commit differs from an earlier one whose full suite passed only in paths your tests never read (documentation, for example), `squeal ci proof` shows it and the run can skip its tests. Squeal ignores no path by default; list them in `squeal.config.json`, with `!` to take a path back:
+
+```json
+{ "ci": { "proof": { "ignore": ["docs/**", "**/*.md", "!docs/examples/**"] } } }
+```
+
+`ci proof` never ignores `squeal.config.json`, a path `inputs` names, or a path a test of the earlier commit's export read. Add a `proof` job to the first workflow and make the test jobs depend on it:
+
+```yaml
+jobs:
+  proof:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    outputs:
+      proven: ${{ steps.proof.outputs.proven }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: hearsay-tools/squeal/ci@v0
+      - id: proof
+        run: |
+          published=$(git ls-remote origin 'refs/squeal/*')
+          set --
+          for commit in $(git rev-list --first-parent --max-count=30 HEAD^); do
+            case $published in *"refs/squeal/$commit"*) ;; *) continue ;; esac
+            git fetch --no-tags origin "+refs/squeal/$commit:refs/squeal/$commit" || continue
+            set -- "$@" --against "$commit"
+            [ $# -lt 6 ] || break
+          done
+          if [ $# -eq 0 ]; then echo "proven=false" >>"$GITHUB_OUTPUT"; exit 0; fi
+          squeal ci proof "$@" --github-output
+
+  test:
+    needs: proof
+    if: ${{ !cancelled() && needs.proof.outputs.proven != 'true' }}
+    # the rest of the job as in the first workflow
+```
+
+- `--against` takes only commits whose full suite passed. A commit with a `refs/squeal/<sha>` ref qualifies: its export job ran after every test job passed. A run that skipped its tests publishes no ref, so a proof never rests on another proof.
+- Give `node-test` the same `needs` and `if`. `squeal-export` already waits for the test jobs, so a skipped run publishes nothing, and developers' Squeal uses the nearest earlier export.
+- On a pull request the `proof` job is skipped and the tests run, which is why `test` checks `!cancelled()` rather than the default success of its needs.
+
 ### Squeal never decides your CI result
 
-- When Squeal cannot run (for example on an older Node), it warns in the log and step summary and passes through: `squeal ci record` exits with your command's code, while `export` and `publish` exit `0`.
+- When Squeal cannot run (for example on an older Node), it warns in the log and step summary and passes through: `squeal ci record` exits with your command's code and ignores `--select` and `--shard`, so each shard runs the whole command; `export` and `publish` exit `0`; `select` writes a full plan, every output key and the `--out` file, and exits `0`; `proof` writes `proven=false` and exits `0` (`1` with `--exit-code`).
 - When recording fails, your test command's exit code still decides the step.
-- When `export` or `publish` fails, it logs a warning and exits `0`.
+- When `export` or `publish` fails, it logs a warning and exits `0`. When `select` or `proof` fails, it warns and leaves the same full plan or `proven=false`.
 - Only a workflow usage error (such as an unknown flag) fails a step. No `continue-on-error` is needed.
 
 ### Squeal versions in CI

@@ -78,8 +78,8 @@ describe("the README's CI setup", () => {
   });
 
   it("has squeal lines that this repository's squeal accepts", () => {
-    const lines = blocks("yaml")
-      .join("\n")
+    // The setup workflow; the recipes after it have their own tests (recipes.test.ts).
+    const lines = (blocks("yaml")[0] ?? "")
       .split("\n")
       .flatMap((line) => /^ *- run: (squeal .+)$/.exec(line)?.[1] ?? []);
     expect(lines.map((line) => line.split(" ").slice(0, 3).join(" "))).toEqual([
