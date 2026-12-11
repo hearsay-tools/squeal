@@ -570,7 +570,7 @@ jobs:
 ```
 
 - The `main` step finds the `main` export Squeal would read by itself; naming any `--export` turns that search off, so the `select` step names it beside the earlier push's export. A file is kept when either export proves it unchanged.
-- `squeal ci import` and `squeal ci publish` refuse these exports, and `squeal ci proof` does not take them as evidence: they never reach `refs/squeal/*`.
+- `squeal import` and `squeal ci publish` refuse these exports, and `squeal ci proof` does not take them as evidence: they never reach `refs/squeal/*`.
 
 ### Skip a duplicate full run on main
 
