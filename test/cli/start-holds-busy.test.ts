@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CliIo } from "../../src/cli/main.js";
 import { startCommand } from "../../src/cli/start.js";
@@ -100,6 +101,11 @@ async function holding(database: string, holdMs: number): Promise<LockHolder> {
   return holder;
 }
 
+/*
+ * Review wave-157 B1: no case reads the clock. A write past the bound exits
+ * 1, so `code: 0` beside a lock held for the whole call proves start took no
+ * write lock; in the case that waits, the lock is shown held as start begins.
+ */
 async function start(cwd: string, busyMs?: number) {
   let stdout = "";
   let stderr = "";
@@ -113,9 +119,23 @@ async function start(cwd: string, busyMs?: number) {
     cwd,
     env: {},
   };
-  const started = Date.now();
   const code = await startCommand([], io, STOP_BOUNDS, busyMs);
-  return { code, stdout, stderr, tookMs: Date.now() - started };
+  return { code, stdout, stderr };
+}
+
+/** Whether another connection holds the store's write lock now: a write attempt that does not wait is refused. */
+function writeLockHeld(database: string): boolean {
+  const probe = new DatabaseSync(database);
+  try {
+    probe.exec("PRAGMA busy_timeout = 0");
+    probe.exec("BEGIN IMMEDIATE");
+    probe.exec("ROLLBACK");
+    return false;
+  } catch {
+    return true;
+  } finally {
+    probe.close();
+  }
 }
 
 /** A stand-in daemon at the worktree's socket, which answers `ping` as ready. */
@@ -145,7 +165,6 @@ describe("`squeal start` reads command holds before it writes (row 011-497, #371
 
     expect(out).toMatchObject({ code: 0, stderr: "" });
     expect(out.stdout).toMatch(/^Squeal daemon (alive|answered) for /);
-    expect(out.tookMs).toBeLessThan(2_000);
     expect(seen).toContain("ping");
     expect(holds()).toEqual([]);
   });
@@ -160,7 +179,6 @@ describe("`squeal start` reads command holds before it writes (row 011-497, #371
     const out = await start(root, 5_000);
 
     expect(out).toMatchObject({ code: 0, stderr: "" });
-    expect(out.tookMs).toBeLessThan(2_000);
     expect(out.stdout).toMatch(
       line(
         `Kept the hold for \`pnpm test\` (pid ${live.identity.pid}): it runs on remote machine cmd:box-1; ` +
@@ -175,12 +193,13 @@ describe("`squeal start` reads command holds before it writes (row 011-497, #371
     const live = await liveProcess();
     add(entry("local-1", live.identity, { placement: "local" }));
     await daemonAt(root);
-    await holding(database, 2_500);
+    await holding(database, 3_000);
 
+    // The holder frees the lock on its own timer: start's busy waits block this event loop.
+    expect(writeLockHeld(database)).toBe(true);
     const out = await start(root);
 
     expect(out).toMatchObject({ code: 0, stderr: "" });
-    expect(out.tookMs).toBeGreaterThanOrEqual(2_000);
     expect(out.stdout).toMatch(
       line(`Ended the hold for \`pnpm test\` (pid ${live.identity.pid}); the command still runs`),
     );
