@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+build = "build.rs"
 
 [[bin]]
 name = "squeal"
@@ -12,5 +13,13 @@ path = "src/main.rs"
 
 [dependencies]
 
+[build-dependencies]
+# Reads the repository's `package.json` version at build time (spec 032 D1).
+squeal-json = { path = "../squeal-json" }
+
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The integration test reads `package.json` as `build.rs` does.
+squeal-json = { path = "../squeal-json" }
