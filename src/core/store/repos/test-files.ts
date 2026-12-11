@@ -66,8 +66,12 @@ export function createTestFileRepo(conn: Connection): TestFileRepo {
   };
 }
 
-/** Above this many paths, one read of every list beats a `instr` test per path per row. */
-const PER_PATH_TESTS = 32;
+/**
+ * Above this many paths, one read of every list beats an `instr` test per
+ * path per row: four paths' tests cost what one read of every list does,
+ * timed on 1,072 and 2,790 lists of 290 paths (`tasks/025-65-notes.md`).
+ */
+const PER_PATH_TESTS = 4;
 
 /*
  * Row 025-65, repair 2 (the human, 2026-12-11: "Delete records instead"):
