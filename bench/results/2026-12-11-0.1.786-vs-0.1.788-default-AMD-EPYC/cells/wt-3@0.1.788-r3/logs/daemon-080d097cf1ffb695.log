@@ -1,0 +1,37 @@
+2026-12-11T09:03:31.968Z [524061] squeal daemon: serving /home/user/results/cells/wt-3@0.1.788-r3/work/wt0 on /home/user/results/cells/wt-3@0.1.788-r3/work/run/squeal-080d097cf1ffb695.sock
+2026-12-11T09:03:31.997Z [524061] squeal daemon: full integrity check: ok
+2026-12-11T09:04:29.860Z [524061] squeal daemon: code store: last minute: 97 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T09:05:09.895Z [524061] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 358 to 257 MiB in a 27 ms pause
+2026-12-11T09:05:09.897Z [524061] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T09:05:09.910Z [524061] squeal daemon: the code-store relay thread's last-resort GC took its heap in use from 11 to 7 MiB, and the daemon's private memory from 257 to 195 MiB, in a 13 ms pause
+2026-12-11T09:05:19.198Z [524061] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T09:05:29.844Z [524061] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T09:05:29.861Z [524061] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T09:05:41.353Z [524061] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-11T09:05:52.129Z [524061] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-11T09:05:57.618Z [524061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T09:06:13.973Z [524061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T09:06:29.844Z [524061] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T09:06:29.862Z [524061] squeal daemon: code store: last minute: 107 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T09:06:38.055Z [524061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T09:06:52.337Z [524061] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T09:07:13.949Z [524061] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-11T09:07:24.973Z [524061] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T09:07:29.845Z [524061] squeal daemon: hook writes: 14 taken, queue wait p95 2 ms max 2 ms
+2026-12-11T09:07:29.861Z [524061] squeal daemon: code store: last minute: 81 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T09:07:32.995Z [524061] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-11T09:07:34.652Z [524061] squeal daemon: busy, heap in use 49 MiB over twice the last live size of 24 MiB: a last-resort GC took private memory from 263 to 215 MiB in a 52 ms pause; 27 MiB of heap in use after it
+2026-12-11T09:07:40.647Z [524061] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-11T09:08:00.446Z [524061] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T09:08:08.668Z [524061] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-11T09:08:09.232Z [524061] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (3 of 4 cores in use; Squeal's daemons hold 3 of 3 test slots); the daemon asks again every 2 s
+2026-12-11T09:08:11.231Z [524061] squeal daemon: the background ceiling refused a backlog tier: 3.4 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-12-11T09:08:15.244Z [524061] squeal daemon: the background ceiling let a backlog tier start after 4 s and 2 refused looks
+2026-12-11T09:08:15.244Z [524061] squeal daemon: the pool granted the vitest lane's tier after 6 s of waiting for CPU
+2026-12-11T09:08:29.849Z [524061] squeal daemon: hook writes: 12 taken, queue wait p95 5 ms max 5 ms
+2026-12-11T09:08:29.862Z [524061] squeal daemon: code store: last minute: 52 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T09:09:29.862Z [524061] squeal daemon: code store: last minute: 13 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T09:09:52.917Z [524061] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-11T09:09:52.922Z [524061] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T09:09:52.982Z [524061] squeal daemon: hook writes: 2 taken, queue wait p95 27 ms max 27 ms
+2026-12-11T09:09:52.984Z [524061] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
