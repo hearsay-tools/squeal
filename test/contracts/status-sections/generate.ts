@@ -37,7 +37,9 @@ export async function groupText(group: CaseGroup): Promise<string> {
   }
   const lines = [
     header(group),
-    ...cases.map((c) => JSON.stringify({ kind: c.kind, name: c.name, input: c.input, output: c.output })),
+    ...cases.map((c) =>
+      JSON.stringify({ kind: c.kind, name: c.name, input: c.input, output: c.output }),
+    ),
   ];
   return `${lines.join("\n")}\n`;
 }

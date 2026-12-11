@@ -3,8 +3,8 @@ import { readPolicy } from "../../../src/core/daemon/policy.js";
 import { markImportsWaiting } from "../../../src/core/scheduler/imports-waiting.js";
 import { sharedRefusedMetaKey, writeSquealMismatch } from "../../../src/core/shared/refused.js";
 import { readImportsOf } from "../../../src/core/status/imports.js";
-import { squealMismatchOf } from "../../../src/core/status/squeal-mismatch.js";
 import { importsOf } from "../../../src/core/status/snapshot.js";
+import { squealMismatchOf } from "../../../src/core/status/squeal-mismatch.js";
 import { importCountsByFile } from "../../../src/core/store/status-reads.js";
 import { connectionOf } from "../../../src/core/store/store.js";
 import { observedHash, staticListHash } from "../../../src/core/store/transfer-bundle.js";
@@ -130,7 +130,12 @@ async function importsOfCases(): Promise<GoldenCase[]> {
       here(store);
       imported(store, bundle(), "imp", 5);
       const unlisted = [file("", "t/unlisted.test.ts", "k-u")];
-      imported(store, bundle({ files: unlisted, source: { runId: null, repository: null } }), "imp2", 6);
+      imported(
+        store,
+        bundle({ files: unlisted, source: { runId: null, repository: null } }),
+        "imp2",
+        6,
+      );
     }),
     await importsCase("no import has a file here", (store) => {
       here(store);
@@ -174,11 +179,21 @@ async function importsOfCases(): Promise<GoldenCase[]> {
         ] as [string, string | null][],
         ci: true,
       };
-      imported(store, bundle({ ci, mainHash: "env-main-ci", main: { platform: "win32" } }), "imp", 5);
+      imported(
+        store,
+        bundle({ ci, mainHash: "env-main-ci", main: { platform: "win32" } }),
+        "imp",
+        5,
+      );
     }),
     await importsCase("environment differs only in config fields CI sets", (store) => {
       here(store);
-      imported(store, bundle({ ci: { config: { allowOnly: "a", pool: "x" }, ci: true } }), "imp", 5);
+      imported(
+        store,
+        bundle({ ci: { config: { allowOnly: "a", pool: "x" }, ci: true } }),
+        "imp",
+        5,
+      );
     }),
     await importsCase("environment differs only in variable values", (store) => {
       here(store, { env: { names: ["A"], hash: "1" } });
@@ -186,7 +201,10 @@ async function importsOfCases(): Promise<GoldenCase[]> {
     }),
     await importsCase("environment differs only where D10 tolerates it", (store) => {
       here(store, { config: { allowOnly: sha("true"), watch: "w1" }, browser: false });
-      const ci = { config: { allowOnly: sha("false"), watch: "w2", coverage: "c" }, browser: false };
+      const ci = {
+        config: { allowOnly: sha("false"), watch: "w2", coverage: "c" },
+        browser: false,
+      };
       imported(store, bundle({ ci }), "imp", 5);
     }),
     await importsCase("node:test differs in coverage and Node build", (store) => {
@@ -287,8 +305,7 @@ async function importsOfCases(): Promise<GoldenCase[]> {
     await importsCase("headers this release cannot read are left out", (store) => {
       here(store);
       imported(store, bundle(), "imp", 5);
-      const insert =
-        "INSERT INTO imports (id, header, file_hash, imported_at) VALUES (?, ?, ?, ?)";
+      const insert = "INSERT INTO imports (id, header, file_hash, imported_at) VALUES (?, ?, ?, ?)";
       run(store, insert, "bad-json", "not json", "h", 90);
       run(store, insert, "bad-shape", JSON.stringify({ squealVersion: 1 }), "h", 91);
       run(store, insert, "dated", JSON.stringify({ ...bundle().header, keyFormat: 19 }), "h", 92);

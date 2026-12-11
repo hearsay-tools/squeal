@@ -1,6 +1,9 @@
 import { loadPolicy, readPolicy } from "../../../src/core/daemon/policy.js";
-import { runtimeFilesMetaKey, runtimePolicySignature } from "../../../src/core/keys/runtime-applied.js";
 import { testFileId } from "../../../src/core/keys/reverse-index.js";
+import {
+  runtimeFilesMetaKey,
+  runtimePolicySignature,
+} from "../../../src/core/keys/runtime-applied.js";
 import { worktreeStatesOf } from "../../../src/core/state/file-class.js";
 import { claimantOf } from "../../../src/core/status/open-runs.js";
 import { writeRemoteSummary } from "../../../src/core/status/remote-status.js";
@@ -46,11 +49,7 @@ function runtimePolicy(root: string) {
   return { runtimeFiles, inputs };
 }
 
-const runtime = (
-  name: string,
-  config: unknown,
-  build: (s: CaseStores) => void,
-) =>
+const runtime = (name: string, config: unknown, build: (s: CaseStores) => void) =>
   goldenCase(
     "runtimeFiles",
     name,
@@ -69,7 +68,11 @@ const runtime = (
     },
   );
 
-const RULE = { project: "", tests: ["e2e/*.e2e.ts", "e2e/*.e2e.ts"], paths: [".ai/b.json", ".ai/a.json"] };
+const RULE = {
+  project: "",
+  tests: ["e2e/*.e2e.ts", "e2e/*.e2e.ts"],
+  paths: [".ai/b.json", ".ai/a.json"],
+};
 const CREATED = { project: "web", tests: ["w/*.ts"], paths: ["tmp/port"], createdByRun: true };
 
 const reader = (path: string, key: string | null, verified: unknown) => ({
@@ -125,7 +128,10 @@ async function runtimeCases(): Promise<GoldenCase[]> {
       applied(s, [reader("e2e/a.e2e.ts", "k-a", true)], "x");
     }),
     await runtime("a record missing its notes reads as none", { runtimeFiles: [RULE] }, (s) => {
-      s.store.meta.set(runtimeFilesMetaKey(WORKTREE), JSON.stringify({ signature: "x", readers: [] }));
+      s.store.meta.set(
+        runtimeFilesMetaKey(WORKTREE),
+        JSON.stringify({ signature: "x", readers: [] }),
+      );
     }),
     await runtime("a record that is not JSON reads as none", { runtimeFiles: [RULE] }, (s) => {
       s.store.meta.set(runtimeFilesMetaKey(WORKTREE), "{");
@@ -328,7 +334,10 @@ async function unknownCases(): Promise<GoldenCase[]> {
       },
     }),
     await unknownFiles("a recorded cause this reader does not know, and an old record's sentence", {
-      keys: { "test/a.test.ts": { key: "k-a", pending: null }, "test/b.test.ts": { key: "k-b", pending: null } },
+      keys: {
+        "test/a.test.ts": { key: "k-a", pending: null },
+        "test/b.test.ts": { key: "k-b", pending: null },
+      },
       build: ({ store }) =>
         store.meta.set(
           recordKey,

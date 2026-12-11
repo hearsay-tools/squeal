@@ -1,7 +1,7 @@
 import type { Store } from "../../../src/core/types/store.js";
 import { at, COMMIT, ROOT, WORKTREE } from "../store/fixture.js";
-import { type CaseHow, type CaseStores, withStores } from "./fixture.js";
 import { type GoldenCase, plain } from "./case.js";
+import { type CaseHow, type CaseStores, withStores } from "./fixture.js";
 
 /* Row 032-14: helpers the cases of `sections.jsonl` share. */
 

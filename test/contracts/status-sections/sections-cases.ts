@@ -1,4 +1,5 @@
 import type { CaseGroup } from "./case.js";
+import { codeCases } from "./sections-code.js";
 import { filesCases } from "./sections-files.js";
 import { metaCases } from "./sections-meta.js";
 
@@ -13,6 +14,7 @@ export const sectionsGroup: CaseGroup = {
     "listingFailed",
     "runtimeFiles",
     "unknownTestFiles",
+    "code",
   ],
-  cases: async () => [...(await metaCases()), ...(await filesCases())],
+  cases: async () => [...(await metaCases()), ...(await filesCases()), ...(await codeCases())],
 };

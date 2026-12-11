@@ -9,7 +9,7 @@ import {
 } from "../../../src/core/status/remote-status.js";
 import { recoveryNote } from "../../../src/core/status/snapshot.js";
 import { META_STORE_RECOVERED } from "../../../src/core/store/open.js";
-import type { DaemonLiveness } from "../../../src/core/types/status.js";
+import type { DaemonLiveness, StatusHeader } from "../../../src/core/types/status.js";
 import { type Store, worktreeMetaKey } from "../../../src/core/types/store.js";
 import { at, T0, WORKTREE } from "../store/fixture.js";
 import type { GoldenCase } from "./case.js";
@@ -39,7 +39,13 @@ function notesOf(store: Store): string[] {
 }
 
 const notes = (name: string, build: (store: Store) => void) =>
-  goldenCase("notes", name, {}, ({ store }) => build(store), ({ store }) => ({ output: notesOf(store) }));
+  goldenCase(
+    "notes",
+    name,
+    {},
+    ({ store }) => build(store),
+    ({ store }) => ({ output: notesOf(store) }),
+  );
 
 const recovered = (name: string, mark: unknown) =>
   notes(name, (store) => {
@@ -132,7 +138,11 @@ async function daemonNotesCases(): Promise<GoldenCase[]> {
     await daemonNotes("no notes", NONE),
     await daemonNotes("notes through the writer, a coloured one stripped", (store) => {
       appendNote(store, WORKTREE, { at: at(2), revision: null, text: "tier pump stopped" });
-      appendNote(store, WORKTREE, { at: at(3), revision: 1, text: "\u001b[31mred\u001b[0m runner" });
+      appendNote(store, WORKTREE, {
+        at: at(3),
+        revision: 1,
+        text: "\u001b[31mred\u001b[0m runner",
+      });
       appendNote(store, WORKTREE, {
         at: at(4),
         revision: 1,
@@ -185,12 +195,27 @@ async function daemonNotesCases(): Promise<GoldenCase[]> {
     await daemonNotes("reasons this reader does not know, and null", (store) =>
       storedNotes(store, [
         { at: 1, revision: 1, text: "a", notRun: { kind: "constructor" } },
-        { at: 2, revision: 1, text: "b", notRun: { kind: "remote-lost", remote: "r", files: "3", why: "w", whenLost: "not-run" } },
-        { at: 3, revision: 1, text: "c", notRun: { kind: "pool-full", remote: "r", pool: "p", counts: 2, whenFull: "wait" } },
+        {
+          at: 2,
+          revision: 1,
+          text: "b",
+          notRun: { kind: "remote-lost", remote: "r", files: "3", why: "w", whenLost: "not-run" },
+        },
+        {
+          at: 3,
+          revision: 1,
+          text: "c",
+          notRun: { kind: "pool-full", remote: "r", pool: "p", counts: 2, whenFull: "wait" },
+        },
         { at: 4, revision: 1, text: "runner testFiles failed: x", notRun: null },
         { at: 5, revision: 1, text: "d", notRun: { kind: "several", reasons: [] } },
         { at: 6, revision: 1, text: "e", notRun: ["remote-unreachable"] },
-        { at: 7, revision: 1, text: "f", notRun: { kind: "not-planned", remote: "r", state: "unreachable", why: "w" } },
+        {
+          at: 7,
+          revision: 1,
+          text: "f",
+          notRun: { kind: "not-planned", remote: "r", state: "unreachable", why: "w" },
+        },
       ]),
     ),
     await daemonNotes("failed listings of releases before 0.1.684, as sentences", (store) =>
@@ -243,12 +268,18 @@ const containers = (name: string, build: (store: Store) => void) =>
 async function remoteCases(): Promise<GoldenCase[]> {
   return [
     await remote("no summary", NONE),
-    await remote("a pool with no summary says nothing", (store) => writeRemotePool(store, WORKTREE, "lan-1")),
+    await remote("a pool with no summary says nothing", (store) =>
+      writeRemotePool(store, WORKTREE, "lan-1"),
+    ),
     await remote("an awake remote", (store) =>
       writeRemoteSummary(store, WORKTREE, "agent37: awake (2 workers)"),
     ),
     await remote("a dormant stack bound to a pool", (store) => {
-      writeRemoteSummary(store, WORKTREE, "stack dormant: no pool free (local 2/2); not run until the next code edit or squeal run (whenFull \"not-run\")");
+      writeRemoteSummary(
+        store,
+        WORKTREE,
+        'stack dormant: no pool free (local 2/2); not run until the next code edit or squeal run (whenFull "not-run")',
+      );
       writeRemotePool(store, WORKTREE, "local");
     }),
     await remote("dormant in parentheses", (store) =>
@@ -273,12 +304,12 @@ async function remoteCases(): Promise<GoldenCase[]> {
   ];
 }
 
-const ALIVE = { state: "alive" } as DaemonLiveness;
-const DEAD = { state: "dead" } as DaemonLiveness;
+const ALIVE: DaemonLiveness = { state: "alive", lastHeartbeatAt: at(1) };
+const DEAD: DaemonLiveness = { state: "down", since: null };
 
 const listing = (
   name: string,
-  header: { revision: number | null; testFilesListed?: boolean },
+  header: Pick<StatusHeader, "revision" | "testFilesListed">,
   daemon: DaemonLiveness,
   list: unknown,
 ) =>
@@ -312,7 +343,12 @@ async function listingCases(): Promise<GoldenCase[]> {
   const unlisted = { revision: 2, testFilesListed: false };
   return [
     await listing("the latest failure at this revision, with its reason", unlisted, ALIVE, FAILED),
-    await listing("a failure of an earlier revision", { revision: 3, testFilesListed: false }, ALIVE, FAILED),
+    await listing(
+      "a failure of an earlier revision",
+      { revision: 3, testFilesListed: false },
+      ALIVE,
+      FAILED,
+    ),
     await listing("test files listed", { revision: 2, testFilesListed: true }, ALIVE, FAILED),
     await listing("listing not in the header", { revision: 2 }, ALIVE, FAILED),
     await listing("a stopped daemon", unlisted, DEAD, FAILED),
@@ -320,9 +356,13 @@ async function listingCases(): Promise<GoldenCase[]> {
       { at: 1, revision: 2, text: "runner testFiles failed: boom", notRun: null },
     ]),
     await listing("a sentence of a release before 0.1.684", unlisted, ALIVE, [
-      { at: 1, revision: 2, text: 'runner testFiles failed: remote lan-1 unreachable; not run here (whenLost "not-run")' },
+      {
+        at: 1,
+        revision: 2,
+        text: 'runner testFiles failed: remote lan-1 unreachable; not run here (whenLost "not-run")',
+      },
     ]),
-    await listing("no revision on either side", { revision: null, testFilesListed: false }, ALIVE, [
+    await listing("a note without a revision", { revision: 1, testFilesListed: false }, ALIVE, [
       { at: 1, revision: null, text: "runner testFiles failed: early" },
     ]),
     await listing("no failure noted", unlisted, ALIVE, [{ at: 1, revision: 2, text: "x" }]),

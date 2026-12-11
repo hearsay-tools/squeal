@@ -19,9 +19,9 @@ import { connectionOf } from "../../../src/core/store/store.js";
 import { CLOSURE_WRITES_KEY, statesMarkerMetaKey } from "../../../src/core/store/write-markers.js";
 import type { AbsolutePath } from "../../../src/core/types/common.js";
 import type { Store } from "../../../src/core/types/store.js";
+import { WORKTREE } from "../store/fixture.js";
 import { MARKER_VALUE } from "../store/generate.js";
 import { dumpRows } from "../store/row-dump.js";
-import { WORKTREE } from "../store/fixture.js";
 
 /*
  * Row 032-14: the stores one golden case reads, made in a temporary common
@@ -36,7 +36,9 @@ import { WORKTREE } from "../store/fixture.js";
 export type SideStore = "missing" | "older" | "newer" | "current";
 
 /** A side store's dump: its rows, or its `user_version` with no rows (`empty`: no tables). */
-export type DumpedSide = readonly unknown[] | { readonly userVersion: number; readonly empty?: true };
+export type DumpedSide =
+  | readonly unknown[]
+  | { readonly userVersion: number; readonly empty?: true };
 
 /** Every store of one case as the Rust test loads it; a missing side store is absent. */
 export interface DumpedStores {
@@ -164,7 +166,11 @@ function dumped(name: string, path: string): unknown[] {
 }
 
 /** The side store's dump, after making an `older` or `newer` file; `close` closes a `current` one first. */
-function side(state: SideStore | undefined, path: string, close: () => void): DumpedSide | undefined {
+function side(
+  state: SideStore | undefined,
+  path: string,
+  close: () => void,
+): DumpedSide | undefined {
   switch (state ?? "missing") {
     case "missing":
       return undefined;

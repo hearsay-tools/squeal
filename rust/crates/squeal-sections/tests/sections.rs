@@ -3,17 +3,20 @@
 mod common;
 
 use common::Golden;
-use squeal_json::Value;
-use squeal_sections::daemon_notes::{daemon_notes, listing_failed};
 use squeal_code::Collation;
+use squeal_json::Value;
+use squeal_sections::code::code_status;
+use squeal_sections::daemon_notes::{daemon_notes, listing_failed};
 use squeal_sections::inputs::{
-    DaemonState, FileTally, HeaderFacts, NotableState, RuntimeFileRule, RuntimePolicy, StatesView,
+    CodePolicy, DaemonState, FileTally, HeaderFacts, NotableState, RuntimeFileRule, RuntimePolicy,
+    StatesView,
 };
 use squeal_sections::keys::test_file_keys;
-use squeal_sections::runtime::runtime_files;
-use squeal_sections::unknown::{UnknownReads, unknown_test_files};
 use squeal_sections::notes::notes;
 use squeal_sections::remote::{containers_of, remote_of};
+use squeal_sections::runtime::runtime_files;
+use squeal_sections::unknown::{UnknownReads, unknown_test_files};
+use squeal_store::repos::ShellSession;
 use squeal_store::{Snapshot, StoreError, StoreKind};
 
 const KINDS: [&str; 8] = [
@@ -35,14 +38,28 @@ fn sections_golden() {
         let stores = common::stores(case);
         let worktree = case.text("worktreeId");
         let value = squeal_store::read(&stores.main, StoreKind::Main, |s| {
-            section(case, s, &worktree)
+            section(case, s, &worktree, &stores)
         })
         .unwrap_or_else(|e| panic!("{}: {e}", case.id()));
-        case.check(&value);
+        match case.input.get("rustOutput") {
+            // Where Rust differs by design (an older code store, spec 032 D8).
+            Some(expected) => assert_eq!(
+                squeal_json::to_string(&value),
+                squeal_json::to_string(expected),
+                "{}",
+                case.id()
+            ),
+            None => case.check(&value),
+        }
     }
 }
 
-fn section(case: &Golden, s: &Snapshot<'_>, worktree: &str) -> Result<Value, StoreError> {
+fn section(
+    case: &Golden,
+    s: &Snapshot<'_>,
+    worktree: &str,
+    stores: &common::Stores,
+) -> Result<Value, StoreError> {
     Ok(match case.kind.as_str() {
         "notes" => Value::Array(notes(s, worktree)?.into_iter().map(Value::from).collect()),
         "daemonNotes" => Value::Array(daemon_notes(s, worktree)?),
@@ -73,17 +90,39 @@ fn section(case: &Golden, s: &Snapshot<'_>, worktree: &str) -> Result<Value, Sto
             let states = states(case);
             let claimants = case.input.get("claimants").cloned().unwrap_or(Value::Null);
             let mut claimant = |row: &squeal_sections::keys::TestFileKey| {
-                Ok(claimants.get(&row.id()).and_then(Value::as_str).map(str::to_owned))
+                Ok(claimants
+                    .get(&row.id())
+                    .and_then(Value::as_str)
+                    .map(str::to_owned))
             };
             let collation = Collation::from_env(|_| None);
             let reads = UnknownReads {
                 states: &states,
                 keys: &keys,
-                lookup_only: case.input.get("lookupOnly").and_then(Value::as_bool).unwrap(),
+                lookup_only: case
+                    .input
+                    .get("lookupOnly")
+                    .and_then(Value::as_bool)
+                    .unwrap(),
                 claimant: &mut claimant,
                 collation: &collation,
             };
             Value::Object(unknown_test_files(s, worktree, reads)?)
+        }
+        "code" => {
+            let has_common_dir = case
+                .input
+                .get("hasCommonDir")
+                .and_then(Value::as_bool)
+                .unwrap();
+            let store = has_common_dir.then_some(stores.code.as_path());
+            Value::Object(code_status(
+                s,
+                worktree,
+                store,
+                &code_policy(case),
+                &shell(case),
+            ))
         }
         other => panic!("{}: no reader for kind {other}", case.id()),
     })
@@ -92,7 +131,13 @@ fn section(case: &Golden, s: &Snapshot<'_>, worktree: &str) -> Result<Value, Sto
 fn strings(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -104,7 +149,11 @@ fn runtime_policy(case: &Golden) -> RuntimePolicy {
         .expect("runtimeFiles")
         .iter()
         .map(|rule| RuntimeFileRule {
-            project: rule.get("project").and_then(Value::as_str).unwrap().to_owned(),
+            project: rule
+                .get("project")
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_owned(),
             tests: strings(rule.get("tests")),
             paths: strings(rule.get("paths")),
             created_by_run: rule.get("createdByRun").and_then(Value::as_bool) == Some(true),
@@ -149,4 +198,36 @@ fn states(case: &Golden) -> StatesView {
         })
         .collect();
     StatesView { files, notable }
+}
+
+fn code_policy(case: &Golden) -> CodePolicy {
+    let policy = case.input.get("policy").expect("policy");
+    let flag = |key: &str| policy.get(key).and_then(Value::as_bool).expect(key);
+    let value = |key: &str| policy.get(key).cloned().expect(key);
+    CodePolicy {
+        complexity_enabled: flag("complexityEnabled"),
+        threshold: value("threshold"),
+        coverage_enabled: flag("coverageEnabled"),
+        crap_enabled: flag("crapEnabled"),
+        coverage_untested: flag("coverageUntested"),
+        crap_threshold: value("crapThreshold"),
+        not_read: strings(policy.get("notRead")),
+        file_sets_crap: flag("fileSetsCrap"),
+        file_sets_untested: flag("fileSetsUntested"),
+    }
+}
+
+/// The asking shell; `null` is a shell outside any agent session.
+fn shell(case: &Golden) -> ShellSession {
+    let shell = case.input.get("shell");
+    let text = |key: &str| {
+        shell
+            .and_then(|v| v.get(key))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    ShellSession {
+        session: text("session"),
+        agent: text("agent"),
+    }
 }

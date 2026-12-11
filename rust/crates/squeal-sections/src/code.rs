@@ -46,7 +46,8 @@ pub fn code_status(
             (policy.file_sets_untested, "coverage.untested"),
         ]
         .into_iter()
-        .filter_map(|(set, key)| set.then(|| Value::from(key)))
+        .filter(|(set, _)| *set)
+        .map(|(_, key)| Value::from(key))
         .collect()
     };
     let read = match squeal_store::read(path, StoreKind::Code, |code| {

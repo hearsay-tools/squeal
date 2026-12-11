@@ -119,7 +119,11 @@ export function bundle(how: BundleOf = {}): ResultsBundle {
     },
     environments: [
       { project: "", hash: how.mainHash ?? "env-same", descriptor: descriptor("", how.main ?? {}) },
-      { project: "other", hash: how.ciHash ?? "env-ci", descriptor: descriptor("other", how.ci ?? {}) },
+      {
+        project: "other",
+        hash: how.ciHash ?? "env-ci",
+        descriptor: descriptor("other", how.ci ?? {}),
+      },
     ],
     testFiles,
     observedStartup: [],
