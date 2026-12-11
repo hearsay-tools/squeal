@@ -83,7 +83,7 @@ export function selectRepo(files: Readonly<Record<string, string>>): SelectRepo 
   const publish: SelectRepo["publish"] = (sha, bundle, where = "remote") => {
     const made = results(sha, bundle);
     if (where === "local") git(root, ["update-ref", `refs/squeal/${sha}`, made]);
-    else git(root, ["push", "-q", "origin", `${made}:refs/squeal/${sha}`]);
+    else git(root, ["push", "-q", "origin", `+${made}:refs/squeal/${sha}`]);
   };
   const exportFile: SelectRepo["exportFile"] = (name, sha, bundle) => {
     const file = join(dir, name);
