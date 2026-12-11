@@ -12,7 +12,7 @@ export {
   CLOSURE_METHOD,
   createDeclaredInputs,
   type DeclaredInputs,
-  inputGlobs,
+  declaredInputMatcher,
   isInputList,
   normalizeRelativePath,
   sameInputs,
@@ -32,7 +32,7 @@ export {
   isInstalledLockfile,
 } from "./environment.js";
 export { environmentHash } from "./environment-hash.js";
-export { createInputMatcher, globToRegExp } from "./glob.js";
+export { compileInputGlob, createInputMatcher, globToRegExp } from "./glob.js";
 export { KEY_FORMAT_VERSION, KEY_FORMATS_READ_AS_ONE } from "./key-format.js";
 export {
   type ClosureUpdate,

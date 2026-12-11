@@ -9,7 +9,7 @@ import {
   assembleClosure,
   createDeclaredInputs,
   type DeclaredInputs,
-  inputGlobs,
+  declaredInputMatcher,
   isClosurePath,
   sameInputs,
   type UnmatchedInputs,
@@ -23,7 +23,6 @@ import {
   environmentHash,
   environmentRecord,
 } from "../keys/environment-hash.js";
-import { createInputMatcher } from "../keys/glob.js";
 import { GlobListings } from "../keys/glob-listings.js";
 import { KEY_FORMATS_READ_AS_ONE } from "../keys/key-format.js";
 import { type KeyChange, KeyIndex, type ReadAsOne } from "../keys/key-index.js";
@@ -270,7 +269,7 @@ export class WorktreeKeys {
       options.policy.inputs,
       options.root,
     );
-    this.#isDeclared = createInputMatcher(inputGlobs(options.policy.inputs));
+    this.#isDeclared = declaredInputMatcher(options.policy.inputs);
     this.cache = StatCache.load(options.store.fileHashes, options.worktreeId);
     this.#lockfiles = new Lockfiles(
       options.root,
@@ -572,7 +571,7 @@ export class WorktreeKeys {
       !sameInputs(previous.inputs, policy.inputs) ||
       JSON.stringify(previous.runtimeFiles) !== JSON.stringify(policy.runtimeFiles)
     ) {
-      this.#isDeclared = createInputMatcher(inputGlobs(policy.inputs));
+      this.#isDeclared = declaredInputMatcher(policy.inputs);
       this.#declared = createDeclaredInputs(policy.inputs, this.#declarable());
       changes.push(...[...this.#runnerClosures.values()].flatMap((runner) => this.#again(runner)));
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assembleClosure,
   createDeclaredInputs,
-  inputGlobs,
+  declaredInputMatcher,
   isClosurePath,
   normalizeRelativePath,
   sameInputs,
@@ -142,19 +142,81 @@ describe("unmatchedInputs", () => {
     });
   });
 
+  // Spec 018 D35: a negation that removes nothing its own rule held before it.
+  it("names a dead negation per rule", () => {
+    expect(
+      unmatchedInputs(
+        {
+          "test/plugin.test.ts": ["fixtures/**", "!fixtures/*.json", "!fixtures/*.yaml"],
+          "test/math.test.ts": ["dist/**", "!fixtures/*.json"],
+        },
+        testFiles,
+        files,
+      ),
+    ).toEqual({ testGlobs: [], inputGlobs: ["!fixtures/*.json", "!fixtures/*.yaml"] });
+  });
+
+  it("names a negation that removes what an earlier negation already removed", () => {
+    expect(
+      unmatchedInputs(["fixtures/**", "!fixtures/**", "!fixtures/*.json"], testFiles, files),
+    ).toEqual({ testGlobs: [], inputGlobs: ["!fixtures/*.json"] });
+    expect(unmatchedInputs(["fixtures/**", "!fixtures/*.json"], testFiles, files)).toEqual({
+      testGlobs: [],
+      inputGlobs: [],
+    });
+  });
+
   it("finds nothing to say about an empty policy", () => {
     expect(unmatchedInputs([], testFiles, files)).toEqual({ testGlobs: [], inputGlobs: [] });
     expect(unmatchedInputs({}, testFiles, files)).toEqual({ testGlobs: [], inputGlobs: [] });
   });
 });
 
-describe("inputGlobs", () => {
-  it("lists every input glob of either shape, for telling whether a path is a declared input", () => {
-    expect(inputGlobs(["a/**", "b/*"])).toEqual(["a/**", "b/*"]);
-    expect(inputGlobs({ "test/a.test.ts": ["a/**"], "test/b.test.ts": ["b/*", "a/**"] })).toEqual([
-      "a/**",
-      "b/*",
-    ]);
+describe("declaredInputMatcher", () => {
+  it("tells a declared input of either shape", () => {
+    const list = declaredInputMatcher(["a/**", "b/*"]);
+    expect(list("a/x/y")).toBe(true);
+    expect(list("b/x/y")).toBe(false);
+    const map = declaredInputMatcher({ "test/a.test.ts": ["a/**"], "test/b.test.ts": ["b/*"] });
+    expect(map("a/x")).toBe(true);
+    expect(map("b/x")).toBe(true);
+    expect(map("c/x")).toBe(false);
+    expect(declaredInputMatcher([])("a")).toBe(false);
+    expect(declaredInputMatcher({})("a")).toBe(false);
+  });
+
+  // Spec 018 D35: a union of per-rule matchers, never one flattened list.
+  it("never lets one rule's ! cancel another rule's positive glob", () => {
+    const matches = declaredInputMatcher({
+      "e2e/*.e2e.ts": ["e2e/**/*.ts", "!e2e/*.e2e.ts"],
+      "test/all.test.ts": ["e2e/login.e2e.ts"],
+    });
+    expect(matches("e2e/login.e2e.ts")).toBe(true);
+    expect(matches("e2e/signup.e2e.ts")).toBe(false);
+    expect(matches("e2e/page.ts")).toBe(true);
+  });
+
+  it("applies the order within a list", () => {
+    const matches = declaredInputMatcher(["fixtures/**", "!fixtures/big/**"]);
+    expect(matches("fixtures/a.json")).toBe(true);
+    expect(matches("fixtures/big/a.json")).toBe(false);
+  });
+});
+
+describe("createDeclaredInputs with negations (spec 018 D35)", () => {
+  const files = ["e2e/page.ts", "e2e/a.e2e.ts", "e2e/b.e2e.ts", "fixtures/x.json"];
+
+  it("selects per rule, in order, and unions the rules", () => {
+    const declared = createDeclaredInputs(
+      {
+        "e2e/*.e2e.ts": ["e2e/**/*.ts", "!e2e/*.e2e.ts"],
+        "e2e/a.e2e.ts": ["e2e/b.e2e.ts"],
+      },
+      files,
+    );
+    expect(declared.for("e2e/a.e2e.ts")).toEqual(["e2e/b.e2e.ts", "e2e/page.ts"]);
+    expect(declared.for("e2e/b.e2e.ts")).toEqual(["e2e/page.ts"]);
+    expect(declared.all).toEqual(["e2e/b.e2e.ts", "e2e/page.ts"]);
   });
 });
 
