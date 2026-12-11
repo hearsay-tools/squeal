@@ -197,7 +197,11 @@ export interface RunningDaemon {
   readonly root: AbsolutePath;
   readonly worktreeId: WorktreeId;
   readonly socketPath: AbsolutePath;
-  /** Settles once the scheduler started (baseline lookup done, watcher on) or the daemon gave up. */
+  /**
+   * Settles once the scheduler started (baseline lookup done, watcher on) and the
+   * feed's start pass went through it, its scan mark written or left out, or the
+   * daemon gave up. Row 025-52: requests are answered from the watch on, before it.
+   */
   readonly ready: Promise<void>;
   readonly exited: Promise<DaemonExit>;
   /**
@@ -326,6 +330,8 @@ class Daemon {
   /** The cancel of the tiers in flight a stop or a step-down began (`#cancelTiers`). */
   #cancelling: Promise<void> = Promise.resolve();
   #starting: Promise<void> = Promise.resolve();
+  /** Row 025-52: settles once the start's scan mark is written or left out (`#markScannedAfter`). */
+  #scanMark: Promise<void> = Promise.resolve();
   /** Spec 030 D3.3: the hold tokens of `squeal exec` commands sent to the remote and not ended. */
   readonly #execs = new Set<string>();
   /** Spec 023 D7.3 as amended (row 023-40c): a commit daemon's setup and asks; `null` otherwise. */
@@ -536,7 +542,7 @@ class Daemon {
     }
     // Spec 023 D7.3 as amended (row 023-40c): a commit daemon installs its worktree first.
     this.#starting = this.#commitStart === null ? this.#run() : this.#commitStart.start();
-    const ready = this.#starting.catch(() => {});
+    const ready = this.#starting.then(() => this.#scanMark).catch(() => {});
     return {
       root,
       worktreeId,
@@ -1088,7 +1094,7 @@ class Daemon {
       // The first count, or what the revisions stored while no daemon ran changed.
       code.nudge();
       lint();
-      void this.#markScannedAfter(started);
+      this.#scanMark = this.#markScannedAfter(started);
       // Started: from here a write waits as long as a serving daemon's (task 001-161).
       setBusyTimeout(store, DAEMON_BUSY_TIMEOUT_MS);
       // Idle counts from ready: the baseline is work, and the hook that spawned
