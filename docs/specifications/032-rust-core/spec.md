@@ -134,7 +134,7 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 |---|---|---|
 | 0 | Scaffold and CI (D1, D2), key vectors (D4), store contracts (D5), `SQUEAL_BIN` and the test clock (D6, D7) | this spec |
 | 1 | `squeal-json`, `squeal-store`, layout and ids, `--version`; `squeal-keys` reproduces `keys/vectors.jsonl` | D4, D8, D9 |
-| 2 | Slice 1a: `code` at parity, the `Rust parity` workflow (landed 2026-12-11); Wave 2b: Slice 1b, `status --json` at parity in four rows (amended 2026-12-11: about 12,000 to 15,000 lines of TypeScript) | D7, D10 |
+| 2 | Slice 1a: `code` at parity, the `Rust parity` workflow (landed 2026-12-11); Wave 2b: Slice 1b, `status --json` at parity in five rows (four section groups proven by golden contracts, then the assembly) (amended 2026-12-11: about 12,000 to 15,000 lines of TypeScript) | D7, D10 |
 | 3 | Text `status`; `ps --json` behind a `/proc` root | |
 | 4 | Runner-host wire types (`squeal-wire`) with golden frames from TypeScript; a Rust client that starts today's Node host | the host must be the exact bundle version it names |
 | 5 | Watcher (inotify, FSEvents), revisions, keying and scheduling in a `WorktreeEngine` with explicit environment and temp directory | where `nodeVersion`, `platform` and `arch` of the environment hash come from (open question 1) |
