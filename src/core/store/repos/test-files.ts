@@ -1,4 +1,5 @@
-import type { RelativePath } from "../../types/common.js";
+import type { RelativePath, WorktreeId } from "../../types/common.js";
+import type { TestFileRef } from "../../types/keys.js";
 import {
   type CheckRepo,
   type TestFileKeyRepo,
@@ -22,6 +23,8 @@ import {
   strOrNull,
 } from "../codec.js";
 import type { Connection, Row } from "../connection.js";
+import { forgetListPackages } from "../list-packages.js";
+import { forgetListWalks } from "../list-walks.js";
 import { readMetaList, writeMetaList } from "./meta-list.js";
 
 const METHODS = ["static imports plus declared inputs"] as const;
@@ -59,7 +62,56 @@ export function createTestFileRepo(conn: Connection): TestFileRepo {
         testFile.path,
       );
     },
+    forgetNaming: (paths, worktreeId) => forgetNaming(conn, paths, worktreeId),
   };
+}
+
+/** Above this many paths, one read of every list beats a `instr` test per path per row. */
+const PER_PATH_TESTS = 32;
+
+/*
+ * Row 025-65, repair 2 (the human, 2026-12-11: "Delete records instead"):
+ * a start that finds a path touched (`touchedUnchanged`) deletes every
+ * stored record naming it, in the transaction that stores its new stat, so
+ * no later process trusts a record a walk may have written from other bytes.
+ *
+ * The lookup by input path: `closure_paths` is the list as JSON
+ * (`JSON.stringify` of the paths), so a list naming a path holds that path's
+ * own JSON text, quotes included. Up to `PER_PATH_TESTS` paths, one query
+ * keeps the rows whose text contains one (`instr`, no JSON parse, one scan
+ * of `test_files`); beyond, every list is read once. Either way each
+ * candidate's list is parsed and must name the path exactly: an escaped
+ * quote inside another path can hold the same text.
+ */
+function forgetNaming(
+  conn: Connection,
+  paths: readonly RelativePath[],
+  worktreeId: WorktreeId,
+): TestFileRef[] {
+  if (paths.length === 0) return [];
+  const wanted = new Set(paths);
+  const rows =
+    paths.length <= PER_PATH_TESTS
+      ? conn.all(
+          `SELECT project, path, closure_paths FROM test_files
+           WHERE ${paths.map(() => "instr(closure_paths, ?) > 0").join(" OR ")}`,
+          ...paths.map((path) => JSON.stringify(path)),
+        )
+      : conn.all("SELECT project, path, closure_paths FROM test_files");
+  const refs: TestFileRef[] = [];
+  for (const row of rows) {
+    const list = json<RelativePath[]>(row, "closure_paths");
+    if (list.some((path) => wanted.has(path))) {
+      refs.push({ project: str(row, "project"), path: str(row, "path") });
+    }
+  }
+  if (refs.length === 0) return refs;
+  for (const ref of refs) {
+    conn.run("DELETE FROM test_files WHERE project = ? AND path = ?", ref.project, ref.path);
+  }
+  forgetListPackages(conn, refs);
+  forgetListWalks(conn, refs, worktreeId);
+  return refs;
 }
 
 function toTestFile(row: Row): TestFileRecord {

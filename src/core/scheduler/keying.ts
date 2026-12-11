@@ -257,13 +257,12 @@ export class WorktreeKeys {
    * (`touchedUnchanged`, task 001-159, the one test a batch uses too). A
    * walk that ran before the stat moved may have read other bytes, so no
    * stored record naming one proves a closure at this start
-   * (`namesStartTouched`). The stat cache holds each one (`StatCache.held`)
-   * until the baseline finds every listed file naming it walked
-   * (`answerTouched`, review 025-w20 B1).
+   * (`namesStartTouched`): the reconciliation deletes the stored ones
+   * (`reconcile`), and this set keeps a list this process took from the
+   * store before the touch was found from proving one. The baseline clears
+   * it once every listed file naming one was walked.
    */
   readonly startTouched = new Set<RelativePath>();
-  /** Row 025-65: the ids of the test files a walk in this process returned a list for (`setClosure`). */
-  readonly walked = new Set<string>();
   /**
    * Row 025-50: what each test file's closure in the index was last
    * assembled from, beyond the runner's paths (`#runnerClosures`), by
@@ -370,7 +369,12 @@ export class WorktreeKeys {
    * Spec 001 D2's reconciliation (`reconcile` in `reconcile.ts`) on this
    * worktree's cache, as its three steps, so the touched paths are read
    * between the diff and its commit (`touchedUnchanged`) and kept
-   * (`startTouched`, row 025-65). Calls must not overlap (the scheduler's lock).
+   * (`startTouched`, row 025-65). Row 025-65, repair 2: the commit that
+   * stores a touched path's new stat deletes, in its transaction, every
+   * stored record naming it (`TestFileRepo.forgetNaming`): after it no
+   * process can trust a record a walk wrote from other bytes, and a throw
+   * leaves the old stat, so the next start finds the touch again. Calls must
+   * not overlap (the scheduler's lock).
    */
   async reconcile(batch: CandidateBatch, head: () => Promise<HeadState>): Promise<Revision | null> {
     const { worktreeId, store, hasher } = this.options;
@@ -379,17 +383,17 @@ export class WorktreeKeys {
     const paths = diff.changes.map((change) => change.path);
     const state = paths.length > 0 ? await head() : null;
     const ignored = paths.length > 0 ? await this.ignoredAmong(paths) : undefined;
-    // Review 025-w20 B1: the touch's stored row keeps an unknown stat until its walks succeed.
-    for (const path of touched) this.cache.held.add(path);
-    const revision = store.transaction(() =>
-      commitBatch(diff, this.cache, {
+    // The deletion first: `commitBatch` changes the cache in memory, so it is the last write.
+    const revision = store.transaction(() => {
+      store.testFiles.forgetNaming([...touched], worktreeId);
+      return commitBatch(diff, this.cache, {
         worktreeId,
         head: state,
         revisions: store.revisions,
         fileHashes: store.fileHashes,
         ...(ignored === undefined ? {} : { ignored: (path: RelativePath) => ignored.has(path) }),
-      }),
-    );
+      });
+    });
     for (const path of touched) this.startTouched.add(path);
     return revision;
   }
@@ -658,7 +662,6 @@ export class WorktreeKeys {
   setClosure(runner: RunnerClosure, saved = false): KeyChange[] {
     // Row 026-101: a caller's closure ends a tentative key; only a re-key of the same closure keeps it.
     this.#tentative.delete(testFileId(runner.testFile));
-    if (!saved) this.walked.add(testFileId(runner.testFile));
     return this.#assemble(runner, saved);
   }
 

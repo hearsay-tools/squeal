@@ -85,6 +85,14 @@ export interface TestFileRepo {
   list(): readonly TestFileRecord[];
   put(record: TestFileRecord): void;
   remove(testFile: TestFileRef): void;
+  /**
+   * Row 025-65 (repair 2): deletes every stored list naming one of `paths`,
+   * in every worktree's view, with the records that prove it: its package
+   * view, its recorded walk and that walk, and `worktreeId`'s own-walk
+   * record. Inside the caller's transaction. Returns the lists' test files;
+   * with no `paths`, none, and no query runs.
+   */
+  forgetNaming(paths: readonly RelativePath[], worktreeId: WorktreeId): TestFileRef[];
 }
 
 /** Per-worktree current keys and pending work. See `TestFileKeyRecord`. */

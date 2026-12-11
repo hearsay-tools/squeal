@@ -63,12 +63,7 @@ export function walkHash(serialized: string | Uint8Array): string {
 
 /** Whether `conn`'s database holds the table. */
 export function hasListWalksTable(conn: Connection): boolean {
-  return (
-    conn.get(
-      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
-      LIST_WALKS_TABLE,
-    ) !== null
-  );
+  return hasTable(conn, LIST_WALKS_TABLE);
 }
 
 /**
@@ -108,6 +103,56 @@ export function writeListWalks(
       now,
     );
   }
+}
+
+/**
+ * Row 025-65, repair 2: drops the record of the walk that wrote each of
+ * `refs`' lists, the walk itself at the key it names (`test_file_imports`,
+ * so the next walk at that key stores its own), and `worktreeId`'s own-walk
+ * record of each (below); the lists are deleted because they name a touched
+ * path (`TestFileRepo.forgetNaming`). The caller holds the transaction.
+ */
+export function forgetListWalks(
+  conn: Connection,
+  refs: readonly TestFileRef[],
+  worktreeId: string,
+): void {
+  if (hasListWalksTable(conn)) {
+    const imports = hasTable(conn, "test_file_imports");
+    for (const ref of refs) {
+      if (imports) {
+        conn.run(
+          `DELETE FROM test_file_imports WHERE project = ? AND path = ? AND key IN
+             (SELECT key FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?)`,
+          ref.project,
+          ref.path,
+          ref.project,
+          ref.path,
+        );
+      }
+      conn.run(
+        `DELETE FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?`,
+        ref.project,
+        ref.path,
+      );
+    }
+  }
+  if (!hasOwnWalksTable(conn)) return;
+  for (const ref of refs) {
+    conn.run(
+      `DELETE FROM ${OWN_WALKS_TABLE} WHERE worktree_id = ? AND project = ? AND path = ?`,
+      worktreeId,
+      ref.project,
+      ref.path,
+    );
+  }
+}
+
+function hasTable(conn: Connection, name: string): boolean {
+  return (
+    conn.get("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?", name) !==
+    null
+  );
 }
 
 /** The walk recorded as having written a list: its key and hash. */
@@ -191,12 +236,7 @@ export interface OwnWalk {
 }
 
 function hasOwnWalksTable(conn: Connection): boolean {
-  return (
-    conn.get(
-      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
-      OWN_WALKS_TABLE,
-    ) !== null
-  );
+  return hasTable(conn, OWN_WALKS_TABLE);
 }
 
 /**

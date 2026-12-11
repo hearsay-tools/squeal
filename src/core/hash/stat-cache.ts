@@ -70,17 +70,6 @@ export class StatCache {
   private readonly racy = new Set<RelativePath>();
   private readonly upserted = new Set<RelativePath>();
   private readonly removed = new Set<RelativePath>();
-  /**
-   * Row 025-65 (review 025-w20 B1): the held paths. While a path is held,
-   * every flush stores its entry with `unknownStat`, its hash kept, whatever
-   * stat it holds in memory. The next load reads that entry as touched
-   * (`touchedUnchanged`), so a touch a start found survives a failed walk, a
-   * close and a crash. Add a path before the flush that writes its new stat;
-   * whoever ends the hold deletes it here and stores the entry itself
-   * (`answerTouched`). A field, not methods: the key-format alarm's cases
-   * run no start that answers a touch.
-   */
-  readonly held = new Set<RelativePath>();
 
   constructor(records: Iterable<FileHashRecord> = []) {
     for (const record of records) this.entries.set(record.path, record);
@@ -132,11 +121,6 @@ export class StatCache {
     this.removed.add(path);
   }
 
-  /** `record` as the store keeps it: a held path's with `unknownStat` (`held`). */
-  private stored(record: FileHashRecord): FileHashRecord {
-    return this.held.has(record.path) ? { ...record, ...unknownStat(record) } : record;
-  }
-
   /**
    * Writes the entries changed since the last flush or load, plus `updates`,
    * then applies `updates` in memory. If a write throws, memory and the
@@ -157,12 +141,7 @@ export class StatCache {
         if (this.entries.has(update.path)) removals.add(update.path);
       }
     }
-    if (upserts.size > 0) {
-      repo.upsertMany(
-        worktreeId,
-        [...upserts.values()].map((record) => this.stored(record)),
-      );
-    }
+    if (upserts.size > 0) repo.upsertMany(worktreeId, [...upserts.values()]);
     if (removals.size > 0) repo.removeMany(worktreeId, [...removals]);
 
     for (const update of updates) {

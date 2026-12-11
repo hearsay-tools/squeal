@@ -25,7 +25,6 @@ import { restoreReruns } from "./rerun.js";
 import { isCatchUp, readEnvironments, resolveClosures } from "./revision.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
-import { answerTouched } from "./touch-answer.js";
 import { walkViews } from "./walk-view.js";
 
 /**
@@ -183,6 +182,7 @@ export async function baseline(
   }
   if (listed !== null) retireUnlisted(ledger, listed, previousKeys.values(), known);
 
+  const touchedBefore = new Set(keys.startTouched);
   const runtimeRevision = await keys.reconcileRuntime(context.head);
   if (runtimeRevision !== null) {
     ledger.revision = {
@@ -193,7 +193,7 @@ export async function baseline(
     unseen.push(new Set(runtimeRevision.changes.map((change) => change.path)));
     await readEnvironments(context, failures, bound);
   }
-  await walkTouchedLate(context, refs, fromStore, failures, bound);
+  await walkTouchedLate(context, refs, touchedBefore, fromStore, failures, bound);
 
   const checkpointId = randomUUID();
   const heldFails = new Set<string>();
@@ -287,8 +287,9 @@ export async function baseline(
   if (failures.size > 0) block(ledger, failures);
   const { number } = ledger.revision;
   await commitLast(ledger, { refined: number }, retry);
-  // Row 025-65 (review 025-w20 B1): a touch ends only where every listed file naming it walked.
-  answerTouched(context, refs);
+  // Row 025-65: every listed file naming a touched path was walked or is left unknown; the
+  // stored records naming one went with the reconciliation that found it (`WorktreeKeys.reconcile`).
+  keys.startTouched.clear();
   const persisted = persistedNoteTexts(store, worktreeId);
   const testFiles = testFilePaths(ledger);
   const unlisted = unlistedProjectDirs(context.policy, testFiles);
@@ -302,28 +303,34 @@ export async function baseline(
 }
 
 /**
- * Row 025-65: of the files keyed from their stored lists (`fromStore`), those
- * whose list names a path the runtime reconciliation found touched
- * (`reconcileRuntime`, after the first keying) are walked before the
- * lookup, as the first keying walks a list naming a path `scan` found
- * touched (`listTrust`), and leave `fromStore`.
+ * Row 025-65: the files of `refs` whose list in the index names a path the
+ * runtime reconciliation found touched (`reconcileRuntime`, after the first
+ * keying and the first walks; `earlier` holds the paths found before it)
+ * are walked again before the lookup. A list the first keying took from the
+ * store (`fromStore`, which they leave) and a walk that ran before the touch
+ * was found (review 025-w20-r2 B1a) may each stand for other bytes. Each
+ * leaves the index first, so a failed walk leaves it unkeyed, unknown; its
+ * stored records went with the reconciliation (`WorktreeKeys.reconcile`).
  */
 async function walkTouchedLate(
   context: SchedulerContext,
   refs: readonly TestFileRef[],
+  earlier: ReadonlySet<RelativePath>,
   fromStore: Set<string>,
   failures: Failures,
   bound: RunnerPartBound,
 ): Promise<void> {
   const { keys } = context;
-  if (keys.startTouched.size === 0) return;
-  const late = refs.filter(
-    (ref) =>
-      fromStore.has(testFileId(ref)) &&
-      namesStartTouched(keys, keys.index.closure(ref)?.paths ?? []),
+  const late = new Set([...keys.startTouched].filter((path) => !earlier.has(path)));
+  if (late.size === 0) return;
+  const again = refs.filter((ref) =>
+    (keys.index.closure(ref)?.paths ?? []).some((path) => late.has(path)),
   );
-  for (const ref of late) fromStore.delete(testFileId(ref));
-  if (late.length > 0) await resolveClosures(context, late, failures, bound);
+  for (const ref of again) {
+    fromStore.delete(testFileId(ref));
+    keys.removeTestFile(ref);
+  }
+  if (again.length > 0) await resolveClosures(context, again, failures, bound);
 }
 
 /** The baseline's reach by queue: recent, catch-up, and the runner's direct readers (011-22, 011-25). */
