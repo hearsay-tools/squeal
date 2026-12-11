@@ -10,3 +10,6 @@
 //! golden cases and `README.md` there maps each section to its TypeScript function.
 
 pub mod inputs;
+pub mod imports;
+pub mod keys;
+pub mod lint;
