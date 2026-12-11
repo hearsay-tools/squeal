@@ -35,6 +35,8 @@ export interface StartOptions {
   readonly race?: Race;
   /** The first walk throws. */
   readonly throwFirst?: boolean;
+  /** The first walk of this test file throws. */
+  readonly throwOn?: string;
   /** `baseline.onStart: "lookup-then-run-missing"`; else lookup-only. */
   readonly runMissing?: boolean;
   /** More policy, over the baseline's. */
@@ -86,6 +88,7 @@ export async function startSide(
   const walked: string[] = [];
   let race: Race = opts.race ?? null;
   let throwNext = opts.throwFirst === true;
+  let throwOn = opts.throwOn;
   const pending: Promise<void>[] = [];
   const hasher = createFsHasher(root, "sha1");
   let started: Started | undefined;
@@ -113,8 +116,9 @@ export async function startSide(
         (await env()).map((e) => ({ ...e, packages: { imports: [], builtins: [] } }));
       runner.closure = async (testFile) => {
         walked.push(testFile.path);
-        if (throwNext) {
+        if (throwNext || throwOn === testFile.path) {
           throwNext = false;
+          throwOn = undefined;
           throw new Error("start-touch: the closure fails once");
         }
         if (started !== undefined) await opts.during?.(testFile.path, started);
