@@ -108,22 +108,6 @@ export function writeListPackages(conn: Connection, lists: readonly ListPackages
   }
 }
 
-/**
- * Row 025-65, repair 2: drops the package records of `refs`, lists a start
- * deleted because they name a touched path (`TestFileRepo.forgetNaming`);
- * the caller holds the transaction.
- */
-export function forgetListPackages(conn: Connection, refs: readonly TestFileRef[]): void {
-  if (!hasListPackagesTable(conn)) return;
-  for (const ref of refs) {
-    conn.run(
-      `DELETE FROM ${LIST_PACKAGES_TABLE} WHERE project = ? AND path = ?`,
-      ref.project,
-      ref.path,
-    );
-  }
-}
-
 /** The runner closure a stored row stands for: its list, with its walk's packages where proven. */
 export type StoredClosureOf = (record: TestFileRecord) => RunnerClosure;
 

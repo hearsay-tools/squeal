@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { testFileId } from "../keys/reverse-index.js";
 import { type BusyRetry, retryWhileBusy } from "../store/busy.js";
 import { isBusy } from "../store/connection.js";
+import { forgetListsNaming } from "../store/forget-lists.js";
 import { type StoredClosureOf, storedClosures } from "../store/list-packages.js";
 import type { CheckId } from "../types/check.js";
 import type { RelativePath } from "../types/common.js";
@@ -95,6 +96,8 @@ export async function scan(
   const { store, keys, worktreeId } = context;
   const latest = store.revisions.latest(worktreeId);
   const refined = readRefined(store, worktreeId) ?? latest?.number ?? 0;
+  // Row 025-65, repair 2: a touch this start finds deletes the stored records naming it.
+  keys.forgetTouched = (paths) => forgetListsNaming(store, paths, worktreeId);
   const started = await keys.bootstrap(context.head);
   const revision = started ?? latest;
   ledger.revision =

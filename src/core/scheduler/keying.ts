@@ -264,6 +264,13 @@ export class WorktreeKeys {
    */
   readonly startTouched = new Set<RelativePath>();
   /**
+   * Row 025-65, repair 2: deletes every stored record naming one of the
+   * paths, inside the transaction it is called in; the scheduler sets it
+   * before its start's reconciliation (`forgetListsNaming`, `scan`). A
+   * field, so the key-format alarm's bundle holds no deletion.
+   */
+  forgetTouched: ((paths: readonly RelativePath[]) => void) | undefined = undefined;
+  /**
    * Row 025-50: what each test file's closure in the index was last
    * assembled from, beyond the runner's paths (`#runnerClosures`), by
    * `testFileId`. An assembly from the same inputs is skipped.
@@ -371,7 +378,7 @@ export class WorktreeKeys {
    * between the diff and its commit (`touchedUnchanged`) and kept
    * (`startTouched`, row 025-65). Row 025-65, repair 2: the commit that
    * stores a touched path's new stat deletes, in its transaction, every
-   * stored record naming it (`TestFileRepo.forgetNaming`): after it no
+   * stored record naming it (`forgetTouched`): after it no
    * process can trust a record a walk wrote from other bytes, and a throw
    * leaves the old stat, so the next start finds the touch again. Calls must
    * not overlap (the scheduler's lock).
@@ -385,7 +392,7 @@ export class WorktreeKeys {
     const ignored = paths.length > 0 ? await this.ignoredAmong(paths) : undefined;
     // The deletion first: `commitBatch` changes the cache in memory, so it is the last write.
     const revision = store.transaction(() => {
-      store.testFiles.forgetNaming([...touched], worktreeId);
+      this.forgetTouched?.([...touched]);
       return commitBatch(diff, this.cache, {
         worktreeId,
         head: state,

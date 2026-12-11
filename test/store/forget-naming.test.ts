@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLOSURE_METHOD } from "../../src/core/keys/closure.js";
+import { forgetListsNaming } from "../../src/core/store/forget-lists.js";
 import { IMPORT_GRAPH_TABLES } from "../../src/core/store/import-edges.js";
 import { LIST_PACKAGES_TABLE, writeListPackages } from "../../src/core/store/list-packages.js";
 import {
@@ -16,7 +17,7 @@ import { fakeCommonDir, open, worktree } from "./helpers.js";
 
 /*
  * Row 025-65, repair 2 (the human, 2026-12-11: "Delete records instead"):
- * `TestFileRepo.forgetNaming` deletes every stored list naming a touched
+ * `forgetListsNaming` deletes every stored list naming a touched
  * path, with its package view, its recorded walk and that walk, and the
  * worktree's own-walk record; nothing else.
  */
@@ -116,11 +117,11 @@ function rows(store: Store): Record<string, string[]> {
 
 const id = (r: TestFileRef) => `${r.project}:${r.path}`;
 
-describe("TestFileRepo.forgetNaming (row 025-65, repair 2)", () => {
+describe("forgetListsNaming (row 025-65, repair 2)", () => {
   it("deletes each list naming the path, in every project, and only its records", () => {
     const store = open(fakeCommonDir());
     seed(store);
-    const forgotten = store.transaction(() => store.testFiles.forgetNaming([P], "w1"));
+    const forgotten = store.transaction(() => forgetListsNaming(store, [P], "w1"));
     expect(forgotten.map(id).sort()).toEqual([id(NAMES), id(OTHER_PROJECT)].sort());
     const kept = [SPARE, QUOTED].map(id).sort();
     const after = rows(store);
@@ -144,7 +145,7 @@ describe("TestFileRepo.forgetNaming (row 025-65, repair 2)", () => {
     const store = open(fakeCommonDir());
     seed(store);
     const many = [P, ...Array.from({ length: 40 }, (_, i) => `src/none-${i}.ts` as RelativePath)];
-    const forgotten = store.transaction(() => store.testFiles.forgetNaming(many, "w1"));
+    const forgotten = store.transaction(() => forgetListsNaming(store, many, "w1"));
     expect(forgotten.map(id).sort()).toEqual([id(NAMES), id(OTHER_PROJECT)].sort());
     expect(rows(store).lists).toEqual([SPARE, QUOTED].map(id).sort());
   });
@@ -168,7 +169,7 @@ describe("TestFileRepo.forgetNaming (row 025-65, repair 2)", () => {
       queries += 1;
       return run.apply(conn, args);
     };
-    expect(store.testFiles.forgetNaming([], "w1")).toEqual([]);
+    expect(forgetListsNaming(store, [], "w1")).toEqual([]);
     expect(queries).toBe(0);
     for (const name of ["all", "get", "run"]) Reflect.deleteProperty(conn, name);
     expect(rows(store)).toEqual(before);
@@ -180,7 +181,7 @@ describe("TestFileRepo.forgetNaming (row 025-65, repair 2)", () => {
     const before = rows(store);
     expect(() =>
       store.transaction(() => {
-        store.testFiles.forgetNaming([P], "w1");
+        forgetListsNaming(store, [P], "w1");
         throw new Error("the stat write fails");
       }),
     ).toThrow("the stat write fails");
