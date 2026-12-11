@@ -7,7 +7,12 @@ import type { Policy } from "../../src/core/types/policy.js";
 import { git } from "../hash/git-repo.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
 import { writeInstall } from "../keys/install.js";
-import { type CatchUpFile, type CatchUpRepo, catchUpRepo, catchUpSide } from "./catch-up-fixture.js";
+import {
+  type CatchUpFile,
+  type CatchUpRepo,
+  catchUpRepo,
+  catchUpSide,
+} from "./catch-up-fixture.js";
 import { SLOW } from "./cleanup.js";
 
 /*
