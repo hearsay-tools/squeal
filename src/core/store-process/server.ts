@@ -76,6 +76,13 @@ export interface RunningStoreProcess {
   readonly ended: Promise<StoreProcessEnd>;
   /** Stops it: the queued batches are refused, and their clients write them. */
   stop(): Promise<StoreProcessEnd>;
+  /**
+   * The daemon that started it was stopped on purpose (row 021-47): as a
+   * `release` with `leaving`, it stops once no client holds a lease and no
+   * write waits, and a later lease forgets it. Decided here, where leases
+   * are granted, so a lease another daemon took meanwhile keeps it serving.
+   */
+  leave(): void;
 }
 
 interface Item {
@@ -283,7 +290,11 @@ export async function startStoreProcess(
     })();
     return stopping;
   };
-  return { socketPath, schema: ready.schema, ended, stop: () => stop("stopped") };
+  const leave = () => {
+    leavingAsked = true;
+    afterLeaving();
+  };
+  return { socketPath, schema: ready.schema, ended, stop: () => stop("stopped"), leave };
 }
 
 /** Writes one slice of `item`; settles it when it ended, and leaves a cut batch at its head. */
