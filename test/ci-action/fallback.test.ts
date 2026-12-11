@@ -172,7 +172,10 @@ describe("squeal ci select when Squeal cannot run", () => {
     const dir = scratch("out-unwritable");
     const file = join(dir, "file");
     writeFileSync(file, "");
-    for (const format of [["--format", "list"], ["--runner", "node-test", "--format", "args"]]) {
+    for (const format of [
+      ["--format", "list"],
+      ["--runner", "node-test", "--format", "args"],
+    ]) {
       // A parent that is a regular file; with no `mkdir` on the PATH, also a missing one.
       for (const [env, outs] of [
         [{}, [join(file, "plan")]],
