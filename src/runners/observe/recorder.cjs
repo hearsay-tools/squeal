@@ -53,9 +53,12 @@ const module_ = require("node:module");
 const workerThreads = require("node:worker_threads");
 const { fileURLToPath } = require("node:url");
 const { wrapFs } = require("./fs.cjs");
-const { threadFile, threadSettings, wrapChildren } = require("./spawn.cjs");
+const { threadFile, wrapChildren } = require("./spawn.cjs");
 
 const VARIABLE = "SQUEAL_OBSERVE";
+// Row 018-107: the settings of a `SHARE_ENV` thread whose process `squeal ci record` hid them
+// from (`ci-runtime/children.cjs`), read only when the thread's env holds none; no daemon sets it.
+const SHARED = "squeal.observe.settings";
 const SELF = __filename;
 const KINDS = ["f", "l", "r", "w", "d", "m"];
 /**
@@ -88,9 +91,9 @@ module.exports = { resolveOnce };
 
 function readSettings() {
   try {
-    // Row 018-107: only a thread whose env holds no settings reads its parent's environment data
-    // (a `SHARE_ENV` Worker of a process `squeal ci record` hid them from); the daemon's never does.
-    const value = JSON.parse(process.env[VARIABLE] ?? threadSettings() ?? "");
+    const main = workerThreads.isMainThread;
+    const text = process.env[VARIABLE] ?? (main ? "" : workerThreads.getEnvironmentData(SHARED));
+    const value = JSON.parse(typeof text === "string" ? text : "");
     if (typeof value.out !== "string" || typeof value.root !== "string") return null;
     return {
       out: value.out,

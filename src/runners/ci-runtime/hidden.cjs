@@ -23,10 +23,13 @@
 // the hooks itself, a `SHARE_ENV` Worker) keeps what it sees.
 //
 // A `SHARE_ENV` Worker shares the env its process already hid, and Node
-// reads that Worker's preloads from it: `children.cjs` puts the hooks into
-// its `execArgv` and the recording's values into the thread's environment
-// data (`shareRecording`), which this module takes up in that thread at
-// load, so its hooks read the settings as their process does.
+// reads that Worker's preloads from it: `children.cjs` puts the hooks back
+// into that env's `NODE_OPTIONS` for the one call that starts it, and the
+// recording's values into the thread's environment data (`shareRecording`),
+// which this module takes up in that thread at load, so its hooks read the
+// settings as their process does. The observed-read recorder reads its own
+// settings from there (`squeal.observe.settings`, `observe/recorder.cjs`)
+// when its env holds none.
 //
 // Only Node processes run the hooks: a program outside Node (a shell) still
 // sees the hooks in `NODE_OPTIONS`, as under the daemon's recorder.
@@ -42,6 +45,8 @@ const OBSERVE = "SQUEAL_OBSERVE";
 const HIDDEN = Symbol.for("squeal.ci.hidden");
 /** The environment-data key carrying the recording's values into a `SHARE_ENV` Worker. */
 const SHARED = "squeal.ci.recording";
+/** The same for the observed-read recorder's settings (`observe/recorder.cjs` reads it). */
+const OBSERVED = "squeal.observe.settings";
 /** The CI hook entries; the last of them to load hides the recording. */
 const ENTRIES = new Set(["vitest-ci.cjs", "node-test-ci.cjs"]);
 
@@ -103,6 +108,8 @@ function shareRecording() {
   const values = hidden();
   if (values === undefined) return false;
   workerThreads.setEnvironmentData(SHARED, JSON.stringify(values));
+  const observed = ownValue(values, OBSERVE);
+  if (typeof observed === "string") workerThreads.setEnvironmentData(OBSERVED, observed);
   return true;
 }
 

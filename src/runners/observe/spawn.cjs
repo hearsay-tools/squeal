@@ -41,13 +41,6 @@ const RUN_GROUP = "SQUEAL_RUN_GROUP";
 
 /** The environment-data key carrying the test file into a thread. */
 const FILE_KEY = "squeal.observe.file";
-/**
- * The environment-data key carrying the settings into a `SHARE_ENV` thread
- * whose shared env no longer holds them: `squeal ci record` hides them
- * from what a recorded process sees (row 018-107, `ci-runtime/hidden.cjs`).
- * The recorder reads it only when its env has no settings (`threadSettings`).
- */
-const SETTINGS_KEY = "squeal.observe.settings";
 
 /** A value as `NODE_OPTIONS` reads it (`quoteNodeOption`). */
 const quote = (value) => `"${value.replace(/["\\]/g, "\\$&")}"`;
@@ -233,23 +226,6 @@ function wrapChildren(api) {
   // Worker threads load the recorder from their env's NODE_OPTIONS; the env carries the test
   // file, and so does the environment data, which a SHARE_ENV thread's env cannot. Without
   // its own `execArgv` a Worker takes its parent thread's.
-  /**
-   * A `SHARE_ENV` Worker's `execArgv`, or `null` to keep its own: the env is
-   * the parent's, so the recorder's `--require` goes ahead of the thread's
-   * when it runs a `--require`. Row 018-107: an env `ci record` hid holds no
-   * settings (its hook puts the recorder back into `NODE_OPTIONS` while Node
-   * starts the Worker, `ci-runtime/children.cjs`), so the thread gets them in
-   * its environment data.
-   */
-  const sharedExecArgv = (options, own, require, file) => {
-    if (!isOptions(options)) return null;
-    if (process.env[variable] === undefined) {
-      const shared = { ...settings, ...(typeof file === "string" ? { file } : {}) };
-      workerThreads.setEnvironmentData(SETTINGS_KEY, JSON.stringify(shared));
-    }
-    return require ? ["--require", self, ...own] : null;
-  };
-
   const Worker = workerThreads.Worker;
   workerThreads.Worker = class Worker_ extends Worker {
     constructor(filename, ...rest) {
@@ -263,8 +239,11 @@ function wrapChildren(api) {
         const own = Array.isArray(options?.execArgv) ? options.execArgv : process.execArgv;
         const require = optionsRequire(own);
         if (env === workerThreads.SHARE_ENV) {
-          const execArgv = sharedExecArgv(options, own, require, file);
-          if (execArgv !== null) next = [withOwn(options, "execArgv", execArgv), ...rest.slice(1)];
+          // the env is the parent's own: the recorder's `--require` goes ahead of the thread's
+          if (require && isOptions(options)) {
+            const execArgv = ["--require", self, ...own];
+            next = [withOwn(options, "execArgv", execArgv), ...rest.slice(1)];
+          }
         } else if (env == null || typeof env === "object") {
           if (options === undefined || isOptions(options)) {
             const env_ = injected(env ?? process.env, false, require, false);
@@ -282,17 +261,6 @@ function wrapChildren(api) {
   Object.defineProperty(workerThreads.Worker, "name", { value: "Worker" });
 }
 
-/** The settings a thread's parent set in its environment data for a hidden env (`SETTINGS_KEY`), or `undefined`. */
-function threadSettings() {
-  try {
-    if (workerThreads.isMainThread) return undefined;
-    const value = workerThreads.getEnvironmentData(SETTINGS_KEY);
-    return typeof value === "string" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** The test file a thread's parent set in its environment data, or `null`. */
 function threadFile() {
   try {
@@ -303,4 +271,4 @@ function threadFile() {
   }
 }
 
-module.exports = { threadFile, threadSettings, wrapChildren };
+module.exports = { threadFile, wrapChildren };
