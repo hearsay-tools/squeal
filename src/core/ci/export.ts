@@ -17,10 +17,9 @@ import type { Policy } from "../types/policy.js";
 import type { RunnerAdapter, RunnerClosure, RunnerEnvironment } from "../types/runner.js";
 import type { Store } from "../types/store.js";
 import type { Provenance } from "../types/store-records.js";
-import { bundleOf, type KeyedFile } from "./export-bundle.js";
+import { bundleOf, type JobProjects, type KeyedFile } from "./export-bundle.js";
 import {
   type NamedPart,
-  partsRefusal,
   providerRan,
   type Refusal,
   type RunView,
@@ -32,6 +31,7 @@ import { nodeTestEntries, withStartup } from "./export-node-test-here.js";
 import { keyPartsOf } from "./export-parts.js";
 import { exportPatterns } from "./export-patterns.js";
 import { keyFiles } from "./export-report.js";
+import { selectedPartsRefusal } from "./export-select.js";
 import { type Part, type PartFile, type PartInspector, snapshotFields } from "./parts.js";
 
 /*
@@ -67,6 +67,11 @@ export interface CiExportInput {
   /** `commit` and `dirty` of this checkout: the parts must be of `commit`. */
   readonly header: ExportHeader;
   readonly now: () => EpochMs;
+  /**
+   * D39, D40: the parts are of a run `ci record --select` filtered, which
+   * `ci export --select` names; such parts may have left specs out.
+   */
+  readonly selected?: boolean;
 }
 
 /** What the export held and left out. */
@@ -130,6 +135,8 @@ export type CiExport =
       readonly absolute: readonly AbsoluteFile[];
       /** Why node:test files were left out or a node:test part holds none, one line each (D26). */
       readonly nodeTestLines: readonly string[];
+      /** D40: every project's environment and start-up paths the job computed. */
+      readonly job: JobProjects;
     };
 
 /**
@@ -143,7 +150,9 @@ export async function ciExport(input: CiExportInput): Promise<CiExport> {
   const nodeTest = input.parts.filter((p) => isNodeTest(p.part));
   // D26: node:test parts never refuse the export; their refusals leave out their entries' files.
   const refused =
-    vitest.length > 0 || nodeTest.length === 0 ? partsRefusal(vitest, input.header.commit) : null;
+    vitest.length > 0 || nodeTest.length === 0
+      ? selectedPartsRefusal(vitest, input.header.commit, { selected: input.selected === true })
+      : null;
   if (refused !== null) return { refused };
   const runners = await input.runners();
   try {
@@ -238,7 +247,7 @@ async function exportWith(
     });
   }
   const patterns = exportPatterns(input.parts, input.policy);
-  const { bundle, absolute } = bundleOf(store, worktreeId, header, exported, patterns);
+  const { bundle, absolute, job } = bundleOf(store, worktreeId, header, exported, patterns);
   const testFiles = bundle.testFiles.length;
   return {
     bundle,
@@ -258,6 +267,7 @@ async function exportWith(
     uncertified,
     absolute,
     nodeTestLines: assignment.lines,
+    job,
   };
 }
 

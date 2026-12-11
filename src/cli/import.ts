@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { isCarryExport } from "../core/ci/select-types.js";
 import { exportCommitBlobs } from "../core/daemon/import-request.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { resolveCommonDir, worktreeIdFor } from "../core/fs/git-layout.js";
@@ -66,7 +67,8 @@ export async function importCommand(
     return 1;
   }
   const bundle = decodeBundle(bytes);
-  const refusal = typeof bundle === "string" ? bundle : importRefusal(bundle);
+  const refusal =
+    typeof bundle === "string" ? bundle : (carryRefusal(bundle) ?? importRefusal(bundle));
   if (typeof bundle === "string" || refusal !== null) {
     io.stderr(`squeal import: refuses ${file}: ${refusal}\n`);
     return 1;
@@ -114,6 +116,17 @@ export async function importCommand(
   }
   if (!parsed.dryRun) await tellDaemons(root);
   return 0;
+}
+
+/**
+ * Spec 018 D40 item 2: a carry export holds a pull request's passes, some
+ * carried from earlier pushes; no shared store takes them. This release
+ * has no flag that opts in (the coordinator, 2026-12-11).
+ */
+function carryRefusal(bundle: ResultsBundle): string | null {
+  return isCarryExport(bundle)
+    ? "it is a carry export (ci export --carry or --select), a pull request's partial results; squeal import takes no carry export, and has no option to"
+    : null;
 }
 
 function parse(args: readonly string[]): { file: string; dryRun: boolean } | string {
