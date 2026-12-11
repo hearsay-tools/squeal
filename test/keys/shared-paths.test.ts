@@ -113,8 +113,26 @@ function random(seed: number): () => number {
 }
 
 describe("SharedPaths against the view it replaced (row 025-55)", () => {
-  for (const shape of ["map", "list"] as const) {
-    it(`reports, returns and stores the same for one sequence of stored values (${shape})`, () => {
+  /**
+   * The store each implementation gets, and the writer another worktree writes through: a `meta`
+   * map (no change marker, so the digest decides), or SQLite (the marker decides first) with the
+   * other worktree on a second connection.
+   */
+  const stores = {
+    mock: () => {
+      const store = metaStore();
+      return { store, other: store };
+    },
+    sqlite: () => {
+      const dir = fakeCommonDir();
+      return { store: open(dir), other: open(dir) };
+    },
+  };
+  const cases = (["map", "list"] as const).flatMap((shape) =>
+    (["mock", "sqlite"] as const).map((kind) => ({ shape, kind })),
+  );
+  for (const { shape, kind } of cases) {
+    it(`reports, returns and stores the same for one sequence of stored values (${shape}, ${kind})`, () => {
       const next = random(shape === "map" ? 25_055 : 55_025);
       const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T;
       const pathPool = Array.from({ length: 24 }, (_, i) => `src/dir${i % 5}/file-${i}.ts`);
@@ -131,7 +149,8 @@ describe("SharedPaths against the view it replaced (row 025-55)", () => {
         return shape === "list" ? JSON.stringify(record[""]) : JSON.stringify(record);
       };
       // Each implementation over its own store; another worktree's write goes to both.
-      const [oldStore, newStore] = [metaStore(), metaStore()];
+      const [oldSide, newSide] = [stores[kind](), stores[kind]()];
+      const [oldStore, newStore] = [oldSide.store, newSide.store];
       const old = new ReferencePaths(oldStore, "k", shape);
       const now = new SharedPaths(newStore, "k", shape);
       const history: string[] = [];
@@ -142,8 +161,9 @@ describe("SharedPaths against the view it replaced (row 025-55)", () => {
           // Another worktree writes: a new value, or one stored before (a change, then back).
           const text = history.length > 0 && next() < 0.4 ? pick(history) : value();
           history.push(text);
-          oldStore.meta.set("k", text);
-          newStore.meta.set("k", text);
+          for (const { other } of [oldSide, newSide]) {
+            other.transaction(() => other.meta.set("k", text));
+          }
         } else if (roll < 0.45) {
           expect(now.refresh()).toEqual(old.refresh());
         } else if (roll < 0.7) {
@@ -172,6 +192,35 @@ describe("SharedPaths against the view it replaced (row 025-55)", () => {
     store.meta.set("k", '{"t":["a","b"]}');
     expect(view.refresh()).toEqual(["t"]);
     expect(view.of("t")).toEqual(["a", "b"]);
+  });
+
+  // The change marker is read before the value: a commit landing just after the value's read
+  // moves it, so the next refresh reads that commit (row 025-55).
+  it("reads a commit that lands between the value's read and the next refresh", () => {
+    const dir = fakeCommonDir();
+    const [one, two] = [open(dir), open(dir)];
+    let landAfterRead: (() => void) | null = () =>
+      two.transaction(() => two.meta.set("k", '{"t":["a","b"]}'));
+    const meta = {
+      ...one.meta,
+      get: (key: string) => {
+        const value = one.meta.get(key);
+        const land = landAfterRead;
+        landAfterRead = null;
+        land?.();
+        return value;
+      },
+    };
+    const reading = new Proxy(one, {
+      get: (target, property) => (property === "meta" ? meta : Reflect.get(target, property)),
+    });
+    one.transaction(() => one.meta.set("k", '{"t":["a"]}'));
+    const view = new SharedPaths(reading, "k");
+    expect(view.refresh()).toEqual(["t"]);
+    expect(view.of("t")).toEqual(["a"]);
+    expect(view.refresh()).toEqual(["t"]);
+    expect(view.of("t")).toEqual(["a", "b"]);
+    expect(view.refresh()).toEqual([]);
   });
 
   it("merges another connection's write between two refreshes, as growth, once", () => {
