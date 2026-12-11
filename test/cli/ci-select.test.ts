@@ -96,8 +96,12 @@ describe("squeal ci select's usage (018 D37)", () => {
   it("is in ci's usage and the CLI help", async () => {
     let text = "";
     const io = {
-      stdout: (t: string) => void (text += t),
-      stderr: (t: string) => void (text += t),
+      stdout: (t: string) => {
+        text += t;
+      },
+      stderr: (t: string) => {
+        text += t;
+      },
       cwd: "/",
     };
     expect(await main(["ci"], io)).toBe(2);
