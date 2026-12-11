@@ -4,6 +4,7 @@
 # the PATH.
 
 squeal_ci_cli=$squeal_ci_root/plugins/claude-code/dist/cli/squeal.mjs
+. "$squeal_ci_root/ci/args.sh"
 . "$squeal_ci_root/ci/fallback.sh"
 
 # Prints why and exits 1 when the running Node is older than engines.node in
@@ -151,20 +152,19 @@ squeal_ci_shared() {
 # whole command (spec 018 D42); `squeal ci export` and `squeal ci publish`
 # exit 0; `squeal ci select` leaves a full plan and `squeal ci proof` "not
 # proven" (ci/fallback.sh). Any other command exits 1, since Squeal did not
-# run it. A record with no command is a usage error, as in the CLI.
+# run it. A usage error the CLI would refuse exits 2, as in the CLI
+# (ci/args.sh).
 squeal_ci_pass_through() {
   squeal_ci_cannot="Squeal cannot run here: $squeal_ci_problem."
   case ${1-}:${2-} in
     ci:record)
       shift 2
-      while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
-      if [ $# -le 1 ]; then
-        squeal_ci_warn "$squeal_ci_cannot squeal ci record found no command after --."
-        echo "squeal ci record: no command after --" >&2
-        echo "usage: squeal ci record [--out <dir>] -- <command> [args...]" >&2
+      if ! squeal_ci_record_args "$@"; then
+        squeal_ci_warn "$squeal_ci_cannot squeal ci record did not run its command."
+        printf 'squeal ci record: %s\n%s\n' "$squeal_ci_usage" "$squeal_ci_record_usage" >&2
         exit 2
       fi
-      shift
+      shift $((squeal_ci_command - 1))
       squeal_ci_warn "$squeal_ci_cannot The command runs without recording, so this step shares no results."
       exec "$@"
       ;;
