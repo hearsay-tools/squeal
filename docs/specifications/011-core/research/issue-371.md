@@ -116,3 +116,57 @@ Repository tests were not run. The worktree has no dependencies installed and
 session Squeal 0.1.794 `checks` reported zero test files. The standalone scratch
 probe is the only executed behavioral evidence; cited existing tests are source
 evidence. The work remained documentation and throwaway research only.
+
+## 2026-12-11 review addendum
+
+All findings below are **read in source code**, 0.1.796 (`f4b809e7dc`), checked
+against the four source friction comments (2026-12-03 to 2026-12-05).
+
+1. **Unnecessary write lock in `squeal start`:** `src/cli/stopped-mark.ts:90-112`
+   (`clearStoppedMark`, row 021-39 / #285) checks the per-worktree stop file and
+   uses `openReadOnly` for legacy `meta` rows, taking no SQLite write lock when
+   no stop mark exists. By contrast, `src/cli/hold.ts:75-85` (`endCommandHolds`)
+   unconditionally calls `clearLocalCommandHolds`
+   (`src/core/scheduler/hold-rows.ts:203-218`), which opens `store.transaction`
+   (`BEGIN IMMEDIATE`) even when no command holds exist. That hits
+   `BUSY_BOUND_MS = 10_000` (`src/core/store/sliced-write.ts:10`) before
+   spawning the daemon, even though the daemon itself opens with
+   `DAEMON_START_BUSY_TIMEOUT_MS = 120_000` (`src/core/daemon/open.ts:56`).
+
+2. **Unretried store write inside `tryRunner`:** `src/core/scheduler/omitted-test-files.ts:30-46`
+   (`listTestFilesOf`) calls unretried `recordOmittedTestFiles` (`store.meta.set`)
+   inside `tryRunner(context, "testFiles", ...)` in both `src/core/scheduler/refinement.ts:198-204`
+   and `src/core/scheduler/bootstrap.ts:153`. When that write throws `SQLITE_BUSY`
+   (`database is locked`), `tryRunner` records a worktree-wide (`null`) runner
+   failure (`runner testFiles failed: database is locked`) and returns `listed = null`.
+   In `applyRunnerPart`, `part.listed === null` calls `keys.unverifyRuntime([null])`
+   and `block(ledger, failures)` (`src/core/scheduler/failures.ts:57-85`) marks
+   all test files `unknown` with `cause: "runner"` and `ledger.broken = true`.
+   `src/core/status/next-step.ts:247-255` renders that as `"no key, a runner call failed"`
+   with `"the next edit or squeal run --all --wait calls the runner again"`.
+   `fetchRunnerRetry` / `storeRunnerRetry` (`src/core/scheduler/revision.ts:228-251, 331-333`)
+   already avoided writing inside `tryRunner` under Spec 021 D2; `listTestFilesOf`
+   was left behind.
+
+3. **Unretried store writes in woken `baseline` and `dormantLookup`, plus early `baselineOwed` clear:**
+   `src/core/daemon/daemon.ts:1111` lowers `busyTimeoutMs` to `DAEMON_BUSY_TIMEOUT_MS = 5_000`
+   once the feed watches. When a dormant worktree later wakes,
+   `RunnerWakeOpen.#catchUp` (`src/core/scheduler/runner-wake-open.ts:377-388`)
+   clears `this.baselineOwed = false` and calls `forgetOwed()` before awaiting
+   `runBaseline`. Inside `baseline` (`src/core/scheduler/bootstrap.ts:139-292`),
+   only `commitLast` (`:292`) uses `retryWhileBusy`; five earlier writes
+   (`takeHeldFiles` `:151`, `readEnvironments` `:152`, `listTestFilesOf` `:153`,
+   `resolveClosures` `:181, :217`, `keys.reconcileRuntime` `:189`) do not. A
+   `SQLITE_BUSY` throw from any non-`tryRunner` write rejects `runBaseline`,
+   `wakeLater` logs a background error, and `baselineOwed` is already `false`,
+   leaving the worktree at `deferredStart`'s unkeyed (`key: null`) rows until
+   restart. `dormantLookup` (`bootstrap.ts:461-524`, called from
+   `src/core/scheduler/dormant-listing.ts:87-99`) shares the same unretried
+   writes (`setEnvironments`, `trackUntracked`, `reconcileRuntime`,
+   `recordOmittedTestFiles`) and overlaps `docs/board/approved/dormant-listing-busy-apply.md`.
+
+4. **Already covered / partially mitigated:** `recordTier` / `storeResults`
+   already retries on `SQLITE_BUSY` via `TierRecords.#landed`
+   (`src/core/scheduler/record.ts:171-182`). Row 025-62 (0.1.793, `7b65efc00c`)
+   cut `deferredStart`'s write-lock hold via `known_states` upsert, reducing
+   contention frequency without closing the three defects above.
