@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
@@ -26,6 +26,7 @@ import {
 } from "../observe/runtime.js";
 import { ownNodeOptions } from "../process/recorders.js";
 import { readRawRuns, recordedRun } from "./ci-runs.js";
+import { SELECT_VARIABLE, type SelectSlice } from "./ci-select.js";
 
 /*
  * Spec 018 D8 (row 018-16): `squeal ci record` around the project's own
@@ -103,6 +104,12 @@ export interface RecordingOptions {
   /** The repository's object format: the evidence hashes files as git does. */
   readonly objectFormat: ObjectFormat;
   readonly coverage: RecordingCoverage;
+  /**
+   * Spec 018 D39 (row 018-92): the `--select` filter the hook puts on the
+   * run's specs, written to a private file `SQUEAL_CI_SELECT` names; absent
+   * or `null`: every spec runs.
+   */
+  readonly select?: SelectSlice | null;
   /**
    * Row 018-47: another recording of the same command (node:test's,
    * `NodeTestAddition`): its hooks go after this one's in `NODE_OPTIONS`,
@@ -187,6 +194,10 @@ export function startRecording(options: RecordingOptions): VitestRecording | str
     ...commandVariables,
     [CI_RECORD_VARIABLE]: settings,
   });
+  // D39: one the job's own environment holds never filters this run.
+  delete env[SELECT_VARIABLE];
+  const select = options.select ?? null;
+  if (select !== null) env[SELECT_VARIABLE] = selectFile(select, temp);
   return {
     env,
     finish: () => {
@@ -202,6 +213,17 @@ export function startRecording(options: RecordingOptions): VitestRecording | str
     },
     close: () => rmSync(temp, { recursive: true, force: true }),
   };
+}
+
+/**
+ * D39: the slice's file in `temp`, which the evidence skips; the hook gets
+ * its name, never the paths in the environment or argv, which have length
+ * limits.
+ */
+function selectFile(slice: SelectSlice, temp: AbsolutePath): AbsolutePath {
+  const file = join(temp, "select.json");
+  writeFileSync(file, JSON.stringify(slice), { mode: 0o600 });
+  return file;
 }
 
 /** `coverage.cjs`'s settings: the provider, the worker, where payloads go, the root records are relative to. */

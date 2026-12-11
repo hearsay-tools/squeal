@@ -10,6 +10,7 @@ import {
 } from "../core/ci/endpoints.js";
 import { ENDPOINTS_CHILD, serveEnd } from "../core/ci/endpoints-child.js";
 import type { Recorded } from "../core/ci/inputs.js";
+import type { SelectPlan } from "../core/ci/select-types.js";
 import { type MapWorker, mapWorkerScript } from "../core/code/coverage/mapper.js";
 import { coverageProvider } from "../core/code/coverage/runtime.js";
 import { readPolicy } from "../core/daemon/policy.js";
@@ -27,14 +28,15 @@ import {
   type VitestRecording,
   vitestResolves,
 } from "../runners/vitest/ci-record.js";
+import { selectSlice } from "../runners/vitest/ci-select.js";
 import { ciExportCommand, EXPORT_USAGE } from "./ci-export.js";
 import { type Body, nodeTestBody, vitestBody, writeParts } from "./ci-parts.js";
 import { ciProofCommand, PROOF_USAGE } from "./ci-proof.js";
 import { ciPublishCommand, PUBLISH_USAGE } from "./ci-publish.js";
+import { manifestFor, parseRecord, RECORD_USAGE, type RecordArgs } from "./ci-record-args.js";
 import { ciSelectCommand, SELECT_USAGE } from "./ci-select.js";
 import type { CliIo } from "./main.js";
 
-const RECORD_USAGE = "usage: squeal ci record [--out <dir>] -- <command> [args...]\n";
 const USAGE = `${RECORD_USAGE}${EXPORT_USAGE}${PUBLISH_USAGE}${PROOF_USAGE}${SELECT_USAGE}`;
 
 /** The directory `--out` defaults to, in the working directory. */
@@ -86,37 +88,22 @@ export async function ciCommand(
     return 2;
   }
   const parsed = parseRecord(rest);
-  if ("error" in parsed) {
-    io.stderr(`squeal ci record: ${parsed.error}\n${RECORD_USAGE}`);
+  // Spec 018 D39 (row 018-92): a `--shard` count the manifest disagrees with is a usage error.
+  const manifest = "error" in parsed ? parsed : manifestFor(parsed, io.cwd ?? process.cwd());
+  if ("error" in parsed || "error" in manifest) {
+    io.stderr(`squeal ci record: ${"error" in manifest ? manifest.error : ""}\n${RECORD_USAGE}`);
     return 2;
   }
-  return record(parsed, io, deps);
+  if (manifest.warning !== undefined) io.stderr(`squeal ci record: ${manifest.warning}\n`);
+  return record(parsed, manifest.plan, io, deps);
 }
 
-interface RecordArgs {
-  readonly out: string | null;
-  readonly command: readonly [string, ...string[]];
-}
-
-function parseRecord(args: readonly string[]): RecordArgs | { readonly error: string } {
-  let out: string | null = null;
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] as string;
-    if (arg === "--") {
-      const [program, ...rest] = args.slice(i + 1);
-      if (program === undefined) return { error: "no command after --" };
-      return { out, command: [program, ...rest] };
-    }
-    if (arg === "--out" || arg.startsWith("--out=")) {
-      const value = arg === "--out" ? args[++i] : arg.slice("--out=".length);
-      if (value === undefined || value === "") return { error: "--out names no directory" };
-      out = value;
-    } else return { error: `unknown argument "${arg}"` };
-  }
-  return { error: "no command: put it after --" };
-}
-
-async function record(args: RecordArgs, io: CliIo, deps: CiDeps): Promise<number> {
+async function record(
+  args: RecordArgs,
+  plan: SelectPlan | null,
+  io: CliIo,
+  deps: CiDeps,
+): Promise<number> {
   const cwd = io.cwd ?? process.cwd();
   const env = { ...(io.env ?? process.env) };
   const say = (text: string) => io.stderr(`squeal ci record: ${text}\n`);
@@ -127,7 +114,7 @@ async function record(args: RecordArgs, io: CliIo, deps: CiDeps): Promise<number
   // Spec 018 D20.2 (row 018-33): an error of Squeal's own before the command runs it unchanged.
   let started: Started | string;
   try {
-    started = await startFor(cwd, env, deps);
+    started = await startFor(cwd, env, deps, { args, plan });
   } catch (error) {
     started = `Squeal could not start recording (${errorText(error)})`;
   }
@@ -205,6 +192,7 @@ async function startFor(
   cwd: string,
   env: NodeJS.ProcessEnv,
   deps: CiDeps,
+  select: { readonly args: RecordArgs; readonly plan: SelectPlan | null },
 ): Promise<Started | string> {
   const root = findWorktreeRoot(cwd);
   if (root === null) return `${cwd} is not inside a git worktree`;
@@ -243,6 +231,7 @@ async function startFor(
     squealVersion: squealVersion(),
     objectFormat,
     coverage: recordingCoverage(deps),
+    select: selectSlice(select.plan, select.args.shard, select.args.projects, root),
     ...(hooks === undefined || settings === undefined ? {} : { also: { hooks, settings } }),
     ...tempDir,
   });
