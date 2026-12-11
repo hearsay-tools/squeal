@@ -7,6 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# serde_json: JSON.parse's grammar and string decoding, so `parse` is not a hand-written parser;
+# `preserve_order` keeps object keys in text order and `float_roundtrip` parses a real to the
+# nearest double, as JavaScript does. The writer is this crate's own (spec 032 D9).
+serde_json = { version = "1.0.151", default-features = false, features = ["std", "preserve_order", "float_roundtrip"] }
 
 [lints]
 workspace = true
