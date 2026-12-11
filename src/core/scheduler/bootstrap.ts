@@ -287,7 +287,7 @@ export async function baseline(
   const { number } = ledger.revision;
   await commitLast(ledger, { refined: number }, retry);
   // Row 025-65: every listed file naming a path this start found touched was walked above.
-  keys.endStartTouched();
+  keys.startTouched.clear();
   const persisted = persistedNoteTexts(store, worktreeId);
   const testFiles = testFilePaths(ledger);
   const unlisted = unlistedProjectDirs(context.policy, testFiles);
@@ -315,7 +315,7 @@ async function walkTouchedLate(
   bound: RunnerPartBound,
 ): Promise<void> {
   const { keys } = context;
-  if (keys.startTouched().size === 0) return;
+  if (keys.startTouched.size === 0) return;
   const late = refs.filter(
     (ref) =>
       fromStore.has(testFileId(ref)) &&

@@ -106,7 +106,7 @@ export function namesStartTouched(
   keys: Pick<SchedulerContext["keys"], "startTouched">,
   list: readonly RelativePath[],
 ): boolean {
-  const touched = keys.startTouched();
+  const touched = keys.startTouched;
   return touched.size > 0 && list.some((path) => touched.has(path));
 }
 

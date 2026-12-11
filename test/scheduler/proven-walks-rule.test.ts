@@ -198,12 +198,9 @@ describe("the walk recorded with the stored list (row 011-489)", () => {
     const trust = (list: readonly string[] = stored()) =>
       listTrust({
         root: repo.main,
-        keys: { cache: { hashOf: () => undefined }, startTouched: () => new Set() },
+        keys: { cache: { hashOf: () => undefined }, startTouched: new Set() },
         store,
-      } as never)(
-        T,
-        list as RelativePath[],
-      );
+      } as never)(T, list as RelativePath[]);
     return { store, conn, write: store_, walkOnly, stored, trust };
   }
 

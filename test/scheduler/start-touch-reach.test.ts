@@ -37,27 +37,31 @@ function twoFiles() {
 }
 
 describe("a start walks the files whose lists name a path it found touched (row 025-65)", () => {
-  it("walks exactly that file, none for an unnamed touch, none with nothing touched", SLOW, async () => {
-    const repo = twoFiles();
-    const walksOf = async (runMissing = false) => {
-      const s = await startSide(repo, repo.main, { files: TWO, runMissing });
-      await s.close();
-      return s.walked().sort();
-    };
-    // The first start runs both files, so every later start's lookup hits.
-    expect(await walksOf(true)).toEqual([T, U].sort());
-    // A no-change restart: every list and package record proves itself.
-    expect(await walksOf()).toEqual([]);
-    touchSame(repo.main, SRC);
-    expect(await walksOf()).toEqual([T]);
-    // The walk ended the touch: the next start trusts the lists again.
-    expect(await walksOf()).toEqual([]);
-    touchSame(repo.main, FREE);
-    expect(await walksOf()).toEqual([]);
-    touchSame(repo.main, USRC);
-    touchSame(repo.main, SRC);
-    expect(await walksOf()).toEqual([T, U].sort());
-  });
+  it(
+    "walks exactly that file, none for an unnamed touch, none with nothing touched",
+    SLOW,
+    async () => {
+      const repo = twoFiles();
+      const walksOf = async (runMissing = false) => {
+        const s = await startSide(repo, repo.main, { files: TWO, runMissing });
+        await s.close();
+        return s.walked().sort();
+      };
+      // The first start runs both files, so every later start's lookup hits.
+      expect(await walksOf(true)).toEqual([T, U].sort());
+      // A no-change restart: every list and package record proves itself.
+      expect(await walksOf()).toEqual([]);
+      touchSame(repo.main, SRC);
+      expect(await walksOf()).toEqual([T]);
+      // The walk ended the touch: the next start trusts the lists again.
+      expect(await walksOf()).toEqual([]);
+      touchSame(repo.main, FREE);
+      expect(await walksOf()).toEqual([]);
+      touchSame(repo.main, USRC);
+      touchSame(repo.main, SRC);
+      expect(await walksOf()).toEqual([T, U].sort());
+    },
+  );
 });
 
 /** `SRC` imports `ext`; one start walked and ran it; then `SRC` is touched while no daemon runs. */
@@ -81,65 +85,81 @@ async function nextAndControl(repo: ReturnType<typeof packagesRepo>) {
 
 describe("row 025-65 interleavings", () => {
   for (const batch of [true, false]) {
-    it(`(1) touched while down and again during the start's walk, batch ${batch}`, SLOW, async () => {
-      const repo = await touchedWhileDown();
-      let again = true;
-      const b = await startSide(repo, repo.main, {
-        after: (path, s) => {
-          if (!again || path !== T) return;
-          again = false;
-          touchSame(repo.main, SRC);
-          if (batch) void s.fire(SRC);
-        },
-      });
-      // The second touch may hide other bytes from the walk: its batch walks again; else the next start.
-      expect(b.walks()).toBe(batch ? 2 : 1);
-      await b.close();
-      const { next, control } = await nextAndControl(repo);
-      expect(next).toEqual({ ...control, walks: batch ? 0 : 1 });
-    });
+    it(
+      `(1) touched while down and again during the start's walk, batch ${batch}`,
+      SLOW,
+      async () => {
+        const repo = await touchedWhileDown();
+        let again = true;
+        const b = await startSide(repo, repo.main, {
+          after: (path, s) => {
+            if (!again || path !== T) return;
+            again = false;
+            touchSame(repo.main, SRC);
+            if (batch) void s.fire(SRC);
+          },
+        });
+        // The second touch may hide other bytes from the walk: its batch walks again; else the next start.
+        expect(b.walks()).toBe(batch ? 2 : 1);
+        await b.close();
+        const { next, control } = await nextAndControl(repo);
+        expect(next).toEqual({ ...control, walks: batch ? 0 : 1 });
+      },
+    );
   }
 
-  it("(2) a batch naming the touched path arrives during the start's reconciliation", SLOW, async () => {
-    const repo = await touchedWhileDown();
-    let fired: Promise<void> | null = null;
-    const during = (base: Hasher, side: () => Started | undefined): Hasher => ({
-      ...base,
-      hash: async (path: RelativePath) => {
-        const s = side();
-        if (path === SRC && fired === null && s !== undefined) fired = s.fire(SRC);
-        return base.hash(path);
-      },
-    });
-    const b = await startSide(repo, repo.main, { hasher: during });
-    expect(fired).not.toBeNull();
-    // The batch waits for the start's lock and finds the stat the start recorded: one walk.
-    expect(b.walks()).toBe(1);
-    await b.close();
-    const { next, control } = await nextAndControl(repo);
-    expect(next).toEqual({ ...control, walks: 0 });
-  });
+  it(
+    "(2) a batch naming the touched path arrives during the start's reconciliation",
+    SLOW,
+    async () => {
+      const repo = await touchedWhileDown();
+      let fired: Promise<void> | null = null;
+      const during = (base: Hasher, side: () => Started | undefined): Hasher => ({
+        ...base,
+        hash: async (path: RelativePath) => {
+          const s = side();
+          if (path === SRC && fired === null && s !== undefined) fired = s.fire(SRC);
+          return base.hash(path);
+        },
+      });
+      const b = await startSide(repo, repo.main, { hasher: during });
+      expect(fired).not.toBeNull();
+      // The batch waits for the start's lock and finds the stat the start recorded: one walk.
+      expect(b.walks()).toBe(1);
+      await b.close();
+      const { next, control } = await nextAndControl(repo);
+      expect(next).toEqual({ ...control, walks: 0 });
+    },
+  );
 
   const EDITED = 'import "ext";\nimport "ext2";\n';
   for (const when of ["before", "after"] as const) {
     for (const batch of [true, false]) {
-      it(`(3) edited for real ${when} the start's walk reads it, batch ${batch}`, SLOW, async () => {
-        const repo = await touchedWhileDown();
-        let edit = true;
-        const real = (path: string, s: Started) => {
-          if (!edit || path !== T) return;
-          edit = false;
-          writeFileSync(join(repo.main, SRC), EDITED);
-          if (batch) void s.fire(SRC);
-        };
-        const b = await startSide(repo, repo.main, when === "before" ? { during: real } : { after: real });
-        // The edit's batch walks again; with none, the next start finds the edit.
-        expect(b.walks()).toBe(batch ? 2 : 1);
-        await b.close();
-        const { next, control } = await nextAndControl(repo);
-        expect(next.key).toBe(control.key);
-        expect(next.current).toBe(control.current);
-      });
+      it(
+        `(3) edited for real ${when} the start's walk reads it, batch ${batch}`,
+        SLOW,
+        async () => {
+          const repo = await touchedWhileDown();
+          let edit = true;
+          const real = (path: string, s: Started) => {
+            if (!edit || path !== T) return;
+            edit = false;
+            writeFileSync(join(repo.main, SRC), EDITED);
+            if (batch) void s.fire(SRC);
+          };
+          const b = await startSide(
+            repo,
+            repo.main,
+            when === "before" ? { during: real } : { after: real },
+          );
+          // The edit's batch walks again; with none, the next start finds the edit.
+          expect(b.walks()).toBe(batch ? 2 : 1);
+          await b.close();
+          const { next, control } = await nextAndControl(repo);
+          expect(next.key).toBe(control.key);
+          expect(next.current).toBe(control.current);
+        },
+      );
     }
   }
 });
