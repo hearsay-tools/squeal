@@ -440,7 +440,12 @@ async function resolveClosure(
  * list written without one, no record (`list-walks.ts`); row 025-49: with
  * `own`, a start walk's, this worktree's record of each list its walk
  * returned unchanged, and none of the rest (`test_file_own_walks`); row
- * 025-59: each list's packages, as its closure carries them (`list-packages.ts`).
+ * 025-59 (review 025-w17 B1, repair R2): for each list written with its
+ * walk in `fetched`, that walk's packages and the view of the list now
+ * (`walkViews`), which a start must see again here to use them
+ * (`list-packages.ts`). A list written with no walk bound to it (a proven
+ * stored list, a grown one, a walk a revision changed meanwhile) leaves its
+ * record as it is: the record certifies only the view it names.
  */
 export function storeClosures(
   context: SchedulerContext,
@@ -453,6 +458,8 @@ export function storeClosures(
     if (own !== undefined) recordOwnWalks(context, own);
     const written = new Map<string, WrittenList>();
     const packages: ListPackages[] = [];
+    const walked = new Map((fetched.closures ?? []).map((c) => [testFileId(c.testFile), c]));
+    const views = walked.size > 0 ? walkViews(context) : undefined;
     for (const ref of refs) {
       const closure = keys.index.closure(ref);
       if (!closure) continue;
@@ -465,13 +472,13 @@ export function storeClosures(
         updatedAt,
         updatedBy,
       });
-      // Row 025-59: the packages of the closure the list was assembled from, in this transaction.
-      packages.push({
-        testFile: ref,
-        packages: keys.keptClosure(ref)?.packages,
-        updatedAt,
-        updatedBy,
-      });
+      // Row 025-59 R2: a walk's packages, with the view of the list it returned, in this transaction.
+      const walk = walked.get(testFileId(ref));
+      if (walk !== undefined && views !== undefined) {
+        const found = walk.packages;
+        const view = found === undefined ? undefined : views(ref, closure.paths);
+        packages.push({ testFile: ref, packages: found, view });
+      }
     }
     recordListPackages(context, packages);
     recordImportGraph(context, fetched, written);

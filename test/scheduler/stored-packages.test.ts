@@ -163,13 +163,14 @@ it(
     const repo = packagesRepo();
     const first = await fullRun(repo, repo.main);
     install(repo.main, "1.0.0", "2.0.0");
+    // Repair R2: the view holds the whole install, so any install change walks once; the key stays.
     const unrelated = await start(repo, repo.main);
     expect({
       walks: unrelated.walks(),
       key: unrelated.key(),
       current: unrelated.side.current(T),
     }).toEqual({
-      walks: 0,
+      walks: 1,
       key: first,
       current: true,
     });
@@ -214,20 +215,29 @@ it(
   },
 );
 
-it("a later write of the row by a release that keeps no packages ends them", SLOW, async () => {
-  const repo = packagesRepo();
-  const walked = await fullRun(repo, repo.main);
-  const probe = await start(repo, repo.main);
-  await probe.close();
-  const conn = connectionOf(probe.side.store);
-  // As an earlier release writes it: the same list, its own time, no packages.
-  conn.run("UPDATE test_files SET updated_at = updated_at + 1 WHERE project = '' AND path = ?", T);
-  expect(probe.side.store.schemaVersion).toBe(SCHEMA_VERSION);
-  const after = await start(repo, repo.main);
-  expect({ walks: after.walks(), key: after.key(), current: after.side.current(T) }).toEqual({
-    walks: 1,
-    key: walked,
-    current: true,
-  });
-  await after.close();
-});
+it(
+  "a later write of the row by a release that keeps no packages leaves them to the view",
+  SLOW,
+  async () => {
+    const repo = packagesRepo();
+    const walked = await fullRun(repo, repo.main);
+    const probe = await start(repo, repo.main);
+    await probe.close();
+    const conn = connectionOf(probe.side.store);
+    // As an earlier release writes it: the same list, its own time, no packages (review S1).
+    conn.run(
+      "UPDATE test_files SET updated_at = updated_at + 1 WHERE project = '' AND path = ?",
+      T,
+    );
+    expect(probe.side.store.schemaVersion).toBe(SCHEMA_VERSION);
+    // The bytes, environment and install are those the packages were walked at: a walk gives them.
+    const after = await start(repo, repo.main);
+    expect({ walks: after.walks(), key: after.key(), current: after.side.current(T) }).toEqual({
+      walks: 0,
+      key: walked,
+      current: true,
+    });
+    await after.close();
+    expect(await walkedKeyOf(repo, repo.main)).toBe(walked);
+  },
+);

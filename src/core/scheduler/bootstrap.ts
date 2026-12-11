@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { testFileId } from "../keys/reverse-index.js";
 import { type BusyRetry, retryWhileBusy } from "../store/busy.js";
 import { isBusy } from "../store/connection.js";
-import { storedClosures } from "../store/list-packages.js";
+import { type StoredClosureOf, storedClosures } from "../store/list-packages.js";
 import type { CheckId } from "../types/check.js";
 import type { RelativePath } from "../types/common.js";
 import type { DormantListing } from "../types/dormant-listing.js";
@@ -25,6 +25,7 @@ import { restoreReruns } from "./rerun.js";
 import { isCatchUp, readEnvironments, resolveClosures } from "./revision.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
+import { walkViews } from "./walk-view.js";
 
 /**
  * Daemon start in a worktree: `scan`, then `baseline`, at once or, while no
@@ -157,8 +158,8 @@ export async function baseline(
   const fromStore = new Set<string>();
   const unresolved: TestFileRef[] = [];
   const trust = listTrust(context);
-  // Row 025-59: a stored list keys with its walk's packages, as that walk keyed it.
-  const stored = storedClosures(store);
+  // Row 025-59: a stored list keys with its walk's packages where the view here proves them.
+  const stored = storedOf(context);
   for (const ref of refs) {
     const file = ledger.addFile(ref);
     restore(file, known.get(file.id));
@@ -383,7 +384,7 @@ export function deferredStart(context: SchedulerContext, ledger: Ledger): void {
   const known = knownChecks(context, ledger);
   const rows = store.testFileKeys.list(worktreeId);
   ledger.keepPredecessorRows(rows);
-  const stored = storedClosures(store);
+  const stored = storedOf(context);
   for (const row of rows) {
     const file = ledger.addFile(row.testFile);
     restore(file, known.get(file.id));
@@ -427,7 +428,7 @@ export async function dormantLookup(
   await keys.setEnvironments(listing.environments);
   const known = knownChecks(context, ledger);
   const trust = listTrust(context);
-  const stored = storedClosures(store);
+  const stored = storedOf(context);
   for (const ref of listing.testFiles) {
     const file = ledger.addFile(ref);
     restore(file, known.get(file.id));
@@ -500,7 +501,7 @@ function keepDeferred(
   const kept = new Set<string>();
   if (listed === null || listingGap(listed) === null) return kept;
   const ids = new Set(listed.map(testFileId));
-  const stored = storedClosures(context.store);
+  const stored = storedOf(context);
   for (const { testFile } of rows) {
     if (ids.has(testFileId(testFile)) || listsInFull(listed, testFile)) continue;
     const file = ledger.addFile(testFile);
@@ -670,3 +671,13 @@ function restore(file: FileState, known: Known | undefined): void {
  * catch-up threshold is a revision's (011 C4 step 4, review wave 5, B3).
  */
 export type UnseenChanges = ReadonlySet<RelativePath>[];
+
+/**
+ * Row 025-59 R2 (review 025-w17 B1): the stored closures of every start path
+ * (`baseline`, `deferredStart`, `keepDeferred`, `dormantLookup`): a list's
+ * packages only where this worktree's view of it, as it stands now, is the
+ * view its walk stored them with (`list-packages.ts`).
+ */
+function storedOf(context: SchedulerContext): StoredClosureOf {
+  return storedClosures(context.store, walkViews(context));
+}
