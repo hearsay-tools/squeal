@@ -4776,7 +4776,9 @@ function readMergeHold(store, worktreeId, daemonStartedAt) {
   }
 }
 function readCommandHolds(store, worktreeId) {
-  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
+  return parseCommandHolds(store.meta.get(commandHoldMetaKey(worktreeId)));
+}
+function parseCommandHolds(raw) {
   if (raw === null) return [];
   try {
     const row = JSON.parse(raw);
@@ -4858,7 +4860,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.796";
+  if (true) return "0.1.797";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

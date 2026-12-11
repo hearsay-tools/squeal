@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.796";
+  if (true) return "0.1.797";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -775,7 +775,9 @@ function readMergeHold(store, worktreeId, daemonStartedAt) {
   }
 }
 function readCommandHolds(store, worktreeId) {
-  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
+  return parseCommandHolds(store.meta.get(commandHoldMetaKey(worktreeId)));
+}
+function parseCommandHolds(raw) {
   if (raw === null) return [];
   try {
     const row2 = JSON.parse(raw);
@@ -828,15 +830,19 @@ function removeCommandHold(store, worktreeId, token2) {
 }
 function clearLocalCommandHolds(store, worktreeId, ended2) {
   return store.transaction(() => {
-    const cleared = [];
-    const kept6 = [];
-    for (const entry4 of readCommandHolds(store, worktreeId)) {
-      if (entry4.placement === "remote" && !ended2(entry4)) kept6.push(entry4);
-      else cleared.push(entry4);
-    }
-    if (cleared.length > 0) writeCommandHolds(store, worktreeId, kept6);
-    return { cleared, kept: kept6 };
+    const split5 = splitLocalCommandHolds(readCommandHolds(store, worktreeId), ended2);
+    if (split5.cleared.length > 0) writeCommandHolds(store, worktreeId, split5.kept);
+    return split5;
   });
+}
+function splitLocalCommandHolds(entries3, ended2) {
+  const cleared = [];
+  const kept6 = [];
+  for (const entry4 of entries3) {
+    if (entry4.placement === "remote" && !ended2(entry4)) kept6.push(entry4);
+    else cleared.push(entry4);
+  }
+  return { cleared, kept: kept6 };
 }
 function pruneCommandHolds(store, worktreeId, ends) {
   return store.transaction(() => {
@@ -140928,7 +140934,7 @@ var Daemon = class {
    * every request port method with its stopping rule declared beside it.
    */
   #requests(watch2) {
-    const readHolds2 = () => readCommandHolds(this.opened.store, this.opened.worktreeId).length > 0;
+    const readHolds3 = () => readCommandHolds(this.opened.store, this.opened.worktreeId).length > 0;
     const specs = {
       requestFullSuite: {
         stopped: { refuse: true },
@@ -141030,14 +141036,14 @@ var Daemon = class {
        * created yet reads them at its start, so only the store rows answer.
        */
       requestHold: {
-        stopped: { answer: readHolds2 },
+        stopped: { answer: readHolds3 },
         awaitStart: false,
         watch: true,
         call: (loop) => this.#holdInLoop(loop)
       },
       // Resume calls hold: re-reads command holds with the same store fallback and no start wait.
       requestResume: {
-        stopped: { answer: () => void readHolds2() },
+        stopped: { answer: () => void readHolds3() },
         awaitStart: false,
         watch: true,
         call: async (loop) => void await this.#holdInLoop(loop)
@@ -144078,8 +144084,12 @@ function heldText(session2) {
 
 // src/cli/hold.ts
 init_harness_process();
+init_git_layout();
 init_command_hold();
 init_hold_rows();
+init_open();
+init_paths();
+init_schema();
 var USAGE6 = "usage: squeal hold [--max <duration>] -- <command> [args...]\n";
 async function holdCommand(args2, io, deps = {}) {
   const parsed5 = parseHeld(args2);
@@ -144107,11 +144117,32 @@ async function endCommandHolds(root, busyBoundMs) {
   const namespace2 = pidNamespace();
   const now = Date.now();
   const ended2 = (entry4) => holderGone(entry4, namespace2) || entry4.until <= now;
+  const read8 = readHolds2(root);
+  if (read8 === "none") return [];
+  const unwritten = read8 === null ? null : splitLocalCommandHolds(read8, ended2);
+  if (unwritten !== null && unwritten.cleared.length === 0) return holdLines2(unwritten, namespace2);
   const done = await withStore(root, (store, id) => clearLocalCommandHolds(store, id, ended2), {
     boundMs: busyBoundMs
   });
   if ("not" in done) return done.not === "none" ? [] : done;
-  const { cleared, kept: kept6 } = done.wrote;
+  return holdLines2(done.wrote, namespace2);
+}
+function readHolds2(root) {
+  const commonDir = resolveCommonDir(root);
+  if (commonDir === null) return "none";
+  const db = openReadOnly(storePaths(commonDir).database, SCHEMA_VERSION);
+  if (db === "missing") return "none";
+  if (db === null) return null;
+  try {
+    const row2 = db.prepare("SELECT value FROM meta WHERE key = ?").get(commandHoldMetaKey(worktreeIdFor(root)));
+    return parseCommandHolds(typeof row2?.value === "string" ? row2.value : null);
+  } catch {
+    return null;
+  } finally {
+    db.close();
+  }
+}
+function holdLines2({ cleared, kept: kept6 }, namespace2) {
   return [
     ...cleared.filter((entry4) => !holderGone(entry4, namespace2)).map((entry4) => `Ended the hold for ${holdName(entry4)}; the command still runs
 `),
