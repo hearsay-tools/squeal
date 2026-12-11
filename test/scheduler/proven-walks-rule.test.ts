@@ -168,7 +168,10 @@ describe("the walk recorded with the stored list (row 011-489)", () => {
         store,
         worktreeId: by,
         now: () => at,
-        keys: { index: { closure: () => closure, key: () => key, environment: () => "env" } },
+        keys: {
+          index: { closure: () => closure, key: () => key, environment: () => "env" },
+          keptClosure: () => undefined,
+        },
       };
       const imports = walk === null ? {} : { imports: walk };
       storeClosures(context as never, [T], {

@@ -99,7 +99,10 @@ function stored(
     store,
     worktreeId: by,
     now: () => at,
-    keys: { index: { closure: () => closure, key: () => key, environment: () => "env" } },
+    keys: {
+      index: { closure: () => closure, key: () => key, environment: () => "env" },
+      keptClosure: () => undefined,
+    },
   };
   const walk = imports === undefined ? {} : { imports };
   storeClosures(context as never, [REF], {

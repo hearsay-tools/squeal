@@ -233,7 +233,11 @@ describe("storeClosures (015-108, R2)", () => {
     const assembled = assembleClosure({ testFile: T, paths: ["src/index.ts"] }, []);
     const source = tree.source();
     const index = { ...source.keys.index, closure: () => assembled };
-    const context = { ...source, worktreeId: tree.id, keys: { ...source.keys, index } };
+    const context = {
+      ...source,
+      worktreeId: tree.id,
+      keys: { ...source.keys, index, keptClosure: () => undefined },
+    };
 
     storeClosures(context as unknown as SchedulerContext, [T], {
       ...closure(T, imports("src/index.ts", { static: ["src/a.ts"] })),
