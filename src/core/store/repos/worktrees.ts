@@ -9,6 +9,7 @@ import {
 import type { DaemonRecord, WorktreeRecord } from "../../types/store-records.js";
 import { bool, flag, num, numOrNull, str, strOrNull } from "../codec.js";
 import type { Connection, Row } from "../connection.js";
+import { removeListingViews } from "../listing-views.js";
 
 /**
  * Tables whose rows belong to one worktree and go with it. Results, runs and
@@ -172,6 +173,8 @@ export function createWorktreeRepo(conn: Connection): WorktreeRepo {
         for (const table of WORKTREE_SCOPED_TABLES) {
           conn.run(`DELETE FROM ${table} WHERE worktree_id = ?`, id);
         }
+        // Row 025-58: an additive table, present once a start recorded a listed directory.
+        removeListingViews(conn, id);
         // By exact name, never by a suffix match: a shared row stays (review wave 13u, S1).
         for (const row of Object.keys(WORKTREE_META_ROWS) as WorktreeMetaRow[]) {
           conn.run("DELETE FROM meta WHERE key = ?", worktreeMetaKey(row, id));

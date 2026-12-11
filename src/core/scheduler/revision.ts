@@ -488,6 +488,8 @@ export function storeClosures(
       const updatedAt = context.now();
       const updatedBy = context.worktreeId;
       store.testFiles.put({ testFile: ref, closure, updatedAt, updatedBy });
+      // Row 025-58: a directory the list names and no start read yet, for the next start to read.
+      keys.listingViews?.name(closure.paths);
       written.set(`${ref.project}\0${ref.path}`, {
         testFile: ref,
         paths: closure.paths,
