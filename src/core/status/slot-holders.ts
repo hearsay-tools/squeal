@@ -84,7 +84,7 @@ export function slowSlotOf(
  * the host config once per call, so an edit since then shows here first.
  * Throws when the worktree's repository id cannot be read or made.
  */
-function slowSlotDirOf(store: Store, worktreeId: WorktreeId): AbsolutePath {
+export function slowSlotDirOf(store: Store, worktreeId: WorktreeId): AbsolutePath {
   const scope = loadUserConfig({ env: process.env }).config.capacity.groupSlotScope;
   const base = slowSlotDir();
   if (scope === "user") return base;

@@ -8,7 +8,8 @@ Daemon presence and git identity for pathless `status --json`, at parity with `d
 - `decide.rs`: `Presence`, the rules of `decide.ts` and `findings.ts` that status reads (no rest: status reads none). Each decision memoized and asked in TypeScript's order, so the lock probe runs only where TypeScript's does (`lockProbed` in the golden).
 - `view.rs`: `status_view` and the JSON, its properties in the order TypeScript's spreads add them.
 - `marks.rs`: lock and mark paths, the start mark's process (`markedPid`), `startOf`, stop marks. `stored.rs`: the `meta` parsers, the start token, `readDaemonNotes`' exit note, `runs.inFlight`.
-- `probes.rs`: the `Probes` trait (`linux`, `life`, `reaches`, `lock_free`) and `System`. `kill.rs`: `kill(pid, 0)` through `libc`, compiled only on Unix other than Linux, the crate's one `unsafe` call.
+- `probes.rs`: the `Probes` trait (`linux`, `life`, `reaches`, `lock_free`), `System`, and `proc_stat`, the one `/proc/<pid>/stat` reader. `sys.rs`: the crate's libc calls, `kill(pid, 0)` (the one path, on every Unix), `getuid`, and the load where `/proc/loadavg` does not give it.
+- `host/` (row 032-16): the host facts `status` reads outside the store. `load.rs` (`hostLoad`), `process.rs` (`pidNamespace`, `readProcStat`, `harnessGone`, `pidRuns`), `permits.rs` (`heldPermits`, `permitFree`, `readRecord`), `slot.rs` (`slowSlotDir`, the user config's `capacity.groupSlotScope`, `slowSlotDirOf`), and `HostProbes`, the real `squeal_states::Probes`. Proven against TypeScript on live states by `test/contracts/host-probes/` and the `host-probes` example; `tests/host.rs` drives real processes and permit locks.
 - `git_head.rs`, `identity.rs`: `readGitHead` and `statusIdentity`. `js.rs`: `Number(string)` and `ToInt32(x) & mask`.
 
 ## Rules kept on purpose
@@ -33,7 +34,17 @@ Daemon presence and git identity for pathless `status --json`, at parity with `d
 - `liveDaemonVersion` is in this crate (`live_daemon_version`): it reads only the view and the row.
 - Errors where TypeScript throws (a git file that exists and cannot be read, a run's `test_files` that is not JSON) return `io::Error` or `StoreError::Decode`; their printed form is 032-08's.
 
+## Host probes: decisions (row 032-16)
+
+- `pidRuns` takes the pid as `process.kill` does: outside 32-bit integers Node throws `ERR_INVALID_ARG_TYPE`, so not running; `0` and negative pids go to `kill` as they are.
+- `harnessGone` reads the recorded process's own `pid`, `startTime` and `pidNamespace` (`HarnessProcess::record`), not the narrowed `pid`: the path is `/proc/<pid as JavaScript writes it>/stat`, so `1.5` names no file and is gone, as in TypeScript. The pid namespace is read once per `HostProbes`.
+- The permit lock test is `permitFree`'s and no more (`test/contracts/host-probes/README.md`, "What the probe does to a permit file"). A column Node's `sqlite` cannot give as a number (an integer past 2^53) makes the record `unreadable` in `holder` and drops the files in `holding`, as Node throws there.
+- The loop over permits is `for (i = 0; i < Math.max(1, permits); i++)`: `NaN` reads none, `2.5` reads three, and a huge count runs as long as TypeScript's.
+- The slot directory: `repositoryId` writes a new id when there is none; Rust reads only (`SlotDir::NoRepositoryId`, none held), since a new id's directory cannot exist yet. Where TypeScript's `mkdirSync` would throw for that common dir, it gives `null` and Rust none.
+- `availableParallelism` is Rust's `available_parallelism`: the affinity mask and a cgroup quota on Linux, the online CPUs on macOS. libuv also scales a quota by `cpu.weight`; under a quota with a weight other than 100 the two may differ. The load reads `/proc/loadavg`, then `sysinfo`, as libuv; `getloadavg` elsewhere; 0 where all fail, as Node's zeroed array.
+- `squeal_states::Probes` needed no other method. `slow_slot_permits` has no worktree argument, so `HostProbes` is made per worktree with its row's common dir.
+
 ## Not covered by the golden
 
-- The `kill(pid, 0)` branch: the generator runs on Linux. `kill.rs` compiles only on macOS in CI.
+- The `kill(pid, 0)` branch of `markedPid`: the generator runs on Linux. `tests/host.rs` runs `kill(pid, 0)` on live processes on every Unix, macOS in CI included.
 - `PF_EXITING` from a real process: `Life::of_stat`'s unit test reads the flag.
