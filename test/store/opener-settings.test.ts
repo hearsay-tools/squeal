@@ -66,6 +66,8 @@ interface WritableOpener {
     readonly cacheSize: number;
     readonly tempStore: number;
     readonly synchronous: number;
+    /** 0 is off; on, SQLite reads back the page count it spills past. */
+    readonly cacheSpillOff: boolean;
   };
 }
 
@@ -82,6 +84,7 @@ const OPENERS: readonly WritableOpener[] = [
       cacheSize: -16384,
       tempStore: 2, // MEMORY
       synchronous: 1, // NORMAL
+      cacheSpillOff: false,
     },
   },
   {
@@ -105,6 +108,7 @@ const OPENERS: readonly WritableOpener[] = [
       cacheSize: -16384,
       tempStore: 2, // MEMORY
       synchronous: 1, // NORMAL
+      cacheSpillOff: false,
     },
   },
   {
@@ -118,15 +122,17 @@ const OPENERS: readonly WritableOpener[] = [
     },
     expected: {
       journalSizeLimit: JOURNAL_SIZE_LIMIT_BYTES,
-      cacheSize: -16384,
+      // Spec 025 D19 (row 025-56): 2 MiB, and no spill under the write lock (024 D5).
+      cacheSize: -2048,
       tempStore: 2, // MEMORY
       synchronous: 1, // NORMAL
+      cacheSpillOff: true,
     },
   },
 ];
 
 describe.each(OPENERS)("writable opener pragmas: $name (021-42)", ({ open, expected }) => {
-  it("sets today's journal_size_limit, cache_size, temp_store and synchronous", () => {
+  it("sets today's journal_size_limit, cache_size, temp_store, synchronous and cache_spill", () => {
     const dir = fakeCommonDir();
     const handle = open(dir);
     deferCleanup(handle.close);
@@ -135,6 +141,7 @@ describe.each(OPENERS)("writable opener pragmas: $name (021-42)", ({ open, expec
       cacheSize: pragma(handle.db, "cache_size"),
       tempStore: pragma(handle.db, "temp_store"),
       synchronous: pragma(handle.db, "synchronous"),
+      cacheSpillOff: pragma(handle.db, "cache_spill") === 0,
     }).toEqual(expected);
   });
 });
@@ -222,5 +229,25 @@ describe.each(CACHES)("create: false open on a current $name (021-42)", (cache) 
       second.exec("BEGIN IMMEDIATE");
       second.exec("ROLLBACK");
     }).not.toThrow();
+  });
+});
+
+describe("the lint store's small page cache (025 D19, row 025-56)", () => {
+  it("writes no page to the WAL before a commit, however large the transaction", () => {
+    const dir = fakeCommonDir();
+    const store = openLintStore(dir, LINT_ON);
+    if (isLintStoreOpenFailure(store)) throw new Error(JSON.stringify(store));
+    deferCleanup(() => store.close());
+    const path = lintStorePath(dir);
+    store.meta.set("seed", "1");
+    const before = walSize(path);
+    // About 12 MB of pages, six times the 2 MiB cache (spec 024 D5: no spill under the lock).
+    let during: number | null = null;
+    store.transaction(() => {
+      for (let i = 0; i < 4_000; i++) store.meta.set(`big.${i}`, "x".repeat(3_000));
+      during = walSize(path);
+    });
+    expect(during).toBe(before);
+    expect(walSize(path)).toBeGreaterThan(12_000_000);
   });
 });
