@@ -89,7 +89,15 @@ export function readMergeHold(
 
 /** The command holds of `worktreeId`, as written; none with no row or an unreadable one. */
 export function readCommandHolds(store: Store, worktreeId: WorktreeId): CommandHoldEntry[] {
-  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
+  return parseCommandHolds(store.meta.get(commandHoldMetaKey(worktreeId)));
+}
+
+/**
+ * Row 011-497: the command holds a `commandHoldMetaKey` row's value holds;
+ * none with no value or an unreadable one. `squeal start` parses it as read
+ * through a read-only connection, so it takes no write lock for nothing.
+ */
+export function parseCommandHolds(raw: string | null): CommandHoldEntry[] {
   if (raw === null) return [];
   try {
     const row: unknown = JSON.parse(raw);
@@ -206,15 +214,27 @@ export function clearLocalCommandHolds(
   ended: (entry: CommandHoldEntry) => boolean,
 ): ClearedCommandHolds {
   return store.transaction(() => {
-    const cleared: CommandHoldEntry[] = [];
-    const kept: CommandHoldEntry[] = [];
-    for (const entry of readCommandHolds(store, worktreeId)) {
-      if (entry.placement === "remote" && !ended(entry)) kept.push(entry);
-      else cleared.push(entry);
-    }
-    if (cleared.length > 0) writeCommandHolds(store, worktreeId, kept);
-    return { cleared, kept };
+    const split = splitLocalCommandHolds(readCommandHolds(store, worktreeId), ended);
+    if (split.cleared.length > 0) writeCommandHolds(store, worktreeId, split.kept);
+    return split;
   });
+}
+
+/**
+ * Spec 030 D7.3: which of `entries` `clearLocalCommandHolds` removes and
+ * which live remote ones it keeps, with no write (row 011-497).
+ */
+export function splitLocalCommandHolds(
+  entries: readonly CommandHoldEntry[],
+  ended: (entry: CommandHoldEntry) => boolean,
+): ClearedCommandHolds {
+  const cleared: CommandHoldEntry[] = [];
+  const kept: CommandHoldEntry[] = [];
+  for (const entry of entries) {
+    if (entry.placement === "remote" && !ended(entry)) kept.push(entry);
+    else cleared.push(entry);
+  }
+  return { cleared, kept };
 }
 
 /** An entry `pruneCommandHolds` removed, and why. */

@@ -1,6 +1,17 @@
 import { pidNamespace } from "../core/delivery/harness-process.js";
+import { resolveCommonDir, worktreeIdFor } from "../core/fs/git-layout.js";
 import { boundText, holderGone, holdName } from "../core/scheduler/command-hold.js";
-import { type CommandHoldEntry, clearLocalCommandHolds } from "../core/scheduler/hold-rows.js";
+import {
+  type ClearedCommandHolds,
+  type CommandHoldEntry,
+  clearLocalCommandHolds,
+  commandHoldMetaKey,
+  parseCommandHolds,
+  splitLocalCommandHolds,
+} from "../core/scheduler/hold-rows.js";
+import { openReadOnly } from "../core/store/open.js";
+import { storePaths } from "../core/store/paths.js";
+import { SCHEMA_VERSION } from "../core/store/schema.js";
 import type { AbsolutePath } from "../core/types/common.js";
 import {
   daemonHoldText,
@@ -71,6 +82,11 @@ export async function holdCommand(
  * `squeal exec` whose holder still runs: its hold stays until `exec-end`, so
  * no test runs in the remote tree the command uses. Returns a line for each
  * removed hold whose command still runs and for each kept one.
+ *
+ * Row 011-497 (#371): the holds are read first through a read-only
+ * connection, as `clearStoppedMark` reads a legacy mark (row 021-39), and
+ * the store's write lock is taken only when one would be removed; the write
+ * reads them again inside its transaction, so it decides a hold added since.
  */
 export async function endCommandHolds(
   root: AbsolutePath,
@@ -79,11 +95,44 @@ export async function endCommandHolds(
   const namespace = pidNamespace();
   const now = Date.now();
   const ended = (entry: CommandHoldEntry) => holderGone(entry, namespace) || entry.until <= now;
+  const read = readHolds(root);
+  if (read === "none") return [];
+  const unwritten = read === null ? null : splitLocalCommandHolds(read, ended);
+  if (unwritten !== null && unwritten.cleared.length === 0) return holdLines(unwritten, namespace);
   const done = await withStore(root, (store, id) => clearLocalCommandHolds(store, id, ended), {
     boundMs: busyBoundMs,
   });
   if ("not" in done) return done.not === "none" ? [] : done;
-  const { cleared, kept } = done.wrote;
+  return holdLines(done.wrote, namespace);
+}
+
+/**
+ * The command holds of the worktree at `root`, read without a write lock:
+ * `"none"` with no store, `null` when it cannot be read that way.
+ */
+function readHolds(root: AbsolutePath): CommandHoldEntry[] | "none" | null {
+  const commonDir = resolveCommonDir(root);
+  if (commonDir === null) return "none";
+  const db = openReadOnly(storePaths(commonDir).database, SCHEMA_VERSION);
+  if (db === "missing") return "none";
+  if (db === null) return null;
+  try {
+    const row = db
+      .prepare("SELECT value FROM meta WHERE key = ?")
+      .get(commandHoldMetaKey(worktreeIdFor(root)));
+    return parseCommandHolds(typeof row?.value === "string" ? row.value : null);
+  } catch {
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+/** A line for each removed hold whose command still runs and for each kept one. */
+function holdLines(
+  { cleared, kept }: ClearedCommandHolds,
+  namespace: ReturnType<typeof pidNamespace>,
+): string[] {
   return [
     ...cleared
       .filter((entry) => !holderGone(entry, namespace))
