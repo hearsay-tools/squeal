@@ -1,6 +1,6 @@
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { Store } from "../types/store.js";
-import { SharedPaths, viewOf } from "./observed.js";
+import { SharedPaths, viewOf } from "./shared-paths.js";
 
 /**
  * Spec 016 D4: the start-up paths of one project, what its runs loaded

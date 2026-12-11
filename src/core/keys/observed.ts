@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { compare } from "../fs/compare.js";
-import { isRecord } from "../fs/json.js";
 import type { AbsolutePath, ProjectName, RelativePath } from "../types/common.js";
 import type { FileHash, HashSource, TestFileRef } from "../types/keys.js";
 import type { FileChange } from "../types/revision.js";
 import type { Store } from "../types/store.js";
+import { formatEntries, parseEntries, SharedPaths, viewOf } from "./shared-paths.js";
 
 /**
  * Spec 001 D3 as amended (task 001-132): the project paths a test file's runs
@@ -196,93 +196,6 @@ export class ObservedSets {
   }
 }
 
-/** The view of `project` in `views`, made by `make` at the first ask. */
-export function viewOf<V>(views: Map<ProjectName, V>, project: ProjectName, make: () => V): V {
-  const view = views.get(project) ?? make();
-  views.set(project, view);
-  return view;
-}
-
-/** The one entry of a key stored as an array of paths (`SharedPaths`, the list shape). */
-const LIST = "";
-
-/**
- * This worktree's view of the paths kept in one `meta` key that every
- * worktree of the repository shares, merges and never prunes (row 016-29): a
- * map of test path to paths, or, in the list shape, one array. Read from the
- * store at the first ask and at each `refresh`, parsed only when the value
- * changed; after that first ask only `refresh` reads it, so every entry that
- * grew from the store is reported once (row 016-31). `see` adds paths to the
- * view only. `write`, once per transaction,
- * reads the key inside it and merges what the view saw and the store lacks,
- * so two worktrees' daemons never drop each other's paths. A path stays
- * unwritten until a later `write` finds it stored, so the next record makes
- * a write a rolled-back transaction lost. Until then the view is ahead of
- * the store, and no committed result is keyed with the path.
- */
-export class SharedPaths {
-  readonly #sets = new Map<string, Set<RelativePath>>();
-  /** The stored value last merged into the view; `undefined` until the first read. */
-  #read: string | null | undefined = undefined;
-  /** Per entry: the paths `see` added that no `write` has found stored yet. */
-  readonly #unwritten = new Map<string, Set<RelativePath>>();
-
-  constructor(
-    private readonly store: Store,
-    readonly key: string,
-    private readonly shape: "map" | "list" = "map",
-  ) {}
-
-  /** The paths of `entry`, sorted; the list shape's entry is `""`. */
-  of(entry: string = LIST): readonly RelativePath[] {
-    if (this.#read === undefined) this.refresh();
-    return [...(this.#sets.get(entry) ?? [])].sort(compare);
-  }
-
-  /** Merges what the store holds into the view, when it changed. Returns the entries that grew. */
-  refresh(): string[] {
-    const { key } = this;
-    const raw = this.store.meta.get(key);
-    if (raw === this.#read) return [];
-    this.#read = raw;
-    const grown: string[] = [];
-    for (const [entry, paths] of Object.entries(parse(raw, this.shape))) {
-      if (merge(this.#sets, entry, paths).length > 0) grown.push(entry);
-    }
-    return grown;
-  }
-
-  /** Adds `paths` to `entry` in the view, not in the store. Returns the new ones. */
-  see(entry: string, paths: readonly RelativePath[]): RelativePath[] {
-    if (this.#read === undefined) this.refresh();
-    const added = merge(this.#sets, entry, paths);
-    if (added.length > 0) merge(this.#unwritten, entry, added);
-    return added;
-  }
-
-  /** Merges into the store the paths `see` added that it lacks, in one transaction. */
-  write(): void {
-    if (this.#unwritten.size === 0) return;
-    const { key } = this;
-    this.store.transaction(() => {
-      const stored = parse(this.store.meta.get(key), this.shape);
-      let missing = false;
-      for (const [entry, paths] of this.#unwritten) {
-        const held = new Set(stored[entry] ?? []);
-        const lacked = [...paths].filter((p) => !held.has(p));
-        if (lacked.length === 0) this.#unwritten.delete(entry);
-        else {
-          stored[entry] = [...held, ...lacked].sort(compare);
-          missing = true;
-        }
-      }
-      if (!missing) return;
-      // other worktrees' paths this write merged reach the view, as growth, at the next `refresh`
-      this.store.meta.set(key, format(stored, this.shape));
-    });
-  }
-}
-
 /**
  * The entries of one shared `meta` key (`SharedPaths`): a map of test path to
  * paths, or, in the list shape, the one entry `""`. Spec 018 D2's export reads
@@ -293,7 +206,7 @@ export function readSharedEntries(
   key: string,
   shape: "map" | "list" = "map",
 ): Record<string, RelativePath[]> {
-  return parse(store.meta.get(key), shape);
+  return parseEntries(store.meta.get(key), shape);
 }
 
 /**
@@ -307,32 +220,12 @@ export function addMissingEntries(
   entries: Readonly<Record<string, readonly RelativePath[]>>,
   shape: "map" | "list" = "map",
 ): string[] {
-  const stored = parse(store.meta.get(key), shape);
+  const stored = parseEntries(store.meta.get(key), shape);
   const added = Object.keys(entries).filter((entry) => stored[entry] === undefined);
   if (added.length === 0) return [];
   for (const entry of added) stored[entry] = [...new Set(entries[entry])].sort(compare);
-  store.meta.set(key, format(stored, shape));
+  store.meta.set(key, formatEntries(stored, shape));
   return added;
-}
-
-function merge(
-  sets: Map<string, Set<RelativePath>>,
-  entry: string,
-  paths: readonly RelativePath[],
-): RelativePath[] {
-  const known = sets.get(entry) ?? new Set<RelativePath>();
-  const added = paths.filter((p) => !known.has(p));
-  for (const path of added) known.add(path);
-  sets.set(entry, known);
-  return added;
-}
-
-/** The stored text of `entries`, as every daemon writes it: entries and paths sorted. */
-function format(entries: Record<string, RelativePath[]>, shape: "map" | "list"): string {
-  if (shape === "list") return JSON.stringify(entries[LIST] ?? []);
-  return JSON.stringify(
-    Object.fromEntries(Object.entries(entries).sort(([a], [b]) => compare(a, b))),
-  );
 }
 
 /**
@@ -539,22 +432,4 @@ export function namesHash(names: string[]): FileHash {
     namesHashMemo.set(joined, hash);
   }
   return hash;
-}
-
-/** A missing or malformed key reads as nothing observed; a list as its one entry. */
-function parse(raw: string | null, shape: "map" | "list"): Record<string, RelativePath[]> {
-  if (raw === null) return {};
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return {};
-  }
-  const entries = shape === "list" ? { [LIST]: value } : value;
-  if (!isRecord(entries)) return {};
-  return Object.fromEntries(
-    Object.entries(entries).flatMap(([entry, paths]) =>
-      Array.isArray(paths) ? [[entry, paths.filter((p) => typeof p === "string")]] : [],
-    ),
-  );
 }
