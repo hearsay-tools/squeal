@@ -120,7 +120,7 @@ Measured: 150 read-only reads beside live daemons, 0 errors, p95 1.74 ms (`resea
 - **1a.** `squeal --version`; pathless `squeal code`, `code --json`, `code --changed`, `code --told`. Needs: worktree root, common dir, worktree id (sha256 of the real path, first 16 hex), the `squeal.config.json` subset that `code` reads, read-only `code.sqlite` and `store.sqlite`.
 - **1b.** Pathless `squeal status --json`, without `--wait`, `--at` or paths. Needs in addition: `.git/HEAD` and refs, the presence rules (`presence/decide.ts`, `views.ts`) including the daemon lock probe, `/proc/<pid>/stat` and `kill(pid, 0)`, and the code and lint status sections.
 
-Neither opens a socket, spawns git or hashes a file. Moved out of Slice 1, with reasons from `research/wire-and-cli-contracts.md` 3: text `status` (needs the formatter and a `git status` comparison), `code <path>` and `status <path>` and `--wait` (socket clients), `ps --json` (a `/proc` scan, `ss`, `docker ps`; needs a `/proc` root option for tests), `impact` (needs the import graph and glob matching).
+Neither opens a socket, spawns git or hashes a file. Three TypeScript paths inside these forms do more (amended 2026-12-11, Wave 2 brief): text `code` with no live daemon and recorded file hashes runs `git status`, and `status` with `shared.ref` set and a Node mismatch runs the pinned Node; both are parity cases listed `KNOWN` until Waves 3 and 5. `status`'s lock probe (`lockFree`: `BEGIN EXCLUSIVE` then `ROLLBACK` on the daemon lock database) touches no store, so Rust does the same. TypeScript sorts `code`'s lists with ICU `localeCompare`; Rust uses an ICU collator proven against it. Moved out of Slice 1, with reasons from `research/wire-and-cli-contracts.md` 3: text `status` (needs the formatter and a `git status` comparison), `code <path>` and `status <path>` and `--wait` (socket clients), `ps --json` (a `/proc` scan, `ss`, `docker ps`; needs a `/proc` root option for tests), `impact` (needs the import graph and glob matching).
 
 ### D11. Toolchain
 
@@ -134,7 +134,7 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 |---|---|---|
 | 0 | Scaffold and CI (D1, D2), key vectors (D4), store contracts (D5), `SQUEAL_BIN` and the test clock (D6, D7) | this spec |
 | 1 | `squeal-json`, `squeal-store`, layout and ids, `--version`; `squeal-keys` reproduces `keys/vectors.jsonl` | D4, D8, D9 |
-| 2 | Slice 1: `code` (1a) and `status --json` (1b) at parity | D7, D10 |
+| 2 | Slice 1a: `code` at parity, the parity leg in the `Rust` job; Wave 2b: Slice 1b, `status --json` at parity in four rows (amended 2026-12-11: about 12,000 to 15,000 lines of TypeScript) | D7, D10 |
 | 3 | Text `status`; `ps --json` behind a `/proc` root | |
 | 4 | Runner-host wire types (`squeal-wire`) with golden frames from TypeScript; a Rust client that starts today's Node host | the host must be the exact bundle version it names |
 | 5 | Watcher (inotify, FSEvents), revisions, keying and scheduling in a `WorktreeEngine` with explicit environment and temp directory | where `nodeVersion`, `platform` and `arch` of the environment hash come from (open question 1) |
