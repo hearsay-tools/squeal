@@ -124,7 +124,9 @@ function parseProof(args: readonly string[]): ProofArgs | { readonly error: stri
     const name = VALUED.find((option) => arg === option || arg.startsWith(`${option}=`));
     if (name !== undefined) {
       const value = arg === name ? args[++i] : arg.slice(name.length + 1);
-      if (value === undefined || value === "") return { error: `${name} takes a value` };
+      if (value === undefined || value === "" || value.startsWith("--")) {
+        return { error: `${name} takes a value` };
+      }
       values[name].push(value);
     } else if (arg === "--json") flags.json = true;
     else if (arg === "--github-output") flags.githubOutput = true;
