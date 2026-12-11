@@ -10,8 +10,7 @@ mod failure;
 mod input;
 mod lint;
 
-use serde_json::Value;
-use squeal_keys::json::stringify;
+use squeal_json::Value;
 use std::collections::BTreeMap;
 
 const VECTORS: &str = concat!(
@@ -41,15 +40,15 @@ struct Tally {
 fn check(lines: &str, pending: &[(&str, &str)]) -> Tally {
     let mut tally = Tally::default();
     for (number, line) in lines.lines().enumerate().skip(1) {
-        let vector: Value = serde_json::from_str(line).expect("a vector is JSON");
+        let vector: Value = squeal_json::parse(line).expect("a vector is JSON");
         let kind = vector["kind"].as_str().expect("a vector has a kind");
         let at = format!(
             "line {} {kind} {:?}",
             number + 1,
             vector["name"].as_str().unwrap_or("")
         );
-        let expected = stringify(&vector["output"]);
-        let actual = reproduce(kind, &vector["input"]).map(|v| stringify(&v));
+        let expected = squeal_json::to_string(&vector["output"]);
+        let actual = reproduce(kind, &vector["input"]).map(|v| squeal_json::to_string(&v));
         let same = actual.as_deref() == Some(expected.as_str());
         if pending.iter().any(|(k, _)| *k == kind) {
             let entry = tally.pending.entry(kind.to_owned()).or_default();
@@ -105,7 +104,7 @@ fn reproduces_every_vector() {
 #[test]
 fn header_names_this_port_s_encodings() {
     let text = std::fs::read_to_string(VECTORS).expect("vectors.jsonl is readable");
-    let header: Value = serde_json::from_str(text.lines().next().unwrap_or("")).expect("a header");
+    let header: Value = squeal_json::parse(text.lines().next().unwrap_or("")).expect("a header");
     assert_eq!(header["contract"], "squeal-keys");
     assert_eq!(
         header["keyFormat"],

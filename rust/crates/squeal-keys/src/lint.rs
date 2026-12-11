@@ -4,8 +4,7 @@
 use crate::check_key::{TestFile, check_key, encode_segment, key_from_segments};
 use crate::digest::sha256_text;
 use crate::js::{compare_utf16, sorted_unique};
-use crate::json::stringify;
-use serde_json::{Value, json};
+use squeal_json::{Value, to_string};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -47,16 +46,16 @@ fn shared(basis: &KeyBasis) -> Vec<Value> {
     let mut env = basis.env.clone();
     env.sort_by(|(a, _), (b, _)| compare_utf16(a, b));
     vec![
-        json!(basis.tool),
-        json!(basis.tool_version),
-        json!(basis.provider_version),
-        json!(basis.node_major),
+        Value::from(&basis.tool),
+        Value::from(&basis.tool_version),
+        Value::from(basis.provider_version),
+        Value::from(basis.node_major),
         if basis.packages.is_empty() {
             Value::Null
         } else {
-            json!(basis.installed)
+            Value::from(&basis.installed)
         },
-        json!(env),
+        Value::from(env),
     ]
 }
 
@@ -86,14 +85,14 @@ pub fn lint_environment<S: AsRef<str>>(
     exclude: &[S],
     blob_of: impl FnMut(&str) -> Option<String>,
 ) -> String {
-    let list = |items: &[S]| items.iter().map(|s| json!(s.as_ref())).collect::<Vec<_>>();
-    let mut encoded = vec![json!(LINT_KEY)];
+    let list = |items: &[S]| Value::from(items.iter().map(AsRef::as_ref).collect::<Vec<&str>>());
+    let mut encoded = vec![Value::from(LINT_KEY)];
     encoded.extend(shared(basis));
-    encoded.push(json!(basis.config_files));
-    encoded.push(json!(key_input_files(basis, blob_of)));
-    encoded.push(json!(list(include)));
-    encoded.push(json!(list(exclude)));
-    sha256_text(&stringify(&Value::Array(encoded)))
+    encoded.push(Value::from(&basis.config_files));
+    encoded.push(Value::from(key_input_files(basis, blob_of)));
+    encoded.push(list(include));
+    encoded.push(list(exclude));
+    sha256_text(&to_string(&Value::Array(encoded)))
 }
 
 /// Node's `path.posix.extname`: from the last `.` of the last segment, not a leading one.
@@ -163,12 +162,12 @@ pub fn program_segment<P: AsRef<str>, E: AsRef<str>>(
 
 fn file_environment(head: &[Value], config: &str) -> String {
     let mut encoded = head.to_vec();
-    encoded.push(json!(config));
-    sha256_text(&stringify(&Value::Array(encoded)))
+    encoded.push(Value::from(config));
+    sha256_text(&to_string(&Value::Array(encoded)))
 }
 
 fn head(basis: &KeyBasis) -> Vec<Value> {
-    let mut head = vec![json!(LINT_KEY)];
+    let mut head = vec![Value::from(LINT_KEY)];
     head.extend(shared(basis));
     head
 }

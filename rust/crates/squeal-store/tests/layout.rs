@@ -30,12 +30,13 @@ fn vectors(kind: &str, field: &str) -> Vec<(String, String)> {
             let Some(Value::Object(input)) = vector.get("input") else {
                 panic!("{line}")
             };
-            let (Some(Value::String(path)), Some(Value::String(output))) =
-                (input.get(field), vector.get("output"))
-            else {
+            let (Some(path), Some(output)) = (
+                input.get(field).and_then(Value::as_str),
+                vector.get("output").and_then(Value::as_str),
+            ) else {
                 panic!("{line}")
             };
-            Some((path.clone(), output.clone()))
+            Some((path.to_owned(), output.to_owned()))
         })
         .collect()
 }

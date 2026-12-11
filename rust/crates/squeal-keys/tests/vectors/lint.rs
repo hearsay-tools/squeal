@@ -4,7 +4,7 @@
 use crate::Outcome;
 use crate::core::git_entry;
 use crate::input::{Table, bytes, int, pairs, text, texts};
-use serde_json::{Value, json};
+use squeal_json::Value;
 use squeal_keys::files::{GIT_ENTRY_PATH, git_entry_hash};
 use squeal_keys::lint::{
     FileInputs, KeyBasis, LintKeyer, lint_environment, lint_key, program_segment,
@@ -22,7 +22,7 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
                 .map(|e| (text(e, "path").to_owned(), text(e, "hash").to_owned()))
                 .collect();
             let outside = Table::of(&input["outside"]);
-            json!(program_segment(
+            Value::from(program_segment(
                 &listing,
                 &texts(&input["program"]),
                 &texts(&input["extensions"]),
@@ -33,7 +33,7 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
         "lintEnvironment" => {
             let blobs = Table::of(&input["blobs"]);
             let lint = &input["lint"];
-            json!(lint_environment(
+            Value::from(lint_environment(
                 &basis(&input["basis"]),
                 &texts(&lint["include"]),
                 &texts(&lint["exclude"]),
@@ -42,7 +42,7 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
         }
         "lintKey" => {
             let blobs = Table::of(&input["blobs"]);
-            json!(lint_key(
+            Value::from(lint_key(
                 text(input, "path"),
                 file_inputs(&input["inputs"]),
                 &basis(&input["basis"]),
@@ -65,12 +65,12 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
                     )
                 })
                 .collect();
-            json!(keys)
+            Value::from(keys)
         }
-        "lineHash" => json!(line_hash(text(input, "line"))),
+        "lineHash" => Value::from(line_hash(text(input, "line"))),
         "bodyHash" => {
             let offset = |field| usize::try_from(int(input, field)).expect("an offset");
-            json!(body_hash(text(input, "text"), offset("from"), offset("to")))
+            Value::from(body_hash(text(input, "text"), offset("from"), offset("to")))
         }
         "lintFingerprint" => {
             let findings: Vec<Finding<'_>> = input["findings"]
@@ -82,10 +82,10 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
                     message: text(f, "message"),
                 })
                 .collect();
-            json!(lint_fingerprint(&findings))
+            Value::from(lint_fingerprint(&findings))
         }
         "walkView" => view(input),
-        "walkHash" => json!(walk_hash(&bytes(text(input, "bytes")))),
+        "walkHash" => Value::from(walk_hash(&bytes(text(input, "bytes")))),
         _ => return None,
     };
     Some(output)
@@ -133,10 +133,10 @@ fn view(input: &Value) -> Value {
         };
         hash.map_or(ViewRead::Absent, ViewRead::Hash)
     };
-    json!(walk_view(
+    Value::from(walk_view(
         text(input, "environment"),
         text(input, "installed"),
         &texts(&input["list"]),
-        read
+        read,
     ))
 }

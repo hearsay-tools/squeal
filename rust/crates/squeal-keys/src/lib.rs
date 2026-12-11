@@ -12,7 +12,6 @@ pub mod environment;
 pub mod failure;
 pub mod files;
 pub mod js;
-pub mod json;
 pub mod lint;
 pub mod text_hash;
 pub mod volatile;

@@ -3,7 +3,7 @@
 
 use crate::Outcome;
 use crate::input::{int, text, texts};
-use serde_json::{Value, json};
+use squeal_json::{Value, object};
 use squeal_keys::failure::{
     Cause, CheckError, Phase, SourceLocation, describe_failure, failure_text,
 };
@@ -16,16 +16,16 @@ pub fn reproduce(kind: &str, input: &Value) -> Outcome {
             let errors: Vec<CheckError> = errors(input).iter().map(check_error).collect();
             let fallback = location(&input["fallback"]);
             let described = describe_failure(&roots, &errors, fallback.as_ref());
-            json!({ "fingerprint": described.fingerprint, "summary": described.summary })
+            object! { "fingerprint" => described.fingerprint, "summary" => described.summary }
         }
         "failureText" => {
-            let stored = failure_text(input["summary"].as_str(), errors(input));
+            let stored = failure_text(input["summary"].as_js_str(), errors(input));
             match stored {
-                None => json!({ "id": null, "row": null }),
-                Some(row) => json!({
-                    "id": row.id,
-                    "row": { "id": row.id, "summary": row.summary, "errors": row.errors },
-                }),
+                None => object! { "id" => Value::Null, "row" => Value::Null },
+                Some(row) => object! {
+                    "id" => &row.id,
+                    "row" => object! { "id" => &row.id, "summary" => row.summary, "errors" => row.errors },
+                },
             }
         }
         _ => return None,

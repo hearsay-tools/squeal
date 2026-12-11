@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{MAX_SAFE_INTEGER, Value, number};
+use crate::{JsString, MAX_SAFE_INTEGER, Value, number};
 
 /// `JSON.stringify(value)`: no whitespace.
 pub fn to_string(value: &Value) -> String {
@@ -24,8 +24,31 @@ pub fn to_string_pretty(value: &Value) -> String {
 /// lowercase hex, and everything else (`é`, U+2028, U+007F, `</`) as itself.
 pub fn quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
-    write_quoted(&mut out, text);
+    write_quoted(&mut out, text.chars().map(Ok));
     out
+}
+
+/// [`quote`] for a JavaScript string: a lone surrogate is written `\ud800`, lowercase, as
+/// `JSON.stringify` writes it (ES2019 well-formed `JSON.stringify`). The text is always
+/// well-formed UTF-8.
+pub fn quote_js(text: &JsString) -> String {
+    let mut out = String::with_capacity(text.len_utf16() + 2);
+    write_js(&mut out, text);
+    out
+}
+
+fn write_js(out: &mut String, text: &JsString) {
+    match text.as_str() {
+        Some(text) => write_quoted(out, text.chars().map(Ok)),
+        None => write_quoted(out, text.code_points()),
+    }
+}
+
+/// `JSON.stringify(value)`, for messages.
+impl std::fmt::Display for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&to_string(self))
+    }
 }
 
 fn write_value(out: &mut String, value: &Value, indent: Option<&str>, depth: usize) {
@@ -42,7 +65,7 @@ fn write_value(out: &mut String, value: &Value, indent: Option<&str>, depth: usi
         Value::Int(n) => out.push_str(&number(*n as f64)),
         Value::Real(x) if x.is_finite() => out.push_str(&number(*x)),
         Value::Real(_) => out.push_str("null"),
-        Value::String(text) => write_quoted(out, text),
+        Value::String(text) => write_js(out, text),
         Value::Array(items) => {
             write_list(out, '[', ']', items.iter(), indent, depth, |out, item| {
                 write_value(out, item, indent, depth + 1);
@@ -57,7 +80,7 @@ fn write_value(out: &mut String, value: &Value, indent: Option<&str>, depth: usi
                 indent,
                 depth,
                 |out, (key, item)| {
-                    write_quoted(out, key);
+                    write_js(out, key);
                     out.push(':');
                     if indent.is_some() {
                         out.push(' ');
@@ -100,9 +123,16 @@ fn write_list<T>(
     out.push(close);
 }
 
-fn write_quoted(out: &mut String, text: &str) {
+fn write_quoted(out: &mut String, points: impl Iterator<Item = Result<char, u16>>) {
     out.push('"');
-    for c in text.chars() {
+    for point in points {
+        let c = match point {
+            Ok(c) => c,
+            Err(unit) => {
+                write!(out, "\\u{unit:04x}").expect("writing to a String");
+                continue;
+            }
+        };
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
@@ -120,8 +150,8 @@ fn write_quoted(out: &mut String, text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{quote, to_string, to_string_pretty};
-    use crate::{Object, Value};
+    use super::{quote, quote_js, to_string, to_string_pretty};
+    use crate::{JsString, Object, Value};
 
     #[test]
     fn pretty_matches_the_probe() {
@@ -200,5 +230,23 @@ mod tests {
             quote("\u{0}\u{8}\t\n\u{c}\r\u{1f}\u{7f}\"\\/\u{2028}"),
             "\"\\u0000\\b\\t\\n\\f\\r\\u001f\u{7f}\\\"\\\\/\u{2028}\""
         );
+    }
+
+    #[test]
+    fn writes_a_lone_surrogate_as_a_lowercase_escape() {
+        // Node 26.13 and 22.19: JSON.stringify({"\uD800": ["\uDC00x", "\u{1F600}".slice(0, 1)]}).
+        let mut object = Object::new();
+        object.insert(
+            JsString::from_utf16(vec![0xD800]),
+            Value::Array(vec![
+                Value::String(JsString::from_utf16(vec![0xDC00, 0x78])),
+                Value::String(JsString::from("\u{1F600}").slice(0, 1)),
+            ]),
+        );
+        assert_eq!(
+            to_string(&Value::Object(object)),
+            r#"{"\ud800":["\udc00x","\ud83d"]}"#
+        );
+        assert_eq!(quote_js(&JsString::from("a\u{1F600}")), "\"a\u{1F600}\"");
     }
 }

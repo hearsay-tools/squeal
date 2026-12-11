@@ -3,10 +3,9 @@
 //! (`store/repos/results.ts`, `storeFailureText`; spec 001 D8).
 
 use crate::digest::sha256_text;
-use crate::js::{collapse_js_whitespace, is_js_whitespace, js_trim, utf16_len, utf16_slice};
-use crate::json::stringify;
+use crate::js::{collapse_js_whitespace, is_js_whitespace, js_trim};
 use crate::volatile::{TempRoots, strip_vt_control};
-use serde_json::{Value, json};
+use squeal_json::{JsString, Value, array, to_string};
 
 /// Longest summary, in UTF-16 code units.
 pub const SUMMARY_MAX_CHARS: usize = 300;
@@ -52,10 +51,15 @@ pub struct CheckError {
 }
 
 /// A failure's fingerprint and its concise summary.
+///
+/// The summary is a JavaScript string: its caps count and cut UTF-16 code units, so a cut
+/// inside a surrogate pair keeps the lone half, which `JSON.stringify` then writes as `\ud83d`
+/// (review wave 1 B3). It becomes UTF-8, the half as U+FFFD, only where Node encodes it: bound
+/// as SQLite TEXT. The fingerprint is never cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Described {
     pub fingerprint: String,
-    pub summary: String,
+    pub summary: JsString,
 }
 
 /// Fingerprint and summary of a failed check: the first non-empty line of the
@@ -69,7 +73,7 @@ pub fn describe_failure(
     let Some(first) = errors.first() else {
         return Described {
             fingerprint: format!("fail @ {}", place(fallback)),
-            summary: "failed without an error message".to_owned(),
+            summary: "failed without an error message".into(),
         };
     };
     let line = first_line(&first.message);
@@ -84,16 +88,15 @@ pub fn describe_failure(
     } else {
         line.as_str()
     };
-    let text = with_causes(
-        &format!("{prefix}{}", with_code(opening, first.code.as_deref())),
+    let mut summary = with_causes(
+        &format!("{prefix}{}", with_code(opening, first.code.as_deref())).into(),
         &first.causes,
     );
-    let more = errors.len() - 1;
-    let summary = match more {
-        0 => text,
-        1 => format!("{text} (1 more error)"),
-        n => format!("{text} ({n} more errors)"),
-    };
+    match errors.len() - 1 {
+        0 => {}
+        1 => summary.push_str(" (1 more error)"),
+        n => summary.push_str(&format!(" ({n} more errors)")),
+    }
     let recorder = errors.iter().find_map(|e| e.recorder.as_deref());
     let diff = first.diff.as_deref().and_then(diff_text);
     Described {
@@ -127,11 +130,12 @@ fn first_line(text: &str) -> String {
     collapse_js_whitespace(line)
 }
 
-/// `text` cut to at most `max` UTF-16 code units, ending in `...` when cut (`cap`).
-pub fn cap(text: &str, max: usize) -> String {
-    let length = utf16_len(text);
+/// `text` cut to at most `max` UTF-16 code units, ending in `...` when cut (`cap`). A cut
+/// inside a surrogate pair keeps the lone half, as `slice` does.
+pub fn cap(text: &JsString, max: usize) -> JsString {
+    let length = text.len_utf16();
     if length <= max {
-        return text.to_owned();
+        return text.clone();
     }
     // `slice(0, max - 3)`: a negative end counts from the end.
     let end = if max >= 3 {
@@ -139,7 +143,16 @@ pub fn cap(text: &str, max: usize) -> String {
     } else {
         length.saturating_sub(3 - max)
     };
-    format!("{}...", utf16_slice(text, 0, end))
+    let mut out = text.slice(0, end);
+    out.push_str("...");
+    out
+}
+
+/// `head + tail`.
+fn joined(head: &JsString, tail: &JsString) -> JsString {
+    let mut out = head.clone();
+    out.push_js(tail);
+    out
 }
 
 /// `text (CODE)`, unless the text already names the code.
@@ -160,36 +173,30 @@ pub fn cause_text(cause: &Cause) -> String {
     with_code(message, cause.code.as_deref())
 }
 
-fn with_causes(text: &str, causes: &[Cause]) -> String {
+fn with_causes(text: &JsString, causes: &[Cause]) -> JsString {
     if causes.is_empty() {
-        return text.to_owned();
+        return text.clone();
     }
     let chain: String = causes
         .iter()
         .map(|c| format!("; cause: {}", cause_text(c)))
         .collect();
     let shown = cap(
-        &chain,
-        SUMMARY_MAX_CHARS - utf16_len(text).min(LINE_MIN_CHARS),
+        &chain.into(),
+        SUMMARY_MAX_CHARS - text.len_utf16().min(LINE_MIN_CHARS),
     );
-    format!(
-        "{}{shown}",
-        cap(text, SUMMARY_MAX_CHARS - utf16_len(&shown))
-    )
+    joined(&cap(text, SUMMARY_MAX_CHARS - shown.len_utf16()), &shown)
 }
 
-fn with_recorder(summary: &str, recorder: Option<&str>) -> String {
+fn with_recorder(summary: &JsString, recorder: Option<&str>) -> JsString {
     let Some(recorder) = recorder else {
-        return summary.to_owned();
+        return summary.clone();
     };
     let note = cap(
-        &format!("; ran under Squeal's recorder in NODE_OPTIONS: {recorder}"),
+        &format!("; ran under Squeal's recorder in NODE_OPTIONS: {recorder}").into(),
         SUMMARY_MAX_CHARS / 2,
     );
-    format!(
-        "{}{note}",
-        cap(summary, SUMMARY_MAX_CHARS - utf16_len(&note))
-    )
+    joined(&cap(summary, SUMMARY_MAX_CHARS - note.len_utf16()), &note)
 }
 
 /// `- X` or `+ X`: a sign, a space, then no whitespace (`/^- \S/`).
@@ -225,61 +232,45 @@ fn diff_text(diff: &str) -> Option<String> {
     Some(format!("diff{label}: {}", changed.join(" | ")))
 }
 
-fn with_diff(summary: &str, diff: Option<&str>) -> String {
+fn with_diff(summary: &JsString, diff: Option<&str>) -> JsString {
     let Some(diff) = diff else {
         return cap(summary, SUMMARY_MAX_CHARS);
     };
     let room = SUMMARY_MAX_CHARS - 2;
-    let shown = cap(diff, room - utf16_len(summary).min(LINE_MIN_CHARS));
-    format!("{}; {shown}", cap(summary, room - utf16_len(&shown)))
+    let shown = cap(&diff.into(), room - summary.len_utf16().min(LINE_MIN_CHARS));
+    let mut out = cap(summary, room - shown.len_utf16());
+    out.push_str("; ");
+    out.push_js(&shown);
+    out
 }
 
 /// A `failure_texts` row: the id and the text it hashes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FailureText {
     pub id: String,
-    pub summary: Option<String>,
-    /// `JSON.stringify(errors)`, each error in its own key order.
+    /// The summary as a JavaScript string; SQLite TEXT holds its lossy UTF-8.
+    pub summary: Option<JsString>,
+    /// `JSON.stringify(errors)`, each error in its own key order. Always well-formed: the
+    /// writer escapes a lone surrogate.
     pub errors: String,
 }
 
 /// The stored failure text and its id, `None` with no summary and no error:
-/// the id is sha256 of `JSON.stringify([summary, JSON.stringify(errors)])`.
-pub fn failure_text(summary: Option<&str>, errors: &[Value]) -> Option<FailureText> {
+/// the id is sha256 of `JSON.stringify([summary, JSON.stringify(errors)])`. A lone surrogate
+/// in the summary or an error is escaped in that text, so the id tells it from U+FFFD.
+pub fn failure_text(summary: Option<&JsString>, errors: &[Value]) -> Option<FailureText> {
     if summary.is_none() && errors.is_empty() {
         return None;
     }
-    let text = stringify(&Value::Array(errors.to_vec()));
-    let id = sha256_text(&stringify(&json!([summary, text])));
+    let text = to_string(&Value::from(errors));
+    let id = sha256_text(&to_string(&array![summary, &text]));
     Some(FailureText {
         id,
-        summary: summary.map(str::to_owned),
+        summary: summary.cloned(),
         errors: text,
     })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cap_counts_utf16_units() {
-        assert_eq!(cap("abcdef", 6), "abcdef");
-        assert_eq!(cap("abcdef", 5), "ab...");
-        assert_eq!(cap("\u{1F600}\u{1F600}xy", 5), "\u{1F600}...");
-        // A cut inside a surrogate pair: JavaScript keeps a lone surrogate, UTF-8 has U+FFFD.
-        assert_eq!(cap("x\u{1F600}yzw", 5), "x\u{FFFD}...");
-        // `slice(0, -1)` below three.
-        assert_eq!(cap("abcdef", 2), "abcde...");
-    }
-
-    #[test]
-    fn diff_lines_after_a_legend() {
-        let diff = "- Expected\r\n+ Received\n\n  {\n-   \"a\":   1,\n+   \"a\": 2,\n  }";
-        assert_eq!(
-            diff_text(diff).unwrap(),
-            "diff (- Expected, + Received): - \"a\": 1, | + \"a\": 2,"
-        );
-        assert_eq!(diff_text("  same\n"), None);
-    }
-}
+#[path = "failure_tests.rs"]
+mod tests;

@@ -1,8 +1,8 @@
 //! The three traps a port of the keys falls into (spec 032 D4), each found by
 //! experiment (`research/frozen-store-and-keys.md` 2): JavaScript orders
 //! strings by UTF-16 code units, its `\s` is not Unicode's `White_Space`, and
-//! Node's stat times are `sec * 1000 + nsec / 1e6` in f64. Also the UTF-16
-//! lengths and slices JavaScript's `length` and `slice` read.
+//! Node's stat times are `sec * 1000 + nsec / 1e6` in f64. JavaScript's
+//! `length` and `slice`, which count UTF-16 code units, are `squeal_json::JsString`'s.
 
 use std::cmp::Ordering;
 
@@ -84,21 +84,6 @@ pub fn stat_ms(sec: i64, nsec: i64) -> f64 {
     sec * 1000.0 + nsec / 1e6
 }
 
-/// `text.length`: UTF-16 code units.
-pub fn utf16_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
-
-/// `text.slice(from, to)` with offsets in UTF-16 code units, clamped to the
-/// text. A cut inside a surrogate pair leaves a lone surrogate in JavaScript;
-/// here it is U+FFFD, as Node's UTF-8 encoder writes one, so a hash agrees.
-pub fn utf16_slice(text: &str, from: usize, to: usize) -> String {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let to = to.min(units.len());
-    let from = from.min(to);
-    String::from_utf16_lossy(&units[from..to])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,14 +126,5 @@ mod tests {
         assert_eq!(stat_ms(4_102_444_800, 500_000_001), 4_102_444_800_500.0);
         assert_eq!(total, 4_102_444_800_500.000_5);
         assert_eq!(stat_ms(0, 0), 0.0);
-    }
-
-    #[test]
-    fn slices_by_utf16_units() {
-        let text = "x\u{1F600} f";
-        assert_eq!(utf16_len(text), 5);
-        assert_eq!(utf16_slice(text, 3, 99), " f");
-        assert_eq!(utf16_slice(text, 2, 3), "\u{FFFD}");
-        assert_eq!(utf16_slice(text, 4, 2), "");
     }
 }
