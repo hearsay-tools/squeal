@@ -8,6 +8,7 @@ import { type Built, CASES } from "./cases.js";
 import { policyFacts } from "./facts.js";
 import { NOW, Scratch } from "./fixture.js";
 import { statesSections } from "./sections.js";
+import { slotProbes } from "./slot-probe.js";
 
 /*
  * Row 032-13 (spec 032 D10, Slice 1b): `states.jsonl`, one line per case:
@@ -47,6 +48,10 @@ async function caseLine(name: string, build: (scratch: Scratch) => Built): Promi
   const realNow = Date.now;
   // Repositories stamp rows with `Date.now()` (a check's `first_seen_at`); pinned to the case's moment.
   Date.now = () => NOW;
+  // The slow slot's directory and the user's config are read from these: each case's own, empty.
+  const env = { runtime: process.env.XDG_RUNTIME_DIR, config: process.env.XDG_CONFIG_HOME };
+  process.env.XDG_RUNTIME_DIR = scratch.dir("squeal-xdg-");
+  process.env.XDG_CONFIG_HOME = scratch.dir("squeal-config-");
   try {
     const built = build(scratch);
     const { repo, store } = built;
@@ -60,6 +65,8 @@ async function caseLine(name: string, build: (scratch: Scratch) => Built): Promi
       fingerprint: FINGERPRINT,
     };
     const output = statesSections(store, inputs);
+    const probes = output.slowSlot === undefined ? {} : slotProbes(repo.commonDir, output.slowSlot);
+    built.release?.();
     const conn = connectionOf(store);
     const refs = conn
       .all(
@@ -77,16 +84,23 @@ async function caseLine(name: string, build: (scratch: Scratch) => Built): Promi
     const rows = dumpRows("store.sqlite", join(repo.commonDir, "squeal", "store.sqlite"), new Set())
       .map((line) => JSON.parse(line) as { table: string; row: unknown })
       .map(({ table, row }) => ({ table, row }));
-    const input = { ...inputs, gone: built.gone ?? [], policies, rows };
+    const input = { ...inputs, gone: built.gone ?? [], ...probes, policies, rows };
     const line = JSON.stringify({ kind: "states", name, input, output });
     return pinned(line, [
       ...(built.others ?? []).map((o) => [o.root, `/fixture/${o.name}`, o.id, o.fixedId] as const),
       [repo.main, MAIN_ROOT, repo.mainId, MAIN_ID] as const,
     ]);
   } finally {
+    restore("XDG_RUNTIME_DIR", env.runtime);
+    restore("XDG_CONFIG_HOME", env.config);
     Date.now = realNow;
     scratch.dispose();
   }
+}
+
+function restore(name: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
 }
 
 /** `line` with each scratch root and worktree id replaced by its fixed stand-in. */

@@ -20,6 +20,7 @@ import {
 import { FOCUSED_CASES } from "./focused-cases.js";
 import { HOLD_CASES } from "./hold-cases.js";
 import { RETRY_CASES } from "./retry-cases.js";
+import { SLOT_CASES } from "./slot-cases.js";
 
 /*
  * Row 032-13: the cases of `states.jsonl`. Each builds a store with the real
@@ -35,6 +36,8 @@ export interface Built {
   readonly pidNamespace?: string | null;
   /** The harness processes `harnessGone` finds gone, by pid. */
   readonly gone?: readonly number[];
+  /** Closes what the case holds open beside the store, as permits, once the sections are read. */
+  readonly release?: () => void;
   /** Other worktrees, each pinned to `/fixture/<name>` and `fixedId` in the golden. */
   readonly others?: readonly {
     readonly name: string;
@@ -137,4 +140,5 @@ export const CASES: readonly Case[] = [
   ...RETRY_CASES,
   ...HOLD_CASES,
   ...FOCUSED_CASES,
+  ...SLOT_CASES,
 ];

@@ -24,6 +24,7 @@ pub mod reads;
 mod remote;
 pub mod results;
 mod retries;
+mod slot;
 pub mod states;
 mod text;
 
@@ -77,6 +78,8 @@ pub fn states_sections(
     let load_once = std::cell::OnceCell::new();
     let load = || *load_once.get_or_init(|| (inputs.load)());
     let focused = focused::read_focused(s, wt, &keys, &phases)?;
+    let at = row.as_ref().map_or(inputs.root, |w| w.root.as_str());
+    let slow_slot = slot::slow_slot(s, inputs, at, &header.json)?;
     let retries = retries::read_retries(s)?;
     let pending_retries = pending::pending_retries(&retries, &keys, &load, &runs);
 
@@ -109,6 +112,9 @@ pub fn states_sections(
         "pendingTestFiles",
         counts::pending_test_files(&phases, &header.on_request, collation),
     );
+    if let Some(slow_slot) = slow_slot {
+        o.insert("slowSlot", slow_slot);
+    }
     if !focused.is_empty() {
         o.insert("focused", focused);
     }
