@@ -1,6 +1,6 @@
 # squeal-code: notes (row 032-07, 2026-12-11)
 
-Pathless `squeal code` (`code`, `--json`, `--changed`, `--told`) in Rust, at parity with `src/cli/code.ts` and `src/cli/code-report.ts`. The parity cases are `test/contracts/cli/cases.ts` (40 cases); the CI leg is the `parity` job in `.github/workflows/rust.yml`.
+Pathless `squeal code` (`code`, `--json`, `--changed`, `--told`) in Rust, at parity with `src/cli/code.ts` and `src/cli/code-report.ts`. The parity cases are `test/contracts/cli/cases.ts` (46 cases); the CI leg is the `parity` job in `.github/workflows/rust-parity.yml`, apart from `rust.yml`. It runs on changes to `rust/`, `src/`, `test/`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `vitest.config.ts` and the workflow itself (review wave 2, N1).
 
 ## Where things are
 
@@ -11,11 +11,36 @@ Pathless `squeal code` (`code`, `--json`, `--changed`, `--told`) in Rust, at par
 
 ## Collation
 
-TypeScript sorts with `localeCompare` and no locale, so the order follows the default locale ICU reads from the environment. `Collation::from_env` reads it as ICU does on POSIX (first non-empty `LC_ALL`, `LC_MESSAGES`, `LANG`; encoding and modifier dropped; `C`, `POSIX` or none is `en-US`, the root order) and builds an ICU4X `icu_collator` 2.4.1 collator with its compiled CLDR data.
+TypeScript sorts with `localeCompare` and no locale, so the order follows the default locale ICU reads from the environment. `Collation::from_env` reads it as ICU does on POSIX (the first of `LC_ALL`, `LC_MESSAGES`, `LANG` that is set, even when empty; encoding and modifier dropped; empty is `und`, `C`, `POSIX` or none set is `en-US`, both the root order) and builds an ICU4X `icu_collator` 2.4.1 collator with its compiled CLDR data.
 
 Corpus: `test/contracts/cli/collation.ts` makes 1,200 distinct path-like strings (59 chosen edge cases plus seeded generated paths: mixed case, digits, `/`, `_`, `-`, `.`, spaces, Polish, German, Nordic, French, Cyrillic, Greek, Japanese, an emoji, a combining accent, a NUL and a tab) and writes them in `Intl.Collator(locale).compare` order to `collation-en-US.txt` and `collation-pl-PL.txt` (8 ties in each). `collation.test.ts` regenerates both and fails on drift; `tests/collation.rs` checks every adjacent pair's sign with the Rust collator and that sorting the reversed list gives the file's order.
 
 Result: Node 26.13.0 and Node 22.19.0 give identical files; the Rust collator agrees on all 1,199 pairs in both locales. Checked that the test discriminates: the root collator on the `pl-PL` file gets 11 of 1,199 pairs wrong. Earlier probe: `pl_PL`, `de_DE`, `sv_SE`, `cs_CZ` and `C.UTF-8` from the environment matched Node's `localeCompare` under the same `LANG`.
+
+### The locale rule (review wave 2, B1)
+
+A variable that is set but empty does not fall through: it is the root locale `und`. The candidate took the first non-empty one, so `LC_ALL=` with `LANG=pl_PL.UTF-8` sorted Polish in Rust and root in TypeScript. Node's answer, `env -i PATH=/usr/bin:/bin <vars> node -e` printing `new Intl.Collator().resolvedOptions().locale` and `["ś","ss"].sort((a,b)=>a.localeCompare(b))`; Node 26.13.0 and 22.19.0 print the same on every row:
+
+| Environment | Locale | Order |
+|---|---|---|
+| none set | `en-US` | `ś,ss` |
+| `LANG=pl_PL.UTF-8` | `pl-PL` | `ss,ś` |
+| `LC_ALL=` `LANG=pl_PL.UTF-8` | `und` | `ś,ss` |
+| `LC_MESSAGES=` `LANG=pl_PL.UTF-8` | `und` | `ś,ss` |
+| `LC_ALL=` `LC_MESSAGES=pl_PL.UTF-8` | `und` | `ś,ss` |
+| `LANG=` | `und` | `ś,ss` |
+| `LC_ALL=pl_PL.UTF-8` | `pl-PL` | `ss,ś` |
+| `LC_ALL=pl_PL` `LANG=en_US.UTF-8` | `pl-PL` | `ss,ś` |
+| `LC_MESSAGES=pl_PL.UTF-8` | `pl-PL` | `ss,ś` |
+| `LC_MESSAGES=pl_PL.UTF-8` `LC_ALL=en_US.UTF-8` | `en-US` | `ś,ss` |
+| `LC_ALL=C`, `POSIX` or `C.UTF-8`, each with `LANG=pl_PL.UTF-8` | `en-US` | `ś,ss` |
+| `LANG=C` | `en-US` | `ś,ss` |
+| `LC_COLLATE=pl_PL.UTF-8`, `LC_CTYPE=pl_PL.UTF-8` or `LANGUAGE=pl_PL.UTF-8` alone | `en-US` | `ś,ss` |
+| `LC_COLLATE=en_US.UTF-8` or `LC_COLLATE=` with `LANG=pl_PL.UTF-8` | `pl-PL` | `ss,ś` |
+| `LC_ALL=pl_PL@euro` | `pl-PL-x-lvariant-euro` | `ss,ś` |
+| `LC_ALL=zz_ZZ.UTF-8` | `zz-ZZ` | `ś,ss` |
+
+So ICU reads `LC_ALL`, `LC_MESSAGES`, `LANG` in that order, takes the first set, and never reads `LC_COLLATE`, `LC_CTYPE` or `LANGUAGE`. Rust drops the modifier (`pl-PL` for `pl_PL@euro`) and orders this pair as Node does; no case pins a modifier beyond that. The parity cases `cli/code-locale-*` (text and `--json`: empty `LC_ALL`, empty `LC_MESSAGES`, Polish `LANG` alone) run TypeScript in a Node process of its own with that environment; the candidate's binary failed the four empty-variable cases.
 
 ## Release binary size (`cargo build --locked --release -p squeal-cli`, no profile changes)
 
@@ -53,7 +78,6 @@ The cases cover what Squeal writes. Where TypeScript would throw on a hand-damag
 
 ## Decisions the brief did not settle
 
-- `.github/workflows/rust.yml`'s `paths` filter is unchanged, so a TypeScript-only change (`src/**`) does not run the parity leg. A TypeScript change that moves `code`'s output is caught on the next Rust-touching push or by the coordinator; adding `src/**` and `test/contracts/**` would run it on most pushes.
 - `statusCommand` (the command a session's harness prints) is not ported: pathless `code` prints it only in the no-daemon notice, which is the Wave 3 gap. Coverage lines use the literal `squeal`, and the per-function CRAP reasons that carry the command are read only with paths (`coverageByFunction` gets no paths). So the session cases exercise `waitConsumer` (whose changes `--changed` and `--told` report) rather than the command name.
 - `waitForPass` (TypeScript re-reads while a live daemon has `pending` files) is not ported: a file is `pending` only with paths, so a pathless report never waits.
 - Session variables: the cases cover Claude Code, Codex and Antigravity; Pi and OpenCode reach the wait consumer only from a bundle path (`PLUGIN_DATA`, `PLUGIN_ROOT`) or with both OpenCode ids, and the harness unsets all of them on both sides.
