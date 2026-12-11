@@ -1,0 +1,33 @@
+diff --git a/plugins/claude-code/dist/ci/evidence.cjs b/plugins/claude-code/dist/ci/evidence.cjs
+index 536ba1db15..5a24760300 100644
+--- a/plugins/claude-code/dist/ci/evidence.cjs
++++ b/plugins/claude-code/dist/ci/evidence.cjs
+@@ -41,6 +41,10 @@
+ // the call that makes it, so a process stopped at any point never leaves a
+ // write out. A lost read only leaves its test file out.
+ "use strict";
++const PROBE_STAT = require("node:fs").statSync;
++const PROBE_READDIR = require("node:fs").readdirSync;
++const PROBE_HELD = { n: 0 };
++process.on("exit", () => { if (PROBE_HELD.n > 0 && process.env.PROBE_LOG) require("node:fs").appendFileSync(process.env.PROBE_LOG, `${process.pid} held ${PROBE_HELD.n}\n`); });
+ const fs = require("node:fs");
+ const path = require("node:path");
+ const crypto = require("node:crypto");
+@@ -124,6 +128,17 @@ function contents(original, format) {
+   };
+   const ofPath = (abs) => {
+     let fd;
++    // PROBE ci-record-child-hooks: never open+close a file this process already holds open
++    // (closing any descriptor drops the process's POSIX locks on it, e.g. SQLite's).
++    try {
++      const st = PROBE_STAT(abs);
++      for (const n of PROBE_READDIR("/proc/self/fd")) {
++        try {
++          const s = PROBE_STAT("/proc/self/fd/" + n);
++          if (s.dev === st.dev && s.ino === st.ino) { PROBE_HELD.n++; return undefined; }
++        } catch {}
++      }
++    } catch {}
+     try {
+       fd = original.openSync(abs, OPEN_FLAGS);
+     } catch (error) {
