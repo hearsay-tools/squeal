@@ -75,6 +75,11 @@ export interface ChangeFeed {
   /** Starts the backend, then emits a reconciliation batch (`interval`, see `Feed.start`). */
   start(): Promise<void>;
   /**
+   * Row 025-52: `start`'s first part, the backend started and no pass queued. A
+   * caller that serves before the start pass queues it with `reconcile("interval")`.
+   */
+  startWatching(): Promise<void>;
+  /**
    * Queues a reconciliation pass and resolves once its batch was delivered. A
    * pass already queued and not yet started is joined instead (task 001-299).
    */
@@ -222,6 +227,15 @@ class Feed implements ChangeFeed {
   }
 
   async start(): Promise<void> {
+    await this.startWatching();
+    if (this.closed) return;
+    // Review wave 10d, S1: `start` is the stat cache's bootstrap revision only (`keys.bootstrap`),
+    // whose changes were made while no daemon ran. This pass holds what changed while this
+    // daemon started, an agent's edit among them, so it is an ordinary reconciliation.
+    await this.reconcile("interval");
+  }
+
+  async startWatching(): Promise<void> {
     if (this.closed) return;
     const watchStart = (async () => {
       this.root = await realpath(this.root);
@@ -252,11 +266,6 @@ class Feed implements ChangeFeed {
     } finally {
       if (this.starting === watchStart) this.starting = null;
     }
-    if (this.closed) return;
-    // Review wave 10d, S1: `start` is the stat cache's bootstrap revision only (`keys.bootstrap`),
-    // whose changes were made while no daemon ran. This pass holds what changed while this
-    // daemon started, an agent's edit among them, so it is an ordinary reconciliation.
-    await this.reconcile("interval");
   }
 
   reconcile(trigger: RevisionTrigger): Promise<void> {
