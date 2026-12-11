@@ -1056,7 +1056,12 @@ class Daemon {
       this.#loop = loop;
       // Row 018-28: an import after this point is read again at the retry request that follows it.
       this.#imports = new ImportsSeen(store);
-      await loop.start();
+      // Row 025-52 (spec 025 D16): the daemon serves once the feed watches. The feed's start pass,
+      // which may wait seconds for the lock a dormant listing's apply turn holds, is not awaited
+      // here; the scan mark below waits for it.
+      const started = loop.start();
+      started.catch(() => {});
+      await loop.watching();
       // Spec 018 D14 (row 018-20): at start and when the nearest main commit changes (each batch
       // looks), CI's export of that commit, fetched and imported in the background.
       this.#shared = (await import("../shared/reader.js")).createSharedReader({
@@ -1083,15 +1088,7 @@ class Daemon {
       // The first count, or what the revisions stored while no daemon ran changed.
       code.nudge();
       lint();
-      // Past the start scan: a registration at a session's start from here on records this
-      // daemon as scanned, which "none of the files changed here" needs (D6). Its `HEAD` is what
-      // the no-daemon notice compares at revision 0 (row 026-w2-r3).
-      const head = await gitHead(root).catch(() => null);
-      await this.#writes.write(
-        "the start's scan mark",
-        () => markScanned(store, worktreeId, this.#startedAt, head),
-        within(DAEMON_START_BUSY_TIMEOUT_MS, () => this.#exit !== null),
-      );
+      void this.#markScannedAfter(started);
       // Started: from here a write waits as long as a serving daemon's (task 001-161).
       setBusyTimeout(store, DAEMON_BUSY_TIMEOUT_MS);
       // Idle counts from ready: the baseline is work, and the hook that spawned
@@ -1117,6 +1114,42 @@ class Daemon {
     } catch (error) {
       void this.#startFailed(error, `daemon exited: could not start: ${message(error)}`);
       throw error;
+    }
+  }
+
+  /**
+   * Past the start scan and the feed's start pass: a registration at a
+   * session's start from here on records this daemon as scanned, which "none
+   * of the files changed here" needs (D6). Row 025-52 (spec 025 D16): written
+   * once `started`, the loop's start, says the start pass went through the
+   * scheduler, so an edit made while the daemon started is in a revision
+   * first. A pass that failed for good, a start that failed, or a stop first
+   * leaves no mark. Its `HEAD` is what the no-daemon notice compares at
+   * revision 0 (row 026-w2-r3).
+   */
+  async #markScannedAfter(started: Promise<boolean>): Promise<void> {
+    const { root, store, worktreeId } = this.opened;
+    const stopping = () => this.#phase === "stopping" || this.#exit !== null;
+    try {
+      const applied = await started;
+      if (stopping()) return;
+      if (!applied) {
+        this.#log("the start pass did not land: no scan mark for this daemon");
+        return;
+      }
+      const head = await gitHead(root).catch(() => null);
+      await this.#writes.write(
+        "the start's scan mark",
+        () => {
+          if (!stopping()) markScanned(store, worktreeId, this.#startedAt, head);
+        },
+        within(DAEMON_START_BUSY_TIMEOUT_MS, () => this.#exit !== null),
+      );
+    } catch (error) {
+      // A start that failed is `#run`'s to report; the daemon serves on without a mark otherwise.
+      if (stopping()) return;
+      this.#storeFault(error);
+      this.#log(`the start's scan mark: ${message(error)}`);
     }
   }
 
