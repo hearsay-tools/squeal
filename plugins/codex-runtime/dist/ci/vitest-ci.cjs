@@ -20,7 +20,10 @@
 // Squeal's coverage provider (`coverage.cjs`); the file then holds whether
 // it did, and each module's coverage record or why it has none. D19.6
 // (review of 0.1.443 B1): when a provider ran, it also names the test files
-// whose workers loaded `node:inspector` (`inspector.cjs`).
+// whose workers loaded `node:inspector` (`inspector.cjs`). Spec 018 D39
+// (row 018-92): under `ci record --select`, the wrap first puts the
+// manifest's filter on the run's specs (`select-filter.cjs`), and the file
+// holds Squeal's shard and how many kept specs the run left out.
 //
 // In every process and thread of the command, first, it starts the watch of
 // `node:inspector` loads (`inspector.cjs`), except in a Vitest CLI process,
@@ -54,6 +57,7 @@ const clock = require("./shared.cjs").shared("clock.cjs");
 const { ownMap } = require("./shared.cjs").shared("own-map.cjs");
 const { coveredModules, coveredReporter, startCoverage } = require("./coverage.cjs");
 const { installWatch, watchWorkers } = require("./inspector.cjs");
+const { applySelect, readSlice, selectedShard } = require("./select-filter.cjs");
 
 const VARIABLE = "SQUEAL_CI_RECORD";
 const REGEXP = "squeal:regexp";
@@ -190,7 +194,7 @@ function discoveryOf(config) {
   }
 }
 
-function reporterFor(vitest, file, settings, fail, modules) {
+function reporterFor(vitest, file, settings, fail, modules, selection) {
   // A reporter that throws fails the run: every error goes to the file instead.
   // Its time is Squeal's (`clock.cjs`, row 018-29).
   const safe = (fn) =>
@@ -212,11 +216,13 @@ function reporterFor(vitest, file, settings, fail, modules) {
           process.env[name] === undefined ? [] : [[name, process.env[name]]],
         ),
       );
+      // Spec 018 D39: under `--select`, Squeal's shard, not Vitest's (which is unset then).
       const shard = vitest.config?.shard;
+      const own = shard ? { index: shard.index, count: shard.count } : null;
       writeRaw(file, {
         state: "ended",
         vitest: vitest.version,
-        shard: shard ? { index: shard.index, count: shard.count } : null,
+        shard: selection === null ? own : selectedShard(selection),
         node: { version: process.version, platform: process.platform, arch: process.arch },
         reason,
         unhandled: unhandledErrors.map((error) =>
@@ -245,7 +251,12 @@ function install(settings, root) {
     if (Vitest === null) throw new Error("vitest/node imports no Vitest class with start");
     const original = Vitest.prototype.start;
     const reporters = new WeakMap();
+    const selections = new WeakMap();
+    const slice = sliceOf();
     Vitest.prototype.start = function start(...args) {
+      // Spec 018 D39: first, apart, so an error of the recording below leaves the filter on.
+      if (slice !== null && !selections.has(this))
+        selections.set(this, selectFor(this, args[0], slice));
       try {
         // Again at each start: a restart builds the instance's reporters anew.
         if (!Array.isArray(this.reporters)) throw new Error("the Vitest instance has no reporters");
@@ -256,7 +267,8 @@ function install(settings, root) {
           // Review of 0.1.443-r2 S2: before the run starts its workers.
           watchWorkers(settings.raw, providerRuns(this));
           const modules = new Map();
-          const reporter = reporterFor(this, file, settings, fail, modules);
+          const selection = selections.get(this) ?? null;
+          const reporter = reporterFor(this, file, settings, fail, modules, selection);
           reporters.set(this, coveredReporter(reporter, coverage, modules, settings.raw));
         }
         const reporter = reporters.get(this);
@@ -269,6 +281,35 @@ function install(settings, root) {
   } catch (error) {
     fail(error);
   }
+}
+
+/** A warning of `ci record`'s in the Vitest process's own stderr, which the CI log shows. */
+function warn(text) {
+  try {
+    process.stderr.write(`squeal ci record: ${text}\n`);
+  } catch {}
+}
+
+/** Spec 018 D39: the `--select` slice, or `null`: none named, or one that does not read (all runs). */
+function sliceOf() {
+  try {
+    return readSlice();
+  } catch (error) {
+    warn(`could not read the --select slice (${String(error?.message ?? error)}); every spec runs`);
+    return null;
+  }
+}
+
+/** The filter on `vitest`'s specs (`applySelect`), or `null` when it is not applied, with a warning. */
+function selectFor(vitest, filters, slice) {
+  try {
+    const selection = applySelect(vitest, filters, slice);
+    if (typeof selection !== "string") return selection;
+    warn(selection);
+  } catch (error) {
+    warn(`could not apply --select (${String(error?.message ?? error)}); every spec runs`);
+  }
+  return null;
 }
 
 /**
