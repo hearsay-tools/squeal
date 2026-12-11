@@ -257,9 +257,13 @@ export class WorktreeKeys {
    * (`touchedUnchanged`, task 001-159, the one test a batch uses too). A
    * walk that ran before the stat moved may have read other bytes, so no
    * stored record naming one proves a closure at this start
-   * (`namesStartTouched`); the baseline walks those files, then clears it.
+   * (`namesStartTouched`). The stat cache holds each one (`StatCache.held`)
+   * until the baseline finds every listed file naming it walked
+   * (`answerTouched`, review 025-w20 B1).
    */
   readonly startTouched = new Set<RelativePath>();
+  /** Row 025-65: the ids of the test files a walk in this process returned a list for (`setClosure`). */
+  readonly walked = new Set<string>();
   /**
    * Row 025-50: what each test file's closure in the index was last
    * assembled from, beyond the runner's paths (`#runnerClosures`), by
@@ -375,6 +379,8 @@ export class WorktreeKeys {
     const paths = diff.changes.map((change) => change.path);
     const state = paths.length > 0 ? await head() : null;
     const ignored = paths.length > 0 ? await this.ignoredAmong(paths) : undefined;
+    // Review 025-w20 B1: the touch's stored row keeps an unknown stat until its walks succeed.
+    for (const path of touched) this.cache.held.add(path);
     const revision = store.transaction(() =>
       commitBatch(diff, this.cache, {
         worktreeId,
@@ -652,6 +658,7 @@ export class WorktreeKeys {
   setClosure(runner: RunnerClosure, saved = false): KeyChange[] {
     // Row 026-101: a caller's closure ends a tentative key; only a re-key of the same closure keeps it.
     this.#tentative.delete(testFileId(runner.testFile));
+    if (!saved) this.walked.add(testFileId(runner.testFile));
     return this.#assemble(runner, saved);
   }
 

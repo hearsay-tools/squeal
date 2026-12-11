@@ -25,6 +25,7 @@ import { restoreReruns } from "./rerun.js";
 import { isCatchUp, readEnvironments, resolveClosures } from "./revision.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
+import { answerTouched } from "./touch-answer.js";
 import { walkViews } from "./walk-view.js";
 
 /**
@@ -286,8 +287,8 @@ export async function baseline(
   if (failures.size > 0) block(ledger, failures);
   const { number } = ledger.revision;
   await commitLast(ledger, { refined: number }, retry);
-  // Row 025-65: every listed file naming a path this start found touched was walked above.
-  keys.startTouched.clear();
+  // Row 025-65 (review 025-w20 B1): a touch ends only where every listed file naming it walked.
+  answerTouched(context, refs);
   const persisted = persistedNoteTexts(store, worktreeId);
   const testFiles = testFilePaths(ledger);
   const unlisted = unlistedProjectDirs(context.policy, testFiles);
@@ -484,6 +485,8 @@ export async function dormantLookup(
     };
     await keys.setEnvironments(listing.environments);
   }
+  // Review 025-w20 B2: a touch the runtime reconciliation found unkeys a list keyed above.
+  unkeyTouched(keys, listing.testFiles);
   recordOmittedTestFiles(store, worktreeId, listing.omitted);
   const heldFails = new Set<string>();
   const misses = ledger.settle(listing.testFiles, NOTHING_CHANGED, {
@@ -508,6 +511,20 @@ export async function dormantLookup(
     heldFail: heldFails.size > 0,
     misses: misses.filter((file) => !unkeyed.has(file.id)).length,
   };
+}
+
+/**
+ * Row 025-65 (review 025-w20 B2): of `refs`, those whose list in the index
+ * names a path this start found touched (`namesStartTouched`, as
+ * `walkTouchedLate` asks it) leave the index, runtime-selected or not, so
+ * the lookup leaves them unknown and the wake walks them. The runtime
+ * reconciliation finds a touch after the first keying took the list.
+ */
+function unkeyTouched(keys: SchedulerContext["keys"], refs: readonly TestFileRef[]): void {
+  if (keys.startTouched.size === 0) return;
+  for (const ref of refs) {
+    if (namesStartTouched(keys, keys.index.closure(ref)?.paths ?? [])) keys.removeTestFile(ref);
+  }
 }
 
 /**
