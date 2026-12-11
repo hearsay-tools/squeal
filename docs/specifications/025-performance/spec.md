@@ -216,3 +216,12 @@ Re-measured after 0.1.785 (`research/restart-profile-after.md`): normal start 10
 - Spec `011-core` (rows 011-288 hand-off safety, 011-406 folder waits, C15 named-wait promotion).
 - Spec `015-coverage-complexity` (D8 coverage writer).
 - Spec `021-remote-store-and-execution` (D3/D4 WAL limits and long writes, D15 sent writes, D22 store process).
+
+### D27: a touched path deletes the records that name it; listings record every directory they resolve through (Wave 20, rows `025-65` and `025-58`)
+
+The human (2026-12-11): "Released gap: Fix with the change-time rule", "Touch fix: Delete records instead", "Folder fix: Rebuild on the new rule", then "Folder fix: Accept limit, ship".
+
+- **Touch (row 025-65, 0.1.796).** A start's reconciliation that finds a path whose stat moved with the same bytes (`touchedUnchanged`) deletes every stored record naming it (stored list, package view, recorded and stored walk, own-walk record) in the transaction that writes its new stat; this start walks again or leaves unknown every file whose list named it.
+- **Listings (row 025-58).** A list that names a directory listing depends on every directory its path resolves through from the worktree root. Per worktree, table `worktree_listing_views` records each such directory's identity (mtime, ctime, inode) and, for the listed directory, its fail-closed entries view. A start reads every row once before any walk; a moved identity, or a read within 2 s of its last change, is touched, with every listing below it, under the rule above. `VIEW_ENCODING` `/7`.
+- **Known limit.** Directories above the worktree root are assumed not to be replaced and restored while a walk reads (review `reviews/025-58-r4.md` B1). Recording them would invalidate listing proofs whenever a home or parent directory changes, which is often. Whether plain file records share this limit: `research/root-swap-file-records.md`.
+
