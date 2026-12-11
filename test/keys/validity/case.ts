@@ -202,6 +202,12 @@ export interface AssembleInput {
    * (`changedSince`): its changed and touched paths are the outputs (011-204).
    */
   readonly stability?: Readonly<Record<string, string>>;
+  /**
+   * Row 018-88: the policy `inputs` entries that select nothing
+   * (`keys.unmatchedInputs` over the closures' test files), as wording: a
+   * daemon note, read by no key.
+   */
+  readonly unmatched?: true;
   /** Read from the runner (`setEnvironments`) in place of one fixed environment hash (011-36). */
   readonly environment?: RunnerEnvironment;
   /**

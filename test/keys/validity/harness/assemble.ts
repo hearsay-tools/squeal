@@ -190,7 +190,13 @@ export async function assemble(input: AssembleInput, scratch: string): Promise<C
       relist(keys, root, input.relisted);
       return { keys: { first, elsewhere, relisted: keysOf(keys, paths) }, outputs };
     }
-    if (input.after === undefined) return { keys: first, outputs };
+    if (input.after === undefined) {
+      // Row 018-88: the entries a daemon notes as selecting nothing, wording only.
+      if (input.unmatched === true) {
+        return { keys: first, outputs, wording: keys.unmatchedInputs(paths) };
+      }
+      return { keys: first, outputs };
+    }
     for (const { path, imports } of input.after.closures) {
       keys.setClosure({ testFile: { project: "", path }, paths: [...imports] });
     }
