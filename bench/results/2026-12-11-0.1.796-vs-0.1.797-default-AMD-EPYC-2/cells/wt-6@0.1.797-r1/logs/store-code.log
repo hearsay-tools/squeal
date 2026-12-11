@@ -1,0 +1,11 @@
+2026-12-11T15:49:28.375Z [157692] store process: serving /home/user/results/cells/wt-6@0.1.797-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-6@0.1.797-r1/work/run/squeal-code-2479a2e0b70cdda0.sock
+2026-12-11T15:50:28.376Z [157692] store process: last minute: edit: 233 written, 0 failed, queue wait p50 0 ms max 146 ms, busy 1231 ms; record: 92 written, 0 failed, queue wait p50 0 ms max 129 ms, busy 1129 ms
+2026-12-11T15:51:28.376Z [157692] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 37 ms; record: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 37 ms
+2026-12-11T15:52:28.377Z [157692] store process: last minute: edit: 87 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 276 ms; record: 274 written, 0 failed, queue wait p50 0 ms max 143 ms, busy 1738 ms
+2026-12-11T15:53:28.378Z [157692] store process: last minute: edit: 108 written, 0 failed, queue wait p50 0 ms max 301 ms, busy 1858 ms; record: 307 written, 0 failed, queue wait p50 0 ms max 81 ms, busy 1951 ms
+2026-12-11T15:53:33.019Z [157692] store process: long write: code.sqlite write lock held 1955 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 5 rows written
+2026-12-11T15:54:28.378Z [157692] store process: last minute: edit: 101 written, 0 failed, queue wait p50 0 ms max 1518 ms, busy 158 ms; record: 318 written, 0 failed, queue wait p50 0 ms max 1498 ms, busy 4300 ms
+2026-12-11T15:55:28.378Z [157692] store process: last minute: edit: 36 written, 0 failed, queue wait p50 0 ms max 4 ms, busy 36 ms; record: 134 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 422 ms
+2026-12-11T15:56:28.379Z [157692] store process: last minute: record: 39 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 298 ms
+2026-12-11T15:57:28.379Z [157692] store process: last minute: record: 52 written, 0 failed, queue wait p50 0 ms max 61 ms, busy 454 ms
+2026-12-11T15:58:28.378Z [157692] store process: last minute: record: 58 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 325 ms

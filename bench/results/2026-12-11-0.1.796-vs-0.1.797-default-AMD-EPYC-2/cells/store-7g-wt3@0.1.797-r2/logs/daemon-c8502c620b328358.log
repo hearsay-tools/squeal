@@ -1,0 +1,42 @@
+2026-12-11T20:07:44.193Z [687463] squeal daemon: serving /home/user/results/cells/store-7g-wt3@0.1.797-r2/work/wt1 on /home/user/results/cells/store-7g-wt3@0.1.797-r2/work/run/squeal-c8502c620b328358.sock
+2026-12-11T20:08:42.271Z [687463] squeal daemon: code store: last minute: 46 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T20:08:47.417Z [687463] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 219 to 148 MiB in a 143 ms pause
+2026-12-11T20:08:47.418Z [687463] squeal daemon: idle: gave back the page cache of 2 SQLite connections
+2026-12-11T20:08:56.987Z [687463] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T20:09:12.339Z [687463] squeal daemon: promotion: 1 test file for 59 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T20:09:39.396Z [687463] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T20:09:42.230Z [687463] squeal daemon: hook writes: 14 taken, queue wait p95 26 ms max 26 ms
+2026-12-11T20:09:42.270Z [687463] squeal daemon: code store: last minute: 42 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T20:09:51.997Z [687463] squeal daemon: promotion: 25 test files for 59 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T20:10:06.325Z [687463] squeal daemon: the store was busy for 0.4 s (another connection held its write lock); ran once it was free: a hook's or command's writes
+2026-12-11T20:10:08.138Z [687463] squeal daemon: long write: store.sqlite write lock held 508 ms by writeBatch < squeal.mjs:141176 < retryWhileBusy.sliceMs; 26 rows written
+2026-12-11T20:10:09.430Z [687463] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T20:10:37.254Z [687463] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T20:10:42.230Z [687463] squeal daemon: hook writes: 10 taken, queue wait p95 64 ms max 64 ms
+2026-12-11T20:10:42.272Z [687463] squeal daemon: code store: last minute: 85 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T20:10:45.709Z [687463] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T20:10:57.297Z [687463] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-11T20:11:08.391Z [687463] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-11T20:11:24.883Z [687463] squeal daemon: busy, heap in use 52 MiB over twice the last live size of 23 MiB: a last-resort GC took private memory from 190 to 135 MiB in a 68 ms pause; 26 MiB of heap in use after it
+2026-12-11T20:11:24.975Z [687463] squeal daemon: promotion: 25 test files for 59 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T20:11:39.998Z [687463] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-11T20:11:42.231Z [687463] squeal daemon: hook writes: 15 taken, queue wait p95 16 ms max 16 ms
+2026-12-11T20:11:42.271Z [687463] squeal daemon: code store: last minute: 70 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T20:11:48.090Z [687463] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T20:12:07.472Z [687463] squeal daemon: long write: store.sqlite write lock held 459 ms by #write < #record; 35 rows written
+2026-12-11T20:12:16.327Z [687463] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-11T20:12:25.008Z [687463] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T20:12:42.237Z [687463] squeal daemon: hook writes: 13 taken, queue wait p95 10 ms max 10 ms
+2026-12-11T20:12:42.274Z [687463] squeal daemon: code store: last minute: 76 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T20:12:46.648Z [687463] squeal daemon: promotion: 0 test files for 295 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-11T20:13:13.908Z [687463] squeal daemon: long write: store.sqlite write lock held 789 ms by #write < #record; 6003 rows written
+2026-12-11T20:13:42.273Z [687463] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T20:14:29.855Z [687463] squeal daemon: long write: store.sqlite write lock held 1379 ms by #write < #record; 6003 rows written
+2026-12-11T20:14:31.199Z [687463] squeal daemon: the store was busy for 0.6 s (another connection held its write lock); ran once it was free: the heartbeat
+2026-12-11T20:14:42.273Z [687463] squeal daemon: code store: last minute: 25 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T20:15:22.442Z [687463] squeal daemon: busy, heap in use 61 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 227 to 176 MiB in a 228 ms pause; 28 MiB of heap in use after it
+2026-12-11T20:15:22.838Z [687463] squeal daemon: long write: store.sqlite write lock held 331 ms by #write < #record; 2883 rows written
+2026-12-11T20:15:28.348Z [687463] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-11T20:15:28.380Z [687463] squeal daemon: code store: last minute: 22 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T20:15:28.898Z [687463] squeal daemon: hook writes: 2 taken, queue wait p95 40 ms max 40 ms
+2026-12-11T20:15:28.920Z [687463] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
