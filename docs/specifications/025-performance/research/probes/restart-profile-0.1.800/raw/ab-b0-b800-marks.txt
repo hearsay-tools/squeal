@@ -1,0 +1,77 @@
+
+## rp/ab-b0-b800
+run-1.log: serving at 3630 ms, cpu 4126 ms
+    squeal daemon: long write: store.sqlite write lock held 255 ms by #write < Ledger.commit < deferredStart; 2 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-2.log: serving at 3316 ms, cpu 3939 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-3.log: serving at 3565 ms, cpu 4213 ms
+    squeal daemon: long write: store.sqlite write lock held 262 ms by #write < Ledger.commit < deferredStart; 2 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-4.log: serving at 3839 ms, cpu 4654 ms
+    squeal daemon: long write: store.sqlite write lock held 296 ms by #write < Ledger.commit < deferredStart; 2 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-5.log: serving at 3286 ms, cpu 3808 ms
+    squeal daemon: long write: store.sqlite write lock held 287 ms by #write < Ledger.commit < deferredStart; 2 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-6.log: serving at 3356 ms, cpu 4165 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+
+| phase (from -> to) | wall ms median (range) | CPU ms median | main ELU median | n |
+|---|---:|---:|---:|---:|
+| process-start -> daemon.enter | 173 (143-191) | 188 | 0.00 | 5 |
+| daemon.enter -> daemon.store-open | 20 (12-26) | 36 | 1.00 | 5 |
+| daemon.store-open -> daemon.constructed | 4 (3-4) | 8 | 1.00 | 5 |
+| daemon.constructed -> daemon.desk-open | 4 (3-7) | 9 | 1.00 | 5 |
+| daemon.desk-open -> daemon.registered | 5 (4-5) | 3 | 1.00 | 5 |
+| daemon.registered -> daemon.policy-loaded | 4 (3-5) | 5 | 1.00 | 5 |
+| daemon.policy-loaded -> run.enter | 1 (0-1) | 1 | 1.00 | 5 |
+| run.enter -> run.imports | 7 (6-10) | 7 | 1.00 | 5 |
+| run.imports -> run.runners-opened | 6 (6-8) | 7 | 1.00 | 5 |
+| run.runners-opened -> run.object-format | 5 (4-6) | 6 | 1.00 | 5 |
+| run.object-format -> run.code-pass | 3 (2-3) | 11 | 1.00 | 5 |
+| run.code-pass -> run.loop-created | 5 (4-6) | 17 | 1.00 | 5 |
+| run.loop-created -> sched.lock | 1 (1-1) | 3 | 1.00 | 5 |
+| sched.lock -> sched.keys-made | 77 (75-86) | 121 | 1.00 | 5 |
+| sched.keys-made -> sched.hold-checked | 13 (13-15) | 7 | 0.62 | 5 |
+| sched.hold-checked -> keys.reconcile-enter | 364 (291-406) | 537 | 0.82 | 5 |
+| keys.reconcile-enter -> keys.reconcile-diffed | 18 (13-25) | 25 | 1.00 | 5 |
+| keys.reconcile-diffed -> listings.check-enter | 1 (1-1) | 1 | 1.00 | 5 |
+| listings.check-enter -> listings.loaded | 1 (1-2) | 2 | 1.00 | 5 |
+| listings.loaded -> listings.read | 18 (13-24) | 28 | 1.00 | 5 |
+| listings.read -> listings.written | 0 (0-0) | 0 | 1.00 | 5 |
+| listings.written -> listings.forget-enter | 0 (0-0) | 0 | 1.00 | 5 |
+| listings.forget-enter -> listings.forget-done | 0 (0-0) | 0 | 1.00 | 5 |
+| listings.forget-done -> keys.reconcile-committed | 0 (0-1) | 0 | 1.00 | 5 |
+| keys.reconcile-committed -> scan.keys-bootstrap | 479 (380-539) | 630 | 0.81 | 5 |
+| scan.keys-bootstrap -> sched.scanned | 70 (67-76) | 4 | 0.08 | 5 |
+| sched.scanned -> sched.missing-install | 2 (2-2) | 2 | 0.86 | 5 |
+| sched.missing-install -> deferred.enter | 4 (3-6) | 5 | 1.00 | 5 |
+| deferred.enter -> deferred.known | 129 (119-141) | 173 | 1.00 | 5 |
+| deferred.known -> deferred.rows | 3 (3-5) | 3 | 1.00 | 5 |
+| deferred.rows -> deferred.restored | 1298 (1186-1526) | 1560 | 1.00 | 5 |
+| deferred.restored -> ledger.write-begin | 2 (1-2) | 2 | 1.00 | 5 |
+| ledger.write-begin -> ledger.write-end | 263 (236-300) | 337 | 1.00 | 5 |
+| ledger.write-end -> deferred.committed | 0 (0-0) | 0 | 1.00 | 5 |
+| deferred.committed -> sched.start-turn | 79 (68-92) | 10 | 0.13 | 5 |
+| sched.start-turn -> sched.done | 1 (1-1) | 2 | 1.00 | 5 |
+| sched.done -> sched.pumped | 1 (1-2) | 3 | 1.00 | 5 |
+| sched.pumped -> run.loop-started | 376 (362-384) | 328 | 0.69 | 5 |
+| run.loop-started -> run.shared-created | 4 (4-5) | 3 | 1.00 | 5 |
+| run.shared-created -> run.nudged | 2 (2-3) | 2 | 1.00 | 5 |
+| run.nudged -> run.scan-marked | 0 (0-0) | 0 | 1.00 | 5 |
+| run.scan-marked -> run.serving | 1 (1-1) | 1 | 1.00 | 5 |
+| run.serving -> run.start-pass-in | 411 (391-527) | 345 | 0.67 | 5 |
+| run.start-pass-in -> run.git-head | 0 (0-0) | 0 | 1.00 | 5 |
+| run.git-head -> run.scan-mark-written | 0 (0-0) | 0 | 1.00 | 5 |
+  sched.hold-checked -> keys.reconcile-enter: trigger=start paths=30440
+  keys.reconcile-enter -> keys.reconcile-diffed: changes=0 touched=0 files=
+  listings.check-enter -> listings.loaded: records=245 listed=229 pending=0
+  listings.loaded -> listings.read: moved=0 touched=0 writes=0 movedPaths=
+  listings.written -> listings.forget-enter: paths=0 given=0
+  listings.forget-enter -> listings.forget-done: forgot=0 files=
+  listings.forget-done -> keys.reconcile-committed: forgotten=0
+  deferred.enter -> deferred.known: checks=2730
+  deferred.known -> deferred.rows: rows=2731
+  deferred.restored -> ledger.write-begin: rows=2731 removed=0 rekeyed=0 applied=0 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=null refined=0 prep=1
+  ledger.write-begin -> ledger.write-end: tx=241 adopt=1 keyRowsWritten=0 upsertKeys=5 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=233 tail+commit=0 | tx=263 adopt=1 keyRowsWritten=0 upsertKeys=5 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=255 tail+commit=1 | tx=297 adopt=1 keyRowsWritten=0 upsertKeys=6 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=288 tail+commit=1 | tx=299 adopt=1 keyRowsWritten=0 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=280 tail+commit=13 | tx=236 adopt=0 keyRowsWritten=0 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=230 tail+commit=0

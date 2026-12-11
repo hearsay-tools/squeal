@@ -1,0 +1,162 @@
+
+## rp/ab-b1-b793
+run-1.log: serving at 4068 ms, cpu 4757 ms
+    squeal daemon: long write: store.sqlite write lock held 972 ms by #write < Ledger.commit < deferredStart; 78134 rows written
+    squeal daemon: dormant listing: 2731 test files in 818 ms
+    trace-mark lock.ask t=4536.0 op=applying_the_dormant_listing count=2
+    trace-mark lock.take t=4536.2 op=applying_the_dormant_listing
+    trace-mark lock.free t=10504.7 op=applying_the_dormant_listing
+run-2.log: serving at 4347 ms, cpu 5028 ms
+    squeal daemon: long write: store.sqlite write lock held 1051 ms by #write < Ledger.commit < deferredStart; 78134 rows written
+    squeal daemon: dormant listing: 2731 test files in 594 ms
+    trace-mark lock.ask t=4503.8 op=applying_the_dormant_listing count=1
+    trace-mark lock.take t=4503.9 op=applying_the_dormant_listing
+    trace-mark lock.free t=10301.0 op=applying_the_dormant_listing
+run-3.log: serving at 4176 ms, cpu 4730 ms
+    squeal daemon: long write: store.sqlite write lock held 1044 ms by #write < Ledger.commit < deferredStart; 78134 rows written
+    squeal daemon: dormant listing: 2731 test files in 544 ms
+    trace-mark lock.ask t=4359.2 op=applying_the_dormant_listing count=1
+    trace-mark lock.take t=4359.2 op=applying_the_dormant_listing
+    trace-mark lock.free t=9709.4 op=applying_the_dormant_listing
+run-4.log: serving at 3984 ms, cpu 4546 ms
+    squeal daemon: long write: store.sqlite write lock held 1042 ms by #write < Ledger.commit < deferredStart; 78134 rows written
+    squeal daemon: dormant listing: 2731 test files in 572 ms
+    trace-mark lock.ask t=4204.4 op=applying_the_dormant_listing count=1
+    trace-mark lock.take t=4204.5 op=applying_the_dormant_listing
+    trace-mark lock.free t=9354.0 op=applying_the_dormant_listing
+run-5.log: serving at 4278 ms, cpu 4772 ms
+    squeal daemon: long write: store.sqlite write lock held 998 ms by #write < Ledger.commit < deferredStart; 78134 rows written
+    squeal daemon: dormant listing: 2731 test files in 532 ms
+    trace-mark lock.ask t=4449.3 op=applying_the_dormant_listing count=1
+    trace-mark lock.take t=4449.3 op=applying_the_dormant_listing
+    trace-mark lock.free t=9821.4 op=applying_the_dormant_listing
+run-6.log: serving at 4380 ms, cpu 5018 ms
+    squeal daemon: long write: store.sqlite write lock held 1082 ms by #write < Ledger.commit < deferredStart; 78134 rows written
+    squeal daemon: dormant listing: 2731 test files in 597 ms
+    trace-mark lock.ask t=4565.3 op=applying_the_dormant_listing count=1
+    trace-mark lock.take t=4565.4 op=applying_the_dormant_listing
+    trace-mark lock.free t=9864.4 op=applying_the_dormant_listing
+
+| phase (from -> to) | wall ms median (range) | CPU ms median | main ELU median | n |
+|---|---:|---:|---:|---:|
+| process-start -> daemon.enter | 156 (153-164) | 171 | 0.00 | 5 |
+| daemon.enter -> daemon.store-open | 22 (12-23) | 42 | 1.00 | 5 |
+| daemon.store-open -> daemon.constructed | 4 (3-4) | 7 | 1.00 | 5 |
+| daemon.constructed -> daemon.desk-open | 4 (4-8) | 8 | 1.00 | 5 |
+| daemon.desk-open -> daemon.registered | 4 (4-5) | 3 | 1.00 | 5 |
+| daemon.registered -> daemon.policy-loaded | 3 (3-5) | 4 | 1.00 | 5 |
+| daemon.policy-loaded -> run.enter | 0 (0-1) | 0 | 1.00 | 5 |
+| run.enter -> run.imports | 7 (6-8) | 7 | 1.00 | 5 |
+| run.imports -> run.runners-opened | 6 (5-7) | 6 | 1.00 | 5 |
+| run.runners-opened -> run.object-format | 5 (4-17) | 6 | 1.00 | 5 |
+| run.object-format -> run.code-pass | 2 (2-3) | 8 | 1.00 | 5 |
+| run.code-pass -> run.loop-created | 5 (5-5) | 17 | 1.00 | 5 |
+| run.loop-created -> sched.lock | 1 (1-1) | 3 | 1.00 | 5 |
+| sched.lock -> sched.keys-made | 82 (73-97) | 119 | 1.00 | 5 |
+| sched.keys-made -> sched.hold-checked | 12 (10-15) | 6 | 0.61 | 5 |
+| sched.hold-checked -> scan.keys-bootstrap | 814 (709-866) | 1029 | 0.82 | 5 |
+| scan.keys-bootstrap -> sched.scanned | 73 (67-77) | 5 | 0.08 | 5 |
+| sched.scanned -> sched.missing-install | 2 (1-2) | 2 | 0.85 | 5 |
+| sched.missing-install -> deferred.enter | 165 (154-207) | 178 | 1.00 | 5 |
+| deferred.enter -> deferred.known | 113 (103-138) | 157 | 1.00 | 5 |
+| deferred.known -> deferred.rows | 3 (2-3) | 6 | 1.00 | 5 |
+| deferred.rows -> deferred.restored | 1231 (1161-1281) | 1519 | 1.00 | 5 |
+| deferred.restored -> ledger.write-begin | 2 (1-2) | 2 | 1.00 | 5 |
+| ledger.write-begin -> ledger.write-end | 1045 (999-1083) | 1149 | 1.00 | 5 |
+| ledger.write-end -> deferred.committed | 0 (0-0) | 0 | 1.00 | 5 |
+| deferred.committed -> sched.start-turn | 78 (67-87) | 10 | 0.12 | 5 |
+| sched.start-turn -> sched.done | 1 (1-1) | 2 | 1.00 | 5 |
+| sched.done -> sched.pumped | 2 (1-2) | 3 | 1.00 | 5 |
+| sched.pumped -> run.loop-started | 364 (351-432) | 315 | 0.71 | 5 |
+| run.loop-started -> run.shared-created | 5 (4-7) | 3 | 1.00 | 5 |
+| run.shared-created -> run.nudged | 3 (2-3) | 3 | 1.00 | 5 |
+| run.nudged -> run.scan-marked | 0 (0-0) | 0 | 1.00 | 5 |
+| run.scan-marked -> run.serving | 1 (1-4) | 1 | 1.00 | 5 |
+| run.serving -> dormant.enter | 194 (157-242) | 85 | 0.37 | 5 |
+| dormant.enter -> track.unhashed | 135 (33-166) | 175 | 1.00 | 5 |
+| track.unhashed -> dormant.environments | 357 (335-368) | 385 | 1.00 | 5 |
+| dormant.environments -> dormant.known | 101 (95-129) | 132 | 1.00 | 5 |
+| dormant.known -> dormant.keyed | 1289 (1271-1452) | 1378 | 1.00 | 5 |
+| dormant.keyed -> dormant.retired | 2 (1-2) | 2 | 1.00 | 5 |
+| dormant.retired -> track.enter | 1 (1-1) | 1 | 1.00 | 5 |
+| track.enter -> track.unhashed#2 | 1 (1-2) | 2 | 1.00 | 5 |
+| track.unhashed#2 -> track.seeded | 336 (298-539) | 515 | 0.91 | 5 |
+| track.seeded -> track.ignore-checked | 1779 (1682-1860) | 33 | 0.01 | 5 |
+| track.ignore-checked -> track.tracked | 0 (0-1) | 0 | 1.00 | 5 |
+| track.tracked -> track.released | 41 (40-57) | 75 | 1.00 | 5 |
+| track.released -> track.rekeyed | 103 (101-112) | 123 | 1.00 | 5 |
+| track.rekeyed -> dormant.untracked | 0 (0-0) | 0 | 1.00 | 5 |
+| dormant.untracked -> dormant.reconciled | 0 (0-0) | 0 | 1.00 | 5 |
+| dormant.reconciled -> dormant.settled | 298 (287-352) | 344 | 1.00 | 5 |
+| dormant.settled -> dormant.tentative | 0 (0-0) | 0 | 1.00 | 5 |
+| dormant.tentative -> ledger.write-begin#2 | 10 (9-11) | 18 | 1.00 | 5 |
+| ledger.write-begin#2 -> ledger.write-end#2 | 63 (56-64) | 91 | 1.00 | 5 |
+| ledger.write-end#2 -> ledger.write-begin#3 | 0 (0-1) | 1 | 1.00 | 5 |
+| ledger.write-begin#3 -> ledger.write-end#3 | 53 (50-66) | 65 | 1.00 | 5 |
+| ledger.write-end#3 -> ledger.write-begin#4 | 0 (0-1) | 0 | 1.00 | 5 |
+| ledger.write-begin#4 -> ledger.write-end#4 | 55 (53-85) | 62 | 1.00 | 5 |
+| ledger.write-end#4 -> ledger.write-begin#5 | 0 (0-0) | 0 | 1.00 | 5 |
+| ledger.write-begin#5 -> ledger.write-end#5 | 47 (45-53) | 53 | 1.00 | 5 |
+| ledger.write-end#5 -> ledger.write-begin#6 | 0 (0-3) | 0 | 1.00 | 5 |
+| ledger.write-begin#6 -> ledger.write-end#6 | 68 (63-97) | 83 | 1.00 | 5 |
+| ledger.write-end#6 -> ledger.write-begin#7 | 0 (0-0) | 0 | 1.00 | 5 |
+| ledger.write-begin#7 -> ledger.write-end#7 | 71 (62-73) | 85 | 1.00 | 5 |
+| ledger.write-end#7 -> ledger.write-begin#8 | 0 (0-1) | 1 | 1.00 | 5 |
+| ledger.write-begin#8 -> ledger.write-end#8 | 68 (52-78) | 74 | 1.00 | 5 |
+| ledger.write-end#8 -> ledger.write-begin#9 | 0 (0-0) | 0 | 1.00 | 5 |
+| ledger.write-begin#9 -> ledger.write-end#9 | 62 (61-67) | 67 | 1.00 | 5 |
+| ledger.write-end#9 -> ledger.write-begin#10 | 0 (0-0) | 0 | 1.00 | 5 |
+| ledger.write-begin#10 -> ledger.write-end#10 | 44 (43-48) | 50 | 1.00 | 5 |
+| ledger.write-end#10 -> ledger.write-begin#11 | 0 (0-3) | 0 | 1.00 | 5 |
+| ledger.write-begin#11 -> ledger.write-end#11 | 38 (37-41) | 40 | 1.00 | 5 |
+| ledger.write-end#11 -> ledger.write-begin#12 | 0 (0-3) | 0 | 1.00 | 5 |
+| ledger.write-begin#12 -> ledger.write-end#12 | 49 (46-53) | 51 | 1.00 | 5 |
+| ledger.write-end#12 -> ledger.write-begin#13 | 0 (0-2) | 0 | 1.00 | 5 |
+| ledger.write-begin#13 -> ledger.write-end#13 | 90 (83-92) | 100 | 1.00 | 5 |
+| ledger.write-end#13 -> ledger.write-begin#14 | 0 (0-2) | 0 | 1.00 | 5 |
+| ledger.write-begin#14 -> ledger.write-end#14 | 73 (70-77) | 85 | 1.00 | 5 |
+| ledger.write-end#14 -> ledger.write-begin#15 | 1 (1-1) | 3 | 1.00 | 5 |
+| ledger.write-begin#15 -> ledger.write-end#15 | 47 (45-47) | 63 | 1.00 | 5 |
+| ledger.write-end#15 -> dormant.committed | 0 (0-0) | 0 | 1.00 | 5 |
+| dormant.committed -> run.start-pass-in | 50 (46-55) | 47 | 0.99 | 5 |
+| run.start-pass-in -> run.git-head | 0 (0-6) | 0 | 1.00 | 5 |
+| run.git-head -> run.scan-mark-written | 0 (0-1) | 0 | 1.00 | 5 |
+  deferred.enter -> deferred.known: checks=2730
+  deferred.known -> deferred.rows: rows=2731
+  deferred.restored -> ledger.write-begin: rows=2731 removed=0 rekeyed=0 applied=0 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=null refined=0 prep=1
+  ledger.write-begin -> ledger.write-end: tx=1052 adopt=1 keyRowsWritten=2718 upsertKeys=71 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=971 tail+commit=7 | tx=1045 adopt=1 keyRowsWritten=2718 upsertKeys=78 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=957 tail+commit=8 | tx=1043 adopt=1 keyRowsWritten=2718 upsertKeys=73 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=961 tail+commit=7 | tx=999 adopt=1 keyRowsWritten=2718 upsertKeys=72 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=918 tail+commit=7 | tx=1083 adopt=1 keyRowsWritten=2718 upsertKeys=71 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=1001 tail+commit=8
+  dormant.enter -> track.unhashed: unhashed=0
+  dormant.known -> dormant.keyed: files=2731
+  dormant.retired -> track.enter: untracked=5177 paths=5177
+  track.enter -> track.unhashed#2: unhashed=5177
+  track.seeded -> track.ignore-checked: ignored=undefined
+  track.released -> track.rekeyed: changes=2718
+  dormant.reconciled -> dormant.settled: misses=9 files=test/checkout/left-under.test.ts,test/harness/shared/names-no-harness.test.ts,test/harness/shared/names-no-runner.test.ts,test/lint/replay.test.ts,test/runner-host/remote/provider-boundaries.test.ts,test/runners/pytest/graph/derive-roots.test.ts,test/runners/pytest/graph/search-path.test.ts,test/evals/bin-imports.test.ts,test/version-sensitive.test.ts
+  dormant.tentative -> ledger.write-begin#2: rows=200 removed=0 rekeyed=0 applied=1487 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#2 -> ledger.write-end#2: tx=64 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=30 retireRunnersSetups=1 refresh=29 tail+commit=1 | tx=62 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=36 retireRunnersSetups=0 refresh=23 tail+commit=1 | tx=56 adopt=0 keyRowsWritten=200 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=31 retireRunnersSetups=0 refresh=21 tail+commit=1 | tx=63 adopt=0 keyRowsWritten=200 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=31 retireRunnersSetups=0 refresh=28 tail+commit=1 | tx=64 adopt=0 keyRowsWritten=200 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=31 retireRunnersSetups=1 refresh=28 tail+commit=1
+  ledger.write-end#2 -> ledger.write-begin#3: rows=200 removed=0 rekeyed=0 applied=1505 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#3 -> ledger.write-end#3: tx=66 adopt=0 keyRowsWritten=199 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=30 retireRunnersSetups=0 refresh=32 tail+commit=1 | tx=50 adopt=0 keyRowsWritten=199 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=27 retireRunnersSetups=0 refresh=19 tail+commit=1 | tx=53 adopt=0 keyRowsWritten=199 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=28 retireRunnersSetups=0 refresh=21 tail+commit=1 | tx=51 adopt=0 keyRowsWritten=199 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=27 retireRunnersSetups=0 refresh=20 tail+commit=1 | tx=54 adopt=0 keyRowsWritten=199 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=28 retireRunnersSetups=0 refresh=21 tail+commit=1
+  ledger.write-end#3 -> ledger.write-begin#4: rows=200 removed=0 rekeyed=0 applied=1613 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#4 -> ledger.write-end#4: tx=55 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=27 retireRunnersSetups=1 refresh=24 tail+commit=1 | tx=85 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=54 retireRunnersSetups=1 refresh=26 tail+commit=1 | tx=55 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=27 retireRunnersSetups=0 refresh=24 tail+commit=1 | tx=53 adopt=0 keyRowsWritten=200 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=28 retireRunnersSetups=0 refresh=21 tail+commit=1
+  ledger.write-end#4 -> ledger.write-begin#5: rows=200 removed=0 rekeyed=0 applied=1368 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#5 -> ledger.write-end#5: tx=47 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=24 retireRunnersSetups=0 refresh=19 tail+commit=1 | tx=50 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=25 retireRunnersSetups=1 refresh=21 tail+commit=1 | tx=44 adopt=0 keyRowsWritten=200 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=20 retireRunnersSetups=0 refresh=20 tail+commit=1 | tx=53 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=24 retireRunnersSetups=0 refresh=25 tail+commit=1 | tx=46 adopt=0 keyRowsWritten=200 upsertKeys=2 runtimeApps=0 rekeyedMoves=0 applyUnknown=22 retireRunnersSetups=0 refresh=20 tail+commit=1
+  ledger.write-end#5 -> ledger.write-begin#6: rows=200 removed=0 rekeyed=0 applied=1997 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#6 -> ledger.write-end#6: tx=96 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=47 retireRunnersSetups=1 refresh=44 tail+commit=1 | tx=68 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=34 retireRunnersSetups=0 refresh=30 tail+commit=1 | tx=65 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=34 retireRunnersSetups=0 refresh=27 tail+commit=1 | tx=84 adopt=0 keyRowsWritten=200 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=40 retireRunnersSetups=1 refresh=38 tail+commit=1 | tx=63 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=32 retireRunnersSetups=0 refresh=26 tail+commit=1
+  ledger.write-end#6 -> ledger.write-begin#7: rows=200 removed=0 rekeyed=0 applied=1952 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#7 -> ledger.write-end#7: tx=71 adopt=0 keyRowsWritten=200 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=39 retireRunnersSetups=1 refresh=27 tail+commit=1 | tx=62 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=31 retireRunnersSetups=0 refresh=26 tail+commit=1 | tx=73 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=39 retireRunnersSetups=0 refresh=30 tail+commit=1 | tx=73 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=35 retireRunnersSetups=0 refresh=33 tail+commit=1 | tx=64 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=32 retireRunnersSetups=0 refresh=28 tail+commit=1
+  ledger.write-end#7 -> ledger.write-begin#8: rows=200 removed=0 rekeyed=0 applied=1597 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#8 -> ledger.write-end#8: tx=71 adopt=0 keyRowsWritten=198 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=35 retireRunnersSetups=1 refresh=31 tail+commit=1 | tx=53 adopt=0 keyRowsWritten=198 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=26 retireRunnersSetups=0 refresh=23 tail+commit=1 | tx=78 adopt=0 keyRowsWritten=198 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=49 retireRunnersSetups=1 refresh=24 tail+commit=1 | tx=67 adopt=0 keyRowsWritten=198 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=30 retireRunnersSetups=0 refresh=33 tail+commit=1 | tx=52 adopt=0 keyRowsWritten=198 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=26 retireRunnersSetups=0 refresh=21 tail+commit=1
+  ledger.write-end#8 -> ledger.write-begin#9: rows=200 removed=0 rekeyed=0 applied=1893 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#9 -> ledger.write-end#9: tx=67 adopt=0 keyRowsWritten=190 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=34 retireRunnersSetups=0 refresh=29 tail+commit=1 | tx=61 adopt=0 keyRowsWritten=190 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=30 retireRunnersSetups=0 refresh=27 tail+commit=1 | tx=63 adopt=0 keyRowsWritten=190 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=32 retireRunnersSetups=0 refresh=27 tail+commit=1 | tx=61 adopt=0 keyRowsWritten=190 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=31 retireRunnersSetups=0 refresh=26 tail+commit=1 | tx=62 adopt=0 keyRowsWritten=190 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=31 retireRunnersSetups=0 refresh=27 tail+commit=1
+  ledger.write-end#9 -> ledger.write-begin#10: rows=200 removed=0 rekeyed=0 applied=1278 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#10 -> ledger.write-end#10: tx=47 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=24 retireRunnersSetups=0 refresh=20 tail+commit=1 | tx=43 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=21 retireRunnersSetups=0 refresh=18 tail+commit=1 | tx=44 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=20 retireRunnersSetups=0 refresh=20 tail+commit=1 | tx=44 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=20 retireRunnersSetups=0 refresh=19 tail+commit=2 | tx=43 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=20 retireRunnersSetups=0 refresh=19 tail+commit=1
+  ledger.write-end#10 -> ledger.write-begin#11: rows=200 removed=0 rekeyed=0 applied=1183 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#11 -> ledger.write-end#11: tx=41 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=19 retireRunnersSetups=0 refresh=18 tail+commit=1 | tx=39 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=18 retireRunnersSetups=0 refresh=17 tail+commit=1 | tx=37 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=18 retireRunnersSetups=0 refresh=15 tail+commit=1 | tx=37 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=18 retireRunnersSetups=0 refresh=16 tail+commit=1
+  ledger.write-end#11 -> ledger.write-begin#12: rows=200 removed=0 rekeyed=0 applied=1537 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#12 -> ledger.write-end#12: tx=52 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=28 retireRunnersSetups=0 refresh=20 tail+commit=1 | tx=52 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=27 retireRunnersSetups=0 refresh=21 tail+commit=1 | tx=49 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=24 retireRunnersSetups=0 refresh=21 tail+commit=1 | tx=47 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=24 retireRunnersSetups=0 refresh=19 tail+commit=1 | tx=46 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=24 retireRunnersSetups=0 refresh=18 tail+commit=1
+  ledger.write-end#12 -> ledger.write-begin#13: rows=200 removed=0 rekeyed=0 applied=2852 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#13 -> ledger.write-end#13: tx=90 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=53 retireRunnersSetups=1 refresh=33 tail+commit=1 | tx=90 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=52 retireRunnersSetups=1 refresh=33 tail+commit=2 | tx=92 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=51 retireRunnersSetups=1 refresh=36 tail+commit=1 | tx=85 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=47 retireRunnersSetups=1 refresh=34 tail+commit=1 | tx=83 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=47 retireRunnersSetups=0 refresh=32 tail+commit=1
+  ledger.write-end#13 -> ledger.write-begin#14: rows=200 removed=0 rekeyed=0 applied=2498 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=0 refined=- prep=0
+  ledger.write-begin#14 -> ledger.write-end#14: tx=70 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=38 retireRunnersSetups=0 refresh=27 tail+commit=1 | tx=76 adopt=0 keyRowsWritten=200 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=41 retireRunnersSetups=0 refresh=30 tail+commit=2 | tx=76 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=43 retireRunnersSetups=0 refresh=29 tail+commit=1 | tx=73 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=38 retireRunnersSetups=0 refresh=30 tail+commit=1 | tx=69 adopt=0 keyRowsWritten=200 upsertKeys=3 runtimeApps=0 rekeyedMoves=0 applyUnknown=37 retireRunnersSetups=0 refresh=28 tail+commit=1
+  ledger.write-end#14 -> ledger.write-begin#15: rows=131 removed=0 rekeyed=2709 applied=1472 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=null refined=0 prep=1
+  ledger.write-begin#15 -> ledger.write-end#15: tx=46 adopt=0 keyRowsWritten=131 upsertKeys=2 runtimeApps=0 rekeyedMoves=2 applyUnknown=22 retireRunnersSetups=0 refresh=19 tail+commit=1 | tx=45 adopt=0 keyRowsWritten=131 upsertKeys=2 runtimeApps=0 rekeyedMoves=2 applyUnknown=21 retireRunnersSetups=0 refresh=18 tail+commit=1 | tx=47 adopt=0 keyRowsWritten=131 upsertKeys=2 runtimeApps=0 rekeyedMoves=3 applyUnknown=26 retireRunnersSetups=0 refresh=15 tail+commit=1 | tx=47 adopt=0 keyRowsWritten=131 upsertKeys=2 runtimeApps=0 rekeyedMoves=2 applyUnknown=22 retireRunnersSetups=0 refresh=20 tail+commit=1

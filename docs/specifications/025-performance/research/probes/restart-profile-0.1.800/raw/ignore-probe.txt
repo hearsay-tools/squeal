@@ -1,0 +1,23 @@
+named=11334 untracked=5177
+under node_modules: 0
+   1231 test/runners
+    483 test/scheduler
+    468 test/cli
+    275 test/code
+    270 test/fixtures
+    246 test/keys
+    243 test/runner-host
+    236 test/harness
+git check-ignore --stdin: ignored=90 ms=1795
+git check-ignore --stdin: ignored=90 ms=1674
+git check-ignore --stdin: ignored=90 ms=1633
+checkIgnored: paths=5177 ignored=90 ms=1648
+  symlink probe alone: beyond-a-link=0 ms=23
+checkIgnored: paths=5177 ignored=90 ms=1733
+  symlink probe alone: beyond-a-link=0 ms=22
+checkIgnored: paths=5177 ignored=90 ms=1678
+  symlink probe alone: beyond-a-link=0 ms=26
+== same answer
+90
+90
+SAME

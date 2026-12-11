@@ -1,0 +1,18 @@
+###########################                                               38.8%######################################################################## 100.0%
+test/runners/vitest/sources-vite-load.test.ts(41,8): error TS2321: Excessive stack depth comparing types '[string, () => Promise<typeof import("~/b793/node_modules/.pnpm/vite@8.3.8_@types+node@22.20.5_esbuild@0.28.2_jiti@2.7.0_tsx@4.23.15_yaml@2.9.0/node_modules/vite/dist/node/index")>]' and '[string, () => Promise<typeof import("~/b793/node_modules/.pnpm/vite@8.4.0_@types+node@22.20.5_esbuild@0.28.2_jiti@2.7.0_tsx@4.23.15_yaml@2.9.0/node_modules/vite/dist/node/index")>]'.
+b793 tsc exit=1
+3
+1
+test/runners/vitest/sources-vite-load.test.ts(41,8): error TS2321: Excessive stack depth comparing types '[string, () => Promise<typeof import("~/b800/node_modules/.pnpm/vite@8.3.8_@types+node@22.20.5_esbuild@0.28.2_jiti@2.7.0_tsx@4.23.15_yaml@2.9.0/node_modules/vite/dist/node/index")>]' and '[string, () => Promise<typeof import("~/b800/node_modules/.pnpm/vite@8.4.0_@types+node@22.20.5_esbuild@0.28.2_jiti@2.7.0_tsx@4.23.15_yaml@2.9.0/node_modules/vite/dist/node/index")>]'.
+b800 tsc exit=1
+3
+1
+v26.13.0
+4
+bogomips	: 6290.54
+model name	: AMD EPYC
+cpu family	: 26
+model		: 2
+819200 bytes (819 kB, 800 KiB) copied, 0.083908 s, 9.8 MB/s
+819200 bytes (819 kB, 800 KiB) copied, 0.0674498 s, 12.1 MB/s
+SETUP-DONE
