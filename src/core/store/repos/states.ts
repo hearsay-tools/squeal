@@ -36,6 +36,29 @@ const KINDS = [
 
 export const SELECT_STATES = `SELECT s.*, ${CHECK_COLUMNS} FROM known_states s JOIN checks c ON c.id = s.check_id`;
 
+/**
+ * Row 025-62 (spec 025 D25): an upsert, not `INSERT OR REPLACE`. On
+ * `known_states`, which has triggers (`write-markers.ts`, `state-born.ts`),
+ * REPLACE cost 92 µs a row against 19 µs (`research/start-writes.md`, Q2).
+ * The rows end equal. A new row fires the `INSERT` triggers (birth mark,
+ * states marker); an existing one fires the `UPDATE` trigger, which moves
+ * the states marker too, and keeps its birth mark as REPLACE's no-op insert
+ * did. Only an updated row's rowid stays, and nothing reads this table by rowid.
+ */
+const UPSERT_STATE = `INSERT INTO known_states (worktree_id, check_id, outcome, validity,
+   pending_phase, observed_at, commit_sha, origin_kind, origin_worktree,
+   origin_commit, duration_ms, location_path, location_line, location_column,
+   summary, fingerprint)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ ON CONFLICT (worktree_id, check_id) DO UPDATE SET
+   outcome = excluded.outcome, validity = excluded.validity,
+   pending_phase = excluded.pending_phase, observed_at = excluded.observed_at,
+   commit_sha = excluded.commit_sha, origin_kind = excluded.origin_kind,
+   origin_worktree = excluded.origin_worktree, origin_commit = excluded.origin_commit,
+   duration_ms = excluded.duration_ms, location_path = excluded.location_path,
+   location_line = excluded.location_line, location_column = excluded.location_column,
+   summary = excluded.summary, fingerprint = excluded.fingerprint`;
+
 export function createKnownStateRepo(conn: Connection): KnownStateRepo {
   return {
     list: (worktreeId, files) => {
@@ -77,11 +100,7 @@ export function createKnownStateRepo(conn: Connection): KnownStateRepo {
         for (const s of states) {
           const origin = s.origin;
           conn.run(
-            `INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity,
-               pending_phase, observed_at, commit_sha, origin_kind, origin_worktree,
-               origin_commit, duration_ms, location_path, location_line, location_column,
-               summary, fingerprint)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            UPSERT_STATE,
             s.worktreeId,
             ensureCheckId(conn, s.check, now),
             s.outcome,
