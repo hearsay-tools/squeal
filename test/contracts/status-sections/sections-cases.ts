@@ -1,9 +1,18 @@
 import type { CaseGroup } from "./case.js";
+import { filesCases } from "./sections-files.js";
 import { metaCases } from "./sections-meta.js";
 
 /* Row 032-14: notes, daemon notes, remote, containers, listingFailed, runtime files, unknown test files, code. */
 export const sectionsGroup: CaseGroup = {
   group: "sections",
-  kinds: ["notes", "daemonNotes", "remote", "containers", "listingFailed"],
-  cases: async () => [...(await metaCases())],
+  kinds: [
+    "notes",
+    "daemonNotes",
+    "remote",
+    "containers",
+    "listingFailed",
+    "runtimeFiles",
+    "unknownTestFiles",
+  ],
+  cases: async () => [...(await metaCases()), ...(await filesCases())],
 };
