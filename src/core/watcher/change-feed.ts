@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { toAbsolute } from "../fs/paths.js";
@@ -141,9 +142,17 @@ class IdleBackoff {
   }
 }
 
-/** A candidate list as one string: its paths and their stats, in order. */
-function candidatesKey(paths: readonly CandidatePath[]): string {
-  return JSON.stringify(paths.map(({ path, stat }) => [path, stat]));
+/**
+ * A candidate list's digest: its paths and their stats, in order. Row 025-55 (spec 025 D18):
+ * the SHA-1 of the text the feed kept before, `JSON.stringify` of `[path, stat]` pairs, fed a
+ * pair at a time, so no pass keeps or builds that text (4.3 MiB on a large clone).
+ */
+export function candidatesDigest(paths: readonly CandidatePath[]): string {
+  const hash = createHash("sha1").update("[");
+  paths.forEach(({ path, stat }, at) => {
+    hash.update(at === 0 ? "" : ",").update(JSON.stringify([path, stat]));
+  });
+  return hash.update("]").digest("hex");
 }
 
 /** Basenames whose change means the watch-time exclusions may be out of date. */
@@ -183,7 +192,7 @@ class Feed implements ChangeFeed {
   private unlisted: UnlistedDirs;
   private idleTimer: NodeJS.Timeout | null = null;
   private readonly backoff: IdleBackoff;
-  /** The last full pass's candidate paths and whether it found what the one before did. */
+  /** The digest of the last full pass's candidate paths, and whether it found what the one before did. */
   private passPaths: string | null = null;
   private passSame = false;
   private closed = false;
@@ -405,7 +414,7 @@ class Feed implements ChangeFeed {
     if (!(await this.emit(batch, pass.startedAt))) return;
     this.backoff.full(pass.startedAt);
     // Only a feed that backs off compares: a fixed interval never reads `passSame`.
-    const found = this.backoff.enabled ? candidatesKey(batch.paths) : null;
+    const found = this.backoff.enabled ? candidatesDigest(batch.paths) : null;
     this.passSame = found !== null && head === this.passHead && found === this.passPaths;
     this.passPaths = found;
     this.passHead = head;

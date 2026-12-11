@@ -1,7 +1,7 @@
 import type { ProjectName } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Store } from "../types/store.js";
-import { SharedPaths, viewOf } from "./observed.js";
+import { SharedPaths, viewOf } from "./shared-paths.js";
 
 /** Shared positive module evidence, owned by the core as the raw observation keys are. */
 export function observedModulesMetaKey(project: ProjectName): string {
