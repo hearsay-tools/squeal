@@ -1,5 +1,5 @@
-import { appendFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { planSelection, type TargetEnv } from "../core/ci/select.js";
 import {
   argsView,
@@ -58,7 +58,12 @@ export async function ciSelectCommand(args: readonly string[], io: CliIo): Promi
   }
   if (parsed.githubOutput) writeOutputs(plan, env, say);
   if (parsed.out === null) io.stdout(text);
-  else writeFileSync(resolve(cwd, parsed.out), text);
+  else {
+    // Row 018-97: a path in a directory that does not exist yet, as `ci export --out`.
+    const file = resolve(cwd, parsed.out);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
   const selected = plan.projects.reduce((n, p) => n + p.selected.length, 0);
   const kept = plan.projects.reduce((n, p) => n + p.keptCount, 0);
   say(`${selected} selected, ${kept} kept, ${plan.shards.length} shard(s)`);
