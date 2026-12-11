@@ -85,7 +85,9 @@ function serve(data: RelayData): void {
   logLongWrites((write) => port.postMessage({ log: longWriteLine(write) }));
   const lockPath = storeProcessLockPath(data.commonDir, "code");
   let token: string | null = null;
-  let started: StartedStoreProcess | null = null;
+  // Review of 0.1.797 N1: every one it started that still runs, not only the last.
+  const children = new Set<ChildProcess>();
+  const started = startedOf(children);
   let leasedAt: Instance | null = null;
   let db: { readonly raw: DatabaseSync; readonly writer: GuardedWriter } | null = null;
 
@@ -101,8 +103,10 @@ function serve(data: RelayData): void {
     start: () => {
       if (data.launch === null) return;
       const child = launchStoreProcess(data.commonDir, data.launch, data.env);
-      // Row 021-47: a leaving daemon ends the one it started that has not served yet.
-      if (child !== null) started = childOf(child);
+      // Row 021-47: a leaving daemon tells the ones it started, which stop if no client leased them.
+      if (child === null) return;
+      children.add(child);
+      child.once("exit", () => children.delete(child));
     },
     ping: async () => {
       try {
@@ -207,12 +211,14 @@ function serve(data: RelayData): void {
   });
 }
 
-/** The child as `release` asks it: its exit seen by its parent, so its pid was not reused. */
-function childOf(child: ChildProcess): StartedStoreProcess {
+/** The children as `release` asks them: their exits seen by their parent, so no pid was reused. */
+function startedOf(children: ReadonlySet<ChildProcess>): StartedStoreProcess {
+  const live = () =>
+    [...children].filter((child) => child.exitCode === null && child.signalCode === null);
   return {
-    running: () => child.exitCode === null && child.signalCode === null,
-    end: () => {
-      child.kill("SIGTERM");
+    running: () => live().length > 0,
+    leave: () => {
+      for (const child of live()) child.kill("SIGUSR2");
     },
   };
 }

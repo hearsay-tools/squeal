@@ -20,8 +20,10 @@ import { storeProcessLockPath } from "./paths.js";
  * no client for its whole grace (five minutes); a test that stopped its
  * daemon at once left one past the end of the CI run (main CI 46519525658,
  * 46565696176, 48756192526; squeal#370 CI 48764008698). The relay that
- * started a process that has not served yet ends it instead: with no
- * socket no daemon can hold a lease there, so no client and no grace.
+ * started a process tells it it leaves (SIGUSR2): the process stops once it
+ * serves unless a client holds a lease. Review of 0.1.797 B1: the relay
+ * itself must not decide that from a missing socket, since the process can
+ * serve and another daemon lease it between that check and the signal.
  */
 
 /** How long a leaving relay waits for a starting store process to serve. */
@@ -33,16 +35,20 @@ export interface ReleaseTarget {
   readonly socketPath: AbsolutePath;
 }
 
-/** The store process this relay started, as its parent knows it (`launchStoreProcess`). */
+/** The store processes this relay started, as their parent knows them (`launchStoreProcess`). */
 export interface StartedStoreProcess {
-  /** Whether it still runs: its exit not seen yet, so its pid is still that process. */
+  /** Whether one still runs: its exit not seen yet, so its pid is still that process. */
   running(): boolean;
-  /** Ends it with `SIGTERM`; one that has its handler stops once it serves (row 011-430). */
-  end(): void;
+  /**
+   * Tells each one that runs that this daemon leaves (`SIGUSR2`): it stops unless a client
+   * holds a lease, at once or once it serves. One that has not loaded its handler yet ends
+   * by the signal's default action, before its lock.
+   */
+  leave(): void;
 }
 
 export interface ReleaseOptions {
-  /** The last store process the relay started; `null` when it started none. */
+  /** The store processes the relay started; `null` when it started none. */
   readonly started?: StartedStoreProcess | null;
   readonly startingMs?: number;
 }
@@ -54,11 +60,9 @@ export async function release(
   leaving: boolean,
   { started = null, startingMs = STARTING_MS }: ReleaseOptions = {},
 ): Promise<void> {
-  // Then as before: a process that holds the lock (another daemon's, or this one past its
-  // signal handler, which stops once it serves) still hears the release when it serves.
-  if (token === null && leaving && started?.running() === true && !existsSync(at.socketPath)) {
-    started.end();
-  }
+  // Then as before: a process that holds the lock, another daemon's or this one, still hears
+  // the release when it serves.
+  if (token === null && leaving && started?.running() === true) started.leave();
   if (token === null && leaving) await untilServing(at, startingMs);
   if (token === null && !(leaving && existsSync(at.socketPath))) return;
   const request = {

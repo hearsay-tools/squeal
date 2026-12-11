@@ -18,17 +18,18 @@ import { type Clone, clone, gatedWriter } from "./helpers.js";
  * Spec 021 D22.2, review of the rebuild B1: a daemon stopped on purpose
  * while its store process still starts (lock held, no socket yet) tells
  * it once it serves, so that process stops instead of waiting its grace.
- * Row 021-47: one stopped before the process it started took its lock ends
- * that process, which can have no client yet.
+ * Row 021-47: one stopped tells the process it started, which stops unless
+ * a client holds a lease; review of 0.1.797 B1: that process decides it, so
+ * a lease another daemon took meanwhile keeps it serving.
  */
 
-/** A store process the relay started, as its parent sees it; `ends` counts the `end` calls. */
-function startedFake(running: boolean): StartedStoreProcess & { ends: number } {
+/** A store process the relay started, as its parent sees it; `leaves` counts the `leave` calls. */
+function startedFake(running: boolean): StartedStoreProcess & { leaves: number } {
   return {
-    ends: 0,
+    leaves: 0,
     running: () => running,
-    end() {
-      this.ends++;
+    leave() {
+      this.leaves++;
     },
   };
 }
@@ -73,7 +74,7 @@ describe("a leaving relay's release", { timeout: 30_000 }, () => {
       worktreeId: "w1" as WorktreeId,
       socketPath,
     };
-    // Started by this relay or another: one that serves hears the release, it is not ended.
+    // Started by this relay or another: one that serves hears the release.
     const mine = startedFake(true);
     const released = release(target, null, true, starting ? {} : { started: mine });
     if (starting) {
@@ -87,10 +88,10 @@ describe("a leaving relay's release", { timeout: 30_000 }, () => {
       new Promise((resolve) => setTimeout(resolve, 5_000, "still serving")),
     ]);
     expect(ended).toBe("stopped");
-    expect(mine.ends).toBe(0);
+    expect(mine.leaves).toBe(starting ? 0 : 1);
   });
 
-  it("ends the store process it started that has not taken its lock yet (row 021-47)", async () => {
+  it("tells the store process it started that has not taken its lock yet (row 021-47)", async () => {
     const at = clone();
     clones.push(at);
     const target = {
@@ -101,11 +102,11 @@ describe("a leaving relay's release", { timeout: 30_000 }, () => {
     const started = startedFake(true);
     const begun = performance.now();
     await release(target, null, true, { started });
-    expect(started.ends).toBe(1);
+    expect(started.leaves).toBe(1);
     expect(performance.now() - begun).toBeLessThan(1_000);
     // Not on a stop that is not on purpose: that daemon may come back within the grace.
     await release(target, null, false, { started });
-    expect(started.ends).toBe(1);
+    expect(started.leaves).toBe(1);
   });
 
   it("leaves a store process it started that already exited", async () => {
@@ -118,7 +119,7 @@ describe("a leaving relay's release", { timeout: 30_000 }, () => {
     };
     const started = startedFake(false);
     await release(target, null, true, { started });
-    expect(started.ends).toBe(0);
+    expect(started.leaves).toBe(0);
   });
 
   it("returns at once when no store process holds the lock", async () => {
@@ -132,5 +133,43 @@ describe("a leaving relay's release", { timeout: 30_000 }, () => {
     const begun = performance.now();
     await release(target, null, true);
     expect(performance.now() - begun).toBeLessThan(1_000);
+  });
+});
+
+/** Ended, or "still serving" after `ms`. */
+function endedWithin(running: RunningStoreProcess, ms: number): Promise<unknown> {
+  return Promise.race([
+    running.ended,
+    new Promise((resolve) => setTimeout(resolve, ms, "still serving")),
+  ]);
+}
+
+// With another daemon's lease it serves on: `relay-leaving.test.ts`, through the CLI's signal.
+describe("a store process its starter leaves (row 021-47, review of 0.1.797 B1)", {
+  timeout: 30_000,
+}, () => {
+  /** A store process that serves at once, ended at the test's end. */
+  const serving = async (at: Clone): Promise<RunningStoreProcess> => {
+    const writer = gatedWriter(at.commonDir);
+    writer.open();
+    const started = await startStoreProcess({
+      commonDir: at.commonDir as AbsolutePath,
+      log: () => {},
+      writer: { script: writer.script },
+      env: at.env,
+      graceMs: STORE_PROCESS_GRACE_MS,
+      checkMs: 60_000,
+    });
+    if (typeof started === "string") throw new Error(`no store process: ${started}`);
+    at.later(() => started.stop());
+    return started;
+  };
+
+  it("stops at once when no client holds a lease", async () => {
+    const at = clone();
+    clones.push(at);
+    const running = await serving(at);
+    running.leave();
+    expect(await endedWithin(running, 5_000)).toBe("stopped");
   });
 });

@@ -52,6 +52,15 @@ export async function storeProcessCommand(args: readonly string[], io: CliIo): P
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
+  // Row 021-47: SIGUSR2 is the daemon that started it leaving on purpose. It stops only while
+  // no client holds a lease, which it checks itself, so it never ends one another daemon leased.
+  let leaveNow: (() => void) | null = null;
+  let left = false;
+  const leave = () => {
+    left = true;
+    leaveNow?.();
+  };
+  process.on("SIGUSR2", leave);
   try {
     const started = await startStoreProcess({
       commonDir,
@@ -61,12 +70,15 @@ export async function storeProcessCommand(args: readonly string[], io: CliIo): P
     });
     if (typeof started === "string") return started === "lost-lock" ? 0 : 1;
     stopNow = () => void started.stop();
+    leaveNow = () => started.leave();
     if (signalled) stopNow();
+    else if (left) leaveNow();
     const end = await started.ended;
     log(`store process: ended (${end})`);
     return 0;
   } finally {
     process.off("SIGTERM", stop);
     process.off("SIGINT", stop);
+    process.off("SIGUSR2", leave);
   }
 }
