@@ -25,7 +25,8 @@ export function generateFactsContract(): string {
 function caseLine(entry: FactsCase): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "squeal-policy-facts-")));
   try {
-    const text = entry.configText ?? (entry.config === undefined ? undefined : JSON.stringify(entry.config));
+    const text =
+      entry.configText ?? (entry.config === undefined ? undefined : JSON.stringify(entry.config));
     if (text !== undefined) writeFileSync(join(root, "squeal.config.json"), text);
     writeRootFiles(root, entry.files ?? {});
     const input = { files: rootFiles(root), refs: entry.refs };

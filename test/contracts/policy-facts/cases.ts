@@ -20,7 +20,11 @@ export interface FactsCase {
 const ref = (project: string, path: string): TestFileRef => ({ project, path });
 const VITEST_DEPS = JSON.stringify({ devDependencies: { vitest: "^4.0.0" } });
 
-const node = (name: string, extra: object = {}) => ({ name, include: ["test/**/*.test.js"], ...extra });
+const node = (name: string, extra: object = {}) => ({
+  name,
+  include: ["test/**/*.test.js"],
+  ...extra,
+});
 const py = (name: string, extra: object = {}) => ({ name, include: ["tests/test_*.py"], ...extra });
 const jest = (name: string) => ({ name, config: "jest.config.js", include: ["**/*.spec.js"] });
 
@@ -43,7 +47,10 @@ export const CASES: readonly FactsCase[] = [
     name: "slow-by-project-every-kind",
     config: {
       nodeTest: [node("unit"), node("browser", { cwd: "packages/web/", slow: true })],
-      pytest: [py("py-fast"), py("py-slow", { slow: true, include: ["../shared/**/test_*.py", "./x/*.py"] })],
+      pytest: [
+        py("py-fast"),
+        py("py-slow", { slow: true, include: ["../shared/**/test_*.py", "./x/*.py"] }),
+      ],
       jest: [jest("legacy")],
       stop: { requireSlowSuite: true, slowWaitMs: 4_000_000, maxHolds: 3 },
       slow: { maxParallel: 2, quietMs: 1500 },
@@ -64,10 +71,29 @@ export const CASES: readonly FactsCase[] = [
       slow: { include: ["src/slow/**"] },
       nodeTest: [node("unit"), node("browser-node", { slow: true })],
       checks: [
-        { name: "api", runner: "vitest", tests: ["src/api/**", "src/slow/api-*.test.ts"], at: "edit", quietMs: 2.5 },
-        { name: "browser", runner: "vitest", project: "web", at: "pause", after: ["api"], description: "browser tests" },
+        {
+          name: "api",
+          runner: "vitest",
+          tests: ["src/api/**", "src/slow/api-*.test.ts"],
+          at: "edit",
+          quietMs: 2.5,
+        },
+        {
+          name: "browser",
+          runner: "vitest",
+          project: "web",
+          at: "pause",
+          after: ["api"],
+          description: "browser tests",
+        },
         { name: "node-units", runner: "nodeTest", project: "unit", at: "stop" },
-        { name: "wide", runner: "vitest", tests: ["src/**/*.test.ts"], at: "commit", after: ["api", "slow"] },
+        {
+          name: "wide",
+          runner: "vitest",
+          tests: ["src/**/*.test.ts"],
+          at: "commit",
+          after: ["api", "slow"],
+        },
         { name: "style", lint: true, at: "edit" },
         { name: "manual", runner: "pytest", at: "manual" },
       ],
@@ -105,13 +131,19 @@ export const CASES: readonly FactsCase[] = [
   },
   {
     name: "continuous-requires-slow-suite",
-    config: { slow: { include: ["e2e/**"], quietMs: 0.25 }, stop: { requireSlowSuite: true, slowWaitMs: 0 } },
+    config: {
+      slow: { include: ["e2e/**"], quietMs: 0.25 },
+      stop: { requireSlowSuite: true, slowWaitMs: 0 },
+    },
     refs: [ref("", "e2e/a.test.ts"), ref("", "src/b.test.ts")],
   },
   {
     name: "node-test-only-vitest-not-detected",
     config: { nodeTest: [node("unit", { slow: true })] },
-    files: { "package.json": JSON.stringify({ dependencies: { vite: "1" } }), "vite.config.json": "{}" },
+    files: {
+      "package.json": JSON.stringify({ dependencies: { vite: "1" } }),
+      "vite.config.json": "{}",
+    },
     refs: [ref("unit", "test/a.test.js"), ref("", "src/b.test.ts")],
   },
   {
@@ -186,14 +218,25 @@ export const CASES: readonly FactsCase[] = [
     configText:
       '{"slow":{"include":["s/\\ud800*","s/[\\udc00-\\udfff]x.test.ts","t/??.test.ts"]},' +
       '"nodeTest":[{"name":"n\\ud800","include":["*.js"],"slow":true}]}',
-    refs: [ref("", "s/😀x.test.ts"), ref("", "t/😀.test.ts"), ref("", "s/x.test.ts"), ref("n", "a.js")],
+    refs: [
+      ref("", "s/😀x.test.ts"),
+      ref("", "t/😀.test.ts"),
+      ref("", "s/x.test.ts"),
+      ref("n", "a.js"),
+    ],
   },
   {
     name: "checks-bad-glob-left-out",
     config: {
       checks: [
         { name: "broken", runner: "vitest", tests: ["[z-a]"], at: "edit" },
-        { name: "after-broken", runner: "vitest", tests: ["src/**"], at: "edit", after: ["broken"] },
+        {
+          name: "after-broken",
+          runner: "vitest",
+          tests: ["src/**"],
+          at: "edit",
+          after: ["broken"],
+        },
         { name: "ok", runner: "vitest", tests: ["lib/**"], at: "pause" },
       ],
     },

@@ -91,7 +91,14 @@ async function caseLine(name: string, build: (scratch: Scratch) => Built): Promi
     const rows = dumpRows("store.sqlite", join(repo.commonDir, "squeal", "store.sqlite"), new Set())
       .map((line) => JSON.parse(line) as { table: string; row: unknown })
       .map(({ table, row }) => ({ table, row }));
-    const input = { ...inputs, gone: built.gone ?? [], ...probes, policies, rootFiles: files, rows };
+    const input = {
+      ...inputs,
+      gone: built.gone ?? [],
+      ...probes,
+      policies,
+      rootFiles: files,
+      rows,
+    };
     const line = JSON.stringify({ kind: "states", name, input, output });
     return pinned(line, [
       ...(built.others ?? []).map((o) => [o.root, `/fixture/${o.name}`, o.id, o.fixedId] as const),
