@@ -192,3 +192,31 @@ it("keeps pytest shared-evidence delivery without a runtime rule", async () => {
   await delay(60);
   expect(t.changed()).toBe(1);
 });
+
+/*
+ * Row 025-55 (spec 025 D18): the poll keeps the keys' digests, not their text, and notices a
+ * commit of another connection as before.
+ */
+describe("observed timer memory and reads (row 025-55)", () => {
+  it("keeps the keys' digests, not their text", async () => {
+    const seen: ObservedSeen = {};
+    const t = timed({ seen });
+    const big = Array.from({ length: 20_000 }, (_, i) => `src/module/path-${i}.mjs`);
+    observe(t.store, { "test/a.test.mjs": big });
+    await waitFor(() => t.changed() === 1, 2_000, "the large change");
+    expect(seen.snapshot?.length).toBeLessThan(200);
+  });
+
+  it("notices another connection's commit, once", async () => {
+    const commonDir = fakeCommonDir();
+    const t = timed({ store: open(commonDir) });
+    await delay(60);
+    const other = open(commonDir);
+    other.transaction(() =>
+      other.meta.set(observedMetaKey(PROJECT.name), '{"test/a.test.mjs":["src/x.mjs"]}'),
+    );
+    await waitFor(() => t.changed() === 1, 2_000, "the other connection's change");
+    await delay(60);
+    expect(t.changed()).toBe(1);
+  });
+});
