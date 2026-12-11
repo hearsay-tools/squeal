@@ -4002,10 +4002,26 @@ function globToRegExp(glob) {
   const source = glob.startsWith("./") ? glob.slice(2) : glob;
   return new RegExp(`^${compile(source, glob)}$`, "s");
 }
+function compileInputGlob(glob) {
+  if (!glob.startsWith("!")) return { negated: false, pattern: globToRegExp(glob) };
+  const rest = glob.slice(1);
+  if (rest === "") throw new Error(`squeal: negated input glob names no path: ${glob}`);
+  return { negated: true, pattern: globToRegExp(rest) };
+}
 function createInputMatcher(globs4) {
   if (globs4.length === 0) return () => false;
-  const patterns = globs4.map(globToRegExp);
-  return (path) => patterns.some((pattern) => pattern.test(path));
+  const compiled = globs4.map(compileInputGlob);
+  if (!compiled.some((glob) => glob.negated)) {
+    const patterns = compiled.map((glob) => glob.pattern);
+    return (path) => patterns.some((pattern) => pattern.test(path));
+  }
+  return (path) => {
+    for (let i = compiled.length - 1; i >= 0; i--) {
+      const glob = compiled[i];
+      if (glob.pattern.test(path)) return !glob.negated;
+    }
+    return false;
+  };
 }
 function compile(glob, original) {
   let out = "";
@@ -4332,6 +4348,7 @@ var DEFAULT_POLICY = {
     tools: ["eslint", "oxlint"]
   },
   gate: { groups: null },
+  ci: { proof: { ignore: [] } },
   shared: { ref: null, lookAgain: { everySeconds: 30, forSeconds: 600 } },
   node: "project",
   requires: { commands: [] },
@@ -5101,11 +5118,32 @@ var boolean5 = (v) => typeof v === "boolean" ? null : "true or false";
 var strings2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
 var inputs = (v) => {
   const isList = strings2(v) === null;
-  if (!isList && !(isRecord(v) && Object.values(v).every((globs5) => strings2(globs5) === null))) {
+  if (!isList && !(isRecord(v) && Object.values(v).every((globs4) => strings2(globs4) === null))) {
     return "an array of strings, or an object from test-file glob to an array of strings";
   }
-  const globs4 = isList ? v : Object.entries(v).flatMap(([test, input]) => [test, ...input]);
-  return compiles(globs4);
+  const rules = isList ? [v] : Object.values(v);
+  const keys = compiles(isList ? [] : Object.keys(v));
+  if (keys !== null) return keys;
+  for (const globs4 of rules) {
+    const problem = compilesInputGlobs(globs4);
+    if (problem !== null) return { problem };
+  }
+  return null;
+};
+function compilesInputGlobs(globs4) {
+  for (const glob of globs4) {
+    try {
+      compileInputGlob(glob);
+    } catch (error) {
+      return `has a glob Squeal cannot use: ${error.message}`;
+    }
+  }
+  return null;
+}
+var proofIgnore = (v) => {
+  if (strings2(v) !== null) return "an array of strings";
+  const problem = compilesInputGlobs(v);
+  return problem === null ? null : { problem };
 };
 var atLeastZero2 = (v) => isNumber2(v) && v >= 0 ? null : "a number >= 0";
 var aboveZero3 = (v) => isNumber2(v) && v > 0 ? null : "a number > 0";
@@ -5169,6 +5207,8 @@ var SHAPE = {
     maxCommitDaemons: orNull(positiveInteger)
   },
   store: { retentionDays: atLeastZero2, maxSizeMb: orNull(aboveZero3) },
+  // Spec 018 D41 (row 018-90).
+  ci: { proof: { ignore: proofIgnore } },
   ...CODE_SHAPE,
   ...LINT_SHAPE,
   ...SHARED_SHAPE,
@@ -5243,7 +5283,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.785";
+  if (true) return "0.1.786";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
