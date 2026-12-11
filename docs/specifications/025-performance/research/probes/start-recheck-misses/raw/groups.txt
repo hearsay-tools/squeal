@@ -1,0 +1,29 @@
+# dump-a-1.jsonl
+first-miss   17  fromStore=True trust=None deps=whole k1EqStoredKey=False resultsAtK1=False resultsAtStoredKey=True walkAtK1=False walkAtStoredKey=False
+first-miss    1  fromStore=False trust=no-writer-walk deps=whole k1EqStoredKey=True resultsAtK1=False resultsAtStoredKey=False walkAtK1=True walkAtStoredKey=True
+first-miss  192  fromStore=True trust=None deps=whole k1EqStoredKey=False resultsAtK1=False resultsAtStoredKey=True walkAtK1=False walkAtStoredKey=True
+recheck     209  walked=True hit=True deps=whole->scoped envEq=True runtimeEq=True pathsAdded=0 pathsRemoved=0 pathsRehashed=0 orderEq=True k2EqStoredKey=True
+# dump-a-2.jsonl
+first-miss  211  fromStore=True trust=None deps=whole k1EqStoredKey=False resultsAtK1=False resultsAtStoredKey=True walkAtK1=False walkAtStoredKey=True
+first-miss    1  fromStore=False trust=no-writer-walk deps=whole k1EqStoredKey=True resultsAtK1=False resultsAtStoredKey=False walkAtK1=True walkAtStoredKey=True
+recheck     211  walked=True hit=True deps=whole->scoped envEq=True runtimeEq=True pathsAdded=0 pathsRemoved=0 pathsRehashed=0 orderEq=True k2EqStoredKey=True
+# dump-a-3.jsonl
+first-miss  211  fromStore=True trust=None deps=whole k1EqStoredKey=False resultsAtK1=False resultsAtStoredKey=True walkAtK1=False walkAtStoredKey=True
+first-miss    1  fromStore=False trust=no-writer-walk deps=whole k1EqStoredKey=True resultsAtK1=False resultsAtStoredKey=False walkAtK1=True walkAtStoredKey=True
+recheck     211  walked=True hit=True deps=whole->scoped envEq=True runtimeEq=True pathsAdded=0 pathsRemoved=0 pathsRehashed=0 orderEq=True k2EqStoredKey=True
+# dump-d-base-1.jsonl
+first-miss  211  fromStore=True trust=None deps=whole k1EqStoredKey=False resultsAtK1=False resultsAtStoredKey=True walkAtK1=False walkAtStoredKey=True
+first-miss    1  fromStore=False trust=no-writer-walk deps=whole k1EqStoredKey=True resultsAtK1=False resultsAtStoredKey=False walkAtK1=True walkAtStoredKey=True
+recheck     211  walked=True hit=True deps=whole->scoped envEq=True runtimeEq=True pathsAdded=0 pathsRemoved=0 pathsRehashed=0 orderEq=True k2EqStoredKey=True
+# dump-d-base-2.jsonl
+first-miss  211  fromStore=True trust=None deps=whole k1EqStoredKey=False resultsAtK1=False resultsAtStoredKey=True walkAtK1=False walkAtStoredKey=True
+first-miss    1  fromStore=False trust=no-writer-walk deps=whole k1EqStoredKey=True resultsAtK1=False resultsAtStoredKey=False walkAtK1=True walkAtStoredKey=True
+recheck     211  walked=True hit=True deps=whole->scoped envEq=True runtimeEq=True pathsAdded=0 pathsRemoved=0 pathsRehashed=0 orderEq=True k2EqStoredKey=True
+# dump-d-base-3.jsonl
+first-miss  211  fromStore=True trust=None deps=whole k1EqStoredKey=False resultsAtK1=False resultsAtStoredKey=True walkAtK1=False walkAtStoredKey=True
+first-miss    1  fromStore=False trust=no-writer-walk deps=whole k1EqStoredKey=True resultsAtK1=False resultsAtStoredKey=False walkAtK1=True walkAtStoredKey=True
+recheck     211  walked=True hit=True deps=whole->scoped envEq=True runtimeEq=True pathsAdded=0 pathsRemoved=0 pathsRehashed=0 orderEq=True k2EqStoredKey=True
+
+# one recheck line, verbatim (dump-a-2)
+{"phase":"recheck","path":"test/bench/compare.test.ts","walked":true,"hit":true,"k2":"677123f79fe15e6a2cdacb83d848769fad552296509dbb7a2fb69f12be47a826","k2EqPrev":true,"resAtK2":11,"kept2":{"packages":true,"paths":2},"diff":{"keyEq":false,"envEq":true,"depsEq":false,"deps":"whole->scoped","runtimeEq":true,"verified":"true->true","orderEq":true,"added":[],"addedN":0,"removed":[],"removedN":0,"rehashed":[],"rehashedN":0}}
+{"phase":"first-miss","path":"test/bench/compare.test.ts","project":"isolated","fromStore":true,"k1":"9c673e3127e7a72a2ef6ffa9b48e86891d09291fb65f6f2b6f258517f2d07428","k1idx":"9c673e3127e7a72a2ef6ffa9b48e86891d09291fb65f6f2b6f258517f2d07428","prevKey":"677123f79fe15e6a2cdacb83d848769fad552296509dbb7a2fb69f12be47a826","k1EqPrev":false,"resAtK1":0,"resAtPrev":11,"walkedAtK1":false,"walkedAtPrev":true,"trust":null,"deps":"whole","depsHash":"b585db180635","runtime":"","verified":true,"kept":{"packages":false,"paths":3},"nPaths":3}

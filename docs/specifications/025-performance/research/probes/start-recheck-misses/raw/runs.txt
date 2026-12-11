@@ -1,0 +1,72 @@
+## a
+a run=1 wall_ms=18809 at=2026-12-11T04:41:12Z
+a run=2 wall_ms=11473 at=2026-12-11T04:41:57Z
+a run=3 wall_ms=11385 at=2026-12-11T04:42:42Z
+RESTARTS-DONE a
+
+# dump-a-1.jsonl
+{"phase": "first-summary", "first": 210, "fromStore": 2024, "unresolved": 710, "kinds": {"miss:whole:rt=none:v=true:key=set": 210, "hit:whole:rt=none:v=true:key=set": 2521, "hit:scoped:rt=none:v=true:key=set": 3}}
+{"phase": "recheck-summary", "recheck": 209, "walked": 209, "misses": 1}
+# dump-a-2.jsonl
+{"phase": "first-summary", "first": 212, "fromStore": 2681, "unresolved": 53, "kinds": {"miss:whole:rt=none:v=true:key=set": 212, "hit:whole:rt=none:v=true:key=set": 2521, "hit:scoped:rt=none:v=true:key=set": 1}}
+{"phase": "recheck-summary", "recheck": 211, "walked": 211, "misses": 1}
+# dump-a-3.jsonl
+{"phase": "first-summary", "first": 212, "fromStore": 2681, "unresolved": 53, "kinds": {"miss:whole:rt=none:v=true:key=set": 212, "hit:whole:rt=none:v=true:key=set": 2521, "hit:scoped:rt=none:v=true:key=set": 1}}
+{"phase": "recheck-summary", "recheck": 211, "walked": 211, "misses": 1}
+## b
+b run=1 wall_ms=13679 at=2026-12-11T04:45:01Z
+b run=2 wall_ms=12623 at=2026-12-11T04:45:57Z
+b run=3 wall_ms=13211 at=2026-12-11T04:46:53Z
+RESTARTS-DONE b
+
+# dump-b-1.jsonl
+{"phase": "dormant-summary", "files": 2734, "misses": 211, "kinds": {"miss:unknown:whole:key=set": 211, "nomiss:current:whole:key=set": 2470, "nomiss:unknown:unindexed:key=null": 53}}
+# dump-b-2.jsonl
+{"phase": "dormant-summary", "files": 2734, "misses": 211, "kinds": {"miss:unknown:whole:key=set": 211, "nomiss:current:whole:key=set": 2470, "nomiss:unknown:unindexed:key=null": 53}}
+# dump-b-3.jsonl
+{"phase": "dormant-summary", "files": 2734, "misses": 211, "kinds": {"miss:unknown:whole:key=set": 211, "nomiss:current:whole:key=set": 2470, "nomiss:unknown:unindexed:key=null": 53}}
+## d-base
+d-base run=1 wall_ms=11518 at=2026-12-11T04:51:39Z
+d-base run=2 wall_ms=11230 at=2026-12-11T04:52:24Z
+d-base run=3 wall_ms=11640 at=2026-12-11T04:53:09Z
+RESTARTS-DONE d-base
+
+# dump-d-base-1.jsonl
+{"phase": "first-summary", "first": 212, "fromStore": 2681, "unresolved": 53, "kinds": {"miss:whole:rt=none:v=true:key=set": 212, "hit:whole:rt=none:v=true:key=set": 2521, "hit:scoped:rt=none:v=true:key=set": 1}, "t": 9248}
+{"phase": "recheck-summary", "recheck": 211, "walked": 211, "misses": 1, "t": 10649}
+{"phase": "packages-saved", "withPackages": 264, "entries": 264, "t": 10776}
+# dump-d-base-2.jsonl
+{"phase": "first-summary", "first": 212, "fromStore": 2681, "unresolved": 53, "kinds": {"miss:whole:rt=none:v=true:key=set": 212, "hit:whole:rt=none:v=true:key=set": 2521, "hit:scoped:rt=none:v=true:key=set": 1}, "t": 9109}
+{"phase": "recheck-summary", "recheck": 211, "walked": 211, "misses": 1, "t": 10397}
+{"phase": "packages-saved", "withPackages": 264, "entries": 264, "t": 10518}
+# dump-d-base-3.jsonl
+{"phase": "first-summary", "first": 212, "fromStore": 2681, "unresolved": 53, "kinds": {"miss:whole:rt=none:v=true:key=set": 212, "hit:whole:rt=none:v=true:key=set": 2521, "hit:scoped:rt=none:v=true:key=set": 1}, "t": 9345}
+{"phase": "recheck-summary", "recheck": 211, "walked": 211, "misses": 1, "t": 10790}
+{"phase": "packages-saved", "withPackages": 264, "entries": 264, "t": 10887}
+## e-fix
+e-fix run=1 wall_ms=10615 at=2026-12-11T04:53:58Z
+e-fix run=2 wall_ms=10483 at=2026-12-11T04:54:42Z
+e-fix run=3 wall_ms=10392 at=2026-12-11T04:55:26Z
+RESTARTS-DONE e-fix
+
+# dump-e-fix-1.jsonl
+{"phase": "first-summary", "first": 1, "fromStore": 2681, "unresolved": 53, "kinds": {"hit:scoped:rt=none:v=true:key=set": 212, "hit:whole:rt=none:v=true:key=set": 2521, "miss:whole:rt=none:v=true:key=set": 1}, "t": 9358}
+{"phase": "recheck-summary", "recheck": 0, "walked": 0, "misses": 1, "t": 9359}
+{"phase": "packages-saved", "withPackages": 264, "entries": 264, "t": 9856}
+# dump-e-fix-2.jsonl
+{"phase": "first-summary", "first": 1, "fromStore": 2681, "unresolved": 53, "kinds": {"hit:scoped:rt=none:v=true:key=set": 212, "hit:whole:rt=none:v=true:key=set": 2521, "miss:whole:rt=none:v=true:key=set": 1}, "t": 9215}
+{"phase": "recheck-summary", "recheck": 0, "walked": 0, "misses": 1, "t": 9215}
+{"phase": "packages-saved", "withPackages": 264, "entries": 264, "t": 9744}
+# dump-e-fix-3.jsonl
+{"phase": "first-summary", "first": 1, "fromStore": 2681, "unresolved": 53, "kinds": {"hit:scoped:rt=none:v=true:key=set": 212, "hit:whole:rt=none:v=true:key=set": 2521, "miss:whole:rt=none:v=true:key=set": 1}, "t": 9185}
+{"phase": "recheck-summary", "recheck": 0, "walked": 0, "misses": 1, "t": 9185}
+{"phase": "packages-saved", "withPackages": 264, "entries": 264, "t": 9690}
+## f-dormant
+f-dormant run=1 wall_ms=13284 at=2026-12-11T04:56:18Z
+f-dormant run=2 wall_ms=13075 at=2026-12-11T04:57:14Z
+RESTARTS-DONE f-dormant
+
+# dump-f-dormant-1.jsonl
+{"phase": "dormant-summary", "files": 2734, "misses": 0, "kinds": {"nomiss:current:scoped:key=set": 211, "nomiss:current:whole:key=set": 2470, "nomiss:unknown:unindexed:key=null": 53}, "t": 12352}
+# dump-f-dormant-2.jsonl
+{"phase": "dormant-summary", "files": 2734, "misses": 0, "kinds": {"nomiss:current:scoped:key=set": 211, "nomiss:current:whole:key=set": 2470, "nomiss:unknown:unindexed:key=null": 53}, "t": 12161}

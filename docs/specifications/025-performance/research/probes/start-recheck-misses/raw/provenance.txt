@@ -1,0 +1,33 @@
+## c-edited (as shipped)
+{"phase":"recheck","path":"test/runners/run-summary.test.ts","walked":true,"hit":false,"k2":"f7a62051dc9325c5048cb13ec5df60cf3421beda76f6bf5cdcd0fcde46ab9959","k2EqPrev":false,"resAtK2":0,"kept2":{"packages":true,"paths":3},"diff":{"keyEq":false,"envEq":true,"depsEq":false,"deps":"whole->scoped","runtimeEq":true,"verified":"true->true","orderEq":true,"added":[],"addedN":0,"removed":[],"removedN":0,"rehashed":[],"rehashedN":0}}
+Revision: 1 · 0fb14093 + 1, dirty not known
+Selected: test/runners/run-summary.test.ts
+Stale (1):
+  1 last passed at other inputs, nothing queued it (the baseline is lookup-only): isolated: test/runners/run-summary.test.ts; `squeal retry test/runners/run-summary.test.ts` runs it once
+Named test files have no verdict at revision 1: no daemon has validated since 04:49:08 UTC; `squeal start` starts one. Worktree: known failures 9 (3 tests, 6 test files that did not load); not current: 4 of 2734 test files (3 stale, 1 unknown), 22 tests (22 stale). For the verdict, wait once a daemon runs: `squeal status --wait 60000 test/runners/run-summary.test.ts`
+## c-reverted (as shipped)
+{"phase":"recheck","path":"test/runners/run-summary.test.ts","walked":true,"hit":true,"k2":"eceeaf58cf0bf66ed5b41574bdce90a36d3eb5d20056dcef8af32bc0a8e0cfdb","k2EqPrev":false,"resAtK2":4,"kept2":{"packages":true,"paths":3},"diff":{"keyEq":false,"envEq":true,"depsEq":false,"deps":"whole->scoped","runtimeEq":true,"verified":"true->true","orderEq":true,"added":[],"addedN":0,"removed":[],"removedN":0,"rehashed":[],"rehashedN":0}}
+Revision: 2 · 0fb14093 + 2, dirty not known
+Selected: test/runners/run-summary.test.ts
+Current (1):
+  1 pass: isolated: test/runners/run-summary.test.ts
+Named test files have no verdict at revision 2: no daemon has validated since 04:49:53 UTC; `squeal start` starts one. Worktree: known failures 9 (3 tests, 6 test files that did not load); not current: 1 of 2734 test files (1 unknown). For the verdict, wait once a daemon runs: `squeal status --wait 60000 test/runners/run-summary.test.ts`
+## g-edited (emulated fix)
+{"phase":"recheck","path":"test/runners/run-summary.test.ts","walked":true,"hit":false,"k2":"1017d99e043562d629313baf8c43100ced475d2584f3ed9550751bf3aab3d517","k2EqPrev":false,"resAtK2":0,"kept2":{"packages":true,"paths":3},"diff":{"keyEq":true,"envEq":true,"depsEq":true,"deps":"scoped->scoped","runtimeEq":true,"verified":"true->true","orderEq":true,"added":[],"addedN":0,"removed":[],"removedN":0,"rehashed":[],"rehashedN":0},"t":10460}
+Revision: 3 · 0fb14093 + 3, dirty not known
+Selected: test/runners/run-summary.test.ts
+Stale (1):
+  1 last passed at other inputs, nothing queued it (the baseline is lookup-only): isolated: test/runners/run-summary.test.ts; `squeal retry test/runners/run-summary.test.ts` runs it once
+Named test files have no verdict at revision 3: no daemon has validated since 04:58:47 UTC; `squeal start` starts one. Worktree: known failures 9 (3 tests, 6 test files that did not load); not current: 4 of 2734 test files (3 stale, 1 unknown), 22 tests (22 stale). For the verdict, wait once a daemon runs: `squeal status --wait 60000 test/runners/run-summary.test.ts`
+## g-reverted (emulated fix)
+(no recheck line: the file hit the first lookup)
+Revision: 4 · 0fb14093 + 4, dirty not known
+Selected: test/runners/run-summary.test.ts
+Current (1):
+  1 pass: isolated: test/runners/run-summary.test.ts
+Named test files have no verdict at revision 4: no daemon has validated since 04:59:32 UTC; `squeal start` starts one. Worktree: known failures 9 (3 tests, 6 test files that did not load); not current: 1 of 2734 test files (1 unknown). For the verdict, wait once a daemon runs: `squeal status --wait 60000 test/runners/run-summary.test.ts`
+## g-edited first-lookup misses
+{"path": "test/checkout/left-under.test.ts", "fromStore": false, "deps": "whole", "k1EqPrev": false, "resAtK1": 0}
+{"path": "test/runners/run-summary.test.ts", "fromStore": true, "deps": "scoped", "k1EqPrev": false, "resAtK1": 0}
+{"path": "test/ci-shard.test.ts", "fromStore": true, "deps": "whole", "k1EqPrev": false, "resAtK1": 0}
+{"path": "test/version-sensitive.test.ts", "fromStore": true, "deps": "scoped", "k1EqPrev": false, "resAtK1": 0}
