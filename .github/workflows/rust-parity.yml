@@ -1,0 +1,69 @@
+name: Rust parity
+
+# Spec 032 D2, D7: the parity cases of test/contracts/cli/ against the Rust binary. Apart from
+# `rust.yml` because drift has two sources: a Rust change, and a TypeScript change to a command's
+# output (`src/`) or to the fixtures the cases are built from. A change to either starts this run.
+on:
+  push:
+    branches: [main, "cand/**"]
+    paths:
+      - "rust/**"
+      - "src/**"
+      - "test/contracts/**"
+      - "test/status/**"
+      - "test/code/**"
+      - ".github/workflows/rust-parity.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "src/**"
+      - "test/contracts/**"
+      - "test/status/**"
+      - "test/code/**"
+      - ".github/workflows/rust-parity.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # The parity cases of test/contracts/cli/ against the binary built here. Each case
+  # runs TypeScript's `main()` in process and `$SQUEAL_BIN`, and compares stdout bytes and the
+  # exit code; a case `test/contracts/binary-gaps.ts` lists for `rust` must fail only its lines.
+  parity:
+    name: CLI parity (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - name: Cache the cargo registry and rust/target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      # pnpm at package.json's packageManager version, before setup-node reads its store.
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          # engines.node's floor, literal, as `ci.yml`'s full-suite job.
+          node-version: "22.19"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the squeal binary
+        working-directory: rust
+        run: cargo build --locked -p squeal-cli
+      - name: Parity tests
+        run: SQUEAL_BIN=$GITHUB_WORKSPACE/rust/target/debug/squeal pnpm exec vitest run test/contracts/cli/
