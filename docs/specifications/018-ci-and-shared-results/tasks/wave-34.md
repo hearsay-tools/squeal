@@ -8,6 +8,8 @@ Use `/worker`. Shape: **slice**. One row; it builds on Wave 33 (rows 018-88 D35,
 
 **Read:** D37, D38, D14 (ref integrity), D35 (per-rule inputs), D36 (test patterns), D40 item 1 (`carryState`: compare it when present; row 018-93 writes it later, so test it with hand-built bundles), Testing D37 and D38; the probe `research/probes/ci-select-command/select.mjs` and `shard-model.mjs` (the algorithm prototype; findings in `research/ci-select-command.md` 1 and 3).
 
+**Also read:** `reviews/0.1.786.md`, "Inputs for Wave 34" (six points; binding): use `compileTestPatterns` from `src/core/keys/test-patterns.ts` and treat missing patterns or an `unsupported` result as `missing-test-patterns` on additions; compare each test path's applicable ordered input-rule lists across commits; keep D14's first-parent check for ref exports (do not copy `ci proof`'s looser ref check); `./` is the root listing.
+
 **Starting seam:** a pure core `src/core/ci/select.ts` (inputs: decoded exports, the changed-path sets and trees git gives, both configs; output: the `squeal-select/1` plan) with git reads in a thin `src/core/ci/select-git.ts`, the planner in `src/core/ci/shards.ts`, and the command in `src/cli/ci-select.ts` registered in `src/cli/ci.ts`. Lead: write the `squeal-select/1` type and the keep rule (D37 item 4) first against an in-memory export, then git, then shards and output formats. Use `declaredInputMatcher` / `createInputMatcher` (D35) and the test-pattern compiler (D36); load refs with the existing `src/core/shared/` code where it opens no store.
 
 **Owns:** those new files, the `select` registration and usage text in `src/cli/ci.ts`, tests under `test/ci/` and `test/cli/`. Do not touch `vitest-ci.cjs`, `ci-export`, `ci-proof` or the store.
