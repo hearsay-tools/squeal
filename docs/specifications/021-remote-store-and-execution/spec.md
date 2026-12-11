@@ -114,7 +114,7 @@ Amended 2026-12-04: spec 026 Part 6, D30, names the user-level file `~/.config/s
 
 A remote result is stored only when both hold:
 
-1. **The tree is proven.** The host's blob ids of the run's closure, before and after the run, and of its observed inputs after the run, equal the revision's (`runner-split.md` Q3; the remote form of `changedSince`). A difference is a refusal: nothing is stored, the daemon sends the files again and retries once.
+1. **The tree is proven.** The host's blob ids of the run's closure, before and after the run, and of its observed inputs after the run, equal the revision's (`runner-split.md` Q3; the remote form of `changedSince`). The closure includes each test file's declared inputs, the files policy `inputs` selects for it, as its key holds them, always taken from this worktree, also when the host plans (D8.3) (row 018-106, 2026-12-11: a run on a tree without a declared input was stored at a key that held it). A difference is a refusal: nothing is stored, the daemon sends the files again and retries once.
 2. **The environment is equal.** `compareEnvironment` (spec 018 D1) of the host's descriptor against the local one answers `equal`. 018's `passes` tolerance for CI does not apply. A difference is a refusal and status names it ("remote Node v24.21.0, this worktree v24.22.1"). Without this rule a remote on another Node patch version passed under the local key (`runner-split.md` Q6).
 
 #### D12. Which work goes remote
