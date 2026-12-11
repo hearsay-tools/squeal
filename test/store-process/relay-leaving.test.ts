@@ -32,16 +32,16 @@ afterEach(async () => {
 
 /**
  * A preload that writes the process's pid to `$SQ_HELD/pid-<pid>`, then waits
- * until `$SQ_HELD/go` exists: no signal handler of its own, no lock, no socket.
+ * until `$SQ_HELD/go` or `$SQ_HELD/go-<pid>` exists: no signal handler of its
+ * own, no lock, no socket.
  */
 const HOLD_BEFORE_START = `data:text/javascript,${encodeURIComponent(`
 import fs from "node:fs";
 const dir = process.env.SQ_HELD;
 fs.writeFileSync(dir + "/pid-" + process.pid, "");
-while (!fs.existsSync(dir + "/go")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+while (!fs.existsSync(dir + "/go") && !fs.existsSync(dir + "/go-" + process.pid)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 `)}`;
 
-/** Whether `pid` runs: not gone and not a zombie its parent has not reaped yet. */
 /** The pids the held store processes wrote, in no order. */
 function heldPids(held: string): number[] {
   return existsSync(held)
@@ -51,6 +51,7 @@ function heldPids(held: string): number[] {
     : [];
 }
 
+/** Whether `pid` runs: not gone and not a zombie its parent has not reaped yet. */
 function running(pid: number): boolean {
   try {
     return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
@@ -126,6 +127,45 @@ describe.runIf(process.platform === "linux")(
       writeFileSync(join(held, "go"), "");
       await until(() => !pids.some(running), 10_000);
     });
+
+    // Review of 0.1.797 round 2: the newer one served and was leased, the older one still loads.
+    it("ends an older one still loading when it leaves with a lease on a newer one", async () => {
+      const at = clone();
+      clones.push(at);
+      const held = join(at.commonDir, "held");
+      const launch = { ...LAUNCH, execArgv: [...LAUNCH.execArgv, "--import", HOLD_BEFORE_START] };
+      const env = { ...at.env, SQ_HELD: held };
+      const through = relay(at, "w1", { launch, env, timing: { hungMs: 1_000, startEveryMs: 0 } });
+      mkdirSync(held);
+      at.later(() => {
+        writeFileSync(join(held, "go"), "");
+        for (const pid of heldPids(held)) if (running(pid)) process.kill(pid, "SIGKILL");
+      });
+
+      const store = openThrough(at, through);
+      store.meta.set("k", "1");
+      await store.sent();
+      await until(() => heldPids(held).length === 1, 30_000);
+      const [older = 0] = heldPids(held);
+      store.meta.set("k", "2");
+      await store.sent();
+      await until(() => heldPids(held).length === 2, 30_000);
+      const newer = heldPids(held).find((pid) => pid !== older) ?? 0;
+
+      // Only the newer one goes on: it serves, and the next write leases it.
+      writeFileSync(join(held, `go-${newer}`), "");
+      const socket = storeProcessSocketPath(at.commonDir as AbsolutePath, "code", at.env);
+      await until(() => existsSync(socket), 120_000);
+      store.meta.set("k", "3");
+      await store.sent();
+      expect(through.counts.sent).toBe(1);
+
+      await through.close(true);
+      await until(() => !running(newer), 10_000);
+      // Let the older one go on: told nothing, it would take the free lock and serve its grace.
+      writeFileSync(join(held, "go"), "");
+      await until(() => !running(older), 10_000);
+    }, 240_000);
 
     it("serves on when another daemon leased it before the signal came", async () => {
       const at = clone();
