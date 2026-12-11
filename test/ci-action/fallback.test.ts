@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ciSelectCommand } from "../../src/cli/ci-select.js";
+import { readSelectManifest } from "../../src/core/ci/select-read.js";
 import { SELECT_FORMAT, type SelectPlan } from "../../src/core/ci/select-types.js";
 import { type Checkout, checkout, type Ran, scratch, step } from "./checkout.js";
 
@@ -38,10 +39,7 @@ const fullOutputs = (n: number) =>
 
 const NOT_PROVEN = "proven=false\nmatched_commit=\ndiff_count=0\n";
 
-/**
- * The manifest as a `SelectPlan`, checked field by field.
- * TODO(018-92): read it with `readSelectManifest` (src/core/ci/select-read.ts) once it lands.
- */
+/** The manifest as a `SelectPlan`, checked field by field. */
 function asPlan(text: string): SelectPlan {
   const plan = JSON.parse(text) as SelectPlan;
   expect(plan.format).toBe(SELECT_FORMAT);
@@ -117,6 +115,12 @@ describe("squeal ci select when Squeal cannot run", () => {
         warned(ran, "The plan is full: run the runner's full command");
         const plan = asPlan(manifest);
         expect(plan.reasons).toEqual(["squeal-unavailable"]);
+        // `ci record --select` reads the whole plan; one `--shard` filtered to
+        // a single shard it refuses, and then runs every spec split by hash.
+        const filtered = flags.some((flag) => flag === "--shard" || flag.startsWith("--shard="));
+        const read = readSelectManifest(manifest);
+        if (filtered) expect(read).toMatch(/names itself/);
+        else expect(read).toEqual(plan);
         // Byte for byte what the CLI writes for a plan it could not make, but for the reason.
         const cli = await cliFullPlan(flags);
         expect(manifest).toBe(
