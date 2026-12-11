@@ -179,6 +179,15 @@ Findings `research/idle-daemon-ram.md` (task 898b8236, 0.1.783 and 0.1.784: sett
 - **D19 (`025-56`): fewer, smaller and shrunk SQLite connections.** One `lint.sqlite` connection per daemon shared by its lint passes; duplicate `store.sqlite` connections on one thread reused; a smaller `cache_size` for small stores (`store.sqlite` writers keep 16 MiB, spec 024 D5); `PRAGMA shrink_memory` on each held connection at the idle release.
 - **D20 (`025-57`): one-byte bundle source; arena cap decided.** Daemon bundles hold only ASCII so V8 stores their source at one byte per character (about -6 MiB). `MALLOC_ARENA_MAX=2` is set for the daemon process only if no runner, lint or code child inherits it, else recorded as not safe.
 
+### D21 to D24: the start costs Wave 15 left (Wave 17, rows `025-58` to `025-61`)
+
+Re-measured after 0.1.785 (`research/restart-profile-after.md`): normal start 10.05 s, dormant with listing 9.78 s. Decided by the human 2026-12-11.
+
+- **D21 (`025-58`): a list naming a directory not yet listed has a view.** The own-walk view (D13) reads a listed directory path as the key does, listing it on demand, so such a list can be proven by this worktree's unchanged walk. Universal: no repository, runner or path is named in code (the human, 2026-12-11).
+- **D22 (`025-59`, was row 026-69): a stored closure carries its packages.** The per-file package list is stored with the list it belongs to, in the same row and transaction, so the key from a stored closure equals the walked key. Removes the 211 first-lookup misses (`research/start-recheck-misses.md`).
+- **D23 (`025-60`, research): a cheaper `deferredStart` clear with the same meaning.** The rows at the end must be the ones written today, for readers of every release; only the cost may change.
+- **D24 (`025-61`, research, then row `025-52`): what holds `serving` on the dormant start with listing.** Traced before any change.
+
 ## Testing
 
 - Unit and integration tests per row (D1 through D5), verified with `squeal status --wait 60000 <paths>` and targeted `pnpm exec vitest run` runs, plus `pnpm run typecheck`, `pnpm run lint`, `pnpm run check:private`, `test/keys/key-format.test.ts`, and `test/version-sensitive.test.ts`.
