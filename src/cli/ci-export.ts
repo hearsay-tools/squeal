@@ -55,8 +55,9 @@ export { EXPORT_USAGE };
  * path may be a directory of parts or one part file (row 018-63). Exit 0, 1, or 2 as before.
  * D40 (row 018-93): `--carry`, `--select` and `--with-input-hashes` make a
  * pull request's carry export (`ci-export-carry.ts`); with `--carry`
- * beside a plan that selected nothing, it takes no part, and it writes
- * the file even when it holds no test file.
+ * beside a plan that selected nothing, it needs no part (none, or an
+ * empty directory), reads every part it is given, and writes the file even
+ * when it holds no test file.
  */
 export async function ciExportCommand(
   args: readonly string[],
@@ -145,15 +146,42 @@ function plannedParts(
 ): { plan: SelectPlan | null; none: boolean; parts: NamedPart[] } | number {
   const plan = planOf(args, cwd);
   if (typeof plan === "string") return fail(say, plan);
-  const none = takesNoPart(args, plan);
-  if (!none && args.parts.length === 0) {
+  // Review 0.1.789 B1: the plan permits no part; parts that were supplied are evidence even so.
+  const permitsNone = takesNoPart(args, plan);
+  if (args.parts.length === 0) {
+    if (permitsNone) return { plan, none: true, parts: [] };
     return fail(say, "no --parts, and the --select plan selected files to run");
   }
-  const parts = none ? [] : partsOrExit(args.parts, cwd, io, say);
+  const parts = permitsNone
+    ? suppliedParts(args.parts, cwd, io, say)
+    : partsOrExit(args.parts, cwd, io, say);
   if (typeof parts === "number") return parts;
   const notPlanned = planRefusal(parts, plan);
   if (notPlanned !== null) return fail(say, `refused: ${notPlanned}`);
-  return { plan, none, parts };
+  return { plan, none: parts.length === 0, parts };
+}
+
+/**
+ * D40, review 0.1.789 B1: the parts in `paths` when the plan selected
+ * nothing. A directory holding no part gives none (the recipe's empty
+ * download); every part found is read, and one that does not read refuses
+ * the export as `partsOrExit` does, so no file it may hold is carried.
+ */
+function suppliedParts(
+  paths: readonly string[],
+  cwd: string,
+  io: CliIo,
+  say: (text: string) => void,
+): NamedPart[] | number {
+  const parts: NamedPart[] = [];
+  for (const path of paths) {
+    const read = readPartsIn([resolve(cwd, path)]);
+    if (typeof read === "string" && read.startsWith("no part (")) continue;
+    const found = typeof read === "string" ? partsOrExit([path], cwd, io, say) : read;
+    if (typeof found === "number") return found;
+    parts.push(...found);
+  }
+  return parts;
 }
 
 /** Writes the export, after the D40 stage when the arguments ask for it. */
