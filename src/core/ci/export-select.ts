@@ -9,7 +9,8 @@ import type { SelectPlan } from "./select-types.js";
 
 /**
  * D40: the plan selected nothing to run, so `ci export --carry --select`
- * takes no part and carries the earlier pushes' files alone.
+ * may take no part and carry the earlier pushes' files alone; parts it is
+ * given are read all the same (review 0.1.789 B1).
  */
 export function selectsNothing(plan: SelectPlan): boolean {
   return !plan.full && plan.shards.length === 0;
@@ -19,10 +20,13 @@ export function selectsNothing(plan: SelectPlan): boolean {
  * D40 "Selected-shard completeness": parts of a selected run are the plan's
  * shards, `1/N` to `N/N` with `N` the plan's shard count, an empty shard's
  * part too; `null` when every part says so. That each index has one part
- * is `partsRefusal`'s rule.
+ * is `partsRefusal`'s rule. A plan of no shard takes any run's parts, which
+ * are evidence all the same (review 0.1.789 B1).
  */
 export function planShardRefusal(parts: readonly NamedPart[], plan: SelectPlan): Refusal | null {
   const count = plan.shards.length;
+  // Review 0.1.789 B1: a plan of no shard planned no run; any run's parts are evidence, complete by `partsRefusal`.
+  if (count === 0) return null;
   for (const { file, part } of parts) {
     if (part.header.runner === "node-test") continue;
     const { shard } = part.header;

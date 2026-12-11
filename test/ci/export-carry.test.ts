@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { importCommand } from "../../src/cli/import.js";
@@ -180,6 +180,26 @@ async function exportCli(repo: SelectRepo, args: readonly string[]) {
 }
 
 describe("ci export --carry --select with no part (018 D40)", () => {
+  it("refuses a part that does not read beside a plan that selected nothing, and writes nothing (review 0.1.789 B1)", async () => {
+    const { repo, push1 } = await setup();
+    const planFile = join(repo.dir, "plan.json");
+    writeFileSync(planFile, JSON.stringify(plan([{ kept: ["test/a.test.ts", "test/b.test.ts"] }])));
+    const parts = join(repo.dir, "parts");
+    mkdirSync(parts);
+    writeFileSync(join(parts, "squeal-part-bad.json"), "{");
+    const out = join(repo.dir, "push2.json.gz");
+    const args = ["--carry", push1, "--select", planFile, "--out", out];
+    const bad = await exportCli(repo, [...args, "--parts", parts]);
+    expect(bad.code, bad.said).toBe(2);
+    expect(bad.said).toContain("squeal-part-bad.json");
+    expect(bad.said).not.toContain("carried");
+    expect(existsSync(out)).toBe(false);
+    const missing = await exportCli(repo, [...args, "--parts", join(repo.dir, "gone")]);
+    expect(missing.code, missing.said).toBe(2);
+    expect(missing.said).toContain("no directory");
+    expect(existsSync(out)).toBe(false);
+  });
+
   it("writes a carry export of the kept files and carryState, and import and publish refuse it", async () => {
     const { repo, push1, head } = await setup();
     const planFile = join(repo.dir, "plan.json");
