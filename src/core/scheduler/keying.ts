@@ -39,12 +39,7 @@ import { testFileId } from "../keys/reverse-index.js";
 import { runtimeFilesMetaKey, runtimePolicySignature } from "../keys/runtime-applied.js";
 import { RuntimeFiles, runtimeIdentity } from "../keys/runtime-files.js";
 import { StartupSets } from "../keys/startup.js";
-import {
-  commitBatch,
-  diffBatch,
-  type HeadState,
-  statCandidates,
-} from "../revision/reconcile.js";
+import { commitBatch, diffBatch, type HeadState, statCandidates } from "../revision/reconcile.js";
 import { onMachine, sameMachine } from "../runner-host/remote/remote-key.js";
 import { putEnvironments, recordWorktreeEnvironments } from "../store/environments.js";
 import type {
@@ -256,8 +251,15 @@ export class WorktreeKeys {
    */
   readonly #missing = new Map<string, string>();
   readonly #staged = new Set<RelativePath>();
-  /** Row 025-65: what `startTouched` returns. */
-  readonly #startTouched = new Set<RelativePath>();
+  /**
+   * Row 025-65: the paths a start's reconciliation found touched, their stat
+   * moved since the stat cache recorded it and their bytes as they were
+   * (`touchedUnchanged`, task 001-159, the one test a batch uses too). A
+   * walk that ran before the stat moved may have read other bytes, so no
+   * stored record naming one proves a closure at this start
+   * (`namesStartTouched`); the baseline walks those files, then clears it.
+   */
+  readonly startTouched = new Set<RelativePath>();
   /**
    * Row 025-50: what each test file's closure in the index was last
    * assembled from, beyond the runner's paths (`#runnerClosures`), by
@@ -361,24 +363,6 @@ export class WorktreeKeys {
   }
 
   /**
-   * Row 025-65: the paths a start's reconciliation found touched, their stat
-   * moved since the stat cache recorded it and their bytes as they were
-   * (`touchedUnchanged`, task 001-159, the one test a batch uses too). A
-   * walk that ran before the stat moved may have read other bytes, so no
-   * stored record naming one proves a closure at this start (`listTrust`,
-   * `storedOf`); the baseline walks those files and ends the set
-   * (`endStartTouched`).
-   */
-  startTouched(): ReadonlySet<RelativePath> {
-    return this.#startTouched;
-  }
-
-  /** Row 025-65: the baseline walked every listed file naming a start-touched path. */
-  endStartTouched(): void {
-    this.#startTouched.clear();
-  }
-
-  /**
    * Spec 001 D2's reconciliation (`reconcile` in `reconcile.ts`) on this
    * worktree's cache, as its three steps, so the touched paths are read
    * between the diff and its commit (`touchedUnchanged`) and kept
@@ -400,7 +384,7 @@ export class WorktreeKeys {
         ...(ignored === undefined ? {} : { ignored: (path: RelativePath) => ignored.has(path) }),
       }),
     );
-    for (const path of touched) this.#startTouched.add(path);
+    for (const path of touched) this.startTouched.add(path);
     return revision;
   }
 

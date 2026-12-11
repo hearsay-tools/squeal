@@ -265,7 +265,7 @@ describe("a list this worktree's own walk returned unchanged (row 025-49)", SLOW
       keys: {
         cache: { hashOf: () => undefined },
         index: { key: () => null },
-        startTouched: () => new Set(),
+        startTouched: new Set(),
       },
     } as never);
     expect(trust(REF, store.testFiles.get(REF)?.closure.paths ?? [])).toBe(NO_WRITER_WALK);
