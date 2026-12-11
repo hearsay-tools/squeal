@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.794";
+  if (true) return "0.1.796";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -13451,22 +13451,6 @@ function commitBatch(diff, cache2, context2) {
 function marked2(changes, ignored2) {
   if (ignored2 === void 0) return changes;
   return changes.map((change4) => ignored2(change4.path) ? { ...change4, ignored: true } : change4);
-}
-async function reconcile(batch, cache2, hasher, context2) {
-  const diff = await diffBatch(batch, cache2, hasher);
-  const head2 = diff.changes.length > 0 ? await context2.head() : null;
-  const ignored2 = diff.changes.length > 0 ? await context2.ignored?.(diff.changes.map((c) => c.path)) : void 0;
-  const { store } = context2;
-  return store.transaction(
-    () => commitBatch(diff, cache2, {
-      worktreeId: context2.worktreeId,
-      head: head2,
-      revisions: store.revisions,
-      fileHashes: store.fileHashes,
-      now: () => context2.now?.() ?? Date.now(),
-      ...ignored2 === void 0 ? {} : { ignored: (path) => ignored2.has(path) }
-    })
-  );
 }
 var SETTLE_READS;
 var init_reconcile = __esm({
@@ -46227,6 +46211,7 @@ var init_keying = __esm({
     init_lockfiles();
     init_notes2();
     init_refused_observed();
+    init_stability();
     PROVISIONAL_ENVIRONMENT = "squeal-provisional-environment/1";
     NONE3 = [];
     WorktreeKeys = class {
@@ -46364,6 +46349,15 @@ var init_keying = __esm({
       #missing = /* @__PURE__ */ new Map();
       #staged = /* @__PURE__ */ new Set();
       /**
+       * Row 025-65: the paths a start's reconciliation found touched, their stat
+       * moved since the stat cache recorded it and their bytes as they were
+       * (`touchedUnchanged`, task 001-159, the one test a batch uses too). A
+       * walk that ran before the stat moved may have read other bytes, so no
+       * stored record naming one proves a closure at this start
+       * (`namesStartTouched`); the baseline walks those files, then clears it.
+       */
+      startTouched = /* @__PURE__ */ new Set();
+      /**
        * Row 025-50: what each test file's closure in the index was last
        * assembled from, beyond the runner's paths (`#runnerClosures`), by
        * `testFileId`. An assembly from the same inputs is skipped.
@@ -46431,11 +46425,30 @@ var init_keying = __esm({
         this.#declared = createDeclaredInputs(this.#policy.inputs, this.#declarable());
         return revision;
       }
-      /** `reconcile` on this worktree's cache. Calls must not overlap (the scheduler's lock). */
+      /**
+       * Spec 001 D2's reconciliation (`reconcile` in `reconcile.ts`) on this
+       * worktree's cache, as its three steps, so the touched paths are read
+       * between the diff and its commit (`touchedUnchanged`) and kept
+       * (`startTouched`, row 025-65). Calls must not overlap (the scheduler's lock).
+       */
       async reconcile(batch, head2) {
         const { worktreeId, store, hasher } = this.options;
-        const ignored2 = (paths) => this.ignoredAmong(paths);
-        return reconcile(batch, this.cache, hasher, { worktreeId, store, head: head2, ignored: ignored2 });
+        const diff = await diffBatch(batch, this.cache, hasher);
+        const touched2 = touchedUnchanged(diff, this.cache);
+        const paths = diff.changes.map((change4) => change4.path);
+        const state = paths.length > 0 ? await head2() : null;
+        const ignored2 = paths.length > 0 ? await this.ignoredAmong(paths) : void 0;
+        const revision = store.transaction(
+          () => commitBatch(diff, this.cache, {
+            worktreeId,
+            head: state,
+            revisions: store.revisions,
+            fileHashes: store.fileHashes,
+            ...ignored2 === void 0 ? {} : { ignored: (path) => ignored2.has(path) }
+          })
+        );
+        for (const path of touched2) this.startTouched.add(path);
+        return revision;
       }
       /**
        * Sets the environment hash of every project from runner output (D3). The
@@ -78273,6 +78286,10 @@ function storedWalks(context2) {
     key5
   ) !== null;
 }
+function namesStartTouched(keys, list3) {
+  const touched2 = keys.startTouched;
+  return touched2.size > 0 && list3.some((path) => touched2.has(path));
+}
 function defaultSnapshotPath(path) {
   return posix22.join(posix22.dirname(path), "__snapshots__", `${posix22.basename(path)}.snap`);
 }
@@ -78302,6 +78319,7 @@ function listTrust(context2) {
   const ownWalk = ownWalks(context2.store, context2.worktreeId);
   const views2 = walkViews(context2);
   return (ref3, list3) => {
+    if (namesStartTouched(context2.keys, list3)) return START_TOUCHED;
     const why2 = unprovenBy(ref3, list3, {
       absent: absent4,
       writerWalk: () => {
@@ -78367,7 +78385,7 @@ function unprovenWalks(context2, misses) {
   }
   return unproven2.map((file) => file.ref);
 }
-var NO_WRITER_WALK;
+var START_TOUCHED, NO_WRITER_WALK;
 var init_proven_walks = __esm({
   "src/core/scheduler/proven-walks.ts"() {
     "use strict";
@@ -78378,6 +78396,7 @@ var init_proven_walks = __esm({
     init_store2();
     init_revision();
     init_walk_view();
+    START_TOUCHED = "start-touched";
     NO_WRITER_WALK = "no-writer-walk";
   }
 });
@@ -78444,6 +78463,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     unseen.push(new Set(runtimeRevision.changes.map((change4) => change4.path)));
     await readEnvironments(context2, failures, bound);
   }
+  await walkTouchedLate(context2, refs2, fromStore, failures, bound);
   const checkpointId = randomUUID18();
   const heldFails = /* @__PURE__ */ new Set();
   const lookup = (files7) => ledger.settle(files7, NOTHING_CHANGED, { checkpointId, queueMisses: false, heldFails });
@@ -78516,6 +78536,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   if (failures.size > 0) block(ledger, failures);
   const { number } = ledger.revision;
   await commitLast(ledger, { refined: number }, retry2);
+  keys.startTouched.clear();
   const persisted = persistedNoteTexts(store, worktreeId);
   const testFiles3 = testFilePaths(ledger);
   const unlisted4 = unlistedProjectDirs(context2.policy, testFiles3);
@@ -78526,6 +78547,15 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   )) {
     if (!persisted.has(text5)) context2.note(text5);
   }
+}
+async function walkTouchedLate(context2, refs2, fromStore, failures, bound) {
+  const { keys } = context2;
+  if (keys.startTouched.size === 0) return;
+  const late = refs2.filter(
+    (ref3) => fromStore.has(testFileId(ref3)) && namesStartTouched(keys, keys.index.closure(ref3)?.paths ?? [])
+  );
+  for (const ref3 of late) fromStore.delete(testFileId(ref3));
+  if (late.length > 0) await resolveClosures(context2, late, failures, bound);
 }
 async function enqueueReached(context2, ledger, queued, reach2, changed2, bound) {
   const { recent, catchUp, direct: direct2, catchUpPaths } = reach2;
@@ -78715,7 +78745,11 @@ function restore(file, known3) {
   file.failing = known3.failing;
 }
 function storedOf3(context2) {
-  return storedClosures(context2.store, walkViews(context2));
+  const views2 = walkViews(context2);
+  return storedClosures(
+    context2.store,
+    (ref3, list3) => namesStartTouched(context2.keys, list3) ? void 0 : views2(ref3, list3)
+  );
 }
 var init_bootstrap2 = __esm({
   "src/core/scheduler/bootstrap.ts"() {
@@ -90706,7 +90740,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
       left.delete(project);
     }
   };
-  const reconcile2 = () => {
+  const reconcile = () => {
     if (sets2.length === 0) return [];
     const changes = sets2.map((set) => set.reconcile());
     members = all2();
@@ -90776,7 +90810,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
     },
     traits,
     async invalidate(paths) {
-      const reconciled = reconcile2();
+      const reconciled = reconcile();
       const { projects: recreated, relist: relist2 } = await gated.invalidate(members, paths);
       const projects2 = /* @__PURE__ */ new Set([...reconciled, ...recreated]);
       return { recreatedProjects: [...projects2].sort(compare), ...relist2 ? { relist: relist2 } : {} };
@@ -100807,8 +100841,8 @@ function assembleRunners(host, parts3 = {}) {
       storePaths2(commonDir).dir,
       storePaths2(commonDir).runsDir,
       idleMs,
-      (reconcile2) => {
-        reconcileSlot = reconcile2;
+      (reconcile) => {
+        reconcileSlot = reconcile;
       }
     );
     listingSlot = await dormantListing(host, remote, processHost, vitestSetup.listing);
@@ -161513,7 +161547,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     for (const key5 of Object.keys(files7)) delete files7[key5];
     Object.assign(files7, next);
   };
-  const reconcile2 = async (target, given3) => {
+  const reconcile = async (target, given3) => {
     for (const [path, held5] of Object.entries(target)) {
       if (!given3.has(path) || await blobOf3(join255(root, path)) !== held5.blob) delete target[path];
     }
@@ -161545,7 +161579,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       if (owner2 !== void 0) {
         const handed = await handOver(root, owner2, given3, hostRuns, async (swept) => {
           const shared2 = { ...files7, ...readJson6(recordPath) ?? {} };
-          await reconcile2(shared2, given3);
+          await reconcile(shared2, given3);
           replaceFiles(shared2);
           if (swept.switched && swept.deleted > 0) await rm8(installedPath, { force: true });
           await save();
@@ -161691,7 +161725,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
           return synced;
         },
         async () => {
-          await reconcile2(shared2, synced);
+          await reconcile(shared2, synced);
           replaceFiles(shared2);
           await save();
         }
