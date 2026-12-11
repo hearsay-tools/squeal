@@ -5,6 +5,7 @@ import { git } from "../hash/git-repo.js";
 import type { CatchUpRepo, CatchUpRunner } from "./catch-up-fixture.js";
 import { calls, dormantSide, fakeListing, keyOf, listingOf, UNIT } from "./dormant-fixture.js";
 import { groupPolicy } from "./group-lanes-fixture.js";
+import { touchSame } from "./start-touch-fixture.js";
 import {
   FILES,
   installGraph,
@@ -126,5 +127,21 @@ it("B1: a dormant start over another worktree's packages for other bytes reads n
   const a = await dormantMain(repo);
   expect(keyOf(a.side, T)).not.toBe(ours);
   expect(a.side.current(T)).toBe(false);
+  expect(calls(a.counts).closure ?? 0).toBe(0);
+});
+
+it("row 025-65: a dormant start over a list naming a path touched while no daemon ran reads it unknown", {
+  timeout: 120_000,
+}, async () => {
+  const repo = packagesRepo();
+  const key = await ranBefore(repo, repo.main);
+  expect(key).not.toBeNull();
+  // The same bytes written again: a walk before the stat moved may have read others.
+  touchSame(repo.main, SRC);
+  const a = await dormantMain(repo);
+  expect({ key: keyOf(a.side, T), current: a.side.current(T) }).toEqual({
+    key: null,
+    current: false,
+  });
   expect(calls(a.counts).closure ?? 0).toBe(0);
 });
