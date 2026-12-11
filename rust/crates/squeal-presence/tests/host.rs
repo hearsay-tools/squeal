@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use squeal_json::Value;
 use squeal_presence::host::{
-    HostEnv, HostProbes, SlotDir, held_permits, pid_namespace, read_proc_stat, read_record,
-    slow_slot_dir_of,
+    HostEnv, HostProbes, RepositoryId, SlotDir, held_permits, pid_namespace, read_proc_stat,
+    read_record, repository_id, slow_slot_dir_of,
 };
 use squeal_states::{HarnessProcess, Probes};
 
@@ -311,6 +311,22 @@ fn read_record_reads_the_row_as_node_does() {
         at("files", &sql),
         r#"{"kind":"holder","pid":1,"worktreeId":"w","since":2,"files":[{"project":"p","path":"a","durationMs":3.5}]}"#
     );
+    // Review wave-2c N1: the minimum SQLite integer is past the safe range, not a panic.
+    let min = format!("{holder} INSERT INTO holder VALUES (-9223372036854775808, 'wt', 2);");
+    assert_eq!(at("min-pid", &min), r#"{"kind":"unreadable"}"#);
+    let min_holding = format!(
+        "{holder} INSERT INTO holder VALUES (1, 'wt', 2); {holding} INSERT INTO holding VALUES (-9223372036854775808, 2, '[]');"
+    );
+    assert_eq!(
+        at("min-holding", &min_holding),
+        r#"{"kind":"holder","pid":1,"worktreeId":"wt","since":2}"#
+    );
+    // Review wave-2c N2: text with a NUL is kept whole, as Node 26 reads it (Node 22.19 cuts it).
+    let nul = format!("{holder} INSERT INTO holder VALUES (1, CAST(x'610062' AS TEXT), 2);");
+    assert_eq!(
+        at("nul", &nul),
+        r#"{"kind":"holder","pid":1,"worktreeId":"a\u0000b","since":2}"#
+    );
     // A path that needs escaping in a URI.
     assert_eq!(at("a b%3F?#.lock", holder), r#"{"kind":"missing"}"#);
 }
@@ -477,4 +493,71 @@ fn the_slow_slot_directory_follows_the_environment_and_the_scope() {
     scope("{}");
     let probes = HostProbes::with_env(Some(&common_text), env, uid);
     assert_eq!(probes.slow_slot_permits(1.0), Some(vec![]));
+}
+
+/// Whether this process ignores directory modes (root): the refusals below then do not happen.
+fn modes_bind() -> bool {
+    let dir = TempDir::new("modes");
+    let locked = dir.0.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    let bound = fs::write(locked.join("x"), "").is_err();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    bound
+}
+
+#[test]
+fn repository_id_answers_where_typescript_would_throw_without_writing() {
+    let root = TempDir::new("repo-id");
+    let common = root.0.join("repo.git");
+    let squeal = common.join("squeal");
+    fs::create_dir_all(&squeal).unwrap();
+    // Missing: a new id would be drawn.
+    assert_eq!(repository_id(&common), RepositoryId::WouldDraw);
+    // A missing common dir is made by `mkdirSync`: drawn too.
+    assert_eq!(
+        repository_id(&root.0.join("new.git")),
+        RepositoryId::WouldDraw
+    );
+    // Read and trimmed.
+    fs::write(squeal.join("repository-id"), " 0123abcd\n").unwrap();
+    assert_eq!(
+        repository_id(&common),
+        RepositoryId::Read("0123abcd".into())
+    );
+    // An id that is a directory, a dangling link, a common dir that is a file: thrown.
+    let odd = root.0.join("odd.git");
+    fs::create_dir_all(odd.join("squeal/repository-id")).unwrap();
+    assert_eq!(repository_id(&odd), RepositoryId::Throws);
+    let dangling = root.0.join("dangling.git");
+    fs::create_dir_all(dangling.join("squeal")).unwrap();
+    std::os::unix::fs::symlink("/nonexistent/id", dangling.join("squeal/repository-id")).unwrap();
+    assert_eq!(repository_id(&dangling), RepositoryId::Throws);
+    let file = root.0.join("file.git");
+    fs::write(&file, "").unwrap();
+    assert_eq!(repository_id(&file), RepositoryId::Throws);
+    if !modes_bind() {
+        return;
+    }
+    // Review wave-2c B1: a readable id in a directory the draft cannot be written to.
+    fs::set_permissions(&squeal, fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(repository_id(&common), RepositoryId::Throws);
+    fs::set_permissions(&squeal, fs::Permissions::from_mode(0o700)).unwrap();
+    // A missing id under a parent that cannot be written: `mkdirSync` throws.
+    let locked = root.0.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(
+        repository_id(&locked.join("repo.git")),
+        RepositoryId::Throws
+    );
+    // An existing `squeal` directory under it is no matter: only `squeal` itself is written.
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir_all(locked.join("repo.git/squeal")).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(
+        repository_id(&locked.join("repo.git")),
+        RepositoryId::WouldDraw
+    );
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 }

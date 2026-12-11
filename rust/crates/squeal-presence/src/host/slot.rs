@@ -95,24 +95,86 @@ pub enum SlotDir {
 }
 
 /// `slowSlotDirOf(store, worktreeId)`, the worktree's common dir given; `None` where it throws:
-/// under scope `"repository"`, the worktree has no row (`common_dir` `None`) or its repository id
-/// cannot be read for another reason than not existing.
+/// under scope `"repository"`, the worktree has no row (`common_dir` `None`) or `repositoryId`
+/// would throw ([`repository_id`]).
 pub fn slow_slot_dir_of(env: &HostEnv, uid: u32, common_dir: Option<&str>) -> Option<SlotDir> {
     let base = slow_slot_dir(env, uid);
     if group_slot_scope(env) == GroupSlotScope::User {
         return Some(SlotDir::At(base));
     }
-    let id_file = node_join(Path::new(common_dir?), &["squeal", "repository-id"]);
-    let text = match std::fs::read(&id_file) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        // `mkdirSync(.., { recursive: true })` makes a missing common dir too; a parent that is a
-        // file (`ENOTDIR`) or an id that is a directory (`EISDIR`) throws there.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Some(SlotDir::NoRepositoryId);
-        }
-        Err(_) => return None,
+    let id = match repository_id(Path::new(common_dir?)) {
+        RepositoryId::Read(id) => id,
+        RepositoryId::WouldDraw => return Some(SlotDir::NoRepositoryId),
+        RepositoryId::Throws => return None,
     };
     // `createHash("sha256").update(id).digest("hex").slice(0, 16)`.
-    let key = &squeal_keys::digest::sha256_hex(&[js_trim(&text).as_bytes()])[..16];
+    let key = &squeal_keys::digest::sha256_hex(&[id.as_bytes()])[..16];
     Some(SlotDir::At(node_join(&base, &[&format!("repo.{key}")])))
+}
+
+/// What `repositoryId(commonDir)` (`src/core/daemon/scratch.ts`) gives, told without its writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepositoryId {
+    /// The id it would return: the file's text, trimmed.
+    Read(String),
+    /// No id yet: it would draw and link a new one, which names no slot directory.
+    WouldDraw,
+    /// It would throw.
+    Throws,
+}
+
+/// `repositoryId(commonDir)` without writing (spec 032 D10). It runs `mkdirSync(dir, {
+/// recursive: true })`, writes a draft beside the id, links the draft to the id (`EEXIST`
+/// ignored), unlinks the draft and reads the id, on every call, the id existing or not. Each
+/// step that can throw, and how it is told here (`NOTES.md`, "Host probes: decisions"):
+///
+/// - `mkdirSync`: a component that is not a directory, or a missing one whose nearest existing
+///   ancestor this process cannot write and search (`access(W_OK | X_OK)`), or a path that
+///   cannot be stated: [`creatable_dir`].
+/// - The draft's `writeFileSync`: `<commonDir>/squeal` exists and this process cannot write and
+///   search it (`access`). A directory `mkdirSync` makes is this process's, so writable.
+/// - `linkSync`: an existing id is `EEXIST`, ignored; any other refusal needs the directory's
+///   write permission, checked above.
+/// - `readFileSync`: the id exists (even a dangling link, which `linkSync` finds) and cannot be
+///   read.
+///
+/// Not told without writing: a full disk or quota, a file system without hard links, a umask
+/// without the owner's write bit for a directory `mkdirSync` makes, and races.
+pub fn repository_id(common_dir: &Path) -> RepositoryId {
+    let dir = node_join(common_dir, &["squeal"]);
+    if !creatable_dir(&dir) {
+        return RepositoryId::Throws;
+    }
+    if dir.exists() && !crate::sys::can_write_and_search(&dir) {
+        return RepositoryId::Throws;
+    }
+    let file = node_join(&dir, &["repository-id"]);
+    match std::fs::symlink_metadata(&file) {
+        Ok(_) => {}
+        // `linkSync` would put a new id in place.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return RepositoryId::WouldDraw,
+        Err(_) => return RepositoryId::Throws,
+    }
+    match std::fs::read(&file) {
+        Ok(bytes) => RepositoryId::Read(js_trim(&String::from_utf8_lossy(&bytes)).to_owned()),
+        Err(_) => RepositoryId::Throws,
+    }
+}
+
+/// `mkdirSync(dir, { recursive: true })` would not throw: `dir` is a directory (through links),
+/// or it is missing and its parent is creatable, with the nearest existing ancestor a directory
+/// this process can write and search.
+fn creatable_dir(dir: &Path) -> bool {
+    match std::fs::metadata(dir) {
+        Ok(stat) => stat.is_dir(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match dir.parent() {
+            Some(parent) if parent.as_os_str().is_empty() => false,
+            Some(parent) => {
+                creatable_dir(parent)
+                    && (!parent.exists() || crate::sys::can_write_and_search(parent))
+            }
+            None => false,
+        },
+        Err(_) => false,
+    }
 }

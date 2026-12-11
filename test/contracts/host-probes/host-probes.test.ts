@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { harnessGone, pidNamespace } from "../../../src/core/delivery/harness-process.js";
 import { hostLoad } from "../../../src/core/retry/load.js";
 import { type HeldPermit, heldPermits } from "../../../src/core/slow/slot.js";
+import { readRecord } from "../../../src/core/slow/slot-holding.js";
 import { pidRuns, slowSlotDirOf } from "../../../src/core/status/slot-holders.js";
 import type { AbsolutePath, WorktreeId } from "../../../src/core/types/common.js";
 import { SLOW_GROUP } from "../../../src/core/types/scheduler.js";
@@ -34,6 +35,8 @@ import {
 
 const BIN = process.env.SQUEAL_HOST_PROBES_BIN || undefined;
 const LINUX = process.platform === "linux";
+/** Directory modes bind this process (not root), so a 0500 directory refuses its writes. */
+const MODES_BIND = process.getuid?.() !== 0;
 
 /** `HeldPermit` as the Rust type holds it: no file name, `unknown` always written. */
 function view(held: readonly HeldPermit[]): unknown[] {
@@ -234,11 +237,40 @@ describe.skipIf(BIN === undefined)(
       const withoutId = join(root, "without-id.git");
       mkdirSync(withoutId);
 
+      // Review wave-2c B1: where `repositoryId` throws, with no write from Rust. A readable id
+      // whose permit is held, in a directory the draft cannot be written to.
+      const lockedId = join(root, "locked-id.git");
+      mkdirSync(join(lockedId, "squeal"), { recursive: true });
+      writeFileSync(join(lockedId, "squeal", "repository-id"), "0123456789abcdef\n");
+      const lockedIdDir = slowSlotDirOf(
+        { worktrees: { get: () => ({ commonDir: lockedId }) } } as unknown as Store,
+        "0123456789abcdef" as WorktreeId,
+      );
+      privateSub(lockedIdDir, ".");
+      holders.push(await hold(join(lockedIdDir, "slow.lock"), holderSql(123, "wt", 456)));
+      chmodSync(join(lockedId, "squeal"), 0o500);
+      // A missing id under a parent that cannot be written: `mkdirSync` throws.
+      const lockedParent = join(root, "locked-parent");
+      mkdirSync(lockedParent);
+      chmodSync(lockedParent, 0o500);
+      // No id in a `squeal` directory that cannot be written: the draft's write throws.
+      const lockedEmpty = join(root, "locked-empty.git");
+      mkdirSync(join(lockedEmpty, "squeal"), { recursive: true });
+      chmodSync(join(lockedEmpty, "squeal"), 0o500);
+      // A writable `squeal` directory under a parent that cannot be written: drawn, none held.
+      const openUnderLocked = join(root, "open-under-locked");
+      mkdirSync(join(openUnderLocked, "repo.git", "squeal"), { recursive: true });
+      chmodSync(openUnderLocked, 0o500);
+
       const asks: [string | null, number][] = [
         [withId, 1],
         [withId, 2],
         [withoutId, 1],
         [null, 1],
+        [lockedId, 1],
+        [join(lockedParent, "repo.git"), 1],
+        [lockedEmpty, 1],
+        [join(openUnderLocked, "repo.git"), 1],
       ];
       const queries = asks.map(([commonDir, permits]) => ({
         op: "slowSlotPermits",
@@ -261,15 +293,65 @@ describe.skipIf(BIN === undefined)(
         expect(texts(rust), text).toEqual(texts(ts));
         kinds.push(JSON.stringify(ts.map((t) => t?.length ?? null)));
       }
-      // `user` reads the base for every worktree; the default reads the repository's.
+      // `user` reads the base for every worktree; the default reads the repository's, and gives
+      // no section where `repositoryId` throws (as root no mode refuses, so the held permit shows).
+      const repository = MODES_BIND ? "[1,1,0,null,null,null,null,0]" : "[1,1,0,null,1,0,0,0]";
       expect(kinds).toEqual([
-        "[1,1,0,null]",
-        "[1,1,1,1]",
-        "[1,1,0,null]",
-        "[1,1,0,null]",
-        "[1,1,0,null]",
-        "[1,1,0,null]",
+        repository,
+        "[1,1,1,1,1,1,1,1]",
+        repository,
+        repository,
+        repository,
+        repository,
       ]);
     }, 60_000);
+
+    it("reads permit records as Node's sqlite gives their columns", () => {
+      const root = privateDir("records");
+      dirs.push(root);
+      const holder = "CREATE TABLE holder (pid, worktree_id, since);";
+      const holding = "CREATE TABLE holding (pid, since, files);";
+      const cases: [string, string][] = [
+        ["holder", `${holder} INSERT INTO holder VALUES (1, 'wt', 2);`],
+        ["empty", holder],
+        ["no-table", "CREATE TABLE other (a);"],
+        ["real", `${holder} INSERT INTO holder VALUES (5.0, 'w', 6.0);`],
+        ["past-safe", `${holder} INSERT INTO holder VALUES (9007199254740992, 'w', 6);`],
+        // Review wave-2c N1: the minimum SQLite integer, as the holder and as the files' stamp.
+        ["min-pid", `${holder} INSERT INTO holder VALUES (-9223372036854775808, 'wt', 2);`],
+        [
+          "min-holding",
+          `${holder} INSERT INTO holder VALUES (1, 'wt', 2); ${holding} INSERT INTO holding VALUES (-9223372036854775808, 2, '[]');`,
+        ],
+      ];
+      const asks = cases.map(([name, sql]) => {
+        const path = join(root, `${name}.lock`);
+        writeDb(path, sql);
+        return path;
+      });
+      // Review wave-2c N2: text holding a NUL. Rust keeps it whole, as Node 26.13 (the
+      // development Node, which the daemon runs) reads it; Node 22.19 cuts it at the NUL.
+      const nul = join(root, "nul.lock");
+      writeDb(nul, `${holder} INSERT INTO holder VALUES (1, CAST(x'610062' AS TEXT), 2);`);
+      const tsRecord = (path: string) => {
+        const record = readRecord(path as AbsolutePath);
+        return typeof record === "string" ? { kind: record } : { kind: "holder", ...record };
+      };
+      const queries = [...asks, nul].map((path) => ({ op: "readRecord", path }));
+      const rust = runRust(bin, queries, process.env);
+      expect(texts(rust.slice(0, -1))).toEqual(texts(asks.map(tsRecord)));
+      expect(texts(rust.slice(-3, -1))).toEqual([
+        '{"kind":"unreadable"}',
+        '{"kind":"holder","pid":1,"worktreeId":"wt","since":2}',
+      ]);
+      const whole = '{"kind":"holder","pid":1,"worktreeId":"a\\u0000b","since":2}';
+      expect(JSON.stringify(rust.at(-1))).toBe(whole);
+      const ts = JSON.stringify(tsRecord(nul));
+      const cut = '{"kind":"holder","pid":1,"worktreeId":"a","since":2}';
+      // Measured: Node 22.19 and 24.15 cut at the NUL; 24.22.1 and 26.13 keep the text whole.
+      if (Number(process.versions.node.split(".")[0]) >= 26) expect(ts).toBe(whole);
+      else if (process.versions.node === "22.19.0") expect(ts).toBe(cut);
+      else expect([whole, cut]).toContain(ts);
+    });
   },
 );

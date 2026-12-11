@@ -4,12 +4,12 @@
 //!
 //! Queries: `{"op":"load"}`, `{"op":"pidNamespace"}`, `{"op":"harnessGone","process":{..}}`,
 //! `{"op":"pidRuns","pid":n}`, `{"op":"heldPermits","dir","permits","group"}`,
-//! `{"op":"slowSlotPermits","commonDir":s|null,"permits"}`.
+//! `{"op":"slowSlotPermits","commonDir":s|null,"permits"}`, `{"op":"readRecord","path"}`.
 
 use std::io::Read;
 
 use squeal_json::{Object, Value};
-use squeal_presence::host::{HostProbes, host_load, pid_namespace};
+use squeal_presence::host::{HostProbes, host_load, pid_namespace, read_record};
 use squeal_states::{HarnessProcess, HeldPermit, Probes};
 
 fn main() {
@@ -48,6 +48,9 @@ fn answer(query: &Value) -> Value {
             query["group"].as_str().expect("a group"),
         )),
         Some("slowSlotPermits") => permits(probes.slow_slot_permits(number(&query["permits"]))),
+        Some("readRecord") => read_record(std::path::Path::new(
+            query["path"].as_str().expect("a path"),
+        )),
         other => panic!("unknown query {other:?}"),
     }
 }

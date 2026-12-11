@@ -1,5 +1,6 @@
 //! The crate's calls into libc, each with plain integer arguments or an out-parameter it owns:
-//! `kill(pid, 0)`, the real uid, and the load average where `/proc/loadavg` does not give it.
+//! `kill(pid, 0)`, the real uid, `access(W_OK | X_OK)`, and the load average where
+//! `/proc/loadavg` does not give it.
 
 /// `process.kill(pid, 0)` succeeds, or the process exists and refused it (`EPERM`). The one
 /// `kill(pid, 0)` path: `markedPid` off Linux and `pidRuns` everywhere.
@@ -50,4 +51,24 @@ pub fn getloadavg() -> Option<f64> {
     // SAFETY: `avg` holds 3 doubles, the count passed.
     let n = unsafe { libc::getloadavg(avg.as_mut_ptr(), 3) };
     (n >= 1).then_some(avg[0])
+}
+
+/// `access(path, W_OK | X_OK)`: this process may make an entry in the directory `path` (its
+/// mode, groups, ACLs, a read-only file system and root all as the kernel decides them). A path
+/// with a NUL byte names nothing: false.
+#[cfg(unix)]
+#[allow(unsafe_code)] // One libc call reading a NUL-terminated string this function owns.
+pub fn can_write_and_search(path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(text) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `text` is a valid NUL-terminated string that outlives the call, which only reads it.
+    unsafe { libc::access(text.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
+/// Off Unix no permission bits are read.
+#[cfg(not(unix))]
+pub fn can_write_and_search(_path: &std::path::Path) -> bool {
+    true
 }

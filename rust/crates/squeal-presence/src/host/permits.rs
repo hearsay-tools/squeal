@@ -199,7 +199,9 @@ fn holder(conn: &Connection) -> Result<Option<Value>, Failure> {
 fn js_value(value: ValueRef<'_>) -> Result<Value, Failure> {
     Ok(match value {
         ValueRef::Null => Value::Null,
-        ValueRef::Integer(n) if n.abs() <= MAX_SAFE_INTEGER => Value::Int(n),
+        ValueRef::Integer(n) if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&n) => {
+            Value::Int(n)
+        }
         ValueRef::Integer(_) => return Err(Failure::Unreadable),
         ValueRef::Real(x) => Value::Real(x),
         ValueRef::Text(bytes) => {
