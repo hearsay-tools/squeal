@@ -57,6 +57,10 @@ squeal_ci_select_full() {
   fi
   squeal_ci_warn "$squeal_ci_why The plan is full: run the runner's full command ($squeal_ci_shards shard(s))."
   [ -n "$squeal_ci_gh" ] && squeal_ci_select_outputs
+  # Like the CLI, `--out` into a directory that does not exist creates it.
+  case $squeal_ci_out in
+    */*) mkdir -p -- "${squeal_ci_out%/*}" 2>/dev/null || : ;;
+  esac
   # `--format list` and `args` of a full plan name no file: the runner's full
   # command runs, as `full=true` says.
   if [ "$squeal_ci_format" != json ]; then
