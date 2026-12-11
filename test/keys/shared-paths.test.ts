@@ -103,6 +103,23 @@ function parseRef(raw: string | null, shape: "map" | "list"): Record<string, str
   );
 }
 
+/**
+ * Wraps `store`'s `meta.get` in place, so the store stays the one `openStore` made and keeps its
+ * change marker. Returns the count of reads.
+ */
+function onRead(store: Store, around: (read: () => string | null) => string | null): () => number {
+  const meta = store.meta;
+  let reads = 0;
+  (store as { meta: Store["meta"] }).meta = {
+    ...meta,
+    get: (key: string) => {
+      reads += 1;
+      return around(() => meta.get(key));
+    },
+  };
+  return () => reads;
+}
+
 /** A small seeded generator, so a failing sequence repeats. */
 function random(seed: number): () => number {
   let state = seed >>> 0;
@@ -201,26 +218,67 @@ describe("SharedPaths against the view it replaced (row 025-55)", () => {
     const [one, two] = [open(dir), open(dir)];
     let landAfterRead: (() => void) | null = () =>
       two.transaction(() => two.meta.set("k", '{"t":["a","b"]}'));
-    const meta = {
-      ...one.meta,
-      get: (key: string) => {
-        const value = one.meta.get(key);
-        const land = landAfterRead;
-        landAfterRead = null;
-        land?.();
-        return value;
-      },
-    };
-    const reading = new Proxy(one, {
-      get: (target, property) => (property === "meta" ? meta : Reflect.get(target, property)),
+    const reads = onRead(one, (read) => {
+      const value = read();
+      const land = landAfterRead;
+      landAfterRead = null;
+      land?.();
+      return value;
     });
     one.transaction(() => one.meta.set("k", '{"t":["a"]}'));
-    const view = new SharedPaths(reading, "k");
+    const view = new SharedPaths(one, "k");
     expect(view.refresh()).toEqual(["t"]);
     expect(view.of("t")).toEqual(["a"]);
     expect(view.refresh()).toEqual(["t"]);
     expect(view.of("t")).toEqual(["a", "b"]);
     expect(view.refresh()).toEqual([]);
+    // The marker holds from here: no commit, no read.
+    const settled = reads();
+    expect(view.refresh()).toEqual([]);
+    expect(reads()).toBe(settled);
+  });
+
+  // Review 0.1.788 S1, first sequence: a read that throws keeps no marker, so the retry reads.
+  it("reads again after a read that failed, and reports what another worktree committed", () => {
+    const dir = fakeCommonDir();
+    const [one, two] = [open(dir), open(dir)];
+    one.transaction(() => one.meta.set("k", '{"t":["a"]}'));
+    let fail = false;
+    onRead(one, (read) => {
+      if (fail) {
+        fail = false;
+        throw new Error("injected: a transient read failure");
+      }
+      return read();
+    });
+    const view = new SharedPaths(one, "k");
+    expect(view.refresh()).toEqual(["t"]);
+    two.transaction(() => two.meta.set("k", '{"t":["a","b"]}'));
+    fail = true;
+    expect(() => view.refresh()).toThrow("injected");
+    expect(view.refresh()).toEqual(["t"]);
+    expect(view.of("t")).toEqual(["a", "b"]);
+  });
+
+  // Review 0.1.788 S1, second sequence: `total_changes()` stays moved past a rolled-back change,
+  // so a refresh inside a transaction keeps no marker.
+  it("reads the stored value again after a refresh inside a transaction that rolled back", () => {
+    const dir = fakeCommonDir();
+    const [one, two] = [open(dir), open(dir)];
+    one.transaction(() => one.meta.set("k", '{"t":["a"]}'));
+    const view = new SharedPaths(one, "k");
+    expect(view.refresh()).toEqual(["t"]);
+    two.transaction(() => two.meta.set("k", '{"t":["a","b"]}'));
+    expect(() =>
+      one.transaction(() => {
+        one.meta.set("k", "{}");
+        expect(view.refresh()).toEqual([]);
+        throw new Error("injected: the transaction rolls back");
+      }),
+    ).toThrow("injected");
+    expect(one.meta.get("k")).toBe('{"t":["a","b"]}');
+    expect(view.refresh()).toEqual(["t"]);
+    expect(view.of("t")).toEqual(["a", "b"]);
   });
 
   it("merges another connection's write between two refreshes, as growth, once", () => {

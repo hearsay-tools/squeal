@@ -1,7 +1,7 @@
 import { hash } from "node:crypto";
 import { compare } from "../fs/compare.js";
 import { isRecord } from "../fs/json.js";
-import { type ChangeMarker, changeMarker } from "../store/store.js";
+import { type ChangeMarker, changeMarker, connectionOf } from "../store/store.js";
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { Store } from "../types/store.js";
 
@@ -81,6 +81,22 @@ export function sameMarker(a: ChangeMarker | null, b: ChangeMarker | null): bool
   return a !== null && b !== null && a.others === b.others && a.own === b.own;
 }
 
+/**
+ * The store's change marker, `null` inside an open transaction (a rollback
+ * does not move `total_changes()` back) and for a store without one: `null`
+ * is never the same as any marker.
+ */
+function markerOutsideTransaction(store: Store): ChangeMarker | null {
+  const marker = changeMarker(store);
+  if (marker === null) return null;
+  try {
+    return connectionOf(store).db.isTransaction ? null : marker;
+  } catch {
+    // A wrapped store `connectionOf` does not know (a test's `Proxy`): no marker, the digest decides.
+    return null;
+  }
+}
+
 /** An entry's paths: their numbers in `PathTable`, ascending, each once. */
 type PathIds = readonly number[];
 
@@ -108,7 +124,7 @@ export class SharedPaths {
   readonly #sets = new Map<string, PathIds>();
   /** The digest of the stored value last merged into the view; `undefined` until the first read. */
   #read: string | null | undefined = undefined;
-  /** The store's change marker before the last read; `null` for a store without one. */
+  /** The change marker before the last read that succeeded outside a transaction, or `null`. */
   #marker: ChangeMarker | null = null;
   /** Per entry: the paths `see` added that no `write` has found stored yet. */
   readonly #unwritten = new Map<string, Set<RelativePath>>();
@@ -133,22 +149,26 @@ export class SharedPaths {
    * Merges what the store holds into the view, when it changed. Returns the entries that grew.
    * Row 025-55: with the store's change marker as it was before the last read, the value is not
    * read at all; the marker is taken before the read, so a commit between the two reads again.
+   * It is kept only once the read and merge succeeded, so a failed read reads again (review
+   * 0.1.788 S1), and never inside a transaction, whose rollback leaves `total_changes()` moved
+   * past a value that is gone.
    */
   refresh(): string[] {
     const { key } = this;
-    const marker = changeMarker(this.store);
+    const marker = markerOutsideTransaction(this.store);
     if (this.#read !== undefined && sameMarker(marker, this.#marker)) return [];
-    this.#marker = marker;
     let raw = this.store.meta.get(key);
     const digest = metaDigest(raw);
-    if (digest === this.#read) return [];
-    this.#read = digest;
-    const entries = parseEntries(raw, this.shape);
-    raw = null;
     const grown: string[] = [];
-    for (const [entry, paths] of Object.entries(entries)) {
-      if (this.#merge(entry, paths).length > 0) grown.push(entry);
+    if (digest !== this.#read) {
+      const entries = parseEntries(raw, this.shape);
+      raw = null;
+      for (const [entry, paths] of Object.entries(entries)) {
+        if (this.#merge(entry, paths).length > 0) grown.push(entry);
+      }
+      this.#read = digest;
     }
+    this.#marker = marker;
     return grown;
   }
 
