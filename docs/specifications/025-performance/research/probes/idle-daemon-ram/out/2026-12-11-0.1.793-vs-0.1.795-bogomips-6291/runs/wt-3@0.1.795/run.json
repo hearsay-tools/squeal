@@ -1,0 +1,1459 @@
+{
+  "name": "wt-3@0.1.795",
+  "scenario": "wt-3",
+  "plugin": "0.1.795",
+  "version": "0.1.795",
+  "phases": {
+    "start": {
+      "ms": 477.5317189998459,
+      "code": 0
+    },
+    "runAll": {
+      "ms": 42485.84393199999,
+      "code": 0
+    },
+    "startOthers": [
+      {
+        "ms": 280.52335999999195,
+        "code": 0
+      },
+      {
+        "ms": 323.42462199996226,
+        "code": 0
+      }
+    ],
+    "settleOthers": [
+      {
+        "ms": 1327.9823149999138,
+        "settled": true,
+        "polls": 2,
+        "waitingFor": null,
+        "code": {
+          "files": 1002,
+          "pending": 0
+        }
+      },
+      {
+        "ms": 195.26096499990672,
+        "settled": true,
+        "polls": 1,
+        "waitingFor": null,
+        "code": {
+          "files": 1002,
+          "pending": 0
+        }
+      }
+    ],
+    "sessions": [
+      {
+        "worktree": 0,
+        "ms": 266731.86126000015,
+        "code": 0,
+        "endedAt": "2026-12-11T12:00:46.191Z"
+      },
+      {
+        "worktree": 1,
+        "ms": 229559.48052999983,
+        "code": 0,
+        "endedAt": "2026-12-11T12:00:12.021Z"
+      },
+      {
+        "worktree": 2,
+        "ms": 299845.73994999984,
+        "code": 0,
+        "endedAt": "2026-12-11T12:01:25.307Z"
+      }
+    ],
+    "work": {
+      "ms": 350951,
+      "endedAt": "2026-12-11T12:01:25.307Z"
+    }
+  },
+  "daemons": [
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.795/work/wt0",
+      "pid": 84007,
+      "exe": "/home/user/.nvm/versions/node/v26.13.0/bin/node"
+    },
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.795/work/wt1",
+      "pid": 88200,
+      "exe": "/home/user/.nvm/versions/node/v26.13.0/bin/node"
+    },
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.795/work/wt2",
+      "pid": 88260,
+      "exe": "/home/user/.nvm/versions/node/v26.13.0/bin/node"
+    }
+  ],
+  "idleGc": [
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.795/work/wt0",
+      "pid": 84007,
+      "gc": {
+        "file": "daemon-0de3dce1e811f2d4.log",
+        "t": 1796990510086,
+        "pid": 84007,
+        "text": "squeal daemon: no tier for 60 s: a last-resort GC took private memory from 169 to 168 MiB in a 24 ms pause"
+      },
+      "beforeOwnEnd": false,
+      "around": [
+        "squeal daemon: no tier for 60 s: a last-resort GC took private memory from 169 to 168 MiB in a 24 ms pause",
+        "squeal daemon: idle: gave back the page cache of 3 SQLite connections"
+      ],
+      "secondsAfterWork": 63.895
+    },
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.795/work/wt1",
+      "pid": 88200,
+      "gc": {
+        "file": "daemon-584ab60b59db69a6.log",
+        "t": 1796990472849,
+        "pid": 88200,
+        "text": "squeal daemon: no tier for 60 s: a last-resort GC took private memory from 142 to 141 MiB in a 29 ms pause"
+      },
+      "beforeOwnEnd": false,
+      "around": [
+        "squeal daemon: no tier for 60 s: a last-resort GC took private memory from 142 to 141 MiB in a 29 ms pause",
+        "squeal daemon: idle: gave back the page cache of 3 SQLite connections"
+      ],
+      "secondsAfterWork": 60.828
+    },
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.795/work/wt2",
+      "pid": 88260,
+      "gc": {
+        "file": "daemon-137a36a69d1e1754.log",
+        "t": 1796990547966,
+        "pid": 88260,
+        "text": "squeal daemon: no tier for 60 s: a last-resort GC took private memory from 231 to 139 MiB in a 44 ms pause"
+      },
+      "beforeOwnEnd": false,
+      "around": [
+        "squeal daemon: no tier for 60 s: a last-resort GC took private memory from 231 to 139 MiB in a 44 ms pause",
+        "squeal daemon: idle: gave back the page cache of 3 SQLite connections"
+      ],
+      "secondsAfterWork": 62.659
+    }
+  ],
+  "reading1": {
+    "at": 1796990667969,
+    "daemons": [
+      {
+        "root": "/home/user/results/runs/wt-3@0.1.795/work/wt0",
+        "pid": 84007,
+        "at": 1796990667978,
+        "rollup": {
+          "Rss": 231141376,
+          "Pss": 174923776,
+          "Pss_Anon": 165474304,
+          "Pss_File": 9449472,
+          "Pss_Shmem": 0,
+          "Anonymous": 165474304,
+          "Swap": 0
+        },
+        "status": {
+          "VmRSS": 231141376,
+          "VmHWM": 384507904,
+          "RssAnon": 165474304,
+          "RssFile": 65667072,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "Threads": 13
+        },
+        "byClass": {
+          "v8": {
+            "rss": 47243264,
+            "pss": 47243264,
+            "anon": 47243264,
+            "maps": 208
+          },
+          "wasm": {
+            "rss": 1945600,
+            "pss": 1945600,
+            "anon": 1945600,
+            "maps": 2
+          },
+          "glibcMain": {
+            "rss": 94912512,
+            "pss": 94912512,
+            "anon": 94912512,
+            "maps": 1
+          },
+          "glibcArena": {
+            "rss": 12505088,
+            "pss": 12505088,
+            "anon": 12505088,
+            "maps": 5
+          },
+          "nativeMmap": {
+            "rss": 8470528,
+            "pss": 8470528,
+            "anon": 8470528,
+            "maps": 51
+          },
+          "file": {
+            "rss": 65843200,
+            "pss": 9617408,
+            "anon": 323584,
+            "maps": 50
+          },
+          "other": {
+            "rss": 221184,
+            "pss": 217088,
+            "anon": 73728,
+            "maps": 14
+          }
+        },
+        "big": [
+          {
+            "start": "0dc98000",
+            "size": 97505280,
+            "perms": "rw-p",
+            "name": "[heap]",
+            "cls": "glibcMain",
+            "rss": 94912512,
+            "anon": 94912512
+          },
+          {
+            "start": "780688000000",
+            "size": 12570624,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "glibcArena",
+            "rss": 12488704,
+            "anon": 12488704
+          },
+          {
+            "start": "78068d5cb000",
+            "size": 6389760,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 6389760,
+            "anon": 6389760
+          },
+          {
+            "start": "780660000000",
+            "size": 534511616,
+            "perms": "rwxp",
+            "name": "",
+            "cls": "v8",
+            "rss": 4481024,
+            "anon": 4481024
+          },
+          {
+            "start": "7801ee7f0000",
+            "size": 33554432,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "wasm",
+            "rss": 1941504,
+            "anon": 1941504
+          },
+          {
+            "start": "13e598ec0000",
+            "size": 1323008,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "v8",
+            "rss": 1323008,
+            "anon": 1323008
+          },
+          {
+            "start": "780690cf0000",
+            "size": 1114112,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 1052672,
+            "anon": 1052672
+          }
+        ],
+        "cmd": "squeal wt0 daemon @0de3dce1 /home/user/up/plugin-1/dist/cli/squeal.mjs daemon /home/user/results/runs/wt-3@0.1.795/work/wt0",
+        "children": [
+          {
+            "pid": 84119,
+            "at": 1796990667984,
+            "rollup": {
+              "Rss": 119455744,
+              "Pss": 67201024,
+              "Pss_Anon": 58798080,
+              "Pss_File": 8402944,
+              "Pss_Shmem": 0,
+              "Anonymous": 58798080,
+              "Swap": 0
+            },
+            "status": {
+              "VmRSS": 119455744,
+              "VmHWM": 197451776,
+              "RssAnon": 58798080,
+              "RssFile": 60657664,
+              "RssShmem": 0,
+              "VmSwap": 0,
+              "Threads": 8
+            },
+            "byClass": {
+              "v8": {
+                "rss": 25374720,
+                "pss": 25374720,
+                "anon": 25374720,
+                "maps": 130
+              },
+              "wasm": {
+                "rss": 4096,
+                "pss": 4096,
+                "anon": 4096,
+                "maps": 1
+              },
+              "glibcMain": {
+                "rss": 10571776,
+                "pss": 10571776,
+                "anon": 10571776,
+                "maps": 1
+              },
+              "glibcArena": {
+                "rss": 12218368,
+                "pss": 12218368,
+                "anon": 12218368,
+                "maps": 1
+              },
+              "nativeMmap": {
+                "rss": 10235904,
+                "pss": 10235904,
+                "anon": 10235904,
+                "maps": 40
+              },
+              "file": {
+                "rss": 60858368,
+                "pss": 8594432,
+                "anon": 319488,
+                "maps": 49
+              },
+              "other": {
+                "rss": 192512,
+                "pss": 188416,
+                "anon": 73728,
+                "maps": 12
+              }
+            },
+            "big": [
+              {
+                "start": "78b0ec000000",
+                "size": 12554240,
+                "perms": "rw-p",
+                "name": "",
+                "cls": "glibcArena",
+                "rss": 12218368,
+                "anon": 12218368
+              },
+              {
+                "start": "44401000",
+                "size": 10858496,
+                "perms": "rw-p",
+                "name": "[heap]",
+                "cls": "glibcMain",
+                "rss": 10571776,
+                "anon": 10571776
+              },
+              {
+                "start": "78b0b21e4000",
+                "size": 6389760,
+                "perms": "rw-p",
+                "name": "",
+                "cls": "nativeMmap",
+                "rss": 6389760,
+                "anon": 6389760
+              },
+              {
+                "start": "78b0b19cb000",
+                "size": 2101248,
+                "perms": "rw-p",
+                "name": "",
+                "cls": "nativeMmap",
+                "rss": 2101248,
+                "anon": 2101248
+              },
+              {
+                "start": "78b0f1ae0000",
+                "size": 1179648,
+                "perms": "rw-p",
+                "name": "",
+                "cls": "nativeMmap",
+                "rss": 1056768,
+                "anon": 1056768
+              }
+            ],
+            "cmd": "squeal wt0 store --disable-warning=ExperimentalWarning /home/user/up/plugin-1/dist/cli/squeal.mjs store-process /home/user/results/runs/wt-3@0.1.795/work/wt0/.git --store code"
+          }
+        ]
+      },
+      {
+        "root": "/home/user/results/runs/wt-3@0.1.795/work/wt1",
+        "pid": 88200,
+        "at": 1796990667992,
+        "rollup": {
+          "Rss": 200142848,
+          "Pss": 143969280,
+          "Pss_Anon": 134582272,
+          "Pss_File": 9387008,
+          "Pss_Shmem": 0,
+          "Anonymous": 134582272,
+          "Swap": 0
+        },
+        "status": {
+          "VmRSS": 200142848,
+          "VmHWM": 353738752,
+          "RssAnon": 134582272,
+          "RssFile": 65560576,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "Threads": 13
+        },
+        "byClass": {
+          "v8": {
+            "rss": 45264896,
+            "pss": 45264896,
+            "anon": 45264896,
+            "maps": 192
+          },
+          "wasm": {
+            "rss": 1908736,
+            "pss": 1908736,
+            "anon": 1908736,
+            "maps": 2
+          },
+          "glibcMain": {
+            "rss": 63508480,
+            "pss": 63508480,
+            "anon": 63508480,
+            "maps": 1
+          },
+          "glibcArena": {
+            "rss": 12918784,
+            "pss": 12918784,
+            "anon": 12918784,
+            "maps": 1
+          },
+          "nativeMmap": {
+            "rss": 10584064,
+            "pss": 10584064,
+            "anon": 10584064,
+            "maps": 61
+          },
+          "file": {
+            "rss": 65736704,
+            "pss": 9552896,
+            "anon": 323584,
+            "maps": 51
+          },
+          "other": {
+            "rss": 221184,
+            "pss": 217088,
+            "anon": 73728,
+            "maps": 14
+          }
+        },
+        "big": [
+          {
+            "start": "2a4f2000",
+            "size": 66859008,
+            "perms": "rw-p",
+            "name": "[heap]",
+            "cls": "glibcMain",
+            "rss": 63508480,
+            "anon": 63508480
+          },
+          {
+            "start": "79cd8c000000",
+            "size": 13139968,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "glibcArena",
+            "rss": 12918784,
+            "anon": 12918784
+          },
+          {
+            "start": "79cd513cc000",
+            "size": 6389760,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 6389760,
+            "anon": 6389760
+          },
+          {
+            "start": "79cd62000000",
+            "size": 534249472,
+            "perms": "rwxp",
+            "name": "",
+            "cls": "v8",
+            "rss": 4317184,
+            "anon": 4317184
+          },
+          {
+            "start": "79cd9027c000",
+            "size": 2101248,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 2101248,
+            "anon": 2101248
+          },
+          {
+            "start": "79c8ee7b0000",
+            "size": 33554432,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "wasm",
+            "rss": 1904640,
+            "anon": 1904640
+          },
+          {
+            "start": "3a06fd640000",
+            "size": 1323008,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "v8",
+            "rss": 1323008,
+            "anon": 1323008
+          },
+          {
+            "start": "79cd910f0000",
+            "size": 1114112,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 1052672,
+            "anon": 1052672
+          }
+        ],
+        "cmd": "squeal wt0 daemon @584ab60b /home/user/up/plugin-1/dist/cli/squeal.mjs daemon /home/user/results/runs/wt-3@0.1.795/work/wt1",
+        "children": []
+      },
+      {
+        "root": "/home/user/results/runs/wt-3@0.1.795/work/wt2",
+        "pid": 88260,
+        "at": 1796990668002,
+        "rollup": {
+          "Rss": 214061056,
+          "Pss": 157887488,
+          "Pss_Anon": 148500480,
+          "Pss_File": 9387008,
+          "Pss_Shmem": 0,
+          "Anonymous": 148500480,
+          "Swap": 0
+        },
+        "status": {
+          "VmRSS": 214061056,
+          "VmHWM": 333811712,
+          "RssAnon": 148500480,
+          "RssFile": 65560576,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "Threads": 13
+        },
+        "byClass": {
+          "v8": {
+            "rss": 61886464,
+            "pss": 61886464,
+            "anon": 61886464,
+            "maps": 254
+          },
+          "wasm": {
+            "rss": 1908736,
+            "pss": 1908736,
+            "anon": 1908736,
+            "maps": 2
+          },
+          "glibcMain": {
+            "rss": 65982464,
+            "pss": 65982464,
+            "anon": 65982464,
+            "maps": 1
+          },
+          "glibcArena": {
+            "rss": 7766016,
+            "pss": 7766016,
+            "anon": 7766016,
+            "maps": 5
+          },
+          "nativeMmap": {
+            "rss": 10559488,
+            "pss": 10559488,
+            "anon": 10559488,
+            "maps": 50
+          },
+          "file": {
+            "rss": 65736704,
+            "pss": 9553920,
+            "anon": 323584,
+            "maps": 51
+          },
+          "other": {
+            "rss": 221184,
+            "pss": 217088,
+            "anon": 73728,
+            "maps": 14
+          }
+        },
+        "big": [
+          {
+            "start": "141d7000",
+            "size": 83574784,
+            "perms": "rw-p",
+            "name": "[heap]",
+            "cls": "glibcMain",
+            "rss": 65982464,
+            "anon": 65982464
+          },
+          {
+            "start": "78aae8000000",
+            "size": 7880704,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "glibcArena",
+            "rss": 7749632,
+            "anon": 7749632
+          },
+          {
+            "start": "78aaed5cb000",
+            "size": 6389760,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 6389760,
+            "anon": 6389760
+          },
+          {
+            "start": "78aac0000000",
+            "size": 534511616,
+            "perms": "rwxp",
+            "name": "",
+            "cls": "v8",
+            "rss": 4263936,
+            "anon": 4263936
+          },
+          {
+            "start": "78aaeccb1000",
+            "size": 2101248,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 2101248,
+            "anon": 2101248
+          },
+          {
+            "start": "78a64dff0000",
+            "size": 33554432,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "wasm",
+            "rss": 1904640,
+            "anon": 1904640
+          },
+          {
+            "start": "3efb23680000",
+            "size": 1323008,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "v8",
+            "rss": 1323008,
+            "anon": 1323008
+          },
+          {
+            "start": "78aaf10d4000",
+            "size": 1196032,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 1073152,
+            "anon": 1073152
+          }
+        ],
+        "cmd": "squeal wt0 daemon @137a36a6 /home/user/up/plugin-1/dist/cli/squeal.mjs daemon /home/user/results/runs/wt-3@0.1.795/work/wt2",
+        "children": []
+      }
+    ],
+    "stores": [
+      {
+        "name": "/home/user/results/runs/wt-3@0.1.795/work/wt0/.git:code",
+        "pid": 84119,
+        "at": 1796990668008,
+        "rollup": {
+          "Rss": 119455744,
+          "Pss": 67201024,
+          "Pss_Anon": 58798080,
+          "Pss_File": 8402944,
+          "Pss_Shmem": 0,
+          "Anonymous": 58798080,
+          "Swap": 0
+        },
+        "status": {
+          "VmRSS": 119455744,
+          "VmHWM": 197451776,
+          "RssAnon": 58798080,
+          "RssFile": 60657664,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "Threads": 8
+        },
+        "byClass": {
+          "v8": {
+            "rss": 25374720,
+            "pss": 25374720,
+            "anon": 25374720,
+            "maps": 130
+          },
+          "wasm": {
+            "rss": 4096,
+            "pss": 4096,
+            "anon": 4096,
+            "maps": 1
+          },
+          "glibcMain": {
+            "rss": 10571776,
+            "pss": 10571776,
+            "anon": 10571776,
+            "maps": 1
+          },
+          "glibcArena": {
+            "rss": 12218368,
+            "pss": 12218368,
+            "anon": 12218368,
+            "maps": 1
+          },
+          "nativeMmap": {
+            "rss": 10235904,
+            "pss": 10235904,
+            "anon": 10235904,
+            "maps": 40
+          },
+          "file": {
+            "rss": 60858368,
+            "pss": 8594432,
+            "anon": 319488,
+            "maps": 49
+          },
+          "other": {
+            "rss": 192512,
+            "pss": 188416,
+            "anon": 73728,
+            "maps": 12
+          }
+        },
+        "big": [
+          {
+            "start": "78b0ec000000",
+            "size": 12554240,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "glibcArena",
+            "rss": 12218368,
+            "anon": 12218368
+          },
+          {
+            "start": "44401000",
+            "size": 10858496,
+            "perms": "rw-p",
+            "name": "[heap]",
+            "cls": "glibcMain",
+            "rss": 10571776,
+            "anon": 10571776
+          },
+          {
+            "start": "78b0b21e4000",
+            "size": 6389760,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 6389760,
+            "anon": 6389760
+          },
+          {
+            "start": "78b0b19cb000",
+            "size": 2101248,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 2101248,
+            "anon": 2101248
+          },
+          {
+            "start": "78b0f1ae0000",
+            "size": 1179648,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 1056768,
+            "anon": 1056768
+          }
+        ],
+        "cmd": "squeal wt0 store --disable-warning=ExperimentalWarning /home/user/up/plugin-1/dist/cli/squeal.mjs store-process /home/user/results/runs/wt-3@0.1.795/work/wt0/.git --store code"
+      }
+    ]
+  },
+  "reading2": {
+    "at": 1796990968012,
+    "daemons": [
+      {
+        "root": "/home/user/results/runs/wt-3@0.1.795/work/wt0",
+        "pid": 84007,
+        "at": 1796990968022,
+        "rollup": {
+          "Rss": 231514112,
+          "Pss": 175293440,
+          "Pss_Anon": 165847040,
+          "Pss_File": 9446400,
+          "Pss_Shmem": 0,
+          "Anonymous": 165847040,
+          "Swap": 0
+        },
+        "status": {
+          "VmRSS": 231514112,
+          "VmHWM": 384507904,
+          "RssAnon": 165847040,
+          "RssFile": 65667072,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "Threads": 13
+        },
+        "byClass": {
+          "v8": {
+            "rss": 47616000,
+            "pss": 47616000,
+            "anon": 47616000,
+            "maps": 210
+          },
+          "wasm": {
+            "rss": 1945600,
+            "pss": 1945600,
+            "anon": 1945600,
+            "maps": 2
+          },
+          "glibcMain": {
+            "rss": 94912512,
+            "pss": 94912512,
+            "anon": 94912512,
+            "maps": 1
+          },
+          "glibcArena": {
+            "rss": 12505088,
+            "pss": 12505088,
+            "anon": 12505088,
+            "maps": 5
+          },
+          "nativeMmap": {
+            "rss": 8470528,
+            "pss": 8470528,
+            "anon": 8470528,
+            "maps": 51
+          },
+          "file": {
+            "rss": 65843200,
+            "pss": 9614336,
+            "anon": 323584,
+            "maps": 50
+          },
+          "other": {
+            "rss": 221184,
+            "pss": 217088,
+            "anon": 73728,
+            "maps": 14
+          }
+        },
+        "big": [
+          {
+            "start": "0dc98000",
+            "size": 97505280,
+            "perms": "rw-p",
+            "name": "[heap]",
+            "cls": "glibcMain",
+            "rss": 94912512,
+            "anon": 94912512
+          },
+          {
+            "start": "780688000000",
+            "size": 12570624,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "glibcArena",
+            "rss": 12488704,
+            "anon": 12488704
+          },
+          {
+            "start": "78068d5cb000",
+            "size": 6389760,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 6389760,
+            "anon": 6389760
+          },
+          {
+            "start": "780660000000",
+            "size": 534511616,
+            "perms": "rwxp",
+            "name": "",
+            "cls": "v8",
+            "rss": 4497408,
+            "anon": 4497408
+          },
+          {
+            "start": "7801ee7f0000",
+            "size": 33554432,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "wasm",
+            "rss": 1941504,
+            "anon": 1941504
+          },
+          {
+            "start": "13e598ec0000",
+            "size": 1323008,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "v8",
+            "rss": 1323008,
+            "anon": 1323008
+          },
+          {
+            "start": "780690cf0000",
+            "size": 1114112,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 1052672,
+            "anon": 1052672
+          }
+        ],
+        "cmd": "squeal wt0 daemon @0de3dce1 /home/user/up/plugin-1/dist/cli/squeal.mjs daemon /home/user/results/runs/wt-3@0.1.795/work/wt0",
+        "children": [
+          {
+            "pid": 84119,
+            "at": 1796990968030,
+            "rollup": {
+              "Rss": 119939072,
+              "Pss": 67680256,
+              "Pss_Anon": 59281408,
+              "Pss_File": 8398848,
+              "Pss_Shmem": 0,
+              "Anonymous": 59281408,
+              "Swap": 0
+            },
+            "status": {
+              "VmRSS": 119939072,
+              "VmHWM": 197451776,
+              "RssAnon": 59281408,
+              "RssFile": 60657664,
+              "RssShmem": 0,
+              "VmSwap": 0,
+              "Threads": 8
+            },
+            "byClass": {
+              "v8": {
+                "rss": 25858048,
+                "pss": 25858048,
+                "anon": 25858048,
+                "maps": 132
+              },
+              "wasm": {
+                "rss": 4096,
+                "pss": 4096,
+                "anon": 4096,
+                "maps": 1
+              },
+              "glibcMain": {
+                "rss": 10571776,
+                "pss": 10571776,
+                "anon": 10571776,
+                "maps": 1
+              },
+              "glibcArena": {
+                "rss": 12218368,
+                "pss": 12218368,
+                "anon": 12218368,
+                "maps": 1
+              },
+              "nativeMmap": {
+                "rss": 10235904,
+                "pss": 10235904,
+                "anon": 10235904,
+                "maps": 40
+              },
+              "file": {
+                "rss": 60858368,
+                "pss": 8591360,
+                "anon": 319488,
+                "maps": 49
+              },
+              "other": {
+                "rss": 192512,
+                "pss": 188416,
+                "anon": 73728,
+                "maps": 12
+              }
+            },
+            "big": [
+              {
+                "start": "78b0ec000000",
+                "size": 12554240,
+                "perms": "rw-p",
+                "name": "",
+                "cls": "glibcArena",
+                "rss": 12218368,
+                "anon": 12218368
+              },
+              {
+                "start": "44401000",
+                "size": 10858496,
+                "perms": "rw-p",
+                "name": "[heap]",
+                "cls": "glibcMain",
+                "rss": 10571776,
+                "anon": 10571776
+              },
+              {
+                "start": "78b0b21e4000",
+                "size": 6389760,
+                "perms": "rw-p",
+                "name": "",
+                "cls": "nativeMmap",
+                "rss": 6389760,
+                "anon": 6389760
+              },
+              {
+                "start": "78b0b19cb000",
+                "size": 2101248,
+                "perms": "rw-p",
+                "name": "",
+                "cls": "nativeMmap",
+                "rss": 2101248,
+                "anon": 2101248
+              },
+              {
+                "start": "78b0f1ae0000",
+                "size": 1179648,
+                "perms": "rw-p",
+                "name": "",
+                "cls": "nativeMmap",
+                "rss": 1056768,
+                "anon": 1056768
+              }
+            ],
+            "cmd": "squeal wt0 store --disable-warning=ExperimentalWarning /home/user/up/plugin-1/dist/cli/squeal.mjs store-process /home/user/results/runs/wt-3@0.1.795/work/wt0/.git --store code"
+          }
+        ]
+      },
+      {
+        "root": "/home/user/results/runs/wt-3@0.1.795/work/wt1",
+        "pid": 88200,
+        "at": 1796990968040,
+        "rollup": {
+          "Rss": 201252864,
+          "Pss": 145075200,
+          "Pss_Anon": 135692288,
+          "Pss_File": 9382912,
+          "Pss_Shmem": 0,
+          "Anonymous": 135692288,
+          "Swap": 0
+        },
+        "status": {
+          "VmRSS": 201252864,
+          "VmHWM": 353738752,
+          "RssAnon": 135692288,
+          "RssFile": 65560576,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "Threads": 13
+        },
+        "byClass": {
+          "v8": {
+            "rss": 46374912,
+            "pss": 46374912,
+            "anon": 46374912,
+            "maps": 196
+          },
+          "wasm": {
+            "rss": 1908736,
+            "pss": 1908736,
+            "anon": 1908736,
+            "maps": 2
+          },
+          "glibcMain": {
+            "rss": 63508480,
+            "pss": 63508480,
+            "anon": 63508480,
+            "maps": 1
+          },
+          "glibcArena": {
+            "rss": 12918784,
+            "pss": 12918784,
+            "anon": 12918784,
+            "maps": 1
+          },
+          "nativeMmap": {
+            "rss": 10584064,
+            "pss": 10584064,
+            "anon": 10584064,
+            "maps": 61
+          },
+          "file": {
+            "rss": 65736704,
+            "pss": 9549824,
+            "anon": 323584,
+            "maps": 51
+          },
+          "other": {
+            "rss": 221184,
+            "pss": 217088,
+            "anon": 73728,
+            "maps": 14
+          }
+        },
+        "big": [
+          {
+            "start": "2a4f2000",
+            "size": 66859008,
+            "perms": "rw-p",
+            "name": "[heap]",
+            "cls": "glibcMain",
+            "rss": 63508480,
+            "anon": 63508480
+          },
+          {
+            "start": "79cd8c000000",
+            "size": 13139968,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "glibcArena",
+            "rss": 12918784,
+            "anon": 12918784
+          },
+          {
+            "start": "79cd513cc000",
+            "size": 6389760,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 6389760,
+            "anon": 6389760
+          },
+          {
+            "start": "79cd62000000",
+            "size": 534249472,
+            "perms": "rwxp",
+            "name": "",
+            "cls": "v8",
+            "rss": 4341760,
+            "anon": 4341760
+          },
+          {
+            "start": "79cd9027c000",
+            "size": 2101248,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 2101248,
+            "anon": 2101248
+          },
+          {
+            "start": "79c8ee7b0000",
+            "size": 33554432,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "wasm",
+            "rss": 1904640,
+            "anon": 1904640
+          },
+          {
+            "start": "3a06fd640000",
+            "size": 1323008,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "v8",
+            "rss": 1323008,
+            "anon": 1323008
+          },
+          {
+            "start": "79cd910f0000",
+            "size": 1114112,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 1052672,
+            "anon": 1052672
+          }
+        ],
+        "cmd": "squeal wt0 daemon @584ab60b /home/user/up/plugin-1/dist/cli/squeal.mjs daemon /home/user/results/runs/wt-3@0.1.795/work/wt1",
+        "children": []
+      },
+      {
+        "root": "/home/user/results/runs/wt-3@0.1.795/work/wt2",
+        "pid": 88260,
+        "at": 1796990968053,
+        "rollup": {
+          "Rss": 212889600,
+          "Pss": 156664832,
+          "Pss_Anon": 147263488,
+          "Pss_File": 9401344,
+          "Pss_Shmem": 0,
+          "Anonymous": 147263488,
+          "Swap": 0
+        },
+        "status": {
+          "VmRSS": 212889600,
+          "VmHWM": 333811712,
+          "RssAnon": 147263488,
+          "RssFile": 65626112,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "Threads": 13
+        },
+        "byClass": {
+          "v8": {
+            "rss": 60649472,
+            "pss": 60649472,
+            "anon": 60649472,
+            "maps": 247
+          },
+          "wasm": {
+            "rss": 1908736,
+            "pss": 1908736,
+            "anon": 1908736,
+            "maps": 2
+          },
+          "glibcMain": {
+            "rss": 65982464,
+            "pss": 65982464,
+            "anon": 65982464,
+            "maps": 1
+          },
+          "glibcArena": {
+            "rss": 7766016,
+            "pss": 7766016,
+            "anon": 7766016,
+            "maps": 5
+          },
+          "nativeMmap": {
+            "rss": 10559488,
+            "pss": 10559488,
+            "anon": 10559488,
+            "maps": 50
+          },
+          "file": {
+            "rss": 65802240,
+            "pss": 9568256,
+            "anon": 323584,
+            "maps": 51
+          },
+          "other": {
+            "rss": 221184,
+            "pss": 217088,
+            "anon": 73728,
+            "maps": 14
+          }
+        },
+        "big": [
+          {
+            "start": "141d7000",
+            "size": 83574784,
+            "perms": "rw-p",
+            "name": "[heap]",
+            "cls": "glibcMain",
+            "rss": 65982464,
+            "anon": 65982464
+          },
+          {
+            "start": "78aae8000000",
+            "size": 7880704,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "glibcArena",
+            "rss": 7749632,
+            "anon": 7749632
+          },
+          {
+            "start": "78aaed5cb000",
+            "size": 6389760,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 6389760,
+            "anon": 6389760
+          },
+          {
+            "start": "78aac0000000",
+            "size": 534511616,
+            "perms": "rwxp",
+            "name": "",
+            "cls": "v8",
+            "rss": 4280320,
+            "anon": 4280320
+          },
+          {
+            "start": "78aaeccb1000",
+            "size": 2101248,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 2101248,
+            "anon": 2101248
+          },
+          {
+            "start": "78a64dff0000",
+            "size": 33554432,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "wasm",
+            "rss": 1904640,
+            "anon": 1904640
+          },
+          {
+            "start": "3efb23680000",
+            "size": 1323008,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "v8",
+            "rss": 1323008,
+            "anon": 1323008
+          },
+          {
+            "start": "78aaf10d4000",
+            "size": 1196032,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 1073152,
+            "anon": 1073152
+          }
+        ],
+        "cmd": "squeal wt0 daemon @137a36a6 /home/user/up/plugin-1/dist/cli/squeal.mjs daemon /home/user/results/runs/wt-3@0.1.795/work/wt2",
+        "children": []
+      }
+    ],
+    "stores": [
+      {
+        "name": "/home/user/results/runs/wt-3@0.1.795/work/wt0/.git:code",
+        "pid": 84119,
+        "at": 1796990968063,
+        "rollup": {
+          "Rss": 119939072,
+          "Pss": 67680256,
+          "Pss_Anon": 59281408,
+          "Pss_File": 8398848,
+          "Pss_Shmem": 0,
+          "Anonymous": 59281408,
+          "Swap": 0
+        },
+        "status": {
+          "VmRSS": 119939072,
+          "VmHWM": 197451776,
+          "RssAnon": 59281408,
+          "RssFile": 60657664,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "Threads": 8
+        },
+        "byClass": {
+          "v8": {
+            "rss": 25858048,
+            "pss": 25858048,
+            "anon": 25858048,
+            "maps": 132
+          },
+          "wasm": {
+            "rss": 4096,
+            "pss": 4096,
+            "anon": 4096,
+            "maps": 1
+          },
+          "glibcMain": {
+            "rss": 10571776,
+            "pss": 10571776,
+            "anon": 10571776,
+            "maps": 1
+          },
+          "glibcArena": {
+            "rss": 12218368,
+            "pss": 12218368,
+            "anon": 12218368,
+            "maps": 1
+          },
+          "nativeMmap": {
+            "rss": 10235904,
+            "pss": 10235904,
+            "anon": 10235904,
+            "maps": 40
+          },
+          "file": {
+            "rss": 60858368,
+            "pss": 8591360,
+            "anon": 319488,
+            "maps": 49
+          },
+          "other": {
+            "rss": 192512,
+            "pss": 188416,
+            "anon": 73728,
+            "maps": 12
+          }
+        },
+        "big": [
+          {
+            "start": "78b0ec000000",
+            "size": 12554240,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "glibcArena",
+            "rss": 12218368,
+            "anon": 12218368
+          },
+          {
+            "start": "44401000",
+            "size": 10858496,
+            "perms": "rw-p",
+            "name": "[heap]",
+            "cls": "glibcMain",
+            "rss": 10571776,
+            "anon": 10571776
+          },
+          {
+            "start": "78b0b21e4000",
+            "size": 6389760,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 6389760,
+            "anon": 6389760
+          },
+          {
+            "start": "78b0b19cb000",
+            "size": 2101248,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 2101248,
+            "anon": 2101248
+          },
+          {
+            "start": "78b0f1ae0000",
+            "size": 1179648,
+            "perms": "rw-p",
+            "name": "",
+            "cls": "nativeMmap",
+            "rss": 1056768,
+            "anon": 1056768
+          }
+        ],
+        "cmd": "squeal wt0 store --disable-warning=ExperimentalWarning /home/user/up/plugin-1/dist/cli/squeal.mjs store-process /home/user/results/runs/wt-3@0.1.795/work/wt0/.git --store code"
+      }
+    ]
+  },
+  "laterLines": [],
+  "keepersAlive": [
+    true,
+    true,
+    true
+  ]
+}

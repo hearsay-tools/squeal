@@ -1,0 +1,46 @@
+[2026-12-11T11:23:44.949Z] machine AMD EPYC bogomips 6290.54 x4, node v26.13.0
+[2026-12-11T11:23:44.950Z] size-l@0.1.793: setup
+[2026-12-11T11:23:44.951Z] template p2000
+[2026-12-11T11:23:47.412Z] size-l@0.1.793: run --all
+[2026-12-11T11:26:15.330Z] size-l@0.1.793: sessions
+[2026-12-11T11:31:34.945Z] size-l@0.1.793: idle, waiting for the idle GC of 1 daemon(s)
+[2026-12-11T11:34:38.173Z] size-l@0.1.793: reading 1
+[2026-12-11T11:39:38.220Z] size-l@0.1.793: reading 2
+[2026-12-11T11:39:39.765Z] size-l@0.1.793: done
+[2026-12-11T11:39:39.765Z] size-l@0.1.795: setup
+[2026-12-11T11:39:40.750Z] size-l@0.1.795: run --all
+[2026-12-11T11:42:10.630Z] size-l@0.1.795: sessions
+[2026-12-11T11:47:30.102Z] size-l@0.1.795: idle, waiting for the idle GC of 1 daemon(s)
+[2026-12-11T11:50:31.171Z] size-l@0.1.795: reading 1
+[2026-12-11T11:55:31.200Z] size-l@0.1.795: reading 2
+[2026-12-11T11:55:32.701Z] size-l@0.1.795: done
+[2026-12-11T11:55:32.702Z] wt-3@0.1.795: setup
+[2026-12-11T11:55:32.702Z] template p500
+[2026-12-11T11:55:34.835Z] wt-3@0.1.795: run --all
+[2026-12-11T11:56:19.457Z] wt-3@0.1.795: sessions
+[2026-12-11T12:01:25.331Z] wt-3@0.1.795: idle, waiting for the idle GC of 3 daemon(s)
+[2026-12-11T12:04:27.969Z] wt-3@0.1.795: reading 1
+[2026-12-11T12:09:28.011Z] wt-3@0.1.795: reading 2
+[2026-12-11T12:09:30.046Z] wt-3@0.1.795: done
+[2026-12-11T12:09:30.047Z] wt-3@0.1.793: setup
+[2026-12-11T12:09:31.029Z] wt-3@0.1.793: run --all
+[2026-12-11T12:10:20.354Z] wt-3@0.1.793: sessions
+[2026-12-11T12:15:32.279Z] wt-3@0.1.793: idle, waiting for the idle GC of 3 daemon(s)
+[2026-12-11T12:18:34.084Z] wt-3@0.1.793: reading 1
+[2026-12-11T12:23:34.134Z] wt-3@0.1.793: reading 2
+[2026-12-11T12:23:36.465Z] wt-3@0.1.793: done
+[2026-12-11T12:23:36.466Z] squeal@0.1.793: setup
+[2026-12-11T12:23:36.646Z] template squeal-2cb9d46571dd from /home/user/up/src/squeal-0.tar.zst
+[2026-12-11T12:23:59.679Z] squeal@0.1.793: wait for the baseline
+[2026-12-11T12:25:09.592Z] squeal@0.1.793: idle, waiting for the idle GC of 1 daemon(s)
+[2026-12-11T12:27:58.246Z] squeal@0.1.793: reading 1
+[2026-12-11T12:32:58.291Z] squeal@0.1.793: reading 2
+[2026-12-11T12:33:01.528Z] squeal@0.1.793: done
+[2026-12-11T12:33:01.528Z] squeal@0.1.795: setup
+[2026-12-11T12:33:01.660Z] template squeal-6796d7a70123 from /home/user/up/src/squeal-1.tar.zst
+[2026-12-11T12:33:17.057Z] squeal@0.1.795: wait for the baseline
+[2026-12-11T12:34:13.850Z] squeal@0.1.795: idle, waiting for the idle GC of 1 daemon(s)
+[2026-12-11T12:37:02.385Z] squeal@0.1.795: reading 1
+[2026-12-11T12:42:02.428Z] squeal@0.1.795: reading 2
+[2026-12-11T12:42:05.251Z] squeal@0.1.795: done
+[2026-12-11T12:42:05.283Z] all done
