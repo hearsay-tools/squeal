@@ -2,6 +2,7 @@ import { compare } from "../fs/compare.js";
 import { failureOf, textOf } from "../shared/git.js";
 import { OBSERVED_MAPS, type ResultsBundle } from "../store/transfer-bundle.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
+import { ownMap } from "./own-map.js";
 import {
   CONFIG_FILE,
   configTriggerHash,
@@ -77,20 +78,17 @@ export function carryStateOf(bundle: ResultsBundle, tree: ToTree): CarryState | 
   if (isInvalid(tree.config)) return tree.config.invalid;
   const policyInputs = inputsOfConfig(tree.config.config);
   if (typeof policyInputs === "string") return `${CONFIG_FILE}: ${policyInputs}`;
-  const blobs: Record<RelativePath, string | null> = Object.create(null);
-  for (const [path, oid] of tree.files) blobs[path] = oid;
-  const trees: Record<RelativePath, string> = Object.create(null);
-  trees["./"] = tree.trees.get("./") as string;
+  const blobs = new Map<RelativePath, string | null>(tree.files);
+  const trees = new Map<RelativePath, string>([["./", tree.trees.get("./") as string]]);
   for (const path of referenced(bundle)) {
     if (!isListing(path)) {
-      if (!tree.files.has(path)) blobs[path] = null;
+      if (!tree.files.has(path)) blobs.set(path, null);
       continue;
     }
     const oid = tree.trees.get(path);
-    if (oid !== undefined) trees[path] = oid;
+    if (oid !== undefined) trees.set(path, oid);
   }
-  const triggers: Record<RelativePath, string> = Object.create(null);
-  for (const [path, oid] of tree.files) if (isTriggerPath(path)) triggers[path] = oid;
+  const triggers = [...tree.files].filter(([path]) => isTriggerPath(path));
   return {
     blobs: sorted(blobs),
     trees: sorted(trees),
@@ -100,9 +98,7 @@ export function carryStateOf(bundle: ResultsBundle, tree: ToTree): CarryState | 
   };
 }
 
-/** `map` with its keys in `compare` order, so an export of one checkout is one text. */
-function sorted<T>(map: Record<string, T>): Record<string, T> {
-  const out: Record<string, T> = Object.create(null);
-  for (const key of Object.keys(map).sort(compare)) out[key] = map[key] as T;
-  return out;
+/** `entries` as an own map, keys in `compare` order, so an export of one checkout is one text. */
+function sorted<T>(entries: Iterable<readonly [RelativePath, T]>): Record<RelativePath, T> {
+  return ownMap([...entries].sort(([a], [b]) => compare(a, b)));
 }
