@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.800";
+  if (true) return "0.1.801";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -165414,7 +165414,7 @@ var COMMANDS = {
   why,
   checks: checksCommand,
   failures: failuresCommand,
-  code: codeCommand,
+  code: (args2, io) => codeCommand(args2, io, io.now === void 0 ? {} : { now: io.now }),
   impact: impactCommand,
   // Spec 015 D11 as amended 2026-11-22 (row 015-128): hidden, deprecated; `squeal impact`'s help.
   reach: reachCommand,
@@ -165473,7 +165473,13 @@ ${HELP}`);
     io.stdout(commandHelp(HELP_OF[first2] ?? first2));
     return 0;
   }
-  return command(rest2, io);
+  return command(rest2, withTestClock(io));
+}
+function withTestClock(io) {
+  const pinned = (io.env ?? process.env).SQUEAL_TEST_NOW_MS;
+  if (io.now !== void 0 || pinned === void 0 || !/^\d+$/.test(pinned)) return io;
+  const at2 = Number(pinned);
+  return { ...io, now: () => at2 };
 }
 function commandHelp(command) {
   const lines = [];
