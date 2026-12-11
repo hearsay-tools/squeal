@@ -149,3 +149,125 @@ export function listWalkKeys(store: Store): ListWalkKey {
     return { key: String(row.key) as CheckKey, walkHash: String(row.walk_hash) };
   };
 }
+
+/*
+ * Row 025-49 (spec 025 D13): a list this worktree's own walk returned
+ * unchanged. A start walks a stored list `listTrust` does not prove (a path
+ * absent here that the writing walk resolved, or no writing walk stored),
+ * and on Squeal's own repository the walk returned the same list, with the
+ * same paths absent, at every start (`025-performance/research/restart-profile.md`).
+ * So a start walk that returns the list stored before it is recorded here,
+ * for this worktree only: the key it was keyed at and its view (the
+ * project's environment and every listed path's hash or absence,
+ * `walk-view.ts`). The record proves the list only while the shared row is
+ * still this worktree's write (`updated_by`), so a list another worktree or
+ * branch wrote, equal or not, is proven only by row 011-487's rule.
+ *
+ * Additive, as `test_file_list_walks`: made by the first write, no
+ * `user_version` raise (011 C7), no key reads it. A store without it (an
+ * earlier release) proves nothing this way.
+ */
+
+/** The table of the lists a worktree's own walk returned unchanged. */
+export const OWN_WALKS_TABLE = "test_file_own_walks";
+
+const OWN_WALKS_TABLE_SQL = `
+CREATE TABLE ${OWN_WALKS_TABLE} (
+  worktree_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  view TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, project, path)
+) STRICT, WITHOUT ROWID;
+`;
+
+/** A walk in this worktree that returned the list stored before it: its key and view. */
+export interface OwnWalk {
+  readonly testFile: TestFileRef;
+  readonly key: CheckKey;
+  readonly view: string;
+}
+
+function hasOwnWalksTable(conn: Connection): boolean {
+  return (
+    conn.get(
+      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+      OWN_WALKS_TABLE,
+    ) !== null
+  );
+}
+
+/**
+ * Records `walks` for `worktreeId` and drops its record of each of `dropped`,
+ * lists its walks changed or could not tie to a view; the caller holds the
+ * transaction that writes the shared rows, so a rolled-back write records
+ * nothing. Records of removed worktrees go with the first write.
+ */
+export function writeOwnWalks(
+  conn: Connection,
+  worktreeId: string,
+  walks: readonly OwnWalk[],
+  dropped: readonly TestFileRef[],
+  now: EpochMs,
+): void {
+  const exists = hasOwnWalksTable(conn);
+  if (exists) {
+    for (const ref of dropped) {
+      conn.run(
+        `DELETE FROM ${OWN_WALKS_TABLE} WHERE worktree_id = ? AND project = ? AND path = ?`,
+        worktreeId,
+        ref.project,
+        ref.path,
+      );
+    }
+  }
+  if (walks.length === 0) return;
+  if (exists) {
+    conn.run(`DELETE FROM ${OWN_WALKS_TABLE} WHERE worktree_id NOT IN (SELECT id FROM worktrees)`);
+  } else conn.db.exec(OWN_WALKS_TABLE_SQL);
+  for (const walk of walks) {
+    conn.run(
+      `INSERT OR REPLACE INTO ${OWN_WALKS_TABLE}
+         (worktree_id, project, path, key, view, recorded_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      worktreeId,
+      walk.testFile.project,
+      walk.testFile.path,
+      walk.key,
+      walk.view,
+      now,
+    );
+  }
+}
+
+/** This worktree's record of `ref`'s list: its key and view; `undefined` when none holds. */
+export type OwnWalkOf = (ref: TestFileRef) => { key: CheckKey; view: string } | undefined;
+
+/**
+ * The store's records for `worktreeId`, each only while the shared row of its
+ * test file is that worktree's write; `undefined` throughout without the
+ * table or a real store.
+ */
+export function ownWalks(store: Store, worktreeId: string): OwnWalkOf {
+  let conn: Connection;
+  try {
+    conn = connectionOf(store);
+  } catch {
+    return () => undefined;
+  }
+  if (!hasOwnWalksTable(conn)) return () => undefined;
+  return (ref) => {
+    const row = conn.get(
+      `SELECT w.key, w.view FROM ${OWN_WALKS_TABLE} w
+       JOIN test_files f ON f.project = w.project AND f.path = w.path
+       WHERE w.worktree_id = ? AND w.project = ? AND w.path = ? AND f.updated_by IS w.worktree_id`,
+      worktreeId,
+      ref.project,
+      ref.path,
+    );
+    if (row === null) return undefined;
+    return { key: String(row.key) as CheckKey, view: String(row.view) };
+  };
+}
