@@ -97,23 +97,6 @@ const READS = [
 ];
 const LISTINGS = ["readdir", "readdirSync", "opendir", "opendirSync"];
 
-/**
- * Row 018-107 (a): whether the call itself opens and closes the file it
- * reads, so that a lock this process holds on it goes with or without the
- * hook, and the evidence needs no held check (`evidence.cjs` `ofPath`): a
- * whole-file read of a path, and the `realpath` Node's module loader calls
- * (with its cache, a symbol-keyed option) before it reads the module.
- */
-function closes(name, args) {
-  if (name === "readFile" || name === "readFileSync") return typeof args[0] !== "number";
-  if (name !== "realpath" && name !== "realpathSync") return false;
-  const options = args[1];
-  return (
-    options !== null &&
-    typeof options === "object" &&
-    Object.getOwnPropertySymbols(options).length > 0
-  );
-}
 const WRITES = [
   "writeFile",
   "writeFileSync",
@@ -136,7 +119,7 @@ function wrapFs(evidence) {
   const entry = { ...tree, entry: true };
   for (const target of [fs, promises]) {
     for (const name of READS) {
-      around(target, name, (args) => evidence.read(args[0], closes(name, args)));
+      around(target, name, (args) => evidence.read(args[0]));
     }
     for (const name of LISTINGS) {
       around(target, name, (args) => evidence.list(args[0], recursive(args[1])));
@@ -162,7 +145,7 @@ function wrapFs(evidence) {
     }
     for (const name of ["copyFile", "copyFileSync", "cp", "cpSync"]) {
       around(target, name, (args) => {
-        evidence.read(args[0], true);
+        evidence.read(args[0]);
         evidence.write(args[1], tree);
       });
     }
@@ -202,7 +185,7 @@ function manifest(evidence, location) {
   if (typeof module_.findPackageJSON !== "function" || location === undefined) return;
   try {
     const found = module_.findPackageJSON(location);
-    if (typeof found === "string") evidence.read(found, true);
+    if (typeof found === "string") evidence.read(found);
   } catch {}
 }
 
@@ -221,7 +204,7 @@ function wrapModules(evidence) {
         try {
           const target = named(specifier, context?.parentURL);
           if (target !== null) {
-            evidence.read(target instanceof URL ? withoutQuery(target) : target, true);
+            evidence.read(target instanceof URL ? withoutQuery(target) : target);
           }
         } catch {}
         throw error;
@@ -229,7 +212,7 @@ function wrapModules(evidence) {
       try {
         if (typeof resolved?.url === "string" && resolved.url.startsWith("file:")) {
           const url = withoutQuery(new URL(resolved.url));
-          evidence.read(url, true);
+          evidence.read(url);
           manifest(evidence, url);
         }
         const parent = context?.parentURL;
@@ -246,7 +229,7 @@ function wrapModules(evidence) {
 function wrapProcess(evidence) {
   const evaluated = process.execArgv.some((arg) => /^(-[a-z]*[ep]|--eval|--print)(=|$)/.test(arg));
   if (workerThreads.isMainThread && !evaluated && typeof process.argv[1] === "string") {
-    evidence.read(process.argv[1], true);
+    evidence.read(process.argv[1]);
     manifest(evidence, path.resolve(process.argv[1]));
   }
   process.on("exit", evidence.flush);

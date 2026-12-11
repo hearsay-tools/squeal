@@ -14,16 +14,23 @@ import { blob, fill, run, temp } from "./ci-evidence-kit.js";
 
 /** Process A: a write transaction, then reads of its own database file; then process B tries the lock. */
 const HOLDER = `import { DatabaseSync } from "node:sqlite";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
-const mode = process.argv[2];
+const [mode, read] = process.argv.slice(2);
 const a = new DatabaseSync("db.sqlite");
 a.exec("PRAGMA journal_mode = " + mode);
 a.exec("CREATE TABLE t (x)");
 a.exec("BEGIN IMMEDIATE");
 a.exec("INSERT INTO t VALUES (1)");
-existsSync("db.sqlite");
-statSync("db.sqlite");
+const reads = {
+  stat: () => { existsSync("db.sqlite"); statSync("db.sqlite"); },
+  resolve: () => createRequire(import.meta.url).resolve("./db.sqlite"),
+  realpath: () => realpathSync("db.sqlite", { [Symbol("metadata")]: true }),
+  copy: () => cpSync("db.sqlite", "copy.sqlite", { filter: () => false }),
+  rejected: () => { try { readFileSync("db.sqlite", { flag: "wx" }); } catch {} },
+};
+reads[read]();
 readFileSync("kept.txt");
 const b = spawnSync(process.execPath, ["other.mjs"], { encoding: "utf8" });
 a.exec("COMMIT");
@@ -43,11 +50,11 @@ console.log(lock + (existsSync("db.sqlite-wal") ? " wal" : ""));
 `;
 
 /** The holder in a new root, recorded or not: what it printed, and the evidence it took. */
-const holder = (mode: string, recorded: boolean) => {
+const holder = (mode: string, recorded: boolean, read = "stat") => {
   const root = join(temp(), "root");
   fill(root, { "holder.mjs": HOLDER, "other.mjs": OTHER, "kept.txt": "kept" });
   const evidence = temp();
-  const out = run(root, recorded ? { evidence } : {}, ["holder.mjs", mode], {
+  const out = run(root, recorded ? { evidence } : {}, ["holder.mjs", mode, read], {
     NODE_NO_WARNINGS: "1",
   });
   return { out: JSON.parse(out.trim()) as unknown, evidence: readEvidence(evidence) };
@@ -66,4 +73,20 @@ describe("a recorded process keeps the locks it holds (row 018-107 (a))", () => 
     expect(recorded.evidence["kept.txt"]).toBe(blob("kept"));
     expect(recorded.evidence["holder.mjs"]).toBe(blob(HOLDER));
   });
+
+  // Review 0.1.803 B2: none of these calls opens the file, so a lock goes only by the hook's read.
+  const READS = ["resolve", "realpath", "copy", "rejected"];
+  const MODES = [
+    ["DELETE", { b: "refused", rows: 1 }],
+    ["WAL", { b: "refused wal", rows: 1 }],
+  ] as const;
+  it.each(READS.flatMap((read) => MODES.map(([mode, out]) => [read, mode, out] as const)))(
+    "keeps it through a %s read of its database file in %s mode, as unrecorded",
+    (read, mode, expected) => {
+      expect(holder(mode, false, read).out).toEqual(expected);
+      const recorded = holder(mode, true, read);
+      expect(recorded.out).toEqual(expected);
+      expect(Object.keys(recorded.evidence)).not.toContain("db.sqlite");
+    },
+  );
 });

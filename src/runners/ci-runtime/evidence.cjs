@@ -102,15 +102,14 @@ const SETTLED_MS = 2000;
  * open descriptor `ofOpen(fd, abs)` with positional reads, which leave its
  * offset as it was. `null` no file; `undefined` unknown; `CANCEL` a file this
  * process holds open, which `ofPath` never opens (`held.cjs`), or one
- * replaced since its `lstat`. A file whose stat is the one it had at its last hash in this process is not read
- * again, unless it had changed within `SETTLED_MS` of that hash.
+ * replaced since its `lstat`. A file whose stat is the one it had at its
+ * last hash in this process is not read again, unless it had changed within
+ * `SETTLED_MS` of that hash.
  *
- * `ofPath(abs, closed)`: `closed` when the read that asks opens and closes
- * `abs` itself: Node's module loader loading it (a module, its
- * `package.json`, the entry point), a whole-file read, a copy's source
- * (`evidence-hooks.cjs`). A lock on that file goes with or without the hook,
- * so the held check, the cost of a read, is skipped there (row 018-107 (a):
- * it took about 20% of the recording's time in the cost set's processes).
+ * Every open asks `held` first, whatever call the read stands for: the
+ * hooks take a read before the call it hooks, so no call, the module
+ * loader's or a whole-file read, has yet shown it opens and closes the file
+ * itself (review 0.1.803 B2).
  */
 function contents(original, format) {
   const now = Date.now;
@@ -158,7 +157,7 @@ function contents(original, format) {
       return MISSING.has(again?.code) ? null : undefined;
     }
   };
-  const ofPath = (abs, closed = false) => {
+  const ofPath = (abs) => {
     let stat;
     try {
       stat = original.lstatSync(abs);
@@ -170,7 +169,7 @@ function contents(original, format) {
     if (!stat.isFile()) return stat.isSocket() ? undefined : null;
     const known = hashed.get(abs);
     if (known?.signature === signatureOf(stat)) return known.hash;
-    if (!closed && held(stat)) return CANCEL;
+    if (held(stat)) return CANCEL;
     return ofOpened(abs, stat);
   };
   /**
@@ -414,17 +413,17 @@ function createEvidence(settings) {
     if (value !== CANCEL) out.evidence(rel, value);
     else if (!out.gone(rel)) out.written([rel], []);
   };
-  /** `p` read; `closed` when the read opens and closes it itself (`ofPath`). */
-  const read = (p, closed = false) => {
+  /** `p` read. */
+  const read = (p) => {
     try {
       const abs = paths.toPath(p);
       if (abs === null) return;
       if (abs === `${paths.root}.git`) return out.evidence(".git", gitKindOf(original, abs));
       if (!paths.kept(abs)) return;
-      take(paths.relative(abs), content.ofPath(abs, closed));
+      take(paths.relative(abs), content.ofPath(abs));
       const target = paths.target(abs);
       if (target !== abs && paths.kept(target))
-        take(paths.relative(target), content.ofPath(target, closed));
+        take(paths.relative(target), content.ofPath(target));
     } catch {}
   };
   const list = (p, recursive) => {

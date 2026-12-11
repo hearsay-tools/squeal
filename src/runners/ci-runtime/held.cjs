@@ -3,9 +3,10 @@
 // on it, SQLite's included, whichever descriptor took the lock. So the
 // evidence (`evidence.cjs`) never opens and closes a file the process
 // already holds open: it asks here first, and only when it must read the
-// file, since a hash it already has for the file's stat needs no open. A
-// read that opens and closes the file itself (Node's module loader loading
-// it, `readFile`, a copy) does not ask: a lock goes with or without the hook.
+// file, since a hash it already has for the file's stat needs no open.
+// Every such read asks, the module loader's and a whole-file read's too: the
+// hook reads before the call it hooks, which may never open the file
+// (review 0.1.803 B2).
 //
 // The check lists the process's descriptors (`/proc/self/fd` on Linux,
 // `/dev/fd` elsewhere) and compares each one's device and inode with the
