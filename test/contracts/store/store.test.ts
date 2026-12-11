@@ -48,6 +48,7 @@ const TABLES: Readonly<Record<(typeof STORE_FILES)[number], readonly string[]>> 
     "test_files",
     "transitions",
     "worktree_environment_hashes",
+    "worktree_listing_views",
     "worktrees",
   ],
   "code.sqlite": [

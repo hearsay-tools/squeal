@@ -317,6 +317,17 @@ CREATE TABLE worktree_environment_hashes (
   PRIMARY KEY (worktree_id, project)
 ) STRICT, WITHOUT ROWID;
 
+CREATE TABLE worktree_listing_views (
+  worktree_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  identity TEXT,
+  trusted INTEGER NOT NULL,
+  listed INTEGER NOT NULL,
+  view TEXT,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, path)
+) STRICT, WITHOUT ROWID;
+
 CREATE TABLE worktrees (
   id TEXT PRIMARY KEY,
   root TEXT NOT NULL,

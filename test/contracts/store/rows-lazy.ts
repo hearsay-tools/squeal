@@ -5,7 +5,9 @@ import { recordWorktreeEnvironments } from "../../../src/core/store/environments
 import { writeImportGraph } from "../../../src/core/store/import-edges.js";
 import { writeListPackages } from "../../../src/core/store/list-packages.js";
 import { walkHash, writeOwnWalks } from "../../../src/core/store/list-walks.js";
+import { writeListingViews } from "../../../src/core/store/listing-views.js";
 import { connectionOf } from "../../../src/core/store/store.js";
+import type { RelativePath } from "../../../src/core/types/common.js";
 import { at, ENV_HASH, KEY, PROJECT, TEST_FILE, WORKTREE } from "./fixture.js";
 import type { OpenedStores } from "./stores.js";
 
@@ -65,6 +67,27 @@ export function writeLazyRows({ store }: OpenedStores): void {
         view: "view-pkg",
       },
     ]);
+    writeListingViews(
+      conn,
+      WORKTREE,
+      [
+        {
+          path: "data/" as RelativePath,
+          identity: "dev:1:ino:2",
+          trusted: true,
+          listed: true,
+          view: "view-listing",
+        },
+        {
+          path: "./" as RelativePath,
+          identity: "dev:1:ino:1",
+          trusted: false,
+          listed: false,
+          view: null,
+        },
+      ],
+      at(14),
+    );
   });
   writeCoveredFiles(
     store,
