@@ -7,6 +7,8 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use squeal_keys::js::{is_js_whitespace, js_trim};
+
 /// The nearest ancestor of `path` (or `path` itself) with a `.git` entry, after resolving
 /// `path`'s symlinks when it exists. `None` outside any worktree. `path` is absolute.
 pub fn find_worktree_root(path: &Path) -> Option<PathBuf> {
@@ -43,8 +45,8 @@ pub fn resolve_common_dir(root: &Path) -> io::Result<Option<PathBuf>> {
     if lstat(&commondir_file)?.is_none() {
         return fs::canonicalize(&entry.git_dir).map(Some);
     }
-    let commondir = fs::read_to_string(&commondir_file)?;
-    let commondir = Path::new(commondir.trim_matches(is_js_space));
+    let commondir = read_text(&commondir_file)?;
+    let commondir = Path::new(js_trim(&commondir));
     // As `isAbsolute(c) ? c : resolve(gitDir, c)`: an absolute one is taken as written.
     let common = if commondir.is_absolute() {
         commondir.to_owned()
@@ -104,6 +106,14 @@ impl StorePaths {
     }
 }
 
+/// `gitDirOf`: `<root>/.git` when it is a directory, else the `gitdir:` its `.git` file names,
+/// resolved against `root` by text. `Ok(None)` without a `.git` directory or a `.git` file with a
+/// `gitdir:` line; the target is not checked to exist. A `.git` that exists and cannot be read is
+/// an error, as TypeScript throws.
+pub fn git_dir_of(root: &Path) -> io::Result<Option<PathBuf>> {
+    Ok(dot_git(root)?.map(|entry| entry.git_dir))
+}
+
 /// `<root>/.git` read once: the git dir it names and whether it was a `.git` file.
 struct DotGit {
     git_dir: PathBuf,
@@ -124,7 +134,7 @@ fn dot_git(root: &Path) -> io::Result<Option<DotGit>> {
     if !stat.is_file() {
         return Ok(None);
     }
-    let text = fs::read_to_string(&path)?;
+    let text = read_text(&path)?;
     Ok(gitdir_line(&text).map(|dir| DotGit {
         git_dir: normalize(&root.join(dir)),
         is_file: true,
@@ -136,35 +146,36 @@ fn dot_git(root: &Path) -> io::Result<Option<DotGit>> {
 fn gitdir_line(text: &str) -> Option<&str> {
     text.split(['\n', '\r', '\u{2028}', '\u{2029}'])
         .filter_map(|line| line.strip_prefix("gitdir:"))
-        .map(|rest| rest.trim_matches(is_js_space))
+        .map(|rest| rest.trim_matches(is_js_whitespace))
         .find(|dir| !dir.is_empty())
 }
 
-/// JavaScript's `\s`: U+FEFF and the Unicode spaces, not U+0085.
-fn is_js_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
+/// `readFileSync(path, "utf8")`: invalid UTF-8 becomes U+FFFD.
+fn read_text(path: &Path) -> io::Result<String> {
+    Ok(String::from_utf8_lossy(&fs::read(path)?).into_owned())
 }
 
+/// `lstatOrNull`: `None` where `isMissing` holds (`ENOENT`, `ENOTDIR`, `EISDIR`).
 fn lstat(path: &Path) -> io::Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(stat) => Ok(Some(stat)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) if is_missing(&error) => Ok(None),
         Err(error) => Err(error),
     }
 }
 
-/// `path` with `.` and `..` resolved by text, as Node's `path.resolve` does, symlinks untouched.
-fn normalize(path: &Path) -> PathBuf {
+/// `isMissing` (`src/core/fs/errors.ts`): the path or a parent is gone, a parent is a file, or a
+/// read hit a directory.
+pub fn is_missing(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory
+    )
+}
+
+/// `path` with `.` and `..` resolved by text, as Node's `path.resolve` and `path.join` do,
+/// symlinks untouched.
+pub fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {

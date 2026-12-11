@@ -22,7 +22,6 @@ pub struct PresenceFacts<'a> {
     /// The common dir that finds the lock of a worktree with no row (row 005-108).
     rowless_common_dir: Option<String>,
     pub(crate) probes: &'a dyn Probes,
-    token: OnceCell<Option<JsString>>,
     exit_note_at: OnceCell<Option<f64>>,
     shut_down: OnceCell<bool>,
     claim: OnceCell<Option<HandoffClaim>>,
@@ -64,7 +63,6 @@ impl<'a> PresenceFacts<'a> {
             row,
             rowless_common_dir,
             probes,
-            token: OnceCell::new(),
             exit_note_at: OnceCell::new(),
             shut_down: OnceCell::new(),
             claim: OnceCell::new(),
@@ -96,9 +94,10 @@ impl<'a> PresenceFacts<'a> {
         let Some(daemon) = self.record() else {
             return Ok(None);
         };
-        let token = memo(&self.token, || {
-            stored::daemon_token(self.s, self.worktree_id, daemon)
-        })?;
+        let token = self
+            .row
+            .and_then(|row| row.token.as_ref())
+            .map(|t| &t.token);
         Ok(token.as_ref().map(|token| {
             let mut text =
                 JsString::from(format!("{}@{}#", daemon.squeal_version, daemon.started_at));

@@ -5,11 +5,13 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use squeal_keys::js::{is_js_whitespace, js_trim};
 
-use crate::paths::{node_join, normalize};
+use squeal_store::layout::{git_dir_of, is_missing};
+
+use crate::paths::node_join;
 
 /// Symbolic refs followed before giving up; git itself stops at 5.
 const MAX_REF_DEPTH: usize = 5;
@@ -79,42 +81,6 @@ fn read(path: &Path) -> io::Result<Option<String>> {
         Err(e) if is_missing(&e) => Ok(None),
         Err(e) => Err(e),
     }
-}
-
-fn is_missing(e: &io::Error) -> bool {
-    matches!(
-        e.kind(),
-        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory
-    )
-}
-
-/// `gitDirOf`: `<root>/.git` when it is a directory, else the `gitdir:` its `.git` file names,
-/// resolved against `root`. A copy of `squeal_store::layout`'s private reader (row 032-12
-/// `NOTES.md`: it moves into `squeal-store` with 032-08).
-fn git_dir_of(root: &Path) -> io::Result<Option<PathBuf>> {
-    let path = root.join(".git");
-    let stat = match fs::symlink_metadata(&path) {
-        Ok(stat) => stat,
-        Err(e) if is_missing(&e) => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    if stat.is_dir() {
-        return Ok(Some(path));
-    }
-    if !stat.is_file() {
-        return Ok(None);
-    }
-    let text = String::from_utf8_lossy(&fs::read(&path)?).into_owned();
-    Ok(gitdir_line(&text).map(|dir| normalize(&root.join(dir))))
-}
-
-/// The path of the first `gitdir:` line, trimmed of JavaScript whitespace, as
-/// `/^gitdir:\s*(.+?)\s*$/m` captures it.
-fn gitdir_line(text: &str) -> Option<&str> {
-    text.split(['\n', '\r', '\u{2028}', '\u{2029}'])
-        .filter_map(|line| line.strip_prefix("gitdir:"))
-        .map(|rest| rest.trim_matches(is_js_whitespace))
-        .find(|dir| !dir.is_empty())
 }
 
 #[cfg(test)]

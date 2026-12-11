@@ -20,11 +20,11 @@ Daemon presence and git identity for pathless `status --json`, at parity with `d
 - A start mark's pid must be a positive integer; on Linux a pid at or past 2^64 names no `/proc` entry, and off Linux a pid past `i32::MAX` is gone (Node's `process.kill` throws `ERR_INVALID_ARG_TYPE` there).
 - The lock probe opens the lock database as `acquireDaemonLock` does (create flags, no busy timeout, exclusive locking mode, `BEGIN EXCLUSIVE`, `ROLLBACK`, close). Any failure is a lock not free, as `lockFree` catches every error.
 
-## Moves into squeal-store for 032-08 (the coordinator, 2026-12-11)
+## Moved into squeal-store (row 032-16, 2026-12-11)
 
-- `squeal_store::repos::worktree` drops the daemon's start token (TypeScript's `createWorktreeRepo.toRecord` reads `daemon-token:<id>`). `stored::daemon_token` reads it here with the same `toDaemonToken` rule; the golden cases `token-absent`, `token-malformed`, `token-other-start`, `token-whole-real-start` prove the move.
-- `squeal_store::layout`'s `dot_git` is private; `git_head::git_dir_of` is a copy of it.
-- `paths::normalize` is a copy of `layout`'s private `normalize`.
+- The daemon's start token is `squeal_store::repos::WorktreeRecord::token` (`DaemonToken`: the token and the executable), read with the row as TypeScript's `createWorktreeRepo.toRecord` does; the golden cases `token-absent`, `token-malformed`, `token-other-start`, `token-whole-real-start` still pass.
+- `git_head` reads the git dir with `squeal_store::layout::git_dir_of` (`gitDirOf`), and `paths::node_join` normalizes with `layout::normalize`.
+- `layout`'s `lstatOrNull` now treats `ENOTDIR` and `EISDIR` as missing (`isMissing`), as this crate's copy did and TypeScript does; before, `resolve_common_dir` failed on a root whose parent is a file. `.git` and `commondir` are read as Node reads `utf8` (invalid bytes become U+FFFD), not refused.
 
 ## Decisions the brief did not settle
 

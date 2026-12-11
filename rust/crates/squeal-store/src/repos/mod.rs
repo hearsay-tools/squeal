@@ -18,4 +18,4 @@ pub use liveness::{DaemonLiveness, HEARTBEAT_GRACE_INTERVALS, daemon_liveness, w
 pub use registered::{Registration, registered_meta_key, registration, slot};
 pub use revisions::{Revision, Trigger, latest_revision, revision};
 pub use shell::{ShellSession, wait_consumer};
-pub use worktrees::{DaemonRecord, WorktreeRecord, worktree};
+pub use worktrees::{DaemonRecord, DaemonToken, WorktreeRecord, worktree};

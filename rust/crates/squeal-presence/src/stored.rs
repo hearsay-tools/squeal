@@ -1,9 +1,8 @@
-//! The `meta` rows presence reads (`src/core/presence/stored.ts`, `src/core/notes.ts`), the
-//! daemon's start token (`createWorktreeRepo` in `src/core/store/repos/worktrees.ts`) and the
-//! runs a daemon left open. Each parser returns `None` where TypeScript's returns `null`.
+//! The `meta` rows presence reads (`src/core/presence/stored.ts`, `src/core/notes.ts`) and the
+//! runs a daemon left open. The daemon's start token is the worktree row's
+//! (`squeal_store::repos::WorktreeRecord::token`). Each parser returns `None` where TypeScript's returns `null`.
 
 use squeal_json::{JsString, Value};
-use squeal_store::repos::DaemonRecord;
 use squeal_store::{Snapshot, StoreError, Stored};
 
 use crate::marks::{StopMark, number, record, stop_mark_of};
@@ -19,29 +18,6 @@ fn parsed(text: Option<String>) -> Option<Value> {
 
 fn js_string(value: Option<&Value>) -> Option<JsString> {
     value?.as_js_str().cloned()
-}
-
-/// The daemon's start token: the `daemon-token:` row's `token` when its `startedAt` and
-/// `squealVersion` are the record's (`toDaemonToken`), else none. Not yet in
-/// `squeal_store::repos::worktree` (row 032-12 `NOTES.md`).
-pub fn daemon_token(
-    s: &Snapshot<'_>,
-    worktree_id: &str,
-    daemon: &DaemonRecord,
-) -> Result<Option<JsString>, StoreError> {
-    let Some(value) = parsed(s.meta(&meta_key("daemon-token:", worktree_id))?) else {
-        return Ok(None);
-    };
-    let Some(row) = record(&value) else {
-        return Ok(None);
-    };
-    let Some(token) = js_string(row.get("token")) else {
-        return Ok(None);
-    };
-    let started = number(row.get("startedAt")) == Some(daemon.started_at as f64);
-    let version = row.get("squealVersion").and_then(Value::as_js_str);
-    let same = version.is_some_and(|v| *v == *daemon.squeal_version.as_str());
-    Ok((started && same).then_some(token))
 }
 
 /// A handoff claim (`HandoffClaim`), its `attempt` unread.
