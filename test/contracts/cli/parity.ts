@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { main } from "../../../src/cli/main.js";
-import { type CliCase, SESSION_VARIABLES } from "./cases.js";
+import { type CliCase, LOCALE_VARIABLES, SESSION_VARIABLES } from "./cases.js";
 
 /* Spec 032 D7: one case's two runs and the lines of what differs between them. */
 
@@ -14,11 +16,32 @@ export interface Ran {
 /**
  * The environment of both runs: this process's without `SQUEAL_BIN` and the
  * harness variables (`SESSION_VARIABLES`), with the case's own and its clock.
+ * A case with `locale` sets exactly its locale variables (`LOCALE_VARIABLES`).
  */
 export function caseEnv(c: CliCase): NodeJS.ProcessEnv {
   const { SQUEAL_BIN: _bin, SQUEAL_BIN_KIND: _kind, ...env } = process.env;
   for (const name of SESSION_VARIABLES) delete env[name];
-  return { ...env, ...c.env, SQUEAL_TEST_NOW_MS: String(c.nowMs) };
+  if (c.locale !== undefined) for (const name of LOCALE_VARIABLES) delete env[name];
+  return { ...env, ...c.env, ...c.locale, SQUEAL_TEST_NOW_MS: String(c.nowMs) };
+}
+
+/** TypeScript's run: in process, or in a process of its own for a case with `locale`. */
+export function runTypeScript(c: CliCase, cwd: string, timeoutMs: number): Promise<Ran> | Ran {
+  return c.locale === undefined ? runInProcess(c, cwd) : runTypeScriptProcess(c, cwd, timeoutMs);
+}
+
+/** tsx's loader by URL: the case's directory has no `node_modules`. */
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+const TS_MAIN = fileURLToPath(new URL("./ts-main.ts", import.meta.url));
+
+/** TypeScript's `main()` in a Node process of its own (`ts-main.ts`), with the case's environment. */
+export function runTypeScriptProcess(c: CliCase, cwd: string, timeoutMs: number): Ran {
+  return runBinary(
+    process.execPath,
+    { ...c, argv: ["--import", TSX, TS_MAIN, ...c.argv] },
+    cwd,
+    timeoutMs,
+  );
 }
 
 /** TypeScript's `main()` in process, the clock passed as `now`. */
