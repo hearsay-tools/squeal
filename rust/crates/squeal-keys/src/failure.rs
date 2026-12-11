@@ -4,7 +4,7 @@
 
 use crate::digest::sha256_text;
 use crate::js::{collapse_js_whitespace, is_js_whitespace, js_trim};
-use crate::volatile::{TempRoots, strip_vt_control};
+use crate::volatile::{TempRoots, VtPattern, strip_vt_control};
 use squeal_json::{JsString, Value, array, to_string};
 
 /// Longest summary, in UTF-16 code units.
@@ -64,9 +64,11 @@ pub struct Described {
 
 /// Fingerprint and summary of a failed check: the first non-empty line of the
 /// first error's message, normalized, with its location, else `fallback`.
-/// `roots` masks temp paths (`TempRoots::new`).
+/// `roots` masks temp paths (`TempRoots::new`); `vt` is the Node whose terminal-control
+/// pattern strips the message and diff (review wave 1 B4).
 pub fn describe_failure(
     roots: &TempRoots,
+    vt: VtPattern,
     errors: &[CheckError],
     fallback: Option<&SourceLocation>,
 ) -> Described {
@@ -76,7 +78,7 @@ pub fn describe_failure(
             summary: "failed without an error message".into(),
         };
     };
-    let line = first_line(&first.message);
+    let line = first_line(&first.message, vt);
     let location = first.location.as_ref().or(fallback);
     let prefix = match first.phase.unwrap_or(Phase::Load) {
         Phase::Load => "",
@@ -98,7 +100,7 @@ pub fn describe_failure(
         n => summary.push_str(&format!(" ({n} more errors)")),
     }
     let recorder = errors.iter().find_map(|e| e.recorder.as_deref());
-    let diff = first.diff.as_deref().and_then(diff_text);
+    let diff = first.diff.as_deref().and_then(|d| diff_text(d, vt));
     Described {
         fingerprint: format!(
             "{}: {} @ {}",
@@ -122,8 +124,8 @@ fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
-fn first_line(text: &str) -> String {
-    let stripped = strip_vt_control(text);
+fn first_line(text: &str, vt: VtPattern) -> String {
+    let stripped = strip_vt_control(text, vt);
     let line = lines(&stripped)
         .find(|l| !js_trim(l).is_empty())
         .unwrap_or("");
@@ -208,8 +210,8 @@ fn legend_line(line: &str, sign: char) -> bool {
 }
 
 /// A diff's legend and first changed lines on one line; `None` with no changed line.
-fn diff_text(diff: &str) -> Option<String> {
-    let stripped = strip_vt_control(diff);
+fn diff_text(diff: &str, vt: VtPattern) -> Option<String> {
+    let stripped = strip_vt_control(diff, vt);
     let all: Vec<&str> = lines(&stripped).collect();
     let legend: Vec<&str> = all.iter().take(2).map(|l| js_trim(l)).collect();
     let labelled = legend_line(legend.first().copied().unwrap_or(""), '-')

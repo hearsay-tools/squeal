@@ -76,17 +76,50 @@ static SQUEAL_SCRATCH: LazyLock<Regex> =
 static MASKED_SQUEAL_SCRATCH: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^<tmp>/tmp/(?:<hex>|[0-9]{16})(?=/)"));
 
-/// Node 26's `stripVTControlCharacters` (`lib/internal/util/inspect.js`). Node 22 and
-/// 24.15 have an older pattern; this one is the pinned development Node's (`.node-version`).
-static VT_CONTROL: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(
-        r"(?s:\x1B\].*?(?:\x07|\x1B\\|\x{9C}))|[\x1B\x{9B}][\[\]()#;?]*(?:[0-9]{1,4}(?:[;:][0-9]{0,4})*)?[0-9A-PR-TZcf-nq-uy=><~]",
-    )
+/// Which Node's `stripVTControlCharacters` pattern (`lib/internal/util/inspect.js`, `ansi`) a
+/// failure is read with. The pattern changed between Node 24.15 and 24.21, so the same message
+/// can strip to different text, and so give a different fingerprint, summary and failure-text
+/// id: `A\x1b[38:2:1:2:3mB` is `A:2:1:2:3mB` under the first and `AB` under the second. A store's
+/// fingerprints are the ones its TypeScript daemon's Node wrote; there is no default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VtPattern {
+    /// Node 22.19 to 24.15: an OSC sequence only as `ESC ]` with `;`-separated parameters and a
+    /// terminator; `;` alone between numeric parameters.
+    Node22,
+    /// Node 24.21 and later (26.13): any OSC sequence up to its terminator, and `:` or `;`
+    /// between numeric parameters (the colon form of a truecolour sequence).
+    Node24_21,
+}
+
+/// Node 22.19 to 24.15's pattern, the JavaScript source spelled for Rust (`\d` as `[0-9]`).
+static VT_NODE_22: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(concat!(
+        r"[\x1B\x{9B}][\[\]()#;?]*",
+        r"(?:(?:(?:(?:;[\-a-zA-Z0-9/#&.:=?%@~_]+)*",
+        r"|[a-zA-Z0-9]+(?:;[\-a-zA-Z0-9/#&.:=?%@~_]*)*)?",
+        r"(?:\x07|\x1B\\|\x{9C}))",
+        r"|(?:(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?",
+        r"[0-9A-PR-TZcf-nq-uy=><~]))",
+    ))
 });
 
-/// `text` without terminal control sequences.
-pub fn strip_vt_control(text: &str) -> String {
-    VT_CONTROL.replace_all(text, "").into_owned()
+/// Node 24.21 and 26.13's pattern; `[\s\S]` is any character, so `(?s:.)`.
+static VT_NODE_24_21: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(concat!(
+        r"(?s:\x1B\].*?(?:\x07|\x1B\\|\x{9C}))",
+        r"|[\x1B\x{9B}][\[\]()#;?]*",
+        r"(?:[0-9]{1,4}(?:[;:][0-9]{0,4})*)?",
+        r"[0-9A-PR-TZcf-nq-uy=><~]",
+    ))
+});
+
+/// `text` without terminal control sequences, as `vt`'s Node strips them.
+pub fn strip_vt_control(text: &str, vt: VtPattern) -> String {
+    let pattern = match vt {
+        VtPattern::Node22 => &VT_NODE_22,
+        VtPattern::Node24_21 => &VT_NODE_24_21,
+    };
+    pattern.replace_all(text, "").into_owned()
 }
 
 /// The temp roots a failure's paths are masked below, and the pattern that finds them.
@@ -227,15 +260,34 @@ mod tests {
         assert_eq!(roots.normalize("took 1.5\u{3000}ms"), "took <n>ms");
     }
 
+    /// `stripVTControlCharacters` of each input: the first column on Node 22.19 and 24.15, the
+    /// second on Node 24.21 and 26.13 (2026-12-11, the same within each pair).
     #[test]
-    fn strips_colour_and_hyperlinks() {
-        assert_eq!(
-            strip_vt_control("\u{1b}[31mred\u{1b}[39m \u{9b}1;2mx"),
-            "red x"
-        );
-        assert_eq!(
-            strip_vt_control("\u{1b}]8;;http://x\u{7}link\u{1b}]8;;\u{1b}\\"),
-            "link"
-        );
+    fn strips_as_each_node_does() {
+        let cases = [
+            ("A\u{1b}[38:2:1:2:3mB", "A:2:1:2:3mB", "AB"),
+            ("\u{1b}[31mred\u{1b}[39m \u{9b}1;2mx", "red x", "red x"),
+            (
+                "\u{1b}]8;;http://x\u{7}link\u{1b}]8;;\u{1b}\\",
+                "link",
+                "link",
+            ),
+            ("\u{1b}]0;title\u{7}t", "t", "t"),
+            ("a\u{1b}]8;;http://x/a b\u{7}c", "attp://x/a b\u{7}c", "ac"),
+            ("\u{1b}[1;31;4mX\u{1b}[0m", "X", "X"),
+            ("\u{1b}]0;multi\nline\u{7}z", "ulti\nline\u{7}z", "z"),
+        ];
+        for (text, node22, node24_21) in cases {
+            assert_eq!(
+                strip_vt_control(text, VtPattern::Node22),
+                node22,
+                "{text:?}"
+            );
+            assert_eq!(
+                strip_vt_control(text, VtPattern::Node24_21),
+                node24_21,
+                "{text:?}"
+            );
+        }
     }
 }

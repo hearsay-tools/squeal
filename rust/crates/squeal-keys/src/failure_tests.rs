@@ -34,25 +34,75 @@ fn an_emoji_cut_by_the_cap_keeps_its_lone_half() {
         phase: None,
         recorder: None,
     };
-    let described = describe_failure(&TempRoots::new(&["/tmp"]), &[error], None);
-    assert_eq!(described.summary.len_utf16(), 300);
-    assert_eq!(
-        squeal_json::quote_js(&described.summary),
-        format!("\"{}\\ud83d...\"", "x".repeat(296))
-    );
-    let stored = failure_text(Some(&described.summary), &[]).unwrap();
-    assert_eq!(
-        stored.id,
-        "bd55461bed3e6586328073cb1e18836b27c1206d9647ce89ff1432cac35f2c8d"
-    );
+    // The cap's outcome is the same under either Node's pattern.
+    for vt in [VtPattern::Node22, VtPattern::Node24_21] {
+        let described = describe_failure(
+            &TempRoots::new(&["/tmp"]),
+            vt,
+            std::slice::from_ref(&error),
+            None,
+        );
+        assert_eq!(described.summary.len_utf16(), 300);
+        assert_eq!(
+            squeal_json::quote_js(&described.summary),
+            format!("\"{}\\ud83d...\"", "x".repeat(296))
+        );
+        let stored = failure_text(Some(&described.summary), &[]).unwrap();
+        assert_eq!(
+            stored.id,
+            "bd55461bed3e6586328073cb1e18836b27c1206d9647ce89ff1432cac35f2c8d"
+        );
+    }
+}
+
+/// Review wave 1 B4: the colon form of a truecolour sequence. TypeScript's `describeFailure`
+/// and `storeFailureText` with empty errors, under `tsx` on Node 22.19 and on Node 26.13.
+#[test]
+fn each_node_s_pattern_gives_that_node_s_failure() {
+    let error = CheckError {
+        name: "Error".into(),
+        message: "A\u{1b}[38:2:1:2:3mB".into(),
+        location: None,
+        diff: None,
+        code: None,
+        causes: vec![],
+        phase: None,
+        recorder: None,
+    };
+    let cases = [
+        (
+            VtPattern::Node22,
+            "Error: A:2:1:2:3mB @ ?",
+            "A:2:1:2:3mB",
+            "ef6bfa93f7783ef4035511a609c8b54b240cb0300761858eb8ea1f05552b6219",
+        ),
+        (
+            VtPattern::Node24_21,
+            "Error: AB @ ?",
+            "AB",
+            "d9b6946bcbace646e8258d306329889d7493e9e16b4f0d3fcf7adc84a366abfc",
+        ),
+    ];
+    for (vt, fingerprint, summary, id) in cases {
+        let described = describe_failure(
+            &TempRoots::new(&["/tmp"]),
+            vt,
+            std::slice::from_ref(&error),
+            None,
+        );
+        assert_eq!(described.fingerprint, fingerprint, "{vt:?}");
+        assert_eq!(described.summary, summary, "{vt:?}");
+        let stored = failure_text(Some(&described.summary), &[]).unwrap();
+        assert_eq!(stored.id, id, "{vt:?}");
+    }
 }
 
 #[test]
 fn diff_lines_after_a_legend() {
     let diff = "- Expected\r\n+ Received\n\n  {\n-   \"a\":   1,\n+   \"a\": 2,\n  }";
     assert_eq!(
-        diff_text(diff).unwrap(),
+        diff_text(diff, VtPattern::Node24_21).unwrap(),
         "diff (- Expected, + Received): - \"a\": 1, | + \"a\": 2,"
     );
-    assert_eq!(diff_text("  same\n"), None);
+    assert_eq!(diff_text("  same\n", VtPattern::Node22), None);
 }
