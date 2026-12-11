@@ -1,3 +1,4 @@
+import { ownMap } from "../core/ci/own-map.js";
 import type { ShardPick } from "../core/ci/select-format.js";
 import { DEFAULT_MAX_SHARDS, type ShardRequest } from "../core/ci/shards.js";
 
@@ -56,10 +57,7 @@ type Collected = { readonly values: Record<Valued, string[]>; readonly flags: Fl
 
 /** The arguments by option, each value as given; or the first usage error. */
 function collect(args: readonly string[]): Collected | { readonly error: string } {
-  const values = Object.fromEntries(VALUED.map((v) => [v, [] as string[]])) as Record<
-    Valued,
-    string[]
-  >;
+  const values = ownMap(VALUED.map((v) => [v, [] as string[]] as const));
   const flags: Flags = {
     matchRunnerEnv: false,
     z: false,

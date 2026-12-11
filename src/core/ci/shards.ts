@@ -103,19 +103,18 @@ export function packShards(files: readonly PackFile[], count: number): ShardPlan
     (a, b) =>
       b.estimatedMs - a.estimatedMs || compare(a.project, b.project) || compare(a.path, b.path),
   );
-  const loads = new Array<number>(count).fill(0);
-  const bins: PackFile[][] = Array.from({ length: count }, () => []);
+  const bins = Array.from({ length: count }, () => ({ load: 0, files: [] as PackFile[] }));
   for (const file of order) {
-    let least = 0;
-    for (let i = 1; i < count; i++) if ((loads[i] as number) < (loads[least] as number)) least = i;
-    loads[least] = (loads[least] as number) + file.estimatedMs;
-    (bins[least] as PackFile[]).push(file);
+    let least = bins[0] as (typeof bins)[number];
+    for (const bin of bins) if (bin.load < least.load) least = bin;
+    least.load += file.estimatedMs;
+    least.files.push(file);
   }
   return bins.map((bin, i) => ({
     index: i + 1,
     count,
-    estimatedMs: loads[i] as number,
-    files: [...bin]
+    estimatedMs: bin.load,
+    files: [...bin.files]
       .sort((a, b) => compare(a.project, b.project) || compare(a.path, b.path))
       .map(({ project, path }) => ({ project, path })),
   }));
