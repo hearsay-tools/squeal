@@ -91,3 +91,19 @@ Actual output on Node 22.19, 24.21 and 26.13: **TS `null`, Rust `[]`** in both s
 The delta adds no TS runtime changes or probe writes. The original permission blocker is closed; the safe-integer repair handles both holder and files-stamp paths. The four live tests execute with the supplied binary and compare the same states. No new regression was proven in the repair delta.
 
 032-08 must retain the original review's `None` versus `Some([])` distinction. Keep the documented write-only prediction limits and N3 explicit; the probe cannot promise exact answers for every filesystem failure. Assemble the existing policy and host seams as already reviewed, and verify assembled `status --json` parity and the live-store smoke read there. The remainder of Wave 2c was not re-reviewed.
+
+## Addendum: e9136e15f0
+
+**PASS stands.** Bounded confirmation of `c93ffdb564..e9136e15f044ad97511cd5e8d3add7b082d6e246`: only three comment lines and one entry in `test/version-sensitive.txt` changed. The earlier pending full CI run 48895757964 finished with Node 22 shard 4/6 failing the missing version-sensitive entry. This commit repairs that omission; no other review scope was reopened.
+
+`test/version-sensitive.txt:306` supplies the exact contract path required by its `process.versions.node` reads. Under the documented case-insensitive substring rule, the entry selects only `test/contracts/host-probes/host-probes.test.ts`, not its helpers or other contracts. CI's Node 24 and 26 jobs pass these list entries to Vitest (`.github/workflows/ci.yml:163` and `:203`); neither job supplies `SQUEAL_HOST_PROBES_BIN`. The contract's outer `describe.skipIf` therefore skips all four tests. Its imports also load successfully on both versions. Live parity remains the separate workflow's binary-enabled responsibility.
+
+Verification at clean `e9136e15f0`, using `squeal hold --` for the targeted runs:
+
+| Command | Actual result |
+| --- | --- |
+| `env -u SQUEAL_HOST_PROBES_BIN timeout 600 pnpm exec vitest run test/contracts/host-probes/host-probes.test.ts --maxWorkers=2`, with PATH selecting each Node | Node 24.22.1: one file, four tests skipped, exit 0 (575 ms). Node 26.13.0: one file, four tests skipped, exit 0 (712 ms) |
+| `timeout 600 pnpm exec vitest run test/version-sensitive.test.ts --maxWorkers=2`, Node 22.19.0 | One file, seven tests passed, exit 0 (670 ms) |
+| `squeal status --wait 60000 test/version-sensitive.test.ts test/contracts/host-probes/host-probes.test.ts` | Revision 25: host contract current; version-list guard unknown because its runner key was unavailable. The explicit floor-Node run above supplies that guard's evidence. No known failures; whole worktree 324 of 2,826 files not current |
+
+No candidate code edits or full suite run. Exact-head full CI 48899023357 and parity CI 48899023568 were still running at observation; those results remain unverified. No new finding.
