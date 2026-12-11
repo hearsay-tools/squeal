@@ -44,7 +44,13 @@ pub fn resolve_common_dir(root: &Path) -> io::Result<Option<PathBuf>> {
         return fs::canonicalize(&entry.git_dir).map(Some);
     }
     let commondir = fs::read_to_string(&commondir_file)?;
-    let common = normalize(&entry.git_dir.join(commondir.trim_matches(is_js_space)));
+    let commondir = Path::new(commondir.trim_matches(is_js_space));
+    // As `isAbsolute(c) ? c : resolve(gitDir, c)`: an absolute one is taken as written.
+    let common = if commondir.is_absolute() {
+        commondir.to_owned()
+    } else {
+        normalize(&entry.git_dir.join(commondir))
+    };
     if lstat(&common)?.is_none() {
         return Ok(None);
     }
