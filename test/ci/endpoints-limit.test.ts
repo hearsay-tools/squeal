@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { performance as hooks } from "node:perf_hooks";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   type EndpointsOptions,
   endpointsAfter,
@@ -8,6 +9,7 @@ import {
 import { FILE_CONCURRENCY } from "../../src/core/fs/concurrency.js";
 import { hashFile } from "../../src/core/hash/blob.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
+import type { FileHash } from "../../src/core/types/keys.js";
 import { initRepo, tempDir } from "../hash/git-repo.js";
 
 /*
@@ -67,22 +69,52 @@ describe("the endpoint hashing's limit", () => {
   it("gives up near a multiple of the measured time when one read stalls", async () => {
     const root = repo(300);
     const stalled = join(root, "f/0007.txt") as AbsolutePath;
+    // Row 018-104: the test owns the clock, so each read takes 20 ms on any
+    // runner; on a slow one, real 20 ms reads let the 100 ms floor pass
+    // before any of them ended (candidate CI 48770023043). The files' hashes
+    // are taken first, so a read is its 20 ms and nothing else.
+    const hashes = new Map<string, FileHash | null>();
+    for (let i = 0; i < 300; i++) {
+      const path = join(root, `f/${String(i).padStart(4, "0")}.txt`);
+      hashes.set(path, await hashFile(path as AbsolutePath, "sha1"));
+    }
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    // The limit reads `node:perf_hooks`' clock, which fake timers leave alone.
+    const fake = globalThis.performance;
+    const now = vi.spyOn(hooks, "now").mockImplementation(() => fake.now());
+    onTestFinished(() => {
+      now.mockRestore();
+      vi.useRealTimers();
+    });
+    // The fake clock starts at 0, the limit's "not begun"; a real one never reads 0.
+    vi.advanceTimersByTime(1_000);
+    let started = 0;
     const options: EndpointsOptions = {
       limit: { floorMs: 100, multiple: 4 },
-      hashFile: async (path, format) => {
+      hashFile: async (path) => {
+        started++;
         if (path === stalled) return never;
         await delay(20);
-        return hashFile(path, format);
+        return hashes.get(path) ?? null;
       },
     };
     const begin = performance.now();
-    const before = await endpointsBefore(root, "sha1", options);
+    let before: Awaited<ReturnType<typeof endpointsBefore>> | undefined;
+    const run = endpointsBefore(root, "sha1", options).then((value) => {
+      before = value;
+    });
+    // `git ls-tree` and the two listings ("./" and "f/", sorted first) are
+    // real reads: no time passes until they end, which every slot holding a
+    // file read shows, since no file read ends before time passes.
+    while (started < FILE_CONCURRENCY) await new Promise((resolve) => setImmediate(resolve));
+    while (before === undefined) await vi.advanceTimersByTimeAsync(1);
+    await run;
     const took = performance.now() - begin;
     expect(before).toMatch(
       /^hashing the checkout passed its limit of \d+\.\d s \(301 of 302 paths\)$/,
     );
     // 302 paths at 20 ms, 64 at once, take about 100 ms: the limit is past the floor.
-    const limit = Number(/of (\d+\.\d) s/.exec(before as string)?.[1]) * 1000;
+    const limit = Number(/of (\d+\.\d) s/.exec(String(before))?.[1]) * 1000;
     expect(limit).toBeGreaterThan(100);
     // The note rounds the limit to 0.1 s.
     expect(took).toBeGreaterThanOrEqual(limit - 60);

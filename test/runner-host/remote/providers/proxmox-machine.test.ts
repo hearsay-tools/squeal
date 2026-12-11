@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MachineGone } from "../../../../src/core/runner-host/remote/machine-gone.js";
 import { machinesPath } from "../../../../src/core/runner-host/remote/machines-store.js";
 import { proxmoxSettings } from "../../../../src/core/runner-host/remote/providers/proxmox/config.js";
@@ -177,6 +177,40 @@ describe("pickIp (D7.2)", () => {
   });
 });
 
+/**
+ * A `Date.now` that stands still until `uncutUntilFirst`'s method first
+ * resolves, then runs on from there; calls made while it stands get no
+ * abort signal, so a deadline cannot cut them before it starts.
+ */
+function heldClock() {
+  const real = Date.now.bind(Date);
+  const from = real();
+  let shift: number | null = null;
+  const spy = vi
+    .spyOn(Date, "now")
+    .mockImplementation(() => (shift === null ? from : real() - shift));
+  onTestFinished(() => spy.mockRestore());
+  return {
+    uncutUntilFirst<T extends object>(api: T, method: keyof T): T {
+      return new Proxy(api, {
+        get(target, key, receiver) {
+          const value = Reflect.get(target, key, receiver);
+          if (typeof value !== "function") return value;
+          return async (...args: unknown[]) => {
+            if (shift !== null) return value.apply(target, args);
+            const uncut = args.map((arg) => (arg instanceof AbortSignal ? undefined : arg));
+            try {
+              return await value.apply(target, uncut);
+            } finally {
+              if (key === method && shift === null) shift = real() - from;
+            }
+          };
+        },
+      });
+    },
+  };
+}
+
 describe("discoverIp (D7.2)", () => {
   it("waits for a VM's guest agent, then reads its address", async () => {
     const w = await world("qemu");
@@ -192,8 +226,14 @@ describe("discoverIp (D7.2)", () => {
   it("fails at its deadline naming the guest and ipFilter", async () => {
     const w = await world("lxc", { ipFilter: "192.168.1.0/24" });
     const timing = { ...FAST, ipMs: { lxc: 60, qemu: 60 } };
+    // Row 029-11: the deadline starts once the mock's first interfaces reply
+    // ended. Until then the clock holds and no read is cut, so a runner slow
+    // to answer the first poll inside 60 ms (exact-main CI 48774877374)
+    // still reaches the "no usable address" the test is about.
+    const clock = heldClock();
+    const api = clock.uncutUntilFirst(w.api, "lxcInterfaces");
     const started = Date.now();
-    await expect(discoverIp(w.api, w.settings, w.state, timing)).rejects.toThrow(
+    await expect(discoverIp(api, w.settings, w.state, timing)).rejects.toThrow(
       /^Proxmox lxc 117 on pve2 reported no IPv4 address inside ipFilter 192\.168\.1\.0\/24 within 60 ms \(no usable IPv4 address yet\)$/,
     );
     expect(Date.now() - started).toBeGreaterThanOrEqual(55);
