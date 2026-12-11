@@ -4,15 +4,7 @@ import { describe, expect, it } from "vitest";
 import { LIST_PACKAGES_TABLE } from "../../src/core/store/list-packages.js";
 import { git } from "../hash/git-repo.js";
 import { SLOW } from "./cleanup.js";
-import {
-  BOTH,
-  drop,
-  EXT_ONLY,
-  type Race,
-  seeded,
-  seen,
-  startSide,
-} from "./start-touch-fixture.js";
+import { BOTH, drop, EXT_ONLY, type Race, seeded, seen, startSide } from "./start-touch-fixture.js";
 import { installGraph, packagesRepo, SRC } from "./stored-packages-fixture.js";
 
 /*
