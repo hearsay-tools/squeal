@@ -1,0 +1,11 @@
+# 2026-12-11T05:36Z, v26.13.0, nice 10, load 5.05 8.78 8.18 on the shared dev host (timings noisy; sizes exact)
+observed.server: 8.6 MiB
+observedDirect.server: 0.2 MiB
+observedModules.server: 25.9 MiB
+observedStartup.server: 0.0 MiB
+poll snapshot kept: before 35.9 MiB, after 163 chars
+one poll, nothing changed: before 105.6 ms
+one poll, nothing changed: after 57.5 ms
+  of which the reads alone: 20.0 ms
+observedModules view before (text and a Set of strings per entry): keeps 37.7 MiB; refresh, nothing changed: 14.9 ms; after another commit: 14.8 ms
+observedModules view after (digest and path numbers): keeps 4.6 MiB; refresh, nothing changed: 0.0 ms; after another commit: 28.8 ms

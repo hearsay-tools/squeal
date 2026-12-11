@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { compare } from "../fs/compare.js";
 import { isRecord } from "../fs/json.js";
 import { type ChangeMarker, changeMarker } from "../store/store.js";
@@ -27,7 +27,8 @@ const LIST = "";
  * contents. `null` for a missing value. On `cezar` the text was 26 MiB.
  */
 export function metaDigest(raw: string | null): string | null {
-  return raw === null ? null : createHash("sha1").update(raw).digest("hex");
+  // One-shot `hash` takes half the time of `createHash().update()` on a 14 MiB string (probe).
+  return raw === null ? null : hash("sha1", raw);
 }
 
 /**
