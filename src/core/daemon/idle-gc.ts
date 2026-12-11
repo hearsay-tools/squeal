@@ -92,6 +92,12 @@ export interface IdleGcOptions {
   readonly defer?: (run: () => void) => void;
   /** The daemon stops: no GC runs from here. Default never. */
   readonly stopping?: () => boolean;
+  /**
+   * The daemon's other idle memory release (spec 025 Wave 16): runs once
+   * after each idle GC that ran, never after a busy one. A throw is one log
+   * line; it never stops the GC.
+   */
+  readonly release?: () => void;
 }
 
 /**
@@ -189,7 +195,13 @@ export class IdleGc {
     if (idle) {
       this.#collected = true;
       const took = this.#collect(now);
-      if (took !== null) this.#options.log(`no tier for ${IDLE_GC_AFTER_MS / 1000} s: ${took}`);
+      if (took === null) return;
+      this.#options.log(`no tier for ${IDLE_GC_AFTER_MS / 1000} s: ${took}`);
+      try {
+        this.#options.release?.();
+      } catch (error) {
+        this.#options.log(`idle memory release failed: ${String(error)}`);
+      }
       return;
     }
     this.#busy(now);
