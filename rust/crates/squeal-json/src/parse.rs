@@ -3,19 +3,29 @@
 //! Hand-written because `JSON.parse` accepts what serde_json refuses: an escaped lone surrogate
 //! (`"\ud800"`, review wave 1 B2), which an error message or a runner argument can hold, and a
 //! number beyond the double range (`1e400` is `Infinity`).
+//!
+//! Two differences from `JSON.parse` are deliberate. Nesting is limited to 1,000 arrays and
+//! objects ([`parse`]), where Node 22.19 and 26.13 accept at least 100,000 (review wave 1-r2
+//! R2-N2). A [`ParseError`]'s offset counts UTF-8 bytes of the text, not the UTF-16 positions
+//! Node's messages give.
 
 use std::collections::HashMap;
 use std::fmt;
 
 use crate::{JsString, MAX_SAFE_INTEGER, Object, Value};
 
-/// Arrays and objects nested deeper than this are refused rather than overflow the stack.
-/// Squeal's stored JSON nests a few levels; `JSON.parse` itself stops near ten thousand.
+/// Arrays and objects nested deeper than this are refused rather than overflow the stack of the
+/// recursive parser. A local limit: `JSON.parse` on Node 22.19 and 26.13 accepts at least 100,000
+/// levels (review wave 1-r2 R2-N2). Squeal's stored JSON nests a few levels. Whether runner JSON
+/// keeps this limit or gets an iterative parser is decided before it is read here.
 const MAX_DEPTH: usize = 1_000;
 
-/// Text that `JSON.parse` would refuse, with the byte offset where reading stopped.
+/// Text that `JSON.parse` would refuse, or nesting deeper than 1,000 levels, which it would
+/// accept ([`parse`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
+    /// Where reading stopped, in UTF-8 bytes from the start of the text: not a UTF-16 position as
+    /// in Node's `SyntaxError` messages, which differ after a non-ASCII character.
     pub offset: usize,
     pub reason: &'static str,
 }
@@ -33,6 +43,10 @@ impl std::error::Error for ParseError {}
 /// `9007199254740993` prints `9007199254740992`, `1e400` is infinite and prints `null`). Strings
 /// keep lone surrogates ([`JsString`]). A repeated key keeps its first place and its last value;
 /// objects enumerate in JavaScript's order ([`Object`]).
+///
+/// Nesting is limited: 1,000 arrays and objects inside one another parse, the 1,001st is a
+/// [`ParseError`] (`nested too deep`, at the byte offset of its opening bracket), where
+/// `JSON.parse` would go on. Errors give byte offsets ([`ParseError::offset`]).
 pub fn parse(text: &str) -> Result<Value, ParseError> {
     let mut parser = Parser { text, at: 0 };
     parser.skip_space();
