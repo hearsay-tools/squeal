@@ -98,7 +98,7 @@ const REFUSED: readonly (readonly string[])[] = [
   ["record", "--out", "d"],
   ["record", "--bogus", "--", "true"],
   ["record", "--"],
-  ["record", "--shard", "1/2", "--", "true"],
+  ["record", "--shard", "3/2", "--", "true"],
   ["record", "--project", "p", "--", "true"],
   ["record", "--select", "m", "--shard", "3/2", "--", "true"],
   ["record", "--select", "m", "--shard", "2", "--", "true"],
@@ -123,6 +123,8 @@ const ACCEPTED: readonly (readonly string[])[] = [
   ["proof", "--against", "a", "--ignore", "docs/**", "--ignore", "!docs/**/probes/**"],
   ["proof", "--against", "a", "--ignore", "[]]", "--ignore", "[!a]", "--ignore", "[a-z]/**"],
   ["proof", "--against", "a", "--ignore", "[{]", "--ignore", "./docs/**"],
+  // Row 018-98: a label for the parts, no manifest needed (Node by path: one case empties PATH).
+  ["record", "--shard", "2/6", "--", process.execPath, "-e", ""],
 ];
 
 /**

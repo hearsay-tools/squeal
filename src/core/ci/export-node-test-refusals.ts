@@ -60,7 +60,32 @@ function allowlistRefusal(
   return `node:test of ${project} ran with another value of ${other.join(", ")} than this job's environment`;
 }
 
-/** D26.4: the processes of one entry are each shard of one `--test-shard` count, once; `null` when so. */
+/** Whether every part of shard `index` is labelled by `ci record --shard` (row 018-98). */
+function labelledAll(parts: readonly NamedPart[], index: number): boolean {
+  return parts.every(({ part }) => part.header.shard.index !== index || part.header.shard.labelled);
+}
+
+/** Row 018-98: a test file two of the entry's processes ran, named with both parts and shards. */
+function sharedFile(parts: readonly NamedPart[]): string | null {
+  const seen = new Map<string, NamedPart>();
+  for (const named of parts) {
+    for (const { path } of named.part.testFiles) {
+      const first = seen.get(path);
+      const shard = (p: NamedPart) =>
+        `${p.file} (shard ${p.part.header.shard.index}/${p.part.header.shard.count})`;
+      if (first !== undefined)
+        return `test file ${path} is in two parts: ${shard(first)} and ${shard(named)}`;
+      seen.set(path, named);
+    }
+  }
+  return null;
+}
+
+/**
+ * D26.4: the processes of one entry are each shard of one `--test-shard`
+ * count, once, or (row 018-98) of one `ci record --shard` label, each file
+ * once; `null` when so.
+ */
 function shardsRefusal(project: string, parts: readonly NamedPart[]): string | null {
   const counts = [...new Set(parts.map((p) => p.part.header.shard.count))].sort((a, b) => a - b);
   if (counts.length > 1) return `${project} ran in runs of ${counts.join(", ")} shards`;
@@ -68,8 +93,13 @@ function shardsRefusal(project: string, parts: readonly NamedPart[]): string | n
   const indices = parts.map((p) => p.part.header.shard.index);
   const outside = indices.find((index) => index < 1 || index > count);
   if (outside !== undefined) return `${project} names shard ${outside}/${count}`;
-  const twice = indices.find((index, at) => indices.indexOf(index) !== at);
+  // Row 018-98: a labelled shard's several processes are one shard when no file is in two.
+  const twice = indices.find(
+    (index, at) => indices.indexOf(index) !== at && !labelledAll(parts, index),
+  );
   if (twice !== undefined) return `${project} has two parts of shard ${twice}/${count}`;
+  const shared = sharedFile(parts);
+  if (shared !== null) return `${project}: ${shared}`;
   const missing = Array.from({ length: count }, (_, i) => i + 1).filter(
     (i) => !indices.includes(i),
   );

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { PartShard } from "../core/ci/parts.js";
 import type { ShardPick } from "../core/ci/select-format.js";
 import { readSelectManifest } from "../core/ci/select-read.js";
 import type { SelectPlan } from "../core/ci/select-types.js";
@@ -9,15 +10,18 @@ import { shardMismatch } from "../runners/vitest/ci-select.js";
  * `squeal ci record`'s arguments (spec 018 D8), and D39's (row 018-92):
  * `--select <manifest>` with `--shard <i>/<n>` and `--project <name>`
  * (repeatable), all optional, so a `v0` CI file reads as before (D20.1).
+ * Row 018-98: `--shard <i>/<n>` without `--select` filters nothing; it
+ * labels the parts as shard `i` of `n` of a split the command made itself.
  */
 
 export const RECORD_USAGE =
-  "usage: squeal ci record [--out <dir>] [--select <manifest> [--shard <i>/<n>] [--project <name>]...] -- <command> [args...]\n";
+  "usage: squeal ci record [--out <dir>] [--shard <i>/<n>] [--select <manifest> [--project <name>]...] -- <command> [args...]\n";
 
 export interface RecordArgs {
   readonly out: string | null;
   /** D39: the `ci select --out` manifest; `null` without `--select`. */
   readonly select: string | null;
+  /** D39: the manifest's shard to run; row 018-98: without `select`, the parts' label only. */
   readonly shard: ShardPick | null;
   /** The manifest's projects the filter applies to; empty: all. */
   readonly projects: readonly string[];
@@ -69,8 +73,8 @@ function withCommand(
   }
   const select = values["--select"][0] ?? null;
   const shardText = values["--shard"][0] ?? null;
-  if (select === null && (shardText !== null || values["--project"].length > 0)) {
-    return { error: "--shard and --project filter a --select manifest: name it" };
+  if (select === null && values["--project"].length > 0) {
+    return { error: "--project filters a --select manifest: name it" };
   }
   const shard = shardText === null ? null : shardOf(shardText);
   if (shard !== null && "error" in shard) return shard;
@@ -113,4 +117,30 @@ export function manifestFor(
   }
   const mismatch = shardMismatch(read, args.shard);
   return mismatch === null ? { plan: read } : { error: mismatch };
+}
+
+/**
+ * Row 018-98: the label `--shard` puts on the parts when no `--select`
+ * filters the run, so the command chose the shard's files; `null` otherwise.
+ */
+export function shardLabel(args: RecordArgs): ShardPick | null {
+  return args.select === null ? args.shard : null;
+}
+
+/**
+ * Row 018-98: a process's part shard under `label`: `label`, `labelled`;
+ * with a note when the runner ran a shard of its own that `label` is not
+ * (the part then says `label`, as the job's place in the split). `null`
+ * label: the runner's own shard, unchanged.
+ */
+export function labelShard(
+  own: PartShard,
+  label: ShardPick | null,
+): { readonly shard: PartShard; readonly note?: string } {
+  if (label === null) return { shard: own };
+  const shard: PartShard = { index: label.index, count: label.count, labelled: true };
+  const same = own.index === label.index && own.count === label.count;
+  if (own.count === 1 || same) return { shard };
+  const note = `the runner ran its own shard ${own.index}/${own.count}; the part says ${label.index}/${label.count}, as --shard names it`;
+  return { shard, note };
 }

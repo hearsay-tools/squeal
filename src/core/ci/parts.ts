@@ -62,7 +62,8 @@ export type PartEnd = "completed" | "crashed" | "interrupted";
 /**
  * The run's `--shard`; `1/1` for a run without one. Spec 018 D39 (row
  * 018-92): under `ci record --select --shard i/n`, Squeal's `i/n`, since
- * Squeal's filter split the specs and Vitest's own shard is unset.
+ * Squeal's filter split the specs and Vitest's own shard is unset. Row
+ * 018-98: under `ci record --shard i/n` alone, that `i/n`, `labelled`.
  */
 export interface PartShard {
   readonly index: number;
@@ -73,6 +74,14 @@ export interface PartShard {
    * part of the suite, so only `ci export --select` takes it (`partsRefusal`).
    */
   readonly kept?: number;
+  /**
+   * D39 (row 018-98): `true` when `ci record --shard i/n` without `--select`
+   * named the shard, so the wrapped command chose the shard's files (a split
+   * by file list, as Squeal's own CI makes). Several parts of one labelled
+   * shard are one shard's processes: `ci export` takes them when no test
+   * file is in two parts. Absent otherwise.
+   */
+  readonly labelled?: true;
 }
 
 /** Format 5: the runner whose process the part records, as its adapter's `runnerName`; formats 3 and 4 hold `"vitest"`. */

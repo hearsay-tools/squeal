@@ -150,7 +150,7 @@ describe("the parts ci export refuses (spec 018 D9)", () => {
     [
       "duplicate",
       named(part(["test/a.test.ts"]), part(["test/a.test.ts"])),
-      "test file test/a.test.ts is in two parts: p1 and p2",
+      "test file test/a.test.ts is in two parts: p1 (shard 1/2) and p2 (shard 2/2)",
     ],
     [
       "environment",
@@ -190,6 +190,54 @@ describe("the parts ci export refuses (spec 018 D9)", () => {
     }
     const whole = [sharded("p2", b, [2, 2]), sharded("p1", a, [1, 2])];
     expect(partsRefusal(whole, COMMIT)).toBeNull();
+  });
+
+  describe("shards ci record --shard labelled, the command's own split (row 018-98)", () => {
+    const labelled = (file: string, paths: string[], [index, count]: [number, number]) => {
+      const p = part(paths);
+      const shard: PartShard = { index, count, labelled: true };
+      return { file, part: { ...p, header: { ...p.header, shard } } } satisfies NamedPart;
+    };
+    const six = () =>
+      ["a", "b", "c", "d", "e", "f"].map((n, i) =>
+        labelled(`p${i + 1}`, [`test/${n}.test.ts`], [i + 1, 6]),
+      );
+
+    it("takes six labelled parts from disjoint file lists", () => {
+      expect(partsRefusal(six(), COMMIT)).toBeNull();
+    });
+
+    it("takes two disjoint processes of one labelled shard", () => {
+      const parts = [...six(), labelled("p6b", ["test/g.test.ts"], [6, 6])];
+      expect(partsRefusal(parts, COMMIT)).toBeNull();
+    });
+
+    it("refuses a file two shards ran, naming it and both shards", () => {
+      const parts = [...six(), labelled("p6b", ["test/b.test.ts"], [6, 6])];
+      expect(partsRefusal(parts, COMMIT)).toEqual({
+        kind: "duplicate",
+        text: "test file test/b.test.ts is in two parts: p2 (shard 2/6) and p6b (shard 6/6)",
+      });
+    });
+
+    it("refuses a missing shard", () => {
+      const parts = six().filter((p) => p.part.header.shard.index !== 4);
+      expect(partsRefusal(parts, COMMIT)?.text).toBe(
+        "no part of shard 4/6: export the parts of every shard, after all of them passed",
+      );
+    });
+
+    it("refuses a mixed shard count", () => {
+      const parts = [...six().slice(0, 5), labelled("p6", ["test/f.test.ts"], [3, 5])];
+      expect(partsRefusal(parts, COMMIT)?.text).toBe("the parts come from runs of 5, 6 shards");
+    });
+
+    it("refuses a second part of a shard unless every part of that shard is labelled", () => {
+      const parts = [...six(), sharded("p6b", part(["test/g.test.ts"]), [6, 6])];
+      expect(partsRefusal(parts, COMMIT)?.text).toBe(
+        "shard 6/6 has 2 parts: p6, p6b; export takes one per shard",
+      );
+    });
   });
 
   it("refuses the shards of a run that left out kept files unless the export names its manifest (D39)", () => {

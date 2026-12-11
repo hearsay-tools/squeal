@@ -305,6 +305,46 @@ describe("assignNodeTest (spec 018 D26)", () => {
     ]);
   });
 
+  it("takes a ci record --shard labelled set, two disjoint processes in one shard, each file once (row 018-98)", () => {
+    const unit = entry("unit", ["test/a.test.ts", "test/b.test.ts", "test/c.test.ts"]);
+    const labelled = (name: string, index: number, files: string[]) =>
+      part({ name, files, shard: { index, count: 2, labelled: true } as PartShard });
+
+    const disjoint = assignNodeTest(
+      [
+        labelled("u1.json", 1, ["test/a.test.ts"]),
+        labelled("u2.json", 2, ["test/b.test.ts"]),
+        labelled("u2b.json", 2, ["test/c.test.ts"]),
+      ],
+      [unit],
+      COMMIT,
+    );
+    expect(kept(disjoint).sort()).toEqual([
+      "unit:test/a.test.ts",
+      "unit:test/b.test.ts",
+      "unit:test/c.test.ts",
+    ]);
+
+    const overlap = assignNodeTest(
+      [
+        labelled("u1.json", 1, ["test/a.test.ts"]),
+        labelled("u2.json", 2, ["test/b.test.ts"]),
+        labelled("u2b.json", 2, ["test/a.test.ts"]),
+      ],
+      [unit],
+      COMMIT,
+    );
+    expect(kept(overlap)).toEqual([]);
+    expect(overlap.lines).toEqual([
+      'project "unit": test file test/a.test.ts is in two parts: u1.json (shard 1/2) and u2b.json (shard 2/2): left out (3 test files)',
+    ]);
+
+    const missing = assignNodeTest([labelled("u1.json", 1, ["test/a.test.ts"])], [unit], COMMIT);
+    expect(missing.lines).toEqual([
+      'project "unit" has no part of shard 2/2: left out (1 test file)',
+    ]);
+  });
+
   it("leaves out the files of a part of another commit or of a run that did not complete", () => {
     const unit = entry("unit", ["test/a.test.ts", "test/b.test.ts"]);
     const result = assignNodeTest(
