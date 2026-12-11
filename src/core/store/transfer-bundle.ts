@@ -65,11 +65,30 @@ export interface ExportedResult {
   readonly durationMs: number;
 }
 
+/**
+ * Spec 018 D36: the test-file patterns a project's runner used, so a
+ * stateless reader can tell a new test file (`compileTestPatterns`). Globs
+ * match a path relative to `cwd`; an `exclude` removes the files it
+ * matches.
+ */
+export interface ExportedTestPatterns {
+  /** Relative to the repository root; absent: the root. */
+  readonly cwd?: RelativePath;
+  readonly include: readonly string[];
+  readonly exclude?: readonly string[];
+  /** Whether wildcards match a segment's leading `.`; absent: `true`. Vitest and node:test record `true`. */
+  readonly dot?: boolean;
+  /** True when the runner configured patterns Squeal cannot evaluate identically. */
+  readonly unsupported?: boolean;
+}
+
 /** The environment one project's exported keys were computed with. */
 export interface ExportedEnvironment {
   readonly project: ProjectName;
   readonly hash: EnvironmentHash;
   readonly descriptor: EnvironmentDescriptor | null;
+  /** D36: absent in an export of an older release, or when the runner recorded none. */
+  readonly testPatterns?: ExportedTestPatterns;
 }
 
 /** One project's start-up paths (`observedStartup`). */
@@ -86,6 +105,12 @@ export interface ResultsBundle {
   readonly testFiles: readonly ExportedTestFile[];
   readonly observedStartup: readonly ExportedStartup[];
   readonly results: readonly ExportedResult[];
+  /**
+   * D36: per runner name, the root config's project-discovery globs,
+   * relative to the repository root (`{ vitest: ["packages/*"] }`); an empty
+   * list when the root configures none. Absent: not recorded.
+   */
+  readonly projectDiscovery?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** The gzipped file of `bundle`. */
@@ -121,6 +146,9 @@ export function parseBundle(value: unknown): ResultsBundle | string {
   for (const [name, check] of parts) {
     const list = value[name];
     if (!Array.isArray(list) || !list.every(check)) return `its ${name} are malformed`;
+  }
+  if (value.projectDiscovery !== undefined && !isDiscovery(value.projectDiscovery)) {
+    return "its projectDiscovery is malformed";
   }
   return value as unknown as ResultsBundle;
 }
@@ -199,6 +227,11 @@ export function absolutePathIn(bundle: ResultsBundle): string | null {
       ...(r.location === null ? [] : [r.location.path]),
     ]),
     ...bundle.environments.flatMap((e) => (e.descriptor?.files ?? []).map(([path]) => path)),
+    // D36: the builders leave absolute patterns out; this holds them to it.
+    ...bundle.environments.flatMap(({ testPatterns: t }) =>
+      t === undefined ? [] : [t.cwd ?? "", ...t.include, ...(t.exclude ?? [])],
+    ),
+    ...Object.values(bundle.projectDiscovery ?? {}).flat(),
   ];
   return paths.find(isAbsolutePath) ?? null;
 }
@@ -215,8 +248,24 @@ function isEnvironment(value: unknown): boolean {
     isObject(value) &&
     typeof value.project === "string" &&
     typeof value.hash === "string" &&
-    (value.descriptor === null || isObject(value.descriptor))
+    (value.descriptor === null || isObject(value.descriptor)) &&
+    (value.testPatterns === undefined || isTestPatterns(value.testPatterns))
   );
+}
+
+function isTestPatterns(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    (value.cwd === undefined || typeof value.cwd === "string") &&
+    isStrings(value.include) &&
+    (value.exclude === undefined || isStrings(value.exclude)) &&
+    (value.dot === undefined || typeof value.dot === "boolean") &&
+    (value.unsupported === undefined || typeof value.unsupported === "boolean")
+  );
+}
+
+function isDiscovery(value: unknown): boolean {
+  return isObject(value) && Object.values(value).every(isStrings);
 }
 
 function isTestFile(value: unknown): boolean {

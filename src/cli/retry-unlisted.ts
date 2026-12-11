@@ -4,6 +4,7 @@ import { lastScannedBy } from "../core/daemon/bootstrapped.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { runsVitest } from "../core/daemon/runner.js";
 import { createInputMatcher } from "../core/keys/glob.js";
+import { compileTestPatterns } from "../core/keys/test-patterns.js";
 import { readListing } from "../core/state/listing-facts.js";
 import { dormantUnlisted, readRemoteFacts } from "../core/status/remote-status.js";
 import { shellWord } from "../core/text.js";
@@ -188,10 +189,11 @@ function mayList(root: AbsolutePath, rel: string, policy: Policy): boolean {
 }
 
 /**
- * Vitest's default `include` (vitest.dev/config/include), its extension
- * `?(c|m)[jt]s?(x)` in braces, since `createInputMatcher` takes no extglob.
+ * Vitest's default `include` (vitest.dev/config/include), read by the
+ * compiler `ci select` shares (spec 018 D36), extglob and dotfiles as
+ * Vitest reads them.
  */
-const VITEST_INCLUDE = ["**/*.{test,spec}.{,c,m}{j,t}s{,x}"];
+const VITEST_INCLUDE = compileTestPatterns({ include: ["**/*.{test,spec}.?(c|m)[jt]s?(x)"] });
 
 /**
  * Row 011-206: whether `rel` has a test file's name: a node:test or pytest
@@ -204,7 +206,8 @@ function testFileName(root: AbsolutePath, rel: string, policy: Policy): boolean 
   const others = listedProjects(policy);
   if (others.some((project) => includes(project, rel))) return true;
   if (!runsVitest(root, policy)) return false;
-  return createInputMatcher([...VITEST_INCLUDE, ...policy.vitest.exclude])(rel);
+  if (typeof VITEST_INCLUDE !== "function") throw new Error(VITEST_INCLUDE.unsupported);
+  return VITEST_INCLUDE(rel) || createInputMatcher(policy.vitest.exclude)(rel);
 }
 
 type ProjectPolicy = ListedProject<"node-test" | "pytest">;
