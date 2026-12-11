@@ -12,6 +12,7 @@ mod checkpoint;
 mod commit;
 pub mod counts;
 mod failures;
+mod focused;
 mod frame;
 pub mod header;
 mod holds;
@@ -75,6 +76,7 @@ pub fn states_sections(
     // `once(hostLoadNow)`: the load is read at most once, and only by a section that needs it.
     let load_once = std::cell::OnceCell::new();
     let load = || *load_once.get_or_init(|| (inputs.load)());
+    let focused = focused::read_focused(s, wt, &keys, &phases)?;
     let retries = retries::read_retries(s)?;
     let pending_retries = pending::pending_retries(&retries, &keys, &load, &runs);
 
@@ -107,5 +109,8 @@ pub fn states_sections(
         "pendingTestFiles",
         counts::pending_test_files(&phases, &header.on_request, collation),
     );
+    if !focused.is_empty() {
+        o.insert("focused", focused);
+    }
     Ok(o)
 }

@@ -17,6 +17,7 @@ import {
   seed,
   state,
 } from "./fixture.js";
+import { FOCUSED_CASES } from "./focused-cases.js";
 import { HOLD_CASES } from "./hold-cases.js";
 import { RETRY_CASES } from "./retry-cases.js";
 
@@ -135,4 +136,5 @@ export const CASES: readonly Case[] = [
   ...FAILURE_CASES,
   ...RETRY_CASES,
   ...HOLD_CASES,
+  ...FOCUSED_CASES,
 ];
