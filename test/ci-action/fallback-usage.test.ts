@@ -78,6 +78,22 @@ const REFUSED: readonly (readonly string[])[] = [
   ["proof", "--against=", "--json"],
   ["proof", "--head", "a", "--head", "b", "--against", "c"],
   ["proof", "--github-output", "--exit-code"],
+  // Review 0.1.789-r2 N2: `--ignore` globs Squeal refuses, as far as a shell can tell (row 018-97).
+  ["proof", "--against", "a", "--ignore", "!"],
+  ["proof", "--against", "a", "--ignore", "/src/**"],
+  ["proof", "--against", "a", "--ignore", "["],
+  ["proof", "--against", "a", "--ignore=!!x"],
+  ["proof", "--against", "a", "--ignore", "!!"],
+  ["proof", "--against", "a", "--ignore", "!/src/**"],
+  ["proof", "--against", "a", "--ignore", "a[b"],
+  ["proof", "--against", "a", "--ignore", "[]"],
+  ["proof", "--against", "a", "--ignore", "./["],
+  ["proof", "--against", "a", "--ignore", "!docs/["],
+  ["proof", "--against", "a", "--ignore", "a[b]c["],
+  ["proof", "--against", "a", "--ignore", "a}["],
+  ["proof", "--ignore", "docs/**", "--ignore", "[", "--ignore", "!", "--against", "a"],
+  ["proof", "--ignore", "[", "--head", "a", "--head", "b", "--against", "c"],
+  ["proof", "--ignore", "!"],
   ["record", "--out"],
   ["record", "--out", "d"],
   ["record", "--bogus", "--", "true"],
@@ -104,6 +120,18 @@ const ACCEPTED: readonly (readonly string[])[] = [
   ["select", "--target-arch", "x64", "--match-runner-env", "--github-output"],
   ["proof", "--against", "a", "--against=b", "--head", "h", "--ignore", "docs/**"],
   ["proof", "--against", "a", "--export", "e", "--json", "--no-config-ignore"],
+  ["proof", "--against", "a", "--ignore", "docs/**", "--ignore", "!docs/**/probes/**"],
+  ["proof", "--against", "a", "--ignore", "[]]", "--ignore", "[!a]", "--ignore", "[a-z]/**"],
+  ["proof", "--against", "a", "--ignore", "[{]", "--ignore", "./docs/**"],
+];
+
+/**
+ * `--ignore` globs the CLI refuses for a reason the shell does not read
+ * (braces): the fallback takes them and still proves nothing (row 018-97).
+ */
+const UNTOLD: readonly (readonly string[])[] = [
+  ["proof", "--against", "a", "--ignore", "{a"],
+  ["proof", "--against", "a", "--ignore", "a{["],
 ];
 
 const UNABLE: readonly [string, () => Checkout, () => Record<string, string>][] = [
@@ -139,6 +167,21 @@ describe("the fallback's usage errors are the CLI's", () => {
           args,
           cli: 0,
           fallback: 0,
+        });
+      }
+    });
+
+    it(`proves nothing on a glob only Squeal can refuse: ${why}`, async () => {
+      const at = make();
+      const env = envOf();
+      for (const args of UNTOLD) {
+        const theirs = await cli(args);
+        const ours = fallback(at, [...args, "--github-output"], env);
+        expect({ args, cli: theirs.code, fallback: ours.code, output: ours.output }).toEqual({
+          args,
+          cli: 2,
+          fallback: 0,
+          output: "proven=false\nmatched_commit=\ndiff_count=0\n",
         });
       }
     });
