@@ -31,10 +31,11 @@ import { ciExportCommand, EXPORT_USAGE } from "./ci-export.js";
 import { type Body, nodeTestBody, vitestBody, writeParts } from "./ci-parts.js";
 import { ciProofCommand, PROOF_USAGE } from "./ci-proof.js";
 import { ciPublishCommand, PUBLISH_USAGE } from "./ci-publish.js";
+import { ciSelectCommand, SELECT_USAGE } from "./ci-select.js";
 import type { CliIo } from "./main.js";
 
 const RECORD_USAGE = "usage: squeal ci record [--out <dir>] -- <command> [args...]\n";
-const USAGE = `${RECORD_USAGE}${EXPORT_USAGE}${PUBLISH_USAGE}${PROOF_USAGE}`;
+const USAGE = `${RECORD_USAGE}${EXPORT_USAGE}${PUBLISH_USAGE}${PROOF_USAGE}${SELECT_USAGE}`;
 
 /** The directory `--out` defaults to, in the working directory. */
 export const DEFAULT_PARTS_DIR = "squeal-parts";
@@ -60,7 +61,8 @@ export interface CiDeps {
  * (`ciExportCommand`). `publish` (D13): the export as a results ref on
  * `origin`, older refs pruned (`ciPublishCommand`). `proof` (D41): whether
  * `HEAD`'s tree equals a full-suite commit's outside ignored paths
- * (`ciProofCommand`).
+ * (`ciProofCommand`). `select` (D37, D38): which test files a commit must
+ * run, from earlier commits' exports, with shards (`ciSelectCommand`).
  */
 export async function ciCommand(
   args: readonly string[],
@@ -71,6 +73,7 @@ export async function ciCommand(
   if (sub === "export") return ciExportCommand(rest, io, deps.tempDir);
   if (sub === "publish") return ciPublishCommand(rest, io);
   if (sub === "proof") return ciProofCommand(rest, io);
+  if (sub === "select") return ciSelectCommand(rest, io);
   // Row 018-67: hidden; `record` starts it to hash one end of the checkout.
   if (sub === ENDPOINTS_CHILD) {
     const served = await serveEnd();
