@@ -26,8 +26,10 @@ import { groupPolicy } from "./group-lanes-fixture.js";
  * Row 011-498 (dormant-listing-busy-apply, spec 026 D28.3): a dormant
  * listing's apply turn that met a busy store logged `could not apply the
  * dormant listing` and settled, and the worktree read its tests not listed
- * until a code edit. It is now tried again in a fresh lock turn once the
- * store frees; each turn drops a listing something made stale meanwhile.
+ * until a code edit. It is now tried again in the same lock turn once the
+ * store frees (review wave-158 B1: a turn given up between tries let
+ * another publish the refused attempt). An edit, a wake or the close that
+ * comes meanwhile: `busy-dormant-late.test.ts`.
  */
 
 const LOOKUP_ONLY: Partial<Policy> = {
@@ -95,68 +97,5 @@ describe("a dormant listing whose apply meets a busy store (row 011-498)", {
     expect(keyOf(side, A)).not.toBeNull();
     expect(calls(counts), "no runner call").toEqual({});
     expect(remote.wakes(), "no wake").toBe(0);
-  });
-
-  it("the revision moved before the retry (an edit's refinement meanwhile): dropped", async () => {
-    const { side, counts, listing, log, remote } = await beside();
-    const plan = refusals(Number.POSITIVE_INFINITY);
-    const restore = omitted(side, plan);
-    try {
-      listing.release();
-      await expect.poll(() => plan.refused(), { timeout: 10_000 }).toBeGreaterThan(0);
-      // The lock is free between tries: a docs edit, which wakes nothing, moves the revision.
-      await side.edit("watch", "docs/foo.md");
-      plan.free();
-      await within(side.scheduler.dormantListingSettled());
-      await side.rest();
-    } finally {
-      restore();
-    }
-    expect(log).toContain("dormant listing dropped: the revision moved");
-    expect(couldNot(side)).toEqual([]);
-    expect(keyOf(side, A), "nothing applied").toBeNull();
-    expect(side.current(A) || side.current(B), "no result adopted").toBe(false);
-    expect(calls(counts), "no runner call").toEqual({});
-    expect(remote.wakes()).toBe(0);
-  });
-
-  it("a wake before the retry: dropped, and the woken baseline keys the files", async () => {
-    const { side, listing, log, remote } = await beside();
-    const plan = refusals(Number.POSITIVE_INFINITY);
-    const restore = omitted(side, plan);
-    try {
-      listing.release();
-      await expect.poll(() => plan.refused(), { timeout: 10_000 }).toBeGreaterThan(0);
-      const edit = side.edit("watch", "src/core.ts");
-      await expect.poll(() => remote.wakes(), { timeout: 10_000 }).toBe(1);
-      plan.free();
-      await edit;
-      await within(side.scheduler.dormantListingSettled());
-      await side.rest();
-    } finally {
-      restore();
-    }
-    expect(log.some((line) => line.startsWith("dormant listing dropped:"))).toBe(true);
-    expect(couldNot(side)).toEqual([]);
-    await expect.poll(() => keyOf(side, B), { timeout: 20_000 }).not.toBeNull();
-    await expect.poll(() => side.current(B), { timeout: 20_000 }).toBe(true);
-  });
-
-  it("a close during the retry's backoff: dropped, nothing applied", async () => {
-    const { side, counts, listing, log } = await beside();
-    const plan = refusals(Number.POSITIVE_INFINITY);
-    const restore = omitted(side, plan);
-    try {
-      listing.release();
-      await expect.poll(() => plan.refused(), { timeout: 10_000 }).toBeGreaterThan(0);
-      await side.scheduler.close();
-      await within(side.scheduler.dormantListingSettled());
-    } finally {
-      restore();
-    }
-    expect(log.some((line) => line.startsWith("dormant listing dropped:"))).toBe(true);
-    expect(couldNot(side)).toEqual([]);
-    expect(keyOf(side, A)).toBeNull();
-    expect(calls(counts), "no runner call").toEqual({});
   });
 });
