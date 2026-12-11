@@ -97,8 +97,9 @@ async function keysOf(observe: boolean) {
   const job = await partsExport(origin, out, options);
   if (!("bundle" in job)) throw new Error(job.refused.text);
   expect(job.counts.testFiles, JSON.stringify(job.uncertified)).toBe(1);
-  // The export carries no loaded list (spec 022 D3: CI export and import carry none).
-  expect(Object.keys(job.bundle)).toEqual(Object.keys(daemon.bundle));
+  // The export carries no loaded list (spec 022 D3: CI export and import carry none);
+  // only the root's project-discovery globs (spec 018 D36), which a daemon's export lacks.
+  expect(Object.keys(job.bundle)).toEqual([...Object.keys(daemon.bundle), "projectDiscovery"]);
   // The same files, closures, keys and observed entries as the daemon's export.
   const files = (bundle: ResultsBundle) =>
     bundle.testFiles.map(({ keyParts: _parts, ...file }) => file);
