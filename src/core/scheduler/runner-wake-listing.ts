@@ -4,6 +4,7 @@ import type { SchedulerContext } from "./context.js";
 import { DormantListingTask, type ListingBegan } from "./dormant-listing.js";
 import type { Ledger } from "./ledger.js";
 import type { Mutex } from "./mutex.js";
+import type { RunnerWorkBusy } from "./refine-apply.js";
 
 /*
  * Row 011-459: the dormant listing's launch, drop reasons and apply
@@ -30,6 +31,8 @@ export interface WakeListingPorts {
   pump(): void;
   log(line: string): void;
   backgroundError(subject: string, error: unknown): void;
+  /** Row 011-498: how a refused apply waits for a busy store (spec 021 D2); absent, the store's own wait. */
+  busy?(): RunnerWorkBusy | undefined;
 }
 
 export class RunnerWakeListing {
@@ -77,6 +80,9 @@ export class RunnerWakeListing {
         install: await this.ports.installStamp(),
       }),
       dropped: (began) => this.#dropped(ledger as Ledger, began),
+      // Row 011-498: a refused apply's runtime reconciliation moved the revision; no edit did.
+      refused: (began) => ({ ...began, revision: (ledger as Ledger).revision.number }),
+      busy: () => this.ports.busy?.(),
       apply: async (listing) => {
         const ctx = context as SchedulerContext;
         const looked = await dormantLookup(ctx, ledger as Ledger, listing);
