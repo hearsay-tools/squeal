@@ -4,6 +4,7 @@ import type { ObjectFormat } from "../../../hash/blob.js";
 import type { AbsolutePath, RelativePath } from "../../../types/common.js";
 import type { Policy } from "../../../types/policy.js";
 import type { LintHeld } from "../../pass/provider.js";
+import type { LintStoreShare } from "../../pass/shared-store.js";
 import { isLintStoreOpenFailure, openLintStore } from "../../store/open.js";
 
 /*
@@ -129,6 +130,26 @@ export class LintedMemo {
 /** The provider's default: the root's `lint.sqlite`, behind this process's memory. */
 export function defaultCache(): OxlintCache {
   return new OxlintCache(storeBacking, MEMORY);
+}
+
+/**
+ * Spec 025 D19 (review 0.1.788 B2): the default cache over the lint passes'
+ * one `lint.sqlite` connection, behind this process's memory. The backing
+ * joins the share only while a pass holds it open (the pass opens its store
+ * before its provider), and gives it back at `close`; with none held, memory
+ * only. No connection of its own, so the daemon's idle release shrinks the
+ * one it uses.
+ */
+export function sharedCache(share: LintStoreShare): OxlintCache {
+  return new OxlintCache(async () => {
+    const store = share.join({});
+    if (store === null) return null;
+    return {
+      get: (key) => store.meta.get(key),
+      set: (key, value) => store.meta.set(key, value),
+      close: () => store.close(),
+    };
+  }, MEMORY);
 }
 
 /** The key of one config read: oxlint's version and binary, the object format and each file's blob. */
