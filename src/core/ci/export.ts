@@ -30,6 +30,7 @@ import { certifier } from "./export-inputs.js";
 import { assignNodeTest } from "./export-node-test.js";
 import { nodeTestEntries, withStartup } from "./export-node-test-here.js";
 import { keyPartsOf } from "./export-parts.js";
+import { exportPatterns } from "./export-patterns.js";
 import { keyFiles } from "./export-report.js";
 import { type Part, type PartFile, type PartInspector, snapshotFields } from "./parts.js";
 
@@ -236,7 +237,8 @@ async function exportWith(
       records,
     });
   }
-  const { bundle, absolute } = bundleOf(store, worktreeId, header, exported);
+  const patterns = exportPatterns(input.parts, input.policy);
+  const { bundle, absolute } = bundleOf(store, worktreeId, header, exported, patterns);
   const testFiles = bundle.testFiles.length;
   return {
     bundle,

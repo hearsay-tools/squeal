@@ -5,6 +5,7 @@ import type { CoverageRecord, CoverageSource } from "../code/coverage/types.js";
 import { compare } from "../fs/compare.js";
 import { configFieldHash, type EnvironmentDescriptor } from "../keys/environment-descriptor.js";
 import type { ExportSource } from "../store/imports.js";
+import type { ExportedTestPatterns } from "../store/transfer-bundle.js";
 import type { AbsolutePath, EpochMs, ProjectName, RelativePath } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { ObservedInputs } from "../types/runner.js";
@@ -274,6 +275,20 @@ export interface PartProject {
   readonly updateSnapshot: string;
   /** Each other field of the run's resolved `snapshotOptions`, hashed (`snapshotFields`): D9 compares them. */
   readonly snapshotOptions: Readonly<Record<string, string>>;
+  /**
+   * Spec 018 D36 (format 6, optional): the test-file patterns the run's
+   * runner used for the project (`ExportedTestPatterns`), which `ci export`
+   * copies onto the project's environment. Absent: a part of an older
+   * release, or a project directory outside the repository (D2).
+   */
+  readonly testPatterns?: ExportedTestPatterns;
+  /**
+   * D36: the run's root config's project-discovery globs, relative to the
+   * repository root, the same on every project of the run; an empty list
+   * when it configures none. Absent: not recorded, or a glob that cannot be
+   * written relative to the repository.
+   */
+  readonly projectDiscovery?: readonly string[];
 }
 
 /** Observed reads of one test file: `ObservedInputs` without its file. */
