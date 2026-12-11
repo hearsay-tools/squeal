@@ -33,17 +33,22 @@ impl Collation {
     }
 }
 
-/// The default locale as ICU finds it on a POSIX system: the first non-empty of `LC_ALL`,
-/// `LC_MESSAGES` and `LANG`, its encoding and modifier dropped (`pl_PL.UTF-8` is `pl-PL`). `C`,
-/// `POSIX` or none is `en-US`, whose collation is the root's.
+/// The default locale as ICU finds it on a POSIX system: the first of `LC_ALL`, `LC_MESSAGES`
+/// and `LANG` that is set, even when it is empty, its encoding and modifier dropped
+/// (`pl_PL.UTF-8` is `pl-PL`). A set but empty one is the root locale `und` and hides the
+/// ones after it; `C`, `POSIX` or none set is `en-US`. Both collate as the root.
+/// `LC_COLLATE`, `LC_CTYPE` and `LANGUAGE` are not read (Node 22.19 and 26.13, NOTES.md).
 pub fn default_locale(env: impl Fn(&str) -> Option<String>) -> String {
-    let posix = ["LC_ALL", "LC_MESSAGES", "LANG"]
+    let Some(posix) = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
-        .find_map(|name| env(name).filter(|value| !value.is_empty()))
-        .unwrap_or_default();
+        .find_map(|name| env(name))
+    else {
+        return "en-US".to_owned();
+    };
     let name = posix.split(['.', '@']).next().unwrap_or_default();
     match name {
-        "" | "C" | "POSIX" => "en-US".to_owned(),
+        "" => "und".to_owned(),
+        "C" | "POSIX" => "en-US".to_owned(),
         name => name.replace('_', "-"),
     }
 }
@@ -65,7 +70,24 @@ mod tests {
         assert_eq!(locale(&[]), "en-US");
         assert_eq!(locale(&[("LANG", "C.UTF-8")]), "en-US");
         assert_eq!(locale(&[("LANG", "pl_PL.UTF-8")]), "pl-PL");
-        assert_eq!(locale(&[("LC_ALL", ""), ("LANG", "sv_SE.UTF-8")]), "sv-SE");
+        assert_eq!(locale(&[("LC_ALL", ""), ("LANG", "sv_SE.UTF-8")]), "und");
+        assert_eq!(
+            locale(&[("LC_MESSAGES", ""), ("LANG", "pl_PL.UTF-8")]),
+            "und"
+        );
+        assert_eq!(
+            locale(&[("LC_ALL", ""), ("LC_MESSAGES", "pl_PL.UTF-8")]),
+            "und"
+        );
+        assert_eq!(locale(&[("LANG", "")]), "und");
+        assert_eq!(locale(&[("LC_ALL", "pl_PL.UTF-8")]), "pl-PL");
+        for c in ["C", "POSIX", "C.UTF-8"] {
+            assert_eq!(locale(&[("LC_ALL", c), ("LANG", "pl_PL.UTF-8")]), "en-US");
+        }
+        assert_eq!(
+            locale(&[("LC_COLLATE", "pl_PL.UTF-8"), ("LC_CTYPE", "pl_PL.UTF-8")]),
+            "en-US"
+        );
         assert_eq!(
             locale(&[("LC_ALL", "de_DE@euro"), ("LANG", "sv_SE")]),
             "de-DE"
@@ -88,5 +110,6 @@ mod tests {
         assert_eq!(sorted("en-US"), ["s", "ś", "ss", "t"]);
         assert_eq!(sorted("pl-PL"), ["s", "ss", "ś", "t"]);
         assert_eq!(sorted("not a locale"), ["s", "ś", "ss", "t"]);
+        assert_eq!(sorted("und"), ["s", "ś", "ss", "t"]);
     }
 }
