@@ -13442,6 +13442,18 @@ CREATE TABLE ${LIST_WALKS_TABLE} (
   PRIMARY KEY (project, path)
 ) STRICT, WITHOUT ROWID;
 `;
+var OWN_WALKS_TABLE = "test_file_own_walks";
+var OWN_WALKS_TABLE_SQL = `
+CREATE TABLE ${OWN_WALKS_TABLE} (
+  worktree_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  view TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, project, path)
+) STRICT, WITHOUT ROWID;
+`;
 
 // src/core/store/import-edges.ts
 var CLOSURE_PATHS_TABLE = "test_file_closure_paths";
@@ -14238,7 +14250,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.784";
+  if (true) return "0.1.785";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
