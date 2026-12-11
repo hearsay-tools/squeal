@@ -23,7 +23,7 @@ import {
   type Settled,
 } from "./owner.js";
 import { storeProcessLockPath } from "./paths.js";
-import { ThreadGc } from "./relay-gc.js";
+import { shrinkMemory } from "./relay-shrink.js";
 import { release } from "./release.js";
 import { type StoreProcessLaunch, spawnStoreProcess } from "./spawn.js";
 
@@ -49,18 +49,37 @@ export interface RelayData {
   readonly port: MessagePort;
   /** Tests shorten the owner's bounds. */
   readonly timing?: Partial<OwnerTiming>;
+  /**
+   * Spec 025 D17 (row 025-54): the lease of the thread this one replaces,
+   * handed over (`handover`), so the store process never counts this
+   * daemon gone between the two.
+   */
+  readonly lease?: HandedLease;
 }
 
-/** To the relay thread: a batch to settle, a last-resort GC, or the end. */
+/** A relay thread's lease at the store process, as it hands it to the next. */
+export interface HandedLease {
+  readonly token: string | null;
+  readonly leasedAt: Instance | null;
+}
+
+/** To the relay thread: a batch to settle, a memory release, or the end. */
 export interface RelayMessage {
   readonly job?: OwnedJob;
   /**
-   * Spec 025 D17 (row 025-54): the daemon's idle GC ran; one last-resort GC
-   * here once the batch in flight settled. With `signal`, the main thread
-   * holds `--expose-gc` on for this thread to take `gc` (`lendGc`).
+   * Spec 025 D17 (row 025-54): a thread replaces this one. Once the batch
+   * in flight settled, it closes its own write connection and answers
+   * `handedOver` with its lease, which it does not release. It ends once
+   * the main thread closed the port: its exit can then never come before
+   * that answer.
    */
-  readonly collect?: true;
-  readonly signal?: Int32Array;
+  readonly handover?: true;
+  /**
+   * Spec 025 D19 (review 0.1.788 B2): the daemon's idle release while a
+   * batch is in flight: its own write connection gives SQLite's cache back
+   * once that batch settled, unless a transaction is open.
+   */
+  readonly shrink?: true;
   readonly close?: true;
   /** With `close`: the daemon was stopped on purpose (spec 021 D22.2). */
   readonly leaving?: boolean;
@@ -69,7 +88,8 @@ export interface RelayMessage {
 /** From the relay thread: how a batch ended, or a line for the daemon's log. */
 export type RelayAnswer =
   | { readonly n: number; readonly settled: Settled }
-  | { readonly log: string };
+  | { readonly log: string }
+  | { readonly handedOver: HandedLease };
 
 /** How long a ping may take before the store process counts as silent. */
 const PING_MS = 1_000;
@@ -84,8 +104,8 @@ function serve(data: RelayData): void {
   // D3: a write here that holds the lock past 250 ms is a line in the daemon's log.
   logLongWrites((write) => port.postMessage({ log: longWriteLine(write) }));
   const lockPath = storeProcessLockPath(data.commonDir, "code");
-  let token: string | null = null;
-  let leasedAt: Instance | null = null;
+  let token: string | null = data.lease?.token ?? null;
+  let leasedAt: Instance | null = data.lease?.leasedAt ?? null;
   let db: { readonly raw: DatabaseSync; readonly writer: GuardedWriter } | null = null;
 
   const ask = (request: DaemonRequest, timeoutMs: number): Promise<DaemonResponse> =>
@@ -176,19 +196,22 @@ function serve(data: RelayData): void {
   };
 
   const owner = new BatchOwner(ports, timingOf(data.timing));
-  const gc = new ThreadGc();
   let closing = false;
   // One batch at a time, in order: the store process keeps a worktree's batches in the order sent.
   let chain = Promise.resolve();
   port.on("message", (message: RelayMessage) => {
-    // At once, not on the chain: the main thread blocks until this thread looked.
-    if (message.signal !== undefined) gc.answer(message.signal);
-    if (message.collect === true) {
+    // Both between two batches, never during one: on the chain, once the batch in flight settled.
+    if (message.shrink === true) {
+      if (!closing) chain = chain.then(() => void shrinkMemory(db?.raw));
+      return;
+    }
+    if (message.handover === true) {
       if (closing) return;
-      // Between two batches, never during one: the chain runs it once the batch in flight settled.
+      closing = true;
       chain = chain.then(() => {
-        const line = gc.collect();
-        if (line !== null) port.postMessage({ log: line });
+        db?.raw.close();
+        db = null;
+        port.postMessage({ handedOver: { token, leasedAt } } satisfies RelayAnswer);
       });
       return;
     }

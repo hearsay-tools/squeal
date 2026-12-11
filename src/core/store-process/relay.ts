@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import type { OpenCodeStoreOptions } from "../code/store/open.js";
 import type { Statement } from "../daemon/write-batch.js";
 import { SendingConnection, type WriteSender } from "../delivery/sending-connection.js";
@@ -13,8 +12,8 @@ import type { OwnedJob, OwnerTiming, Settled } from "./owner.js";
 import { storeProcessSocketPath } from "./paths.js";
 import type { WriteKind } from "./queue.js";
 import { noFallback, type RelayCounts, reportLine, snapshotOf } from "./relay-counts.js";
-import { lendGc } from "./relay-gc.js";
-import type { RelayAnswer, RelayData, RelayMessage } from "./relay-thread.js";
+import type { HandedLease, RelayAnswer } from "./relay-thread.js";
+import { type RelayScript, RelayWorker } from "./relay-worker.js";
 import type { StoreProcessLaunch } from "./spawn.js";
 
 /*
@@ -93,19 +92,19 @@ const REPORT_MS = 60_000;
  * not written, as at a crash. No caller is left to retry them.
  */
 const CLOSE_MS = 5_000;
-/**
- * How long the main thread blocks, at an idle GC, for the relay thread to
- * take `gc` (`lendGc`); a thread inside a synchronous write past it is
- * lent `gc` at the next idle GC.
- */
-const LEND_MS = 200;
-
 /** A batch handed over, and how its caller hears of its end. */
 interface Posted {
   readonly epoch: number;
   readonly epochNow: () => number;
   resolve(): void;
   reject(error: Error): void;
+}
+
+/** A thread being replaced (`collect`): the batches posted meanwhile wait for its successor. */
+interface Replacing {
+  readonly waiting: OwnedJob[];
+  readonly done: Promise<void>;
+  end(): void;
 }
 
 export class CodeRelay {
@@ -120,18 +119,21 @@ export class CodeRelay {
   #reported = snapshotOf(this.counts);
   #reporter: NodeJS.Timeout | null = null;
   readonly #options: CodeRelayOptions;
-  readonly #port: MessagePort | null = null;
-  readonly #worker: Worker | null = null;
+  readonly #script: RelayScript | null;
+  /** The thread now; `null` with no relay script. */
+  #thread: RelayWorker | null = null;
   readonly #start = Date.now();
   #counter = 0;
   #connections = 0;
   readonly #posted = new Map<number, Posted>();
-  /** Review of 0.1.571 B4: the thread ended (also before `close`, as at a failed start). */
-  #exited = false;
-  #exit: Promise<void> = Promise.resolve();
+  /** Review of 0.1.571 B4: the current thread ended unasked (also before `close`, as at a failed start). */
+  #dead = false;
   #closed = false;
-  /** Whether the thread took `gc` at a lend (`collect`); `unknown` until one was answered. */
-  #threadGc: "unknown" | "found" | "none" = "unknown";
+  /** Spec 025 D17: the idle release asked for a new thread, once no batch is in flight. */
+  #replaceWanted = false;
+  #replacing: Replacing | null = null;
+  /** What the replaced thread's heap held, for the line logged once its successor runs. */
+  #heapAtHandover: number | null = null;
 
   constructor(options: CodeRelayOptions) {
     this.#options = options;
@@ -139,37 +141,8 @@ export class CodeRelay {
       this.#reporter = setInterval(() => this.#report(), options.reportMs ?? REPORT_MS);
       this.#reporter.unref();
     }
-    const thread = options.thread === undefined ? relayScript() : options.thread;
-    if (thread === null) return;
-    const { port1, port2 } = new MessageChannel();
-    const data: RelayData = {
-      commonDir: options.commonDir,
-      worktreeId: options.worktreeId,
-      storeSchema: options.storeSchema,
-      socketPath: storeProcessSocketPath(options.commonDir, "code", options.env),
-      launch: options.launch,
-      env: { ...(options.env ?? process.env) },
-      port: port2,
-      ...(options.timing === undefined ? {} : { timing: options.timing }),
-    };
-    this.#worker = new Worker(thread.script, {
-      workerData: data,
-      transferList: [port2],
-      ...(thread.execArgv === undefined ? {} : { execArgv: [...thread.execArgv] }),
-    });
-    this.#worker.on("error", () => {});
-    this.#exit = new Promise<void>((resolve) => {
-      this.#worker?.once("exit", () => {
-        this.#exited = true;
-        this.#abandon("the daemon's code-store relay ended");
-        resolve();
-      });
-    });
-    this.#worker.unref();
-    port1.on("message", (answer: RelayAnswer) => this.#answer(answer));
-    // Held open only while a batch waits for its answer.
-    port1.unref();
-    this.#port = port1;
+    this.#script = options.thread === undefined ? relayScript() : options.thread;
+    if (this.#script !== null) this.#thread = this.#started(this.#script, undefined);
   }
 
   /**
@@ -178,7 +151,7 @@ export class CodeRelay {
    * the store is written as before this row, with a plain `Connection`.
    */
   codeStoreOptions(): Pick<OpenCodeStoreOptions, "connection"> {
-    return this.#port === null ? {} : { connection: (db) => this.connection(db) };
+    return this.#thread === null ? {} : { connection: (db) => this.connection(db) };
   }
 
   /** A connection over `db` whose writes go through this relay. */
@@ -198,27 +171,25 @@ export class CodeRelay {
   }
 
   /**
-   * Spec 025 D17 (row 025-54): the daemon's idle GC ran, so the thread runs
-   * one last-resort GC once its batch in flight settled, and logs what it
-   * took. Its first, `gc` is lent to it (`lendGc`); a thread that has none
-   * is asked no more. A thread closing, ended or never made: nothing.
+   * Spec 025 D17 (row 025-54, review 0.1.788 B1): the daemon's idle
+   * release. The thread's V8 heap, 150 to 180 MiB after a start's batches
+   * (research `idle-daemon-ram.md` 1), goes with the thread: once no batch
+   * is in flight, a new thread takes its place, its lease handed over, and
+   * the old one ends. No `gc` is taken anywhere, so `--expose-gc` is never
+   * on while the project's threads run (row 011-69). With a batch in
+   * flight, its write connection is shrunk once that batch settled (D19,
+   * B2), and the thread is replaced once none is left. A relay closing,
+   * ended or with no thread: nothing.
    */
   collect(): void {
-    const port = this.#port;
-    if (port === null || this.#closed || this.#exited || this.#threadGc === "none") return;
-    if (this.#threadGc === "found") {
-      port.postMessage({ collect: true } satisfies RelayMessage);
+    const thread = this.#thread;
+    if (thread === null || this.#closed || this.#dead || this.#replacing !== null) return;
+    if (this.#posted.size === 0) {
+      void this.#replace(thread);
       return;
     }
-    const lent = lendGc(
-      (signal) => port.postMessage({ collect: true, signal } satisfies RelayMessage),
-      LEND_MS,
-    );
-    if (lent === "missed") return;
-    this.#threadGc = lent;
-    if (lent === "none") {
-      this.#options.log?.("no last-resort GC in the code-store relay thread: V8's gc is not there");
-    }
+    this.#replaceWanted = true;
+    thread.post({ shrink: true });
   }
 
   /** Batches handed over and not settled yet. */
@@ -228,25 +199,91 @@ export class CodeRelay {
 
   /**
    * Ends the thread once it settled what it holds, within `CLOSE_MS`; its
-   * lease at the store process ends with it.
+   * lease at the store process ends with it. A replacement under way ends
+   * first, so the lease is released by the thread that holds it.
    */
   async close(leaving = false): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
     if (this.#reporter !== null) clearInterval(this.#reporter);
-    const worker = this.#worker;
-    if (worker !== null && !this.#exited) {
-      this.#port?.postMessage({ close: true, leaving });
-      const cap = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
-      await Promise.race([this.#exit, cap(CLOSE_MS)]);
-      if (!this.#exited) {
-        await worker.terminate().catch(() => {});
-        await Promise.race([this.#exit, cap(1_000)]);
-      }
-    }
+    if (this.#replacing !== null) await Promise.race([this.#replacing.done, cap(CLOSE_MS)]);
+    const thread = this.#thread;
+    // An ended thread is not waited for (review of 0.1.571 B4); its port closes all the same.
+    if (thread !== null) await thread.close(leaving, CLOSE_MS);
     this.#abandon("the daemon stopped before this code-store batch was written");
-    this.#port?.close();
     this.#report();
+  }
+
+  /** A thread from `script`; with `lease`, the one its predecessor handed over. */
+  #started(script: RelayScript, lease: HandedLease | undefined): RelayWorker {
+    const options = this.#options;
+    const thread = new RelayWorker(
+      script,
+      {
+        commonDir: options.commonDir,
+        worktreeId: options.worktreeId,
+        storeSchema: options.storeSchema,
+        socketPath: storeProcessSocketPath(options.commonDir, "code", options.env),
+        launch: options.launch,
+        env: { ...(options.env ?? process.env) },
+        ...(options.timing === undefined ? {} : { timing: options.timing }),
+        ...(lease === undefined ? {} : { lease }),
+      },
+      (answer, from) => this.#answer(answer, from),
+    );
+    void thread.exit.then(() => {
+      // A replaced thread ends once it handed over: it owed no batch.
+      if (this.#thread !== thread) return;
+      this.#dead = true;
+      this.#abandon("the daemon's code-store relay ended");
+      this.#replacing?.end();
+    });
+    return thread;
+  }
+
+  /**
+   * Spec 025 D17: `old`, with no batch in flight, hands its lease over and
+   * ends; batches posted meanwhile wait and go to the new thread in order.
+   */
+  async #replace(old: RelayWorker): Promise<void> {
+    this.#replaceWanted = false;
+    let end = () => {};
+    const done = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const replacing: Replacing = {
+      waiting: [],
+      done,
+      end: () => {
+        if (this.#replacing === replacing) this.#replacing = null;
+        end();
+      },
+    };
+    this.#replacing = replacing;
+    // Its answer, `handedOver`, is owed from here.
+    old.hold(true);
+    // Only for the log line: a thread slow to answer is replaced without it.
+    this.#heapAtHandover = await old.heapInUse(1_000);
+    old.post({ handover: true });
+  }
+
+  /** The old thread handed its lease over: its successor starts and takes the waiting batches. */
+  #handedOver(lease: HandedLease, from: RelayWorker): void {
+    const replacing = this.#replacing;
+    from.hold(false);
+    // The old thread's exit cannot come before this answer: it ends only once dismissed.
+    from.dismiss();
+    if (replacing === null || this.#thread !== from || this.#script === null) return;
+    const next = this.#started(this.#script, lease);
+    this.#thread = next;
+    for (const job of replacing.waiting.splice(0)) next.post({ job });
+    next.hold(this.#posted.size > 0);
+    replacing.end();
+    const heap = this.#heapAtHandover;
+    this.#options.log?.(
+      "the code-store relay thread was replaced at the idle release" +
+        (heap === null ? "" : `; its ${mib(heap)} MiB of heap in use went with it`),
+    );
   }
 
   /** D22.6: the line of the batches since the last (`reportLine`), when there were any. */
@@ -263,7 +300,8 @@ export class CodeRelay {
     epoch: number,
     epochNow: () => number,
   ): Promise<void> {
-    if (this.#port === null || this.#closed || this.#exited) {
+    const thread = this.#thread;
+    if (thread === null || this.#closed || this.#dead) {
       this.counts.failed++;
       return Promise.reject(new Error("squeal: the daemon's code-store relay is closed"));
     }
@@ -280,19 +318,34 @@ export class CodeRelay {
     };
     return new Promise<void>((resolve, reject) => {
       this.#posted.set(n, { epoch, epochNow, resolve, reject });
-      this.#port?.ref();
-      this.#port?.postMessage({ job });
+      const replacing = this.#replacing;
+      if (replacing !== null) {
+        replacing.waiting.push(job);
+        return;
+      }
+      thread.hold(true);
+      thread.post({ job });
     });
   }
 
-  #answer(answer: RelayAnswer): void {
+  #answer(answer: RelayAnswer, from: RelayWorker): void {
     if ("log" in answer) {
       this.#options.log?.(answer.log);
       return;
     }
+    if ("handedOver" in answer) {
+      this.#handedOver(answer.handedOver, from);
+      return;
+    }
     const posted = this.#posted.get(answer.n);
     this.#posted.delete(answer.n);
-    if (this.#posted.size === 0) this.#port?.unref();
+    if (this.#posted.size === 0) {
+      from.hold(false);
+      const thread = this.#thread;
+      if (this.#replaceWanted && thread !== null && !this.#closed && !this.#dead) {
+        void this.#replace(thread);
+      }
+    }
     this.#count(answer.settled);
     if (posted === undefined) return;
     const { settled } = answer;
@@ -328,3 +381,6 @@ function failureOf(settled: { readonly failed: string; readonly busy: boolean })
     ? locked(`a code-store batch could not be written: ${settled.failed}`)
     : new Error(`squeal: a code-store batch failed: ${settled.failed}`);
 }
+
+const cap = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+const mib = (bytes: number) => Math.round(bytes / 2 ** 20);
