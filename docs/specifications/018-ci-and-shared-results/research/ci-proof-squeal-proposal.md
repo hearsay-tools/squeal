@@ -2,6 +2,82 @@
 
 Worker report for row `018-95` (spec 018 D43 item 1, brief `tasks/wave-36.md`), 2026-12-11. The change is a proposal: draft pull request [#370](https://github.com/hearsay-tools/squeal/pull/370), branch `proposal/018-95-ci-proof`, one commit `de635a7bda` on `main` at `bae8444f51`. Only the human merges it. Scripts and data are in `ci-proof-squeal-proposal/` beside this file. That folder is not named `probes`, because files under `docs/**/probes/**` start a full CI run when they land on `main`.
 
+## Revision for row 018-103 (2026-12-11)
+
+Brief `tasks/wave-38.md`. The pull request stays a draft. Branch `proposal/018-95-ci-proof` at `0fcef7d48a`, rebased on `main` at `3620eae8ff`: rows 018-95 (`af42ec0d5d`) and 018-100 (`a31db2dcab`), then `ae62bc7160` (recording, export, publish) and `0fcef7d48a` (recording taken out again, the coordinator's option C). `ae62bc7160` stays in the branch's history, so its workflow can be read and restored once recording works.
+
+### What changed in the pull request
+
+| File | Change |
+|---|---|
+| `CLAUDE.md` | "CI keeps its full-suite runs on candidate and main pushes; no PR is needed." becomes "CI runs the full suite on every candidate push, and on a `main` push unless `squeal ci proof` shows the commit tree-equivalent to a passing candidate outside `ci.proof.ignore`; no PR is needed." Nothing else in `CLAUDE.md` or `docs/process.md` changed beyond row 018-100's text. |
+| `test/ci-shard.test.ts` | The six workflow shards each hold a file, and `partition` leaves no shard empty once it has a measured file per shard, whatever the pins (below). |
+| `.github/workflows/ci.yml` | As at row 018-100 (inputs-only proof against passing `cand/**` runs), with the proof job's comment naming why no export is published. |
+
+### Recording Squeal's own suite changes it
+
+`ae62bc7160` wrapped each Node 22 shard's commands in `squeal ci record --shard i/6 --out "$RUNNER_TEMP/squeal-parts" -- …` (shard 6's dispose race under `6/6`), with this commit's `./ci` action, uploaded the parts, and added `squeal-export` (installs the packages on Node 22.19, `ci export`) and `squeal-publish` (no install, the write token only in its step, `ci publish --keep 100`) on `cand/**` and `main` pushes after every test job passed, both `continue-on-error`. `proof` compared only against candidates with a published `refs/squeal/<sha>`, fetched each ref, and counted a proof only when `--json` said `guardCoverage: "inputs+export"`.
+
+Its pull-request CI, run [48793677443](https://github.com/hearsay-tools/squeal/actions/runs/48793677443): Node 24, Node 26, the version job and both private-material checks passed; **all six Node 22 shards failed**, 73 test files (15, 8, 13, 10, 14, 13 per shard), for example `test/runners/node-test/adapter-loader.test.ts`, `adapter-attribution.test.ts`, `test/daemon/serving.test.ts`, `unused-stop.test.ts`, `step-down.test.ts`, `test/e2e/spec-026-*.test.ts`, `test/e2e/spec-030-exec.test.ts`, `test/ci/export-node-test-parity.test.ts`, `test/code/gate/collect-prepare.test.ts`. The same commands pass unrecorded (row 018-100's run). Two of the failures:
+
+```text
+test/ci/export-node-test-parity.test.ts:180
++   "squeal-part-….json: no nodeTest entry here runs in the root with flags [\"--import\",\"./nt/pre.mjs\"]: left out (2 test files)",
+test/code/gate/collect-prepare.test.ts:75
++   "node-test project \"unit\": preload \"../../../../../../plugins/claude-code/dist/ci/vitest-ci.cjs\" imports node:module and may register module hooks; …",
+```
+
+Cause: `ci record` puts its hooks (`observe/recorder.cjs`, `ci/vitest-ci.cjs`) into every process through `NODE_OPTIONS`, with `SQUEAL_CI_RECORD`. Squeal's own tests start `squeal`, daemons and node:test, and those children carry the hooks, so they see another preload and other notes.
+
+A test-side fix (strip the hooks in a Vitest setup file, the coordinator's first choice) cannot work. `src/runners/ci-runtime/children.cjs` (spec 018 D9, rows 018-23, 018-27) wraps every spawn, fork, exec and Worker in a recorded process and puts the hooks and the `SQUEAL_CI_` variables back into the child's env at each spawn, from settings it read at load, `env: {}` too: a child without the hook could write a path while the parent's evidence of it stands. Probe in a scratch clone of the branch, a test that deletes `NODE_OPTIONS` and every `SQUEAL_*` variable from `process.env` and then starts `node` twice, once inheriting and once with `env: { PATH }`:
+
+```sh
+OUTF=$TMPDIR/leak.json CI=true ./ci/bin/squeal ci record --out $TMPDIR/leak-parts -- pnpm exec vitest run test/zz/leak.test.ts
+```
+
+```text
+"before": "--require \"$TMPDIR/s1/plugins/claude-code/dist/observe/recorder.cjs\" --import file://$TMPDIR/s1/plugins/claude-code/dist/ci/vitest-ci.cjs",
+"a": "{\"o\":\"--import \\\"file://$TMPDIR/s1/plugins/claude-code/dist/observe/recorder.cjs\\\" --import \\\"file://$TMPDIR/s1/plugins/claude-code/dist/ci/vitest-ci.cjs\\\"\",\"r\":\"set\"}",
+"b": "{\"o\":\"--import \\\"file://…/observe/recorder.cjs\\\" --import \\\"file://…/ci/vitest-ci.cjs\\\"\",\"r\":\"set\"}"
+```
+
+Both children got both hooks and `SQUEAL_CI_RECORD`. The other ways around it break the export: a different `SQUEAL_CI_RECORD` value makes the hook withhold every path, so the part leaves the export; undoing the spawn wrappers from test code defeats D9's rule. The coordinator chose option C: record nothing until a product change lets a recorded suite start children without the hooks (proposed Triage row `ci-record-child-hooks`, for the human). The proof stays inputs-only; `!docs/**/probes/**` in `ci.proof.ignore` keeps the probe files tests read.
+
+### The pull request's CI at `0fcef7d48a`
+
+Run [48799607158](https://github.com/hearsay-tools/squeal/actions/runs/48799607158). Attempt 1 failed in `Node 22 (1/6)` only: `test/runner-host/remote/providers/agent37-git-sync.test.ts` timed out at 5,000 ms ("follows an amend, a branch switch, a detached HEAD …"), 469 other files passed; no changed file is on its path. Attempt 2 (failed jobs re-run) passed: six Node 22 shards, Node 24, Node 26, the version job, `CI result`, both private-material checks; `proof` and the nightly skipped, as on any pull request. `git ls-remote origin 'refs/squeal/*'` lists no ref at all: this run has no publish job, and `ci publish` refuses `pull_request`. actionlint 1.7.12 (Docker) on the workflow: only shellcheck notes, the two `main` has plus SC2016 on the proof step's single-quoted jq filter (intended). The 8 test files that read `ci.yml` or `squeal.config.json`: 87 tests passed; `test/ci-shard.test.ts` also on Node 22.19.
+
+### What did work locally (the recording version, scratch clone)
+
+On two small shards (`--shard 1/2` around `test/cli/codex-hash.test.ts`; `--shard 2/2` around `test/node-floor.test.ts` and, as a second process, `test/policy/board-layout.test.ts`): `ci export` wrote 3 test files, 45 results; with only shard 2's parts it refused ("no part of shard 1/2"). `ci publish` with `GITHUB_EVENT_NAME=push` to a local bare remote wrote `refs/squeal/<sha>`; with `pull_request` it refused ("a pull_request run never publishes"). The export held the probe files `codex-hash.test.ts` reads (`docs/specifications/002-codex-adapter/research/probes/wave-0-checks/logs/q2-launcher-hashes.txt`, `q3-trust.txt`) and the board files. `ci proof` from a later commit:
+
+| Change after the candidate | Ignore | Ref fetched | Result |
+|---|---|---|---|
+| a spec file | config | no | proven, `inputs-only` |
+| a spec file | config | yes | proven, `inputs+export` |
+| a probe file the test reads | `docs/**` only | yes | not proven (the export guards it) |
+| the same | `docs/**` only | no | proven, `inputs-only` (the gap the export closes) |
+| `docs/board.md` | config | yes | not proven |
+| `src/cli/ci-proof.ts` | config | yes | not proven |
+
+`ci export` also needs Vitest installed in its checkout ("the parts record Vitest, and vitest does not resolve"), so an export job installs the packages; the publish job does not.
+
+### An empty shard cannot leave a part with `--passWithNoTests`
+
+`scripts/ci-shard.mjs` runs no Vitest on an empty shard, so `ci record` would leave no part and `ci export` would refuse the set. `--passWithNoTests` does not help: with it on the empty shard only, `ci export` refused "ran project \"unit\" in different environments: config fields passWithNoTests differ"; with it on every part, it refused "ran project \"unit\" in another environment than this job's: config fields passWithNoTests differ", since the export job's own Vitest config has no such flag. No shard is empty instead, by construction: an empty shard weighs 0, so `partition` gives it the next measured file; `test/ci-shard.test.ts` now checks that the workflow's six (and three) shards each hold files and that a synthetic plan with pins leaves none empty. Were one ever empty, the export would refuse and publish nothing, so later pushes run their tests.
+
+### The 30-day measurement again
+
+Same method as below (`simulate.mjs` and `analyze.mjs` beside this file, now taking `PROOF_IGNORE`, `PROOF_EXPORT`, `FROM` and `LAST7`), over push runs listed 2026-12-11 13:36Z, real `squeal ci proof` 0.1.795, inputs-only guard with `docs/**`, `!docs/**/probes/**`; data `analysis-018-103.json`, `simulated-runs-018-103.jsonl`. The commits came from a non-bare scratch repository whose object store borrows this host's checkout plus a fetch from GitHub; 210 candidate commits from before the 2026-11-17 history rewrite exist nowhere any more.
+
+| Window | `main` push runs | Proven | Same commit / other candidate | Proven but failed in reality | Kept full by board files alone | Test runner-minutes saved (of all) |
+|---|---:|---:|---|---:|---:|---:|
+| 30 days, 2026-11-11 13:47Z to 2026-12-11 13:21Z | 640 | 80 (12.5%) | 18 / 62 | 3 | 71 | 7,791 of 59,749 (13.0%) |
+| after the rewrite | 477 | 72 (15.1%) | 18 / 54 | 3 | 71 | 6,959 of 43,645 (15.9%) |
+| last 7 days, from 2026-12-04 13:54Z | 88 | 9 (10.2%) | 5 / 4 | 0 | 45 | 732 of 7,281 (10.1%) |
+
+The proven set is the same 80 runs as row 018-95's; the window moved by about six hours and its new `main` runs were not proven. An export guard cannot be measured for real: no export of this suite exists, and none can until recording works. Row 018-95's estimate for it (133 runs, 13,033 minutes, by re-including only the five probe directories tests read) stands as an estimate, now with no date for when it could apply.
+
 ## Revision for row 018-100 (2026-12-11)
 
 Brief `tasks/wave-37.md`. The coordinator decided the three open points below; the human reviews the result. Commit `c0d7701e65` on `proposal/018-95-ci-proof`, on top of `de635a7bda`; the pull request stays a draft and its body states the decisions.
@@ -20,7 +96,7 @@ Checks at `c0d7701e65`:
 
 The pull request's CI at `c0d7701e65`, run [48764008698](https://github.com/hearsay-tools/squeal/actions/runs/48764008698): attempt 1 failed in `Node 24` only. All 1012 of its tests passed (5 skipped), but the global teardown killed a store process `test/daemon/composite-runner.test.ts` left running ("1 process(es) from the test build outlived the run"), and `CI result` then failed as designed ("Node 24: failure"). The change touches no test or source file, and none of the 8 newest failed CI runs shows that leak. After a re-run of the failed jobs, attempt 2 passed: six Node 22 shards, Node 24, Node 26, the version job, `CI result` ("The tests ran and passed: Node 22, Node 26: success success; Node 24: success"); `proof` and the nightly skipped, as on any pull request.
 
-Open after the revision: `CLAUDE.md` still says "CI keeps its full-suite runs on candidate and main pushes", which a proven push no longer does (outside the brief's one-sentence scope). Until row `018-98` ships in a release, the workflow cannot record or export, so the guard stays inputs-only (below).
+Open after the revision: `CLAUDE.md` still said "CI keeps its full-suite runs on candidate and main pushes", which a proven push no longer does; row 018-103 changed it. Until row `018-98` ships in a release, the workflow cannot record or export, so the guard stays inputs-only (below).
 
 ## What the pull request changes
 

@@ -5,7 +5,9 @@ import { existsSync, readFileSync } from "node:fs";
 const [simFile, jobsDir] = process.argv.slice(2);
 const sim = JSON.parse(readFileSync(simFile, "utf8"));
 const REWRITE = "2026-11-17T13:00:00Z";
-const LAST7 = "2026-12-04T08:21:00Z";
+// Row 018-103: the last 7 days end at the newest run (row 018-95 used 2026-12-04T08:21Z).
+const LAST7 = process.env.LAST7 ?? "2026-12-04T08:21:00Z";
+const FROM = process.env.FROM ?? "";
 const TEST = /^Node (22|24|26) \((?!nightly)/;
 const minutes = (j) => (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60000;
 
@@ -60,7 +62,9 @@ function summary(name, rows) {
   };
 }
 
-const all = sim.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+const all = sim
+  .filter((r) => r.createdAt >= FROM)
+  .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 const out = [
   summary("30 days", all),
   summary("before the 2026-11-17 history rewrite (candidates partly unavailable)", all.filter((r) => r.createdAt < REWRITE)),

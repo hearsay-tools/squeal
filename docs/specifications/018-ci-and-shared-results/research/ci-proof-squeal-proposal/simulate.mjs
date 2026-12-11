@@ -1,6 +1,6 @@
 // Row 018-95 measurement: which main push CI runs `squeal ci proof` would have proven, as the
 // proposed `proof` job picks its commits (see ../ci-proof-squeal-proposal.md, "Method").
-// usage: node simulate.mjs <runs.json> <git dir with the commits> <squeal.mjs> <cap> > out.json
+// usage: [PROOF_IGNORE=<globs>] [PROOF_EXPORT=<file>] node simulate.mjs <runs.json> <git dir with the commits> <squeal.mjs> <cap> > out.json
 // <runs.json>: `gh run list --workflow ci.yml --event push --json databaseId,headSha,headBranch,
 // conclusion,status,createdAt,updatedAt,event`, both windows merged.
 import { execFileSync } from "node:child_process";
@@ -8,6 +8,11 @@ import { readFileSync } from "node:fs";
 
 const [runsFile, gitDir, cli, depthArg] = process.argv.slice(2);
 const CAP = Number(depthArg);
+// Row 018-103: PROOF_IGNORE, comma-separated `--ignore` globs (default the proposal's
+// `docs/**,!docs/**/probes/**`); PROOF_EXPORT, an export file every candidate is guarded with
+// (`--export`), standing in for each candidate's own published export.
+const IGNORE = (process.env.PROOF_IGNORE ?? "docs/**,!docs/**/probes/**").split(",");
+const EXPORT = process.env.PROOF_EXPORT ?? "";
 const runs = JSON.parse(readFileSync(runsFile, "utf8"))
   .filter((r) => r.status === "completed")
   .map((r) => ({ ...r, t: Date.parse(r.createdAt), done: Date.parse(r.updatedAt) }));
@@ -47,7 +52,9 @@ for (const m of main) {
   let report = null;
   if (against.length > 0 && has(m.headSha)) {
     const args = [cli, "ci", "proof", "--head", m.headSha, "--no-config-ignore"];
-    args.push("--ignore", "docs/**", "--ignore", "!docs/**/probes/**", "--json");
+    for (const glob of IGNORE) args.push("--ignore", glob);
+    if (EXPORT) args.push("--export", EXPORT);
+    args.push("--json");
     for (const a of against) args.push("--against", a);
     report = JSON.parse(
       execFileSync("node", args, { cwd: gitDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
@@ -79,6 +86,7 @@ for (const m of main) {
     kind,
     matchedIndex,
     boardOnly: onlyGuarded,
+    guard: report?.guardCoverage ?? null,
     closestDiff: report?.diffCount ?? null,
     closestPaths: closest.slice(0, 5),
   });
