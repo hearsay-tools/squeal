@@ -1499,7 +1499,8 @@ function shrinkMemory(db) {
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 var STARTING_MS = 2e3;
-async function release(at, token, leaving, startingMs = STARTING_MS) {
+async function release(at, token, leaving, { started = null, startingMs = STARTING_MS } = {}) {
+  if (leaving && started?.running() === true) started.leave();
   if (token === null && leaving) await untilServing(at, startingMs);
   if (token === null && !(leaving && existsSync(at.socketPath))) return;
   const request = {
@@ -1594,7 +1595,7 @@ function projectComponent(name) {
 function storeProcessLabel(commonDir) {
   return storeCheckLabel(commonDir).replace(/ check$/, " store");
 }
-function spawnStoreProcess(commonDir, launch, env = process.env) {
+function launchStoreProcess(commonDir, launch, env = process.env) {
   let log = null;
   try {
     const cwd = storePaths(commonDir).dir;
@@ -1615,7 +1616,7 @@ function spawnStoreProcess(commonDir, launch, env = process.env) {
     child.on("error", () => {
     });
     child.unref();
-    return child.pid ?? null;
+    return child.pid === void 0 ? null : child;
   } catch {
     return null;
   } finally {
@@ -1638,6 +1639,8 @@ function serve(data2) {
   logLongWrites((write) => port.postMessage({ log: longWriteLine(write) }));
   const lockPath = storeProcessLockPath(data2.commonDir, "code");
   let token = null;
+  const children = /* @__PURE__ */ new Set();
+  const started = startedOf(children);
   let leasedAt = null;
   let db = null;
   const ask = (request, timeoutMs) => requestDaemon(data2.socketPath, request, timeoutMs);
@@ -1648,7 +1651,11 @@ function serve(data2) {
       return lock !== null;
     },
     start: () => {
-      if (data2.launch !== null) spawnStoreProcess(data2.commonDir, data2.launch, data2.env);
+      if (data2.launch === null) return;
+      const child = launchStoreProcess(data2.commonDir, data2.launch, data2.env);
+      if (child === null) return;
+      children.add(child);
+      child.once("exit", () => children.delete(child));
     },
     ping: async () => {
       try {
@@ -1731,7 +1738,7 @@ function serve(data2) {
       closing = true;
       const leaving = message.leaving === true;
       chain = chain.then(async () => {
-        await release(data2, token, leaving);
+        await release(data2, token, leaving, { started });
         db?.raw.close();
         port.close();
       });
@@ -1743,6 +1750,15 @@ function serve(data2) {
       port.postMessage({ n: job.n, settled: await owner.settle(job) });
     });
   });
+}
+function startedOf(children) {
+  const live = () => [...children].filter((child) => child.exitCode === null && child.signalCode === null);
+  return {
+    running: () => live().length > 0,
+    leave: () => {
+      for (const child of live()) child.kill("SIGUSR2");
+    }
+  };
 }
 function timingOf(timing) {
   return { ...OWNER_TIMING, ...timing };
