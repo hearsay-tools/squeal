@@ -108,12 +108,6 @@ The proposed `retry-untriggered-group` row is now [gh-359](../proposed/gh-359.md
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 
-### Wave 157: `squeal start` takes no store write lock to end command holds when none needs ending (gh-371 slice 1; the human, 2026-12-11, task f734b992, `docs/board/approved/gh-371.md` at `26d9c389a8`; research `specifications/011-core/research/issue-371.md`, review addendum finding 1; brief `specifications/011-core/tasks/wave-157.md`; coordinator 23b9edd2; slice 2 is row 011-498, coordinator 91cf3136)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 011-497 start reads command holds before it writes | running (coordinator 23b9edd2, 2026-12-11; worker `bb28fe38`, claude opus medium) | [#371](https://github.com/hearsay-tools/squeal/issues/371). `endCommandHolds` (`src/cli/hold.ts`) always runs `clearLocalCommandHolds` in a `BEGIN IMMEDIATE` transaction, so `squeal start` in a worktree with no command hold waits on a peer's write lock and exits 1 past `BUSY_BOUND_MS` (10 s) before any daemon starts (reproduced on 0.1.794). Read `command-hold:<worktree>` first through a read-only connection, as `clearStoppedMark`'s `legacyStop` does (row 021-39); write only when an entry would be cleared. Owner 011 C9 *Hold command*; spec 030 D7.3; spec 021 D1. | A peer connection holding `BEGIN IMMEDIATE` across `squeal start`: with no hold, start proceeds at once with no write; with a live remote `exec` hold only, it is kept, reported, and no write is taken; with a local hold, start waits for the lock and clears it when freed within the bound, and past the bound exits 1, names the holder, keeps the hold and starts nothing. Existing `squeal hold`, `exec` and daemon pruning tests unchanged and passing, also on Node 22.19. |
-
 ### Wave 158: keying and dormant-listing store writes retry on a busy store (gh-371 slice 2 with dormant-listing-busy-apply; the human, 2026-12-11, task f734b992, `docs/board/approved/gh-371.md` and `docs/board/approved/dormant-listing-busy-apply.md` at `26d9c389a8`; research `specifications/011-core/research/issue-371.md`, review addendum findings 2 and 3; brief `specifications/011-core/tasks/wave-158.md`; coordinator 91cf3136; slice 1 is row 011-497, coordinator 23b9edd2)
 
 | Task | Status | Scope | Done when |
