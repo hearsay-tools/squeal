@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { daemonCommand } from "../../src/cli/daemon.js";
@@ -6,7 +7,6 @@ import type { LintFile } from "../../src/core/lint/pass/provider.js";
 import { oxlintProvider } from "../../src/core/lint/provider/oxlint/provider.js";
 import { spawnRunnerHost } from "../../src/core/runner-host/channel.js";
 import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
-import type { NodeTestProject } from "../../src/core/types/policy.js";
 import { project } from "../lint/oxlint/helpers.js";
 import { tempDir } from "../store/helpers.js";
 import { CAPPED, readSeen, recorder, recordStatements, setVars } from "./arena-cap-helpers.js";
@@ -64,9 +64,17 @@ describe.runIf(process.platform === "linux")("a capped daemon's children (025 D2
     }
   }, 60_000);
 
+  it("a spawn with no env option starts without the cap (git, ionice, docker, ps use one)", async () => {
+    // Node 26 gives such a spawn the native environment block (row 018-36): the strip unset it there too.
+    const record = recorder(tempDir("squeal-arena-native-"));
+    expect(spawnSync(process.execPath, [record.script]).status).toBe(0);
+    expect(await record.read()).toEqual(NO_CAP);
+  });
+
   it("a code gate entry's prepare starts without the cap (prepareEntry)", async () => {
     const record = recorder(tempDir("squeal-arena-prepare-"));
-    const entry: NodeTestProject = {
+    // The gate entry's type; this test runs only its prepare command.
+    const entry: Parameters<typeof prepareEntry>[0] = {
       name: "package",
       argv: [],
       env: {},
