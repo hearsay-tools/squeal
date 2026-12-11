@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { type BuildOptions, build, type Metafile } from "esbuild";
+import { asciiPlugin } from "./ascii.js";
 
 /*
  * Builds one harness plugin (spec 001 D9, spec 002 D5): every hook entry point
@@ -212,6 +213,9 @@ export function bundleOptions(
     legalComments: "none",
     logLevel: "warning",
     metafile: true,
+    // Spec 025 D20 (row 025-57): every bundle is ASCII, so V8 keeps its source at one byte
+    // a character; esbuild leaves comments and regular expression literals as written.
+    plugins: [asciiPlugin()],
   };
 }
 
