@@ -2744,6 +2744,19 @@ var KINDS2 = [
   "to-unknown"
 ];
 var SELECT_STATES = `SELECT s.*, ${CHECK_COLUMNS} FROM known_states s JOIN checks c ON c.id = s.check_id`;
+var UPSERT_STATE = `INSERT INTO known_states (worktree_id, check_id, outcome, validity,
+   pending_phase, observed_at, commit_sha, origin_kind, origin_worktree,
+   origin_commit, duration_ms, location_path, location_line, location_column,
+   summary, fingerprint)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ ON CONFLICT (worktree_id, check_id) DO UPDATE SET
+   outcome = excluded.outcome, validity = excluded.validity,
+   pending_phase = excluded.pending_phase, observed_at = excluded.observed_at,
+   commit_sha = excluded.commit_sha, origin_kind = excluded.origin_kind,
+   origin_worktree = excluded.origin_worktree, origin_commit = excluded.origin_commit,
+   duration_ms = excluded.duration_ms, location_path = excluded.location_path,
+   location_line = excluded.location_line, location_column = excluded.location_column,
+   summary = excluded.summary, fingerprint = excluded.fingerprint`;
 function createKnownStateRepo(conn) {
   return {
     list: (worktreeId, files2) => {
@@ -2779,11 +2792,7 @@ function createKnownStateRepo(conn) {
       for (const s of states) {
         const origin = s.origin;
         conn.run(
-          `INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity,
-               pending_phase, observed_at, commit_sha, origin_kind, origin_worktree,
-               origin_commit, duration_ms, location_path, location_line, location_column,
-               summary, fingerprint)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          UPSERT_STATE,
           s.worktreeId,
           ensureCheckId(conn, s.check, now),
           s.outcome,
@@ -14308,7 +14317,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.791";
+  if (true) return "0.1.793";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

@@ -1,6 +1,6 @@
 {
   "name": "squeal-pi",
-  "version": "0.1.791",
+  "version": "0.1.793",
   "private": true,
   "license": "Apache-2.0",
   "description": "Squeal for Pi: install with `pi install <this directory>`. Its version follows the root package; dist/ is built by `npm run build:plugin`.",
