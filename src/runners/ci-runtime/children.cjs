@@ -296,12 +296,26 @@ function wrapChildren(replace, evidence) {
    * `--require`, and leave the thread's `process.execArgv` once loaded
    * (`hidden.cjs`). The settings go in the thread's environment data
    * (`shareRecording`).
+   *
+   * Review 0.1.803-r2 B5: Node runs a `--require` of that `NODE_OPTIONS`
+   * before any of the `execArgv`, so no hook can load ahead of it, and a
+   * preload that wraps `fs` would see the hooks' own writes. Such a Worker
+   * starts as it would unrecorded, without the hooks, and every path of the
+   * run is withheld: what it reads is not recorded.
    */
   const shared = (options) => {
-    if (!shareRecording() || !isOptions(options)) return options;
+    if (!isOptions(options)) {
+      shareRecording();
+      return options;
+    }
     const own = options.execArgv;
     const argv = Array.isArray(own) ? own : process.execArgv;
-    if (argv !== own && !optionsRequire(argv)) return options;
+    const readsOptions = argv === own || optionsRequire(argv);
+    if (readsOptions && REQUIRE.test(process.env.NODE_OPTIONS ?? "")) {
+      withhold();
+      return options;
+    }
+    if (!shareRecording() || !readsOptions) return options;
     const ahead = hooks.flatMap(({ file }) => ["--require", file]);
     return withOwn(options, "execArgv", [...ahead, ...argv]);
   };

@@ -14,6 +14,12 @@ import { passesRecorded, RUNNERS, type Runner, SLOW } from "./record-hidden-kit.
  * child spawned meanwhile, from an options getter of that Worker or from
  * another shared thread held at that moment by a barrier, sees the test's
  * `NODE_OPTIONS`: none, or `""`.
+ *
+ * Review 0.1.803-r2 B5: a `SHARE_ENV` Worker with an `execArgv` of its own
+ * runs a `--require` of the shared `NODE_OPTIONS` before any hook could
+ * load. It starts without the hooks, as unrecorded, so that preload sees
+ * none of their writes, and the run's evidence is withheld: a project of
+ * its own (`SHARED_FILES`), since that cancels every path of the run.
  */
 
 /** What a Node child sees, printed as JSON; `PATH` and the node:test module recorder's variables aside. */
@@ -41,22 +47,29 @@ const VIEW = `const view = () => ({
 const SPY = `${VIEW}
 const fs = require("node:fs");
 globalThis.__spy = view();
+globalThis.__own = 0;
 const own = () => /[\\/]own-fs\\.cjs:/.test(new Error().stack ?? "");
 for (const name of ["openSync", "writeSync", "writeFileSync", "appendFileSync", "renameSync", "mkdirSync"]) {
   const original = fs[name];
   fs[name] = function (...args) {
-    if (own()) throw Object.assign(new Error("the hooks' own write"), { code: "EACCES" });
+    if (own()) {
+      globalThis.__own += 1;
+      throw Object.assign(new Error("the hooks' own write"), { code: "EACCES" });
+    }
     return original.apply(this, args);
   };
 }
 `;
 
-/** A Worker: reads `<data>.txt`, loads `<data>.cjs`, posts what it saw. */
+/** A Worker: reads `<data>.txt`, loads `<data>.cjs`, posts what it saw, the hooks' own writes its spy saw among it. */
 const WORKER = `${VIEW}
 const { parentPort, workerData } = require("node:worker_threads");
 require("node:fs").readFileSync(require("node:path").join(__dirname, workerData + ".txt"), "utf8");
 require("./" + workerData + ".cjs");
-parentPort.postMessage({ a: process.execArgv, spy: globalThis.__spy ?? null, ...view() });
+// After the turn, so the hooks' evidence of these reads has gone out.
+setImmediate(() =>
+  parentPort.postMessage({ a: process.execArgv, spy: globalThis.__spy ?? null, own: globalThis.__own ?? null, ...view() }),
+);
 `;
 
 /** A Worker that starts one with no `execArgv` of its own, the env `workerData.env` names, and posts what it posts. */
@@ -78,7 +91,8 @@ Atomics.store(flag, 0, 2);
 Atomics.notify(flag, 0);
 `;
 
-const CHECKS = `import { spawnSync } from "node:child_process";
+/** What both projects' `checks.mjs` share. */
+const PRELUDE = `import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 const node = process.execPath;
@@ -103,7 +117,10 @@ const worker = (data, options) => posted(new Worker(at("./worker.cjs"), { worker
 const outer = (data, env) =>
   posted(new Worker(at("./outer.cjs"), { workerData: { data, env }, execArgv: REQUIRE }));
 const view = (keys) => ({ o: null, keys });
-const seen = (keys) => ({ a: REQUIRE, spy: view(keys), ...view(keys) });
+const seen = (keys) => ({ a: REQUIRE, spy: view(keys), own: 0, ...view(keys) });
+`;
+
+const CHECKS = `${PRELUDE}
 const ENVS = { own: () => ({ env: { PATH } }), inherited: () => ({}), shared: () => ({ env: SHARE_ENV }) };
 export const CHECKS = {};
 for (const [name, options] of Object.entries(ENVS)) {
@@ -173,6 +190,30 @@ const FILES: Record<string, string> = {
   ),
 };
 
+/** The reviewer's ordering: the test names a preload in the env it then shares with a Worker of `execArgv: []`. */
+const SHARED_CHECKS = `${PRELUDE}
+export const CHECKS = {
+  "a SHARE_ENV Worker of execArgv [] runs a --require of the shared NODE_OPTIONS as unrecorded": async () => {
+    const options = REQUIRE.join(" ");
+    process.env.NODE_OPTIONS = options;
+    try {
+      const keys = mine();
+      const posted = await worker("opts", { env: SHARE_ENV, execArgv: [] });
+      return [posted, { a: [], spy: { o: options, keys }, own: 0, o: options, keys }];
+    } finally {
+      delete process.env.NODE_OPTIONS;
+    }
+  },
+};
+`;
+
+const SHARED_FILES: Record<string, string> = {
+  ...FILES,
+  "checks.mjs": SHARED_CHECKS,
+  "opts.txt": "opts\n",
+  "opts.cjs": "module.exports = 1;\n",
+};
+
 describe("a recorded test's Workers (review 0.1.803 B4, B5)", () => {
   it.each(Object.keys(RUNNERS) as Runner[])(
     "%s: its tests pass recorded as unrecorded, every Worker's reads in the part",
@@ -184,6 +225,16 @@ describe("a recorded test's Workers (review 0.1.803 B4, B5)", () => {
           expect(part?.evidence, path).toHaveProperty([path]);
         }
       }
+    },
+  );
+
+  it.each(Object.keys(RUNNERS) as Runner[])(
+    "%s: a SHARE_ENV Worker's preload from the shared NODE_OPTIONS sees no hook write, and the run is withheld (review 0.1.803-r2 B5)",
+    SLOW,
+    async (runner) => {
+      const part = await passesRecorded(runner, SHARED_FILES);
+      expect(part?.touched).toBe("all");
+      expect(part?.evidence).not.toHaveProperty(["opts.txt"]);
     },
   );
 });
