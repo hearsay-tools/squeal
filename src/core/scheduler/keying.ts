@@ -39,7 +39,12 @@ import { testFileId } from "../keys/reverse-index.js";
 import { runtimeFilesMetaKey, runtimePolicySignature } from "../keys/runtime-applied.js";
 import { RuntimeFiles, runtimeIdentity } from "../keys/runtime-files.js";
 import { StartupSets } from "../keys/startup.js";
-import { type HeadState, reconcile, statCandidates } from "../revision/reconcile.js";
+import {
+  commitBatch,
+  diffBatch,
+  type HeadState,
+  statCandidates,
+} from "../revision/reconcile.js";
 import { onMachine, sameMachine } from "../runner-host/remote/remote-key.js";
 import { putEnvironments, recordWorktreeEnvironments } from "../store/environments.js";
 import type {
@@ -67,6 +72,7 @@ import { linkedFiles } from "../watcher/linked-files.js";
 import { Lockfiles } from "./lockfiles.js";
 import { persistedNoteTexts } from "./notes.js";
 import { RefusedObserved } from "./refused-observed.js";
+import { touchedUnchanged } from "./stability.js";
 
 export interface KeyingOptions {
   readonly root: AbsolutePath;
@@ -250,6 +256,8 @@ export class WorktreeKeys {
    */
   readonly #missing = new Map<string, string>();
   readonly #staged = new Set<RelativePath>();
+  /** Row 025-65: what `startTouched` returns. */
+  readonly #startTouched = new Set<RelativePath>();
   /**
    * Row 025-50: what each test file's closure in the index was last
    * assembled from, beyond the runner's paths (`#runnerClosures`), by
@@ -352,11 +360,48 @@ export class WorktreeKeys {
     return revision;
   }
 
-  /** `reconcile` on this worktree's cache. Calls must not overlap (the scheduler's lock). */
+  /**
+   * Row 025-65: the paths a start's reconciliation found touched, their stat
+   * moved since the stat cache recorded it and their bytes as they were
+   * (`touchedUnchanged`, task 001-159, the one test a batch uses too). A
+   * walk that ran before the stat moved may have read other bytes, so no
+   * stored record naming one proves a closure at this start (`listTrust`,
+   * `storedOf`); the baseline walks those files and ends the set
+   * (`endStartTouched`).
+   */
+  startTouched(): ReadonlySet<RelativePath> {
+    return this.#startTouched;
+  }
+
+  /** Row 025-65: the baseline walked every listed file naming a start-touched path. */
+  endStartTouched(): void {
+    this.#startTouched.clear();
+  }
+
+  /**
+   * Spec 001 D2's reconciliation (`reconcile` in `reconcile.ts`) on this
+   * worktree's cache, as its three steps, so the touched paths are read
+   * between the diff and its commit (`touchedUnchanged`) and kept
+   * (`startTouched`, row 025-65). Calls must not overlap (the scheduler's lock).
+   */
   async reconcile(batch: CandidateBatch, head: () => Promise<HeadState>): Promise<Revision | null> {
     const { worktreeId, store, hasher } = this.options;
-    const ignored = (paths: readonly RelativePath[]) => this.ignoredAmong(paths);
-    return reconcile(batch, this.cache, hasher, { worktreeId, store, head, ignored });
+    const diff = await diffBatch(batch, this.cache, hasher);
+    const touched = touchedUnchanged(diff, this.cache);
+    const paths = diff.changes.map((change) => change.path);
+    const state = paths.length > 0 ? await head() : null;
+    const ignored = paths.length > 0 ? await this.ignoredAmong(paths) : undefined;
+    const revision = store.transaction(() =>
+      commitBatch(diff, this.cache, {
+        worktreeId,
+        head: state,
+        revisions: store.revisions,
+        fileHashes: store.fileHashes,
+        ...(ignored === undefined ? {} : { ignored: (path: RelativePath) => ignored.has(path) }),
+      }),
+    );
+    for (const path of touched) this.#startTouched.add(path);
+    return revision;
   }
 
   /**
