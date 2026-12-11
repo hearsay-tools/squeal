@@ -3,6 +3,7 @@ import { noCodeRemoved } from "../code/store/prune.js";
 import { pruneCodeSlicesAfter } from "../code/store/prune-main.js";
 import { dropGoneHarnesses, dropLeft, expireConsumers, lastDeparture } from "../delivery/expiry.js";
 import { OBSERVED_META_KEYS } from "../keys/observed-rows.js";
+import { metaDigest } from "../keys/shared-paths.js";
 import { noLintRemoved } from "../lint/store/prune.js";
 import { pruneLintSlicesAfter } from "../lint/store/prune-main.js";
 import { markRest, recordHeartbeat } from "../presence/events.js";
@@ -96,9 +97,10 @@ export interface Presence {
 }
 
 /**
- * The node:test observed keys as the timer last had them taken; unset until
- * its first read. Kept by the daemon, so a policy reload that restarts the
- * timers still notices a change written since the last tick (task 003-42).
+ * The node:test observed keys as the timer last had them taken, as their
+ * digests (row 025-55); unset until its first read. Kept by the daemon, so a
+ * policy reload that restarts the timers still notices a change written since
+ * the last tick (task 003-42).
  */
 export interface ObservedSeen {
   snapshot?: string | null;
@@ -475,7 +477,10 @@ export function startTimers(context: TimerContext): () => void {
   const observedKeys = [...projects]
     .sort()
     .flatMap((project) => OBSERVED_META_KEYS.map((key) => key(project)));
-  const readObserved = () => JSON.stringify(observedKeys.map((key) => store.meta.get(key)));
+  // Row 025-55 (spec 025 D18): the keys' digests, not their text (35 to 45 MiB on a large clone).
+  // No change-marker gate: the heartbeat commits every 5 s on this connection, so it never holds.
+  const readObserved = () =>
+    observedKeys.map((key) => metaDigest(store.meta.get(key)) ?? "-").join(" ");
   const seen = context.observedSeen ?? {};
   if (seen.snapshot === undefined) {
     seen.snapshot = null;
