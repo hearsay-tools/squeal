@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.793";
+  if (true) return "0.1.794";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -116348,7 +116348,7 @@ function sequenceRefusal(parts3, prefix) {
     if (index < 1 || index > count4) {
       return refused(`${held4.join(", ")} names shard ${index}/${count4}`);
     }
-    if (held4.length > 1) {
+    if (held4.length > 1 && !labelledAll(parts3, index)) {
       return refused(
         `shard ${index}/${count4} has ${held4.length} parts: ${held4.join(", ")}; export takes one per shard`
       );
@@ -116361,12 +116361,19 @@ function sequenceRefusal(parts3, prefix) {
     `no part of shard ${named5}: export the parts of every shard, after all of them passed`
   );
 }
+function labelledAll(parts3, index) {
+  return parts3.every(({ part: part2 }) => part2.header.shard.index !== index || part2.header.shard.labelled);
+}
 function duplicateRefusal(parts3) {
   const shared2 = firstShared(parts3);
   if (shared2 === null) return null;
   const { project, path } = shared2.file;
   const name3 = `${project === "" ? "" : `${project}:`}${path}`;
-  const text5 = `test file ${name3} is in two parts: ${shared2.first} and ${shared2.second}`;
+  const shard = (file) => {
+    const held4 = parts3.find((p) => p.file === file)?.part.header.shard;
+    return held4 === void 0 ? file : `${file} (shard ${held4.index}/${held4.count})`;
+  };
+  const text5 = `test file ${name3} is in two parts: ${shard(shared2.first)} and ${shard(shared2.second)}`;
   return { kind: "duplicate", text: text5 };
 }
 function environmentRefusal(parts3) {
@@ -116465,6 +116472,22 @@ function allowlistRefusal(project, entry4, runs2) {
   if (other.length === 0) return null;
   return `node:test of ${project} ran with another value of ${other.join(", ")} than this job's environment`;
 }
+function labelledAll2(parts3, index) {
+  return parts3.every(({ part: part2 }) => part2.header.shard.index !== index || part2.header.shard.labelled);
+}
+function sharedFile(parts3) {
+  const seen2 = /* @__PURE__ */ new Map();
+  for (const named5 of parts3) {
+    for (const { path } of named5.part.testFiles) {
+      const first2 = seen2.get(path);
+      const shard = (p) => `${p.file} (shard ${p.part.header.shard.index}/${p.part.header.shard.count})`;
+      if (first2 !== void 0)
+        return `test file ${path} is in two parts: ${shard(first2)} and ${shard(named5)}`;
+      seen2.set(path, named5);
+    }
+  }
+  return null;
+}
 function shardsRefusal(project, parts3) {
   const counts = [...new Set(parts3.map((p) => p.part.header.shard.count))].sort((a, b) => a - b);
   if (counts.length > 1) return `${project} ran in runs of ${counts.join(", ")} shards`;
@@ -116472,8 +116495,12 @@ function shardsRefusal(project, parts3) {
   const indices = parts3.map((p) => p.part.header.shard.index);
   const outside2 = indices.find((index) => index < 1 || index > count4);
   if (outside2 !== void 0) return `${project} names shard ${outside2}/${count4}`;
-  const twice = indices.find((index, at2) => indices.indexOf(index) !== at2);
+  const twice = indices.find(
+    (index, at2) => indices.indexOf(index) !== at2 && !labelledAll2(parts3, index)
+  );
   if (twice !== void 0) return `${project} has two parts of shard ${twice}/${count4}`;
+  const shared2 = sharedFile(parts3);
+  if (shared2 !== null) return `${project}: ${shared2}`;
   const missing2 = Array.from({ length: count4 }, (_, i3) => i3 + 1).filter(
     (i3) => !indices.includes(i3)
   );
@@ -125689,7 +125716,7 @@ function publishedText(published, keep) {
 // src/cli/ci-record-args.ts
 import { readFileSync as readFileSync69 } from "node:fs";
 import { resolve as resolve36 } from "node:path";
-var RECORD_USAGE = "usage: squeal ci record [--out <dir>] [--select <manifest> [--shard <i>/<n>] [--project <name>]...] -- <command> [args...]\n";
+var RECORD_USAGE = "usage: squeal ci record [--out <dir>] [--shard <i>/<n>] [--select <manifest> [--project <name>]...] -- <command> [args...]\n";
 var VALUED3 = ["--out", "--select", "--shard", "--project"];
 function parseRecord2(args2) {
   const values2 = {
@@ -125726,8 +125753,8 @@ function withCommand(values2, command) {
   }
   const select3 = values2["--select"][0] ?? null;
   const shardText = values2["--shard"][0] ?? null;
-  if (select3 === null && (shardText !== null || values2["--project"].length > 0)) {
-    return { error: "--shard and --project filter a --select manifest: name it" };
+  if (select3 === null && values2["--project"].length > 0) {
+    return { error: "--project filters a --select manifest: name it" };
   }
   const shard = shardText === null ? null : shardOf2(shardText);
   if (shard !== null && "error" in shard) return shard;
@@ -125757,6 +125784,17 @@ function manifestFor(args2, cwd) {
   }
   const mismatch = shardMismatch(read8, args2.shard);
   return mismatch === null ? { plan: read8 } : { error: mismatch };
+}
+function shardLabel(args2) {
+  return args2.select === null ? args2.shard : null;
+}
+function labelShard(own2, label3) {
+  if (label3 === null) return { shard: own2 };
+  const shard = { index: label3.index, count: label3.count, labelled: true };
+  const same5 = own2.index === label3.index && own2.count === label3.count;
+  if (own2.count === 1 || same5) return { shard };
+  const note = `the runner ran its own shard ${own2.index}/${own2.count}; the part says ${label3.index}/${label3.count}, as --shard names it`;
+  return { shard, note };
 }
 
 // src/cli/ci-select.ts
@@ -126571,7 +126609,7 @@ async function record(args2, plan2, io, deps) {
     const endpoints = typeof before5 === "string" ? before5 : await hashing(() => endpointsAfter(before5));
     const commandEnd = performance4.now();
     try {
-      const { bodies: bodies2, notes, recorded: recorded2 } = finishAll(started2);
+      const { bodies: bodies2, notes, recorded: recorded2 } = finishAll(started2, shardLabel(args2));
       for (const note of notes) say(note);
       if (bodies2.length > 0) {
         if (typeof endpoints === "string") say(`no endpoint hashes: ${endpoints}`);
@@ -126640,7 +126678,8 @@ async function startFor(cwd, env, deps, select3) {
     squealVersion: squealVersion(),
     objectFormat,
     coverage: recordingCoverage(deps),
-    select: selectSlice(select3.plan, select3.args.shard, select3.args.projects, root),
+    // Row 018-98: without `--select`, `--shard` labels the parts and filters nothing.
+    select: select3.args.select === null ? null : selectSlice(select3.plan, select3.args.shard, select3.args.projects, root),
     ...hooks === void 0 || settings === void 0 ? {} : { also: { hooks, settings } },
     ...tempDir
   });
@@ -126651,16 +126690,22 @@ async function startFor(cwd, env, deps, select3) {
   const commandEnv2 = { ...recording.env, ...nodeTest?.addition.env };
   return { root, objectFormat, env: commandEnv2, vitest: recording, nodeTest };
 }
-function finishAll(started2) {
+function finishAll(started2, label3) {
   const vitest = started2.vitest?.finish();
   const nodeTest = started2.nodeTest?.finish();
+  const labels = [];
+  const labelled = (run9) => {
+    const { shard, note } = labelShard(run9.shard, label3);
+    if (note !== void 0) labels.push(note);
+    return { ...run9, shard };
+  };
   const bodies2 = [
-    ...(vitest?.runs ?? []).map(vitestBody),
-    ...(nodeTest?.runs ?? []).map(nodeTestBody)
+    ...(vitest?.runs ?? []).map((run9) => vitestBody(labelled(run9))),
+    ...(nodeTest?.runs ?? []).map((run9) => nodeTestBody(labelled(run9)))
   ];
   const vitestNotes = vitest?.notes ?? [];
   const quiet = (nodeTest?.runs.length ?? 0) > 0 && vitestNotes.join() === NO_VITEST_RUN;
-  const notes = [...quiet ? [] : vitestNotes, ...nodeTest?.notes ?? []];
+  const notes = [...quiet ? [] : vitestNotes, ...nodeTest?.notes ?? [], ...labels];
   if (vitest === void 0 && bodies2.length === 0)
     notes.push("no node --test process left a part: nothing recorded");
   const none3 = { evidence: {}, hooks: { ms: 0, threads: 0 }, touched: "all" };
