@@ -9,7 +9,9 @@
 //
 // So whoever adds them says, in `SQUEAL_CI_GIVEN`, what the process was
 // given: for each name it set, the value the spawner passed, `null` when it
-// passed none (unset and `""` stay apart). `ci record` writes it for the
+// passed none (unset and `""` stay apart). Every other such variable the
+// process holds then is the recording's (`node-test-ci.cjs` sets the test
+// file's), and goes. `ci record` writes it for the
 // command (the project's own `NODE_OPTIONS` without Squeal's recorders, and
 // none of Squeal's variables), `children.cjs` for each child and Worker.
 // Once every CI hook entry the settings name (`hooks`) has loaded in this
@@ -20,10 +22,17 @@
 // settings. A process without `SQUEAL_CI_GIVEN` (one whose spawner passed
 // the hooks itself, a `SHARE_ENV` Worker) keeps what it sees.
 //
+// A `SHARE_ENV` Worker shares the env its process already hid, and Node
+// reads that Worker's preloads from it: `children.cjs` puts the hooks into
+// its `execArgv` and the recording's values into the thread's environment
+// data (`shareRecording`), which this module takes up in that thread at
+// load, so its hooks read the settings as their process does.
+//
 // Only Node processes run the hooks: a program outside Node (a shell) still
 // sees the hooks in `NODE_OPTIONS`, as under the daemon's recorder.
 "use strict";
 const path = require("node:path");
+const workerThreads = require("node:worker_threads");
 const { ownMap, ownValue } = require("./own-map.cjs");
 
 const GIVEN = "SQUEAL_CI_GIVEN";
@@ -31,6 +40,8 @@ const SETTINGS = "SQUEAL_CI_RECORD";
 const OBSERVE = "SQUEAL_OBSERVE";
 /** Per thread: the recording's values of the names it hid, once hidden. */
 const HIDDEN = Symbol.for("squeal.ci.hidden");
+/** The environment-data key carrying the recording's values into a `SHARE_ENV` Worker. */
+const SHARED = "squeal.ci.recording";
 /** The CI hook entries; the last of them to load hides the recording. */
 const ENTRIES = new Set(["vitest-ci.cjs", "node-test-ci.cjs"]);
 
@@ -78,11 +89,40 @@ function hide() {
       .map((name) => [name, process.env[name]]),
   );
   Object.defineProperty(globalThis, HIDDEN, { value: Object.freeze(values), configurable: true });
-  const given = Object.entries(restore).filter(([name]) => recordingName(name));
-  for (const [name, value] of given) if (typeof value !== "string") delete process.env[name];
-  Object.assign(process.env, ownMap(given.filter(([, value]) => typeof value === "string")));
+  // What the spawner passed comes back; every other recording variable here is the recording's.
+  const given = Object.entries(restore).filter(
+    ([name, value]) => recordingName(name) && typeof value === "string",
+  );
+  for (const name of Object.keys(values)) delete process.env[name];
+  Object.assign(process.env, ownMap(given));
   delete process.env[GIVEN];
 }
+
+/** Gives the recording's values, once hidden, to the Workers this thread starts next; whether it did. */
+function shareRecording() {
+  const values = hidden();
+  if (values === undefined) return false;
+  workerThreads.setEnvironmentData(SHARED, JSON.stringify(values));
+  return true;
+}
+
+/** In a thread that shares a hidden env (`SHARE_ENV`): its process's values, from the environment data. */
+function adopt() {
+  if (workerThreads.isMainThread || hidden() !== undefined) return;
+  if (process.env[GIVEN] !== undefined || process.env[SETTINGS] !== undefined) return;
+  const shared = workerThreads.getEnvironmentData(SHARED);
+  if (typeof shared !== "string") return;
+  const values = JSON.parse(shared);
+  if (values === null || typeof values !== "object" || Array.isArray(values)) return;
+  const kept = ownMap(
+    Object.entries(values).filter(([name, v]) => recordingName(name) && typeof v === "string"),
+  );
+  Object.defineProperty(globalThis, HIDDEN, { value: Object.freeze(kept), configurable: true });
+}
+
+try {
+  adopt();
+} catch {}
 
 const seen = new Set();
 
@@ -90,7 +130,7 @@ const seen = new Set();
 function loaded(file) {
   try {
     seen.add(path.basename(file));
-    const hooks = JSON.parse(process.env[SETTINGS] ?? "")?.hooks;
+    const hooks = JSON.parse(recordingValue(SETTINGS) ?? "")?.hooks;
     if (!Array.isArray(hooks)) return;
     const entries = hooks
       .filter((hook) => typeof hook === "string")
@@ -100,4 +140,11 @@ function loaded(file) {
   } catch {}
 }
 
-module.exports = { GIVEN, givenOf, loaded, recordingValue, recordingVariables };
+module.exports = {
+  GIVEN,
+  givenOf,
+  loaded,
+  recordingValue,
+  recordingVariables,
+  shareRecording,
+};

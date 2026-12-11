@@ -400,7 +400,8 @@ function createEvidence(settings) {
       if (!paths.kept(abs)) return;
       take(paths.relative(abs), content.ofPath(abs));
       const target = paths.target(abs);
-      if (target !== abs && paths.kept(target)) take(paths.relative(target), content.ofPath(target));
+      if (target !== abs && paths.kept(target))
+        take(paths.relative(target), content.ofPath(target));
     } catch {}
   };
   const list = (p, recursive) => {

@@ -54,7 +54,13 @@ const childProcess = require("node:child_process");
 const path = require("node:path");
 const workerThreads = require("node:worker_threads");
 const { pathToFileURL } = require("node:url");
-const { GIVEN, givenOf, recordingValue, recordingVariables } = require("./hidden.cjs");
+const {
+  GIVEN,
+  givenOf,
+  recordingValue,
+  recordingVariables,
+  shareRecording,
+} = require("./hidden.cjs");
 const { ownMap } = require("./own-map.cjs");
 
 const VARIABLE = "SQUEAL_CI_RECORD";
@@ -143,7 +149,7 @@ function takeArguments(evidence, command, args, cwd) {
  * hook cannot follow.
  */
 function wrapChildren(replace, evidence) {
-  const settings = process.env[VARIABLE];
+  const settings = recordingValue(VARIABLE);
   if (typeof settings !== "string") return;
   const nested = nestedOf(settings);
   const hooks = hooksOf(settings).map((file) => ({ file, url: pathToFileURL(file).href }));
@@ -256,11 +262,31 @@ function wrapChildren(replace, evidence) {
     );
   }
 
+  /**
+   * Row 018-107: a `SHARE_ENV` Worker of a process that hid its recording.
+   * Node reads that Worker's preloads from the shared env as it starts it, so
+   * the env holds the recording's `NODE_OPTIONS` for that one synchronous
+   * call, no code of the process's own running meanwhile; the thread takes
+   * the settings from its environment data (`shareRecording`). Returns what
+   * puts the env back.
+   */
+  const exposeHooks = () => {
+    const recording = recordingValue("NODE_OPTIONS");
+    if (!shareRecording() || typeof recording !== "string") return () => {};
+    const own = process.env.NODE_OPTIONS;
+    process.env.NODE_OPTIONS = recording;
+    return () => {
+      if (own === undefined) delete process.env.NODE_OPTIONS;
+      else process.env.NODE_OPTIONS = own;
+    };
+  };
+
   // Node reads a Worker's `options.env` through the prototype; null or undefined is `process.env`.
   const Worker = workerThreads.Worker;
   workerThreads.Worker = class Worker_ extends Worker {
     constructor(filename, ...rest) {
       let next = rest;
+      let exposed = () => {};
       try {
         const options = rest[0];
         const env = options === undefined ? undefined : isOptions(options) ? options.env : null;
@@ -271,10 +297,15 @@ function wrapChildren(replace, evidence) {
           const env_ = carried(from, false);
           if (env_ !== from) next = [withOwn(options, "env", env_), ...rest.slice(1)];
         } else if (env === workerThreads.SHARE_ENV && foreign(process.env)) withhold();
+        else if (env === workerThreads.SHARE_ENV) exposed = exposeHooks();
       } catch {
         next = rest;
       }
-      super(filename, ...next);
+      try {
+        super(filename, ...next);
+      } finally {
+        exposed();
+      }
     }
   };
   Object.defineProperty(workerThreads.Worker, "name", { value: "Worker" });

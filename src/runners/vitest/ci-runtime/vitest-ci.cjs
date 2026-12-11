@@ -64,7 +64,9 @@ const REGEXP = "squeal:regexp";
 
 function readSettings() {
   try {
-    const value = JSON.parse(process.env[VARIABLE] ?? "");
+    // As the recording set it: a `SHARE_ENV` thread's env may hide it (row 018-107).
+    const { recordingValue } = require("./shared.cjs").shared("hidden.cjs");
+    const value = JSON.parse(recordingValue(VARIABLE) ?? "");
     if (typeof value.raw !== "string") return null;
     const variables = Array.isArray(value.variables)
       ? value.variables.filter((v) => typeof v === "string")
@@ -397,7 +399,8 @@ if (settings !== null && isMainThread && !globalThis.__squealCiRecord) {
     if (root !== null) {
       require("./shared.cjs").shared("children.cjs").markNested();
       // Row 018-54: a node:test test's process and what it starts carry its file's name.
-      if (!settings.nested && !process.env.SQUEAL_CI_NODE_TEST_FILE) install(settings, root);
+      const { recordingValue } = require("./shared.cjs").shared("hidden.cjs");
+      if (!settings.nested && !recordingValue("SQUEAL_CI_NODE_TEST_FILE")) install(settings, root);
     }
   } catch {}
 }

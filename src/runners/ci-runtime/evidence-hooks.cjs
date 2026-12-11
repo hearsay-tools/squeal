@@ -20,6 +20,7 @@ const workerThreads = require("node:worker_threads");
 const { wrapChildren } = require("./children.cjs");
 const { opensToWrite, wrapDescriptors } = require("./descriptors.cjs");
 const { createEvidence } = require("./evidence.cjs");
+const { recordingValue } = require("./hidden.cjs");
 
 function replace(target, name, make) {
   const fn = target?.[name];
@@ -259,7 +260,7 @@ function installEvidence(settings) {
 /** The evidence's settings in `SQUEAL_CI_RECORD` (`evidence`), or `null`. */
 function evidenceSettings() {
   try {
-    const value = JSON.parse(process.env.SQUEAL_CI_RECORD ?? "")?.evidence;
+    const value = JSON.parse(recordingValue("SQUEAL_CI_RECORD") ?? "")?.evidence;
     if (typeof value?.out !== "string" || typeof value.root !== "string") return null;
     const skip = Array.isArray(value.skip) ? value.skip.filter((s) => typeof s === "string") : [];
     return { out: value.out, root: value.root, skip, format: value.format };

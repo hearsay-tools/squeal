@@ -49,11 +49,20 @@ function shared(name) {
   );
 }
 
+/** A variable as the recording set it, hidden or not (`hidden.cjs`; row 018-107). */
+function recorded(name) {
+  try {
+    return shared("hidden.cjs").recordingValue(name);
+  } catch {
+    return process.env[name];
+  }
+}
+
 /** The settings' graph directory, whether a Vitest run is above this process, and whether
  * the command's env carries `NODE_TEST_CONTEXT`, or `null`. */
 function graphDir() {
   try {
-    const settings = JSON.parse(process.env[VARIABLE] ?? "");
+    const settings = JSON.parse(recorded(VARIABLE) ?? "");
     const nodeTest = settings?.nodeTest;
     const graph = nodeTest?.graph;
     if (typeof graph !== "string" || !path.isAbsolute(graph)) return null;
@@ -86,7 +95,7 @@ if (found !== null) {
     const testFile =
       isMainThread &&
       process.env.NODE_TEST_CONTEXT &&
-      !process.env[FILE] &&
+      !recorded(FILE) &&
       !nested &&
       !skipped &&
       script;
@@ -96,8 +105,8 @@ if (found !== null) {
       const info = { file: process.env[FILE], ppid: process.ppid, cwd: process.cwd(), ...probe() };
       fs.writeFileSync(path.join(graph, `${process.pid}.json`), JSON.stringify(info));
     }
-    const owner = process.env[PROCESS];
-    if (process.env[FILE] && owner && /^\d+$/.test(owner)) {
+    const owner = recorded(PROCESS);
+    if (recorded(FILE) && owner && /^\d+$/.test(owner)) {
       const prefix = path.join(graph, owner);
       process.env[GRAPH] = prefix;
       if (!testFile) process.env[STARTED] = prefix;
