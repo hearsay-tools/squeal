@@ -610,6 +610,21 @@ import { isAbsolute } from "node:path";
 // src/core/store/codec.ts
 var CHECK_COLUMNS = "c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_kind, c.full_name AS check_full_name";
 
+// src/core/store/listing-views.ts
+var LISTING_VIEWS_TABLE = "worktree_listing_views";
+var LISTING_VIEWS_TABLE_SQL = `
+CREATE TABLE ${LISTING_VIEWS_TABLE} (
+  worktree_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  identity TEXT,
+  trusted INTEGER NOT NULL,
+  listed INTEGER NOT NULL,
+  view TEXT,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, path)
+) STRICT, WITHOUT ROWID;
+`;
+
 // src/core/store/repos/replaced.ts
 var FAILING_AT = `SELECT r.*, ${CHECK_COLUMNS}, f.summary, f.errors FROM results r
   JOIN checks c ON c.id = r.check_id LEFT JOIN failure_texts f ON f.id = r.failure_id

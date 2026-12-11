@@ -460,6 +460,21 @@ function oneOfOrNull(row, column, values) {
 }
 var CHECK_COLUMNS = "c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_kind, c.full_name AS check_full_name";
 
+// src/core/store/listing-views.ts
+var LISTING_VIEWS_TABLE = "worktree_listing_views";
+var LISTING_VIEWS_TABLE_SQL = `
+CREATE TABLE ${LISTING_VIEWS_TABLE} (
+  worktree_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  identity TEXT,
+  trusted INTEGER NOT NULL,
+  listed INTEGER NOT NULL,
+  view TEXT,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, path)
+) STRICT, WITHOUT ROWID;
+`;
+
 // src/core/store/prune-checkpoint.ts
 function* checkpointAfterWrites(conn, slices2) {
   for (const slice of slices2) {
