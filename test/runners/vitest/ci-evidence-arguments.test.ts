@@ -2,7 +2,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readEvidence } from "../../../src/core/ci/inputs.js";
 import { takeRecorded } from "../../../src/runners/observe/read.js";
-import { blob, fill, run, temp } from "./ci-evidence-kit.js";
+import { atEnd, blob, fill, run, temp } from "./ci-evidence-kit.js";
 
 /*
  * Spec 018 D9, row 018-43 (`research/left-out-files.md`, cause A). The
@@ -53,7 +53,7 @@ function runScript(out: { evidence?: boolean; observed?: boolean }, root = join(
   });
   const reads = [...(observed === undefined ? [] : takeRecorded(observed).values())];
   return {
-    evidence: evidence === undefined ? {} : readEvidence(evidence),
+    evidence: evidence === undefined ? {} : readEvidence(evidence, atEnd(root)),
     observed: reads.flatMap((r) => [...r.paths].map((p) => relative(root, p))).sort(),
   };
 }

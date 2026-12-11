@@ -84,10 +84,10 @@ for await (const c of fs.createReadStream("b.txt")) {}
 { const fd = fs.openSync("c.txt", "r"); fs.closeSync(fd); sh("c.txt"); const h = await open("d.txt", "r"); fs.readSync(h.fd, bytes, 0, 4, 0); await h.read(bytes, 0, 4, 0); await h.close(); }
 `;
     const files = { "a.txt": GOOD, "b.txt": GOOD, "c.txt": GOOD, "d.txt": GOOD };
+    // `a.txt` and `c.txt`, opened as `GOOD` and rewritten outside Node after, are not as they
+    // were at their open at the end, so not certified (row 018-107).
     expect(evidenceOf(script, files)).toEqual({
-      "a.txt": blob(GOOD),
       "b.txt": blob(GOOD),
-      "c.txt": blob(GOOD),
       "d.txt": blob(GOOD),
       "script.mjs": blob(script),
     });

@@ -15,6 +15,7 @@ import {
 import { inputsOfReads, type ListingsBelow, type ObservedRead } from "../scheduler/observed.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { FileHash } from "../types/keys.js";
+import { type Certify, NO_END } from "./certify.js";
 import { ownMap, ownValue } from "./own-map.js";
 
 /*
@@ -26,8 +27,9 @@ import { ownMap, ownValue } from "./own-map.js";
  * path it wrote (`src/runners/ci-runtime/evidence.cjs`). `squeal ci
  * export` keys a file only when every input of its closure has such
  * evidence, none of it cancelled by a write, equal to the export's checkout.
- * Nothing is hashed after the command, and neither a clean checkout nor a
- * path git did not report stands for evidence.
+ * A regular file's read is its signature at that moment, certified after
+ * the command against the file then (`certify.ts`; row 018-107); neither a
+ * clean checkout nor a path git did not report stands for evidence.
  */
 
 /** Per input path the run read, listed or probed: a file's blob id (`null`: none), a listing path's names hash. */
@@ -198,14 +200,17 @@ export interface HooksTime {
  * (it changed while the run read it), or written, or below a path written
  * with everything below it, has none. Sorted by path. A line that does not
  * parse is skipped; the evidence in it is lost, which only leaves files out.
+ * A file's read is certified by `certify` (`readRecorded`).
  */
-export function readEvidence(dir: AbsolutePath): InputEvidence {
-  return readRecorded(dir).evidence;
+export function readEvidence(dir: AbsolutePath, certify: Certify = NO_END): InputEvidence {
+  return readRecorded(dir, certify).evidence;
 }
 
 /**
  * Spec 018 D31 (row 018-57): the paths a hooked process of the command
- * wrote, read with two contents, or removed a tree at, sorted; a tree's
+ * wrote, read with two contents, read without certification (row 018-107:
+ * a signature that differs at the end, or of a file not settled at the
+ * read; `certify.ts`), or removed a tree at, sorted; a tree's
  * path stands for everything below it. `"all"`: a process withheld its
  * paths (row 018-23), so every path is touched.
  */
@@ -220,31 +225,39 @@ export interface Recorded {
 
 /**
  * `readEvidence`, the time the hooks took (`HooksTime`) and the touched
- * paths (`TouchedPaths`), from one read of `dir`.
+ * paths (`TouchedPaths`), from one read of `dir`. Each file read's
+ * signature is the end hash `certify` gives it; one it does not certify
+ * cancels its path. Without `certify`, every signature cancels (`NO_END`).
  */
-export function readRecorded(dir: AbsolutePath): Recorded {
+export function readRecorded(dir: AbsolutePath, certify: Certify = NO_END): Recorded {
   const values = new Map<RelativePath, FileHash | null>();
-  const conflicting = new Set<RelativePath>();
+  /** Paths read with two contents, or read without certification. */
+  const cancelled = new Set<RelativePath>();
   const written = new Set<RelativePath>();
   const trees = new Set<RelativePath>();
   const { lines, hooks } = evidenceLines(dir);
   for (const line of lines) {
-    for (const [path, value] of Object.entries(line.e ?? {})) {
-      if (typeof value !== "string" && value !== null) continue;
+    for (const [path, read] of Object.entries(line.e ?? {})) {
+      if (typeof read !== "string" && read !== null) continue;
+      const value = certify(path, read);
+      if (value === undefined) {
+        cancelled.add(path);
+        continue;
+      }
       const known = values.get(path);
       if (known === undefined) values.set(path, value);
-      else if (known !== value) conflicting.add(path);
+      else if (known !== value) cancelled.add(path);
     }
     for (const path of line.w ?? []) if (typeof path === "string") written.add(path);
     for (const path of line.t ?? []) if (typeof path === "string") trees.add(path);
   }
   const below = writtenBelow(trees);
   const kept = [...values].filter(
-    ([path]) => !conflicting.has(path) && !written.has(path) && !below(path),
+    ([path]) => !cancelled.has(path) && !written.has(path) && !below(path),
   );
   const touched: TouchedPaths = trees.has("")
     ? "all"
-    : [...new Set([...conflicting, ...written, ...trees])].sort(compare);
+    : [...new Set([...cancelled, ...written, ...trees])].sort(compare);
   return {
     evidence: ownMap(kept.sort(([a], [b]) => compare(a, b))),
     hooks,

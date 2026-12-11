@@ -1,6 +1,7 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { signatureOf } from "../../src/core/ci/certify.js";
 import { endpointsAfter, endpointsBefore } from "../../src/core/ci/endpoints.js";
 import { listingHash } from "../../src/core/ci/inputs.js";
 import { ABSENT_LISTING } from "../../src/core/keys/observed.js";
@@ -47,6 +48,7 @@ describe("endpoint hashes", () => {
       stable: { "./": listingHash(root, "") },
       unstable: [],
       ms: expect.any(Number),
+      ends: expect.any(Map),
     });
     expect(typeof ends === "string" ? 0 : ends.ms).toBeGreaterThan(0);
   });
@@ -66,6 +68,7 @@ describe("endpoint hashes", () => {
       },
       unstable: [],
       ms: expect.any(Number),
+      ends: expect.any(Map),
     });
   });
 
@@ -118,6 +121,7 @@ describe("endpoint hashes", () => {
       stable: { "./": listingHash(root, ""), "a.txt": gitHashObject(root, "a.txt") },
       unstable: [],
       ms: expect.any(Number),
+      ends: expect.any(Map),
     });
   });
 
@@ -132,6 +136,7 @@ describe("endpoint hashes", () => {
       stable: {},
       unstable: ["./", "src/", "src/b.ts"],
       ms: expect.any(Number),
+      ends: expect.any(Map),
     });
     // The untracked file is not hashed.
     expect(JSON.stringify(ends)).not.toContain("src/new.ts");
@@ -147,6 +152,27 @@ describe("endpoint hashes", () => {
       stable: { "./": listingHash(root, "") },
       unstable: [],
       ms: expect.any(Number),
+      ends: expect.any(Map),
+    });
+  });
+
+  it("reads each regular file the commit holds with its signature at the second end, and no other path (row 018-107)", async () => {
+    const root = repo();
+    rmSync(join(root, "src/c.ts"));
+    const ends = await around(root, () => {
+      writeFileSync(join(root, "a.txt"), "changed\n");
+      rmSync(join(root, "src/b.ts"));
+      symlinkSync("a.txt", join(root, "src/b.ts"));
+    });
+    if (typeof ends === "string") throw new Error(ends);
+    const read = (path: string) => ({
+      hash: gitHashObject(root, path),
+      signature: signatureOf(lstatSync(join(root, path))),
+    });
+    // `src/b.ts` is a link now, `src/c.ts` gone, the listings no files: none has a signature.
+    expect(Object.fromEntries(ends.ends)).toEqual({
+      "a.txt": read("a.txt"),
+      "gone/d.txt": read("gone/d.txt"),
     });
   });
 

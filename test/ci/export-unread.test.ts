@@ -97,6 +97,9 @@ describe("ci export of inputs nothing touched, the six fixtures (spec 018 D33, D
     ["shell-restore-import", "Vite's hooked read took the changed content"],
     ["shell-generate-import", "Vite's hooked read took the generated module"],
     ["node-restore-native-read", "a hooked process wrote the input"],
+    // Row 018-107: the hooked read took the file's signature, which the shell's write changed,
+    // so the read is not certified; before it, the read-time hash exported the file.
+    ["today-node-read-first", "the input changed after its hooked read"],
   ] as const)("%s: left out, %s", SLOW, async (mode, _why) => {
     const { recorded, exported, exportedTest, truth } = await fixture(mode);
     expect(recorded.code, recorded.said).toBe(0);
@@ -125,17 +128,6 @@ describe("ci export of inputs nothing touched, the six fixtures (spec 018 D33, D
       const { recorded, exported, exportedTest, truth } = await fixture(
         "shell-restore-native-read",
       );
-      expect(recorded.code, recorded.said).toBe(0);
-      expect(exportedTest, exported.said).toBe(true);
-      expect(truth).toBe(1);
-    },
-  );
-
-  it(
-    "today-node-read-first: exported by its read-time evidence, as before the rule",
-    SLOW,
-    async () => {
-      const { recorded, exported, exportedTest, truth } = await fixture("today-node-read-first");
       expect(recorded.code, recorded.said).toBe(0);
       expect(exportedTest, exported.said).toBe(true);
       expect(truth).toBe(1);

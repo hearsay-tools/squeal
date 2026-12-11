@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { type Certify, certifyAtEnd, testSettledMs } from "../core/ci/certify.js";
 import { type NotStarted, runCommand } from "../core/ci/command.js";
 import {
   type Endpoints,
@@ -141,7 +142,8 @@ async function record(
       typeof before === "string" ? before : await hashing(() => endpointsAfter(before));
     const commandEnd = performance.now();
     try {
-      const { bodies, notes, recorded } = finishAll(started, shardLabel(args));
+      const certify = certifyOf(started, endpoints, env);
+      const { bodies, notes, recorded } = finishAll(started, shardLabel(args), certify);
       for (const note of notes) say(note);
       if (bodies.length > 0) {
         if (typeof endpoints === "string") say(`no endpoint hashes: ${endpoints}`);
@@ -179,6 +181,25 @@ async function hashing<T extends EndpointsBefore | Endpoints>(
   } catch (error) {
     return `hashing the checkout failed (${errorText(error)})`;
   }
+}
+
+/**
+ * Row 018-107: the hooked file reads certified against each file after the
+ * command, from the second endpoint hashes where they read it, else in this
+ * process (`certify.ts`).
+ */
+function certifyOf(
+  started: Started,
+  endpoints: Endpoints | string,
+  env: NodeJS.ProcessEnv,
+): Certify {
+  const settledMs = testSettledMs(env);
+  return certifyAtEnd({
+    root: started.root,
+    format: started.objectFormat,
+    ends: typeof endpoints === "string" ? null : endpoints.ends,
+    ...(settledMs === undefined ? {} : { settledMs }),
+  });
 }
 
 interface Started {
@@ -264,9 +285,10 @@ async function startFor(
 function finishAll(
   started: Started,
   label: ShardPick | null,
+  certify: Certify,
 ): { bodies: Body[]; notes: string[]; recorded: Recorded } {
-  const vitest = started.vitest?.finish();
-  const nodeTest = started.nodeTest?.finish();
+  const vitest = started.vitest?.finish(certify);
+  const nodeTest = started.nodeTest?.finish(certify);
   const labels: string[] = [];
   const labelled = <T extends { readonly shard: PartShard }>(run: T): T => {
     const { shard, note } = labelShard(run.shard, label);

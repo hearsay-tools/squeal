@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { hashFile } from "../hash/blob.js";
+import { hashFileSigned } from "./certify.js";
 import { type Clock, type EndHashes, type EndWork, hashEnd } from "./endpoints-hash.js";
 
 /*
@@ -137,7 +137,7 @@ export function serveEnd(): Promise<number> {
           resolve(0);
         });
       };
-      hashEnd(work, hashFile, clock).then(
+      hashEnd(work, { signed: hashFileSigned }, clock).then(
         (result) => done({ result }),
         (error: unknown) => done({ error: error instanceof Error ? error.message : String(error) }),
       );

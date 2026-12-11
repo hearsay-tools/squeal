@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readRecorded } from "../../../src/core/ci/inputs.js";
-import { fill, run, temp } from "./ci-evidence-kit.js";
+import { atEnd, fill, run, temp } from "./ci-evidence-kit.js";
 
 /*
  * Row 018-29 (spec 018 D8): each process and thread of a recorded command
@@ -36,7 +36,7 @@ await new Promise((done) => worker.on("exit", done));
     });
     const evidence = temp();
     run(root, { evidence });
-    const { hooks, evidence: read } = readRecorded(evidence);
+    const { hooks, evidence: read } = readRecorded(evidence, atEnd(root));
     expect(read["data/a.txt"]).toEqual(expect.any(String));
     expect(hooks.threads).toBe(2);
     expect(hooks.ms).toBeGreaterThan(0);
@@ -61,7 +61,14 @@ setTimeout(() => {
     const evidence = temp();
     expect(() => run(root, { evidence })).toThrow();
     const written = lines(evidence);
-    expect(written.filter((line) => "e" in line)).toHaveLength(1);
+    // The first turn's evidence only: the script's signature, then its content as the module
+    // loader read it through a descriptor, a second value of the path on a line of its own
+    // (row 018-107); the reads of the next turn give the same signature again, no line.
+    const first = written.filter((line) => "e" in line);
+    expect(first.map((line) => Object.keys(line.e as object))).toEqual([
+      ["script.mjs"],
+      ["script.mjs", "data/a.txt"],
+    ]);
     const alone = written.filter((line) => Object.keys(line).join() === "o");
     expect(alone.length).toBeGreaterThan(0);
     // Most of the 100 ms loop is the hook's: far more than the first turn's single read.

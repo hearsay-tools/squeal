@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Certify } from "../../core/ci/certify.js";
 import { type Recorded, readRecorded } from "../../core/ci/inputs.js";
 import { ownMap } from "../../core/ci/own-map.js";
 import type {
@@ -133,10 +134,11 @@ export interface VitestRecording {
   /**
    * After the command exited: each Vitest process's run, a note for each
    * process that left none, the command's read-time evidence
-   * (`readEvidence`), the time its hooks took (row 018-29) and its touched
-   * paths (spec 018 D31).
+   * (`readEvidence`), its file reads certified by `certify` (row 018-107),
+   * the time its hooks took (row 018-29) and its touched paths (spec 018
+   * D31).
    */
-  finish(): Recorded & {
+  finish(certify?: Certify): Recorded & {
     readonly runs: RecordedRun[];
     readonly notes: string[];
   };
@@ -203,7 +205,7 @@ export function startRecording(options: RecordingOptions): VitestRecording | str
   return {
     // Row 018-107: the command's processes see what they would unrecorded, once the hooks loaded.
     env: withGiven(options.env, env),
-    finish: () => {
+    finish: (certify) => {
       const recorded = recorder === null ? null : takeRecorded(observed);
       const { runs, notes } = readRawRuns(raw);
       const context = { ...options, observing: recorder !== null, recorded };
@@ -211,7 +213,7 @@ export function startRecording(options: RecordingOptions): VitestRecording | str
       return {
         runs: runs.map((run) => recordedRun(run, context)),
         notes: none ? [NO_VITEST_RUN] : notes,
-        ...readRecorded(evidence),
+        ...readRecorded(evidence, certify),
       };
     },
     close: () => rmSync(temp, { recursive: true, force: true }),

@@ -1,34 +1,38 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readRecorded } from "../../../src/core/ci/inputs.js";
-import { fill, run, temp } from "./ci-evidence-kit.js";
+import { atEnd, fill, run, temp } from "./ci-evidence-kit.js";
 
 /*
  * Row 018-107, review 0.1.803 B3 (spec 018 D9): POSIX locks belong to the
- * process, so another thread's lock on a file goes when the hook closes its
- * own descriptor of it. The held check lists the process's descriptors and
- * then opens: a thread that opens and locks the file in between loses its
- * lock (item 3, `it.fails` until B3 has a mechanism). Items 3b and 4 hold
- * today and keep a later cache of the check from breaking them.
+ * process, so another thread's lock on a file would go when the hook closed
+ * its own descriptor of it; no check before an open can see a thread that
+ * opens and locks the file in between. Since the human's option (ii)
+ * (2026-12-11) the hook opens no file it reads: it takes the file's
+ * signature, certified after the command. A Worker that locks the store
+ * during the hook's read keeps its lock (item 3), as one that holds it
+ * already (3b) and a store opened on a freed descriptor (4) do; the store,
+ * written after the read, is never certified.
  *
  * The moment is made with barriers, not timing: a preload loaded before the
- * hooks wraps `fs.openSync`, which the hooks take as their own, and at the
- * hook's open of `db.sqlite` (its flags) wakes the Worker and waits until
- * it holds a write transaction. Unrecorded, the script makes the same
- * handshake itself after its read, so both runs hold the same lock.
+ * hooks wraps `fs.lstatSync`, which the hooks take as their own, and at the
+ * hook's `lstat` of `db.sqlite` wakes the Worker and waits until it holds a
+ * write transaction. Unrecorded, nothing calls that wrapper (`existsSync`
+ * does not), so the script makes the same handshake itself after its read,
+ * and both runs hold the same lock; `during` says which one did.
  */
 
 const SHIM = `const fs = require("node:fs");
 const { isMainThread } = require("node:worker_threads");
-const { openSync } = fs;
-const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+const { lstatSync } = fs;
 if (isMainThread) {
-  fs.openSync = function (path, how, ...rest) {
-    if (globalThis.__barrier && how === flags && String(path).endsWith("db.sqlite")) {
-      globalThis.__barrier();
+  fs.lstatSync = function (path, ...rest) {
+    const barrier = globalThis.__barrier;
+    if (barrier && String(path).endsWith("db.sqlite")) {
       globalThis.__barrier = undefined;
+      barrier();
     }
-    return openSync.call(this, path, how, ...rest);
+    return lstatSync.call(this, path, ...rest);
   };
 }
 `;
@@ -65,10 +69,12 @@ const hold = () => {
 };
 const other = () => spawnSync(process.execPath, ["other.mjs"], { encoding: "utf8" }).stdout.trim();
 let b;
+let during;
 if (order === "between") {
-  // The Worker locks between the hook's check and its open.
+  // The Worker locks during the hook's read.
   globalThis.__barrier = hold;
   existsSync("db.sqlite");
+  during = globalThis.__barrier === undefined;
   if (Atomics.load(flag, 0) === 0) hold();
   b = other();
 } else if (order === "held") {
@@ -95,7 +101,7 @@ if (order === "between") {
 Atomics.store(flag, 0, 3);
 Atomics.notify(flag, 0);
 await new Promise((resolve) => worker.on("exit", resolve));
-console.log(JSON.stringify({ b }));
+console.log(JSON.stringify({ b, during }));
 `;
 
 /** An independent process: takes the write lock without waiting, if it can. */
@@ -115,21 +121,19 @@ function threads(mode: string, order: string, recorded: boolean) {
   const evidence = temp();
   const args = ["--require", "./shim.cjs", "script.mjs", mode, order];
   const out = run(root, recorded ? { evidence } : {}, args, { NODE_NO_WARNINGS: "1" });
-  return { out: JSON.parse(out.trim()) as unknown, recorded: readRecorded(evidence) };
+  return { out: JSON.parse(out.trim()) as unknown, recorded: readRecorded(evidence, atEnd(root)) };
 }
 
 const MODES = ["DELETE", "WAL"];
 
 describe("a recorded process keeps another thread's locks (review 0.1.803 B3)", () => {
-  it.fails.each(MODES)(
-    "when a Worker locks the store between the hook's check and its open, %s",
-    (mode) => {
-      expect(threads(mode, "between", false).out).toEqual({ b: "refused" });
-      const { out, recorded } = threads(mode, "between", true);
-      expect(out).toEqual({ b: "refused" });
-      expect(Object.keys(recorded.evidence)).not.toContain("db.sqlite");
-    },
-  );
+  it.each(MODES)("when a Worker locks the store during the hook's read, %s", (mode) => {
+    expect(threads(mode, "between", false).out).toEqual({ b: "refused", during: false });
+    const { out, recorded } = threads(mode, "between", true);
+    expect(out).toEqual({ b: "refused", during: true });
+    expect(Object.keys(recorded.evidence)).not.toContain("db.sqlite");
+    expect(recorded.touched).toContain("db.sqlite");
+  });
 
   it.each(MODES)("when a Worker holds the store this thread reads, %s", (mode) => {
     expect(threads(mode, "held", false).out).toEqual({ b: "refused" });

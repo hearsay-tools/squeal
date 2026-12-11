@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Certify } from "../../core/ci/certify.js";
 import { type Recorded, readRecorded } from "../../core/ci/inputs.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { ObjectFormat } from "../../core/hash/blob.js";
@@ -128,9 +129,10 @@ export interface NodeTestRecording {
   alone(): NodeJS.ProcessEnv;
   /**
    * After the command exited: each `node --test` process's part body and a
-   * note per problem; with `alone`, what the hooks recorded (`Recorded`).
+   * note per problem; with `alone`, what the hooks recorded (`Recorded`),
+   * its file reads certified by `certify` (row 018-107).
    */
-  finish(): {
+  finish(certify?: Certify): {
     readonly runs: NodeTestRecordedRun[];
     readonly notes: string[];
     readonly evidence?: Recorded;
@@ -170,8 +172,8 @@ export function startNodeTestRecording(
       mkdirSync(evidence);
       return aloneEnv(options, addition, temp, evidence);
     },
-    finish: () => {
-      const read = evidence === null ? undefined : readRecorded(evidence);
+    finish: (certify) => {
+      const read = evidence === null ? undefined : readRecorded(evidence, certify);
       const { runs, notes } = readNodeTestRuns({ graph, events }, { paths: options.paths });
       return { runs, notes, ...(read === undefined ? {} : { evidence: read }) };
     },

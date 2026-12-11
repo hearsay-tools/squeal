@@ -4,8 +4,15 @@
 // `evidence-hooks.cjs` calls it from the `fs` calls and module loads of every
 // process and thread of the recorded command; the daemon never loads it.
 //
-// `read(p)`: the content of `p` now, as git stores it (`hashFile`), `null`
-// when there is no file, and its symlink target's when that is kept.
+// `read(p)`: what `p` is now: a regular file's signature (`lstat`: device,
+// inode, size, modification and change times) and the time of the read,
+// which `ci record` certifies after the command against the file's
+// signature and hash then (`certify.ts`; spec 018 D9, D31; row 018-107,
+// review 0.1.803 B3, the human's option (ii)); `null` when there is no file;
+// a symbolic link's target as git stores it, and its target's signature when
+// that is kept. The read opens nothing, so it neither drops a lock this
+// process holds on the file (a close drops every POSIX lock the process
+// has on it, SQLite's included) nor sees a file replaced between two calls.
 // `list(p, recursive)`: the names in directory `p` now (`namesHash`), each
 // directory's below it for a recursive listing, `ABSENT_LISTING` when there
 // is none. `write(p, how)`: `p` written, before the call that writes it, and
@@ -14,11 +21,6 @@
 // through a symbolic link marks the path it reaches as well; a call on the
 // entry itself (`how.entry`: a removal or a rename) follows only the links
 // above it, since it leaves what its own link reaches as it was (row 018-43).
-// A read of a file this process holds open takes no hash and cancels the
-// path, as an unknown read through a descriptor does: to hash it the hook
-// would open and close it, and a close drops the process's POSIX locks on
-// the file, SQLite's included (`held.cjs`; row 018-107 (a)). A file whose
-// stat matches its last hash needs no open, so no check.
 // `argument(p)`: `read(p)` of a file a spawn names in its arguments, as the
 // daemon's recorder reads it (`observe/spawn.cjs`, `recordArguments`; row
 // 018-43), known as a file without a call that recorder observes. `through(fd,
@@ -34,7 +36,8 @@
 // records nothing new; for a written path it asks only `readlink`, which that
 // recorder does not observe.
 //
-// Output: lines `{"e":{path:hash|null}}` and `{"w":[path],"t":[path]}`
+// Output: lines `{"e":{path:value}}` (a hash, `null`, or a signature
+// `s:<dev>:<ino>:<size>:<mtimeMs>:<ctimeMs>@<time>`) and `{"w":[path],"t":[path]}`
 // appended to `<out>/<pid>-<thread>-<time>.ndjson`: `e` evidence, `w` paths
 // written, `t` paths written with everything below them (`""` the root: every
 // path, a withheld run). Paths are relative to the root with `/`; a listing
@@ -52,19 +55,9 @@ const crypto = require("node:crypto");
 const workerThreads = require("node:worker_threads");
 const { fileURLToPath } = require("node:url");
 const clock = require("./clock.cjs");
-const { heldCheck } = require("./held.cjs");
 const { ownMap } = require("./own-map.cjs");
 
-const OPEN_FLAGS =
-  fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 const MISSING = new Set(["ENOENT", "ENOTDIR"]);
-/**
- * `ofPath`'s value when the read gives no evidence and must cancel the path
- * (D31 touched, as a write does): a file this process holds open, or one the
- * path stopped naming between the `lstat` and the open (row 018-107, review
- * 0.1.803 B1), whose read saw other content than any earlier hash.
- */
-const CANCEL = Symbol("cancel");
 /** `ABSENT_LISTING` in `src/core/keys/observed.ts`. */
 const ABSENT_LISTING = crypto.createHash("sha1").update("\0absent").digest("hex");
 
@@ -77,8 +70,6 @@ function namesHash(names) {
 /** The `fs` functions as they were before `evidence-hooks.cjs` wrapped them. */
 function originals() {
   return {
-    openSync: fs.openSync,
-    closeSync: fs.closeSync,
     fstatSync: fs.fstatSync,
     lstatSync: fs.lstatSync,
     readSync: fs.readSync,
@@ -97,28 +88,33 @@ const DUE_MS = 20;
 /** A file changed this recently may change again with the same stat (coarse file times). */
 const SETTLED_MS = 2000;
 
+/** A read's value that is a signature (`ofPath`), `SIGNATURE` in `src/core/ci/certify.ts`. */
+const SIGNATURE = "s:";
+
+/** `signatureOf` in `src/core/ci/certify.ts`. */
+const signatureOf = (stat) =>
+  `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+
+/** What the hook compares to skip a value it gave before: a signature without its time. */
+const sameAs = (value) =>
+  typeof value === "string" && value.startsWith(SIGNATURE)
+    ? value.slice(0, value.lastIndexOf("@"))
+    : value;
+
 /**
- * What git stores for a path now (`hashFile`): `ofPath(abs)`, and through an
- * open descriptor `ofOpen(fd, abs)` with positional reads, which leave its
- * offset as it was. `null` no file; `undefined` unknown; `CANCEL` a file this
- * process holds open, which `ofPath` never opens (`held.cjs`), or one
- * replaced since its `lstat`. A file whose stat is the one it had at its
+ * What a path is now: `ofPath(abs)`, a regular file's signature and the time
+ * (`signatureOf`), a link's target as git stores it, `null` no file,
+ * `undefined` unknown. Through a descriptor the run opened, `ofOpen(fd,
+ * abs)`: the content its file holds now, hashed with positional reads, which
+ * leave its offset as it was. A file whose stat is the one it had at its
  * last hash in this process is not read again, unless it had changed within
  * `SETTLED_MS` of that hash.
- *
- * Every open asks `held` first, whatever call the read stands for: the
- * hooks take a read before the call it hooks, so no call, the module
- * loader's or a whole-file read, has yet shown it opens and closes the file
- * itself (review 0.1.803 B2).
  */
 function contents(original, format) {
   const now = Date.now;
-  const held = heldCheck(original);
   const blob = (bytes) =>
     crypto.createHash(format).update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
   const hashed = new Map();
-  const signatureOf = (stat) =>
-    `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
   const bytesOf = (fd, size) => {
     const bytes = Buffer.allocUnsafe(size);
     for (let at = 0; at < size; ) {
@@ -167,41 +163,7 @@ function contents(original, format) {
     if (stat.isSymbolicLink()) return ofLink(abs);
     // A socket does not open (ENXIO): unknown, as before; a directory, a FIFO or a device is no file.
     if (!stat.isFile()) return stat.isSocket() ? undefined : null;
-    const known = hashed.get(abs);
-    if (known?.signature === signatureOf(stat)) return known.hash;
-    if (held(stat)) return CANCEL;
-    return ofOpened(abs, stat);
-  };
-  /**
-   * `abs`, of `stat` and not held, opened, hashed and closed. When the path
-   * no longer names that file (removed, a link now, another inode: replaced
-   * since the `lstat`), the read cancels it. A descriptor opened on another
-   * file is never closed: no check made before it shows whether a thread of
-   * this process has opened and locked that file since (review 0.1.803 N1),
-   * so it stays open, one per replacement seen.
-   */
-  const ofOpened = (abs, stat) => {
-    let fd;
-    try {
-      fd = original.openSync(abs, OPEN_FLAGS);
-    } catch (error) {
-      return MISSING.has(error?.code) || error?.code === "ELOOP" ? CANCEL : undefined;
-    }
-    let keep = false;
-    try {
-      const opened = original.fstatSync(fd);
-      if (opened.ino !== stat.ino || opened.dev !== stat.dev) {
-        keep = true;
-        return CANCEL;
-      }
-      return ofStat(fd, abs, opened);
-    } catch {
-      return undefined;
-    } finally {
-      try {
-        if (!keep) original.closeSync(fd);
-      } catch {}
-    }
+    return `${SIGNATURE}${signatureOf(stat)}@${now()}`;
   };
   return { ofPath, ofOpen };
 }
@@ -330,7 +292,12 @@ function outputOf(settings, original) {
   /** This turn's evidence by path; a `Map`, so a path named `__proto__` stays one (review 0.1.582-r2). */
   let pending = new Map();
   let scheduled = false;
-  const last = new Map();
+  /**
+   * Per path, each value it gave since its last write (a signature without
+   * its time): the reader cancels a path with two, so a value again adds
+   * nothing, and the first read's time is the one a signature is certified at.
+   */
+  const given = new Map();
   /** Paths this process wrote, and trees: their evidence is cancelled for the run. */
   const gone = new Set();
   const goneTrees = new Set();
@@ -368,16 +335,20 @@ function outputOf(settings, original) {
       if (!scheduled && clock.spent() - told >= DUE_MS) schedule();
     },
     evidence: (rel, value) => {
-      if (value === undefined || last.get(rel) === value) return;
+      if (value === undefined) return;
+      const same = sameAs(value);
+      const values = given.get(rel);
+      if (values?.has(same)) return;
+      if (values === undefined) given.set(rel, new Set([same]));
+      else values.add(same);
       // Another value in the same turn goes out beside the first, not over it.
       if (pending.has(rel)) flushEvidence();
-      last.set(rel, value);
       pending.set(rel, value);
       schedule();
     },
     written: (exact, trees) => {
       if (exact.length === 0 && trees.length === 0) return;
-      for (const rel of [...exact, ...trees]) last.delete(rel);
+      for (const rel of [...exact, ...trees]) given.delete(rel);
       for (const rel of exact) gone.add(rel);
       for (const rel of trees) goneTrees.add(rel);
       flushEvidence();
@@ -408,11 +379,6 @@ function createEvidence(settings) {
       return !MISSING.has(error?.code);
     }
   };
-  /** A path's value: its evidence, or for `CANCEL`, the path cancelled. */
-  const take = (rel, value) => {
-    if (value !== CANCEL) out.evidence(rel, value);
-    else if (!out.gone(rel)) out.written([rel], []);
-  };
   /** `p` read. */
   const read = (p) => {
     try {
@@ -420,10 +386,10 @@ function createEvidence(settings) {
       if (abs === null) return;
       if (abs === `${paths.root}.git`) return out.evidence(".git", gitKindOf(original, abs));
       if (!paths.kept(abs)) return;
-      take(paths.relative(abs), content.ofPath(abs));
+      out.evidence(paths.relative(abs), content.ofPath(abs));
       const target = paths.target(abs);
       if (target !== abs && paths.kept(target))
-        take(paths.relative(target), content.ofPath(target));
+        out.evidence(paths.relative(target), content.ofPath(target));
     } catch {}
   };
   const list = (p, recursive) => {

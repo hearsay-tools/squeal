@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { ciCommand } from "../../src/cli/ci.js";
+import { settled } from "./settled.js";
 
 /*
  * Row 018-67: `squeal ci record` as its own process, ended as
@@ -19,6 +20,7 @@ process.exitCode = await ciCommand(
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
     cwd: process.cwd(),
+    env: settled(process.env),
     relaunch: [process.execPath, ...process.execArgv, CHILD],
   },
   { endpoints: { limit: { floorMs, multiple: 4 } } },

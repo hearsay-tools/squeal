@@ -1,15 +1,17 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readEvidence } from "../../../src/core/ci/inputs.js";
-import { blob, fill, run, temp } from "./ci-evidence-kit.js";
+import { readRecorded } from "../../../src/core/ci/inputs.js";
+import { atEnd, blob, fill, run, temp } from "./ci-evidence-kit.js";
 
 /*
  * Row 018-107 (a), spec 018 D9: the evidence never opens and closes a file
  * its own process holds open. Closing any descriptor drops the process's
  * POSIX locks on that file, SQLite's included, so a recorded process that
  * holds a write lock and then reads its own database file (`existsSync`, as
- * `openStore` does) would hand the lock to another process. Such a read
- * takes no hash and cancels the path: the file is never certified.
+ * `openStore` does) would hand the lock to another process. Since review
+ * 0.1.803 B3 (option (ii)) the hook opens no file it reads: a read is the
+ * file's signature, certified after the command. The database file changes
+ * after its read (the commit writes it), so it is never certified.
  */
 
 /** Process A: a write transaction, then reads of its own database file; then process B tries the lock. */
@@ -57,7 +59,8 @@ const holder = (mode: string, recorded: boolean, read = "stat") => {
   const out = run(root, recorded ? { evidence } : {}, ["holder.mjs", mode, read], {
     NODE_NO_WARNINGS: "1",
   });
-  return { out: JSON.parse(out.trim()) as unknown, evidence: readEvidence(evidence) };
+  const { evidence: kept, touched } = readRecorded(evidence, atEnd(root));
+  return { out: JSON.parse(out.trim()) as unknown, evidence: kept, touched };
 };
 
 describe("a recorded process keeps the locks it holds (row 018-107 (a))", () => {
@@ -70,6 +73,7 @@ describe("a recorded process keeps the locks it holds (row 018-107 (a))", () => 
     expect(recorded.out).toEqual(expected);
     // The database file it held open is never certified; what it read otherwise is.
     expect(Object.keys(recorded.evidence)).not.toContain("db.sqlite");
+    expect(recorded.touched).toContain("db.sqlite");
     expect(recorded.evidence["kept.txt"]).toBe(blob("kept"));
     expect(recorded.evidence["holder.mjs"]).toBe(blob(HOLDER));
   });
@@ -87,6 +91,7 @@ describe("a recorded process keeps the locks it holds (row 018-107 (a))", () => 
       const recorded = holder(mode, true, read);
       expect(recorded.out).toEqual(expected);
       expect(Object.keys(recorded.evidence)).not.toContain("db.sqlite");
+      expect(recorded.touched).toContain("db.sqlite");
     },
   );
 });

@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach } from "vitest";
+import { type Certify, certifyAtEnd } from "../../../src/core/ci/certify.js";
 import { readEvidence } from "../../../src/core/ci/inputs.js";
+import type { AbsolutePath } from "../../../src/core/types/common.js";
 import { OBSERVE_VARIABLE, observeRecorder } from "../../../src/runners/observe/runtime.js";
 import { CI_RECORD_VARIABLE, ciHook } from "../../../src/runners/vitest/ci-record.js";
 
@@ -64,6 +66,14 @@ export function run(
   return execFileSync(process.execPath, [...imports, ...args], options).toString();
 }
 
+/**
+ * The reads in `root` certified against its files now (row 018-107), each
+ * read as settled: a fixture is written just before the run that reads it.
+ * `certify.test.ts` holds the settled rule.
+ */
+export const atEnd = (root: string): Certify =>
+  certifyAtEnd({ root: root as AbsolutePath, format: "sha1", settledMs: -Infinity });
+
 /** Git's blob id of `text`. */
 export const blob = (text: string) =>
   execFileSync("git", ["hash-object", "--stdin"], { input: text }).toString().trim();
@@ -79,5 +89,5 @@ export function evidenceOf(
   for (const [link, target] of Object.entries(links)) symlinkSync(target, join(root, link));
   const evidence = temp();
   run(root, { evidence });
-  return readEvidence(evidence);
+  return readEvidence(evidence as AbsolutePath, atEnd(root));
 }

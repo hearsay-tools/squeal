@@ -164,6 +164,7 @@ describe("the endpoint hashing's limit", () => {
       stable: { "./": expect.any(String) },
       unstable: [],
       ms: expect.any(Number),
+      ends: expect.any(Map),
     });
   });
 });

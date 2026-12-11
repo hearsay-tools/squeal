@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type CiDeps, ciCommand } from "../../../src/cli/ci.js";
 import { type Part, readPart } from "../../../src/core/ci/parts.js";
 import { VITEST } from "../../ci/fixture.js";
+import { settled } from "../../ci/settled.js";
 import { TS_WORKER } from "../../code/coverage/payloads.js";
 
 /*
@@ -61,7 +62,7 @@ export async function recordCovered(
   const command = [process.execPath, VITEST, "run", ...args];
   const code = await ciCommand(
     ["record", "--out", out, "--", ...command],
-    { stdout: add, stderr: add, cwd: root, env },
+    { stdout: add, stderr: add, cwd: root, env: settled(env) },
     deps,
   );
   const names = said.includes("wrote ") ? readdirSync(out).sort() : [];

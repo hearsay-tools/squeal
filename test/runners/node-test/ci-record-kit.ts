@@ -15,6 +15,7 @@ import { ciCommand } from "../../../src/cli/ci.js";
 import { type Part, readPart } from "../../../src/core/ci/parts.js";
 import type { AbsolutePath } from "../../../src/core/types/common.js";
 import { nodeTestCiRuntime } from "../../../src/runners/node-test/ci-record.js";
+import { settled } from "../../ci/settled.js";
 
 /*
  * Spec 018 D22 to D25 (row 018-47): a node:test project shaped like cezar's
@@ -154,7 +155,7 @@ export async function record(
       stderr += text;
     },
     cwd: root,
-    env,
+    env: settled(env),
   };
   const code = await ciCommand(["record", "--out", out, "--", ...command], io);
   const names = (() => {

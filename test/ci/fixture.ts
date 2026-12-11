@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { ciCommand } from "../../src/cli/ci.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import { onCleanUp } from "../scheduler/cleanup.js";
+import { settled } from "./settled.js";
 
 /*
  * Spec 018 D8 and D9: repositories for `squeal ci record` and `squeal ci
@@ -73,7 +74,7 @@ export async function ci(
   const add = (text: string) => {
     said += text;
   };
-  const code = await ciCommand(args, { stdout: add, stderr: add, cwd, env });
+  const code = await ciCommand(args, { stdout: add, stderr: add, cwd, env: settled(env) });
   return { code, said };
 }
 

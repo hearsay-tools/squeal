@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readEvidence } from "../../../src/core/ci/inputs.js";
 import { takeRecorded } from "../../../src/runners/observe/read.js";
-import { blob, fill, run, temp } from "./ci-evidence-kit.js";
+import { atEnd, blob, fill, run, temp } from "./ci-evidence-kit.js";
 
 /*
  * Spec 018 D9, row 018-23 (review `wave-5-0.1.421-r3.md` N1). A child
@@ -54,7 +54,7 @@ function runScript(out: { evidence?: boolean; observed?: boolean }, root = join(
     ...(observed === undefined ? {} : { observed }),
   });
   return {
-    evidence: evidence === undefined ? {} : readEvidence(evidence),
+    evidence: evidence === undefined ? {} : readEvidence(evidence, atEnd(root)),
     observed: observed === undefined ? [] : [...takeRecorded(observed)],
   };
 }
@@ -122,7 +122,7 @@ function foreignEvidence(
   fill(root, { ...files, "script.mjs": script });
   const evidence = temp();
   run(root, observed ? { evidence, observed: temp() } : { evidence });
-  return { script, evidence: readEvidence(evidence) };
+  return { script, evidence: readEvidence(evidence, atEnd(root)) };
 }
 
 describe("a child or Worker with another recording's settings (018-23, review of 0.1.424 B2)", () => {

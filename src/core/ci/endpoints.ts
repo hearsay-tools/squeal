@@ -1,8 +1,9 @@
 import { performance } from "node:perf_hooks";
 import { FILE_CONCURRENCY } from "../fs/concurrency.js";
-import { hashFile, type ObjectFormat } from "../hash/blob.js";
+import type { ObjectFormat } from "../hash/blob.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { FileHash } from "../types/keys.js";
+import { type EndRead, hashFileSigned } from "./certify.js";
 import { hashInChild } from "./endpoints-child.js";
 import {
   type Clock,
@@ -83,11 +84,17 @@ export interface EndpointsBefore {
   readonly options: EndpointsOptions;
 }
 
-/** A format 6 part's endpoint fields (`Part.stable`, `Part.unstable`), and the time both ends took. */
+/**
+ * A format 6 part's endpoint fields (`Part.stable`, `Part.unstable`), the
+ * time both ends took, and the second end's reads of regular files, with
+ * which `ci record` certifies the hooked reads of those paths (`EndRead`,
+ * `certify.ts`; row 018-107); never in the part.
+ */
 export interface Endpoints {
   readonly stable: InputEvidence;
   readonly unstable: readonly RelativePath[];
   readonly ms: number;
+  readonly ends: ReadonlyMap<RelativePath, EndRead>;
 }
 
 /** The hashes of `root` before the command; why none when it has no commit or passed its limit. */
@@ -116,8 +123,11 @@ export async function endpointsAfter(before: EndpointsBefore): Promise<Endpoints
   if (typeof end === "string") return end;
   const stable: [RelativePath, FileHash | null][] = [];
   const unstable: RelativePath[] = [];
+  const ends = new Map<RelativePath, EndRead>();
   paths.forEach((path, index) => {
     const hash = hashes[index] ?? null;
+    const signature = end.signatures?.[index] ?? null;
+    if (signature !== null) ends.set(path, { hash: end.hashes[index] ?? null, signature });
     if (hash !== (end.hashes[index] ?? null)) unstable.push(path);
     else if (hash !== (committed[index] ?? null)) stable.push([path, hash]);
   });
@@ -125,13 +135,15 @@ export async function endpointsAfter(before: EndpointsBefore): Promise<Endpoints
     stable: ownMap(stable),
     unstable,
     ms: before.ms + performance.now() - start,
+    ends,
   };
 }
 
 /** One end under its limit, in a child of `options.relaunch` or in this process. */
 function endOf(work: EndWork, options: EndpointsOptions): Promise<EndHashes | string> {
   const { relaunch } = options;
-  const read = options.hashFile ?? hashFile;
+  // An injected reader takes no signatures: the hooked reads are then read again at the end.
+  const read = options.hashFile ?? { signed: hashFileSigned };
   return limited(options.limit ?? HASHING_LIMIT, (clock, stop) =>
     relaunch === undefined ? hashEnd(work, read, clock) : hashInChild(relaunch, work, clock, stop),
   );

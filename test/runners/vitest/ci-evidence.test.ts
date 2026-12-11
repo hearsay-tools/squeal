@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { listingHash, readEvidence } from "../../../src/core/ci/inputs.js";
 import { ABSENT_LISTING } from "../../../src/core/keys/observed.js";
 import { takeRecorded } from "../../../src/runners/observe/read.js";
-import { blob, fill as fillWith, run, temp } from "./ci-evidence-kit.js";
+import { atEnd, blob, fill as fillWith, run, temp } from "./ci-evidence-kit.js";
 
 /*
  * Spec 018 D8 and D9 (2026-11-09, review of 0.1.421 second round B1): the
@@ -72,7 +72,7 @@ describe("the CI hook's evidence (spec 018 D9)", () => {
       ]),
     );
     run(root, { evidence });
-    expect(readEvidence(evidence)).toEqual({
+    expect(readEvidence(evidence, atEnd(root))).toEqual({
       ...listings,
       "data/a.txt": blob("a\n"),
       "data/b.txt": blob("b\n"),
