@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Connection, rollback } from "../../store/connection.js";
 import {
-  CONNECTION_PRAGMAS,
   DEFAULT_BUSY_TIMEOUT_MS,
   isCorruption,
   JOURNAL_SIZE_LIMIT_BYTES,
@@ -25,7 +24,30 @@ export interface OpenLintStoreOptions {
   readonly create?: boolean;
   /** Busy timeout for this connection. Default `DEFAULT_BUSY_TIMEOUT_MS`, as the main store. */
   readonly busyTimeoutMs?: number;
+  /**
+   * Makes the connection from its open database, as `OpenStoreOptions.connection`;
+   * the daemon's shared lint store sees it so its idle release can shrink it
+   * (spec 025 D19). Default `new Connection(db)`.
+   */
+  readonly connection?: (db: DatabaseSync) => Connection;
 }
+
+/**
+ * Spec 025 D19 (row 025-56): the lint store's page cache, 2 MiB, SQLite's
+ * own default, which the lint store ran at until row 021-44 (0.1.710, its
+ * benchmark within noise) gave it the main store's 16 MiB. The 16 MiB is
+ * there so a write never spills pages under the write lock (spec 024 D5);
+ * hooks write lint deliveries here, so the lint store keeps that with
+ * `cache_spill = OFF`: a transaction's pages stay in memory until its commit
+ * however many there are, and the cache holds 2 MiB between them (probe
+ * `025-performance/research/probes/idle-daemon-ram/`: a 15 MB transaction at
+ * 2 MiB wrote no WAL frame before its commit with spill off, 18 MB with it on).
+ * One `exec`, so a hook's open runs no more statements than before.
+ */
+export const LINT_CONNECTION_PRAGMAS = [
+  "PRAGMA cache_size = -2048; PRAGMA cache_spill = OFF",
+  "PRAGMA temp_store = MEMORY",
+];
 
 /** Spec 017 D6: `<common-dir>/squeal/lint.sqlite`, beside the main store. */
 export function lintStorePath(commonDir: AbsolutePath): AbsolutePath {
@@ -80,10 +102,10 @@ export function openLintStore(
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
-    for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
+    for (const pragma of LINT_CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, LINT_MIGRATIONS);
     if (options.create !== false) makeIndexes(db);
-    return createLintStore(new Connection(db), version, path);
+    return createLintStore(options.connection?.(db) ?? new Connection(db), version, path);
   } catch (error) {
     db?.close();
     if (isCorruption(error)) return { reason: "corrupt", error: String(error) };

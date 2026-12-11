@@ -12,6 +12,7 @@ import type { LintWaitCause } from "../../types/lint-delivery.js";
 import type { Policy } from "../../types/policy.js";
 import type { SharedCapacity } from "../../types/scheduler.js";
 import type { LintProvider } from "./provider.js";
+import type { LintStoreShare } from "./shared-store.js";
 
 /** One file of the worktree as the main store's stat cache holds it (011 C2, C3). */
 export interface LintSourceFile {
@@ -111,6 +112,12 @@ export interface LintPassOptions {
    * keying that blocks the main thread.
    */
   readonly onKeying?: (keying: boolean) => void;
+  /**
+   * Spec 025 D19 (row 025-56): the daemon's one `lint.sqlite` connection,
+   * shared by its passes (`shareLintStore`). Default a share of this pass's
+   * own, as before.
+   */
+  readonly share?: LintStoreShare;
 }
 
 /** What one pass did, for the daemon's log and the status rows (wave 2). */

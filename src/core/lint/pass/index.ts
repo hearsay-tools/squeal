@@ -10,6 +10,7 @@ import type { LintStore } from "../store/types.js";
 import { forgetRecords, lintScope } from "./records.js";
 import { runLintPass } from "./run.js";
 import { ProviderSession } from "./session.js";
+import { shareLintStore } from "./shared-store.js";
 import type { LintPassOptions } from "./types.js";
 import { Unlisted } from "./unlisted.js";
 
@@ -61,20 +62,25 @@ export function createLintPass(options: LintPassOptions): LintPass {
   let closed = false;
   let timer: NodeJS.Timeout | null = null;
 
+  /** Spec 025 D19 (row 025-56): the daemon's lint passes hold one connection. */
+  const share = options.share ?? shareLintStore();
   const open = (policy: Policy): LintStore | null => {
     if (store !== null) return store;
-    let opened = openLintStore(options.commonDir, policy);
-    if (isLintStoreOpenFailure(opened) && opened.reason === "corrupt") {
-      options.log(`lint: the lint store was corrupt (${opened.error}); linting again`);
-      opened = withRecoveryLock(storePaths(options.commonDir), DEFAULT_BUSY_TIMEOUT_MS, () => {
-        const reopened = openLintStore(options.commonDir, policy);
+    const opened = share.take(self, (connection) => {
+      const lintStore = () =>
+        openLintStore(options.commonDir, policy, connection === undefined ? {} : { connection });
+      const first = lintStore();
+      if (!isLintStoreOpenFailure(first) || first.reason !== "corrupt") return first;
+      options.log(`lint: the lint store was corrupt (${first.error}); linting again`);
+      return withRecoveryLock(storePaths(options.commonDir), DEFAULT_BUSY_TIMEOUT_MS, () => {
+        const reopened = lintStore();
         if (!isLintStoreOpenFailure(reopened) || reopened.reason !== "corrupt") return reopened;
         for (const suffix of ["", "-wal", "-shm"]) {
           rmSync(`${lintStorePath(options.commonDir)}${suffix}`, { force: true });
         }
-        return openLintStore(options.commonDir, policy);
+        return lintStore();
       });
-    }
+    });
     if (!isLintStoreOpenFailure(opened)) {
       store = opened;
       return store;
@@ -89,6 +95,7 @@ export function createLintPass(options: LintPassOptions): LintPass {
     try {
       await session.close();
     } finally {
+      // Gives the shared connection back; it closes once no other pass holds it.
       store?.close();
       store = null;
     }
