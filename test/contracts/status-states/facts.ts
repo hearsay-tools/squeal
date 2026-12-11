@@ -9,9 +9,9 @@ import { kindOfProject, listedKinds, RUNNER_KINDS } from "../../../src/core/type
 
 /*
  * Row 032-13: what the states sections read of a worktree's policy, as plain
- * data. Row 032-11 reads `squeal.config.json` in Rust; the glob matching and
- * group resolution that turn it into these facts are not ported yet, so the
- * golden records them per test file, made by the real functions:
+ * data, made by the real functions. Row 032-15 computes them in Rust
+ * (`squeal_states::PolicyFacts`); `test/contracts/policy-facts/` pins them,
+ * and this contract keeps them per test file as the cross-check:
  *
  * - `checks`: the policy has a `checks` key (`groupTextsShown`);
  * - `slow`: `slowPolicyView` without `isSlow`, `null` without slow files;

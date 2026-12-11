@@ -28,7 +28,8 @@ Then, from `rust/`: `cargo test -p squeal-states`.
 | `gone` | pids `harnessGone` finds gone | `Probes::harness_gone` |
 | `pidsRunning` | holder pids `pidRuns` finds running (only with `slowSlot`) | `Probes::pid_runs` |
 | `slowSlotPermits` | `{ permits, held }`: the slow slot's permits `heldPermits` gave (only with `slowSlot`) | `Probes::slow_slot_permits` |
-| `policies` | per worktree root, the policy facts `facts.ts` records (its header comment lists them) | `PolicyView` |
+| `policies` | per worktree root, the policy facts `facts.ts` records (its header comment lists them) | the cross-check: Rust's computed facts must equal them |
+| `rootFiles` | per worktree root, the files the facts are computed from (`../policy-facts/root-files.ts`): `squeal.config.json`, `package.json` and names starting with `vite`; `null` for a root that does not exist | `PolicyFacts::read` over the root rebuilt, as `PolicyView` |
 | `rows` | every row of the case's `store.sqlite`, as `test/contracts/store/rows.jsonl` types them, without `decoded` | loaded into a fresh store made from `test/contracts/store/schema.sql` |
 
 ## How a case is made
@@ -114,9 +115,9 @@ Policy numbers are the JavaScript numbers the validators in `src/core/daemon/pol
 
 ## Left to row 032-08
 
-What `snapshot()` reads outside the store, and the glob matching behind the policy facts, are inputs here; row 032-08 supplies them in the real command:
+What `snapshot()` reads outside the store is an input here; row 032-08 supplies it in the real command:
 
-- the policy facts (`facts.ts`): Rust's `PolicyView` takes them as recorded; reading `squeal.config.json` is row 032-11's, and the glob matching and group resolution that make the facts (`groupView`, `slowPolicyView`, `runsVitest`) are not ported;
+- the policy facts: row 032-15 computes them (`squeal_states::PolicyFacts`, `test/contracts/policy-facts/`), and the Rust test computes each root's from its `rootFiles`; 032-08 reads each worktree root's policy in the real command;
 - the daemon view (row 032-12) and `pidNamespace()`;
 - the host load (`hostLoad`: `os.loadavg()`, `availableParallelism()`), read at most once;
 - the probes: `harnessGone` (`/proc/<pid>/stat`), `pidRuns` (`kill(pid, 0)`), `heldPermits` (the permit files' locks) and the slow slot's directory (`capacity.groupSlotScope` from the user's config, `XDG_RUNTIME_DIR`);
