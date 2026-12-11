@@ -107,8 +107,10 @@ describe("Codex runtime build (spec 002 D1, D5, D8)", () => {
     // the input evidence it takes in every process of the command (018-17, 018-23),
     // Squeal's coverage provider in that run (020-08a) or its reading of the project's V8
     // provider (020-26ab), the watch of node:inspector loads (020-26ab R1), and the clock of
-    // its own time (018-29). dist/jest/ holds Jest's streaming reporter and observing runtime,
-    // which the project's Jest loads by path (spec 028 D3, D5).
+    // its own time (018-29), and what keeps the recording unseen: the held-file check, the hidden
+    // recording, the hook's own writes and wrapped functions' text (018-107). dist/jest/ holds
+    // Jest's streaming reporter and observing runtime, which the project's Jest loads by path
+    // (spec 028 D3, D5).
     const verbatim = (f: string) =>
       ["node-test/", "observe/", "coverage/", "ci/", "jest/"].some((d) => f.startsWith(d));
     const runtime = files.filter(verbatim).sort();
@@ -122,13 +124,17 @@ describe("Codex runtime build (spec 002 D1, D5, D8)", () => {
       "ci/descriptors.cjs",
       "ci/evidence-hooks.cjs",
       "ci/evidence.cjs",
+      "ci/held.cjs",
+      "ci/hidden.cjs",
       "ci/inspector.cjs",
       "ci/map-client.cjs",
       "ci/node-test-ci.cjs",
       "ci/node-test-reporter.mjs",
+      "ci/own-fs.cjs",
       "ci/own-map.cjs",
       "ci/select-filter.cjs",
       "ci/shared.cjs",
+      "ci/source-text.cjs",
       "ci/vitest-ci.cjs",
       "coverage/provider.mjs",
       "jest/observe-runtime.cjs",
