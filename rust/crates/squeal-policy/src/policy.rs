@@ -1,10 +1,11 @@
-//! The keys `squeal code` reads, each by TypeScript's rule (`CODE_SHAPE` in
-//! `src/core/daemon/policy-code.ts`, merged by `merge` in `config-file.ts`): a section that is no
-//! object, or a key whose value breaks its rule, keeps the default; unknown keys are ignored.
+//! The typed keys `squeal code` reads (`complexity.enabled`, `complexity.threshold`,
+//! `complexity.maxFileBytes`, `coverage.enabled`), taken from the settled policy
+//! ([`crate::LoadedPolicy`]): a section that is no object, or a key whose value breaks its rule,
+//! keeps the default; unknown keys are ignored.
 
 use squeal_json::{Object, Value};
 
-use crate::ConfigFile;
+use crate::{ConfigFile, LoadedPolicy};
 
 /// `complexity`, as far as `squeal code` reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,53 +47,27 @@ impl Default for Policy {
 impl Policy {
     /// The policy `file` sets: the defaults, with each key the file gives that keeps its rule.
     pub fn of(file: &ConfigFile) -> Self {
+        Self::from_settled(&LoadedPolicy::of(file).policy)
+    }
+
+    /// The four keys of a settled policy, whose values have kept their rules.
+    pub fn from_settled(settled: &Object) -> Self {
         let mut policy = Self::default();
-        let ConfigFile::Object(given) = file else {
-            return policy;
-        };
-        if let Some(complexity) = section(given, "complexity") {
-            let c = &mut policy.complexity;
-            take(complexity, "enabled", boolean, &mut c.enabled);
-            take(complexity, "threshold", positive_integer, &mut c.threshold);
-            take(
-                complexity,
-                "maxFileBytes",
-                positive_integer,
-                &mut c.max_file_bytes,
-            );
+        let key = |section: &str, key: &str| settled.get(section).and_then(|s| s.get(key));
+        if let Some(enabled) = key("complexity", "enabled").and_then(Value::as_bool) {
+            policy.complexity.enabled = enabled;
         }
-        if let Some(coverage) = section(given, "coverage") {
-            take(coverage, "enabled", boolean, &mut policy.coverage.enabled);
+        if let Some(threshold) = key("complexity", "threshold").and_then(crate::text::number) {
+            policy.complexity.threshold = threshold;
+        }
+        if let Some(bytes) = key("complexity", "maxFileBytes").and_then(crate::text::number) {
+            policy.complexity.max_file_bytes = bytes;
+        }
+        if let Some(enabled) = key("coverage", "enabled").and_then(Value::as_bool) {
+            policy.coverage.enabled = enabled;
         }
         policy
     }
-}
-
-/// The section `key` when it is an object; any other value is one problem and keeps the defaults.
-fn section<'a>(given: &'a Object, key: &str) -> Option<&'a Object> {
-    given.get(key).and_then(Value::as_object)
-}
-
-/// Sets `into` from `section[key]` when the value keeps `rule`.
-fn take<T>(section: &Object, key: &str, rule: fn(&Value) -> Option<T>, into: &mut T) {
-    if let Some(value) = section.get(key).and_then(rule) {
-        *into = value;
-    }
-}
-
-/// `typeof v === "boolean"`.
-fn boolean(value: &Value) -> Option<bool> {
-    value.as_bool()
-}
-
-/// `positiveInteger`: `Number.isInteger(v) && v > 0`.
-fn positive_integer(value: &Value) -> Option<f64> {
-    let x = match value {
-        Value::Int(n) => *n as f64,
-        Value::Real(x) => *x,
-        _ => return None,
-    };
-    (x.is_finite() && x.fract() == 0.0 && x > 0.0).then_some(x)
 }
 
 #[cfg(test)]
@@ -110,7 +85,7 @@ mod tests {
     fn a_missing_or_unusable_file_is_the_defaults() {
         for file in [
             ConfigFile::Missing,
-            ConfigFile::Unreadable("EISDIR".into()),
+            ConfigFile::Unreadable("Error: EACCES".into()),
             ConfigFile::NotJson("x".into()),
         ] {
             assert_eq!(Policy::of(&file), Policy::default());
@@ -164,7 +139,7 @@ mod tests {
 
     #[test]
     fn reads_the_file_at_the_root() {
-        let dir = std::env::temp_dir().join(format!("squeal-policy-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("squeal-policy-unit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(crate::read_config(&dir), ConfigFile::Missing);
         std::fs::write(

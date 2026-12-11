@@ -1,20 +1,100 @@
-//! `squeal.config.json` as TypeScript's policy loader reads it (`src/core/daemon/policy.ts`,
-//! `config-file.ts`, the defaults of `src/core/types/policy.ts`).
+//! `squeal.config.json` as TypeScript's policy loader reads it (`loadPolicy` and `readPolicy` in
+//! `src/core/daemon/policy.ts`, the rules of `config-file.ts` and `policy-*.ts`, the defaults of
+//! `src/core/types/policy.ts`).
 //!
-//! Slice 1a (spec 032 D10) needs only what `squeal code` reads: `complexity.enabled`,
-//! `complexity.threshold`, `complexity.maxFileBytes` and `coverage.enabled`. [`read_config`]
-//! reads the file once ([`ConfigFile`]); [`Policy::of`] takes each key by TypeScript's per-key
-//! rule, a bad value keeping its default. Row 032-11 adds the full validator (`configProblems`,
-//! `ignoredConfig`) over the same [`ConfigFile`], beside [`Policy::of`].
+//! [`read_config`] reads the file once ([`ConfigFile`]). [`LoadedPolicy::of`] applies it over
+//! the defaults key by key, as `loadPolicy` does: an unknown key or a value its rule refuses is
+//! one problem and the default stays, and a list keeps its valid entries. The settled policy is
+//! JSON ([`LoadedPolicy::policy`]), in `DEFAULT_POLICY`'s key order, so it is what
+//! `JSON.stringify(loadPolicy(root).policy)` prints. [`Policy`] is the four keys `squeal code`
+//! reads, typed. The status sections are in [`status`]. The golden contract is
+//! `test/contracts/policy/`.
 
+mod checks;
+mod containers;
+mod defaults;
 mod file;
+mod glob;
+mod leaves;
+mod merge;
+mod path;
 mod policy;
+mod projects;
+mod remote;
+mod runtime;
+mod settle;
+mod shape;
+pub mod status;
+mod text;
+mod v8_json;
+
+use squeal_json::{JsString, Object};
 
 pub use file::{ConfigFile, POLICY_FILE, read_config};
 pub use policy::{ComplexityPolicy, CoveragePolicy, Policy};
 
-/// The policy of the worktree at `root`: its `squeal.config.json` read by [`read_config`], each
-/// key TypeScript's `readPolicy(root)` would apply.
+/// What `loadPolicy(root)` returns (`LoadedPolicy` in `src/core/types/policy.ts`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadedPolicy {
+    /// The policy with every default applied, settled; JSON in `DEFAULT_POLICY`'s key order.
+    pub policy: Object,
+    /// One line per unknown key, value its rule refuses, or entry left out, in the loader's order.
+    pub problems: Vec<JsString>,
+    /// The file exists and cannot be read, is not JSON or is not an object.
+    pub unparsed: bool,
+    /// The path of each key the loader does not know, each also among `problems`.
+    pub unknown_keys: Vec<JsString>,
+}
+
+impl LoadedPolicy {
+    /// `loadPolicy` over a file already read: merged over the defaults, then settled.
+    pub fn of(file: &ConfigFile) -> Self {
+        let loaded = merge::load(file, shape::SHAPE, &defaults::unset_exits());
+        let mut policy = loaded.value;
+        let mut problems = loaded.problems;
+        settle::jest_names(&mut policy, &mut problems);
+        settle::containers(&mut policy, &mut problems);
+        settle::checks(&mut policy, &mut problems);
+        settle::with_exits(&mut policy);
+        Self {
+            policy,
+            problems,
+            unparsed: loaded.unparsed,
+            unknown_keys: loaded.unknown_keys,
+        }
+    }
+
+    /// The defaults with no problem: what a missing file gives.
+    pub fn defaults() -> Self {
+        Self::of(&ConfigFile::Missing)
+    }
+
+    /// The four keys `squeal code` reads.
+    pub fn typed(&self) -> Policy {
+        Policy::from_settled(&self.policy)
+    }
+}
+
+/// `loadPolicy(root)`: the worktree's `squeal.config.json` read and settled.
+pub fn load_policy(root: &std::path::Path) -> LoadedPolicy {
+    LoadedPolicy::of(&read_config(root))
+}
+
+/// `readPolicy(root)`, as far as `squeal code` reads it.
 pub fn read_policy(root: &std::path::Path) -> Policy {
-    Policy::of(&read_config(root))
+    load_policy(root).typed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_defaults_are_default_policy() {
+        let loaded = LoadedPolicy::defaults();
+        assert!(loaded.problems.is_empty() && !loaded.unparsed && loaded.unknown_keys.is_empty());
+        let daemon = squeal_json::to_string(&loaded.policy.get("daemon").unwrap().clone());
+        assert_eq!(daemon, r#"{"idleExitMinutes":60,"unusedExitMinutes":30}"#);
+        assert_eq!(loaded.typed(), Policy::default());
+    }
 }
