@@ -1,7 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ciCommand } from "../../../src/cli/ci.js";
 import { type NamedPart, partsRefusal } from "../../../src/core/ci/export-check.js";
 import { readPart } from "../../../src/core/ci/parts.js";
@@ -18,7 +26,24 @@ import { SLOW } from "./helpers.js";
  * command runs as in CI (`CI=true`), where Vitest writes no snapshot.
  */
 
-const VITEST = resolve(import.meta.dirname, "../../../node_modules/vitest/vitest.mjs");
+const REPOSITORY = resolve(import.meta.dirname, "../../..");
+
+/**
+ * Spec 018 Open question 1: the hook on Vitest 4.1 as well as the
+ * repository's 5.0. `SQUEAL_TEST_VITEST41` names a directory whose
+ * `node_modules/vitest` is a real 4.1 install (the repository's 4.1
+ * fixture is a stub); without it, those cases are left out.
+ */
+const VERSIONS: readonly (readonly [string, string])[] = [
+  ["the repository's Vitest", REPOSITORY],
+  ...(process.env.SQUEAL_TEST_VITEST41
+    ? [["SQUEAL_TEST_VITEST41's Vitest", process.env.SQUEAL_TEST_VITEST41] as const]
+    : []),
+];
+
+/** The install the cases of the running `describe` use: a directory holding `node_modules/vitest`. */
+let install = REPOSITORY;
+const vitestDir = () => join(install, "node_modules/vitest");
 const SCRATCH = resolve(import.meta.dirname, "../../fixtures/vitest/.tmp");
 
 const ALPHA = ["test/a.test.ts", "test/b.test.ts", "test/c.test.ts", "test/xa.test.ts"];
@@ -50,6 +75,11 @@ function project(): string {
     writeFileSync(join(root, path), text);
   };
   write("package.json", `{"name":"select","private":true,"type":"module"}\n`);
+  write(".gitignore", "node_modules\n");
+  if (install !== REPOSITORY) {
+    mkdirSync(join(root, "node_modules"));
+    symlinkSync(vitestDir(), join(root, "node_modules/vitest"));
+  }
   write("vitest.config.ts", CONFIG);
   for (const file of [...ALPHA, ...BETA]) {
     write(file, `import { it } from "vitest";\nit("runs", () => {});\n`);
@@ -119,7 +149,9 @@ async function record(
   const add = (chunk: string) => {
     text += chunk;
   };
-  const command = [process.execPath, VITEST, "run", ...vitestArgs];
+  const command = [process.execPath, join(root, "node_modules/vitest/vitest.mjs"), "run"];
+  if (install === REPOSITORY) command[1] = join(vitestDir(), "vitest.mjs");
+  command.push(...vitestArgs);
   const exit = await ciCommand(["record", "--out", out, ...select, ...flags, "--", ...command], {
     stdout: add,
     stderr: add,
@@ -151,7 +183,11 @@ async function shards(root: string, manifest: SelectPlan | string, count: number
   return runs;
 }
 
-describe("squeal ci record --select on a real Vitest (spec 018 D39)", () => {
+describe.each(VERSIONS)("squeal ci record --select on %s (spec 018 D39)", (_name, dir) => {
+  beforeAll(() => {
+    install = dir;
+  });
+
   it(
     "leaves out kept specs only, keeps unknown specs and new projects, one shard each",
     SLOW,
@@ -169,8 +205,10 @@ describe("squeal ci record --select on a real Vitest (spec 018 D39)", () => {
       expect([...one.ran, ...two.ran].sort()).toEqual(
         ALL.filter((f) => f !== "alpha:test/a.test.ts"),
       );
+      const version = JSON.parse(readFileSync(join(vitestDir(), "package.json"), "utf8")).version;
       for (const [i, run] of [one, two].entries()) {
         expect(run.parts).toHaveLength(1);
+        expect(run.parts[0]?.part.header.runnerVersion).toBe(version);
         expect(run.parts[0]?.part.header.shard).toEqual({ index: i + 1, count: 2, kept: 1 });
       }
       // A plain export refuses the filtered set; one naming the manifest takes it.
