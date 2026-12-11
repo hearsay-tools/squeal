@@ -75,7 +75,11 @@ const SQUEAL_FIELDS: readonly string[] = ["includeTaskLocation", "snapshotOption
  * are refused as `reuseRefusal` refuses them; their environment is compared
  * with the job's once it is read (`export.ts`).
  */
-export function partsRefusal(parts: readonly NamedPart[], head: string | null): Refusal | null {
+export function partsRefusal(
+  parts: readonly NamedPart[],
+  head: string | null,
+  options: PartsOptions = {},
+): Refusal | null {
   for (const named of parts) {
     const refused = reuseRefusal(named);
     if (refused !== null) return refused;
@@ -96,7 +100,16 @@ export function partsRefusal(parts: readonly NamedPart[], head: string | null): 
     const text = `the parts are of commit ${commit}, and this checkout is at ${here}: run the export in a checkout of the parts' commit`;
     return { kind: "checkout", text };
   }
-  return shardRefusal(parts) ?? duplicateRefusal(parts) ?? environmentRefusal(parts);
+  return shardRefusal(parts, options) ?? duplicateRefusal(parts) ?? environmentRefusal(parts);
+}
+
+/** How `partsRefusal` reads the parts. */
+export interface PartsOptions {
+  /**
+   * Spec 018 D39, D40: the export names the `--select` manifest the parts'
+   * runs were filtered by, so a part that left out kept files is taken.
+   */
+  readonly selected?: boolean;
 }
 
 /** Where a part's run would be evidence: the runs there, as `reuseRefusal` names and compares them. */
@@ -190,12 +203,20 @@ function runRefusal(file: string, run: PartProject, here: Place | undefined): Ru
  * Parts that are not each shard of one run once: shards of different
  * counts, a missing shard, or two parts of one shard (two Vitest processes
  * in one shard's command, or a shard run twice). The union of a partial set
- * would pass for the whole suite. Parts of runs over disjoint project sets
+ * would pass for the whole suite; so would the parts of runs that left out
+ * kept files (`PartShard.kept`, D39), unless the export names their
+ * manifest. Parts of runs over disjoint project sets
  * (two sharded suites of one commit) are checked each set apart (#276,
  * row 018-78); a project in two sets makes the sets no partition.
  */
-function shardRefusal(parts: readonly NamedPart[]): Refusal | null {
+function shardRefusal(parts: readonly NamedPart[], options: PartsOptions): Refusal | null {
   if (parts.length === 0) return { kind: "shards", text: "no part to export" };
+  // D39 (row 018-92): a run that left out kept files holds part of the suite.
+  const filtered = parts.filter((p) => (p.part.header.shard.kept ?? 0) > 0);
+  if (filtered.length > 0 && options.selected !== true) {
+    const text = `${files(filtered)} left out kept test files (ci record --select): export them with --select <manifest>`;
+    return { kind: "shards", text };
+  }
   const sets = projectSets(parts);
   if (sets.length === 1) return sequenceRefusal(parts, "");
   const empty = sets.find((set) => set.names.length === 0);

@@ -59,10 +59,20 @@ export const PART_PREFIX = "squeal-part-";
  */
 export type PartEnd = "completed" | "crashed" | "interrupted";
 
-/** The run's `--shard`; `1/1` for a run without one. */
+/**
+ * The run's `--shard`; `1/1` for a run without one. Spec 018 D39 (row
+ * 018-92): under `ci record --select --shard i/n`, Squeal's `i/n`, since
+ * Squeal's filter split the specs and Vitest's own shard is unset.
+ */
 export interface PartShard {
   readonly index: number;
   readonly count: number;
+  /**
+   * D39: how many test files the process left out as proven kept by the
+   * `--select` manifest; absent when it left none out. A part with it holds
+   * part of the suite, so only `ci export --select` takes it (`partsRefusal`).
+   */
+  readonly kept?: number;
 }
 
 /** Format 5: the runner whose process the part records, as its adapter's `runnerName`; formats 3 and 4 hold `"vitest"`. */
