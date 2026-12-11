@@ -14,6 +14,9 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 # `localeCompare` orders through `squeal-code`'s collator and its locale rule (row 032-07).
 squeal-code = { path = "../squeal-code" }
 squeal-json = { path = "../squeal-json" }
+# Failure fingerprints (`describeFailure`, the temp-root rules of `renormalizeFingerprint`) and
+# JavaScript's whitespace for the stack-frame patterns: the one port of each.
+squeal-keys = { path = "../squeal-keys" }
 squeal-store = { path = "../squeal-store" }
 
 [lints]

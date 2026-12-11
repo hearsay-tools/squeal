@@ -11,12 +11,16 @@
 mod checkpoint;
 mod commit;
 pub mod counts;
+mod failures;
+mod frame;
 pub mod header;
 pub mod input;
 pub mod lanes;
 pub mod model;
 pub mod reads;
 mod remote;
+pub mod results;
+mod retries;
 pub mod states;
 mod text;
 
@@ -30,6 +34,7 @@ use squeal_store::{Snapshot, StoreError};
 pub use input::{
     DaemonView, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView, Probes, SlowFacts,
 };
+pub use results::FingerprintRules;
 
 /// The states sections of the worktree `inputs.worktree_id`, as `snapshot()` makes them, in the
 /// caller's read transaction.
@@ -57,10 +62,19 @@ pub fn states_sections(
         .collect();
     let header = header::read_header(s, inputs, &states, &keys, &held, collation)?;
     let checkpoint = checkpoint::open_checkpoint(s, wt, inputs.daemon)?;
+    let known_failures =
+        failures::known_failures(s, wt, &states.notable, header.revision, inputs.fingerprint)?;
+    let validities: Vec<model::Validity> = known_failures.iter().map(|f| f.validity).collect();
     let phases = counts::pending_phases(&states, &keys, &held);
 
     let mut o = Object::new();
     o.insert("header", Value::Object(header.json.clone()));
+    let listed = known_failures.into_iter().map(|f| Value::Object(f.json));
+    o.insert("knownFailures", Value::Array(listed.collect()));
+    o.insert(
+        "knownFailureCounts",
+        counts::known_failure_counts(&validities),
+    );
     o.insert("inherited", counts::inherited(s, &states, collation)?);
     o.insert(
         "breakdown",

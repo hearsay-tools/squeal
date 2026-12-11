@@ -11,10 +11,11 @@ use rusqlite::Connection;
 use rusqlite::types::Value as Sql;
 use squeal_code::Collation;
 use squeal_json::Value;
+use squeal_keys::volatile::{TempRoots, VtPattern};
 use squeal_states::model::{TestFileRef, number};
 use squeal_states::{
-    DaemonView, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView, Probes, SlowFacts,
-    states_sections,
+    DaemonView, FingerprintRules, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView,
+    Probes, SlowFacts, states_sections,
 };
 use squeal_store::StoreKind;
 
@@ -298,6 +299,25 @@ fn list(value: &Value) -> Vec<i64> {
         .unwrap_or_default()
 }
 
+/// `{ tempRoots, vt }`: the temp roots and the Node pattern the case's fingerprints are read with.
+fn fingerprint_rules(facts: &Value) -> FingerprintRules {
+    let roots: Vec<&str> = facts["tempRoots"]
+        .as_array()
+        .expect("tempRoots")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let vt = match facts["vt"].as_str() {
+        Some("node22") => VtPattern::Node22,
+        Some("node24.21") => VtPattern::Node24_21,
+        other => panic!("unknown vt pattern {other:?}"),
+    };
+    FingerprintRules {
+        roots: TempRoots::new(&roots),
+        vt,
+    }
+}
+
 /// The sections Rust reads for one golden case.
 fn sections_of(input: &Value) -> Value {
     let dir = TempDir::new();
@@ -324,6 +344,7 @@ fn sections_of(input: &Value) -> Value {
         slots: input["slots"].as_array().cloned().unwrap_or_default(),
         slow_slot: input.get("slowSlotPermits").cloned(),
     };
+    let rules = fingerprint_rules(&input["fingerprint"]);
     let load_fn = move || load_now;
     let policy_fn = |root: &str| policies.get(root).map(|p| p as &dyn PolicyView);
     let inputs = Inputs {
@@ -334,6 +355,7 @@ fn sections_of(input: &Value) -> Value {
         load: &load_fn,
         policy: &policy_fn,
         probes: &probes,
+        fingerprint: &rules,
     };
     let collation = Collation::from_env(|key| std::env::var(key).ok());
     let read = squeal_store::read(&path, StoreKind::Main, |s| {

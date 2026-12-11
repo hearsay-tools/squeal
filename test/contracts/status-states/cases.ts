@@ -2,6 +2,7 @@ import { writeCheckpointProgress } from "../../../src/core/scheduler/checkpoint-
 import type { LoadNow } from "../../../src/core/types/standing.js";
 import type { DaemonLiveness } from "../../../src/core/types/status.js";
 import type { Store } from "../../../src/core/types/store.js";
+import { FAILURE_CASES } from "./failure-cases.js";
 import {
   check,
   FAST,
@@ -129,4 +130,5 @@ export const CASES: readonly Case[] = [
       return { repo, store, daemon: ALIVE };
     },
   },
+  ...FAILURE_CASES,
 ];

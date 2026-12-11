@@ -6,6 +6,7 @@
 use squeal_json::Value;
 
 use crate::model::{TestFileRef, number};
+use crate::results::FingerprintRules;
 
 /// The daemon as status reads it (`DaemonLiveness`, `statusView`), kept whole as JSON.
 #[derive(Debug, Clone, PartialEq)]
@@ -140,4 +141,6 @@ pub struct Inputs<'a> {
     /// The policy at a worktree root; `None` when the root has none to read (no such root).
     pub policy: &'a dyn Fn(&str) -> Option<&'a dyn PolicyView>,
     pub probes: &'a dyn Probes,
+    /// How stored fingerprints are compared and described (`sameFingerprint`, `fingerprintOf`).
+    pub fingerprint: &'a FingerprintRules,
 }

@@ -35,6 +35,13 @@ export async function generateStatesContract(): Promise<string> {
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * How Rust reads stored fingerprints again (`FingerprintRules`). TypeScript reads its own
+ * process's temp roots and Node's terminal-control pattern; no case's message holds a temp path or
+ * a control sequence, so neither changes an output, and the declared pair stands in for them.
+ */
+const FINGERPRINT = { tempRoots: ["/tmp"], vt: "node24.21" } as const;
+
 async function caseLine(name: string, build: (scratch: Scratch) => Built): Promise<string> {
   const scratch = new Scratch();
   const realNow = Date.now;
@@ -50,6 +57,7 @@ async function caseLine(name: string, build: (scratch: Scratch) => Built): Promi
       daemon: built.daemon,
       load: built.load ?? { oneMinute: 1.5, cpus: 8 },
       pidNamespace: built.pidNamespace ?? null,
+      fingerprint: FINGERPRINT,
     };
     const output = statesSections(store, inputs);
     const conn = connectionOf(store);
@@ -92,7 +100,24 @@ function pinned(
   }
   if (out.includes(tmpdir()) || out.includes("squeal-states-"))
     throw new Error(`a scratch path is left in ${out}`);
-  return out;
+  return reordered(out);
+}
+
+/**
+ * `line` with each table's rows in the order of their pinned text. The dump orders a table's
+ * rows by their values, so a scratch worktree id, a random hash, would order two worktrees' rows
+ * differently from run to run; their fixed ids order them the same every time.
+ */
+function reordered(line: string): string {
+  const parsed = JSON.parse(line) as { input: { rows: { table: string }[] } };
+  const tables = [...new Set(parsed.input.rows.map((r) => r.table))];
+  const text = (row: unknown) => JSON.stringify(row);
+  parsed.input.rows = tables.flatMap((table) =>
+    parsed.input.rows
+      .filter((r) => r.table === table)
+      .sort((a, b) => (text(a) < text(b) ? -1 : text(a) > text(b) ? 1 : 0)),
+  );
+  return JSON.stringify(parsed);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
