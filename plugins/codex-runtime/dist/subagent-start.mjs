@@ -5325,7 +5325,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.790";
+  if (true) return "0.1.791";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -8505,6 +8505,18 @@ CREATE TABLE IF NOT EXISTS ${CLOSURE_PATHS_TABLE} (
   paths BLOB NOT NULL,
   recorded_at INTEGER NOT NULL,
   PRIMARY KEY (worktree_id, project, path, key)
+) STRICT, WITHOUT ROWID;
+`;
+
+// src/core/store/list-packages.ts
+var LIST_PACKAGES_TABLE = "test_file_list_package_views";
+var LIST_PACKAGES_TABLE_SQL = `
+CREATE TABLE ${LIST_PACKAGES_TABLE} (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  packages TEXT NOT NULL,
+  view TEXT NOT NULL,
+  PRIMARY KEY (project, path)
 ) STRICT, WITHOUT ROWID;
 `;
 

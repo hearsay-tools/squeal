@@ -3848,6 +3848,18 @@ CREATE TABLE IF NOT EXISTS ${CLOSURE_PATHS_TABLE} (
 ) STRICT, WITHOUT ROWID;
 `;
 
+// src/core/store/list-packages.ts
+var LIST_PACKAGES_TABLE = "test_file_list_package_views";
+var LIST_PACKAGES_TABLE_SQL = `
+CREATE TABLE ${LIST_PACKAGES_TABLE} (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  packages TEXT NOT NULL,
+  view TEXT NOT NULL,
+  PRIMARY KEY (project, path)
+) STRICT, WITHOUT ROWID;
+`;
+
 // src/core/scheduler/runner-gate.ts
 var UNGROUPED = KINDS.filter((kind) => !RUNNER_KINDS[kind].grouped).map(
   (kind) => RUNNER_KINDS[kind].key
