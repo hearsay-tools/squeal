@@ -1,12 +1,15 @@
+import { retryWhileBusy } from "../store/busy.js";
+import { isBusy } from "../store/connection.js";
 import type { RevisionNumber } from "../types/common.js";
 import type { DormantListing, DormantListingCall } from "../types/dormant-listing.js";
 import type { Mutex } from "./mutex.js";
+import type { RunnerWorkBusy } from "./refine-apply.js";
 
 /*
  * Spec 026 D28.1, D28.3 (row 026-67): the local listing of a dormant
  * worktree, a tracked background task launched after the start. It calls the
- * daemon's listing holding no lock, then takes one lock turn that applies it
- * unless something changed meanwhile. A wake or the close aborts it. Its
+ * daemon's listing holding no lock, then takes a lock turn that applies it
+ * unless something changed meanwhile, another after a busy store refused it. A wake or the close aborts it. Its
  * settling (`settled`) is what the CI reader waits for (D29.1): applied,
  * dropped, answered `null`, or never started.
  */
@@ -28,6 +31,13 @@ export interface DormantListingPorts {
   readonly dropped: (began: ListingBegan) => Promise<string | null>;
   /** Applies the listing in the lock turn (`dormantLookup`, then D28.4's wake). */
   readonly apply: (listing: DormantListing) => Promise<void>;
+  /**
+   * Row 011-498: in the turn a busy store refused, what the next turn
+   * compares: the refused apply's own moves taken in. Absent: `began`.
+   */
+  readonly refused?: (began: ListingBegan) => ListingBegan;
+  /** Row 011-498: the daemon's busy waits (spec 021 D2); absent, the store's own wait, untold. */
+  readonly busy?: () => RunnerWorkBusy | undefined;
   /** After an applied listing: the pump. */
   readonly applied: () => void;
   /** The daemon's log: why nothing was applied. */
@@ -84,22 +94,54 @@ export class DormantListingTask {
           this.#list(ports.call, controller.signal, ports.log),
         );
         if (listing === null) return;
-        const applied = await ports.lock.run(async () => {
-          const why = controller.signal.aborted ? "aborted" : await ports.dropped(began);
-          if (why !== null) {
-            ports.log(`dormant listing dropped: ${why}`);
-            return false;
-          }
-          await ports.apply(listing);
-          return true;
-        }, "applying the dormant listing");
-        if (applied) ports.applied();
+        if (await this.#applyTurns(ports, controller.signal, began, listing)) ports.applied();
       } catch (error) {
         ports.error("could not apply the dormant listing", error);
       } finally {
         this.#controller = null;
         this.#finish();
       }
+    });
+  }
+
+  /**
+   * The apply, in a lock turn of its own; true once applied. Row 011-498
+   * (gh-371, dormant-listing-busy-apply): a turn a busy store refused is
+   * tried again in a fresh turn (spec 021 D2), so edits go on between them,
+   * and each turn first drops a listing an abort, the close, a revision move,
+   * a wake or an install made stale. What a refused turn moved itself
+   * (`ListingBegan.revision`, by its runtime reconciliation) is no move.
+   */
+  async #applyTurns(
+    ports: DormantListingPorts,
+    signal: AbortSignal,
+    first: ListingBegan,
+    listing: DormantListing,
+  ): Promise<boolean> {
+    let began = first;
+    const turn = () =>
+      ports.lock.run(async () => {
+        const why = signal.aborted ? "aborted" : await ports.dropped(began);
+        if (why !== null) {
+          ports.log(`dormant listing dropped: ${why}`);
+          return false;
+        }
+        try {
+          await ports.apply(listing);
+        } catch (error) {
+          if (isBusy(error)) began = ports.refused?.(began) ?? began;
+          throw error;
+        }
+        return true;
+      }, "applying the dormant listing");
+    const busy = ports.busy?.();
+    return retryWhileBusy(turn, {
+      sliceMs: busy?.sliceMs,
+      waits: busy?.waits,
+      key: "scheduler:dormant-listing",
+      what: "the dormant listing",
+      // Each turn drops it once stopped: the close or a wake aborts it.
+      stopped: () => false,
     });
   }
 

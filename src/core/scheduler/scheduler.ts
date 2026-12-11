@@ -468,6 +468,11 @@ class TierScheduler implements Scheduler {
       track: (work) => this.#wakes.track(work),
       waitForCall: (answer) => this.#wakes.waitFor({ for: "run" }, answer),
       backgroundError: (subject, error) => this.#backgroundError(subject, error),
+      // Row 011-498: the dormant listing's retried apply waits a slice, told to the busy waits.
+      busy: () => {
+        const waits = this.options.busyWaits;
+        return waits === undefined ? undefined : { waits, sliceMs: this.options.busySliceMs };
+      },
       dormantListing: () => this.options.dormantListing,
       installStamp: () => this.#install.stamp(),
       log: (line) => this.options.log?.(line),

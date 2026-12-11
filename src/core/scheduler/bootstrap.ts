@@ -469,7 +469,10 @@ export interface DormantLookup {
  * or a conflict leaves the file unkeyed before the commit, and a held
  * failure at it still counts (D28.4). Nothing is queued, no checkpoint
  * starts, nothing is handed over; the commit, in slices, records the
- * ledger's revision as refined. The baseline stays owed, the caller's to keep: the first
+ * ledger's revision as refined. Row 011-498: the omitted count is written
+ * first, and a busy store's refusal of any write is thrown for the
+ * listing's task to apply it all again in a fresh lock turn
+ * (`DormantListingTask`). The baseline stays owed, the caller's to keep: the first
  * wake runs it in full and walks every closure taken from the store.
  */
 export async function dormantLookup(
@@ -478,6 +481,8 @@ export async function dormantLookup(
   listing: DormantListing,
 ): Promise<DormantLookup> {
   const { store, keys, worktreeId } = context;
+  // Row 011-498: first, before anything changes in memory; a refused apply is tried again.
+  recordOmittedTestFiles(store, worktreeId, listing.omitted);
   await keys.setEnvironments(listing.environments);
   const known = knownChecks(context, ledger);
   const trust = listTrust(context);
@@ -511,7 +516,6 @@ export async function dormantLookup(
   }
   // Review 025-w20 B2: a touch the runtime reconciliation found unkeys a list keyed above.
   unkeyTouched(keys, listing.testFiles);
-  recordOmittedTestFiles(store, worktreeId, listing.omitted);
   const heldFails = new Set<string>();
   const misses = ledger.settle(listing.testFiles, NOTHING_CHANGED, {
     queueMisses: false,
@@ -525,12 +529,9 @@ export async function dormantLookup(
   });
   ledger.settle(back, NOTHING_CHANGED, { queueMisses: false });
   const unkeyed = new Set(back.map(testFileId));
-  // In slices, as the baseline's (row 025-10); a busy store leaves it owed to the next commit (011-126).
-  try {
-    await ledger.commitInSlices({ refined: ledger.revision.number });
-  } catch (error) {
-    if (!isBusy(error)) throw error;
-  }
+  // In slices, as the baseline's (row 025-10). Row 011-498: a busy store's refusal is thrown, and
+  // the listing's task applies it again in a fresh lock turn; what no slice wrote stays owed (011-126).
+  await ledger.commitInSlices({ refined: ledger.revision.number });
   return {
     heldFail: heldFails.size > 0,
     misses: misses.filter((file) => !unkeyed.has(file.id)).length,
