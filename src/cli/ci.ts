@@ -10,6 +10,8 @@ import {
 } from "../core/ci/endpoints.js";
 import { ENDPOINTS_CHILD, serveEnd } from "../core/ci/endpoints-child.js";
 import type { Recorded } from "../core/ci/inputs.js";
+import type { PartShard } from "../core/ci/parts.js";
+import type { ShardPick } from "../core/ci/select-format.js";
 import type { SelectPlan } from "../core/ci/select-types.js";
 import { type MapWorker, mapWorkerScript } from "../core/code/coverage/mapper.js";
 import { coverageProvider } from "../core/code/coverage/runtime.js";
@@ -33,7 +35,14 @@ import { ciExportCommand, EXPORT_USAGE } from "./ci-export.js";
 import { type Body, nodeTestBody, vitestBody, writeParts } from "./ci-parts.js";
 import { ciProofCommand, PROOF_USAGE } from "./ci-proof.js";
 import { ciPublishCommand, PUBLISH_USAGE } from "./ci-publish.js";
-import { manifestFor, parseRecord, RECORD_USAGE, type RecordArgs } from "./ci-record-args.js";
+import {
+  labelShard,
+  manifestFor,
+  parseRecord,
+  RECORD_USAGE,
+  type RecordArgs,
+  shardLabel,
+} from "./ci-record-args.js";
 import { ciSelectCommand, SELECT_USAGE } from "./ci-select.js";
 import type { CliIo } from "./main.js";
 
@@ -132,7 +141,7 @@ async function record(
       typeof before === "string" ? before : await hashing(() => endpointsAfter(before));
     const commandEnd = performance.now();
     try {
-      const { bodies, notes, recorded } = finishAll(started);
+      const { bodies, notes, recorded } = finishAll(started, shardLabel(args));
       for (const note of notes) say(note);
       if (bodies.length > 0) {
         if (typeof endpoints === "string") say(`no endpoint hashes: ${endpoints}`);
@@ -231,7 +240,11 @@ async function startFor(
     squealVersion: squealVersion(),
     objectFormat,
     coverage: recordingCoverage(deps),
-    select: selectSlice(select.plan, select.args.shard, select.args.projects, root),
+    // Row 018-98: without `--select`, `--shard` labels the parts and filters nothing.
+    select:
+      select.args.select === null
+        ? null
+        : selectSlice(select.plan, select.args.shard, select.args.projects, root),
     ...(hooks === undefined || settings === undefined ? {} : { also: { hooks, settings } }),
     ...tempDir,
   });
@@ -243,18 +256,31 @@ async function startFor(
   return { root, objectFormat, env: commandEnv, vitest: recording, nodeTest };
 }
 
-/** Each recording's part bodies, its notes, and what the command's hooks recorded. */
-function finishAll(started: Started): { bodies: Body[]; notes: string[]; recorded: Recorded } {
+/**
+ * Each recording's part bodies, its notes, and what the command's hooks
+ * recorded; each part's shard is `label` when `--shard` names one without
+ * `--select` (row 018-98).
+ */
+function finishAll(
+  started: Started,
+  label: ShardPick | null,
+): { bodies: Body[]; notes: string[]; recorded: Recorded } {
   const vitest = started.vitest?.finish();
   const nodeTest = started.nodeTest?.finish();
+  const labels: string[] = [];
+  const labelled = <T extends { readonly shard: PartShard }>(run: T): T => {
+    const { shard, note } = labelShard(run.shard, label);
+    if (note !== undefined) labels.push(note);
+    return { ...run, shard };
+  };
   const bodies = [
-    ...(vitest?.runs ?? []).map(vitestBody),
-    ...(nodeTest?.runs ?? []).map(nodeTestBody),
+    ...(vitest?.runs ?? []).map((run) => vitestBody(labelled(run))),
+    ...(nodeTest?.runs ?? []).map((run) => nodeTestBody(labelled(run))),
   ];
   const vitestNotes = vitest?.notes ?? [];
   // A command of node:test alone is no missing Vitest run.
   const quiet = (nodeTest?.runs.length ?? 0) > 0 && vitestNotes.join() === NO_VITEST_RUN;
-  const notes = [...(quiet ? [] : vitestNotes), ...(nodeTest?.notes ?? [])];
+  const notes = [...(quiet ? [] : vitestNotes), ...(nodeTest?.notes ?? []), ...labels];
   if (vitest === undefined && bodies.length === 0)
     notes.push("no node --test process left a part: nothing recorded");
   // No hook recorded: nothing is known untouched.

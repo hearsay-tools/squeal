@@ -202,7 +202,8 @@ function runRefusal(file: string, run: PartProject, here: Place | undefined): Ru
 /**
  * Parts that are not each shard of one run once: shards of different
  * counts, a missing shard, or two parts of one shard (two Vitest processes
- * in one shard's command, or a shard run twice). The union of a partial set
+ * in one shard's command, or a shard run twice), unless `ci record --shard`
+ * labelled each part of that shard (row 018-98). The union of a partial set
  * would pass for the whole suite; so would the parts of runs that left out
  * kept files (`PartShard.kept`, D39), unless the export names their
  * manifest. Parts of runs over disjoint project sets
@@ -282,7 +283,8 @@ function sequenceRefusal(parts: readonly NamedPart[], prefix: string): Refusal |
     if (index < 1 || index > count) {
       return refused(`${held.join(", ")} names shard ${index}/${count}`);
     }
-    if (held.length > 1) {
+    // Row 018-98: a labelled shard's several processes are one shard; `duplicateRefusal` keeps them disjoint.
+    if (held.length > 1 && !labelledAll(parts, index)) {
       return refused(
         `shard ${index}/${count} has ${held.length} parts: ${held.join(", ")}; export takes one per shard`,
       );
@@ -296,6 +298,11 @@ function sequenceRefusal(parts: readonly NamedPart[], prefix: string): Refusal |
   );
 }
 
+/** Whether every part of shard `index` is labelled by `ci record --shard` (row 018-98). */
+function labelledAll(parts: readonly NamedPart[], index: number): boolean {
+  return parts.every(({ part }) => part.header.shard.index !== index || part.header.shard.labelled);
+}
+
 /**
  * A test file two parts hold: the shards overlapped, so neither result is
  * the one. The first such file refuses the whole set (`firstShared`); the
@@ -306,7 +313,11 @@ function duplicateRefusal(parts: readonly NamedPart[]): Refusal | null {
   if (shared === null) return null;
   const { project, path } = shared.file;
   const name = `${project === "" ? "" : `${project}:`}${path}`;
-  const text = `test file ${name} is in two parts: ${shared.first} and ${shared.second}`;
+  const shard = (file: string) => {
+    const held = parts.find((p) => p.file === file)?.part.header.shard;
+    return held === undefined ? file : `${file} (shard ${held.index}/${held.count})`;
+  };
+  const text = `test file ${name} is in two parts: ${shard(shared.first)} and ${shard(shared.second)}`;
   return { kind: "duplicate", text };
 }
 

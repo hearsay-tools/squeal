@@ -169,7 +169,7 @@ describe("the action's squeal command", () => {
     expect(none.stderr).toContain("squeal ci record did not run its command.\n");
     expect(none.stderr).toContain("squeal ci record: no command: put it after --\n");
     expect(none.stderr).toContain(
-      "usage: squeal ci record [--out <dir>] [--select <manifest> [--shard <i>/<n>] [--project <name>]...] -- <command> [args...]",
+      "usage: squeal ci record [--out <dir>] [--shard <i>/<n>] [--select <manifest> [--project <name>]...] -- <command> [args...]",
     );
     expect(squeal(at, ["ci", "record", "--"]).code).toBe(2);
     const missing = squeal(at, ["ci", "record", "--", "/no/such/program"]);

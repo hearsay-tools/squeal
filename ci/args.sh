@@ -8,7 +8,7 @@
 
 squeal_ci_select_usage='usage: squeal ci select [--base <ref>] [--to <commit>] [--export <file|ref>]... [--runner <name>] [--project <name>]... [--target-node <ver>] [--target-platform <os>] [--target-arch <arch>] [--match-runner-env] [--format json|list|args] [-z] [--relative-to-cwd] [--out <file>] [--shards <n> | --target-seconds <s> [--max-shards <n>]] [--shard <i>/<n>] [--github-output]'
 squeal_ci_proof_usage='usage: squeal ci proof [--head <commit>] --against <commit>... [--ignore <glob>...] [--no-config-ignore] [--export <file|ref>...] [--json] [--github-output] [--exit-code]'
-squeal_ci_record_usage='usage: squeal ci record [--out <dir>] [--select <manifest> [--shard <i>/<n>] [--project <name>]...] -- <command> [args...]'
+squeal_ci_record_usage='usage: squeal ci record [--out <dir>] [--shard <i>/<n>] [--select <manifest> [--project <name>]...] -- <command> [args...]'
 
 # Sets squeal_ci_usage to a usage error and returns 1.
 squeal_ci_usage_error() {
@@ -325,8 +325,9 @@ squeal_ci_record_rules() {
       *" $squeal_ci_o "*) squeal_ci_usage_error "$squeal_ci_o is given more than once" || return 1 ;;
     esac
   done
-  if [ -z "$squeal_ci_select" ] && [ -n "$squeal_ci_shard$squeal_ci_projects" ]; then
-    squeal_ci_usage_error "--shard and --project filter a --select manifest: name it" || return 1
+  # Row 018-98: `--shard` without `--select` labels the parts; `--project` still needs the manifest.
+  if [ -z "$squeal_ci_select" ] && [ -n "$squeal_ci_projects" ]; then
+    squeal_ci_usage_error "--project filters a --select manifest: name it" || return 1
   fi
   [ -n "$squeal_ci_shard" ] || return 0
   squeal_ci_bad="--shard $squeal_ci_shard: write <i>/<n> with 1 <= i <= n"
