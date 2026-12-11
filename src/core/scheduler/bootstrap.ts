@@ -535,9 +535,7 @@ function keepDeferred(
     const file = ledger.addFile(testFile);
     restore(file, known.get(file.id));
     const record = context.store.testFiles.get(testFile);
-    // Row 025-65: a list naming a start-touched path is absent; the runner's listing walks the file.
-    const touched = record !== null && namesStartTouched(context.keys, record.closure.paths);
-    if (record !== null && !touched) context.keys.setClosure(stored(record), true);
+    if (record !== null) context.keys.setClosure(stored(record), true);
     kept.add(file.id);
   }
   return kept;

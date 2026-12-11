@@ -64,6 +64,33 @@ describe("a start walks the files whose lists name a path it found touched (row 
   );
 });
 
+/*
+ * A path the runtime reconciliation reconciles (`reconcileRuntime`: a cached
+ * path git ignores that a `runtimeFiles` rule names) is reconciled after the
+ * first keying, so a stored list naming it is walked before the lookup
+ * (`walkTouchedLate`). `T`'s walk lists the ignored `src/gen.ts`; a rule
+ * names it for `U`, so `T` is no runtime-selected file.
+ */
+it("walks a stored list naming a path the runtime reconciliation found touched", SLOW, async () => {
+  const GEN = "src/gen.ts";
+  const repo = twoFiles();
+  writeFileSync(join(repo.main, ".gitignore"), `node_modules/\n${GEN}\n`);
+  writeFileSync(join(repo.main, GEN), "export const gen = 1;\n");
+  writeFileSync(join(repo.main, SRC), 'import "./gen";\n');
+  git(repo.main, ["commit", "-qam", "imports a generated file"]);
+  const policy = { runtimeFiles: [{ project: "", tests: [U], paths: [GEN] }] };
+  const walksOf = async (runMissing = false) => {
+    const s = await startSide(repo, repo.main, { files: TWO, runMissing, policy });
+    await s.close();
+    return s.walked().filter((path) => path === T);
+  };
+  expect(await walksOf(true)).toEqual([T]);
+  expect(await walksOf()).toEqual([]);
+  touchSame(repo.main, GEN);
+  expect(await walksOf()).toEqual([T]);
+  expect(await walksOf()).toEqual([]);
+});
+
 /** `SRC` imports `ext`; one start walked and ran it; then `SRC` is touched while no daemon runs. */
 async function touchedWhileDown() {
   const repo = packagesRepo();
