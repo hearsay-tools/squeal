@@ -117300,6 +117300,7 @@ function selectsNothing(plan2) {
 }
 function planShardRefusal(parts3, plan2) {
   const count4 = plan2.shards.length;
+  if (count4 === 0) return null;
   for (const { file, part: part2 } of parts3) {
     if (part2.header.runner === "node-test") continue;
     const { shard } = part2.header;
@@ -124236,15 +124237,27 @@ async function headerOf2(root, parts3, io) {
 function plannedParts(args2, cwd, io, say) {
   const plan2 = planOf(args2, cwd);
   if (typeof plan2 === "string") return fail(say, plan2);
-  const none3 = takesNoPart(args2, plan2);
-  if (!none3 && args2.parts.length === 0) {
+  const permitsNone = takesNoPart(args2, plan2);
+  if (args2.parts.length === 0) {
+    if (permitsNone) return { plan: plan2, none: true, parts: [] };
     return fail(say, "no --parts, and the --select plan selected files to run");
   }
-  const parts3 = none3 ? [] : partsOrExit(args2.parts, cwd, io, say);
+  const parts3 = permitsNone ? suppliedParts(args2.parts, cwd, io, say) : partsOrExit(args2.parts, cwd, io, say);
   if (typeof parts3 === "number") return parts3;
   const notPlanned = planRefusal(parts3, plan2);
   if (notPlanned !== null) return fail(say, `refused: ${notPlanned}`);
-  return { plan: plan2, none: none3, parts: parts3 };
+  return { plan: plan2, none: parts3.length === 0, parts: parts3 };
+}
+function suppliedParts(paths, cwd, io, say) {
+  const parts3 = [];
+  for (const path of paths) {
+    const read8 = readPartsIn([resolve32(cwd, path)]);
+    if (typeof read8 === "string" && read8.startsWith("no part (")) continue;
+    const found4 = typeof read8 === "string" ? partsOrExit([path], cwd, io, say) : read8;
+    if (typeof found4 === "number") return found4;
+    parts3.push(...found4);
+  }
+  return parts3;
 }
 async function finishExport(exported2, ctx) {
   const { args: args2, io } = ctx;
