@@ -117,6 +117,8 @@ describe("loadPolicy (spec 001 D11)", () => {
       lint: DEFAULT_POLICY.lint,
       // Spec 020 D14; its key's own tests are test/code/gate/policy.test.ts.
       gate: DEFAULT_POLICY.gate,
+      // Spec 018 D41; its key's own tests are test/ci/proof-policy.test.ts.
+      ci: DEFAULT_POLICY.ci,
       // Spec 018 D14; its key's own tests are test/shared/policy.test.ts.
       shared: DEFAULT_POLICY.shared,
       // Spec 018 D18; its key's own tests are test/node-pin/policy.test.ts.
