@@ -356,6 +356,20 @@ Usage:
                                 squeal.config.json, a path inputs declare or one an
                                 export's tests read. Exit 0 either way, 1 with
                                 --exit-code when not proven, 2 on a usage error
+  squeal ci select [--base <ref>] [--to <commit>] [--export <file|ref>]...
+                   [--runner <name>] [--project <name>]... [--target-node <ver>]
+                   [--target-platform <os>] [--target-arch <arch>]
+                   [--match-runner-env] [--format json|list|args] [-z]
+                   [--relative-to-cwd] [--out <file>] [--shards <n> |
+                   --target-seconds <s> [--max-shards <n>]] [--shard <i>/<n>]
+                   [--github-output]
+                                In CI, before the test shards: which test files --to
+                                (default HEAD) must run per project, from the export of
+                                the nearest main commit (shared.ref) or --export, with
+                                git alone. Plans duration-balanced shards for one
+                                runner. Whatever it cannot prove unchanged runs; a
+                                full plan names its reason. Exit 0 on any plan, 2 on
+                                a usage error
   squeal ps [--repo] [--full] [--json] [--locks]
                                 Every Squeal daemon of this user on this host, with its
                                 test processes, their CPU and memory over 2 s, the host's
