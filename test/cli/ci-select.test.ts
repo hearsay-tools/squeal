@@ -134,7 +134,15 @@ describe("squeal ci select's shards and outputs (018 D38)", () => {
     const outputs = join(r.dir, "github-output");
     writeFileSync(outputs, "earlier=1\n");
     const run = await r.select(
-      ["--runner", "vitest", "--target-seconds", "0.5", "--github-output", "--out", "plans/new/plan.json"],
+      [
+        "--runner",
+        "vitest",
+        "--target-seconds",
+        "0.5",
+        "--github-output",
+        "--out",
+        "plans/new/plan.json",
+      ],
       { GITHUB_OUTPUT: outputs },
     );
     expect(run.code).toBe(0);
