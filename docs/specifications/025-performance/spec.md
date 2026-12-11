@@ -179,6 +179,12 @@ Findings `research/idle-daemon-ram.md` (task 898b8236, 0.1.783 and 0.1.784: sett
 - **D19 (`025-56`): fewer, smaller and shrunk SQLite connections.** One `lint.sqlite` connection per daemon shared by its lint passes; duplicate `store.sqlite` connections on one thread reused; a smaller `cache_size` for small stores (`store.sqlite` writers keep 16 MiB, spec 024 D5); `PRAGMA shrink_memory` on each held connection at the idle release.
 - **D20 (`025-57`): one-byte bundle source; arena cap decided.** Daemon bundles hold only ASCII so V8 stores their source at one byte per character (about -6 MiB). `MALLOC_ARENA_MAX=2` is set for the daemon process only if no runner, lint or code child inherits it, else recorded as not safe.
 
+### D26: Squeal's own processes share two malloc pools (Wave 19, row `025-63`; measure first)
+
+Measured after Wave 16 (`research/idle-ram-baseline.md`): native memory is 50 to 70% of a settled daemon, 43 to 73 MiB of it in glibc thread arenas. Decided by the human 2026-12-11: build, measure, then decide.
+
+- **D26 (`025-63`):** on Linux the daemon and the code store process start with `MALLOC_ARENA_MAX=2`, unless the user set their own value. Each removes the setting from its environment before it starts anything, so test runners, lint, the code gate and every other child run with the user's environment as today. No other change: same keys, verdicts and output.
+
 ### D21 to D24: the start costs Wave 15 left (Wave 17, rows `025-58` to `025-61`)
 
 Re-measured after 0.1.785 (`research/restart-profile-after.md`): normal start 10.05 s, dormant with listing 9.78 s. Decided by the human 2026-12-11.
