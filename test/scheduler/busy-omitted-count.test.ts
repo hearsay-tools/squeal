@@ -5,7 +5,7 @@ import {
   readOmittedTestFiles,
 } from "../../src/core/scheduler/omitted-test-files.js";
 import { busyWaits } from "./busy-fixture.js";
-import { refuseMeta, refusals } from "./busy-keying-fixture.js";
+import { refusals, refuseMeta } from "./busy-keying-fixture.js";
 import { type CatchUpSide, catchUpRepo, catchUpSide } from "./catch-up-fixture.js";
 import { A, B, FILES, keyOf } from "./dormant-fixture.js";
 
