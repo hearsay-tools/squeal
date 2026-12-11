@@ -75,3 +75,10 @@ jobs:
         run: cargo build --locked -p squeal-cli
       - name: Parity tests
         run: SQUEAL_BIN=$GITHUB_WORKSPACE/rust/target/debug/squeal pnpm exec vitest run test/contracts/cli/
+      # Row 032-16: the host probes (process liveness, permit locks, load, pid namespace) against
+      # TypeScript's on the same live processes; the test skips without the binary.
+      - name: Build the host probes
+        working-directory: rust
+        run: cargo build --locked -p squeal-presence --example host-probes
+      - name: Host probes against TypeScript
+        run: SQUEAL_HOST_PROBES_BIN=$GITHUB_WORKSPACE/rust/target/debug/examples/host-probes pnpm exec vitest run test/contracts/host-probes/
