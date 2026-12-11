@@ -18,7 +18,13 @@ export type WhenStopped<R> =
 
 /** Gate that knows whether startup has settled and whether a scheduler loop is live. */
 export interface RunningGate<L> {
+  /** Settles once the daemon serves: the feed watches (row 025-52), or the start failed. */
   starting(): Promise<void>;
+  /**
+   * Row 025-52 (spec 025 D16): settles once the feed's start pass went through the
+   * scheduler, failed for good, or the loop closed. Absent: at `starting`.
+   */
+  startPass?(): Promise<void>;
   loop(): L | null;
 }
 
@@ -27,6 +33,12 @@ export interface RunningRule<R> {
   readonly stopped: WhenStopped<R>;
   /** Default awaits `gate.starting()`; pass `false` to check `gate.loop()` immediately. */
   readonly awaitStart?: false;
+  /**
+   * Row 025-52: also awaits `gate.startPass()`, for a request that plans on the
+   * revision, so an edit made while the daemon started is in it first, as when
+   * the daemon served only after the start pass.
+   */
+  readonly afterStartPass?: true;
 }
 
 /**
@@ -40,7 +52,10 @@ export function running<L, A extends unknown[], R>(
   call: (loop: L, ...args: A) => Promise<R>,
 ): (...args: A) => Promise<R> {
   return async (...args: A): Promise<R> => {
-    if (rule.awaitStart !== false) await gate.starting();
+    if (rule.awaitStart !== false) {
+      await gate.starting();
+      if (rule.afterStartPass === true) await gate.startPass?.();
+    }
     const loop = gate.loop();
     if (loop === null) {
       const stopped = rule.stopped as
@@ -73,6 +88,7 @@ export type AsyncRequestSpec<L, M extends AsyncPortMethod> =
       readonly stopped: WhenStopped<AsyncReturn<M>>;
       readonly ungated?: never;
       readonly awaitStart?: false;
+      readonly afterStartPass?: true;
       readonly watch?: true;
       readonly before?: (...args: MethodArgs<M>) => void;
       readonly call: (loop: L, ...args: MethodArgs<M>) => Promise<AsyncReturn<M>>;
@@ -119,7 +135,10 @@ export function bindRequests<L>(
       const rule: RunningRule<unknown> =
         spec.awaitStart === false
           ? { stopped: spec.stopped, awaitStart: false }
-          : { stopped: spec.stopped };
+          : {
+              stopped: spec.stopped,
+              ...(spec.afterStartPass === true ? { afterStartPass: true as const } : {}),
+            };
       const gated = running(
         gate,
         rule,
