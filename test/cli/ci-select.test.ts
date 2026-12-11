@@ -129,12 +129,12 @@ describe("squeal ci select's shards and outputs (018 D38)", () => {
     }
   });
 
-  it("writes only compact keys to $GITHUB_OUTPUT, and the manifest to --out", async () => {
+  it("writes only compact keys to $GITHUB_OUTPUT, and the manifest to --out, making its directory", async () => {
     const r = repo();
     const outputs = join(r.dir, "github-output");
     writeFileSync(outputs, "earlier=1\n");
     const run = await r.select(
-      ["--runner", "vitest", "--target-seconds", "0.5", "--github-output", "--out", "plan.json"],
+      ["--runner", "vitest", "--target-seconds", "0.5", "--github-output", "--out", "plans/new/plan.json"],
       { GITHUB_OUTPUT: outputs },
     );
     expect(run.code).toBe(0);
@@ -150,7 +150,7 @@ describe("squeal ci select's shards and outputs (018 D38)", () => {
         "",
       ].join("\n"),
     );
-    const plan = JSON.parse(readFileSync(join(r.root, "plan.json"), "utf8"));
+    const plan = JSON.parse(readFileSync(join(r.root, "plans/new/plan.json"), "utf8"));
     const paths = plan.shards.map((s: { files: { path: string }[] }) => s.files.map((f) => f.path));
     expect(paths).toEqual([["src/a.test.ts"], ["src/b.test.ts", "src/c.test.ts"]]);
   });

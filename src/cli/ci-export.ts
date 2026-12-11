@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { costOf, costText } from "../core/ci/cost.js";
 import {
   type CiExportCounts,
@@ -245,6 +245,8 @@ function write(exported: Exported, file: AbsolutePath, io: CliIo, carry: boolean
     io.stderr(`squeal ci export: ${nothingText(exported.counts)}; wrote nothing\n`);
     return 1;
   }
+  // Row 018-97: `--out` may name a directory that does not exist yet.
+  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, encodeBundle(exported.bundle));
   io.stdout(`${countsText(exported.counts, file)}\n`);
   return 0;
