@@ -1129,12 +1129,16 @@ export class WorktreeKeys {
   async reconcileRuntime(head: () => Promise<HeadState>): Promise<Revision | null> {
     this.#release();
     const retained = [...this.#staged].filter((path) => this.#extra.has(path));
-    this.#staged.clear();
-    if (retained.length === 0) return null;
+    if (retained.length === 0) {
+      this.#staged.clear();
+      return null;
+    }
+    // Row 011-498 (spec 021 D2): a refused reconciliation leaves them staged for the call again.
     const revision = await this.reconcile(
       { trigger: "start", paths: await statCandidates(retained, this.options.hasher) },
       head,
     );
+    this.#staged.clear();
     this.index.rekey(retained);
     return revision;
   }
