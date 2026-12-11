@@ -89,6 +89,20 @@ The line is then pinned: the main worktree's root reads `/fixture/main` and its 
 | `outstanding-queued-pool` | an ended quiet wait ignored, then the pool's refusal |
 | `outstanding-retry-waits` | a retry this worktree queued, waiting for running, a tier and the fast lane; one another worktree queued |
 | `outstanding-group-retry` | a configured group's lane running, a slow file's retry waiting for load, a file with no run unknown; the group's own queued file left out |
+| `text-lone-surrogate-reasons` | unknown files recorded with `recordUnknownFiles` whose reasons hold lone surrogates: a legacy not-run sentence whose captures cut around them, two `runner` reasons apart only in `\udbff` against U+FFFD (two groups), a `no-result` reason |
+| `commit-failed-report` | the newest commit report (`writeCommitReports`) failed: `Commit <short>: no report (...)` |
+| `commit-failed-lone-surrogate` | a failed report whose text holds lone surrogates and a pair |
+| `commit-counted-lint` | a counted report with two lint tools, one complete and one with unlisted, running and not-determined files; running and unknown test files |
+| `commit-lint-not-run` | no tool checked a file: `lint not run (...)` with a lone surrogate in the reason |
+| `commit-not-determined` | not-determined test files by unstaged change, untracked file and git's silence, with the files kept for `status --full` |
+| `numbers-fractional-quiet` | a configured group's `quietMs` 2.5 and the slow group's `slow.quietMs` 1234.5 |
+| `numbers-stop-wait` | a group at `stop` and the slow suite required, `stop.slowWaitMs` 4.5, `stop.maxHolds` 1e20 and `runner.timeoutMs` 1e20 (the unlisted revision's `callBoundMs`) |
+
+## Text and numbers as JavaScript holds them
+
+A stored row is JSON, and `JSON.parse` gives JavaScript strings, which may hold a lone surrogate (`"\ud800"`). Free text read from a row stays a `JsString` through reading, joining and output: an unknown file's reason, the not-run sentence and its captures, a commit report's commit, failure text, lint tool names and lint reason, a focused check's name, and a standing group's identity. The legacy not-run patterns run over a copy with each lone surrogate as U+FFFD, which every class in them treats as it treats a lone surrogate, and each capture is cut from the original string. Object keys and file paths read as Rust strings are only looked up by well-formed names, so one holding a lone surrogate is left out rather than read as U+FFFD, which could equal another. A permit directory is passed to the probes as Node's file system encodes it, UTF-8 with U+FFFD. Ids and git heads stay Rust strings.
+
+Policy numbers are the JavaScript numbers the validators in `src/core/daemon/policy.ts` accept, carried as `f64` and printed as ECMAScript number text: `quietMs`, `slow.quietMs` and `stop.slowWaitMs` (so `stopWaitMs` and its bound) take any finite number of at least 0 (`atLeastZero`); `stop.maxHolds`, `slow.maxParallel` and `runner.timeoutMs` any whole number above 0 (`positiveInteger`, `Number.isInteger`), past `i64` too. The bounds built from the run timeout (`claimBoundMs`, `runnerPartBoundMs`) add in `f64` as JavaScript does.
 
 ## What `outstanding` leaves unread, and three choices
 

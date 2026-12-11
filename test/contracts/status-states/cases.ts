@@ -19,10 +19,12 @@ import {
 } from "./fixture.js";
 import { FOCUSED_CASES } from "./focused-cases.js";
 import { HOLD_CASES } from "./hold-cases.js";
+import { NUMBER_CASES } from "./number-cases.js";
 import { OUTSTANDING_CASES } from "./outstanding-cases.js";
 import { RUN_CASES } from "./outstanding-run-cases.js";
 import { RETRY_CASES } from "./retry-cases.js";
 import { SLOT_CASES } from "./slot-cases.js";
+import { TEXT_CASES } from "./text-cases.js";
 
 /*
  * Row 032-13: the cases of `states.jsonl`. Each builds a store with the real
@@ -145,4 +147,6 @@ export const CASES: readonly Case[] = [
   ...SLOT_CASES,
   ...OUTSTANDING_CASES,
   ...RUN_CASES,
+  ...TEXT_CASES,
+  ...NUMBER_CASES,
 ];
