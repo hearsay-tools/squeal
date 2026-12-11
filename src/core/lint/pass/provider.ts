@@ -1,6 +1,7 @@
 import type { ObjectFormat } from "../../hash/blob.js";
 import type { RelativePath } from "../../types/common.js";
 import type { LintFinding, LintTool } from "../../types/lint.js";
+import type { LintStoreShare } from "./shared-store.js";
 
 /*
  * Spec 017 D3 to D5: what the lint pass asks of a provider. The pass owns
@@ -64,4 +65,10 @@ export interface LintProvider {
   inputs(paths: readonly RelativePath[]): Promise<ReadonlyMap<RelativePath, LintFileInputs>>; // only files ESLint lints, as of the last refresh
   lint(files: readonly LintFile[]): Promise<LintRunReport | LintOff>;
   close(): Promise<void>;
+  /**
+   * Spec 025 D19 (review 0.1.788 B2): the pass's lint store connection, given
+   * before `open`, for a provider that keeps state in `lint.sqlite` (oxlint's
+   * config cache, spec 026 D3), so it opens no connection of its own.
+   */
+  useLintStore?(share: LintStoreShare): void;
 }

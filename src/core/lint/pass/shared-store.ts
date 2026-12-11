@@ -26,6 +26,13 @@ export interface LintStoreShare {
       connection: ((db: DatabaseSync) => Connection) | undefined,
     ) => LintStore | LintStoreOpenFailure,
   ): LintStore | LintStoreOpenFailure;
+  /**
+   * The shared store for `user` only while a pass holds it open, else `null`:
+   * oxlint's config cache (spec 026 D3) reads and writes through the
+   * passes' connection and never opens one of its own (review 0.1.788 B2).
+   * Its view's `close` gives it back as a pass's does.
+   */
+  join(user: object): LintStore | null;
   /** `user` is done with the store: the connection closes once no pass holds it. */
   give(user: object): void;
 }
@@ -51,6 +58,11 @@ export function shareLintStore(options: LintStoreShareOptions = {}): LintStoreSh
         if ("reason" in opened) return opened;
         store = opened;
       }
+      users.add(user);
+      return { ...store, close: () => give(user) };
+    },
+    join(user) {
+      if (store === null) return null;
       users.add(user);
       return { ...store, close: () => give(user) };
     },

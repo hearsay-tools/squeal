@@ -141,4 +141,25 @@ describe("shareLintStore", () => {
     share.give(b);
     expect(closed).toBe(1);
   });
+
+  it("joins only a store a pass holds, and a joined user keeps it open past the pass's give (review 0.1.788 B2)", () => {
+    const share = shareLintStore();
+    const tree = lintTree();
+    const [pass, cache] = [{}, {}];
+    expect(share.join(cache)).toBeNull();
+    let closed = 0;
+    share.take(pass, () => ({
+      ...storeOf(tree),
+      close: () => {
+        closed++;
+      },
+    }));
+    const joined = share.join(cache);
+    expect(joined).not.toBeNull();
+    share.give(pass);
+    expect(closed).toBe(0);
+    joined?.close();
+    expect(closed).toBe(1);
+    expect(share.join(cache)).toBeNull();
+  });
 });

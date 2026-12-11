@@ -13,7 +13,8 @@ import type {
   LintRefresh,
   LintRunReport,
 } from "../../pass/provider.js";
-import { defaultCache, LintedMemo, type OxlintCache } from "./cache.js";
+import type { LintStoreShare } from "../../pass/shared-store.js";
+import { defaultCache, LintedMemo, type OxlintCache, sharedCache } from "./cache.js";
 import { type ConfigSet, readConfigs, VITE_PLUS_OFF } from "./config-set.js";
 import type { FolderConfigs } from "./configs.js";
 import { discoverOxlint, type OxlintInstall } from "./discover.js";
@@ -56,6 +57,8 @@ export interface OxlintSnapshot extends LintEnvironment {
 
 /** `LintProvider` with an oxlint declaration: the change it needs is in the notes. */
 export interface OxlintProvider {
+  /** Spec 025 D19: the cache uses the lint passes' connection (`LintProvider.useLintStore`). */
+  useLintStore(share: LintStoreShare): void;
   open(format?: ObjectFormat): Promise<OxlintDeclaration | LintOff>;
   refresh(level: LintRefresh): Promise<OxlintSnapshot | LintOff>;
   inputs(paths: readonly RelativePath[]): Promise<ReadonlyMap<RelativePath, LintFileInputs>>;
@@ -104,7 +107,7 @@ class Provider implements OxlintProvider {
   private off: string | null = null;
   private failures: number[] = [];
   private queue: Promise<unknown> = Promise.resolve();
-  private readonly cache: OxlintCache;
+  private cache: OxlintCache;
   /** Whether oxlint lints each path, under the current configs' key (spec 026 D3). */
   private memo: LintedMemo | null = null;
 
@@ -113,6 +116,18 @@ class Provider implements OxlintProvider {
     this.now = options.now ?? Date.now;
     this.env = options.env ?? process.env;
     this.cache = options.cache ?? defaultCache();
+  }
+
+  /**
+   * Spec 025 D19 (review 0.1.788 B2): the default cache reads and writes
+   * through the lint passes' connection, not one of its own. A cache the
+   * options gave stays. Called before `open`; the replaced default never
+   * opened its backing.
+   */
+  useLintStore(share: LintStoreShare): void {
+    if (this.options.cache !== undefined) return;
+    void this.cache.close();
+    this.cache = sharedCache(share);
   }
 
   open(format: ObjectFormat = "sha1"): Promise<OxlintDeclaration | LintOff> {

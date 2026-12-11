@@ -49,7 +49,14 @@ export function createLintPass(options: LintPassOptions): LintPass {
     options.installed ?? (() => installedDependenciesFingerprint(options.root, options.root));
   const recorded = options.onRecorded ?? (() => {});
   const unlisted = new Unlisted({ root: options.root, format: options.format });
-  const session = new ProviderSession(options.provider, installed, unlisted, options.format, tool);
+  /** Spec 025 D19 (row 025-56): the daemon's lint passes and their providers hold one connection. */
+  const share = options.share ?? shareLintStore();
+  const provider = () => {
+    const made = options.provider();
+    made.useLintStore?.(share);
+    return made;
+  };
+  const session = new ProviderSession(provider, installed, unlisted, options.format, tool);
   /** Changed program files not yet fed to the worker (D5); a new worker reads them from disk. */
   const feed = new Set<RelativePath>();
   let store: LintStore | null = null;
@@ -62,8 +69,6 @@ export function createLintPass(options: LintPassOptions): LintPass {
   let closed = false;
   let timer: NodeJS.Timeout | null = null;
 
-  /** Spec 025 D19 (row 025-56): the daemon's lint passes hold one connection. */
-  const share = options.share ?? shareLintStore();
   const open = (policy: Policy): LintStore | null => {
     if (store !== null) return store;
     const opened = share.take(self, (connection) => {
