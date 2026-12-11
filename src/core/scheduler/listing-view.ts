@@ -33,7 +33,9 @@ import type { Store } from "../types/store.js";
  * recorded pending (`name`, in `storeClosures`' transaction), and the next
  * start reads it before its walks. A walk while it is pending publishes no
  * view proof (no own walk, no package view), so the next start need not
- * count it as touched.
+ * count it as touched. A running daemon reads no directory again: a record a
+ * refinement stamps names the start's read, and an edit since moved the
+ * identity the next start compares.
  */
 
 /** A listed directory as one read finds it: its stat identity and its view, both or neither stable. */
@@ -42,7 +44,7 @@ export interface ListingRead {
   readonly identity: string;
   /** `listingView`; `undefined` where it declines or the directory moved during the read. */
   readonly view: string | undefined;
-  /** Its mtime in milliseconds; `undefined` when nothing stands at the path. */
+  /** Its mtime in milliseconds; `undefined` when nothing stands there, `Infinity` (racy) when it moved during the read. */
   readonly mtimeMs: number | undefined;
 }
 
