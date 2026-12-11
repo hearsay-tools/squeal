@@ -14,16 +14,8 @@ pub fn number(x: f64) -> String {
         return if x > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
     }
     let sign = if x < 0.0 { "-" } else { "" };
-    // Rust's `{:e}` gives the shortest digits that round-trip, the closest one on a tie, which is
-    // what the specification's k and s are: `1.5e-6` holds s = 15, k = 2, n = -5.
-    let scientific = format!("{:e}", x.abs());
-    let (mantissa, exponent) = scientific
-        .split_once('e')
-        .expect("`{:e}` always writes an `e`");
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let exponent: i32 = exponent.parse().expect("`{:e}` writes a decimal exponent");
+    let (digits, n) = shortest(x.abs());
     let k = digits.len() as i32;
-    let n = exponent + 1;
     let body = if k <= n && n <= 21 {
         format!("{digits}{}", "0".repeat((n - k) as usize))
     } else if 0 < n && n <= 21 {
@@ -40,6 +32,62 @@ pub fn number(x: f64) -> String {
         }
     };
     format!("{sign}{body}")
+}
+
+/// ECMAScript's s and n for a finite positive `x` (ECMA-262 6.1.6.1.20 step 5): the fewest
+/// digits that read back as `x`, and of two such candidates equally close to `x`, the even one.
+/// `1.5e-6` gives `("15", -5)`.
+fn shortest(x: f64) -> (String, i32) {
+    // Rust's `{:e}` gives the fewest digits that read back as `x`, the closest of them; on an
+    // exact tie it takes the upper one, where ECMAScript takes the even one.
+    let scientific = format!("{x:e}");
+    let (mantissa, exponent) = scientific
+        .split_once('e')
+        .expect("`{:e}` always writes an `e`");
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let n = exponent
+        .parse::<i32>()
+        .expect("`{:e}` writes a decimal exponent")
+        + 1;
+    let digits = even_of_a_tie(x, &digits, n).unwrap_or(digits);
+    (digits, n)
+}
+
+/// The even candidate when `digits` is odd and `x` lies exactly halfway between it and its
+/// neighbour of as many digits, and that neighbour reads back as `x` too; `None` otherwise.
+/// Halfway means `x`'s exact decimal value has one digit more than `digits`, a final 5.
+fn even_of_a_tie(x: f64, digits: &str, n: i32) -> Option<String> {
+    if !digits.ends_with(['1', '3', '5', '7', '9']) {
+        return None;
+    }
+    let k = digits.len();
+    // A cheap filter first: rounded to k + 1 digits, the last must be a 5.
+    if !decimal(x, k).0.ends_with('5') {
+        return None;
+    }
+    // Every double's exact decimal value has at most 767 significant digits.
+    let (exact, exact_n) = decimal(x, 767);
+    if exact_n != n || exact.len() != k + 1 || !exact.ends_with('5') {
+        return None;
+    }
+    let below: u64 = exact[..k].parse().ok()?;
+    let other = match digits.parse::<u64>().ok()? {
+        ours if ours == below => below + 1,
+        ours if ours == below + 1 => below,
+        _ => return None,
+    };
+    let other = other.to_string();
+    let reads_back = format!("{other}e{}", n - k as i32).parse::<f64>().ok()? == x;
+    (other.len() == k && reads_back).then_some(other)
+}
+
+/// `x`'s digits rounded to `precision + 1` significant digits, trailing zeros dropped, and its n.
+fn decimal(x: f64, precision: usize) -> (String, i32) {
+    let text = format!("{x:.precision$e}");
+    let (mantissa, exponent) = text.split_once('e').expect("`{:e}` always writes an `e`");
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let n = exponent.parse::<i32>().expect("a decimal exponent") + 1;
+    (digits.trim_end_matches('0').to_owned(), n)
 }
 
 #[cfg(test)]

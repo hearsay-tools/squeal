@@ -52,45 +52,14 @@ pub fn string_text(text: &str) -> String {
     Value::from(text).to_string()
 }
 
-/// ECMAScript `Number::toString(x)` for a finite number; `null` otherwise, as
-/// `JSON.stringify` writes NaN and the infinities.
+/// ECMAScript `Number::toString(x)` for a finite number (`squeal_json::number`, the one
+/// formatter); `null` otherwise, as `JSON.stringify` writes NaN and the infinities.
 pub fn number_text(x: f64) -> String {
-    if !x.is_finite() {
-        return "null".to_owned();
-    }
-    if x == 0.0 {
-        return "0".to_owned();
-    }
-    if x < 0.0 {
-        return format!("-{}", number_text(-x));
-    }
-    // Rust's `{:e}` gives the shortest digits that read back as `x`, as ECMAScript asks.
-    let exp_form = format!("{x:e}");
-    let (mantissa, exponent) = exp_form.split_once('e').unwrap_or((&exp_form, "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i64::try_from(digits.len()).unwrap_or(i64::MAX);
-    // x = 0.d1d2...dk * 10^n
-    let n = exponent.parse::<i64>().unwrap_or(0) + 1;
-    let zeros = |count: i64| "0".repeat(usize::try_from(count).unwrap_or(0));
-    if k <= n && n <= 21 {
-        return format!("{digits}{}", zeros(n - k));
-    }
-    if 0 < n && n <= 21 {
-        let (int, frac) = digits.split_at(usize::try_from(n).unwrap_or(0));
-        return format!("{int}.{frac}");
-    }
-    if -6 < n && n <= 0 {
-        return format!("0.{}{digits}", zeros(-n));
-    }
-    let e = n - 1;
-    let sign = if e < 0 { '-' } else { '+' };
-    let (first, rest) = digits.split_at(1);
-    let rest = if rest.is_empty() {
-        String::new()
+    if x.is_finite() {
+        squeal_json::number(x)
     } else {
-        format!(".{rest}")
-    };
-    format!("{first}{rest}e{sign}{}", e.abs())
+        "null".to_owned()
+    }
 }
 
 /// `JSON.parse(text)`, with each object's keys in JavaScript's own order;
@@ -139,6 +108,8 @@ mod tests {
     use super::*;
 
     #[test]
+    // The tie's literal is its double's exact value.
+    #[allow(clippy::excessive_precision)]
     fn numbers_as_ecmascript_writes_them() {
         let cases: [(f64, &str); 12] = [
             (3.0, "3"),
@@ -154,6 +125,8 @@ mod tests {
             (1.2345e25, "1.2345e+25"),
             (f64::NAN, "null"),
         ];
+        // Review wave 1 B1: a tie takes the even digit (Node 26.13 and 22.19).
+        assert_eq!(number_text(1.00000762939453125), "1.0000076293945312");
         for (x, text) in cases {
             assert_eq!(number_text(x), text, "{x:e}");
         }

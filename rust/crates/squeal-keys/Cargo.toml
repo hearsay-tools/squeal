@@ -14,6 +14,8 @@ fancy-regex = "0.21.0"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 # sha1: git blob ids, listing hashes and the 16-character text hashes.
 sha1 = "0.11.0"
+# ECMAScript number text and, later, JavaScript strings: the one JSON layer (spec 032 D9).
+squeal-json = { path = "../squeal-json" }
 # sha256: environment hash, check keys, lint keys, ids, walk hashes and views.
 sha2 = "0.11.3"
 
