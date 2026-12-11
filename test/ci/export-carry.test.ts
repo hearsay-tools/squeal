@@ -45,7 +45,10 @@ const PUSH1: Partial<ResultsBundle> = bundleOf(
     { path: "test/b.test.ts" },
     { project: "other", path: "other/o.test.ts" },
   ],
-  { observedStartup: [{ project: "other", paths: ["other/setup.ts"] }] },
+  {
+    observedStartup: [{ project: "other", paths: ["other/setup.ts"] }],
+    projectDiscovery: { vitest: ["packages/*"] },
+  },
 );
 
 async function setup(changes: Record<string, string | null> = { "README.md": "r\n" }) {
@@ -101,6 +104,7 @@ describe("ci export --carry (018 D40)", () => {
     expect(result.bundle.observedStartup).toEqual([
       { project: "other", paths: ["other/setup.ts"] },
     ]);
+    expect(result.bundle.projectDiscovery).toEqual({ vitest: ["packages/*"] });
   });
 
   it("carries nothing of a project this job keyed in another environment", async () => {
