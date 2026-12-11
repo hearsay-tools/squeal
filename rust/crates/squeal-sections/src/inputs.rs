@@ -16,3 +16,87 @@ impl DaemonState {
         self == DaemonState::Alive
     }
 }
+
+/// The header's facts the sections read (`StatusHeader`, row 032-13).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeaderFacts {
+    /// `header.revision`: the latest revision's number; `None` before the first.
+    pub revision: Option<f64>,
+    /// `header.testFilesListed`; `None` where the header leaves it out.
+    pub test_files_listed: Option<bool>,
+}
+
+/// One test file's states as `WorktreeStates.files` tallies them (`FileStates.all`, row 032-13).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FileTally {
+    /// How many states the file has.
+    pub count: i64,
+    /// Of them, `pending` ones.
+    pub pending: i64,
+    /// Of them, `unknown` ones.
+    pub unknown: i64,
+}
+
+/// One of `WorktreeStates.notable` (a failure, an unknown state, a global setup's), with the
+/// members the sections read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotableState {
+    /// `check.kind`: `test`, `file` or `setup`.
+    pub kind: String,
+    pub project: String,
+    /// `check.testPath`.
+    pub test_path: String,
+    /// `pass`, `fail`, `skip` or `unknown`.
+    pub outcome: String,
+    /// `current`, `stale`, `pending` or `unknown`.
+    pub validity: String,
+    pub summary: Option<squeal_json::JsString>,
+}
+
+/// The worktree's states the sections read (`WorktreeStates`, row 032-13).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StatesView {
+    /// By `testFileId`.
+    pub files: std::collections::HashMap<String, FileTally>,
+    /// In `knownStates.list` order.
+    pub notable: Vec<NotableState>,
+}
+
+/// One `runtimeFiles` rule of the policy (`RuntimeFileRule`, row 032-11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeFileRule {
+    pub project: String,
+    pub tests: Vec<String>,
+    pub paths: Vec<String>,
+    pub created_by_run: bool,
+}
+
+/// The policy's keys `runtimeFilesStatus` reads (`loadPolicy(root).policy`, row 032-11).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuntimePolicy {
+    pub rules: Vec<RuntimeFileRule>,
+    /// `policy.inputs` as JSON, in the policy's own property order.
+    pub inputs: squeal_json::Value,
+}
+
+/// The policy's keys the `code` block reads (`readPolicy(root)`, row 032-11).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodePolicy {
+    /// `complexity.enabled`.
+    pub complexity_enabled: bool,
+    /// `complexity.threshold`.
+    pub threshold: squeal_json::Value,
+    /// `coverage.enabled`; coverage is on with it and `complexity.enabled` (`coverageOn`).
+    pub coverage_enabled: bool,
+    /// `crap.enabled` and `coverage.untested`, which pick the coverage checks.
+    pub crap_enabled: bool,
+    pub coverage_untested: bool,
+    /// `crap.threshold`.
+    pub crap_threshold: squeal_json::Value,
+    /// `vitest.exclude` then `vitest.excludeProjects`: the test files Squeal does not read.
+    pub not_read: Vec<String>,
+    /// Whether `squeal.config.json` itself sets `crap.enabled` and `coverage.untested` to `true`
+    /// (`setWithoutCoverage` reads the file, not the policy).
+    pub file_sets_crap: bool,
+    pub file_sets_untested: bool,
+}

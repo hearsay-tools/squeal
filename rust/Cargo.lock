@@ -499,9 +499,11 @@ dependencies = [
 name = "squeal-sections"
 version = "0.0.0"
 dependencies = [
+ "fancy-regex",
  "rusqlite",
  "squeal-code",
  "squeal-json",
+ "squeal-keys",
  "squeal-store",
 ]
 

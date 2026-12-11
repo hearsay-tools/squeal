@@ -9,7 +9,12 @@ publish.workspace = true
 [dependencies]
 # The code store's readers and `codeSince` for the `code` block (row 032-07).
 squeal-code = { path = "../squeal-code" }
+# The legacy not-run sentences' patterns (`legacyNotRun`), with V8's backtracking semantics;
+# already in the workspace through `squeal-keys`.
+fancy-regex = { version = "0.21.0", default-features = false, features = ["perf", "std", "unicode"] }
 squeal-json = { path = "../squeal-json" }
+# JavaScript's whitespace class (`\s`) for the summary line's patterns.
+squeal-keys = { path = "../squeal-keys" }
 # Joined reads through the snapshot's connection, which `Snapshot::select` does not cover; the
 # same version and features as `squeal-store`'s.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }

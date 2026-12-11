@@ -46,7 +46,10 @@ fn decode(s: &Snapshot<'_>, row: &Row) -> Result<TestFileKey, StoreError> {
     let text = |column: &str| row.get(column).and_then(|v| v.as_text()).map(str::to_owned);
     let nullable = |column: &str| match row.get(column) {
         Some(squeal_store::Stored::Null) | None => Ok(None),
-        Some(v) => v.as_text().map(|t| Some(t.to_owned())).ok_or_else(|| bad(column)),
+        Some(v) => v
+            .as_text()
+            .map(|t| Some(t.to_owned()))
+            .ok_or_else(|| bad(column)),
     };
     Ok(TestFileKey {
         project: text("project").ok_or_else(|| bad("project"))?,

@@ -9,7 +9,16 @@
 //! read-only by path, never migrated (spec 032 D8). `test/contracts/status-sections/` holds the
 //! golden cases and `README.md` there maps each section to its TypeScript function.
 
-pub mod inputs;
+pub mod code;
+pub mod daemon_notes;
 pub mod imports;
+pub mod inputs;
+mod iso;
+mod js_number;
 pub mod keys;
 pub mod lint;
+mod not_run;
+pub mod notes;
+pub mod remote;
+pub mod runtime;
+pub mod unknown;
