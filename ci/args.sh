@@ -191,10 +191,10 @@ squeal_ci_select_shards() {
 }
 
 # `squeal ci proof`'s arguments ("$@" after `ci proof`), as parseProof reads
-# them, but for `--ignore`'s globs, which only Squeal compiles: sets
+# them, `--ignore`'s globs as far as squeal_ci_glob_problem can tell: sets
 # squeal_ci_gh and squeal_ci_exit; or returns 1 with squeal_ci_usage.
 squeal_ci_proof_args() {
-  squeal_ci_gh= squeal_ci_exit= squeal_ci_heads=0 squeal_ci_against=0
+  squeal_ci_gh= squeal_ci_exit= squeal_ci_heads=0 squeal_ci_against=0 squeal_ci_ignore=
   while [ $# -gt 0 ]; do
     if squeal_ci_match "$1" --head --against --ignore --export; then
       if [ -z "$squeal_ci_inline" ] && [ $# -gt 1 ]; then
@@ -207,6 +207,10 @@ squeal_ci_proof_args() {
       case $squeal_ci_name in
         --head) squeal_ci_heads=$((squeal_ci_heads + 1)) ;;
         --against) squeal_ci_against=$((squeal_ci_against + 1)) ;;
+        --ignore)
+          [ -n "$squeal_ci_ignore" ] || ! squeal_ci_glob_problem "$squeal_ci_value" ||
+            squeal_ci_ignore="--ignore: has a glob Squeal cannot use: squeal: $squeal_ci_glob"
+          ;;
       esac
     else
       case $1 in
@@ -220,7 +224,58 @@ squeal_ci_proof_args() {
   done
   [ "$squeal_ci_heads" -le 1 ] || squeal_ci_usage_error "--head is given more than once" || return 1
   [ "$squeal_ci_against" -gt 0 ] || squeal_ci_usage_error "names no --against commit" || return 1
+  [ -z "$squeal_ci_ignore" ] || squeal_ci_usage_error "$squeal_ci_ignore" || return 1
   return 0
+}
+
+# 0 with squeal_ci_glob set to compileInputGlob's error (src/core/keys/
+# glob.ts) when D35 glob $1 is one Squeal refuses for a reason a shell can
+# tell (review 0.1.789-r2 N2): a bare `!`, `!!`, an absolute path, an
+# unclosed `[`. 1 otherwise, including what only Squeal can tell (an
+# unclosed `{`, a `[` after a `{`): the fallback still proves nothing.
+squeal_ci_glob_problem() {
+  squeal_ci_g=$1
+  case $squeal_ci_g in
+    '!')
+      squeal_ci_glob="negated input glob names no path: !"
+      return 0
+      ;;
+    '!!'*)
+      squeal_ci_glob="negated input glob is not supported: ${squeal_ci_g#!}"
+      return 0
+      ;;
+    '!'*) squeal_ci_g=${squeal_ci_g#!} ;;
+  esac
+  case $squeal_ci_g in
+    /*)
+      squeal_ci_glob="input glob must be relative: $squeal_ci_g"
+      return 0
+      ;;
+  esac
+  # globToRegExp's compile: a class runs from `[` to the first `]` at
+  # least two characters on; `./` is dropped before it reads.
+  squeal_ci_rest=${squeal_ci_g#./}
+  while :; do
+    case $squeal_ci_rest in
+      *'['*) ;;
+      *) return 1 ;;
+    esac
+    case ${squeal_ci_rest%%'['*} in
+      *'{'*) return 1 ;;
+    esac
+    squeal_ci_rest=${squeal_ci_rest#*'['}
+    squeal_ci_after=${squeal_ci_rest#?}
+    if [ -n "$squeal_ci_rest" ]; then
+      case $squeal_ci_after in
+        *']'*)
+          squeal_ci_rest=${squeal_ci_after#*']'}
+          continue
+          ;;
+      esac
+    fi
+    squeal_ci_glob="unclosed [ in input glob: $squeal_ci_g"
+    return 0
+  done
 }
 
 # `squeal ci record`'s arguments ("$@" after `ci record`), as parseRecord

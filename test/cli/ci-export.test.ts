@@ -194,7 +194,9 @@ describe("squeal ci export", () => {
     );
   });
 
-  it("exports from a part file path into a directory --out makes (rows 018-63, 018-97)", { timeout: 180_000 }, async () => {
+  it("exports from a part file path into a directory --out makes (rows 018-63, 018-97)", {
+    timeout: 180_000,
+  }, async () => {
     const origin = join(SCRATCH, `ci-export-file-${randomUUID()}`);
     mkdirSync(origin, { recursive: true });
     dirs.push(origin);
