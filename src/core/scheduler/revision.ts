@@ -20,10 +20,11 @@ import { catchUpIds, quietQueued } from "./quiet.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
 import {
-  type OwnWalkWrite,
   ownWalksOf,
   recordOwnWalks,
-  type StoredView,
+  unchangedView,
+  type WalkBefore,
+  walkBefore,
   walkViews,
 } from "./walk-view.js";
 
@@ -210,6 +211,8 @@ export interface RunnerRetry {
   /** The test files whose closures were asked for. */
   readonly refs: readonly TestFileRef[];
   readonly closures: readonly RunnerClosure[];
+  /** Row 025-58: what the views were before the closures were asked (`walkBefore`). */
+  readonly before?: WalkBefore;
 }
 
 /**
@@ -261,6 +264,7 @@ export async function fetchRunnerRetry(
     .map((file) => file.ref);
   const refs = [...(listed ?? []).filter((ref) => !context.keys.index.closure(ref)), ...blocked];
   const closures: RunnerClosure[] = [];
+  const before = walkBefore(context, refs);
   for (const ref of refs) {
     const closure = await resolveClosure(context, ref, bound, (reason, notRun) =>
       failed(failures, ref.project, reason, notRun),
@@ -268,6 +272,7 @@ export async function fetchRunnerRetry(
     if (closure !== null) closures.push(closure);
   }
   return {
+    before,
     failures,
     environments,
     listed,
@@ -332,7 +337,7 @@ export function storeRunnerRetry(
     recordOmittedTestFiles(context.store, context.worktreeId, retry.omitted);
   }
   applyListing(context, ledger, retry.listed);
-  storeClosures(context, resolved, { closures: walks.closures ?? [] });
+  storeClosures(context, resolved, { closures: walks.closures ?? [] }, { before: retry.before });
   ledger.settle(touched, NOTHING_CHANGED);
   // Row 026-58: a retry for some blocked files (`only`) unblocks only those.
   if (only === undefined) settleFailures(ledger, retry.failures, true, NOTHING_CHANGED);
@@ -394,12 +399,9 @@ export async function resolveClosures(
     const changes: KeyChange[] = [];
     const resolved: TestFileRef[] = [];
     const closures: RunnerClosure[] = [];
-    const views = walkViews(context);
-    const before = new Map<TestFileRef, StoredView>();
+    // Rows 025-49, 025-58: the stored lists and the views, read before the runner is asked.
+    const before = walkBefore(context, refs);
     for (const ref of refs) {
-      // Row 025-49: the list stored before the walk, and its view, read before the runner is asked.
-      const stored = context.store.testFiles.get(ref)?.closure.paths;
-      if (stored !== undefined) before.set(ref, { paths: stored, view: views(ref, stored) });
       const closure = await resolveClosure(context, ref, bound, (reason, notRun) =>
         failed(failures, ref.project, reason, notRun),
       );
@@ -409,7 +411,7 @@ export async function resolveClosures(
       closures.push(closure);
     }
     changes.push(...(await context.keys.trackUntracked()));
-    storeClosures(context, resolved, { closures }, ownWalksOf(context, resolved, before, views));
+    storeClosures(context, resolved, { closures }, { before, ownWalks: true });
     return changes;
   });
 }
@@ -431,35 +433,53 @@ async function resolveClosure(
   return closure;
 }
 
+/** Row 025-58: what a walk's records are certified by (`unchangedView`). */
+export interface WalkRecords {
+  /** The walk's before (`walkBefore`); absent, no record certifies the walk. */
+  readonly before: WalkBefore | undefined;
+  /** Row 025-49: a start walk's own-walk records are written too (`ownWalksOf`). */
+  readonly ownWalks?: boolean;
+}
+
 /**
  * Spec 001 D8: "`test_files` (with the newest closure path list, stored once
  * per test file)", which the next worktree keys from at bootstrap. Spec 015
  * D11: in the same transaction, the import edges of `fetched`'s closures and
  * the environment files of its environments, once keyed; row 011-489: and,
  * for each list written with its walk, that walk's key and hash, and for each
- * list written without one, no record (`list-walks.ts`); row 025-49: with
- * `own`, a start walk's, this worktree's record of each list its walk
- * returned unchanged, and none of the rest (`test_file_own_walks`); row
- * 025-59 (review 025-w17 B1, repair R2): for each list written with its
- * walk in `fetched`, that walk's packages and the view of the list now
- * (`walkViews`), which a start must see again here to use them
- * (`list-packages.ts`). A list written with no walk bound to it (a proven
- * stored list, a grown one, a walk a revision changed meanwhile) leaves its
- * record as it is: the record certifies only the view it names.
+ * list written without one, no record (`list-walks.ts`).
+ *
+ * Row 025-58, second repair (review 025-w18 B1): every record that certifies
+ * a walk goes through one rule, `unchangedView` over `walk.before`: row
+ * 025-49's own-walk record (`ownWalks`, a start walk's: this worktree's
+ * record of each list its walk returned unchanged, none for the rest), and
+ * row 025-59's packages of each list written with its walk in `fetched`,
+ * with the view that certifies them (`list-packages.ts`). A walk with no
+ * before, or whose view moved while it ran, writes its list and key and no
+ * such record, and drops the earlier one. A list written with no walk bound
+ * to it (a proven stored list, a grown one, a walk a revision changed
+ * meanwhile) leaves its package record as it is: the record certifies only
+ * the view it names.
  */
 export function storeClosures(
   context: SchedulerContext,
   refs: readonly TestFileRef[],
   fetched: FetchedPart = {},
-  own?: OwnWalkWrite,
+  walk: WalkRecords = { before: undefined },
 ): void {
   const { store, keys } = context;
+  const walked = new Map((fetched.closures ?? []).map((c) => [testFileId(c.testFile), c]));
+  const after = walked.size > 0 || walk.ownWalks === true ? walkViews(context) : undefined;
+  const certified = (ref: TestFileRef, list: readonly RelativePath[]) =>
+    walk.before === undefined || after === undefined
+      ? undefined
+      : unchangedView(walk.before, after, ref, list);
   store.transaction(() => {
-    if (own !== undefined) recordOwnWalks(context, own);
+    if (walk.ownWalks === true && walk.before !== undefined && after !== undefined) {
+      recordOwnWalks(context, ownWalksOf(context, refs, walk.before, after));
+    }
     const written = new Map<string, WrittenList>();
     const packages: ListPackages[] = [];
-    const walked = new Map((fetched.closures ?? []).map((c) => [testFileId(c.testFile), c]));
-    const views = walked.size > 0 ? walkViews(context) : undefined;
     for (const ref of refs) {
       const closure = keys.index.closure(ref);
       if (!closure) continue;
@@ -472,11 +492,10 @@ export function storeClosures(
         updatedAt,
         updatedBy,
       });
-      // Row 025-59 R2: a walk's packages, with the view of the list it returned, in this transaction.
-      const walk = walked.get(testFileId(ref));
-      if (walk !== undefined && views !== undefined) {
-        const found = walk.packages;
-        const view = found === undefined ? undefined : views(ref, closure.paths);
+      // Row 025-59: a walk's packages, with the view that certifies them, in this transaction.
+      const found = walked.get(testFileId(ref))?.packages;
+      if (walked.has(testFileId(ref))) {
+        const view = found === undefined ? undefined : certified(ref, closure.paths);
         packages.push({ testFile: ref, packages: found, view });
       }
     }

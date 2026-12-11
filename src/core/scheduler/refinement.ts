@@ -29,6 +29,7 @@ import {
 } from "./revision.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
 import { affectedAsk, askAffected } from "./stored-affected.js";
+import { type WalkBefore, walkBefore } from "./walk-view.js";
 
 /**
  * Row 026-32 (#283): the most `runner.closure` calls of one runner part in
@@ -93,6 +94,8 @@ export interface RunnerPart {
   /** Every test file whose closure was asked for, whether or not the runner answered. */
   readonly reresolved: readonly TestFileRef[];
   readonly closures: readonly RunnerClosure[];
+  /** Row 025-58: what the views were before the closures were asked (`walkBefore`). */
+  readonly before?: WalkBefore;
 }
 
 /**
@@ -239,6 +242,7 @@ export async function fetchRunnerPart(
   pick(affected?.direct ?? []);
   pick(affected?.transitive ?? []);
 
+  const before = walkBefore(context, [...reresolve.values()]);
   const closures = await fetchClosures(
     context,
     bound,
@@ -263,6 +267,7 @@ export async function fetchRunnerPart(
     ...(cut === undefined ? {} : { cut }),
     reresolved: [...reresolve.values()],
     closures,
+    before,
   };
 }
 
@@ -372,7 +377,7 @@ export async function applyRunnerPart(
   touchKeys(await keys.trackUntracked());
   // Row 015-119: a walk changed meanwhile is never stored under the key set now; its carried part is.
   const { stale, walks } = bindWalks(part, resolved, changedMeanwhile);
-  storeClosures(context, resolved, walks);
+  storeClosures(context, resolved, walks, { before: part.before });
   touch(part.reresolved);
   // 016 D4: read once the refresh above took another worktree's marks, over the closures applied.
   const observedDirect = observedDirectOf(keys, changed, part.direct);

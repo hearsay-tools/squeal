@@ -20,9 +20,10 @@ import { connectionOf } from "./store.js";
  * that: another worktree's walk of other bytes can return the same list with
  * other imports, and two import sets can resolve to one dependency closure
  * until an install moves a package only one of them names. So each list's
- * packages are stored with the own-walk view of the list at write time
- * (`walkViews`, `walk-view.ts`: the environment, the whole installed
- * fingerprint, each listed path's hash or absence), and a start attaches
+ * packages are stored with the own-walk view of the list (`walkViews`,
+ * `walk-view.ts`: the environment, the whole installed fingerprint, each
+ * listed path's hash or absence, each listing's entries), certified by the
+ * walk's before and after views (`unchangedView`), and a start attaches
  * them only where the view of the current stored list here equals it. No
  * view here, no record, a malformed one or another view: the list keys
  * without packages, by the whole fingerprint, as before. The view names the
@@ -54,7 +55,11 @@ CREATE TABLE ${LIST_PACKAGES_TABLE} (
 ) STRICT, WITHOUT ROWID;
 `;
 
-/** A walked list as `storeClosures` writes it: its walk's packages and the view of the list then. */
+/**
+ * A walked list as `storeClosures` writes it: its walk's packages and the
+ * view that certifies them, the view before the walk where the view after it
+ * equals it (`unchangedView`, row 025-58 second repair).
+ */
 export interface ListPackages {
   readonly testFile: TestFileRef;
   /** Absent: the walk found none, or no view proves them; any earlier record of the list goes. */
