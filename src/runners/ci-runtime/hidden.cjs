@@ -22,19 +22,21 @@
 // settings. A process without `SQUEAL_CI_GIVEN` (one whose spawner passed
 // the hooks itself, a `SHARE_ENV` Worker) keeps what it sees.
 //
-// A `SHARE_ENV` Worker shares the env its process already hid, and Node
-// reads that Worker's preloads from it: `children.cjs` puts the hooks back
-// into that env's `NODE_OPTIONS` for the one call that starts it, and the
+// A `SHARE_ENV` Worker shares the env its process already hid, which
+// nothing writes back (review 0.1.803 B4): `children.cjs` puts the
 // recording's values into the thread's environment data (`shareRecording`),
 // which this module takes up in that thread at load, so its hooks read the
 // settings as their process does. The observed-read recorder reads its own
 // settings from there (`squeal.observe.settings`, `observe/recorder.cjs`)
-// when its env holds none.
+// when its env holds none. Such a Worker with an `execArgv` of its own gets
+// the hooks ahead of it as `--require`; they leave its `process.execArgv`
+// here, with the recorder's, so the thread sees the `execArgv` it was given.
 //
 // Only Node processes run the hooks: a program outside Node (a shell) still
 // sees the hooks in `NODE_OPTIONS`, as under the daemon's recorder.
 "use strict";
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const workerThreads = require("node:worker_threads");
 const { ownMap, ownValue } = require("./own-map.cjs");
 
@@ -125,6 +127,29 @@ function adopt() {
     Object.entries(values).filter(([name, v]) => recordingName(name) && typeof v === "string"),
   );
   Object.defineProperty(globalThis, HIDDEN, { value: Object.freeze(kept), configurable: true });
+  // The hooks `children.cjs` put ahead of the thread's own `execArgv`, and the recorder's ahead of those.
+  const { hook, preload } = preloadsOf(kept);
+  const argv = process.execArgv;
+  let end = 0;
+  for (let at = 0; argv[at] === "--require" && preload(argv[at + 1]); at += 2) {
+    if (hook(argv[at + 1])) end = at + 2;
+  }
+  if (end > 0) process.execArgv = argv.slice(end);
+}
+
+/** For the recording `values`: whether a file is a hook its settings name, or a preload its `NODE_OPTIONS` names. */
+function preloadsOf(values) {
+  let hooks = [];
+  try {
+    hooks = JSON.parse(ownValue(values, SETTINGS) ?? "")?.hooks;
+  } catch {}
+  const options = ownValue(values, "NODE_OPTIONS") ?? "";
+  const hook = (file) => Array.isArray(hooks) && hooks.includes(file);
+  const preload = (file) =>
+    typeof file === "string" &&
+    path.isAbsolute(file) &&
+    (hook(file) || options.includes(file) || options.includes(pathToFileURL(file).href));
+  return { hook, preload };
 }
 
 try {

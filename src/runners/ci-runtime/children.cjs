@@ -69,11 +69,12 @@ const {
 } = require("./hidden.cjs");
 const { ownMap } = require("./own-map.cjs");
 /** The observe recorder's reading of a spawn's own `--require` (`preloads.cjs`; `dist/observe/` in a bundle). */
-const { shellRequires, spawnRequires } = (() => {
+const { optionsRequire, shellRequires, spawnRequires } = (() => {
   try {
     return require("../observe/preloads.cjs");
   } catch {
-    return { shellRequires: () => false, spawnRequires: () => false };
+    const no = () => false;
+    return { optionsRequire: no, shellRequires: no, spawnRequires: no };
   }
 })();
 
@@ -284,22 +285,25 @@ function wrapChildren(replace, evidence) {
   }
 
   /**
-   * Row 018-107: a `SHARE_ENV` Worker of a process that hid its recording.
-   * Node reads that Worker's preloads from the shared env as it starts it, so
-   * the env holds the recording's `NODE_OPTIONS` for that one synchronous
-   * call, no code of the process's own running meanwhile; the thread takes
-   * the settings from its environment data (`shareRecording`). Returns what
-   * puts the env back.
+   * Row 018-107, review 0.1.803 B4: a `SHARE_ENV` Worker of a process that
+   * hid its recording. Started with this thread's options (no `execArgv` of
+   * its own), it runs this thread's preloads, the hooks among them, and
+   * reads no `NODE_OPTIONS`. Started with an `execArgv`, its own or one the
+   * daemon's recorder gives it (`observe/spawn.cjs`, where this thread's
+   * runs a `--require`), Node reads the shared env's `NODE_OPTIONS`, which
+   * no longer names the hooks, and nothing here writes that env, which
+   * every thread reads meanwhile: the hooks go ahead of that `execArgv` as
+   * `--require`, and leave the thread's `process.execArgv` once loaded
+   * (`hidden.cjs`). The settings go in the thread's environment data
+   * (`shareRecording`).
    */
-  const exposeHooks = () => {
-    const recording = recordingValue("NODE_OPTIONS");
-    if (!shareRecording() || typeof recording !== "string") return () => {};
-    const own = process.env.NODE_OPTIONS;
-    process.env.NODE_OPTIONS = recording;
-    return () => {
-      if (own === undefined) delete process.env.NODE_OPTIONS;
-      else process.env.NODE_OPTIONS = own;
-    };
+  const shared = (options) => {
+    if (!shareRecording() || !isOptions(options)) return options;
+    const own = options.execArgv;
+    const argv = Array.isArray(own) ? own : process.execArgv;
+    if (argv !== own && !optionsRequire(argv)) return options;
+    const ahead = hooks.flatMap(({ file }) => ["--require", file]);
+    return withOwn(options, "execArgv", [...ahead, ...argv]);
   };
 
   // Node reads a Worker's `options.env` through the prototype; null or undefined is `process.env`.
@@ -307,26 +311,23 @@ function wrapChildren(replace, evidence) {
   workerThreads.Worker = class Worker_ extends Worker {
     constructor(filename, ...rest) {
       let next = rest;
-      let exposed = () => {};
       try {
         const options = rest[0];
         const env = options === undefined ? undefined : isOptions(options) ? options.env : null;
         const replaced =
           env !== workerThreads.SHARE_ENV && (env == null || typeof env === "object");
         if (replaced && (options === undefined || isOptions(options))) {
+          // Review 0.1.803 B5: a `--require` the Worker runs, its own or this thread's, comes after the hooks'.
+          const argv = Array.isArray(options?.execArgv) ? options.execArgv : process.execArgv;
           const from = env ?? process.env;
-          const env_ = carried(from, false);
+          const env_ = carried(from, false, optionsRequire(argv));
           if (env_ !== from) next = [withOwn(options, "env", env_), ...rest.slice(1)];
         } else if (env === workerThreads.SHARE_ENV && foreign(process.env)) withhold();
-        else if (env === workerThreads.SHARE_ENV) exposed = exposeHooks();
+        else if (env === workerThreads.SHARE_ENV) next = [shared(options), ...rest.slice(1)];
       } catch {
         next = rest;
       }
-      try {
-        super(filename, ...next);
-      } finally {
-        exposed();
-      }
+      super(filename, ...next);
     }
   };
   Object.defineProperty(workerThreads.Worker, "name", { value: "Worker" });
