@@ -336,8 +336,7 @@ describe("squeal daemon with node:test projects (spec 003 D7)", SLOW, () => {
   const suite = daemonSuite();
 
   function started(files: Readonly<Record<string, string>>) {
-    const repo = bareRepo(files);
-    suite.cleanup(repo.cleanup);
+    const repo = suite.adopt(bareRepo(files));
     return { repo, spawned: suite.daemon(repo) };
   }
 

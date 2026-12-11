@@ -455,6 +455,13 @@ export interface DaemonSuite {
   readonly cli: string;
   /** A fixture repository, removed after the test. */
   fixture(files?: Record<string, string>): FixtureRepo;
+  /**
+   * A repository the test built itself, treated as `fixture`'s: after the
+   * test its daemons, runner hosts and store process are stopped (`stopStrays`),
+   * then it is removed. Row 021-47: without it a store process its daemon
+   * left could outlive the test file.
+   */
+  adopt(repo: FixtureRepo): FixtureRepo;
   /** A daemon serving `repo`, stopped after the test. */
   daemon(repo: FixtureRepo): SpawnedProcess;
   /** Runs after the test's daemons stop, last registered first. */
@@ -494,16 +501,17 @@ export function daemonSuite(options: BuildOptions = {}, build = buildCli): Daemo
     for (const cleanup of cleanups.splice(0).reverse()) cleanup();
   }, SLOW.timeout);
   const cli = (): string => built().cli;
+  const adopt = (repo: FixtureRepo): FixtureRepo => {
+    roots.push(repo.root);
+    cleanups.push(repo.cleanup);
+    return repo;
+  };
   return {
     get cli() {
       return cli();
     },
-    fixture(files) {
-      const repo = createFixtureRepo(files === undefined ? {} : { files });
-      roots.push(repo.root);
-      cleanups.push(repo.cleanup);
-      return repo;
-    },
+    fixture: (files) => adopt(createFixtureRepo(files === undefined ? {} : { files })),
+    adopt,
     daemon(repo) {
       const spawned = spawnDaemon(cli(), repo);
       processes.push(spawned);
