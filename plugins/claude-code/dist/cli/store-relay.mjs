@@ -2,7 +2,7 @@ import { createRequire as __squealCreateRequire } from "node:module";
 const require = __squealCreateRequire(import.meta.url);
 
 // src/core/store-process/relay-thread.ts
-import { readFileSync as readFileSync5 } from "node:fs";
+import { readFileSync as readFileSync6 } from "node:fs";
 import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 import { setTimeout as sleep2 } from "node:timers/promises";
 import { parentPort, workerData } from "node:worker_threads";
@@ -1488,6 +1488,75 @@ function storeProcessLogPath(commonDir, file) {
   return join4(storePaths(commonDir).dir, "logs", `store-${file}.log`);
 }
 
+// src/core/store-process/relay-gc.ts
+import { runInNewContext } from "node:vm";
+
+// src/core/daemon/idle-gc.ts
+import { readFileSync as readFileSync5 } from "node:fs";
+import { getHeapStatistics, setFlagsFromString } from "node:v8";
+function readMemory() {
+  try {
+    const status = readFileSync5("/proc/self/status", "utf8");
+    const kib = (field) => Number(new RegExp(`^${field}:\\s+(\\d+)`, "m").exec(status)?.[1]);
+    const bytes = (kib("RssAnon") + kib("RssShmem")) * 1024;
+    if (Number.isFinite(bytes)) return { kind: "private", bytes };
+  } catch {
+  }
+  return { kind: "rss", bytes: process.memoryUsage.rss() };
+}
+function readHeapInUse() {
+  return getHeapStatistics().used_heap_size;
+}
+
+// src/core/store-process/relay-gc.ts
+var POSTED = 0;
+var LOOKING = 1;
+var FOUND = 2;
+var NONE2 = 3;
+var LAST_RESORT = { type: "major", execution: "sync", flavor: "last-resort" };
+var ThreadGc = class {
+  #gc = null;
+  /** Answers the main thread's lend: looks for `gc` while it holds the flag on. */
+  answer(signal) {
+    if (Atomics.compareExchange(signal, 0, POSTED, LOOKING) !== POSTED) return;
+    try {
+      this.#gc ??= lookHere();
+    } catch {
+    }
+    Atomics.store(signal, 0, this.#gc === null ? NONE2 : FOUND);
+    Atomics.notify(signal, 0);
+  }
+  /**
+   * One last-resort GC of this thread's heap; the line for the daemon's
+   * log, as the main thread's idle GC writes one. `null` without `gc`.
+   */
+  collect() {
+    const gc = this.#gc;
+    if (gc === null) return null;
+    const heapBefore = readHeapInUse();
+    const before = readMemory();
+    const start = performance.now();
+    try {
+      gc(LAST_RESORT);
+    } catch (error) {
+      this.#gc = null;
+      return `the code-store relay thread's last-resort GC failed (${String(error)}); it runs on without it`;
+    }
+    const pause = Math.round(performance.now() - start);
+    const heapAfter = readHeapInUse();
+    const after = readMemory();
+    const what = before.kind === "private" ? "private memory" : "RSS";
+    return `the code-store relay thread's last-resort GC took its heap in use from ${mib(heapBefore)} to ${mib(heapAfter)} MiB, and the daemon's ${what} from ${mib(before.bytes)} to ${mib(after.bytes)} MiB, in a ${pause} ms pause`;
+  }
+};
+function lookHere() {
+  const own = globalThis.gc;
+  if (typeof own === "function") return own;
+  const gc = runInNewContext("typeof gc === 'function' ? gc : null");
+  return typeof gc === "function" ? gc : null;
+}
+var mib = (bytes) => Math.round(bytes / 2 ** 20);
+
 // src/core/store-process/release.ts
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -1701,9 +1770,19 @@ function serve(data2) {
     if (answer?.ok === true && answer.type === "lease") token = answer.token;
   };
   const owner = new BatchOwner(ports, timingOf(data2.timing));
+  const gc = new ThreadGc();
   let closing = false;
   let chain = Promise.resolve();
   port.on("message", (message) => {
+    if (message.signal !== void 0) gc.answer(message.signal);
+    if (message.collect === true) {
+      if (closing) return;
+      chain = chain.then(() => {
+        const line = gc.collect();
+        if (line !== null) port.postMessage({ log: line });
+      });
+      return;
+    }
     if (message.close === true) {
       closing = true;
       const leaving = message.leaving === true;
@@ -1747,7 +1826,7 @@ function storeProcessHolder(lockPath) {
 }
 function cmdlineOf(pid) {
   try {
-    return readFileSync5(`/proc/${pid}/cmdline`, "utf8").split("\0");
+    return readFileSync6(`/proc/${pid}/cmdline`, "utf8").split("\0");
   } catch {
     return [];
   }

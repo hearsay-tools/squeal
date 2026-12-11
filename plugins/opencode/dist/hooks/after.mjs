@@ -6,7 +6,7 @@ import { readFileSync as readFileSync19 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/core/daemon/policy.ts
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 
 // src/core/fs/json.ts
 function isRecord(value) {
@@ -1245,719 +1245,7 @@ var pythonInsideRoot = (entry2) => {
 };
 
 // src/core/keys/observed.ts
-import { createHash } from "node:crypto";
-var ABSENT_LISTING = createHash("sha1").update("\0absent").digest("hex");
-var EMPTY_LISTING = createHash("sha1").update("\0empty").digest("hex");
-
-// src/core/keys/runtime-files.ts
-function normalizeRuntimePath(given) {
-  const path = given.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
-  const parts = path.split("/");
-  if (!path || path === "." || path.startsWith("/") || /^[a-z]:/i.test(path) || path.includes("\0") || /[*?{}[\]!]/.test(path) || parts.some((part) => ["..", ".git", "node_modules"].includes(part)) || path.endsWith("/"))
-    throw new Error(`invalid exact runtime file: ${given}`);
-  return parts.filter((part) => part !== "" && part !== ".").join("/");
-}
-
-// src/core/daemon/policy-runtime.ts
-var runtimeFiles = (value) => {
-  if (!Array.isArray(value)) return "an array of runtime-file rules";
-  const kept2 = [];
-  const problems = [];
-  for (const [i, rule] of value.entries()) {
-    try {
-      if (!isRecord(rule)) throw new Error("must be an object");
-      const unknown = Object.keys(rule).filter(
-        (key) => !["project", "tests", "paths", "createdByRun"].includes(key)
-      );
-      if (unknown.length) throw new Error(`unknown fields: ${unknown.join(", ")}`);
-      if (typeof rule.project !== "string") throw new Error("project must be a string");
-      if (rule.createdByRun !== void 0 && typeof rule.createdByRun !== "boolean")
-        throw new Error("createdByRun must be a boolean");
-      for (const key of ["tests", "paths"]) {
-        if (!Array.isArray(rule[key]) || rule[key].length === 0 || !rule[key].every((v) => typeof v === "string" && v.length > 0))
-          throw new Error(`${key} must be a nonempty array of nonempty strings`);
-      }
-      const tests2 = rule.tests.map(
-        (glob) => glob.replaceAll("\\", "/").replace(/^(\.\/)+/, "")
-      );
-      if (tests2.some((glob) => glob.startsWith("!") || glob.includes("\0")))
-        throw new Error("invalid test glob");
-      const problem = compiles(tests2);
-      if (problem !== null)
-        throw new Error(typeof problem === "string" ? problem : problem.problem);
-      kept2.push({
-        project: rule.project,
-        tests: tests2,
-        paths: [...new Set(rule.paths.map(normalizeRuntimePath))].sort(),
-        // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
-        ...rule.createdByRun === true ? { createdByRun: true } : {}
-      });
-    } catch (error) {
-      problems.push(`runtimeFiles[${i}]: ${error.message}`);
-    }
-  }
-  return { kept: kept2, problems };
-};
-
-// src/core/daemon/policy-shared.ts
-var RESERVED = ["refs/heads", "refs/tags", "refs/remotes"];
-var COMPONENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
-function isSharedRef(prefix) {
-  const parts = prefix.split("/");
-  if (parts[0] !== "refs" || parts.length < 2) return false;
-  if (RESERVED.some((r) => prefix === r || prefix.startsWith(`${r}/`))) return false;
-  return parts.slice(1).every((p) => COMPONENT.test(p) && !p.includes("..") && !p.endsWith(".lock"));
-}
-var ref = (v) => v === null || typeof v === "string" && isSharedRef(v) ? null : 'a ref prefix outside refs/heads, refs/tags and refs/remotes, such as "refs/squeal", or null';
-var MAX_LOOK_AGAIN_SECONDS = 2147483;
-var seconds = (min) => (v) => Number.isInteger(v) && v >= min && v <= MAX_LOOK_AGAIN_SECONDS ? null : `a whole number from ${min} to ${MAX_LOOK_AGAIN_SECONDS}`;
-var SHARED_SHAPE = {
-  shared: { ref, lookAgain: { everySeconds: seconds(1), forSeconds: seconds(0) } }
-};
-
-// src/core/daemon/policy-slow.ts
-function slowInclude(value) {
-  if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string")) {
-    return "an array of strings";
-  }
-  const kept2 = [];
-  const problems = [];
-  value.forEach((glob, index) => {
-    const bad = compiles([glob]);
-    if (bad === null) kept2.push(glob);
-    else problems.push(`"slow.include[${index}]" ${bad.problem}; it is left out`);
-  });
-  return { kept: kept2, problems };
-}
-
-// src/core/daemon/policy.ts
-var POLICY_FILE = "squeal.config.json";
-var boolean5 = (v) => typeof v === "boolean" ? null : "true or false";
-var strings2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
-var inputs = (v) => {
-  const isList = strings2(v) === null;
-  if (!isList && !(isRecord(v) && Object.values(v).every((globs4) => strings2(globs4) === null))) {
-    return "an array of strings, or an object from test-file glob to an array of strings";
-  }
-  const rules = isList ? [v] : Object.values(v);
-  const keys = compiles(isList ? [] : Object.keys(v));
-  if (keys !== null) return keys;
-  for (const globs4 of rules) {
-    const problem = compilesInputGlobs(globs4);
-    if (problem !== null) return { problem };
-  }
-  return null;
-};
-function compilesInputGlobs(globs4) {
-  for (const glob of globs4) {
-    try {
-      compileInputGlob(glob);
-    } catch (error) {
-      return `has a glob Squeal cannot use: ${error.message}`;
-    }
-  }
-  return null;
-}
-var proofIgnore = (v) => {
-  if (strings2(v) !== null) return "an array of strings";
-  const problem = compilesInputGlobs(v);
-  return problem === null ? null : { problem };
-};
-var atLeastZero2 = (v) => isNumber2(v) && v >= 0 ? null : "a number >= 0";
-var aboveZero3 = (v) => isNumber2(v) && v > 0 ? null : "a number > 0";
-var runnerNice = (v) => Number.isInteger(v) && v >= 0 && v <= 19 ? null : "an integer from 0 to 19";
-var orNull = (leaf) => (v) => {
-  const expected = v === null ? null : leaf(v);
-  return expected === null || typeof expected === "object" ? expected : `${expected}, or null`;
-};
-var oneOf2 = (...values) => (v) => values.includes(v) ? null : `one of ${values.map((s) => `"${s}"`).join(", ")}`;
-var SHAPE = {
-  interrupt: { onRegression: boolean5 },
-  stop: {
-    blockOnKnownFailures: boolean5,
-    requireFullSuite: boolean5,
-    waitMs: atLeastZero2,
-    requireSlowSuite: boolean5,
-    slowWaitMs: atLeastZero2,
-    // Spec 019 D4 step 3.
-    maxHolds: positiveInteger
-  },
-  // Spec 019 D1.
-  checks: checkGroups,
-  testCommand: { denyWhenCurrent: boolean5 },
-  baseline: { onStart: oneOf2("lookup-then-run-missing", "lookup-only") },
-  inputs,
-  runtimeFiles,
-  observe: { runtimeInputs: boolean5 },
-  env: { allowlist: strings2 },
-  runner: {
-    tierSize: positiveInteger,
-    backlogTierSize: positiveInteger,
-    timeoutMs: orNull(positiveInteger),
-    // Spec 021 D20.4 (row 021-26).
-    hostIdleMinutes: orNull(hostIdleMinutes),
-    // Spec 001 D11 (row 025-46).
-    nice: runnerNice
-  },
-  nodeTest: (v) => nodeTestProjects(v, "nodeTest"),
-  pytest: (v) => pytestProjects(v, "pytest"),
-  // Spec 028 D1 (row 028-05).
-  jest: (v) => jestProjects(v, "jest"),
-  // Spec 027 D4 (row 027-04).
-  containers: containerTargets,
-  vitest: { excludeProjects: strings2, exclude: (v) => strings2(v) ?? compiles(v) },
-  slow: {
-    include: slowInclude,
-    maxWorkers: positiveInteger,
-    maxLoadPerCpu: aboveZero3,
-    maxDeferMs: atLeastZero2,
-    maxParallel: positiveInteger,
-    rank: oneOf2("tokens", "duration"),
-    // Spec 004 D2, D7 as amended 2026-10-18 (row 004-80).
-    trigger: oneOf2("continuous", "idle"),
-    quietMs: atLeastZero2
-  },
-  delivery: { uncoveredEdits: boolean5 },
-  daemon: {
-    idleExitMinutes: aboveZero3,
-    unusedExitMinutes: aboveZero3,
-    // Spec 023 D7.4 (row 023-40).
-    maxCommitDaemons: orNull(positiveInteger)
-  },
-  store: { retentionDays: atLeastZero2, maxSizeMb: orNull(aboveZero3) },
-  // Spec 018 D41 (row 018-90).
-  ci: { proof: { ignore: proofIgnore } },
-  ...CODE_SHAPE,
-  ...LINT_SHAPE,
-  ...SHARED_SHAPE,
-  ...REMOTE_SHAPE,
-  ...GATE_SHAPE,
-  ...NODE_SHAPE,
-  // Spec 025 Wave 9 (row 025-38).
-  watcher: { legacy: boolean5 }
-};
-function loadPolicy(root) {
-  const loaded = loadConfigFile(join(root, POLICY_FILE), SHAPE, UNSET_EXITS);
-  const last = lastPolicies.get(root);
-  if (last?.loaded === loaded) return last.policy;
-  const policy = settle(loaded);
-  lastPolicies.set(root, { loaded, policy });
-  return policy;
-}
-var lastPolicies = /* @__PURE__ */ new Map();
-function settle(loaded) {
-  const named2 = settleJestNames(loaded.value);
-  const contained = settleContainers(named2.policy);
-  const settled2 = settleChecks(contained.policy);
-  return {
-    policy: withExits(
-      settled2.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled2.checks }
-    ),
-    problems: [...loaded.problems, ...named2.problems, ...contained.problems, ...settled2.problems],
-    ...loaded.unparsed === true ? { unparsed: true } : {},
-    ...loaded.unknownKeys === void 0 ? {} : { unknownKeys: loaded.unknownKeys }
-  };
-}
-function settleJestNames(policy) {
-  if (policy.jest.length === 0) return { policy, problems: [] };
-  const taken = new Set([...policy.nodeTest, ...policy.pytest].map((project) => project.name));
-  const problems = [];
-  const jest = policy.jest.filter((project) => {
-    if (!taken.has(project.name)) return true;
-    problems.push(
-      `"jest" project ${JSON.stringify(project.name)} has the name of another project, and names are unique across runners; it is skipped`
-    );
-    return false;
-  });
-  return { policy: jest.length === policy.jest.length ? policy : { ...policy, jest }, problems };
-}
-var UNSET_EXITS = {
-  ...DEFAULT_POLICY,
-  daemon: { ...DEFAULT_POLICY.daemon, idleExitMinutes: Number.NaN, unusedExitMinutes: Number.NaN }
-};
-function withExits(policy) {
-  const { idleExitMinutes: idle, unusedExitMinutes: unused } = policy.daemon;
-  const defaults = DEFAULT_POLICY.daemon;
-  const set = { idleExitMinutes: !Number.isNaN(idle), unusedExitMinutes: !Number.isNaN(unused) };
-  const daemon = {
-    ...policy.daemon,
-    idleExitMinutes: set.idleExitMinutes ? idle : defaults.idleExitMinutes,
-    unusedExitMinutes: set.unusedExitMinutes ? unused : defaults.unusedExitMinutes,
-    ...set.idleExitMinutes || set.unusedExitMinutes ? { set } : {}
-  };
-  return { ...policy, daemon };
-}
-function readPolicy(root) {
-  return loadPolicy(root).policy;
-}
-function isNumber2(value) {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-// src/core/store/mark.ts
-import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync as readFileSync2,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from "node:fs";
-import { join as join3 } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-
-// src/core/store/connection.ts
-import { AsyncLocalStorage } from "node:async_hooks";
-var Connection = class {
-  #statements = /* @__PURE__ */ new Map();
-  #depth = 0;
-  #closed = false;
-  db;
-  constructor(db) {
-    this.db = db;
-  }
-  /** Runs a statement; returns the number of rows it changed. */
-  run(sql, ...params) {
-    const statement = this.#statement(sql);
-    const changes = () => statement.run(...params).changes;
-    return Number(this.#depth > 0 ? changes() : this.#withinSlice(changes));
-  }
-  get(sql, ...params) {
-    return this.#statement(sql).get(...params) ?? null;
-  }
-  all(sql, ...params) {
-    return this.#statement(sql).all(...params);
-  }
-  /**
-   * Runs `fn` in a `BEGIN IMMEDIATE` transaction, or in a savepoint when one
-   * is already open. Spec 001 D8: "short `BEGIN IMMEDIATE` write
-   * transactions": the write lock is taken up front, so a writer waits on the
-   * busy timeout instead of failing to upgrade a read snapshot. Spec 021
-   * D3: the thread's write observer (`observeWrites`), when set, is told once
-   * the lock is held and again at the end.
-   */
-  transaction(fn) {
-    const savepoint = this.#depth > 0 ? `squeal_${this.#depth}` : null;
-    let ended = null;
-    if (savepoint === null) {
-      this.#withinSlice(() => this.db.exec("BEGIN IMMEDIATE"));
-      ended = observer?.(this.db) ?? null;
-    } else this.db.exec(`SAVEPOINT ${savepoint}`);
-    this.#depth++;
-    try {
-      const result = fn();
-      this.db.exec(savepoint === null ? "COMMIT" : `RELEASE ${savepoint}`);
-      return result;
-    } catch (error) {
-      if (savepoint === null) rollback(this.db);
-      else this.db.exec(`ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
-      throw error;
-    } finally {
-      this.#depth--;
-      ended?.();
-    }
-  }
-  /**
-   * Runs `fn`, which only reads, in a deferred `BEGIN` transaction, so every
-   * statement in it sees one committed state of the store. In WAL a reader
-   * never blocks the writer and the writer never blocks it (spec 001 D8).
-   * Inside an open transaction it just runs `fn`: that is one state already.
-   */
-  read(fn) {
-    if (this.#depth > 0) return fn();
-    this.db.exec("BEGIN");
-    this.#depth++;
-    try {
-      const result = fn();
-      this.db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      rollback(this.db);
-      throw error;
-    } finally {
-      this.#depth--;
-    }
-  }
-  /** Idempotent. */
-  close() {
-    if (this.#closed) return;
-    this.#closed = true;
-    this.#statements.clear();
-    this.db.close();
-  }
-  /**
-   * Runs `fn`, one statement that takes the write lock, with the busy slice
-   * of the caller's async context as its busy timeout when that is shorter,
-   * and restores the connection's own before returning (task 001-422). One
-   * synchronous call: no other statement runs while the slice is set.
-   */
-  #withinSlice(fn) {
-    const slice = slices.getStore();
-    if (slice === void 0 || !slice.live) return fn();
-    const own = Number(Object.values(this.#statement("PRAGMA busy_timeout").get() ?? {})[0]);
-    if (!(slice.ms < own)) return fn();
-    this.db.exec(`PRAGMA busy_timeout = ${slice.ms}`);
-    try {
-      return fn();
-    } finally {
-      this.db.exec(`PRAGMA busy_timeout = ${own}`);
-    }
-  }
-  #statement(sql) {
-    let statement = this.#statements.get(sql);
-    if (statement === void 0) {
-      statement = this.db.prepare(sql);
-      this.#statements.set(sql, statement);
-    }
-    return statement;
-  }
-};
-var observer = null;
-var slices = new AsyncLocalStorage();
-function rollback(db) {
-  if (db.isTransaction) db.exec("ROLLBACK");
-}
-function isBusy(error) {
-  const code = error?.errcode;
-  return typeof code === "number" && [5, 6].includes(code & 255);
-}
-
-// src/core/store/paths.ts
-import { basename, dirname, join as join2 } from "node:path";
-function storePaths(commonDir) {
-  const dir = join2(commonDir, "squeal");
-  return {
-    dir,
-    database: join2(dir, "store.sqlite"),
-    runsDir: join2(dir, "runs"),
-    locksDir: join2(dir, "locks")
-  };
-}
-function lockFileFor(commonDir, worktreeId) {
-  return join2(storePaths(commonDir).locksDir, `${worktreeId}.sqlite`);
-}
-function daemonLogFor(commonDir, worktreeId) {
-  return join2(storePaths(commonDir).dir, "logs", `daemon-${worktreeId}.log`);
-}
-
-// src/core/store/mark.ts
-var MARK_FINDERS = ["full-check", "daemon", "hook", "unknown"];
-var RECOVERY_LOCK = "store-recovery.sqlite";
-function withRecoveryLock(paths, busyMs, fn) {
-  mkdirSync(paths.locksDir, { recursive: true });
-  const lock = new DatabaseSync(join3(paths.locksDir, RECOVERY_LOCK));
-  try {
-    lock.exec(`PRAGMA busy_timeout = ${Math.max(busyMs, 1e4)}`);
-    lock.exec("BEGIN EXCLUSIVE");
-    return fn();
-  } finally {
-    rollback(lock);
-    lock.close();
-  }
-}
-function markUnder(commonDir, file, mark, waitMs) {
-  const paths = storePaths(commonDir);
-  mkdirSync(paths.locksDir, { recursive: true });
-  const lock = new DatabaseSync(join3(paths.locksDir, RECOVERY_LOCK));
-  try {
-    lock.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.round(waitMs))}`);
-    try {
-      lock.exec("BEGIN EXCLUSIVE");
-    } catch (error) {
-      if ([5, 6].includes((error.errcode ?? 0) & 255)) return "busy";
-      throw error;
-    }
-    const at = statSync(paths.database, { throwIfNoEntry: false });
-    if (at === void 0 || at.dev !== file.dev || at.ino !== file.ino) return "replaced";
-    dropStaleMark(paths.database);
-    if (currentMark(paths.database) !== null) return "kept";
-    const named2 = { ...mark, file: { dev: file.dev, ino: file.ino } };
-    writeFileSync(markPath(paths.database), JSON.stringify(named2), { flag: "wx" });
-    return "marked";
-  } finally {
-    rollback(lock);
-    lock.close();
-  }
-}
-function markPath(database) {
-  return `${database}.check-failed`;
-}
-function currentMark(database) {
-  const mark = readMark(markPath(database));
-  return mark === null || names2(mark, database) ? mark : null;
-}
-function dropStaleMark(database) {
-  const path = markPath(database);
-  const mark = readMark(path);
-  if (mark === null || names2(mark, database)) return;
-  const aside = `${path}.stale-${randomUUID()}`;
-  try {
-    renameSync(path, aside);
-  } catch {
-    return;
-  }
-  const moved = readMark(aside);
-  if (moved !== null && names2(moved, database) && !existsSync(path)) renameSync(aside, path);
-  else rmSync(aside, { force: true });
-}
-function names2(mark, database) {
-  if (mark.file === void 0) return true;
-  const stat = statSync(database, { throwIfNoEntry: false });
-  return stat !== void 0 && stat.dev === mark.file.dev && stat.ino === mark.file.ino;
-}
-function readMark(path) {
-  let text2;
-  try {
-    text2 = readFileSync2(path, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  }
-  try {
-    const { at, problem, found: found2, file } = JSON.parse(text2);
-    if (typeof at === "number" && typeof problem === "string") {
-      const finder = MARK_FINDERS.find((known) => known === found2);
-      const named2 = fileOf(file);
-      return {
-        at,
-        problem,
-        ...finder === void 0 ? {} : { found: finder },
-        ...named2 === null ? {} : { file: named2 }
-      };
-    }
-  } catch {
-  }
-  return { at: 0, problem: "the mark beside the store could not be read", found: "unknown" };
-}
-function fileOf(value) {
-  const { dev, ino } = value ?? {};
-  return typeof dev === "number" && typeof ino === "number" ? { dev, ino } : null;
-}
-
-// src/core/store/open.ts
-import { existsSync as existsSync3, mkdirSync as mkdirSync2, renameSync as renameSync2, rmSync as rmSync3 } from "node:fs";
-import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
-
-// src/core/store/schema.ts
-var V1 = `
-CREATE TABLE meta (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-) STRICT;
-
-CREATE TABLE worktrees (
-  id TEXT PRIMARY KEY,
-  root TEXT NOT NULL,
-  common_dir TEXT NOT NULL,
-  is_main INTEGER NOT NULL,
-  registered_at INTEGER NOT NULL,
-  daemon_socket TEXT,
-  daemon_started_at INTEGER,
-  daemon_heartbeat_at INTEGER,
-  daemon_heartbeat_interval_ms INTEGER,
-  daemon_version TEXT
-) STRICT;
-
-CREATE TABLE revisions (
-  worktree_id TEXT NOT NULL,
-  number INTEGER NOT NULL,
-  created_at INTEGER NOT NULL,
-  head TEXT,
-  dirty INTEGER NOT NULL,
-  trigger TEXT NOT NULL,
-  changes TEXT NOT NULL,
-  PRIMARY KEY (worktree_id, number)
-) STRICT;
-
-CREATE TABLE file_hashes (
-  worktree_id TEXT NOT NULL,
-  path TEXT NOT NULL,
-  mtime_ms REAL NOT NULL,
-  ctime_ms REAL NOT NULL,
-  size INTEGER NOT NULL,
-  inode INTEGER NOT NULL,
-  hash TEXT NOT NULL,
-  PRIMARY KEY (worktree_id, path)
-) STRICT, WITHOUT ROWID;
-
-CREATE TABLE test_files (
-  project TEXT NOT NULL,
-  path TEXT NOT NULL,
-  closure_paths TEXT NOT NULL,
-  complete INTEGER NOT NULL,
-  method TEXT NOT NULL,
-  updated_at INTEGER NOT NULL,
-  updated_by TEXT NOT NULL,
-  PRIMARY KEY (project, path)
-) STRICT;
-
-CREATE TABLE test_file_keys (
-  worktree_id TEXT NOT NULL,
-  project TEXT NOT NULL,
-  path TEXT NOT NULL,
-  key TEXT,
-  revision INTEGER NOT NULL,
-  pending TEXT,
-  PRIMARY KEY (worktree_id, project, path)
-) STRICT;
-CREATE INDEX test_file_keys_by_key ON test_file_keys (key);
-
-CREATE TABLE checks (
-  id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL,
-  project TEXT NOT NULL,
-  test_path TEXT NOT NULL,
-  full_name TEXT NOT NULL,
-  location_path TEXT,
-  location_line INTEGER,
-  location_column INTEGER,
-  templated INTEGER NOT NULL,
-  first_seen_at INTEGER NOT NULL,
-  UNIQUE (project, test_path, kind, full_name)
-) STRICT;
-
-CREATE TABLE failure_texts (
-  id TEXT PRIMARY KEY,
-  summary TEXT,
-  errors TEXT NOT NULL
-) STRICT;
-
-CREATE TABLE results (
-  check_id INTEGER NOT NULL,
-  key TEXT NOT NULL,
-  outcome TEXT NOT NULL,
-  duration_ms REAL NOT NULL,
-  location_path TEXT,
-  location_line INTEGER,
-  location_column INTEGER,
-  fingerprint TEXT,
-  failure_id TEXT,
-  worktree_id TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  commit_sha TEXT,
-  dirty INTEGER NOT NULL,
-  run_id TEXT NOT NULL,
-  recorded_at INTEGER NOT NULL,
-  last_used_at INTEGER NOT NULL,
-  PRIMARY KEY (check_id, key)
-) STRICT;
-CREATE INDEX results_by_key ON results (key);
-CREATE INDEX results_by_check_time ON results (check_id, recorded_at);
-CREATE INDEX results_by_time ON results (recorded_at);
-CREATE INDEX results_by_last_use ON results (last_used_at);
-CREATE INDEX results_by_worktree ON results (worktree_id, check_id, recorded_at);
-CREATE INDEX results_by_run ON results (run_id);
-CREATE INDEX results_by_failure ON results (failure_id);
-
-CREATE TABLE checkpoints (
-  id TEXT PRIMARY KEY,
-  worktree_id TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  kind TEXT NOT NULL,
-  test_files TEXT NOT NULL,
-  started_at INTEGER NOT NULL,
-  completed_at INTEGER,
-  end_state TEXT
-) STRICT;
-CREATE INDEX checkpoints_by_worktree ON checkpoints (worktree_id, end_state, completed_at);
-
-CREATE TABLE runs (
-  id TEXT PRIMARY KEY,
-  worktree_id TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  test_files TEXT NOT NULL,
-  checkpoint_id TEXT,
-  log_dir TEXT NOT NULL,
-  started_at INTEGER NOT NULL,
-  ended_at INTEGER,
-  end_state TEXT
-) STRICT;
-CREATE INDEX runs_by_checkpoint ON runs (checkpoint_id);
-
-CREATE TABLE known_states (
-  worktree_id TEXT NOT NULL,
-  check_id INTEGER NOT NULL,
-  outcome TEXT NOT NULL,
-  validity TEXT NOT NULL,
-  pending_phase TEXT,
-  observed_at INTEGER,
-  commit_sha TEXT,
-  origin_kind TEXT,
-  origin_worktree TEXT,
-  origin_commit TEXT,
-  duration_ms REAL,
-  location_path TEXT,
-  location_line INTEGER,
-  location_column INTEGER,
-  summary TEXT,
-  fingerprint TEXT,
-  PRIMARY KEY (worktree_id, check_id)
-) STRICT;
-
-CREATE TABLE transitions (
-  id INTEGER PRIMARY KEY,
-  worktree_id TEXT NOT NULL,
-  check_id INTEGER NOT NULL,
-  kind TEXT NOT NULL,
-  from_outcome TEXT,
-  to_outcome TEXT NOT NULL,
-  from_fingerprint TEXT,
-  to_fingerprint TEXT,
-  revision INTEGER NOT NULL,
-  at INTEGER NOT NULL
-) STRICT;
-CREATE INDEX transitions_by_check ON transitions (worktree_id, check_id, id);
-
-CREATE TABLE consumers (
-  worktree_id TEXT NOT NULL,
-  session_id TEXT NOT NULL,
-  agent_id TEXT NOT NULL,
-  registered_at INTEGER NOT NULL,
-  last_seen_at INTEGER NOT NULL,
-  last_delivered_at INTEGER,
-  PRIMARY KEY (worktree_id, session_id, agent_id)
-) STRICT;
-
-CREATE TABLE consumer_views (
-  worktree_id TEXT NOT NULL,
-  session_id TEXT NOT NULL,
-  agent_id TEXT NOT NULL,
-  check_id INTEGER NOT NULL,
-  outcome TEXT NOT NULL,
-  fingerprint TEXT,
-  told_at INTEGER NOT NULL,
-  PRIMARY KEY (worktree_id, session_id, agent_id, check_id)
-) STRICT;
-`;
-var MIGRATIONS = [(db) => db.exec(V1)];
-var SCHEMA_VERSION = MIGRATIONS.length;
-var STORE_INDEXES = {
-  runs_open: "CREATE INDEX runs_open ON runs (worktree_id, started_at) WHERE end_state IS NULL",
-  consumer_views_by_check: "CREATE INDEX consumer_views_by_check ON consumer_views (check_id)",
-  known_states_non_pass: "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'",
-  known_states_import_origin: "CREATE INDEX known_states_import_origin ON known_states (origin_worktree, worktree_id) WHERE origin_worktree GLOB 'import:*'"
-};
-function userVersion(db) {
-  return Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
-}
-function migrate(db, migrations = MIGRATIONS) {
-  if (userVersion(db) >= migrations.length) return userVersion(db);
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const from = userVersion(db);
-    for (let version = from; version < migrations.length; version++) {
-      migrations[version]?.(db);
-    }
-    if (from < migrations.length) db.exec(`PRAGMA user_version = ${migrations.length}`);
-    db.exec("COMMIT");
-  } catch (error) {
-    rollback(db);
-    throw error;
-  }
-  return userVersion(db);
-}
+import { createHash as createHash2 } from "node:crypto";
 
 // src/core/store/codec.ts
 function str(row, column) {
@@ -1982,7 +1270,7 @@ function bool(row, column) {
 function json(row, column) {
   return JSON.parse(str(row, column));
 }
-function oneOf3(row, column, values) {
+function oneOf2(row, column, values) {
   const value = str(row, column);
   if (!values.includes(value)) {
     throw new TypeError(`squeal store: ${column} has unexpected value ${value}`);
@@ -1990,7 +1278,7 @@ function oneOf3(row, column, values) {
   return value;
 }
 function oneOfOrNull(row, column, values) {
-  return row[column] === null ? null : oneOf3(row, column, values);
+  return row[column] === null ? null : oneOf2(row, column, values);
 }
 function locationParams(location2) {
   return [location2?.path ?? null, location2?.line ?? null, location2?.column ?? null];
@@ -2011,7 +1299,7 @@ function checkParams(check) {
 function checkFrom(row) {
   const project = str(row, "check_project");
   const testPath = str(row, "check_test_path");
-  const kind = oneOf3(row, "check_kind", ["test", "file", "setup"]);
+  const kind = oneOf2(row, "check_kind", ["test", "file", "setup"]);
   if (kind !== "test") return { kind, project, testPath };
   return { kind: "test", project, testPath, fullName: str(row, "check_full_name") };
 }
@@ -2020,7 +1308,7 @@ function toResult(row) {
   return {
     check: checkFrom(row),
     key: str(row, "key"),
-    outcome: oneOf3(row, "outcome", OUTCOMES),
+    outcome: oneOf2(row, "outcome", OUTCOMES),
     durationMs: num(row, "duration_ms"),
     location: location(row),
     fingerprint: strOrNull(row, "fingerprint"),
@@ -2066,8 +1354,8 @@ function flag(value) {
 }
 
 // src/core/store/prune.ts
-import { existsSync as existsSync2, rmSync as rmSync2 } from "node:fs";
-import { join as join4, resolve, sep } from "node:path";
+import { existsSync, rmSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 
 // src/core/store/prune-checkpoint.ts
 function* checkpointAfterWrites(conn, slices2) {
@@ -2846,7 +2134,7 @@ function* writeIf(conn, needed, write2) {
   if (due) yield () => conn.transaction(write2) > 0;
 }
 function isGone(root) {
-  return !existsSync2(join4(root, ".git"));
+  return !existsSync(join(root, ".git"));
 }
 var BATCH_KEYS = {
   // `WITHOUT ROWID`, keyed by `(worktree_id, path)`.
@@ -2962,7 +2250,7 @@ function pragmaNumber(conn, name2) {
 function removeRunLog(paths, logDir) {
   const runsDir = resolve(paths.runsDir);
   const target = resolve(logDir);
-  if (target.startsWith(runsDir + sep)) rmSync2(target, { recursive: true, force: true });
+  if (target.startsWith(runsDir + sep)) rmSync(target, { recursive: true, force: true });
 }
 
 // src/core/store/repos/consumers.ts
@@ -3087,7 +2375,7 @@ function createViewRepo(conn) {
 function toView(row) {
   return {
     check: checkFrom(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES2),
+    outcome: oneOf2(row, "outcome", OUTCOMES2),
     fingerprint: strOrNull(row, "fingerprint"),
     toldAt: num(row, "told_at")
   };
@@ -3178,7 +2466,7 @@ function createFailureRepo(conn) {
 }
 
 // src/core/store/repos/results.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash } from "node:crypto";
 var SELECT_RESULTS = `
   SELECT r.*, ${CHECK_COLUMNS}, f.summary, f.errors
   FROM results r
@@ -3288,7 +2576,7 @@ function createResultRepo(conn) {
 function storeFailureText(conn, summary, errors) {
   if (summary === null && errors.length === 0) return null;
   const text2 = JSON.stringify(errors);
-  const id = createHash2("sha256").update(JSON.stringify([summary, text2])).digest("hex");
+  const id = createHash("sha256").update(JSON.stringify([summary, text2])).digest("hex");
   conn.run(
     "INSERT INTO failure_texts (id, summary, errors) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
     id,
@@ -3436,7 +2724,7 @@ function toCheckpoint(row) {
     id: str(row, "id"),
     worktreeId: str(row, "worktree_id"),
     revision: num(row, "revision"),
-    kind: oneOf3(row, "kind", CHECKPOINT_KINDS),
+    kind: oneOf2(row, "kind", CHECKPOINT_KINDS),
     testFiles: json(row, "test_files"),
     startedAt: num(row, "started_at"),
     completedAt: numOrNull(row, "completed_at"),
@@ -3550,8 +2838,8 @@ function toKnownState(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES3),
-    validity: oneOf3(row, "validity", VALIDITIES),
+    outcome: oneOf2(row, "outcome", OUTCOMES3),
+    validity: oneOf2(row, "validity", VALIDITIES),
     pendingPhase: oneOfOrNull(row, "pending_phase", PENDING),
     observedAt: numOrNull(row, "observed_at"),
     commit: strOrNull(row, "commit_sha"),
@@ -3598,9 +2886,9 @@ function toTransition(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom(row),
-    kind: oneOf3(row, "kind", KINDS2),
+    kind: oneOf2(row, "kind", KINDS2),
     from: oneOfOrNull(row, "from_outcome", OUTCOMES3),
-    to: oneOf3(row, "to_outcome", OUTCOMES3),
+    to: oneOf2(row, "to_outcome", OUTCOMES3),
     fromFingerprint: strOrNull(row, "from_fingerprint"),
     toFingerprint: strOrNull(row, "to_fingerprint"),
     revision: num(row, "revision"),
@@ -3653,7 +2941,7 @@ function toTestFile(row) {
       testFile,
       paths: json(row, "closure_paths"),
       complete: bool(row, "complete"),
-      method: oneOf3(row, "method", METHODS)
+      method: oneOf2(row, "method", METHODS)
     },
     updatedAt: num(row, "updated_at"),
     updatedBy: str(row, "updated_by")
@@ -3854,7 +3142,7 @@ function toRevision(row) {
     createdAt: num(row, "created_at"),
     head: strOrNull(row, "head"),
     dirty: bool(row, "dirty"),
-    trigger: oneOf3(row, "trigger", TRIGGERS),
+    trigger: oneOf2(row, "trigger", TRIGGERS),
     changes: json(row, "changes")
   };
 }
@@ -3970,6 +3258,720 @@ function createMetaRepo(conn) {
       conn.run("DELETE FROM meta WHERE key = ?", key);
     }
   };
+}
+
+// src/core/keys/observed.ts
+var ABSENT_LISTING = createHash2("sha1").update("\0absent").digest("hex");
+var EMPTY_LISTING = createHash2("sha1").update("\0empty").digest("hex");
+
+// src/core/keys/runtime-files.ts
+function normalizeRuntimePath(given) {
+  const path = given.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
+  const parts = path.split("/");
+  if (!path || path === "." || path.startsWith("/") || /^[a-z]:/i.test(path) || path.includes("\0") || /[*?{}[\]!]/.test(path) || parts.some((part) => ["..", ".git", "node_modules"].includes(part)) || path.endsWith("/"))
+    throw new Error(`invalid exact runtime file: ${given}`);
+  return parts.filter((part) => part !== "" && part !== ".").join("/");
+}
+
+// src/core/daemon/policy-runtime.ts
+var runtimeFiles = (value) => {
+  if (!Array.isArray(value)) return "an array of runtime-file rules";
+  const kept2 = [];
+  const problems = [];
+  for (const [i, rule] of value.entries()) {
+    try {
+      if (!isRecord(rule)) throw new Error("must be an object");
+      const unknown = Object.keys(rule).filter(
+        (key) => !["project", "tests", "paths", "createdByRun"].includes(key)
+      );
+      if (unknown.length) throw new Error(`unknown fields: ${unknown.join(", ")}`);
+      if (typeof rule.project !== "string") throw new Error("project must be a string");
+      if (rule.createdByRun !== void 0 && typeof rule.createdByRun !== "boolean")
+        throw new Error("createdByRun must be a boolean");
+      for (const key of ["tests", "paths"]) {
+        if (!Array.isArray(rule[key]) || rule[key].length === 0 || !rule[key].every((v) => typeof v === "string" && v.length > 0))
+          throw new Error(`${key} must be a nonempty array of nonempty strings`);
+      }
+      const tests2 = rule.tests.map(
+        (glob) => glob.replaceAll("\\", "/").replace(/^(\.\/)+/, "")
+      );
+      if (tests2.some((glob) => glob.startsWith("!") || glob.includes("\0")))
+        throw new Error("invalid test glob");
+      const problem = compiles(tests2);
+      if (problem !== null)
+        throw new Error(typeof problem === "string" ? problem : problem.problem);
+      kept2.push({
+        project: rule.project,
+        tests: tests2,
+        paths: [...new Set(rule.paths.map(normalizeRuntimePath))].sort(),
+        // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
+        ...rule.createdByRun === true ? { createdByRun: true } : {}
+      });
+    } catch (error) {
+      problems.push(`runtimeFiles[${i}]: ${error.message}`);
+    }
+  }
+  return { kept: kept2, problems };
+};
+
+// src/core/daemon/policy-shared.ts
+var RESERVED = ["refs/heads", "refs/tags", "refs/remotes"];
+var COMPONENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+function isSharedRef(prefix) {
+  const parts = prefix.split("/");
+  if (parts[0] !== "refs" || parts.length < 2) return false;
+  if (RESERVED.some((r) => prefix === r || prefix.startsWith(`${r}/`))) return false;
+  return parts.slice(1).every((p) => COMPONENT.test(p) && !p.includes("..") && !p.endsWith(".lock"));
+}
+var ref = (v) => v === null || typeof v === "string" && isSharedRef(v) ? null : 'a ref prefix outside refs/heads, refs/tags and refs/remotes, such as "refs/squeal", or null';
+var MAX_LOOK_AGAIN_SECONDS = 2147483;
+var seconds = (min) => (v) => Number.isInteger(v) && v >= min && v <= MAX_LOOK_AGAIN_SECONDS ? null : `a whole number from ${min} to ${MAX_LOOK_AGAIN_SECONDS}`;
+var SHARED_SHAPE = {
+  shared: { ref, lookAgain: { everySeconds: seconds(1), forSeconds: seconds(0) } }
+};
+
+// src/core/daemon/policy-slow.ts
+function slowInclude(value) {
+  if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string")) {
+    return "an array of strings";
+  }
+  const kept2 = [];
+  const problems = [];
+  value.forEach((glob, index) => {
+    const bad = compiles([glob]);
+    if (bad === null) kept2.push(glob);
+    else problems.push(`"slow.include[${index}]" ${bad.problem}; it is left out`);
+  });
+  return { kept: kept2, problems };
+}
+
+// src/core/daemon/policy.ts
+var POLICY_FILE = "squeal.config.json";
+var boolean5 = (v) => typeof v === "boolean" ? null : "true or false";
+var strings2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
+var inputs = (v) => {
+  const isList = strings2(v) === null;
+  if (!isList && !(isRecord(v) && Object.values(v).every((globs4) => strings2(globs4) === null))) {
+    return "an array of strings, or an object from test-file glob to an array of strings";
+  }
+  const rules = isList ? [v] : Object.values(v);
+  const keys = compiles(isList ? [] : Object.keys(v));
+  if (keys !== null) return keys;
+  for (const globs4 of rules) {
+    const problem = compilesInputGlobs(globs4);
+    if (problem !== null) return { problem };
+  }
+  return null;
+};
+function compilesInputGlobs(globs4) {
+  for (const glob of globs4) {
+    try {
+      compileInputGlob(glob);
+    } catch (error) {
+      return `has a glob Squeal cannot use: ${error.message}`;
+    }
+  }
+  return null;
+}
+var proofIgnore = (v) => {
+  if (strings2(v) !== null) return "an array of strings";
+  const problem = compilesInputGlobs(v);
+  return problem === null ? null : { problem };
+};
+var atLeastZero2 = (v) => isNumber2(v) && v >= 0 ? null : "a number >= 0";
+var aboveZero3 = (v) => isNumber2(v) && v > 0 ? null : "a number > 0";
+var runnerNice = (v) => Number.isInteger(v) && v >= 0 && v <= 19 ? null : "an integer from 0 to 19";
+var orNull = (leaf) => (v) => {
+  const expected = v === null ? null : leaf(v);
+  return expected === null || typeof expected === "object" ? expected : `${expected}, or null`;
+};
+var oneOf3 = (...values) => (v) => values.includes(v) ? null : `one of ${values.map((s) => `"${s}"`).join(", ")}`;
+var SHAPE = {
+  interrupt: { onRegression: boolean5 },
+  stop: {
+    blockOnKnownFailures: boolean5,
+    requireFullSuite: boolean5,
+    waitMs: atLeastZero2,
+    requireSlowSuite: boolean5,
+    slowWaitMs: atLeastZero2,
+    // Spec 019 D4 step 3.
+    maxHolds: positiveInteger
+  },
+  // Spec 019 D1.
+  checks: checkGroups,
+  testCommand: { denyWhenCurrent: boolean5 },
+  baseline: { onStart: oneOf3("lookup-then-run-missing", "lookup-only") },
+  inputs,
+  runtimeFiles,
+  observe: { runtimeInputs: boolean5 },
+  env: { allowlist: strings2 },
+  runner: {
+    tierSize: positiveInteger,
+    backlogTierSize: positiveInteger,
+    timeoutMs: orNull(positiveInteger),
+    // Spec 021 D20.4 (row 021-26).
+    hostIdleMinutes: orNull(hostIdleMinutes),
+    // Spec 001 D11 (row 025-46).
+    nice: runnerNice
+  },
+  nodeTest: (v) => nodeTestProjects(v, "nodeTest"),
+  pytest: (v) => pytestProjects(v, "pytest"),
+  // Spec 028 D1 (row 028-05).
+  jest: (v) => jestProjects(v, "jest"),
+  // Spec 027 D4 (row 027-04).
+  containers: containerTargets,
+  vitest: { excludeProjects: strings2, exclude: (v) => strings2(v) ?? compiles(v) },
+  slow: {
+    include: slowInclude,
+    maxWorkers: positiveInteger,
+    maxLoadPerCpu: aboveZero3,
+    maxDeferMs: atLeastZero2,
+    maxParallel: positiveInteger,
+    rank: oneOf3("tokens", "duration"),
+    // Spec 004 D2, D7 as amended 2026-10-18 (row 004-80).
+    trigger: oneOf3("continuous", "idle"),
+    quietMs: atLeastZero2
+  },
+  delivery: { uncoveredEdits: boolean5 },
+  daemon: {
+    idleExitMinutes: aboveZero3,
+    unusedExitMinutes: aboveZero3,
+    // Spec 023 D7.4 (row 023-40).
+    maxCommitDaemons: orNull(positiveInteger)
+  },
+  store: { retentionDays: atLeastZero2, maxSizeMb: orNull(aboveZero3) },
+  // Spec 018 D41 (row 018-90).
+  ci: { proof: { ignore: proofIgnore } },
+  ...CODE_SHAPE,
+  ...LINT_SHAPE,
+  ...SHARED_SHAPE,
+  ...REMOTE_SHAPE,
+  ...GATE_SHAPE,
+  ...NODE_SHAPE,
+  // Spec 025 Wave 9 (row 025-38).
+  watcher: { legacy: boolean5 }
+};
+function loadPolicy(root) {
+  const loaded = loadConfigFile(join2(root, POLICY_FILE), SHAPE, UNSET_EXITS);
+  const last = lastPolicies.get(root);
+  if (last?.loaded === loaded) return last.policy;
+  const policy = settle(loaded);
+  lastPolicies.set(root, { loaded, policy });
+  return policy;
+}
+var lastPolicies = /* @__PURE__ */ new Map();
+function settle(loaded) {
+  const named2 = settleJestNames(loaded.value);
+  const contained = settleContainers(named2.policy);
+  const settled2 = settleChecks(contained.policy);
+  return {
+    policy: withExits(
+      settled2.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled2.checks }
+    ),
+    problems: [...loaded.problems, ...named2.problems, ...contained.problems, ...settled2.problems],
+    ...loaded.unparsed === true ? { unparsed: true } : {},
+    ...loaded.unknownKeys === void 0 ? {} : { unknownKeys: loaded.unknownKeys }
+  };
+}
+function settleJestNames(policy) {
+  if (policy.jest.length === 0) return { policy, problems: [] };
+  const taken = new Set([...policy.nodeTest, ...policy.pytest].map((project) => project.name));
+  const problems = [];
+  const jest = policy.jest.filter((project) => {
+    if (!taken.has(project.name)) return true;
+    problems.push(
+      `"jest" project ${JSON.stringify(project.name)} has the name of another project, and names are unique across runners; it is skipped`
+    );
+    return false;
+  });
+  return { policy: jest.length === policy.jest.length ? policy : { ...policy, jest }, problems };
+}
+var UNSET_EXITS = {
+  ...DEFAULT_POLICY,
+  daemon: { ...DEFAULT_POLICY.daemon, idleExitMinutes: Number.NaN, unusedExitMinutes: Number.NaN }
+};
+function withExits(policy) {
+  const { idleExitMinutes: idle, unusedExitMinutes: unused } = policy.daemon;
+  const defaults = DEFAULT_POLICY.daemon;
+  const set = { idleExitMinutes: !Number.isNaN(idle), unusedExitMinutes: !Number.isNaN(unused) };
+  const daemon = {
+    ...policy.daemon,
+    idleExitMinutes: set.idleExitMinutes ? idle : defaults.idleExitMinutes,
+    unusedExitMinutes: set.unusedExitMinutes ? unused : defaults.unusedExitMinutes,
+    ...set.idleExitMinutes || set.unusedExitMinutes ? { set } : {}
+  };
+  return { ...policy, daemon };
+}
+function readPolicy(root) {
+  return loadPolicy(root).policy;
+}
+function isNumber2(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+// src/core/store/mark.ts
+import { randomUUID } from "node:crypto";
+import {
+  existsSync as existsSync2,
+  mkdirSync,
+  readFileSync as readFileSync2,
+  renameSync,
+  rmSync as rmSync2,
+  statSync,
+  writeFileSync
+} from "node:fs";
+import { join as join4 } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+// src/core/store/connection.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var Connection = class {
+  #statements = /* @__PURE__ */ new Map();
+  #depth = 0;
+  #closed = false;
+  db;
+  constructor(db) {
+    this.db = db;
+  }
+  /** Runs a statement; returns the number of rows it changed. */
+  run(sql, ...params) {
+    const statement = this.#statement(sql);
+    const changes = () => statement.run(...params).changes;
+    return Number(this.#depth > 0 ? changes() : this.#withinSlice(changes));
+  }
+  get(sql, ...params) {
+    return this.#statement(sql).get(...params) ?? null;
+  }
+  all(sql, ...params) {
+    return this.#statement(sql).all(...params);
+  }
+  /**
+   * Runs `fn` in a `BEGIN IMMEDIATE` transaction, or in a savepoint when one
+   * is already open. Spec 001 D8: "short `BEGIN IMMEDIATE` write
+   * transactions": the write lock is taken up front, so a writer waits on the
+   * busy timeout instead of failing to upgrade a read snapshot. Spec 021
+   * D3: the thread's write observer (`observeWrites`), when set, is told once
+   * the lock is held and again at the end.
+   */
+  transaction(fn) {
+    const savepoint = this.#depth > 0 ? `squeal_${this.#depth}` : null;
+    let ended = null;
+    if (savepoint === null) {
+      this.#withinSlice(() => this.db.exec("BEGIN IMMEDIATE"));
+      ended = observer?.(this.db) ?? null;
+    } else this.db.exec(`SAVEPOINT ${savepoint}`);
+    this.#depth++;
+    try {
+      const result = fn();
+      this.db.exec(savepoint === null ? "COMMIT" : `RELEASE ${savepoint}`);
+      return result;
+    } catch (error) {
+      if (savepoint === null) rollback(this.db);
+      else this.db.exec(`ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
+      throw error;
+    } finally {
+      this.#depth--;
+      ended?.();
+    }
+  }
+  /**
+   * Runs `fn`, which only reads, in a deferred `BEGIN` transaction, so every
+   * statement in it sees one committed state of the store. In WAL a reader
+   * never blocks the writer and the writer never blocks it (spec 001 D8).
+   * Inside an open transaction it just runs `fn`: that is one state already.
+   */
+  read(fn) {
+    if (this.#depth > 0) return fn();
+    this.db.exec("BEGIN");
+    this.#depth++;
+    try {
+      const result = fn();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      rollback(this.db);
+      throw error;
+    } finally {
+      this.#depth--;
+    }
+  }
+  /** Idempotent. */
+  close() {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#statements.clear();
+    this.db.close();
+  }
+  /**
+   * Runs `fn`, one statement that takes the write lock, with the busy slice
+   * of the caller's async context as its busy timeout when that is shorter,
+   * and restores the connection's own before returning (task 001-422). One
+   * synchronous call: no other statement runs while the slice is set.
+   */
+  #withinSlice(fn) {
+    const slice = slices.getStore();
+    if (slice === void 0 || !slice.live) return fn();
+    const own = Number(Object.values(this.#statement("PRAGMA busy_timeout").get() ?? {})[0]);
+    if (!(slice.ms < own)) return fn();
+    this.db.exec(`PRAGMA busy_timeout = ${slice.ms}`);
+    try {
+      return fn();
+    } finally {
+      this.db.exec(`PRAGMA busy_timeout = ${own}`);
+    }
+  }
+  #statement(sql) {
+    let statement = this.#statements.get(sql);
+    if (statement === void 0) {
+      statement = this.db.prepare(sql);
+      this.#statements.set(sql, statement);
+    }
+    return statement;
+  }
+};
+var observer = null;
+var slices = new AsyncLocalStorage();
+function rollback(db) {
+  if (db.isTransaction) db.exec("ROLLBACK");
+}
+function isBusy(error) {
+  const code = error?.errcode;
+  return typeof code === "number" && [5, 6].includes(code & 255);
+}
+
+// src/core/store/paths.ts
+import { basename, dirname, join as join3 } from "node:path";
+function storePaths(commonDir) {
+  const dir = join3(commonDir, "squeal");
+  return {
+    dir,
+    database: join3(dir, "store.sqlite"),
+    runsDir: join3(dir, "runs"),
+    locksDir: join3(dir, "locks")
+  };
+}
+function lockFileFor(commonDir, worktreeId) {
+  return join3(storePaths(commonDir).locksDir, `${worktreeId}.sqlite`);
+}
+function daemonLogFor(commonDir, worktreeId) {
+  return join3(storePaths(commonDir).dir, "logs", `daemon-${worktreeId}.log`);
+}
+
+// src/core/store/mark.ts
+var MARK_FINDERS = ["full-check", "daemon", "hook", "unknown"];
+var RECOVERY_LOCK = "store-recovery.sqlite";
+function withRecoveryLock(paths, busyMs, fn) {
+  mkdirSync(paths.locksDir, { recursive: true });
+  const lock = new DatabaseSync(join4(paths.locksDir, RECOVERY_LOCK));
+  try {
+    lock.exec(`PRAGMA busy_timeout = ${Math.max(busyMs, 1e4)}`);
+    lock.exec("BEGIN EXCLUSIVE");
+    return fn();
+  } finally {
+    rollback(lock);
+    lock.close();
+  }
+}
+function markUnder(commonDir, file, mark, waitMs) {
+  const paths = storePaths(commonDir);
+  mkdirSync(paths.locksDir, { recursive: true });
+  const lock = new DatabaseSync(join4(paths.locksDir, RECOVERY_LOCK));
+  try {
+    lock.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.round(waitMs))}`);
+    try {
+      lock.exec("BEGIN EXCLUSIVE");
+    } catch (error) {
+      if ([5, 6].includes((error.errcode ?? 0) & 255)) return "busy";
+      throw error;
+    }
+    const at = statSync(paths.database, { throwIfNoEntry: false });
+    if (at === void 0 || at.dev !== file.dev || at.ino !== file.ino) return "replaced";
+    dropStaleMark(paths.database);
+    if (currentMark(paths.database) !== null) return "kept";
+    const named2 = { ...mark, file: { dev: file.dev, ino: file.ino } };
+    writeFileSync(markPath(paths.database), JSON.stringify(named2), { flag: "wx" });
+    return "marked";
+  } finally {
+    rollback(lock);
+    lock.close();
+  }
+}
+function markPath(database) {
+  return `${database}.check-failed`;
+}
+function currentMark(database) {
+  const mark = readMark(markPath(database));
+  return mark === null || names2(mark, database) ? mark : null;
+}
+function dropStaleMark(database) {
+  const path = markPath(database);
+  const mark = readMark(path);
+  if (mark === null || names2(mark, database)) return;
+  const aside = `${path}.stale-${randomUUID()}`;
+  try {
+    renameSync(path, aside);
+  } catch {
+    return;
+  }
+  const moved = readMark(aside);
+  if (moved !== null && names2(moved, database) && !existsSync2(path)) renameSync(aside, path);
+  else rmSync2(aside, { force: true });
+}
+function names2(mark, database) {
+  if (mark.file === void 0) return true;
+  const stat = statSync(database, { throwIfNoEntry: false });
+  return stat !== void 0 && stat.dev === mark.file.dev && stat.ino === mark.file.ino;
+}
+function readMark(path) {
+  let text2;
+  try {
+    text2 = readFileSync2(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const { at, problem, found: found2, file } = JSON.parse(text2);
+    if (typeof at === "number" && typeof problem === "string") {
+      const finder = MARK_FINDERS.find((known) => known === found2);
+      const named2 = fileOf(file);
+      return {
+        at,
+        problem,
+        ...finder === void 0 ? {} : { found: finder },
+        ...named2 === null ? {} : { file: named2 }
+      };
+    }
+  } catch {
+  }
+  return { at: 0, problem: "the mark beside the store could not be read", found: "unknown" };
+}
+function fileOf(value) {
+  const { dev, ino } = value ?? {};
+  return typeof dev === "number" && typeof ino === "number" ? { dev, ino } : null;
+}
+
+// src/core/store/open.ts
+import { existsSync as existsSync3, mkdirSync as mkdirSync2, renameSync as renameSync2, rmSync as rmSync3 } from "node:fs";
+import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
+
+// src/core/store/schema.ts
+var V1 = `
+CREATE TABLE meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE worktrees (
+  id TEXT PRIMARY KEY,
+  root TEXT NOT NULL,
+  common_dir TEXT NOT NULL,
+  is_main INTEGER NOT NULL,
+  registered_at INTEGER NOT NULL,
+  daemon_socket TEXT,
+  daemon_started_at INTEGER,
+  daemon_heartbeat_at INTEGER,
+  daemon_heartbeat_interval_ms INTEGER,
+  daemon_version TEXT
+) STRICT;
+
+CREATE TABLE revisions (
+  worktree_id TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  head TEXT,
+  dirty INTEGER NOT NULL,
+  trigger TEXT NOT NULL,
+  changes TEXT NOT NULL,
+  PRIMARY KEY (worktree_id, number)
+) STRICT;
+
+CREATE TABLE file_hashes (
+  worktree_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  mtime_ms REAL NOT NULL,
+  ctime_ms REAL NOT NULL,
+  size INTEGER NOT NULL,
+  inode INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  PRIMARY KEY (worktree_id, path)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE test_files (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  closure_paths TEXT NOT NULL,
+  complete INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT NOT NULL,
+  PRIMARY KEY (project, path)
+) STRICT;
+
+CREATE TABLE test_file_keys (
+  worktree_id TEXT NOT NULL,
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT,
+  revision INTEGER NOT NULL,
+  pending TEXT,
+  PRIMARY KEY (worktree_id, project, path)
+) STRICT;
+CREATE INDEX test_file_keys_by_key ON test_file_keys (key);
+
+CREATE TABLE checks (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  project TEXT NOT NULL,
+  test_path TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  location_path TEXT,
+  location_line INTEGER,
+  location_column INTEGER,
+  templated INTEGER NOT NULL,
+  first_seen_at INTEGER NOT NULL,
+  UNIQUE (project, test_path, kind, full_name)
+) STRICT;
+
+CREATE TABLE failure_texts (
+  id TEXT PRIMARY KEY,
+  summary TEXT,
+  errors TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE results (
+  check_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  duration_ms REAL NOT NULL,
+  location_path TEXT,
+  location_line INTEGER,
+  location_column INTEGER,
+  fingerprint TEXT,
+  failure_id TEXT,
+  worktree_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  commit_sha TEXT,
+  dirty INTEGER NOT NULL,
+  run_id TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  PRIMARY KEY (check_id, key)
+) STRICT;
+CREATE INDEX results_by_key ON results (key);
+CREATE INDEX results_by_check_time ON results (check_id, recorded_at);
+CREATE INDEX results_by_time ON results (recorded_at);
+CREATE INDEX results_by_last_use ON results (last_used_at);
+CREATE INDEX results_by_worktree ON results (worktree_id, check_id, recorded_at);
+CREATE INDEX results_by_run ON results (run_id);
+CREATE INDEX results_by_failure ON results (failure_id);
+
+CREATE TABLE checkpoints (
+  id TEXT PRIMARY KEY,
+  worktree_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  test_files TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  end_state TEXT
+) STRICT;
+CREATE INDEX checkpoints_by_worktree ON checkpoints (worktree_id, end_state, completed_at);
+
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY,
+  worktree_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  test_files TEXT NOT NULL,
+  checkpoint_id TEXT,
+  log_dir TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  end_state TEXT
+) STRICT;
+CREATE INDEX runs_by_checkpoint ON runs (checkpoint_id);
+
+CREATE TABLE known_states (
+  worktree_id TEXT NOT NULL,
+  check_id INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  validity TEXT NOT NULL,
+  pending_phase TEXT,
+  observed_at INTEGER,
+  commit_sha TEXT,
+  origin_kind TEXT,
+  origin_worktree TEXT,
+  origin_commit TEXT,
+  duration_ms REAL,
+  location_path TEXT,
+  location_line INTEGER,
+  location_column INTEGER,
+  summary TEXT,
+  fingerprint TEXT,
+  PRIMARY KEY (worktree_id, check_id)
+) STRICT;
+
+CREATE TABLE transitions (
+  id INTEGER PRIMARY KEY,
+  worktree_id TEXT NOT NULL,
+  check_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  from_outcome TEXT,
+  to_outcome TEXT NOT NULL,
+  from_fingerprint TEXT,
+  to_fingerprint TEXT,
+  revision INTEGER NOT NULL,
+  at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX transitions_by_check ON transitions (worktree_id, check_id, id);
+
+CREATE TABLE consumers (
+  worktree_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  registered_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  last_delivered_at INTEGER,
+  PRIMARY KEY (worktree_id, session_id, agent_id)
+) STRICT;
+
+CREATE TABLE consumer_views (
+  worktree_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  check_id INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  fingerprint TEXT,
+  told_at INTEGER NOT NULL,
+  PRIMARY KEY (worktree_id, session_id, agent_id, check_id)
+) STRICT;
+`;
+var MIGRATIONS = [(db) => db.exec(V1)];
+var SCHEMA_VERSION = MIGRATIONS.length;
+var STORE_INDEXES = {
+  runs_open: "CREATE INDEX runs_open ON runs (worktree_id, started_at) WHERE end_state IS NULL",
+  consumer_views_by_check: "CREATE INDEX consumer_views_by_check ON consumer_views (check_id)",
+  known_states_non_pass: "CREATE INDEX known_states_non_pass ON known_states (worktree_id, check_id) WHERE outcome != 'pass'",
+  known_states_import_origin: "CREATE INDEX known_states_import_origin ON known_states (origin_worktree, worktree_id) WHERE origin_worktree GLOB 'import:*'"
+};
+function userVersion(db) {
+  return Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+}
+function migrate(db, migrations = MIGRATIONS) {
+  if (userVersion(db) >= migrations.length) return userVersion(db);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const from = userVersion(db);
+    for (let version = from; version < migrations.length; version++) {
+      migrations[version]?.(db);
+    }
+    if (from < migrations.length) db.exec(`PRAGMA user_version = ${migrations.length}`);
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db);
+    throw error;
+  }
+  return userVersion(db);
 }
 
 // src/core/store/open.ts
@@ -4807,7 +4809,7 @@ function createFileRepo(conn) {
 function toCount(row) {
   return {
     blob: str(row, "blob"),
-    language: oneOf3(row, "language", LANGUAGES),
+    language: oneOf2(row, "language", LANGUAGES),
     counterVersion: num(row, "counter_version"),
     functions: json(row, "functions"),
     errors: json(row, "errors")
@@ -4817,7 +4819,7 @@ function toFile(row) {
   return {
     path: str(row, "path"),
     blob: str(row, "blob"),
-    language: oneOf3(row, "language", LANGUAGES),
+    language: oneOf2(row, "language", LANGUAGES),
     counterVersion: num(row, "counter_version"),
     size: num(row, "size"),
     revision: num(row, "revision"),
@@ -5352,7 +5354,7 @@ function createStateRepo(conn) {
         measure2
       );
       for (const row of rows) {
-        const outcome = oneOf3(row, "outcome", OUTCOMES4);
+        const outcome = oneOf2(row, "outcome", OUTCOMES4);
         if (outcome !== "pass") counts[outcome] = num(row, "n");
       }
       return counts;
@@ -5505,8 +5507,8 @@ function toState(worktreeId, row) {
   return {
     worktreeId,
     check: checkFrom2(row),
-    measure: oneOf3(row, "measure", MEASURES),
-    outcome: oneOf3(row, "outcome", OUTCOMES4),
+    measure: oneOf2(row, "measure", MEASURES),
+    outcome: oneOf2(row, "outcome", OUTCOMES4),
     value: numOrNull(row, "value"),
     threshold: numOrNull(row, "threshold"),
     countedAt: num(row, "counted_at"),
@@ -5517,7 +5519,7 @@ function toState(worktreeId, row) {
 function toEdit(row) {
   return {
     check: checkFrom2(row),
-    measure: oneOf3(row, "measure", MEASURES),
+    measure: oneOf2(row, "measure", MEASURES),
     revision: num(row, "edited_revision"),
     at: num(row, "edited_at")
   };
@@ -5592,8 +5594,8 @@ function toTransition2(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom2(row),
-    measure: oneOf3(row, "measure", MEASURES),
-    kind: oneOf3(row, "kind", KINDS3),
+    measure: oneOf2(row, "measure", MEASURES),
+    kind: oneOf2(row, "kind", KINDS3),
     from: oneOfOrNull(row, "from_outcome", OUTCOMES4),
     to: oneOfOrNull(row, "to_outcome", OUTCOMES4),
     fromValue: numOrNull(row, "from_value"),
@@ -5672,10 +5674,10 @@ function createViewRepo2(conn) {
 function toEntry(row) {
   return {
     check: checkFrom2(row),
-    measure: oneOf3(row, "measure", MEASURES),
-    outcome: oneOf3(row, "outcome", OUTCOMES4),
+    measure: oneOf2(row, "measure", MEASURES),
+    outcome: oneOf2(row, "outcome", OUTCOMES4),
     threshold: numOrNull(row, "threshold"),
-    told: oneOf3(row, "told", TOLD),
+    told: oneOf2(row, "told", TOLD),
     toldAt: num(row, "told_at")
   };
 }
@@ -6974,7 +6976,7 @@ function ensureLintCheckId(conn, check) {
 }
 var CHECK_COLUMNS3 = "c.path, c.tool";
 function checkFrom3(row) {
-  return { kind: "lint", path: str(row, "path"), tool: oneOf3(row, "tool", TOOLS) };
+  return { kind: "lint", path: str(row, "path"), tool: oneOf2(row, "tool", TOOLS) };
 }
 
 // src/core/lint/surface/snapshot.ts
@@ -7374,7 +7376,7 @@ function toResult2(row) {
   return {
     check: checkFrom3(row),
     key: str(row, "key"),
-    outcome: oneOf3(row, "outcome", JUDGED),
+    outcome: oneOf2(row, "outcome", JUDGED),
     findings: json(row, "findings"),
     fingerprint: strOrNull(row, "fingerprint"),
     toolVersion: str(row, "tool_version"),
@@ -7455,7 +7457,7 @@ function toState2(worktreeId, row) {
   return {
     worktreeId,
     check: checkFrom3(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES5),
+    outcome: oneOf2(row, "outcome", OUTCOMES5),
     judged: judgedFrom(row),
     stale: bool(row, "stale"),
     reason: strOrNull(row, "reason"),
@@ -7544,7 +7546,7 @@ function toTransition3(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom3(row),
-    kind: oneOf3(row, "kind", KINDS4),
+    kind: oneOf2(row, "kind", KINDS4),
     added: json(row, "added"),
     removed: json(row, "removed"),
     revision: num(row, "revision"),
@@ -7608,9 +7610,9 @@ function createViewRepo3(conn) {
 function toEntry2(row) {
   return {
     check: checkFrom3(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES5),
+    outcome: oneOf2(row, "outcome", OUTCOMES5),
     fingerprint: strOrNull(row, "fingerprint"),
-    told: oneOf3(row, "told", TOLD2),
+    told: oneOf2(row, "told", TOLD2),
     toldAt: num(row, "told_at")
   };
 }
@@ -7652,6 +7654,10 @@ function createMetaRepo3(conn) {
 }
 
 // src/core/lint/store/open.ts
+var LINT_CONNECTION_PRAGMAS = [
+  "PRAGMA cache_size = -2048; PRAGMA cache_spill = OFF",
+  "PRAGMA temp_store = MEMORY"
+];
 function lintStorePath(commonDir) {
   return join16(storePaths(commonDir).dir, "lint.sqlite");
 }
@@ -7684,10 +7690,10 @@ function openLintStore(commonDir, policy, options = {}) {
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
-    for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
+    for (const pragma of LINT_CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, LINT_MIGRATIONS);
     if (options.create !== false) makeIndexes3(db);
-    return createLintStore(new Connection(db), version, path);
+    return createLintStore(options.connection?.(db) ?? new Connection(db), version, path);
   } catch (error) {
     db?.close();
     if (isCorruption(error)) return { reason: "corrupt", error: String(error) };
@@ -14429,7 +14435,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.786";
+  if (true) return "0.1.788";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
