@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { daemonLogLine, logSinkAt } from "../core/daemon/log-file.js";
+import { dropArenaCap } from "../core/env/arena-cap.js";
 import { storeProcessLogPath } from "../core/store-process/paths.js";
 import { startStoreProcess } from "../core/store-process/server.js";
 import { writerScript } from "../core/store-process/writer.js";
@@ -17,6 +18,8 @@ const USAGE = "usage: squeal store-process <common dir> --store code\n";
  * served or another one does, 1 when it could not serve, 2 on a usage error.
  */
 export async function storeProcessCommand(args: readonly string[], io: CliIo): Promise<number> {
+  // Spec 025 D26: glibc read the arena cap at this process's start; nothing it starts inherits it.
+  dropArenaCap();
   const [dir, flag, file] = args;
   if (
     dir === undefined ||
