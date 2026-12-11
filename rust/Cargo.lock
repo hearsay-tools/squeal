@@ -265,8 +265,8 @@ version = "0.0.0"
 dependencies = [
  "miniz_oxide",
  "rusqlite",
- "sha2",
  "squeal-json",
+ "squeal-keys",
 ]
 
 [[package]]

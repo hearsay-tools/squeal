@@ -1,11 +1,11 @@
 //! The git layout of a worktree, read from the filesystem without spawning git, as
 //! `src/core/fs/git-layout.ts` reads it; the store paths and the worktree and clone ids.
+//! The ids' hashing is `squeal_keys::files`' (review wave 1 N1): this module resolves the paths
+//! and hands them over.
 
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-
-use sha2::{Digest, Sha256};
 
 /// The nearest ancestor of `path` (or `path` itself) with a `.git` entry, after resolving
 /// `path`'s symlinks when it exists. `None` outside any worktree. `path` is absolute.
@@ -60,7 +60,7 @@ pub fn resolve_common_dir(root: &Path) -> io::Result<Option<PathBuf>> {
 /// The id of a worktree whose real path is `real_path`: the first 16 hex characters of sha256
 /// over its UTF-8 text (`worktreeIdOfRealPath`).
 pub fn worktree_id_of_real_path(real_path: &str) -> String {
-    sha256_prefix(real_path)
+    squeal_keys::files::worktree_id(real_path)
 }
 
 /// The id of the worktree at `root`, over its real path. Fails when `root` does not exist.
@@ -72,7 +72,7 @@ pub fn worktree_id_for(root: &Path) -> io::Result<String> {
 
 /// The id of a clone: the first 16 hex characters of sha256 over its common dir (`cloneIdOf`).
 pub fn clone_id_of(common_dir: &str) -> String {
-    sha256_prefix(common_dir)
+    squeal_keys::files::clone_id(common_dir)
 }
 
 /// The store files of a clone, under `<common-dir>/squeal/`.
@@ -102,14 +102,6 @@ impl StorePaths {
             crate::StoreKind::Lint => &self.lint,
         }
     }
-}
-
-fn sha256_prefix(text: &str) -> String {
-    let digest = Sha256::digest(text.as_bytes());
-    digest[..8]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// `<root>/.git` read once: the git dir it names and whether it was a `.git` file.
