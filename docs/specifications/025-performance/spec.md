@@ -170,6 +170,15 @@ Findings `research/restart-profile.md` (boat.dev, 0.1.783, Squeal's own reposito
 - **D16 (`025-52`, held): serve before the dormant listing's lookup finishes.** Decided after D13 to D15 land and a new restart measurement (the human, 2026-12-11).
 - **`025-53` (research):** why the same 211 files miss the first lookup at every start (`research/start-recheck-misses-brief.md`).
 
+### D17 to D20: an idle daemon keeps less memory (Wave 16, rows `025-54` to `025-57`)
+
+Findings `research/idle-daemon-ram.md` (task 898b8236, 0.1.783 and 0.1.784: settled idle daemons at 151 to 212 MiB PSS on dormant `squeal` worktrees and 400 to 556 MiB on warmed `cezar` worktrees). Started by the human 2026-12-11 (task acd4db1a) as Phase 0 of the Rust evaluation: the tuned TypeScript memory baseline the Rust plan is compared against. No user-visible change other than memory; same keys, schema and verdicts.
+
+- **D17 (`025-54`): the store-relay thread is collected at idle.** At each idle last-resort GC (`IdleGc`, its `release` hook) the relay thread runs one last-resort GC of its own between batches. `gc` is obtained without exposing it to Vitest's threads (row 011-69). Target: -150 to -180 MiB after a start or burst, at the 60 s idle GC instead of minutes later.
+- **D18 (`025-55`): no text kept for an equality test, one copy of each observed path.** `SharedPaths` keeps a digest or a row version of the stored `meta` value, not the value, and `Feed` the same for its pass paths; all `SharedPaths` views of a daemon share one path table. `refresh`, `see` and `write` report and merge exactly as before. Target: -46 MiB and -30 to -40 MiB.
+- **D19 (`025-56`): fewer, smaller and shrunk SQLite connections.** One `lint.sqlite` connection per daemon shared by its lint passes; duplicate `store.sqlite` connections on one thread reused; a smaller `cache_size` for small stores (`store.sqlite` writers keep 16 MiB, spec 024 D5); `PRAGMA shrink_memory` on each held connection at the idle release.
+- **D20 (`025-57`): one-byte bundle source; arena cap decided.** Daemon bundles hold only ASCII so V8 stores their source at one byte per character (about -6 MiB). `MALLOC_ARENA_MAX=2` is set for the daemon process only if no runner, lint or code child inherits it, else recorded as not safe.
+
 ## Testing
 
 - Unit and integration tests per row (D1 through D5), verified with `squeal status --wait 60000 <paths>` and targeted `pnpm exec vitest run` runs, plus `pnpm run typecheck`, `pnpm run lint`, `pnpm run check:private`, `test/keys/key-format.test.ts`, and `test/version-sensitive.test.ts`.
