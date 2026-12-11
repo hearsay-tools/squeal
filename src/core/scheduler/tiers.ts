@@ -30,6 +30,13 @@ export interface TierFile {
   readonly inputs: readonly RelativePath[];
   /** Applied runtime contract at selection. Record-time growth cannot replace it. */
   readonly runtimePolicy: string;
+  /**
+   * Row 018-106 (review 0.1.800 B1): the declared inputs `key` holds, read
+   * with it at selection and fixed for the run, which a remote run proves
+   * (`Scheduler.declaredInputs`). A later policy or glob change keys a later
+   * run; it never moves this one. Absent: a view that selects none.
+   */
+  readonly declared?: readonly RelativePath[];
   /** The checkpoint that requested this file, when it was selected (review S9). */
   readonly checkpointId: string | null;
   /** Queued by `run --all --force`: a re-queue keeps it forced (task 001-107). */

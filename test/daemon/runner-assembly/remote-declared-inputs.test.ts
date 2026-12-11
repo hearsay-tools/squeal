@@ -9,19 +9,22 @@ import { DEFAULT_POLICY } from "../../../src/core/types/policy.js";
 import { createFakeHost, createFakeRemote } from "./host.js";
 
 /*
- * Row 018-106 (spec 021 D11): the daemon's remote wiring asks the scheduler,
- * at each call, for a file's declared inputs as its key holds them, which a
- * remote run proves with its closure; none before the scheduler is made.
- * A file added under a glob is proven once the key includes it.
+ * Row 018-106 (spec 021 D11; review 0.1.800 B1): the daemon's remote wiring
+ * asks the scheduler, at each call, for a file's declared inputs as the key
+ * of the run it names holds them, which a remote run proves with its
+ * closure; nothing before the scheduler is made. The scheduler side is
+ * `test/runner-host/remote/declared-selection.test.ts`.
  */
 
 const IMPORTS = { createDaemonRemote, healsOnRecovery, recordVerifiedMachine, storedNotRun };
 const A: TestFileRef = { project: "", path: "test/ci-action/a.test.ts" };
 
 describe("the daemon's remote wiring and declared inputs (row 018-106)", () => {
-  it("reads the scheduler's declared inputs at each call, none before it exists", () => {
-    let declared = ["ci/lib.sh"];
-    let scheduler: { declaredInputs: (ref: TestFileRef) => readonly string[] } | null = null;
+  it("asks the scheduler by the run's id at each call, nothing before it exists", () => {
+    const asked: string[] = [];
+    let scheduler: {
+      declaredInputs: (ref: TestFileRef, runId: string) => readonly string[] | null;
+    } | null = null;
     const harness = createFakeHost({ overrides: { scheduler: (() => scheduler) as never } });
     const fake = createFakeRemote();
     createAndAdoptRemote(
@@ -32,10 +35,15 @@ describe("the daemon's remote wiring and declared inputs (row 018-106)", () => {
       fake.factory,
     );
     const options = fake.getLastOptions();
-    expect(options?.declaredInputs?.(A)).toEqual([]);
-    scheduler = { declaredInputs: (ref) => (ref.path === A.path ? declared : []) };
-    expect(options?.declaredInputs?.(A)).toEqual(["ci/lib.sh"]);
-    declared = ["ci/args.sh", "ci/lib.sh"];
-    expect(options?.declaredInputs?.(A)).toEqual(["ci/args.sh", "ci/lib.sh"]);
+    expect(options?.declaredInputs?.(A, "run-1")).toBeNull();
+    scheduler = {
+      declaredInputs: (ref, runId) => {
+        asked.push(`${runId} ${ref.path}`);
+        return runId === "run-1" ? ["ci/lib.sh"] : null;
+      },
+    };
+    expect(options?.declaredInputs?.(A, "run-1")).toEqual(["ci/lib.sh"]);
+    expect(options?.declaredInputs?.(A, "run-2")).toBeNull();
+    expect(asked).toEqual([`run-1 ${A.path}`, `run-2 ${A.path}`]);
   });
 });
