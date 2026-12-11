@@ -1,0 +1,8 @@
+{
+  "sessionId": "24d17d28-268e-4f38-8d67-6956d87bd08d",
+  "pid": 240419,
+  "ms": 60.963089,
+  "code": 0,
+  "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"SQUEAL · registered at revision 0\\nRevision 0: Squeal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\\n\\nSqueal runs this repository's checks in the background and tells you with your next tool call when one changes; a pass is silent. Read the squeal skill before you run or judge tests: it says what to do instead of a hand run, and with a failure you did not cause. `squeal checks` lists this repository's checks and when each runs; `squeal status` gives the current results.\"}}",
+  "stderr": ""
+}

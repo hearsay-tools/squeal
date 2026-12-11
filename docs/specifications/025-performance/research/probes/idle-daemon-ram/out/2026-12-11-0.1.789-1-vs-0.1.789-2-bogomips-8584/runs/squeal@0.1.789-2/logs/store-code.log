@@ -1,0 +1,4 @@
+2026-12-11T09:54:57.395Z [404075] store process: serving /home/user/results/runs/squeal@0.1.789-2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/runs/squeal@0.1.789-2/work/run/squeal-code-6b7ebb6128bc67f6.sock
+2026-12-11T09:55:57.395Z [404075] store process: last minute: edit: 205 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1030 ms
+2026-12-11T10:02:58.635Z [404075] store process: stopping (stopped): no batches since the last line
+2026-12-11T10:02:58.657Z [404075] store process: ended (stopped)

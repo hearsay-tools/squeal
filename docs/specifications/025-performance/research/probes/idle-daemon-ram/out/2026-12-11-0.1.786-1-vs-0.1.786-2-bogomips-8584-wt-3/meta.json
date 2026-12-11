@@ -1,0 +1,36 @@
+{
+  "startedAt": "2026-12-11T08:17:17.877Z",
+  "node": "v26.13.0",
+  "cpuModel": "AMD EPYC",
+  "bogomips": 8583.8,
+  "family": "26",
+  "model": "68",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "kernel": "6.8.0-117-generic",
+  "glibc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.8) 2.39",
+  "sha256MiBPerS": [
+    2499.6666666666665,
+    2531.6666666666665,
+    2534.6666666666665
+  ],
+  "plugins": [
+    {
+      "version": "0.1.786",
+      "label": "0.1.786-1"
+    },
+    {
+      "version": "0.1.786",
+      "label": "0.1.786-2"
+    }
+  ],
+  "scenarios": [
+    "wt-3"
+  ],
+  "repeat": 1,
+  "steps": 24,
+  "afterGcMs": 120000,
+  "laterMs": 300000,
+  "endedAt": "2026-12-11T08:44:06.426Z",
+  "note": "Same sandbox as -size-l and -squeal, third invocation, with the fixed probe (each worktree idle GC from its own session end)."
+}

@@ -1,0 +1,43 @@
+{
+  "startedAt": "2026-12-11T08:46:35.554Z",
+  "node": "v26.13.0",
+  "cpuModel": "AMD EPYC",
+  "bogomips": 8583.8,
+  "family": "26",
+  "model": "68",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "kernel": "6.8.0-117-generic",
+  "glibc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.8) 2.39",
+  "sha256MiBPerS": [
+    2474.3333333333335,
+    2448.3333333333335,
+    2461.3333333333335
+  ],
+  "plugins": [
+    {
+      "version": "0.1.789",
+      "label": "0.1.789-1"
+    },
+    {
+      "version": "0.1.789",
+      "label": "0.1.789-2"
+    }
+  ],
+  "scenarios": [
+    "size-l",
+    "wt-3",
+    "squeal"
+  ],
+  "repeat": 1,
+  "steps": 24,
+  "afterGcMs": 120000,
+  "laterMs": 300000,
+  "squealInstall": {
+    "squeal-7fc673148b56": {
+      "code": 0,
+      "tail": "s:\n+ acorn 8.19.0\n+ chokidar 5.0.0\n+ enhanced-resolve 5.26.0\n+ es-module-lexer 3.0.3\n+ smol-toml 1.9.1\n+ web-tree-sitter 0.27.1\n\noptionalDependencies:\n+ @parcel/watcher 2.6.0\n\ndevDependencies:\n+ @biomejs/biome 2.5.15\n+ @earendil-works/pi-coding-agent 1.0.4\n+ @opencode-ai/plugin 1.18.35\n+ @types/node 22.20.5\n+ @vitest/coverage-v8 5.0.3\n+ esbuild 0.28.2\n+ eslint 10.13.0\n+ eslint9 <- eslint 9.39.5\n+ opencode-ai 1.18.35\n+ oxlint 1.90.0\n+ std-env 4.3.0\n+ tsrs 0.20.1-ts7.1.0-beta\n+ tsx 4.23.15\n+ typescript 7.0.2\n+ vite 8.4.0\n+ vite-8.3 <- vite 8.3.8\n+ vitest 5.0.3\n\nDone in 689ms using pnpm v12.15.0\n"
+    }
+  },
+  "endedAt": "2026-12-11T10:03:00.713Z"
+}
