@@ -4,12 +4,8 @@ import type { CiExport } from "../core/ci/export.js";
 import { carryForward } from "../core/ci/export-carry.js";
 import { carryStateOf, headTree } from "../core/ci/export-carry-state.js";
 import type { NamedPart } from "../core/ci/export-check.js";
-import {
-  keptByProject,
-  planShardRefusal,
-  readSelectManifest,
-  selectsNothing,
-} from "../core/ci/export-select.js";
+import { keptByProject, planShardRefusal, selectsNothing } from "../core/ci/export-select.js";
+import { readSelectManifest } from "../core/ci/select-read.js";
 import type { SelectPlan } from "../core/ci/select-types.js";
 import type { ExportHeader } from "../core/store/imports.js";
 import { absolutePathIn, RESULTS_FORMAT } from "../core/store/transfer-bundle.js";
