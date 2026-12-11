@@ -31,7 +31,11 @@ export function unmatchedInputNotes(
         "match worktree-relative paths from the start, so write " +
         `"**/${glob}" for a file in any directory`,
     ),
-    ...unmatched.inputGlobs.map((glob) => `${POLICY_FILE}: inputs glob "${glob}" matches no file`),
+    ...unmatched.inputGlobs.map((glob) =>
+      glob.startsWith("!")
+        ? `${POLICY_FILE}: inputs glob "${glob}" removes no file the globs before it select`
+        : `${POLICY_FILE}: inputs glob "${glob}" matches no file`,
+    ),
   ];
 }
 
