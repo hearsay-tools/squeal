@@ -18,9 +18,10 @@ import { connectionOf } from "./store.js";
  * prune or a transfer import alike. A retired check that comes back is a
  * new state and gets a new mark.
  *
- * The insert is not `INSERT OR IGNORE`: every writer of `known_states`
- * uses `INSERT OR REPLACE`, and a trigger's `OR IGNORE` takes the outer
- * statement's policy, so a rewrite would replace the mark. `WHERE NOT
+ * The insert is not `INSERT OR IGNORE`: writers of earlier releases write
+ * `known_states` with `INSERT OR REPLACE` (this one upserts since row
+ * 025-62), and a trigger's `OR IGNORE` takes the outer statement's policy,
+ * so a rewrite would replace the mark. `WHERE NOT
  * EXISTS` inserts only for a state with no mark; `ON CONFLICT DO NOTHING`,
  * which keeps its own policy, is the guard. Alone it would keep the mark
  * too, but SQLite would draw an id for each rewrite and move the high mark
