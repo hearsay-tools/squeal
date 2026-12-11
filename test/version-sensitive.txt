@@ -298,6 +298,8 @@ test/cli/status-at-not-selected.test.ts
 test/ci/record-exit
 # Row 018-107: a real node:test run sees under ci record what it sees unrecorded.
 test/ci/record-hidden
+# Row 018-107 (review 0.1.803 B4, B5): its Workers, in a real node:test run, likewise.
+test/ci/record-workers
 # Spec 018 D36 (row 018-89): ci export of a real node:test run writes its entry's test-file
 # patterns; the merge cases name nodeTest entries beside them.
 test/ci/export-patterns
