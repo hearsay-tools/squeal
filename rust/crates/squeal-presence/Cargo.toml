@@ -1,0 +1,22 @@
+[package]
+name = "squeal-presence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The daemon lock probe, `BEGIN EXCLUSIVE` then `ROLLBACK` on the lock database (spec 032 D10),
+# and the in-flight runs query; the same version and features as `squeal-store`'s.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+squeal-json = { path = "../squeal-json" }
+squeal-keys = { path = "../squeal-keys" }
+squeal-store = { path = "../squeal-store" }
+
+[target.'cfg(all(unix, not(target_os = "linux")))'.dependencies]
+# `kill(pid, 0)` where no `/proc` names a process (macOS), as `markedPid` asks; already locked.
+libc = "0.2.191"
+
+[lints]
+workspace = true

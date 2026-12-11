@@ -485,6 +485,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-presence"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "rusqlite",
+ "squeal-json",
+ "squeal-keys",
+ "squeal-store",
+]
+
+[[package]]
 name = "squeal-store"
 version = "0.0.0"
 dependencies = [
