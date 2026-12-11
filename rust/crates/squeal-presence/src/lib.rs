@@ -11,13 +11,14 @@
 mod decide;
 mod facts;
 mod git_head;
+pub mod host;
 mod identity;
 mod js;
-mod kill;
 mod marks;
 mod paths;
 mod probes;
 mod stored;
+mod sys;
 mod view;
 
 use std::path::Path;

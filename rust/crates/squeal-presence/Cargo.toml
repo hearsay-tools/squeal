@@ -12,10 +12,14 @@ publish.workspace = true
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 squeal-json = { path = "../squeal-json" }
 squeal-keys = { path = "../squeal-keys" }
+# The trait the host probes implement and the host load type (`squeal_states::Probes`,
+# `HostLoad`): the states sections read them, and this crate already reads the processes.
+squeal-states = { path = "../squeal-states" }
 squeal-store = { path = "../squeal-store" }
 
-[target.'cfg(all(unix, not(target_os = "linux")))'.dependencies]
-# `kill(pid, 0)` where no `/proc` names a process (macOS), as `markedPid` asks; already locked.
+[target.'cfg(unix)'.dependencies]
+# `kill(pid, 0)` (`markedPid` off Linux, `pidRuns` everywhere), `getuid` (the slot directory's
+# owner and `/tmp/squeal-<uid>`) and the load average (`sysinfo`, `getloadavg`); already locked.
 libc = "0.2.191"
 
 [lints]

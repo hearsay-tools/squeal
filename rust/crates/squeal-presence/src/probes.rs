@@ -70,19 +70,25 @@ impl Probes for System {
     }
 
     fn life(&self, pid: u64) -> Option<Life> {
-        let bytes = fs::read(format!("/proc/{pid}/stat")).ok()?;
+        let bytes = proc_stat(&pid.to_string()).ok()?;
         // Read as latin1: one char per byte.
         let text: String = bytes.iter().map(|&b| char::from(b)).collect();
         Some(Life::of_stat(&text))
     }
 
     fn reaches(&self, pid: i32) -> bool {
-        crate::kill::reaches(pid)
+        crate::sys::reaches(pid)
     }
 
     fn lock_free(&self, lock_file: &Path) -> bool {
         lock_file.exists() && probe_lock(lock_file).is_ok()
     }
+}
+
+/// `/proc/<pid>/stat`'s bytes, `pid` as JavaScript writes the number: the one `/proc` reader of
+/// `lifeOf` and `readProcStat`.
+pub(crate) fn proc_stat(pid: &str) -> std::io::Result<Vec<u8>> {
+    fs::read(format!("/proc/{pid}/stat"))
 }
 
 /// `acquireDaemonLock` then `release`: no busy timeout, exclusive locking mode, `BEGIN

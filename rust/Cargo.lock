@@ -492,6 +492,7 @@ dependencies = [
  "rusqlite",
  "squeal-json",
  "squeal-keys",
+ "squeal-states",
  "squeal-store",
 ]
 
