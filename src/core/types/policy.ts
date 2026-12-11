@@ -256,6 +256,19 @@ export interface Policy {
      */
     readonly groups: readonly string[] | null;
   };
+  /** Spec 018 D41: what `squeal ci proof` may leave out of a tree comparison. */
+  readonly ci: {
+    readonly proof: {
+      /**
+       * Globs of paths no test reads, evaluated in order with D35's `!`
+       * (a later `!glob` keeps a path an earlier glob ignored). Squeal
+       * ignores nothing by default: empty means `ci proof` needs whole-tree
+       * equality. A path `inputs` declares, or an export's closure or
+       * observed reads hold, is never ignored.
+       */
+      readonly ignore: readonly string[];
+    };
+  };
   /** Spec 018 D14: the results CI publishes on git refs, one per main commit. */
   readonly shared: {
     /**
@@ -617,6 +630,7 @@ export const DEFAULT_POLICY: Policy = {
     tools: ["eslint", "oxlint"],
   },
   gate: { groups: null },
+  ci: { proof: { ignore: [] } },
   shared: { ref: null, lookAgain: { everySeconds: 30, forSeconds: 600 } },
   node: "project",
   requires: { commands: [] },

@@ -81,6 +81,16 @@ export function compilesInputGlobs(globs: readonly string[]): string | null {
   return null;
 }
 
+/**
+ * Spec 018 D41: `ci.proof.ignore`, an ordered list of D35 globs, `!` allowed.
+ * A bad list is a problem and the default, ignore nothing, applies.
+ */
+const proofIgnore: Leaf = (v) => {
+  if (strings(v) !== null) return "an array of strings";
+  const problem = compilesInputGlobs(v as string[]);
+  return problem === null ? null : { problem };
+};
+
 const atLeastZero: Leaf = (v) => (isNumber(v) && v >= 0 ? null : "a number >= 0");
 const aboveZero: Leaf = (v) => (isNumber(v) && v > 0 ? null : "a number > 0");
 const runnerNice: Leaf = (v) =>
@@ -153,6 +163,8 @@ const SHAPE: Shape = {
     maxCommitDaemons: orNull(positiveInteger),
   },
   store: { retentionDays: atLeastZero, maxSizeMb: orNull(aboveZero) },
+  // Spec 018 D41 (row 018-90).
+  ci: { proof: { ignore: proofIgnore } },
   ...CODE_SHAPE,
   ...LINT_SHAPE,
   ...SHARED_SHAPE,

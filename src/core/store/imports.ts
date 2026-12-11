@@ -91,6 +91,12 @@ export interface ExportHeader {
   readonly dirty: boolean;
   readonly createdAt: EpochMs;
   readonly source: ExportSource;
+  /**
+   * Spec 018 D40: `true` on an export `ci export --carry` wrote, whose passes
+   * a selected PR run carried forward; absent on a full run's export. Never
+   * full-suite evidence (`ci proof` refuses it, D41).
+   */
+  readonly carry?: boolean;
 }
 
 /** One import, as stored. */
