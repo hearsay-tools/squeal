@@ -17,6 +17,7 @@ import {
   seed,
   state,
 } from "./fixture.js";
+import { RETRY_CASES } from "./retry-cases.js";
 
 /*
  * Row 032-13: the cases of `states.jsonl`. Each builds a store with the real
@@ -131,4 +132,5 @@ export const CASES: readonly Case[] = [
     },
   },
   ...FAILURE_CASES,
+  ...RETRY_CASES,
 ];

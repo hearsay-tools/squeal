@@ -17,6 +17,7 @@ pub mod header;
 pub mod input;
 pub mod lanes;
 pub mod model;
+mod pending;
 pub mod reads;
 mod remote;
 pub mod results;
@@ -66,6 +67,11 @@ pub fn states_sections(
         failures::known_failures(s, wt, &states.notable, header.revision, inputs.fingerprint)?;
     let validities: Vec<model::Validity> = known_failures.iter().map(|f| f.validity).collect();
     let phases = counts::pending_phases(&states, &keys, &held);
+    // `once(hostLoadNow)`: the load is read at most once, and only by a section that needs it.
+    let load_once = std::cell::OnceCell::new();
+    let load = || *load_once.get_or_init(|| (inputs.load)());
+    let retries = retries::read_retries(s)?;
+    let pending_retries = pending::pending_retries(&retries, &keys, &load, &runs);
 
     let mut o = Object::new();
     o.insert("header", Value::Object(header.json.clone()));
@@ -82,6 +88,9 @@ pub fn states_sections(
     );
     if let Some(checkpoint) = checkpoint {
         o.insert("checkpoint", checkpoint);
+    }
+    if let Some(pending) = pending_retries {
+        o.insert("pendingRetries", pending);
     }
     if inputs.daemon.alive() {
         o.insert("runsOpen", runs.len() as i64);
