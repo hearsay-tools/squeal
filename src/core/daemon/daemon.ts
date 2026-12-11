@@ -12,7 +12,7 @@ import type { DaemonLoop } from "../daemon-loop/index.js";
 import { linkedWorktreeDir } from "../fs/git-layout.js";
 import type { LintPass } from "../lint/pass/index.js";
 import type { LintProvider } from "../lint/pass/provider.js";
-import { type LintStoreShare, shareLintStore } from "../lint/pass/shared-store.js";
+import type { LintStoreShare, shareLintStore } from "../lint/pass/shared-store.js";
 import { readDaemonNotes } from "../notes.js";
 import { clearRecord, markExit, recordRegistration } from "../presence/events.js";
 import { resumesRest } from "../presence/facts.js";
@@ -460,8 +460,8 @@ class Daemon {
   }
 
   /** Spec 025 D19 (row 025-56): the lint passes' one connection, held for the idle release. */
-  #lintStoreShare(): LintStoreShare {
-    this.#lintShare ??= shareLintStore({
+  #lintStoreShare(share: typeof shareLintStore): LintStoreShare {
+    this.#lintShare ??= share({
       connection: (db) => new Connection(this.#held.hold(db)),
     });
     return this.#lintShare;
@@ -864,6 +864,7 @@ class Daemon {
         { createCoverageWriter },
         lintPass,
         lintIdle,
+        lintShare,
       ] = await Promise.all([
         import("../daemon-loop/index.js"),
         import("../watcher/backend.js"),
@@ -879,6 +880,7 @@ class Daemon {
         import("../code/coverage/writer.js"),
         this.options.lintProviders === undefined ? null : import("../lint/pass/index.js"),
         this.options.lintProviders === undefined ? null : import("../lint/pass/idle.js"),
+        this.options.lintProviders === undefined ? null : import("../lint/pass/shared-store.js"),
       ]);
       const runners = assembleRunners(this.#assemblyHost());
       this.#runners = runners;
@@ -949,7 +951,8 @@ class Daemon {
           (root: AbsolutePath) => LintProvider,
         ][];
         for (const [tool, provider] of this.#policy.lint.enabled ? providers : []) {
-          if (lintPass === null || lintIdle === null || this.#lints.has(tool)) continue;
+          if (lintPass === null || lintIdle === null || lintShare === null) continue;
+          if (this.#lints.has(tool)) continue;
           // ESLint's notes read as the release before's; another tool's name it.
           const label = tool === "eslint" ? "lint" : `lint (${tool})`;
           const pass = lintPass.createLintPass({
@@ -987,7 +990,7 @@ class Daemon {
             // Row 011-302 (gh-154): a keying may block the main thread; the socket names it meanwhile.
             onKeying: (keying) => this.#desk?.step(keyingStep(tool), keying),
             // Spec 025 D19 (row 025-56): one lint.sqlite connection for every tool's pass.
-            share: this.#lintStoreShare(),
+            share: this.#lintStoreShare(lintShare.shareLintStore),
           });
           this.#lints.set(tool, pass);
         }

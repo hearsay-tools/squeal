@@ -113,9 +113,14 @@ const DAEMON_STATIC_IMPORTS = [
   "../store-process/relay.js",
   "../store/busy.js",
   "../store/connection.js",
+  // Row 025-56: `HeldConnections`, the idle release's connections; one module, type imports only.
+  "../store/held.js",
   "../store/open.js",
   "../store/paths.js",
   "../store/state-born.js",
+  // Row 025-56: `connectionOf` for the idle release's hold of the main store's connection;
+  // `../store/open.js` loads it already, so no module more (measured 2026-12-11).
+  "../store/store.js",
   "../store/write-markers.js",
   "../types/daemon.js",
   "../types/policy.js",
