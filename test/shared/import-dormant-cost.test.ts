@@ -38,7 +38,9 @@ describe("the cost of an import's keying in a dormant worktree (row 018-80)", {
     expect(counts).toEqual({
       "INSERT INTO checks": CHECKS,
       "UPDATE results SET": CHECKS,
-      "INSERT OR REPLACE": CHECKS + FILES + 2,
+      // Row 025-62: a check's state is an upsert; the files' rows and the two markers stay REPLACE.
+      "INSERT INTO known_states": CHECKS,
+      "INSERT OR REPLACE": FILES + 2,
     });
   });
 });
