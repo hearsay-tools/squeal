@@ -7,6 +7,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Spec 032 D8: SQLite bundled at 3.51.3 or later (0.44 bundles 3.55.0), for the WAL-reset fix and
+# STRICT tables, independent of the system's SQLite. No default features: `cache` is unused and
+# `ffi-sqlite-wasm-rs` is for wasm only.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# Raw-deflate inflate of the stored import walks, closure paths and coverage pieces (D5), which end
+# on a sync flush with no final block; `flate2` would add a wrapper over this same crate.
+miniz_oxide = "0.8.9"
+# sha256 of the worktree's real path and of the common dir: the worktree and clone ids.
+sha2 = "0.10.9"
+squeal-json = { path = "../squeal-json" }
 
 [lints]
 workspace = true

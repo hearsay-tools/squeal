@@ -129,7 +129,10 @@ mod tests {
         object.insert("n", Value::Null);
         assert_eq!(
             to_string_pretty(&Value::Object(object)),
-            "{\n  \"schemaVersion\": 1,\n  \"b\": [],\n  \"a\": {},\n  \"s\": \"é\\u0001\u{2028}</\",\n  \"n\": null\n}"
+            concat!(
+                "{\n  \"schemaVersion\": 1,\n  \"b\": [],\n  \"a\": {},\n",
+                "  \"s\": \"é\\u0001\u{2028}</\",\n  \"n\": null\n}",
+            )
         );
     }
 

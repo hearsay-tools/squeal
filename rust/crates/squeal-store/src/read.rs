@@ -1,0 +1,250 @@
+//! One short read transaction on a store opened read-only (spec 032 D8).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use rusqlite::{Connection, ErrorCode, OpenFlags, Params};
+
+use crate::{Row, StoreError, StoreKind, Stored};
+
+/// The `user_version` of every store this reader knows. Any other is refused (spec 032 D8).
+pub const SCHEMA_VERSION: i64 = 1;
+
+/// How long a read keeps trying a busy store: TypeScript's `CLI_READ_RETRY_MS`
+/// (`src/core/status/open.ts`).
+pub const READ_RETRY: Duration = Duration::from_millis(5_000);
+
+/// The busy timeout of one attempt: TypeScript's `STATUS_BUSY_TIMEOUT_MS`.
+pub const BUSY_TIMEOUT: Duration = Duration::from_millis(1_000);
+
+/// The pause between two attempts, so a lock that fails a read at once is not spun on.
+const BUSY_PAUSE: Duration = Duration::from_millis(50);
+
+/// The retry budget and the busy timeout of each attempt.
+#[derive(Debug, Clone, Copy)]
+pub struct ReadOptions {
+    pub retry: Duration,
+    pub busy_timeout: Duration,
+}
+
+impl Default for ReadOptions {
+    fn default() -> Self {
+        Self {
+            retry: READ_RETRY,
+            busy_timeout: BUSY_TIMEOUT,
+        }
+    }
+}
+
+/// [`read_with`] under the default budget: 5 s of retries, 1 s busy timeout per attempt.
+pub fn read<T>(
+    path: &Path,
+    kind: StoreKind,
+    f: impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    read_with(path, kind, ReadOptions::default(), f)
+}
+
+/// Runs `f` in one read transaction on the store at `path`, opened read-only. A busy store is
+/// tried again, each attempt in a new connection and transaction, until `options.retry` is spent;
+/// an attempt's busy timeout never outlasts what is left of it. `f` may run more than once.
+/// Nothing is written: no WAL switch, no pragma that writes, no migration, and closing a
+/// read-only connection checkpoints nothing.
+pub fn read_with<T>(
+    path: &Path,
+    kind: StoreKind,
+    options: ReadOptions,
+    mut f: impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    let started = Instant::now();
+    loop {
+        let left = options.retry.saturating_sub(started.elapsed());
+        let attempt = if options.retry.is_zero() {
+            options.busy_timeout
+        } else {
+            options.busy_timeout.min(left).max(Duration::from_millis(1))
+        };
+        match read_once(path, kind, attempt, &mut f) {
+            Err(error) if is_busy(&error) => {
+                let waited = started.elapsed();
+                if waited >= options.retry {
+                    return Err(StoreError::Busy {
+                        store: path.to_owned(),
+                        waited,
+                    });
+                }
+                thread::sleep(BUSY_PAUSE.min(options.retry - waited));
+            }
+            other => return other,
+        }
+    }
+}
+
+fn read_once<T>(
+    path: &Path,
+    kind: StoreKind,
+    busy_timeout: Duration,
+    f: &mut impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    if !path.exists() {
+        return Err(StoreError::Missing {
+            store: path.to_owned(),
+        });
+    }
+    let sqlite = sqlite_error(path);
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(path, flags).map_err(&sqlite)?;
+    conn.busy_timeout(busy_timeout).map_err(&sqlite)?;
+    // A deferred transaction: the version check below takes the read snapshot, so the version
+    // and every row `f` reads come from one moment of the store.
+    let transaction = conn.unchecked_transaction().map_err(&sqlite)?;
+    let found: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(&sqlite)?;
+    if found != SCHEMA_VERSION {
+        return Err(StoreError::Version {
+            store: path.to_owned(),
+            found,
+        });
+    }
+    let snapshot = Snapshot {
+        conn: &conn,
+        kind,
+        store: path.to_owned(),
+    };
+    let value = f(&snapshot)?;
+    transaction.commit().map_err(&sqlite)?;
+    conn.close().map_err(|(_, error)| sqlite(error))?;
+    Ok(value)
+}
+
+fn is_busy(error: &StoreError) -> bool {
+    matches!(
+        error,
+        StoreError::Sqlite { source: rusqlite::Error::SqliteFailure(failure, _), .. }
+            if matches!(failure.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
+}
+
+fn sqlite_error(store: &Path) -> impl Fn(rusqlite::Error) -> StoreError + '_ {
+    move |source| StoreError::Sqlite {
+        store: store.to_owned(),
+        source,
+    }
+}
+
+/// A store inside one read transaction.
+pub struct Snapshot<'c> {
+    conn: &'c Connection,
+    kind: StoreKind,
+    store: PathBuf,
+}
+
+impl Snapshot<'_> {
+    pub fn kind(&self) -> StoreKind {
+        self.kind
+    }
+
+    /// The store's path, for messages.
+    pub fn store(&self) -> &Path {
+        &self.store
+    }
+
+    /// The read-only connection, for a query the helpers here do not cover. It refuses writes.
+    pub fn connection(&self) -> &Connection {
+        self.conn
+    }
+
+    /// Maps a SQLite error to one that names this store.
+    pub fn error(&self, source: rusqlite::Error) -> StoreError {
+        StoreError::Sqlite {
+            store: self.store.clone(),
+            source,
+        }
+    }
+
+    pub fn has_table(&self, table: &str) -> Result<bool, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+                [table],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|count| count > 0)
+            .map_err(|e| self.error(e))
+    }
+
+    /// `SELECT <columns> FROM <table> <tail>` with `params`, the columns by name, so columns the
+    /// store has beyond them are ignored. A missing lazy table gives no rows; a missing
+    /// versioned table is [`StoreError::MissingTable`].
+    pub fn select(
+        &self,
+        table: &str,
+        columns: &[&str],
+        tail: &str,
+        params: impl Params,
+    ) -> Result<Vec<Row>, StoreError> {
+        if !self.has_table(table)? {
+            if self.kind.is_lazy(table) {
+                return Ok(Vec::new());
+            }
+            let store = self.store.clone();
+            return Err(StoreError::MissingTable {
+                store,
+                table: table.to_owned(),
+            });
+        }
+        let names: Arc<[String]> = columns.iter().map(|c| (*c).to_owned()).collect();
+        let list: Vec<String> = columns.iter().map(|c| quote_identifier(c)).collect();
+        let sql = format!(
+            "SELECT {} FROM {} {tail}",
+            list.join(", "),
+            quote_identifier(table)
+        );
+        let mut statement = self.conn.prepare(&sql).map_err(|e| self.error(e))?;
+        let rows = statement
+            .query_map(params, |row| {
+                let values = (0..names.len())
+                    .map(|i| row.get_ref(i).map(Stored::from_ref))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(Row {
+                    columns: Arc::clone(&names),
+                    values,
+                })
+            })
+            .map_err(|e| self.error(e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| self.error(e))
+    }
+
+    /// The `meta` value at `key`, `None` when there is none. Keys this reader does not know are
+    /// never read, so a store holding them reads the same.
+    pub fn meta(&self, key: &str) -> Result<Option<String>, StoreError> {
+        let rows = self.select("meta", &["value"], "WHERE key = ?1", [key])?;
+        Ok(rows
+            .first()
+            .and_then(|row| row.get("value")?.as_text().map(str::to_owned)))
+    }
+
+    /// Every `meta` key that starts with `prefix` and its value, in key order: one family, such
+    /// as `observed.` or `states-marker.`.
+    pub fn meta_prefixed(&self, prefix: &str) -> Result<Vec<(String, String)>, StoreError> {
+        let tail = "WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key";
+        let rows = self.select("meta", &["key", "value"], tail, [prefix])?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let key = row.get("key")?.as_text()?;
+                let value = row.get("value")?.as_text()?;
+                Some((key.to_owned(), value.to_owned()))
+            })
+            .collect())
+    }
+}
+
+/// `name` as a SQL identifier: in double quotes, a quote doubled.
+pub(crate) fn quote_identifier(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}

@@ -1,14 +1,22 @@
 //! Read-only access to the three stores (spec 032 D8).
 //!
-//! A Wave 0 stub (spec 032 row 032-01); row 032-05 fills it.
+//! [`read`] opens a store read-only, refuses a `user_version` other than 1 with a message naming
+//! the store, and runs one short read transaction, retrying a busy store for up to 5 s
+//! ([`READ_RETRY`]). Inside it a [`Snapshot`] selects columns by name, so extra columns are
+//! ignored, and reads a missing lazy table as empty ([`StoreKind::is_lazy`]). Nothing here writes,
+//! checkpoints or migrates a store. [`decode`] decodes the encoded columns of spec 032 D5 and
+//! [`dump`] prints every row as `test/contracts/store/rows.jsonl` does. [`layout`] finds the
+//! worktree root, the git common dir, the store paths and the worktree and clone ids.
 
-/// The crate's name, so the stub has one item to test.
-pub const CRATE: &str = "squeal-store";
+pub mod decode;
+pub mod dump;
+mod error;
+mod kind;
+pub mod layout;
+mod read;
+mod value;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn names_itself() {
-        assert_eq!(super::CRATE, "squeal-store");
-    }
-}
+pub use error::StoreError;
+pub use kind::StoreKind;
+pub use read::{BUSY_TIMEOUT, READ_RETRY, ReadOptions, SCHEMA_VERSION, Snapshot, read, read_with};
+pub use value::{Row, Stored};
