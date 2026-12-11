@@ -13433,6 +13433,19 @@ CREATE TABLE IF NOT EXISTS ${CLOSURE_PATHS_TABLE} (
 ) STRICT, WITHOUT ROWID;
 `;
 
+// src/core/store/list-packages.ts
+var LIST_PACKAGES_TABLE = "test_file_list_packages";
+var LIST_PACKAGES_TABLE_SQL = `
+CREATE TABLE ${LIST_PACKAGES_TABLE} (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  packages TEXT NOT NULL,
+  list_updated_at INTEGER NOT NULL,
+  list_updated_by TEXT NOT NULL,
+  PRIMARY KEY (project, path)
+) STRICT, WITHOUT ROWID;
+`;
+
 // src/core/scheduler/runner-gate.ts
 var UNGROUPED = KINDS.filter((kind) => !RUNNER_KINDS[kind].grouped).map(
   (kind) => RUNNER_KINDS[kind].key
@@ -14272,7 +14285,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.787";
+  if (true) return "0.1.788";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
