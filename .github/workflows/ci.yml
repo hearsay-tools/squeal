@@ -3,12 +3,13 @@ name: CI
 # Spec 010 D1, D2: CI runs where the process reads it, main and candidates, pull requests and on
 # request (`gh workflow run ci.yml --ref <branch>`). A branch filter also stops tag runs. A change
 # only under docs/ starts no run; the probes stay in, since `test/cli/codex-hash.test.ts` reads one.
+# Spec 032 D2: nor does a change only under rust/, which the `Rust` workflow (`rust.yml`) checks.
 on:
   push:
     branches: [main, "cand/**"]
-    paths: ["**", "!docs/**", "docs/**/probes/**"]
+    paths: ["**", "!docs/**", "docs/**/probes/**", "!rust/**"]
   pull_request:
-    paths: ["**", "!docs/**", "docs/**/probes/**"]
+    paths: ["**", "!docs/**", "docs/**/probes/**", "!rust/**"]
   workflow_dispatch:
   # Spec 010 D7, row 010-35: once a night, main's head in full on Node 24 and 26, which D4 runs
   # only in part.

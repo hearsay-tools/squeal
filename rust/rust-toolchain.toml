@@ -1,0 +1,6 @@
+# Spec 032 D11: the exact channel on GitHub's Ubuntu and macOS arm64 images. The Ubuntu images list
+# no clippy, so both components are named.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
