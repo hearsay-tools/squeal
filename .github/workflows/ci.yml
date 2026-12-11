@@ -57,8 +57,12 @@ jobs:
     # Spec 018 D41, D43 (row 018-95): a main push whose tree equals, outside `ci.proof.ignore` in
     # squeal.config.json, the tree of a candidate whose full CI passed skips its tests: the three
     # test jobs below wait for this one and run unless it proved the push. The candidates are the
-    # newest passing `cand/**` push runs of this workflow; a candidate push always runs every
-    # test job, since this job runs only on main pushes, so a proof never rests on another proof.
+    # newest `cand/**` push runs of this workflow whose overall conclusion is success and in which
+    # every test job (the six Node 22 shards, Node 24, Node 26) passed; a candidate
+    # push always runs every test job, since this job runs only on main pushes, so a proof never
+    # rests on another proof. A proof skips the six Node 22 shards, Node 26 and Node 24's test
+    # step; lint, typecheck, Node 24's build and bundle checks, the version job and `CI result`
+    # always run.
     # `cand/**` pushes, pull requests and dispatched runs skip this job and run every test.
     # `squeal ci proof` never ignores squeal.config.json or a path `inputs` names (the board files
     # `test/policy/board-layout.test.ts` reads). No export is published yet (Squeal's file-list
@@ -74,6 +78,7 @@ jobs:
     outputs:
       proven: ${{ steps.proof.outputs.proven }}
       matched_commit: ${{ steps.proof.outputs.matched_commit }}
+      matched_run: ${{ steps.proof.outputs.matched_run }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -89,22 +94,36 @@ jobs:
         # Up to ten candidates, each fetched by its commit; one that cannot be fetched (a branch
         # pushed over since) is left out. With none, the tests run.
         run: |
-          candidates=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --status success --limit 100 --json headSha,headBranch --jq '.[] | select(.headBranch | startswith("cand/")) | .headSha') || candidates=
+          candidates=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --status success --limit 100 --json databaseId,headSha,headBranch --jq '.[] | select(.headBranch | startswith("cand/")) | "\(.databaseId):\(.headSha)"') || candidates=
           seen=
+          runs=
           set --
-          for commit in $candidates; do
+          for candidate in $candidates; do
+            run=${candidate%%:*}
+            commit=${candidate#*:}
             case " $seen " in *" $commit "*) continue ;; esac
+            # The run passed as a whole, and each test job in it passed: six Node 22 shards, Node 24, Node 26.
+            passed=$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion,jobs --jq '[.jobs[] | select(.conclusion == "success") | .name] as $ok | .conclusion == "success" and ([$ok[] | select(test("^Node 22 \\([1-6]/6\\)$"))] | unique | length) == 6 and ([$ok[] | select(startswith("Node 24 ") or startswith("Node 26 "))] | unique | length) == 2') || passed=false
+            [ "$passed" = true ] || continue
             seen="$seen $commit"
             git fetch --no-tags --depth=1 origin "$commit" || continue
+            runs="$runs $commit:$run"
             set -- "$@" --against "$commit"
             [ $# -lt 20 ] || break
           done
           if [ $# -eq 0 ]; then
             echo "No candidate's full run passed recently; the tests run."
-            printf 'proven=false\nmatched_commit=\ndiff_count=0\n' >>"$GITHUB_OUTPUT"
+            printf 'proven=false\nmatched_commit=\nmatched_run=\ndiff_count=0\n' >>"$GITHUB_OUTPUT"
             exit 0
           fi
           squeal ci proof "$@" --github-output
+          # The run that stands for this commit, for `CI result` and the release (process.md 6a).
+          matched=$(sed -n 's/^matched_commit=//p' "$GITHUB_OUTPUT" | tail -n 1)
+          matched_run=
+          for pair in $runs; do
+            [ -n "$matched" ] && [ "${pair%%:*}" = "$matched" ] && matched_run=${pair#*:}
+          done
+          echo "matched_run=$matched_run" >>"$GITHUB_OUTPUT"
 
   node22:
     # Spec 010 D4, D5: the full suite on the engines floor, each shard read on its own. Row 010-35:
@@ -186,9 +205,10 @@ jobs:
     # result can depend on the Node version. Some run pytest beside node:test (`idle-pass`), so
     # the job installs uv and both Pythons as the full suite does.
     name: Node 24 (lint, typecheck, version-sensitive)
-    # Row 018-95: skipped, as the Node 22 shards, when `proof` proved the push.
+    # Row 018-95 (row 018-100): runs on every push, proven or not, so lint, typecheck and the
+    # build and bundle checks always run; only its test step is skipped when `proof` proved the push.
     needs: proof
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -217,6 +237,8 @@ jobs:
         # Spec 010 D13: the repository's script, so CI and a local check run one compiler.
         run: pnpm run typecheck
       - name: Test the version-sensitive files
+        # Row 018-95: skipped on a proven main push, as the Node 22 shards and Node 26.
+        if: ${{ needs.proof.outputs.proven != 'true' }}
         # Each entry is a path substring Vitest filters on; `test/version-sensitive.test.ts` keeps it whole.
         run: pnpm exec vitest run $(grep -Ev '^[[:space:]]*(#|$)' test/version-sensitive.txt)
       - name: Build
@@ -332,9 +354,10 @@ jobs:
 
   result:
     # Row 018-95: one check that reads the same whether the tests ran or `proof` skipped them. It
-    # fails when a test job failed or was cancelled, or when one was skipped without a proof; on a
-    # proven push it names the candidate whose passing full run stands for this commit
-    # (docs/process.md step 6a).
+    # fails when a job it reads failed or was cancelled, when Node 24 (lint, typecheck, build) did
+    # not pass, or when a test job was skipped without a proof. On a proven push it names the
+    # candidate run and commit whose passing full run stands for this commit, in the step summary
+    # and as a notice `gh run view <run id>` prints: a release reads it there (docs/process.md 6a).
     name: CI result
     needs: [proof, node22, node24, node26]
     if: ${{ always() && github.event_name != 'schedule' }}
@@ -342,18 +365,26 @@ jobs:
     steps:
       - name: Read the test jobs
         env:
-          TESTS: ${{ needs.node22.result }} ${{ needs.node24.result }} ${{ needs.node26.result }}
+          TESTS: ${{ needs.node22.result }} ${{ needs.node26.result }}
+          NODE24: ${{ needs.node24.result }}
           PROVEN: ${{ needs.proof.outputs.proven }}
           MATCHED: ${{ needs.proof.outputs.matched_commit }}
+          MATCHED_RUN: ${{ needs.proof.outputs.matched_run }}
         run: |
-          case " $TESTS " in
-            *" failure "* | *" cancelled "*) echo "::error::A test job failed or was cancelled: $TESTS"; exit 1 ;;
+          case " $TESTS $NODE24 " in
+            *" failure "* | *" cancelled "*) echo "::error::A job failed or was cancelled: Node 22, Node 26: $TESTS; Node 24: $NODE24"; exit 1 ;;
           esac
+          if [ "$NODE24" != success ]; then
+            echo "::error::Node 24 (lint, typecheck, build) did not pass: $NODE24"
+            exit 1
+          fi
           if [ "$PROVEN" = true ]; then
-            echo "Proven: outside ci.proof.ignore, this commit's tree equals $MATCHED's, whose full CI passed. The tests did not run again." | tee -a "$GITHUB_STEP_SUMMARY"
+            proof="Proven: outside ci.proof.ignore, commit $GITHUB_SHA has the tree of candidate commit $MATCHED, whose full CI run $MATCHED_RUN passed ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$MATCHED_RUN). The Node 22 shards, Node 26 and Node 24's tests did not run again; lint, typecheck and the build checks ran."
+            echo "::notice title=CI proof::$proof"
+            echo "$proof" >>"$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           case " $TESTS " in
             *" skipped "*) echo "::error::A test job was skipped without a proof: $TESTS"; exit 1 ;;
           esac
-          echo "The tests ran and passed: $TESTS"
+          echo "The tests ran and passed: Node 22, Node 26: $TESTS; Node 24: $NODE24" | tee -a "$GITHUB_STEP_SUMMARY"
