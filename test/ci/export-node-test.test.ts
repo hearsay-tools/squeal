@@ -11,6 +11,7 @@ import {
   type Part,
   type PartFile,
   type PartNodeTest,
+  type PartShard,
 } from "../../src/core/ci/parts.js";
 import { configFieldHash } from "../../src/core/keys/environment-descriptor.js";
 import { KEY_FORMAT_VERSION } from "../../src/core/keys/key-format.js";
@@ -55,7 +56,7 @@ interface PartOptions {
   readonly name?: string;
   readonly files: readonly string[];
   readonly run?: Partial<PartNodeTest>;
-  readonly shard?: { index: number; count: number };
+  readonly shard?: PartShard;
   readonly header?: Partial<Part["header"]>;
 }
 
@@ -308,7 +309,7 @@ describe("assignNodeTest (spec 018 D26)", () => {
   it("takes a ci record --shard labelled set, two disjoint processes in one shard, each file once (row 018-98)", () => {
     const unit = entry("unit", ["test/a.test.ts", "test/b.test.ts", "test/c.test.ts"]);
     const labelled = (name: string, index: number, files: string[]) =>
-      part({ name, files, shard: { index, count: 2, labelled: true } as PartShard });
+      part({ name, files, shard: { index, count: 2, labelled: true } });
 
     const disjoint = assignNodeTest(
       [
