@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use squeal_json::{Object, Value};
 use squeal_store::{Snapshot, StoreError};
 
-use crate::js::{age, entries_of, is_num, is_object, is_text, kind, less, num};
+use crate::js::{age, entries_of, is_num, is_object, is_text, kind, less, num, values_of};
 use crate::model::{RunRecord, TestFileRef};
 use crate::reads::meta_key;
 
@@ -71,9 +71,11 @@ fn read_yield_row(row: &Value, started: i64) -> YieldRow {
             .filter(|v| is_last_yield(v))
             .and_then(Value::as_object)
             .cloned(),
-        lanes: kept("lanes", &is_ref)
-            .iter()
-            .filter_map(|(_, v)| TestFileRef::from_json(v))
+        // Read as values: a lane's name is never looked up, so its key may hold a lone surrogate.
+        lanes: values_of(row.get("lanes"))
+            .into_iter()
+            .filter(|v| is_ref(v))
+            .filter_map(TestFileRef::from_json)
             .collect(),
         overruns: objects(kept("overruns", &is_overrun)),
     }
@@ -293,4 +295,42 @@ pub fn overrun_of(
         overrun.insert("laneWaits", waits.clone());
     }
     Some(overrun)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review wave-2b-r2 N2: `readYieldRow` then `withYieldFacts` on Node 26.13.0 (2026-12-11)
+    /// gives `{"kind":"running"}` with a lane whose key holds a lone surrogate, and
+    /// `yieldsSince: 100` with no lane.
+    #[test]
+    fn a_lane_counts_whatever_its_key() {
+        let run = RunRecord {
+            id: "r".to_owned(),
+            revision: 1,
+            test_files: vec![
+                TestFileRef::new("", "a.test.ts"),
+                TestFileRef::new("", "b.test.ts"),
+            ],
+            started_at: 150,
+        };
+        let lane_of = |_: &TestFileRef| "vitest".to_owned();
+        let facts = |lanes: &str| {
+            let text = format!(r#"{{"at":200,"tiers":{{}},"lanes":{lanes}}}"#);
+            let row = read_yield_row(&squeal_json::parse(&text).unwrap(), 100);
+            let reads = YieldReads {
+                row: &row,
+                started_at: Some(100),
+                lane_of: &lane_of,
+            };
+            let mut running = Object::new();
+            running.insert("kind", "running");
+            let out = with_yield_facts(running, "vitest", Some(&run), &reads);
+            squeal_json::to_string(&Value::Object(out))
+        };
+        let lone = r#"{"\ud800":{"project":"","path":"a.test.ts"}}"#;
+        assert_eq!(facts(lone), r#"{"kind":"running"}"#);
+        assert_eq!(facts("{}"), r#"{"kind":"running","yieldsSince":100}"#);
+    }
 }

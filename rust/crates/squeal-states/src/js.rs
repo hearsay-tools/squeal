@@ -46,6 +46,16 @@ pub fn entries_of(value: Option<&Value>) -> Vec<(String, &Value)> {
     }
 }
 
+/// `Object.values(value)` of an object or an array: every value, whatever its key (review
+/// wave-2b-r2 N2); none for anything else.
+pub fn values_of(value: Option<&Value>) -> Vec<&Value> {
+    match value {
+        Some(Value::Object(o)) => o.iter().map(|(_, v)| v).collect(),
+        Some(Value::Array(items)) => items.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// `a < b` of two values JavaScript compares as numbers; `false` when either is not one.
 pub fn less(a: &Value, b: &Value) -> bool {
     matches!((num(a), num(b)), (Some(a), Some(b)) if a < b)
