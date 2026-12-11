@@ -1,44 +1,101 @@
-//! The `squeal` binary (spec 032 D1). Slice 1 (D10) adds commands; today it answers
-//! `squeal --version` as TypeScript does (`src/cli/main.ts`).
+//! The `squeal` binary (spec 032 D1). Slice 1 (D10) adds commands: `squeal --version` and pathless
+//! `squeal code [--json] [--changed | --told]`, as TypeScript answers them (`src/cli/main.ts`).
+
+mod code;
 
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The repository's `package.json` version, read by `build.rs`.
 const VERSION: &str = env!("SQUEAL_VERSION");
 
+/// What a command reads and writes beside its arguments (`CliIo`).
+pub struct Io<'a> {
+    pub stdout: &'a mut dyn Write,
+    pub stderr: &'a mut dyn Write,
+    /// The directory the command runs in.
+    pub cwd: PathBuf,
+    /// One environment variable, `None` when unset.
+    pub env: &'a dyn Fn(&str) -> Option<String>,
+    /// The clock, epoch milliseconds: `SQUEAL_TEST_NOW_MS` when pinned (spec 032 D7).
+    pub now: f64,
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let code = run(&args, &mut io::stdout().lock(), &mut io::stderr().lock());
-    ExitCode::from(code)
+    let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+    let mut io = Io {
+        stdout: &mut io::stdout().lock(),
+        stderr: &mut io::stderr().lock(),
+        cwd: std::env::current_dir().unwrap_or_default(),
+        env: &env,
+        now: clock(&env),
+    };
+    ExitCode::from(run(&args, &mut io))
+}
+
+/// `withTestClock`: `SQUEAL_TEST_NOW_MS` when it is a whole number of milliseconds, else now.
+fn clock(env: &dyn Fn(&str) -> Option<String>) -> f64 {
+    let pinned = env("SQUEAL_TEST_NOW_MS")
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|v| v.parse::<f64>().ok());
+    pinned.unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_millis() as f64)
+    })
 }
 
 /// Runs the CLI on `args` (without the program name) and returns the exit code.
-fn run(args: &[String], stdout: &mut impl Write, stderr: &mut impl Write) -> u8 {
-    match args.first().map(String::as_str) {
-        Some("--version" | "-v") => {
+fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+    let (first, rest) = match args.split_first() {
+        Some((first, rest)) => (first.as_str(), rest),
+        None => ("", args),
+    };
+    match first {
+        "--version" | "-v" => {
             // A closed stdout (`squeal --version | true`) is not a failure of the command.
-            let _ = writeln!(stdout, "{VERSION}");
+            let _ = writeln!(io.stdout, "{VERSION}");
             0
+        }
+        // `--help` anywhere before `--` is the command's help in TypeScript; not in this build.
+        "code" if !own_args(rest).iter().any(|a| a == "--help" || a == "-h") => {
+            code::code(rest, io)
         }
         _ => {
             let _ = writeln!(
-                stderr,
-                "squeal: this build answers only --version (spec 032)"
+                io.stderr,
+                "squeal: this build answers only --version and pathless code (spec 032 D10)"
             );
             2
         }
     }
 }
 
+/// The arguments before `--`.
+fn own_args(rest: &[String]) -> &[String] {
+    let end = rest.iter().position(|a| a == "--").unwrap_or(rest.len());
+    &rest[..end]
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{VERSION, run};
+    use super::{Io, VERSION, run};
 
     fn call(args: &[&str]) -> (u8, String, String) {
         let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run(&args, &mut out, &mut err);
+        let env = |_: &str| None;
+        let mut io = Io {
+            stdout: &mut out,
+            stderr: &mut err,
+            cwd: std::env::temp_dir(),
+            env: &env,
+            now: 0.0,
+        };
+        let code = run(&args, &mut io);
         (
             code,
             String::from_utf8(out).unwrap(),
@@ -55,10 +112,44 @@ mod tests {
 
     #[test]
     fn refuses_what_it_does_not_answer_yet() {
-        for args in [&[][..], &["status", "--json"][..], &["--help"][..]] {
+        let refused: [&[&str]; 4] = [&[], &["status", "--json"], &["--help"], &["code", "--help"]];
+        for args in refused {
             let (code, out, err) = call(args);
             assert_eq!((code, out.as_str()), (2, ""), "{args:?}");
             assert!(err.contains("--version"), "{err}");
         }
+        for args in [&["code", "src"][..], &["code", "--base", "main"][..]] {
+            let (code, out, err) = call(args);
+            assert_eq!((code, out.as_str()), (2, ""), "{args:?}");
+            assert!(err.contains("not in this build"), "{err}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_code_usage_error_on_stderr_alone() {
+        let usage = "\n\nUsage: squeal code [<path>...] [--changed | --told] [--json]\n";
+        assert_eq!(
+            call(&["code", "--nope"]),
+            (
+                2,
+                String::new(),
+                format!("squeal code: unknown option \"--nope\"{usage}")
+            )
+        );
+        assert_eq!(
+            call(&["code", "--changed", "--json", "--told"]),
+            (
+                2,
+                String::new(),
+                format!("squeal code: --changed and --told do not combine{usage}")
+            )
+        );
+    }
+
+    #[test]
+    fn outside_a_worktree_status_is_unavailable() {
+        let (code, out, _) = call(&["code"]);
+        assert_eq!(code, 1);
+        assert!(out.ends_with("is not inside a git worktree\n"), "{out}");
     }
 }

@@ -14,6 +14,7 @@ mod error;
 mod kind;
 pub mod layout;
 mod read;
+pub mod repos;
 mod value;
 
 pub use error::StoreError;
