@@ -1,13 +1,18 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { assembleClosure } from "../../src/core/keys/closure.js";
-import {
-  forgetStartTouched,
-  listingView,
-  StartListings,
-} from "../../src/core/scheduler/listing-view.js";
+import { listingView } from "../../src/core/scheduler/listing-read.js";
+import { forgetStartTouched, StartListings } from "../../src/core/scheduler/listing-view.js";
 import { readListingViews } from "../../src/core/store/listing-views.js";
 import { connectionOf } from "../../src/core/store/store.js";
 import type { AbsolutePath, RelativePath } from "../../src/core/types/common.js";
@@ -21,7 +26,16 @@ import { fakeCommonDir, open } from "../store/helpers.js";
  * hook deletes (`forgetStartTouched`).
  */
 
-const old = () => new Date(Date.now() - 60_000);
+/**
+ * A past time, a second earlier at each call: two edits within one coarse
+ * timestamp tick move no ctime, and settling both to the same millisecond
+ * would leave the identity as it was.
+ */
+let age = 60_000;
+const old = () => {
+  age += 1_000;
+  return new Date(Date.now() - age);
+};
 
 function setUp() {
   const root = mkdtempSync(join(tmpdir(), "squeal-listing-")) as AbsolutePath;
@@ -30,6 +44,8 @@ function setUp() {
   writeFileSync(join(root, "data/one.txt"), "x\n");
   const settle = () => utimesSync(join(root, "data"), old(), old());
   settle();
+  // The root once: every listing resolves through it (review 025-58-r3 B1).
+  utimesSync(root, old(), old());
   const store = open(fakeCommonDir());
   const listings = () =>
     new StartListings({ root, store, worktreeId: "A", now: () => Date.now() as never });
@@ -42,8 +58,12 @@ describe("the start's snapshot of listed directories (row 025-58)", () => {
     const { store, listings, rows } = setUp();
     const first = listings();
     store.transaction(() => first.name(["data/", "src/a.ts", "test/t.test.ts"] as RelativePath[]));
-    expect([...rows().keys()], "listing paths only").toEqual(["data/"]);
-    expect(rows().get("data/" as RelativePath)?.identity).toBeNull();
+    expect([...rows().keys()].sort(), "listing paths and their components only").toEqual([
+      "./",
+      "data/",
+    ]);
+    expect(rows().get("data/" as RelativePath)).toMatchObject({ identity: null, listed: true });
+    expect(rows().get("./" as RelativePath)).toMatchObject({ identity: null, listed: false });
     expect(first.viewOf("data" as RelativePath), "no start read it: no view").toBeUndefined();
     const second = listings();
     expect(second.viewOf("data" as RelativePath), "before the start's read").toBeUndefined();
@@ -125,8 +145,78 @@ describe("the start's snapshot of listed directories (row 025-58)", () => {
     utimesSync(join(root, "gone"), old(), old());
     expect(
       store.transaction(() => listings().check()),
-      "appeared",
-    ).toEqual(["gone/"]);
+      "appeared: an entry of the root, which it resolves through",
+    ).toEqual(["./", "gone/"]);
+  });
+});
+
+describe("the components a listing resolves through (review 025-58-r3 B1)", () => {
+  /** `a/b/data/` and `c/` listed, all aged, read once. */
+  function chain() {
+    const set = setUp();
+    const { root, store, listings } = set;
+    for (const dir of ["a/b/data", "c"]) mkdirSync(join(root, dir), { recursive: true });
+    for (const dir of ["a/b/data", "a/b", "a", "c", ""]) utimesSync(join(root, dir), old(), old());
+    store.transaction(() => listings().name(["a/b/data/", "c/"] as RelativePath[]));
+    const check = () => store.transaction(() => listings().check());
+    expect(check(), "pending: read, not touched").toEqual([]);
+    return { ...set, check };
+  }
+
+  it("records each component once, by identity alone", () => {
+    const { rows, check } = chain();
+    expect(check(), "unchanged").toEqual([]);
+    const byPath = Object.fromEntries([...rows()].map(([path, row]) => [path, row]));
+    expect(Object.keys(byPath).sort()).toEqual(["./", "a/", "a/b/", "a/b/data/", "c/"]);
+    for (const path of ["./", "a/", "a/b/"]) {
+      expect(byPath[path], path).toMatchObject({ listed: false, view: null });
+      expect(byPath[path]?.identity, path).not.toBeNull();
+    }
+    expect(byPath["a/b/data/"]?.view).not.toBeNull();
+  });
+
+  it("a component swapped and restored touches every listing below it, not one beside it", () => {
+    const { root, check } = chain();
+    renameSync(join(root, "a/b"), join(root, "a/park"));
+    mkdirSync(join(root, "a/b/data"), { recursive: true });
+    rmSync(join(root, "a/b"), { recursive: true });
+    renameSync(join(root, "a/park"), join(root, "a/b"));
+    utimesSync(join(root, "a"), old(), old());
+    utimesSync(join(root, "a/b"), old(), old());
+    const touched = check();
+    expect(touched).toContain("a/");
+    expect(touched).toContain("a/b/data/");
+    expect(touched).not.toContain("c/");
+    expect(touched).not.toContain("./");
+  });
+
+  it("the root moved touches every listing", () => {
+    const { root, check } = chain();
+    writeFileSync(join(root, "new.txt"), "x\n");
+    utimesSync(root, old(), old());
+    expect(check().sort()).toEqual(["./", "a/b/data/", "c/"]);
+  });
+
+  it("a listing with a component no row holds is touched, and the component recorded", () => {
+    const { store, rows, check } = chain();
+    connectionOf(store).run(
+      "DELETE FROM worktree_listing_views WHERE worktree_id = 'A' AND path = 'a/'",
+    );
+    expect(check(), "a component's row gone: no proof").toEqual(["a/b/data/"]);
+    expect(rows().get("a/" as RelativePath)?.identity).not.toBeNull();
+    expect(check()).toEqual([]);
+  });
+
+  it("a component later named as a listing keeps its read, and gets a view at the next start", () => {
+    const { store, listings, rows, check } = chain();
+    const start = listings();
+    store.transaction(() => start.check());
+    const read = rows().get("a/" as RelativePath)?.identity;
+    store.transaction(() => start.name(["a/"] as RelativePath[]));
+    expect(rows().get("a/" as RelativePath)).toMatchObject({ identity: read, listed: true });
+    expect(start.viewOf("a" as RelativePath), "no read of its entries yet").toBeUndefined();
+    expect(check()).toEqual([]);
+    expect(rows().get("a/" as RelativePath)?.view).not.toBeNull();
   });
 });
 

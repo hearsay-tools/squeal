@@ -42,14 +42,19 @@ import type { SchedulerContext } from "./context.js";
  * reader declined (a symlink along it or among its entries, a read error),
  * gives no view, and its list is walked as before that row.
  *
- * `VIEW_ENCODING` is `/6`: `/3` (an unreleased candidate), `/4` (the redo's
+ * The snapshot guards every directory a listing resolves through, from the
+ * worktree root down, not the listed directory alone (review 025-58-r3 B1).
+ *
+ * `VIEW_ENCODING` is `/7`: `/3` (an unreleased candidate), `/4` (the redo's
  * candidates) and `/5` (`cand/025-58r2`) read listings live, so a record of
  * theirs could certify a directory state no walk read (reviews 025-w18 B1,
- * 025-58-r2 B1); none of them may prove anything now.
+ * 025-58-r2 B1); `/6` (`cand/025-58r3`) guarded the listed directory and no
+ * component above it (review 025-58-r3 B1). None of them may prove anything
+ * now.
  */
 
 /** Bumped when the view's content changes; an earlier record then matches no view. */
-const VIEW_ENCODING = "squeal-walk-view/6";
+const VIEW_ENCODING = "squeal-walk-view/7";
 
 /**
  * The view of `list` for `ref` here; `undefined` when a present file is not

@@ -21,6 +21,7 @@ const record = (path: string, over: Partial<ListingRecord> = {}): ListingRecord 
   path: path as RelativePath,
   identity: "1/2/3",
   trusted: true,
+  listed: true,
   view: "v",
   ...over,
 });
@@ -40,13 +41,26 @@ describe("worktree_listing_views (row 025-58)", () => {
     writeListingViews(conn, "A", [], 1);
     expect(hasTable(store), "nor an empty write").toBe(false);
     const pending = record("data/", { identity: null, view: null });
-    const racy = record("./", { trusted: false });
+    const racy = record("./", { trusted: false, listed: false, view: null });
     store.transaction(() => writeListingViews(conn, "A", [pending, racy], 1));
     store.transaction(() => writeListingViews(conn, "B", [record("data/")], 1));
     expect([...readListingViews(conn, "A").values()]).toEqual([racy, pending]);
     expect([...readListingViews(conn, "B").values()]).toEqual([record("data/")]);
     store.transaction(() => writeListingViews(conn, "A", [record("data/")], 2));
     expect(readListingViews(conn, "A").get("data/" as RelativePath)).toEqual(record("data/"));
+  });
+
+  it("a table an earlier candidate made without `listed` reads as none; the first write replaces it", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    conn.db.exec(`CREATE TABLE ${LISTING_VIEWS_TABLE} (
+      worktree_id TEXT NOT NULL, path TEXT NOT NULL, identity TEXT, trusted INTEGER NOT NULL,
+      view TEXT, recorded_at INTEGER NOT NULL, PRIMARY KEY (worktree_id, path)
+    ) STRICT, WITHOUT ROWID`);
+    conn.run(`INSERT INTO ${LISTING_VIEWS_TABLE} VALUES ('A', 'data/', '1/2/3', 1, 'v', 1)`);
+    expect(readListingViews(conn, "A").size, "its rows certify nothing").toBe(0);
+    store.transaction(() => writeListingViews(conn, "A", [record("src/")], 2));
+    expect([...readListingViews(conn, "A").keys()]).toEqual(["src/"]);
   });
 
   it("a rolled-back write takes the table it made away again", () => {

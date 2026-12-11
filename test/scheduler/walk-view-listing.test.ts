@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assembleClosure } from "../../src/core/keys/closure.js";
 import { Listings } from "../../src/core/keys/observed.js";
-import { type ListingViews, listingView } from "../../src/core/scheduler/listing-view.js";
+import { listingView } from "../../src/core/scheduler/listing-read.js";
+import type { ListingViews } from "../../src/core/scheduler/listing-view.js";
 import { listTrust, NO_WRITER_WALK } from "../../src/core/scheduler/proven-walks.js";
 import { walkViews } from "../../src/core/scheduler/walk-view.js";
 import { writeOwnWalks } from "../../src/core/store/list-walks.js";
@@ -85,6 +87,18 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     expect(view(), "the cache holds no listing path; the snapshot lists it").toBeDefined();
     record();
     expect(trust()).toBeNull();
+  });
+
+  it("a record of `cand/025-58r3`'s `/6` views proves nothing (review 025-58-r3 B1)", () => {
+    const { root, record, trust } = setUp();
+    // The same walk as `/6` encoded it: environment, fingerprint, then each path.
+    const v6 = createHash("sha256").update("squeal-walk-view/6\0env-1\0fp-1\0");
+    v6.update(`${DIR}/\0${listingView(root as AbsolutePath, DIR as RelativePath)}\n`);
+    v6.update("src/gone.ts\0-\ntest/t.test.ts\0h-t\n");
+    record(v6.digest("base64"));
+    expect(trust(), "a /6 record").toBe(NO_WRITER_WALK);
+    record();
+    expect(trust(), "control: the same walk recorded now").toBeNull();
   });
 
   it("adding or removing an entry moves the view; restoring the names proves it again", () => {
