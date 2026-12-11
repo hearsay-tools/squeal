@@ -9,6 +9,7 @@ import { stopWaiting } from "./install.js";
 import type { Ledger } from "./ledger.js";
 import type { Mutex } from "./mutex.js";
 import { storeOwesAtStart } from "./owed-at-start.js";
+import type { RunnerWorkBusy } from "./refine-apply.js";
 import type { NowRequest, Request } from "./request-intake-types.js";
 import { ALL_RUNNERS, type GatedRunner, type RunnerGate } from "./runner-gate.js";
 import {
@@ -77,6 +78,8 @@ export interface WakeOpenHost {
   backgroundError(subject: string, error: unknown): void;
   dirtyPaths?: () => Promise<DirtyPaths | null>;
   pump(): void;
+  /** Row 011-498: the daemon's busy waits, for the dormant listing's retried apply. */
+  busy?(): RunnerWorkBusy | undefined;
 }
 
 export class RunnerWakeOpen {
