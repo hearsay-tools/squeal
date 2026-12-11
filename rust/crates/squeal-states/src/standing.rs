@@ -136,7 +136,7 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
         o.insert("kind", "claim");
         o.insert("worktree", root);
         let bound = claim_bound_ms(self.r.policy.runner_timeout_ms());
-        o.insert("until", self.r.now + bound);
+        o.insert("until", self.r.now as f64 + bound);
         o
     }
 

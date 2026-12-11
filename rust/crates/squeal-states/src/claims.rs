@@ -20,13 +20,15 @@ const RUNNER_PART_MARGIN_MS: i64 = 60_000;
 const HEARTBEAT_GRACE_INTERVALS: i64 = 2;
 
 /// `claimBoundMs(timeoutMs)`.
-pub fn claim_bound_ms(timeout_ms: Option<i64>) -> i64 {
-    timeout_ms.map_or(CLAIM_UNBOUNDED_MS, |t| t + CLAIM_GRACE_MS)
+pub fn claim_bound_ms(timeout_ms: Option<f64>) -> f64 {
+    timeout_ms.map_or(CLAIM_UNBOUNDED_MS as f64, |t| t + CLAIM_GRACE_MS as f64)
 }
 
 /// `runnerPartBoundMs(timeoutMs)`.
-pub fn runner_part_bound_ms(timeout_ms: Option<i64>) -> i64 {
-    timeout_ms.unwrap_or(CLAIM_UNBOUNDED_MS) + CLAIM_GRACE_MS + RUNNER_PART_MARGIN_MS
+pub fn runner_part_bound_ms(timeout_ms: Option<f64>) -> f64 {
+    timeout_ms.unwrap_or(CLAIM_UNBOUNDED_MS as f64)
+        + CLAIM_GRACE_MS as f64
+        + RUNNER_PART_MARGIN_MS as f64
 }
 
 /// `claimantOf(store, worktreeId, ref, key, now)`: the root of the other worktree whose live

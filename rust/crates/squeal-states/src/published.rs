@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_store::{Snapshot, StoreError};
 
 use crate::js::{entries_of, is_num, is_object, less, num};
@@ -65,8 +65,9 @@ pub fn published_batches(
             );
             Value::Object(o)
         });
-        for f in files {
-            places.entry(f).or_insert_with(|| place.clone());
+        // A path with a lone surrogate counts in its batch but is never a file's path.
+        for f in files.iter().filter_map(JsString::as_str) {
+            places.entry(f.to_owned()).or_insert_with(|| place.clone());
         }
     }
     Ok(places)
@@ -111,13 +112,13 @@ fn is_batch(p: &Value) -> bool {
 }
 
 /// `strings(value)`: the strings of an array; none for anything else.
-fn strings(value: Option<&Value>) -> Vec<String> {
+fn strings(value: Option<&Value>) -> Vec<JsString> {
     value
         .and_then(Value::as_array)
         .map(|items| {
             items
                 .iter()
-                .filter_map(|f| f.as_js_str().map(|s| s.to_string_lossy().into_owned()))
+                .filter_map(|f| f.as_js_str().cloned())
                 .collect()
         })
         .unwrap_or_default()

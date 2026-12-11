@@ -292,7 +292,7 @@ pub struct GroupLane {
     pub name: String,
     pub at: String,
     pub head: Object,
-    pub stop_wait_ms: Option<i64>,
+    pub stop_wait_ms: Option<f64>,
 }
 
 /// With a `checks` key: the group lanes, their pending work and whether a test group runs at

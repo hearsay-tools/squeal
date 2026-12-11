@@ -1,7 +1,7 @@
 //! What advances an `unknown` file (`unknownStanding`, `src/core/status/standing-facts.ts`): its
 //! standing from the structured cause of why it has no result.
 
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 
 use crate::input::HostLoad;
 use crate::unknown::UnknownFile;
@@ -20,7 +20,7 @@ pub fn unknown_standing(unknown: &UnknownFile, facts: &Facts<'_>) -> Object {
     let reason = unknown
         .reason
         .clone()
-        .unwrap_or_else(|| "no reason was kept".to_owned());
+        .unwrap_or_else(|| JsString::from("no reason was kept"));
     let mut o = Object::new();
     let kind = |o: &mut Object, k: &str| o.insert("kind", k);
     match unknown.cause.as_deref() {
@@ -58,7 +58,11 @@ pub fn unknown_standing(unknown: &UnknownFile, facts: &Facts<'_>) -> Object {
             } else {
                 "no result"
             };
-            o.insert("reason", format!("{ran}: {reason}"));
+            // `${ran}: ${reason}`, the reason as the JavaScript string it is.
+            let mut text = JsString::from(ran);
+            text.push_str(": ");
+            text.push_js(&reason);
+            o.insert("reason", text);
             o.insert("notCurrent", (facts.not_current)());
         }
     }

@@ -5,6 +5,7 @@
 use squeal_json::{JsString, Object, Value};
 use squeal_store::{Snapshot, StoreError};
 
+use crate::js::{around, join};
 use crate::reads::{meta_json, meta_key};
 use crate::text::plural;
 
@@ -33,7 +34,7 @@ const LINT_KEYS: [&str; 3] = ["findings", "notDetermined", "running"];
 const TOOL_KEYS: [&str; 4] = ["files", "findings", "notDetermined", "running"];
 
 struct Tool {
-    tool: String,
+    tool: JsString,
     files: i64,
     findings: i64,
     not_determined: i64,
@@ -46,16 +47,16 @@ struct Lint {
     not_determined: i64,
     running: i64,
     tools: Option<Vec<Tool>>,
-    not_run: Option<String>,
+    not_run: Option<JsString>,
 }
 
 enum Report {
     Failed {
-        commit: String,
-        failed: String,
+        commit: JsString,
+        failed: JsString,
     },
     Done {
-        commit: String,
+        commit: JsString,
         tests: [i64; 5],
         untracked: i64,
         unanswered: i64,
@@ -80,15 +81,11 @@ pub fn commit_line(s: &Snapshot<'_>, wt: &str) -> Result<Option<Value>, StoreErr
 
 fn parse(raw: &Value) -> Option<Report> {
     let Value::Object(_) = raw else { return None };
-    let commit = raw
-        .get("commit")?
-        .as_js_str()?
-        .to_string_lossy()
-        .into_owned();
+    let commit = raw.get("commit")?.as_js_str()?.clone();
     count(raw.get("revision"))?;
     count(raw.get("at"))?;
     if let Some(failed) = raw.get("failed").and_then(Value::as_js_str) {
-        let failed = failed.to_string_lossy().into_owned();
+        let failed = failed.clone();
         return Some(Report::Failed { commit, failed });
     }
     let tests_raw = raw.get("tests")?;
@@ -115,11 +112,7 @@ fn lint_of(raw: &Value) -> Option<Lint> {
             .iter()
             .filter_map(|entry| {
                 let [files, findings, not_determined, running] = counts(entry, TOOL_KEYS)?;
-                let tool = entry
-                    .get("tool")?
-                    .as_js_str()?
-                    .to_string_lossy()
-                    .into_owned();
+                let tool = entry.get("tool")?.as_js_str()?.clone();
                 let unlisted = count(entry.get("unlisted")).filter(|n| *n > 0).unwrap_or(0);
                 Some(Tool {
                     tool,
@@ -132,10 +125,7 @@ fn lint_of(raw: &Value) -> Option<Lint> {
             })
             .collect()
     });
-    let not_run = raw
-        .get("notRun")
-        .and_then(Value::as_js_str)
-        .map(|t| t.to_string_lossy().into_owned());
+    let not_run = raw.get("notRun").and_then(Value::as_js_str).cloned();
     Some(Lint {
         findings,
         not_determined,
@@ -190,14 +180,18 @@ fn not_determined(raw: Option<&Value>) -> Vec<Value> {
 /// `commitLine`.
 fn line(report: &Report) -> Value {
     let (commit, text) = match report {
-        Report::Failed { commit, failed } => (
-            commit,
-            format!("Commit {}: no report ({failed})", short(commit)),
-        ),
+        Report::Failed { commit, failed } => {
+            let mut text = JsString::from("Commit ");
+            text.push_js(&short(commit));
+            text.push_str(": no report (");
+            text.push_js(failed);
+            text.push_str(")");
+            (commit, text)
+        }
         Report::Done { commit, .. } => (commit, report_text(report)),
     };
     let mut o = Object::new();
-    o.insert("commit", commit.as_str());
+    o.insert("commit", commit.clone());
     o.insert("text", text);
     if let Report::Done { tests, files, .. } = report
         && tests[2] > 0
@@ -212,15 +206,12 @@ fn line(report: &Report) -> Value {
 }
 
 /// `commitText`: git's short form, the first 7 code units.
-fn short(commit: &str) -> String {
-    let js = JsString::from(commit);
-    js.slice(0, 7.min(js.len_utf16()))
-        .to_string_lossy()
-        .into_owned()
+fn short(commit: &JsString) -> JsString {
+    commit.slice(0, 7.min(commit.len_utf16()))
 }
 
 /// `commitReportText` of a report that is not a failed one.
-fn report_text(report: &Report) -> String {
+fn report_text(report: &Report) -> JsString {
     let Report::Done {
         commit,
         tests,
@@ -233,41 +224,44 @@ fn report_text(report: &Report) -> String {
         unreachable!("a failed report has its own words")
     };
     let [_, failures, not_determined, running, unknown] = *tests;
-    let mut parts = vec![plural(failures, "known failure")];
+    let mut parts = vec![JsString::from(plural(failures, "known failure").as_str())];
     if let Some(lint) = lint {
         parts.extend(lint_parts(lint));
     }
     let untracked = (*untracked).min(not_determined);
     let unanswered = (*unanswered).min(not_determined - untracked);
     let unstaged = not_determined - untracked - unanswered;
+    let mut push = |text: String| parts.push(JsString::from(text.as_str()));
     if unstaged > 0 {
-        parts.push(format!(
+        push(format!(
             "{} not determined (unstaged changes)",
             plural(unstaged, "test file")
         ));
     }
     if untracked > 0 {
-        parts.push(format!(
+        push(format!(
             "{} not determined (untracked files)",
             plural(untracked, "test file")
         ));
     }
     if unanswered > 0 {
-        parts.push(format!(
+        push(format!(
             "{} not determined (git did not answer)",
             plural(unanswered, "test file")
         ));
     }
     if running > 0 {
-        parts.push(format!("{} still running", plural(running, "test file")));
+        push(format!("{} still running", plural(running, "test file")));
     }
     if unknown > 0 {
-        parts.push(format!("{} unknown", plural(unknown, "test file")));
+        push(format!("{} unknown", plural(unknown, "test file")));
     }
-    format!("Commit {}: {}", short(commit), parts.join("; "))
+    let mut text = around("Commit ", &short(commit), ": ");
+    text.push_js(&join(&parts, "; "));
+    text
 }
 
-fn lint_parts(lint: &Lint) -> Vec<String> {
+fn lint_parts(lint: &Lint) -> Vec<JsString> {
     let Some(tools) = &lint.tools else {
         let mut more = vec![format!("lint {}", plural(lint.findings, "finding"))];
         if lint.not_determined > 0 {
@@ -279,16 +273,19 @@ fn lint_parts(lint: &Lint) -> Vec<String> {
         if lint.running > 0 {
             more.push(format!("{} still running", plural(lint.running, "file")));
         }
-        return vec![more.join(", ")];
+        return vec![JsString::from(more.join(", ").as_str())];
     };
     if tools.is_empty() {
-        let reason = lint.not_run.as_deref().unwrap_or("no tool checked a file");
-        return vec![format!("lint not run ({reason})")];
+        let reason = lint
+            .not_run
+            .clone()
+            .unwrap_or_else(|| JsString::from("no tool checked a file"));
+        return vec![around("lint not run (", &reason, ")")];
     }
     tools.iter().map(tool_part).collect()
 }
 
-fn tool_part(t: &Tool) -> String {
+fn tool_part(t: &Tool) -> JsString {
     let listed = if t.unlisted > 0 {
         "listed file"
     } else {
@@ -296,13 +293,18 @@ fn tool_part(t: &Tool) -> String {
     };
     let of = format!("of {}", plural(t.files, listed));
     let complete = t.files - t.not_determined - t.running;
+    let head = around("lint (", &t.tool, "): ");
+    let tail = |text: String| {
+        let mut out = head.clone();
+        out.push_str(&text);
+        out
+    };
     if complete == t.files && t.unlisted == 0 {
-        return format!(
-            "lint ({}): {} in {} {of}",
-            t.tool,
+        return tail(format!(
+            "{} in {} {of}",
             plural(t.findings, "finding"),
             t.files
-        );
+        ));
     }
     let mut open = Vec::new();
     if t.unlisted > 0 {
@@ -330,5 +332,5 @@ fn tool_part(t: &Tool) -> String {
         };
         open.push(format!("{} in {at}", plural(t.findings, "finding")));
     }
-    format!("lint ({}): {}", t.tool, open.join(", "))
+    tail(open.join(", "))
 }

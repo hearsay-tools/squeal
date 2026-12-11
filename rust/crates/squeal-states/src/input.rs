@@ -51,7 +51,8 @@ pub struct Group {
     /// `at`: `edit`, `commit`, `manual`, `idle`, ...
     pub at: String,
     pub after: Vec<String>,
-    pub quiet_ms: i64,
+    /// `quietMs`: any finite number of at least 0 (`atLeastZero`), as the JS number.
+    pub quiet_ms: f64,
     /// `select.kind`: `tests` or `lint`.
     pub select: String,
     pub stop_requires: bool,
@@ -73,8 +74,10 @@ pub fn held_until_asked(at: &str) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlowFacts {
     pub slow_globs: Vec<String>,
-    pub stop_wait_ms: Option<i64>,
-    pub max_holds: i64,
+    /// `stopWaitMs`: `stopWaitBoundMs` when Stop waits, any finite number of at least 0.
+    pub stop_wait_ms: Option<f64>,
+    /// `max(1, stop.maxHolds)`: a whole number (`Number.isInteger`), possibly past `i64`.
+    pub max_holds: f64,
     pub pauses_only: bool,
 }
 
@@ -91,15 +94,16 @@ pub trait PolicyView {
     /// `slowPolicyView(policy).isSlow(file)`; `false` without slow files.
     fn is_slow(&self, file: &TestFileRef) -> bool;
     /// `stopWaitBoundMs(policy)`.
-    fn stop_wait_bound_ms(&self) -> i64;
-    /// `policy.slow.maxParallel`.
-    fn slow_max_parallel(&self) -> i64;
+    fn stop_wait_bound_ms(&self) -> f64;
+    /// `policy.slow.maxParallel`: a whole number above 0 (`Number.isInteger`), possibly past `i64`.
+    fn slow_max_parallel(&self) -> f64;
     /// The runners that list a revision's test files (`listingRunnersField`).
     fn listing_runners(&self) -> &[String];
     /// `policy.baseline.onStart`: `lookup-only` or `lookup-then-run-missing`.
     fn baseline_on_start(&self) -> &str;
-    /// `policy.runner.timeoutMs`; `None` with no run timeout.
-    fn runner_timeout_ms(&self) -> Option<i64>;
+    /// `policy.runner.timeoutMs`, a whole number above 0, possibly past `i64`; `None` with no
+    /// run timeout.
+    fn runner_timeout_ms(&self) -> Option<f64>;
     /// `policy.slow.trigger`: `continuous` or `idle`.
     fn slow_trigger(&self) -> &str;
     /// `kindOfProject(policy, project)`: `vitest`, `node-test`, `pytest` or `jest`.
@@ -131,10 +135,10 @@ pub trait Probes {
     /// `pidRuns(pid)`: `kill(pid, 0)` succeeds or is refused.
     fn pid_runs(&self, pid: i64) -> bool;
     /// `heldPermits({ dir, permits, group })`; `None` when it throws.
-    fn held_permits(&self, dir: &str, permits: i64, group: &str) -> Option<Vec<HeldPermit>>;
+    fn held_permits(&self, dir: &str, permits: f64, group: &str) -> Option<Vec<HeldPermit>>;
     /// The slow group's permits as `slowSlotOf` reads them (its directory from the user's
     /// `capacity.groupSlotScope` and `XDG_RUNTIME_DIR`); `None` when reading them throws.
-    fn slow_slot_permits(&self, permits: i64) -> Option<Vec<HeldPermit>>;
+    fn slow_slot_permits(&self, permits: f64) -> Option<Vec<HeldPermit>>;
 }
 
 /// Everything the states sections take besides the store.

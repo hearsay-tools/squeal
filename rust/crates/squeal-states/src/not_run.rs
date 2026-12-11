@@ -5,12 +5,12 @@
 use std::sync::LazyLock;
 
 use fancy_regex::{Captures, Regex};
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 
 use crate::js::{is_num, is_text};
 
 /// `storedNotRun(stored, sentence)`; `stored` is `None` when the record has no such field.
-pub fn stored_not_run(stored: Option<&Value>, sentence: &str) -> Option<Value> {
+pub fn stored_not_run(stored: Option<&Value>, sentence: &JsString) -> Option<Value> {
     if stored.is_some_and(Value::is_null) {
         return None;
     }
@@ -160,12 +160,61 @@ static LEGACY_PLAN: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
+/// A JavaScript string as the legacy patterns read it: each lone surrogate as U+FFFD, which every
+/// class of theirs treats as it treats a lone surrogate (`\S` and `.` take it, nothing else
+/// names it), and where each character of the text starts in the string's UTF-16 code units.
+struct Matched {
+    text: String,
+    /// `(byte offset in text, code unit offset in the string)` of each character, then the end.
+    starts: Vec<(usize, usize)>,
+    source: JsString,
+}
+
+impl Matched {
+    fn new(source: &JsString) -> Self {
+        let mut text = String::new();
+        let mut starts = Vec::new();
+        let mut unit = 0;
+        for point in source.code_points() {
+            starts.push((text.len(), unit));
+            let c = point.unwrap_or('\u{FFFD}');
+            text.push(c);
+            unit += point.map_or(1, char::len_utf16);
+        }
+        starts.push((text.len(), unit));
+        Self {
+            text,
+            starts,
+            source: source.clone(),
+        }
+    }
+
+    fn unit_at(&self, byte: usize) -> usize {
+        let at = self
+            .starts
+            .binary_search_by_key(&byte, |(b, _)| *b)
+            .expect("a match starts and ends at a character");
+        self.starts[at].1
+    }
+
+    /// Capture `i` as the original string's code units.
+    fn capture(&self, c: &Captures<'_, str>, i: usize) -> Option<Value> {
+        let m = c.get(i)?;
+        let text = self
+            .source
+            .slice(self.unit_at(m.start()), self.unit_at(m.end()));
+        Some(Value::String(text))
+    }
+}
+
 /// `legacyNotRun(sentence)`.
-fn legacy_not_run(sentence: &str) -> Option<Value> {
+fn legacy_not_run(sentence: &JsString) -> Option<Value> {
+    let matched = Matched::new(sentence);
+    let sentence = matched.text.as_str();
     if !sentence.contains("whenLost \"not-run\"") {
         return None;
     }
-    let text = |c: &Captures<'_, str>, i: usize| c.get(i).map(|m| Value::from(m.as_str()));
+    let text = |c: &Captures<'_, str>, i: usize| matched.capture(c, i);
     if let Ok(Some(run)) = LEGACY_RUN.captures(sentence) {
         let remote = text(&run, 1)?;
         if let Some(refusal) = text(&run, 2) {
@@ -231,6 +280,10 @@ fn js_digits(digits: &str) -> Value {
 mod tests {
     use super::*;
 
+    fn js(text: &str) -> JsString {
+        JsString::from(text)
+    }
+
     fn json(v: Option<Value>) -> String {
         v.map_or("undefined".to_owned(), |v| squeal_json::to_string(&v))
     }
@@ -238,26 +291,39 @@ mod tests {
     #[test]
     fn reads_legacy_sentences_as_the_patterns_do() {
         assert_eq!(
-            json(legacy_not_run(
+            json(legacy_not_run(&js(
                 "remote box unreachable during the run of 12 files (socket closed); not run here (whenLost \"not-run\")"
-            )),
+            ))),
             r#"{"kind":"remote-lost","remote":"box","files":12,"why":"socket closed","whenLost":"not-run"}"#
         );
         assert_eq!(
-            json(legacy_not_run(
+            json(legacy_not_run(&js(
                 "remote box unreachable; not run here (whenLost \"not-run\")"
-            )),
+            ))),
             r#"{"kind":"remote-unreachable","remote":"box"}"#
         );
         assert_eq!(
-            json(legacy_not_run(
+            json(legacy_not_run(&js(
                 "remote box unreachable since 12:00 (timeout); not planned here (whenLost \"not-run\")"
-            )),
+            ))),
             r#"{"kind":"not-planned","remote":"box","state":"unreachable","why":"timeout","since":"12:00"}"#
         );
         assert_eq!(
-            json(legacy_not_run("remote box refused (x); not run here")),
+            json(legacy_not_run(&js("remote box refused (x); not run here"))),
             "undefined"
+        );
+    }
+
+    #[test]
+    fn keeps_a_lone_surrogate_in_what_a_legacy_sentence_captures() {
+        let mut sentence = js("remote b");
+        sentence.push_js(&JsString::from_utf16(vec![0xD800]));
+        sentence.push_str(
+            "x unreachable during the run of 3 files (cut \u{1F600}); not run here (whenLost \"not-run\")",
+        );
+        assert_eq!(
+            json(legacy_not_run(&sentence)),
+            r#"{"kind":"remote-lost","remote":"b\ud800x","files":3,"why":"cut 😀","whenLost":"not-run"}"#
         );
     }
 
@@ -268,9 +334,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            json(stored_not_run(Some(&stored), "")),
+            json(stored_not_run(Some(&stored), &js(""))),
             r#"{"kind":"pool-full","remote":"r","pool":"p","whenFull":"wait"}"#
         );
-        assert_eq!(json(stored_not_run(Some(&Value::Null), "")), "undefined");
+        assert_eq!(
+            json(stored_not_run(Some(&Value::Null), &js(""))),
+            "undefined"
+        );
     }
 }

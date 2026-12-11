@@ -2,7 +2,7 @@
 //! number comparisons and template text, as the TypeScript readers that `outstanding` calls use
 //! them.
 
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 
 /// `typeof value === "number"`: the number, as a double.
 pub fn num(value: &Value) -> Option<f64> {
@@ -31,9 +31,11 @@ pub fn is_object(value: Option<&Value>) -> bool {
 /// `Object.entries(value)` of an object or an array (`entriesOf`); none for anything else.
 pub fn entries_of(value: Option<&Value>) -> Vec<(String, &Value)> {
     match value {
+        // Keys are read by well-formed names: a key with a lone surrogate never equals one, so it
+        // is left out rather than read as U+FFFD, which could.
         Some(Value::Object(o)) => o
             .iter()
-            .map(|(k, v)| (k.to_string_lossy().into_owned(), v))
+            .filter_map(|(k, v)| Some((k.as_str()?.to_owned(), v)))
             .collect(),
         Some(Value::Array(items)) => items
             .iter()
@@ -62,24 +64,46 @@ pub fn age(now: i64, at: &Value) -> Value {
 }
 
 /// `${value}`: a template's text of a JSON value, `undefined` for an absent one.
-pub fn text(value: Option<&Value>) -> String {
+pub fn text(value: Option<&Value>) -> JsString {
     match value {
-        None => "undefined".to_owned(),
-        Some(Value::Null) => "null".to_owned(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Int(n)) => n.to_string(),
-        Some(Value::Real(x)) => squeal_json::number(*x),
-        Some(Value::String(s)) => s.to_string_lossy().into_owned(),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|v| match v {
-                Value::Null => String::new(),
-                v => text(Some(v)),
-            })
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => "[object Object]".to_owned(),
+        None => "undefined".into(),
+        Some(Value::Null) => "null".into(),
+        Some(Value::Bool(b)) => b.to_string().as_str().into(),
+        Some(Value::Int(n)) => n.to_string().as_str().into(),
+        Some(Value::Real(x)) => squeal_json::number(*x).as_str().into(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(items)) => {
+            let parts: Vec<JsString> = items
+                .iter()
+                .map(|v| match v {
+                    Value::Null => JsString::new(),
+                    v => text(Some(v)),
+                })
+                .collect();
+            join(&parts, ",")
+        }
+        Some(Value::Object(_)) => "[object Object]".into(),
     }
+}
+
+/// `parts.join(separator)`, as JavaScript joins strings.
+pub fn join(parts: &[JsString], separator: &str) -> JsString {
+    let mut out = JsString::new();
+    for (at, part) in parts.iter().enumerate() {
+        if at > 0 {
+            out.push_str(separator);
+        }
+        out.push_js(part);
+    }
+    out
+}
+
+/// `${before}${text}${after}`.
+pub fn around(before: &str, text: &JsString, after: &str) -> JsString {
+    let mut out = JsString::from(before);
+    out.push_js(text);
+    out.push_str(after);
+    out
 }
 
 /// `value.kind`, as text; `""` when it has none.

@@ -349,7 +349,7 @@ pub fn to_slow_activity(value: &Value) -> Option<Value> {
 
 /// `slotAtOf`: `{ dir, permits }` with at least one permit.
 fn slot_at(value: &Value) -> Option<Value> {
-    let dir = value.get("dir")?.as_str()?;
+    let dir = value.get("dir")?.as_js_str()?;
     let permits = match value.get("permits")? {
         Value::Int(n) if *n >= 1 => Value::Int(*n),
         Value::Real(x) if *x >= 1.0 => Value::Real(*x),
@@ -443,8 +443,12 @@ fn slot_now(activity: &Value, group: &str, probes: &dyn Probes) -> Value {
         return Value::Object(shown);
     };
     let permits = number_of(&at["permits"]);
-    let dir = at["dir"].as_str().unwrap_or("");
-    let now = match probes.held_permits(dir, permits as i64, group) {
+    // The permits' directory as Node's file system reads it: UTF-8, a lone surrogate as U+FFFD.
+    let dir = at["dir"]
+        .as_js_str()
+        .map(|d| d.to_string_lossy())
+        .unwrap_or_default();
+    let now = match probes.held_permits(&dir, permits, group) {
         None => published,
         Some(held) if (held.len() as f64) < permits => {
             if published == "held" {
@@ -473,7 +477,7 @@ pub fn slow_tier(lane: &LaneCounts, activity: Option<Value>, view: &SlowFacts) -
     o.insert("activity", activity);
     if let Some(wait) = view.stop_wait_ms {
         o.insert("stopWaitMs", wait);
-        if view.max_holds != 1 {
+        if view.max_holds != 1.0 {
             o.insert("maxHolds", view.max_holds);
         }
     }

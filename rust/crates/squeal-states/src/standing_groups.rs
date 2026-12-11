@@ -1,93 +1,106 @@
 //! Files whose standings read alike share a group (`groupId`, `widest`,
 //! `src/core/status/standing-groups.ts`).
 
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 
-use crate::js::{kind, less, num, text};
+use crate::js::{join, kind, less, num, text};
 
-/// `groupId(standing)`: the line a standing reads in.
-pub fn group_id(s: &Object) -> String {
+/// `groupId(standing)`: the line a standing reads in, as JavaScript text, so two reasons apart
+/// only in a lone surrogate read in two lines.
+pub fn group_id(s: &Object) -> JsString {
     let field = |key: &str| text(s.get(key));
     match kind(s) {
         "running" => running_id(s),
         "queued" => queued_id(s),
-        "unlisted" => format!("unlisted {}", yield_id(s.get("yields"))),
-        "claim" => format!("claim {}", field("worktree")),
-        "remote-unbound" => format!("remote-unbound {}", field("reason")),
-        "stale" => format!("stale {} {}", field("verdict"), field("lookupOnly")),
-        k @ ("timed-out" | "no-result" | "runner") => format!("{k} {}", field("reason")),
-        "retry" => format!(
-            "retry {} {} {} {}",
+        "unlisted" => words(&["unlisted".into(), yield_id(s.get("yields"))]),
+        "claim" => words(&["claim".into(), field("worktree")]),
+        "remote-unbound" => words(&["remote-unbound".into(), field("reason")]),
+        "stale" => words(&["stale".into(), field("verdict"), field("lookupOnly")]),
+        k @ ("timed-out" | "no-result" | "runner") => words(&[k.into(), field("reason")]),
+        "retry" => words(&[
+            "retry".into(),
             field("reason"),
             field("noResult"),
             field("runningSince"),
-            field("elsewhere")
-        ),
-        k => k.to_owned(),
+            field("elsewhere"),
+        ]),
+        k => k.into(),
     }
 }
 
+/// The parts of a template, a space between each.
+fn words(parts: &[JsString]) -> JsString {
+    join(parts, " ")
+}
+
+/// A Rust value's text, as a template writes a boolean.
+fn plain(value: impl ToString) -> JsString {
+    value.to_string().as_str().into()
+}
+
 /// `value ?? fallback` as a template's text.
-fn or(value: Option<&Value>, fallback: &str) -> String {
+fn or(value: Option<&Value>, fallback: &str) -> JsString {
     match value {
-        None | Some(Value::Null) => fallback.to_owned(),
+        None | Some(Value::Null) => fallback.into(),
         v => text(v),
     }
 }
 
 /// `runningId`: an overrunning file or a run waiting for CPU reads apart.
-fn running_id(s: &Object) -> String {
+fn running_id(s: &Object) -> JsString {
     let files = s.get("files").filter(|f| !f.is_null());
     let many = files.map_or(1.0, |f| num(f).unwrap_or(f64::NAN)) > 1.0;
     let setup = s.get("setup").and_then(|v| v.get("file"));
     let overrun = s.get("overrun").and_then(|v| v.get("path"));
     let pool = s.get("pool").and_then(|v| v.get("since"));
-    format!(
-        "running {} {many} {} {} {} {}",
+    words(&[
+        "running".into(),
         text(s.get("lane")),
+        plain(many),
         or(setup, ""),
         batch_id(s.get("batch")),
         or(overrun, "-"),
-        or(pool, "-")
-    )
+        or(pool, "-"),
+    ])
 }
 
-fn queued_id(s: &Object) -> String {
+fn queued_id(s: &Object) -> JsString {
     let pool = s.get("pool").and_then(|v| v.get("since"));
-    format!(
-        "queued {} {} {} {} {} {} {} {}",
+    words(&[
+        "queued".into(),
         text(s.get("lane")),
-        s.get("behind").is_some_and(Value::is_null),
-        s.get("promoted") == Some(&Value::Bool(true)),
+        plain(s.get("behind").is_some_and(Value::is_null)),
+        plain(s.get("promoted") == Some(&Value::Bool(true))),
         yield_id(s.get("yields")),
         or(s.get("quietUntil"), "-"),
-        s.get("quietCatchUp") == Some(&Value::Bool(true)),
+        plain(s.get("quietCatchUp") == Some(&Value::Bool(true))),
         batch_id(s.get("batch")),
-        or(pool, "-")
-    )
+        or(pool, "-"),
+    ])
 }
 
 /// `batchId`: files of two batches never share a line.
-fn batch_id(batch: Option<&Value>) -> String {
+fn batch_id(batch: Option<&Value>) -> JsString {
     let Some(batch) = batch else {
-        return "-".to_owned();
+        return "-".into();
     };
     let end = match batch.get("estimatedEnd") {
         Some(Value::Null) => "-".to_owned(),
         end => time_text(end.and_then(num).unwrap_or(f64::NAN)),
     };
-    format!(
-        "batch {}/{} {} {end}",
-        text(batch.get("position")),
-        text(batch.get("of")),
-        text(batch.get("files"))
-    )
+    let place = join(&[text(batch.get("position")), text(batch.get("of"))], "/");
+    words(&[
+        "batch".into(),
+        place,
+        text(batch.get("files")),
+        end.as_str().into(),
+    ])
 }
 
 /// `yieldId`: a yield as its line words it.
-fn yield_id(tier: Option<&Value>) -> String {
+fn yield_id(tier: Option<&Value>) -> JsString {
     let Some(tier) = tier else {
-        return "-".to_owned();
+        return "-".into();
     };
     match tier.get("kind").and_then(Value::as_str) {
         Some("remainder") => {
@@ -99,12 +112,17 @@ fn yield_id(tier: Option<&Value>) -> String {
             } else {
                 seconds.max(0.0)
             };
-            format!("remainder {}", squeal_json::number(seconds))
+            words(&[
+                "remainder".into(),
+                squeal_json::number(seconds).as_str().into(),
+            ])
         }
-        Some("overrun") => format!(
-            "overrun {}",
+        Some("overrun") => words(&[
+            "overrun".into(),
             time_text(tier.get("yieldsAt").and_then(num).unwrap_or(f64::NAN))
-        ),
+                .as_str()
+                .into(),
+        ]),
         _ => text(tier.get("kind")),
     }
 }

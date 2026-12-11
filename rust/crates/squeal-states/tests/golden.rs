@@ -151,16 +151,26 @@ struct TablePolicy {
     checks: bool,
     slow: Option<SlowFacts>,
     groups: Vec<Group>,
-    stop_wait_bound_ms: i64,
-    slow_max_parallel: i64,
+    stop_wait_bound_ms: f64,
+    slow_max_parallel: f64,
     listing_runners: Vec<String>,
     /// `testFileId` -> (group, slow).
     files: HashMap<String, (String, bool)>,
     on_start: String,
-    timeout_ms: Option<i64>,
+    timeout_ms: Option<f64>,
     slow_trigger: String,
     /// Project -> `kindOfProject`.
     runner_kinds: HashMap<String, String>,
+}
+
+/// A policy number as the JS number it is (`f64`): `quietMs` and the Stop wait take any finite
+/// number of at least 0, the counts any whole number, `i64` or not.
+fn js_number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Int(n) => Some(*n as f64),
+        Value::Real(x) => Some(*x),
+        _ => None,
+    }
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -178,8 +188,8 @@ impl TablePolicy {
             Value::Null => None,
             slow => Some(SlowFacts {
                 slow_globs: strings(&slow["slowGlobs"]),
-                stop_wait_ms: number(&slow["stopWaitMs"]),
-                max_holds: number(&slow["maxHolds"]).unwrap(),
+                stop_wait_ms: js_number(&slow["stopWaitMs"]),
+                max_holds: js_number(&slow["maxHolds"]).unwrap(),
                 pauses_only: slow["pausesOnly"].as_bool().unwrap(),
             }),
         };
@@ -192,7 +202,7 @@ impl TablePolicy {
                 index: number(&g["index"]),
                 at: g["at"].as_str().unwrap().to_owned(),
                 after: strings(&g["after"]),
-                quiet_ms: number(&g["quietMs"]).unwrap(),
+                quiet_ms: js_number(&g["quietMs"]).unwrap(),
                 select: g["select"].as_str().unwrap().to_owned(),
                 stop_requires: g["stopRequires"].as_bool().unwrap(),
             })
@@ -211,12 +221,12 @@ impl TablePolicy {
             checks: v["checks"].as_bool().unwrap(),
             slow,
             groups,
-            stop_wait_bound_ms: number(&v["stopWaitBoundMs"]).unwrap(),
-            slow_max_parallel: number(&v["slowMaxParallel"]).unwrap(),
+            stop_wait_bound_ms: js_number(&v["stopWaitBoundMs"]).unwrap(),
+            slow_max_parallel: js_number(&v["slowMaxParallel"]).unwrap(),
             listing_runners: strings(&v["listingRunners"]),
             files,
             on_start: v["onStart"].as_str().unwrap().to_owned(),
-            timeout_ms: number(&v["timeoutMs"]),
+            timeout_ms: js_number(&v["timeoutMs"]),
             slow_trigger: v["slowTrigger"].as_str().unwrap().to_owned(),
             runner_kinds: v["runnerKinds"]
                 .as_object()
@@ -253,10 +263,10 @@ impl PolicyView for TablePolicy {
     fn is_slow(&self, file: &TestFileRef) -> bool {
         self.slow.is_some() && self.file(file).1
     }
-    fn stop_wait_bound_ms(&self) -> i64 {
+    fn stop_wait_bound_ms(&self) -> f64 {
         self.stop_wait_bound_ms
     }
-    fn slow_max_parallel(&self) -> i64 {
+    fn slow_max_parallel(&self) -> f64 {
         self.slow_max_parallel
     }
     fn listing_runners(&self) -> &[String] {
@@ -265,7 +275,7 @@ impl PolicyView for TablePolicy {
     fn baseline_on_start(&self) -> &str {
         &self.on_start
     }
-    fn runner_timeout_ms(&self) -> Option<i64> {
+    fn runner_timeout_ms(&self) -> Option<f64> {
         self.timeout_ms
     }
     fn slow_trigger(&self) -> &str {
@@ -305,20 +315,26 @@ impl Probes for TableProbes {
     fn pid_runs(&self, pid: i64) -> bool {
         self.running.contains(&pid)
     }
-    fn held_permits(&self, dir: &str, permits: i64, group: &str) -> Option<Vec<HeldPermit>> {
+    fn held_permits(&self, dir: &str, permits: f64, group: &str) -> Option<Vec<HeldPermit>> {
         let slot = self
             .slots
             .iter()
-            .find(|s| s["dir"] == dir && s["permits"] == permits && s["group"] == group)
+            .find(|s| {
+                s["dir"] == dir && js_number(&s["permits"]) == Some(permits) && s["group"] == group
+            })
             .unwrap_or_else(|| panic!("the golden has no permits of {dir} {permits} {group}"));
         held(&slot["held"])
     }
-    fn slow_slot_permits(&self, permits: i64) -> Option<Vec<HeldPermit>> {
+    fn slow_slot_permits(&self, permits: f64) -> Option<Vec<HeldPermit>> {
         let slot = self
             .slow_slot
             .as_ref()
             .expect("the golden has no slow slot permits");
-        assert_eq!(slot["permits"], permits, "slow slot permits");
+        assert_eq!(
+            js_number(&slot["permits"]),
+            Some(permits),
+            "slow slot permits"
+        );
         held(&slot["held"])
     }
 }

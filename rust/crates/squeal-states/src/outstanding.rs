@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use squeal_code::Collation;
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_store::{Snapshot, StoreError};
 
 use crate::input::{DaemonView, Group, PolicyView, SlowFacts};
@@ -136,14 +136,15 @@ pub fn outstanding_of(
 #[derive(Default)]
 struct Groups {
     list: Vec<(Object, Vec<Value>)>,
-    at: HashMap<String, usize>,
+    at: HashMap<JsString, usize>,
 }
 
 impl Groups {
     /// `add(standing, ref)`: a file joins the group its standing reads in, which keeps the
     /// widest standing.
     fn add(&mut self, standing: Object, file: Option<&TestFileRef>) {
-        let id = group_id(&standing) + &waits_id(&standing);
+        let mut id = group_id(&standing);
+        id.push_str(&waits_id(&standing));
         let file = file.map(TestFileRef::json);
         match self.at.get(&id) {
             None => {
@@ -231,7 +232,7 @@ pub struct NoPolicy {
 
 impl Default for NoPolicy {
     fn default() -> Self {
-        let group = |name: &str, after: Vec<String>, quiet_ms: i64| Group {
+        let group = |name: &str, after: Vec<String>, quiet_ms: f64| Group {
             name: name.to_owned(),
             index: None,
             at: "edit".to_owned(),
@@ -242,8 +243,8 @@ impl Default for NoPolicy {
         };
         Self {
             groups: vec![
-                group(TESTS_GROUP, Vec::new(), 0),
-                group(SLOW_GROUP, vec![TESTS_GROUP.to_owned()], 3_000),
+                group(TESTS_GROUP, Vec::new(), 0.0),
+                group(SLOW_GROUP, vec![TESTS_GROUP.to_owned()], 3_000.0),
             ],
         }
     }
@@ -265,11 +266,11 @@ impl PolicyView for NoPolicy {
     fn is_slow(&self, _: &TestFileRef) -> bool {
         false
     }
-    fn stop_wait_bound_ms(&self) -> i64 {
-        120_000
+    fn stop_wait_bound_ms(&self) -> f64 {
+        120_000.0
     }
-    fn slow_max_parallel(&self) -> i64 {
-        4
+    fn slow_max_parallel(&self) -> f64 {
+        4.0
     }
     fn listing_runners(&self) -> &[String] {
         &[]
@@ -277,8 +278,8 @@ impl PolicyView for NoPolicy {
     fn baseline_on_start(&self) -> &str {
         "lookup-only"
     }
-    fn runner_timeout_ms(&self) -> Option<i64> {
-        Some(600_000)
+    fn runner_timeout_ms(&self) -> Option<f64> {
+        Some(600_000.0)
     }
     fn slow_trigger(&self) -> &str {
         "continuous"

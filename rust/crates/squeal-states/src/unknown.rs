@@ -5,7 +5,7 @@
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
-use squeal_json::Value;
+use squeal_json::{JsString, Value};
 use squeal_store::{Snapshot, StoreError};
 
 use crate::claims::claimant_of;
@@ -21,7 +21,7 @@ use crate::remote::dormant_not_run;
 pub struct UnknownFile {
     pub ran: bool,
     /// `null` only when an unknown check kept no reason and no record names one.
-    pub reason: Option<String>,
+    pub reason: Option<JsString>,
     pub cause: Option<String>,
     pub not_run: Option<Value>,
 }
@@ -102,25 +102,32 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
         own: &[&KnownState],
     ) -> Result<UnknownFile, StoreError> {
         let entry = self.recorded.get(&row.test_file.id());
-        if let Some(entry) = entry.filter(|e| e["key"].as_str() == row.key.as_deref()) {
-            let reason = entry["reason"].as_str().map(str::to_owned);
+        // `entry.key === row.key`: a key is a string or `null`.
+        let same_key = |e: &&Value| match (&e["key"], row.key.as_deref()) {
+            (Value::Null, None) => true,
+            (key, Some(row_key)) => *key == row_key,
+            _ => false,
+        };
+        if let Some(entry) = entry.filter(same_key) {
+            // `isEntry` holds the reason as a JavaScript string.
+            let reason = entry["reason"].as_js_str().cloned().unwrap_or_default();
             return Ok(UnknownFile {
                 ran: entry["ran"] == Value::Bool(true),
-                not_run: stored_not_run(entry.get("notRun"), reason.as_deref().unwrap_or("")),
+                not_run: stored_not_run(entry.get("notRun"), &reason),
                 cause: entry["cause"]
                     .as_str()
                     .filter(|c| CAUSES.contains(c))
                     .map(str::to_owned),
-                reason,
+                reason: Some(reason),
             });
         }
         self.reason(row, count, own)
     }
 
-    fn file(reason: Option<String>, cause: Option<&str>, not_run: Option<Value>) -> UnknownFile {
+    fn file(reason: Option<&str>, cause: Option<&str>, not_run: Option<Value>) -> UnknownFile {
         UnknownFile {
             ran: false,
-            reason,
+            reason: reason.map(JsString::from),
             cause: cause.map(str::to_owned),
             not_run,
         }
@@ -137,26 +144,32 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
             .find(|st| st.validity == Validity::Unknown)
             .and_then(|st| st.summary.clone());
         if let Some(summary) = summary {
+            let summary = JsString::from(summary.as_str());
             let runs = self.unknown_runs()?;
             let run = runs.get(&row.test_file.id());
-            // The file's unknown-run record, when it is this summary's.
+            // The file's unknown-run record, when it is this summary's (`run.reason === summary`).
             let stored = run
-                .filter(|r| r["reason"].as_str() == Some(summary.as_str()))
+                .filter(|r| r["reason"].as_js_str() == Some(&summary))
                 .and_then(|r| r.get("notRun"));
             let not_run = stored_not_run(stored, &summary);
-            return Ok(Self::file(Some(summary), None, not_run));
+            return Ok(UnknownFile {
+                ran: false,
+                reason: Some(summary),
+                cause: None,
+                not_run,
+            });
         }
         let Some(key) = row.key.as_deref() else {
             let text = "no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked";
-            return Ok(Self::file(Some(text.to_owned()), Some("runner"), None));
+            return Ok(Self::file(Some(text), Some("runner"), None));
         };
         if self.setups.contains(&row.test_file.project) {
             let text = "its project's global setup failed";
-            return Ok(Self::file(Some(text.to_owned()), Some("setup"), None));
+            return Ok(Self::file(Some(text), Some("setup"), None));
         }
         if let Some(root) = claimant_of(self.s, &self.wt, &row.test_file, key, self.now)? {
             let text = format!("{root}'s daemon is running its key");
-            return Ok(Self::file(Some(text), None, None));
+            return Ok(Self::file(Some(&text), None, None));
         }
         if count > 0 {
             return Ok(Self::file(None, None, None));
@@ -173,17 +186,17 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
                 "revision {}, which keys it, is not listed yet; {queues} queues it",
                 row.revision
             );
-            return Ok(Self::file(Some(text), None, None));
+            return Ok(Self::file(Some(&text), None, None));
         }
         if let Some(asleep) = self.dormant()? {
-            return Ok(Self::file(Some(asleep), Some("never-run"), None));
+            return Ok(Self::file(Some(&asleep), Some("never-run"), None));
         }
         let text = if self.lookup_only {
             "never run at this key: the baseline is lookup-only, so nothing queued it"
         } else {
             "never run at this key, and nothing queued it"
         };
-        Ok(Self::file(Some(text.to_owned()), Some("never-run"), None))
+        Ok(Self::file(Some(text), Some("never-run"), None))
     }
 
     /// `store.failures.unknownRuns(worktreeId)` by `testFileId`, the newest last, read once.

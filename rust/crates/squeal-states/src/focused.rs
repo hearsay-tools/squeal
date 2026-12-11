@@ -4,10 +4,11 @@
 
 use std::collections::HashMap;
 
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_store::{Snapshot, StoreError};
 
 use crate::counts::PendingPhases;
+use crate::js::around;
 use crate::model::{KeyRow, TestFileRef};
 use crate::reads::{meta_json, meta_key};
 use crate::results::results_by_key;
@@ -154,19 +155,26 @@ fn focused_check(c: &Value) -> Object {
 }
 
 /// `formatCheck`.
-fn format_check(check: &Value) -> String {
-    let text = |key: &str| check[key].as_str().unwrap_or("").to_owned();
-    let project = match text("project").as_str() {
-        "" => String::new(),
-        p => format!("[{p}] "),
+fn format_check(check: &Value) -> JsString {
+    let text = |key: &str| check[key].as_js_str().cloned().unwrap_or_default();
+    let project = text("project");
+    let mut out = if project.is_empty() {
+        JsString::new()
+    } else {
+        around("[", &project, "] ")
     };
     let path = text("testPath");
+    out.push_js(&path);
     match check["kind"].as_str() {
-        Some("setup") if path.is_empty() => format!("{project}(global setup)"),
-        Some("setup") => format!("{project}{path} (global setup)"),
-        Some("test") => format!("{project}{path} > {}", text("fullName")),
-        _ => format!("{project}{path} (file-level)"),
+        Some("setup") if path.is_empty() => out.push_str("(global setup)"),
+        Some("setup") => out.push_str(" (global setup)"),
+        Some("test") => {
+            out.push_str(" > ");
+            out.push_js(&text("fullName"));
+        }
+        _ => out.push_str(" (file-level)"),
     }
+    out
 }
 
 /// `countsOf`: `{ pass, fail, skip }` when each is a whole number, not negative.
