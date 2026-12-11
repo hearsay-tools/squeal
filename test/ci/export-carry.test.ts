@@ -257,7 +257,7 @@ describe("ci export --carry --select with no part (018 D40)", () => {
     writeFileSync(planFile, "{}");
     const bad = await exportCli(repo, ["--carry", push1, "--select", planFile]);
     expect(bad.code).toBe(1);
-    expect(bad.said).toContain("not a squeal-select/1 plan; wrote nothing");
+    expect(bad.said).toContain("the manifest's format is undefined, not squeal-select/1; wrote nothing");
   });
 
   it.each([

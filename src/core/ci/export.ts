@@ -20,6 +20,7 @@ import type { Provenance } from "../types/store-records.js";
 import { bundleOf, type JobProjects, type KeyedFile } from "./export-bundle.js";
 import {
   type NamedPart,
+  partsRefusal,
   providerRan,
   type Refusal,
   type RunView,
@@ -31,7 +32,6 @@ import { nodeTestEntries, withStartup } from "./export-node-test-here.js";
 import { keyPartsOf } from "./export-parts.js";
 import { exportPatterns } from "./export-patterns.js";
 import { keyFiles } from "./export-report.js";
-import { selectedPartsRefusal } from "./export-select.js";
 import { type Part, type PartFile, type PartInspector, snapshotFields } from "./parts.js";
 
 /*
@@ -151,7 +151,7 @@ export async function ciExport(input: CiExportInput): Promise<CiExport> {
   // D26: node:test parts never refuse the export; their refusals leave out their entries' files.
   const refused =
     vitest.length > 0 || nodeTest.length === 0
-      ? selectedPartsRefusal(vitest, input.header.commit, { selected: input.selected === true })
+      ? partsRefusal(vitest, input.header.commit, { selected: input.selected === true })
       : null;
   if (refused !== null) return { refused };
   const runners = await input.runners();
