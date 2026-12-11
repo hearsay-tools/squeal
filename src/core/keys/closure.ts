@@ -4,7 +4,7 @@ import type { RelativePath } from "../types/common.js";
 import type { Closure, ClosureMethod } from "../types/keys.js";
 import type { PolicyInputs } from "../types/policy.js";
 import type { RunnerClosure } from "../types/runner.js";
-import { createInputMatcher } from "./glob.js";
+import { compileInputGlob, createInputMatcher } from "./glob.js";
 import { listedDirectory } from "./observed.js";
 
 export const CLOSURE_METHOD: ClosureMethod = "static imports plus declared inputs";
@@ -108,7 +108,11 @@ export function selectDeclaredInputs(
 export interface UnmatchedInputs {
   /** Map keys whose test-file glob matches no test file, sorted. */
   readonly testGlobs: readonly string[];
-  /** Input globs, of either shape, that match no file, sorted. */
+  /**
+   * Input globs, of either shape, that select nothing, sorted: a positive
+   * glob that matches no file, and a `!` glob that removes no file the
+   * globs before it in its own rule included (spec 018 D35).
+   */
   readonly inputGlobs: readonly string[];
 }
 
@@ -132,17 +136,52 @@ export function unmatchedInputs(
   const testGlobs = isInputList(inputs)
     ? []
     : Object.keys(inputs).filter((glob) => matchesNone(glob, tests));
-  return {
-    testGlobs: testGlobs.sort(compare),
-    inputGlobs: inputGlobs(inputs)
-      .filter((glob) => matchesNone(glob, known))
-      .sort(compare),
-  };
+  const dead = new Set<string>();
+  for (const globs of inputRules(inputs)) {
+    for (const glob of deadInRule(globs, known)) dead.add(glob);
+  }
+  return { testGlobs: testGlobs.sort(compare), inputGlobs: [...dead].sort(compare) };
 }
 
-/** Every input glob of either shape, without duplicates: what makes a path a declared input. */
-export function inputGlobs(inputs: PolicyInputs): string[] {
-  return isInputList(inputs) ? [...inputs] : [...new Set(Object.values(inputs).flat())];
+/**
+ * The globs of one ordered rule that select nothing among `files`: a
+ * positive glob matching no file, a `!` glob matching no file the rule
+ * holds just before it (spec 018 D35).
+ */
+function deadInRule(globs: readonly string[], files: readonly RelativePath[]): string[] {
+  const dead: string[] = [];
+  const held = new Set<RelativePath>();
+  for (const glob of globs) {
+    const { negated, pattern } = compileInputGlob(glob);
+    let selects = false;
+    for (const file of negated ? [...held] : files) {
+      if (!pattern.test(file)) continue;
+      selects = true;
+      if (negated) held.delete(file);
+      else held.add(file);
+    }
+    if (!selects) dead.push(glob);
+  }
+  return dead;
+}
+
+/** The ordered glob lists of `inputs`: the list, or each map entry's. */
+function inputRules(inputs: PolicyInputs): readonly (readonly string[])[] {
+  return isInputList(inputs) ? [inputs] : Object.values(inputs);
+}
+
+/**
+ * Whether a path is a declared input of some test file (spec 018 D35): the
+ * union of each rule's ordered matcher, so one rule's `!` never removes a
+ * path another rule's glob adds.
+ */
+export function declaredInputMatcher(inputs: PolicyInputs): (path: RelativePath) => boolean {
+  const rules = inputRules(inputs)
+    .filter((globs) => globs.length > 0)
+    .map(createInputMatcher);
+  if (rules.length === 0) return () => false;
+  if (rules.length === 1) return rules[0] as (path: RelativePath) => boolean;
+  return (path) => rules.some((matches) => matches(path));
 }
 
 /** Whether two `inputs` select the same files: lists in order, maps by entry in any key order. */

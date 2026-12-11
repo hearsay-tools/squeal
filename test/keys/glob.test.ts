@@ -62,4 +62,40 @@ describe("createInputMatcher", () => {
   it("matches nothing without globs", () => {
     expect(createInputMatcher([])("anything")).toBe(false);
   });
+
+  // Spec 018 D35, rules 1 and 2: in order, the last glob that matches decides.
+  it("includes, excludes and re-includes in list order", () => {
+    const match = createInputMatcher(["e2e/**/*.ts", "!e2e/*.e2e.ts", "e2e/keep.e2e.ts"]);
+    expect(match("e2e/helpers/page.ts")).toBe(true);
+    expect(match("e2e/login.e2e.ts")).toBe(false);
+    expect(match("e2e/keep.e2e.ts")).toBe(true);
+    expect(match("e2e/deep/login.e2e.ts")).toBe(true);
+    expect(match("src/a.ts")).toBe(false);
+  });
+
+  it("removes only what earlier globs added: a later positive glob wins", () => {
+    const match = createInputMatcher(["!fixtures/**", "fixtures/**"]);
+    expect(match("fixtures/a.json")).toBe(true);
+  });
+
+  // Rule 3.
+  it("matches nothing with a list of negations alone", () => {
+    const match = createInputMatcher(["!fixtures/**", "!docs/**"]);
+    expect(match("fixtures/a.json")).toBe(false);
+    expect(match("src/a.ts")).toBe(false);
+  });
+
+  // Rule 4.
+  it("rejects a bare !, an absolute negation and a double negation", () => {
+    expect(() => createInputMatcher(["a/**", "!"])).toThrow("!");
+    expect(() => createInputMatcher(["a/**", "!/etc/*"])).toThrow("must be relative: /etc/*");
+    expect(() => createInputMatcher(["a/**", "!!a/b"])).toThrow("!a/b");
+    expect(() => createInputMatcher(["a/**", "![a"])).toThrow("unclosed [");
+  });
+
+  it("keeps a negated character class, which is no negated glob", () => {
+    const match = createInputMatcher(["data/[!x]*.json"]);
+    expect(match("data/a.json")).toBe(true);
+    expect(match("data/x.json")).toBe(false);
+  });
 });

@@ -1,4 +1,5 @@
 import { runGit, splitNul } from "../fs/git.js";
+import { declaredInputMatcher } from "../keys/closure.js";
 import { createInputMatcher } from "../keys/glob.js";
 import { worktreeEnvironments } from "../store/environments.js";
 import { CODE_EXTENSIONS } from "../types/code.js";
@@ -145,11 +146,16 @@ function isCodePath(path: RelativePath): boolean {
   return dot > path.lastIndexOf("/") && Object.hasOwn(CODE_EXTENSIONS, path.slice(dot));
 }
 
-/** The `inputs` globs, of the list form and of every map entry. */
+/**
+ * The `inputs` globs, of the list form and of every map entry, each rule
+ * matched on its own (spec 018 D35); a rule the compiler refuses wakes.
+ */
 function declaredInputs(policy: Policy): (path: RelativePath) => boolean {
-  const { inputs } = policy;
-  const globs = Array.isArray(inputs) ? inputs : Object.values(inputs).flat();
-  return safeMatcher(globs as readonly string[]);
+  try {
+    return declaredInputMatcher(policy.inputs);
+  } catch {
+    return () => true;
+  }
 }
 
 /** The node:test and pytest `include` globs, each under its entry's `cwd`. */

@@ -8,7 +8,8 @@ import type { RelativePath } from "../types/common.js";
  * segments, `{a,b}` with nesting, `[abc]`, `[a-z]` and `[!a]`. Dotfiles match
  * like any other file: a fixture the glob names is an input whatever its name.
  * Negation and absolute globs are rejected, so a typo cannot silently match
- * nothing or everything. `node:path`'s `matchesGlob` is experimental on
+ * nothing or everything; `createInputMatcher` takes a leading `!` in an
+ * ordered list (spec 018 D35). `node:path`'s `matchesGlob` is experimental on
  * Node 22, hence this small compiler.
  */
 export function globToRegExp(glob: string): RegExp {
@@ -19,11 +20,45 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${compile(source, glob)}$`, "s");
 }
 
-/** A predicate that is true for paths matching any of `globs`. */
+/** One glob of an ordered list: its pattern, and whether a leading `!` negates it. */
+export interface InputGlob {
+  readonly negated: boolean;
+  readonly pattern: RegExp;
+}
+
+/**
+ * Compiles one glob of an ordered `inputs` list (spec 018 D35): `!pattern`
+ * compiles `pattern` and negates it. A bare `!`, `!/...` and `!!...` throw
+ * as an invalid positive glob does.
+ */
+export function compileInputGlob(glob: string): InputGlob {
+  if (!glob.startsWith("!")) return { negated: false, pattern: globToRegExp(glob) };
+  const rest = glob.slice(1);
+  if (rest === "") throw new Error(`squeal: negated input glob names no path: ${glob}`);
+  return { negated: true, pattern: globToRegExp(rest) };
+}
+
+/**
+ * A predicate over one ordered glob list (spec 018 D35): a positive glob
+ * adds the paths it matches, a `!` glob removes the paths it matches from
+ * those earlier globs added, and a later positive glob adds them back. So
+ * the last glob that matches a path decides, and a list of `!` globs alone
+ * matches nothing. A list without `!` matches a path any glob matches.
+ */
 export function createInputMatcher(globs: readonly string[]): (path: RelativePath) => boolean {
   if (globs.length === 0) return () => false;
-  const patterns = globs.map(globToRegExp);
-  return (path) => patterns.some((pattern) => pattern.test(path));
+  const compiled = globs.map(compileInputGlob);
+  if (!compiled.some((glob) => glob.negated)) {
+    const patterns = compiled.map((glob) => glob.pattern);
+    return (path) => patterns.some((pattern) => pattern.test(path));
+  }
+  return (path) => {
+    for (let i = compiled.length - 1; i >= 0; i--) {
+      const glob = compiled[i] as InputGlob;
+      if (glob.pattern.test(path)) return !glob.negated;
+    }
+    return false;
+  };
 }
 
 function compile(glob: string, original: string): string {
