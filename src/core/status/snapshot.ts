@@ -338,7 +338,7 @@ export function vitestExcluded(root: AbsolutePath): {
  * row is open; task 001-219: the one a stopped daemon owes, while none
  * validates. A row a killed daemon left open is neither.
  */
-function openCheckpoint(
+export function openCheckpoint(
   store: Store,
   worktreeId: WorktreeId,
   daemon: DaemonLiveness,
@@ -396,7 +396,7 @@ function importsOf(
  * group first; a global setup's among them, though the header's count
  * leaves them out.
  */
-function inheritedSources(store: Store, states: WorktreeStates): StatusSnapshot["inherited"] {
+export function inheritedSources(store: Store, states: WorktreeStates): StatusSnapshot["inherited"] {
   const groups = new Map<
     string,
     { worktreeId: WorktreeId; commit: string | null; count: number; fileLevelCount: number }
@@ -435,7 +435,7 @@ function inheritedSources(store: Store, states: WorktreeStates): StatusSnapshot[
 }
 
 /** The `testFileId`s the open runs hold. */
-function openFiles(runs: readonly RunRecord[]): ReadonlySet<string> {
+export function openFiles(runs: readonly RunRecord[]): ReadonlySet<string> {
   return new Set(runs.flatMap((run) => run.testFiles.map(testFileId)));
 }
 
@@ -446,7 +446,7 @@ function openFiles(runs: readonly RunRecord[]): ReadonlySet<string> {
  * run holds counts as running, though a re-key queued it under its new key
  * (011 C15, gh-17 finding 3), and so does such a file without checks.
  */
-function breakdown(
+export function breakdown(
   states: WorktreeStates,
   keys: readonly TestFileKeyRecord[],
   running: ReadonlySet<string>,

@@ -1,0 +1,102 @@
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { connectionOf } from "../../../src/core/store/store.js";
+import { dumpRows } from "../store/row-dump.js";
+import { type Built, CASES } from "./cases.js";
+import { policyFacts } from "./facts.js";
+import { NOW, Scratch } from "./fixture.js";
+import { statesSections } from "./sections.js";
+
+/*
+ * Row 032-13 (spec 032 D10, Slice 1b): `states.jsonl`, one line per case:
+ * `{"kind":"states","name","input","output"}`. `input` holds the store's rows
+ * as `test/contracts/store/rows.jsonl` types them, the worktree, the moment,
+ * the daemon view, the host load, the harness processes found gone and each
+ * worktree's policy facts (`facts.ts`); `output` holds what `sections.ts`
+ * makes of them. `status-states.test.ts` fails when the file drifts:
+ * `pnpm exec tsx test/contracts/status-states/generate.ts --write`.
+ */
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const STATES_FILE = join(HERE, "states.jsonl");
+
+/** The write markers' value: random on every write (`write-markers.ts`), pinned before the dump. */
+const MARKER_VALUE = "00000000000000ff";
+
+/** What a scratch path or worktree id reads as in the golden: no temporary path or real hash. */
+const MAIN_ROOT = "/fixture/main";
+const MAIN_ID = "1111111111111111";
+
+export async function generateStatesContract(): Promise<string> {
+  const lines: string[] = [];
+  for (const entry of CASES) lines.push(await caseLine(entry.name, entry.build));
+  return `${lines.join("\n")}\n`;
+}
+
+async function caseLine(name: string, build: (scratch: Scratch) => Built): Promise<string> {
+  const scratch = new Scratch();
+  const realNow = Date.now;
+  // Repositories stamp rows with `Date.now()` (a check's `first_seen_at`); pinned to the case's moment.
+  Date.now = () => NOW;
+  try {
+    const built = build(scratch);
+    const { repo, store } = built;
+    const inputs = {
+      worktreeId: repo.mainId,
+      root: repo.main,
+      now: built.now ?? NOW,
+      daemon: built.daemon,
+      load: built.load ?? { oneMinute: 1.5, cpus: 8 },
+      pidNamespace: built.pidNamespace ?? null,
+    };
+    const output = statesSections(store, inputs);
+    const conn = connectionOf(store);
+    const refs = conn
+      .all(
+        `SELECT project, test_path AS path FROM checks
+         UNION SELECT project, path FROM test_file_keys ORDER BY 1, 2`,
+      )
+      .map((row) => ({ project: String(row.project), path: String(row.path) }));
+    const roots = conn
+      .all("SELECT root FROM worktrees ORDER BY root")
+      .map((row) => String(row.root));
+    const policies = Object.fromEntries(roots.map((root) => [root, policyFacts(root, refs)]));
+    conn.run("UPDATE meta SET value = ? WHERE key LIKE 'states-marker.%'", MARKER_VALUE);
+    conn.run("UPDATE meta SET value = ? WHERE key = 'closure-writes'", MARKER_VALUE);
+    store.close();
+    const rows = dumpRows("store.sqlite", join(repo.commonDir, "squeal", "store.sqlite"), new Set())
+      .map((line) => JSON.parse(line) as { table: string; row: unknown })
+      .map(({ table, row }) => ({ table, row }));
+    const input = { ...inputs, gone: built.gone ?? [], policies, rows };
+    const line = JSON.stringify({ kind: "states", name, input, output });
+    return pinned(line, [
+      ...(built.others ?? []).map((o) => [o.root, `/fixture/${o.name}`, o.id, o.fixedId] as const),
+      [repo.main, MAIN_ROOT, repo.mainId, MAIN_ID] as const,
+    ]);
+  } finally {
+    Date.now = realNow;
+    scratch.dispose();
+  }
+}
+
+/** `line` with each scratch root and worktree id replaced by its fixed stand-in. */
+function pinned(
+  line: string,
+  swaps: readonly (readonly [string, string, string, string])[],
+): string {
+  let out = line;
+  for (const [root, fixedRoot, id, fixedId] of swaps) {
+    out = out.split(root).join(fixedRoot).split(id).join(fixedId);
+  }
+  if (out.includes(tmpdir()) || out.includes("squeal-states-"))
+    throw new Error(`a scratch path is left in ${out}`);
+  return out;
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const text = await generateStatesContract();
+  if (process.argv.includes("--write")) writeFileSync(STATES_FILE, text);
+  else process.stdout.write(text);
+}

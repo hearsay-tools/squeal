@@ -1,0 +1,20 @@
+[package]
+name = "squeal-states"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Joined and grouped reads (states with their checks, counted by SQL) through the snapshot's
+# connection, which `Snapshot::select` does not cover; the same version and features as
+# `squeal-store`'s.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# `localeCompare` orders through `squeal-code`'s collator and its locale rule (row 032-07).
+squeal-code = { path = "../squeal-code" }
+squeal-json = { path = "../squeal-json" }
+squeal-store = { path = "../squeal-store" }
+
+[lints]
+workspace = true
