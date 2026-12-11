@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.799";
+  if (true) return "0.1.800";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -86245,6 +86245,14 @@ var init_scheduler2 = __esm({
         return this.#context?.keys.createdByRun(ref3) ?? [];
       }
       /**
+       * Row 018-106 (spec 021 D11): `ref`'s declared inputs, the ones its key
+       * holds now, which a remote run proves with its closure; none before the
+       * scheduler starts.
+       */
+      declaredInputs(ref3) {
+        return this.#context?.keys.declaredFor(ref3.path) ?? [];
+      }
+      /**
        * Spec 015 D9 (review 0.1.297 B3): this worktree's own closures and keys;
        * `null` before it starts. Row 015-75: with each project's runner and
        * environment files.
@@ -96161,6 +96169,8 @@ function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote, s
     provenObserved: async (observed3) => await host.scheduler()?.provenObserved?.(observed3) ?? observed3.paths,
     // Row 026-113: a remote run checks its files' createdByRun runtime files on the remote tree.
     createdByRun: (testFile) => host.scheduler()?.createdByRun?.(testFile) ?? [],
+    // Row 018-106: a remote run proves its files' declared inputs, this worktree's, with their closures.
+    declaredInputs: (testFile) => host.scheduler()?.declaredInputs?.(testFile) ?? [],
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
     onRecovered: () => recover2(RECOVERY_TRIES),
@@ -98655,9 +98665,12 @@ function withRemoteLane(options) {
     if (remotePlans) await sendPending(host);
     const closures = await Promise.all(testFiles3.map((file) => planner.closure(file)));
     const configs = (await planner.environment()).flatMap((r) => r.files);
+    const declared = options.declaredInputs;
     return runInputsOf(
       testFiles3,
-      closures.map((c) => c.paths),
+      closures.map(
+        (c, i3) => declared === void 0 ? c.paths : [...c.paths, ...declared(testFiles3[i3])]
+      ),
       configs
     );
   };
@@ -100851,6 +100864,7 @@ function laneOver(share4, spec, tiers, context2) {
     },
     ...options.provenObserved === void 0 ? {} : { provenObserved: options.provenObserved },
     ...options.createdByRun === void 0 ? {} : { createdByRun: options.createdByRun },
+    ...options.declaredInputs === void 0 ? {} : { declaredInputs: options.declaredInputs },
     remoteCoverage: (runId, records) => {
       for (const remote of records) {
         const record2 = sharedOf2(remote);
