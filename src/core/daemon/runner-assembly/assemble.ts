@@ -51,7 +51,7 @@ export interface AssemblyHost {
   readonly coverage: () => Pick<CoverageWriter, "collected" | "recordMapped"> | null;
   readonly scheduler: () => Pick<
     DaemonLoop["scheduler"],
-    "provenObserved" | "requeueUnknown" | "createdByRun"
+    "provenObserved" | "requeueUnknown" | "createdByRun" | "declaredInputs"
   > | null;
 }
 

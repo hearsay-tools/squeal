@@ -188,6 +188,11 @@ export interface DaemonRemoteOptions {
    * checks on the remote tree (`RemoteLaneOptions.createdByRun`). Absent: none.
    */
   readonly createdByRun?: (testFile: TestFileRef) => readonly RelativePath[];
+  /**
+   * Row 018-106: each file's declared inputs, which a remote run proves with
+   * its closure (`RemoteLaneOptions.declaredInputs`). Absent: none.
+   */
+  readonly declaredInputs?: (testFile: TestFileRef) => readonly RelativePath[];
   /** The clock of leases, slots, the disk check and the lanes' retries; absent, `Date.now`. For tests. */
   readonly now?: () => number;
   /** D15.4, D19.5: the heartbeat of leases and slots; absent, `HEARTBEAT_MS`. For tests. */
@@ -708,6 +713,7 @@ function laneOver<R extends RunnerAdapter>(
         }),
     ...(options.provenObserved === undefined ? {} : { provenObserved: options.provenObserved }),
     ...(options.createdByRun === undefined ? {} : { createdByRun: options.createdByRun }),
+    ...(options.declaredInputs === undefined ? {} : { declaredInputs: options.declaredInputs }),
     remoteCoverage: (runId, records) => {
       for (const remote of records) {
         const record = sharedOf(remote);

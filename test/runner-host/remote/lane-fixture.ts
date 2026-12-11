@@ -117,6 +117,8 @@ export interface Setup {
   readonly invalidateError?: () => Error | null | Promise<Error | null>;
   /** Row 026-113: each file's `createdByRun` runtime files, the lane's option; absent, none. */
   readonly createdByRun?: (file: TestFileRef) => readonly string[];
+  /** Row 018-106: each file's declared inputs, the lane's option; absent, none. */
+  readonly declaredInputs?: (file: TestFileRef) => readonly string[];
   /** Row 026-113: the remote host's reply as the lane receives it, such as one from a host without a field. */
   readonly remoteReply?: (reply: RunReport) => RunReport;
 }
@@ -158,6 +160,7 @@ export async function setup({
   localEnv,
   invalidateError,
   createdByRun,
+  declaredInputs,
   remoteReply,
 }: Setup = {}) {
   const dir = join(scratch, `s${++n}`);
@@ -344,7 +347,7 @@ export async function setup({
     ...(hasGitRepository === undefined ? {} : { hasGitRepository }),
     ...(gitLease === undefined ? {} : { gitLease }),
     ...(exitSignal === undefined ? {} : { exitSignal }),
-    ...given({ onRecovered, outageBefore, provenObserved, createdByRun }),
+    ...given({ onRecovered, outageBefore, provenObserved, createdByRun, declaredInputs }),
     activity: () => activity.push(clock),
   });
   onTestFinished(() => lane.close());
