@@ -75,7 +75,7 @@ What Squeal records as these tests' inputs for `ci/`: the declared-input glob's 
 | lane, closure names the file | a file written during the connect's install (a fake `npm`) is missing on the remote after the connect; the pre-run check sends it | passes |
 | lane, closure does not name it (`it.fails`) | the run is proven over a tree without it | fails at the last line: the remote has no `ci/args.sh` |
 | scheduler, add after the bind | the runner hears `add ci/args.sh` | passes |
-| scheduler, add during the walk (`it.fails`) | a dormant remote under "wait" whose walk is held; the add is owed, then forgotten at the bind | fails at the last line: `expected [] to include 'add ci/args.sh'`; the test file still ran |
+| scheduler, add during the walk | a dormant remote under "wait" whose walk is held; the add is owed until the bind | before row 018-105: failed at the last line, `expected [] to include 'add ci/args.sh'`, and the test file still ran; since 018-105: passes (see below) |
 
 Each `it.fails` was also run without `.fails`. Each failed only on its final assertion; every earlier assertion held (lines 103 and 214 at commit `bd7281ae99`).
 
@@ -91,12 +91,33 @@ The brief's other shape, a local scratch project with an untracked add, then a s
 
 ## Fixes and their size
 
-Not applied (no `src/` change in this row). Two fixes, independent of each other:
+Row 018-102 applied neither. The human chose "Both, A first" (2026-12-11): fix 1 is row 018-105 (done, below), fix 2 is row 018-106. The two fixes are independent:
 
 1. **Send the owed paths at the wake** (closes the scheduler `it.fails`). In `#catchUp` (`runner-wake-open.ts:377`), hand `forgetOwed`'s paths to the runner as one `invalidate` before `runBaseline`, or keep them owed for the gate's first open `invalidate`. A local runner re-reads them, which costs little. A remote lane sends them. About 10 lines plus the test's `.fails` removed. Risk: the baseline's listing and the invalidate's `relist` must not run twice; `test/scheduler/dormant-*.test.ts` covers the dormant start. Alternative in the connect: list the tree again after the install and send the difference. That leaves a smaller window open (an add after the second listing and before the bind), so the scheduler fix is preferred.
 2. **Prove declared inputs on a remote run** (closes the lane `it.fails`). The lane takes the key's declared inputs (or the whole closure the key was built from) into `runInputs`, so a missing or different declared input is sent before the run (`tree differs …; sending again`) or leaves the run unproven. This is the general guard: it also covers a declared input lost any other way. It needs a new lane option fed from `keying.ts`'s `DeclaredInputs.for(testFile)`, about 30 to 60 lines across `lane.ts`, `daemon-lane.ts` and the assembly. Spec 021 D11 (the run proof) should say declared inputs are proven.
 
 Either fix alone would have prevented this incident; fix 2 also stops a wrong result from being stored as current. Fix 2 changes the remote proof, so per `docs/process.md` step 6c it needs the remote benchmark cell group.
+
+## Row 018-105: fix 1 done (2026-12-11)
+
+`RunnerWork.forgetOwed` (`src/core/scheduler/runner-work.ts`) now returns the owed paths (`paths`, queued as edits as before) and the same paths as invalidations (`invalidations`). Those are the merged owed changes as `add`, `change` or `delete`, then the touched paths that no change names, as `touch`. `RunnerWakeOpen.#catchUp` (`src/core/scheduler/runner-wake-open.ts`) sends them to the runner as one `invalidate` (`#sendOwed`), under a runner-part bound and `tryRunner`, before `runBaseline`. A failure is noted, as a refinement's is, and the baseline goes on.
+
+Why this option, and not keeping the paths owed for the gate's first open `invalidate`:
+
+- **Timing.** The gate hands owed paths to the next refinement's `invalidate`, which comes after the baseline. The baseline's own runs go to the remote first, on a tree without the file: the incident again.
+- **No second listing.** A gate-owed path also marks the runner stale, so that later `invalidate` reports every project recreated and the scheduler lists again after the baseline already did. `#sendOwed` ignores the answer of its `invalidate`. The baseline that follows lists and keys every open runner anyway (and `gate.keyed` clears the gate's debt), so a recreate or relist the runner reports is covered by that one listing.
+- **Cost.** A runner here re-reads at most the owed paths. The test asserts the one `invalidate` is exactly `["change src/core.ts", "add ci/args.sh"]` and comes before the first run.
+
+The scheduler case in `test/runner-host/remote/stale-untracked-copy.test.ts` is now a passing test. Without the fix it fails with `expected undefined to deeply equal [ 'change src/core.ts', …(1) ]` (checked by reverting the two source files). The lane case stays `it.fails` for row 018-106.
+
+Checks, 2026-12-11, `timeout 600 pnpm exec vitest run <paths> --maxWorkers=2`, with the new test file, `test/scheduler/dormant-*.test.ts`, `test/scheduler/runner-wake*.test.ts`, `test/scheduler/lease-wait*.test.ts`, `test/runner-host/remote/lane*.test.ts` and `test/runner-host/remote/daemon-lane*.test.ts`:
+
+```text
+Node v26.13.0:  Test Files  59 passed (59)   Tests  524 passed | 1 expected fail (525)
+Node v22.19.0:  Test Files  59 passed (59)   Tests  524 passed | 1 expected fail (525)
+```
+
+`test/scheduler/runner-wake-fixture.ts` returns the new shape from its fake `forgetOwed`. Its event order (`forgetOwed`, `baseline`, …) is unchanged, because a fake that owes nothing sends no `invalidate`.
 
 ## Open points
 
