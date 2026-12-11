@@ -9,14 +9,17 @@ publish.workspace = true
 # Runtime dependencies, one line each (docs/styleguide.md):
 [dependencies]
 # Lookarounds for the failure fingerprint's patterns (`volatile.rs`), which the `regex` crate lacks.
-fancy-regex = "0.21.0"
+# Default features without `variable-lookbehinds`: every lookbehind is fixed width (review wave 1 N4).
+fancy-regex = { version = "0.21.0", default-features = false, features = ["perf", "std", "unicode"] }
 # sha1: git blob ids, listing hashes and the 16-character text hashes.
-sha1 = "0.11.0"
+# No default features: neither `alloc` (boxed digests) nor `oid` is used (review wave 1 N4).
+sha1 = { version = "0.11.0", default-features = false }
 # JSON.stringify and JSON.parse of key arrays, resolved configs and failure texts, with
 # JavaScript's strings and number text: the one JSON layer (spec 032 D9, review wave 1 N1).
 squeal-json = { path = "../squeal-json" }
 # sha256: environment hash, check keys, lint keys, ids, walk hashes and views.
-sha2 = "0.11.3"
+# No default features, as `sha1`.
+sha2 = { version = "0.11.3", default-features = false }
 
 [lints]
 workspace = true

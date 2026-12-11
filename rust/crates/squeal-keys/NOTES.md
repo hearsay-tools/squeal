@@ -36,3 +36,18 @@ No function reads a file, `.git` or the clock: each takes values or a callback (
 `tests/vectors/main.rs` dispatches each vector by `kind`. A kind with no reader fails. `PENDING` holds `corpusKey` with row 032-09; a pending kind whose every vector matches fails as an UNEXPECTED PASS (`a_pending_kind_that_passes_fails`). `a_changed_output_fails` flips one character of an output and expects exactly one failure.
 
 A manual run of the same check, 2026-12-11: `lineHash "plain"`'s output `e20f8fec2450dd92` was edited to `X20f8fec2450dd92`. `cargo test -p squeal-keys --test vectors reproduces_every_vector` then printed `1 vectors differ: line 76 lineHash "plain": expected "X20f8fec2450dd92" actual "e20f8fec2450dd92"` and `FAILED`. `git checkout` restored the file, sha256 `b94e79bc…bb923` before and after.
+
+## Dependency features (row 032-10, review wave 1 N4 and N1, 2026-12-11)
+
+`sha1` and `sha2` take no default features: `alloc` (boxed digests) and `oid` (OID metadata) were unused, and `const-oid` leaves `Cargo.lock`. `fancy-regex` takes its defaults except `variable-lookbehinds`, since every lookbehind in `volatile.rs` is fixed width: `perf`, `std` and `unicode` stay (the patterns match non-ASCII code points such as `\x{2028}` and use `.` and negated classes over any scalar). `regex-automata`'s `dfa-search` stays enabled: fancy-regex's own dependency on it turns it on, not the feature.
+
+`cargo tree --locked -e features`, before (303c011086) and after, for `squeal-keys` and `squeal-store`:
+
+| Crate | Features before | Features after |
+|---|---|---|
+| `sha1` 0.11.0 | `default`, `alloc`, `oid` (digest `alloc`, `oid`; `const-oid` 0.10.3) | none (digest `default`, `block-api`) |
+| `sha2` 0.11.3 | `default`, `alloc`, `oid`, used by `squeal-keys` and `squeal-store` | none, used by `squeal-keys` only |
+| `fancy-regex` 0.21.0 | `default`, `perf`, `std`, `unicode`, `variable-lookbehinds` | `perf`, `std`, `unicode` |
+| `squeal-store` | `sha2` `default` | `squeal-keys` (the ids' one owner, N1) |
+
+`cargo tree --locked -i sha2` lists `squeal-keys` and `squeal-store` before, `squeal-keys` alone after (with `squeal-store` under it). `squeal-store` now compiles `fancy-regex` and `sha1` too, through `squeal-keys`: the cost of one owner for the ids. The linker drops what a binary does not call.
