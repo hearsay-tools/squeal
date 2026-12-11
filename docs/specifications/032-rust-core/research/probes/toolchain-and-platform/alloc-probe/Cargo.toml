@@ -1,0 +1,17 @@
+# Throwaway probe (spec 032 research, toolchain-and-platform Q3). Not part of any build.
+[package]
+name = "alloc-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+jemalloc = ["dep:tikv-jemallocator"]
+mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+tikv-jemallocator = { version = "=0.8.0", optional = true }
+mimalloc = { version = "=0.1.52", optional = true }
+
+[profile.release]
+codegen-units = 16

@@ -1,0 +1,9 @@
+# Throwaway probe (spec 032 research, toolchain-and-platform Q6). Not part of any build.
+[package]
+name = "json-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }

@@ -1,0 +1,17 @@
+# 032 Rust core: status
+
+Stage: research
+Started: 2026-12-11
+
+## Decisions so far
+
+- 2026-12-11, the human (task `152e8132`): rewrite Squeal's core in Rust. Motivation, in order: daemon memory (the TypeScript fixes of 0.1.795 to 0.1.796, task `acd4db1a`, did not move the per-worktree Node floor enough), cross-worktree SQLite lock contention, hook start latency, and Node 22.19 in repositories and containers that have no JavaScript.
+- 2026-12-11, the human (task `152e8132`): target architecture. One cgroup-detached Rust project daemon per git clone (`<commonDir>`), serving `squeal-<clone>.sock` with one worktree engine per registered worktree (explicit environment and temp directory, no process-global environment, cwd or version); one prioritized writer per database (`store.sqlite`, `code.sqlite`, `lint.sqlite`) with idle `PRAGMA shrink_memory`; jemalloc or mimalloc; interned path tables; a native watcher (inotify, FSEvents); native tree-sitter; `oxc_parser` and `oxc_resolver`. One native binary for the CLI and the shell hooks (Claude Code, Codex, Antigravity); thin JavaScript shims for Pi and OpenCode. The Node runner host stays for JavaScript runners (Vitest, Jest, node:test, ESLint) on each worktree's pinned Node, over today's JSON-line protocol; pytest and the generic and container process hosts move to Rust. Retired at cutover: the store process, the front-desk and store-relay worker isolates, idle-gc, web-tree-sitter WASM, `@parcel/watcher` and the Node daemon bundles.
+- 2026-12-11, the human (task `152e8132`): a confirmed hard cutover. `squeal update` and `install.sh` warn, list active worktrees and daemons, ask for confirmation (`--yes` for scripts), stop every Node daemon and the store process cleanly (WAL flushed), swap the binaries and shims, and start the Rust project daemon on the existing SQLite results with no schema bump.
+- 2026-12-11, the human (task `152e8132`): anti-drift rules. The Cargo workspace lives under `rust/` on `main`, excluded from the TypeScript build, `plugins/*/dist` and Squeal's own complexity and inputs, with its own CI job gated on `rust/**` and shared fixtures. TypeScript `src/` goes into maintenance mode (bug, provenance and crash fixes only; new features in Rust; a TypeScript behaviour fix adds a regression fixture and a `rust-parity` row). The store schemas, `KEY_FORMAT_VERSION` and the runner-host wire protocol are frozen and proven by golden key vectors, SQLite round-trip tests and the black-box suites run against either binary through `SQUEAL_BIN`, with spec 016's `KNOWN` / `UNEXPECTED PASS` gap pattern.
+- 2026-12-11, the coordinator (`4398b747`): spec number 032. Peer coordinators asked which in-flight rows touch the frozen surfaces: `91cf3136` (011-498), `23b9edd2` (011-497) and `acd4db1a` (025 waves 16 and 19) none; `8cbd81f3` row 025-58 adds a per-worktree `store.sqlite` table (working name `worktree_listing_views`) and may raise `VIEW_ENCODING`; `ee5e5c6c` cand/0.1.797 adds a SIGUSR2 contract to the store process, and planned row 018-106 may extend the runner-host remote messages. The tuned TypeScript idle memory baseline is `../025-performance/research/idle-ram-baseline.md`.
+- 2026-12-11, the coordinator (`4398b747`): three `/researcher` topics in parallel (`research/README.md`): `frozen-store-and-keys`, `wire-and-cli-contracts`, `toolchain-and-platform`.
+
+## Open questions
+
+Filled from the research before the spec draft.
