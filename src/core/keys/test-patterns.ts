@@ -117,11 +117,75 @@ function trimCwd(cwd: string): string {
 
 const stripDot = (glob: string): string => (glob.startsWith("./") ? glob.slice(2) : glob);
 
+/**
+ * A root right after the start or an operator (`{`, `,`, `(`, `|`, `!`):
+ * POSIX, backslash or drive letter, as D2's export check reads a path.
+ * It may flag a glob that holds no absolute path (`[!/]`); such a glob is
+ * left out, never written.
+ */
+const ROOT_OPERAND = /(?:^|[{,(|!])(?:[\\/]|[A-Za-z]:)/;
+
+/**
+ * Spec 018 D2 (review 0.1.786 B2): whether any operand of `glob` (the glob
+ * itself, a brace or extglob alternative, the rest after a `!`) may start
+ * at an absolute root. An export writes no such glob.
+ */
+export function holdsAbsoluteOperand(glob: string): boolean {
+  return ROOT_OPERAND.test(glob);
+}
+
+/**
+ * `patterns` without any glob that holds an absolute operand, marked
+ * `unsupported` when one is left out, so a reader still fails closed;
+ * `undefined` when `cwd` holds one (D2; review 0.1.786 B2).
+ */
+export function withoutAbsoluteOperands(
+  patterns: ExportedTestPatterns,
+): ExportedTestPatterns | undefined {
+  if (patterns.cwd !== undefined && holdsAbsoluteOperand(patterns.cwd)) return undefined;
+  const safe = (globs: readonly string[]) => globs.filter((glob) => !holdsAbsoluteOperand(glob));
+  const include = safe(patterns.include);
+  const exclude = patterns.exclude === undefined ? undefined : safe(patterns.exclude);
+  const dropped =
+    include.length < patterns.include.length ||
+    (exclude?.length ?? 0) < (patterns.exclude?.length ?? 0);
+  return {
+    ...patterns,
+    include,
+    ...(exclude === undefined ? {} : { exclude }),
+    ...(dropped ? { unsupported: true } : {}),
+  };
+}
+
+/** Project-discovery globs, or `undefined` when one holds an absolute operand (D2). */
+export function discoveryWithoutAbsolute(
+  globs: readonly string[] | undefined,
+): readonly string[] | undefined {
+  return globs?.some(holdsAbsoluteOperand) === true ? undefined : globs;
+}
+
+/**
+ * Review 0.1.786 B1: whether a `{...}` of `glob`, as written, has no
+ * top-level comma, or does not close. Vitest's picomatch reads `{foo}` as
+ * literal text, `globToRegExp` as a group of one, so such a glob is
+ * unsupported. Checked before `convertExtglobs`, whose `@(a)` becomes `{a}`.
+ */
+function singleBrace(glob: string): boolean {
+  const commas: boolean[] = [];
+  for (const char of glob) {
+    if (char === "{") commas.push(false);
+    else if (char === "," && commas.length > 0) commas[commas.length - 1] = true;
+    else if (char === "}" && commas.length > 0 && commas.pop() === false) return true;
+  }
+  return commas.length > 0;
+}
+
 /** Why `glob` is outside the dialect, or `null`. */
 function refusal(glob: string): string | null {
   if (glob === "") return "an empty pattern";
+  if (holdsAbsoluteOperand(glob)) return "an absolute operand";
   if (glob.startsWith("!")) return "a negated pattern";
-  if (glob.startsWith("/") || /^[A-Za-z]:[\\/]/.test(glob)) return "an absolute pattern";
+  if (singleBrace(glob)) return "a brace without a comma, literal text to Vitest";
   if (glob.includes("\\")) return "a backslash escape";
   if (glob.includes("[:")) return "a POSIX character class";
   if (/[*+!]\(/.test(glob)) return "an extglob group other than ?(..) and @(..)";

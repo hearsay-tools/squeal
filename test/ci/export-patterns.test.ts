@@ -6,7 +6,9 @@ import { type Part, readPart } from "../../src/core/ci/parts.js";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
 import { compileTestPatterns } from "../../src/core/keys/test-patterns.js";
 import {
+  absolutePathIn,
   decodeBundle,
+  type ExportedTestPatterns,
   encodeBundle,
   type ResultsBundle,
 } from "../../src/core/store/transfer-bundle.js";
@@ -129,11 +131,56 @@ describe("Vitest test-file patterns in parts and exports (spec 018 D36)", () => 
       writeFileSync(file, JSON.stringify({ ...part, projects }));
     }
     renameSync(job.root, `${job.root}-first`); // `partsExport` clones into `export`.
-    const older = bundleOf(await partsExport(origin, out));
+    const olderJob = await partsExport(origin, out);
+    const older = bundleOf(olderJob);
     expect(older.testFiles.map((f) => f.key)).toEqual(bundle.testFiles.map((f) => f.key));
     expect(older.environments.map((e) => e.testPatterns)).toEqual([undefined, undefined]);
     expect(older.projectDiscovery).toBeUndefined();
     expect("projectDiscovery" in older).toBe(false);
+
+    // Review 0.1.786 B2: parts holding globs with an absolute operand export without them.
+    const secret = join(dirname(origin), "private-secret");
+    for (const name of readdirSync(out)) {
+      const file = join(out, name);
+      const part = JSON.parse(readFileSync(file, "utf8")) as Part;
+      const projects = part.projects.map((project) => ({
+        ...project,
+        testPatterns: {
+          include: [`{${secret}/*.test.ts,**/*.test.ts}`, "inline/**/*.test.ts"],
+          exclude: [`!${secret}/x`],
+          dot: true,
+        },
+        projectDiscovery: ["packages/*", `{apps/*,${secret}}`],
+      }));
+      writeFileSync(file, JSON.stringify({ ...part, projects }));
+    }
+    renameSync(olderJob.root, `${olderJob.root}-older`);
+    const unsafe = await partsExport(origin, out);
+    const cleaned = bundleOf(unsafe);
+    expect(cleaned.testFiles.map((f) => f.key)).toEqual(bundle.testFiles.map((f) => f.key));
+    expect(cleaned.environments.map((e) => e.testPatterns)).toEqual([
+      { include: ["inline/**/*.test.ts"], exclude: [], dot: true, unsupported: true },
+      { include: ["inline/**/*.test.ts"], exclude: [], dot: true, unsupported: true },
+    ]);
+    expect("projectDiscovery" in cleaned).toBe(false);
+    expect(absolutePathIn(cleaned)).toBeNull();
+    expect(encodeBundle(cleaned).length).toBeGreaterThan(0);
+    expect(JSON.stringify(cleaned)).not.toContain(secret);
+
+    // The bundle check refuses such a glob, operand by operand, should a builder let one through.
+    const leaked = (testPatterns: ExportedTestPatterns, projectDiscovery?: string[]) =>
+      absolutePathIn({
+        ...cleaned,
+        environments: cleaned.environments.map((e) => ({ ...e, testPatterns })),
+        ...(projectDiscovery === undefined
+          ? {}
+          : { projectDiscovery: { vitest: projectDiscovery } }),
+      });
+    const brace = `{${secret}/*.test.ts,**/*.test.ts}`;
+    expect(leaked({ include: [brace] })).toBe(brace);
+    expect(leaked({ include: ["**/*.ts"], exclude: [`!${secret}`] })).toBe(`!${secret}`);
+    expect(leaked({ include: ["**/*.ts"] }, [`!${secret}`])).toBe(`!${secret}`);
+    expect(leaked({ include: ["**/*.ts"] }, ["packages/*"])).toBeNull();
   });
 });
 

@@ -54,6 +54,32 @@ describe("exportPatterns (spec 018 D36)", () => {
     expect(exportPatterns([part([{}])], DEFAULT_POLICY).projectDiscovery).toBeUndefined();
   });
 
+  // Review 0.1.786 B2: a part is read from disk; its globs pass the recorder's rule again.
+  it("leaves out a part's glob with an absolute operand, and its root globs", () => {
+    const unsafe: ExportedTestPatterns = {
+      include: ["{/private/x/*.test.ts,**/*.test.ts}", "src/*.test.ts"],
+      exclude: ["!/private/y"],
+      dot: true,
+    };
+    const merged = exportPatterns(
+      [part([{ testPatterns: unsafe, projectDiscovery: ["{packages/*,/private/z}"] }])],
+      DEFAULT_POLICY,
+    );
+    expect(merged.testPatterns.get("web")).toEqual({
+      include: ["src/*.test.ts"],
+      exclude: [],
+      dot: true,
+      unsupported: true,
+    });
+    expect(merged.projectDiscovery).toBeUndefined();
+    const beside = exportPatterns(
+      [part([{ projectDiscovery: ["packages/*"] }]), part([{ projectDiscovery: ["!/private/z"] }])],
+      DEFAULT_POLICY,
+    );
+    expect(beside.projectDiscovery).toBeUndefined();
+    expect(JSON.stringify([...merged.testPatterns.values()])).not.toContain("/private");
+  });
+
   it("writes every nodeTest entry's patterns by its name", () => {
     const policy = { ...DEFAULT_POLICY, nodeTest: [ENTRY] };
     expect(exportPatterns([], policy).testPatterns.get("unit")?.include).toEqual([
@@ -72,6 +98,23 @@ describe("nodeTestPatterns (spec 018 D36)", () => {
   it("records nothing for a cwd outside the repository", () => {
     expect(nodeTestPatterns({ ...ENTRY, cwd: "../other" })).toBeUndefined();
     expect(nodeTestPatterns({ ...ENTRY, cwd: "/abs" })).toBeUndefined();
+  });
+
+  it("leaves out an entry's glob with an absolute operand (review 0.1.786 B2)", () => {
+    const patterns = nodeTestPatterns({
+      ...ENTRY,
+      include: ["{/private/x/*.test.js,test/*.test.js}", "test/*.test.js"],
+      exclude: ["{/private/skip,b}.js"],
+    });
+    expect(patterns?.include).toEqual(["test/*.test.js"]);
+    expect(patterns?.exclude).toEqual([
+      "**/node_modules",
+      "**/node_modules/**",
+      "**/.git",
+      "**/.git/**",
+    ]);
+    expect(patterns?.unsupported).toBe(true);
+    expect(JSON.stringify(patterns)).not.toContain("/private");
   });
 
   it("marks a glob the shared compiler reads otherwise than the adapter unsupported", () => {

@@ -75,6 +75,31 @@ describe("vitestTestPatterns (spec 018 D36)", () => {
     });
   });
 
+  // Review 0.1.786 B2: an absolute operand inside a brace alternative or after `!` never reaches a part.
+  it("leaves out a glob with an absolute brace alternative or a negated absolute path", () => {
+    const patterns = vitestTestPatterns(
+      raw({
+        include: [
+          "{/private/secret/*.test.ts,**/*.test.ts}",
+          "!/private/secret/x.test.ts",
+          "a/*.ts",
+        ],
+        exclude: ["{/private/skip,dist}", "!/private/keep"],
+      }),
+      paths,
+    );
+    expect(patterns).toEqual({ include: ["a/*.ts"], exclude: [], dot: true, unsupported: true });
+    expect(JSON.stringify(patterns)).not.toContain("/private");
+  });
+
+  it("marks a brace without a comma unsupported (review 0.1.786 B1)", () => {
+    expect(vitestTestPatterns(raw({ include: ["{foo}.test.ts"] }), paths)?.unsupported).toBe(true);
+    expect(vitestTestPatterns(raw({ exclude: ["{foo}.test.ts"] }), paths)?.unsupported).toBe(true);
+    expect(vitestTestPatterns(raw({ include: ["*.@(check).ts"] }), paths)?.unsupported).toBe(
+      undefined,
+    );
+  });
+
   it("marks an extglob the compiler cannot read unsupported", () => {
     const patterns = vitestTestPatterns(raw({ include: ["**/!(skip).test.ts"] }), paths);
     expect(patterns?.unsupported).toBe(true);
@@ -99,5 +124,17 @@ describe("vitestDiscovery (spec 018 D36)", () => {
     expect(vitestDiscovery({ root: ROOT, projects: ["../other/*"] }, paths)).toBeUndefined();
     expect(vitestDiscovery({ root: ROOT, projects: ["/elsewhere/*"] }, paths)).toBeUndefined();
     expect(vitestDiscovery(undefined, paths)).toBeUndefined();
+  });
+
+  it("is absent when a glob holds an absolute brace alternative or a negated absolute path (review 0.1.786 B2)", () => {
+    const projects = (list: string[]) => vitestDiscovery({ root: ROOT, projects: list }, paths);
+    expect(projects(["packages/*", "{apps/*,/private/x}"])).toBeUndefined();
+    expect(projects(["packages/*", "!/private/x"])).toBeUndefined();
+    expect(projects(["packages/*", "!!/private/x"])).toBeUndefined();
+    // A negated absolute path inside the repository is written relative to it.
+    expect(projects(["packages/*", "!/repo/packages/old"])).toEqual([
+      "!packages/old",
+      "packages/*",
+    ]);
   });
 });
