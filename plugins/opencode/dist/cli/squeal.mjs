@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.796";
+  if (true) return "0.1.797";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -82756,11 +82756,14 @@ var init_runner_wake_open = __esm({
   "src/core/scheduler/runner-wake-open.ts"() {
     "use strict";
     init_not_run();
+    init_text();
     init_bootstrap2();
+    init_context();
     init_install();
     init_owed_at_start();
     init_runner_gate();
     init_runner_wake_rules();
+    init_runner_work_bound();
     init_wake_hint();
     RunnerWakeOpen = class {
       constructor(host, abortListing, replayOwed) {
@@ -83004,9 +83007,28 @@ var init_runner_wake_open = __esm({
           return false;
         }
         this.baselineOwed = false;
-        const changed2 = this.host.work.forgetOwed();
-        await this.runBaseline(context2, ledger, changed2, !this.keyingDeferred());
+        const owed2 = this.host.work.forgetOwed();
+        await this.#sendOwed(context2, owed2);
+        await this.runBaseline(context2, ledger, owed2.paths, !this.keyingDeferred());
         return true;
+      }
+      /**
+       * Row 018-105: the owed invalidations, sent as one `invalidate` before the
+       * baseline. A remote lane's tree was listed when its connect began, so a
+       * path changed during the walk reaches it only here; a runner here re-reads
+       * at most these paths. Its answer is not read: the baseline lists and keys
+       * every open runner next, so a recreate or a relist it reports is covered
+       * without a second listing. A failure is noted, as a refinement's is.
+       */
+      async #sendOwed(context2, owed2) {
+        if (owed2.invalidations.length === 0) return;
+        const paths = owed2.invalidations.map((path) => path.path);
+        const bound = runnerPartBound(context2);
+        await tryRunner(
+          context2,
+          `invalidate (${listPaths(paths)})`,
+          () => bound.call(() => context2.runner.invalidate(owed2.invalidations))
+        );
       }
     };
   }
@@ -83289,6 +83311,7 @@ var init_runner_work = __esm({
     init_deferred_keying();
     init_refine_apply();
     init_refinement();
+    init_revision();
     init_runner_work_bound();
     init_superseded();
     NO_CONTENT = { rekeyed: [], environment: false };
@@ -83484,13 +83507,25 @@ var init_runner_work = __esm({
       /**
        * Spec 026 D1.4: a wake's start lists, walks and keys every file afresh,
        * so the owed work is dropped; its paths, which no runner saw change,
-       * are returned for the start to queue as edits.
+       * are returned for the start to queue as edits. Row 018-105: and as the
+       * invalidations no runner heard, for the wake to send before the start:
+       * a remote tree listed before them holds none of them.
        */
       forgetOwed() {
         const owed2 = this.#owed.take();
-        if (owed2 === null) return /* @__PURE__ */ new Set();
-        const changes = owed2.refine?.revision.changes.map((change4) => change4.path) ?? [];
-        return /* @__PURE__ */ new Set([...changes, ...owed2.refine?.touched ?? [], ...owed2.touched]);
+        if (owed2 === null) return { paths: /* @__PURE__ */ new Set(), invalidations: [] };
+        const changes = owed2.refine?.revision.changes ?? [];
+        const changed2 = new Set(changes.map((change4) => change4.path));
+        const touched2 = [.../* @__PURE__ */ new Set([...owed2.refine?.touched ?? [], ...owed2.touched])].filter(
+          (path) => !changed2.has(path)
+        );
+        return {
+          paths: /* @__PURE__ */ new Set([...changed2, ...touched2]),
+          invalidations: [
+            ...changes.map(toInvalidatedPath),
+            ...touched2.map((path) => ({ path, kind: "touch" }))
+          ]
+        };
       }
       #deferred() {
         return this.host.deferred?.() === true;
@@ -164040,7 +164075,11 @@ async function startStoreProcess(options) {
     })();
     return stopping;
   };
-  return { socketPath, schema: ready2.schema, ended: ended2, stop: () => stop2("stopped") };
+  const leave = () => {
+    leavingAsked = true;
+    afterLeaving();
+  };
+  return { socketPath, schema: ready2.schema, ended: ended2, stop: () => stop2("stopped"), leave };
 }
 async function runOne2(writer, item, remove2, { log, now, ended: ended2 }) {
   const { request } = item;
@@ -164129,6 +164168,13 @@ async function storeProcessCommand(args2, io) {
   };
   process.once("SIGTERM", stop2);
   process.once("SIGINT", stop2);
+  let leaveNow = null;
+  let left = false;
+  const leave = () => {
+    left = true;
+    leaveNow?.();
+  };
+  process.on("SIGUSR2", leave);
   try {
     const started2 = await startStoreProcess({
       commonDir,
@@ -164138,13 +164184,16 @@ async function storeProcessCommand(args2, io) {
     });
     if (typeof started2 === "string") return started2 === "lost-lock" ? 0 : 1;
     stopNow = () => void started2.stop();
+    leaveNow = () => started2.leave();
     if (signalled) stopNow();
+    else if (left) leaveNow();
     const end2 = await started2.ended;
     log(`store process: ended (${end2})`);
     return 0;
   } finally {
     process.off("SIGTERM", stop2);
     process.off("SIGINT", stop2);
+    process.off("SIGUSR2", leave);
   }
 }
 
