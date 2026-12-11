@@ -347,6 +347,15 @@ Usage:
                                 <shared.ref>/<commit> (default refs/squeal) to origin
                                 and delete refs beyond the newest n main commits
                                 (default 100)
+  squeal ci proof [--head <commit>] --against <commit>... [--ignore <glob>...]
+                  [--no-config-ignore] [--export <file|ref>...] [--json]
+                  [--github-output] [--exit-code]
+                                In CI: whether --head (default HEAD) has the tree of the
+                                first --against commit that passed the full suite, apart
+                                from paths ci.proof.ignore and --ignore leave out; never
+                                squeal.config.json, a path inputs declare or one an
+                                export's tests read. Exit 0 either way, 1 with
+                                --exit-code when not proven, 2 on a usage error
   squeal ps [--repo] [--full] [--json] [--locks]
                                 Every Squeal daemon of this user on this host, with its
                                 test processes, their CPU and memory over 2 s, the host's
