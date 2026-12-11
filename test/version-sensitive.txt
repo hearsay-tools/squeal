@@ -299,3 +299,4 @@ test/ci/record-exit
 # Spec 018 D36 (row 018-89): ci export of a real node:test run writes its entry's test-file
 # patterns; the merge cases name nodeTest entries beside them.
 test/ci/export-patterns
+test/cli/ci-select-node-args
