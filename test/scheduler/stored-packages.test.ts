@@ -1,50 +1,26 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, it } from "vitest";
 import { LIST_PACKAGES_TABLE } from "../../src/core/store/list-packages.js";
 import { SCHEMA_VERSION } from "../../src/core/store/schema.js";
 import { connectionOf } from "../../src/core/store/store.js";
-import type { PackageImport } from "../../src/core/types/runner.js";
 import { git } from "../hash/git-repo.js";
-import { writeInstall } from "../keys/install.js";
+import { type CatchUpRepo, type CatchUpSide, catchUpSide } from "./catch-up-fixture.js";
 import {
-  type CatchUpFile,
-  type CatchUpRepo,
-  type CatchUpSide,
-  catchUpRepo,
-  catchUpSide,
-} from "./catch-up-fixture.js";
+  FILES,
+  install,
+  packagesIn,
+  packagesRepo,
+  SRC,
+  setImports,
+  T,
+} from "./stored-packages-fixture.js";
 
 /*
  * Row 025-59 (spec 025 D22, was row 026-69): a stored closure carries the
  * packages of the walk that wrote its list, so a start keys a file whose
  * packages are keyed per test file as its walk would, and its first lookup
- * hits with no recheck walk. A generic fixture: an npm install with a
- * package graph, an environment that imports no package (so each test file
- * keys by its own packages), and a runner whose walk reads each listed
- * source's `import "<name>"` lines as package imports.
+ * hits with no recheck walk. The environment imports no package, so each
+ * test file keys by its own packages (`stored-packages-fixture.ts`).
  */
-
-const T = "test/a.test.ts";
-const SRC = "src/a.ts";
-const FILES: CatchUpFile[] = [{ path: T, ms: 1, imports: [SRC] }];
-
-/** The package imports the walk reads from `root`'s `SRC` now. */
-function packagesIn(root: string): PackageImport[] {
-  const text = readFileSync(join(root, SRC), "utf8");
-  return [...text.matchAll(/^import "([^"]+)";$/gm)].map((m) => ({
-    from: "src",
-    name: m[1] ?? "",
-  }));
-}
-
-function install(root: string, ext: string, other = "1.0.0"): void {
-  writeInstall(root, {
-    "node_modules/ext": { version: ext },
-    "node_modules/ext2": { version: "1.0.0" },
-    "node_modules/other": { version: other },
-  });
-}
 
 interface Start {
   readonly side: CatchUpSide;
@@ -101,22 +77,6 @@ async function fullRun(repo: CatchUpRepo, root: string): Promise<string | null |
   const key = run.key();
   await run.close();
   return key;
-}
-
-function setImports(root: string, ...names: string[]): void {
-  writeFileSync(join(root, SRC), names.map((n) => `import "${n}";\n`).join(""));
-}
-
-/** `repo` with `SRC` importing `ext`, installed in both worktrees, committed. */
-function packagesRepo(): CatchUpRepo {
-  const repo = catchUpRepo(FILES);
-  for (const root of [repo.main, repo.other]) {
-    install(root, "1.0.0");
-    setImports(root, "ext");
-  }
-  git(repo.main, ["commit", "-qam", "imports ext"]);
-  git(repo.other, ["reset", "-q", "--hard", "main"]);
-  return repo;
 }
 
 const SLOW = { timeout: 60_000 };
