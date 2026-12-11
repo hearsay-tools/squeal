@@ -1,7 +1,7 @@
 # 0006. Rewrite the core in Rust, on main, behind frozen contracts and a confirmed hard cutover
 
 Date: 2026-12-11
-Status: proposed (the human decided the direction in task `152e8132`; this record awaits the human's review of its wording)
+Status: accepted (the human decided the direction in task `152e8132` and approved this record, 2026-12-11)
 
 ## Context
 
@@ -17,7 +17,7 @@ ADR 0001 chose TypeScript on Node to prove the interaction model fast, and named
 1. **The core moves to Rust.** One project daemon per git clone (`<commonDir>`), detached from the cgroup of the harness that started it, serves every worktree of the clone through one socket (`squeal-<clone>.sock`). Each worktree is an engine with its own explicit environment, temporary directory, watcher, keys and scheduler; nothing reads a process-global environment, cwd or version. One prioritized writer per database. One native binary is the CLI and the shell hooks of Claude Code, Codex and Antigravity; Pi and OpenCode keep thin JavaScript shims that talk to the socket.
 2. **The Node runner host stays, for JavaScript runners only.** Vitest, Jest, node:test and ESLint run in today's runner host on each worktree's pinned Node, over today's JSON-line protocol. pytest and the generic and container process hosts move to Rust.
 3. **One repository, one branch.** The Cargo workspace lives under `rust/` on `main`. It is not a second repository and not a long-lived branch. It is excluded from the TypeScript build, from `plugins/*/dist` and from Squeal's own complexity and inputs; it has its own CI job, gated on `rust/**` and the shared contract fixtures.
-4. **TypeScript `src/` goes into maintenance mode** once spec 032's Wave 0 lands: bug, provenance and crash fixes only. New features are built in Rust. A TypeScript behaviour fix adds a regression fixture that both implementations must pass and a `rust-parity` row on the spec 032 board.
+4. **TypeScript `src/` goes into maintenance mode** once the TypeScript rows in flight on 2026-12-11 have landed: bug, provenance and crash fixes only. New features are built in Rust. A TypeScript behaviour fix adds a regression fixture that both implementations must pass and a `rust-parity` row on the spec 032 board.
 5. **Frozen contracts.** Until cutover, these change only through a spec 032 row that changes both sides in one landing: the schemas of `store.sqlite`, `code.sqlite` and `lint.sqlite` and their stored encodings; `KEY_FORMAT_VERSION` and every key input; the runner-host wire protocol. They are proven by executable contracts, not by review: golden key vectors generated from TypeScript and checked by Vitest and by `cargo test`; SQLite round trips in both directions; and the black-box suites (`test/cli/`, `test/harness/`, `test/kit/`, `bench/`) run against either binary through `SQUEAL_BIN`, with spec 016's `KNOWN` / `UNEXPECTED PASS` pattern for the gaps not yet closed.
 6. **A confirmed hard cutover, no coexistence.** `squeal update` and `install.sh` warn, list the active worktrees and daemons, ask for confirmation (`--yes` for scripts), stop every Node daemon and the store process cleanly with the WAL flushed, swap the binaries and shims, and let the next hook start the Rust project daemon on the existing results. No schema bump; no result is re-run because of the switch.
 7. **Retired at cutover:** the store process, the front-desk and store-relay worker isolates, idle-gc, web-tree-sitter WASM, `@parcel/watcher` and the Node daemon bundles.

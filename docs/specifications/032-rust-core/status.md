@@ -1,6 +1,6 @@
 # 032 Rust core: status
 
-Stage: research
+Stage: approved (2026-12-11); Wave 0 dispatched
 Started: 2026-12-11
 
 ## Decisions so far
@@ -14,6 +14,23 @@ Started: 2026-12-11
 
 - 2026-12-11, coordinator `8cbd81f3` (progress): row 025-58's `worktree_listing_views` gains a `listed` column (1 a listed directory with identity and view, 0 a path component with identity only); in review on `cand/025-58r4` (`0f836aae75`), exact schema in spec 025 `reviews/025-58-r4.md`. Whichever of 025-58 and Wave 0 lands second regenerates `test/contracts/store/` (spec D3).
 
+- 2026-12-11, the coordinator (`4398b747`): research landed (`b85afa10e7`); spec, ADR 0006, board and Wave 0 brief drafted from it.
+- 2026-12-11, the human (card on task `4398b747`): "Approve and dispatch". Slice 1 narrowed to pathless `code` and `status --json` (spec D10; `ps --json` Wave 3, `impact` Wave 9). The freeze is contract-gated (spec D3). TypeScript features: "Check what tasks are currently running - those should be allowed to land. Then we feature freeze." Rule written into `docs/process.md`, "TypeScript maintenance mode". ADR 0006 accepted.
+
+## TypeScript rows allowed to land before the feature freeze
+
+Confirmed by every live coordinator on 2026-12-11 (board at `1d75e8c874`):
+
+| Row | Coordinator | State | Touches `src/` |
+|---|---|---|---|
+| 025-58 directory views | `8cbd81f3` | landing as 0.1.800 (`cand/025-58r5`) | yes; adds `worktree_listing_views` |
+| 018-106 a remote run proves declared inputs | `ee5e5c6c` | repair after a failed review | yes |
+| 018-95, 018-100, 018-103 | `ee5e5c6c` | draft PR squeal#370, awaiting the human | no (CI workflow, `CLAUDE.md`) |
+| 018-96, 018-101 | `ee5e5c6c` | draft PR in Squawk, awaiting the human | no (another repository) |
+| 018-45 adoption measurement | `ee5e5c6c` | running | no |
+
+None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `acd4db1a` (025-54 to 025-57, 025-63 released; a speed bench of 025-63 runs, and a revert of 025-63 if it shows a slowdown counts as a fix, named to this coordinator first). Triage row `ci-record-child-hooks` is research only; a later change there is a correctness fix and goes to the human as one.
+
 ## Open questions
 
-Filled from the research before the spec draft.
+Spec 032, "Open questions" 1, 4 and 5 (environment hash for non-Node runners before Wave 5; musl before Wave 11; a SQLite floor for TypeScript).

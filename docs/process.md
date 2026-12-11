@@ -56,6 +56,10 @@ This project's sessions share one host with other coordinators, their workers an
 
 A coordinator lands finished rows as one bundle, one candidate per release. It has no fixed limit on how many workers and reviewers it runs at once (human, 2026-10-21, which lifted the limit of 3 set on 2026-10-15). A file that fails a loaded gate and passes alone is named, with the load, in the landing note. Eval runs keep their own turn (step 6b).
 
+## TypeScript maintenance mode
+
+Spec 032 rewrites the core in Rust under `rust/` (ADR 0006; the human, 2026-12-11). TypeScript rows already in flight on 2026-12-11 (running, in review, landing, or dispatched to a worker; listed in `specifications/032-rust-core/status.md`) land as planned. After that, `src/` takes bug, provenance and crash fixes only, and new features are specified for the Rust core. A TypeScript behaviour fix adds a regression case that both implementations must pass (a file under `test/contracts/` or a parity case) and a `rust-parity` row in `docs/board/active/032-rust-core.md`. The frozen surfaces are the store schemas and stored encodings, the key inputs and `KEY_FORMAT_VERSION`, and the runner-host protocol (spec 032 D3). A change to one lands with its contract files regenerated in the same commit, which CI enforces once spec 032's Wave 0 has landed. A breaking change to one (a removed or renamed column, a `user_version` or `KEY_FORMAT_VERSION` raise, a changed protocol message) needs the human first.
+
 ## Procedures
 
 Each role's step-by-step procedure is a skill, so an agent loads only its own: `.claude/skills/{coordinator,worker,reviewer,researcher,judge,quality}/SKILL.md`, mirrored under `.agents/skills/` for other harnesses. This file describes the model; the skills carry the steps.

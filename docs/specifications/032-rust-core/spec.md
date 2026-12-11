@@ -1,6 +1,6 @@
 # 032 Rust core
 
-Stage: draft (awaits the human's review). Decision record: `docs/decisions/0006-rust-core-rewrite.md`. Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`, all read at `9793c268d6`.
+Stage: approved (the human, 2026-12-11: approve and dispatch; Slice 1 narrowed; freeze contract-gated; running TypeScript work lands, then a feature freeze). Decision record: `docs/decisions/0006-rust-core-rewrite.md`. Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`, all read at `9793c268d6`.
 
 ## Problem
 
@@ -148,7 +148,7 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 
 ### D13. Maintenance mode for TypeScript
 
-From Wave 0's landing, `src/` takes bug, provenance and crash fixes only. A TypeScript behaviour fix adds a regression case that both implementations must pass (a contract file or a parity case) and a `rust-parity` row on this board. New features are specified for Rust. The wording for `docs/process.md`, which the human owns, is proposed with this spec and applied once approved.
+TypeScript rows already in flight on 2026-12-11 (running, in review, landing, or dispatched to a worker; listed in `status.md`) land as planned. After that, and from Wave 0's landing at the latest, `src/` takes bug, provenance and crash fixes only. A TypeScript behaviour fix adds a regression case that both implementations must pass (a contract file or a parity case) and a `rust-parity` row on this board. New features are specified for Rust. The rule is in `docs/process.md`, "TypeScript maintenance mode" (the human approved it, 2026-12-11).
 
 ## Testing
 
@@ -160,8 +160,8 @@ From Wave 0's landing, `src/` takes bug, provenance and crash fixes only. A Type
 ## Open questions
 
 1. **Environment hash under Rust** (owner: human, before Wave 5). The hash includes Node's `process.version`, `platform` and `arch`. For JavaScript runners the Node runner host can report them, so their keys stay. For pytest and process hosts that move to Rust there is no Node: either keep a recorded Node version for them (keys stay, the field means little), or re-key them once at cutover (every pytest result in a clone re-runs once). Recommendation: the runner host reports its own values for JavaScript runners; Rust maps platform and arch to Node's names; pytest and process checks re-key once at cutover.
-2. **Slice 1 scope** (owner: human, now). The brief named `status`, `ps`, `impact` and `code`. Research found only pathless `code` and `status --json` answerable from the stores alone; `ps` needs a `/proc` scan and `impact` the import graph. Recommendation: Slice 1 is D10; `ps --json` in Wave 3; `impact` in Wave 9.
-3. **Freeze as contract-gated** (owner: human, now). D3 lets additive TypeScript changes to a frozen surface land with regenerated contracts and a `rust-parity` row, and keeps breaking changes for the human. The alternative is a hard ban, which would block row 025-58 and future store fixes.
+2. Settled 2026-12-11 (the human): Slice 1 is D10; `ps --json` in Wave 3; `impact` in Wave 9.
+3. Settled 2026-12-11 (the human): the freeze is contract-gated as D3 says.
 4. **Linux binaries static on musl** (owner: human, before Wave 11). Recommendation: musl, so one binary runs on every distribution and in Alpine; glibc built here needs 2.34 or later, which excludes RHEL 8, Debian 11 and Amazon Linux 2.
 5. **SQLite floor for TypeScript** (owner: human, any time). Node 22.19 ships SQLite 3.50.4, inside the WAL-reset bug range fixed in 3.51.3. Rust bundles a fixed SQLite. Raising the TypeScript floor is outside this spec; a Triage row if wanted.
 
