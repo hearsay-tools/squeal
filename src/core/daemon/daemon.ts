@@ -332,6 +332,10 @@ class Daemon {
   #starting: Promise<void> = Promise.resolve();
   /** Row 025-52: settles once the start's scan mark is written or left out (`#markScannedAfter`). */
   #scanMark: Promise<void> = Promise.resolve();
+  /** Row 025-52: settles once the feed's start pass went through the scheduler, or never will. */
+  #startPass: Promise<void> = Promise.resolve();
+  /** Row 025-52: false from the watch until `#startPass` settles: a held request hears the startup. */
+  #startPassIn = true;
   /** Spec 030 D3.3: the hold tokens of `squeal exec` commands sent to the remote and not ended. */
   readonly #execs = new Set<string>();
   /** Spec 023 D7.3 as amended (row 023-40c): a commit daemon's setup and asks; `null` otherwise. */
@@ -1066,7 +1070,15 @@ class Daemon {
       // which may wait seconds for the lock a dormant listing's apply turn holds, is not awaited
       // here; the scan mark below waits for it.
       const started = loop.start();
-      started.catch(() => {});
+      this.#startPassIn = false;
+      this.#startPass = started.then(
+        () => {
+          this.#startPassIn = true;
+        },
+        () => {
+          this.#startPassIn = true;
+        },
+      );
       await loop.watching();
       // Spec 018 D14 (row 018-20): at start and when the nearest main commit changes (each batch
       // looks), CI's export of that commit, fetched and imported in the background.
@@ -1191,9 +1203,15 @@ class Daemon {
     return this.#loop === null || this.#phase === "stopping" ? null : this.#loop;
   }
 
+  /** Row 011-302 as amended by row 025-52: the start is under way until its start pass is in. */
+  #startUnderWay(): boolean {
+    return this.#phase === "starting" || !this.#startPassIn;
+  }
+
   #gate(): RunningGate<DaemonLoop> {
     return {
       starting: () => this.#starting,
+      startPass: () => this.#startPass,
       loop: () => this.#scheduling(),
     };
   }
@@ -1220,6 +1238,7 @@ class Daemon {
       },
       requestSlowSuite: {
         stopped: { refuse: true },
+        afterStartPass: true,
         watch: true,
         call: (loop) => requestSlowSuite(loop.scheduler),
       },
@@ -1231,9 +1250,10 @@ class Daemon {
        */
       requestGroup: {
         stopped: { refuse: true },
+        afterStartPass: true,
         watch: true,
         before: (_group, held) => {
-          if (this.#phase === "starting") held?.({ kind: "startup", since: this.#startedAt });
+          if (this.#startUnderWay()) held?.({ kind: "startup", since: this.#startedAt });
         },
         call: (loop, group, held, paths, options) => {
           // Row 026-108 S1: an explicit run reaches a lost remote past its backoff.
@@ -1273,6 +1293,7 @@ class Daemon {
       /** `squeal retry` (001-368): the stored requests that may run now are queued. */
       requestRetries: {
         stopped: { skip: true },
+        afterStartPass: true,
         call: async (loop) => {
           const { scheduler } = loop;
           // Row 026-108 S1: a retry reaches a lost remote past its backoff.
@@ -1290,6 +1311,7 @@ class Daemon {
        */
       requestPromotion: {
         stopped: { skip: true },
+        afterStartPass: true,
         call: async (loop, testFiles, withinMs, wakeCatchUp, selected) => {
           this.#log(promotionLogLine(testFiles.length, withinMs, wakeCatchUp === true, selected));
           await loop.scheduler.promote(testFiles, withinMs, wakeCatchUp);
@@ -1298,6 +1320,7 @@ class Daemon {
       /** Spec 011 C15 (row 011-145): a named wait's focused checks of its test files for `withinMs`. */
       requestFocus: {
         stopped: { skip: true },
+        afterStartPass: true,
         call: async (loop, testFiles, texts, withinMs) => {
           await loop.scheduler.focus?.(testFiles, texts, withinMs);
         },
@@ -1461,11 +1484,17 @@ class Daemon {
   }
 
   #imported(): Promise<void> {
-    return running(this.#gate(), { stopped: { skip: true } }, async (loop) => {
-      const { scheduler } = loop;
-      await this.#imports?.take((projects, imports) => scheduler.requestImports(projects, imports));
-      await scheduler.requestImportRetries();
-    })();
+    return running(
+      this.#gate(),
+      { stopped: { skip: true }, afterStartPass: true },
+      async (loop) => {
+        const { scheduler } = loop;
+        await this.#imports?.take((projects, imports) =>
+          scheduler.requestImports(projects, imports),
+        );
+        await scheduler.requestImportRetries();
+      },
+    )();
   }
 
   async #holdInLoop(loop: DaemonLoop): Promise<boolean> {
@@ -1570,8 +1599,8 @@ class Daemon {
     paths?: readonly RelativePath[],
     options?: NarrowRunOptions,
   ): Promise<GroupRequested | null> {
-    if (this.#phase === "starting") held?.({ kind: "startup", since: this.#startedAt });
-    return running(this.#gate(), { stopped: { refuse: true } }, (loop) =>
+    if (this.#startUnderWay()) held?.({ kind: "startup", since: this.#startedAt });
+    return running(this.#gate(), { stopped: { refuse: true }, afterStartPass: true }, (loop) =>
       this.#runGroup(loop, group, held, paths, options),
     )();
   }
