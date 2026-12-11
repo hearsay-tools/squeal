@@ -24,6 +24,12 @@ import {
   type RawCoverage,
   type RawFileCoverage,
 } from "./ci-coverage.js";
+import {
+  type RawDiscovery,
+  type RawPatterns,
+  vitestDiscovery,
+  vitestTestPatterns,
+} from "./ci-patterns.js";
 import type { RecordedRun } from "./ci-record.js";
 import { canonicalConfig } from "./environment.js";
 import { OBSERVED_ADAPTER_SUFFIX } from "./observe.js";
@@ -66,6 +72,8 @@ interface RawProject {
   readonly name: ProjectName;
   readonly config: Record<string, unknown>;
   readonly globalSetup: readonly AbsolutePath[];
+  /** Spec 018 D36: absent from a hook of an older release; `null` when they did not read. */
+  readonly patterns?: RawPatterns | null;
 }
 
 /** One Vitest process's run, as `vitest-ci.cjs` wrote it at the run's end. */
@@ -83,6 +91,8 @@ export interface RawRun {
   readonly env: Readonly<Record<string, string>>;
   /** Spec 020 D13: whether `coverage.cjs` added the provider. */
   readonly coverage?: RawCoverage;
+  /** Spec 018 D36: the root's `projects`; absent from an older hook, `null` when it did not read. */
+  readonly discovery?: RawDiscovery | null;
 }
 
 /** Each ended run in `dir`, and a note for each process that ended none. */
@@ -279,9 +289,14 @@ function partProject(project: RawProject, run: RawRun, context: RunContext): Par
   const full = describeEnvironment(KEY_FORMAT_VERSION, core, runner, [], sawCi(context.env));
   const { installedDependencies: _installed, files: _files, ...descriptor } = full;
   const snapshot = project.config.snapshotOptions as { updateSnapshot?: unknown } | undefined;
+  // Spec 018 D36: optional, so a part without them reads as before.
+  const testPatterns = vitestTestPatterns(project.patterns, context.paths);
+  const projectDiscovery = vitestDiscovery(run.discovery, context.paths);
   return {
     descriptor: descriptor satisfies RunDescriptor,
     updateSnapshot: String(snapshot?.updateSnapshot ?? "unknown"),
     snapshotOptions: snapshotFields(runner.resolvedConfig),
+    ...(testPatterns === undefined ? {} : { testPatterns }),
+    ...(projectDiscovery === undefined ? {} : { projectDiscovery }),
   };
 }
