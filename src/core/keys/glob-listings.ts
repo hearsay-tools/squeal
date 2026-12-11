@@ -2,7 +2,8 @@ import { compare } from "../fs/compare.js";
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { ModuleGlobs } from "../types/runner.js";
 import type { Store } from "../types/store.js";
-import { listingPath, SharedPaths, viewOf } from "./observed.js";
+import { listingPath } from "./observed.js";
+import { SharedPaths, viewOf } from "./shared-paths.js";
 
 /**
  * Row 023-13 (fix A, `023 research/glob-membership.md` 2): per project, a
