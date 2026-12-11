@@ -175,7 +175,7 @@ export function createResultRepo(conn: Connection): ResultRepo {
  * is a separate derived column." The id hashes the text, so every result
  * reads back the text it was stored with.
  */
-function storeFailureText(
+export function storeFailureText(
   conn: Connection,
   summary: string | null,
   errors: readonly CheckError[],
