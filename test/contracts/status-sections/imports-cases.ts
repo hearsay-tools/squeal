@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { readPolicy } from "../../../src/core/daemon/policy.js";
+import type { EnvironmentDescriptor } from "../../../src/core/keys/environment-descriptor.js";
 import { markImportsWaiting } from "../../../src/core/scheduler/imports-waiting.js";
 import { sharedRefusedMetaKey, writeSquealMismatch } from "../../../src/core/shared/refused.js";
+import { blockingDifferences } from "../../../src/core/status/import-environment.js";
 import { readImportsOf } from "../../../src/core/status/imports.js";
 import { importsOf } from "../../../src/core/status/snapshot.js";
 import { squealMismatchOf } from "../../../src/core/status/squeal-mismatch.js";
@@ -19,6 +21,7 @@ import {
   adopt,
   bundle,
   COMMIT,
+  descriptor,
   file,
   here,
   imported,
@@ -42,9 +45,15 @@ import {
  *
  * Kind `squealMismatch`: input `stores`, `worktreeId`; output
  * `squealMismatchOf`'s `{ squeal? }`.
+ *
+ * Kind `blockingDifferences` (review B2 of wave 2b): `blockingDifferences`
+ * over two descriptors, input as the text the `environments` table stores
+ * (`JSON.stringify`, `null` for none). The status path reads a project by
+ * its SQLite TEXT name, where a lone surrogate is already U+FFFD, so the
+ * descriptor's own strings are compared here directly.
  */
 
-const KINDS = ["importsOf", "squealMismatch"] as const;
+const KINDS = ["importsOf", "squealMismatch", "blockingDifferences"] as const;
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -302,6 +311,12 @@ async function importsOfCases(): Promise<GoldenCase[]> {
       run(store, "DELETE FROM import_exported_files");
       adopt(store);
     }),
+    await importsCase("a header whose texts hold lone surrogates", (store) => {
+      here(store);
+      const b = bundle({ source: { runId: "7\ud800", repository: "o/\udc00" } });
+      const header = { ...b.header, squealVersion: "0.\ud800", commit: "c\ud800mmit-0123" };
+      imported(store, { ...b, header }, "imp", 5);
+    }),
     await importsCase("headers this release cannot read are left out", (store) => {
       here(store);
       imported(store, bundle(), "imp", 5);
@@ -350,8 +365,50 @@ async function mismatchCases(): Promise<GoldenCase[]> {
   ];
 }
 
+function blockingCase(
+  name: string,
+  exported: EnvironmentDescriptor | null,
+  local: EnvironmentDescriptor | null,
+): GoldenCase {
+  const stored = (d: EnvironmentDescriptor | null) => (d === null ? null : JSON.stringify(d));
+  return {
+    kind: "blockingDifferences",
+    name,
+    input: { exported: stored(exported), local: stored(local) },
+    output: plain(blockingDifferences(exported, local)),
+  };
+}
+
+function blockingCases(): GoldenCase[] {
+  const lone = descriptor("\ud800", {
+    runnerVersion: "4.\udc00",
+    env: { names: ["\ud800", "A"], hash: "x" },
+    config: { allowOnly: "a", "\ud800": "1" },
+    files: [["setup-\ud800.ts", "h1"]],
+  });
+  return [
+    blockingCase(
+      "projects that differ only in a lone surrogate",
+      descriptor("\ud800"),
+      descriptor("\ud801"),
+    ),
+    blockingCase(
+      "lone surrogates in every part: each difference keeps them",
+      lone,
+      descriptor("\ud801", {
+        runnerVersion: "4.\udc01",
+        env: { names: ["\udc00", "A"], hash: "y" },
+        config: { allowOnly: "a", "\ud801": "1" },
+        files: [["setup-\ud801.ts", "h1"]],
+      }),
+    ),
+    blockingCase("the same lone surrogates on both sides: no difference", lone, lone),
+    blockingCase("no descriptor here", lone, null),
+  ];
+}
+
 export const importsGroup: CaseGroup = {
   group: "imports",
   kinds: KINDS,
-  cases: async () => [...(await importsOfCases()), ...(await mismatchCases())],
+  cases: async () => [...(await importsOfCases()), ...(await mismatchCases()), ...blockingCases()],
 };

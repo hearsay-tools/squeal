@@ -91,6 +91,17 @@ function applied(s: CaseStores, readers: unknown[], sign: "now" | string, notes:
 
 async function runtimeCases(): Promise<GoldenCase[]> {
   const twoRules = { runtimeFiles: [RULE, CREATED, RULE], inputs: ["fixtures/**"] };
+  // UTF-16 order puts a lone surrogate and an astral character's pair before U+E000.
+  const lone = {
+    runtimeFiles: [
+      {
+        project: "\ud800",
+        tests: ["\ue000.ts", "\ud800", "\ud83d\ude00.ts", "\ud800"],
+        paths: ["tmp/\ud800", "tmp/\udc00"],
+      },
+      { project: "\udc00", tests: ["a"], paths: ["b"] },
+    ],
+  };
   const keyed = (s: CaseStores) =>
     keys(s.store, {
       "e2e/a.e2e.ts": { key: "k-a", pending: null },
@@ -109,6 +120,18 @@ async function runtimeCases(): Promise<GoldenCase[]> {
       keyed(s);
       applied(s, [reader("e2e/a.e2e.ts", "k-a", true)], "[[],[]]");
     }),
+    await runtime(
+      "lone surrogates in a rule's project, tests and paths: applied, not pending",
+      lone,
+      (s) => applied(s, [], "now"),
+    ),
+    await runtime("lone surrogates in a rule: a signature of other ones is pending", lone, (s) =>
+      applied(
+        s,
+        [],
+        runtimePolicySignature(loadPolicy(s.root).policy).replaceAll("ud800", "ud801"),
+      ),
+    ),
     await runtime("a reader not verified: pending", twoRules, (s) => {
       keyed(s);
       applied(s, [reader("e2e/a.e2e.ts", "k-a", "")], "now");
@@ -360,6 +383,37 @@ async function unknownCases(): Promise<GoldenCase[]> {
               ran: false,
               samples: [],
               revision: 1.5,
+              at: 1,
+            },
+          ]),
+        ),
+    }),
+    await unknownFiles("recorded texts with lone surrogates", {
+      keys: {
+        "test/a.test.ts": { key: "k-a", pending: null },
+        "test/c.test.ts": { key: null, pending: null },
+      },
+      build: ({ store }) =>
+        store.meta.set(
+          recordKey,
+          JSON.stringify([
+            {
+              testFile: { project: "", path: "test/a.test.ts" },
+              key: "k-a",
+              reason: 'remote r\ud800 unreachable; not run here (whenLost "not-run")',
+              ran: false,
+              samples: ["\udc00"],
+              revision: 1,
+              at: 1,
+            },
+            {
+              // A key no listed file holds: not this file's record.
+              testFile: { project: "", path: "test/c.test.ts" },
+              key: "\ud800",
+              reason: "recorded",
+              ran: true,
+              samples: [],
+              revision: 1,
               at: 1,
             },
           ]),

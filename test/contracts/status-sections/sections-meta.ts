@@ -228,6 +228,15 @@ async function daemonNotesCases(): Promise<GoldenCase[]> {
         })),
       ),
     ),
+    await daemonNotes("a failed listing's sentence with lone surrogates keeps them", (store) =>
+      storedNotes(store, [
+        {
+          at: 1,
+          revision: 1,
+          text: 'runner testFiles failed: remote r\ud800 refused: \udc00 no; not planned here (whenLost "not-run")',
+        },
+      ]),
+    ),
     await daemonNotes("a legacy sentence outside a failed listing says nothing", (store) =>
       storedNotes(store, [{ at: 1, revision: 1, text: LEGACY[1] }]),
     ),

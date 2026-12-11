@@ -356,6 +356,17 @@ const CASES: readonly LintCase[] = [
     },
   },
   {
+    name: "a hold whose group holds a lone surrogate",
+    store: "current",
+    build: (s) => {
+      const lint = s.lint();
+      keyed(lint, ESLINT_SCOPE);
+      lint.states.upsertMany([state("src/p1.ts", "pending")]);
+      markHeld(lint.meta, ESLINT_SCOPE, { group: "lint-\ud800", at: "manual" });
+      lint.meta.set(`lint-release:${ESLINT_SCOPE}`, JSON.stringify({ "src/p\ud800.ts": "b" }));
+    },
+  },
+  {
     name: "a damaged state row loses the block",
     store: "current",
     build: (s) => {

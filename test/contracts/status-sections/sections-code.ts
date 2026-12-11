@@ -307,6 +307,31 @@ const CASES: readonly CodeCase[] = [
     build: covered,
   },
   {
+    name: "lone surrogates in vitest.exclude and excludeProjects show in notRead",
+    config: {
+      ...COVERAGE_ON,
+      vitest: { exclude: ["\ud800", "e2e/**"], excludeProjects: ["\udc00"] },
+    },
+    store: "current",
+    build: (s) => {
+      judged(s);
+      summary(s, {});
+    },
+  },
+  {
+    name: "a lone surrogate as an unknown cause is its own key",
+    config: COVERAGE_ON,
+    store: "current",
+    build: (s) => {
+      judged(s);
+      summary(s, {
+        "src/a.ts": { state: "unknown", cause: "\ud800" },
+        "src/b.ts": { state: "unknown", cause: "\ud801" },
+        "src/c.ts": { state: "unknown", cause: ["x", null, "\ud800"] },
+      });
+    },
+  },
+  {
     name: "a summary this release cannot read: no coverage part",
     config: COVERAGE_ON,
     store: "current",
