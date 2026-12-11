@@ -1,0 +1,258 @@
+{
+  "startedAt": "2026-12-11T14:36:38.222Z",
+  "squealVersion": "0.1.796 vs 0.1.797",
+  "plugins": [
+    {
+      "version": "0.1.796",
+      "label": "0.1.796"
+    },
+    {
+      "version": "0.1.797",
+      "label": "0.1.797"
+    }
+  ],
+  "repeat": 3,
+  "node": "v24.22.1",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "freeMemGiB": 6.9,
+  "sha256MiBPerS": [
+    1965,
+    1997.6666666666667,
+    1997
+  ],
+  "loadavgAtStart": "0.09 0.06 0.01 1/396 8526",
+  "cells": [
+    {
+      "name": "wt-3@0.1.796-r1",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.796",
+      "rep": 1
+    },
+    {
+      "name": "wt-3@0.1.797-r1",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.797",
+      "rep": 1
+    },
+    {
+      "name": "wt-3@0.1.797-r2",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.797",
+      "rep": 2
+    },
+    {
+      "name": "wt-3@0.1.796-r2",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.796",
+      "rep": 2
+    },
+    {
+      "name": "wt-3@0.1.796-r3",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.796",
+      "rep": 3
+    },
+    {
+      "name": "wt-3@0.1.797-r3",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "base": "wt-3",
+      "plugin": "0.1.797",
+      "rep": 3
+    },
+    {
+      "name": "wt-6@0.1.797-r1",
+      "files": 500,
+      "worktrees": 6,
+      "load": 0,
+      "base": "wt-6",
+      "plugin": "0.1.797",
+      "rep": 1
+    },
+    {
+      "name": "wt-6@0.1.796-r1",
+      "files": 500,
+      "worktrees": 6,
+      "load": 0,
+      "base": "wt-6",
+      "plugin": "0.1.796",
+      "rep": 1
+    },
+    {
+      "name": "wt-6@0.1.796-r2",
+      "files": 500,
+      "worktrees": 6,
+      "load": 0,
+      "base": "wt-6",
+      "plugin": "0.1.796",
+      "rep": 2
+    },
+    {
+      "name": "wt-6@0.1.797-r2",
+      "files": 500,
+      "worktrees": 6,
+      "load": 0,
+      "base": "wt-6",
+      "plugin": "0.1.797",
+      "rep": 2
+    },
+    {
+      "name": "wt-6@0.1.797-r3",
+      "files": 500,
+      "worktrees": 6,
+      "load": 0,
+      "base": "wt-6",
+      "plugin": "0.1.797",
+      "rep": 3
+    },
+    {
+      "name": "wt-6@0.1.796-r3",
+      "files": 500,
+      "worktrees": 6,
+      "load": 0,
+      "base": "wt-6",
+      "plugin": "0.1.796",
+      "rep": 3
+    },
+    {
+      "name": "stress@0.1.796-r1",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "base": "stress",
+      "plugin": "0.1.796",
+      "rep": 1
+    },
+    {
+      "name": "stress@0.1.797-r1",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "base": "stress",
+      "plugin": "0.1.797",
+      "rep": 1
+    },
+    {
+      "name": "stress@0.1.797-r2",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "base": "stress",
+      "plugin": "0.1.797",
+      "rep": 2
+    },
+    {
+      "name": "stress@0.1.796-r2",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "base": "stress",
+      "plugin": "0.1.796",
+      "rep": 2
+    },
+    {
+      "name": "stress@0.1.796-r3",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "base": "stress",
+      "plugin": "0.1.796",
+      "rep": 3
+    },
+    {
+      "name": "stress@0.1.797-r3",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "base": "stress",
+      "plugin": "0.1.797",
+      "rep": 3
+    },
+    {
+      "name": "store-7g-wt3@0.1.797-r1",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g-wt3",
+      "plugin": "0.1.797",
+      "rep": 1
+    },
+    {
+      "name": "store-7g-wt3@0.1.796-r1",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g-wt3",
+      "plugin": "0.1.796",
+      "rep": 1
+    },
+    {
+      "name": "store-7g-wt3@0.1.796-r2",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g-wt3",
+      "plugin": "0.1.796",
+      "rep": 2
+    },
+    {
+      "name": "store-7g-wt3@0.1.797-r2",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g-wt3",
+      "plugin": "0.1.797",
+      "rep": 2
+    },
+    {
+      "name": "store-7g-wt3@0.1.797-r3",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g-wt3",
+      "plugin": "0.1.797",
+      "rep": 3
+    },
+    {
+      "name": "store-7g-wt3@0.1.796-r3",
+      "files": 500,
+      "worktrees": 3,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g-wt3",
+      "plugin": "0.1.796",
+      "rep": 3
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "endedAt": "2026-12-11T19:04:23.133Z"
+}
