@@ -319,7 +319,7 @@ function snapshot(
  * daemon's rule for building Vitest (spec 003 D7);
  * task 004-81: its `vitest.exclude` globs alike.
  */
-function vitestExcluded(root: AbsolutePath): {
+export function vitestExcluded(root: AbsolutePath): {
   vitestExcluded?: readonly string[];
   vitestExcludedFiles?: readonly string[];
 } {
