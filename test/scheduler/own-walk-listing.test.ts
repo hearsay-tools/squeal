@@ -104,12 +104,16 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     const repo = await recorded();
     writeFileSync(at(repo.main, "three.txt"), "x\n");
     // Run with three names: a pass now stands at both keys, and the walk is recorded at three names.
+    // Row 025-58 rebuilt: each change moves the directory's identity, so its start deletes the
+    // list (touched) and walks it with none before; the start after records the walk.
     expect((await start(repo, repo.main, RUN_MISSING)).walks, "added").toBe(1);
+    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recording at three").toBe(1);
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recorded at three").toBe(0);
     rmSync(at(repo.main, "three.txt"));
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "removed: two names' key hits").toBe(
       1,
     );
+    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recording at two again").toBe(1);
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recorded at two again").toBe(0);
     writeFileSync(at(repo.main, "three.txt"), "x\n");
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "added back: three's key hits").toBe(
@@ -122,12 +126,14 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     rmSync(join(repo.main, DIR), { recursive: true });
     // Run here, so the next start's lookup hits at the new key: a miss is walked by its recheck.
     expect((await start(repo, repo.main, RUN_MISSING)).walks, "deleted").toBe(1);
+    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recording absent").toBe(1);
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recorded absent").toBe(0);
     writeFileSync(join(repo.main, DIR), "a file\n");
     // Aged as `aged` ages a directory: the start reads its identity, not racy.
     utimesSync(join(repo.main, DIR), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
     // The key lists a file there as absent; the view reads its kind (review 025-w17 B2).
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "a file there").toBe(1);
+    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recording a file").toBe(1);
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recorded a file").toBe(0);
   });
 
