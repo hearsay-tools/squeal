@@ -60,6 +60,20 @@ describe("the wake hint (spec 026 D14.4)", () => {
     expect(isRunnerConfigPath("docs/vitest.md" as RelativePath)).toBe(false);
   });
 
+  // Spec 018 D35: each rule matched on its own, its `!` globs in order.
+  it("declared inputs with ! globs wake per rule", () => {
+    const policy: Policy = {
+      ...DEFAULT_POLICY,
+      inputs: {
+        "test/all.test.ts": ["notes/keep.md"],
+        "test/e2e/**": ["notes/**", "!notes/*.md"],
+      },
+    };
+    expect(relevant(["notes/keep.md"], { policy })).toBe(true);
+    expect(relevant(["notes/sub/a.md"], { policy })).toBe(true);
+    expect(relevant(["notes/other.md"], { policy })).toBe(false);
+  });
+
   it("with no closure index, any code file or an include glob's file is", () => {
     expect(relevant(["src/new.ts"], { hasClosureIndex: false })).toBe(true);
     expect(relevant(["lib/tool.py"], { hasClosureIndex: false })).toBe(true);
