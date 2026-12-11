@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assembleClosure } from "../../src/core/keys/closure.js";
 import { Listings } from "../../src/core/keys/observed.js";
+import { type ListingViews, listingView } from "../../src/core/scheduler/listing-view.js";
 import { listTrust, NO_WRITER_WALK } from "../../src/core/scheduler/proven-walks.js";
 import { walkViews } from "../../src/core/scheduler/walk-view.js";
 import { writeOwnWalks } from "../../src/core/store/list-walks.js";
@@ -13,11 +14,19 @@ import { addWorktree, createRepo, openRepoStore } from "./repo.js";
 
 /*
  * Row 025-58 (spec 025 D21): the own-walk view (`walk-view.ts`) reads a
- * listing path as the key does, on demand, so a list naming a directory the
- * stat cache never lists has a view and this worktree's unchanged walk
- * proves it. Read through `listTrust`, a stat cache and an index standing in
- * for the keys, as `own-walk-rule.test.ts` does. `data/` is any directory.
+ * listing path from the start's snapshot (`StartListings`), whose reader is
+ * `listingView`, so a list naming a directory the stat cache never lists has
+ * a view and this worktree's unchanged walk proves it. Here the snapshot
+ * stands in as a live read (`liveListings`), so each case states what the
+ * reader tells apart; `listing-snapshot.test.ts` states when it reads. Read
+ * through `listTrust`, a stat cache and an index standing in for the keys,
+ * as `own-walk-rule.test.ts` does. `data/` is any directory.
  */
+
+/** The reader the snapshot records, read at each call. */
+function liveListings(root: string): ListingViews {
+  return { viewOf: (directory) => listingView(root as AbsolutePath, directory), name: () => {} };
+}
 
 const REF = { project: "p", path: "test/t.test.ts" } as TestFileRef;
 const DIR = "data";
@@ -43,6 +52,8 @@ function setUp() {
     installedOf: () => "fp-1",
     cache: { hashOf: (path: RelativePath) => hashes.get(path) },
     index: { environment: () => "env-1", key: () => null },
+    listingViews: liveListings(repo.main),
+    startTouched: new Set(),
   };
   const context = { store, root: repo.main, keys, worktreeId: "A" } as never;
   store.testFiles.put({
@@ -71,7 +82,7 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
   it("has a view, and its recorded walk proves it", () => {
     const { view, record, trust } = setUp();
     expect(trust(), "a list naming an absent path, no writing walk").toBe(NO_WRITER_WALK);
-    expect(view(), "the cache holds no listing path; the view lists it on demand").toBeDefined();
+    expect(view(), "the cache holds no listing path; the snapshot lists it").toBeDefined();
     record();
     expect(trust()).toBeNull();
   });
@@ -280,6 +291,7 @@ function bareViews(root: string) {
     installedOf: () => "fp-1",
     cache: { hashOf: (path: RelativePath) => (path === "test/t.test.ts" ? "h-t" : undefined) },
     index: { environment: () => "env-1", key: () => null },
+    listingViews: liveListings(root),
   };
   return walkViews({ root: root as AbsolutePath, keys } as never);
 }

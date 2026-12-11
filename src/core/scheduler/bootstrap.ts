@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { testFileId } from "../keys/reverse-index.js";
 import { type BusyRetry, retryWhileBusy } from "../store/busy.js";
 import { isBusy } from "../store/connection.js";
-import { forgetListsNaming } from "../store/forget-lists.js";
 import { type StoredClosureOf, storedClosures } from "../store/list-packages.js";
 import type { CheckId } from "../types/check.js";
 import type { RelativePath } from "../types/common.js";
@@ -16,6 +15,7 @@ import { classify, durationOf, type FileState } from "./files.js";
 import { catchUpDirect, handover, inheritedOf } from "./handover.js";
 import { takeHeldFiles } from "./held.js";
 import type { Ledger } from "./ledger.js";
+import { forgetStartTouched, StartListings } from "./listing-view.js";
 import { persistedNoteTexts, unlistedProjectDirs, unmatchedInputNotes } from "./notes.js";
 import { listTestFilesOf, recordOmittedTestFiles } from "./omitted-test-files.js";
 import { listTrust, namesStartTouched, unprovenWalks } from "./proven-walks.js";
@@ -96,8 +96,11 @@ export async function scan(
   const { store, keys, worktreeId } = context;
   const latest = store.revisions.latest(worktreeId);
   const refined = readRefined(store, worktreeId) ?? latest?.number ?? 0;
-  // Row 025-65, repair 2: a touch this start finds deletes the stored records naming it.
-  keys.forgetTouched = (paths) => forgetListsNaming(store, paths, worktreeId);
+  // Row 025-65, repair 2: a touch this start finds deletes the stored records naming it; row
+  // 025-58: with the listings it touches, and each listed directory whose identity moved.
+  const listings = new StartListings({ root: context.root, store, worktreeId, now: context.now });
+  keys.listingViews = listings;
+  keys.forgetTouched = (paths) => forgetStartTouched(listings, store, worktreeId, paths);
   const started = await keys.bootstrap(context.head);
   const revision = started ?? latest;
   ledger.revision =
