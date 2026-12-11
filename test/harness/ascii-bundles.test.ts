@@ -2,10 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build, type Metafile } from "esbuild";
+import { buildSync, type Metafile } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asciiOnly, escapeRegExp } from "../../src/harness/ascii.js";
-import { bundleOptions } from "../../src/harness/claude-code/build.js";
+import { asciiBundles, asciiOnly, escapeRegExp } from "../../src/harness/ascii.js";
+import { buildDist, REPO_ROOT } from "../../src/harness/build.js";
+import { bundleOptions, CLAUDE_CODE_PLUGIN } from "../../src/harness/claude-code/build.js";
 import { observeMetafile } from "../helpers/build-inputs.js";
 
 /*
@@ -23,22 +24,26 @@ function firstHighByte(bytes: Buffer): string | null {
   return bytes.subarray(Math.max(0, at - 60), at + 20).toString("utf8");
 }
 
-describe("a bundle esbuild wrote", () => {
+/** The `.mjs` files under `dir`, relative and sorted. */
+function bundlesIn(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".mjs"))
+    .map((e) => join(e.parentPath, e.name).slice(dir.length + 1))
+    .sort();
+}
+
+describe("a plugin's bundles as its build writes them", () => {
   let outdir: string;
   let metafile: Metafile;
   beforeAll(async () => {
     outdir = mkdtempSync(join(tmpdir(), "squeal-ascii-bundle-"));
-    const result = await build(bundleOptions(outdir));
-    metafile = result.metafile as Metafile;
+    metafile = await buildDist(CLAUDE_CODE_PLUGIN, outdir);
     observeMetafile(metafile);
   }, BUILD.timeout);
   afterAll(() => rmSync(outdir, { recursive: true, force: true }));
 
   it("holds no byte above 127, the daemon's CLI and threads included", () => {
-    const bundles = readdirSync(outdir, { recursive: true, withFileTypes: true })
-      .filter((e) => e.isFile() && e.name.endsWith(".mjs"))
-      .map((e) => join(e.parentPath, e.name).slice(outdir.length + 1))
-      .sort();
+    const bundles = bundlesIn(outdir);
     for (const daemon of ["cli/squeal.mjs", "cli/front-desk.mjs", "cli/store-relay.mjs"]) {
       expect(bundles).toContain(daemon);
     }
@@ -55,12 +60,27 @@ describe("a bundle esbuild wrote", () => {
     expect(out.trim()).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it("is the same under `write: false`", BUILD, async () => {
-    const result = await build({ ...bundleOptions(outdir), write: false });
-    const cli = result.outputFiles?.find((f) => f.path.endsWith("cli/squeal.mjs"));
-    expect(cli?.text).toBe(readFileSync(join(outdir, "cli/squeal.mjs"), "utf8"));
-    expect(Buffer.from(cli?.contents ?? []).every((b) => b < 128)).toBe(true);
-  });
+  it(
+    "are the same from `buildSync`, which takes no esbuild plugin (review 0.1.788, B3)",
+    BUILD,
+    () => {
+      const syncDir = mkdtempSync(join(tmpdir(), "squeal-ascii-sync-"));
+      try {
+        const result = buildSync({ ...bundleOptions(syncDir), metafile: true });
+        asciiBundles(result.metafile as Metafile, REPO_ROOT);
+        const bundles = bundlesIn(syncDir);
+        expect(bundles).toContain("cli/squeal.mjs");
+        for (const bundle of bundles) {
+          const same = readFileSync(join(syncDir, bundle)).equals(
+            readFileSync(join(outdir, bundle)),
+          );
+          expect(same, bundle).toBe(true);
+        }
+      } finally {
+        rmSync(syncDir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("asciiOnly", () => {
