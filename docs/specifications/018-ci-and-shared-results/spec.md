@@ -480,7 +480,7 @@ Stage: approved by the human 2026-12-11 (written 2026-12-10 from `research/ci-se
 **Per-rule matching everywhere (no flattened negation):**
 - `inputGlobs()` (`src/core/keys/closure.ts:144-146`) currently flattens all map rules into one deduplicated list, which `src/core/scheduler/keying.ts` (`#isDeclared`, used by `updateDeclaredInputs` and `rekeyListings`), `src/core/scheduler/wake-hint.ts`, and `src/core/reach/declared.ts` compile flat. With `!`, flattening would let one rule's negation cancel another rule's positive glob and miss newly added or deleted declared inputs.
 - Replace every flattened `inputGlobs` matcher with a **union of per-rule matchers**: a path is a declared input iff at least one rule's ordered `createInputMatcher` matches it. Drop the flattened `inputGlobs` matcher across `closure.ts`, `src/core/scheduler/keying.ts`, `src/core/scheduler/wake-hint.ts`, and `src/core/reach/declared.ts`.
-- `unmatchedInputs` (`src/core/keys/closure.ts`) checks each negated glob (stripped of `!`) per rule against the set of files matched by the positive globs before it in that same rule, reporting a negated glob that removes nothing.
+- `unmatchedInputs` (`src/core/keys/closure.ts`) checks each negated glob (stripped of `!`) per rule against the set of files that rule holds just before it, read in order (so in `["a/**", "!a/**", "!a/x"]` the last glob removes nothing), reporting a negated glob that removes nothing once per glob text (amended 2026-12-11, row 018-88).
 
 **Policy validation and older-release rollout:**
 - Update `inputs` validation in `src/core/daemon/policy.ts` (`inputs: Leaf`, lines 50-59) so map keys use the strict positive-glob compiler (`compiles`) while input glob lists use a negation-aware validator (`compilesInputGlobs`).
