@@ -87,6 +87,7 @@ export function pruneCase(input: PruneInput, dir: string): CaseOutput {
       );
     }
     addLoadedLists(db, input.loadedLists);
+    addListingViews(db, input.listingViews);
     addImportTables(db, input.imports);
     addMeta(db, input.meta);
     db.exec("COMMIT");
@@ -121,6 +122,7 @@ export function pruneCase(input: PruneInput, dir: string): CaseOutput {
       wording: {
         bytesAfter,
         ...loadedListsLeft(db, input.loadedLists),
+        ...listingViewsLeft(db, input.listingViews),
       },
     };
   } finally {
@@ -167,6 +169,31 @@ function loadedListsLeft(db: ReturnType<typeof connectionOf>["db"], keys?: reado
   if (keys === undefined) return {};
   const rows = db.prepare("SELECT key FROM loaded_modules ORDER BY key").all();
   return { loadedLists: rows.map((row) => String(row.key)) };
+}
+
+/** Row 025-58's table, as it makes it, with a listed directory of each of `worktrees`. */
+function addListingViews(db: ReturnType<typeof connectionOf>["db"], worktrees?: readonly string[]) {
+  if (worktrees === undefined) return;
+  db.exec(`CREATE TABLE worktree_listing_views (
+    worktree_id TEXT NOT NULL, path TEXT NOT NULL, identity TEXT, trusted INTEGER NOT NULL,
+    view TEXT, recorded_at INTEGER NOT NULL,
+    PRIMARY KEY (worktree_id, path)) STRICT, WITHOUT ROWID`);
+  for (const id of worktrees) {
+    db.prepare(
+      `INSERT INTO worktree_listing_views (worktree_id, path, identity, trusted, view, recorded_at)
+       VALUES (?, 'data/', '1/2/3', 1, 'v', ?)`,
+    ).run(id, ago(0));
+  }
+}
+
+/** The worktrees whose listings a prune left, as wording: no key reads the table. */
+function listingViewsLeft(
+  db: ReturnType<typeof connectionOf>["db"],
+  worktrees?: readonly string[],
+) {
+  if (worktrees === undefined) return {};
+  const rows = db.prepare("SELECT worktree_id FROM worktree_listing_views ORDER BY 1").all();
+  return { listingViews: rows.map((row) => String(row.worktree_id)) };
 }
 
 /** Row 018-85: optional import tables seeded so import pruning runs without altering core outputs. */

@@ -494,6 +494,14 @@ export interface PruneInput {
    * holds after it is an output.
    */
   readonly meta?: Readonly<Record<string, unknown>>;
+  /**
+   * Row 025-58: worktrees with a listed directory recorded in
+   * `worktree_listing_views`, made by SQL as this release makes it. No key
+   * reads the table, so what a prune leaves of it is wording: a release
+   * before 025-58 leaves every row, one from it on leaves a removed
+   * worktree's none.
+   */
+  readonly listingViews?: readonly string[];
 }
 
 /** The Pythons the `adapter:pytest` kind runs on, as CI installs them (`test/helpers/pytest-env.ts`). */
