@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, lstatSync, mkdirSync } from "node:fs";
+import { withArenaCap } from "../env/arena-cap.js";
 import { isMissing } from "../fs/errors.js";
 import { resolveCommonDir, worktreeIdFor } from "../fs/git-layout.js";
 import { pathFirst, pinnedNode } from "../node-pin.js";
@@ -277,6 +278,9 @@ export async function ensureDaemon(
  * D11): `process.env` as this process holds it, passed explicitly, since
  * Node 26 gives a spawn without `env` the native environment block, which a
  * `process.env` replaced by its host or a test does not change (row 018-36).
+ * On Linux it adds only glibc's arena cap and its mark (`withArenaCap`,
+ * spec 025 D26), which the daemon takes out of its own environment before it
+ * starts anything (`dropArenaCap`).
  * Its Node is the project's pinned one when `pinnedNode` finds it, with that
  * Node's directory first in `PATH` (spec 018 D18), else the caller's.
  * `<cli>` is `SQUEAL_CLI` when set, else `options.cli`.
@@ -319,9 +323,9 @@ export async function ensureDaemonProcess(
         cwd,
         detached: true,
         stdio: log === null ? "ignore" : ["ignore", log, log],
-        env: pinned
-          ? { ...process.env, PATH: pathFirst(node.binary, process.env.PATH) }
-          : process.env,
+        env: withArenaCap(
+          pinned ? { ...process.env, PATH: pathFirst(node.binary, process.env.PATH) } : process.env,
+        ),
       }),
     );
     // A spawn that failed has no pid; its error is reported asynchronously, and a hook must never
