@@ -12,6 +12,11 @@ name = "squeal"
 path = "src/main.rs"
 
 [dependencies]
+# Spec 032 D10, Slice 1a: pathless `squeal code`, its report, its JSON and the stores it reads.
+squeal-code = { path = "../squeal-code" }
+squeal-json = { path = "../squeal-json" }
+squeal-policy = { path = "../squeal-policy" }
+squeal-store = { path = "../squeal-store" }
 
 [build-dependencies]
 # Reads the repository's `package.json` version at build time (spec 032 D1).

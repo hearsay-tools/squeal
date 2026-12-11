@@ -1,0 +1,14 @@
+[package]
+name = "squeal-policy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# `squeal.config.json` is read as `JSON.parse` reads it (spec 032 D9).
+squeal-json = { path = "../squeal-json" }
+
+[lints]
+workspace = true

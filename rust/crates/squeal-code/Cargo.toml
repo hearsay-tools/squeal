@@ -1,0 +1,23 @@
+[package]
+name = "squeal-code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# TypeScript sorts `code`'s lists with ICU `localeCompare`; ICU4X's collator with its compiled
+# CLDR data reproduces that order in every locale's tailoring (spec 032 D10, `NOTES.md`).
+icu_collator = "2.4.1"
+# The locale the collator is built for, read from the environment as ICU reads it.
+icu_locale_core = "2.3.0"
+# Joined reads (states with their checks) through the snapshot's connection, which
+# `Snapshot::select` does not cover; the same version and features as `squeal-store`'s.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+squeal-json = { path = "../squeal-json" }
+squeal-policy = { path = "../squeal-policy" }
+squeal-store = { path = "../squeal-store" }
+
+[lints]
+workspace = true
