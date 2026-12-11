@@ -12,6 +12,16 @@ import { storeProcessLockPath } from "./paths.js";
  * its lock before it serves its socket, so a daemon stopped on purpose
  * while one starts waits a little for that socket instead of leaving it to
  * its grace.
+ *
+ * Row 021-47: a daemon starts its store process near the end of its own
+ * start, and that process needs most of a second to load before it even
+ * takes its lock. A daemon stopped on purpose inside that gap found the
+ * lock free and no socket, said nothing, and the process then served with
+ * no client for its whole grace (five minutes); a test that stopped its
+ * daemon at once left one past the end of the CI run (main CI 46519525658,
+ * 46565696176, 48756192526; squeal#370 CI 48764008698). The relay that
+ * started a process that has not served yet ends it instead: with no
+ * socket no daemon can hold a lease there, so no client and no grace.
  */
 
 /** How long a leaving relay waits for a starting store process to serve. */
@@ -23,13 +33,31 @@ export interface ReleaseTarget {
   readonly socketPath: AbsolutePath;
 }
 
+/** The store process this relay started, as its parent knows it (`launchStoreProcess`). */
+export interface StartedStoreProcess {
+  /** Whether it still runs: its exit not seen yet, so its pid is still that process. */
+  running(): boolean;
+  /** Ends it with `SIGTERM`; one that has its handler stops once it serves (row 011-430). */
+  end(): void;
+}
+
+export interface ReleaseOptions {
+  /** The last store process the relay started; `null` when it started none. */
+  readonly started?: StartedStoreProcess | null;
+  readonly startingMs?: number;
+}
+
 /** The daemon leaves: its lease ends, and with `leaving` the store process hears it was stopped on purpose. */
 export async function release(
   at: ReleaseTarget,
   token: string | null,
   leaving: boolean,
-  startingMs = STARTING_MS,
+  { started = null, startingMs = STARTING_MS }: ReleaseOptions = {},
 ): Promise<void> {
+  if (token === null && leaving && started?.running() === true && !existsSync(at.socketPath)) {
+    started.end();
+    return;
+  }
   if (token === null && leaving) await untilServing(at, startingMs);
   if (token === null && !(leaving && existsSync(at.socketPath))) return;
   const request = {

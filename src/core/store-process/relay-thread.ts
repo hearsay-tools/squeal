@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -24,8 +25,8 @@ import {
 } from "./owner.js";
 import { storeProcessLockPath } from "./paths.js";
 import { shrinkMemory } from "./relay-shrink.js";
-import { release } from "./release.js";
-import { type StoreProcessLaunch, spawnStoreProcess } from "./spawn.js";
+import { release, type StartedStoreProcess } from "./release.js";
+import { launchStoreProcess, type StoreProcessLaunch } from "./spawn.js";
 
 /*
  * Spec 021 D22.3 and D22.4 (row 021-36, rebuilt 2026-11-19): the daemon's
@@ -84,6 +85,7 @@ function serve(data: RelayData): void {
   logLongWrites((write) => port.postMessage({ log: longWriteLine(write) }));
   const lockPath = storeProcessLockPath(data.commonDir, "code");
   let token: string | null = null;
+  let started: StartedStoreProcess | null = null;
   let leasedAt: Instance | null = null;
   let db: { readonly raw: DatabaseSync; readonly writer: GuardedWriter } | null = null;
 
@@ -97,7 +99,10 @@ function serve(data: RelayData): void {
       return lock !== null;
     },
     start: () => {
-      if (data.launch !== null) spawnStoreProcess(data.commonDir, data.launch, data.env);
+      if (data.launch === null) return;
+      const child = launchStoreProcess(data.commonDir, data.launch, data.env);
+      // Row 021-47: a leaving daemon ends the one it started that has not served yet.
+      if (child !== null) started = childOf(child);
     },
     ping: async () => {
       try {
@@ -188,7 +193,7 @@ function serve(data: RelayData): void {
       closing = true;
       const leaving = message.leaving === true;
       chain = chain.then(async () => {
-        await release(data, token, leaving);
+        await release(data, token, leaving, { started });
         db?.raw.close();
         port.close();
       });
@@ -200,6 +205,16 @@ function serve(data: RelayData): void {
       port.postMessage({ n: job.n, settled: await owner.settle(job) });
     });
   });
+}
+
+/** The child as `release` asks it: its exit seen by its parent, so its pid was not reused. */
+function childOf(child: ChildProcess): StartedStoreProcess {
+  return {
+    running: () => child.exitCode === null && child.signalCode === null,
+    end: () => {
+      child.kill("SIGTERM");
+    },
+  };
 }
 
 function timingOf(timing: Partial<OwnerTiming> | undefined): OwnerTiming {
