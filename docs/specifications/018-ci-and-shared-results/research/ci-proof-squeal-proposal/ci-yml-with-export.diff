@@ -1,0 +1,260 @@
+commit 7bde5eea6fb5098d34ab32c2ba970d7939714822
+Author: Wiktor Jarka <wjarka@users.noreply.github.com>
+Date:   Fri Dec 11 09:48:47 2026 +0100
+
+    ci(018-95): skip a main push's tests when squeal ci proof matches an earlier full run
+    
+    Proposal for the human (spec 018 D43 item 1); merged only on the human's word.
+    
+    - Node 22 shards record with `squeal ci record` on pushes and dispatched
+      runs, using this commit's own `./ci` action.
+    - `squeal-export` exports after every test job passed; `squeal-publish`
+      writes `refs/squeal/<sha>` on main and cand/** pushes only.
+    - `proof` runs before the tests on main pushes: `squeal ci proof` against
+      the newest passing push runs with published results. The three test jobs
+      run unless it proves the push; `CI result` aggregates either way.
+    - squeal.config.json: `ci.proof.ignore: ["docs/**", "!docs/**/probes/**"]`.
+    - docs/process.md step 6a: the release wording the human approved on
+      2026-12-11.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 5bbafd39ff..fb03285ce0 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -52,12 +52,73 @@ concurrency:
+   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+ 
+ jobs:
++  proof:
++    # Spec 018 D41, D43 (row 018-95): a main push whose tree equals, outside `ci.proof.ignore` in
++    # squeal.config.json, the tree of an earlier commit whose full CI passed, skips its tests: the
++    # three test jobs below wait for this one and run unless it proved the push. The earlier
++    # commits are the newest passing push runs of this workflow whose results `squeal-publish`
++    # published as `refs/squeal/<sha>`: that job runs only after every test job passed, and a run
++    # that skipped its tests publishes nothing, so a proof never rests on another proof.
++    # `cand/**` pushes, pull requests and dispatched runs skip this job and run every test.
++    # `squeal ci proof` never ignores squeal.config.json, a path `inputs` names (the board files
++    # `test/policy/board-layout.test.ts` reads) or a path the earlier commit's tests read.
++    name: Proof of an earlier full run
++    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
++    runs-on: ubuntu-latest
++    permissions:
++      contents: read
++      # `gh run list`: which commits' full runs passed, newest first.
++      actions: read
++    outputs:
++      proven: ${{ steps.proof.outputs.proven }}
++      matched_commit: ${{ steps.proof.outputs.matched_commit }}
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version-file: .node-version
++      # The action of this commit, so the squeal that proves is the one this commit ships. It never
++      # fails the job: when Squeal cannot run, `squeal ci proof` writes proven=false (D42).
++      - uses: ./ci
++      - name: Prove against the newest passing full runs
++        id: proof
++        env:
++          GH_TOKEN: ${{ github.token }}
++        # Up to ten commits, each fetched with its results ref so the guard covers what its tests
++        # read. A commit that cannot be fetched is left out; with none, the tests run.
++        run: |
++          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --status success --limit 100 --json headSha --jq '.[].headSha') || runs=
++          published=$(git ls-remote origin 'refs/squeal/*') || published=
++          seen=
++          set --
++          for commit in $runs; do
++            case " $seen " in *" $commit "*) continue ;; esac
++            seen="$seen $commit"
++            case $published in *"refs/squeal/$commit"*) ;; *) continue ;; esac
++            git fetch --no-tags --depth=1 origin "$commit" "+refs/squeal/$commit:refs/squeal/$commit" || continue
++            set -- "$@" --against "$commit"
++            [ $# -lt 20 ] || break
++          done
++          if [ $# -eq 0 ]; then
++            echo "No earlier commit has a passing full run with published results; the tests run."
++            printf 'proven=false\nmatched_commit=\ndiff_count=0\n' >>"$GITHUB_OUTPUT"
++            exit 0
++          fi
++          squeal ci proof "$@" --github-output
++
+   node22:
+     # Spec 010 D4, D5: the full suite on the engines floor, each shard read on its own. Row 010-35:
+     # six shards of about equal measured duration instead of Vitest's three of equal file count.
++    # Row 018-95: skipped when `proof` proved the push; `!cancelled()`, so a pull request, a
++    # candidate or a proof job that failed still runs it.
+     name: Node 22 (${{ matrix.shard }}/6)
+-    if: github.event_name != 'schedule'
++    needs: proof
++    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
+     runs-on: ubuntu-latest
++    env:
++      # Row 018-95 (spec 018 D43): pushes and dispatched runs record each Vitest file's result
++      # for `squeal-export`; pull requests run the tests as they are.
++      SQUEAL_RECORD: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+     strategy:
+       fail-fast: false
+       matrix:
+@@ -78,6 +139,11 @@ jobs:
+           # resolves `22` to the newest 22.x, so a break on the floor passed CI.
+           node-version: "22.19"
+           cache: pnpm
++      # Row 018-95: the `ci` action of this commit, so the squeal that records is the one this
++      # commit ships; shard 1's `Bundles match the build` holds its bundles to the build.
++      - name: Squeal from this commit
++        if: env.SQUEAL_RECORD == 'true'
++        uses: ./ci
+       - run: pnpm install --frozen-lockfile
+       # Spec 007: the pytest fixtures sync uv environments on both Pythons; on CI an absent
+       # uv or Python fails those tests instead of skipping them. Row 010-35: uv keeps its
+@@ -101,14 +167,28 @@ jobs:
+         run: node --import tsx --input-type=module -e 'await (await import("./test/e2e/install.ts")).fillInstalls()'
+       - name: Test
+         id: test
+-        run: node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/6 $SHARD_ARGS
++        # `squeal ci record` runs the command unchanged and exits with its code.
++        run: |
++          set --
++          if [ "$SQUEAL_RECORD" = true ]; then set -- squeal ci record --out "$RUNNER_TEMP/squeal-parts" --; fi
++          "$@" node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/6 $SHARD_ARGS
+       # 010-16: this file's race must fit OpenCode's rebuild of a disposed instance inside the
+       # plugin's 2,000 ms idle deadline, which a shard sharing 4 vCPUs with
+       # `scheduler/backlog-tiers` misses on every attempt. It runs alone, after its shard's files,
+       # and reads as its own step even when they failed.
+       - name: Test the dispose race alone
+         if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
+-        run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
++        run: |
++          set --
++          if [ "$SQUEAL_RECORD" = true ]; then set -- squeal ci record --out "$RUNNER_TEMP/squeal-parts" --; fi
++          "$@" pnpm exec vitest run test/harness/opencode-dispose.test.ts
++      - name: Keep the recorded results
++        if: env.SQUEAL_RECORD == 'true'
++        uses: actions/upload-artifact@v4
++        with:
++          name: squeal-parts-${{ matrix.shard }}
++          path: ${{ runner.temp }}/squeal-parts/
++          retention-days: 3
+       - name: Build
+         if: matrix.shard == 1
+         run: pnpm run build
+@@ -129,7 +209,9 @@ jobs:
+     # result can depend on the Node version. Some run pytest beside node:test (`idle-pass`), so
+     # the job installs uv and both Pythons as the full suite does.
+     name: Node 24 (lint, typecheck, version-sensitive)
+-    if: github.event_name != 'schedule'
++    # Row 018-95: skipped, as the Node 22 shards, when `proof` proved the push.
++    needs: proof
++    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@v4
+@@ -173,7 +255,9 @@ jobs:
+     # files as on Node 24, without the lint, typecheck and build that job already runs; the full
+     # suite runs on Node 26 in the nightly.
+     name: Node 26 (version-sensitive)
+-    if: github.event_name != 'schedule'
++    # Row 018-95: skipped, as the Node 22 shards, when `proof` proved the push.
++    needs: proof
++    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@v4
+@@ -268,3 +352,94 @@ jobs:
+         # The script needs no package: pnpm 12 would install every one before `run` (017-11), and
+         # passes a `--` on to the script.
+         run: pnpm --config.verify-deps-before-run=false run check:version "$BASE" HEAD
++
++  squeal-export:
++    # Spec 018 D13, D43 (row 018-95): the recorded Node 22 results as one export, only after every
++    # test job passed: a published export is the evidence `proof` compares against. A run whose
++    # tests `proof` skipped skips this job too. `contents: read`; `squeal-publish` alone writes.
++    name: Squeal results (export)
++    needs: [node22, node24, node26]
++    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: pnpm/action-setup@v6.1.0
++      - uses: actions/setup-node@v4
++        with:
++          node-version: "22.19"
++          cache: pnpm
++      - run: pnpm install --frozen-lockfile
++      - uses: ./ci
++      - uses: actions/download-artifact@v4
++        with:
++          pattern: squeal-parts-*
++          path: ${{ runner.temp }}/squeal-parts
++          merge-multiple: true
++      - name: Export
++        run: squeal ci export --parts "$RUNNER_TEMP/squeal-parts" --out "$RUNNER_TEMP/squeal-results/squeal-results.json.gz"
++      - uses: actions/upload-artifact@v4
++        with:
++          name: squeal-results
++          path: ${{ runner.temp }}/squeal-results/
++          retention-days: 3
++
++  squeal-publish:
++    # Spec 018 D13 (row 018-95): `refs/squeal/<sha>` for main and `cand/**` pushes only, the
++    # events this workflow's pushes have; a dispatched run exports and publishes nothing. No
++    # install and no test code here: the token reaches only the publish step, as a git credential
++    # helper. `--keep 100` keeps the newest 100 main commits' refs; a candidate's ref goes a day
++    # after its results once it is off main (`squeal ci publish`). `fetch-depth: 0` places them.
++    name: Squeal results (publish)
++    needs: squeal-export
++    if: github.event_name == 'push'
++    runs-on: ubuntu-latest
++    permissions:
++      contents: write
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          fetch-depth: 0
++          persist-credentials: false
++      - uses: actions/setup-node@v4
++        with:
++          node-version-file: .node-version
++      - uses: ./ci
++      - uses: actions/download-artifact@v4
++        with:
++          name: squeal-results
++          path: ${{ runner.temp }}/squeal-results
++      - name: Publish
++        run: squeal ci publish "$RUNNER_TEMP/squeal-results/squeal-results.json.gz" --keep 100
++        env:
++          SQUEAL_TOKEN: ${{ github.token }}
++          GIT_CONFIG_COUNT: "1"
++          GIT_CONFIG_KEY_0: credential.helper
++          GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$SQUEAL_TOKEN"; }; f'
++
++  result:
++    # Row 018-95: one check that reads the same whether the tests ran or `proof` skipped them. It
++    # fails when a test job failed or was cancelled, or when one was skipped without a proof; on a
++    # proven push it names the commit whose passing full run stands for this one (docs/process.md
++    # step 6a).
++    name: CI result
++    needs: [proof, node22, node24, node26]
++    if: ${{ always() && github.event_name != 'schedule' }}
++    runs-on: ubuntu-latest
++    steps:
++      - name: Read the test jobs
++        env:
++          TESTS: ${{ needs.node22.result }} ${{ needs.node24.result }} ${{ needs.node26.result }}
++          PROVEN: ${{ needs.proof.outputs.proven }}
++          MATCHED: ${{ needs.proof.outputs.matched_commit }}
++        run: |
++          case " $TESTS " in
++            *" failure "* | *" cancelled "*) echo "::error::A test job failed or was cancelled: $TESTS"; exit 1 ;;
++          esac
++          if [ "$PROVEN" = true ]; then
++            echo "Proven: outside ci.proof.ignore, this commit's tree equals $MATCHED's, whose full CI passed. The tests did not run again." | tee -a "$GITHUB_STEP_SUMMARY"
++            exit 0
++          fi
++          case " $TESTS " in
++            *" skipped "*) echo "::error::A test job was skipped without a proof: $TESTS"; exit 1 ;;
++          esac
++          echo "The tests ran and passed: $TESTS"
