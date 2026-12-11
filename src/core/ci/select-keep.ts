@@ -40,7 +40,7 @@ export function appliedLists(rules: readonly Rule[], path: RelativePath): string
 export interface Prover {
   readonly bundle: ResultsBundle;
   readonly comparison: Comparison;
-  /** Its test files by `project\0path`. */
+  /** Its test files with a passing entry (`passingFiles`), by `project\0path`. */
   readonly files: ReadonlyMap<string, ExportedTestFile>;
   /** Its `inputs`' rules. */
   readonly rules: readonly Rule[];
@@ -52,6 +52,29 @@ export interface Prover {
 
 export const fileKey = (project: ProjectName, path: RelativePath) => `${project}\0${path}`;
 
+/**
+ * D37 item 4 (review 0.1.787 B1): the test files `bundle` proves passed: a
+ * `kind: "file"` pass at the file's own key, and no result under the file
+ * that failed or sits at another key. A test the project skips inside a
+ * passing file keeps it (the coordinator, 2026-12-11); a skipped file, or
+ * closure metadata with no such result, proves nothing.
+ */
+export function passingFiles(bundle: ResultsBundle): Map<string, ExportedTestFile> {
+  const entries = new Map(bundle.testFiles.map((f) => [fileKey(f.project, f.path), f] as const));
+  const passed = new Set<string>();
+  const unproven = new Set<string>();
+  for (const result of bundle.results) {
+    const id = fileKey(result.project, result.testPath);
+    const entry = entries.get(id);
+    if (entry === undefined) continue;
+    const outcome: string = result.outcome;
+    if (result.key !== entry.key || (outcome !== "pass" && outcome !== "skip")) unproven.add(id);
+    else if (result.kind === "file" && outcome === "pass") passed.add(id);
+  }
+  for (const id of entries.keys()) if (!passed.has(id) || unproven.has(id)) entries.delete(id);
+  return entries;
+}
+
 /** The prover of `bundle` under `comparison`, against `--to`'s rules. */
 export function prover(
   bundle: ResultsBundle,
@@ -59,7 +82,7 @@ export function prover(
   inputs: PolicyInputs,
   toRules: readonly Rule[],
 ): Prover {
-  const files = new Map(bundle.testFiles.map((f) => [fileKey(f.project, f.path), f] as const));
+  const files = passingFiles(bundle);
   const runnerChanged = new Map<ProjectName, RelativePath | null>();
   for (const env of bundle.environments) {
     const paths = (env.descriptor?.files ?? []).map(([path]) => path);
