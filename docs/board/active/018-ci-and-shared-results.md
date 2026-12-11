@@ -20,3 +20,31 @@ Spec `specifications/018-ci-and-shared-results/spec.md` (stage: second slice bui
 | 018-76 a computed `import()` with coverage off: local false pass and CI key mismatch (gh-261 follow-up) | proposed (coordinator 27f5bf0c, 2026-11-21; human decision needed; touches spec 022, whose row 022-05 stops storing loaded lists) | `research/issue-261-server-keys.md`: 29 squawk `ui-mapper-robustness*` files load mappers through `import(/* @vite-ignore */ ...)`. CI's coverage-on run keys the loaded modules; the daemon with coverage off does not, so the keys never match, and an edit to a mapper leaves the test current locally (a false pass today, inferred from source). | Decided with spec 022's owner: a test proves an edit to a module loaded only through a computed import makes the file stale with coverage off, and CI and local keys agree for such files; CPU cost measured. |
 | 018-77 stop a running tier when an import covers every unfinished file in it (gh-261 follow-up) | proposed (the human asked, 2026-11-21; human decision needed) | Today an import takes queued files off the queue, but a file already running finishes. A tier runs several files in one process, so it can stop only when the import covers every unfinished file in it. | A tier whose unfinished files all become current from an import stops at once and records no partial result as current; a tier with one uncovered file runs on; tests for both. |
 | 018-51 node:test coverage records in CI | proposed, later (the human 2026-11-20, answer 3: a separate row after 018-47 to 018-50) | 020 D13 for node:test: `ci record` adds Squeal's node:test coverage and writes records into the part. Needs its own design section first. | A design section the human approves. |
+
+### Wave 33: fifth slice, Wave A: negated inputs, test patterns in exports, `ci proof` (the human 2026-12-11, task 2f83abb9; spec D35, D36, D41; brief `specifications/018-ci-and-shared-results/tasks/wave-33.md`; coordinator ee5e5c6c)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 018-88 ordered `!` globs in `inputs`, per-rule matching everywhere (D35) | planned | `createInputMatcher` evaluates ordered `!`; every flattened `inputGlobs` matcher (keying, wake hint, reach) becomes a union of per-rule matchers; negation-aware `inputs` validation; key-format corpus case. | Spec Testing D35 passes; configs without `!` keep identical keys; key-format alarm result reported. |
+| 018-89 test-file patterns and project discovery in parts and exports (D36) | planned | `testPatterns` on `ExportedEnvironment` and `projectDiscovery` on the bundle for Vitest (part format 6, optional fields) and `node:test`; one Vitest extglob and dotfile compiler shared with `retry-unlisted`. | Spec Testing D36 passes; older parts still export. |
+| 018-90 `squeal ci proof` and `ci.proof.ignore` (D41) | planned | Tree-equivalence proof against full-suite commits; ignore globs from config only; guard on `inputs` and export reads; refuses `carry` exports; exit 0 by default with `--github-output`. | Spec Testing D41 passes. |
+
+### Wave 34: fifth slice, Wave B: `squeal ci select` and the shard planner (spec D37, D38; after Wave 33 lands; coordinator ee5e5c6c)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 018-91 stateless `squeal ci select` with duration-balanced shards (D37, D38) | planned | Git-only selection from exports (no daemon, store or `node_modules`), D14 ref checks, target environment flags, listings, new projects, shallow-history and carry-state fallbacks, single-runner LPT shards, `--github-output`, list and args formats. | Spec Testing D37 and D38 pass. |
+
+### Wave 35: fifth slice, Wave C: Vitest filter, PR carry-forward, action and README (spec D39, D40, D42; after Wave 34 lands; coordinator ee5e5c6c)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 018-92 `squeal ci record --select` in-process Vitest filter (D39) | planned | Proven-kept deny-list filter in `Vitest.prototype.start` on Vitest 4.1 and 5.0, Squeal shard header, empty-shard pass, export-less hash split, fail open on Vitest's own shard, changed or filters. | Spec Testing D39 passes on both Vitest versions. |
+| 018-93 opt-in PR carry-forward: `ci export --carry --select --with-input-hashes` (D40) | planned | `carryState`, zero-part carry, environment merge rules, failures never carried, `carry` refused by import, publish and proof. | Spec Testing D40 passes. |
+| 018-94 `ci/action.yml`, `ci/lib.sh` fallbacks and README recipes (D42) | planned | Full-fallback outputs for `ci select`, `proven=false` for `ci proof`, three README recipes with the empty-matrix guard and aggregator job. | Spec Testing D42 passes. |
+
+### Wave 36: fifth slice, Wave D: proof in Squeal and Squawk (spec D43; proposals, each repository's CI change needs the human; after Waves 33 to 35 are released; coordinator ee5e5c6c)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 018-95 propose `ci proof` on Squeal `main` and `!` inputs plus `ci select` on Squawk PRs (D43) | planned | Proposals only: Squeal `ci.proof.ignore` and a pre-shard proof step; Squawk pin bump, narrowed E2E `inputs`, PR selection replacing `scripts/test-changed.mjs`. | Each change is a PR the human has seen; merged only on the human's word. |
