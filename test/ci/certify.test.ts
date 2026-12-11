@@ -170,7 +170,7 @@ describe("the end reads", () => {
 });
 
 describe("readRecorded with certification", () => {
-  it("keeps a path whose reads all certify to one content, and cancels the others", () => {
+  it("keeps a path whose reads all certify to one content, and cancels the others", async () => {
     const dir = root({ "a.txt": "a", "b.txt": "b", "c.txt": "c", "d.txt": "d" });
     const settled = (path: string, ms = SETTLED_MS + 1) =>
       readAt(dir, path, changedAgo(dir, path, ms));
@@ -192,6 +192,9 @@ describe("readRecorded with certification", () => {
       join(evidence, "1-0.ndjson"),
       lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
     );
+    // Past the file times' granularity, as in the test above: a rewrite within it can keep the
+    // signature, which is what the settled rule stands for.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     writeFileSync(join(dir, "d.txt"), "D");
     const recorded = readRecorded(
       evidence as AbsolutePath,
