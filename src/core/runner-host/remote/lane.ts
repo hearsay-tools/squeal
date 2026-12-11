@@ -258,6 +258,15 @@ export interface RemoteLaneOptions {
    * `RunReport.remoteRuntimeUnmade`. Absent: none.
    */
   readonly createdByRun?: (testFile: TestFileRef) => readonly RelativePath[];
+  /**
+   * Row 018-106 (spec 021 D11): each file's declared inputs, the files policy
+   * `inputs` selects for it, as its key holds them, read when a run is
+   * planned. They join the file's closure in the run's proof, so one missing
+   * or different on the remote is sent before the run, or leaves it unproven
+   * when it cannot be sent. Under D8.3 they still come from here: the
+   * remote's planner does not know the policy. Absent: none.
+   */
+  readonly declaredInputs?: (testFile: TestFileRef) => readonly RelativePath[];
   /** Spec 026 D13.2: `requires.commands`, whose per-file globs the connect's answer routes. Absent: none. */
   readonly requiredCommands?: () => RequiredCommands;
   /** Spec 026 D13.2: the line that names the files kept here for a command the remote lacks. Absent: `status`. */
@@ -1154,7 +1163,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
 
   /**
    * The paths a run's proof covers: its files' closures and the config files,
-   * planned here, or under D8.3 by the host, after the queued paths reached it.
+   * planned here, or under D8.3 by the host, after the queued paths reached it,
+   * and each file's declared inputs, always this worktree's (row 018-106).
    */
   const runInputs = async (
     host: RemoteHost,
@@ -1164,9 +1174,12 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     if (remotePlans) await sendPending(host);
     const closures = await Promise.all(testFiles.map((file) => planner.closure(file)));
     const configs = (await planner.environment()).flatMap((r) => r.files);
+    const declared = options.declaredInputs;
     return runInputsOf(
       testFiles,
-      closures.map((c) => c.paths),
+      closures.map((c, i) =>
+        declared === undefined ? c.paths : [...c.paths, ...declared(testFiles[i] as TestFileRef)],
+      ),
       configs,
     );
   };

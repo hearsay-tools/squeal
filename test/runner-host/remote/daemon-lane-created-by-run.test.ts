@@ -13,7 +13,9 @@ import { REPORT } from "../fake-channel.js";
 /*
  * Row 026-113 (spec 026 D28.3): the daemon's remote lane hands each file's
  * `createdByRun` runtime files to the lane it builds, which asks the remote
- * to check them there (`lane-created-by-run.test.ts`).
+ * to check them there (`lane-created-by-run.test.ts`). Row 018-106 (spec
+ * 021 D11): it hands each file's declared inputs on the same way, which the
+ * lane proves (`stale-untracked-copy.test.ts`).
  */
 
 const built = vi.hoisted(() => ({ options: [] as RemoteLaneOptions[] }));
@@ -53,8 +55,8 @@ const vitest: RunnerAdapter = {
   close: async () => {},
 };
 
-describe("the daemon's remote lane and createdByRun (row 026-113)", () => {
-  it("hands the lane each file's createdByRun runtime files", async () => {
+describe("the daemon's remote lane, createdByRun and declared inputs (rows 026-113, 018-106)", () => {
+  it("hands the lane each file's createdByRun runtime files and declared inputs", async () => {
     const root = join(scratch, "repo");
     mkdirSync(root, { recursive: true });
     execFileSync("git", ["init", "-q", root]);
@@ -71,6 +73,8 @@ describe("the daemon's remote lane and createdByRun (row 026-113)", () => {
     );
     const createdByRun = (file: TestFileRef) =>
       file.path === "test/a.test.ts" ? [".runtime/port.json"] : [];
+    const declaredInputs = (file: TestFileRef) =>
+      file.path === "test/a.test.ts" ? ["ci/args.sh"] : [];
     const adapter = withDaemonRemoteLane({
       root: real,
       commonDir: join(real, ".git"),
@@ -84,10 +88,13 @@ describe("the daemon's remote lane and createdByRun (row 026-113)", () => {
       log: () => {},
       env,
       createdByRun,
+      declaredInputs,
     });
     onTestFinished(() => adapter.close());
     await expect.poll(() => built.options.length).toBeGreaterThan(0);
     const given = built.options.map((options) => options.createdByRun);
     expect(given.every((call) => call === createdByRun)).toBe(true);
+    // Row 018-106: the declared inputs reach every lane it builds too.
+    expect(built.options.every((options) => options.declaredInputs === declaredInputs)).toBe(true);
   });
 });
