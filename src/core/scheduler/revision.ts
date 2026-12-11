@@ -8,6 +8,7 @@ import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { NotRunReason } from "../types/not-run.js";
 import type { FileChange, Revision } from "../types/revision.js";
 import type { InvalidatedPath, RunnerClosure, RunnerEnvironment } from "../types/runner.js";
+import { WRITE_ONCE, type Writes } from "./busy-writes.js";
 import { NOTHING_CHANGED, type SchedulerContext, tryRunner } from "./context.js";
 import { onlyEditorScratch } from "./editor-scratch.js";
 import { type Failures, failed, settleFailures, settleRecovered } from "./failures.js";
@@ -340,11 +341,16 @@ export function storeRunnerRetry(
   return stale;
 }
 
-/** Reads the environments under `bound`; unbounded without one. */
+/**
+ * Reads the environments under `bound`; unbounded without one. Row 011-498:
+ * the keys and the import graph they set are written through `writes`, so
+ * a busy store's refusal is tried again with the read kept (spec 021 D2).
+ */
 export async function readEnvironments(
   context: SchedulerContext,
   failures: Failures,
   bound?: RunnerPartBound,
+  writes: Writes = WRITE_ONCE,
 ): Promise<KeyChange[]> {
   const read = () => context.runner.environment();
   const environments = await tryRunner(
@@ -354,9 +360,13 @@ export async function readEnvironments(
     (reason, notRun) => failed(failures, null, reason, notRun),
   );
   if (environments === null) return context.keys.unverifyRuntime([null]);
-  const changes = await context.keys.setEnvironments(environments);
-  recordImportGraph(context, { environments });
-  return changes;
+  // A try refused after the keys were set keeps their changes; its retry writes the graph.
+  let changes: KeyChange[] | null = null;
+  return writes("the environments", async () => {
+    changes ??= await context.keys.setEnvironments(environments);
+    recordImportGraph(context, { environments });
+    return changes;
+  });
 }
 
 /**
@@ -381,12 +391,17 @@ export function applyListing(
   return listed.filter((ref) => !context.keys.index.closure(ref));
 }
 
-/** Fetches closures, stores them, and hashes untracked closure paths. Returns the key changes. */
+/**
+ * Fetches closures, stores them, and hashes untracked closure paths. Returns
+ * the key changes. Row 011-498: the writes after the walks go through
+ * `writes`, so a busy store's refusal never walks again (spec 021 D2).
+ */
 export async function resolveClosures(
   context: SchedulerContext,
   refs: readonly TestFileRef[],
   failures: Failures,
   bound: RunnerPartBound,
+  writes: Writes = WRITE_ONCE,
 ): Promise<KeyChange[]> {
   // Row 018-86: the walk's list changes are told once, after it, not once per awaited file.
   const batch = context.batchListChanges ?? ((work) => work());
@@ -408,8 +423,15 @@ export async function resolveClosures(
       resolved.push(ref);
       closures.push(closure);
     }
-    changes.push(...(await context.keys.trackUntracked()));
-    storeClosures(context, resolved, { closures }, ownWalksOf(context, resolved, before, views));
+    // Row 011-498: a refused try's tracked paths keep their changes; its retry stores the lists.
+    let tracked: KeyChange[] | null = null;
+    await writes("the walked closures", async () => {
+      tracked ??= await context.keys.trackUntracked();
+      // Read after the paths are hashed: a path not hashed leaves its file with no key.
+      const own = ownWalksOf(context, resolved, before, views);
+      storeClosures(context, resolved, { closures }, own);
+    });
+    changes.push(...(tracked ?? []));
     return changes;
   });
 }

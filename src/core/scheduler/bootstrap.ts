@@ -8,6 +8,7 @@ import type { CheckId } from "../types/check.js";
 import type { RelativePath } from "../types/common.js";
 import type { DormantListing } from "../types/dormant-listing.js";
 import type { TestFileRef } from "../types/keys.js";
+import { retriedWrites, type Writes } from "./busy-writes.js";
 import { owedStrict, resumeOwed } from "./checkpoint-requests.js";
 import { NOTHING_CHANGED, type SchedulerContext, tryRunner } from "./context.js";
 import { cutAtStart } from "./edit-cut.js";
@@ -24,7 +25,6 @@ import { readRefined } from "./refined.js";
 import { openMoves } from "./rekeyed-moves.js";
 import { restoreReruns } from "./rerun.js";
 import { isCatchUp, readEnvironments, resolveClosures } from "./revision.js";
-import { retriedWrites } from "./busy-writes.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
 import { walkViews } from "./walk-view.js";
@@ -151,8 +151,8 @@ export async function baseline(
   // Row 011-498 (spec 021 D2): each write before the last commit is tried again on a busy store.
   const writes = retriedWrites(retry, "scheduler:baseline");
   // The lookup below finds a file a heal left held as a miss (review wave 13i, B1).
-  takeHeldFiles(store, worktreeId);
-  await readEnvironments(context, failures, bound);
+  await writes("the held files", () => takeHeldFiles(store, worktreeId));
+  await readEnvironments(context, failures, bound, writes);
   const listing = await tryRunner(context, "testFiles", () => listTestFilesOf(context, bound));
   const listed = listing?.listed ?? null;
   ledger.listingFailed = listed === null;
@@ -189,15 +189,17 @@ export async function baseline(
       unresolved.push(ref);
     }
   }
-  await resolveClosures(context, unresolved, failures, bound);
+  await resolveClosures(context, unresolved, failures, bound, writes);
   if (failures.size > 0 || listed === null) {
     keys.unverifyRuntime(listed === null ? [null] : [...failures.keys()]);
-    await keys.trackUntracked();
+    await writes("the untracked paths", () => keys.trackUntracked());
   }
   if (listed !== null) retireUnlisted(ledger, listed, previousKeys.values(), known);
 
   const touchedBefore = new Set(keys.startTouched);
-  const runtimeRevision = await keys.reconcileRuntime(context.head);
+  const runtimeRevision = await writes("the start's runtime files", () =>
+    keys.reconcileRuntime(context.head),
+  );
   if (runtimeRevision !== null) {
     ledger.revision = {
       number: runtimeRevision.number,
@@ -205,9 +207,9 @@ export async function baseline(
       dirty: runtimeRevision.dirty,
     };
     unseen.push(new Set(runtimeRevision.changes.map((change) => change.path)));
-    await readEnvironments(context, failures, bound);
+    await readEnvironments(context, failures, bound, writes);
   }
-  await walkTouchedLate(context, refs, touchedBefore, fromStore, failures, bound);
+  await walkTouchedLate(context, refs, touchedBefore, fromStore, failures, bound, writes);
 
   const checkpointId = randomUUID();
   const heldFails = new Set<string>();
@@ -225,7 +227,7 @@ export async function baseline(
   if (lookupOnly && recheck.length > 0) {
     await commitFirst(ledger, { refined: ledger.revision.number }, handedMisses);
   }
-  await resolveClosures(context, unprovenWalks(context, recheck), failures, bound);
+  await resolveClosures(context, unprovenWalks(context, recheck), failures, bound, writes);
   const misses = [
     ...first.filter((file) => !fromStore.has(file.id)),
     ...lookup(recheck.map((file) => file.ref)),
@@ -333,6 +335,7 @@ async function walkTouchedLate(
   fromStore: Set<string>,
   failures: Failures,
   bound: RunnerPartBound,
+  writes: Writes,
 ): Promise<void> {
   const { keys } = context;
   const late = new Set([...keys.startTouched].filter((path) => !earlier.has(path)));
@@ -344,7 +347,7 @@ async function walkTouchedLate(
     fromStore.delete(testFileId(ref));
     keys.removeTestFile(ref);
   }
-  if (again.length > 0) await resolveClosures(context, again, failures, bound);
+  if (again.length > 0) await resolveClosures(context, again, failures, bound, writes);
 }
 
 /** The baseline's reach by queue: recent, catch-up, and the runner's direct readers (011-22, 011-25). */
