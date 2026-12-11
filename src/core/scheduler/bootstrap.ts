@@ -17,7 +17,7 @@ import { takeHeldFiles } from "./held.js";
 import type { Ledger } from "./ledger.js";
 import { persistedNoteTexts, unlistedProjectDirs, unmatchedInputNotes } from "./notes.js";
 import { listTestFilesOf, recordOmittedTestFiles } from "./omitted-test-files.js";
-import { listTrust, unprovenWalks } from "./proven-walks.js";
+import { listTrust, namesStartTouched, unprovenWalks } from "./proven-walks.js";
 import { priorityOf } from "./queue.js";
 import { readRefined } from "./refined.js";
 import { openMoves } from "./rekeyed-moves.js";
@@ -192,6 +192,7 @@ export async function baseline(
     unseen.push(new Set(runtimeRevision.changes.map((change) => change.path)));
     await readEnvironments(context, failures, bound);
   }
+  await walkTouchedLate(context, refs, fromStore, failures, bound);
 
   const checkpointId = randomUUID();
   const heldFails = new Set<string>();
@@ -285,6 +286,8 @@ export async function baseline(
   if (failures.size > 0) block(ledger, failures);
   const { number } = ledger.revision;
   await commitLast(ledger, { refined: number }, retry);
+  // Row 025-65: every listed file naming a path this start found touched was walked above.
+  keys.endStartTouched();
   const persisted = persistedNoteTexts(store, worktreeId);
   const testFiles = testFilePaths(ledger);
   const unlisted = unlistedProjectDirs(context.policy, testFiles);
@@ -295,6 +298,31 @@ export async function baseline(
   )) {
     if (!persisted.has(text)) context.note(text);
   }
+}
+
+/**
+ * Row 025-65: of the files keyed from their stored lists (`fromStore`), those
+ * whose list names a path the runtime reconciliation found touched
+ * (`reconcileRuntime`, after the first keying) are walked before the
+ * lookup, as the first keying walks a list naming a path `scan` found
+ * touched (`listTrust`), and leave `fromStore`.
+ */
+async function walkTouchedLate(
+  context: SchedulerContext,
+  refs: readonly TestFileRef[],
+  fromStore: Set<string>,
+  failures: Failures,
+  bound: RunnerPartBound,
+): Promise<void> {
+  const { keys } = context;
+  if (keys.startTouched().size === 0) return;
+  const late = refs.filter(
+    (ref) =>
+      fromStore.has(testFileId(ref)) &&
+      namesStartTouched(keys, keys.index.closure(ref)?.paths ?? []),
+  );
+  for (const ref of late) fromStore.delete(testFileId(ref));
+  if (late.length > 0) await resolveClosures(context, late, failures, bound);
 }
 
 /** The baseline's reach by queue: recent, catch-up, and the runner's direct readers (011-22, 011-25). */
@@ -507,7 +535,9 @@ function keepDeferred(
     const file = ledger.addFile(testFile);
     restore(file, known.get(file.id));
     const record = context.store.testFiles.get(testFile);
-    if (record !== null) context.keys.setClosure(stored(record), true);
+    // Row 025-65: a list naming a start-touched path is absent; the runner's listing walks the file.
+    const touched = record !== null && namesStartTouched(context.keys, record.closure.paths);
+    if (record !== null && !touched) context.keys.setClosure(stored(record), true);
     kept.add(file.id);
   }
   return kept;
@@ -676,8 +706,14 @@ export type UnseenChanges = ReadonlySet<RelativePath>[];
  * Row 025-59 R2 (review 025-w17 B1): the stored closures of every start path
  * (`baseline`, `deferredStart`, `keepDeferred`, `dormantLookup`): a list's
  * packages only where this worktree's view of it, as it stands now, is the
- * view its walk stored them with (`list-packages.ts`).
+ * view its walk stored them with (`list-packages.ts`), and (row 025-65)
+ * never for a list that names a path this start found touched
+ * (`namesStartTouched`).
  */
 function storedOf(context: SchedulerContext): StoredClosureOf {
-  return storedClosures(context.store, walkViews(context));
+  const views = walkViews(context);
+  // Row 025-65: a list naming a path this start found touched has no view its packages could match.
+  return storedClosures(context.store, (ref, list) =>
+    namesStartTouched(context.keys, list) ? undefined : views(ref, list),
+  );
 }
