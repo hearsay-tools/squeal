@@ -1,14 +1,19 @@
 //! Byte sequences and hashes of every key, with no I/O (spec 032 D4).
 //!
-//! A Wave 0 stub (spec 032 row 032-01); row 032-06 fills it.
+//! Each function reproduces a TypeScript one byte for byte, proven against
+//! `test/contracts/keys/vectors.jsonl` (`tests/vectors.rs`). The three traps
+//! of a port are explicit in [`js`]: UTF-16 code-unit order, JavaScript's
+//! `\s`, and Node's f64 stat time. Reading files, `.git` and the clock is the
+//! caller's: every input arrives as a value or a callback.
 
-/// The crate's name, so the stub has one item to test.
-pub const CRATE: &str = "squeal-keys";
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn names_itself() {
-        assert_eq!(super::CRATE, "squeal-keys");
-    }
-}
+pub mod check_key;
+pub mod digest;
+pub mod environment;
+pub mod failure;
+pub mod files;
+pub mod js;
+pub mod json;
+pub mod lint;
+pub mod text_hash;
+pub mod volatile;
+pub mod walk;
