@@ -384,6 +384,8 @@ class Daemon {
       note: (text) => this.#note(text),
       log: this.#log,
       stopping: () => this.#phase === "stopping",
+      // Spec 025 D17 (row 025-54): the code-store relay thread's heap is collected with it.
+      release: () => this.#relay?.collect(),
       ...(options.gc === undefined ? {} : { lookup: options.gc }),
       ...(options.heapInUse === undefined ? {} : { heapInUse: options.heapInUse }),
       release: () => this.#shrinkConnections(),

@@ -13,7 +13,8 @@ import type { OwnedJob, OwnerTiming, Settled } from "./owner.js";
 import { storeProcessSocketPath } from "./paths.js";
 import type { WriteKind } from "./queue.js";
 import { noFallback, type RelayCounts, reportLine, snapshotOf } from "./relay-counts.js";
-import type { RelayAnswer, RelayData } from "./relay-thread.js";
+import { lendGc } from "./relay-gc.js";
+import type { RelayAnswer, RelayData, RelayMessage } from "./relay-thread.js";
 import type { StoreProcessLaunch } from "./spawn.js";
 
 /*
@@ -92,6 +93,12 @@ const REPORT_MS = 60_000;
  * not written, as at a crash. No caller is left to retry them.
  */
 const CLOSE_MS = 5_000;
+/**
+ * How long the main thread blocks, at an idle GC, for the relay thread to
+ * take `gc` (`lendGc`); a thread inside a synchronous write past it is
+ * lent `gc` at the next idle GC.
+ */
+const LEND_MS = 200;
 
 /** A batch handed over, and how its caller hears of its end. */
 interface Posted {
@@ -123,6 +130,8 @@ export class CodeRelay {
   #exited = false;
   #exit: Promise<void> = Promise.resolve();
   #closed = false;
+  /** Whether the thread took `gc` at a lend (`collect`); `unknown` until one was answered. */
+  #threadGc: "unknown" | "found" | "none" = "unknown";
 
   constructor(options: CodeRelayOptions) {
     this.#options = options;
@@ -186,6 +195,30 @@ export class CodeRelay {
       },
     };
     return new SendingConnection(db, sender);
+  }
+
+  /**
+   * Spec 025 D17 (row 025-54): the daemon's idle GC ran, so the thread runs
+   * one last-resort GC once its batch in flight settled, and logs what it
+   * took. Its first, `gc` is lent to it (`lendGc`); a thread that has none
+   * is asked no more. A thread closing, ended or never made: nothing.
+   */
+  collect(): void {
+    const port = this.#port;
+    if (port === null || this.#closed || this.#exited || this.#threadGc === "none") return;
+    if (this.#threadGc === "found") {
+      port.postMessage({ collect: true } satisfies RelayMessage);
+      return;
+    }
+    const lent = lendGc(
+      (signal) => port.postMessage({ collect: true, signal } satisfies RelayMessage),
+      LEND_MS,
+    );
+    if (lent === "missed") return;
+    this.#threadGc = lent;
+    if (lent === "none") {
+      this.#options.log?.("no last-resort GC in the code-store relay thread: V8's gc is not there");
+    }
   }
 
   /** Batches handed over and not settled yet. */
