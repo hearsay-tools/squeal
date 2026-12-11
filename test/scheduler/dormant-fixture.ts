@@ -15,6 +15,7 @@ import {
   catchUpRepo,
   catchUpSide,
 } from "./catch-up-fixture.js";
+import { busyWaits } from "./busy-fixture.js";
 import { groupPolicy } from "./group-lanes-fixture.js";
 
 /*
@@ -92,6 +93,8 @@ export interface DormantSideOptions {
   readonly unbound?: boolean;
   /** `SchedulerOptions.log`. */
   readonly log?: (line: string) => void;
+  /** Row 011-498: the daemon's busy retry (`busyWaits`, a short slice); absent, none. */
+  readonly busy?: boolean;
   /** Changes the fake runner before the scheduler starts (row 025-59: its closures' packages). */
   readonly runner?: (runner: CatchUpRunner) => void;
 }
@@ -120,6 +123,7 @@ export async function dormantSide(options: DormantSideOptions = {}) {
       runnerGate: gate,
       ...(options.listing === undefined ? {} : { dormantListing: options.listing }),
       ...(options.log === undefined ? {} : { log: options.log }),
+      ...(options.busy === true ? { busyWaits: busyWaits(), busySliceMs: 10 } : {}),
     },
   });
   await side.scheduler.start();
