@@ -45,3 +45,4 @@ Use `TEMPLATE.md` for a new spec. Reference code by commit hash or PR number; do
 | 029 | Proxmox remote provider (built-in Proxmox VE provider for LXC and QEMU clone-from-template lifecycle behind Spec 026's `RemoteMachineProvider` seam; the human, 2026-11-30) | approved |
 | 030 | Manual command execution (`squeal exec`: stateless passthrough command holding the daemon, following the `pools.json` stack with crash-safe remote tree sweep, and gating local runs through host `capacity` permits; the human, 2026-12-06) | draft |
 | 031 | boat.dev remote provider (dedicated `boat.dev` remote provider behind Spec 026/029's `RemoteMachineProvider` seam; the human, 2026-12-09) | research |
+| 032 | Rust core (a Rust rewrite under `rust/` on `main`: one project daemon per clone, one native binary for the CLI and hooks, frozen store, key and runner-host contracts, a confirmed hard cutover; ADR 0006; the human, 2026-12-11) | draft |

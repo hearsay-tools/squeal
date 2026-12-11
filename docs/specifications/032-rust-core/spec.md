@@ -1,0 +1,170 @@
+# 032 Rust core
+
+Stage: draft (awaits the human's review). Decision record: `docs/decisions/0006-rust-core-rewrite.md`. Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`, all read at `9793c268d6`.
+
+## Problem
+
+Squeal's daemon costs too much memory per worktree, its daemons wait on each other's SQLite locks, every hook pays a Node start, and Python projects need Node 22.19 only to run Squeal (ADR 0006, Context). The fix is a Rust core with one project daemon per clone. It is months of work, and the TypeScript version must keep shipping meanwhile without the two drifting apart.
+
+## Goals
+
+1. A Cargo workspace under `rust/` on `main` builds and tests in its own CI job, and leaves the TypeScript build, `plugins/*/dist`, Squeal's own watcher and complexity pass, and the TypeScript CI run untouched.
+2. Every frozen surface (D3) has an executable contract: a file generated from TypeScript, checked by Vitest for drift and by `cargo test` for equality. A change on either side that breaks equality fails CI.
+3. Any black-box test that spawns the CLI can be pointed at the Rust binary through `SQUEAL_BIN`, with a per-binary gap list in spec 016's `KNOWN` / `UNEXPECTED PASS` pattern.
+4. Slice 1: the Rust binary answers `squeal --version`, pathless `squeal code [--json]` and pathless `squeal status --json` with stdout and exit code byte-identical to TypeScript on fixture stores, and reads the live stores of running TypeScript daemons safely.
+5. Later waves (D12) reach a hard cutover where the Rust project daemon serves every worktree of a clone on the existing stores, with no result re-run because of the switch.
+
+## Non-goals
+
+- Shipping any Rust binary to users before the cutover wave. Until then `rust/` is development only.
+- Any Rust write to `store.sqlite`, `code.sqlite` or `lint.sqlite` before cutover.
+- Rewriting Vitest, Jest, node:test or ESLint integration. They stay in the Node runner host (ADR 0006, decision 2).
+- Changing TypeScript behaviour to suit Rust, beyond the test hooks of D6 and D7.
+
+## Design
+
+### D1. Layout
+
+```
+rust/
+  Cargo.toml            workspace: resolver 3, edition 2024, rust-version, [workspace.lints]
+  Cargo.lock            committed; CI builds --locked
+  rust-toolchain.toml   exact channel 1.100.1; components clippy, rustfmt
+  rustfmt.toml          max_width = 100 (biome's lineWidth)
+  crates/
+    squeal-json/        JSON output identical to JSON.stringify (D9)
+    squeal-keys/        byte sequences and hashes of every key; no I/O (D4)
+    squeal-store/       read-only access to the three stores (D8)
+    squeal-cli/         the `squeal` binary
+test/contracts/
+  keys/                 vectors.jsonl, generate.ts, keys.test.ts (D4)
+  store/                schema.sql, rows.jsonl, generate.ts, store.test.ts (D5)
+  cli/                  parity cases and cli.parity.test.ts (D7)
+  binary-gaps.ts        per-binary gap list (D6)
+```
+
+Later crates (`squeal-wire`, `squeal-daemon`, `squeal-watch`, `squeal-hosts`) are added by the waves that need them. Lints: `unsafe_code = "deny"` in the workspace, allowed only in a module that needs it (allocator, `setsid`); clippy with `-D warnings`. The binary's version string is read from the repository's `package.json` at build time by `squeal-cli`'s `build.rs`, so `squeal --version` agrees with TypeScript without a second version field. Runtime dependencies, one line each, are named in the row that adds them (`docs/styleguide.md`); research proposes `rusqlite` (bundled), `sha1`, `sha2`, `serde`, `serde_json` (`preserve_order`) and, with the daemon, `tikv-jemallocator` (`research/toolchain-and-platform.md` 6).
+
+### D2. Isolation from the TypeScript side
+
+Wave 0 changes exactly these (`research/toolchain-and-platform.md` 5):
+
+- `.gitignore`: `/rust/target/`. Ignored paths leave Squeal's watcher, the complexity pass and biome.
+- `.github/workflows/ci.yml`: `"!rust/**"` in both `paths` lists, so a change only under `rust/` starts no TypeScript run.
+- `.github/workflows/rust.yml`, workflow name `Rust`: the same triggers and concurrency as `ci.yml`, paths `rust/**`, `test/contracts/**` and itself. Matrix `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`. Steps: toolchain from `rust-toolchain.toml`; cache of the cargo registry and `rust/target` keyed on OS, arch, toolchain file and `Cargo.lock`; `cargo fmt --check`; `cargo clippy --locked --all-targets -- -D warnings`; `cargo test --locked`. From Wave 2, one Linux leg also sets up Node 22.19 with pnpm and runs the parity tests of D7 with `SQUEAL_BIN` pointing at the binary it built.
+- No `package.json` script (it is a key source; a script there re-pins the key format). Generators run as `pnpm exec tsx test/contracts/<contract>/generate.ts`.
+- No change to `tsconfig*.json`, `vitest.config.ts`, `biome.json`, `squeal.config.json` or `scripts/check-*.ts`. Contract files are `.jsonl`, `.sql` or `.txt`, which biome does not check.
+
+### D3. The frozen surfaces and how a change to one lands
+
+Frozen from Wave 0's landing until cutover:
+
+1. **Store schemas**: every table, column, index and trigger of `store.sqlite`, `code.sqlite`, `lint.sqlite`, the `user_version` (1), the pragmas, and the lazy tables (`research/frozen-store-and-keys.md` 1).
+2. **Stored encodings**: deflated import walks and closure paths, walk hashes, walk views (`VIEW_ENCODING`), coverage records (`COVERAGE_RECORD_VERSION`), environment descriptors, failure-text ids, complexity counts (`COUNTER_VERSION`), the meta families that feed keys.
+3. **Keys**: `KEY_FORMAT_VERSION` (21) and every input of the environment hash, check key, dependency segment, runtime identity, file and listing hash, lint key and fingerprint, code body hash, worktree id and clone id (`research/frozen-store-and-keys.md` 2).
+4. **Runner-host wire protocol**: the marker framing, the 20 methods, 2 notices and 7 events and their payloads (`research/wire-and-cli-contracts.md` 1).
+
+"Frozen" means contract-gated, not forbidden. TypeScript maintenance work may still need an additive change (row 025-58 adds a table and raises `VIEW_ENCODING` today). Such a change lands with its contract files regenerated in the same commit, which CI enforces, and with a `rust-parity` row on this spec's board naming the Rust follow-up. A breaking change (a removed or renamed column, a `user_version` raise, a `KEY_FORMAT_VERSION` raise, a changed protocol message) needs the human's approval first. The CLI JSON shapes of `status`, `code`, `ps` and `impact` are not frozen: the parity tests of D7 compare against TypeScript's own output, so a TypeScript change shows up as a failing case that becomes a `KNOWN` gap with a row.
+
+There is no separate baseline release: the contract files are generated from `main` when Wave 0 lands. If row 025-58 (a new `store.sqlite` table, `VIEW_ENCODING` raised) lands after that, it regenerates the store contracts in its own commit, the first use of this rule; its coordinator is told when Wave 0 lands.
+
+### D4. Key vectors
+
+`test/contracts/keys/vectors.jsonl`: a header line `{"contract":"squeal-keys","keyFormat":21,"encodings":{...}}`, then one `{"kind","name","input","output"}` per vector, bytes in hex. `test/contracts/keys/generate.ts` produces it by calling the TypeScript functions listed in `research/frozen-store-and-keys.md` 3, over the validity corpus's `key` cases plus edge inputs: astral and private-use characters in paths, U+FEFF and U+0085 in text, a listing path, a null hash, a sha256 repository, an empty environment. Unexported helpers it needs (`bodyHash`, `storeFailureText`) get a named export; nothing else in `src/` changes.
+
+`test/contracts/keys/keys.test.ts` regenerates in memory and fails on any difference with the file. `rust/crates/squeal-keys` reads the same file in `cargo test` and must reproduce every output. The three traps found by experiment are explicit functions in `squeal-keys`, each with its own test: UTF-16 code-unit ordering for every sort, the JavaScript `\s` class (U+FEFF yes, U+0085 no), and Node's stat time `sec * 1000 + nsec / 1e6` in f64.
+
+`test/keys/key-format.test.ts` stays as it is; it guards releases, the vectors guard the port.
+
+### D5. Store contracts
+
+- `test/contracts/store/schema.sql`: TypeScript creates fresh stores, forces every lazy table, index and trigger, and writes `sqlite_schema` sorted by type and name plus the pragmas. Vitest fails on drift. `squeal-store`'s tests assert that every table and column its readers name exists there.
+- `test/contracts/store/rows.jsonl`: TypeScript writes a scratch store through the real repositories with a pinned clock (a worktree, revisions, checks, results with failure text, states, transitions, a deflated import walk, a coverage record, meta families) and dumps every row as typed JSON, integers and reals apart, blobs in hex, plus the decoded form of each encoded column. Rust loads the `.sql` with those rows into an in-memory database, decodes, and must print the same JSON.
+- Tolerance cases, each a Rust test on a mutated copy: an extra column (`checks.runner`, left by 0.1.303 in real stores), a missing lazy table (read as empty), an unknown meta key, a `user_version` other than 1 (refused).
+
+The reverse direction (Rust writes, TypeScript reads) is a cutover-wave contract.
+
+### D6. The `SQUEAL_BIN` hook
+
+`test/helpers/squeal-bin.ts` returns the argv prefix that starts the CLI: `[process.execPath, <script>]` by default, `[$SQUEAL_BIN]` when set. The four spawn sites use it: `test/daemon/helpers.ts` `spawnCli`, `test/e2e/harness.ts` `#runCli`, `test/e2e/at-commit-kit.ts` `squeal()`, `test/integration/wait-daemon.ts`. `bench/lib.mjs` already accepts a launcher with no `node` prefix and needs nothing.
+
+`test/contracts/binary-gaps.ts` maps a test id to a spec 016 `Gap` per binary and reuses `verdictOf` and `accepted` from `test/kit/verdicts.ts`: a listed gap that passes is an `UNEXPECTED PASS` and fails, so the list cannot go stale.
+
+The existing black-box tests barely exercise `status` or `code` as a subprocess (8 calls; 173 files call `main()` in process), so `SQUEAL_BIN` alone proves little for Slice 1. It is the hook later waves use as the Rust binary grows; Slice 1's proof is D7.
+
+### D7. Parity tests
+
+`test/contracts/cli/` holds one case per command and fixture: a store recipe built with today's fixtures (`test/status/helpers.ts`, `test/code/helpers.ts`), the argv, and a pinned clock. `test/contracts/cli/cli.parity.test.ts` runs each case through TypeScript's `main()` in process and through `$SQUEAL_BIN`, and compares stdout bytes and exit code. It is skipped when `SQUEAL_BIN` is unset, so the ordinary suite and Squeal's own daemon never run a stale binary, and required in the `Rust` job.
+
+Both sides read the clock from a test-only variable, `SQUEAL_TEST_NOW_MS`, when set. In TypeScript that is one line where `src/cli/main.ts` builds `io.now`; the name follows the existing `SQUEAL_TEST_*` variables. It changes the plugin bundles, so Wave 0 raises the version and goes through review like any product landing.
+
+A live-store smoke check (this repository's own stores, clock-derived fields masked, retried once) is a manual step in a row's notes, never a CI gate.
+
+### D8. Reading the stores
+
+`squeal-store` opens each store read-only through `rusqlite` with SQLite bundled at 3.51.3 or later (the WAL-reset fix). Rules (`research/frozen-store-and-keys.md` 1 and 5):
+
+- columns selected by name, extra columns ignored, a missing lazy table read as empty, a `user_version` other than 1 refused with a message that names the store;
+- one short read transaction per command, never held across a wait (a long reader stops WAL reset);
+- busy retry up to 5 s, as `CLI_READ_RETRY_MS`;
+- no write, no checkpoint, no migration. Where TypeScript `status` would migrate an old `code.sqlite` or `lint.sqlite` in place, Rust prints that section as unavailable; the parity case for it is a `KNOWN` gap until cutover.
+
+Measured: 150 read-only reads beside live daemons, 0 errors, p95 1.74 ms (`research/frozen-store-and-keys.md` 5).
+
+### D9. JSON output
+
+`squeal-json` writes JSON the way `JSON.stringify(value, null, 2)` does: insertion order, the same string escaping (serde_json already matches), and numbers by ECMAScript `Number::toString` (`3` not `3.0`, `0` not `-0.0`, `100000000000000000000` not `1e+20`, `0.0000015` not `1.5e-6`). Integers stay integer types end to end. A table-driven test compares it with Node's output on the probe's cases (`research/wire-and-cli-contracts.md` 3).
+
+### D10. Slice 1
+
+- **1a.** `squeal --version`; pathless `squeal code`, `code --json`, `code --changed`, `code --told`. Needs: worktree root, common dir, worktree id (sha256 of the real path, first 16 hex), the `squeal.config.json` subset that `code` reads, read-only `code.sqlite` and `store.sqlite`.
+- **1b.** Pathless `squeal status --json`, without `--wait`, `--at` or paths. Needs in addition: `.git/HEAD` and refs, the presence rules (`presence/decide.ts`, `views.ts`) including the daemon lock probe, `/proc/<pid>/stat` and `kill(pid, 0)`, and the code and lint status sections.
+
+Neither opens a socket, spawns git or hashes a file. Moved out of Slice 1, with reasons from `research/wire-and-cli-contracts.md` 3: text `status` (needs the formatter and a `git status` comparison), `code <path>` and `status <path>` and `--wait` (socket clients), `ps --json` (a `/proc` scan, `ss`, `docker ps`; needs a `/proc` root option for tests), `impact` (needs the import graph and glob matching).
+
+### D11. Toolchain
+
+Exact channel 1.100.1, the version on GitHub's Ubuntu and macOS arm64 images, with `clippy` and `rustfmt` named because the Ubuntu images list no clippy. This host has 1.99.1 without clippy; `rustup toolchain install` inside `rust/` fetches the pinned one. `cargo` is not on the default `PATH` here: briefs use `~/.cargo/bin/cargo`. Builds on this host stay small (`-j 2` for probes); a measurement that needs a quiet host runs on boat.dev.
+
+### D12. Roadmap to cutover
+
+Each wave is briefed when the one before it is reviewed. Rows that change the daemon, store, scheduler, hooks or delivery compare `bench/` cells (`docs/process.md` 6c).
+
+| Wave | Content | Key decisions it carries |
+|---|---|---|
+| 0 | Scaffold and CI (D1, D2), key vectors (D4), store contracts (D5), `SQUEAL_BIN` and the test clock (D6, D7) | this spec |
+| 1 | `squeal-json`, `squeal-store`, layout and ids, `--version`; `squeal-keys` reproduces `keys/vectors.jsonl` | D4, D8, D9 |
+| 2 | Slice 1: `code` (1a) and `status --json` (1b) at parity | D7, D10 |
+| 3 | Text `status`; `ps --json` behind a `/proc` root | |
+| 4 | Runner-host wire types (`squeal-wire`) with golden frames from TypeScript; a Rust client that starts today's Node host | the host must be the exact bundle version it names |
+| 5 | Watcher (inotify, FSEvents), revisions, keying and scheduling in a `WorktreeEngine` with explicit environment and temp directory | where `nodeVersion`, `platform` and `arch` of the environment hash come from (open question 1) |
+| 6 | Project daemon per clone: one socket, engines per worktree, one prioritized writer per store with idle `shrink_memory`, jemalloc with background threads and idle purge, detach through `systemd-run --user --scope` with `setsid` fallback | `research/toolchain-and-platform.md` 3, 4 |
+| 7 | Hooks in the binary for Claude Code, Codex and Antigravity; Pi and OpenCode shims on the clone socket | |
+| 8 | pytest and the process and container hosts in Rust | |
+| 9 | `impact`, the import graph (`oxc_parser`, `oxc_resolver`), complexity (tree-sitter), lint | |
+| 10 | Correctness: the kit K1 to K10 and the black-box suites through `SQUEAL_BIN` with no unexpected gap; `bench/` against the tuned TypeScript baseline | |
+| 11 | Shipping: four static targets (`linux-x64` and `linux-arm64` musl, `darwin-arm64`, `darwin-x64` built on arm64) as release assets with a sha256 descriptor inside a version-checked bundle directory; launcher and `install.sh`; the confirmed cutover in `squeal update` | ADR 0006 decision 6 |
+| 12 | Cutover release and dogfooding (`lessons.md`) | |
+
+### D13. Maintenance mode for TypeScript
+
+From Wave 0's landing, `src/` takes bug, provenance and crash fixes only. A TypeScript behaviour fix adds a regression case that both implementations must pass (a contract file or a parity case) and a `rust-parity` row on this board. New features are specified for Rust. The wording for `docs/process.md`, which the human owns, is proposed with this spec and applied once approved.
+
+## Testing
+
+- Wave 0: the contract files regenerate identically (`test/contracts/**/*.test.ts`), and a deliberate edit of one key input fails the Vitest drift test; the `Rust` job runs green on all three runners on the scaffold; a push touching only `rust/` starts no TypeScript run; with `SQUEAL_BIN` pointing at the TypeScript bundle, the parity harness passes against itself.
+- Wave 1: the same deliberate edit also fails `cargo test` once `squeal-keys` reads the vectors.
+- Slice 1: every case under `test/contracts/cli/` is byte-identical; the tolerance cases of D5 pass; a live-store smoke run on this repository is recorded in the row notes.
+- Affected checks through `squeal status --wait`; full-suite coverage from CI (`docs/process.md`, test runs on a shared host).
+
+## Open questions
+
+1. **Environment hash under Rust** (owner: human, before Wave 5). The hash includes Node's `process.version`, `platform` and `arch`. For JavaScript runners the Node runner host can report them, so their keys stay. For pytest and process hosts that move to Rust there is no Node: either keep a recorded Node version for them (keys stay, the field means little), or re-key them once at cutover (every pytest result in a clone re-runs once). Recommendation: the runner host reports its own values for JavaScript runners; Rust maps platform and arch to Node's names; pytest and process checks re-key once at cutover.
+2. **Slice 1 scope** (owner: human, now). The brief named `status`, `ps`, `impact` and `code`. Research found only pathless `code` and `status --json` answerable from the stores alone; `ps` needs a `/proc` scan and `impact` the import graph. Recommendation: Slice 1 is D10; `ps --json` in Wave 3; `impact` in Wave 9.
+3. **Freeze as contract-gated** (owner: human, now). D3 lets additive TypeScript changes to a frozen surface land with regenerated contracts and a `rust-parity` row, and keeps breaking changes for the human. The alternative is a hard ban, which would block row 025-58 and future store fixes.
+4. **Linux binaries static on musl** (owner: human, before Wave 11). Recommendation: musl, so one binary runs on every distribution and in Alpine; glibc built here needs 2.34 or later, which excludes RHEL 8, Debian 11 and Amazon Linux 2.
+5. **SQLite floor for TypeScript** (owner: human, any time). Node 22.19 ships SQLite 3.50.4, inside the WAL-reset bug range fixed in 3.51.3. Rust bundles a fixed SQLite. Raising the TypeScript floor is outside this spec; a Triage row if wanted.
+
+## References
+
+ADR 0001, 0002, 0006. Spec 016 D1 (kit and gaps), spec 021 D15 and `tasks/021-34/design.md`, spec 025 `research/idle-ram-baseline.md`. Research files above.
