@@ -1,4 +1,6 @@
+import { connectionOf } from "../../src/core/store/store.js";
 import type { Store } from "../../src/core/types/store.js";
+import { inMethod } from "../helpers/stack-frame.js";
 
 /*
  * Row 011-498 (gh-371 slice 2): a store whose chosen writes a busy store
@@ -55,22 +57,45 @@ export function refuseMeta(store: Store, key: string, plan: Refusals): () => voi
 }
 
 /**
- * The store's outermost transactions refused while `plan` says so and
- * `when()` holds (a stack read, say). Returns the restore.
+ * The store's outermost write transactions (`Connection.transaction`, which
+ * `store.transaction` and every store module's writes take) refused while
+ * `plan` says so and `when(stack)` holds. Returns the restore.
  */
-export function refuseTransactions(store: Store, plan: Refusals, when: () => boolean): () => void {
-  const real = store.transaction.bind(store);
+export function refuseTransactions(
+  store: Store,
+  plan: Refusals,
+  when: (stack: string | undefined) => boolean,
+): () => void {
+  const conn = connectionOf(store);
+  const real = conn.transaction.bind(conn);
   let depth = 0;
-  store.transaction = ((fn: () => unknown) => {
-    if (depth === 0 && when() && plan.refuse()) throw busyError();
+  conn.transaction = (<T>(fn: () => T): T => {
+    if (depth === 0 && when(deepStack()) && plan.refuse()) throw busyError();
     depth += 1;
     try {
       return real(fn);
     } finally {
       depth -= 1;
     }
-  }) as typeof store.transaction;
+  }) as typeof conn.transaction;
   return () => {
-    store.transaction = real;
+    conn.transaction = real;
   };
+}
+
+/** A write whose stack runs through `method` of `file` (`inMethod`). */
+export const through =
+  (method: string, file: string) =>
+  (stack: string | undefined): boolean =>
+    inMethod(stack, method, file);
+
+/** The stack here, every frame of it: a write's seam can sit deep below its caller. */
+function deepStack(): string | undefined {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 100;
+  try {
+    return new Error().stack;
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
 }
