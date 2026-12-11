@@ -21,6 +21,7 @@ import type { ProjectName, RelativePath, WorktreeId } from "../types/common.js";
 import type { TestFileRef } from "../types/keys.js";
 import type { Store } from "../types/store.js";
 import type { ResultRecord } from "../types/store-records.js";
+import { type ExportPatterns, NO_PATTERNS } from "./export-patterns.js";
 import { ownMap, ownValue } from "./own-map.js";
 
 /*
@@ -50,13 +51,16 @@ export interface KeyedFile {
  * The D2 bundle of `files`, sorted as a store lists them, less each file
  * whose own entries hold an absolute path, which `absolute` names (issue
  * #228). Throws `AbsolutePathError` before returning one that still holds
- * an absolute path, in a project's entries.
+ * an absolute path, in a project's entries. Each environment carries its
+ * project's test-file patterns from `patterns`, and the bundle its
+ * project-discovery globs (spec 018 D36).
  */
 export function bundleOf(
   store: Store,
   worktreeId: WorktreeId,
   header: ExportHeader,
   files: readonly KeyedFile[],
+  patterns: ExportPatterns = NO_PATTERNS,
 ): { readonly bundle: ResultsBundle; readonly absolute: readonly AbsoluteFile[] } {
   const absolute: AbsoluteFile[] = [];
   const entries = entriesOnce(store);
@@ -76,13 +80,24 @@ export function bundleOf(
     header,
     environments: worktreeEnvironments(store, worktreeId)
       .filter((e) => projects.has(e.project))
-      .map(({ project, hash, descriptor }) => ({ project, hash, descriptor })),
+      .map(({ project, hash, descriptor }) => {
+        const testPatterns = patterns.testPatterns.get(project);
+        return {
+          project,
+          hash,
+          descriptor,
+          ...(testPatterns === undefined ? {} : { testPatterns }),
+        };
+      }),
     testFiles: sorted.map(({ testFile }) => testFile),
     observedStartup: [...projects].sort(compare).flatMap((project) => {
       const paths = readSharedEntries(store, observedStartupMetaKey(project), "list")[""];
       return paths === undefined ? [] : [{ project, paths }];
     }),
     results: sorted.flatMap(({ results }) => results),
+    ...(patterns.projectDiscovery === undefined
+      ? {}
+      : { projectDiscovery: patterns.projectDiscovery }),
   };
   const refused = absolutePathIn(bundle);
   if (refused !== null) throw new AbsolutePathError(refused);
