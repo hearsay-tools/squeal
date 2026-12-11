@@ -477,6 +477,12 @@ export interface Scheduler {
    */
   createdByRun?(ref: TestFileRef): readonly RelativePath[];
   /**
+   * Row 018-106 (spec 021 D11): `ref`'s declared inputs as its key holds
+   * them, which a remote run proves with its closure; none before the
+   * scheduler starts. Absent: a scheduler before it.
+   */
+  declaredInputs?(ref: TestFileRef): readonly RelativePath[];
+  /**
    * Row 011-356: tells `listener` each scheduler step as it ends, until the
    * returned function is called (the model test's per-step checks).
    * Absent: the scheduler tells no step.

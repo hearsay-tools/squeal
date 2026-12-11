@@ -1397,6 +1397,15 @@ class TierScheduler implements Scheduler {
   }
 
   /**
+   * Row 018-106 (spec 021 D11): `ref`'s declared inputs, the ones its key
+   * holds now, which a remote run proves with its closure; none before the
+   * scheduler starts.
+   */
+  declaredInputs(ref: TestFileRef): readonly RelativePath[] {
+    return this.#context?.keys.declaredFor(ref.path) ?? [];
+  }
+
+  /**
    * Spec 015 D9 (review 0.1.297 B3): this worktree's own closures and keys;
    * `null` before it starts. Row 015-75: with each project's runner and
    * environment files.

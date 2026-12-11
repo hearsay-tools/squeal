@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -26,9 +34,10 @@ import { background, REF, setup, until } from "./lane-fixture.js";
  * proof covers only the runner's closure and config files.
  *
  * Row 018-105 (fix A) sends the owed invalidations at the wake, before the
- * baseline: the scheduler case passes. The lane case stays `it.fails` until
- * row 018-106 (fix B) proves declared inputs on a remote run; drop `.fails`
- * there then, and keep the controls.
+ * baseline: the scheduler case passes. Row 018-106 (fix B) proves each
+ * file's declared inputs on a remote run (`declaredInputs`, spec 021 D11):
+ * the lane case passes, a declared input with other bytes there is sent
+ * again, and one a resend cannot repair leaves the run unproven.
  */
 
 const scratch = mkdtempSync(join(tmpdir(), "squeal-stale-copy-"));
@@ -65,10 +74,14 @@ function midConnectNpm(): NodeJS.ProcessEnv {
   return { ...process.env, PATH: `${bin}:${process.env.PATH}` };
 }
 
-/** A lane whose connect sees `ADDED` appear in the worktree after it listed the tree. */
-async function addedMidConnect(closure: readonly string[]) {
+/**
+ * A lane whose connect sees `ADDED` appear in the worktree after it listed
+ * the tree; `declared` is each file's declared inputs (absent: none).
+ */
+async function addedMidConnect(closure: readonly string[], declared?: readonly string[]) {
   const env = midConnectNpm();
   return setup({
+    ...(declared === undefined ? {} : { declaredInputs: () => declared }),
     installEnv: env,
     files: PROJECT,
     before: (root) => {
@@ -92,17 +105,74 @@ describe("a file added while the remote connects (row 018-102)", () => {
     expect(existsSync(join(s.remoteRoot, ADDED))).toBe(true);
   });
 
-  // Reproduction for row 018-106 (fix B): a declared input is in the key, never in the lane's
-  // closure or proof, so this run is proven over a tree without it.
-  it.fails("is there after a proven run whose closure does not name it", async () => {
-    const s = await addedMidConnect(["src/a.ts", "test/a.test.ts"]);
+  // Row 018-106 (fix B): a declared input is in the key, so it is in the run's proof too, though
+  // the runner's closure does not name it. Without `declaredInputs` this run is proven over a
+  // tree without it, and fails at the last line.
+  it("is there after a proven run whose closure does not name it, as a declared input", async () => {
+    const s = await addedMidConnect(["src/a.ts", "test/a.test.ts"], ["ci/lib.sh", ADDED]);
     expect(existsSync(join(s.remoteRoot, ADDED))).toBe(false);
 
     const report = await s.lane.run([REF], background());
     expect(report.remote).toBe("box");
+    expect(s.logs).toContain(`remote box: tree differs at ${ADDED}; sending again`);
     expect(s.logs.at(-1)).toMatch(/^remote box: run proven over \d+ paths$/);
-    // Today the run is proven over a tree without it: the result stored for it is stale.
     expect(existsSync(join(s.remoteRoot, ADDED))).toBe(true);
+  });
+});
+
+describe("a declared input a remote run's proof covers (row 018-106, spec 021 D11)", () => {
+  const LIB = "ci/lib.sh";
+  /** A lane over a tree with `ci/lib.sh`, which each file declares, and `extra` files. */
+  const declaring = (declared: readonly string[], extra: Readonly<Record<string, string>> = {}) =>
+    setup({
+      whenLost: "not-run",
+      files: extra,
+      before: (root) => {
+        mkdirSync(join(root, "ci"), { recursive: true });
+        writeFileSync(join(root, LIB), "lib here\n");
+      },
+      declaredInputs: () => declared,
+    });
+
+  it("is sent again before the run when the remote holds other bytes at its path", async () => {
+    const s = await declaring([LIB]);
+    expect(readFileSync(join(s.remoteRoot, LIB), "utf8")).toBe("lib here\n");
+    writeFileSync(join(s.remoteRoot, LIB), "lib there\n");
+
+    const report = await s.lane.run([REF], background());
+    expect(s.logs).toContain(`remote box: tree differs at ${LIB}; sending again`);
+    expect(readFileSync(join(s.remoteRoot, LIB), "utf8")).toBe("lib here\n");
+    expect(report.remote).toBe("box");
+    expect(report.completedFiles).toEqual([REF]);
+    expect(s.logs.at(-1)).toMatch(/^remote box: run proven over \d+ paths$/);
+  });
+
+  // Spec 026 D8.5: the remote's result is not kept; the file runs here, on the local bytes.
+  it("leaves the run unproven when Git ignores it here, so no resend can send it", async () => {
+    const IGNORED = "ci/local.sh";
+    const s = await declaring([LIB, IGNORED], { ".gitignore": "node_modules\nci/local.sh\n" });
+    writeFileSync(join(s.root, IGNORED), "here only\n");
+
+    const report = await s.lane.run([REF], background());
+    expect(existsSync(join(s.remoteRoot, IGNORED))).toBe(false);
+    expect(s.logs.filter((line) => line.includes("sending again"))).toEqual([]);
+    expect(report.remote).toBeUndefined();
+    expect(s.localFiles).toEqual([REF.path]);
+    expect(s.logs.some((line) => line.includes(`git-ignored inputs are not synced`))).toBe(true);
+  });
+
+  it("leaves the run unproven when it exists only on the remote, where no sync wrote it", async () => {
+    const MADE = "ci/made.sh";
+    const s = await declaring([LIB, MADE]);
+    writeFileSync(join(s.remoteRoot, MADE), "there only\n");
+
+    const report = await s.lane.run([REF], background());
+    expect(existsSync(join(s.root, MADE))).toBe(false);
+    expect(report.remote).toBeUndefined();
+    expect(report.completedFiles).toEqual([]);
+    expect(s.logs.some((line) => line.includes(`input ${MADE} exists only on the remote`))).toBe(
+      true,
+    );
   });
 });
 

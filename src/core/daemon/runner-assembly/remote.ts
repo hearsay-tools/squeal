@@ -150,6 +150,8 @@ export function createAndAdoptRemote(
       (await host.scheduler()?.provenObserved?.(observed)) ?? observed.paths,
     // Row 026-113: a remote run checks its files' createdByRun runtime files on the remote tree.
     createdByRun: (testFile) => host.scheduler()?.createdByRun?.(testFile) ?? [],
+    // Row 018-106: a remote run proves its files' declared inputs, this worktree's, with their closures.
+    declaredInputs: (testFile) => host.scheduler()?.declaredInputs?.(testFile) ?? [],
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
     onRecovered: () => recover(RECOVERY_TRIES),
