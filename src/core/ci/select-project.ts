@@ -18,7 +18,8 @@ import type { durationEstimator } from "./shards.js";
  * Spec 018 D37 (row 018-91): one project's plan. Its test files at `--to`
  * (D36 patterns, else the exports' own list), the exports that may keep
  * them, and per file the keep rule; full, with every reason, when no export
- * may keep any.
+ * may keep any, or when no export holding the project records patterns that
+ * compile exactly (row 018-99: the exports' lists omit failed files).
  */
 
 export interface ProjectContext {
@@ -35,6 +36,8 @@ export interface ProjectContext {
   readonly estimate: ReturnType<typeof durationEstimator>;
   readonly toRules: ReturnType<typeof rulesOf>;
 }
+
+const MISSING = "missing-test-patterns";
 
 /** A reason's code: `global-trigger: x` is `global-trigger`; an unknown text is `no-export`. */
 const codeOf = (reason: string): SelectReason => {
@@ -71,24 +74,42 @@ function survey(ctx: ProjectContext) {
   const universe = new Set<RelativePath>();
   const files = input.to?.files ?? new Map<RelativePath, string>();
   let holding = 0;
+  let patterned = false;
   for (const e of input.exports) {
     const env = e.bundle?.environments.find((x) => x.project === project);
     if (env === undefined) continue;
     holding++;
     const patterns = env.testPatterns === undefined ? null : compileTestPatterns(env.testPatterns);
     const matcher = typeof patterns === "function" ? patterns : null;
+    if (matcher !== null) patterned = true;
     addTestFiles(universe, files, matcher ?? listedIn(e.bundle as ResultsBundle, project));
     const why = whyNot(e, ctx, env.descriptor, matcher !== null);
     if (why === null) usable.push(ctx.provers.get(e) as Prover);
     else if (!reasons.includes(why)) reasons.push(why);
   }
   if (holding === 0) reasons.push("no-export");
-  const isFull =
-    reasons.length > 0 && (full !== undefined || ctx.planReasons.length > 0 || usable.length === 0);
+  const unpatterned = failClosed(reasons, holding, patterned);
+  const isFull = unpatterned || (reasons.length > 0 && forced(ctx, usable.length));
   return { paths: [...universe].sort(compare), usable, reasons, isFull };
 }
 
-/** D37 item 3, without D36 patterns: the files the export ran, by path. */
+/** Whether a reason makes the project full: a plan or runner reason, or no export may keep. */
+function forced(ctx: ProjectContext, usable: number): boolean {
+  return ctx.runnerFull.has(ctx.runner) || ctx.planReasons.length > 0 || usable === 0;
+}
+
+/**
+ * Row 018-99, fail closed: when no export holding the project records patterns that compile
+ * exactly, its universe is the exports' own lists, which omit a file that failed at the export
+ * commit (`ci export` leaves it out); so the project is full with `missing-test-patterns`.
+ */
+function failClosed(reasons: string[], holding: number, patterned: boolean): boolean {
+  if (holding === 0 || patterned) return false;
+  if (!reasons.includes(MISSING)) reasons.push(MISSING);
+  return true;
+}
+
+/** D37 item 3, without D36 patterns: the files the export ran, by path (a full plan's list). */
 function listedIn(bundle: ResultsBundle, project: ProjectName): (path: RelativePath) => boolean {
   const listed = new Set(bundle.testFiles.filter((f) => f.project === project).map((f) => f.path));
   return (path) => listed.has(path);
@@ -202,7 +223,7 @@ function whyNot(
       for (const path of f.closure?.paths ?? []) covered.add(path);
       for (const map of OBSERVED_MAPS) for (const path of f.observed[map] ?? []) covered.add(path);
     }
-    if (e.comparison.addedPaths.some((path) => !covered.has(path))) return "missing-test-patterns";
+    if (e.comparison.addedPaths.some((path) => !covered.has(path))) return MISSING;
   }
   return null;
 }

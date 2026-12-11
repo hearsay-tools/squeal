@@ -189,15 +189,48 @@ describe("ci select's test-pattern fallbacks (018 D36, D37)", () => {
       "unsupported patterns",
       { project: "unit", patterns: { include: ["src/**"], unsupported: true } },
     ],
-  ])("with %s, narrows on edits and goes full when a file is added", async (_, spec) => {
-    const repo = prRepo([spec as ProjectSpec]);
+    [
+      "patterns that do not compile exactly",
+      { project: "unit", patterns: { include: ["+(src)/**"] } },
+    ],
+  ])(
+    "with %s, goes full whatever the diff, although the export left a test file out (018-99)",
+    async (_, spec) => {
+      // src/c.test.ts failed at the export commit: `ci export` leaves it out of testFiles, and
+      // nothing else names it a test file; full tells the caller to run the runner's full command.
+      const repo = prRepo([spec as ProjectSpec], { "src/c.test.ts": "t\n" });
+      repo.commit({ "src/a.ts": "a2\n" });
+      let plan = (await repo.select([])).plan();
+      expect(plan.projects[0]).toMatchObject({ full: true, reasons: ["missing-test-patterns"] });
+      expect(reasons(plan)).toEqual({
+        "src/a.test.ts": "missing-test-patterns",
+        "src/b.test.ts": "missing-test-patterns",
+      });
+      repo.commit({ "src/new.ts": "n\n" });
+      plan = (await repo.select([])).plan();
+      expect(plan).toMatchObject({ full: true, reasons: ["missing-test-patterns"] });
+    },
+  );
+
+  it("narrows when one export records patterns and another does not, taking the files from the patterns (018-99)", async () => {
+    const repo = prRepo([UNIT], { "src/c.test.ts": "t\n" });
+    const bare = repo.exportFile(
+      "bare.json.gz",
+      repo.base,
+      bundleOf([{ project: "unit" }], EXPORTED),
+    );
     repo.commit({ "src/a.ts": "a2\n" });
-    let plan = (await repo.select([])).plan();
-    expect(plan.full).toBe(false);
-    expect(reasons(plan)).toEqual({ "src/a.test.ts": "closure" });
-    repo.commit({ "src/new.ts": "n\n" });
-    plan = (await repo.select([])).plan();
-    expect(plan).toMatchObject({ full: true, reasons: ["missing-test-patterns"] });
+    for (const order of [
+      [repo.base, bare],
+      [bare, repo.base],
+    ]) {
+      const plan = (await repo.select(order.flatMap((e) => ["--export", e]))).plan();
+      expect(plan.full).toBe(false);
+      expect(reasons(plan)).toEqual({
+        "src/a.test.ts": "closure",
+        "src/c.test.ts": "missing-from-export",
+      });
+    }
   });
 
   it("names a --project no export holds, full with no-export", async () => {
