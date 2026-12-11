@@ -7,6 +7,7 @@ import type { CheckGroup } from "../../src/core/types/check-groups.js";
 import type { DormantListing, DormantListingCall } from "../../src/core/types/dormant-listing.js";
 import { DEFAULT_POLICY, type Policy } from "../../src/core/types/policy.js";
 import type { RunnerAdapter } from "../../src/core/types/runner.js";
+import { busyWaits } from "./busy-fixture.js";
 import {
   type CatchUpFile,
   type CatchUpRepo,
@@ -15,7 +16,6 @@ import {
   catchUpRepo,
   catchUpSide,
 } from "./catch-up-fixture.js";
-import { busyWaits } from "./busy-fixture.js";
 import { groupPolicy } from "./group-lanes-fixture.js";
 
 /*
