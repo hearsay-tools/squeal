@@ -161,13 +161,14 @@ it("a failed late walk (`walkTouchedLate`) keeps the touch", SLOW, async () => {
 const A = "test/a.test.ts";
 const B = "test/b.test.ts";
 const SHARED = "src/shared.ts";
+const FREE = "src/free.ts";
 const SHARING: CatchUpFile[] = [
   { path: A, ms: 1, imports: ["src/a.ts"] },
   { path: B, ms: 1, imports: ["src/b.ts"] },
 ];
 
 function sharingRepo(files: readonly CatchUpFile[] = SHARING) {
-  const repo = catchUpRepo(files, [SHARED]);
+  const repo = catchUpRepo(files, [SHARED, FREE]);
   writeFileSync(join(repo.main, ".gitignore"), "node_modules/\n");
   writeFileSync(join(repo.main, "src/a.ts"), 'import "./shared";\n');
   writeFileSync(join(repo.main, "src/b.ts"), 'import "./shared";\n');
@@ -215,5 +216,17 @@ describe("one touched path two lists name (review 025-w20 B1)", () => {
     const now = lstatSync(join(repo.main, SHARED));
     expect(real).toMatchObject({ mtimeMs: now.mtimeMs, ctimeMs: now.ctimeMs, size: now.size });
     expect(await walksOf(repo, { files })).toEqual([]);
+  });
+
+  it("a touch no list names walks nothing and stores its real stat at once", SLOW, async () => {
+    const repo = sharingRepo();
+    const opts = { files: SHARING };
+    expect(await walksOf(repo, { ...opts, runMissing: true })).toEqual([A, B]);
+    touchSame(repo.main, FREE);
+    const s = await startSide(repo, repo.main, opts);
+    await s.close();
+    expect(s.walks()).toBe(0);
+    const now = lstatSync(join(repo.main, FREE));
+    expect(rowOf(s.side, FREE)).toMatchObject({ mtimeMs: now.mtimeMs, ctimeMs: now.ctimeMs });
   });
 });
