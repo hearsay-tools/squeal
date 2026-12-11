@@ -1,9 +1,10 @@
 import { healsOnLease } from "../not-run.js";
+import { listPaths } from "../text.js";
 import type { RelativePath } from "../types/common.js";
 import type { NotRunReason } from "../types/not-run.js";
 import type { Policy } from "../types/policy.js";
 import { deferredStart } from "./bootstrap.js";
-import type { SchedulerContext } from "./context.js";
+import { type SchedulerContext, tryRunner } from "./context.js";
 import { stopWaiting } from "./install.js";
 import type { Ledger } from "./ledger.js";
 import type { Mutex } from "./mutex.js";
@@ -19,6 +20,8 @@ import {
   type WakeDecision,
   type WakeRule,
 } from "./runner-wake-rules.js";
+import type { OwedPaths } from "./runner-work.js";
+import { runnerPartBound } from "./runner-work-bound.js";
 import { anyTestRelevant, type DirtyPaths, dirtyPaths } from "./wake-hint.js";
 
 /*
@@ -32,7 +35,7 @@ import { anyTestRelevant, type DirtyPaths, dirtyPaths } from "./wake-hint.js";
 export interface WakeRunnerWork {
   owes(): boolean;
   catchUp(): void;
-  forgetOwed(): ReadonlySet<RelativePath>;
+  forgetOwed(): OwedPaths;
   queueWake(): void;
   afterTier<T>(task: () => Promise<T>, operation: string): Promise<T>;
 }
@@ -380,10 +383,28 @@ export class RunnerWakeOpen {
       return false;
     }
     this.baselineOwed = false;
-    const changed = this.host.work.forgetOwed();
+    const owed = this.host.work.forgetOwed();
+    await this.#sendOwed(context, owed);
     // Row 026-95: with a group at `edit`, the owed paths are edits the dormant remote alone kept
     // from running, so their reach runs now, under `lookup-only` too; a deferred keying's do not.
-    await this.runBaseline(context, ledger, changed, !this.keyingDeferred());
+    await this.runBaseline(context, ledger, owed.paths, !this.keyingDeferred());
     return true;
+  }
+
+  /**
+   * Row 018-105: the owed invalidations, sent as one `invalidate` before the
+   * baseline. A remote lane's tree was listed when its connect began, so a
+   * path changed during the walk reaches it only here; a runner here re-reads
+   * at most these paths. Its answer is not read: the baseline lists and keys
+   * every open runner next, so a recreate or a relist it reports is covered
+   * without a second listing. A failure is noted, as a refinement's is.
+   */
+  async #sendOwed(context: SchedulerContext, owed: OwedPaths): Promise<void> {
+    if (owed.invalidations.length === 0) return;
+    const paths = owed.invalidations.map((path) => path.path);
+    const bound = runnerPartBound(context);
+    await tryRunner(context, `invalidate (${listPaths(paths)})`, () =>
+      bound.call(() => context.runner.invalidate(owed.invalidations)),
+    );
   }
 }

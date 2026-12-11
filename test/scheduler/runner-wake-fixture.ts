@@ -312,7 +312,7 @@ function buildWakeHost(
       forgetOwed: () => {
         harness.workOwes = false;
         harness.events.push("forgetOwed");
-        return new Set();
+        return { paths: new Set(), invalidations: [] };
       },
       queueWake: () => {
         harness.queueWakeCalls += 1;
