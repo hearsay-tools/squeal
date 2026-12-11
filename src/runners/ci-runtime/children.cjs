@@ -42,6 +42,12 @@
 // hooks read at load (`recordingVariables`), never what `process.env` holds
 // at the spawn.
 //
+// Where the spawn's own command runs a `--require` (`spawnRequires`, as the
+// daemon's recorder reads it), the hooks go in as `--require` too: Node runs
+// `NODE_OPTIONS`' preloads before the command line's, so the hooks load
+// ahead of a recorder the command preloads and write their own files
+// through `fs` as it was (`own-fs.cjs`; row 018-107 (c)).
+//
 // Below a Vitest run, in its CLI process (`markNested`) and in its test
 // workers (`__vitest_worker__`), the settings each child gets say `nested`:
 // a Vitest run that a test starts is not the project's, so its hook takes
@@ -62,6 +68,14 @@ const {
   shareRecording,
 } = require("./hidden.cjs");
 const { ownMap } = require("./own-map.cjs");
+/** The observe recorder's reading of a spawn's own `--require` (`preloads.cjs`; `dist/observe/` in a bundle). */
+const { shellRequires, spawnRequires } = (() => {
+  try {
+    return require("../observe/preloads.cjs");
+  } catch {
+    return { shellRequires: () => false, spawnRequires: () => false };
+  }
+})();
 
 const VARIABLE = "SQUEAL_CI_RECORD";
 /** The daemon's recorder's settings, which `observe/spawn.cjs` puts into the same envs. */
@@ -170,7 +184,7 @@ function wrapChildren(replace, evidence) {
    * Worker. `env` itself when it has both; with another recording's
    * settings, `env` itself, and every path withheld.
    */
-  const carried = (env, inherited) => {
+  const carried = (env, inherited, require = false) => {
     const own = env[VARIABLE];
     if (foreign(env)) {
       withhold();
@@ -186,7 +200,7 @@ function wrapChildren(replace, evidence) {
     const read = [];
     if (inherited) for (const key in env) read.push([key, env[key]]);
     else read.push(...Object.entries(env));
-    const byRequire = REQUIRE.test(options);
+    const byRequire = require || REQUIRE.test(options);
     const added = missing
       .map(({ file, url }) => (byRequire ? `--require ${quote(file)}` : `--import ${quote(url)}`))
       .join(" ");
@@ -215,7 +229,8 @@ function wrapChildren(replace, evidence) {
                 return at > 0 ? [[pair.slice(0, at), pair.slice(at + 1)]] : [];
               }),
             );
-            const next = carried(env, true);
+            const argv = Array.isArray(options.args) ? options.args.slice(1) : [];
+            const next = carried(env, true, spawnRequires(options.file, argv));
             if (next !== env) options.envPairs = Object.entries(next).map(([k, v]) => `${k}=${v}`);
           }
         } catch {}
@@ -239,7 +254,13 @@ function wrapChildren(replace, evidence) {
             const env = options == null ? undefined : ownEnv(options);
             if (at !== -1 && (!env || typeof env === "object")) {
               const from = env || process.env;
-              const next = carried(from, true);
+              const argv = Array.isArray(args[1]) ? args[1] : [];
+              // As `observe/spawn.cjs` reads it: Node's `shell` joins the command and its arguments.
+              const require =
+                name === "execSync" || options?.shell
+                  ? shellRequires([args[0], ...argv].join(" "))
+                  : spawnRequires(args[0], argv);
+              const next = carried(from, true, require);
               if (next !== from) {
                 call = [...args];
                 while (call.length < at) call.push(undefined);

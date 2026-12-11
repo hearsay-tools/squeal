@@ -53,6 +53,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createRequire } = require("node:module");
 const { isMainThread } = require("node:worker_threads");
+// Row 018-107 (c): first, so the hook writes its own files through `fs` taken before any wrapper.
+const own = require("./shared.cjs").shared("own-fs.cjs");
 const clock = require("./shared.cjs").shared("clock.cjs");
 const { ownMap } = require("./shared.cjs").shared("own-map.cjs");
 const { coveredModules, coveredReporter, startCoverage } = require("./coverage.cjs");
@@ -104,8 +106,8 @@ function nearestManifest(start) {
 
 function writeRaw(file, value) {
   const replacer = (_key, item) => (item instanceof RegExp ? { [REGEXP]: String(item) } : item);
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(value, replacer), { mode: 0o600 });
-  fs.renameSync(`${file}.tmp`, file);
+  own.writeFileSync(`${file}.tmp`, JSON.stringify(value, replacer), { mode: 0o600 });
+  own.renameSync(`${file}.tmp`, file);
 }
 
 function diagnosticOf(module) {

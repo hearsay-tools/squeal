@@ -83,6 +83,15 @@ const probe = () => ({
   },
 });
 
+/** Row 018-107 (c): the hook's own writes, through `fs` taken before any wrapper. */
+const own = (() => {
+  try {
+    return shared("own-fs.cjs");
+  } catch {
+    return fs;
+  }
+})();
+
 const found = isInternalThread ? null : graphDir();
 if (found !== null) {
   const { graph, nested, skipped } = found;
@@ -103,7 +112,7 @@ if (found !== null) {
       process.env[FILE] = path.resolve(script);
       process.env[PROCESS] = String(process.pid);
       const info = { file: process.env[FILE], ppid: process.ppid, cwd: process.cwd(), ...probe() };
-      fs.writeFileSync(path.join(graph, `${process.pid}.json`), JSON.stringify(info));
+      own.writeFileSync(path.join(graph, `${process.pid}.json`), JSON.stringify(info));
     }
     const owner = recorded(PROCESS);
     if (recorded(FILE) && owner && /^\d+$/.test(owner)) {

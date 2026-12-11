@@ -15,6 +15,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const clock = require("./shared.cjs").shared("clock.cjs");
+/** Row 018-107 (c): the hook's own writes, through `fs` taken before any wrapper. */
+const own = require("./shared.cjs").shared("own-fs.cjs");
 
 /** D19.2: the Vitest minors whose V8 provider Squeal has tested records from. */
 const TESTED = ["4.1", "5.0"];
@@ -59,9 +61,9 @@ function v8Batches(vitest, dir, failed) {
       let result = null;
       if (typeof payload === "object" && payload !== null) {
         // Vitest 4.1: the provider writes the object itself, later; Squeal writes its own copy.
-        fs.mkdirSync(dir, { recursive: true });
+        own.mkdirSync(dir, { recursive: true });
         const file = path.join(dir, `v8-${made++}.json`);
-        fs.writeFileSync(file, JSON.stringify(payload));
+        own.writeFileSync(file, JSON.stringify(payload));
         result = payload.result;
         payload = file;
       }

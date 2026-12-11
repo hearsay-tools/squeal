@@ -152,7 +152,14 @@ const RUNNERS = {
         "",
       ].join("\n"),
     },
-    command: () => [process.execPath, "--test", "--test-reporter=spec", "--test-reporter-destination=stderr", ...reporterPair(), "children.test.mjs"],
+    command: () => [
+      process.execPath,
+      "--test",
+      "--test-reporter=spec",
+      "--test-reporter-destination=stderr",
+      ...reporterPair(),
+      "children.test.mjs",
+    ],
   },
 } as const;
 

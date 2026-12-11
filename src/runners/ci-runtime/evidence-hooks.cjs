@@ -21,12 +21,15 @@ const { wrapChildren } = require("./children.cjs");
 const { opensToWrite, wrapDescriptors } = require("./descriptors.cjs");
 const { createEvidence } = require("./evidence.cjs");
 const { recordingValue } = require("./hidden.cjs");
+const { keepSource } = require("./source-text.cjs");
 
+/** `target[name]` replaced by `make(fn)`, with `fn`'s properties and source text (`source-text.cjs`). */
 function replace(target, name, make) {
   const fn = target?.[name];
   if (typeof fn !== "function") return;
   const wrapped = make(fn);
   Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(fn));
+  keepSource(wrapped, fn);
   target[name] = wrapped;
 }
 

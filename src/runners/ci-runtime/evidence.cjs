@@ -80,7 +80,8 @@ function originals() {
     readlinkSync: fs.readlinkSync,
     readdirSync: fs.readdirSync,
     statSync: fs.statSync,
-    appendFileSync: fs.appendFileSync,
+    // Row 018-107 (c): through `fs` as it was when the first hook loaded (`own-fs.cjs`).
+    appendFileSync: require("./own-fs.cjs").appendFileSync,
     realpath: fs.realpathSync.native,
   };
 }
