@@ -19,11 +19,15 @@ const LOOKUP_ONLY: Partial<Policy> = {
 };
 
 interface Seam {
-  readonly method: string;
-  readonly file: string;
+  /** Whether a write's stack is the seam's (`through`). */
+  readonly when: (stack: string | undefined) => boolean;
   /** Plant a file a heal left held, so the baseline's take writes. */
   readonly held?: boolean;
 }
+
+const BASELINE = through("baseline", "scheduler/bootstrap.ts");
+const CLOSURES = through("storeClosures", "scheduler/revision.ts");
+const GRAPH = through("recordImportGraph", "store/import-edges.ts");
 
 /** A dormant worktree beside a keyed one, woken by a code edit, with `seam`'s writes refused 3 times. */
 async function woken(seam: Seam, refuse: boolean) {
@@ -46,9 +50,7 @@ async function woken(seam: Seam, refuse: boolean) {
     };
   }
   const plan = refusals(refuse ? 3 : 0);
-  const seamOf = through(seam.method, seam.file);
-  const inBaseline = through("baseline", "scheduler/bootstrap.ts");
-  const restore = refuseTransactions(side.store, plan, (s) => seamOf(s) && inBaseline(s));
+  const restore = refuseTransactions(side.store, plan, seam.when);
   try {
     await side.edit("watch", "src/core.ts");
     await expect.poll(() => remote.wakes(), { timeout: 20_000 }).toBe(1);
@@ -63,10 +65,17 @@ describe("a woken baseline whose write a busy store refuses (row 011-498)", {
   timeout: 90_000,
 }, () => {
   it.each<[string, Seam]>([
-    ["the held files' take", { method: "takeHeldFiles", file: "scheduler/held.ts", held: true }],
-    ["the environments", { method: "setEnvironments", file: "scheduler/keying.ts" }],
-    ["the environments' import graph", { method: "readEnvironments", file: "scheduler/revision.ts" }],
-    ["the closures", { method: "storeClosures", file: "scheduler/revision.ts" }],
+    [
+      "the held files' take",
+      {
+        // The baseline's take, not the edit's pass's (`Ledger.confirmHeld`).
+        when: (s) => through("takeHeldFiles", "scheduler/held.ts")(s) && BASELINE(s),
+        held: true,
+      },
+    ],
+    ["the environments", { when: through("setEnvironments", "scheduler/keying.ts") }],
+    ["the environments' import graph", { when: (s) => GRAPH(s) && !CLOSURES(s) }],
+    ["the closures", { when: CLOSURES }],
   ])("%s: completes once the store frees, files keyed, no extra runner call", async (_, seam) => {
     const control = await woken(seam, false);
     const refused = await woken(seam, true);
