@@ -80,8 +80,7 @@ export class RunnerWakeListing {
         install: await this.ports.installStamp(),
       }),
       dropped: (began) => this.#dropped(ledger as Ledger, began),
-      // Row 011-498: a refused apply's runtime reconciliation moved the revision; no edit did.
-      refused: (began) => ({ ...began, revision: (ledger as Ledger).revision.number }),
+      closed: () => this.ports.closed(),
       busy: () => this.ports.busy?.(),
       apply: async (listing) => {
         const ctx = context as SchedulerContext;

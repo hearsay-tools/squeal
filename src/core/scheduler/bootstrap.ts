@@ -471,7 +471,7 @@ export interface DormantLookup {
  * starts, nothing is handed over; the commit, in slices, records the
  * ledger's revision as refined. Row 011-498: the omitted count is written
  * first, and a busy store's refusal of any write is thrown for the
- * listing's task to apply it all again in a fresh lock turn
+ * listing's task to apply it all again in the same lock turn
  * (`DormantListingTask`). The baseline stays owed, the caller's to keep: the first
  * wake runs it in full and walks every closure taken from the store.
  */
@@ -530,7 +530,7 @@ export async function dormantLookup(
   ledger.settle(back, NOTHING_CHANGED, { queueMisses: false });
   const unkeyed = new Set(back.map(testFileId));
   // In slices, as the baseline's (row 025-10). Row 011-498: a busy store's refusal is thrown, and
-  // the listing's task applies it again in a fresh lock turn; what no slice wrote stays owed (011-126).
+  // the listing's task applies it again in the same lock turn; what no slice wrote stays owed (011-126).
   await ledger.commitInSlices({ refined: ledger.revision.number });
   return {
     heldFail: heldFails.size > 0,
