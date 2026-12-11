@@ -1,10 +1,5 @@
-import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import type { Part } from "../../src/core/ci/parts.js";
-import { OBSERVE_VARIABLE } from "../../src/runners/observe/runtime.js";
-import { UNOBSERVED } from "../../src/runners/process/recorders.js";
-import { project, record, reporterPair } from "../runners/node-test/ci-record-kit.js";
-import { VITEST } from "./fixture.js";
+import { observedOf, passesRecorded, RUNNERS, type Runner, SLOW } from "./record-hidden-kit.js";
 
 /*
  * Row 018-107 (b), spec 018 D8: `squeal ci record` gives a project's tests
@@ -15,8 +10,6 @@ import { VITEST } from "./fixture.js";
  * evidence and the observed reads of what they load and read. For Vitest's
  * hook entry and node:test's.
  */
-
-const SLOW = { timeout: 120_000 } as const;
 
 /**
  * What a Node child sees, printed as JSON; `PATH` aside, and the variables
@@ -117,91 +110,12 @@ const COMMON = {
   "package.json": '{ "name": "u", "private": true, "type": "module" }\n',
 };
 
-const RUNNERS = {
-  vitest: {
-    files: {
-      ...COMMON,
-      "vitest.config.mjs":
-        'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["children.test.mjs"], testTimeout: 60_000 } });\n',
-      "children.test.mjs": [
-        'import { expect, it } from "vitest";',
-        'import { CHECKS } from "./checks.mjs";',
-        "for (const [name, check] of Object.entries(CHECKS)) {",
-        "  it(name, async () => {",
-        "    const [seen, want] = await check();",
-        "    expect(seen).toEqual(want);",
-        "  });",
-        "}",
-        "",
-      ].join("\n"),
-    },
-    command: () => [process.execPath, VITEST, "run"],
-  },
-  "node:test": {
-    files: {
-      ...COMMON,
-      "squeal.config.json": '{"nodeTest":[{"name":"u","include":["children.test.mjs"]}]}\n',
-      "children.test.mjs": [
-        'import { deepStrictEqual } from "node:assert";',
-        'import { test } from "node:test";',
-        'import { CHECKS } from "./checks.mjs";',
-        "for (const [name, check] of Object.entries(CHECKS)) {",
-        "  test(name, async () => {",
-        "    const [seen, want] = await check();",
-        "    deepStrictEqual(seen, want);",
-        "  });",
-        "}",
-        "",
-      ].join("\n"),
-    },
-    command: () => [
-      process.execPath,
-      "--test",
-      "--test-reporter=spec",
-      "--test-reporter-destination=stderr",
-      ...reporterPair(),
-      "children.test.mjs",
-    ],
-  },
-} as const;
-
-/**
- * The env of a CI job: none of this run's own Node options, Squeal's or
- * Vitest's variables. `UNOBSERVED` keeps a daemon's recorder that runs this
- * test out of the command's processes, which it would otherwise enter.
- */
-function jobEnv(): NodeJS.ProcessEnv {
-  const kept = Object.entries(process.env).filter(
-    ([name]) =>
-      name !== "NODE_OPTIONS" &&
-      name !== "NODE_TEST_CONTEXT" &&
-      !name.startsWith("SQUEAL_") &&
-      !name.startsWith("VITEST"),
-  );
-  return { ...Object.fromEntries(kept), [OBSERVE_VARIABLE]: UNOBSERVED };
-}
-
-/** Everything the part says it observed for its one test file. */
-const observedOf = (part: Part | undefined) => JSON.stringify(part?.testFiles[0]?.observed ?? {});
-
 describe("a recorded command's processes see what they would unrecorded (row 018-107)", () => {
-  it.each(Object.keys(RUNNERS) as (keyof typeof RUNNERS)[])(
+  it.each(Object.keys(RUNNERS) as Runner[])(
     "%s: its tests pass recorded as unrecorded, every child and Worker recorded",
     SLOW,
     async (runner) => {
-      const { files, command } = RUNNERS[runner];
-      const env = jobEnv();
-      const root = project(files, "all");
-      const [program, ...args] = command();
-      const plain = spawnSync(program as string, args, { cwd: root, env, encoding: "utf8" });
-      expect(plain.status, `${plain.stdout}${plain.stderr}`).toBe(0);
-
-      const recorded = await record(root, command(), { ...env, CI: "true" });
-      expect(recorded.code, recorded.stderr).toBe(0);
-      const part = recorded.parts.find((p) => p.testFiles.length > 0);
-      expect(part?.testFiles.map((f) => [f.path, f.outcome])).toEqual([
-        ["children.test.mjs", "pass"],
-      ]);
+      const part = await passesRecorded(runner, COMMON);
       const workers = ["own", "inherited", "shared"].flatMap((n) => [`${n}.txt`, `${n}.cjs`]);
       const read = ["lib.mjs", "config.json", ...workers];
       for (const path of read) expect(part?.evidence, path).toHaveProperty([path]);
