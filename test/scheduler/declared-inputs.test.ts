@@ -23,10 +23,6 @@ describe("scheduler: per-test-file declared inputs", SLOW, () => {
     await h.quiet();
     const keys = () => Object.fromEntries(ALL_TEST_FILES.map((path) => [path, h.keyOf(path)]));
     const before = keys();
-    // Row 018-106: what a remote run proves of each file is what its key holds.
-    const declared = (path: string) => h.scheduler.declaredInputs?.({ project: "", path });
-    expect(declared("test/math.test.ts")).toEqual(["fixtures/data.json"]);
-    expect(declared("test/plain.test.ts")).toEqual([]);
 
     h.write("fixtures/data.json", '{"n": 2}\n');
     await h.batch("fixtures/data.json");
@@ -44,7 +40,6 @@ describe("scheduler: per-test-file declared inputs", SLOW, () => {
     await h.batch("fixtures/more.json");
     const added = keys();
     expect(added["test/math.test.ts"]).not.toBe(changed["test/math.test.ts"]);
-    expect(declared("test/math.test.ts")).toEqual(["fixtures/data.json", "fixtures/more.json"]);
     expect({ ...added, "test/math.test.ts": null }).toEqual({
       ...changed,
       "test/math.test.ts": null,

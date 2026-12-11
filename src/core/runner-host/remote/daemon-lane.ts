@@ -189,10 +189,14 @@ export interface DaemonRemoteOptions {
    */
   readonly createdByRun?: (testFile: TestFileRef) => readonly RelativePath[];
   /**
-   * Row 018-106: each file's declared inputs, which a remote run proves with
-   * its closure (`RemoteLaneOptions.declaredInputs`). Absent: none.
+   * Row 018-106: each file's declared inputs as the key of the run `runId`
+   * holds them, which a remote run proves with its closure
+   * (`RemoteLaneOptions.declaredInputs`). Absent: none.
    */
-  readonly declaredInputs?: (testFile: TestFileRef) => readonly RelativePath[];
+  readonly declaredInputs?: (
+    testFile: TestFileRef,
+    runId: string,
+  ) => readonly RelativePath[] | null;
   /** The clock of leases, slots, the disk check and the lanes' retries; absent, `Date.now`. For tests. */
   readonly now?: () => number;
   /** D15.4, D19.5: the heartbeat of leases and slots; absent, `HEARTBEAT_MS`. For tests. */

@@ -188,7 +188,20 @@ export function pickFiles(view: QueueView, asks: PlanAsks, p: Pass, shape: Shape
     const checkpointId = view.checkpointIdFor(ref);
     const inputs = view.inputs(ref);
     const runtimePolicy = view.runtimePolicy(ref);
-    files.push({ file, key, inputs, runtimePolicy, checkpointId, forced, recent, waits, catchUp });
+    // Row 018-106 (review 0.1.800 B1): the key's declared inputs, read with it.
+    const declared = view.declared(ref);
+    files.push({
+      file,
+      key,
+      inputs,
+      runtimePolicy,
+      declared,
+      checkpointId,
+      forced,
+      recent,
+      waits,
+      catchUp,
+    });
   }
   return {
     files,

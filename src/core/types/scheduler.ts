@@ -477,11 +477,11 @@ export interface Scheduler {
    */
   createdByRun?(ref: TestFileRef): readonly RelativePath[];
   /**
-   * Row 018-106 (spec 021 D11): `ref`'s declared inputs as its key holds
-   * them, which a remote run proves with its closure; none before the
-   * scheduler starts. Absent: a scheduler before it.
+   * Row 018-106 (spec 021 D11; review 0.1.800 B1): `ref`'s declared inputs
+   * as the key of the run `runId` holds them, captured at its selection;
+   * `null` when no run in flight is `runId`. Absent: a scheduler before it.
    */
-  declaredInputs?(ref: TestFileRef): readonly RelativePath[];
+  declaredInputs?(ref: TestFileRef, runId: string): readonly RelativePath[] | null;
   /**
    * Row 011-356: tells `listener` each scheduler step as it ends, until the
    * returned function is called (the model test's per-step checks).

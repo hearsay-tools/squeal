@@ -48,6 +48,8 @@ export interface QueueView {
   file(ref: TestFileRef): FileState | undefined;
   inputs(ref: TestFileRef): readonly RelativePath[];
   runtimePolicy(ref: TestFileRef): string;
+  /** Row 018-106: the declared inputs `ref`'s key holds now (`TierFile.declared`). */
+  declared(ref: TestFileRef): readonly RelativePath[];
   checkpointIdFor(ref: TestFileRef): string | null;
   checkpointActive(): { readonly explicit: boolean } | null;
   ordered(turn: boolean): readonly TestFileRef[];

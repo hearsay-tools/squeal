@@ -164,6 +164,7 @@ function yieldView(
     file: of,
     inputs: () => [],
     runtimePolicy: () => "",
+    declared: () => [],
     checkpointIdFor: () => null,
     checkpointActive: () => null,
     ordered: () => [...queued.values()].map((file) => file.ref),
