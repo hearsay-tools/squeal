@@ -1,0 +1,51 @@
+{
+  "counts": {
+    "squeal/locks/c0a01ead92df56b3.sqlite": 1,
+    "squeal/store.sqlite": 2,
+    "squeal/store.sqlite-wal": 1,
+    "squeal/store.sqlite-shm": 1,
+    "squeal/code.sqlite": 1,
+    "squeal/code.sqlite-wal": 1,
+    "squeal/code.sqlite-shm": 1,
+    "squeal/lint.sqlite": 2,
+    "squeal/lint.sqlite-wal": 2,
+    "squeal/lint.sqlite-shm": 1
+  },
+  "held": [
+    {
+      "path": "<worktree>/test/fixtures/scheduler/.tmp/ba34c605-4815-4921-8efe-abebd977a54c/main/.git/squeal/locks/c0a01ead92df56b3.sqlite",
+      "stack": "    at lockDatabase (<worktree>/src/core/daemon/lock.ts:85:14)\n    at acquireDaemonLock (<worktree>/src/core/daemon/lock.ts:26:14)\n    at takeLock (<worktree>/src/core/daemon/open.ts:191:17)\n    at openDaemon (<worktree>/src/core/daemon/open.ts:106:18)\n    at async Module.startDaemon (<worktree>/src/core/daemon/daemon.ts:226:18)\n    at async <worktree>/test/lint/pass/probe-connections.test.ts:59:20\n    at async file://<worktree>/node_modules/.pnpm/vitest/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:20",
+      "cache": {
+        "cache_size": -2000
+      }
+    },
+    {
+      "path": "<worktree>/test/fixtures/scheduler/.tmp/ba34c605-4815-4921-8efe-abebd977a54c/main/.git/squeal/store.sqlite",
+      "stack": "    at connect (<worktree>/src/core/store/open.ts:116:10)\n    at openStore (<worktree>/src/core/store/open.ts:105:18)\n    at openStoreFile (<worktree>/src/core/daemon/open.ts:235:19)\n    at openDaemon (<worktree>/src/core/daemon/open.ts:133:20)\n    at async Module.startDaemon (<worktree>/src/core/daemon/daemon.ts:226:18)\n    at async <worktree>/test/lint/pass/probe-connections.test.ts:59:20\n    at async file://<worktree>/node_modules/.pnpm/vitest/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:20",
+      "cache": {
+        "cache_size": -16384
+      }
+    },
+    {
+      "path": "<worktree>/test/fixtures/scheduler/.tmp/ba34c605-4815-4921-8efe-abebd977a54c/main/.git/squeal/code.sqlite",
+      "stack": "    at openCodeStore (<worktree>/src/core/code/store/open.ts:73:10)\n    at open (<worktree>/src/core/code/pass/index.ts:145:18)\n    at once (<worktree>/src/core/code/pass/index.ts:173:20)\n    at loop (<worktree>/src/core/code/pass/index.ts:320:15)\n    at Object.nudge (<worktree>/src/core/code/pass/index.ts:343:22)\n    at afterBatch (<worktree>/src/core/daemon/daemon.ts:1008:16)\n    at Object.onBatch (<worktree>/src/core/daemon-loop/index.ts:102:11)",
+      "cache": {
+        "cache_size": -16384
+      }
+    },
+    {
+      "path": "<worktree>/test/fixtures/scheduler/.tmp/ba34c605-4815-4921-8efe-abebd977a54c/main/.git/squeal/lint.sqlite",
+      "stack": "    at openLintStore (<worktree>/src/core/lint/store/open.ts:69:10)\n    at open (<worktree>/src/core/lint/pass/index.ts:66:18)\n    at once (<worktree>/src/core/lint/pass/index.ts:121:20)\n    at loop (<worktree>/src/core/lint/pass/index.ts:160:22)\n    at Object.nudge (<worktree>/src/core/lint/pass/index.ts:179:22)\n    at lint (<worktree>/src/core/daemon/daemon.ts:956:55)\n    at afterBatch (<worktree>/src/core/daemon/daemon.ts:1009:11)",
+      "cache": {
+        "cache_size": -16384
+      }
+    },
+    {
+      "path": "<worktree>/test/fixtures/scheduler/.tmp/ba34c605-4815-4921-8efe-abebd977a54c/main/.git/squeal/lint.sqlite",
+      "stack": "    at openLintStore (<worktree>/src/core/lint/store/open.ts:69:10)\n    at open (<worktree>/src/core/lint/pass/index.ts:66:18)\n    at once (<worktree>/src/core/lint/pass/index.ts:121:20)\n    at loop (<worktree>/src/core/lint/pass/index.ts:160:22)\n    at Object.nudge (<worktree>/src/core/lint/pass/index.ts:179:22)\n    at lint (<worktree>/src/core/daemon/daemon.ts:956:55)\n    at afterBatch (<worktree>/src/core/daemon/daemon.ts:1009:11)",
+      "cache": {
+        "cache_size": -16384
+      }
+    }
+  ]
+}
