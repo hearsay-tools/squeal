@@ -1,6 +1,8 @@
 import type { KeyChange } from "../keys/key-index.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { type FetchedPart, recordImportGraph, type WrittenList } from "../store/import-edges.js";
+import { type ListPackages, writeListPackages } from "../store/list-packages.js";
+import { connectionOf } from "../store/store.js";
 import type { RelativePath, RevisionNumber } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { NotRunReason } from "../types/not-run.js";
@@ -437,7 +439,8 @@ async function resolveClosure(
  * for each list written with its walk, that walk's key and hash, and for each
  * list written without one, no record (`list-walks.ts`); row 025-49: with
  * `own`, a start walk's, this worktree's record of each list its walk
- * returned unchanged, and none of the rest (`test_file_own_walks`).
+ * returned unchanged, and none of the rest (`test_file_own_walks`); row
+ * 025-59: each list's packages, as its closure carries them (`list-packages.ts`).
  */
 export function storeClosures(
   context: SchedulerContext,
@@ -449,18 +452,40 @@ export function storeClosures(
   store.transaction(() => {
     if (own !== undefined) recordOwnWalks(context, own);
     const written = new Map<string, WrittenList>();
+    const packages: ListPackages[] = [];
     for (const ref of refs) {
       const closure = keys.index.closure(ref);
       if (!closure) continue;
       const updatedAt = context.now();
-      store.testFiles.put({ testFile: ref, closure, updatedAt, updatedBy: context.worktreeId });
+      const updatedBy = context.worktreeId;
+      store.testFiles.put({ testFile: ref, closure, updatedAt, updatedBy });
       written.set(`${ref.project}\0${ref.path}`, {
         testFile: ref,
         paths: closure.paths,
         updatedAt,
-        updatedBy: context.worktreeId,
+        updatedBy,
+      });
+      // Row 025-59: the packages of the closure the list was assembled from, in this transaction.
+      packages.push({
+        testFile: ref,
+        packages: keys.keptClosure(ref)?.packages,
+        updatedAt,
+        updatedBy,
       });
     }
+    recordListPackages(context, packages);
     recordImportGraph(context, fetched, written);
   });
+}
+
+/** Row 025-59: the lists' packages, on a store `openStore` opened; a test's wrapper keeps none. */
+function recordListPackages(context: SchedulerContext, lists: readonly ListPackages[]): void {
+  if (lists.length === 0) return;
+  let conn: ReturnType<typeof connectionOf>;
+  try {
+    conn = connectionOf(context.store);
+  } catch {
+    return;
+  }
+  writeListPackages(conn, lists);
 }
