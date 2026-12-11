@@ -1,0 +1,11 @@
+2026-12-11T16:31:16.901Z [420725] store process: serving /home/user/results/cells/wt-3@0.1.794-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/wt-3@0.1.794-r1/work/run/squeal-code-cad6574bb7fbed4c.sock
+2026-12-11T16:32:16.904Z [420725] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 233 ms; record: 55 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 494 ms
+2026-12-11T16:33:16.903Z [420725] store process: last minute: edit: 76 written, 0 failed, queue wait p50 0 ms max 66 ms, busy 428 ms; record: 36 written, 0 failed, queue wait p50 0 ms max 10 ms, busy 653 ms
+2026-12-11T16:34:16.903Z [420725] store process: last minute: edit: 30 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 414 ms; record: 72 written, 0 failed, queue wait p50 0 ms max 2 ms, busy 1014 ms
+2026-12-11T16:35:16.909Z [420725] store process: last minute: edit: 39 written, 0 failed, queue wait p50 0 ms max 5 ms, busy 221 ms; record: 178 written, 0 failed, queue wait p50 0 ms max 38 ms, busy 2218 ms
+2026-12-11T16:36:16.910Z [420725] store process: last minute: edit: 42 written, 0 failed, queue wait p50 0 ms max 5 ms, busy 420 ms; record: 164 written, 0 failed, queue wait p50 0 ms max 30 ms, busy 2312 ms
+2026-12-11T16:37:16.911Z [420725] store process: last minute: edit: 42 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 456 ms; record: 161 written, 0 failed, queue wait p50 0 ms max 25 ms, busy 2159 ms
+2026-12-11T16:38:16.911Z [420725] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 678 ms; record: 47 written, 0 failed, queue wait p50 0 ms max 5 ms, busy 1114 ms
+2026-12-11T16:39:16.917Z [420725] store process: last minute: record: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 73 ms
+2026-12-11T16:41:16.922Z [420725] store process: last minute: record: 67 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 588 ms
+2026-12-11T16:43:16.935Z [420725] store process: last minute: record: 311 written, 0 failed, queue wait p50 0 ms max 6 ms, busy 2448 ms
