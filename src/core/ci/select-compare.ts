@@ -146,9 +146,9 @@ export interface Comparison {
   fileChanged(path: RelativePath): boolean;
   /** Whether a listing `dir/` (`./`) differs (D37 item 4). */
   listingChanged(listing: RelativePath): boolean;
-  /** Whether `path`, present at `--to`, is new since `E`; unknown counts as new. */
+  /** Whether `path`, present at `--to`, is known to be new since `E` (a reason's label only). */
   added(path: RelativePath): boolean;
-  /** Paths at `--to` new since `E` (unknown ones too, through `carryState`). */
+  /** Paths at `--to` that may be new since `E`: through `carryState`, unknown ones too. */
   readonly addedPaths: readonly RelativePath[];
   /** Whether any changed path, present or gone, matches `matches`. */
   anyChanged(matches: (path: RelativePath) => boolean): boolean;
@@ -221,7 +221,6 @@ export function carryComparison(state: CarryState, to: ToTree): Comparison {
   const fileChanged = (path: RelativePath) =>
     !known(path) || state.blobs[path] !== (to.files.get(path) ?? null);
   const addedPaths = [...to.files.keys()].filter((p) => !known(p) || state.blobs[p] === null);
-  const added = new Set(addedPaths);
   const gone = Object.entries(state.blobs)
     .filter(([path, oid]) => oid !== null && !to.files.has(path))
     .map(([path]) => path);
@@ -230,7 +229,7 @@ export function carryComparison(state: CarryState, to: ToTree): Comparison {
     fileChanged,
     listingChanged: (listing) =>
       !Object.hasOwn(state.trees, listing) || state.trees[listing] !== to.trees.get(listing),
-    added: (path) => added.has(path),
+    added: (path) => known(path) && state.blobs[path] === null && to.files.has(path),
     addedPaths,
     anyChanged: (matches) =>
       [...to.files.keys()].some((p) => matches(p) && fileChanged(p)) || gone.some(matches),

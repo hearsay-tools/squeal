@@ -263,6 +263,34 @@ describe("ci select's multi-export union and carryState (018 D37 items 2 and 6)"
     expect(plan).toMatchObject({ full: true, reasons: ["shallow-history"] });
   });
 
+  it("invalidates a listing through carryState's tree id at any depth, and treats an unnamed path as changed", async () => {
+    const repo = prRepo([UNIT], { "src/data/one.json": "1\n", "src/c.test.ts": "t\n" });
+    const push1 = repo.commit({ "src/a.ts": "a2\n" });
+    const id = (path: string) => git(repo.root, ["rev-parse", `${push1}:${path}`]);
+    const state: CarryState = {
+      blobs: { "src/c.test.ts": id("src/c.test.ts"), "vitest.config.ts": id("vitest.config.ts") },
+      trees: { "src/data/": id("src/data") },
+      triggers: {},
+      configHash: configTriggerHash({ inputs: INPUTS }),
+      policyInputs: INPUTS,
+    };
+    const file = repo.exportFile("carry.json.gz", GONE, {
+      ...bundleOf([UNIT], [{ path: "src/c.test.ts", observed: { observed: ["src/data/"] } }]),
+      header: { ...header(GONE), carry: true },
+      carryState: state,
+    } as never);
+    repo.commit({ "src/b.ts": "b2\n" });
+    let plan = (await repo.select(["--export", file])).plan();
+    expect(plan.projects[0]?.kept).toEqual(["src/c.test.ts"]);
+    expect(reasons(plan)).toEqual({
+      "src/a.test.ts": "missing-from-export",
+      "src/b.test.ts": "missing-from-export",
+    });
+    repo.commit({ "src/data/new/deep/x.ts": "x\n" });
+    plan = (await repo.select(["--export", file])).plan();
+    expect(reasons(plan)["src/c.test.ts"]).toBe("listing");
+  });
+
   it("goes full through carryState when a trigger file appears or the config changes", async () => {
     const { repo, carry } = pushes();
     const file = carry(true);
