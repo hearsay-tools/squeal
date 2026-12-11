@@ -4,6 +4,7 @@
 # the PATH.
 
 squeal_ci_cli=$squeal_ci_root/plugins/claude-code/dist/cli/squeal.mjs
+. "$squeal_ci_root/ci/fallback.sh"
 
 # Prints why and exits 1 when the running Node is older than engines.node in
 # the package.json it is given, Squeal's one Node floor. Old JavaScript, so
@@ -100,14 +101,18 @@ squeal_ci_error_line() {
   printf '%s' "${squeal_ci_refusal:-${squeal_ci_thrown:-$squeal_ci_first}}"
 }
 
-# Squeal runs `squeal ci export` or `squeal ci publish` ("$@"). A refusal or a
-# crash (any exit but 0 and 2) warns with the command and its error line, and
-# exits 0: the run's result stays as it would be without Squeal (the
-# coordinator for the human, 2026-11-11). A usage error, exit 2, is a mistake
-# in the CI file and fails. Its output streams as it comes; a copy of the
-# error output goes to a file under $RUNNER_TEMP, removed afterwards.
+# Squeal runs `squeal ci export`, `publish`, `select` or `proof` ("$@"). A
+# refusal or a crash (any exit but 0 and 2) warns with the command and its
+# error line, and exits 0: the run's result stays as it would be without
+# Squeal (the coordinator for the human, 2026-11-11). `select` then leaves a
+# full plan and `proof` "not proven" (spec 018 D42, ci/fallback.sh); a
+# `proof --exit-code` that exits 1 having written its outputs is its answer.
+# A usage error, exit 2, is a mistake in the CI file and fails. Its output
+# streams as it comes; a copy of the error output goes to a file under
+# $RUNNER_TEMP, removed afterwards.
 squeal_ci_shared() {
   squeal_ci_err=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/squeal-ci-$$.err
+  squeal_ci_before=$(squeal_ci_count_lines "${GITHUB_OUTPUT-}")
   {
     {
       node --disable-warning=ExperimentalWarning "$squeal_ci_cli" "$@" 2>&1 1>&3 3>&-
@@ -121,20 +126,32 @@ squeal_ci_shared() {
   case $squeal_ci_code in
     0 | 2) exit "$squeal_ci_code" ;;
   esac
+  if [ "$2" = proof ] && [ "$squeal_ci_code" = 1 ] && squeal_ci_has --exit-code "$@" &&
+    { ! squeal_ci_has --github-output "$@" ||
+      squeal_ci_proven_after "${GITHUB_OUTPUT-}" "$squeal_ci_before"; }; then
+    exit 1
+  fi
   if [ -n "$squeal_ci_said" ]; then
     squeal_ci_said=": $squeal_ci_said"
   else
     squeal_ci_said=" with no error output"
   fi
-  squeal_ci_warn "squeal $1 $2 failed (exit $squeal_ci_code)$squeal_ci_said. The run's result stays as it is; it shares no Squeal results."
+  squeal_ci_failed="squeal $1 $2 failed (exit $squeal_ci_code)$squeal_ci_said."
+  case $2 in
+    select) squeal_ci_select_full "$squeal_ci_failed" "squeal-failed: exit $squeal_ci_code" "$@" ;;
+    proof) squeal_ci_proof_none "$squeal_ci_failed" "$@" ;;
+  esac
+  squeal_ci_warn "$squeal_ci_failed The run's result stays as it is; it shares no Squeal results."
   exit 0
 }
 
 # Squeal cannot run (squeal_ci_problem says why): `squeal ci record -- <command>`
 # runs the command in this process, so its exit code and signals are the
-# step's; `squeal ci export` and `squeal ci publish` exit 0. Any other command
-# exits 1, since Squeal did not run it. A record with no command is a usage
-# error, as in the CLI.
+# step's, with `--select` and `--shard` unapplied, so every shard runs the
+# whole command (spec 018 D42); `squeal ci export` and `squeal ci publish`
+# exit 0; `squeal ci select` leaves a full plan and `squeal ci proof` "not
+# proven" (ci/fallback.sh). Any other command exits 1, since Squeal did not
+# run it. A record with no command is a usage error, as in the CLI.
 squeal_ci_pass_through() {
   squeal_ci_cannot="Squeal cannot run here: $squeal_ci_problem."
   case ${1-}:${2-} in
@@ -155,6 +172,8 @@ squeal_ci_pass_through() {
       squeal_ci_warn "$squeal_ci_cannot squeal ci $2 did nothing."
       exit 0
       ;;
+    ci:select) squeal_ci_select_full "$squeal_ci_cannot" "squeal-unavailable" "$@" ;;
+    ci:proof) squeal_ci_proof_none "$squeal_ci_cannot" "$@" ;;
     *)
       squeal_ci_warn "$squeal_ci_cannot squeal $* did not run."
       exit 1
