@@ -562,7 +562,7 @@ export function main(argv: readonly string[], io: CliIo): number | Promise<numbe
 function withTestClock(io: CliIo): CliIo {
   const pinned = (io.env ?? process.env).SQUEAL_TEST_NOW_MS;
   if (io.now !== undefined || pinned === undefined || !/^\d+$/.test(pinned)) return io;
-  const at = Number(pinned) as EpochMs;
+  const at = Number(pinned);
   return { ...io, now: () => at };
 }
 

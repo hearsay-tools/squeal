@@ -1,0 +1,56 @@
+import { accepted, type Gap, type Verdict, verdictOf } from "../kit/verdicts.js";
+
+/*
+ * Spec 032 D6: the contract tests a binary named by `SQUEAL_BIN` is
+ * documented not to meet, per binary, as spec 016's gaps. A listed gap
+ * that passes reads `UNEXPECTED PASS` and fails, so the list cannot go
+ * stale: a gap that closes is unlisted in the commit that closes it.
+ */
+
+/** The binaries `SQUEAL_BIN` names: the Rust `squeal`, or a wrapper around the TypeScript bundle. */
+export type Binary = "rust" | "typescript";
+
+/** By binary, a contract test's id (`cli/<case>`) to its gap. */
+export type BinaryGaps = Readonly<Record<Binary, Readonly<Record<string, Gap>>>>;
+
+export const BINARY_GAPS: BinaryGaps = {
+  rust: {},
+  // The reference: the bundle meets every contract it is built from.
+  typescript: {},
+};
+
+/**
+ * The binary `SQUEAL_BIN` names, from `SQUEAL_BIN_KIND`: `typescript` for a
+ * wrapper around the bundle, else `rust`, the binary the `Rust` job builds.
+ */
+export function binaryOf(env: NodeJS.ProcessEnv = process.env): Binary {
+  return env.SQUEAL_BIN_KIND === "typescript" ? "typescript" : "rust";
+}
+
+export interface Judged {
+  readonly verdict: Verdict;
+  /** The spec line of a listed gap. */
+  readonly known: string | undefined;
+  readonly accepted: boolean;
+  /** The verdict, then the failed lines, for a failure message. */
+  readonly message: string;
+}
+
+/** The verdict of contract test `id` on `binary`: `failed` holds the failed assertions' lines. */
+export function judge(
+  id: string,
+  binary: Binary,
+  failed: readonly string[],
+  errored: boolean,
+  gaps: BinaryGaps = BINARY_GAPS,
+): Judged {
+  const gap = Object.hasOwn(gaps[binary], id) ? gaps[binary][id] : undefined;
+  const verdict = verdictOf(failed, errored, gap);
+  const listed = gap === undefined ? "" : ` (listed gap: ${gap.spec})`;
+  return {
+    verdict,
+    known: gap?.spec,
+    accepted: accepted(verdict),
+    message: [`${verdict} ${id} × ${binary}${listed}`, ...failed].join("\n"),
+  };
+}

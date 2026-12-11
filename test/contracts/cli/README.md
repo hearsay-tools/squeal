@@ -1,0 +1,34 @@
+# CLI parity cases (spec 032 D7)
+
+- `cases.ts`: one `CliCase` per command and fixture: `id`, `argv`, `nowMs`, and `recipe()`, which builds the stores with today's fixtures (`test/status/`, `test/code/`) in a fresh temporary repository and returns the directory to run in. The case's contract test id is `cli/<id>`.
+- `parity.ts`: the two runs. TypeScript's `main()` in process with `now` pinned; `$SQUEAL_BIN` in a process of its own with `SQUEAL_TEST_NOW_MS` pinned, the same environment otherwise. `differences` gives one line per failed assertion: `exit code: ...` and `stdout: differs at byte N ...`.
+- `cli.parity.test.ts`: every case; skipped when `SQUEAL_BIN` is unset. A failure is judged by `../binary-gaps.ts`, which lists gaps per binary (`SQUEAL_BIN_KIND`: `typescript` for a wrapper around the bundle, else `rust`).
+- `gaps.test.ts`: the gap list's verdicts (a listed gap that passes reads `UNEXPECTED PASS` and fails) and that every listed id names a case.
+- `test-clock.test.ts`: `SQUEAL_TEST_NOW_MS` moves `status --json`'s clock fields.
+- `squeal-ts.sh`: the TypeScript bundle as a binary, for the self-check. `SQUEAL_TS_BUNDLE` names another build of `squeal.mjs`.
+
+No expected stdout is stored: the fixtures live in temporary directories whose paths appear in the output, and TypeScript in process is the reference on every run.
+
+## Self-check, row 032-04 (2026-12-11)
+
+Against the committed bundle (0.1.799, built before `SQUEAL_TEST_NOW_MS` existed):
+
+```
+SQUEAL_BIN=$PWD/test/contracts/cli/squeal-ts.sh SQUEAL_BIN_KIND=typescript \
+  pnpm exec vitest run test/contracts/cli/cli.parity.test.ts
+ × cli/status-json
+FAIL cli/status-json × typescript
+stdout: differs at byte 1141 (line 60, 3070 vs 3246 bytes): expected "  \"dirty\": true,", got "  \"dirty\": null,"
+ Tests  1 failed | 1 passed (2)
+```
+
+`code-json` passed byte for byte. `status-json` differed only in clock-derived fields (`dirty`, `dirtyObservedAt`, `daemon.state` alive vs down, `runsOpen`, `outstanding`'s no-daemon standing): that bundle ignores the variable and reads the real clock. It passes once the plugin bundles are rebuilt with this row.
+
+Against this branch bundled into a scratch directory outside the worktree (`esbuild` with `bundleOptions` of `src/harness/claude-code/build.ts`):
+
+```
+SQUEAL_TS_BUNDLE=<scratch>/dist/cli/squeal.mjs SQUEAL_BIN=$PWD/test/contracts/cli/squeal-ts.sh \
+  SQUEAL_BIN_KIND=typescript pnpm exec vitest run test/contracts/cli/cli.parity.test.ts
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+```

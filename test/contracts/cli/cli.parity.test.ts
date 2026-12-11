@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { squealBin } from "../../helpers/squeal-bin.js";
+import { binaryOf, judge } from "../binary-gaps.js";
+import { CASES, caseTestId } from "./cases.js";
+import { differences, runBinary, runInProcess } from "./parity.js";
+
+/*
+ * Spec 032 D7: every case's stdout bytes and exit code from `$SQUEAL_BIN`
+ * equal TypeScript's in process. Skipped when `SQUEAL_BIN` is unset, so
+ * the ordinary suite and Squeal's own daemon never run a stale binary;
+ * the `Rust` job sets it. A case listed in `BINARY_GAPS` for the binary
+ * may fail only its listed lines, and fails when it passes.
+ */
+
+const BIN = squealBin();
+const RUN_MS = 30_000;
+
+describe.skipIf(BIN === undefined)("CLI parity with $SQUEAL_BIN (spec 032 D7)", () => {
+  const bin = BIN as string;
+  const binary = binaryOf();
+  it.each(CASES.map((c) => [caseTestId(c), c] as const))(
+    "%s",
+    async (id, c) => {
+      const cwd = c.recipe();
+      const expected = await runInProcess(c, cwd);
+      const actual = runBinary(bin, c, cwd, RUN_MS);
+      const failed =
+        actual.error === null ? differences(expected, actual) : [`run: ${actual.error}`];
+      const judged = judge(id, binary, failed, actual.error !== null);
+      expect(judged.accepted, judged.message).toBe(true);
+    },
+    RUN_MS * 2,
+  );
+});
