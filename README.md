@@ -481,7 +481,7 @@ Notes on the recipe:
 - **An empty plan:** when no Vitest file needs to run, `shard_count` is `0`. GitHub refuses a matrix with no entries, so the `vitest` job carries `if: needs.plan.outputs.shard_count != '0'` and is skipped. A full plan never has `0` shards.
 - **The required check:** make branch protection require `tests`, not the shard jobs. A skipped job counts as passing for branch protection, and the shard names change with the shard count; `tests` fails unless every job passed or the `vitest` shards were skipped on an empty plan.
 - **Vitest:** `squeal ci record --select <plan> --shard i/n` drops, inside Vitest, the files the plan proved unchanged and the files of other shards. It never drops a file the plan does not know, such as a new test file or a new project, and an empty shard passes. Do not pass Vitest a file list, `--shard` or `--changed`: Vitest's own filters are substring matches, and with them Squeal leaves the run as it is.
-- **Other runners take the file list:** always through `xargs -0 -r` (or a guard on `selected_count != '0'`), since `node --test`, `jest` or `pytest` with no file runs everything. Run the runner's whole command when `full` is not `false`:
+- **Other runners take the file list:** always through `xargs -0 -r` (or a guard on `selected_count != '0'`), since `node --test`, `jest` or `pytest` with no file runs everything. Run the runner's whole command when `full` is not `false`: a full plan's list need not name every test file (an export from before 0.1.786 records no test-file patterns, so its plan is full and lists only the files that export ran). The lines below are for a plan whose `full` is `false`:
 
   ```sh
   squeal ci select --runner node-test --format args -z | xargs -0 -r node --test
