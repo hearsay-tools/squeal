@@ -23,6 +23,7 @@ import {
   type Settled,
 } from "./owner.js";
 import { storeProcessLockPath } from "./paths.js";
+import { ThreadGc } from "./relay-gc.js";
 import { release } from "./release.js";
 import { type StoreProcessLaunch, spawnStoreProcess } from "./spawn.js";
 
@@ -50,9 +51,16 @@ export interface RelayData {
   readonly timing?: Partial<OwnerTiming>;
 }
 
-/** To the relay thread: a batch to settle, or the end. */
+/** To the relay thread: a batch to settle, a last-resort GC, or the end. */
 export interface RelayMessage {
   readonly job?: OwnedJob;
+  /**
+   * Spec 025 D17 (row 025-54): the daemon's idle GC ran; one last-resort GC
+   * here once the batch in flight settled. With `signal`, the main thread
+   * holds `--expose-gc` on for this thread to take `gc` (`lendGc`).
+   */
+  readonly collect?: true;
+  readonly signal?: Int32Array;
   readonly close?: true;
   /** With `close`: the daemon was stopped on purpose (spec 021 D22.2). */
   readonly leaving?: boolean;
@@ -168,10 +176,22 @@ function serve(data: RelayData): void {
   };
 
   const owner = new BatchOwner(ports, timingOf(data.timing));
+  const gc = new ThreadGc();
   let closing = false;
   // One batch at a time, in order: the store process keeps a worktree's batches in the order sent.
   let chain = Promise.resolve();
   port.on("message", (message: RelayMessage) => {
+    // At once, not on the chain: the main thread blocks until this thread looked.
+    if (message.signal !== undefined) gc.answer(message.signal);
+    if (message.collect === true) {
+      if (closing) return;
+      // Between two batches, never during one: the chain runs it once the batch in flight settled.
+      chain = chain.then(() => {
+        const line = gc.collect();
+        if (line !== null) port.postMessage({ log: line });
+      });
+      return;
+    }
     if (message.close === true) {
       closing = true;
       const leaving = message.leaving === true;
