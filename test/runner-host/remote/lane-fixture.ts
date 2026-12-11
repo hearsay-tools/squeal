@@ -117,8 +117,8 @@ export interface Setup {
   readonly invalidateError?: () => Error | null | Promise<Error | null>;
   /** Row 026-113: each file's `createdByRun` runtime files, the lane's option; absent, none. */
   readonly createdByRun?: (file: TestFileRef) => readonly string[];
-  /** Row 018-106: each file's declared inputs, the lane's option; absent, none. */
-  readonly declaredInputs?: (file: TestFileRef) => readonly string[];
+  /** Row 018-106: each file's declared inputs for a run, by its id, the lane's option; absent, none. */
+  readonly declaredInputs?: (file: TestFileRef, runId: string) => readonly string[] | null;
   /** Row 026-113: the remote host's reply as the lane receives it, such as one from a host without a field. */
   readonly remoteReply?: (reply: RunReport) => RunReport;
 }
