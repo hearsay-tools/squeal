@@ -15,7 +15,7 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 # on a sync flush with no final block; `flate2` would add a wrapper over this same crate.
 miniz_oxide = "0.8.9"
 # sha256 of the worktree's real path and of the common dir: the worktree and clone ids.
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 squeal-json = { path = "../squeal-json" }
 
 [lints]
