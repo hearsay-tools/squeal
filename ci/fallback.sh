@@ -47,6 +47,41 @@ squeal_ci_select_outputs() {
 # `$GITHUB_OUTPUT` key of a full plan with --github-output, the full manifest
 # to --out or stdout (with --format list or args: no path, as the CLI prints
 # for a full plan), and exits 0. A usage error exits 2.
+# `$1` folded the way the CLI's path.resolve folds it, kept relative when
+# it is: empty and `.` segments and trailing slashes dropped, `..` removing
+# the segment before it (at the root it stays the root). Builtins only.
+squeal_ci_normalize() {
+  squeal_ci_np=$1 squeal_ci_nr= squeal_ci_ns=
+  case $squeal_ci_np in /*) squeal_ci_nr=/ ;; esac
+  while [ -n "$squeal_ci_np" ]; do
+    case $squeal_ci_np in
+      */*) squeal_ci_seg=${squeal_ci_np%%/*} squeal_ci_np=${squeal_ci_np#*/} ;;
+      *) squeal_ci_seg=$squeal_ci_np squeal_ci_np= ;;
+    esac
+    case $squeal_ci_seg in
+      '' | .) ;;
+      ..)
+        if [ -z "$squeal_ci_ns" ]; then
+          [ -z "$squeal_ci_nr" ] && squeal_ci_ns=..
+        elif [ "${squeal_ci_ns##*/}" = .. ]; then
+          squeal_ci_ns=$squeal_ci_ns/..
+        else
+          case $squeal_ci_ns in
+            */*) squeal_ci_ns=${squeal_ci_ns%/*} ;;
+            *) squeal_ci_ns= ;;
+          esac
+        fi
+        ;;
+      *) squeal_ci_ns=${squeal_ci_ns:+$squeal_ci_ns/}$squeal_ci_seg ;;
+    esac
+  done
+  if [ -n "$squeal_ci_ns" ]; then
+    printf '%s\n' "$squeal_ci_nr$squeal_ci_ns"
+  else
+    printf '%s\n' "${squeal_ci_nr:-.}"
+  fi
+}
+
 squeal_ci_select_full() {
   squeal_ci_why=$1 squeal_ci_reason=$2
   shift 4
@@ -57,18 +92,29 @@ squeal_ci_select_full() {
   fi
   squeal_ci_warn "$squeal_ci_why The plan is full: run the runner's full command ($squeal_ci_shards shard(s))."
   [ -n "$squeal_ci_gh" ] && squeal_ci_select_outputs
-  # Like the CLI, `--out` into a directory that does not exist creates it.
-  case $squeal_ci_out in
-    */*) mkdir -p -- "${squeal_ci_out%/*}" 2>/dev/null || : ;;
-  esac
+  # Like the CLI, `--out` names the path it resolves to (no trailing slash,
+  # `.` and `..` folded), and a directory that does not exist is created.
+  # Creating it needs `mkdir`; without it the write below warns, as before.
+  squeal_ci_target=
+  if [ -n "$squeal_ci_out" ]; then
+    squeal_ci_target=$(squeal_ci_normalize "$squeal_ci_out")
+    case $squeal_ci_target in
+      /*/*) mkdir -p -- "${squeal_ci_target%/*}" 2>/dev/null || : ;;
+      /*) ;;
+      */*) mkdir -p -- "${squeal_ci_target%/*}" 2>/dev/null || : ;;
+    esac
+  fi
   # `--format list` and `args` of a full plan name no file: the runner's full
   # command runs, as `full=true` says.
   if [ "$squeal_ci_format" != json ]; then
+    # `printf`, not `:`: a failed redirection of a special builtin such as
+    # `:` ends a POSIX shell before the warning.
     if [ -n "$squeal_ci_out" ]; then
-      : >"$squeal_ci_out" || echo "squeal ci select: cannot write $squeal_ci_out" >&2
+      printf '' 2>/dev/null >"$squeal_ci_target" ||
+        echo "squeal ci select: cannot write $squeal_ci_out" >&2
     fi
   elif [ -n "$squeal_ci_out" ]; then
-    squeal_ci_full_plan "$squeal_ci_reason" >"$squeal_ci_out" ||
+    squeal_ci_full_plan "$squeal_ci_reason" 2>/dev/null >"$squeal_ci_target" ||
       echo "squeal ci select: cannot write $squeal_ci_out" >&2
   else
     squeal_ci_full_plan "$squeal_ci_reason"

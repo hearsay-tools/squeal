@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ciSelectCommand } from "../../src/cli/ci-select.js";
@@ -151,6 +151,40 @@ describe("squeal ci select when Squeal cannot run", () => {
     const planned = squeal(at, ["ci", "select", "--out", nested]);
     expect(planned.code).toBe(0);
     expect(asPlan(readFileSync(nested, "utf8")).full).toBe(true);
+  });
+
+  it("folds --out as the CLI resolves it before creating its directory (review 0.1.790 S1)", () => {
+    const at = checkout({ floor: "999.0" });
+    const dir = scratch("out-fold");
+    // A trailing slash names the file, not a directory.
+    const trailing = squeal(at, ["ci", "select", "--out", `${dir}/trailing/plan.json/`]);
+    expect(trailing.code).toBe(0);
+    expect(statSync(join(dir, "trailing", "plan.json")).isFile()).toBe(true);
+    // `..` folds away: only the resolved path's directories are created.
+    const folded = squeal(at, ["ci", "select", "--out", `${dir}/relative/../normalized/plan.json`]);
+    expect(folded.code).toBe(0);
+    expect(asPlan(readFileSync(join(dir, "normalized", "plan.json"), "utf8")).full).toBe(true);
+    expect(readdirSync(dir).sort()).toEqual(["normalized", "trailing"]);
+  });
+
+  it("warns and exits 0 when a list or args file cannot be written (review 0.1.790 N1)", () => {
+    const at = checkout({ floor: "999.0" });
+    const dir = scratch("out-unwritable");
+    const file = join(dir, "file");
+    writeFileSync(file, "");
+    for (const format of [["--format", "list"], ["--runner", "node-test", "--format", "args"]]) {
+      // A parent that is a regular file; with no `mkdir` on the PATH, also a missing one.
+      for (const [env, outs] of [
+        [{}, [join(file, "plan")]],
+        [{ PATH: scratch("empty") }, [join(file, "plan"), join(dir, "missing", "plan")]],
+      ] as const) {
+        for (const out of outs) {
+          const ran = squeal(at, ["ci", "select", ...format, "--out", out], env);
+          expect({ format, env, out, code: ran.code }).toEqual({ format, env, out, code: 0 });
+          expect(ran.stderr).toContain(`squeal ci select: cannot write ${out}`);
+        }
+      }
+    }
   });
 
   it("has every key without GITHUB_OUTPUT's file failing the step", () => {
