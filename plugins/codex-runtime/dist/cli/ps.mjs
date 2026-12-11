@@ -1765,7 +1765,9 @@ function commandHoldMetaKey(worktreeId) {
   return worktreeMetaKey("commandHold", worktreeId);
 }
 function readCommandHolds(store, worktreeId) {
-  const raw = store.meta.get(commandHoldMetaKey(worktreeId));
+  return parseCommandHolds(store.meta.get(commandHoldMetaKey(worktreeId)));
+}
+function parseCommandHolds(raw) {
   if (raw === null) return [];
   try {
     const row2 = JSON.parse(raw);
