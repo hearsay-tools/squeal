@@ -39,6 +39,16 @@ impl Default for ReadOptions {
 }
 
 /// [`read_with`] under the default budget: 5 s of retries, 1 s busy timeout per attempt.
+///
+/// Sidecar files (review wave 1 B5, kept by the coordinator's ruling): on a WAL store, SQLite's
+/// reader opens `-wal` and `-shm` and creates them when they are missing, as on a store whose
+/// last writer closed cleanly. The read writes no frame to the WAL and no byte to the database
+/// (`tests/wal.rs`), and a commit still in the WAL is visible. TypeScript's `status` read
+/// (`withStatusStore`, `src/core/status/open.ts`) creates the same two files, and D8 does not
+/// forbid them. TypeScript's `ps` read (`openReadOnly`, `src/core/ps/work.ts`) has a path that
+/// creates none: with no `-wal`, or an empty one, it opens the file `immutable`, and checks the
+/// file's stat after the read; a `-wal` with frames and no `-shm` it reports as unknown. A Rust
+/// `ps` would need that path, not this one.
 pub fn read<T>(
     path: &Path,
     kind: StoreKind,
