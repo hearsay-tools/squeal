@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import {
+  LISTING_VIEWS_TABLE,
+  type ListingRecord,
+  readListingViews,
+  writeListingViews,
+} from "../../src/core/store/listing-views.js";
+import { connectionOf } from "../../src/core/store/store.js";
+import type { RelativePath } from "../../src/core/types/common.js";
+import { fakeCommonDir, open, worktree } from "./helpers.js";
+
+/*
+ * Row 025-58: this worktree's listed directories as its last start read them
+ * (`worktree_listing_views`). Additive: a store without the table reads none
+ * and the first write makes it; a worktree's rows go with it.
+ */
+
+const record = (path: string, over: Partial<ListingRecord> = {}): ListingRecord => ({
+  path: path as RelativePath,
+  identity: "1/2/3",
+  trusted: true,
+  view: "v",
+  ...over,
+});
+
+const hasTable = (store: ReturnType<typeof open>) =>
+  connectionOf(store).get(
+    "SELECT 1 AS found FROM sqlite_master WHERE name = ?",
+    LISTING_VIEWS_TABLE,
+  ) !== null;
+
+describe("worktree_listing_views (row 025-58)", () => {
+  it("reads none without the table, which the first write makes; rows round-trip per worktree", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    expect(readListingViews(conn, "A").size).toBe(0);
+    expect(hasTable(store), "a read makes nothing").toBe(false);
+    writeListingViews(conn, "A", [], 1);
+    expect(hasTable(store), "nor an empty write").toBe(false);
+    const pending = record("data/", { identity: null, view: null });
+    const racy = record("./", { trusted: false });
+    store.transaction(() => writeListingViews(conn, "A", [pending, racy], 1));
+    store.transaction(() => writeListingViews(conn, "B", [record("data/")], 1));
+    expect([...readListingViews(conn, "A").values()]).toEqual([racy, pending]);
+    expect([...readListingViews(conn, "B").values()]).toEqual([record("data/")]);
+    store.transaction(() => writeListingViews(conn, "A", [record("data/")], 2));
+    expect(readListingViews(conn, "A").get("data/" as RelativePath)).toEqual(record("data/"));
+  });
+
+  it("a rolled-back write takes the table it made away again", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    expect(() =>
+      store.transaction(() => {
+        writeListingViews(conn, "A", [record("data/")], 1);
+        throw new Error("rolled back");
+      }),
+    ).toThrow("rolled back");
+    expect(hasTable(store)).toBe(false);
+  });
+
+  it("goes with its worktree (WorktreeRepo.remove), another worktree's rows stay", () => {
+    const store = open(fakeCommonDir());
+    const conn = connectionOf(store);
+    for (const id of ["gone", "kept"]) {
+      store.worktrees.upsert(worktree(id, `/${id}`));
+      store.transaction(() => writeListingViews(conn, id, [record("data/")], 1));
+    }
+    store.worktrees.remove("gone");
+    expect(readListingViews(conn, "gone").size).toBe(0);
+    expect(readListingViews(conn, "kept").size).toBe(1);
+  });
+
+  it("a worktree removed before any listing was recorded removes with no table", () => {
+    const store = open(fakeCommonDir());
+    store.worktrees.upsert(worktree("gone", "/gone"));
+    expect(() => store.worktrees.remove("gone")).not.toThrow();
+    expect(hasTable(store)).toBe(false);
+  });
+});
