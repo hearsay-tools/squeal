@@ -1,0 +1,9 @@
+{
+  "pools": {
+    "probe-a": { "provider": "ssh", "target": "probe-a.invalid", "lanes": "all", "runners": "all", "whenLost": "not-run" },
+    "probe-b": { "provider": "ssh", "target": "probe-b.invalid", "lanes": "all", "runners": "all", "whenLost": "not-run" }
+  },
+  "repositories": {
+    "https://example.invalid/squeal-probe.git": { "stack": ["probe-a", "probe-b"], "start": "on-demand", "whenFull": "wait" }
+  }
+}

@@ -1,0 +1,23 @@
+## b1-b-clients early-2-3
+Revision: 0
+Known failures: 3 (3 tests); not current: 925 of 2756 test files (213 stale, 712 unknown), 5777 tests (5777 stale); remote dormant (starts on first code edit or squeal run)
+Earlier failures: 0 pending rerun, 6 stale (not counted until a rerun fails)
+## b1-b-clients early-2-5
+Revision: 0
+Known failures: 0; not current: 2756 of 2756 test files (2756 unknown), 22013 tests (22013 stale); remote dormant (starts on first code edit or squeal run)
+Earlier failures: 0 pending rerun, 9 stale (not counted until a rerun fails)
+## b1-b-clients early-2-9
+Revision: 0
+Known failures: 3 (3 tests); not current: 925 of 2756 test files (213 stale, 712 unknown), 5777 tests (5777 stale); remote dormant (starts on first code edit or squeal run)
+Earlier failures: 0 pending rerun, 6 stale (not counted until a rerun fails)
+## b1-b-clients status-2
+Revision: 0
+Known failures: 3 (3 tests); not current: 925 of 2756 test files (213 stale, 712 unknown), 5777 tests (5777 stale); remote dormant (starts on first code edit or squeal run)
+Earlier failures: 0 pending rerun, 6 stale (not counted until a rerun fails)
+## b1-b-clients wait-2
+Revision: 0
+Selected: test/ci/export-endpoints.test.ts, test/ci/export-keys.test.ts, test/ci/select-exports.test.ts, test/ci/select-passing.test.ts, test/ci/select-rules.test.ts, test/ci/shards.test.ts, test/cli/antigravity-init.test.ts, test/cli/antigravity-status-wait.test.ts, test/cli/antigravity-status.test.ts, test/cli/checks.test.ts and 1076 more
+Not a listed test file: src/core/types/common.ts; it selects the 1086 test files that read it
+Revision: 0
+Selected: test/ci/export-endpoints.test.ts, test/ci/export-keys.test.ts, test/ci/select-exports.test.ts, test/ci/select-passing.test.ts, test/ci/select-rules.test.ts, test/ci/shards.test.ts, test/cli/antigravity-init.test.ts, test/cli/antigravity-status-wait.test.ts, test/cli/antigravity-status.test.ts, test/cli/checks.test.ts and 1076 more
+Not a listed test file: src/core/types/common.ts; it selects the 1086 test files that read it

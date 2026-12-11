@@ -1,0 +1,120 @@
+## b1-b run-1
+start-mark ledger.write-end t=6301.5 cpu=7023.4 elu=1.00 hr=2943595851 tx=3631 adopt=0 keyRowsWritten=2756 upsertKeys=69 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=3540 tail+commit=20
+stmt deferred n=24768 ms=3102.9 sql=INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity, pending_pha
+stmt deferred n=24768 ms=90.6 sql=INSERT INTO checks (project, test_path, kind, full_name, templated, first_seen_at) VALUES 
+stmt deferred n=1 ms=69.5 sql=SELECT s.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=24768 ms=67.9 sql=SELECT id FROM checks WHERE project = ? AND test_path = ? AND kind = ? AND full_name = ?
+stmt deferred n=2756 ms=62.9 sql=INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+stmt deferred n=2756 ms=59.0 sql=SELECT r.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=1 ms=18.7 sql=COMMIT
+stmt deferred n=2 ms=4.7 sql=SELECT * FROM test_file_keys WHERE worktree_id = ? ORDER BY project, path
+stmt deferred n=2756 ms=3.2 sql=UPDATE results SET last_used_at = ? WHERE key = ? AND last_used_at < ?
+stmt deferred n=4 ms=1.9 sql=RELEASE
+stmt deferred n=6 ms=0.2 sql=SELECT value FROM meta WHERE key = ?
+stmt deferred n=2 ms=0.0 sql=INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)
+stmt deferred total-ms=3481.3
+## b1-b run-2
+start-mark ledger.write-end t=4690.4 cpu=5352.4 elu=1.00 hr=2998965172 tx=2245 adopt=0 keyRowsWritten=2044 upsertKeys=48 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=2188 tail+commit=7
+stmt deferred n=18067 ms=1800.5 sql=INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity, pending_pha
+stmt deferred n=1 ms=73.5 sql=SELECT s.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=18067 ms=66.5 sql=INSERT INTO checks (project, test_path, kind, full_name, templated, first_seen_at) VALUES 
+stmt deferred n=2756 ms=62.3 sql=SELECT r.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=18067 ms=51.0 sql=SELECT id FROM checks WHERE project = ? AND test_path = ? AND kind = ? AND full_name = ?
+stmt deferred n=2044 ms=41.0 sql=INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+stmt deferred n=1 ms=5.6 sql=COMMIT
+stmt deferred n=2 ms=4.2 sql=SELECT * FROM test_file_keys WHERE worktree_id = ? ORDER BY project, path
+stmt deferred n=2756 ms=3.0 sql=UPDATE results SET last_used_at = ? WHERE key = ? AND last_used_at < ?
+stmt deferred n=4 ms=1.1 sql=RELEASE
+stmt deferred n=6 ms=0.2 sql=SELECT value FROM meta WHERE key = ?
+stmt deferred n=2 ms=0.0 sql=INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)
+stmt deferred total-ms=2109.0
+## b1-b run-3
+start-mark ledger.write-end t=5077.2 cpu=5720.8 elu=1.00 hr=3054691482 tx=2237 adopt=1 keyRowsWritten=2044 upsertKeys=48 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=2171 tail+commit=16
+stmt deferred n=18067 ms=1771.0 sql=INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity, pending_pha
+stmt deferred n=1 ms=91.9 sql=SELECT s.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=2756 ms=66.9 sql=SELECT r.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=18067 ms=62.0 sql=INSERT INTO checks (project, test_path, kind, full_name, templated, first_seen_at) VALUES 
+stmt deferred n=18067 ms=47.9 sql=SELECT id FROM checks WHERE project = ? AND test_path = ? AND kind = ? AND full_name = ?
+stmt deferred n=2044 ms=39.1 sql=INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+stmt deferred n=1 ms=6.3 sql=COMMIT
+stmt deferred n=2 ms=4.6 sql=SELECT * FROM test_file_keys WHERE worktree_id = ? ORDER BY project, path
+stmt deferred n=2756 ms=3.0 sql=UPDATE results SET last_used_at = ? WHERE key = ? AND last_used_at < ?
+stmt deferred n=4 ms=1.2 sql=RELEASE
+stmt deferred n=6 ms=0.2 sql=SELECT value FROM meta WHERE key = ?
+stmt deferred n=2 ms=0.0 sql=INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)
+stmt deferred total-ms=2094.1
+## b1-b run-4
+start-mark ledger.write-end t=4411.7 cpu=5052.5 elu=1.00 hr=3109436291 tx=2056 adopt=0 keyRowsWritten=2044 upsertKeys=48 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=1998 tail+commit=8
+stmt deferred n=18067 ms=1655.0 sql=INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity, pending_pha
+stmt deferred n=1 ms=67.4 sql=SELECT s.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=18067 ms=56.8 sql=INSERT INTO checks (project, test_path, kind, full_name, templated, first_seen_at) VALUES 
+stmt deferred n=2756 ms=54.0 sql=SELECT r.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=2044 ms=41.6 sql=INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+stmt deferred n=18067 ms=39.7 sql=SELECT id FROM checks WHERE project = ? AND test_path = ? AND kind = ? AND full_name = ?
+stmt deferred n=1 ms=6.7 sql=COMMIT
+stmt deferred n=2 ms=3.7 sql=SELECT * FROM test_file_keys WHERE worktree_id = ? ORDER BY project, path
+stmt deferred n=2756 ms=2.7 sql=UPDATE results SET last_used_at = ? WHERE key = ? AND last_used_at < ?
+stmt deferred n=4 ms=1.1 sql=RELEASE
+stmt deferred n=6 ms=0.1 sql=SELECT value FROM meta WHERE key = ?
+stmt deferred n=2 ms=0.0 sql=INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)
+stmt deferred total-ms=1929.1
+## b1-b run-5
+start-mark ledger.write-end t=4065.7 cpu=4625.7 elu=1.00 hr=3163466317 tx=1965 adopt=0 keyRowsWritten=2044 upsertKeys=43 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=1914 tail+commit=6
+stmt deferred n=18067 ms=1584.5 sql=INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity, pending_pha
+stmt deferred n=2756 ms=58.7 sql=SELECT r.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=1 ms=57.3 sql=SELECT s.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=18067 ms=55.0 sql=INSERT INTO checks (project, test_path, kind, full_name, templated, first_seen_at) VALUES 
+stmt deferred n=18067 ms=41.6 sql=SELECT id FROM checks WHERE project = ? AND test_path = ? AND kind = ? AND full_name = ?
+stmt deferred n=2044 ms=37.7 sql=INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+stmt deferred n=1 ms=5.1 sql=COMMIT
+stmt deferred n=2 ms=3.7 sql=SELECT * FROM test_file_keys WHERE worktree_id = ? ORDER BY project, path
+stmt deferred n=2756 ms=2.9 sql=UPDATE results SET last_used_at = ? WHERE key = ? AND last_used_at < ?
+stmt deferred n=4 ms=1.1 sql=RELEASE
+stmt deferred n=6 ms=0.2 sql=SELECT value FROM meta WHERE key = ?
+stmt deferred n=2 ms=0.0 sql=INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)
+stmt deferred total-ms=1847.9
+## b1-b run-6
+start-mark ledger.write-end t=4621.8 cpu=5525.7 elu=1.00 hr=3217778831 tx=2058 adopt=1 keyRowsWritten=2044 upsertKeys=44 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=2005 tail+commit=6
+stmt deferred n=18067 ms=1644.8 sql=INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity, pending_pha
+stmt deferred n=1 ms=64.8 sql=SELECT s.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=2756 ms=56.2 sql=SELECT r.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=18067 ms=53.3 sql=INSERT INTO checks (project, test_path, kind, full_name, templated, first_seen_at) VALUES 
+stmt deferred n=18067 ms=39.8 sql=SELECT id FROM checks WHERE project = ? AND test_path = ? AND kind = ? AND full_name = ?
+stmt deferred n=2044 ms=38.0 sql=INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+stmt deferred n=2756 ms=5.4 sql=UPDATE results SET last_used_at = ? WHERE key = ? AND last_used_at < ?
+stmt deferred n=1 ms=5.4 sql=COMMIT
+stmt deferred n=2 ms=4.1 sql=SELECT * FROM test_file_keys WHERE worktree_id = ? ORDER BY project, path
+stmt deferred n=4 ms=1.1 sql=RELEASE
+stmt deferred n=6 ms=0.2 sql=SELECT value FROM meta WHERE key = ?
+stmt deferred n=2 ms=0.0 sql=INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)
+stmt deferred total-ms=1913.1
+## b1-b run-7
+start-mark ledger.write-end t=4318.2 cpu=4981.1 elu=1.00 hr=3272341811 tx=1962 adopt=0 keyRowsWritten=2044 upsertKeys=44 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=1911 tail+commit=6
+stmt deferred n=18067 ms=1578.6 sql=INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity, pending_pha
+stmt deferred n=2756 ms=57.7 sql=SELECT r.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=1 ms=56.5 sql=SELECT s.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=18067 ms=53.2 sql=INSERT INTO checks (project, test_path, kind, full_name, templated, first_seen_at) VALUES 
+stmt deferred n=18067 ms=40.5 sql=SELECT id FROM checks WHERE project = ? AND test_path = ? AND kind = ? AND full_name = ?
+stmt deferred n=2044 ms=38.0 sql=INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+stmt deferred n=1 ms=5.0 sql=COMMIT
+stmt deferred n=2 ms=4.3 sql=SELECT * FROM test_file_keys WHERE worktree_id = ? ORDER BY project, path
+stmt deferred n=2756 ms=3.0 sql=UPDATE results SET last_used_at = ? WHERE key = ? AND last_used_at < ?
+stmt deferred n=4 ms=1.0 sql=RELEASE
+stmt deferred n=6 ms=0.1 sql=SELECT value FROM meta WHERE key = ?
+stmt deferred n=2 ms=0.0 sql=INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)
+stmt deferred total-ms=1837.8
+## b1-b run-8
+start-mark ledger.write-end t=5523.0 cpu=6446.5 elu=1.00 hr=3327904814 tx=2413 adopt=1 keyRowsWritten=2044 upsertKeys=73 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=2330 tail+commit=7
+stmt deferred n=18067 ms=1858.0 sql=INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity, pending_pha
+stmt deferred n=1 ms=100.4 sql=SELECT s.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=2756 ms=81.7 sql=SELECT r.*, c.project AS check_project, c.test_path AS check_test_path, c.kind AS check_ki
+stmt deferred n=18067 ms=70.2 sql=INSERT INTO checks (project, test_path, kind, full_name, templated, first_seen_at) VALUES 
+stmt deferred n=2044 ms=60.5 sql=INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+stmt deferred n=18067 ms=52.8 sql=SELECT id FROM checks WHERE project = ? AND test_path = ? AND kind = ? AND full_name = ?
+stmt deferred n=2 ms=6.5 sql=SELECT * FROM test_file_keys WHERE worktree_id = ? ORDER BY project, path
+stmt deferred n=1 ms=5.8 sql=COMMIT
+stmt deferred n=2756 ms=4.1 sql=UPDATE results SET last_used_at = ? WHERE key = ? AND last_used_at < ?
+stmt deferred n=4 ms=1.7 sql=RELEASE
+stmt deferred n=6 ms=0.3 sql=SELECT value FROM meta WHERE key = ?
+stmt deferred n=2 ms=0.0 sql=INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)
+stmt deferred total-ms=2242.1

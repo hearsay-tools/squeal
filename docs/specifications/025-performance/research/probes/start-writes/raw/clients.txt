@@ -1,0 +1,30 @@
+b1-b-clients run=1 early_status_at=3018 ms=470
+b1-b-clients run=1 early_status_at=5025 ms=283
+b1-b-clients run=1 early_status_at=7021 ms=627
+b1-b-clients run=1 early_status_at=9016 ms=255
+b1-b-clients run=1 status_from_spawn=10000 status_ms=356 wait_ms=2891 wait_end_from_spawn=13247
+b1-b-clients run=2 early_status_at=3010 ms=259
+b1-b-clients run=2 early_status_at=5024 ms=260
+b1-b-clients run=2 early_status_at=7022 ms=505
+b1-b-clients run=2 early_status_at=9004 ms=487
+b1-b-clients run=2 status_from_spawn=9082 status_ms=456 wait_ms=1523 wait_end_from_spawn=11061
+b1-b-clients run=3 early_status_at=3012 ms=243
+b1-b-clients run=3 early_status_at=5019 ms=224
+b1-b-clients run=3 early_status_at=7014 ms=243
+b1-b-clients run=3 early_status_at=9017 ms=271
+b1-b-clients run=3 status_from_spawn=8681 status_ms=255 wait_ms=1571 wait_end_from_spawn=10507
+b1-bp-clients run=1 early_status_at=3021 ms=239
+b1-bp-clients run=1 early_status_at=5019 ms=310
+b1-bp-clients run=1 early_status_at=7019 ms=233
+b1-bp-clients run=1 status_from_spawn=4528 status_ms=253 wait_ms=4549 wait_end_from_spawn=9330
+b1-bp-clients run=1 early_status_at=9020 ms=332
+b1-bp-clients run=2 early_status_at=3017 ms=231
+b1-bp-clients run=2 early_status_at=5013 ms=269
+b1-bp-clients run=2 early_status_at=7021 ms=234
+b1-bp-clients run=2 status_from_spawn=4690 status_ms=253 wait_ms=4556 wait_end_from_spawn=9499
+b1-bp-clients run=2 early_status_at=9013 ms=542
+b1-bp-clients run=3 early_status_at=3018 ms=248
+b1-bp-clients run=3 early_status_at=5016 ms=240
+b1-bp-clients run=3 early_status_at=7001 ms=230
+b1-bp-clients run=3 status_from_spawn=4437 status_ms=245 wait_ms=4357 wait_end_from_spawn=9039
+b1-bp-clients run=3 early_status_at=9003 ms=221
