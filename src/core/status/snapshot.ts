@@ -396,7 +396,10 @@ function importsOf(
  * group first; a global setup's among them, though the header's count
  * leaves them out.
  */
-export function inheritedSources(store: Store, states: WorktreeStates): StatusSnapshot["inherited"] {
+export function inheritedSources(
+  store: Store,
+  states: WorktreeStates,
+): StatusSnapshot["inherited"] {
   const groups = new Map<
     string,
     { worktreeId: WorktreeId; commit: string | null; count: number; fileLevelCount: number }
