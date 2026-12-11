@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.792";
+  if (true) return "0.1.793";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -3379,11 +3379,7 @@ function createKnownStateRepo(conn) {
       for (const s of states) {
         const origin = s.origin;
         conn.run(
-          `INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity,
-               pending_phase, observed_at, commit_sha, origin_kind, origin_worktree,
-               origin_commit, duration_ms, location_path, location_line, location_column,
-               summary, fingerprint)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          UPSERT_STATE,
           s.worktreeId,
           ensureCheckId(conn, s.check, now),
           s.outcome,
@@ -3495,7 +3491,7 @@ function toTransition(row2) {
     at: num(row2, "at")
   };
 }
-var OUTCOMES3, VALIDITIES, PENDING, KINDS, SELECT_STATES;
+var OUTCOMES3, VALIDITIES, PENDING, KINDS, SELECT_STATES, UPSERT_STATE;
 var init_states = __esm({
   "src/core/store/repos/states.ts"() {
     "use strict";
@@ -3512,6 +3508,19 @@ var init_states = __esm({
       "to-unknown"
     ];
     SELECT_STATES = `SELECT s.*, ${CHECK_COLUMNS} FROM known_states s JOIN checks c ON c.id = s.check_id`;
+    UPSERT_STATE = `INSERT INTO known_states (worktree_id, check_id, outcome, validity,
+   pending_phase, observed_at, commit_sha, origin_kind, origin_worktree,
+   origin_commit, duration_ms, location_path, location_line, location_column,
+   summary, fingerprint)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ ON CONFLICT (worktree_id, check_id) DO UPDATE SET
+   outcome = excluded.outcome, validity = excluded.validity,
+   pending_phase = excluded.pending_phase, observed_at = excluded.observed_at,
+   commit_sha = excluded.commit_sha, origin_kind = excluded.origin_kind,
+   origin_worktree = excluded.origin_worktree, origin_commit = excluded.origin_commit,
+   duration_ms = excluded.duration_ms, location_path = excluded.location_path,
+   location_line = excluded.location_line, location_column = excluded.location_column,
+   summary = excluded.summary, fingerprint = excluded.fingerprint`;
   }
 });
 
@@ -89906,6 +89915,11 @@ var init_change_feed = __esm({
       starting = null;
       retries;
       async start() {
+        await this.startWatching();
+        if (this.closed) return;
+        await this.reconcile("interval");
+      }
+      async startWatching() {
         if (this.closed) return;
         const watchStart = (async () => {
           this.root = await realpath6(this.root);
@@ -89936,8 +89950,6 @@ var init_change_feed = __esm({
         } finally {
           if (this.starting === watchStart) this.starting = null;
         }
-        if (this.closed) return;
-        await this.reconcile("interval");
       }
       reconcile(trigger) {
         this.backoff.reset();
@@ -90212,6 +90224,7 @@ function createDaemonLoop(options) {
   let feed = null;
   let closing2 = null;
   const deliveredRow = new FeedDeliveredRow(options.store, options.worktreeId, options.onError);
+  const watched2 = settler();
   const scheduler = createScheduler({
     ...rest2,
     head: () => readHead(options.root),
@@ -90229,30 +90242,16 @@ function createDaemonLoop(options) {
   return {
     scheduler,
     async start() {
-      await scheduler.start();
-      if (closing2 !== null) return;
-      feed = createChangeFeed({
-        root: options.root,
-        onBatch: async (batch) => {
-          await scheduler.handleBatch(batch);
-          afterBatch?.();
-        },
-        onError: options.onError,
-        ...options.busyWaits === void 0 ? {} : { retry: passRetry(scheduler, options.busyWaits) },
-        ...onDropped === void 0 ? {} : { onDropped },
-        ...backend === void 0 ? {} : { backend },
-        ...timings === void 0 ? {} : { timings },
-        trackedPaths: () => scheduler.trackedPaths(),
-        extraFiles: scheduler.extraFiles(),
-        ...clock === void 0 ? {} : { now: () => clock.now() },
-        onDelivered: (startedAt) => {
-          setImmediate(() => {
-            if (closing2 === null) deliveredRow.record(startedAt);
-          });
-        }
-      });
-      await feed.start();
+      try {
+        return await startLoop();
+      } catch (error) {
+        watched2.fail(error);
+        throw error;
+      } finally {
+        watched2.done();
+      }
     },
+    watching: () => watched2.promise,
     async reconcile() {
       await feed?.reconcile("interval");
     },
@@ -90266,6 +90265,51 @@ function createDaemonLoop(options) {
       return closing2;
     }
   };
+  async function startLoop() {
+    await scheduler.start();
+    if (closing2 !== null) return false;
+    const started2 = createChangeFeed({
+      root: options.root,
+      onBatch: async (batch) => {
+        await scheduler.handleBatch(batch);
+        afterBatch?.();
+      },
+      onError: options.onError,
+      ...options.busyWaits === void 0 ? {} : { retry: passRetry(scheduler, options.busyWaits) },
+      ...onDropped === void 0 ? {} : { onDropped },
+      ...backend === void 0 ? {} : { backend },
+      ...timings === void 0 ? {} : { timings },
+      trackedPaths: () => scheduler.trackedPaths(),
+      extraFiles: scheduler.extraFiles(),
+      ...clock === void 0 ? {} : { now: () => clock.now() },
+      onDelivered: (startedAt) => {
+        setImmediate(() => {
+          if (closing2 === null) deliveredRow.record(startedAt);
+        });
+      }
+    });
+    feed = started2;
+    await started2.startWatching();
+    if (closing2 !== null) return false;
+    const before5 = started2.passesStarted;
+    const pass2 = started2.reconcile("interval");
+    watched2.done();
+    await pass2;
+    return closing2 === null && (started2.deliveredPass?.number ?? 0) > before5;
+  }
+}
+function settler() {
+  let resolve68 = () => {
+  };
+  let reject = () => {
+  };
+  const promise2 = new Promise((yes, no) => {
+    resolve68 = yes;
+    reject = no;
+  });
+  promise2.catch(() => {
+  });
+  return { promise: promise2, done: () => resolve68(), fail: (error) => reject(error) };
 }
 function passRetry(scheduler, waits2) {
   let before5 = null;
@@ -139690,7 +139734,10 @@ init_run_groups_watch();
 var NOT_RUNNING = "the daemon is not running a scheduler";
 function running3(gate2, rule3, call3) {
   return async (...args2) => {
-    if (rule3.awaitStart !== false) await gate2.starting();
+    if (rule3.awaitStart !== false) {
+      await gate2.starting();
+      if (rule3.afterStartPass === true) await gate2.startPass?.();
+    }
     const loop = gate2.loop();
     if (loop === null) {
       const stopped2 = rule3.stopped;
@@ -139708,7 +139755,10 @@ function bindRequests(gate2, wrap2, specs) {
     if (spec.call === void 0) continue;
     let fn;
     if ("stopped" in spec && spec.stopped !== void 0) {
-      const rule3 = spec.awaitStart === false ? { stopped: spec.stopped, awaitStart: false } : { stopped: spec.stopped };
+      const rule3 = spec.awaitStart === false ? { stopped: spec.stopped, awaitStart: false } : {
+        stopped: spec.stopped,
+        ...spec.afterStartPass === true ? { afterStartPass: true } : {}
+      };
       const gated = running3(
         gate2,
         rule3,
@@ -139930,6 +139980,12 @@ var Daemon = class {
   /** The cancel of the tiers in flight a stop or a step-down began (`#cancelTiers`). */
   #cancelling = Promise.resolve();
   #starting = Promise.resolve();
+  /** Row 025-52: settles once the start's scan mark is written or left out (`#markScannedAfter`). */
+  #scanMark = Promise.resolve();
+  /** Row 025-52: settles once the feed's start pass went through the scheduler, or never will. */
+  #startPass = Promise.resolve();
+  /** Row 025-52: false from the watch until `#startPass` settles: a held request hears the startup. */
+  #startPassIn = true;
   /** Spec 030 D3.3: the hold tokens of `squeal exec` commands sent to the remote and not ended. */
   #execs = /* @__PURE__ */ new Set();
   /** Spec 023 D7.3 as amended (row 023-40c): a commit daemon's setup and asks; `null` otherwise. */
@@ -140077,7 +140133,7 @@ var Daemon = class {
       return this.#startFailed(error, `daemon exited: could not start: ${message(error)}`);
     }
     this.#starting = this.#commitStart === null ? this.#run() : this.#commitStart.start();
-    const ready2 = this.#starting.catch(() => {
+    const ready2 = this.#starting.then(() => this.#scanMark).catch(() => {
     });
     return {
       root,
@@ -140538,7 +140594,17 @@ var Daemon = class {
       });
       this.#loop = loop;
       this.#imports = new ImportsSeen(store);
-      await loop.start();
+      const started2 = loop.start();
+      this.#startPassIn = false;
+      this.#startPass = started2.then(
+        () => {
+          this.#startPassIn = true;
+        },
+        () => {
+          this.#startPassIn = true;
+        }
+      );
+      await loop.watching();
       this.#shared = (await Promise.resolve().then(() => (init_reader(), reader_exports))).createSharedReader({
         root,
         worktreeId,
@@ -140560,12 +140626,7 @@ var Daemon = class {
       this.#shared.nudge();
       code.nudge();
       lint2();
-      const head2 = await gitHead(root).catch(() => null);
-      await this.#writes.write(
-        "the start's scan mark",
-        () => markScanned(store, worktreeId, this.#startedAt, head2),
-        within(DAEMON_START_BUSY_TIMEOUT_MS, () => this.#exit !== null)
-      );
+      this.#scanMark = this.#markScannedAfter(started2);
       setBusyTimeout(store, DAEMON_BUSY_TIMEOUT_MS);
       this.#lastActive = this.#now();
       this.#lastUsed = this.#lastActive;
@@ -140586,6 +140647,40 @@ var Daemon = class {
     } catch (error) {
       void this.#startFailed(error, `daemon exited: could not start: ${message(error)}`);
       throw error;
+    }
+  }
+  /**
+   * Past the start scan and the feed's start pass: a registration at a
+   * session's start from here on records this daemon as scanned, which "none
+   * of the files changed here" needs (D6). Row 025-52 (spec 025 D16): written
+   * once `started`, the loop's start, says the start pass went through the
+   * scheduler, so an edit made while the daemon started is in a revision
+   * first. A pass that failed for good, a start that failed, or a stop first
+   * leaves no mark. Its `HEAD` is what the no-daemon notice compares at
+   * revision 0 (row 026-w2-r3).
+   */
+  async #markScannedAfter(started2) {
+    const { root, store, worktreeId } = this.opened;
+    const stopping = () => this.#phase === "stopping" || this.#exit !== null;
+    try {
+      const applied = await started2;
+      if (stopping()) return;
+      if (!applied) {
+        this.#log("the start pass did not land: no scan mark for this daemon");
+        return;
+      }
+      const head2 = await gitHead(root).catch(() => null);
+      await this.#writes.write(
+        "the start's scan mark",
+        () => {
+          if (!stopping()) markScanned(store, worktreeId, this.#startedAt, head2);
+        },
+        within(DAEMON_START_BUSY_TIMEOUT_MS, () => this.#exit !== null)
+      );
+    } catch (error) {
+      if (stopping()) return;
+      this.#storeFault(error);
+      this.#log(`the start's scan mark: ${message(error)}`);
     }
   }
   #openDesk(desk) {
@@ -140615,9 +140710,14 @@ var Daemon = class {
   #scheduling() {
     return this.#loop === null || this.#phase === "stopping" ? null : this.#loop;
   }
+  /** Row 011-302 as amended by row 025-52: the start is under way until its start pass is in. */
+  #startUnderWay() {
+    return this.#phase === "starting" || !this.#startPassIn;
+  }
   #gate() {
     return {
       starting: () => this.#starting,
+      startPass: () => this.#startPass,
       loop: () => this.#scheduling()
     };
   }
@@ -140639,6 +140739,7 @@ var Daemon = class {
       },
       requestSlowSuite: {
         stopped: { refuse: true },
+        afterStartPass: true,
         watch: true,
         call: (loop) => requestSlowSuite(loop.scheduler)
       },
@@ -140650,9 +140751,10 @@ var Daemon = class {
        */
       requestGroup: {
         stopped: { refuse: true },
+        afterStartPass: true,
         watch: true,
         before: (_group, held4) => {
-          if (this.#phase === "starting") held4?.({ kind: "startup", since: this.#startedAt });
+          if (this.#startUnderWay()) held4?.({ kind: "startup", since: this.#startedAt });
         },
         call: (loop, group, held4, paths, options) => {
           this.#runners?.reachRemote();
@@ -140690,6 +140792,7 @@ var Daemon = class {
       /** `squeal retry` (001-368): the stored requests that may run now are queued. */
       requestRetries: {
         stopped: { skip: true },
+        afterStartPass: true,
         call: async (loop) => {
           const { scheduler } = loop;
           this.#runners?.reachRemote();
@@ -140705,6 +140808,7 @@ var Daemon = class {
        */
       requestPromotion: {
         stopped: { skip: true },
+        afterStartPass: true,
         call: async (loop, testFiles3, withinMs, wakeCatchUp, selected2) => {
           this.#log(promotionLogLine(testFiles3.length, withinMs, wakeCatchUp === true, selected2));
           await loop.scheduler.promote(testFiles3, withinMs, wakeCatchUp);
@@ -140713,6 +140817,7 @@ var Daemon = class {
       /** Spec 011 C15 (row 011-145): a named wait's focused checks of its test files for `withinMs`. */
       requestFocus: {
         stopped: { skip: true },
+        afterStartPass: true,
         call: async (loop, testFiles3, texts2, withinMs) => {
           await loop.scheduler.focus?.(testFiles3, texts2, withinMs);
         }
@@ -140852,11 +140957,17 @@ var Daemon = class {
     return index === null ? { inputs: inputs2 } : { inputs: inputs2, closure: (testFile) => index.closure(testFile)?.paths };
   }
   #imported() {
-    return running3(this.#gate(), { stopped: { skip: true } }, async (loop) => {
-      const { scheduler } = loop;
-      await this.#imports?.take((projects2, imports2) => scheduler.requestImports(projects2, imports2));
-      await scheduler.requestImportRetries();
-    })();
+    return running3(
+      this.#gate(),
+      { stopped: { skip: true }, afterStartPass: true },
+      async (loop) => {
+        const { scheduler } = loop;
+        await this.#imports?.take(
+          (projects2, imports2) => scheduler.requestImports(projects2, imports2)
+        );
+        await scheduler.requestImportRetries();
+      }
+    )();
   }
   async #holdInLoop(loop) {
     try {
@@ -140941,10 +141052,10 @@ var Daemon = class {
     return requested;
   }
   #requestGroup(group, held4, paths, options) {
-    if (this.#phase === "starting") held4?.({ kind: "startup", since: this.#startedAt });
+    if (this.#startUnderWay()) held4?.({ kind: "startup", since: this.#startedAt });
     return running3(
       this.#gate(),
-      { stopped: { refuse: true } },
+      { stopped: { refuse: true }, afterStartPass: true },
       (loop) => this.#runGroup(loop, group, held4, paths, options)
     )();
   }
