@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.790";
+  if (true) return "0.1.791";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -19728,6 +19728,108 @@ CREATE TABLE IF NOT EXISTS ${CLOSURE_PATHS_TABLE} (
   }
 });
 
+// src/core/store/list-packages.ts
+function hasListPackagesTable(conn) {
+  return conn.get(
+    "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?",
+    LIST_PACKAGES_TABLE
+  ) !== null;
+}
+function writeListPackages(conn, lists) {
+  let exists3 = hasListPackagesTable(conn);
+  for (const list3 of lists) {
+    if (list3.packages === void 0 || list3.view === void 0) {
+      if (exists3) {
+        conn.run(
+          `DELETE FROM ${LIST_PACKAGES_TABLE} WHERE project = ? AND path = ?`,
+          list3.testFile.project,
+          list3.testFile.path
+        );
+      }
+      continue;
+    }
+    if (!exists3) {
+      conn.db.exec(LIST_PACKAGES_TABLE_SQL);
+      exists3 = true;
+    }
+    conn.run(
+      `INSERT OR REPLACE INTO ${LIST_PACKAGES_TABLE} (project, path, packages, view)
+       VALUES (?, ?, ?, ?)`,
+      list3.testFile.project,
+      list3.testFile.path,
+      JSON.stringify(list3.packages),
+      list3.view
+    );
+  }
+}
+function storedClosures(store, views2) {
+  const bare3 = (record2) => ({
+    testFile: record2.testFile,
+    paths: record2.closure.paths
+  });
+  let conn;
+  try {
+    conn = connectionOf(store);
+  } catch {
+    return bare3;
+  }
+  if (!hasListPackagesTable(conn)) return bare3;
+  return (record2) => {
+    const { testFile } = record2;
+    const row2 = conn.get(
+      `SELECT packages, view FROM ${LIST_PACKAGES_TABLE} WHERE project = ? AND path = ?`,
+      testFile.project,
+      testFile.path
+    );
+    if (row2 === null) return bare3(record2);
+    const view = views2(testFile, record2.closure.paths);
+    if (view === void 0 || view !== row2.view) return bare3(record2);
+    const packages = parsePackages(row2.packages);
+    return packages === void 0 ? bare3(record2) : { ...bare3(record2), packages };
+  };
+}
+function parsePackages(text5) {
+  if (typeof text5 !== "string") return void 0;
+  let value;
+  try {
+    value = JSON.parse(text5);
+  } catch {
+    return void 0;
+  }
+  if (typeof value !== "object" || value === null) return void 0;
+  const v = value;
+  if (!isImports(v.imports) || !isStrings(v.builtins)) return void 0;
+  if (v.runner !== void 0 && !isImports(v.runner)) return void 0;
+  return value;
+}
+function isStrings(value) {
+  return Array.isArray(value) && value.every((s) => typeof s === "string");
+}
+function isImports(value) {
+  return Array.isArray(value) && value.every((entry4) => {
+    if (typeof entry4 !== "object" || entry4 === null) return false;
+    const e = entry4;
+    return typeof e.from === "string" && typeof e.name === "string" && (e.manifest === void 0 || typeof e.manifest === "boolean");
+  });
+}
+var LIST_PACKAGES_TABLE, LIST_PACKAGES_TABLE_SQL;
+var init_list_packages = __esm({
+  "src/core/store/list-packages.ts"() {
+    "use strict";
+    init_store2();
+    LIST_PACKAGES_TABLE = "test_file_list_package_views";
+    LIST_PACKAGES_TABLE_SQL = `
+CREATE TABLE ${LIST_PACKAGES_TABLE} (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  packages TEXT NOT NULL,
+  view TEXT NOT NULL,
+  PRIMARY KEY (project, path)
+) STRICT, WITHOUT ROWID;
+`;
+  }
+});
+
 // src/core/scheduler/fresh-walks.ts
 function changedUnder(environment, changedMeanwhile) {
   const read8 = [...environment.files, ...(environment.imports ?? []).map((file) => file.path)];
@@ -20733,20 +20835,41 @@ function storeClosures(context2, refs2, fetched = {}, own2) {
   store.transaction(() => {
     if (own2 !== void 0) recordOwnWalks(context2, own2);
     const written2 = /* @__PURE__ */ new Map();
+    const packages = [];
+    const walked = new Map((fetched.closures ?? []).map((c) => [testFileId(c.testFile), c]));
+    const views2 = walked.size > 0 ? walkViews(context2) : void 0;
     for (const ref3 of refs2) {
       const closure = keys.index.closure(ref3);
       if (!closure) continue;
       const updatedAt = context2.now();
-      store.testFiles.put({ testFile: ref3, closure, updatedAt, updatedBy: context2.worktreeId });
+      const updatedBy = context2.worktreeId;
+      store.testFiles.put({ testFile: ref3, closure, updatedAt, updatedBy });
       written2.set(`${ref3.project}\0${ref3.path}`, {
         testFile: ref3,
         paths: closure.paths,
         updatedAt,
-        updatedBy: context2.worktreeId
+        updatedBy
       });
+      const walk7 = walked.get(testFileId(ref3));
+      if (walk7 !== void 0 && views2 !== void 0) {
+        const found4 = walk7.packages;
+        const view = found4 === void 0 ? void 0 : views2(ref3, closure.paths);
+        packages.push({ testFile: ref3, packages: found4, view });
+      }
     }
+    recordListPackages(context2, packages);
     recordImportGraph(context2, fetched, written2);
   });
+}
+function recordListPackages(context2, lists) {
+  if (lists.length === 0) return;
+  let conn;
+  try {
+    conn = connectionOf(context2.store);
+  } catch {
+    return;
+  }
+  writeListPackages(conn, lists);
 }
 var CATCH_UP_KEYED_PATHS;
 var init_revision = __esm({
@@ -20754,6 +20877,8 @@ var init_revision = __esm({
     "use strict";
     init_reverse_index();
     init_import_edges();
+    init_list_packages();
+    init_store2();
     init_context();
     init_editor_scratch();
     init_failures2();
@@ -31078,27 +31203,27 @@ function isEnvironment(value) {
   return isObject2(value) && typeof value.project === "string" && typeof value.hash === "string" && (value.descriptor === null || isObject2(value.descriptor)) && (value.testPatterns === void 0 || isTestPatterns(value.testPatterns));
 }
 function isTestPatterns(value) {
-  return isObject2(value) && (value.cwd === void 0 || typeof value.cwd === "string") && isStrings(value.include) && (value.exclude === void 0 || isStrings(value.exclude)) && (value.dot === void 0 || typeof value.dot === "boolean") && (value.unsupported === void 0 || typeof value.unsupported === "boolean");
+  return isObject2(value) && (value.cwd === void 0 || typeof value.cwd === "string") && isStrings2(value.include) && (value.exclude === void 0 || isStrings2(value.exclude)) && (value.dot === void 0 || typeof value.dot === "boolean") && (value.unsupported === void 0 || typeof value.unsupported === "boolean");
 }
 function isDiscovery(value) {
-  return isObject2(value) && Object.values(value).every(isStrings);
+  return isObject2(value) && Object.values(value).every(isStrings2);
 }
 function isTestFile(value) {
   if (!isObject2(value) || !isObject2(value.observed)) return false;
   const closure = value.closure;
-  return typeof value.project === "string" && typeof value.path === "string" && typeof value.key === "string" && (closure === null || isObject2(closure) && isStrings(closure.paths) && typeof closure.complete === "boolean" && typeof closure.method === "string") && Object.entries(value.observed).every(
-    ([map, paths]) => OBSERVED_MAPS.includes(map) && isStrings(paths)
+  return typeof value.project === "string" && typeof value.path === "string" && typeof value.key === "string" && (closure === null || isObject2(closure) && isStrings2(closure.paths) && typeof closure.complete === "boolean" && typeof closure.method === "string") && Object.entries(value.observed).every(
+    ([map, paths]) => OBSERVED_MAPS.includes(map) && isStrings2(paths)
   ) && (value.keyParts === void 0 || isObject2(value.keyParts) && typeof value.keyParts.dependencies === "string" && typeof value.keyParts.runtime === "string");
 }
 function isStartup(value) {
-  return isObject2(value) && typeof value.project === "string" && isStrings(value.paths);
+  return isObject2(value) && typeof value.project === "string" && isStrings2(value.paths);
 }
 function isResult(value) {
   if (!isObject2(value)) return false;
   const at2 = value.location;
   return typeof value.project === "string" && typeof value.testPath === "string" && (value.kind === "test" || value.kind === "file" || value.kind === "setup") && (typeof value.fullName === "string" || value.fullName === null && value.kind !== "test") && (at2 === null || isObject2(at2) && typeof at2.path === "string" && typeof at2.line === "number" && typeof at2.column === "number") && typeof value.key === "string" && (value.outcome === "pass" || value.outcome === "skip") && typeof value.durationMs === "number";
 }
-var RESULTS_FORMAT, OBSERVED_MAPS, STATIC_LIST, isAbsolutePath, isStrings;
+var RESULTS_FORMAT, OBSERVED_MAPS, STATIC_LIST, isAbsolutePath, isStrings2;
 var init_transfer_bundle = __esm({
   "src/core/store/transfer-bundle.ts"() {
     "use strict";
@@ -31109,7 +31234,7 @@ var init_transfer_bundle = __esm({
     OBSERVED_MAPS = ["observed", "observedDirect", "observedModules"];
     STATIC_LIST = "static:";
     isAbsolutePath = (path) => path.startsWith("/") || path.startsWith("\\") || /^[A-Za-z]:/.test(path);
-    isStrings = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
+    isStrings2 = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
   }
 });
 
@@ -42704,16 +42829,16 @@ async function probeContainer(cli, containerId) {
   }
   const listed16 = await cli.execSyncText(containerId, ["sh", "-c", PACKAGES], PROBE_MS);
   if (listed16.code !== 0) throw new Error(`the container's packages could not be listed`);
-  return { nodeVersion, platform, arch, ...parsePackages(listed16.stdout) };
+  return { nodeVersion, platform, arch, ...parsePackages2(listed16.stdout) };
 }
 async function probeLocalContainer() {
   const listed16 = await commandText2("sh", ["-c", PACKAGES]).catch((error) => {
     throw new Error(`this machine's packages could not be listed: ${error.message}`);
   });
   const { version: nodeVersion, platform, arch } = process;
-  return { nodeVersion, platform, arch, ...parsePackages(listed16) };
+  return { nodeVersion, platform, arch, ...parsePackages2(listed16) };
 }
-function parsePackages(text5) {
+function parsePackages2(text5) {
   const [first2 = "none", ...rest2] = text5.split("\n");
   const manager = first2.trim();
   const packageManager = manager === "dpkg" || manager === "apk" ? manager : "none";
@@ -78279,13 +78404,14 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   const fromStore = /* @__PURE__ */ new Set();
   const unresolved = [];
   const trust = listTrust(context2);
+  const stored4 = storedOf3(context2);
   for (const ref3 of refs2) {
     const file = ledger.addFile(ref3);
     restore(file, known3.get(file.id));
     const record2 = store.testFiles.get(ref3);
     const proven2 = record2 !== null && trust(ref3, record2.closure.paths) === null;
     if (record2 !== null && proven2 && !keys.runtimeSelected(ref3)) {
-      keys.setClosure({ testFile: ref3, paths: record2.closure.paths }, true);
+      keys.setClosure(stored4(record2), true);
       fromStore.add(file.id);
     } else {
       if (keys.runtimeSelected(ref3))
@@ -78424,12 +78550,12 @@ function deferredStart(context2, ledger) {
   const known3 = knownChecks(context2, ledger);
   const rows = store.testFileKeys.list(worktreeId);
   ledger.keepPredecessorRows(rows);
+  const stored4 = storedOf3(context2);
   for (const row2 of rows) {
     const file = ledger.addFile(row2.testFile);
     restore(file, known3.get(file.id));
     const record2 = store.testFiles.get(row2.testFile);
-    if (record2 !== null)
-      keys.setClosure({ testFile: row2.testFile, paths: record2.closure.paths }, true);
+    if (record2 !== null) keys.setClosure(stored4(record2), true);
   }
   ledger.commit({ refined: ledger.revision.number });
 }
@@ -78438,6 +78564,7 @@ async function dormantLookup(context2, ledger, listing) {
   await keys.setEnvironments(listing.environments);
   const known3 = knownChecks(context2, ledger);
   const trust = listTrust(context2);
+  const stored4 = storedOf3(context2);
   for (const ref3 of listing.testFiles) {
     const file = ledger.addFile(ref3);
     restore(file, known3.get(file.id));
@@ -78447,9 +78574,9 @@ async function dormantLookup(context2, ledger, listing) {
       keys.removeTestFile(ref3);
       continue;
     }
-    const stored4 = { testFile: ref3, paths: record2.closure.paths };
-    if (keys.runtimeSelected(ref3)) keys.keyTentatively(stored4);
-    else keys.setClosure(stored4, true);
+    const closure = stored4(record2);
+    if (keys.runtimeSelected(ref3)) keys.keyTentatively(closure);
+    else keys.setClosure(closure, true);
   }
   retireUnlistedOf(ledger, listing, known3);
   await keys.trackUntracked();
@@ -78488,12 +78615,13 @@ function keepDeferred(context2, ledger, listed16, rows, known3) {
   const kept6 = /* @__PURE__ */ new Set();
   if (listed16 === null || listingGap(listed16) === null) return kept6;
   const ids = new Set(listed16.map(testFileId));
+  const stored4 = storedOf3(context2);
   for (const { testFile } of rows) {
     if (ids.has(testFileId(testFile)) || listsInFull(listed16, testFile)) continue;
     const file = ledger.addFile(testFile);
     restore(file, known3.get(file.id));
     const record2 = context2.store.testFiles.get(testFile);
-    if (record2 !== null) context2.keys.setClosure({ testFile, paths: record2.closure.paths }, true);
+    if (record2 !== null) context2.keys.setClosure(stored4(record2), true);
     kept6.add(file.id);
   }
   return kept6;
@@ -78577,12 +78705,16 @@ function restore(file, known3) {
   file.checks = [...known3.checks];
   file.failing = known3.failing;
 }
+function storedOf3(context2) {
+  return storedClosures(context2.store, walkViews(context2));
+}
 var init_bootstrap2 = __esm({
   "src/core/scheduler/bootstrap.ts"() {
     "use strict";
     init_reverse_index();
     init_busy();
     init_connection();
+    init_list_packages();
     init_checkpoint_requests();
     init_context();
     init_edit_cut();
@@ -78600,6 +78732,7 @@ var init_bootstrap2 = __esm({
     init_revision();
     init_runner_gate();
     init_runner_work_bound();
+    init_walk_view();
   }
 });
 
@@ -117100,13 +117233,13 @@ var SELECT_REASONS = [
   // Row 018-91: a pytest path holding `[`, which pytest reads as a node id (D37 `--format args`).
   "unsafe-path"
 ];
-var isStrings2 = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
+var isStrings3 = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
 var isMapOf = (value, item) => isRecord(value) && Object.values(value).every(item);
 function carryStateOf(bundle) {
   const value = bundle.carryState;
   if (!isRecord(value)) return null;
   const inputs2 = value.policyInputs;
-  const ok = isMapOf(value.blobs, (v) => v === null || typeof v === "string") && isMapOf(value.trees, (v) => typeof v === "string") && isMapOf(value.triggers, (v) => typeof v === "string") && typeof value.configHash === "string" && (isStrings2(inputs2) || isMapOf(inputs2, isStrings2));
+  const ok = isMapOf(value.blobs, (v) => v === null || typeof v === "string") && isMapOf(value.trees, (v) => typeof v === "string") && isMapOf(value.triggers, (v) => typeof v === "string") && typeof value.configHash === "string" && (isStrings3(inputs2) || isMapOf(inputs2, isStrings3));
   return ok ? value : null;
 }
 function isCarryExport(bundle) {
@@ -124829,12 +124962,12 @@ async function configAt2(root, commit) {
   const sharedRef2 = typeof shared2 === "string" && shared2 !== "" ? shared2 : DEFAULT_SHARED_REF;
   return { inputs: inputs2, ignore: typeof ignore2 === "string" ? [] : ignore2, sharedRef: sharedRef2, warnings };
 }
-function isStrings3(value) {
+function isStrings4(value) {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 function inputsOf(value) {
   if (value === void 0) return [];
-  const lists = isStrings3(value) ? [value] : isRecord(value) && Object.values(value).every(isStrings3) ? Object.values(value) : null;
+  const lists = isStrings4(value) ? [value] : isRecord(value) && Object.values(value).every(isStrings4) ? Object.values(value) : null;
   if (lists === null) return "is neither a list of globs nor a map of them";
   for (const list3 of lists) {
     const problem = compilesInputGlobs(list3);
@@ -124856,7 +124989,7 @@ function ignoreOf(config) {
   const proof2 = isRecord(ci) ? ci.proof : void 0;
   const ignore2 = isRecord(proof2) ? proof2.ignore : void 0;
   if (ignore2 === void 0) return [];
-  if (!isStrings3(ignore2)) return "is not a list of globs";
+  if (!isStrings4(ignore2)) return "is not a list of globs";
   const problem = compilesInputGlobs(ignore2);
   return problem === null ? ignore2 : problem;
 }
