@@ -337,7 +337,14 @@ Usage:
                                 hashes equal its content in the export's checkout. So a
                                 change another program makes, and restores before the
                                 command ends, can be exported at content the test did
-                                not see
+                                not see. Recording does not change what the command's
+                                Node processes see: each one sees the NODE_OPTIONS and
+                                the environment its starter gave it, without Squeal's
+                                hooks or variables. A program outside Node, such as a
+                                shell, still sees Squeal's hooks in NODE_OPTIONS, as
+                                under the local daemon. A file a process holds open is
+                                never opened again to hash it: the test files that read
+                                it are left out of the export
   squeal ci export --parts <dir|file>... [--out <file>]
                                 In CI, after the shards: write the parts as one export
                                 (default squeal-results-<commit8>.json.gz), keyed as a

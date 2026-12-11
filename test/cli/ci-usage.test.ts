@@ -96,6 +96,10 @@ describe("squeal ci", () => {
     expect(said).toContain(
       "Requires that no other program changes the tests' input files while the command runs. Squeal sees the reads and writes of the command's Node processes, and hashes the checkout before and after the command: an input that no Node process read, listed or wrote is exported when both hashes equal its content in the export's checkout. So a change another program makes, and restores before the command ends, can be exported at content the test did not see",
     );
+    // Row 018-107: recording does not change what Node processes see; a program outside Node does.
+    expect(said).toContain(
+      "Recording does not change what the command's Node processes see: each one sees the NODE_OPTIONS and the environment its starter gave it, without Squeal's hooks or variables. A program outside Node, such as a shell, still sees Squeal's hooks in NODE_OPTIONS, as under the local daemon. A file a process holds open is never opened again to hash it: the test files that read it are left out of the export",
+    );
   });
 
   it("runs a command outside a git worktree unchanged, with its code", async () => {
