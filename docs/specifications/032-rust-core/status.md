@@ -29,6 +29,8 @@ Confirmed by every live coordinator on 2026-12-11 (board at `1d75e8c874`):
 | 018-96, 018-101 | `ee5e5c6c` | draft PR in Squawk, awaiting the human | no (another repository) |
 | 018-45 adoption measurement | `ee5e5c6c` | running | no |
 
+Later on 2026-12-11, `ee5e5c6c` (progress): row 018-107, approved by the human as a correctness fix (`squeal ci record` changed whether tests pass), started in Wave 40; `src/runners/ci-runtime/` only, no frozen surface. A fix, so allowed under maintenance mode in any case.
+
 None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `acd4db1a` (025-54 to 025-57, 025-63 released; a speed bench of 025-63 runs, and a revert of 025-63 if it shows a slowdown counts as a fix, named to this coordinator first). Triage row `ci-record-child-hooks` is research only; a later change there is a correctness fix and goes to the human as one.
 
 ## Open questions
