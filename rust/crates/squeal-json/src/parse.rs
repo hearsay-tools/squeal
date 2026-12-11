@@ -2,10 +2,7 @@
 
 use std::fmt;
 
-use crate::{Object, Value};
-
-/// The largest integer JavaScript holds exactly, `Number.MAX_SAFE_INTEGER`.
-const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
+use crate::{MAX_SAFE_INTEGER, Object, Value};
 
 /// Text that `JSON.parse` would refuse.
 #[derive(Debug)]
@@ -38,7 +35,8 @@ fn from_serde(value: serde_json::Value) -> Value {
         serde_json::Value::Null => Value::Null,
         serde_json::Value::Bool(b) => Value::Bool(b),
         serde_json::Value::Number(n) => match n.as_i64() {
-            Some(i) if i.abs() <= MAX_SAFE_INTEGER => Value::Int(i),
+            // A range test, not `abs`: `i64::MIN` has no positive counterpart (review N2).
+            Some(i) if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&i) => Value::Int(i),
             Some(i) => Value::Real(i as f64),
             // A u64 above i64::MAX, or a number with a fraction or exponent. serde_json's
             // `float_roundtrip` parses the text to the nearest double, as JavaScript does.
@@ -76,6 +74,9 @@ mod tests {
             ("1.5e-6", "0.0000015"),
             ("9007199254740993", "9007199254740992"),
             ("18446744073709551615", "18446744073709552000"),
+            // Review N2: this panicked in `i64::abs`.
+            ("-9223372036854775808", "-9223372036854776000"),
+            ("9223372036854775807", "9223372036854776000"),
             (r#"{"b":1,"10":2,"2":3,"b":7}"#, r#"{"2":3,"10":2,"b":7}"#),
             ("[ 1 , \"\\u00e9\\n\" ]", "[1,\"é\\n\"]"),
         ];
