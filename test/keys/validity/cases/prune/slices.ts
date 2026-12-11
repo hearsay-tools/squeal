@@ -59,6 +59,19 @@ export const PRUNE_SLICES: readonly Case[] = [
   },
   {
     kind: "prune",
+    name: "a removed worktree's recorded listings go with it, a live one's stay (row 025-58)",
+    why: "025-58: worktree_listing_views rows are per worktree; no key reads them",
+    input: {
+      worktrees: [
+        { id: "linked", root: "live", rows: 1 },
+        { id: "removed", root: "gone", rows: 1 },
+      ],
+      results: [],
+      listingViews: ["linked", "removed"],
+    },
+  },
+  {
+    kind: "prune",
     name: "the size cap evicts the unprotected results, then main's, never a live key's",
     why: "021-09: the cap's eviction in slices removes what the single pass did, tier by tier",
     input: {
