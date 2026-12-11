@@ -2,24 +2,29 @@ name: Rust parity
 
 # Spec 032 D2, D7: the parity cases of test/contracts/cli/ against the Rust binary. Apart from
 # `rust.yml` because drift has two sources: a Rust change, and a TypeScript change to a command's
-# output (`src/`) or to the fixtures the cases are built from. A change to either starts this run.
+# output (`src/`), to the fixtures, gap list or launcher the cases use (`test/`), or to the
+# dependencies and test configuration (review wave 2, N1). A change to any starts this run.
 on:
   push:
     branches: [main, "cand/**"]
     paths:
       - "rust/**"
       - "src/**"
-      - "test/contracts/**"
-      - "test/status/**"
-      - "test/code/**"
+      - "test/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "vitest.config.ts"
       - ".github/workflows/rust-parity.yml"
   pull_request:
     paths:
       - "rust/**"
       - "src/**"
-      - "test/contracts/**"
-      - "test/status/**"
-      - "test/code/**"
+      - "test/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "vitest.config.ts"
       - ".github/workflows/rust-parity.yml"
   workflow_dispatch:
 
