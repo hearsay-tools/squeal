@@ -289,6 +289,8 @@ export interface CatchUpOptions {
     | "log"
     | "onRunRecorded"
     | "hasher"
+    | "busyWaits"
+    | "busySliceMs"
   >;
   /** The scheduler's runner made from the fake one, as the daemon wraps its own (row 019-18). */
   readonly wrapRunner?: (runner: CatchUpRunner) => RunnerAdapter;
