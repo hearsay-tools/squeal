@@ -5,6 +5,7 @@ import { decodeBundle } from "../store/transfer-bundle.js";
 import type { AbsolutePath, EpochMs } from "../types/common.js";
 import { firstParentLine, remoteMainLine } from "./placement.js";
 import { resultDates } from "./result-dates.js";
+import { isCarryExport } from "./select-types.js";
 
 /*
  * Spec 018 D13: `squeal ci publish`. One ref per main commit,
@@ -87,6 +88,10 @@ export async function publishExport(input: PublishInput): Promise<PublishOutcome
   if (pullRequest !== null) return { refused: pullRequest };
   const bundle = decodeBundle(input.bytes);
   if (typeof bundle === "string") return { refused: bundle };
+  // D40 item 2: a pull request's carry export never reaches a results ref.
+  if (isCarryExport(bundle)) {
+    return { refused: "the export is a carry export (ci export --carry or --select)" };
+  }
   const commit = bundle.header.commit;
   if (commit === null) return { refused: "the export names no commit (an unborn HEAD)" };
   const local = (args: readonly string[], input?: Buffer | string) =>

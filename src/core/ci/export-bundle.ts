@@ -9,7 +9,9 @@ import {
   type AbsoluteFile,
   absolutePathIn,
   absolutePathOfFile,
+  type ExportedEnvironment,
   type ExportedResult,
+  type ExportedStartup,
   type ExportedTestFile,
   OBSERVED_MAPS,
   type ObservedEntries,
@@ -61,7 +63,11 @@ export function bundleOf(
   header: ExportHeader,
   files: readonly KeyedFile[],
   patterns: ExportPatterns = NO_PATTERNS,
-): { readonly bundle: ResultsBundle; readonly absolute: readonly AbsoluteFile[] } {
+): {
+  readonly bundle: ResultsBundle;
+  readonly absolute: readonly AbsoluteFile[];
+  readonly job: JobProjects;
+} {
   const absolute: AbsoluteFile[] = [];
   const entries = entriesOnce(store);
   const sorted = [...files]
@@ -75,23 +81,14 @@ export function bundleOf(
       return [];
     });
   const projects = new Set(sorted.map(({ testFile }) => testFile.project));
+  const job = jobProjects(store, worktreeId, patterns);
   const bundle: ResultsBundle = {
     format: RESULTS_FORMAT,
     header,
-    environments: worktreeEnvironments(store, worktreeId)
-      .filter((e) => projects.has(e.project))
-      .map(({ project, hash, descriptor }) => {
-        const testPatterns = patterns.testPatterns.get(project);
-        return {
-          project,
-          hash,
-          descriptor,
-          ...(testPatterns === undefined ? {} : { testPatterns }),
-        };
-      }),
+    environments: job.environments.filter((e) => projects.has(e.project)),
     testFiles: sorted.map(({ testFile }) => testFile),
     observedStartup: [...projects].sort(compare).flatMap((project) => {
-      const paths = readSharedEntries(store, observedStartupMetaKey(project), "list")[""];
+      const paths = startupOf(store, project);
       return paths === undefined ? [] : [{ project, paths }];
     }),
     results: sorted.flatMap(({ results }) => results),
@@ -101,7 +98,35 @@ export function bundleOf(
   };
   const refused = absolutePathIn(bundle);
   if (refused !== null) throw new AbsolutePathError(refused);
-  return { bundle, absolute };
+  return { bundle, absolute, job };
+}
+
+/**
+ * Spec 018 D40: every project's environment the job computed, and its
+ * start-up paths, whether or not a file of it is exported. A carry export
+ * takes a project's from here when its own run exported no file of it.
+ */
+export interface JobProjects {
+  readonly environments: readonly ExportedEnvironment[];
+  readonly observedStartup: readonly ExportedStartup[];
+}
+
+function jobProjects(store: Store, worktreeId: WorktreeId, patterns: ExportPatterns): JobProjects {
+  const environments = worktreeEnvironments(store, worktreeId).map(
+    ({ project, hash, descriptor }): ExportedEnvironment => {
+      const testPatterns = patterns.testPatterns.get(project);
+      return { project, hash, descriptor, ...(testPatterns === undefined ? {} : { testPatterns }) };
+    },
+  );
+  const observedStartup = environments.flatMap(({ project }) => {
+    const paths = startupOf(store, project);
+    return paths === undefined ? [] : [{ project, paths }];
+  });
+  return { environments, observedStartup };
+}
+
+function startupOf(store: Store, project: ProjectName): readonly RelativePath[] | undefined {
+  return readSharedEntries(store, observedStartupMetaKey(project), "list")[""];
 }
 
 /** A project's entries of one observed map, by its `meta` key. */
