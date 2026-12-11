@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-11",
+  "sourceCommit": "3620eae8ffc4da4574af9ab07117a4f1e095b60e",
+  "sourceVersion": "0.1.796",
+  "cliVersion": "0.1.794",
+  "cliSha256": "06d917ba9d3e0b453d7e11c2e8902bcf1d7bcdad99340bc461a6cca4e8c6ccc5",
+  "sandbox": "bx_86cjfhup",
+  "node": "v24.22.1",
+  "sqlite": "3.53.4",
+  "load": [0.12, 0.1, 0.04],
+  "cpus": 4,
+  "keyWrite": {
+    "writeError": { "message": "database is locked", "errcode": 5 },
+    "oldKeyRetained": true,
+    "explicitRetryStoredNewKey": true
+  },
+  "start": {
+    "status": 1,
+    "signal": null,
+    "tookMs": 10182,
+    "stdout": "",
+    "stderr": "squeal: could not end the command holds: the store is busy after 10.0 s, held by pid 7412 (node --experimental-transform-types --disable-warning=ExperimentalWarning probe.mjs /tmp/issue371/src squeal.mjs); nothing started: run `squeal start` again\n"
+  },
+  "probeExitCode": 0
+}
