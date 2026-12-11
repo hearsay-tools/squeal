@@ -177,6 +177,49 @@ describe("the idle GC (row 011-69)", () => {
   });
 });
 
+describe("the idle release (spec 025 Wave 16)", () => {
+  it("runs once after each idle GC, never after a busy one or without a GC", () => {
+    const release = vi.fn();
+    const t = subject({ release });
+    t.idle.ready();
+    t.advance(IDLE_GC_AFTER_MS);
+    t.idle.check();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(t.gc.mock.invocationCallOrder[0]).toBeLessThan(release.mock.invocationCallOrder[0] ?? 0);
+    t.advance(IDLE_GC_AFTER_MS);
+    t.idle.check();
+    expect(release).toHaveBeenCalledTimes(1);
+    // A busy GC: the heap doubled after a tier.
+    t.heap.now = 300 * MIB;
+    tier(t);
+    t.flush();
+    expect(t.gc).toHaveBeenCalledTimes(2);
+    expect(release).toHaveBeenCalledTimes(1);
+    const none = vi.fn();
+    const off = subject({ lookup: () => null, release: none });
+    off.idle.ready();
+    off.advance(IDLE_GC_AFTER_MS);
+    off.idle.check();
+    expect(none).not.toHaveBeenCalled();
+  });
+
+  it("logs a release that throws and keeps collecting", () => {
+    const t = subject({
+      release: () => {
+        throw new Error("busy");
+      },
+    });
+    t.idle.ready();
+    t.advance(IDLE_GC_AFTER_MS);
+    expect(() => t.idle.check()).not.toThrow();
+    expect(t.lines[1]).toBe("idle memory release failed: Error: busy");
+    tier(t);
+    t.advance(IDLE_GC_AFTER_MS);
+    t.idle.check();
+    expect(t.gc).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("IdleGc.track", () => {
   const report = {} as RunReport;
 
