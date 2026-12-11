@@ -19,6 +19,8 @@ import {
 } from "./fixture.js";
 import { FOCUSED_CASES } from "./focused-cases.js";
 import { HOLD_CASES } from "./hold-cases.js";
+import { OUTSTANDING_CASES } from "./outstanding-cases.js";
+import { RUN_CASES } from "./outstanding-run-cases.js";
 import { RETRY_CASES } from "./retry-cases.js";
 import { SLOT_CASES } from "./slot-cases.js";
 
@@ -141,4 +143,6 @@ export const CASES: readonly Case[] = [
   ...HOLD_CASES,
   ...FOCUSED_CASES,
   ...SLOT_CASES,
+  ...OUTSTANDING_CASES,
+  ...RUN_CASES,
 ];

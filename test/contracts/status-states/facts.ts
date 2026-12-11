@@ -5,7 +5,7 @@ import { groupView } from "../../../src/core/scheduler/slow.js";
 import { stopWaitBoundMs } from "../../../src/core/slow/stop-wait.js";
 import { slowPolicyView } from "../../../src/core/state/slow.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
-import { listedKinds, RUNNER_KINDS } from "../../../src/core/types/runner-kinds.js";
+import { kindOfProject, listedKinds, RUNNER_KINDS } from "../../../src/core/types/runner-kinds.js";
 
 /*
  * Row 032-13: what the states sections read of a worktree's policy, as plain
@@ -20,7 +20,11 @@ import { listedKinds, RUNNER_KINDS } from "../../../src/core/types/runner-kinds.
  * - `listingRunners`: the runners `listingRunnersField` names (`runsVitest`
  *   reads the root's manifests);
  * - `files`: for each test file a section can name, its group's name
- *   (`groupView(policy).of`) and whether `slowPolicyView(policy).isSlow` holds.
+ *   (`groupView(policy).of`) and whether `slowPolicyView(policy).isSlow` holds;
+ * - `onStart` (`baseline.onStart`), `timeoutMs` (`runner.timeoutMs`) and
+ *   `slowTrigger` (`slow.trigger`), as the policy holds them, for `outstanding`;
+ * - `runnerKinds`: each project's runner kind (`kindOfProject`), by project,
+ *   from which `outstanding` names a file's lane (`laneFor`).
  */
 
 export function policyFacts(root: string, refs: readonly TestFileRef[]): object {
@@ -66,5 +70,14 @@ export function policyFacts(root: string, refs: readonly TestFileRef[]): object 
         .map((kind) => RUNNER_KINDS[kind].name),
     ],
     files,
+    onStart: policy.baseline.onStart,
+    timeoutMs: policy.runner.timeoutMs,
+    slowTrigger: policy.slow.trigger,
+    runnerKinds: Object.fromEntries(
+      [...new Set(files.map((f) => f.project))].map((project) => [
+        project,
+        kindOfProject(policy, project),
+      ]),
+    ),
   };
 }

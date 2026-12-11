@@ -13,6 +13,9 @@ publish.workspace = true
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 # `localeCompare` orders through `squeal-code`'s collator and its locale rule (row 032-07).
 squeal-code = { path = "../squeal-code" }
+# The legacy not-run sentences' patterns (`storedNotRun`, `src/core/not-run.ts`): backtracking as
+# JavaScript's; the version and features `squeal-keys` already locks.
+fancy-regex = { version = "0.21.0", default-features = false, features = ["perf", "std", "unicode"] }
 squeal-json = { path = "../squeal-json" }
 # Failure fingerprints (`describeFailure`, the temp-root rules of `renormalizeFingerprint`) and
 # JavaScript's whitespace for the stack-frame patterns: the one port of each.

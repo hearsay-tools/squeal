@@ -96,6 +96,14 @@ pub trait PolicyView {
     fn slow_max_parallel(&self) -> i64;
     /// The runners that list a revision's test files (`listingRunnersField`).
     fn listing_runners(&self) -> &[String];
+    /// `policy.baseline.onStart`: `lookup-only` or `lookup-then-run-missing`.
+    fn baseline_on_start(&self) -> &str;
+    /// `policy.runner.timeoutMs`; `None` with no run timeout.
+    fn runner_timeout_ms(&self) -> Option<i64>;
+    /// `policy.slow.trigger`: `continuous` or `idle`.
+    fn slow_trigger(&self) -> &str;
+    /// `kindOfProject(policy, project)`: `vitest`, `node-test`, `pytest` or `jest`.
+    fn runner_kind(&self, project: &str) -> &str;
 }
 
 /// A recorded harness process (`HarnessProcess`), as a command hold names it.

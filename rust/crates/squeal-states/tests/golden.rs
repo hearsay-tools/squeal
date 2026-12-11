@@ -156,6 +156,11 @@ struct TablePolicy {
     listing_runners: Vec<String>,
     /// `testFileId` -> (group, slow).
     files: HashMap<String, (String, bool)>,
+    on_start: String,
+    timeout_ms: Option<i64>,
+    slow_trigger: String,
+    /// Project -> `kindOfProject`.
+    runner_kinds: HashMap<String, String>,
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -210,6 +215,18 @@ impl TablePolicy {
             slow_max_parallel: number(&v["slowMaxParallel"]).unwrap(),
             listing_runners: strings(&v["listingRunners"]),
             files,
+            on_start: v["onStart"].as_str().unwrap().to_owned(),
+            timeout_ms: number(&v["timeoutMs"]),
+            slow_trigger: v["slowTrigger"].as_str().unwrap().to_owned(),
+            runner_kinds: v["runnerKinds"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(project, kind)| {
+                    let project = project.as_str().unwrap().to_owned();
+                    (project, kind.as_str().unwrap().to_owned())
+                })
+                .collect(),
         }
     }
 
@@ -244,6 +261,20 @@ impl PolicyView for TablePolicy {
     }
     fn listing_runners(&self) -> &[String] {
         &self.listing_runners
+    }
+    fn baseline_on_start(&self) -> &str {
+        &self.on_start
+    }
+    fn runner_timeout_ms(&self) -> Option<i64> {
+        self.timeout_ms
+    }
+    fn slow_trigger(&self) -> &str {
+        &self.slow_trigger
+    }
+    fn runner_kind(&self, project: &str) -> &str {
+        self.runner_kinds
+            .get(project)
+            .unwrap_or_else(|| panic!("the golden has no runner kind of project {project:?}"))
     }
 }
 

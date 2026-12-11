@@ -54,6 +54,57 @@ fn lease_wait(line: &str) -> Option<&str> {
     (!pools.contains(terminator)).then_some(pools)
 }
 
+/// The tail `NO_POOL_FREE` reads after the pools' state.
+const NOT_RUN_UNTIL: &str = "); not run until the next code edit or squeal run";
+
+/// `NO_POOL_FREE`: `^\S+ dormant: no pool free \((.*)\); not run until the next code edit or
+/// squeal run`, the pools' state; `.*` is greedy and takes no line terminator.
+fn no_pool_free(line: &str) -> Option<&str> {
+    let rest = after_word(line)?.strip_prefix("dormant: no pool free (")?;
+    let terminator = |c: char| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}');
+    let first_line = rest.find(terminator).map_or(rest, |end| &rest[..end]);
+    // The longest capture: the last tail that starts within the first line.
+    let end = rest
+        .match_indices(NOT_RUN_UNTIL)
+        .map(|(at, _)| at)
+        .filter(|at| *at <= first_line.len())
+        .last()?;
+    Some(&rest[..end])
+}
+
+/// `unboundNotRun(facts)`: why work of a stack bound to no pool is not started; `None` for any
+/// other standing of the remote summary `line`.
+pub fn unbound_not_run(line: &str) -> Option<String> {
+    if let Some(pools) = lease_wait(line) {
+        return Some(format!(
+            "the remote is dormant, waiting for a lease ({pools}); it runs once a lease is claimed"
+        ));
+    }
+    no_pool_free(line).map(|pools| {
+        format!("no pool is free ({pools}); it is not run until the next code edit or squeal run")
+    })
+}
+
+/// `dormantNotRun(facts)`: why a keyed file of a dormant worktree with no result is not run;
+/// `None` while the remote is not dormant.
+pub fn dormant_not_run(line: &str) -> Option<String> {
+    if !dormant(line) {
+        return None;
+    }
+    Some(match unbound_not_run(line) {
+        None => "not run: the remote is dormant; a code edit or `squeal run` starts it".to_owned(),
+        Some(unbound) => format!("not run: {unbound}"),
+    })
+}
+
+/// `unboundNotRun(readRemoteSummary(store, worktreeId))`.
+pub fn read_unbound_not_run(s: &Snapshot<'_>, wt: &str) -> Result<Option<String>, StoreError> {
+    let line = s.meta(&meta_key("remote-summary:", wt))?;
+    Ok(line
+        .filter(|l| !l.is_empty())
+        .and_then(|l| unbound_not_run(&l)))
+}
+
 /// `dormantField`: `remoteState` and `remoteLeaseWait` while the remote summary says it is dormant.
 pub fn dormant_field(s: &Snapshot<'_>, wt: &str) -> Result<Object, StoreError> {
     let mut o = Object::new();

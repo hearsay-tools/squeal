@@ -74,8 +74,7 @@ pub fn retries_at<'r>(records: &'r [Value], file: &str, key: &str) -> Vec<&'r Va
 pub fn retry_fact(records: &[&Value]) -> Option<Value> {
     let newest = records
         .iter()
-        .filter(|r| r.get("noResult").and_then(Value::as_bool) != Some(true))
-        .next_back()?;
+        .rfind(|r| r.get("noResult").and_then(Value::as_bool) != Some(true))?;
     // `newest.end?.outcome ?? "pending"`: `end` is `null` or an object.
     let outcome = newest
         .get("end")

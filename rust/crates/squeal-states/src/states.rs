@@ -123,23 +123,23 @@ pub fn class_of(row: Option<&KeyRow>, own: Option<&Tally>) -> Validity {
 const FROM: &str =
     "FROM known_states s JOIN checks c ON c.id = s.check_id WHERE s.worktree_id = ?1";
 
+/// A states group's identity: kind, validity, outcome and a current state's origin columns.
+type GroupKey = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
 /// `readWorktreeStates`: `stateCounts` and `notableStates`, in the caller's read transaction.
 pub fn read_worktree_states(
     s: &Snapshot<'_>,
     worktree_id: &str,
 ) -> Result<WorktreeStates, StoreError> {
     let mut states = WorktreeStates::default();
-    let mut group_at: HashMap<
-        (
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        ),
-        usize,
-    > = HashMap::new();
+    let mut group_at: HashMap<GroupKey, usize> = HashMap::new();
     let sql = format!(
         "SELECT c.project AS project, c.test_path AS test_path, c.kind AS kind,
            s.validity AS validity, s.outcome AS outcome, s.pending_phase AS pending_phase,

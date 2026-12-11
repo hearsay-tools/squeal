@@ -264,11 +264,11 @@ pub(crate) fn js_number(text: &str) -> Option<f64> {
     }
 }
 
+/// The workspaces an install wait still misses, and its command.
+type InstallWait = (Vec<String>, Option<String>);
+
 /// `readInstallWait`: the workspaces still missing and the command; `None` when none is awaited.
-fn install_wait(
-    s: &Snapshot<'_>,
-    wt: &str,
-) -> Result<Option<(Vec<String>, Option<String>)>, StoreError> {
+fn install_wait(s: &Snapshot<'_>, wt: &str) -> Result<Option<InstallWait>, StoreError> {
     let raw = s.meta(&meta_key("awaiting-install.", wt))?;
     let workspaces = match raw.as_deref() {
         Some("true") => Vec::new(),

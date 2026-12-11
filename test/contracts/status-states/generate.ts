@@ -65,13 +65,16 @@ async function caseLine(name: string, build: (scratch: Scratch) => Built): Promi
       fingerprint: FINGERPRINT,
     };
     const output = statesSections(store, inputs);
-    const probes = output.slowSlot === undefined ? {} : slotProbes(repo.commonDir, output.slowSlot);
+    const slot = output.slowSlot as { readonly permits: number } | undefined;
+    const probes = slot === undefined ? {} : slotProbes(repo.commonDir, slot);
     built.release?.();
     const conn = connectionOf(store);
     const refs = conn
       .all(
         `SELECT project, test_path AS path FROM checks
-         UNION SELECT project, path FROM test_file_keys ORDER BY 1, 2`,
+         UNION SELECT project, path FROM test_file_keys
+         UNION SELECT json_extract(f.value, '$.project'), json_extract(f.value, '$.path')
+           FROM runs, json_each(runs.test_files) f ORDER BY 1, 2`,
       )
       .map((row) => ({ project: String(row.project), path: String(row.path) }));
     const roots = conn

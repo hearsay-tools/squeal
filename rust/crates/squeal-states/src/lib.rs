@@ -6,27 +6,41 @@
 //! returns one JSON object, a key per section, a section TypeScript spreads in only sometimes
 //! absent when it would be. What comes from other rows or from outside the store is an argument
 //! ([`Inputs`]): the daemon view, the host load, the policy facts and the probes of processes and
-//! slot permits. `NOTES.md` maps each section to its TypeScript function.
+//! slot permits. `test/contracts/status-states/README.md` maps each section to its TypeScript
+//! function.
 
 mod checkpoint;
+mod claims;
 mod commit;
 pub mod counts;
 mod failures;
 mod focused;
 mod frame;
+mod group_lane;
 pub mod header;
 mod holds;
 pub mod input;
+mod js;
 pub mod lanes;
 pub mod model;
+mod not_run;
+mod outstanding;
 mod pending;
+mod pending_file;
+mod published;
 pub mod reads;
 mod remote;
 pub mod results;
 mod retries;
 mod slot;
+mod standing;
+mod standing_facts;
+mod standing_groups;
 pub mod states;
 mod text;
+mod unknown;
+mod waits;
+mod yield_row;
 
 use std::collections::HashSet;
 
@@ -86,7 +100,7 @@ pub fn states_sections(
     let mut o = Object::new();
     o.insert("header", Value::Object(header.json.clone()));
     if !holds.is_empty() {
-        o.insert("holds", holds);
+        o.insert("holds", holds.clone());
     }
     let listed = known_failures.into_iter().map(|f| Value::Object(f.json));
     o.insert("knownFailures", Value::Array(listed.collect()));
@@ -99,15 +113,41 @@ pub fn states_sections(
         "breakdown",
         counts::breakdown(&states, &keys, &held, &header.on_request),
     );
-    if let Some(checkpoint) = checkpoint {
-        o.insert("checkpoint", checkpoint);
+    if let Some(checkpoint) = &checkpoint {
+        o.insert("checkpoint", checkpoint.clone());
     }
-    if let Some(pending) = pending_retries {
-        o.insert("pendingRetries", pending);
+    if let Some(pending) = &pending_retries {
+        o.insert("pendingRetries", pending.clone());
     }
     if inputs.daemon.alive() {
         o.insert("runsOpen", runs.len() as i64);
     }
+    // `readPolicy(at)`: a root the inputs hold no policy of reads as one with no config file.
+    let no_policy = outstanding::NoPolicy::default();
+    let reads = standing::Reads {
+        wt,
+        now: inputs.now,
+        policy: (inputs.policy)(at).unwrap_or(&no_policy),
+        states: &states,
+        keys: &keys,
+        header: &header.json,
+        runs: &runs,
+        started_at: live_started,
+        holds: &holds,
+        slow_slot: slow_slot.as_ref(),
+        retries: &retries,
+        load: &load,
+    };
+    let outstanding = outstanding::OutstandingReads {
+        reads: &reads,
+        daemon: inputs.daemon,
+        pending_retries: pending_retries.as_ref(),
+        checkpoint: checkpoint.as_ref(),
+    };
+    o.insert(
+        "outstanding",
+        outstanding::outstanding_of(s, &outstanding, collation)?,
+    );
     o.insert(
         "pendingTestFiles",
         counts::pending_test_files(&phases, &header.on_request, collation),

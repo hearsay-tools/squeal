@@ -70,7 +70,7 @@ fn v8_position_of(text: &str) -> Option<Position> {
 /// `v8Position`: inside the parentheses after the first ` (`, else the whole frame.
 fn v8_position(frame: &str) -> Option<Position> {
     let place = match frame.find(" (") {
-        Some(open) if frame.ends_with(')') && open + 2 <= frame.len() - 1 => {
+        Some(open) if frame.ends_with(')') && open + 2 < frame.len() => {
             &frame[open + 2..frame.len() - 1]
         }
         // `slice(open + 2, -1)` of a frame whose `)` is the one of ` (`: empty.
