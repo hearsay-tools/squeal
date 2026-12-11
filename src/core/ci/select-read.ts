@@ -14,6 +14,8 @@ type Check = (value: unknown) => boolean;
 
 const isString: Check = (value) => typeof value === "string";
 const isCount: Check = (value) => Number.isSafeInteger(value) && (value as number) >= 0;
+/** Milliseconds as `ci select` estimates them: from recorded durations, so fractional. */
+const isMs: Check = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isBoolean: Check = (value) => typeof value === "boolean";
 const isArrayOf =
   (item: Check): Check =>
@@ -45,7 +47,7 @@ function has(
 }
 
 const isSelected: Check = (value) =>
-  has(value, { path: isRelative, reason: isString, estimatedMs: isCount });
+  has(value, { path: isRelative, reason: isString, estimatedMs: isMs });
 
 const isProject: Check = (value) =>
   has(
@@ -78,7 +80,7 @@ const isShard: Check = (value) =>
   has(value, {
     index: isCount,
     count: isCount,
-    estimatedMs: isCount,
+    estimatedMs: isMs,
     files: isArrayOf(isShardFile),
   });
 
