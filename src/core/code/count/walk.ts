@@ -178,7 +178,7 @@ function rangeAt(cursor: TreeCursor): CodeRange {
 }
 
 /** D2: the text with every whitespace character removed, so a reindent or a reflow keeps it. */
-function bodyHash(text: string, from: number, to: number): string {
+export function bodyHash(text: string, from: number, to: number): string {
   const normalised = text.slice(from, to).replace(/\s+/g, "");
   return createHash("sha1").update(normalised).digest("hex").slice(0, 16);
 }
