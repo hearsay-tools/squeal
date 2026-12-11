@@ -111,7 +111,7 @@ function stored(
 }
 
 function trustHere(store: Store, root: string) {
-  const trust = listTrust({ store, root, keys: { cache: { hashOf: () => undefined } } } as never);
+  const trust = listTrust({ store, root, keys: { cache: { hashOf: () => undefined }, startTouched: () => new Set() } } as never);
   return trust(REF, store.testFiles.get(REF)?.closure.paths ?? []);
 }
 

@@ -196,7 +196,11 @@ describe("the walk recorded with the stored list (row 011-489)", () => {
       );
     const stored = () => store.testFiles.get(T)?.closure.paths ?? [];
     const trust = (list: readonly string[] = stored()) =>
-      listTrust({ root: repo.main, keys: { cache: { hashOf: () => undefined } }, store } as never)(
+      listTrust({
+        root: repo.main,
+        keys: { cache: { hashOf: () => undefined }, startTouched: () => new Set() },
+        store,
+      } as never)(
         T,
         list as RelativePath[],
       );

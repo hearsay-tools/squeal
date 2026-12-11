@@ -262,7 +262,11 @@ describe("a list this worktree's own walk returned unchanged (row 025-49)", SLOW
       store,
       root: repo.main,
       worktreeId: worktreeIdFor(repo.main),
-      keys: { cache: { hashOf: () => undefined }, index: { key: () => null } },
+      keys: {
+        cache: { hashOf: () => undefined },
+        index: { key: () => null },
+        startTouched: () => new Set(),
+      },
     } as never);
     expect(trust(REF, store.testFiles.get(REF)?.closure.paths ?? [])).toBe(NO_WRITER_WALK);
   });

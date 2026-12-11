@@ -85,7 +85,30 @@ export type Unproven =
   /** The writing walk resolved an import to a path absent here. */
   | "resolved-target-absent"
   /** The list names a path absent here and the walk that wrote it is not stored. */
-  | typeof NO_WRITER_WALK;
+  | typeof NO_WRITER_WALK
+  /** The list names a path this start found touched (row 025-65, `namesStartTouched`). */
+  | typeof START_TOUCHED;
+
+/** A list naming a path whose stat moved with its bytes unchanged since its walk could have run. */
+export const START_TOUCHED = "start-touched";
+
+/*
+ * Row 025-65 (`research/released-walk-provenance.md`): a walk that read a
+ * listed file while it held other bytes, restored before the walk ended,
+ * stores its list, its packages and its walk under the restored bytes. A
+ * running daemon's next batch finds the file touched and walks every file
+ * whose closure names it again (task 001-159, `fetchRunnerPart`); a start's
+ * reconciliation finds the same touch (`WorktreeKeys.startTouched`). Until
+ * the baseline walks them, no stored list, package record, own walk or
+ * stored walk naming such a path proves a closure: each is read as absent.
+ */
+export function namesStartTouched(
+  keys: Pick<SchedulerContext["keys"], "startTouched">,
+  list: readonly RelativePath[],
+): boolean {
+  const touched = keys.startTouched();
+  return touched.size > 0 && list.some((path) => touched.has(path));
+}
 
 /** A list that names an absent path, with no writing walk stored to prove it. */
 export const NO_WRITER_WALK = "no-writer-walk";
@@ -148,6 +171,7 @@ export function listTrust(
   const ownWalk = ownWalks(context.store, context.worktreeId);
   const views = walkViews(context);
   return (ref, list) => {
+    if (namesStartTouched(context.keys, list)) return START_TOUCHED;
     const why = unprovenBy(ref, list, {
       absent,
       writerWalk: () => {

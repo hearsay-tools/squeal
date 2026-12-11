@@ -49,6 +49,7 @@ function setUp() {
   };
   const keys = {
     installedOf: () => state.installed,
+    startTouched: () => new Set<RelativePath>(),
     cache: { hashOf: (path: RelativePath) => hashes.get(path) },
     index: {
       environment: () => state.environment,
