@@ -12,6 +12,7 @@ import type { DaemonLoop } from "../daemon-loop/index.js";
 import { linkedWorktreeDir } from "../fs/git-layout.js";
 import type { LintPass } from "../lint/pass/index.js";
 import type { LintProvider } from "../lint/pass/provider.js";
+import { type LintStoreShare, shareLintStore } from "../lint/pass/shared-store.js";
 import { readDaemonNotes } from "../notes.js";
 import { clearRecord, markExit, recordRegistration } from "../presence/events.js";
 import { resumesRest } from "../presence/facts.js";
@@ -26,10 +27,12 @@ import type { SharedReader } from "../shared/reader.js";
 import { slowSlotDir } from "../slow/slot.js";
 import { gitHead } from "../status/git-head.js";
 import { BUSY_SLICE_MS, BusyWaits } from "../store/busy.js";
-import { isBusy } from "../store/connection.js";
+import { Connection, isBusy } from "../store/connection.js";
+import { HeldConnections } from "../store/held.js";
 import { setBusyTimeout } from "../store/open.js";
 import { lockFileFor, storePaths } from "../store/paths.js";
 import { ensureBirthMarks } from "../store/state-born.js";
+import { connectionOf } from "../store/store.js";
 import { ensureWriteMarkers } from "../store/write-markers.js";
 import { CodeRelay } from "../store-process/relay.js";
 import type { Capacity } from "../types/capacity.js";
@@ -293,6 +296,10 @@ class Daemon {
   #code: CodePass | null = null;
   /** Spec 017 D11: one lint pass per tool, made at its first nudge with the tool in `lint.tools`. */
   readonly #lints = new Map<LintTool, LintPass>();
+  /** Spec 025 D19 (row 025-56): the one `lint.sqlite` connection of the lint passes. */
+  #lintShare: LintStoreShare | null = null;
+  /** Spec 025 D19: the main thread's store, code and lint connections, shrunk at the idle release. */
+  readonly #held = new HeldConnections();
   /** Spec 015 D8 (row 015-11): stores each run's coverage records; opens nothing while coverage is off. */
   #coverage: CoverageWriter | null = null;
   /** Spec 021 D22 (row 021-36): sends the code store's writes to the clone's store process. */
@@ -379,7 +386,9 @@ class Daemon {
       stopping: () => this.#phase === "stopping",
       ...(options.gc === undefined ? {} : { lookup: options.gc }),
       ...(options.heapInUse === undefined ? {} : { heapInUse: options.heapInUse }),
+      release: () => this.#shrinkConnections(),
     });
+    this.#held.hold(connectionOf(opened.store).db);
     this.#storeFault = storeFaults({
       commonDir: opened.commonDir,
       storeFile: opened.storeFile,
@@ -435,7 +444,29 @@ class Daemon {
       // Spec 021 D22.6: a line a minute in the daemon's log, how its batches went.
       log: this.#log,
     });
-    return this.#relay.codeStoreOptions();
+    // Spec 025 D19 (row 025-56): each code store connection is held for the idle release.
+    const relayed = this.#relay.codeStoreOptions().connection;
+    return {
+      connection: (db) => {
+        this.#held.hold(db);
+        return relayed?.(db) ?? new Connection(db);
+      },
+    };
+  }
+
+  /** Spec 025 D19 (row 025-56): the lint passes' one connection, held for the idle release. */
+  #lintStoreShare(): LintStoreShare {
+    this.#lintShare ??= shareLintStore({
+      connection: (db) => new Connection(this.#held.hold(db)),
+    });
+    return this.#lintShare;
+  }
+
+  /** Spec 025 D19 (row 025-56): the idle release's part for the held SQLite connections. */
+  #shrinkConnections(): void {
+    const { shrunk, inTransaction } = this.#held.shrink();
+    const skipped = inTransaction === 0 ? "" : `; ${inTransaction} in a transaction left alone`;
+    this.#log(`idle: gave back the page cache of ${shrunk} SQLite connections${skipped}`);
   }
 
   /** Row 011-482: the host callbacks and facts the runner assembly reads. */
@@ -950,6 +981,8 @@ class Daemon {
             onRecorded: () => void this.#loop?.scheduler.lintRecorded(),
             // Row 011-302 (gh-154): a keying may block the main thread; the socket names it meanwhile.
             onKeying: (keying) => this.#desk?.step(keyingStep(tool), keying),
+            // Spec 025 D19 (row 025-56): one lint.sqlite connection for every tool's pass.
+            share: this.#lintStoreShare(),
           });
           this.#lints.set(tool, pass);
         }
