@@ -10,9 +10,17 @@ import { OwedRunnerWork } from "./deferred-keying.js";
 import type { Ledger } from "./ledger.js";
 import { type ApplyHost, applyRefinement, recordRefined } from "./refine-apply.js";
 import { CLOSURE_CONCURRENCY, fetchRunnerPart, mapBounded, recheckRunner } from "./refinement.js";
-import type { ContentRekey } from "./revision.js";
+import { type ContentRekey, toInvalidatedPath } from "./revision.js";
 import { runnerPartBound } from "./runner-work-bound.js";
 import { type QueuedRefine, supersede } from "./superseded.js";
+
+/** Row 018-105: the runner work a wake's start drops (`RunnerWork.forgetOwed`). */
+export interface OwedPaths {
+  /** Every owed path, for the start to queue as edits. */
+  readonly paths: ReadonlySet<RelativePath>;
+  /** The same paths as the invalidations no runner heard, changes first, then touches. */
+  readonly invalidations: readonly InvalidatedPath[];
+}
 
 /**
  * Work that calls the runner outside a tier: the refinement of a revision, a
@@ -274,13 +282,25 @@ export class RunnerWork {
   /**
    * Spec 026 D1.4: a wake's start lists, walks and keys every file afresh,
    * so the owed work is dropped; its paths, which no runner saw change,
-   * are returned for the start to queue as edits.
+   * are returned for the start to queue as edits. Row 018-105: and as the
+   * invalidations no runner heard, for the wake to send before the start:
+   * a remote tree listed before them holds none of them.
    */
-  forgetOwed(): ReadonlySet<RelativePath> {
+  forgetOwed(): OwedPaths {
     const owed = this.#owed.take();
-    if (owed === null) return new Set();
-    const changes = owed.refine?.revision.changes.map((change) => change.path) ?? [];
-    return new Set([...changes, ...(owed.refine?.touched ?? []), ...owed.touched]);
+    if (owed === null) return { paths: new Set(), invalidations: [] };
+    const changes = owed.refine?.revision.changes ?? [];
+    const changed = new Set(changes.map((change) => change.path));
+    const touched = [...new Set([...(owed.refine?.touched ?? []), ...owed.touched])].filter(
+      (path) => !changed.has(path),
+    );
+    return {
+      paths: new Set([...changed, ...touched]),
+      invalidations: [
+        ...changes.map(toInvalidatedPath),
+        ...touched.map((path): InvalidatedPath => ({ path, kind: "touch" })),
+      ],
+    };
   }
 
   #deferred(): boolean {

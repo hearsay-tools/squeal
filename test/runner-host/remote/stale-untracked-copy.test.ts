@@ -25,9 +25,10 @@ import { background, REF, setup, until } from "./lane-fixture.js";
  * the local `ci/args.sh`, but no invalidate ever named it, and the run's
  * proof covers only the runner's closure and config files.
  *
- * The `it.fails` cases are the reproductions; a fix turns at least one of
- * them green (the findings note says which fix closes which). Then drop
- * `.fails` from it, and keep the controls.
+ * Row 018-105 (fix A) sends the owed invalidations at the wake, before the
+ * baseline: the scheduler case passes. The lane case stays `it.fails` until
+ * row 018-106 (fix B) proves declared inputs on a remote run; drop `.fails`
+ * there then, and keep the controls.
  */
 
 const scratch = mkdtempSync(join(tmpdir(), "squeal-stale-copy-"));
@@ -91,7 +92,8 @@ describe("a file added while the remote connects (row 018-102)", () => {
     expect(existsSync(join(s.remoteRoot, ADDED))).toBe(true);
   });
 
-  // Reproduction: a declared input is in the key, never in the lane's closure or proof.
+  // Reproduction for row 018-106 (fix B): a declared input is in the key, never in the lane's
+  // closure or proof, so this run is proven over a tree without it.
   it.fails("is there after a proven run whose closure does not name it", async () => {
     const s = await addedMidConnect(["src/a.ts", "test/a.test.ts"]);
     expect(existsSync(join(s.remoteRoot, ADDED))).toBe(false);
@@ -145,6 +147,8 @@ async function dormantWalk() {
     },
   });
   const heard: string[][] = [];
+  /** How many runs the runner had made at each `invalidate`, by index of `heard`. */
+  const runsBefore: number[] = [];
   const side = catchUpSide(repo, repo.main, {
     files: FILES,
     hostSlots: 4,
@@ -152,6 +156,7 @@ async function dormantWalk() {
     wrapRunner: (runner) => {
       const invalidate = async (paths: readonly InvalidatedPath[]) => {
         heard.push(paths.map((p) => `${p.kind} ${p.path}`));
+        runsBefore.push(runner.runs.length);
         return { recreatedProjects: [] };
       };
       const named = new Proxy(runner, {
@@ -170,6 +175,7 @@ async function dormantWalk() {
     side,
     gate,
     heard,
+    runsBefore,
     /** Wakes the remote with a code edit; its walk waits for `settle`. */
     wake: async () => {
       const edited = side.edit("watch", "src/core.ts");
@@ -199,18 +205,20 @@ describe("the runner work owed while a dormant remote walks (row 018-102)", {
     expect(s.heard.flat()).toContain(`add ${ADDED}`);
   });
 
-  // Reproduction: the wake's start forgets the owed invalidations (`forgetOwed`).
-  it.fails("an add during the walk reaches the runner once it binds", async () => {
+  // Row 018-105: the wake sends what it owed before its start, which used to forget it.
+  it("an add during the walk reaches the runner once it binds, before any run", async () => {
     const s = await dormantWalk();
     const edited = await s.wake();
     await s.side.edit("watch", ADDED);
     expect(s.gate.remoteDormant()).toBe(true);
+    expect(s.heard).toEqual([]);
     await s.settle();
     await edited;
     await s.side.rest();
-    // The test file runs (the owed paths are queued as edits) ...
     expect(s.side.runner.runsOf(A).length).toBeGreaterThan(0);
-    // ... but no invalidate names the new file, so a remote tree listed before it never gets it.
-    expect(s.heard.flat()).toContain(`add ${ADDED}`);
+    // One invalidate of exactly the owed paths (a runner here re-reads no more), before the first run.
+    expect(s.heard[0]).toEqual(["change src/core.ts", `add ${ADDED}`]);
+    expect(s.runsBefore[0]).toBe(0);
+    expect(s.heard.flat().filter((p) => p === `add ${ADDED}`)).toHaveLength(1);
   });
 });
