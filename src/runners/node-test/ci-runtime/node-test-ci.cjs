@@ -49,13 +49,18 @@ function shared(name) {
   );
 }
 
-/** A variable as the recording set it, hidden or not (`hidden.cjs`; row 018-107). */
-function recorded(name) {
+/** Row 018-107 (b): loaded here, before the evidence's hooks, so no process records loading it. */
+const hidden = (() => {
   try {
-    return shared("hidden.cjs").recordingValue(name);
+    return shared("hidden.cjs");
   } catch {
-    return process.env[name];
+    return null;
   }
+})();
+
+/** A variable as the recording set it, hidden or not (`hidden.cjs`). */
+function recorded(name) {
+  return hidden === null ? process.env[name] : hidden.recordingValue(name);
 }
 
 /** The settings' graph directory, whether a Vitest run is above this process, and whether
@@ -125,5 +130,5 @@ if (found !== null) {
 
 // Row 018-107 (b): once the last CI hook has loaded, the process sees what its spawner passed.
 try {
-  if (!isInternalThread) shared("hidden.cjs").loaded(__filename);
+  if (!isInternalThread && hidden !== null) hidden.loaded(__filename);
 } catch {}
