@@ -34,6 +34,14 @@
 // same arguments: the command and each one that is no option and holds a
 // `/`, `\` or `.`, from the spawn's `cwd`; `execSync`'s shell command none.
 //
+// The hook in a child restores what its spawner passed once it has loaded
+// (`hidden.cjs`; row 018-107 (b)): each env this adds to says, in
+// `SQUEAL_CI_GIVEN`, the caller's own `NODE_OPTIONS`, `SQUEAL_OBSERVE` and
+// `SQUEAL_CI_` values, `null` for none. This process may have hidden its own
+// already, so the settings and the variables a child keeps are the ones the
+// hooks read at load (`recordingVariables`), never what `process.env` holds
+// at the spawn.
+//
 // Below a Vitest run, in its CLI process (`markNested`) and in its test
 // workers (`__vitest_worker__`), the settings each child gets say `nested`:
 // a Vitest run that a test starts is not the project's, so its hook takes
@@ -46,11 +54,12 @@ const childProcess = require("node:child_process");
 const path = require("node:path");
 const workerThreads = require("node:worker_threads");
 const { pathToFileURL } = require("node:url");
+const { GIVEN, givenOf, recordingValue, recordingVariables } = require("./hidden.cjs");
 const { ownMap } = require("./own-map.cjs");
 
 const VARIABLE = "SQUEAL_CI_RECORD";
-/** The prefix of the variables a child keeps from this process (D24.2). */
-const CARRIED = "SQUEAL_CI_";
+/** The daemon's recorder's settings, which `observe/spawn.cjs` puts into the same envs. */
+const OBSERVE = "SQUEAL_OBSERVE";
 /** A `--require` or `-r` token in `NODE_OPTIONS`. */
 const REQUIRE = /(^|\s)(-r|--require)(=|\s|$)/;
 /** Vitest's own name for a test worker's state on `globalThis`. */
@@ -138,9 +147,8 @@ function wrapChildren(replace, evidence) {
   if (typeof settings !== "string") return;
   const nested = nestedOf(settings);
   const hooks = hooksOf(settings).map((file) => ({ file, url: pathToFileURL(file).href }));
-  /** This process's `SQUEAL_CI_` variables but the settings, read at each spawn. */
-  const carriedNames = () =>
-    Object.keys(process.env).filter((name) => name.startsWith(CARRIED) && name !== VARIABLE);
+  /** This process's `SQUEAL_CI_` variables but the settings, as the recording set them. */
+  const carriedNames = () => recordingVariables(VARIABLE);
   /** Whether `env` names another recording, whose child this run cannot follow. */
   const foreign = (env) => {
     const own = env[VARIABLE];
@@ -177,11 +185,13 @@ function wrapChildren(replace, evidence) {
       .map(({ file, url }) => (byRequire ? `--require ${quote(file)}` : `--import ${quote(url)}`))
       .join(" ");
     const preload = options.trim() === "" ? added : `${added} ${options}`;
+    const given = givenOf(env, ["NODE_OPTIONS", OBSERVE, VARIABLE, ...lacking]);
     return ownMap([
       ...read,
       [VARIABLE, want],
-      ...lacking.map((name) => [name, process.env[name]]),
+      ...lacking.map((name) => [name, recordingValue(name)]),
       ...(missing.length > 0 ? [["NODE_OPTIONS", preload]] : []),
+      [GIVEN, given],
     ]);
   };
 

@@ -100,7 +100,9 @@ describe("squeal ci record beside Vitest runs that tests start (row 018-27)", ()
 /** A process of the command, a Vitest test worker or not, that starts two children; the settings each got. */
 function settingsOfChildren(worker: boolean): { inherited: unknown; own: unknown } {
   const root = join(temp(), "root");
-  const print = `process.stdout.write(process.env.SQUEAL_CI_RECORD ?? "null")`;
+  // The settings as the child's hooks read them: its own env no longer shows them (row 018-107).
+  const print = `const env = globalThis[Symbol.for("squeal.ci.hidden")] ?? process.env;
+process.stdout.write(env.SQUEAL_CI_RECORD ?? "null")`;
   const script = `import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 ${worker ? "globalThis.__vitest_worker__ = {};" : ""}

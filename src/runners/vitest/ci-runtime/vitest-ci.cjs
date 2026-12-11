@@ -211,10 +211,13 @@ function reporterFor(vitest, file, settings, fail, modules, selection) {
     }),
     // `covered`: the coverage `coveredReporter` waited for (spec 020 D13).
     onTestRunEnd: safe((_modules, unhandledErrors, reason, covered) => {
+      // As the recording set them: a name it hid (row 018-107) reads as before.
+      const { recordingValue } = require("./shared.cjs").shared("hidden.cjs");
       const env = ownMap(
-        settings.variables.flatMap((name) =>
-          process.env[name] === undefined ? [] : [[name, process.env[name]]],
-        ),
+        settings.variables.flatMap((name) => {
+          const value = recordingValue(name);
+          return value === undefined ? [] : [[name, value]];
+        }),
       );
       // Spec 018 D39: under `--select`, Squeal's shard, not Vitest's (which is unset then).
       const shard = vitest.config?.shard;
@@ -398,3 +401,10 @@ if (settings !== null && isMainThread && !globalThis.__squealCiRecord) {
     }
   } catch {}
 }
+
+// Row 018-107 (b): once the last CI hook has loaded, the process sees what its spawner passed.
+try {
+  if (!require("node:worker_threads").isInternalThread) {
+    require("./shared.cjs").shared("hidden.cjs").loaded(__filename);
+  }
+} catch {}

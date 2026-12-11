@@ -104,3 +104,8 @@ if (found !== null) {
     }
   } catch {}
 }
+
+// Row 018-107 (b): once the last CI hook has loaded, the process sees what its spawner passed.
+try {
+  if (!isInternalThread) shared("hidden.cjs").loaded(__filename);
+} catch {}

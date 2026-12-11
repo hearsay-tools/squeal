@@ -8,6 +8,7 @@ import type { ObjectFormat } from "../../core/hash/blob.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { NodeTestProject } from "../../core/types/policy.js";
 import { recorderOption } from "../observe/runtime.js";
+import { withGiven } from "../process/ci-given.js";
 import { ownNodeOptions } from "../process/recorders.js";
 import { type NodeTestRecordedRun, readNodeTestRuns } from "./ci-runs.js";
 import { nodeTestRuntime } from "./runtime.js";
@@ -201,10 +202,12 @@ function aloneEnv(
     evidence: { out: evidence, root, skip, format: options.objectFormat },
     ...addition.settings,
   };
-  return withoutNestedRun({
+  const env = withoutNestedRun({
     ...options.env,
     ...addition.env,
     NODE_OPTIONS: own === "" ? hooks : `${hooks} ${own}`,
     SQUEAL_CI_RECORD: JSON.stringify(settings),
   });
+  // Row 018-107: the command's processes see what they would unrecorded, once the hooks loaded.
+  return withGiven(options.env, env);
 }

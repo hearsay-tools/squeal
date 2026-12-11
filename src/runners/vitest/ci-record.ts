@@ -25,6 +25,7 @@ import {
   recorderOption,
   unobservedEnv,
 } from "../observe/runtime.js";
+import { withGiven } from "../process/ci-given.js";
 import { ownNodeOptions } from "../process/recorders.js";
 import { readRawRuns, recordedRun } from "./ci-runs.js";
 import { SELECT_VARIABLE, type SelectSlice } from "./ci-select.js";
@@ -200,7 +201,8 @@ export function startRecording(options: RecordingOptions): VitestRecording | str
   );
   if (select === null) delete env[SELECT_VARIABLE];
   return {
-    env,
+    // Row 018-107: the command's processes see what they would unrecorded, once the hooks loaded.
+    env: withGiven(options.env, env),
     finish: () => {
       const recorded = recorder === null ? null : takeRecorded(observed);
       const { runs, notes } = readRawRuns(raw);

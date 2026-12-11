@@ -14,10 +14,17 @@ const PASSING = 'import { test } from "node:test";\ntest("passes", () => {});\n'
 const FAILING =
   'import { test } from "node:test";\ntest("fails", () => { throw new Error("x"); });\n';
 
+/**
+ * The recording's variables as its hooks read them: once they loaded, a recorded process's own
+ * env no longer shows them (row 018-107, `hidden.cjs`).
+ */
+const RECORDING = 'const RECORDING = globalThis[Symbol.for("squeal.ci.hidden")] ?? process.env;';
+
 /** Removes the reporter's private events directory before the tests run (open fails). */
 const REMOVE_EVENTS = [
+  RECORDING,
   'const fs = require("node:fs");',
-  'const settings = JSON.parse(process.env.SQUEAL_CI_RECORD || "{}");',
+  'const settings = JSON.parse(RECORDING.SQUEAL_CI_RECORD || "{}");',
   "if (settings.nodeTest) fs.rmSync(settings.nodeTest.events, { recursive: true });",
 ].join("\n");
 
@@ -26,8 +33,9 @@ const REMOVE_EVENTS = [
  * file in the reporter's events directory fails (the header lands, the events do not).
  */
 const FAIL_WRITES = [
+  RECORDING,
   'const fs = require("node:fs");',
-  'const settings = JSON.parse(process.env.SQUEAL_CI_RECORD || "{}");',
+  'const settings = JSON.parse(RECORDING.SQUEAL_CI_RECORD || "{}");',
   "const events = settings.nodeTest && settings.nodeTest.events;",
   "const watched = new Map();",
   "const open = fs.openSync;",

@@ -1,0 +1,103 @@
+// The recording hidden from what a recorded process sees (spec 018 D8; row
+// 018-107 (b)). `squeal ci record` puts its hooks into `NODE_OPTIONS` and its
+// settings into `SQUEAL_CI_RECORD`, `SQUEAL_CI_*` and `SQUEAL_OBSERVE`, in
+// the command and, through the spawn wrappers (`children.cjs`,
+// `observe/spawn.cjs`), in every child and Worker. A test that compares a
+// child's `NODE_OPTIONS` or env names, or Squeal's own code that reads its
+// preloads from `NODE_OPTIONS`, would see them and fail where it passes
+// unrecorded.
+//
+// So whoever adds them says, in `SQUEAL_CI_GIVEN`, what the process was
+// given: for each name it set, the value the spawner passed, `null` when it
+// passed none (unset and `""` stay apart). `ci record` writes it for the
+// command (the project's own `NODE_OPTIONS` without Squeal's recorders, and
+// none of Squeal's variables), `children.cjs` for each child and Worker.
+// Once every CI hook entry the settings name (`hooks`) has loaded in this
+// process or thread (`loaded`), the last one restores those values in
+// `process.env` and removes `SQUEAL_CI_GIVEN`; the values the recording set
+// stay readable to the hooks (`recordingValue`), and the spawn wrappers keep
+// what they read at load, so every child still gets the hooks and the
+// settings. A process without `SQUEAL_CI_GIVEN` (one whose spawner passed
+// the hooks itself, a `SHARE_ENV` Worker) keeps what it sees.
+//
+// Only Node processes run the hooks: a program outside Node (a shell) still
+// sees the hooks in `NODE_OPTIONS`, as under the daemon's recorder.
+"use strict";
+const path = require("node:path");
+const { ownMap, ownValue } = require("./own-map.cjs");
+
+const GIVEN = "SQUEAL_CI_GIVEN";
+const SETTINGS = "SQUEAL_CI_RECORD";
+const OBSERVE = "SQUEAL_OBSERVE";
+/** Per thread: the recording's values of the names it hid, once hidden. */
+const HIDDEN = Symbol.for("squeal.ci.hidden");
+/** The CI hook entries; the last of them to load hides the recording. */
+const ENTRIES = new Set(["vitest-ci.cjs", "node-test-ci.cjs"]);
+
+/** Whether the recording may set `name`: `NODE_OPTIONS`, `SQUEAL_OBSERVE`, each `SQUEAL_CI_` variable. */
+const recordingName = (name) =>
+  name === "NODE_OPTIONS" || name === OBSERVE || (name.startsWith("SQUEAL_CI_") && name !== GIVEN);
+
+/** The recording's values, once hidden; `undefined` before. */
+const hidden = () => globalThis[HIDDEN];
+
+/** `name`'s value as the recording set it: hidden or not, as the hooks read it at load. */
+function recordingValue(name) {
+  const values = hidden();
+  return values !== undefined && recordingName(name) ? ownValue(values, name) : process.env[name];
+}
+
+/** The `SQUEAL_CI_` variables the recording set in this process, but `except`. */
+function recordingVariables(except) {
+  const source = hidden() ?? process.env;
+  return Object.keys(source).filter(
+    (name) => name.startsWith("SQUEAL_CI_") && name !== GIVEN && name !== except,
+  );
+}
+
+/** `SQUEAL_CI_GIVEN`'s value for a child: each of `names` as `env` holds it, `null` for none. */
+function givenOf(env, names) {
+  const value = (name) => (typeof env[name] === "string" ? env[name] : null);
+  return JSON.stringify(ownMap(names.map((name) => [name, value(name)])));
+}
+
+/** Restores what `SQUEAL_CI_GIVEN` says this process was given; once. */
+function hide() {
+  const marker = process.env[GIVEN];
+  if (marker === undefined || hidden() !== undefined) return;
+  let restore;
+  try {
+    restore = JSON.parse(marker);
+  } catch {
+    return;
+  }
+  if (restore === null || typeof restore !== "object" || Array.isArray(restore)) return;
+  const values = ownMap(
+    Object.keys(process.env)
+      .filter(recordingName)
+      .map((name) => [name, process.env[name]]),
+  );
+  Object.defineProperty(globalThis, HIDDEN, { value: Object.freeze(values), configurable: true });
+  const given = Object.entries(restore).filter(([name]) => recordingName(name));
+  for (const [name, value] of given) if (typeof value !== "string") delete process.env[name];
+  Object.assign(process.env, ownMap(given.filter(([, value]) => typeof value === "string")));
+  delete process.env[GIVEN];
+}
+
+const seen = new Set();
+
+/** Entry `file` has loaded: hides once every entry the settings name has. */
+function loaded(file) {
+  try {
+    seen.add(path.basename(file));
+    const hooks = JSON.parse(process.env[SETTINGS] ?? "")?.hooks;
+    if (!Array.isArray(hooks)) return;
+    const entries = hooks
+      .filter((hook) => typeof hook === "string")
+      .map((hook) => path.basename(hook))
+      .filter((name) => ENTRIES.has(name));
+    if (entries.length > 0 && entries.every((name) => seen.has(name))) hide();
+  } catch {}
+}
+
+module.exports = { GIVEN, givenOf, loaded, recordingValue, recordingVariables };
