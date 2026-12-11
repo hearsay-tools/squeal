@@ -2,7 +2,7 @@ import { createRequire as __squealCreateRequire } from "node:module";
 const require = __squealCreateRequire(import.meta.url);
 
 // src/core/daemon/policy.ts
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 
 // src/core/fs/json.ts
 function isRecord(value) {
@@ -1241,708 +1241,7 @@ var pythonInsideRoot = (entry2) => {
 };
 
 // src/core/keys/observed.ts
-import { createHash } from "node:crypto";
-var ABSENT_LISTING = createHash("sha1").update("\0absent").digest("hex");
-var EMPTY_LISTING = createHash("sha1").update("\0empty").digest("hex");
-
-// src/core/keys/runtime-files.ts
-function normalizeRuntimePath(given) {
-  const path = given.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
-  const parts = path.split("/");
-  if (!path || path === "." || path.startsWith("/") || /^[a-z]:/i.test(path) || path.includes("\0") || /[*?{}[\]!]/.test(path) || parts.some((part) => ["..", ".git", "node_modules"].includes(part)) || path.endsWith("/"))
-    throw new Error(`invalid exact runtime file: ${given}`);
-  return parts.filter((part) => part !== "" && part !== ".").join("/");
-}
-
-// src/core/daemon/policy-runtime.ts
-var runtimeFiles = (value) => {
-  if (!Array.isArray(value)) return "an array of runtime-file rules";
-  const kept3 = [];
-  const problems = [];
-  for (const [i, rule] of value.entries()) {
-    try {
-      if (!isRecord(rule)) throw new Error("must be an object");
-      const unknown = Object.keys(rule).filter(
-        (key) => !["project", "tests", "paths", "createdByRun"].includes(key)
-      );
-      if (unknown.length) throw new Error(`unknown fields: ${unknown.join(", ")}`);
-      if (typeof rule.project !== "string") throw new Error("project must be a string");
-      if (rule.createdByRun !== void 0 && typeof rule.createdByRun !== "boolean")
-        throw new Error("createdByRun must be a boolean");
-      for (const key of ["tests", "paths"]) {
-        if (!Array.isArray(rule[key]) || rule[key].length === 0 || !rule[key].every((v) => typeof v === "string" && v.length > 0))
-          throw new Error(`${key} must be a nonempty array of nonempty strings`);
-      }
-      const tests2 = rule.tests.map(
-        (glob) => glob.replaceAll("\\", "/").replace(/^(\.\/)+/, "")
-      );
-      if (tests2.some((glob) => glob.startsWith("!") || glob.includes("\0")))
-        throw new Error("invalid test glob");
-      const problem = compiles(tests2);
-      if (problem !== null)
-        throw new Error(typeof problem === "string" ? problem : problem.problem);
-      kept3.push({
-        project: rule.project,
-        tests: tests2,
-        paths: [...new Set(rule.paths.map(normalizeRuntimePath))].sort(),
-        // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
-        ...rule.createdByRun === true ? { createdByRun: true } : {}
-      });
-    } catch (error) {
-      problems.push(`runtimeFiles[${i}]: ${error.message}`);
-    }
-  }
-  return { kept: kept3, problems };
-};
-
-// src/core/daemon/policy-shared.ts
-var RESERVED = ["refs/heads", "refs/tags", "refs/remotes"];
-var COMPONENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
-function isSharedRef(prefix) {
-  const parts = prefix.split("/");
-  if (parts[0] !== "refs" || parts.length < 2) return false;
-  if (RESERVED.some((r) => prefix === r || prefix.startsWith(`${r}/`))) return false;
-  return parts.slice(1).every((p) => COMPONENT.test(p) && !p.includes("..") && !p.endsWith(".lock"));
-}
-var ref = (v) => v === null || typeof v === "string" && isSharedRef(v) ? null : 'a ref prefix outside refs/heads, refs/tags and refs/remotes, such as "refs/squeal", or null';
-var MAX_LOOK_AGAIN_SECONDS = 2147483;
-var seconds = (min) => (v) => Number.isInteger(v) && v >= min && v <= MAX_LOOK_AGAIN_SECONDS ? null : `a whole number from ${min} to ${MAX_LOOK_AGAIN_SECONDS}`;
-var SHARED_SHAPE = {
-  shared: { ref, lookAgain: { everySeconds: seconds(1), forSeconds: seconds(0) } }
-};
-
-// src/core/daemon/policy-slow.ts
-function slowInclude(value) {
-  if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string")) {
-    return "an array of strings";
-  }
-  const kept3 = [];
-  const problems = [];
-  value.forEach((glob, index) => {
-    const bad = compiles([glob]);
-    if (bad === null) kept3.push(glob);
-    else problems.push(`"slow.include[${index}]" ${bad.problem}; it is left out`);
-  });
-  return { kept: kept3, problems };
-}
-
-// src/core/daemon/policy.ts
-var POLICY_FILE = "squeal.config.json";
-var boolean5 = (v) => typeof v === "boolean" ? null : "true or false";
-var strings2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
-var inputs = (v) => {
-  const isList = strings2(v) === null;
-  if (!isList && !(isRecord(v) && Object.values(v).every((globs4) => strings2(globs4) === null))) {
-    return "an array of strings, or an object from test-file glob to an array of strings";
-  }
-  const rules = isList ? [v] : Object.values(v);
-  const keys = compiles(isList ? [] : Object.keys(v));
-  if (keys !== null) return keys;
-  for (const globs4 of rules) {
-    const problem = compilesInputGlobs(globs4);
-    if (problem !== null) return { problem };
-  }
-  return null;
-};
-function compilesInputGlobs(globs4) {
-  for (const glob of globs4) {
-    try {
-      compileInputGlob(glob);
-    } catch (error) {
-      return `has a glob Squeal cannot use: ${error.message}`;
-    }
-  }
-  return null;
-}
-var proofIgnore = (v) => {
-  if (strings2(v) !== null) return "an array of strings";
-  const problem = compilesInputGlobs(v);
-  return problem === null ? null : { problem };
-};
-var atLeastZero2 = (v) => isNumber2(v) && v >= 0 ? null : "a number >= 0";
-var aboveZero3 = (v) => isNumber2(v) && v > 0 ? null : "a number > 0";
-var runnerNice = (v) => Number.isInteger(v) && v >= 0 && v <= 19 ? null : "an integer from 0 to 19";
-var orNull = (leaf) => (v) => {
-  const expected = v === null ? null : leaf(v);
-  return expected === null || typeof expected === "object" ? expected : `${expected}, or null`;
-};
-var oneOf2 = (...values) => (v) => values.includes(v) ? null : `one of ${values.map((s) => `"${s}"`).join(", ")}`;
-var SHAPE = {
-  interrupt: { onRegression: boolean5 },
-  stop: {
-    blockOnKnownFailures: boolean5,
-    requireFullSuite: boolean5,
-    waitMs: atLeastZero2,
-    requireSlowSuite: boolean5,
-    slowWaitMs: atLeastZero2,
-    // Spec 019 D4 step 3.
-    maxHolds: positiveInteger
-  },
-  // Spec 019 D1.
-  checks: checkGroups,
-  testCommand: { denyWhenCurrent: boolean5 },
-  baseline: { onStart: oneOf2("lookup-then-run-missing", "lookup-only") },
-  inputs,
-  runtimeFiles,
-  observe: { runtimeInputs: boolean5 },
-  env: { allowlist: strings2 },
-  runner: {
-    tierSize: positiveInteger,
-    backlogTierSize: positiveInteger,
-    timeoutMs: orNull(positiveInteger),
-    // Spec 021 D20.4 (row 021-26).
-    hostIdleMinutes: orNull(hostIdleMinutes),
-    // Spec 001 D11 (row 025-46).
-    nice: runnerNice
-  },
-  nodeTest: (v) => nodeTestProjects(v, "nodeTest"),
-  pytest: (v) => pytestProjects(v, "pytest"),
-  // Spec 028 D1 (row 028-05).
-  jest: (v) => jestProjects(v, "jest"),
-  // Spec 027 D4 (row 027-04).
-  containers: containerTargets,
-  vitest: { excludeProjects: strings2, exclude: (v) => strings2(v) ?? compiles(v) },
-  slow: {
-    include: slowInclude,
-    maxWorkers: positiveInteger,
-    maxLoadPerCpu: aboveZero3,
-    maxDeferMs: atLeastZero2,
-    maxParallel: positiveInteger,
-    rank: oneOf2("tokens", "duration"),
-    // Spec 004 D2, D7 as amended 2026-10-18 (row 004-80).
-    trigger: oneOf2("continuous", "idle"),
-    quietMs: atLeastZero2
-  },
-  delivery: { uncoveredEdits: boolean5 },
-  daemon: {
-    idleExitMinutes: aboveZero3,
-    unusedExitMinutes: aboveZero3,
-    // Spec 023 D7.4 (row 023-40).
-    maxCommitDaemons: orNull(positiveInteger)
-  },
-  store: { retentionDays: atLeastZero2, maxSizeMb: orNull(aboveZero3) },
-  // Spec 018 D41 (row 018-90).
-  ci: { proof: { ignore: proofIgnore } },
-  ...CODE_SHAPE,
-  ...LINT_SHAPE,
-  ...SHARED_SHAPE,
-  ...REMOTE_SHAPE,
-  ...GATE_SHAPE,
-  ...NODE_SHAPE,
-  // Spec 025 Wave 9 (row 025-38).
-  watcher: { legacy: boolean5 }
-};
-function loadPolicy(root) {
-  const loaded = loadConfigFile(join(root, POLICY_FILE), SHAPE, UNSET_EXITS);
-  const last = lastPolicies.get(root);
-  if (last?.loaded === loaded) return last.policy;
-  const policy = settle(loaded);
-  lastPolicies.set(root, { loaded, policy });
-  return policy;
-}
-var lastPolicies = /* @__PURE__ */ new Map();
-function settle(loaded) {
-  const named2 = settleJestNames(loaded.value);
-  const contained = settleContainers(named2.policy);
-  const settled2 = settleChecks(contained.policy);
-  return {
-    policy: withExits(
-      settled2.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled2.checks }
-    ),
-    problems: [...loaded.problems, ...named2.problems, ...contained.problems, ...settled2.problems],
-    ...loaded.unparsed === true ? { unparsed: true } : {},
-    ...loaded.unknownKeys === void 0 ? {} : { unknownKeys: loaded.unknownKeys }
-  };
-}
-function settleJestNames(policy) {
-  if (policy.jest.length === 0) return { policy, problems: [] };
-  const taken = new Set([...policy.nodeTest, ...policy.pytest].map((project) => project.name));
-  const problems = [];
-  const jest = policy.jest.filter((project) => {
-    if (!taken.has(project.name)) return true;
-    problems.push(
-      `"jest" project ${JSON.stringify(project.name)} has the name of another project, and names are unique across runners; it is skipped`
-    );
-    return false;
-  });
-  return { policy: jest.length === policy.jest.length ? policy : { ...policy, jest }, problems };
-}
-var UNSET_EXITS = {
-  ...DEFAULT_POLICY,
-  daemon: { ...DEFAULT_POLICY.daemon, idleExitMinutes: Number.NaN, unusedExitMinutes: Number.NaN }
-};
-function withExits(policy) {
-  const { idleExitMinutes: idle, unusedExitMinutes: unused } = policy.daemon;
-  const defaults = DEFAULT_POLICY.daemon;
-  const set2 = { idleExitMinutes: !Number.isNaN(idle), unusedExitMinutes: !Number.isNaN(unused) };
-  const daemon = {
-    ...policy.daemon,
-    idleExitMinutes: set2.idleExitMinutes ? idle : defaults.idleExitMinutes,
-    unusedExitMinutes: set2.unusedExitMinutes ? unused : defaults.unusedExitMinutes,
-    ...set2.idleExitMinutes || set2.unusedExitMinutes ? { set: set2 } : {}
-  };
-  return { ...policy, daemon };
-}
-function readPolicy(root) {
-  return loadPolicy(root).policy;
-}
-function isNumber2(value) {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-// src/core/lint/surface/format.ts
-var NAMED_RULES = 3;
-var lineOf = (text2) => (text2.split("\n")[0] ?? "").trim();
-var firstLine = (text2) => lineOf(text2).replace(/\.$/, "");
-var ruleOf = (f) => f.rule ?? lineOf(f.message);
-function byRule(sign, findings) {
-  const counts = /* @__PURE__ */ new Map();
-  for (const f of findings) counts.set(ruleOf(f), (counts.get(ruleOf(f)) ?? 0) + 1);
-  const named2 = [...counts].slice(0, NAMED_RULES).map(([rule, n]) => `${sign}${n} ${rule}`);
-  const rest = [...counts.values()].slice(NAMED_RULES).reduce((a, n) => a + n, 0);
-  return rest === 0 ? named2 : [...named2, `${sign}${rest} more`];
-}
-var LINT_STALE = "an input changed since it was linted; linting resumes when the agent is idle";
-var findingsWords = (n) => n === null ? "findings not stored" : plural(n, "finding");
-var lintSubject = (entry2) => entry2.tool === void 0 ? entry2.path : `${entry2.path} (${entry2.tool})`;
-function lintEntryLine(entry2) {
-  switch (entry2.kind) {
-    case "first-seen-fail":
-    case "pass-to-fail":
-    case "fail-changed": {
-      const stale = entry2.stale === true ? ` (${LINT_STALE})` : "";
-      const [only] = entry2.added;
-      const message = only?.rule != null && entry2.added.length === 1 && entry2.removed.length === 0 ? ` (${lineOf(only.message)})` : "";
-      const rules = [...byRule("+", entry2.added), ...byRule("-", entry2.removed)];
-      return `FAIL lint: ${lintSubject(entry2)}: ${findingsWords(entry2.findings)}${stale}${rules.map((r) => `, ${r}`).join("")}${message}`;
-    }
-    case "fail-to-pass":
-      return `PASS lint: ${lintSubject(entry2)}: no findings`;
-    case "removed":
-      return `RESOLVED lint: ${lintSubject(entry2)}: deleted or no longer linted`;
-  }
-}
-function lintSummaryLine(summary, command) {
-  const stale = summary.stale === 0 ? "" : `, ${summary.stale} stale`;
-  const files2 = `${plural(summary.failing, "file")} with findings`;
-  return summary.reason === "config" ? `Lint config changed: ${files2} now${stale}; ${command} lint lists them.` : `Lint: ${files2}${stale}; ${command} lint lists them.`;
-}
-var lintFailedLine = (reason) => `Lint: unknown: ${firstLine(reason)}.`;
-var lintOffLine = (reason) => `Lint: off: ${firstLine(reason)}.`;
-function lintLines(news, command) {
-  return [
-    ...news.summary === void 0 ? [] : [lintSummaryLine(news.summary, command)],
-    ...news.entries.map(lintEntryLine),
-    ...news.more === 0 ? [] : [
-      `and ${news.more} more lint ${news.more === 1 ? "change" : "changes"}; ${command} lint --changed lists them.`
-    ],
-    ...news.failed === void 0 ? [] : [lintFailedLine(news.failed)],
-    ...news.off === void 0 ? [] : [lintOffLine(news.off)]
-  ];
-}
-var lintChanges = (news) => news.entries.length + news.more;
-function lintTitleWords(news) {
-  const changes = lintChanges(news);
-  return changes === 0 ? null : `${changes} lint ${changes === 1 ? "change" : "changes"}`;
-}
-var lintingWords = ({ done, total, cpuWait }) => (total === 0 ? "linting has not started" : `linting, ${done} of ${plural(total, "file")}`) + (cpuWait === void 0 ? "" : `; ${cpuWaitWords(cpuWait)}`);
-function cpuWaitWords({ busy: busy2, limit, cause }) {
-  if (cause === "share") return "waiting for this worktree's share of the worker pool";
-  if (cause === "queue") return "waiting in line for a free worker of the pool";
-  const busyWords = busy2 === null ? "" : `${Math.round(busy2)} busy, `;
-  return `waiting for CPU (${busyWords}limit ${Math.round(limit * 100) / 100})`;
-}
-function lintRegistrationLine(reg, command) {
-  if (reg.off !== void 0) return lintOffLine(reg.off);
-  if (reg.unreadable !== void 0) {
-    return `Lint: unknown: the lint store cannot be read: ${firstLine(reg.unreadable)}.`;
-  }
-  if (reg.failed !== void 0) return lintFailedLine(reg.failed);
-  if (reg.linting !== void 0) return `Lint: ${lintingWords(reg.linting)}.`;
-  const stale = reg.stale === 0 ? "" : `, ${reg.stale} stale`;
-  return `Lint: ${plural(reg.failing, "file")} with findings${stale}; ${command} lint lists them.`;
-}
-
-// src/core/types/daemon.ts
-var DAEMON_SOCKET_TIMEOUT_MS = 100;
-function daemonIncarnation(daemon) {
-  if (daemon?.token === void 0) return null;
-  return `${daemon.squealVersion}@${daemon.startedAt}#${daemon.token}`;
-}
-
-// src/core/store/paths.ts
-import { basename, dirname, join as join2 } from "node:path";
-function storePaths(commonDir) {
-  const dir = join2(commonDir, "squeal");
-  return {
-    dir,
-    database: join2(dir, "store.sqlite"),
-    runsDir: join2(dir, "runs"),
-    locksDir: join2(dir, "locks")
-  };
-}
-function lockFileFor(commonDir, worktreeId) {
-  return join2(storePaths(commonDir).locksDir, `${worktreeId}.sqlite`);
-}
-function daemonLogFor(commonDir, worktreeId) {
-  return join2(storePaths(commonDir).dir, "logs", `daemon-${worktreeId}.log`);
-}
-
-// src/core/presence/heartbeat.ts
-var HEARTBEAT_GRACE_INTERVALS = 2;
-var DAEMON_START_GRACE_MS = 1e4;
-var DAEMON_START_SLOW_MS = 6 * DAEMON_START_GRACE_MS;
-var LATE_HEARTBEAT_NEWS_MS = 6e4;
-function heartbeatGraceMs(intervalMs) {
-  return HEARTBEAT_GRACE_INTERVALS * intervalMs;
-}
-function heartbeatAge(record2, now) {
-  return now - record2.heartbeatAt;
-}
-function heartbeatFresh(record2, now) {
-  return heartbeatAge(record2, now) <= heartbeatGraceMs(record2.heartbeatIntervalMs);
-}
-function lastHeartbeat(row) {
-  return row?.daemon?.heartbeatAt ?? row?.lastHeartbeatAt ?? null;
-}
-function daemonLiveness(record2, now, lastHeartbeatAt = null) {
-  if (record2 === null) return { state: "down", since: lastHeartbeatAt };
-  if (heartbeatFresh(record2, now)) return { state: "alive", lastHeartbeatAt: record2.heartbeatAt };
-  return { state: "down", since: record2.heartbeatAt };
-}
-function worktreeLiveness(worktree, now) {
-  return daemonLiveness(worktree?.daemon ?? null, now, worktree?.lastHeartbeatAt ?? null);
-}
-
-// src/core/presence/marks.ts
-import { existsSync, readFileSync as readFileSync3, statSync } from "node:fs";
-
-// src/core/daemon/lock.ts
-import { mkdirSync } from "node:fs";
-import { dirname as dirname2 } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-
-// src/core/store/connection.ts
-import { AsyncLocalStorage } from "node:async_hooks";
-var Connection = class {
-  #statements = /* @__PURE__ */ new Map();
-  #depth = 0;
-  #closed = false;
-  db;
-  constructor(db) {
-    this.db = db;
-  }
-  /** Runs a statement; returns the number of rows it changed. */
-  run(sql, ...params) {
-    const statement = this.#statement(sql);
-    const changes = () => statement.run(...params).changes;
-    return Number(this.#depth > 0 ? changes() : this.#withinSlice(changes));
-  }
-  get(sql, ...params) {
-    return this.#statement(sql).get(...params) ?? null;
-  }
-  all(sql, ...params) {
-    return this.#statement(sql).all(...params);
-  }
-  /**
-   * Runs `fn` in a `BEGIN IMMEDIATE` transaction, or in a savepoint when one
-   * is already open. Spec 001 D8: "short `BEGIN IMMEDIATE` write
-   * transactions": the write lock is taken up front, so a writer waits on the
-   * busy timeout instead of failing to upgrade a read snapshot. Spec 021
-   * D3: the thread's write observer (`observeWrites`), when set, is told once
-   * the lock is held and again at the end.
-   */
-  transaction(fn) {
-    const savepoint = this.#depth > 0 ? `squeal_${this.#depth}` : null;
-    let ended = null;
-    if (savepoint === null) {
-      this.#withinSlice(() => this.db.exec("BEGIN IMMEDIATE"));
-      ended = observer?.(this.db) ?? null;
-    } else this.db.exec(`SAVEPOINT ${savepoint}`);
-    this.#depth++;
-    try {
-      const result = fn();
-      this.db.exec(savepoint === null ? "COMMIT" : `RELEASE ${savepoint}`);
-      return result;
-    } catch (error) {
-      if (savepoint === null) rollback(this.db);
-      else this.db.exec(`ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
-      throw error;
-    } finally {
-      this.#depth--;
-      ended?.();
-    }
-  }
-  /**
-   * Runs `fn`, which only reads, in a deferred `BEGIN` transaction, so every
-   * statement in it sees one committed state of the store. In WAL a reader
-   * never blocks the writer and the writer never blocks it (spec 001 D8).
-   * Inside an open transaction it just runs `fn`: that is one state already.
-   */
-  read(fn) {
-    if (this.#depth > 0) return fn();
-    this.db.exec("BEGIN");
-    this.#depth++;
-    try {
-      const result = fn();
-      this.db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      rollback(this.db);
-      throw error;
-    } finally {
-      this.#depth--;
-    }
-  }
-  /** Idempotent. */
-  close() {
-    if (this.#closed) return;
-    this.#closed = true;
-    this.#statements.clear();
-    this.db.close();
-  }
-  /**
-   * Runs `fn`, one statement that takes the write lock, with the busy slice
-   * of the caller's async context as its busy timeout when that is shorter,
-   * and restores the connection's own before returning (task 001-422). One
-   * synchronous call: no other statement runs while the slice is set.
-   */
-  #withinSlice(fn) {
-    const slice = slices.getStore();
-    if (slice === void 0 || !slice.live) return fn();
-    const own = Number(Object.values(this.#statement("PRAGMA busy_timeout").get() ?? {})[0]);
-    if (!(slice.ms < own)) return fn();
-    this.db.exec(`PRAGMA busy_timeout = ${slice.ms}`);
-    try {
-      return fn();
-    } finally {
-      this.db.exec(`PRAGMA busy_timeout = ${own}`);
-    }
-  }
-  #statement(sql) {
-    let statement = this.#statements.get(sql);
-    if (statement === void 0) {
-      statement = this.db.prepare(sql);
-      this.#statements.set(sql, statement);
-    }
-    return statement;
-  }
-};
-var observer = null;
-var slices = new AsyncLocalStorage();
-function rollback(db) {
-  if (db.isTransaction) db.exec("ROLLBACK");
-}
-function isBusy(error) {
-  const code = error?.errcode;
-  return typeof code === "number" && [5, 6].includes(code & 255);
-}
-
-// src/core/daemon/test-pause.ts
-import { channel } from "node:diagnostics_channel";
-var TEST_PAUSE_CHANNEL = "squeal:test-pause";
-var pauses = channel(TEST_PAUSE_CHANNEL);
-
-// src/core/daemon/lock.ts
-function acquireDaemonLock(path) {
-  const db = lockDatabase(path);
-  let lock;
-  try {
-    lock = tryLock(db);
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-  if (lock === null) db.close();
-  return lock;
-}
-function lockDatabase(path) {
-  mkdirSync(dirname2(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  try {
-    db.exec("PRAGMA busy_timeout = 0");
-    db.exec("PRAGMA locking_mode = EXCLUSIVE");
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-  return db;
-}
-function tryLock(db) {
-  try {
-    db.exec("BEGIN EXCLUSIVE");
-  } catch (error) {
-    if (isBusy(error)) return null;
-    throw error;
-  }
-  let held = true;
-  return {
-    release() {
-      if (!held) return;
-      held = false;
-      try {
-        db.exec("ROLLBACK");
-      } finally {
-        db.close();
-      }
-    }
-  };
-}
-
-// src/core/daemon/terminate.ts
-import { readdirSync, readFileSync as readFileSync2 } from "node:fs";
-import { readFile } from "node:fs/promises";
-var TICKS_PER_SECOND = 100;
-var COMMAND_CHARS = 120;
-var PF_EXITING = 4;
-function lifeOf(pid) {
-  let text2;
-  try {
-    text2 = readFileSync2(`/proc/${pid}/stat`, "latin1");
-  } catch {
-    return null;
-  }
-  const fields = text2.slice(text2.lastIndexOf(")") + 2).split(" ");
-  const zombie = fields[0] === "Z" || fields[0] === "X";
-  const dying = zombie || (Number(fields[6]) & PF_EXITING) !== 0;
-  const entry2 = {
-    pid,
-    ppid: Number(fields[1]),
-    pgrp: Number(fields[2]),
-    start: Number(fields[19])
-  };
-  return { ...entry2, dying, zombie, stopped: fields[0] === "T" || fields[0] === "t" };
-}
-async function commandLine(pid) {
-  try {
-    const text2 = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replaceAll("\0", " ").trim();
-    return text2.length > COMMAND_CHARS ? `${text2.slice(0, COMMAND_CHARS - 3)}...` : text2;
-  } catch {
-    return "";
-  }
-}
-function uptimeTicks() {
-  if (process.platform !== "linux") return 0;
-  try {
-    return Math.floor(
-      Number(readFileSync2("/proc/uptime", "utf8").split(" ")[0]) * TICKS_PER_SECOND
-    );
-  } catch {
-    return 0;
-  }
-}
-
-// src/core/presence/once.ts
-function once(read5) {
-  let value = null;
-  return () => {
-    value ??= { v: read5() };
-    return value.v;
-  };
-}
-
-// src/core/presence/marks.ts
-function lockFileOf(row, orElse) {
-  return row === null || row === void 0 ? orElse : lockFileFor(row.commonDir, row.id);
-}
-function startMarkFor(lockFile) {
-  return `${lockFile}.starting`;
-}
-function spawnMarkFor(lockFile) {
-  return `${lockFile}.spawned`;
-}
-function stopMarkFor(lockFile) {
-  return `${lockFile}.stopped`;
-}
-function readStopFile(lockFile) {
-  try {
-    return stopMarkOf(JSON.parse(readFileSync3(stopMarkFor(lockFile), "utf8")));
-  } catch {
-    return null;
-  }
-}
-function stopMarkOf(mark) {
-  if (!isRecord(mark) || typeof mark.at !== "number") return null;
-  return {
-    at: mark.at,
-    tree: typeof mark.tree === "string" ? mark.tree : null,
-    ...mark.untilStart === true ? { untilStart: true } : {}
-  };
-}
-function readLockMarks(lockFile, now) {
-  return {
-    start: once(() => {
-      const pid = markedPid(lockFile);
-      if (pid === null) return null;
-      const since = writtenAt(startMarkFor(lockFile), now);
-      return { pid, since, stopped: processStopped(pid) };
-    }),
-    spawnedAt: once(() => spawnedAt(lockFile))
-  };
-}
-function startOf(marks, now, heartbeatAt = null) {
-  const start = marks.start();
-  if (start !== null) {
-    const { since, pid, stopped } = start;
-    return { kind: "locked", since, pid, ...stopped ? { stopped: true } : {} };
-  }
-  const at = marks.spawnedAt();
-  if (at === null || Math.abs(now - at) > DAEMON_START_GRACE_MS) return null;
-  return heartbeatAt !== null && heartbeatAt >= at ? null : { kind: "spawned", since: at };
-}
-function processStopped(pid, platform = process.platform, life = lifeOf) {
-  return platform === "linux" && life(pid)?.stopped === true;
-}
-function spawnedAt(lockFile) {
-  try {
-    const mark = JSON.parse(readFileSync3(spawnMarkFor(lockFile), "utf8"));
-    if (!isRecord(mark) || typeof mark.at !== "number" || !Number.isFinite(mark.at)) return null;
-    return mark.at;
-  } catch {
-    return null;
-  }
-}
-function lockFree(lockFile) {
-  if (!existsSync(lockFile)) return false;
-  try {
-    const lock = acquireDaemonLock(lockFile);
-    lock?.release();
-    return lock !== null;
-  } catch {
-    return false;
-  }
-}
-function markedPid(lockFile) {
-  let mark;
-  try {
-    mark = JSON.parse(readFileSync3(startMarkFor(lockFile), "utf8"));
-  } catch {
-    return null;
-  }
-  if (!isRecord(mark)) return null;
-  const { pid, startTime } = mark;
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
-  if (process.platform === "linux") {
-    const life = lifeOf(pid);
-    return life !== null && !life.dying && life.start === startTime ? pid : null;
-  }
-  try {
-    process.kill(pid, 0);
-    return pid;
-  } catch (error) {
-    return error.code === "EPERM" ? pid : null;
-  }
-}
-function writtenAt(path, now) {
-  try {
-    return Math.floor(statSync(path).mtimeMs);
-  } catch {
-    return now;
-  }
-}
-
-// src/core/presence/stored.ts
-import { join as join4 } from "node:path";
+import { createHash as createHash2 } from "node:crypto";
 
 // src/core/store/codec.ts
 function str(row, column) {
@@ -1967,7 +1266,7 @@ function bool(row, column) {
 function json(row, column) {
   return JSON.parse(str(row, column));
 }
-function oneOf3(row, column, values) {
+function oneOf2(row, column, values) {
   const value = str(row, column);
   if (!values.includes(value)) {
     throw new TypeError(`squeal store: ${column} has unexpected value ${value}`);
@@ -1975,7 +1274,7 @@ function oneOf3(row, column, values) {
   return value;
 }
 function oneOfOrNull(row, column, values) {
-  return row[column] === null ? null : oneOf3(row, column, values);
+  return row[column] === null ? null : oneOf2(row, column, values);
 }
 function locationParams(location2) {
   return [location2?.path ?? null, location2?.line ?? null, location2?.column ?? null];
@@ -1996,7 +1295,7 @@ function checkParams(check) {
 function checkFrom(row) {
   const project = str(row, "check_project");
   const testPath = str(row, "check_test_path");
-  const kind = oneOf3(row, "check_kind", ["test", "file", "setup"]);
+  const kind = oneOf2(row, "check_kind", ["test", "file", "setup"]);
   if (kind !== "test") return { kind, project, testPath };
   return { kind: "test", project, testPath, fullName: str(row, "check_full_name") };
 }
@@ -2005,7 +1304,7 @@ function toResult(row) {
   return {
     check: checkFrom(row),
     key: str(row, "key"),
-    outcome: oneOf3(row, "outcome", OUTCOMES),
+    outcome: oneOf2(row, "outcome", OUTCOMES),
     durationMs: num(row, "duration_ms"),
     location: location(row),
     fingerprint: strOrNull(row, "fingerprint"),
@@ -2051,8 +1350,8 @@ function flag(value) {
 }
 
 // src/core/store/prune.ts
-import { existsSync as existsSync2, rmSync } from "node:fs";
-import { join as join3, resolve, sep } from "node:path";
+import { existsSync, rmSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 
 // src/core/store/prune-checkpoint.ts
 function* checkpointAfterWrites(conn, slices2) {
@@ -2831,7 +2130,7 @@ function* writeIf(conn, needed, write2) {
   if (due) yield () => conn.transaction(write2) > 0;
 }
 function isGone(root) {
-  return !existsSync2(join3(root, ".git"));
+  return !existsSync(join(root, ".git"));
 }
 var BATCH_KEYS = {
   // `WITHOUT ROWID`, keyed by `(worktree_id, path)`.
@@ -3072,7 +2371,7 @@ function createViewRepo(conn) {
 function toView(row) {
   return {
     check: checkFrom(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES2),
+    outcome: oneOf2(row, "outcome", OUTCOMES2),
     fingerprint: strOrNull(row, "fingerprint"),
     toldAt: num(row, "told_at")
   };
@@ -3163,7 +2462,7 @@ function createFailureRepo(conn) {
 }
 
 // src/core/store/repos/results.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash } from "node:crypto";
 var SELECT_RESULTS = `
   SELECT r.*, ${CHECK_COLUMNS}, f.summary, f.errors
   FROM results r
@@ -3273,7 +2572,7 @@ function createResultRepo(conn) {
 function storeFailureText(conn, summary, errors) {
   if (summary === null && errors.length === 0) return null;
   const text2 = JSON.stringify(errors);
-  const id = createHash2("sha256").update(JSON.stringify([summary, text2])).digest("hex");
+  const id = createHash("sha256").update(JSON.stringify([summary, text2])).digest("hex");
   conn.run(
     "INSERT INTO failure_texts (id, summary, errors) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
     id,
@@ -3421,7 +2720,7 @@ function toCheckpoint(row) {
     id: str(row, "id"),
     worktreeId: str(row, "worktree_id"),
     revision: num(row, "revision"),
-    kind: oneOf3(row, "kind", CHECKPOINT_KINDS),
+    kind: oneOf2(row, "kind", CHECKPOINT_KINDS),
     testFiles: json(row, "test_files"),
     startedAt: num(row, "started_at"),
     completedAt: numOrNull(row, "completed_at"),
@@ -3535,8 +2834,8 @@ function toKnownState(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES3),
-    validity: oneOf3(row, "validity", VALIDITIES),
+    outcome: oneOf2(row, "outcome", OUTCOMES3),
+    validity: oneOf2(row, "validity", VALIDITIES),
     pendingPhase: oneOfOrNull(row, "pending_phase", PENDING),
     observedAt: numOrNull(row, "observed_at"),
     commit: strOrNull(row, "commit_sha"),
@@ -3583,9 +2882,9 @@ function toTransition(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom(row),
-    kind: oneOf3(row, "kind", KINDS2),
+    kind: oneOf2(row, "kind", KINDS2),
     from: oneOfOrNull(row, "from_outcome", OUTCOMES3),
-    to: oneOf3(row, "to_outcome", OUTCOMES3),
+    to: oneOf2(row, "to_outcome", OUTCOMES3),
     fromFingerprint: strOrNull(row, "from_fingerprint"),
     toFingerprint: strOrNull(row, "to_fingerprint"),
     revision: num(row, "revision"),
@@ -3638,7 +2937,7 @@ function toTestFile(row) {
       testFile,
       paths: json(row, "closure_paths"),
       complete: bool(row, "complete"),
-      method: oneOf3(row, "method", METHODS)
+      method: oneOf2(row, "method", METHODS)
     },
     updatedAt: num(row, "updated_at"),
     updatedBy: str(row, "updated_by")
@@ -3839,7 +3138,7 @@ function toRevision(row) {
     createdAt: num(row, "created_at"),
     head: strOrNull(row, "head"),
     dirty: bool(row, "dirty"),
-    trigger: oneOf3(row, "trigger", TRIGGERS),
+    trigger: oneOf2(row, "trigger", TRIGGERS),
     changes: json(row, "changes")
   };
 }
@@ -3957,7 +3256,708 @@ function createMetaRepo(conn) {
   };
 }
 
+// src/core/keys/observed.ts
+var ABSENT_LISTING = createHash2("sha1").update("\0absent").digest("hex");
+var EMPTY_LISTING = createHash2("sha1").update("\0empty").digest("hex");
+
+// src/core/keys/runtime-files.ts
+function normalizeRuntimePath(given) {
+  const path = given.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
+  const parts = path.split("/");
+  if (!path || path === "." || path.startsWith("/") || /^[a-z]:/i.test(path) || path.includes("\0") || /[*?{}[\]!]/.test(path) || parts.some((part) => ["..", ".git", "node_modules"].includes(part)) || path.endsWith("/"))
+    throw new Error(`invalid exact runtime file: ${given}`);
+  return parts.filter((part) => part !== "" && part !== ".").join("/");
+}
+
+// src/core/daemon/policy-runtime.ts
+var runtimeFiles = (value) => {
+  if (!Array.isArray(value)) return "an array of runtime-file rules";
+  const kept3 = [];
+  const problems = [];
+  for (const [i, rule] of value.entries()) {
+    try {
+      if (!isRecord(rule)) throw new Error("must be an object");
+      const unknown = Object.keys(rule).filter(
+        (key) => !["project", "tests", "paths", "createdByRun"].includes(key)
+      );
+      if (unknown.length) throw new Error(`unknown fields: ${unknown.join(", ")}`);
+      if (typeof rule.project !== "string") throw new Error("project must be a string");
+      if (rule.createdByRun !== void 0 && typeof rule.createdByRun !== "boolean")
+        throw new Error("createdByRun must be a boolean");
+      for (const key of ["tests", "paths"]) {
+        if (!Array.isArray(rule[key]) || rule[key].length === 0 || !rule[key].every((v) => typeof v === "string" && v.length > 0))
+          throw new Error(`${key} must be a nonempty array of nonempty strings`);
+      }
+      const tests2 = rule.tests.map(
+        (glob) => glob.replaceAll("\\", "/").replace(/^(\.\/)+/, "")
+      );
+      if (tests2.some((glob) => glob.startsWith("!") || glob.includes("\0")))
+        throw new Error("invalid test glob");
+      const problem = compiles(tests2);
+      if (problem !== null)
+        throw new Error(typeof problem === "string" ? problem : problem.problem);
+      kept3.push({
+        project: rule.project,
+        tests: tests2,
+        paths: [...new Set(rule.paths.map(normalizeRuntimePath))].sort(),
+        // Row 026-111: `false` is the default, so a rule spelling it out normalizes as one without it.
+        ...rule.createdByRun === true ? { createdByRun: true } : {}
+      });
+    } catch (error) {
+      problems.push(`runtimeFiles[${i}]: ${error.message}`);
+    }
+  }
+  return { kept: kept3, problems };
+};
+
+// src/core/daemon/policy-shared.ts
+var RESERVED = ["refs/heads", "refs/tags", "refs/remotes"];
+var COMPONENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+function isSharedRef(prefix) {
+  const parts = prefix.split("/");
+  if (parts[0] !== "refs" || parts.length < 2) return false;
+  if (RESERVED.some((r) => prefix === r || prefix.startsWith(`${r}/`))) return false;
+  return parts.slice(1).every((p) => COMPONENT.test(p) && !p.includes("..") && !p.endsWith(".lock"));
+}
+var ref = (v) => v === null || typeof v === "string" && isSharedRef(v) ? null : 'a ref prefix outside refs/heads, refs/tags and refs/remotes, such as "refs/squeal", or null';
+var MAX_LOOK_AGAIN_SECONDS = 2147483;
+var seconds = (min) => (v) => Number.isInteger(v) && v >= min && v <= MAX_LOOK_AGAIN_SECONDS ? null : `a whole number from ${min} to ${MAX_LOOK_AGAIN_SECONDS}`;
+var SHARED_SHAPE = {
+  shared: { ref, lookAgain: { everySeconds: seconds(1), forSeconds: seconds(0) } }
+};
+
+// src/core/daemon/policy-slow.ts
+function slowInclude(value) {
+  if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string")) {
+    return "an array of strings";
+  }
+  const kept3 = [];
+  const problems = [];
+  value.forEach((glob, index) => {
+    const bad = compiles([glob]);
+    if (bad === null) kept3.push(glob);
+    else problems.push(`"slow.include[${index}]" ${bad.problem}; it is left out`);
+  });
+  return { kept: kept3, problems };
+}
+
+// src/core/daemon/policy.ts
+var POLICY_FILE = "squeal.config.json";
+var boolean5 = (v) => typeof v === "boolean" ? null : "true or false";
+var strings2 = (v) => Array.isArray(v) && v.every((s) => typeof s === "string") ? null : "an array of strings";
+var inputs = (v) => {
+  const isList = strings2(v) === null;
+  if (!isList && !(isRecord(v) && Object.values(v).every((globs4) => strings2(globs4) === null))) {
+    return "an array of strings, or an object from test-file glob to an array of strings";
+  }
+  const rules = isList ? [v] : Object.values(v);
+  const keys = compiles(isList ? [] : Object.keys(v));
+  if (keys !== null) return keys;
+  for (const globs4 of rules) {
+    const problem = compilesInputGlobs(globs4);
+    if (problem !== null) return { problem };
+  }
+  return null;
+};
+function compilesInputGlobs(globs4) {
+  for (const glob of globs4) {
+    try {
+      compileInputGlob(glob);
+    } catch (error) {
+      return `has a glob Squeal cannot use: ${error.message}`;
+    }
+  }
+  return null;
+}
+var proofIgnore = (v) => {
+  if (strings2(v) !== null) return "an array of strings";
+  const problem = compilesInputGlobs(v);
+  return problem === null ? null : { problem };
+};
+var atLeastZero2 = (v) => isNumber2(v) && v >= 0 ? null : "a number >= 0";
+var aboveZero3 = (v) => isNumber2(v) && v > 0 ? null : "a number > 0";
+var runnerNice = (v) => Number.isInteger(v) && v >= 0 && v <= 19 ? null : "an integer from 0 to 19";
+var orNull = (leaf) => (v) => {
+  const expected = v === null ? null : leaf(v);
+  return expected === null || typeof expected === "object" ? expected : `${expected}, or null`;
+};
+var oneOf3 = (...values) => (v) => values.includes(v) ? null : `one of ${values.map((s) => `"${s}"`).join(", ")}`;
+var SHAPE = {
+  interrupt: { onRegression: boolean5 },
+  stop: {
+    blockOnKnownFailures: boolean5,
+    requireFullSuite: boolean5,
+    waitMs: atLeastZero2,
+    requireSlowSuite: boolean5,
+    slowWaitMs: atLeastZero2,
+    // Spec 019 D4 step 3.
+    maxHolds: positiveInteger
+  },
+  // Spec 019 D1.
+  checks: checkGroups,
+  testCommand: { denyWhenCurrent: boolean5 },
+  baseline: { onStart: oneOf3("lookup-then-run-missing", "lookup-only") },
+  inputs,
+  runtimeFiles,
+  observe: { runtimeInputs: boolean5 },
+  env: { allowlist: strings2 },
+  runner: {
+    tierSize: positiveInteger,
+    backlogTierSize: positiveInteger,
+    timeoutMs: orNull(positiveInteger),
+    // Spec 021 D20.4 (row 021-26).
+    hostIdleMinutes: orNull(hostIdleMinutes),
+    // Spec 001 D11 (row 025-46).
+    nice: runnerNice
+  },
+  nodeTest: (v) => nodeTestProjects(v, "nodeTest"),
+  pytest: (v) => pytestProjects(v, "pytest"),
+  // Spec 028 D1 (row 028-05).
+  jest: (v) => jestProjects(v, "jest"),
+  // Spec 027 D4 (row 027-04).
+  containers: containerTargets,
+  vitest: { excludeProjects: strings2, exclude: (v) => strings2(v) ?? compiles(v) },
+  slow: {
+    include: slowInclude,
+    maxWorkers: positiveInteger,
+    maxLoadPerCpu: aboveZero3,
+    maxDeferMs: atLeastZero2,
+    maxParallel: positiveInteger,
+    rank: oneOf3("tokens", "duration"),
+    // Spec 004 D2, D7 as amended 2026-10-18 (row 004-80).
+    trigger: oneOf3("continuous", "idle"),
+    quietMs: atLeastZero2
+  },
+  delivery: { uncoveredEdits: boolean5 },
+  daemon: {
+    idleExitMinutes: aboveZero3,
+    unusedExitMinutes: aboveZero3,
+    // Spec 023 D7.4 (row 023-40).
+    maxCommitDaemons: orNull(positiveInteger)
+  },
+  store: { retentionDays: atLeastZero2, maxSizeMb: orNull(aboveZero3) },
+  // Spec 018 D41 (row 018-90).
+  ci: { proof: { ignore: proofIgnore } },
+  ...CODE_SHAPE,
+  ...LINT_SHAPE,
+  ...SHARED_SHAPE,
+  ...REMOTE_SHAPE,
+  ...GATE_SHAPE,
+  ...NODE_SHAPE,
+  // Spec 025 Wave 9 (row 025-38).
+  watcher: { legacy: boolean5 }
+};
+function loadPolicy(root) {
+  const loaded = loadConfigFile(join2(root, POLICY_FILE), SHAPE, UNSET_EXITS);
+  const last = lastPolicies.get(root);
+  if (last?.loaded === loaded) return last.policy;
+  const policy = settle(loaded);
+  lastPolicies.set(root, { loaded, policy });
+  return policy;
+}
+var lastPolicies = /* @__PURE__ */ new Map();
+function settle(loaded) {
+  const named2 = settleJestNames(loaded.value);
+  const contained = settleContainers(named2.policy);
+  const settled2 = settleChecks(contained.policy);
+  return {
+    policy: withExits(
+      settled2.problems.length === 0 ? contained.policy : { ...contained.policy, checks: settled2.checks }
+    ),
+    problems: [...loaded.problems, ...named2.problems, ...contained.problems, ...settled2.problems],
+    ...loaded.unparsed === true ? { unparsed: true } : {},
+    ...loaded.unknownKeys === void 0 ? {} : { unknownKeys: loaded.unknownKeys }
+  };
+}
+function settleJestNames(policy) {
+  if (policy.jest.length === 0) return { policy, problems: [] };
+  const taken = new Set([...policy.nodeTest, ...policy.pytest].map((project) => project.name));
+  const problems = [];
+  const jest = policy.jest.filter((project) => {
+    if (!taken.has(project.name)) return true;
+    problems.push(
+      `"jest" project ${JSON.stringify(project.name)} has the name of another project, and names are unique across runners; it is skipped`
+    );
+    return false;
+  });
+  return { policy: jest.length === policy.jest.length ? policy : { ...policy, jest }, problems };
+}
+var UNSET_EXITS = {
+  ...DEFAULT_POLICY,
+  daemon: { ...DEFAULT_POLICY.daemon, idleExitMinutes: Number.NaN, unusedExitMinutes: Number.NaN }
+};
+function withExits(policy) {
+  const { idleExitMinutes: idle, unusedExitMinutes: unused } = policy.daemon;
+  const defaults = DEFAULT_POLICY.daemon;
+  const set2 = { idleExitMinutes: !Number.isNaN(idle), unusedExitMinutes: !Number.isNaN(unused) };
+  const daemon = {
+    ...policy.daemon,
+    idleExitMinutes: set2.idleExitMinutes ? idle : defaults.idleExitMinutes,
+    unusedExitMinutes: set2.unusedExitMinutes ? unused : defaults.unusedExitMinutes,
+    ...set2.idleExitMinutes || set2.unusedExitMinutes ? { set: set2 } : {}
+  };
+  return { ...policy, daemon };
+}
+function readPolicy(root) {
+  return loadPolicy(root).policy;
+}
+function isNumber2(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+// src/core/lint/surface/format.ts
+var NAMED_RULES = 3;
+var lineOf = (text2) => (text2.split("\n")[0] ?? "").trim();
+var firstLine = (text2) => lineOf(text2).replace(/\.$/, "");
+var ruleOf = (f) => f.rule ?? lineOf(f.message);
+function byRule(sign, findings) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const f of findings) counts.set(ruleOf(f), (counts.get(ruleOf(f)) ?? 0) + 1);
+  const named2 = [...counts].slice(0, NAMED_RULES).map(([rule, n]) => `${sign}${n} ${rule}`);
+  const rest = [...counts.values()].slice(NAMED_RULES).reduce((a, n) => a + n, 0);
+  return rest === 0 ? named2 : [...named2, `${sign}${rest} more`];
+}
+var LINT_STALE = "an input changed since it was linted; linting resumes when the agent is idle";
+var findingsWords = (n) => n === null ? "findings not stored" : plural(n, "finding");
+var lintSubject = (entry2) => entry2.tool === void 0 ? entry2.path : `${entry2.path} (${entry2.tool})`;
+function lintEntryLine(entry2) {
+  switch (entry2.kind) {
+    case "first-seen-fail":
+    case "pass-to-fail":
+    case "fail-changed": {
+      const stale = entry2.stale === true ? ` (${LINT_STALE})` : "";
+      const [only] = entry2.added;
+      const message = only?.rule != null && entry2.added.length === 1 && entry2.removed.length === 0 ? ` (${lineOf(only.message)})` : "";
+      const rules = [...byRule("+", entry2.added), ...byRule("-", entry2.removed)];
+      return `FAIL lint: ${lintSubject(entry2)}: ${findingsWords(entry2.findings)}${stale}${rules.map((r) => `, ${r}`).join("")}${message}`;
+    }
+    case "fail-to-pass":
+      return `PASS lint: ${lintSubject(entry2)}: no findings`;
+    case "removed":
+      return `RESOLVED lint: ${lintSubject(entry2)}: deleted or no longer linted`;
+  }
+}
+function lintSummaryLine(summary, command) {
+  const stale = summary.stale === 0 ? "" : `, ${summary.stale} stale`;
+  const files2 = `${plural(summary.failing, "file")} with findings`;
+  return summary.reason === "config" ? `Lint config changed: ${files2} now${stale}; ${command} lint lists them.` : `Lint: ${files2}${stale}; ${command} lint lists them.`;
+}
+var lintFailedLine = (reason) => `Lint: unknown: ${firstLine(reason)}.`;
+var lintOffLine = (reason) => `Lint: off: ${firstLine(reason)}.`;
+function lintLines(news, command) {
+  return [
+    ...news.summary === void 0 ? [] : [lintSummaryLine(news.summary, command)],
+    ...news.entries.map(lintEntryLine),
+    ...news.more === 0 ? [] : [
+      `and ${news.more} more lint ${news.more === 1 ? "change" : "changes"}; ${command} lint --changed lists them.`
+    ],
+    ...news.failed === void 0 ? [] : [lintFailedLine(news.failed)],
+    ...news.off === void 0 ? [] : [lintOffLine(news.off)]
+  ];
+}
+var lintChanges = (news) => news.entries.length + news.more;
+function lintTitleWords(news) {
+  const changes = lintChanges(news);
+  return changes === 0 ? null : `${changes} lint ${changes === 1 ? "change" : "changes"}`;
+}
+var lintingWords = ({ done, total, cpuWait }) => (total === 0 ? "linting has not started" : `linting, ${done} of ${plural(total, "file")}`) + (cpuWait === void 0 ? "" : `; ${cpuWaitWords(cpuWait)}`);
+function cpuWaitWords({ busy: busy2, limit, cause }) {
+  if (cause === "share") return "waiting for this worktree's share of the worker pool";
+  if (cause === "queue") return "waiting in line for a free worker of the pool";
+  const busyWords = busy2 === null ? "" : `${Math.round(busy2)} busy, `;
+  return `waiting for CPU (${busyWords}limit ${Math.round(limit * 100) / 100})`;
+}
+function lintRegistrationLine(reg, command) {
+  if (reg.off !== void 0) return lintOffLine(reg.off);
+  if (reg.unreadable !== void 0) {
+    return `Lint: unknown: the lint store cannot be read: ${firstLine(reg.unreadable)}.`;
+  }
+  if (reg.failed !== void 0) return lintFailedLine(reg.failed);
+  if (reg.linting !== void 0) return `Lint: ${lintingWords(reg.linting)}.`;
+  const stale = reg.stale === 0 ? "" : `, ${reg.stale} stale`;
+  return `Lint: ${plural(reg.failing, "file")} with findings${stale}; ${command} lint lists them.`;
+}
+
+// src/core/types/daemon.ts
+var DAEMON_SOCKET_TIMEOUT_MS = 100;
+function daemonIncarnation(daemon) {
+  if (daemon?.token === void 0) return null;
+  return `${daemon.squealVersion}@${daemon.startedAt}#${daemon.token}`;
+}
+
+// src/core/store/paths.ts
+import { basename, dirname, join as join3 } from "node:path";
+function storePaths(commonDir) {
+  const dir = join3(commonDir, "squeal");
+  return {
+    dir,
+    database: join3(dir, "store.sqlite"),
+    runsDir: join3(dir, "runs"),
+    locksDir: join3(dir, "locks")
+  };
+}
+function lockFileFor(commonDir, worktreeId) {
+  return join3(storePaths(commonDir).locksDir, `${worktreeId}.sqlite`);
+}
+function daemonLogFor(commonDir, worktreeId) {
+  return join3(storePaths(commonDir).dir, "logs", `daemon-${worktreeId}.log`);
+}
+
+// src/core/presence/heartbeat.ts
+var HEARTBEAT_GRACE_INTERVALS = 2;
+var DAEMON_START_GRACE_MS = 1e4;
+var DAEMON_START_SLOW_MS = 6 * DAEMON_START_GRACE_MS;
+var LATE_HEARTBEAT_NEWS_MS = 6e4;
+function heartbeatGraceMs(intervalMs) {
+  return HEARTBEAT_GRACE_INTERVALS * intervalMs;
+}
+function heartbeatAge(record2, now) {
+  return now - record2.heartbeatAt;
+}
+function heartbeatFresh(record2, now) {
+  return heartbeatAge(record2, now) <= heartbeatGraceMs(record2.heartbeatIntervalMs);
+}
+function lastHeartbeat(row) {
+  return row?.daemon?.heartbeatAt ?? row?.lastHeartbeatAt ?? null;
+}
+function daemonLiveness(record2, now, lastHeartbeatAt = null) {
+  if (record2 === null) return { state: "down", since: lastHeartbeatAt };
+  if (heartbeatFresh(record2, now)) return { state: "alive", lastHeartbeatAt: record2.heartbeatAt };
+  return { state: "down", since: record2.heartbeatAt };
+}
+function worktreeLiveness(worktree, now) {
+  return daemonLiveness(worktree?.daemon ?? null, now, worktree?.lastHeartbeatAt ?? null);
+}
+
+// src/core/presence/marks.ts
+import { existsSync as existsSync2, readFileSync as readFileSync3, statSync } from "node:fs";
+
+// src/core/daemon/lock.ts
+import { mkdirSync } from "node:fs";
+import { dirname as dirname2 } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+// src/core/store/connection.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var Connection = class {
+  #statements = /* @__PURE__ */ new Map();
+  #depth = 0;
+  #closed = false;
+  db;
+  constructor(db) {
+    this.db = db;
+  }
+  /** Runs a statement; returns the number of rows it changed. */
+  run(sql, ...params) {
+    const statement = this.#statement(sql);
+    const changes = () => statement.run(...params).changes;
+    return Number(this.#depth > 0 ? changes() : this.#withinSlice(changes));
+  }
+  get(sql, ...params) {
+    return this.#statement(sql).get(...params) ?? null;
+  }
+  all(sql, ...params) {
+    return this.#statement(sql).all(...params);
+  }
+  /**
+   * Runs `fn` in a `BEGIN IMMEDIATE` transaction, or in a savepoint when one
+   * is already open. Spec 001 D8: "short `BEGIN IMMEDIATE` write
+   * transactions": the write lock is taken up front, so a writer waits on the
+   * busy timeout instead of failing to upgrade a read snapshot. Spec 021
+   * D3: the thread's write observer (`observeWrites`), when set, is told once
+   * the lock is held and again at the end.
+   */
+  transaction(fn) {
+    const savepoint = this.#depth > 0 ? `squeal_${this.#depth}` : null;
+    let ended = null;
+    if (savepoint === null) {
+      this.#withinSlice(() => this.db.exec("BEGIN IMMEDIATE"));
+      ended = observer?.(this.db) ?? null;
+    } else this.db.exec(`SAVEPOINT ${savepoint}`);
+    this.#depth++;
+    try {
+      const result = fn();
+      this.db.exec(savepoint === null ? "COMMIT" : `RELEASE ${savepoint}`);
+      return result;
+    } catch (error) {
+      if (savepoint === null) rollback(this.db);
+      else this.db.exec(`ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
+      throw error;
+    } finally {
+      this.#depth--;
+      ended?.();
+    }
+  }
+  /**
+   * Runs `fn`, which only reads, in a deferred `BEGIN` transaction, so every
+   * statement in it sees one committed state of the store. In WAL a reader
+   * never blocks the writer and the writer never blocks it (spec 001 D8).
+   * Inside an open transaction it just runs `fn`: that is one state already.
+   */
+  read(fn) {
+    if (this.#depth > 0) return fn();
+    this.db.exec("BEGIN");
+    this.#depth++;
+    try {
+      const result = fn();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      rollback(this.db);
+      throw error;
+    } finally {
+      this.#depth--;
+    }
+  }
+  /** Idempotent. */
+  close() {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#statements.clear();
+    this.db.close();
+  }
+  /**
+   * Runs `fn`, one statement that takes the write lock, with the busy slice
+   * of the caller's async context as its busy timeout when that is shorter,
+   * and restores the connection's own before returning (task 001-422). One
+   * synchronous call: no other statement runs while the slice is set.
+   */
+  #withinSlice(fn) {
+    const slice = slices.getStore();
+    if (slice === void 0 || !slice.live) return fn();
+    const own = Number(Object.values(this.#statement("PRAGMA busy_timeout").get() ?? {})[0]);
+    if (!(slice.ms < own)) return fn();
+    this.db.exec(`PRAGMA busy_timeout = ${slice.ms}`);
+    try {
+      return fn();
+    } finally {
+      this.db.exec(`PRAGMA busy_timeout = ${own}`);
+    }
+  }
+  #statement(sql) {
+    let statement = this.#statements.get(sql);
+    if (statement === void 0) {
+      statement = this.db.prepare(sql);
+      this.#statements.set(sql, statement);
+    }
+    return statement;
+  }
+};
+var observer = null;
+var slices = new AsyncLocalStorage();
+function rollback(db) {
+  if (db.isTransaction) db.exec("ROLLBACK");
+}
+function isBusy(error) {
+  const code = error?.errcode;
+  return typeof code === "number" && [5, 6].includes(code & 255);
+}
+
+// src/core/daemon/test-pause.ts
+import { channel } from "node:diagnostics_channel";
+var TEST_PAUSE_CHANNEL = "squeal:test-pause";
+var pauses = channel(TEST_PAUSE_CHANNEL);
+
+// src/core/daemon/lock.ts
+function acquireDaemonLock(path) {
+  const db = lockDatabase(path);
+  let lock;
+  try {
+    lock = tryLock(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  if (lock === null) db.close();
+  return lock;
+}
+function lockDatabase(path) {
+  mkdirSync(dirname2(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA busy_timeout = 0");
+    db.exec("PRAGMA locking_mode = EXCLUSIVE");
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}
+function tryLock(db) {
+  try {
+    db.exec("BEGIN EXCLUSIVE");
+  } catch (error) {
+    if (isBusy(error)) return null;
+    throw error;
+  }
+  let held = true;
+  return {
+    release() {
+      if (!held) return;
+      held = false;
+      try {
+        db.exec("ROLLBACK");
+      } finally {
+        db.close();
+      }
+    }
+  };
+}
+
+// src/core/daemon/terminate.ts
+import { readdirSync, readFileSync as readFileSync2 } from "node:fs";
+import { readFile } from "node:fs/promises";
+var TICKS_PER_SECOND = 100;
+var COMMAND_CHARS = 120;
+var PF_EXITING = 4;
+function lifeOf(pid) {
+  let text2;
+  try {
+    text2 = readFileSync2(`/proc/${pid}/stat`, "latin1");
+  } catch {
+    return null;
+  }
+  const fields = text2.slice(text2.lastIndexOf(")") + 2).split(" ");
+  const zombie = fields[0] === "Z" || fields[0] === "X";
+  const dying = zombie || (Number(fields[6]) & PF_EXITING) !== 0;
+  const entry2 = {
+    pid,
+    ppid: Number(fields[1]),
+    pgrp: Number(fields[2]),
+    start: Number(fields[19])
+  };
+  return { ...entry2, dying, zombie, stopped: fields[0] === "T" || fields[0] === "t" };
+}
+async function commandLine(pid) {
+  try {
+    const text2 = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replaceAll("\0", " ").trim();
+    return text2.length > COMMAND_CHARS ? `${text2.slice(0, COMMAND_CHARS - 3)}...` : text2;
+  } catch {
+    return "";
+  }
+}
+function uptimeTicks() {
+  if (process.platform !== "linux") return 0;
+  try {
+    return Math.floor(
+      Number(readFileSync2("/proc/uptime", "utf8").split(" ")[0]) * TICKS_PER_SECOND
+    );
+  } catch {
+    return 0;
+  }
+}
+
+// src/core/presence/once.ts
+function once(read5) {
+  let value = null;
+  return () => {
+    value ??= { v: read5() };
+    return value.v;
+  };
+}
+
+// src/core/presence/marks.ts
+function lockFileOf(row, orElse) {
+  return row === null || row === void 0 ? orElse : lockFileFor(row.commonDir, row.id);
+}
+function startMarkFor(lockFile) {
+  return `${lockFile}.starting`;
+}
+function spawnMarkFor(lockFile) {
+  return `${lockFile}.spawned`;
+}
+function stopMarkFor(lockFile) {
+  return `${lockFile}.stopped`;
+}
+function readStopFile(lockFile) {
+  try {
+    return stopMarkOf(JSON.parse(readFileSync3(stopMarkFor(lockFile), "utf8")));
+  } catch {
+    return null;
+  }
+}
+function stopMarkOf(mark) {
+  if (!isRecord(mark) || typeof mark.at !== "number") return null;
+  return {
+    at: mark.at,
+    tree: typeof mark.tree === "string" ? mark.tree : null,
+    ...mark.untilStart === true ? { untilStart: true } : {}
+  };
+}
+function readLockMarks(lockFile, now) {
+  return {
+    start: once(() => {
+      const pid = markedPid(lockFile);
+      if (pid === null) return null;
+      const since = writtenAt(startMarkFor(lockFile), now);
+      return { pid, since, stopped: processStopped(pid) };
+    }),
+    spawnedAt: once(() => spawnedAt(lockFile))
+  };
+}
+function startOf(marks, now, heartbeatAt = null) {
+  const start = marks.start();
+  if (start !== null) {
+    const { since, pid, stopped } = start;
+    return { kind: "locked", since, pid, ...stopped ? { stopped: true } : {} };
+  }
+  const at = marks.spawnedAt();
+  if (at === null || Math.abs(now - at) > DAEMON_START_GRACE_MS) return null;
+  return heartbeatAt !== null && heartbeatAt >= at ? null : { kind: "spawned", since: at };
+}
+function processStopped(pid, platform = process.platform, life = lifeOf) {
+  return platform === "linux" && life(pid)?.stopped === true;
+}
+function spawnedAt(lockFile) {
+  try {
+    const mark = JSON.parse(readFileSync3(spawnMarkFor(lockFile), "utf8"));
+    if (!isRecord(mark) || typeof mark.at !== "number" || !Number.isFinite(mark.at)) return null;
+    return mark.at;
+  } catch {
+    return null;
+  }
+}
+function lockFree(lockFile) {
+  if (!existsSync2(lockFile)) return false;
+  try {
+    const lock = acquireDaemonLock(lockFile);
+    lock?.release();
+    return lock !== null;
+  } catch {
+    return false;
+  }
+}
+function markedPid(lockFile) {
+  let mark;
+  try {
+    mark = JSON.parse(readFileSync3(startMarkFor(lockFile), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(mark)) return null;
+  const { pid, startTime } = mark;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+  if (process.platform === "linux") {
+    const life = lifeOf(pid);
+    return life !== null && !life.dying && life.start === startTime ? pid : null;
+  }
+  try {
+    process.kill(pid, 0);
+    return pid;
+  } catch (error) {
+    return error.code === "EPERM" ? pid : null;
+  }
+}
+function writtenAt(path, now) {
+  try {
+    return Math.floor(statSync(path).mtimeMs);
+  } catch {
+    return now;
+  }
+}
+
 // src/core/presence/stored.ts
+import { join as join4 } from "node:path";
 function daemonExitMetaKey(worktreeId) {
   return worktreeMetaKey("daemonExit", worktreeId);
 }
@@ -5394,7 +5394,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.788";
+  if (true) return "0.1.789";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -12493,7 +12493,7 @@ function createFileRepo(conn) {
 function toCount(row) {
   return {
     blob: str(row, "blob"),
-    language: oneOf3(row, "language", LANGUAGES),
+    language: oneOf2(row, "language", LANGUAGES),
     counterVersion: num(row, "counter_version"),
     functions: json(row, "functions"),
     errors: json(row, "errors")
@@ -12503,7 +12503,7 @@ function toFile(row) {
   return {
     path: str(row, "path"),
     blob: str(row, "blob"),
-    language: oneOf3(row, "language", LANGUAGES),
+    language: oneOf2(row, "language", LANGUAGES),
     counterVersion: num(row, "counter_version"),
     size: num(row, "size"),
     revision: num(row, "revision"),
@@ -13038,7 +13038,7 @@ function createStateRepo(conn) {
         measure2
       );
       for (const row of rows) {
-        const outcome = oneOf3(row, "outcome", OUTCOMES5);
+        const outcome = oneOf2(row, "outcome", OUTCOMES5);
         if (outcome !== "pass") counts[outcome] = num(row, "n");
       }
       return counts;
@@ -13191,8 +13191,8 @@ function toState(worktreeId, row) {
   return {
     worktreeId,
     check: checkFrom2(row),
-    measure: oneOf3(row, "measure", MEASURES),
-    outcome: oneOf3(row, "outcome", OUTCOMES5),
+    measure: oneOf2(row, "measure", MEASURES),
+    outcome: oneOf2(row, "outcome", OUTCOMES5),
     value: numOrNull(row, "value"),
     threshold: numOrNull(row, "threshold"),
     countedAt: num(row, "counted_at"),
@@ -13203,7 +13203,7 @@ function toState(worktreeId, row) {
 function toEdit(row) {
   return {
     check: checkFrom2(row),
-    measure: oneOf3(row, "measure", MEASURES),
+    measure: oneOf2(row, "measure", MEASURES),
     revision: num(row, "edited_revision"),
     at: num(row, "edited_at")
   };
@@ -13278,8 +13278,8 @@ function toTransition2(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom2(row),
-    measure: oneOf3(row, "measure", MEASURES),
-    kind: oneOf3(row, "kind", KINDS3),
+    measure: oneOf2(row, "measure", MEASURES),
+    kind: oneOf2(row, "kind", KINDS3),
     from: oneOfOrNull(row, "from_outcome", OUTCOMES5),
     to: oneOfOrNull(row, "to_outcome", OUTCOMES5),
     fromValue: numOrNull(row, "from_value"),
@@ -13358,10 +13358,10 @@ function createViewRepo2(conn) {
 function toEntry(row) {
   return {
     check: checkFrom2(row),
-    measure: oneOf3(row, "measure", MEASURES),
-    outcome: oneOf3(row, "outcome", OUTCOMES5),
+    measure: oneOf2(row, "measure", MEASURES),
+    outcome: oneOf2(row, "outcome", OUTCOMES5),
     threshold: numOrNull(row, "threshold"),
-    told: oneOf3(row, "told", TOLD),
+    told: oneOf2(row, "told", TOLD),
     toldAt: num(row, "told_at")
   };
 }
@@ -13847,7 +13847,7 @@ function ensureLintCheckId(conn, check) {
 }
 var CHECK_COLUMNS3 = "c.path, c.tool";
 function checkFrom3(row) {
-  return { kind: "lint", path: str(row, "path"), tool: oneOf3(row, "tool", TOOLS) };
+  return { kind: "lint", path: str(row, "path"), tool: oneOf2(row, "tool", TOOLS) };
 }
 
 // src/core/lint/surface/snapshot.ts
@@ -14188,7 +14188,7 @@ function toResult2(row) {
   return {
     check: checkFrom3(row),
     key: str(row, "key"),
-    outcome: oneOf3(row, "outcome", JUDGED),
+    outcome: oneOf2(row, "outcome", JUDGED),
     findings: json(row, "findings"),
     fingerprint: strOrNull(row, "fingerprint"),
     toolVersion: str(row, "tool_version"),
@@ -14269,7 +14269,7 @@ function toState2(worktreeId, row) {
   return {
     worktreeId,
     check: checkFrom3(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES6),
+    outcome: oneOf2(row, "outcome", OUTCOMES6),
     judged: judgedFrom(row),
     stale: bool(row, "stale"),
     reason: strOrNull(row, "reason"),
@@ -14358,7 +14358,7 @@ function toTransition3(row) {
   return {
     worktreeId: str(row, "worktree_id"),
     check: checkFrom3(row),
-    kind: oneOf3(row, "kind", KINDS4),
+    kind: oneOf2(row, "kind", KINDS4),
     added: json(row, "added"),
     removed: json(row, "removed"),
     revision: num(row, "revision"),
@@ -14422,9 +14422,9 @@ function createViewRepo3(conn) {
 function toEntry2(row) {
   return {
     check: checkFrom3(row),
-    outcome: oneOf3(row, "outcome", OUTCOMES6),
+    outcome: oneOf2(row, "outcome", OUTCOMES6),
     fingerprint: strOrNull(row, "fingerprint"),
-    told: oneOf3(row, "told", TOLD2),
+    told: oneOf2(row, "told", TOLD2),
     toldAt: num(row, "told_at")
   };
 }
@@ -14466,6 +14466,10 @@ function createMetaRepo3(conn) {
 }
 
 // src/core/lint/store/open.ts
+var LINT_CONNECTION_PRAGMAS = [
+  "PRAGMA cache_size = -2048; PRAGMA cache_spill = OFF",
+  "PRAGMA temp_store = MEMORY"
+];
 function lintStorePath(commonDir) {
   return join25(storePaths(commonDir).dir, "lint.sqlite");
 }
@@ -14498,10 +14502,10 @@ function openLintStore(commonDir, policy, options = {}) {
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
-    for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
+    for (const pragma of LINT_CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, LINT_MIGRATIONS);
     if (options.create !== false) makeIndexes3(db);
-    return createLintStore(new Connection(db), version, path);
+    return createLintStore(options.connection?.(db) ?? new Connection(db), version, path);
   } catch (error) {
     db?.close();
     if (isCorruption(error)) return { reason: "corrupt", error: String(error) };

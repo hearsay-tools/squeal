@@ -5283,7 +5283,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.788";
+  if (true) return "0.1.789";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -12712,6 +12712,10 @@ function createMetaRepo3(conn) {
 }
 
 // src/core/lint/store/open.ts
+var LINT_CONNECTION_PRAGMAS = [
+  "PRAGMA cache_size = -2048; PRAGMA cache_spill = OFF",
+  "PRAGMA temp_store = MEMORY"
+];
 function lintStorePath(commonDir) {
   return join26(storePaths(commonDir).dir, "lint.sqlite");
 }
@@ -12744,10 +12748,10 @@ function openLintStore(commonDir, policy, options = {}) {
     switchToWal(db, busyTimeoutMs);
     db.exec("PRAGMA synchronous = NORMAL");
     db.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT_BYTES}`);
-    for (const pragma of CONNECTION_PRAGMAS) db.exec(pragma);
+    for (const pragma of LINT_CONNECTION_PRAGMAS) db.exec(pragma);
     const version = migrate(db, LINT_MIGRATIONS);
     if (options.create !== false) makeIndexes3(db);
-    return createLintStore(new Connection(db), version, path);
+    return createLintStore(options.connection?.(db) ?? new Connection(db), version, path);
   } catch (error) {
     db?.close();
     if (isCorruption(error)) return { reason: "corrupt", error: String(error) };

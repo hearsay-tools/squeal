@@ -1488,6 +1488,13 @@ function storeProcessLogPath(commonDir, file) {
   return join4(storePaths(commonDir).dir, "logs", `store-${file}.log`);
 }
 
+// src/core/store-process/relay-shrink.ts
+function shrinkMemory(db) {
+  if (db === void 0 || !db.isOpen || db.isTransaction) return false;
+  db.exec("PRAGMA shrink_memory");
+  return true;
+}
+
 // src/core/store-process/release.ts
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -1704,6 +1711,10 @@ function serve(data2) {
   let closing = false;
   let chain = Promise.resolve();
   port.on("message", (message) => {
+    if (message.shrink === true) {
+      if (!closing) chain = chain.then(() => void shrinkMemory(db?.raw));
+      return;
+    }
     if (message.close === true) {
       closing = true;
       const leaving = message.leaving === true;
