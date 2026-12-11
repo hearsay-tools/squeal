@@ -761,7 +761,13 @@ class TierScheduler implements Scheduler {
         ? undefined
         : { sliceMs: this.options.busySliceMs, waits, stopped: () => this.#closed };
     const liveEdits = live ? edits : undefined;
-    await baseline(context, ledger, unseen, this.options.resumesRest === true, retry, liveEdits);
+    try {
+      await baseline(context, ledger, unseen, this.options.resumesRest === true, retry, liveEdits);
+    } catch (error) {
+      // Row 011-498: what no runner saw change stays the next baseline's; the wake gives `edits` back.
+      this.#waitChanges = [...unseen.filter((paths) => paths !== edits), ...this.#waitChanges];
+      throw error;
+    }
     // The runner wake's part of a baseline (what was listed is proven; the gate's debt is cleared).
     ran();
   }
