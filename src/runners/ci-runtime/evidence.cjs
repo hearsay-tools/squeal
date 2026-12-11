@@ -58,8 +58,13 @@ const { ownMap } = require("./own-map.cjs");
 const OPEN_FLAGS =
   fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 const MISSING = new Set(["ENOENT", "ENOTDIR"]);
-/** `ofPath`'s value for a file this process holds open: no hash, the path cancelled. */
-const HELD = Symbol("held");
+/**
+ * `ofPath`'s value when the read gives no evidence and must cancel the path
+ * (D31 touched, as a write does): a file this process holds open, or one the
+ * path stopped naming between the `lstat` and the open (row 018-107, review
+ * 0.1.803 B1), whose read saw other content than any earlier hash.
+ */
+const CANCEL = Symbol("cancel");
 /** `ABSENT_LISTING` in `src/core/keys/observed.ts`. */
 const ABSENT_LISTING = crypto.createHash("sha1").update("\0absent").digest("hex");
 
@@ -95,9 +100,9 @@ const SETTLED_MS = 2000;
 /**
  * What git stores for a path now (`hashFile`): `ofPath(abs)`, and through an
  * open descriptor `ofOpen(fd, abs)` with positional reads, which leave its
- * offset as it was. `null` no file; `undefined` unknown; `HELD` a file this
- * process holds open, which `ofPath` never opens (`held.cjs`). A file whose
- * stat is the one it had at its last hash in this process is not read
+ * offset as it was. `null` no file; `undefined` unknown; `CANCEL` a file this
+ * process holds open, which `ofPath` never opens (`held.cjs`), or one
+ * replaced since its `lstat`. A file whose stat is the one it had at its last hash in this process is not read
  * again, unless it had changed within `SETTLED_MS` of that hash.
  *
  * `ofPath(abs, closed)`: `closed` when the read that asks opens and closes
@@ -165,25 +170,30 @@ function contents(original, format) {
     if (!stat.isFile()) return stat.isSocket() ? undefined : null;
     const known = hashed.get(abs);
     if (known?.signature === signatureOf(stat)) return known.hash;
-    if (!closed && held(stat)) return HELD;
+    if (!closed && held(stat)) return CANCEL;
     return ofOpened(abs, stat);
   };
-  /** `abs`, of `stat` and not held, opened, hashed and closed. */
+  /**
+   * `abs`, of `stat` and not held, opened, hashed and closed. When the path
+   * no longer names that file (removed, a link now, another inode: replaced
+   * since the `lstat`), the read cancels it. A descriptor opened on another
+   * file is never closed: no check made before it shows whether a thread of
+   * this process has opened and locked that file since (review 0.1.803 N1),
+   * so it stays open, one per replacement seen.
+   */
   const ofOpened = (abs, stat) => {
     let fd;
     try {
       fd = original.openSync(abs, OPEN_FLAGS);
     } catch (error) {
-      if (MISSING.has(error?.code)) return null;
-      return error?.code === "ELOOP" ? ofLink(abs) : undefined;
+      return MISSING.has(error?.code) || error?.code === "ELOOP" ? CANCEL : undefined;
     }
     let keep = false;
     try {
       const opened = original.fstatSync(fd);
-      // Another file took the path since the check: unknown, and never closed when held.
       if (opened.ino !== stat.ino || opened.dev !== stat.dev) {
-        keep = held(opened);
-        return undefined;
+        keep = true;
+        return CANCEL;
       }
       return ofStat(fd, abs, opened);
     } catch {
@@ -399,9 +409,9 @@ function createEvidence(settings) {
       return !MISSING.has(error?.code);
     }
   };
-  /** A path's value: its evidence, or for a file this process holds open, the path cancelled. */
+  /** A path's value: its evidence, or for `CANCEL`, the path cancelled. */
   const take = (rel, value) => {
-    if (value !== HELD) out.evidence(rel, value);
+    if (value !== CANCEL) out.evidence(rel, value);
     else if (!out.gone(rel)) out.written([rel], []);
   };
   /** `p` read; `closed` when the read opens and closes it itself (`ofPath`). */
