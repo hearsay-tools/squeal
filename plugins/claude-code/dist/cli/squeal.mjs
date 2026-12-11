@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.798";
+  if (true) return "0.1.799";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -19829,6 +19829,112 @@ CREATE TABLE ${LIST_PACKAGES_TABLE} (
   }
 });
 
+// src/core/store/busy.ts
+import { setTimeout as sleep5 } from "node:timers/promises";
+function busyBackoffMs(attempt2) {
+  return BACKOFF_MS[Math.min(attempt2, BACKOFF_MS.length - 1)] ?? 0;
+}
+async function retryWhileBusy(attempt2, retry2) {
+  const { sliceMs, waits: waits2, key: key5 } = retry2;
+  for (let n = 0; ; n++) {
+    try {
+      const result = await (sliceMs === void 0 ? attempt2(n) : withBusySlice(sliceMs, () => attempt2(n)));
+      waits2?.ran(key5);
+      return result;
+    } catch (error) {
+      if (!isBusy(error) || retry2.stopped()) {
+        waits2?.abandoned(key5);
+        throw error;
+      }
+      waits2?.waiting(key5, retry2.what);
+    }
+    await sleep5(busyBackoffMs(n));
+  }
+}
+function busyNote(waitedMs, waited) {
+  const seconds8 = Number((waitedMs / 1e3).toFixed(1));
+  return `the store was busy for ${seconds8} s (another connection held its write lock); ran once it was free: ${waited.join(", ")}`;
+}
+var BUSY_SLICE_MS, BACKOFF_MS, BusyWaits;
+var init_busy = __esm({
+  "src/core/store/busy.ts"() {
+    "use strict";
+    init_connection();
+    BUSY_SLICE_MS = 250;
+    BACKOFF_MS = [0, 100, 250];
+    BusyWaits = class {
+      #waiting = /* @__PURE__ */ new Set();
+      /** What waited in this episode, as the note lists it, in order. */
+      #waited = [];
+      /** What each waiter named, so an abandoned one takes its names back. */
+      #named = /* @__PURE__ */ new Map();
+      #since = null;
+      #options;
+      // No parameter properties: the store's sources load under Node's type stripping too.
+      constructor(options) {
+        this.#options = options;
+      }
+      /** `key`'s write gave up on a busy store; `what`, when given, waits for its retry. */
+      waiting(key5, what) {
+        this.#since ??= this.#options.now();
+        this.#waiting.add(key5);
+        if (what === void 0) return;
+        this.#add(what);
+        this.#named.set(key5, [...this.#named.get(key5) ?? [], what]);
+      }
+      /**
+       * `key`'s retry ran, or no longer waits; `what` names what it stored, as
+       * the note lists it. The episode's note follows its last waiter.
+       */
+      ran(key5, what) {
+        if (!this.#waiting.delete(key5)) return;
+        this.#named.delete(key5);
+        if (what !== void 0) this.#add(what);
+        this.#end();
+      }
+      /**
+       * `key` no longer waits and what it named never ran: another error took
+       * its write over (review 001-432, B1). Its names leave the note; an
+       * episode left with nothing that ran gives none.
+       */
+      abandoned(key5) {
+        if (!this.#waiting.delete(key5)) return;
+        const named5 = new Set(this.#named.get(key5) ?? []);
+        this.#named.delete(key5);
+        const kept6 = [...this.#named.values()].flat();
+        const waited = this.#waited.filter((what) => !named5.has(what) || kept6.includes(what));
+        this.#waited.splice(0, this.#waited.length, ...waited);
+        this.#end();
+      }
+      /** The episode's note, once its last waiter is done and something ran. */
+      #end() {
+        if (this.#waiting.size > 0 || this.#since === null) return;
+        const waitedMs = this.#options.now() - this.#since;
+        const waited = this.#waited.splice(0);
+        this.#since = null;
+        if (waited.length > 0) this.#options.note(busyNote(waitedMs, waited));
+      }
+      #add(what) {
+        if (!this.#waited.includes(what)) this.#waited.push(what);
+      }
+    };
+  }
+});
+
+// src/core/scheduler/busy-writes.ts
+function retriedWrites(retry2, key5) {
+  if (retry2 === void 0) return WRITE_ONCE;
+  return (what, write5) => retryWhileBusy(async () => write5(), { ...retry2, key: `${key5}:${what}`, what });
+}
+var WRITE_ONCE;
+var init_busy_writes = __esm({
+  "src/core/scheduler/busy-writes.ts"() {
+    "use strict";
+    init_busy();
+    WRITE_ONCE = async (_what, write5) => write5();
+  }
+});
+
 // src/core/scheduler/fresh-walks.ts
 function changedUnder(environment, changedMeanwhile) {
   const read8 = [...environment.files, ...(environment.imports ?? []).map((file) => file.path)];
@@ -20082,12 +20188,10 @@ function omittedTestFilesMetaKey(worktreeId) {
   return worktreeMetaKey("omittedTestFiles", worktreeId);
 }
 async function listTestFilesOf(context2, bound) {
-  const { runner, store, worktreeId } = context2;
+  const { runner } = context2;
   const listed16 = await bound.call(() => runner.testFiles());
-  if (listingGap(listed16) === null) {
-    recordOmittedTestFiles(store, worktreeId, runner.traits.omittedTestFiles());
-  }
-  return listed16;
+  const omitted = listingGap(listed16) === null ? runner.traits.omittedTestFiles() : null;
+  return { listed: listed16, omitted };
 }
 function recordOmittedTestFiles(store, worktreeId, count4) {
   store.meta.set(omittedTestFilesMetaKey(worktreeId), String(count4));
@@ -20767,7 +20871,7 @@ function storeRunnerRetry(context2, ledger, retry2, touched2, only2, changedMean
   else settleRecovered(ledger, retry2.failures, only2);
   return stale3;
 }
-async function readEnvironments(context2, failures, bound) {
+async function readEnvironments(context2, failures, bound, writes = WRITE_ONCE) {
   const read8 = () => context2.runner.environment();
   const environments3 = await tryRunner(
     context2,
@@ -20776,9 +20880,12 @@ async function readEnvironments(context2, failures, bound) {
     (reason3, notRun) => failed(failures, null, reason3, notRun)
   );
   if (environments3 === null) return context2.keys.unverifyRuntime([null]);
-  const changes = await context2.keys.setEnvironments(environments3);
-  recordImportGraph(context2, { environments: environments3 });
-  return changes;
+  let changes = null;
+  return writes("the environments", async () => {
+    changes ??= await context2.keys.setEnvironments(environments3);
+    recordImportGraph(context2, { environments: environments3 });
+    return changes;
+  });
 }
 function applyListing(context2, ledger, listed16) {
   ledger.listingFailed = listed16 === null;
@@ -20792,7 +20899,7 @@ function applyListing(context2, ledger, listed16) {
   }
   return listed16.filter((ref3) => !context2.keys.index.closure(ref3));
 }
-async function resolveClosures(context2, refs2, failures, bound) {
+async function resolveClosures(context2, refs2, failures, bound, writes = WRITE_ONCE) {
   const batch = context2.batchListChanges ?? ((work) => work());
   return batch(async () => {
     const changes = [];
@@ -20814,8 +20921,13 @@ async function resolveClosures(context2, refs2, failures, bound) {
       resolved2.push(ref3);
       closures.push(closure);
     }
-    changes.push(...await context2.keys.trackUntracked());
-    storeClosures(context2, resolved2, { closures }, ownWalksOf(context2, resolved2, before5, views2));
+    let tracked = null;
+    await writes("the walked closures", async () => {
+      tracked ??= await context2.keys.trackUntracked();
+      const own2 = ownWalksOf(context2, resolved2, before5, views2);
+      storeClosures(context2, resolved2, { closures }, own2);
+    });
+    changes.push(...tracked ?? []);
     return changes;
   });
 }
@@ -20878,6 +20990,7 @@ var init_revision = __esm({
     init_import_edges();
     init_list_packages();
     init_store2();
+    init_busy_writes();
     init_context();
     init_editor_scratch();
     init_failures2();
@@ -36693,7 +36806,7 @@ import { randomBytes as randomBytes2 } from "node:crypto";
 import { accessSync as accessSync6, constants as constants8, existsSync as existsSync25, readFileSync as readFileSync37, statSync as statSync20 } from "node:fs";
 import { mkdir as mkdir3, open as open3, rename as rename2, rm as rm3, unlink } from "node:fs/promises";
 import { delimiter as delimiter9, dirname as dirname29, join as join65, resolve as resolve13 } from "node:path";
-import { setTimeout as sleep5 } from "node:timers/promises";
+import { setTimeout as sleep6 } from "node:timers/promises";
 function hostTools() {
   const nodeDir = dirname29(process.execPath);
   const cli = join65(nodeDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
@@ -36758,7 +36871,7 @@ async function withPublishLock(dir2, fn) {
         });
         continue;
       }
-      await sleep5(25);
+      await sleep6(25);
     }
   }
   try {
@@ -47111,12 +47224,15 @@ var init_keying = __esm({
       async reconcileRuntime(head2) {
         this.#release();
         const retained2 = [...this.#staged].filter((path) => this.#extra.has(path));
-        this.#staged.clear();
-        if (retained2.length === 0) return null;
+        if (retained2.length === 0) {
+          this.#staged.clear();
+          return null;
+        }
         const revision = await this.reconcile(
           { trigger: "start", paths: await statCandidates(retained2, this.options.hasher) },
           head2
         );
+        this.#staged.clear();
         this.index.rekey(retained2);
         return revision;
       }
@@ -68273,98 +68389,6 @@ var init_fetch = __esm({
   }
 });
 
-// src/core/store/busy.ts
-import { setTimeout as sleep7 } from "node:timers/promises";
-function busyBackoffMs(attempt2) {
-  return BACKOFF_MS[Math.min(attempt2, BACKOFF_MS.length - 1)] ?? 0;
-}
-async function retryWhileBusy(attempt2, retry2) {
-  const { sliceMs, waits: waits2, key: key5 } = retry2;
-  for (let n = 0; ; n++) {
-    try {
-      const result = await (sliceMs === void 0 ? attempt2(n) : withBusySlice(sliceMs, () => attempt2(n)));
-      waits2?.ran(key5);
-      return result;
-    } catch (error) {
-      if (!isBusy(error) || retry2.stopped()) {
-        waits2?.abandoned(key5);
-        throw error;
-      }
-      waits2?.waiting(key5, retry2.what);
-    }
-    await sleep7(busyBackoffMs(n));
-  }
-}
-function busyNote(waitedMs, waited) {
-  const seconds8 = Number((waitedMs / 1e3).toFixed(1));
-  return `the store was busy for ${seconds8} s (another connection held its write lock); ran once it was free: ${waited.join(", ")}`;
-}
-var BUSY_SLICE_MS, BACKOFF_MS, BusyWaits;
-var init_busy = __esm({
-  "src/core/store/busy.ts"() {
-    "use strict";
-    init_connection();
-    BUSY_SLICE_MS = 250;
-    BACKOFF_MS = [0, 100, 250];
-    BusyWaits = class {
-      #waiting = /* @__PURE__ */ new Set();
-      /** What waited in this episode, as the note lists it, in order. */
-      #waited = [];
-      /** What each waiter named, so an abandoned one takes its names back. */
-      #named = /* @__PURE__ */ new Map();
-      #since = null;
-      #options;
-      // No parameter properties: the store's sources load under Node's type stripping too.
-      constructor(options) {
-        this.#options = options;
-      }
-      /** `key`'s write gave up on a busy store; `what`, when given, waits for its retry. */
-      waiting(key5, what) {
-        this.#since ??= this.#options.now();
-        this.#waiting.add(key5);
-        if (what === void 0) return;
-        this.#add(what);
-        this.#named.set(key5, [...this.#named.get(key5) ?? [], what]);
-      }
-      /**
-       * `key`'s retry ran, or no longer waits; `what` names what it stored, as
-       * the note lists it. The episode's note follows its last waiter.
-       */
-      ran(key5, what) {
-        if (!this.#waiting.delete(key5)) return;
-        this.#named.delete(key5);
-        if (what !== void 0) this.#add(what);
-        this.#end();
-      }
-      /**
-       * `key` no longer waits and what it named never ran: another error took
-       * its write over (review 001-432, B1). Its names leave the note; an
-       * episode left with nothing that ran gives none.
-       */
-      abandoned(key5) {
-        if (!this.#waiting.delete(key5)) return;
-        const named5 = new Set(this.#named.get(key5) ?? []);
-        this.#named.delete(key5);
-        const kept6 = [...this.#named.values()].flat();
-        const waited = this.#waited.filter((what) => !named5.has(what) || kept6.includes(what));
-        this.#waited.splice(0, this.#waited.length, ...waited);
-        this.#end();
-      }
-      /** The episode's note, once its last waiter is done and something ran. */
-      #end() {
-        if (this.#waiting.size > 0 || this.#since === null) return;
-        const waitedMs = this.#options.now() - this.#since;
-        const waited = this.#waited.splice(0);
-        this.#since = null;
-        if (waited.length > 0) this.#options.note(busyNote(waitedMs, waited));
-      }
-      #add(what) {
-        if (!this.#waited.includes(what)) this.#waited.push(what);
-      }
-    };
-  }
-});
-
 // src/core/store/sliced-write.ts
 import { setTimeout as sleep8 } from "node:timers/promises";
 async function slicedWrite(write5, giveUp2) {
@@ -77929,12 +77953,13 @@ async function fetchRunnerPart(context2, ledger, revision, content, carried, tou
   ) : null;
   const lists = listsAgain(structural2, invalidated, ledger);
   if (lists) onProgress("listing");
-  const listed16 = lists ? await tryRunner(
+  const listing = lists ? await tryRunner(
     context2,
     "testFiles",
     () => listTestFilesOf(context2, bound),
     (reason3, notRun) => failed(failures, null, reason3, notRun)
   ) : void 0;
+  const listed16 = listing === void 0 ? void 0 : listing?.listed ?? null;
   const exists3 = new Set(
     listed16 ? listed16.map(testFileId) : [...ledger.files.values()].map((f) => f.id)
   );
@@ -77986,6 +78011,7 @@ async function fetchRunnerPart(context2, ledger, revision, content, carried, tou
     failures,
     environments: environments3,
     listed: listed16,
+    ...listing?.omitted === void 0 ? {} : { omitted: listing.omitted },
     direct: new Set((affected2?.direct ?? []).map(testFileId)),
     ...contentFields(content),
     ...cut === void 0 ? {} : { cut },
@@ -78037,6 +78063,9 @@ async function applyRunnerPart(context2, ledger, part2, changedMeanwhile, keyedA
   if (part2.environments !== null) touchKeys(await keys.setEnvironments(part2.environments));
   else touchKeys(await keys.regrowStartup());
   touchKeys(keys.regrowObserved());
+  if (part2.omitted !== void 0 && part2.omitted !== null) {
+    recordOmittedTestFiles(context2.store, context2.worktreeId, part2.omitted);
+  }
   if (part2.listed !== void 0) applyListing(context2, ledger, part2.listed);
   const resolved2 = [];
   for (const closure of part2.closures) {
@@ -78535,10 +78564,19 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   const { store, keys, worktreeId, policy } = context2;
   const bound = runnerPartBound(context2);
   const failures = /* @__PURE__ */ new Map();
-  takeHeldFiles(store, worktreeId);
-  await readEnvironments(context2, failures, bound);
-  const listed16 = await tryRunner(context2, "testFiles", () => listTestFilesOf(context2, bound));
+  const writes = retriedWrites(retry2, "scheduler:baseline");
+  await writes("the held files", () => takeHeldFiles(store, worktreeId));
+  await readEnvironments(context2, failures, bound, writes);
+  const listing = await tryRunner(context2, "testFiles", () => listTestFilesOf(context2, bound));
+  const listed16 = listing?.listed ?? null;
   ledger.listingFailed = listed16 === null;
+  const omitted = listing?.omitted ?? null;
+  if (omitted !== null) {
+    await writes(
+      "the listing's omitted count",
+      () => recordOmittedTestFiles(store, worktreeId, omitted)
+    );
+  }
   const previousKeys = new Map(
     store.testFileKeys.list(worktreeId).map((row2) => [testFileId(row2.testFile), row2])
   );
@@ -78563,14 +78601,17 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
       unresolved.push(ref3);
     }
   }
-  await resolveClosures(context2, unresolved, failures, bound);
+  await resolveClosures(context2, unresolved, failures, bound, writes);
   if (failures.size > 0 || listed16 === null) {
     keys.unverifyRuntime(listed16 === null ? [null] : [...failures.keys()]);
-    await keys.trackUntracked();
+    await writes("the untracked paths", () => keys.trackUntracked());
   }
   if (listed16 !== null) retireUnlisted(ledger, listed16, previousKeys.values(), known3);
   const touchedBefore = new Set(keys.startTouched);
-  const runtimeRevision = await keys.reconcileRuntime(context2.head);
+  const runtimeRevision = await writes(
+    "the start's runtime files",
+    () => keys.reconcileRuntime(context2.head)
+  );
   if (runtimeRevision !== null) {
     ledger.revision = {
       number: runtimeRevision.number,
@@ -78578,9 +78619,9 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
       dirty: runtimeRevision.dirty
     };
     unseen.push(new Set(runtimeRevision.changes.map((change4) => change4.path)));
-    await readEnvironments(context2, failures, bound);
+    await readEnvironments(context2, failures, bound, writes);
   }
-  await walkTouchedLate(context2, refs2, touchedBefore, fromStore, failures, bound);
+  await walkTouchedLate(context2, refs2, touchedBefore, fromStore, failures, bound, writes);
   const checkpointId = randomUUID18();
   const heldFails = /* @__PURE__ */ new Set();
   const lookup = (files7) => ledger.settle(files7, NOTHING_CHANGED, { checkpointId, queueMisses: false, heldFails });
@@ -78594,7 +78635,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   if (lookupOnly2 && recheck.length > 0) {
     await commitFirst(ledger, { refined: ledger.revision.number }, handedMisses);
   }
-  await resolveClosures(context2, unprovenWalks(context2, recheck), failures, bound);
+  await resolveClosures(context2, unprovenWalks(context2, recheck), failures, bound, writes);
   const misses = [
     ...first2.filter((file) => !fromStore.has(file.id)),
     ...lookup(recheck.map((file) => file.ref))
@@ -78665,7 +78706,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     if (!persisted.has(text5)) context2.note(text5);
   }
 }
-async function walkTouchedLate(context2, refs2, earlier, fromStore, failures, bound) {
+async function walkTouchedLate(context2, refs2, earlier, fromStore, failures, bound, writes) {
   const { keys } = context2;
   const late = new Set([...keys.startTouched].filter((path) => !earlier.has(path)));
   if (late.size === 0) return;
@@ -78676,7 +78717,7 @@ async function walkTouchedLate(context2, refs2, earlier, fromStore, failures, bo
     fromStore.delete(testFileId(ref3));
     keys.removeTestFile(ref3);
   }
-  if (again3.length > 0) await resolveClosures(context2, again3, failures, bound);
+  if (again3.length > 0) await resolveClosures(context2, again3, failures, bound, writes);
 }
 async function enqueueReached(context2, ledger, queued, reach2, changed2, bound) {
   const { recent, catchUp, direct: direct2, catchUpPaths } = reach2;
@@ -78721,6 +78762,7 @@ function deferredStart(context2, ledger) {
 }
 async function dormantLookup(context2, ledger, listing) {
   const { store, keys, worktreeId } = context2;
+  recordOmittedTestFiles(store, worktreeId, listing.omitted);
   await keys.setEnvironments(listing.environments);
   const known3 = knownChecks(context2, ledger);
   const trust = listTrust(context2);
@@ -78750,7 +78792,6 @@ async function dormantLookup(context2, ledger, listing) {
     await keys.setEnvironments(listing.environments);
   }
   unkeyTouched(keys, listing.testFiles);
-  recordOmittedTestFiles(store, worktreeId, listing.omitted);
   const heldFails = /* @__PURE__ */ new Set();
   const misses = ledger.settle(listing.testFiles, NOTHING_CHANGED, {
     queueMisses: false,
@@ -78762,11 +78803,7 @@ async function dormantLookup(context2, ledger, listing) {
   });
   ledger.settle(back, NOTHING_CHANGED, { queueMisses: false });
   const unkeyed = new Set(back.map(testFileId));
-  try {
-    await ledger.commitInSlices({ refined: ledger.revision.number });
-  } catch (error) {
-    if (!isBusy(error)) throw error;
-  }
+  await ledger.commitInSlices({ refined: ledger.revision.number });
   return {
     heldFail: heldFails.size > 0,
     misses: misses.filter((file) => !unkeyed.has(file.id)).length
@@ -78887,6 +78924,7 @@ var init_bootstrap2 = __esm({
     init_connection();
     init_forget_lists();
     init_list_packages();
+    init_busy_writes();
     init_checkpoint_requests();
     init_context();
     init_edit_cut();
@@ -82181,6 +82219,7 @@ var DormantListingTask;
 var init_dormant_listing = __esm({
   "src/core/scheduler/dormant-listing.ts"() {
     "use strict";
+    init_busy();
     DormantListingTask = class {
       #controller = null;
       #settle = () => {
@@ -82217,16 +82256,7 @@ var init_dormant_listing = __esm({
               this.#list(ports.call, controller.signal, ports.log)
             );
             if (listing === null) return;
-            const applied = await ports.lock.run(async () => {
-              const why2 = controller.signal.aborted ? "aborted" : await ports.dropped(began);
-              if (why2 !== null) {
-                ports.log(`dormant listing dropped: ${why2}`);
-                return false;
-              }
-              await ports.apply(listing);
-              return true;
-            }, "applying the dormant listing");
-            if (applied) ports.applied();
+            if (await this.#applyTurn(ports, controller.signal, began, listing)) ports.applied();
           } catch (error) {
             ports.error("could not apply the dormant listing", error);
           } finally {
@@ -82234,6 +82264,36 @@ var init_dormant_listing = __esm({
             this.#finish();
           }
         });
+      }
+      /**
+       * The apply, in one lock turn; true once applied. Row 011-498 (gh-371,
+       * dormant-listing-busy-apply): an apply a busy store refused is tried
+       * again in the same turn (spec 021 D2), each try waiting at most the
+       * daemon's slice, until it lands or the scheduler closes. Review wave-158
+       * B1: a turn given up between tries left the refused try's keys, retirements and owed
+       * ledger writes for another turn to commit, so an edit or a wake waits for
+       * the turn as it waits behind the baseline's last commit. The turn drops a
+       * listing an abort, the close, a revision move, a wake or an install made
+       * stale before the first try; nothing moves the revision between tries.
+       */
+      #applyTurn(ports, signal4, began, listing) {
+        return ports.lock.run(async () => {
+          const why2 = signal4.aborted ? "aborted" : await ports.dropped(began);
+          if (why2 !== null) {
+            ports.log(`dormant listing dropped: ${why2}`);
+            return false;
+          }
+          const busy2 = ports.busy?.();
+          await retryWhileBusy(() => ports.apply(listing), {
+            sliceMs: busy2?.sliceMs,
+            waits: busy2?.waits,
+            key: "scheduler:dormant-listing",
+            what: "the dormant listing",
+            // A close mid-retry throws, as before; the closing scheduler commits nothing more.
+            stopped: () => ports.closed?.() === true
+          });
+          return true;
+        }, "applying the dormant listing");
       }
       /** The call; `null` on an abort or an error, which the call should never throw (D27.5). */
       async #list(call3, signal4, log) {
@@ -82317,6 +82377,8 @@ var init_runner_wake_listing = __esm({
             install: await this.ports.installStamp()
           }),
           dropped: (began) => this.#dropped(ledger, began),
+          closed: () => this.ports.closed(),
+          busy: () => this.ports.busy?.(),
           apply: async (listing) => {
             const ctx = context2;
             const looked2 = await dormantLookup(ctx, ledger, listing);
@@ -82794,6 +82856,11 @@ var init_runner_wake_open = __esm({
        * for a lease owes, kept as their declarations by key and replayed through `take`.
        */
       leaseOwed = /* @__PURE__ */ new Map();
+      /**
+       * Row 011-498: the owed edits (`forgetOwed`) a baseline that threw was
+       * given; the next wake's baseline takes them with what is owed then.
+       */
+      #givenBack = /* @__PURE__ */ new Set();
       keyingDeferred() {
         return isKeyingDeferred(this.host.policy());
       }
@@ -83015,7 +83082,15 @@ var init_runner_wake_open = __esm({
         this.baselineOwed = false;
         const owed2 = this.host.work.forgetOwed();
         await this.#sendOwed(context2, owed2);
-        await this.runBaseline(context2, ledger, owed2.paths, !this.keyingDeferred());
+        const changed2 = /* @__PURE__ */ new Set([...this.#givenBack, ...owed2.paths]);
+        this.#givenBack = /* @__PURE__ */ new Set();
+        try {
+          await this.runBaseline(context2, ledger, changed2, !this.keyingDeferred());
+        } catch (error) {
+          this.baselineOwed = true;
+          this.#givenBack = changed2;
+          throw error;
+        }
         return true;
       }
       /**
@@ -83080,7 +83155,8 @@ var init_runner_wake = __esm({
           wakeDormant: () => this.#onListingApplied(),
           pump: () => host.pump(),
           log: (line) => host.log?.(line),
-          backgroundError: (subject, error) => host.backgroundError(subject, error)
+          backgroundError: (subject, error) => host.backgroundError(subject, error),
+          busy: () => host.busy?.()
         });
         this.#unsubBound = host.gate?.onRemoteBound(() => this.#onLeaseBind()) ?? null;
       }
@@ -85389,6 +85465,11 @@ var init_scheduler2 = __esm({
           track: (work) => this.#wakes.track(work),
           waitForCall: (answer4) => this.#wakes.waitFor({ for: "run" }, answer4),
           backgroundError: (subject, error) => this.#backgroundError(subject, error),
+          // Row 011-498: the dormant listing's retried apply waits a slice, told to the busy waits.
+          busy: () => {
+            const waits2 = this.options.busyWaits;
+            return waits2 === void 0 ? void 0 : { waits: waits2, sliceMs: this.options.busySliceMs };
+          },
           dormantListing: () => this.options.dormantListing,
           installStamp: () => this.#install.stamp(),
           log: (line) => this.options.log?.(line),
@@ -85631,7 +85712,12 @@ var init_scheduler2 = __esm({
         const waits2 = this.options.busyWaits;
         const retry2 = waits2 === void 0 ? void 0 : { sliceMs: this.options.busySliceMs, waits: waits2, stopped: () => this.#closed };
         const liveEdits = live ? edits : void 0;
-        await baseline(context2, ledger, unseen, this.options.resumesRest === true, retry2, liveEdits);
+        try {
+          await baseline(context2, ledger, unseen, this.options.resumesRest === true, retry2, liveEdits);
+        } catch (error) {
+          this.#waitChanges = [...unseen.filter((paths) => paths !== edits), ...this.#waitChanges];
+          throw error;
+        }
         ran();
       }
       /**
@@ -118097,7 +118183,7 @@ init_transfer_bundle();
 // src/core/delivery/daemon-writer.ts
 init_client();
 import { randomUUID as randomUUID8 } from "node:crypto";
-import { setTimeout as sleep6 } from "node:timers/promises";
+import { setTimeout as sleep7 } from "node:timers/promises";
 
 // src/core/daemon/lease-process.ts
 init_harness_process();
@@ -118327,7 +118413,7 @@ var DaemonWriter = class {
       }
       const pause2 = pauseOf(LEASE_PAUSES_MS, attempt2);
       if (Date.now() + pause2 >= deadline) throw leaseBusy(answer4.holder);
-      await sleep6(pause2);
+      await sleep7(pause2);
     }
   }
   async send(batch, release3) {
@@ -118350,7 +118436,7 @@ var DaemonWriter = class {
     for (let attempt2 = 0; state.written === null; attempt2++) {
       const pause2 = pauseOf(STATUS_PAUSES_MS, attempt2);
       if (Date.now() + pause2 >= deadline) throw writeBusy();
-      await sleep6(pause2);
+      await sleep7(pause2);
       state = await this.#status(socket, answer4.requestId) ?? state;
     }
     if (state.written) return "written";
