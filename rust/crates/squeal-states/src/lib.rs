@@ -14,6 +14,7 @@ pub mod counts;
 mod failures;
 mod frame;
 pub mod header;
+mod holds;
 pub mod input;
 pub mod lanes;
 pub mod model;
@@ -61,6 +62,10 @@ pub fn states_sections(
         .iter()
         .flat_map(|run| run.test_files.iter().map(model::TestFileRef::id))
         .collect();
+    let holds = match row {
+        Some(_) => holds::read_holds(s, wt, live_started, inputs.now, inputs.probes)?,
+        None => Vec::new(),
+    };
     let header = header::read_header(s, inputs, &states, &keys, &held, collation)?;
     let checkpoint = checkpoint::open_checkpoint(s, wt, inputs.daemon)?;
     let known_failures =
@@ -75,6 +80,9 @@ pub fn states_sections(
 
     let mut o = Object::new();
     o.insert("header", Value::Object(header.json.clone()));
+    if !holds.is_empty() {
+        o.insert("holds", holds);
+    }
     let listed = known_failures.into_iter().map(|f| Value::Object(f.json));
     o.insert("knownFailures", Value::Array(listed.collect()));
     o.insert(
