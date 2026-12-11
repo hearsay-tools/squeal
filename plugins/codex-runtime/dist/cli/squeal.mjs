@@ -124507,8 +124507,23 @@ function appliedLists(rules, path) {
   return JSON.stringify(rules.filter((r) => r.applies(path)).map((r) => r.globs));
 }
 var fileKey2 = (project, path) => `${project}\0${path}`;
+function passingFiles(bundle) {
+  const entries3 = new Map(bundle.testFiles.map((f) => [fileKey2(f.project, f.path), f]));
+  const passed = /* @__PURE__ */ new Set();
+  const unproven2 = /* @__PURE__ */ new Set();
+  for (const result of bundle.results) {
+    const id = fileKey2(result.project, result.testPath);
+    const entry4 = entries3.get(id);
+    if (entry4 === void 0) continue;
+    const outcome2 = result.outcome;
+    if (result.key !== entry4.key || outcome2 !== "pass" && outcome2 !== "skip") unproven2.add(id);
+    else if (result.kind === "file" && outcome2 === "pass") passed.add(id);
+  }
+  for (const id of entries3.keys()) if (!passed.has(id) || unproven2.has(id)) entries3.delete(id);
+  return entries3;
+}
 function prover(bundle, comparison, inputs2, toRules) {
-  const files6 = new Map(bundle.testFiles.map((f) => [fileKey2(f.project, f.path), f]));
+  const files6 = passingFiles(bundle);
   const runnerChanged = /* @__PURE__ */ new Map();
   for (const env of bundle.environments) {
     const paths = (env.descriptor?.files ?? []).map(([path]) => path);
@@ -124558,6 +124573,76 @@ function notKept(p, project, path, toRules) {
 init_compare();
 init_test_patterns();
 init_transfer_bundle();
+
+// src/core/ci/select-format.ts
+init_compare();
+function pickedFiles(plan2, pick) {
+  const files6 = pick === null ? plan2.projects.flatMap((p) => p.selected.map((f) => ({ project: p.project, path: f.path }))) : plan2.shards.find((s) => s.index === pick.index)?.files ?? [];
+  const seen2 = /* @__PURE__ */ new Set();
+  return [...files6].sort((a, b) => compare(a.path, b.path) || compare(a.project, b.project)).filter((f) => {
+    const id = `${f.project}\0${f.path}`;
+    if (seen2.has(id)) return false;
+    seen2.add(id);
+    return true;
+  });
+}
+function onlyShard(plan2, pick) {
+  return pick === null ? plan2 : { ...plan2, shards: plan2.shards.filter((s) => s.index === pick.index) };
+}
+var joined2 = (items, z) => items.map((item) => `${item}${z ? "\0" : "\n"}`).join("");
+function relativeTo(path, cwd) {
+  const dir2 = cwd.replace(/^\.\/+/, "").replace(/\/+$/, "");
+  return dir2 === "" || dir2 === "." || !path.startsWith(`${dir2}/`) ? path : path.slice(dir2.length + 1);
+}
+function listView(files6, z, cwd) {
+  const paths = [...new Set(files6.map((f) => cwd === null ? f.path : relativeTo(f.path, cwd)))];
+  return joined2(paths.sort(compare), z);
+}
+function unsafeArgument(runner, path, cwd) {
+  if (runner === "node-test") {
+    const token2 = relativeTo(path, cwd ?? "");
+    return token2.startsWith("-") || token2.includes("\\") || BRACE_LIST.test(token2);
+  }
+  if (runner === "pytest") return path.startsWith("-") || path.includes("[");
+  return runner === "jest" && path.startsWith("-");
+}
+var BRACE_LIST = /\{.*,.*\}/s;
+var NODE_GLOB = /[*?[\]{}()]/g;
+function argsView(runner, files6, cwd, z) {
+  const paths = [...new Set(files6.map((f) => f.path))].sort(compare);
+  const unsafe = paths.find((p) => unsafeArgument(runner, p, cwd ?? void 0));
+  if (unsafe !== void 0) {
+    return {
+      error: `--format args: ${unsafe} is no safe ${runner} argument; run its full command`
+    };
+  }
+  if (runner === "node-test") {
+    const relative47 = paths.map((p) => relativeTo(p, cwd ?? "").replace(NODE_GLOB, "[$&]"));
+    return joined2(relative47, z);
+  }
+  if (runner === "pytest") return joined2(paths, z);
+  if (runner === "jest") return paths.length === 0 ? "" : joined2(["--runTestsByPath", ...paths], z);
+  if (runner === "vitest") {
+    return {
+      error: "--format args refuses vitest: its arguments are substring filters; run the manifest with squeal ci record --select <manifest>"
+    };
+  }
+  return { error: `--format args has no form for runner "${runner}"; use --format list` };
+}
+function githubOutput2(plan2) {
+  const count4 = plan2.shards.length;
+  const selected2 = plan2.projects.reduce((sum2, p) => sum2 + p.selected.length, 0);
+  const shards = Array.from({ length: count4 }, (_, i3) => i3 + 1);
+  const commits = plan2.exports.filter((e) => e.ignored === void 0 && e.commit !== null).map((e) => e.commit);
+  return [
+    `full=${plan2.full}`,
+    `selected_count=${selected2}`,
+    `shard_count=${count4}`,
+    `matrix=${JSON.stringify({ shard: shards })}`,
+    `export_commits=${commits.join(",")}`,
+    ""
+  ].join("\n");
+}
 
 // src/core/ci/select-types.ts
 init_json();
@@ -124666,7 +124751,8 @@ function planProject(ctx) {
     if (keeper3 !== void 0) kept6.push(path);
     else select3(path, first2 ?? "missing-from-export");
   }
-  const unsafe = ctx.runner === "pytest" ? selected2.find((f) => f.path.includes("[")) : void 0;
+  const cwd = cwdOf(ctx);
+  const unsafe = selected2.find((f) => unsafeArgument(ctx.runner, f.path, cwd));
   if (!isFull && unsafe !== void 0) {
     for (const path of kept6) select3(path, "unsafe-path");
     selected2.sort((a, b) => compare(a.path, b.path));
@@ -124686,8 +124772,11 @@ function unexported(project, runner) {
     unknownDurations: 0
   };
 }
+function cwdOf(ctx) {
+  return ctx.input.exports.flatMap((e) => e.bundle?.environments ?? []).find((env) => env.project === ctx.project && env.testPatterns !== void 0)?.testPatterns?.cwd;
+}
 function finish(ctx, full, reasons, selected2, kept6, unknownDurations) {
-  const cwd = ctx.input.exports.flatMap((e) => e.bundle?.environments ?? []).find((env) => env.project === ctx.project && env.testPatterns !== void 0)?.testPatterns?.cwd;
+  const cwd = cwdOf(ctx);
   return {
     project: ctx.project,
     runner: ctx.runner,
@@ -124903,61 +124992,6 @@ function assemble2(input, planReasons, projects2, used) {
     projects: projects2,
     shards: packShards(files6, count4)
   };
-}
-
-// src/core/ci/select-format.ts
-init_compare();
-function pickedFiles(plan2, pick) {
-  const files6 = pick === null ? plan2.projects.flatMap((p) => p.selected.map((f) => ({ project: p.project, path: f.path }))) : plan2.shards.find((s) => s.index === pick.index)?.files ?? [];
-  const seen2 = /* @__PURE__ */ new Set();
-  return [...files6].sort((a, b) => compare(a.path, b.path) || compare(a.project, b.project)).filter((f) => {
-    const id = `${f.project}\0${f.path}`;
-    if (seen2.has(id)) return false;
-    seen2.add(id);
-    return true;
-  });
-}
-function onlyShard(plan2, pick) {
-  return pick === null ? plan2 : { ...plan2, shards: plan2.shards.filter((s) => s.index === pick.index) };
-}
-var joined2 = (items, z) => items.map((item) => `${item}${z ? "\0" : "\n"}`).join("");
-function relativeTo(path, cwd) {
-  const dir2 = cwd.replace(/^\.\/+/, "").replace(/\/+$/, "");
-  return dir2 === "" || dir2 === "." || !path.startsWith(`${dir2}/`) ? path : path.slice(dir2.length + 1);
-}
-function listView(files6, z, cwd) {
-  const paths = [...new Set(files6.map((f) => cwd === null ? f.path : relativeTo(f.path, cwd)))];
-  return joined2(paths.sort(compare), z);
-}
-var NODE_GLOB = /[*?[\]{}()]/g;
-function argsView(runner, files6, cwd, z) {
-  const paths = [...new Set(files6.map((f) => f.path))].sort(compare);
-  if (runner === "node-test") {
-    const relative47 = paths.map((p) => relativeTo(p, cwd ?? "").replace(NODE_GLOB, "[$&]"));
-    return joined2(relative47, z);
-  }
-  if (runner === "pytest") return joined2(paths, z);
-  if (runner === "jest") return paths.length === 0 ? "" : joined2(["--runTestsByPath", ...paths], z);
-  if (runner === "vitest") {
-    return {
-      error: "--format args refuses vitest: its arguments are substring filters; run the manifest with squeal ci record --select <manifest>"
-    };
-  }
-  return { error: `--format args has no form for runner "${runner}"; use --format list` };
-}
-function githubOutput2(plan2) {
-  const count4 = plan2.shards.length;
-  const selected2 = plan2.projects.reduce((sum2, p) => sum2 + p.selected.length, 0);
-  const shards = Array.from({ length: count4 }, (_, i3) => i3 + 1);
-  const commits = plan2.exports.filter((e) => e.ignored === void 0 && e.commit !== null).map((e) => e.commit);
-  return [
-    `full=${plan2.full}`,
-    `selected_count=${selected2}`,
-    `shard_count=${count4}`,
-    `matrix=${JSON.stringify({ shard: shards })}`,
-    `export_commits=${commits.join(",")}`,
-    ""
-  ].join("\n");
 }
 
 // src/core/ci/select-git.ts
@@ -125457,16 +125491,16 @@ function render(args2, plan2) {
   if (args2.format === "json") return `${JSON.stringify(onlyShard(plan2, args2.pick), null, 2)}
 `;
   const files6 = pickedFiles(plan2, args2.pick);
-  const cwdOf2 = (projects2) => {
+  const cwdOf3 = (projects2) => {
     const cwds = [...new Set(projects2.map((p) => p.cwd ?? ""))];
     return cwds.length === 1 ? cwds[0] : null;
   };
   if (args2.format === "list") {
-    return listView(files6, args2.z, args2.relativeToCwd ? cwdOf2(plan2.projects) ?? "" : null);
+    return listView(files6, args2.z, args2.relativeToCwd ? cwdOf3(plan2.projects) ?? "" : null);
   }
   const runner = plan2.projects[0]?.runner ?? args2.runner;
   if (runner === void 0 || runner === null) return "";
-  const cwd = cwdOf2(plan2.projects);
+  const cwd = cwdOf3(plan2.projects);
   if (runner === "node-test" && cwd === null) {
     return {
       error: "--format args: the node-test projects have different cwds; name one with --project"
@@ -134317,14 +134351,14 @@ function scanLeftUnder(folder, options = {}) {
     if (spared.has(pid) || ownerOf(proc, pid) !== uid) continue;
     const start2 = startOf3(proc, pid);
     if (start2 === null) continue;
-    if (cwdUnder(real4, cwdOf(proc, pid)))
+    if (cwdUnder(real4, cwdOf2(proc, pid)))
       found4.push({ pid, start: start2, name: nameOf3(proc, pid, argvOf(proc, pid)) });
   }
   return { proc, folder: real4, uid, found: found4 };
 }
 async function endScanned(scanned3, options = {}) {
   const { proc, folder, uid } = scanned3;
-  const same5 = (f) => startOf3(proc, f.pid) === f.start && ownerOf(proc, f.pid) === uid && cwdUnder(folder, cwdOf(proc, f.pid));
+  const same5 = (f) => startOf3(proc, f.pid) === f.start && ownerOf(proc, f.pid) === uid && cwdUnder(folder, cwdOf2(proc, f.pid));
   const signalled = scanned3.found.filter((f) => same5(f) && signal3(f.pid, "SIGTERM"));
   if (signalled.length === 0) return { ended: [], running: [] };
   let left = await waitGone(proc, signalled, options.graceMs ?? LEFT_GRACE_MS);
@@ -134431,7 +134465,7 @@ function ownerOf(proc, pid) {
   }
 }
 var DELETED = " (deleted)";
-function cwdOf(proc, pid) {
+function cwdOf2(proc, pid) {
   const link2 = join142(proc, String(pid), "cwd");
   let text5;
   let own2;
