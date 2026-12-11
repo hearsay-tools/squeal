@@ -233,6 +233,20 @@ describe("ci select's test-pattern fallbacks (018 D36, D37)", () => {
     }
   });
 
+  it("goes full when only a blocked export records patterns (review 0.1.792 N1)", async () => {
+    // The older export's patterns name only a.test.ts; a lockfile change since blocks it, so
+    // they need not describe today's test files. The newer export records none and left out
+    // src/c.test.ts, which failed at its commit: nothing usable names c a test file.
+    const narrow = { ...UNIT, patterns: { include: ["src/a.test.ts"] } };
+    const repo = prRepo([narrow], { "src/c.test.ts": "t\n" });
+    const mid = repo.commit({ "pnpm-lock.yaml": "lock: 2\n" });
+    const bare = repo.exportFile("bare.json.gz", mid, bundleOf([{ project: "unit" }], EXPORTED));
+    repo.commit({ "src/a.ts": "a2\n" });
+    const plan = (await repo.select(["--export", repo.base, "--export", bare])).plan();
+    expect(plan.projects[0]).toMatchObject({ full: true });
+    expect(plan.projects[0]?.reasons).toContain("missing-test-patterns");
+  });
+
   it("names a --project no export holds, full with no-export", async () => {
     const repo = prRepo();
     const plan = (await repo.select(["--project", "ghost"])).plan();

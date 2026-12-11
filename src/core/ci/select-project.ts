@@ -81,14 +81,17 @@ function survey(ctx: ProjectContext) {
     holding++;
     const patterns = env.testPatterns === undefined ? null : compileTestPatterns(env.testPatterns);
     const matcher = typeof patterns === "function" ? patterns : null;
-    if (matcher !== null) patterned = true;
     addTestFiles(universe, files, matcher ?? listedIn(e.bundle as ResultsBundle, project));
     const why = whyNot(e, ctx, env.descriptor, matcher !== null);
-    if (why === null) usable.push(ctx.provers.get(e) as Prover);
-    else if (!reasons.includes(why)) reasons.push(why);
+    if (why === null) {
+      usable.push(ctx.provers.get(e) as Prover);
+      // Review 0.1.792 N1: only an export that may keep files vouches for its patterns; a
+      // blocked one's may be stale (its config or lockfile changed) and name too few files.
+      if (matcher !== null) patterned = true;
+    } else if (!reasons.includes(why)) reasons.push(why);
   }
   if (holding === 0) reasons.push("no-export");
-  const unpatterned = failClosed(reasons, holding, patterned);
+  const unpatterned = failClosed(reasons, usable.length, patterned);
   const isFull = unpatterned || (reasons.length > 0 && forced(ctx, usable.length));
   return { paths: [...universe].sort(compare), usable, reasons, isFull };
 }
@@ -99,12 +102,14 @@ function forced(ctx: ProjectContext, usable: number): boolean {
 }
 
 /**
- * Row 018-99, fail closed: when no export holding the project records patterns that compile
- * exactly, its universe is the exports' own lists, which omit a file that failed at the export
- * commit (`ci export` leaves it out); so the project is full with `missing-test-patterns`.
+ * Row 018-99, fail closed: when no export that may keep the project's files records patterns
+ * that compile exactly, its universe rests on the exports' own lists (or a blocked export's
+ * possibly stale patterns), which omit a file that failed at the export commit (`ci export`
+ * leaves it out); so the project is full with `missing-test-patterns`. With no usable export
+ * the project is full already, through the blocked exports' own reasons or `no-export`.
  */
-function failClosed(reasons: string[], holding: number, patterned: boolean): boolean {
-  if (holding === 0 || patterned) return false;
+function failClosed(reasons: string[], usable: number, patterned: boolean): boolean {
+  if (usable === 0 || patterned) return false;
   if (!reasons.includes(MISSING)) reasons.push(MISSING);
   return true;
 }
