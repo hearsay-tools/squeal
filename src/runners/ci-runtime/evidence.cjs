@@ -14,6 +14,11 @@
 // through a symbolic link marks the path it reaches as well; a call on the
 // entry itself (`how.entry`: a removal or a rename) follows only the links
 // above it, since it leaves what its own link reaches as it was (row 018-43).
+// A read of a file this process holds open takes no hash and cancels the
+// path, as an unknown read through a descriptor does: to hash it the hook
+// would open and close it, and a close drops the process's POSIX locks on
+// the file, SQLite's included (`held.cjs`; row 018-107 (a)). A file whose
+// stat matches its last hash needs no open, so no check.
 // `argument(p)`: `read(p)` of a file a spawn names in its arguments, as the
 // daemon's recorder reads it (`observe/spawn.cjs`, `recordArguments`; row
 // 018-43), known as a file without a call that recorder observes. `through(fd,
@@ -47,11 +52,14 @@ const crypto = require("node:crypto");
 const workerThreads = require("node:worker_threads");
 const { fileURLToPath } = require("node:url");
 const clock = require("./clock.cjs");
+const { heldCheck } = require("./held.cjs");
 const { ownMap } = require("./own-map.cjs");
 
 const OPEN_FLAGS =
   fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 const MISSING = new Set(["ENOENT", "ENOTDIR"]);
+/** `ofPath`'s value for a file this process holds open: no hash, the path cancelled. */
+const HELD = Symbol("held");
 /** `ABSENT_LISTING` in `src/core/keys/observed.ts`. */
 const ABSENT_LISTING = crypto.createHash("sha1").update("\0absent").digest("hex");
 
@@ -67,6 +75,7 @@ function originals() {
     openSync: fs.openSync,
     closeSync: fs.closeSync,
     fstatSync: fs.fstatSync,
+    lstatSync: fs.lstatSync,
     readSync: fs.readSync,
     readlinkSync: fs.readlinkSync,
     readdirSync: fs.readdirSync,
@@ -85,15 +94,19 @@ const SETTLED_MS = 2000;
 /**
  * What git stores for a path now (`hashFile`): `ofPath(abs)`, and through an
  * open descriptor `ofOpen(fd, abs)` with positional reads, which leave its
- * offset as it was. `null` no file; `undefined` unknown. A file whose stat is
- * the one it had at its last hash in this process is not read again, unless
- * it had changed within `SETTLED_MS` of that hash.
+ * offset as it was. `null` no file; `undefined` unknown; `HELD` a file this
+ * process holds open, which `ofPath` never opens (`held.cjs`). A file whose
+ * stat is the one it had at its last hash in this process is not read
+ * again, unless it had changed within `SETTLED_MS` of that hash.
  */
 function contents(original, format) {
   const now = Date.now;
+  const held = heldCheck(original);
   const blob = (bytes) =>
     crypto.createHash(format).update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
   const hashed = new Map();
+  const signatureOf = (stat) =>
+    `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
   const bytesOf = (fd, size) => {
     const bytes = Buffer.allocUnsafe(size);
     for (let at = 0; at < size; ) {
@@ -104,42 +117,68 @@ function contents(original, format) {
     // A file that grew since the stat is being written: no evidence.
     return original.readSync(fd, Buffer.alloc(1), 0, 1, size) === 0 ? bytes : undefined;
   };
+  /** The hash of `abs` through `fd`, whose stat is `stat`. */
+  const ofStat = (fd, abs, stat) => {
+    const at = now();
+    if (!stat.isFile()) return null;
+    const signature = signatureOf(stat);
+    const known = hashed.get(abs);
+    if (known?.signature === signature) return known.hash;
+    const bytes = bytesOf(fd, stat.size);
+    const hash = bytes === undefined ? undefined : blob(bytes);
+    if (at - Math.max(stat.mtimeMs, stat.ctimeMs) > SETTLED_MS) {
+      hashed.set(abs, { signature, hash });
+    } else hashed.delete(abs);
+    return hash;
+  };
   const ofOpen = (fd, abs) => {
     try {
-      const at = now();
-      const stat = original.fstatSync(fd);
-      if (!stat.isFile()) return null;
-      const signature = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-      const known = hashed.get(abs);
-      if (known?.signature === signature) return known.hash;
-      const bytes = bytesOf(fd, stat.size);
-      const hash = bytes === undefined ? undefined : blob(bytes);
-      if (at - Math.max(stat.mtimeMs, stat.ctimeMs) > SETTLED_MS) {
-        hashed.set(abs, { signature, hash });
-      } else hashed.delete(abs);
-      return hash;
+      return ofStat(fd, abs, original.fstatSync(fd));
     } catch {
       return undefined;
     }
   };
+  const ofLink = (abs) => {
+    try {
+      return blob(original.readlinkSync(abs, { encoding: "buffer" }));
+    } catch (again) {
+      return MISSING.has(again?.code) ? null : undefined;
+    }
+  };
   const ofPath = (abs) => {
+    let stat;
+    try {
+      stat = original.lstatSync(abs);
+    } catch (error) {
+      return MISSING.has(error?.code) ? null : undefined;
+    }
+    if (stat.isSymbolicLink()) return ofLink(abs);
+    // A socket does not open (ENXIO): unknown, as before; a directory, a FIFO or a device is no file.
+    if (!stat.isFile()) return stat.isSocket() ? undefined : null;
+    const known = hashed.get(abs);
+    if (known?.signature === signatureOf(stat)) return known.hash;
+    if (held(stat)) return HELD;
     let fd;
     try {
       fd = original.openSync(abs, OPEN_FLAGS);
     } catch (error) {
       if (MISSING.has(error?.code)) return null;
-      if (error?.code !== "ELOOP") return undefined;
-      try {
-        return blob(original.readlinkSync(abs, { encoding: "buffer" }));
-      } catch (again) {
-        return MISSING.has(again?.code) ? null : undefined;
-      }
+      return error?.code === "ELOOP" ? ofLink(abs) : undefined;
     }
+    let keep = false;
     try {
-      return ofOpen(fd, abs);
+      const opened = original.fstatSync(fd);
+      // Another file took the path since the check: unknown, and never closed when held.
+      if (opened.ino !== stat.ino || opened.dev !== stat.dev) {
+        keep = held(opened);
+        return undefined;
+      }
+      return ofStat(fd, abs, opened);
+    } catch {
+      return undefined;
     } finally {
       try {
-        original.closeSync(fd);
+        if (!keep) original.closeSync(fd);
       } catch {}
     }
   };
@@ -348,17 +387,20 @@ function createEvidence(settings) {
       return !MISSING.has(error?.code);
     }
   };
+  /** A path's value: its evidence, or for a file this process holds open, the path cancelled. */
+  const take = (rel, value) => {
+    if (value !== HELD) out.evidence(rel, value);
+    else if (!out.gone(rel)) out.written([rel], []);
+  };
   const read = (p) => {
     try {
       const abs = paths.toPath(p);
       if (abs === null) return;
       if (abs === `${paths.root}.git`) return out.evidence(".git", gitKindOf(original, abs));
       if (!paths.kept(abs)) return;
-      out.evidence(paths.relative(abs), content.ofPath(abs));
+      take(paths.relative(abs), content.ofPath(abs));
       const target = paths.target(abs);
-      if (target !== abs && paths.kept(target)) {
-        out.evidence(paths.relative(target), content.ofPath(target));
-      }
+      if (target !== abs && paths.kept(target)) take(paths.relative(target), content.ofPath(target));
     } catch {}
   };
   const list = (p, recursive) => {

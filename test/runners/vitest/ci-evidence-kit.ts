@@ -37,10 +37,18 @@ export function fill(root: string, files: Record<string, string>): void {
 
 const preload = (path: string) => `--import=${pathToFileURL(path).href}`;
 
-/** `node script.mjs` in `root`, with the CI hook taking evidence into `evidence`, the daemon's recorder into `observed`. */
-export function run(root: string, out: { evidence?: string; observed?: string }): void {
+/**
+ * `node script.mjs` (or `args`) in `root`, with the CI hook taking evidence
+ * into `evidence`, the daemon's recorder into `observed`; its stdout.
+ */
+export function run(
+  root: string,
+  out: { evidence?: string; observed?: string },
+  args: readonly string[] = ["script.mjs"],
+  variables: NodeJS.ProcessEnv = {},
+): string {
   const imports: string[] = [];
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...process.env, ...variables };
   delete env.NODE_OPTIONS;
   if (out.observed !== undefined) {
     imports.push(preload(observeRecorder() as string));
@@ -52,7 +60,8 @@ export function run(root: string, out: { evidence?: string; observed?: string })
     const evidence = { out: out.evidence, root, skip: [], format: "sha1" };
     env[CI_RECORD_VARIABLE] = JSON.stringify({ evidence, hooks: [ciHook()] });
   }
-  execFileSync(process.execPath, [...imports, "script.mjs"], { cwd: root, env, stdio: "pipe" });
+  const options = { cwd: root, env, stdio: "pipe" } as const;
+  return execFileSync(process.execPath, [...imports, ...args], options).toString();
 }
 
 /** Git's blob id of `text`. */
