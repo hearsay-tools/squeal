@@ -20293,8 +20293,9 @@ function walkViews(context2) {
   const hashOf2 = gitEntryByKind(context2.root, (path) => context2.keys.cache.hashOf(path));
   return (ref3, list3) => {
     const environment = context2.keys.index.environment(ref3.project);
-    if (environment === void 0) return void 0;
-    const view = createHash16("sha256").update(`${environment}\0`);
+    const installed3 = context2.keys.installedOf(ref3.project);
+    if (environment === void 0 || installed3 === void 0) return void 0;
+    const view = createHash16("sha256").update(`${VIEW_ENCODING}\0${environment}\0${installed3}\0`);
     for (const path of list3) {
       let hash4 = hashOf2(path);
       if (hash4 === void 0) {
@@ -20331,6 +20332,7 @@ function recordOwnWalks(context2, own2) {
   }
   writeOwnWalks(conn, context2.worktreeId, own2.walks, own2.dropped, context2.now());
 }
+var VIEW_ENCODING;
 var init_walk_view = __esm({
   "src/core/scheduler/walk-view.ts"() {
     "use strict";
@@ -20339,6 +20341,7 @@ var init_walk_view = __esm({
     init_observed();
     init_list_walks();
     init_store2();
+    VIEW_ENCODING = "squeal-walk-view/2";
   }
 });
 
@@ -27086,7 +27089,7 @@ function decodeMappings(mappings) {
   }
   endSegment();
   lines.push(line);
-  for (const segments2 of lines) segments2.sort((a, b) => a[0] - b[0]);
+  for (const segments3 of lines) segments3.sort((a, b) => a[0] - b[0]);
   return lines;
 }
 var BASE64, DIGIT, PositionMap;
@@ -30671,7 +30674,7 @@ function encodeSegment(path, hash4) {
   const mark = path.endsWith("/") ? LISTED_ON_DISK : "";
   return Buffer.from(`${path}\0${mark}${hash4}\0`).toString();
 }
-function keyFromSegments(envHash, testFile, segments2, dependencies = "", runtime = "") {
+function keyFromSegments(envHash, testFile, segments3, dependencies = "", runtime = "") {
   return createHash21("sha256").update(
     JSON.stringify([
       KEY_ENCODING,
@@ -30681,7 +30684,7 @@ function keyFromSegments(envHash, testFile, segments2, dependencies = "", runtim
       dependencies,
       ...runtime ? [runtime] : []
     ])
-  ).update("\0").update(segments2.join("")).digest("hex");
+  ).update("\0").update(segments3.join("")).digest("hex");
 }
 var KEY_ENCODING, LISTED_ON_DISK;
 var init_check_key = __esm({
@@ -30993,12 +30996,12 @@ function rekeyedHash(exported2, here2) {
   return importDifferences(exported2.descriptor, here2.descriptor).length === 0 ? here2.hash : null;
 }
 function keyOver(environment, testFile, paths, at2, parts3) {
-  const segments2 = paths.map(at2);
-  return keyFromSegments(environment, testFile, segments2, parts3.dependencies, parts3.runtime);
+  const segments3 = paths.map(at2);
+  return keyFromSegments(environment, testFile, segments3, parts3.dependencies, parts3.runtime);
 }
 function commitSegments(blobs) {
   let names9 = null;
-  const segments2 = /* @__PURE__ */ new Map();
+  const segments3 = /* @__PURE__ */ new Map();
   const hashOf2 = (path) => {
     const directory = listedDirectory(path);
     if (directory === null) return blobs.get(path) ?? null;
@@ -31007,10 +31010,10 @@ function commitSegments(blobs) {
     return held4 === void 0 ? ABSENT_LISTING : namesHash([...held4]);
   };
   return (path) => {
-    let segment2 = segments2.get(path);
+    let segment2 = segments3.get(path);
     if (segment2 === void 0) {
       segment2 = encodeSegment(path, hashOf2(path));
-      segments2.set(path, segment2);
+      segments3.set(path, segment2);
     }
     return segment2;
   };
@@ -43218,7 +43221,7 @@ function validMappings(mappings, lengths, text4) {
   let source2 = 0;
   let sourceLine = 0;
   let sourceColumn = 0;
-  let segments2 = 0;
+  let segments3 = 0;
   let value = 0;
   let shift = 0;
   const fields = [];
@@ -43231,7 +43234,7 @@ function validMappings(mappings, lengths, text4) {
   const end2 = () => {
     if (shift !== 0 || fields.length !== 1 && fields.length !== 4 && fields.length !== 5)
       return false;
-    if (++segments2 > MAX_SEGMENTS) return false;
+    if (++segments3 > MAX_SEGMENTS) return false;
     const delta = fields[0] ?? 0;
     column += delta;
     if (delta < 0 || line >= lengths.length || column > (lengths[line] ?? 0)) return false;
@@ -45360,14 +45363,14 @@ var init_key_index = __esm({
        */
       keyOf(keyed, envHash, segment2) {
         if (!keyed.verified) return null;
-        const segments2 = [];
+        const segments3 = [];
         for (const entry4 of keyed.entries) {
           if (entry4.hash === void 0) return null;
-          segments2.push(entry4.segment);
+          segments3.push(entry4.segment);
         }
         const { testFile } = keyed.closure;
         const dependencies = segment2 === void 0 ? keyed.dependencies : segment2(testFile);
-        return keyFromSegments(envHash, testFile, segments2, dependencies, keyed.runtime);
+        return keyFromSegments(envHash, testFile, segments3, dependencies, keyed.runtime);
       }
       /** The entry of `path` with one more reference; a new entry reads the hash. */
       acquire(path) {
@@ -45401,6 +45404,9 @@ var init_key_index = __esm({
 // src/core/keys/dependencies.ts
 import { createHash as createHash43 } from "node:crypto";
 function dependencyKeys(installed3, environment) {
+  return { ...segments(installed3, environment), installed: installed3.fingerprint };
+}
+function segments(installed3, environment) {
   const { graph, fingerprint } = installed3;
   if (graph === null || environment === void 0 || isOpaque(environment)) {
     return { environment: fingerprint, of: () => "" };
@@ -45920,6 +45926,16 @@ var init_keying = __esm({
         this.#observedBefore = null;
         return changes;
       }
+      /**
+       * The whole installed-dependency fingerprint `project`'s keys were last
+       * read from (`DependencyKeys.installed`); `undefined` before its
+       * environment is read. Row 025-49 repair (review 0.1.785 B1): a walk's view
+       * holds it, since installed packages can move a key's dependency segment
+       * while the environment hash stands.
+       */
+      installedOf(project) {
+        return this.#dependencies.get(project)?.installed;
+      }
       /** The core `project` is keyed under now (026 D10); `undefined` before its environment is read. */
       coreOf(project) {
         return this.#cores.get(project);
@@ -45949,14 +45965,14 @@ var init_keying = __esm({
           putEnvironments(this.options.store, [record2], this.options.now());
           this.#putCores.add(record2.hash);
         }
-        const segments2 = [];
+        const segments3 = [];
         for (const path of closure.paths) {
           const hash4 = this.#indexHash(path);
           if (hash4 === void 0) return null;
-          segments2.push(encodeSegment(path, hash4));
+          segments3.push(encodeSegment(path, hash4));
         }
         const runtime = this.#runtimeSegment(ref3, this.#rawObserved(ref3));
-        return keyFromSegments(record2.hash, ref3, segments2, this.#dependencySegment(runner), runtime);
+        return keyFromSegments(record2.hash, ref3, segments3, this.#dependencySegment(runner), runtime);
       }
       /** 018 D1: stores each project's hash with its parts when one moved since the last record. */
       #recordEnvironments(described) {
@@ -47036,9 +47052,9 @@ function includesTestFile(root, project, path) {
 }
 function bases(globs4) {
   const all2 = globs4.map((glob2) => {
-    const segments2 = (glob2.startsWith("./") ? glob2.slice(2) : glob2).split("/");
+    const segments3 = (glob2.startsWith("./") ? glob2.slice(2) : glob2).split("/");
     const literal2 = [];
-    for (const segment2 of segments2.slice(0, -1)) {
+    for (const segment2 of segments3.slice(0, -1)) {
       if (GLOB.test(segment2)) break;
       literal2.push(segment2);
     }
@@ -58149,21 +58165,21 @@ var require_getPaths = __commonJS({
       if (path === "/") return { paths: ["/"], segments: [""] };
       const parts3 = path.split(/(.*?[\\/]+)/);
       const paths = [path];
-      const segments2 = [parts3[parts3.length - 1]];
+      const segments3 = [parts3[parts3.length - 1]];
       let part2 = parts3[parts3.length - 1];
       path = path.slice(0, Math.max(0, path.length - part2.length - 1));
       for (let i3 = parts3.length - 2; i3 > 2; i3 -= 2) {
         paths.push(path);
         part2 = parts3[i3];
         path = path.slice(0, Math.max(0, path.length - part2.length)) || "/";
-        segments2.push(part2.slice(0, -1));
+        segments3.push(part2.slice(0, -1));
       }
       [, part2] = parts3;
-      segments2.push(part2);
+      segments3.push(part2);
       paths.push(part2);
       return {
         paths,
-        segments: segments2
+        segments: segments3
       };
     }
     var _getPathsCacheByFs = /* @__PURE__ */ new WeakMap();
@@ -58176,8 +58192,8 @@ var require_getPaths = __commonJS({
         const cached = cache2.get(path);
         if (cached !== void 0) return cached;
       }
-      const { paths, segments: segments2 } = getPaths(path);
-      const result = { paths: [...paths], segments: [...segments2] };
+      const { paths, segments: segments3 } = getPaths(path);
+      const result = { paths: [...paths], segments: [...segments3] };
       cache2.set(path, result);
       return result;
     }
@@ -61249,7 +61265,7 @@ var require_SymlinkPlugin = __commonJS({
             /** @type {string} */
             request.path
           );
-          const { paths, segments: segments2 } = pathsResult;
+          const { paths, segments: segments3 } = pathsResult;
           let pathSegments = null;
           let containsSymlink = false;
           let idx = -1;
@@ -61268,7 +61284,7 @@ var require_SymlinkPlugin = __commonJS({
               fs3.readlink(path, (err2, result) => {
                 if (!err2 && result) {
                   if (pathSegments === null) {
-                    pathSegments = [...segments2];
+                    pathSegments = [...segments3];
                   }
                   pathSegments[idx] = /** @type {string} */
                   result;
@@ -65844,10 +65860,10 @@ async function absoluteGlob(glob2, importer, root, resolve63) {
   return resolved2?.startsWith("/") ? resolved2 : null;
 }
 function listingOf3(glob2) {
-  const segments2 = glob2.split("/");
-  const at2 = segments2.findIndex((segment2) => MAGIC.test(segment2));
-  const rest2 = at2 < 0 ? "" : segments2.slice(at2).join("/");
-  const directory = at2 < 0 ? posix15.dirname(glob2) : segments2.slice(0, at2).join("/") || "/";
+  const segments3 = glob2.split("/");
+  const at2 = segments3.findIndex((segment2) => MAGIC.test(segment2));
+  const rest2 = at2 < 0 ? "" : segments3.slice(at2).join("/");
+  const directory = at2 < 0 ? posix15.dirname(glob2) : segments3.slice(0, at2).join("/") || "/";
   return { directory, recursive: rest2.includes("/") || rest2.includes("**") };
 }
 function isGlobCall(node2) {
@@ -73161,11 +73177,11 @@ function testedName(path, language) {
 function conventionalDirs(source2) {
   const dir2 = posix18.dirname(source2);
   const dirs = /* @__PURE__ */ new Set([dir2, posix18.join(dir2, "__tests__")]);
-  const segments2 = source2.split("/");
-  const at2 = segments2.indexOf("src");
-  if (at2 >= 0 && at2 < segments2.length - 1) {
-    const prefix = segments2.slice(0, at2);
-    const below2 = segments2.slice(at2 + 1, -1);
+  const segments3 = source2.split("/");
+  const at2 = segments3.indexOf("src");
+  if (at2 >= 0 && at2 < segments3.length - 1) {
+    const prefix = segments3.slice(0, at2);
+    const below2 = segments3.slice(at2 + 1, -1);
     for (const tree of ["test", "tests"]) dirs.add(posix18.join(...prefix, tree, ...below2));
   }
   return dirs;
@@ -76130,12 +76146,12 @@ function createLintKeyer(basis, blobOf4) {
   const environments3 = /* @__PURE__ */ new Map();
   const project = basis.snapshot.declaration.tool;
   let paths = null;
-  let segments2 = [];
+  let segments3 = [];
   const around = /* @__PURE__ */ new Map();
   const split5 = (at2) => {
     let parts3 = around.get(at2);
     if (parts3 === void 0) {
-      parts3 = [segments2.slice(0, at2).join(""), segments2.slice(at2).join("")];
+      parts3 = [segments3.slice(0, at2).join(""), segments3.slice(at2).join("")];
       around.set(at2, parts3);
     }
     return parts3;
@@ -76143,7 +76159,7 @@ function createLintKeyer(basis, blobOf4) {
   return (path, inputs2, segment2) => {
     if (paths === null) {
       paths = configInputs(basis);
-      segments2 = paths.map((p) => encodeSegment(p, blobOf4(p)));
+      segments3 = paths.map((p) => encodeSegment(p, blobOf4(p)));
     }
     let environment = environments3.get(inputs2.config);
     if (environment === void 0) {
@@ -78902,10 +78918,10 @@ function nonEmpty(value) {
 async function expandWorkspaces(root, patterns) {
   const selected2 = /* @__PURE__ */ new Set();
   for (const pattern2 of patterns.filter((p) => !p.startsWith("!"))) {
-    for (const dir2 of await match(root, "", segments(pattern2))) selected2.add(dir2);
+    for (const dir2 of await match(root, "", segments2(pattern2))) selected2.add(dir2);
   }
   for (const pattern2 of patterns.filter((p) => p.startsWith("!"))) {
-    for (const dir2 of await match(root, "", segments(pattern2.slice(1)))) selected2.delete(dir2);
+    for (const dir2 of await match(root, "", segments2(pattern2.slice(1)))) selected2.delete(dir2);
   }
   const workspaces2 = [];
   for (const dir2 of selected2) {
@@ -78913,7 +78929,7 @@ async function expandWorkspaces(root, patterns) {
   }
   return workspaces2.sort(compare);
 }
-function segments(pattern2) {
+function segments2(pattern2) {
   return pattern2.split("/").filter((s) => s !== "" && s !== ".");
 }
 async function match(root, dir2, rest2) {
@@ -92159,8 +92175,8 @@ function isDependencyPath(path) {
 }
 function rootedDependencyIncludes(include) {
   return include.filter((glob2) => {
-    const segments2 = (glob2.startsWith("./") ? glob2.slice(2) : glob2).split("/");
-    for (const segment2 of segments2.slice(0, -1)) {
+    const segments3 = (glob2.startsWith("./") ? glob2.slice(2) : glob2).split("/");
+    for (const segment2 of segments3.slice(0, -1)) {
       if (GLOB2.test(segment2)) return false;
       if (segment2 === DEPENDENCY_DIRECTORY) return true;
     }
@@ -92285,9 +92301,9 @@ function fnmatch(pattern2) {
 }
 function bases2(globs4) {
   const all2 = globs4.map((glob2) => {
-    const segments2 = (glob2.startsWith("./") ? glob2.slice(2) : glob2).split("/");
+    const segments3 = (glob2.startsWith("./") ? glob2.slice(2) : glob2).split("/");
     const literal2 = [];
-    for (const segment2 of segments2.slice(0, -1)) {
+    for (const segment2 of segments3.slice(0, -1)) {
       if (GLOB3.test(segment2)) break;
       literal2.push(segment2);
     }
@@ -130291,8 +130307,8 @@ function isRuntimeVersion(value) {
   return typeof value === "string" && VERSION4.test(value);
 }
 function checkRuntimePath(path) {
-  const segments2 = path.split("/");
-  const ok = path.length > 0 && path.length <= MAX_PATH && segments2.every((s) => s !== "." && s !== ".." && s.length <= MAX_SEGMENT && SEGMENT.test(s));
+  const segments3 = path.split("/");
+  const ok = path.length > 0 && path.length <= MAX_PATH && segments3.every((s) => s !== "." && s !== ".." && s.length <= MAX_SEGMENT && SEGMENT.test(s));
   if (!ok) throw invalid2(`unsafe runtime path ${JSON.stringify(path)}`);
 }
 function checkPathSet(paths) {
@@ -130303,9 +130319,9 @@ function checkPathSet(paths) {
     folded2.add(key3);
   }
   for (const path of paths) {
-    const segments2 = path.toLowerCase().split("/");
-    for (let i3 = 1; i3 < segments2.length; i3++) {
-      const parent2 = segments2.slice(0, i3).join("/");
+    const segments3 = path.toLowerCase().split("/");
+    for (let i3 = 1; i3 < segments3.length; i3++) {
+      const parent2 = segments3.slice(0, i3).join("/");
       if (folded2.has(parent2))
         throw invalid2(`runtime path ${JSON.stringify(path)} lies under file ${parent2}`);
     }
@@ -131537,12 +131553,12 @@ function workspaceDirs(root, manifest) {
   return dirs.sort();
 }
 function pattern(glob2) {
-  const segments2 = glob2.split("/");
-  const literal2 = segments2.findIndex((segment2) => /[*?[{]/.test(segment2));
+  const segments3 = glob2.split("/");
+  const literal2 = segments3.findIndex((segment2) => /[*?[{]/.test(segment2));
   return {
     regexp: globToRegExp(glob2),
-    prefix: segments2.slice(0, literal2 === -1 ? segments2.length : literal2).join("/"),
-    depth: segments2.includes("**") ? Number.POSITIVE_INFINITY : segments2.length
+    prefix: segments3.slice(0, literal2 === -1 ? segments3.length : literal2).join("/"),
+    depth: segments3.includes("**") ? Number.POSITIVE_INFINITY : segments3.length
   };
 }
 function overlaps2(path, prefix) {
@@ -138094,8 +138110,8 @@ function cgroupUnit(path = OWN_CGROUP) {
     const systemd = /^\d+$/.test(hierarchy) && controllers === "name=systemd";
     const cgroup = rest2.join(":");
     if (!(unified || systemd) || !cgroup.startsWith("/")) continue;
-    const segments2 = cgroup.split("/");
-    const unit = segments2.reverse().find((segment2) => /.\.(service|scope)$/.test(segment2));
+    const segments3 = cgroup.split("/");
+    const unit = segments3.reverse().find((segment2) => /.\.(service|scope)$/.test(segment2));
     if (unit !== void 0) return unit;
   }
   return null;
