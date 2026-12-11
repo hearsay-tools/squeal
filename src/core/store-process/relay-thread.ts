@@ -49,35 +49,15 @@ export interface RelayData {
   readonly port: MessagePort;
   /** Tests shorten the owner's bounds. */
   readonly timing?: Partial<OwnerTiming>;
-  /**
-   * Spec 025 D17 (row 025-54): the lease of the thread this one replaces,
-   * handed over (`handover`), so the store process never counts this
-   * daemon gone between the two.
-   */
-  readonly lease?: HandedLease;
-}
-
-/** A relay thread's lease at the store process, as it hands it to the next. */
-export interface HandedLease {
-  readonly token: string | null;
-  readonly leasedAt: Instance | null;
 }
 
 /** To the relay thread: a batch to settle, a memory release, or the end. */
 export interface RelayMessage {
   readonly job?: OwnedJob;
   /**
-   * Spec 025 D17 (row 025-54): a thread replaces this one. Once the batch
-   * in flight settled, it closes its own write connection and answers
-   * `handedOver` with its lease, which it does not release. It ends once
-   * the main thread closed the port: its exit can then never come before
-   * that answer.
-   */
-  readonly handover?: true;
-  /**
-   * Spec 025 D19 (review 0.1.788 B2): the daemon's idle release while a
-   * batch is in flight: its own write connection gives SQLite's cache back
-   * once that batch settled, unless a transaction is open.
+   * Spec 025 D19 (row 025-54, review 0.1.788 B2): the daemon's idle
+   * release. This thread's own write connection gives SQLite's cache back
+   * once the batch in flight settled, unless a transaction is open.
    */
   readonly shrink?: true;
   readonly close?: true;
@@ -88,8 +68,7 @@ export interface RelayMessage {
 /** From the relay thread: how a batch ended, or a line for the daemon's log. */
 export type RelayAnswer =
   | { readonly n: number; readonly settled: Settled }
-  | { readonly log: string }
-  | { readonly handedOver: HandedLease };
+  | { readonly log: string };
 
 /** How long a ping may take before the store process counts as silent. */
 const PING_MS = 1_000;
@@ -104,8 +83,8 @@ function serve(data: RelayData): void {
   // D3: a write here that holds the lock past 250 ms is a line in the daemon's log.
   logLongWrites((write) => port.postMessage({ log: longWriteLine(write) }));
   const lockPath = storeProcessLockPath(data.commonDir, "code");
-  let token: string | null = data.lease?.token ?? null;
-  let leasedAt: Instance | null = data.lease?.leasedAt ?? null;
+  let token: string | null = null;
+  let leasedAt: Instance | null = null;
   let db: { readonly raw: DatabaseSync; readonly writer: GuardedWriter } | null = null;
 
   const ask = (request: DaemonRequest, timeoutMs: number): Promise<DaemonResponse> =>
@@ -200,19 +179,9 @@ function serve(data: RelayData): void {
   // One batch at a time, in order: the store process keeps a worktree's batches in the order sent.
   let chain = Promise.resolve();
   port.on("message", (message: RelayMessage) => {
-    // Both between two batches, never during one: on the chain, once the batch in flight settled.
     if (message.shrink === true) {
+      // Between two batches, never during one: on the chain, once the batch in flight settled.
       if (!closing) chain = chain.then(() => void shrinkMemory(db?.raw));
-      return;
-    }
-    if (message.handover === true) {
-      if (closing) return;
-      closing = true;
-      chain = chain.then(() => {
-        db?.raw.close();
-        db = null;
-        port.postMessage({ handedOver: { token, leasedAt } } satisfies RelayAnswer);
-      });
       return;
     }
     if (message.close === true) {
