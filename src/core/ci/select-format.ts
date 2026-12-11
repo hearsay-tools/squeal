@@ -55,6 +55,30 @@ export function listView(files: readonly ShardFile[], z: boolean, cwd: string | 
   return joined(paths.sort(compare), z);
 }
 
+/**
+ * Review 0.1.787 S1: whether `path`, as `runner`'s `--format args` token,
+ * cannot be passed as a literal path: one starting with `-` reads as an
+ * option; pytest reads `[` as a node id. Node's globs read a backslash as an
+ * escape, and expand braces holding a comma before any character class
+ * applies, so `[{]x,y[}]` still matches `x` and `y` (checked by running
+ * `node --test`). Such a plan runs everything (`unsafe-path`).
+ */
+export function unsafeArgument(
+  runner: string,
+  path: RelativePath,
+  cwd: string | undefined,
+): boolean {
+  if (runner === "node-test") {
+    const token = relativeTo(path, cwd ?? "");
+    return token.startsWith("-") || token.includes("\\") || BRACE_LIST.test(token);
+  }
+  if (runner === "pytest") return path.startsWith("-") || path.includes("[");
+  return runner === "jest" && path.startsWith("-");
+}
+
+/** A `{` with a comma and then a `}` after it: a brace list, however it is escaped. */
+const BRACE_LIST = /\{.*,.*\}/s;
+
 /** Node's glob characters, each written as a one-character class (`[` as `[[]`). */
 const NODE_GLOB = /[*?[\]{}()]/g;
 
@@ -63,7 +87,8 @@ const NODE_GLOB = /[*?[\]{}()]/g;
  * paths relative to the project's `cwd`, glob characters escaped; `pytest`
  * one path per line for `@argsfile`; `jest` `--runTestsByPath` and the
  * paths (nothing at all when there are none, so `xargs -r` runs nothing);
- * `vitest` refused, its arguments being substring filters.
+ * `vitest` refused, its arguments being substring filters; refused too
+ * when a path is no literal argument (`unsafeArgument`).
  */
 export function argsView(
   runner: string,
@@ -72,6 +97,12 @@ export function argsView(
   z: boolean,
 ): string | { readonly error: string } {
   const paths = [...new Set(files.map((f) => f.path))].sort(compare);
+  const unsafe = paths.find((p) => unsafeArgument(runner, p, cwd ?? undefined));
+  if (unsafe !== undefined) {
+    return {
+      error: `--format args: ${unsafe} is no safe ${runner} argument; run its full command`,
+    };
+  }
   if (runner === "node-test") {
     const relative = paths.map((p) => relativeTo(p, cwd ?? "").replace(NODE_GLOB, "[$&]"));
     return joined(relative, z);
