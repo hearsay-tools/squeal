@@ -2,6 +2,24 @@
 
 Worker report for row `018-95` (spec 018 D43 item 1, brief `tasks/wave-36.md`), 2026-12-11. The change is a proposal: draft pull request [#370](https://github.com/hearsay-tools/squeal/pull/370), branch `proposal/018-95-ci-proof`, one commit `de635a7bda` on `main` at `bae8444f51`. Only the human merges it. Scripts and data are in `ci-proof-squeal-proposal/` beside this file. That folder is not named `probes`, because files under `docs/**/probes/**` start a full CI run when they land on `main`.
 
+## Revision for row 018-100 (2026-12-11)
+
+Brief `tasks/wave-37.md`. The coordinator decided the three open points below; the human reviews the result. Commit `c0d7701e65` on `proposal/018-95-ci-proof`, on top of `de635a7bda`; the pull request stays a draft and its body states the decisions.
+
+| Point | Change |
+|---|---|
+| Which jobs a proof skips | A candidate counts only when its run (same workflow, push on `cand/**`) has overall conclusion `success` and each test job in it passed: `gh run view <id> --json conclusion,jobs` must list six `Node 22 (i/6)`, one `Node 24 …` and one `Node 26 …` job with conclusion `success`. Skipped on a proven `main` push: the six Node 22 shards (with shard 1's floor-Node build and bundle check), Node 26, and Node 24's version-sensitive test step. Always run: the Node 24 job's lint, typecheck, build and bundle checks (the job now runs on every push; only its test step has `if: proven != 'true'`), the version job, `proof`, `CI result`, the private-material workflow. `CI result` now also fails when Node 24 did not pass. |
+| Shared-host rule | `docs/process.md` "Test runs on a shared host" and `CLAUDE.md`'s release sentence add "or for an earlier commit `squeal ci proof` shows tree-equivalent outside `ci.proof.ignore`". Nothing else changed in either file. |
+| Where a releaser reads the proof | `proof` outputs `matched_run`, the run id of the matched candidate. On a proven push `CI result` writes run id, run URL and candidate commit to its step summary and as a `::notice` that `gh run view <main run id>` prints. Step 6a and `CLAUDE.md` say so. |
+
+Checks at `c0d7701e65`:
+
+- The `proof` step's script, extracted from the workflow with PyYAML and run against `hearsay-tools/squeal`: from a `--depth=1` clone of `main` (`5ec2cf3467`) it took 36 s and wrote `proven=false`, `diff_count=194`, `matched_run=`; at candidate `6b01ed2d68` (0.1.792) it wrote `proven=true`, `matched_commit=6b01ed2d68…`, `matched_run=48752537289`. The first version also required a `CI result` job in the candidate run; no candidate before the merge has one, so that would have proven nothing until new candidates carried the workflow. The test jobs' own conclusions are the evidence instead.
+- The `CI result` script with six input sets: a proven push with Node 24 `success` passes and writes the notice; a full pass passes; tests skipped without a proof, Node 24 skipped on a proven push, a failed shard and a failed Node 24 each exit 1.
+- The 8 test files that read `ci.yml` or `squeal.config.json`: `timeout 600 pnpm exec vitest run … --maxWorkers=2`, 8 files, 86 tests passed. `biome check .github squeal.config.json`: no fixes. `pnpm run check:private`: ok (local denylist empty). PyYAML parses the workflow; `actionlint` is not installed.
+
+Open after the revision: `CLAUDE.md` still says "CI keeps its full-suite runs on candidate and main pushes", which a proven push no longer does (outside the brief's one-sentence scope). Until row `018-98` ships in a release, the workflow cannot record or export, so the guard stays inputs-only (below).
+
 ## What the pull request changes
 
 | File | Change |
