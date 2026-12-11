@@ -1,0 +1,75 @@
+# a-b785w-prof run 1: CPU profile slices (500 us sampling). Vitest child process started at hr 7354054479 (1.04 s after the daemon), before the walk.
+## child, first closure call (hr 7356008185..7358864913)
+window 2857 ms: busy 2822 ms, idle 38 ms
+self:
+     588 ms  jsonParseAst shared/parse-IqiSm1wk.mjs:21
+     271 ms  (garbage collector) :0
+     262 ms  walk cli/squeal.mjs:65973
+     194 ms  transformSync shared/resolve-tsconfig-Bn49iCZ4.mjs:102
+     133 ms  parseSync shared/parse-IqiSm1wk.mjs:65
+     131 ms  invokeBuiltinHook shared/normalize-string-or-regex-CKUKXWVy.mjs:43
+     122 ms  wrap shared/parse-IqiSm1wk.mjs:5
+     120 ms  (program) :0
+      81 ms  visit chunks/node.js:16248
+      58 ms  addUneditedChunk chunks/node.js:2053
+      48 ms  enter chunks/node.js:16887
+      37 ms  (anon) chunks/node.js:16871
+      33 ms  readFileUtf8 :0
+      24 ms  wasm-function[28] wasm/0001d406:1
+total:
+    2822 ms  (root) :0
+     593 ms  wrap dist/parse-ast-index.mjs:4
+     592 ms  get program shared/parse-IqiSm1wk.mjs:9
+     591 ms  jsonParseAst shared/parse-IqiSm1wk.mjs:21
+     568 ms  ssrTransformScript chunks/node.js:16672
+     550 ms  parseAst dist/parse-ast-index.mjs:39
+     547 ms  (anon) cli/squeal.mjs:66335
+     366 ms  (anon) chunks/node.js:34811
+     286 ms  transform chunks/node.js:8732
+     279 ms  walk cli/squeal.mjs:65973
+     275 ms  moduleSpecifiers cli/squeal.mjs:66332
+     271 ms  (garbage collector) :0
+     263 ms  parseAstAsync dist/parse-ast-index.mjs:53
+     254 ms  walk chunks/node.js:16856
+## daemon main thread, same window
+window 2857 ms: busy 7 ms, idle 2849 ms
+self:
+       1 ms  heartbeat cli/squeal.mjs:136619
+       1 ms  owedWork cli/squeal.mjs:85334
+       1 ms  (garbage collector) :0
+       1 ms  closure cli/squeal.mjs:90185
+       1 ms  (anon) cli/squeal.mjs:136525
+total:
+       7 ms  (root) :0
+       4 ms  listOnTimeout node:internal/timers:623
+       4 ms  processTimers node:internal/timers:603
+       3 ms  attempt2 cli/squeal.mjs:136479
+       3 ms  check3 cli/squeal.mjs:136489
+## daemon main thread, trackUntracked (hr 7359041899..7360991291)
+window 1949 ms: busy 367 ms, idle 1583 ms
+self:
+      72 ms  (garbage collector) :0
+      48 ms  update crypto/hash:179
+      45 ms  lstat :0
+      20 ms  keyFromSegments cli/squeal.mjs:30745
+      19 ms  (program) :0
+      18 ms  readCleanIndexHashes cli/squeal.mjs:35885
+      18 ms  handleErrorFromBinding fs/promises:185
+      17 ms  spawn node:internal/child_process:384
+      13 ms  splitNul cli/squeal.mjs:4689
+      10 ms  recompute cli/squeal.mjs:45411
+       9 ms  mayHoldArtifactDir cli/squeal.mjs:6329
+       8 ms  concat node:buffer:684
+total:
+     367 ms  (root) :0
+     121 ms  trackUntracked cli/squeal.mjs:46665
+      90 ms  rekey cli/squeal.mjs:45379
+      85 ms  recompute cli/squeal.mjs:45411
+      74 ms  keyOf cli/squeal.mjs:45432
+      72 ms  (garbage collector) :0
+      70 ms  keyFromSegments cli/squeal.mjs:30745
+      50 ms  stat cli/squeal.mjs:45052
+      49 ms  lstat fs/promises:1871
+      48 ms  readCleanIndexHashes cli/squeal.mjs:35885
+      48 ms  update crypto/hash:179
+      47 ms  worker cli/squeal.mjs:13205

@@ -1,0 +1,67 @@
+## b0-b784
+run-1.log: serving at 7063 ms, cpu 7908 ms
+    squeal daemon: stack dormant: starts on first code edit or squeal run (probe-a, probe-b)
+    squeal daemon: long write: store.sqlite write lock held 3185 ms by #write < Ledger.commit < deferredStart; 54442 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-2.log: serving at 3951 ms, cpu 4576 ms
+    squeal daemon: long write: store.sqlite write lock held 254 ms by #write < Ledger.commit < deferredStart; 5464 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-3.log: serving at 3532 ms, cpu 3883 ms
+    squeal daemon: long write: store.sqlite write lock held 255 ms by #write < Ledger.commit < deferredStart; 5464 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-4.log: serving at 3805 ms, cpu 4362 ms
+    squeal daemon: long write: store.sqlite write lock held 263 ms by #write < Ledger.commit < deferredStart; 5464 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-5.log: serving at 3327 ms, cpu 3736 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-6.log: serving at 3743 ms, cpu 4135 ms
+    squeal daemon: long write: store.sqlite write lock held 271 ms by #write < Ledger.commit < deferredStart; 5464 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-7.log: serving at 3849 ms, cpu 4378 ms
+    squeal daemon: long write: store.sqlite write lock held 285 ms by #write < Ledger.commit < deferredStart; 5464 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-8.log: serving at 3831 ms, cpu 4428 ms
+    squeal daemon: long write: store.sqlite write lock held 256 ms by #write < Ledger.commit < deferredStart; 5464 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+
+| phase (from -> to) | wall ms median (range) | CPU ms median | main ELU median | n |
+|---|---:|---:|---:|---:|
+| process-start -> daemon.enter | 130 (118-140) | 144 | 0.00 | 7 |
+| daemon.enter -> daemon.store-open | 18 (10-23) | 35 | 1.00 | 7 |
+| daemon.store-open -> daemon.constructed | 3 (3-3) | 5 | 1.00 | 7 |
+| daemon.constructed -> daemon.desk-open | 4 (3-13) | 7 | 1.00 | 7 |
+| daemon.desk-open -> daemon.registered | 3 (3-4) | 3 | 1.00 | 7 |
+| daemon.registered -> daemon.policy-loaded | 3 (3-4) | 4 | 1.00 | 7 |
+| daemon.policy-loaded -> run.enter | 0 (0-0) | 0 | 1.00 | 7 |
+| run.enter -> run.imports | 6 (6-7) | 6 | 1.00 | 7 |
+| run.imports -> run.runners-opened | 5 (5-6) | 5 | 1.00 | 7 |
+| run.runners-opened -> run.object-format | 5 (3-5) | 5 | 1.00 | 7 |
+| run.object-format -> run.code-pass | 2 (2-3) | 8 | 1.00 | 7 |
+| run.code-pass -> run.loop-created | 4 (4-6) | 16 | 1.00 | 7 |
+| run.loop-created -> sched.lock | 1 (1-1) | 2 | 1.00 | 7 |
+| sched.lock -> sched.keys-made | 71 (59-81) | 103 | 1.00 | 7 |
+| sched.keys-made -> sched.hold-checked | 12 (9-14) | 5 | 0.59 | 7 |
+| sched.hold-checked -> scan.keys-bootstrap | 714 (596-841) | 971 | 0.84 | 7 |
+| scan.keys-bootstrap -> sched.scanned | 58 (54-68) | 4 | 0.09 | 7 |
+| sched.scanned -> sched.missing-install | 2 (1-2) | 2 | 0.86 | 7 |
+| sched.missing-install -> deferred.enter | 3 (3-6) | 4 | 1.00 | 7 |
+| deferred.enter -> deferred.known | 116 (110-132) | 156 | 1.00 | 7 |
+| deferred.known -> deferred.rows | 3 (3-3) | 3 | 1.00 | 7 |
+| deferred.rows -> deferred.restored | 1531 (1378-1601) | 1777 | 1.00 | 7 |
+| deferred.restored -> ledger.write-begin | 2 (1-2) | 2 | 1.00 | 7 |
+| ledger.write-begin -> ledger.write-end | 257 (250-286) | 324 | 1.00 | 7 |
+| ledger.write-end -> deferred.committed | 0 (0-0) | 0 | 1.00 | 7 |
+| deferred.committed -> sched.start-turn | 68 (63-88) | 13 | 0.16 | 7 |
+| sched.start-turn -> sched.done | 1 (1-1) | 1 | 1.00 | 7 |
+| sched.done -> sched.pumped | 1 (1-1) | 2 | 1.00 | 7 |
+| sched.pumped -> run.loop-started | 701 (623-753) | 603 | 0.68 | 7 |
+| run.loop-started -> run.shared-created | 0 (0-1) | 1 | 1.00 | 7 |
+| run.shared-created -> run.nudged | 0 (0-0) | 0 | 1.00 | 7 |
+| run.nudged -> run.git-head | 0 (0-0) | 0 | 1.00 | 7 |
+| run.git-head -> run.scan-marked | 0 (0-0) | 0 | 1.00 | 7 |
+| run.scan-marked -> run.serving | 1 (1-1) | 1 | 1.00 | 7 |
+  deferred.enter -> deferred.known: checks=2730
+  deferred.known -> deferred.rows: rows=2731
+  deferred.restored -> ledger.write-begin: rows=2731 removed=0 rekeyed=0 applied=0 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=null refined=0 prep=1
+  ledger.write-begin -> ledger.write-end: tx=255 adopt=0 keyRowsWritten=2731 upsertKeys=52 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=199 tail+commit=2 | tx=255 adopt=0 keyRowsWritten=2731 upsertKeys=51 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=200 tail+commit=2 | tx=264 adopt=0 keyRowsWritten=2731 upsertKeys=51 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=209 tail+commit=2 | tx=249 adopt=0 keyRowsWritten=2731 upsertKeys=49 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=198 tail+commit=1 | tx=272 adopt=0 keyRowsWritten=2731 upsertKeys=50 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=218 tail+commit=2 | tx=286 adopt=0 keyRowsWritten=2731 upsertKeys=52 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=230 tail+commit=2
+

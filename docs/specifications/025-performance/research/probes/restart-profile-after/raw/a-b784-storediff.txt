@@ -1,0 +1,6 @@
+table                                before      after   only_after  only_before
+checkpoints                              10         11            1            0
+meta                                     37         37            9            9
+test_file_list_walks                   2299       2299          264          264
+test_files                             2731       2731          264          264
+worktrees                                 1          1            1            1

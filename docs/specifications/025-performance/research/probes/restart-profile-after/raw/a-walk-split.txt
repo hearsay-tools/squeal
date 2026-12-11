@@ -1,0 +1,92 @@
+# Walk phase of path (a), repaired candidate with instrument-walk.py marks (a-b785w). ms from walk.* marks.
+# first = the first runner closure call (test/cli/setup/jest.test.ts, 1,411 paths); other = the other 12 calls; untracked = keys.trackUntracked; store = storeClosures.
+## a-b785w/run-1.log
+start-mark walk.enter t=2849.5 elu=1.00 files=13
+start-mark walk.closure t=6087.2 elu=0.00 test/cli/setup/jest.test.ts ms=3237 paths=1411
+start-mark walk.closure t=6115.8 elu=0.02 test/kit/jest.test.ts ms=26 paths=198
+start-mark walk.closure t=6142.9 elu=0.03 test/runner-host/remote/jest-remote.test.ts ms=26 paths=499
+start-mark walk.closure t=6154.1 elu=1.00 test/runners/boundaries.test.ts ms=9 paths=18
+start-mark walk.closure t=6190.0 elu=0.78 test/runners/jest/adapter.test.ts ms=33 paths=206
+start-mark walk.closure t=6199.1 elu=0.07 test/runners/jest/cold-first-seen.test.ts ms=7 paths=180
+start-mark walk.closure t=6207.0 elu=0.06 test/runners/jest/coverage.test.ts ms=7 paths=119
+start-mark walk.closure t=6216.2 elu=0.06 test/runners/jest/environment.test.ts ms=8 paths=164
+start-mark walk.closure t=6223.7 elu=0.04 test/runners/jest/graph/graph.test.ts ms=7 paths=121
+start-mark walk.closure t=6227.6 elu=0.07 test/runners/jest/named-touch.test.ts ms=3 paths=83
+start-mark walk.closure t=6235.2 elu=0.03 test/runners/jest/paused-inputs.test.ts ms=7 paths=183
+start-mark walk.closure t=6240.1 elu=0.05 test/runners/jest/runtime/observe-runtime.test.ts ms=4 paths=99
+start-mark walk.closure t=6247.6 elu=0.03 test/runners/jest/warm.test.ts ms=7 paths=99
+start-mark walk.closures-done t=6247.9 elu=1.00
+start-mark walk.untracked t=8501.1 elu=0.27
+start-mark walk.stored t=8512.5 elu=1.00
+## a-b785w/run-2.log
+start-mark walk.enter t=3120.3 elu=1.00 files=13
+start-mark walk.closure t=5860.7 elu=0.00 test/cli/setup/jest.test.ts ms=2740 paths=1411
+start-mark walk.closure t=5892.3 elu=0.03 test/kit/jest.test.ts ms=28 paths=198
+start-mark walk.closure t=5917.5 elu=0.04 test/runner-host/remote/jest-remote.test.ts ms=22 paths=499
+start-mark walk.closure t=5922.6 elu=0.10 test/runners/boundaries.test.ts ms=4 paths=18
+start-mark walk.closure t=5939.1 elu=0.04 test/runners/jest/adapter.test.ts ms=14 paths=206
+start-mark walk.closure t=5949.8 elu=0.09 test/runners/jest/cold-first-seen.test.ts ms=8 paths=180
+start-mark walk.closure t=5958.4 elu=0.06 test/runners/jest/coverage.test.ts ms=7 paths=119
+start-mark walk.closure t=5968.2 elu=0.05 test/runners/jest/environment.test.ts ms=8 paths=164
+start-mark walk.closure t=5974.1 elu=0.05 test/runners/jest/graph/graph.test.ts ms=5 paths=121
+start-mark walk.closure t=5978.0 elu=0.06 test/runners/jest/named-touch.test.ts ms=3 paths=83
+start-mark walk.closure t=5988.0 elu=0.04 test/runners/jest/paused-inputs.test.ts ms=10 paths=183
+start-mark walk.closure t=5998.7 elu=0.04 test/runners/jest/runtime/observe-runtime.test.ts ms=10 paths=99
+start-mark walk.closure t=6007.6 elu=0.05 test/runners/jest/warm.test.ts ms=8 paths=99
+start-mark walk.closures-done t=6008.1 elu=1.00
+start-mark walk.untracked t=7979.9 elu=0.21
+start-mark walk.stored t=7994.8 elu=1.00
+## a-b785w/run-3.log
+start-mark walk.enter t=3415.3 elu=1.00 files=13
+start-mark walk.closure t=6200.8 elu=0.00 test/cli/setup/jest.test.ts ms=2785 paths=1411
+start-mark walk.closure t=6230.5 elu=0.02 test/kit/jest.test.ts ms=27 paths=198
+start-mark walk.closure t=6255.5 elu=0.03 test/runner-host/remote/jest-remote.test.ts ms=24 paths=499
+start-mark walk.closure t=6262.6 elu=0.05 test/runners/boundaries.test.ts ms=6 paths=18
+start-mark walk.closure t=6278.8 elu=0.02 test/runners/jest/adapter.test.ts ms=14 paths=206
+start-mark walk.closure t=6286.8 elu=0.05 test/runners/jest/cold-first-seen.test.ts ms=6 paths=180
+start-mark walk.closure t=6294.6 elu=0.05 test/runners/jest/coverage.test.ts ms=7 paths=119
+start-mark walk.closure t=6303.7 elu=0.04 test/runners/jest/environment.test.ts ms=8 paths=164
+start-mark walk.closure t=6312.1 elu=0.02 test/runners/jest/graph/graph.test.ts ms=8 paths=121
+start-mark walk.closure t=6316.8 elu=0.05 test/runners/jest/named-touch.test.ts ms=4 paths=83
+start-mark walk.closure t=6324.7 elu=0.03 test/runners/jest/paused-inputs.test.ts ms=8 paths=183
+start-mark walk.closure t=6330.0 elu=0.07 test/runners/jest/runtime/observe-runtime.test.ts ms=5 paths=99
+start-mark walk.closure t=6338.8 elu=0.05 test/runners/jest/warm.test.ts ms=8 paths=99
+start-mark walk.closures-done t=6339.2 elu=1.00
+start-mark walk.untracked t=8271.1 elu=0.20
+start-mark walk.stored t=8283.3 elu=1.00
+## a-b785w/run-4.log
+start-mark walk.enter t=3099.5 elu=1.00 files=13
+start-mark walk.closure t=5795.4 elu=0.00 test/cli/setup/jest.test.ts ms=2695 paths=1411
+start-mark walk.closure t=5824.6 elu=0.02 test/kit/jest.test.ts ms=26 paths=198
+start-mark walk.closure t=5848.6 elu=0.03 test/runner-host/remote/jest-remote.test.ts ms=23 paths=499
+start-mark walk.closure t=5855.9 elu=0.08 test/runners/boundaries.test.ts ms=6 paths=18
+start-mark walk.closure t=5879.1 elu=0.02 test/runners/jest/adapter.test.ts ms=20 paths=206
+start-mark walk.closure t=5886.6 elu=0.07 test/runners/jest/cold-first-seen.test.ts ms=6 paths=180
+start-mark walk.closure t=5894.0 elu=0.06 test/runners/jest/coverage.test.ts ms=6 paths=119
+start-mark walk.closure t=5903.5 elu=0.04 test/runners/jest/environment.test.ts ms=8 paths=164
+start-mark walk.closure t=5909.0 elu=0.05 test/runners/jest/graph/graph.test.ts ms=5 paths=121
+start-mark walk.closure t=5912.6 elu=0.07 test/runners/jest/named-touch.test.ts ms=3 paths=83
+start-mark walk.closure t=5921.8 elu=0.03 test/runners/jest/paused-inputs.test.ts ms=9 paths=183
+start-mark walk.closure t=5926.4 elu=0.04 test/runners/jest/runtime/observe-runtime.test.ts ms=4 paths=99
+start-mark walk.closure t=5935.3 elu=0.02 test/runners/jest/warm.test.ts ms=8 paths=99
+start-mark walk.closures-done t=5935.6 elu=1.00
+start-mark walk.untracked t=7867.1 elu=0.19
+start-mark walk.stored t=7881.0 elu=1.00
+## a-b785w-prof/run-1.log
+start-mark walk.enter t=3012.6 elu=1.00 files=13
+start-mark walk.closure t=5869.3 elu=0.96 test/cli/setup/jest.test.ts ms=2856 paths=1411
+start-mark walk.closure t=5914.0 elu=0.95 test/kit/jest.test.ts ms=41 paths=198
+start-mark walk.closure t=5935.6 elu=0.97 test/runner-host/remote/jest-remote.test.ts ms=20 paths=499
+start-mark walk.closure t=5940.8 elu=0.96 test/runners/boundaries.test.ts ms=4 paths=18
+start-mark walk.closure t=5958.2 elu=0.94 test/runners/jest/adapter.test.ts ms=15 paths=206
+start-mark walk.closure t=5966.9 elu=0.96 test/runners/jest/cold-first-seen.test.ts ms=7 paths=180
+start-mark walk.closure t=5981.7 elu=1.00 test/runners/jest/coverage.test.ts ms=14 paths=119
+start-mark walk.closure t=6005.0 elu=1.00 test/runners/jest/environment.test.ts ms=21 paths=164
+start-mark walk.closure t=6016.6 elu=0.72 test/runners/jest/graph/graph.test.ts ms=11 paths=121
+start-mark walk.closure t=6021.5 elu=0.93 test/runners/jest/named-touch.test.ts ms=4 paths=83
+start-mark walk.closure t=6030.8 elu=0.99 test/runners/jest/paused-inputs.test.ts ms=9 paths=183
+start-mark walk.closure t=6037.3 elu=0.95 test/runners/jest/runtime/observe-runtime.test.ts ms=6 paths=99
+start-mark walk.closure t=6046.0 elu=0.95 test/runners/jest/warm.test.ts ms=8 paths=99
+start-mark walk.closures-done t=6046.4 elu=1.00
+start-mark walk.untracked t=7995.7 elu=0.96
+start-mark walk.stored t=8011.7 elu=1.00

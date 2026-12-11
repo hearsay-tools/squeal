@@ -1,0 +1,61 @@
+## b0-b785
+run-1.log: serving at 5920 ms, cpu 6509 ms
+    squeal daemon: stack dormant: starts on first code edit or squeal run (probe-a, probe-b)
+    squeal daemon: long write: store.sqlite write lock held 3054 ms by #write < Ledger.commit < deferredStart; 54442 rows written
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-2.log: serving at 2922 ms, cpu 3382 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-3.log: serving at 2874 ms, cpu 3234 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-4.log: serving at 3102 ms, cpu 3630 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-5.log: serving at 3250 ms, cpu 3956 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-6.log: serving at 3033 ms, cpu 3516 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-7.log: serving at 3184 ms, cpu 3744 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+run-8.log: serving at 3083 ms, cpu 3498 ms
+    squeal daemon: dormant listing: none, no remote machine verified under "remote-key" for this stack yet
+
+| phase (from -> to) | wall ms median (range) | CPU ms median | main ELU median | n |
+|---|---:|---:|---:|---:|
+| process-start -> daemon.enter | 119 (117-126) | 130 | 0.00 | 7 |
+| daemon.enter -> daemon.store-open | 16 (10-18) | 31 | 1.00 | 7 |
+| daemon.store-open -> daemon.constructed | 3 (2-3) | 4 | 1.00 | 7 |
+| daemon.constructed -> daemon.desk-open | 3 (3-8) | 5 | 1.00 | 7 |
+| daemon.desk-open -> daemon.registered | 3 (3-3) | 2 | 1.00 | 7 |
+| daemon.registered -> daemon.policy-loaded | 3 (3-4) | 4 | 1.00 | 7 |
+| daemon.policy-loaded -> run.enter | 0 (0-1) | 0 | 1.00 | 7 |
+| run.enter -> run.imports | 5 (5-8) | 5 | 1.00 | 7 |
+| run.imports -> run.runners-opened | 4 (4-5) | 5 | 1.00 | 7 |
+| run.runners-opened -> run.object-format | 3 (3-5) | 4 | 1.00 | 7 |
+| run.object-format -> run.code-pass | 2 (2-3) | 6 | 1.00 | 7 |
+| run.code-pass -> run.loop-created | 3 (3-7) | 12 | 1.00 | 7 |
+| run.loop-created -> sched.lock | 1 (1-1) | 2 | 1.00 | 7 |
+| sched.lock -> sched.keys-made | 65 (55-78) | 92 | 1.00 | 7 |
+| sched.keys-made -> sched.hold-checked | 10 (9-11) | 5 | 0.65 | 7 |
+| sched.hold-checked -> scan.keys-bootstrap | 708 (569-820) | 1016 | 0.84 | 7 |
+| scan.keys-bootstrap -> sched.scanned | 57 (54-79) | 3 | 0.07 | 7 |
+| sched.scanned -> sched.missing-install | 1 (1-2) | 1 | 0.84 | 7 |
+| sched.missing-install -> deferred.enter | 3 (3-3) | 4 | 1.00 | 7 |
+| deferred.enter -> deferred.known | 106 (100-108) | 147 | 1.00 | 7 |
+| deferred.known -> deferred.rows | 3 (3-3) | 3 | 1.00 | 7 |
+| deferred.rows -> deferred.restored | 1010 (970-1055) | 1214 | 1.00 | 7 |
+| deferred.restored -> ledger.write-begin | 1 (1-2) | 1 | 1.00 | 7 |
+| ledger.write-begin -> ledger.write-end | 204 (188-243) | 256 | 1.00 | 7 |
+| ledger.write-end -> deferred.committed | 0 (0-0) | 0 | 1.00 | 7 |
+| deferred.committed -> sched.start-turn | 65 (60-81) | 12 | 0.19 | 7 |
+| sched.start-turn -> sched.done | 1 (1-1) | 2 | 1.00 | 7 |
+| sched.done -> sched.pumped | 1 (1-1) | 2 | 1.00 | 7 |
+| sched.pumped -> run.loop-started | 640 (628-686) | 548 | 0.67 | 7 |
+| run.loop-started -> run.shared-created | 0 (0-1) | 0 | 1.00 | 7 |
+| run.shared-created -> run.nudged | 0 (0-0) | 0 | 1.00 | 7 |
+| run.nudged -> run.git-head | 0 (0-0) | 0 | 1.00 | 7 |
+| run.git-head -> run.scan-marked | 0 (0-0) | 0 | 1.00 | 7 |
+| run.scan-marked -> run.serving | 1 (1-1) | 1 | 1.00 | 7 |
+  deferred.enter -> deferred.known: checks=2730
+  deferred.known -> deferred.rows: rows=2731
+  deferred.restored -> ledger.write-begin: rows=2731 removed=0 rekeyed=0 applied=0 unknown=0 unknownFiles=0 retired=0 setups=0 ahead=null refined=0 prep=1
+  ledger.write-begin -> ledger.write-end: tx=194 adopt=0 keyRowsWritten=0 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=189 tail+commit=0 | tx=204 adopt=0 keyRowsWritten=0 upsertKeys=5 runtimeApps=1 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=197 tail+commit=0 | tx=195 adopt=0 keyRowsWritten=0 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=190 tail+commit=0 | tx=224 adopt=0 keyRowsWritten=0 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=218 tail+commit=0 | tx=226 adopt=0 keyRowsWritten=0 upsertKeys=5 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=1 refresh=219 tail+commit=0 | tx=188 adopt=0 keyRowsWritten=0 upsertKeys=4 runtimeApps=0 rekeyedMoves=0 applyUnknown=0 retireRunnersSetups=0 refresh=183 tail+commit=0
+

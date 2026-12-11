@@ -1,0 +1,86 @@
+# Why each walked file's own-walk record does not prove it (a-b785w run 3; runs 1-4 identical).
+## files walked (baseline.closures-set why=, listTrust's Unproven)
+test/cli/setup/jest.test.ts:no-writer-walk
+test/kit/jest.test.ts:no-writer-walk
+test/runner-host/remote/jest-remote.test.ts:no-writer-walk
+test/runners/boundaries.test.ts:resolved-target-absent
+test/runners/jest/adapter.test.ts:no-writer-walk
+test/runners/jest/cold-first-seen.test.ts:resolved-target-absent
+test/runners/jest/coverage.test.ts:resolved-target-absent
+test/runners/jest/environment.test.ts:resolved-target-absent
+test/runners/jest/graph/graph.test.ts:resolved-target-absent
+test/runners/jest/named-touch.test.ts:resolved-target-absent
+test/runners/jest/paused-inputs.test.ts:resolved-target-absent
+test/runners/jest/runtime/observe-runtime.test.ts:resolved-target-absent
+test/runners/jest/warm.test.ts:resolved-target-absent
+## own.unproven (provenHere): every list asked
+start-mark own.unproven test/cli/setup/jest.test.ts:no-record
+start-mark own.unproven test/cli/setup/jest.test.ts:no-record
+start-mark own.unproven test/kit/jest.test.ts:no-record
+start-mark own.unproven test/kit/jest.test.ts:no-record
+start-mark own.unproven test/runner-host/remote/jest-remote.test.ts:no-record
+start-mark own.unproven test/runner-host/remote/jest-remote.test.ts:no-record
+start-mark own.unproven test/runners/boundaries.test.ts:no-record
+start-mark own.unproven test/runners/boundaries.test.ts:no-record
+start-mark own.unproven test/runners/jest/adapter.test.ts:no-record
+start-mark own.unproven test/runners/jest/adapter.test.ts:no-record
+start-mark own.unproven test/runners/jest/cold-first-seen.test.ts:no-record
+start-mark own.unproven test/runners/jest/cold-first-seen.test.ts:no-record
+start-mark own.unproven test/runners/jest/coverage.test.ts:no-record
+start-mark own.unproven test/runners/jest/coverage.test.ts:no-record
+start-mark own.unproven test/runners/jest/environment.test.ts:no-record
+start-mark own.unproven test/runners/jest/environment.test.ts:no-record
+start-mark own.unproven test/runners/jest/graph/graph.test.ts:no-record
+start-mark own.unproven test/runners/jest/graph/graph.test.ts:no-record
+start-mark own.unproven test/runners/jest/named-touch.test.ts:no-record
+start-mark own.unproven test/runners/jest/named-touch.test.ts:no-record
+start-mark own.unproven test/runners/jest/paused-inputs.test.ts:no-record
+start-mark own.unproven test/runners/jest/paused-inputs.test.ts:no-record
+start-mark own.unproven test/runners/jest/runtime/observe-runtime.test.ts:no-record
+start-mark own.unproven test/runners/jest/runtime/observe-runtime.test.ts:no-record
+start-mark own.unproven test/runners/jest/warm.test.ts:no-record
+start-mark own.unproven test/runners/jest/warm.test.ts:no-record
+## own.drop (ownWalksOf, at the walk)
+start-mark own.drop test/cli/setup/jest.test.ts:view-undefined-before
+start-mark own.drop test/kit/jest.test.ts:view-undefined-before
+start-mark own.drop test/runner-host/remote/jest-remote.test.ts:view-undefined-before
+start-mark own.drop test/runners/boundaries.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/adapter.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/cold-first-seen.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/coverage.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/environment.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/graph/graph.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/named-touch.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/paused-inputs.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/runtime/observe-runtime.test.ts:view-undefined-before
+start-mark own.drop test/runners/jest/warm.test.ts:view-undefined-before
+start-mark own.drop test/harness/shared/names-no-harness.test.ts:view-undefined-before
+start-mark own.drop test/harness/shared/names-no-runner.test.ts:view-undefined-before
+start-mark own.drop test/lint/replay.test.ts:view-undefined-before
+start-mark own.drop test/runner-host/remote/provider-boundaries.test.ts:view-undefined-before
+start-mark own.drop test/runners/pytest/graph/derive-roots.test.ts:view-undefined-before
+start-mark own.drop test/runners/pytest/graph/search-path.test.ts:view-undefined-before
+start-mark own.drop test/evals/bin-imports.test.ts:view-undefined-before
+start-mark own.drop test/version-sensitive.test.ts:view-undefined-before
+## view.undefined (walkViews)
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/cli/setup/jest.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/kit/jest.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runner-host/remote/jest-remote.test.ts
+start-mark view.undefined listing src/core/code/ at=test/runners/boundaries.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runners/jest/adapter.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runners/jest/cold-first-seen.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runners/jest/coverage.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runners/jest/environment.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runners/jest/graph/graph.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-30/ at=test/runners/jest/named-touch.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runners/jest/paused-inputs.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runners/jest/runtime/observe-runtime.test.ts
+start-mark view.undefined listing test/fixtures/jest/jest-29/ at=test/runners/jest/warm.test.ts
+start-mark view.undefined listing src/core/ at=test/harness/shared/names-no-harness.test.ts
+start-mark view.undefined listing src/harness/shared/ at=test/harness/shared/names-no-runner.test.ts
+start-mark view.undefined listing docs/specifications/016-extensions/research/probes/diagnostic-identity/out/js/ at=test/lint/replay.test.ts
+start-mark view.undefined listing src/core/runner-host/remote/ at=test/runner-host/remote/provider-boundaries.test.ts
+start-mark view.undefined listing test/fixtures/pytest/layouts/packages/ at=test/runners/pytest/graph/derive-roots.test.ts
+start-mark view.undefined listing test/fixtures/pytest/small/ at=test/runners/pytest/graph/search-path.test.ts
+start-mark view.undefined listing evals/bin/ at=test/evals/bin-imports.test.ts
+start-mark view.undefined listing test/ at=test/version-sensitive.test.ts
