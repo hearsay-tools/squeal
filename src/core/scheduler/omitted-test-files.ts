@@ -26,18 +26,27 @@ export function readOmittedTestFiles(store: Store, worktreeId: WorktreeId): numb
   return Number.isInteger(count) && count >= 0 ? count : null;
 }
 
-/** `runner.testFiles()` within `bound`, recording what the listing left out once it answers. */
+/** A listing and how many files it left out (`null`: a deferred runner not listed yet). */
+export interface TestFileListing {
+  readonly listed: readonly TestFileRef[];
+  readonly omitted: number | null;
+}
+
+/**
+ * `runner.testFiles()` within `bound`, with the count it left out. It
+ * writes nothing (row 011-498, gh-371): a store write inside the runner
+ * call's `tryRunner` read a busy store's refusal as a failed listing. The
+ * caller records the count (`recordOmittedTestFiles`) in its retried step.
+ */
 export async function listTestFilesOf(
-  context: Pick<SchedulerContext, "runner" | "store" | "worktreeId">,
+  context: Pick<SchedulerContext, "runner">,
   bound: RunnerPartBound,
-): Promise<readonly TestFileRef[]> {
-  const { runner, store, worktreeId } = context;
+): Promise<TestFileListing> {
+  const { runner } = context;
   const listed = await bound.call(() => runner.testFiles());
   // Review 0.1.616-r2 N1: a deferred runner not listed yet has no count; the row stays.
-  if (listingGap(listed) === null) {
-    recordOmittedTestFiles(store, worktreeId, runner.traits.omittedTestFiles());
-  }
-  return listed;
+  const omitted = listingGap(listed) === null ? runner.traits.omittedTestFiles() : null;
+  return { listed, omitted };
 }
 
 /** Records how many files the last listing left out (`readOmittedTestFiles`). */

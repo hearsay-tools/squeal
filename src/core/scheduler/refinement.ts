@@ -17,7 +17,7 @@ import { demote, type EditCut, editWork, fetchEditCut, observedDirectOf } from "
 import { type Failures, failed, type RecordedFailure, settleFailures } from "./failures.js";
 import { bindWalks } from "./fresh-walks.js";
 import type { Ledger } from "./ledger.js";
-import { listTestFilesOf } from "./omitted-test-files.js";
+import { listTestFilesOf, recordOmittedTestFiles } from "./omitted-test-files.js";
 import { catchUpIds, quietCaughtUp, quietQueued } from "./quiet.js";
 import {
   applyListing,
@@ -76,6 +76,12 @@ export interface RunnerPart {
   readonly environments: readonly RunnerEnvironment[] | null;
   /** `undefined` when not listed; `null` when the listing failed. */
   readonly listed: readonly TestFileRef[] | null | undefined;
+  /**
+   * How many files the listing left out, recorded by the apply (row
+   * 011-498); absent or `null` when not listed, failed, or a deferred
+   * runner's gap left no count.
+   */
+  readonly omitted?: number | null;
   /** `testFileId`s of the runner's direct importers (D5 step 4). */
   readonly direct: ReadonlySet<string>;
   /** The revision is catch-up (`ContentRekey.catchUp`, task 011-22). */
@@ -194,7 +200,7 @@ export async function fetchRunnerPart(
     : null;
   const lists = listsAgain(structural, invalidated, ledger);
   if (lists) onProgress("listing");
-  const listed = lists
+  const listing = lists
     ? await tryRunner(
         context,
         "testFiles",
@@ -202,6 +208,7 @@ export async function fetchRunnerPart(
         (reason, notRun) => failed(failures, null, reason, notRun),
       )
     : undefined;
+  const listed = listing === undefined ? undefined : (listing?.listed ?? null);
 
   // Test files as the listing leaves them: the ones to re-resolve are among these.
   const exists = new Set(
@@ -258,6 +265,7 @@ export async function fetchRunnerPart(
     failures,
     environments,
     listed,
+    ...(listing?.omitted === undefined ? {} : { omitted: listing.omitted }),
     direct: new Set((affected?.direct ?? []).map(testFileId)),
     ...contentFields(content),
     ...(cut === undefined ? {} : { cut }),
@@ -358,6 +366,10 @@ export async function applyRunnerPart(
   if (part.environments !== null) touchKeys(await keys.setEnvironments(part.environments));
   else touchKeys(await keys.regrowStartup());
   touchKeys(keys.regrowObserved());
+  // Row 011-498: under the apply's busy retry, never inside the listing's `tryRunner`.
+  if (part.omitted !== undefined && part.omitted !== null) {
+    recordOmittedTestFiles(context.store, context.worktreeId, part.omitted);
+  }
   if (part.listed !== undefined) applyListing(context, ledger, part.listed);
 
   const resolved: TestFileRef[] = [];
