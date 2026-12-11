@@ -54,9 +54,10 @@ export async function release(
   leaving: boolean,
   { started = null, startingMs = STARTING_MS }: ReleaseOptions = {},
 ): Promise<void> {
+  // Then as before: a process that holds the lock (another daemon's, or this one past its
+  // signal handler, which stops once it serves) still hears the release when it serves.
   if (token === null && leaving && started?.running() === true && !existsSync(at.socketPath)) {
     started.end();
-    return;
   }
   if (token === null && leaving) await untilServing(at, startingMs);
   if (token === null && !(leaving && existsSync(at.socketPath))) return;
