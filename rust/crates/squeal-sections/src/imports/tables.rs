@@ -170,7 +170,7 @@ fn is_header(value: &Value) -> bool {
         .and_then(Value::as_object)
         .and_then(|source| source.get("kind"))
         .and_then(Value::as_str);
-    is("squealVersion", |v| v.as_str().is_some())
+    is("squealVersion", |v| v.as_js_str().is_some())
         && is("keyFormat", |v| matches!(v, Value::Int(_) | Value::Real(_)))
         && is("commit", |v| v.as_js_str().is_some() || v.is_null())
         && is("dirty", |v| v.as_bool().is_some())

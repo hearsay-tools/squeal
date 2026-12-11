@@ -7,7 +7,7 @@
 
 mod descriptor;
 mod here;
-mod js;
+pub(crate) mod js;
 mod mismatch;
 mod reads;
 mod status;
@@ -21,6 +21,17 @@ use here::Here;
 use tables::{ImportRecord, export_imports, identity_imports, listed_import_files};
 
 pub use mismatch::{KEY_FORMAT_VERSION, squeal_mismatch_of};
+
+/// `blockingDifferences` over two descriptors as the `environments` table stores them (`null`,
+/// or text `parseDescriptor` does not accept, is no descriptor): what keeps an imported pass of
+/// `exported` from keying as `local`, each text a JavaScript string.
+pub fn blocking_differences_of(
+    exported: Option<&str>,
+    local: Option<&str>,
+) -> Vec<squeal_json::JsString> {
+    let parse = |text: Option<&str>| text.and_then(descriptor::parse_descriptor);
+    descriptor::blocking_differences(parse(exported).as_ref(), parse(local).as_ref())
+}
 
 /// What `importsOf` reads with `"newest"` detail.
 #[derive(Debug, Clone, PartialEq)]

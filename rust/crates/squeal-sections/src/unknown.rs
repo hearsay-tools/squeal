@@ -140,8 +140,14 @@ impl<'s, 'c> Reasons<'s, 'c> {
         let mut out = Object::new();
         out.insert("testFile", test_file(row));
         if let Some(entry) = self.recorded.get(&row.id()) {
-            let key = entry.get("key").and_then(Value::as_str);
-            if key == row.key.as_deref() {
+            // `entry.key === row.key`: `null` or a string (`isEntry`); a string with a lone
+            // surrogate equals no stored key.
+            let same = match entry.get("key") {
+                Some(Value::Null) => row.key.is_none(),
+                Some(Value::String(key)) => row.key.as_deref().is_some_and(|k| key == k),
+                _ => false,
+            };
+            if same {
                 for member in ["ran", "reason", "samples", "cause", "notRun"] {
                     match entry.get(member) {
                         Some(Value::Null) | None if member == "notRun" || member == "cause" => {}
@@ -179,7 +185,7 @@ impl<'s, 'c> Reasons<'s, 'c> {
             // The run's `notRun` member, absent when it has none (`undefined`).
             let stored = run.and_then(|run| run.get("notRun"));
             out.insert("reason", summary);
-            if let Some(not_run) = stored_not_run(stored, &summary.to_string_lossy()) {
+            if let Some(not_run) = stored_not_run(stored, summary) {
                 out.insert("notRun", not_run);
             }
             return Ok(());
@@ -281,6 +287,8 @@ fn meta_list(s: &Snapshot<'_>, key: &str) -> Result<Vec<Value>, StoreError> {
     })
 }
 
+/// `testFileId(entry.testFile)` of an entry `is_test_file` accepted with well-formed strings;
+/// one with a lone surrogate keys no listed file, so it is left out before (`is_test_file`).
 fn file_id_of(entry: &Value) -> String {
     let member = |key: &str| {
         entry
@@ -293,6 +301,9 @@ fn file_id_of(entry: &Value) -> String {
     test_file_id(&member("project"), &member("path"))
 }
 
+/// `isTestFile`, narrowed to well-formed strings: an entry whose project or path holds a lone
+/// surrogate is a test file in TypeScript, but is read only by the id of a listed file (SQLite
+/// TEXT, well-formed), which its id never equals. Leaving it out changes no lookup.
 fn is_test_file(entry: &Value) -> bool {
     let Some(file) = entry.get("testFile").and_then(Value::as_object) else {
         return false;
@@ -354,7 +365,7 @@ fn recorded_unknown_files(
             known.insert(key.clone(), value.clone());
         }
         let stored = entry.get("notRun");
-        if let Some(not_run) = stored_not_run(stored, &reason.to_string_lossy()) {
+        if let Some(not_run) = stored_not_run(stored, &reason) {
             known.insert("notRun", not_run);
         }
         out.insert(file_id_of(&entry), Value::Object(known));

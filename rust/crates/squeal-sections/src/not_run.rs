@@ -4,12 +4,12 @@
 use std::sync::LazyLock;
 
 use fancy_regex::Regex;
-use squeal_json::{Object, Value, object};
+use squeal_json::{JsString, Object, Value, object};
 
 /// `storedNotRun(stored, sentence)`. `stored` is `None` where the record has no such member
 /// (`undefined`); an explicit `null` is no reason. Otherwise the value when this reader knows its
 /// kind and members, else what a sentence of a release before 0.1.684 says.
-pub fn stored_not_run(stored: Option<&Value>, sentence: &str) -> Option<Value> {
+pub fn stored_not_run(stored: Option<&Value>, sentence: &JsString) -> Option<Value> {
     if matches!(stored, Some(Value::Null)) {
         return None;
     }
@@ -148,13 +148,26 @@ static LEGACY_PLAN: LazyLock<Regex> = js_pattern!(
 
 /// `legacyNotRun`: the outage a sentence of a release before 0.1.684 names under
 /// `whenLost: "not-run"`, and nothing for any other sentence.
-fn legacy(sentence: &str) -> Option<Value> {
-    if !sentence.contains("whenLost \"not-run\"") {
+///
+/// The patterns run over the lossy text, where each lone surrogate is one U+FFFD: both are one
+/// UTF-16 code unit, and every class here that matches one matches the other, so a match's
+/// code-unit offsets are the sentence's own. Each group is cut from the sentence at those
+/// offsets, so a lone surrogate it holds is kept.
+fn legacy(sentence: &JsString) -> Option<Value> {
+    let lossy = sentence.to_string_lossy();
+    let lossy: &str = &lossy;
+    if !lossy.contains("whenLost \"not-run\"") {
         return None;
     }
-    let group =
-        |c: &fancy_regex::Captures<'_, str>, i: usize| c.get(i).map(|m| m.as_str().to_owned());
-    if let Ok(Some(run)) = LEGACY_RUN.captures(sentence) {
+    let units = |byte: usize| lossy[..byte].encode_utf16().count();
+    let group = |c: &fancy_regex::Captures<'_, str>, i: usize| {
+        c.get(i)
+            .map(|m| Value::from(sentence.slice(units(m.start()), units(m.end()))))
+    };
+    let or_empty_of = |c: &fancy_regex::Captures<'_, str>, i: usize| {
+        group(c, i).unwrap_or_else(|| Value::from(""))
+    };
+    if let Ok(Some(run)) = LEGACY_RUN.captures(lossy) {
         let remote = group(&run, 1)?;
         if let Some(refusal) = group(&run, 2) {
             return Some(
@@ -164,18 +177,19 @@ fn legacy(sentence: &str) -> Option<Value> {
         let Some(lost) = group(&run, 4) else {
             return Some(object! { "kind" => "remote-unreachable", "remote" => remote });
         };
-        let files = group(&run, 3).unwrap_or_default();
+        // Digits only: the same text either way.
+        let files = run.get(3).map_or("", |m| m.as_str());
         return Some(object! {
             "kind" => "remote-lost",
             "remote" => remote,
-            "files" => js_number(&files),
+            "files" => js_number(files),
             "why" => lost,
             "whenLost" => "not-run",
         });
     }
-    let plan = LEGACY_PLAN.captures(sentence).ok()??;
+    let plan = LEGACY_PLAN.captures(lossy).ok()??;
     let remote = group(&plan, 1)?;
-    let or_empty = |i: usize| group(&plan, i).unwrap_or_default();
+    let or_empty = |i: usize| or_empty_of(&plan, i);
     if group(&plan, 2).is_some() {
         return Some(object! {
             "kind" => "not-planned", "remote" => remote, "state" => "refused", "why" => or_empty(3),

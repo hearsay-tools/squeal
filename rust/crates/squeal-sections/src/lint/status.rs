@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use squeal_code::since::{CodeBound, is_own};
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_store::{Snapshot, StoreError};
 
 use super::LintInputs;
@@ -92,8 +92,8 @@ fn awaiting(
     wt: &str,
     states: &[LintState],
     which: impl Fn(&Held) -> bool,
-) -> Result<Vec<(String, i64)>, StoreError> {
-    let mut by_group: Vec<(String, i64)> = Vec::new();
+) -> Result<Vec<(JsString, i64)>, StoreError> {
+    let mut by_group: Vec<(JsString, i64)> = Vec::new();
     for (tool, scope) in scopes(wt) {
         let Some(group) = records::held(lint, &scope)?.map(|h| h.group) else {
             continue;

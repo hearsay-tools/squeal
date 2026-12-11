@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_keys::js::sorted_unique;
 use squeal_store::{Snapshot, StoreError};
 
@@ -10,14 +10,19 @@ use crate::inputs::RuntimePolicy;
 use crate::keys::{TestFileKey, test_file_id};
 
 /// `runtimePolicySignature(policy)` (`src/core/keys/runtime-applied.ts`): the configuration's
-/// identity, whatever the order and duplicates of its rules.
+/// identity, whatever the order and duplicates of its rules. Strings sort by UTF-16 code units
+/// ([`JsString`]'s order), lone surrogates kept; `JSON.stringify` writes those as `\ud800`, so
+/// the signature itself is well-formed.
 pub fn runtime_policy_signature(policy: &RuntimePolicy) -> String {
     let rules = policy.rules.iter().map(|rule| {
-        let strings = |values: &[String]| {
-            Value::Array(sorted_unique(values).into_iter().map(Value::from).collect())
+        let strings = |values: &[JsString]| {
+            let mut set = values.to_vec();
+            set.sort();
+            set.dedup();
+            Value::Array(set.into_iter().map(Value::from).collect())
         };
         let mut parts = vec![
-            Value::from(rule.project.as_str()),
+            Value::from(&rule.project),
             strings(&rule.tests),
             strings(&rule.paths),
         ];
@@ -68,8 +73,8 @@ pub fn runtime_files(
     let signature = applied
         .as_ref()
         .and_then(|a| a.get("signature"))
-        .and_then(Value::as_str);
-    let pending = signature != Some(runtime_policy_signature(policy).as_str())
+        .and_then(Value::as_js_str);
+    let pending = signature != Some(&JsString::from(runtime_policy_signature(policy)))
         || readers
             .iter()
             .any(|reader| !verified(reader) || !same_key(reader, &rows));

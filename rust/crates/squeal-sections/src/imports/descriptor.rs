@@ -2,27 +2,27 @@
 //! `src/core/keys/environment-descriptor.ts` (`describeDifferences`, `importDifferences`),
 //! `src/core/status/import-environment.ts` (`blockingDifferences`, `nodeGap`) and
 //! `src/core/store/transfer-rekey.ts` (`rekeyedHash`). A descriptor keeps the parsed JSON's
-//! values, so a part compares as JavaScript's `===` does.
+//! values, so a part compares as JavaScript's `===` does, and its texts are JavaScript strings:
+//! two parts that differ only in lone surrogates differ, and the texts naming them keep them.
 
 use std::collections::HashSet;
 
-use squeal_json::Value;
-use squeal_keys::js::compare_utf16;
+use squeal_json::{JsString, Value};
 
-use super::js::{strict_eq, string_of};
+use super::js::{Part, concat, strict_eq, string_of};
 
 /// A stored descriptor `parseDescriptor` accepts.
 #[derive(Debug, Clone)]
 pub struct Descriptor {
     /// `keyFormat`, `project`, `runnerName`, ... `arch`, as `PLAIN` names them, each `String(v)`.
-    plain: [String; 8],
-    installed: String,
-    env_names: Vec<String>,
-    env_hash: String,
+    plain: [JsString; 8],
+    installed: JsString,
+    env_names: Vec<JsString>,
+    env_hash: JsString,
     /// `Object.entries(config)`.
-    config: Vec<(String, Value)>,
+    config: Vec<(JsString, Value)>,
     /// `files`' entries as a `Map` holds them: a later path replaces an earlier one's value.
-    files: Vec<(String, Value)>,
+    files: Vec<(JsString, Value)>,
     ci: bool,
     browser: Option<Value>,
 }
@@ -45,15 +45,11 @@ const RUNNER: usize = 2;
 pub fn parse_descriptor(text: &str) -> Option<Descriptor> {
     let value = squeal_json::parse(text).ok()?;
     let d = value.as_object()?;
-    let string = |key: &str| {
-        d.get(key)
-            .and_then(Value::as_js_str)
-            .map(|s| s.to_string_lossy().into_owned())
-    };
+    let string = |key: &str| d.get(key).and_then(Value::as_js_str).cloned();
     let key_format = d
         .get("keyFormat")
         .filter(|v| matches!(v, Value::Int(_) | Value::Real(_)))?;
-    let mut plain: [String; 8] = Default::default();
+    let mut plain: [JsString; 8] = Default::default();
     plain[0] = string_of(key_format);
     for (i, (key, _)) in PLAIN.iter().enumerate().skip(1) {
         plain[i] = string(key)?;
@@ -66,15 +62,11 @@ pub fn parse_descriptor(text: &str) -> Option<Descriptor> {
         .iter()
         .map(string_of)
         .collect();
-    let env_hash = env
-        .get("hash")
-        .and_then(Value::as_js_str)?
-        .to_string_lossy()
-        .into_owned();
+    let env_hash = env.get("hash").and_then(Value::as_js_str)?.clone();
     let config = entries(d.get("config")?)?;
     let files = d.get("files").and_then(Value::as_array)?;
     let ci = d.get("ci").and_then(Value::as_bool)?;
-    let mut map: Vec<(String, Value)> = Vec::new();
+    let mut map: Vec<(JsString, Value)> = Vec::new();
     for entry in files {
         // `new Map(files)`: each entry's first and second items.
         let Some(pair) = entry.as_array() else {
@@ -83,7 +75,7 @@ pub fn parse_descriptor(text: &str) -> Option<Descriptor> {
         let path = pair
             .first()
             .map(string_of)
-            .unwrap_or_else(|| "undefined".to_owned());
+            .unwrap_or_else(|| JsString::from("undefined"));
         let hash = pair.get(1).cloned().unwrap_or(Value::Null);
         set(&mut map, path, hash);
     }
@@ -100,88 +92,86 @@ pub fn parse_descriptor(text: &str) -> Option<Descriptor> {
 }
 
 /// `Object.entries(value)` of an object or array; `None` for any other value.
-fn entries(value: &Value) -> Option<Vec<(String, Value)>> {
+fn entries(value: &Value) -> Option<Vec<(JsString, Value)>> {
     match value {
-        Value::Object(o) => Some(
-            o.iter()
-                .map(|(k, v)| (k.to_string_lossy().into_owned(), v.clone()))
-                .collect(),
-        ),
+        Value::Object(o) => Some(o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
         Value::Array(items) => Some(
             items
                 .iter()
                 .enumerate()
-                .map(|(i, v)| (i.to_string(), v.clone()))
+                .map(|(i, v)| (JsString::from(i.to_string()), v.clone()))
                 .collect(),
         ),
         _ => None,
     }
 }
 
-fn set(map: &mut Vec<(String, Value)>, key: String, value: Value) {
+fn set(map: &mut Vec<(JsString, Value)>, key: JsString, value: Value) {
     match map.iter_mut().find(|(k, _)| *k == key) {
         Some(entry) => entry.1 = value,
         None => map.push((key, value)),
     }
 }
 
-fn get<'a>(map: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
+fn get<'a>(map: &'a [(JsString, Value)], key: &JsString) -> Option<&'a Value> {
     map.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
 impl Descriptor {
-    pub fn node_version(&self) -> &str {
+    pub fn node_version(&self) -> &JsString {
         &self.plain[NODE]
     }
 
-    fn runner(&self) -> &str {
+    fn runner(&self) -> &JsString {
         &self.plain[RUNNER]
     }
 
     fn config(&self, field: &str) -> Option<&Value> {
-        get(&self.config, field)
+        get(&self.config, &JsString::from(field))
     }
 
     fn without(&self, tolerated: &HashSet<&str>) -> Descriptor {
         let mut d = self.clone();
         d.config
-            .retain(|(name, _)| !tolerated.contains(name.as_str()));
+            .retain(|(name, _)| name.as_str().is_none_or(|n| !tolerated.contains(n)));
         d
     }
 }
 
 /// `describeDifferences(a, b)`'s texts: `a` the export's, `b` this worktree's.
-pub fn describe_differences(a: &Descriptor, b: &Descriptor) -> Vec<String> {
+pub fn describe_differences(a: &Descriptor, b: &Descriptor) -> Vec<JsString> {
     let mut texts = Vec::new();
     for (i, (part, word)) in PLAIN.iter().enumerate() {
         let (x, y) = (&a.plain[i], &b.plain[i]);
         if x == y {
             continue;
         }
-        let shown = |v: &str| {
+        // `JSON.stringify(project)`: a lone surrogate written as its escape.
+        let shown = |v: &JsString| {
             if *part == "project" {
-                squeal_json::quote(v)
+                JsString::from(squeal_json::quote_js(v))
             } else {
-                v.to_owned()
+                v.clone()
             }
         };
-        texts.push(format!(
-            "{word} {} in the export, {} here",
-            shown(x),
-            shown(y)
-        ));
+        let (x, y) = (shown(x), shown(y));
+        texts.push(concat([
+            Part::Text(word),
+            Part::Text(" "),
+            Part::Js(&x),
+            Part::Text(" in the export, "),
+            Part::Js(&y),
+            Part::Text(" here"),
+        ]));
     }
     if a.installed != b.installed {
-        texts.push(
-            if a.installed == "none" {
-                "no installed dependencies in the export"
-            } else if b.installed == "none" {
-                "no installed dependencies here"
-            } else {
-                "installed dependencies differ"
-            }
-            .to_owned(),
-        );
+        texts.push(JsString::from(if a.installed == "none" {
+            "no installed dependencies in the export"
+        } else if b.installed == "none" {
+            "no installed dependencies here"
+        } else {
+            "installed dependencies differ"
+        }));
     }
     if a.env_hash != b.env_hash {
         texts.push(env_difference(&a.env_names, &b.env_names));
@@ -195,71 +185,89 @@ pub fn describe_differences(a: &Descriptor, b: &Descriptor) -> Vec<String> {
         } else {
             ""
         };
-        texts.push(format!("config fields {} differ{ci}", listed(&fields)));
+        let names = listed(&fields);
+        texts.push(concat([
+            Part::Text("config fields "),
+            Part::Js(&names),
+            Part::Text(" differ"),
+            Part::Text(ci),
+        ]));
     }
     if !files.is_empty() {
-        texts.push(format!("config and setup files differ: {}", listed(&files)));
+        let names = listed(&files);
+        texts.push(concat([
+            Part::Text("config and setup files differ: "),
+            Part::Js(&names),
+        ]));
     }
     texts
 }
 
 /// `envDifference`: names set on one side only; else the values of this worktree's names.
-fn env_difference(a: &[String], b: &[String]) -> String {
-    let ours: HashSet<&str> = b.iter().map(String::as_str).collect();
-    let theirs: HashSet<&str> = a.iter().map(String::as_str).collect();
+fn env_difference(a: &[JsString], b: &[JsString]) -> JsString {
+    let ours: HashSet<&JsString> = b.iter().collect();
+    let theirs: HashSet<&JsString> = a.iter().collect();
     let mut seen = HashSet::new();
-    let mut apart: Vec<String> = a
+    let mut apart: Vec<JsString> = a
         .iter()
         .chain(b)
-        .filter(|n| seen.insert(n.as_str()))
-        .filter(|n| !ours.contains(n.as_str()) || !theirs.contains(n.as_str()))
+        .filter(|n| seen.insert(*n))
+        .filter(|n| !ours.contains(n) || !theirs.contains(n))
         .cloned()
         .collect();
-    apart.sort_by(|x, y| compare_utf16(x, y));
-    if apart.is_empty() {
-        format!("allow-listed variables differ (values: {})", listed(b))
+    // `.sort()`: UTF-16 code units, `JsString`'s order.
+    apart.sort();
+    let (kind, names) = if apart.is_empty() {
+        ("values", listed(b))
     } else {
-        format!("allow-listed variables differ (names: {})", listed(&apart))
-    }
+        ("names", listed(&apart))
+    };
+    concat([
+        Part::Text("allow-listed variables differ ("),
+        Part::Text(kind),
+        Part::Text(": "),
+        Part::Js(&names),
+        Part::Text(")"),
+    ])
 }
 
 /// `differingNames`: the sorted names whose value differs or that one side lacks.
-fn differing_names(a: &[(String, Value)], b: &[(String, Value)]) -> Vec<String> {
+fn differing_names(a: &[(JsString, Value)], b: &[(JsString, Value)]) -> Vec<JsString> {
     let mut seen = HashSet::new();
-    let mut names: Vec<String> = a
+    let mut names: Vec<JsString> = a
         .iter()
         .chain(b)
         .map(|(name, _)| name)
-        .filter(|name| seen.insert(name.as_str()))
+        .filter(|name| seen.insert(*name))
         .filter(|name| match (get(a, name), get(b, name)) {
             (Some(x), Some(y)) => !strict_eq(x, y),
             _ => true,
         })
         .cloned()
         .collect();
-    names.sort_by(|x, y| compare_utf16(x, y));
+    names.sort();
     names
 }
 
 /// `listed`: the first five names, then how many more.
-fn listed(names: &[String]) -> String {
+fn listed(names: &[JsString]) -> JsString {
     const SHOWN: usize = 5;
-    let shown = names
-        .iter()
-        .take(SHOWN)
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(", ");
-    if names.len() > SHOWN {
-        format!("{shown} and {} more", names.len() - SHOWN)
-    } else {
-        shown
+    let mut out = JsString::new();
+    for (i, name) in names.iter().take(SHOWN).enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_js(name);
     }
+    if names.len() > SHOWN {
+        out.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    out
 }
 
 /// `importDifferences`: `describeDifferences` with the fields D10 (Vitest) and D27 (node:test)
 /// tolerate for an imported pass left out of both sides.
-pub fn import_differences(exported: &Descriptor, local: &Descriptor) -> Vec<String> {
+pub fn import_differences(exported: &Descriptor, local: &Descriptor) -> Vec<JsString> {
     if exported.runner() == "node-test" && local.runner() == "node-test" {
         return tolerating(exported, local, HashSet::from(["coverage"]));
     }
@@ -282,7 +290,11 @@ pub fn import_differences(exported: &Descriptor, local: &Descriptor) -> Vec<Stri
     tolerating(exported, local, tolerated)
 }
 
-fn tolerating(exported: &Descriptor, local: &Descriptor, tolerated: HashSet<&str>) -> Vec<String> {
+fn tolerating(
+    exported: &Descriptor,
+    local: &Descriptor,
+    tolerated: HashSet<&str>,
+) -> Vec<JsString> {
     describe_differences(&exported.without(&tolerated), &local.without(&tolerated))
 }
 
@@ -290,16 +302,16 @@ fn tolerating(exported: &Descriptor, local: &Descriptor, tolerated: HashSet<&str
 pub fn blocking_differences(
     exported: Option<&Descriptor>,
     local: Option<&Descriptor>,
-) -> Vec<String> {
+) -> Vec<JsString> {
     match (exported, local) {
         (Some(e), Some(l)) => import_differences(e, l),
-        _ => vec!["parts not recorded".to_owned()],
+        _ => vec![JsString::from("parts not recorded")],
     }
 }
 
 /// `NodeGap`: the two Nodes when they differ, and whether Node is all that differs.
 pub struct NodeGap {
-    pub versions: Option<(String, String)>,
+    pub versions: Option<(JsString, JsString)>,
     pub only_node: bool,
 }
 
@@ -313,17 +325,17 @@ pub fn node_gap(exported: Option<&Descriptor>, local: Option<&Descriptor>) -> No
     };
     let versions = (exported.node_version() != local.node_version()).then(|| {
         (
-            exported.node_version().to_owned(),
-            local.node_version().to_owned(),
+            exported.node_version().clone(),
+            local.node_version().clone(),
         )
     });
     let mut same = exported.clone();
-    same.plain[NODE] = local.node_version().to_owned();
+    same.plain[NODE] = local.node_version().clone();
     if let (Some(build), true) = (
         local.config("nodeBuild"),
         exported.config("nodeBuild").is_some(),
     ) {
-        set(&mut same.config, "nodeBuild".to_owned(), build.clone());
+        set(&mut same.config, JsString::from("nodeBuild"), build.clone());
     }
     NodeGap {
         versions,

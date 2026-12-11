@@ -7,7 +7,7 @@ use squeal_code::CodeReads;
 use squeal_code::since::{CodeSince, SinceScope, code_since, is_own};
 use squeal_code::store::{CodeFile, CodeState, Measure, Outcome};
 use squeal_code::told::{read_uncountable, uncountable_files};
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_store::repos::ShellSession;
 use squeal_store::{Snapshot, StoreError, StoreKind};
 
@@ -238,8 +238,12 @@ fn coverage(
             continue;
         }
         let cause = property_key(member(f, "cause").as_ref());
-        let n = causes.get(&cause).and_then(Value::as_i64).unwrap_or(0);
-        causes.insert(cause.as_str(), n + 1);
+        let n = causes
+            .iter()
+            .find(|(key, _)| **key == cause)
+            .and_then(|(_, n)| n.as_i64())
+            .unwrap_or(0);
+        causes.insert(cause, n + 1);
     }
     let mut out = Object::new();
     out.insert("v", 1);
@@ -263,7 +267,8 @@ fn coverage(
     }
     out.insert("unknown", causes);
     if !policy.not_read.is_empty() {
-        out.insert("notRead", policy.not_read.clone());
+        let not_read: Vec<Value> = policy.not_read.iter().map(Value::from).collect();
+        out.insert("notRead", not_read);
     }
     let measures: Vec<&str> = [
         (policy.crap_enabled, "crap"),
@@ -281,16 +286,11 @@ fn coverage(
     Ok(Some(Ok(out)))
 }
 
-/// A value as a property key (`ToPropertyKey`), for the primitives a summary holds.
-fn property_key(value: Option<&Value>) -> String {
+/// A value as a property key (`ToPropertyKey`), for the values a summary holds; a string keeps
+/// its lone surrogates.
+fn property_key(value: Option<&Value>) -> JsString {
     match value {
-        None => "undefined".to_owned(),
-        Some(Value::Null) => "null".to_owned(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Int(n)) => n.to_string(),
-        Some(Value::Real(x)) => squeal_json::number(*x),
-        Some(Value::String(text)) => text.to_string_lossy().into_owned(),
-        Some(Value::Array(_)) => String::new(),
-        Some(Value::Object(_)) => "[object Object]".to_owned(),
+        None => JsString::from("undefined"),
+        Some(value) => crate::imports::js::string_of(value),
     }
 }

@@ -4,7 +4,7 @@ mod common;
 
 use common::Golden;
 use squeal_code::Collation;
-use squeal_json::Value;
+use squeal_json::{JsString, Value};
 use squeal_sections::code::code_status;
 use squeal_sections::daemon_notes::{daemon_notes, listing_failed};
 use squeal_sections::inputs::{
@@ -128,17 +128,22 @@ fn section(
     })
 }
 
-fn strings(value: Option<&Value>) -> Vec<String> {
+/// A policy's string list as JavaScript strings, lone surrogates kept; anything else where
+/// TypeScript holds a string fails the case.
+fn strings(value: Option<&Value>, what: &str) -> Vec<JsString> {
     value
         .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+        .unwrap_or_else(|| panic!("{what}: not an array"))
+        .iter()
+        .map(|item| js_string(item, what))
+        .collect()
+}
+
+fn js_string(value: &Value, what: &str) -> JsString {
+    value
+        .as_js_str()
+        .cloned()
+        .unwrap_or_else(|| panic!("{what}: {value} is not a string"))
 }
 
 fn runtime_policy(case: &Golden) -> RuntimePolicy {
@@ -149,13 +154,9 @@ fn runtime_policy(case: &Golden) -> RuntimePolicy {
         .expect("runtimeFiles")
         .iter()
         .map(|rule| RuntimeFileRule {
-            project: rule
-                .get("project")
-                .and_then(Value::as_str)
-                .unwrap()
-                .to_owned(),
-            tests: strings(rule.get("tests")),
-            paths: strings(rule.get("paths")),
+            project: js_string(rule.get("project").expect("project"), "project"),
+            tests: strings(rule.get("tests"), "tests"),
+            paths: strings(rule.get("paths"), "paths"),
             created_by_run: rule.get("createdByRun").and_then(Value::as_bool) == Some(true),
         })
         .collect();
@@ -211,7 +212,7 @@ fn code_policy(case: &Golden) -> CodePolicy {
         crap_enabled: flag("crapEnabled"),
         coverage_untested: flag("coverageUntested"),
         crap_threshold: value("crapThreshold"),
-        not_read: strings(policy.get("notRead")),
+        not_read: strings(policy.get("notRead"), "notRead"),
         file_sets_crap: flag("fileSetsCrap"),
         file_sets_untested: flag("fileSetsUntested"),
     }

@@ -3,13 +3,12 @@
 
 use std::collections::HashMap;
 
-use squeal_json::{Object, Value};
-use squeal_keys::js::compare_utf16;
+use squeal_json::{JsString, Object, Value};
 use squeal_store::StoreError;
 
 use super::descriptor::{blocking_differences, node_gap};
 use super::here::Here;
-use super::js::string_of;
+use super::js::{Part, concat, string_of};
 use super::reads::MissingInput;
 use super::tables::{ImportFile, ImportRecord, Listed, Refusal};
 
@@ -26,29 +25,31 @@ const REASONS: [&str; 8] = [
 ];
 const CURRENT: &str = "current";
 
-/// `sourceLabel`: `CI run <id> on <repository> at <commit8>`, or `local export at <commit8>`.
-pub fn source_label(header: &Value) -> String {
+/// `sourceLabel`: `CI run <id> on <repository> at <commit8>`, or `local export at <commit8>`,
+/// as a JavaScript string (the header's texts keep their lone surrogates).
+pub fn source_label(header: &Value) -> JsString {
     let at = match header.get("commit").and_then(Value::as_js_str) {
-        Some(commit) => commit
-            .slice(0, 8.min(commit.len_utf16()))
-            .to_string_lossy()
-            .into_owned(),
-        None => "an unborn commit".to_owned(),
+        Some(commit) => commit.slice(0, 8),
+        None => JsString::from("an unborn commit"),
     };
     let source = &header["source"];
     if source["kind"] == "local" {
-        return format!("local export at {at}");
+        return concat([Part::Text("local export at "), Part::Js(&at)]);
     }
     // `??` takes over for `null` and a missing member alike.
     let or = |key: &str, fallback: &str| match source.get(key) {
-        None | Some(Value::Null) => fallback.to_owned(),
+        None | Some(Value::Null) => JsString::from(fallback),
         Some(value) => string_of(value),
     };
-    format!(
-        "CI run {} on {} at {at}",
-        or("runId", "?"),
-        or("repository", "an unnamed repository")
-    )
+    let (run, repository) = (or("runId", "?"), or("repository", "an unnamed repository"));
+    concat([
+        Part::Text("CI run "),
+        Part::Js(&run),
+        Part::Text(" on "),
+        Part::Js(&repository),
+        Part::Text(" at "),
+        Part::Js(&at),
+    ])
 }
 
 /// `statusOf`: the import's counts over its rows of the listed files; `None` with no file here.
@@ -102,7 +103,7 @@ pub fn status_of(
     let not_current: Object = REASONS.iter().zip(counts).map(|(r, n)| (*r, n)).collect();
     status.insert("notCurrent", not_current);
     if !missing.is_empty() {
-        missing.sort_by(|a, b| compare_utf16(&a.key, &b.key));
+        missing.sort_by(|a, b| a.key.cmp(&b.key));
         let inputs: Vec<Value> = missing
             .into_iter()
             .map(|m| squeal_json::object! { "path" => m.path, "reason" => m.reason })
@@ -191,11 +192,16 @@ fn reason_of(file: &ImportFile, here: &Here<'_, '_>) -> Result<&'static str, Sto
     if here.observed(file)? != file.observed {
         return Ok("observed");
     }
-    Ok(if here.waiting.contains(&file.import_id) {
-        "keysPending"
-    } else {
-        "content"
-    })
+    Ok(
+        if here
+            .waiting
+            .contains(&JsString::from(file.import_id.as_str()))
+        {
+            "keysPending"
+        } else {
+            "content"
+        },
+    )
 }
 
 /// `adoption`: an equal key is current from the import only when every current state is its.
@@ -262,7 +268,7 @@ fn environment_of(
             Value::from(if projects.len() == 1 {
                 d
             } else {
-                format!("{name}: {d}")
+                concat([Part::Text(name), Part::Text(": "), Part::Js(&d)])
             })
         }));
     }

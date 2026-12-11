@@ -115,14 +115,14 @@ fn stored_reasons(list: &[Value]) -> HashMap<String, Value> {
         // `typeof item === "object"`: an array reads every member as `undefined`.
         let member = |key: &str| item.as_object().and_then(|o| o.get(key));
         let text = member("text");
-        let listing = text
+        // The prefix is ASCII: its bytes are its code units, and the rest keeps lone surrogates.
+        let sentence = text
             .and_then(Value::as_js_str)
-            .map(|t| t.to_string_lossy().into_owned())
-            .filter(|t| t.starts_with(LISTING_FAILED));
-        let sentence = listing
-            .as_deref()
-            .map_or("", |t| &t[LISTING_FAILED.len()..]);
-        if let Some(reason) = stored_not_run(member("notRun"), sentence) {
+            .filter(|t| starts_with(t, LISTING_FAILED))
+            .map_or_else(JsString::new, |t| {
+                t.slice(LISTING_FAILED.len(), t.len_utf16())
+            });
+        if let Some(reason) = stored_not_run(member("notRun"), &sentence) {
             reasons.insert(note_id(member("at"), member("topic"), text), reason);
         }
     }

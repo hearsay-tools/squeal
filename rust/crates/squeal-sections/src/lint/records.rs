@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use squeal_json::Value;
+use squeal_json::{JsString, Value};
 use squeal_store::{Snapshot, StoreError};
 
 /// The lint tools, ESLint's first (`TOOLS`).
@@ -71,7 +71,9 @@ pub fn keying_transition(
     Ok(field("transition"))
 }
 
-/// `readQuiet` (`readPaths`): the string items of a JSON array.
+/// `readQuiet` (`readPaths`): the string items of a JSON array, for membership of state paths.
+/// A path is SQLite TEXT, always well-formed, so an item with a lone surrogate (left out here)
+/// equals none of them, as in TypeScript.
 pub fn quiet(lint: &Snapshot<'_>, scope: &str) -> Result<HashSet<String>, StoreError> {
     Ok(match parsed(lint, &format!("lint-quiet:{scope}"))? {
         Some(Value::Array(items)) => items
@@ -82,22 +84,25 @@ pub fn quiet(lint: &Snapshot<'_>, scope: &str) -> Result<HashSet<String>, StoreE
     })
 }
 
-/// `readBlobs(meta, releaseKey(scope))`'s paths: the keys of a JSON object with a string value.
+/// `readBlobs(meta, releaseKey(scope))`'s paths: the keys of a JSON object with a string value,
+/// for membership of state paths. A key with a lone surrogate equals no path (SQLite TEXT is
+/// well-formed), so it is left out rather than read as U+FFFD, which a path may hold.
 fn released(lint: &Snapshot<'_>, scope: &str) -> Result<HashSet<String>, StoreError> {
     Ok(match parsed(lint, &format!("lint-release:{scope}"))? {
         Some(Value::Object(object)) => object
             .iter()
             .filter(|(_, value)| value.as_js_str().is_some())
-            .map(|(key, _)| key.to_string_lossy().into_owned())
+            .filter_map(|(key, _)| key.as_str().map(str::to_owned))
             .collect(),
         _ => HashSet::new(),
     })
 }
 
-/// A lint group's hold of a tool (`HeldBy`): the group and its moment.
+/// A lint group's hold of a tool (`HeldBy`): the group, a JavaScript string (lone surrogates
+/// kept), and its moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
-    pub group: String,
+    pub group: JsString,
     pub at: String,
 }
 
@@ -109,17 +114,17 @@ pub fn held(lint: &Snapshot<'_>, scope: &str) -> Result<Option<Held>, StoreError
         return Ok(None);
     };
     if let Ok(value) = squeal_json::parse(&raw)
-        && let Some(group) = value.get("group").and_then(Value::as_str)
+        && let Some(group) = value.get("group").and_then(Value::as_js_str)
         && let Some(at) = value.get("at").and_then(Value::as_str)
         && MOMENTS.contains(&at)
     {
         return Ok(Some(Held {
-            group: group.to_owned(),
+            group: group.clone(),
             at: at.to_owned(),
         }));
     }
     Ok(Some(Held {
-        group: raw,
+        group: JsString::from(raw),
         at: "commit".to_owned(),
     }))
 }

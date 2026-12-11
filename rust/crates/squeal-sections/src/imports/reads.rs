@@ -6,11 +6,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use squeal_json::Value;
+use squeal_json::{JsString, Value};
 use squeal_store::{Snapshot, StoreError};
 
 use super::descriptor::{Descriptor, parse_descriptor};
-use super::js::{string_of, text_of};
+use super::js::{Part, concat, string_of, text_of};
 use crate::keys::test_file_id;
 
 /// The prefix of a closure hash over the static list (`STATIC_LIST`).
@@ -20,10 +20,10 @@ pub const STATIC_LIST: &str = "static:";
 const UNKEYING: [&str; 2] = ["missing", "not a regular file"];
 
 /// One runtime file that keeps a file from a key (`ImportMissingInput`): its path as stored, the
-/// path's text a `Map` keys it by, and its reason.
+/// path's text a `Map` keys it by (a JavaScript string), and its reason.
 #[derive(Debug, Clone)]
 pub struct MissingInput {
-    pub key: String,
+    pub key: JsString,
     pub path: Value,
     pub reason: String,
 }
@@ -35,8 +35,9 @@ pub struct StoredEnvironment {
     pub descriptor: Option<Descriptor>,
 }
 
-/// `parseEntries(raw, "map")`: each entry's string paths; anything else is no entries.
-pub fn parse_entries(raw: Option<&str>) -> HashMap<String, Vec<String>> {
+/// `parseEntries(raw, "map")`: each entry's string paths; anything else is no entries. Entries
+/// and paths are JavaScript strings, lone surrogates kept.
+pub fn parse_entries(raw: Option<&str>) -> HashMap<JsString, Vec<JsString>> {
     let parsed = raw.and_then(|text| squeal_json::parse(text).ok());
     let Some(Value::Object(entries)) = parsed else {
         return HashMap::new();
@@ -45,17 +46,19 @@ pub fn parse_entries(raw: Option<&str>) -> HashMap<String, Vec<String>> {
         .iter()
         .filter_map(|(entry, paths)| {
             let paths = paths.as_array()?;
-            let strings = paths
-                .iter()
-                .filter_map(|p| p.as_js_str().map(|s| s.to_string_lossy().into_owned()));
-            Some((entry.to_string_lossy().into_owned(), strings.collect()))
+            let strings = paths.iter().filter_map(|p| p.as_js_str().cloned());
+            Some((entry.clone(), strings.collect()))
         })
         .collect()
 }
 
-/// `listHash`: the first 32 hex digits of sha256 over the sorted, distinct paths as JSON.
-pub fn list_hash<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
-    let sorted = squeal_keys::js::sorted_unique(paths);
+/// `listHash`: the first 32 hex digits of sha256 over the sorted, distinct paths as JSON. The
+/// paths sort by UTF-16 code units; `JSON.stringify` escapes a lone surrogate, so the hashed text
+/// is well-formed.
+pub fn list_hash<'a>(paths: impl IntoIterator<Item = &'a JsString>) -> String {
+    let mut sorted: Vec<JsString> = paths.into_iter().cloned().collect();
+    sorted.sort();
+    sorted.dedup();
     let json = squeal_json::to_string(&Value::Array(sorted.into_iter().map(Value::from).collect()));
     let mut hash = squeal_keys::digest::sha256_text(&json);
     hash.truncate(32);
@@ -63,12 +66,9 @@ pub fn list_hash<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
 }
 
 /// `staticListHash`: `listHash` of `paths` less the `observed` ones, marked `static:`.
-pub fn static_list_hash(paths: &[String], observed: &[String]) -> String {
-    let taken: HashSet<&str> = observed.iter().map(String::as_str).collect();
-    let kept = paths
-        .iter()
-        .map(String::as_str)
-        .filter(|p| !taken.contains(p));
+pub fn static_list_hash(paths: &[JsString], observed: &[JsString]) -> String {
+    let taken: HashSet<&JsString> = observed.iter().collect();
+    let kept = paths.iter().filter(|p| !taken.contains(p));
     format!("{STATIC_LIST}{}", list_hash(kept))
 }
 
@@ -165,7 +165,10 @@ pub fn read_environment(s: &Snapshot<'_>, hash: &str) -> Result<Option<Descripto
 }
 
 /// `importsWaiting`: the imports whose observed entries the worktree's keys have not taken yet.
-pub fn imports_waiting(s: &Snapshot<'_>, worktree_id: &str) -> Result<HashSet<String>, StoreError> {
+pub fn imports_waiting(
+    s: &Snapshot<'_>,
+    worktree_id: &str,
+) -> Result<HashSet<JsString>, StoreError> {
     let raw = s.meta(&format!("imports-waiting:{worktree_id}"))?;
     let parsed = raw.and_then(|text| squeal_json::parse(&text).ok());
     let Some(Value::Array(ids)) = parsed else {
@@ -173,16 +176,17 @@ pub fn imports_waiting(s: &Snapshot<'_>, worktree_id: &str) -> Result<HashSet<St
     };
     Ok(ids
         .iter()
-        .filter_map(|id| id.as_js_str().map(|s| s.to_string_lossy().into_owned()))
+        .filter_map(|id| id.as_js_str().cloned())
         .collect())
 }
 
-/// `missingInputs`: by `testFileId`, the conflicts of the applied runtime-file record that keep
-/// the file from a key, each `{ path, reason }` as stored.
+/// `missingInputs`: by `testFileId` (a JavaScript string: a stored reader's project or path may
+/// hold a lone surrogate, which no listed file's id equals), the conflicts of the applied
+/// runtime-file record that keep the file from a key, each `{ path, reason }` as stored.
 pub fn missing_inputs(
     s: &Snapshot<'_>,
     worktree_id: &str,
-) -> Result<HashMap<String, Vec<MissingInput>>, StoreError> {
+) -> Result<HashMap<JsString, Vec<MissingInput>>, StoreError> {
     let mut out = HashMap::new();
     let Some(raw) = s.meta(&format!("runtimeFiles.{worktree_id}"))? else {
         return Ok(out);
@@ -216,10 +220,11 @@ pub fn missing_inputs(
             })
             .collect();
         if !found.is_empty() {
-            let id = test_file_id(
-                &string_of(&test_file["project"]),
-                &string_of(&test_file["path"]),
+            let (project, path) = (
+                string_of(&test_file["project"]),
+                string_of(&test_file["path"]),
             );
+            let id = concat([Part::Js(&project), Part::Text("\0"), Part::Js(&path)]);
             out.insert(id, found);
         }
     }

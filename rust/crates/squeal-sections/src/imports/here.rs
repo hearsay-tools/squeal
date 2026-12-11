@@ -8,6 +8,8 @@ use std::collections::{HashMap, HashSet};
 use squeal_store::{Snapshot, StoreError};
 
 use super::descriptor::{Descriptor, rekeyed_hash};
+use squeal_json::JsString;
+
 use super::js::{string_of, text_of};
 use super::reads::{
     MissingInput, STATIC_LIST, StoredEnvironment, import_counts, imports_waiting, list_hash,
@@ -34,9 +36,9 @@ pub struct Here<'s, 'c> {
     identities: &'s HashMap<String, String>,
     pub environments: Vec<StoredEnvironment>,
     rekeys: HashMap<String, Rekey>,
-    pub waiting: HashSet<String>,
-    missing: HashMap<String, Vec<MissingInput>>,
-    entries: RefCell<HashMap<String, HashMap<String, Vec<String>>>>,
+    pub waiting: HashSet<JsString>,
+    missing: HashMap<JsString, Vec<MissingInput>>,
+    entries: RefCell<HashMap<String, HashMap<JsString, Vec<JsString>>>>,
 }
 
 /// The import an identity belongs to (`importOfIdentity`).
@@ -152,18 +154,18 @@ impl<'s, 'c> Here<'s, 'c> {
             .and_then(|v| v.as_text())
             .ok_or_else(|| bad("not text"))?;
         let parsed = squeal_json::parse(text).map_err(|e| bad(&e.to_string()))?;
-        let paths: Vec<String> = parsed
+        let paths: Vec<JsString> = parsed
             .as_array()
             .ok_or_else(|| bad("not an array"))?
             .iter()
             .map(string_of)
             .collect();
         if !file.closure.starts_with(STATIC_LIST) {
-            return Ok(Some(list_hash(paths.iter().map(String::as_str))));
+            return Ok(Some(list_hash(&paths)));
         }
         let observed = self
             .entries("observed", &file.project)?
-            .get(&file.path)
+            .get(&JsString::from(file.path.as_str()))
             .cloned()
             .unwrap_or_default();
         Ok(Some(static_list_hash(&paths, &observed)))
@@ -173,16 +175,23 @@ impl<'s, 'c> Here<'s, 'c> {
     pub fn observed(&self, file: &ImportFile) -> Result<String, StoreError> {
         let mut taken = Vec::new();
         for (map, _) in OBSERVED_MAPS {
-            if let Some(paths) = self.entries(map, &file.project)?.get(&file.path) {
-                taken.extend(paths.iter().map(|p| format!("{map}:{p}")));
+            let path = JsString::from(file.path.as_str());
+            if let Some(paths) = self.entries(map, &file.project)?.get(&path) {
+                taken.extend(paths.iter().map(|p| {
+                    let mut entry = JsString::from(format!("{map}:"));
+                    entry.push_js(p);
+                    entry
+                }));
             }
         }
-        Ok(list_hash(taken.iter().map(String::as_str)))
+        Ok(list_hash(&taken))
     }
 
     /// The runtime files the applied record names missing for `file` (`missingInputs`).
     pub fn missing(&self, file: &ImportFile) -> &[MissingInput] {
-        self.missing.get(&file.id()).map_or(&[], Vec::as_slice)
+        self.missing
+            .get(&JsString::from(file.id()))
+            .map_or(&[], Vec::as_slice)
     }
 
     /// `readSharedEntries(store, <map's key>(project))`, read once per key.
@@ -190,7 +199,7 @@ impl<'s, 'c> Here<'s, 'c> {
         &self,
         map: &str,
         project: &str,
-    ) -> Result<std::cell::Ref<'_, HashMap<String, Vec<String>>>, StoreError> {
+    ) -> Result<std::cell::Ref<'_, HashMap<JsString, Vec<JsString>>>, StoreError> {
         let prefix = OBSERVED_MAPS
             .iter()
             .find(|(m, _)| *m == map)

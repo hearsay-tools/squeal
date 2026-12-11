@@ -4,15 +4,29 @@
 mod common;
 
 use squeal_json::Value;
-use squeal_sections::imports::{imports_of, squeal_mismatch_of};
+use squeal_sections::imports::{blocking_differences_of, imports_of, squeal_mismatch_of};
 use squeal_sections::keys::test_file_keys;
 use squeal_store::StoreKind;
 
 #[test]
 fn imports_golden() {
-    let cases = common::golden("imports", &["importsOf", "squealMismatch"]);
+    let cases = common::golden(
+        "imports",
+        &["importsOf", "squealMismatch", "blockingDifferences"],
+    );
     assert!(!cases.is_empty());
     for case in &cases {
+        if case.kind == "blockingDifferences" {
+            // Descriptors alone, no store.
+            let text = |key: &str| match &case.input[key] {
+                Value::Null => None,
+                value => Some(value.as_str().expect("descriptor text").to_owned()),
+            };
+            let (exported, local) = (text("exported"), text("local"));
+            let texts = blocking_differences_of(exported.as_deref(), local.as_deref());
+            case.check(&Value::Array(texts.into_iter().map(Value::from).collect()));
+            continue;
+        }
         let stores = common::stores(case);
         let worktree = case.text("worktreeId");
         let actual = squeal_store::read(&stores.main, StoreKind::Main, |s| {

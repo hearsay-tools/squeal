@@ -65,9 +65,10 @@ pub struct StatesView {
 /// One `runtimeFiles` rule of the policy (`RuntimeFileRule`, row 032-11).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeFileRule {
-    pub project: String,
-    pub tests: Vec<String>,
-    pub paths: Vec<String>,
+    /// JavaScript strings, as the policy holds them: a lone surrogate is kept.
+    pub project: squeal_json::JsString,
+    pub tests: Vec<squeal_json::JsString>,
+    pub paths: Vec<squeal_json::JsString>,
     pub created_by_run: bool,
 }
 
@@ -93,8 +94,9 @@ pub struct CodePolicy {
     pub coverage_untested: bool,
     /// `crap.threshold`.
     pub crap_threshold: squeal_json::Value,
-    /// `vitest.exclude` then `vitest.excludeProjects`: the test files Squeal does not read.
-    pub not_read: Vec<String>,
+    /// `vitest.exclude` then `vitest.excludeProjects`: the test files Squeal does not read, as
+    /// JavaScript strings (a lone surrogate is kept).
+    pub not_read: Vec<squeal_json::JsString>,
     /// Whether `squeal.config.json` itself sets `crap.enabled` and `coverage.untested` to `true`
     /// (`setWithoutCoverage` reads the file, not the policy).
     pub file_sets_crap: bool,
