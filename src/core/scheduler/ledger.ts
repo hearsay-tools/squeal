@@ -860,7 +860,9 @@ export class Ledger {
       const adopts =
         !this.#adopted && adoptsAtFirstCommit(store, worktreeId, this.context.predecessor);
       const before = adopts ? store.testFileKeys.list(worktreeId) : undefined;
-      if (rows.length > 0) store.testFileKeys.upsertMany(rows);
+      // Row 025-51: only the rows the store does not hold as they are, read under this lock.
+      const changed = changedRows(store, worktreeId, rows);
+      if (changed.length > 0) store.testFileKeys.upsertMany(changed);
       if (removed.length > 0) store.testFileKeys.remove(worktreeId, removed);
       // A slice ahead leaves the runtime applications to the last, which writes them for every file.
       if (ahead === null) {
@@ -1056,6 +1058,45 @@ export class Ledger {
   touch(file: FileState): void {
     this.#dirty.add(file.id);
   }
+}
+
+/** Row 025-51: past this many rows a commit reads the worktree's key rows whole, as the sink does. */
+const SCOPED_MAX_ROWS = 1024;
+
+/**
+ * Row 025-51 (spec 025 D15): of `rows`, those the store does not hold with
+ * the same key, revision and phase, read in the caller's transaction, so
+ * another writer's row is compared, never this ledger's last write. A
+ * no-change restart touches every file; its rows were written again each
+ * time (2,731 to 3,100 a start, each moving the states marker). The scoped
+ * read is padded to a power of two, so its statement shapes stay few.
+ */
+function changedRows(
+  store: SchedulerContext["store"],
+  worktreeId: SchedulerContext["worktreeId"],
+  rows: readonly TestFileKeyRecord[],
+): readonly TestFileKeyRecord[] {
+  if (rows.length === 0) return rows;
+  const refs = rows.map((row) => row.testFile);
+  let scope: TestFileRef[] | undefined;
+  if (refs.length <= SCOPED_MAX_ROWS) {
+    scope = [...refs];
+    let size = 1;
+    while (size < scope.length) size *= 2;
+    while (scope.length < size) scope.push(refs[refs.length - 1] as TestFileRef);
+  }
+  const stored = new Map(
+    store.testFileKeys.list(worktreeId, scope).map((row) => [testFileId(row.testFile), row]),
+  );
+  return rows.filter((row) => {
+    const was = stored.get(testFileId(row.testFile));
+    return (
+      was === undefined ||
+      was.key !== row.key ||
+      was.revision !== row.revision ||
+      was.pending !== row.pending
+    );
+  });
 }
 
 /**
