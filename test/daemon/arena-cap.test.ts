@@ -4,6 +4,7 @@ import { daemonCommand } from "../../src/cli/daemon.js";
 import { storeProcessCommand } from "../../src/cli/store-process.js";
 import { ensureDaemonProcess } from "../../src/core/daemon/ensure.js";
 import { dropArenaCap, withArenaCap } from "../../src/core/env/arena-cap.js";
+import { coreEnvironmentInputs } from "../../src/core/keys/environment.js";
 import { spawnStoreProcess } from "../../src/core/store-process/spawn.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
 import { fakeRepo } from "../status/helpers.js";
@@ -69,6 +70,24 @@ describe("withArenaCap and dropArenaCap", () => {
     const kept: NodeJS.ProcessEnv = { ...given };
     dropArenaCap(kept);
     expect(kept).toEqual(given);
+  });
+});
+
+describe("the key's environment input", () => {
+  it.each([
+    ["no arena count of the user's", { PATH: "/bin" }],
+    ["a user's MALLOC_ARENA_MAX=8", { PATH: "/bin", MALLOC_ARENA_MAX: "8" }],
+  ])("is the caller's in a daemon started with %s, even allow-listing the cap", (_, caller) => {
+    const daemon: NodeJS.ProcessEnv = { ...withArenaCap(caller, "linux") };
+    dropArenaCap(daemon);
+    const inputs = (env: NodeJS.ProcessEnv) =>
+      coreEnvironmentInputs({
+        squealVersion: "0.0.0",
+        installedDependencies: "deps",
+        allowlist: ["MALLOC_ARENA_MAX", "PATH", "SQUEAL_ARENA_CAP"],
+        env,
+      });
+    expect(inputs(daemon)).toEqual(inputs(caller));
   });
 });
 
