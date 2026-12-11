@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check, state } from "../../status/helpers.js";
 import { FAST, NOW, SLOW_A, seed } from "../../status/slow-tier-seed.js";
-import { codeRecipe, coverageRecipe, filesRecipe, sortRecipe } from "./code-recipes.js";
+import {
+  codeRecipe,
+  coverageRecipe,
+  filesRecipe,
+  localeRecipe,
+  sortRecipe,
+} from "./code-recipes.js";
 import { ONE, sessionsRecipe, TWO } from "./code-sessions.js";
 import {
   codeMissingRecipe,
@@ -35,7 +41,23 @@ export interface CliCase {
    * session variable. Every one `SESSION_VARIABLES` names is unset otherwise.
    */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * The locale variables ICU reads (`LOCALE_VARIABLES`): with it, both
+   * sides run with exactly these set, `""` set but empty, the others unset,
+   * and TypeScript runs in a process of its own (`ts-main.ts`), since ICU
+   * reads them once when Node starts. Without it, both inherit this process's.
+   */
+  readonly locale?: Readonly<Partial<Record<LocaleVariable, string>>>;
 }
+
+/**
+ * The variables Node's ICU reads for the default locale, in its order: the
+ * first one set wins, and an empty one is the root locale (`und`).
+ * `LC_COLLATE`, `LC_CTYPE` and `LANGUAGE` are not read (Node 22.19 and 26.13,
+ * `rust/crates/squeal-code/NOTES.md`).
+ */
+export const LOCALE_VARIABLES = ["LC_ALL", "LC_MESSAGES", "LANG"] as const;
+export type LocaleVariable = (typeof LOCALE_VARIABLES)[number];
 
 /**
  * The variables that name the harness a shell runs in, read by
@@ -92,6 +114,12 @@ export const CASES: readonly CliCase[] = [
   ...both("files", filesRecipe),
   ...both("sort", sortRecipe),
   ...both("coverage", () => coverageRecipe()),
+  // Review wave 2, B1: an empty `LC_ALL` or `LC_MESSAGES` is the root locale and hides `LANG`.
+  ...both("locale-pl", localeRecipe, { locale: { LANG: "pl_PL.UTF-8" } }),
+  ...both("locale-empty-lc-all", localeRecipe, { locale: { LC_ALL: "", LANG: "pl_PL.UTF-8" } }),
+  ...both("locale-empty-lc-messages", localeRecipe, {
+    locale: { LC_MESSAGES: "", LANG: "pl_PL.UTF-8" },
+  }),
   {
     id: "code-coverage-untested",
     argv: ["code"],

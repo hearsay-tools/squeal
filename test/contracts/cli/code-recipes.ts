@@ -215,6 +215,27 @@ export function sortRecipe(): string {
   return repo.main;
 }
 
+/**
+ * Review wave 2, B1: one function over the threshold of 20 in each of
+ * `ss.ts` and `ś.ts`, whose order differs between the Polish tailoring
+ * (`ss`, `ś`) and the root collation (`ś`, `ss`).
+ */
+export function localeRecipe(): string {
+  const { repo } = seed({});
+  const id = repo.mainId;
+  const code = codeStore(repo);
+  for (const path of ["ss.ts", "ś.ts"]) {
+    putFile(code, id, path, [fn("f", 21, 1)]);
+  }
+  code.states.upsertMany(
+    ["ss.ts", "ś.ts"].map((path) =>
+      measured(id, path, "f", "complexity", "fail", 21, { threshold: 20, changedAt: 2 }),
+    ),
+  );
+  code.close();
+  return repo.main;
+}
+
 /** The coverage step's summary of a worktree. */
 export function summary(
   files: CoverageSummary["files"],

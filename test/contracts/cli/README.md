@@ -1,7 +1,7 @@
 # CLI parity cases (spec 032 D7)
 
 - `cases.ts`: one `CliCase` per command and fixture: `id`, `argv`, `nowMs`, and `recipe()`, which builds the stores with today's fixtures (`test/status/`, `test/code/`) in a fresh temporary repository and returns the directory to run in. The case's contract test id is `cli/<id>`.
-- `parity.ts`: the two runs. TypeScript's `main()` in process with `now` pinned; `$SQUEAL_BIN` in a process of its own with `SQUEAL_TEST_NOW_MS` pinned, the same environment otherwise. `differences` gives one line per failed assertion: `exit code: ...` and `stdout: differs at byte N ...`.
+- `parity.ts`: the two runs. TypeScript's `main()` in process with `now` pinned; `$SQUEAL_BIN` in a process of its own with `SQUEAL_TEST_NOW_MS` pinned, the same environment otherwise. A case with `locale` sets exactly those of `LC_ALL`, `LC_MESSAGES`, `LANG` on both sides (`""` is set but empty) and runs TypeScript's `main()` in a Node process of its own, `ts-main.ts` through tsx: ICU reads the default locale once when Node starts, so the in-process run keeps this process's. `differences` gives one line per failed assertion: `exit code: ...` and `stdout: differs at byte N ...`.
 - `cli.parity.test.ts`: every case; skipped when `SQUEAL_BIN` is unset. A failure is judged by `../binary-gaps.ts`, which lists gaps per binary (`SQUEAL_BIN_KIND`: `typescript` for a wrapper around the bundle, else `rust`).
 - `gaps.test.ts`: the gap list's verdicts (a listed gap that passes reads `UNEXPECTED PASS` and fails) and that every listed id names a case.
 - `test-clock.test.ts`: `SQUEAL_TEST_NOW_MS` moves `status --json`'s clock fields.
