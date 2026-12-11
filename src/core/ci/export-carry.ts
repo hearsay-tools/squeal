@@ -104,7 +104,9 @@ export async function carryForward(input: CarryInput): Promise<Carried> {
   if (skipped.environment > 0) {
     lines.push(`not carried: ${files(skipped.environment)} keyed in another environment`);
   }
-  return { bundle: merged(input, [...taken.values()]), carried: taken.size, lines };
+  const discovery = provers.find((p) => p.bundle.projectDiscovery !== undefined)?.bundle;
+  const bundle = merged(input, [...taken.values()], discovery?.projectDiscovery);
+  return { bundle, carried: taken.size, lines };
 }
 
 const files = (n: number) => `${n} test file${n === 1 ? "" : "s"}`;
@@ -181,8 +183,15 @@ function environmentFor(
   return earlier;
 }
 
-/** `input.bundle` with `taken` added, in the order a store lists them. */
-function merged(input: CarryInput, taken: readonly Taken[]): ResultsBundle {
+/**
+ * `input.bundle` with `taken` added, and `discovery` (D36) when this run
+ * recorded none, so the next push still tells a new project.
+ */
+function merged(
+  input: CarryInput,
+  taken: readonly Taken[],
+  discovery: ResultsBundle["projectDiscovery"],
+): ResultsBundle {
   const { bundle } = input;
   if (taken.length === 0) return bundle;
   const own = new Map<string, { file: ExportedTestFile; results: ExportedResult[] }>();
@@ -212,5 +221,8 @@ function merged(input: CarryInput, taken: readonly Taken[]): ResultsBundle {
     testFiles: all.map(({ file }) => file),
     observedStartup: byProject(startup),
     results: all.flatMap(({ results }) => results),
+    ...(bundle.projectDiscovery === undefined && discovery !== undefined
+      ? { projectDiscovery: discovery }
+      : {}),
   };
 }
