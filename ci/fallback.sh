@@ -2,103 +2,8 @@
 # or fails (spec 018 D42), sourced by ci/lib.sh. Shell builtins only, no
 # node: a pass-through can have no node at all. Each writes what the
 # workflow reads of the real command, so the job goes on as if Squeal said
-# "run everything" or "not proven".
-
-# Sets squeal_ci_usage to a usage error and returns 1.
-squeal_ci_usage_error() {
-  squeal_ci_usage=$1
-  return 1
-}
-
-# 0 when $1 is a whole number from 1.
-squeal_ci_positive() {
-  case $1 in
-    '' | 0* | *[!0-9]*) return 1 ;;
-  esac
-  return 0
-}
-
-# Reads `squeal ci select`'s arguments ("$@", after `ci select`) as far as
-# the fallback needs them: squeal_ci_shards (D38's full-plan count),
-# squeal_ci_pick (shard i of `--shard i/n`, empty without), squeal_ci_out,
-# squeal_ci_format and squeal_ci_gh. Returns 1 with squeal_ci_usage set on
-# a usage error the CLI would refuse with exit 2 too.
-squeal_ci_select_args() {
-  squeal_ci_fixed= squeal_ci_target= squeal_ci_max= squeal_ci_shard=
-  squeal_ci_out= squeal_ci_format=json squeal_ci_gh=
-  while [ $# -gt 0 ]; do
-    squeal_ci_name=$1 squeal_ci_value=
-    case $1 in
-      --shards=* | --target-seconds=* | --max-shards=* | --shard=* | --out=* | --format=*)
-        squeal_ci_name=${1%%=*} squeal_ci_value=${1#*=}
-        ;;
-      --shards | --target-seconds | --max-shards | --shard | --out | --format)
-        squeal_ci_value=${2-}
-        [ $# -gt 1 ] && shift
-        ;;
-      --github-output) squeal_ci_gh=1 ;;
-    esac
-    case $squeal_ci_name in
-      --shards | --target-seconds | --max-shards | --shard | --out | --format)
-        case $squeal_ci_value in
-          '' | --*) squeal_ci_usage_error "$squeal_ci_name takes a value"; return 1 ;;
-        esac
-        ;;
-    esac
-    case $squeal_ci_name in
-      --shards) squeal_ci_fixed=$squeal_ci_value ;;
-      --target-seconds) squeal_ci_target=$squeal_ci_value ;;
-      --max-shards) squeal_ci_max=$squeal_ci_value ;;
-      --shard) squeal_ci_shard=$squeal_ci_value ;;
-      --out) squeal_ci_out=$squeal_ci_value ;;
-      --format) squeal_ci_format=$squeal_ci_value ;;
-    esac
-    shift
-  done
-  if [ -n "$squeal_ci_fixed" ] && [ -n "$squeal_ci_target" ]; then
-    squeal_ci_usage_error "--shards and --target-seconds exclude each other"
-    return 1
-  fi
-  if [ -n "$squeal_ci_max" ] && [ -z "$squeal_ci_target" ]; then
-    squeal_ci_usage_error "--max-shards needs --target-seconds"
-    return 1
-  fi
-  if [ -n "$squeal_ci_fixed" ] && ! squeal_ci_positive "$squeal_ci_fixed"; then
-    squeal_ci_usage_error "--shards takes a whole number from 1"
-    return 1
-  fi
-  if [ -n "$squeal_ci_max" ] && ! squeal_ci_positive "$squeal_ci_max"; then
-    squeal_ci_usage_error "--max-shards takes a whole number from 1"
-    return 1
-  fi
-  # D38: --shards, else --max-shards or 8 with --target-seconds, else 1;
-  # a lone --shard i/n names n, as the CLI reads it.
-  squeal_ci_pick= squeal_ci_of=
-  if [ -n "$squeal_ci_shard" ]; then
-    squeal_ci_pick=${squeal_ci_shard%%/*} squeal_ci_of=${squeal_ci_shard#*/}
-    if ! squeal_ci_positive "$squeal_ci_pick" || ! squeal_ci_positive "$squeal_ci_of" ||
-      [ "$squeal_ci_pick" -gt "$squeal_ci_of" ]; then
-      squeal_ci_usage_error "--shard $squeal_ci_shard: write <i>/<n> with 1 <= i <= n"
-      return 1
-    fi
-  fi
-  if [ -n "$squeal_ci_of" ] && [ -n "$squeal_ci_fixed" ] && [ "$squeal_ci_of" -ne "$squeal_ci_fixed" ]; then
-    squeal_ci_usage_error "--shard $squeal_ci_shard disagrees with --shards $squeal_ci_fixed"
-    return 1
-  fi
-  if [ -n "$squeal_ci_fixed" ]; then
-    squeal_ci_shards=$squeal_ci_fixed
-  elif [ -n "$squeal_ci_target" ]; then
-    squeal_ci_shards=${squeal_ci_max:-8}
-  else
-    squeal_ci_shards=${squeal_ci_of:-1}
-  fi
-  if [ -n "$squeal_ci_of" ] && [ "$squeal_ci_of" -ne "$squeal_ci_shards" ]; then
-    squeal_ci_usage_error "--shard $squeal_ci_shard names $squeal_ci_of shards; the plan has $squeal_ci_shards"
-    return 1
-  fi
-  return 0
-}
+# "run everything" or "not proven". Their arguments are read by ci/args.sh,
+# which refuses what the CLI refuses.
 
 # A `squeal-select/1` full plan with no files, as `squeal ci select` writes
 # one it could not make (`fullPlan` in src/cli/ci-select.ts), for reason $1
@@ -147,7 +52,7 @@ squeal_ci_select_full() {
   shift 4
   if ! squeal_ci_select_args "$@"; then
     squeal_ci_warn "$squeal_ci_why"
-    echo "squeal ci select: $squeal_ci_usage" >&2
+    printf 'squeal ci select: %s\n%s\n' "$squeal_ci_usage" "$squeal_ci_select_usage" >&2
     exit 2
   fi
   squeal_ci_warn "$squeal_ci_why The plan is full: run the runner's full command ($squeal_ci_shards shard(s))."
@@ -180,12 +85,17 @@ squeal_ci_has() {
 
 # D42: `squeal ci proof` ("$@" from `ci`) without a proof from Squeal: warns
 # with $1, writes `proven=false`, `matched_commit=` and `diff_count=0` with
-# --github-output, and exits 0, or 1 with --exit-code.
+# --github-output, and exits 0, or 1 with --exit-code. A usage error exits 2.
 squeal_ci_proof_none() {
   squeal_ci_why=$1
   shift 3
+  if ! squeal_ci_proof_args "$@"; then
+    squeal_ci_warn "$squeal_ci_why"
+    printf 'squeal ci proof: %s\n%s\n' "$squeal_ci_usage" "$squeal_ci_proof_usage" >&2
+    exit 2
+  fi
   squeal_ci_warn "$squeal_ci_why Nothing is proven: run the full suite."
-  if squeal_ci_has --github-output "$@"; then
+  if [ -n "$squeal_ci_gh" ]; then
     if [ -z "${GITHUB_OUTPUT-}" ]; then
       echo "squeal ci proof: --github-output: GITHUB_OUTPUT is not set; wrote no outputs" >&2
     else
@@ -193,7 +103,7 @@ squeal_ci_proof_none() {
         echo "squeal ci proof: --github-output: cannot append to $GITHUB_OUTPUT" >&2
     fi
   fi
-  if squeal_ci_has --exit-code "$@"; then exit 1; fi
+  if [ -n "$squeal_ci_exit" ]; then exit 1; fi
   exit 0
 }
 
