@@ -4,6 +4,7 @@ import { compileTestPatterns } from "../keys/test-patterns.js";
 import { OBSERVED_MAPS, type ResultsBundle } from "../store/transfer-bundle.js";
 import type { ProjectName, RelativePath } from "../types/common.js";
 import type { LoadedExport, SelectInput, TargetEnv } from "./select.js";
+import { unsafeArgument } from "./select-format.js";
 import { notKept, type Prover, type rulesOf } from "./select-keep.js";
 import {
   type ProjectPlan,
@@ -127,8 +128,9 @@ export function planProject(ctx: ProjectContext): ProjectPlan {
     if (keeper !== undefined) kept.push(path);
     else select(path, first ?? "missing-from-export");
   }
-  // D37 `--format args`: pytest reads `[` in a path as a node id, so such a plan runs everything.
-  const unsafe = ctx.runner === "pytest" ? selected.find((f) => f.path.includes("[")) : undefined;
+  // D37 `--format args`: a path its runner cannot take as a literal argument runs everything.
+  const cwd = cwdOf(ctx);
+  const unsafe = selected.find((f) => unsafeArgument(ctx.runner, f.path, cwd));
   if (!isFull && unsafe !== undefined) {
     for (const path of kept) select(path, "unsafe-path");
     selected.sort((a, b) => compare(a.path, b.path));
@@ -151,6 +153,14 @@ export function unexported(project: ProjectName, runner: string): ProjectPlan {
   };
 }
 
+/** The project's `testPatterns.cwd` in the first export that records patterns. */
+function cwdOf(ctx: ProjectContext): RelativePath | undefined {
+  return ctx.input.exports
+    .flatMap((e) => e.bundle?.environments ?? [])
+    .find((env) => env.project === ctx.project && env.testPatterns !== undefined)?.testPatterns
+    ?.cwd;
+}
+
 function finish(
   ctx: ProjectContext,
   full: boolean,
@@ -159,10 +169,7 @@ function finish(
   kept: readonly RelativePath[],
   unknownDurations: number,
 ): ProjectPlan {
-  const cwd = ctx.input.exports
-    .flatMap((e) => e.bundle?.environments ?? [])
-    .find((env) => env.project === ctx.project && env.testPatterns !== undefined)
-    ?.testPatterns?.cwd;
+  const cwd = cwdOf(ctx);
   return {
     project: ctx.project,
     runner: ctx.runner,

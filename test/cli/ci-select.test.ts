@@ -242,7 +242,8 @@ describe("squeal ci select's path views (018 D37)", () => {
       reasons: ["unsafe-path: py/test_[b].py"],
     });
     const args = await r.select(["--runner", "pytest", "--format", "args"]);
-    expect(args.err).toContain("the plan is full");
+    expect(args.code).toBe(2);
+    expect(args.err).toContain("py/test_[b].py is no safe pytest argument");
   });
 
   it("refuses --format args for a vitest plan found without --runner", async () => {

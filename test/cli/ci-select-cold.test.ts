@@ -34,7 +34,8 @@ function walk(dir: string, prefix = ""): string[] {
 }
 
 describe("squeal ci select in a cold checkout (018 D37)", () => {
-  it("plans with git alone and opens no store", () => {
+  // A cold tsx start compiles the CLI; under host load it outlasts the 5 s default.
+  it("plans with git alone and opens no store", { timeout: 60_000 }, () => {
     const repo = selectRepo({ "src/a.ts": "a\n", "src/a.test.ts": "t\n", "src/b.test.ts": "t\n" });
     repos.push(repo);
     repo.pushMain();
