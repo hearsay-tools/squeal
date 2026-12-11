@@ -433,3 +433,282 @@ Acceptance in cezar: the first merge-group run after the release exports at leas
 
 1. The cost of listing hashes and the size of a format 6 part on a real shard. The record row measures both on cezar's shard 3 fixture shape.
 2. ~~Whether the gate (`squeal code --base --parts`) uses the rule as is.~~ Answered 2026-11-21 (row 018-64): it does; the gate now passes the commit tree to `FileReuse`.
+
+---
+
+# Fifth slice: CI PR selection, shard planning, carry-forward, content proof and negated inputs
+
+Stage: approved by the human 2026-12-11 (written 2026-12-10 from `research/ci-select-command.md`, `ci-incremental-pr-runs.md` and `ci-runner-savings.md`; verified across 3 Claude Opus passes; human also approved the proposed `docs/process.md` step 6a release-proof wording).
+
+## Problem
+
+1. **Redundant PR test runs.** CI already publishes `refs/squeal/<sha>` for main commits (D13), carrying closures, observed reads, runner files and per-file `durationMs` across every exported runner (Vitest and `node:test`, and any future runner that exports `squeal-results/1`). Yet PR workflows either run the full suite or maintain custom diff scripts (Squawk's `scripts/test-changed.mjs` fell back to full Vitest on 8 of 11 recent PRs and ran near-full Vitest on 72% of 235 PR runs; `ci-select-command.md` 4, `ci-incremental-pr-runs.md` 1).
+2. **Repeated work across pushes of one PR.** Over 22 multi-push Squawk PRs (98 pushes, 60 later pushes with a previous export), later pushes re-ran 57.8% of Vitest seconds against main's export alone; reusing the previous push's passing export cuts that to 28.7% (`ci-incremental-pr-runs.md` 2).
+3. **Coarse `inputs` globs block per-spec selection.** `globToRegExp` (`src/core/keys/glob.ts`) rejects negated globs (`!pattern`). A browser or integration suite that declares `"packages/web/e2e/**/*.{ts,mts,mjs}"` pulls every spec into every other spec's closure, forcing all-or-nothing runs in both local daemons and CI (`ci-runner-savings.md` 2d).
+4. **Duplicate full runs after non-test edits.** In Squeal's own CI, many `main` runs re-run the 14-minute full suite on code a passing candidate run already tested when only documentation or spec paths differ (`ci-runner-savings.md` 2h notes 37 of 70 `main` runs had code-identical passing candidates, before accounting for `docs/board/**` edits that are declared test inputs).
+
+## Goals
+
+1. `squeal.config.json` `inputs` supports ordered negation globs (`!pattern`) with per-rule matching everywhere (D35).
+2. `squeal-results/1` carries each project's resolved test-file patterns for every exporting runner, failing closed on new files when a pattern cannot be compiled identically (D36).
+3. `squeal ci select` runs stateless in a cold CI checkout (Node and Git only, no daemon, no store, no `node_modules`), selects affected test files per project across every runner present in the export (Vitest, `node:test`, and any future exporting runner), and plans duration-balanced fixed or dynamic shards per runner (D37, D38).
+4. `squeal ci record --select <manifest>` filters Vitest specs in-process by removing proven-kept `(project, moduleId)` entries (never dropping unknown specs or new projects), avoiding Vitest positional substring filters and OS argument-length limits; other runners consume manifest views (`--format list -z` / `--format args`) (D39).
+5. `squeal ci export --carry <export>... --select <manifest>` supports opt-in incremental PR carry-forward through PR-scoped CI caches, storing blob OIDs so carry exports remain verifiable after GitHub overwrites `refs/pull/<N>/merge`, never reusing failures, and never writing to `refs/squeal/*` (D40).
+6. `squeal ci proof` proves full-suite tree equivalence against earlier full-suite passing commits using project-configured ignore globs only (zero hardcoded path names), guarding both declared `inputs` and export-observed reads, and reporting results via `$GITHUB_OUTPUT` without breaking CI steps (D41).
+7. Every rule is runner-agnostic, repo-agnostic, and fails open to the full suite without breaking CI (D42).
+
+## Non-goals
+
+- Export-free static-graph selection (for repositories without published exports): deferred to a later slice; such repositories receive a full plan with a reason from `ci select`.
+- Per-package dependency selection on lockfile edits: exports leave `keyParts.dependencies` empty today, so any lockfile change selects everything.
+- Carrying coverage records in PR carry-forward exports: carry-forward is an opt-in policy switch kept off when a repository requires full merged PR coverage on later pushes.
+- Squeal scheduling tests itself in CI (`ci-step.md` option A): the project's own runner and exit code stay in charge (vision principle 5).
+- Hardcoding repository-specific paths (such as `docs/**`) anywhere in Squeal.
+- Allowing PR runs to write `refs/squeal/*`, allowing `merge_group` to adopt PR exports, or allowing `ci proof` to accept selected PR runs as full-suite evidence.
+
+## Design
+
+### D35. Negated globs in `squeal.config.json` `inputs`
+
+`createInputMatcher` (`src/core/keys/glob.ts`) evaluates one rule's input glob list in order:
+1. A positive glob adds matching relative paths.
+2. A glob starting with `!` compiles the remainder with `globToRegExp` and removes paths matched by earlier globs in the same list. A later positive glob in the same list re-includes paths it matches.
+3. A list containing only `!` globs matches nothing.
+4. A bare `!` or `!/...` (absolute after `!`) throws the same validation error as an invalid positive glob.
+5. Map keys in `inputs` (`testGlob`) and every glob field outside `inputs` and `ci.proof.ignore` (D41) (`vitest.exclude`, `nodeTest`, `pytest`, `jest`, `slow.include`) still reject leading `!`.
+
+**Per-rule matching everywhere (no flattened negation):**
+- `inputGlobs()` (`src/core/keys/closure.ts:144-146`) currently flattens all map rules into one deduplicated list, which `src/core/scheduler/keying.ts` (`#isDeclared`, used by `updateDeclaredInputs` and `rekeyListings`), `src/core/scheduler/wake-hint.ts`, and `src/core/reach/declared.ts` compile flat. With `!`, flattening would let one rule's negation cancel another rule's positive glob and miss newly added or deleted declared inputs.
+- Replace every flattened `inputGlobs` matcher with a **union of per-rule matchers**: a path is a declared input iff at least one rule's ordered `createInputMatcher` matches it. Drop the flattened `inputGlobs` matcher across `closure.ts`, `src/core/scheduler/keying.ts`, `src/core/scheduler/wake-hint.ts`, and `src/core/reach/declared.ts`.
+- `unmatchedInputs` (`src/core/keys/closure.ts`) checks each negated glob (stripped of `!`) per rule against the set of files matched by the positive globs before it in that same rule, reporting a negated glob that removes nothing.
+
+**Policy validation and older-release rollout:**
+- Update `inputs` validation in `src/core/daemon/policy.ts` (`inputs: Leaf`, lines 50-59) so map keys use the strict positive-glob compiler (`compiles`) while input glob lists use a negation-aware validator (`compilesInputGlobs`).
+- **Older-release compatibility:** older Squeal releases reject `!` in `inputs` (`glob.ts:15`), report a config problem, and apply the empty `inputs` default (`config-file.ts:7-8`), silently dropping every declared input in the file. A repository MUST upgrade its pinned Squeal release (CI action and local/daemon minimum version) to a release containing D35 before adding `!` to `squeal.config.json` `inputs`.
+- **Key format:** configs without `!` produce byte-identical closures. Add a negated-`inputs` fixture to the key-format validity corpus and let the key-format alarm decide whether `KEY_FORMAT_VERSION` bumps.
+
+Both local daemons and `squeal ci select` share `createInputMatcher` and per-rule evaluation, so narrowing an E2E `inputs` entry gives per-spec selection everywhere with no E2E-specific code in Squeal.
+
+### D36. Project test-file patterns in CI parts and exports
+
+To detect newly added test files without installing dependencies or running adapters at selection time, `ExportedEnvironment` (`src/core/store/transfer-bundle.ts`) adds an optional field (keeping `format: "squeal-results/1"` backwards-compatible; readers already ignore unknown fields):
+
+```ts
+export interface ExportedTestPatterns {
+  readonly cwd?: RelativePath;
+  readonly include: readonly string[];
+  readonly exclude?: readonly string[];
+  /** Whether wildcards match dot-prefixed segments; defaults to false for Vitest. */
+  readonly dot?: boolean;
+  /** True when the runner configured patterns Squeal cannot evaluate identically. */
+  readonly unsupported?: boolean;
+}
+```
+
+- **Vitest:** `src/runners/vitest/ci-runtime/vitest-ci.cjs` records each project's resolved `root`/`dir` (normalized as repo-relative `cwd`, or refused/omitted under D2's relative-path check), `include` (combining `config.include`, `config.includeSource`, and `config.typecheck.include` when `typecheck.enabled` is true), `exclude`, and `dot: false` on `PartProject` in `squeal-ci-part/6` (optional field, readable by format 6 readers), plus the root config's `projects` globs (when configured). `ci export` copies per-project patterns onto `ExportedEnvironment.testPatterns` and records root project-discovery globs on optional `ResultsBundle.projectDiscovery` (keyed by runner name, for example `{ vitest: ["packages/*"] }`, ignored by older `squeal-results/1` readers) so D37 can detect newly added workspace packages.
+- **Vitest extglob and dotfile fidelity:** Vitest's default `include` uses extglob (`**/*.{test,spec}.?(c|m)[jt]s?(x)`), which `globToRegExp` cannot compile directly (`src/cli/retry-unlisted.ts:190-193` already rewrites this pattern by hand), and Vitest skips dotfiles by default. Share a single pattern compiler between `retry-unlisted.ts` and `ci select` that handles `dot: false` and converts supported Vitest extglobs accurately. Any pattern using syntax the compiler cannot evaluate identically (such as unsupported extglob operators or custom functions) sets `unsupported: true` (or is rejected as uncompilable at selection time).
+- **`node:test`:** `ci export` populates `testPatterns` directly from each matched `nodeTest` entry's `cwd`, `include`, and `exclude` in `squeal.config.json`.
+- **Future exporting runners (`pytest`, `jest`):** populate the same `ExportedEnvironment.testPatterns` field from their runner adapter or config in `ci export`, so `ci select` supports them automatically with no selection-code change.
+- **Soundness fallback:** if a project has no `testPatterns` (older export) OR `testPatterns.unsupported === true` OR any pattern fails exact compilation, and the diff from `E` to `--to` adds any tracked file not already covered by an existing closure, `ci select` fails closed for that project (`full: true`, reason `missing-test-patterns`). When a diff only modifies or deletes files, selection still narrows cleanly.
+
+### D37. `squeal ci select`: stateless export-backed test selection
+
+```sh
+squeal ci select [--base <ref>] [--to <commit>]
+                 [--export <file|ref>]...
+                 [--runner <name>] [--project <name>...]
+                 [--target-node <ver>] [--target-platform <os>] [--target-arch <arch>]
+                 [--match-runner-env]
+                 [--format json|list|args] [-z] [--relative-to-cwd] [--out <file>]
+                 [--shards <n> | --target-seconds <s> [--max-shards <n>]]
+                 [--shard <i>/<n>]
+                 [--github-output]
+```
+
+**Execution model and git history:**
+- Stateless CLI reading only Git objects (`git diff-tree`, `git ls-tree`, `git show`, blobless `git fetch` of one ref when needed) and `squeal.config.json` at `--to` (default `HEAD`). Starts no daemon, opens no SQLite store, and needs no `node_modules`.
+- `--base` defaults to `origin/$GITHUB_BASE_REF` when `GITHUB_BASE_REF` is set, else `origin/HEAD`, or fails open if no base ref resolves.
+- **Shallow clones:** many CI jobs check out with `fetch-depth: 1`. The plan job should fetch commit history for `merge-base` and the bounded ancestor walk (for example `fetch-depth: 0`, or blobless `git fetch --filter=blob:none --depth=50 origin <base> <to>`). If `merge-base` or a non-carry export's commit is missing from local history, `ci select` fails open cleanly (`full: true`, reason `shallow-history`, exit `0`).
+
+**Export discovery and integrity:**
+- When `--export` is given (repeatable: local `.json.gz` file path or git ref), `ci select` loads those exports in order.
+- When `--export` is omitted, `ci select` reads `shared.ref` from `squeal.config.json` at `--to`, walks at most 50 first-parent commits back from `git merge-base <base> <to>` to find the nearest commit with a ref under `<shared.ref>/<sha>`, and fetches that single ref bloblessly if absent locally.
+- Every loaded export is validated with `decodeBundle` plus D14's ref-integrity checks: for ref-loaded exports, `header.commit` must equal the ref's SHA and lie on the first-parent line. `ci select` does not reject exports solely because `header.dirty === true` (CI exports commonly see untracked build artifacts, while D9 and D30-D33 already certify tracked inputs).
+- **Explicit target environment (no planner-process drift):** `ci select` never compares an export's `nodeVersion`, `platform`, or `arch` against the planner process's own runtime unless `--match-runner-env` is passed. Instead, CI matrix jobs with multiple Node versions or OSes pass `--target-node`, `--target-platform`, and `--target-arch` explicitly (or run one plan per matrix environment). When `--target-node` and `--match-runner-env` are omitted, `ci select` defaults the target Node version to `.node-version` or `.nvmrc` at `--to` when present; if neither a target flag nor a Node pin file exists, `ci select` records `env-unchecked` on the export summary so an unverified environment is never silent. When a target check disagrees with a project's `ExportedEnvironment.descriptor`, that export is ignored for that project with reason `environment-mismatch`. (A `keyFormat` difference alone does not invalidate path-intersection selection.)
+
+**Selection rule (runner-agnostic, per project, per test file at `--to`):**
+1. **Whole-run triggers (for a given export `E` to `--to`):**
+   - If the changed paths between `E` and `--to` touch any lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock`, `bun.lockb`, `uv.lock`, `poetry.lock`, `requirements*.txt`) or toolchain file (`.npmrc`, `pnpm-workspace.yaml`, `.node-version`, `.nvmrc`, `.python-version`, `pyproject.toml`) at **any directory depth**, or root `squeal.config.json` outside `inputs`, `coverage`, `lint`, `complexity`, and `ci.proof`, then `E` cannot keep any file (`full: true`, reason `global-trigger: <path>`).
+   - For Vitest exports, if any added path at `--to` is a `vitest.config.*` or `vitest.workspace.*` file at any depth, or matches a glob in `E.projectDiscovery?.vitest` outside existing exported projects, then Vitest goes full (`full: true`, reason `new-project: <path>`, ensuring `shard_count >= 1` so new packages are never skipped by an empty matrix).
+2. **Comparing `E` to `--to` (commit diff or carry state):**
+   - If `E.header.commit` is readable locally, changed/added/deleted paths come from `git diff-tree -r --no-renames E.header.commit --to`, and `E`'s `inputs` come from `git show E.header.commit:squeal.config.json`.
+   - If `E.header.commit` is not locally readable (typical for a cached prior PR push whose `refs/pull/<N>/merge` commit was overwritten), `ci select` verifies `E` using `E.carryState` (D40: per-path git blob OIDs with absent paths stored as `null`, git tree OIDs for listed directories including root `./`, the full map of trigger-named files at any depth, a canonical hash of `squeal.config.json` excluding non-trigger keys, and normalized `policyInputs`) compared against `git ls-tree -r --to` and `--to`'s `squeal.config.json`. If `E` has neither a readable commit nor `carryState`, `ci select` ignores `E` with reason `export-commit-unavailable`.
+3. **Test-file universe at `--to`:** per project in the export, all tracked files in `--to`'s tree matching `testPatterns` (or, if no file was added, the export's `testFiles` minus files deleted in `--to`). Deleted files drop out.
+4. **Keep vs select:** a test file `(project, path)` at `--to` is **kept** (skipped) iff **at least one** valid export `E` holds a passing entry for `(project, path)` AND none of these changed between `E` and `--to`:
+   - any path in `entry.closure.paths`, `entry.observed.observed`, `entry.observed.observedDirect`, or `entry.observed.observedModules`;
+   - any directory listing `dir/` in `entry.closure.paths` or observed listings, invalidated by **any added or deleted path at any depth below `dir/`** (and for the root listing `./`, any added or deleted path anywhere in the repository; `observed.ts:38-46`), or by a changed git tree OID for `dir` when comparing via `carryState`;
+   - any runner/setup file in `E.environment.descriptor.files` or `E.observedStartup` for `project`;
+   - any file matched by `squeal.config.json` `inputs` at `--to` (evaluated per rule with D35 negations) for `path`, OR any change to the ordered list of input globs applicable to `path` between `E`'s `squeal.config.json` and `--to`'s `squeal.config.json` (handling added, removed, renamed, or reordered map keys).
+   Otherwise the file is **selected** with the first matching reason (`new-file`, `new-project`, `missing-from-export`, `closure`, `observed`, `listing`, `declared-input`, `runner-file`, `global-trigger`, `no-export`, `environment-mismatch`, `missing-test-patterns`, `shallow-history`, `export-commit-unavailable`).
+5. **Projects without exports:** if `--project` names a project absent from all exports (or no export exists at all), that project gets `full: true` with reason `no-export` (never silently selects 0 files).
+6. **Multi-export union (for D40 carry-forward):** when both a `main` export and a prior PR carry export are passed via `--export`, each file is kept if *either* export proves all of its inputs unchanged up to `--to`. A rebase or moved `main` needs no special case: `main` covers untouched files, the prior PR export covers files unchanged since the prior push, and files touched by both or failed on the prior push run.
+
+**Assumptions and known limits:**
+- Selection assumes test execution environment is held equal between the export run and the PR run (allowlisted `env.allowlist` values, runner CLI flags, and runtime-resolved config). Workflow changes outside the export's `descriptor.files` are not detected automatically unless tracked in `inputs` or `runtimeFiles`.
+- Selection inherits Squeal's known observation limits documented in `research/ci-incremental-pr-runs.md` 2: unobserved reads not declared in `inputs` are invisible until declared, ~0.4% of files exhibit run-to-run observed-set variance, and the `stubborn-test-child.test.ts` edge case in the Squawk study remained undetermined. Merge queues and `main` still run the full suite as the safety net.
+
+**Output format (`squeal-select/1`):**
+```json
+{
+  "format": "squeal-select/1",
+  "to": { "commit": "<sha>" },
+  "exports": [
+    { "commit": "<sha>", "source": "refs/squeal/<sha>", "squealVersion": "0.1.783", "keyFormat": 21, "distance": 0 }
+  ],
+  "full": false,
+  "reasons": [],
+  "projects": [
+    {
+      "project": "server",
+      "runner": "vitest",
+      "full": false,
+      "selected": [{ "path": "packages/cezar/src/foo.test.ts", "reason": "closure", "estimatedMs": 1240 }],
+      "kept": ["packages/cezar/src/bar.test.ts"],
+      "keptCount": 1460,
+      "unknownDurations": 0
+    }
+  ],
+  "shards": [
+    { "index": 1, "count": 4, "estimatedMs": 48200, "files": [{ "project": "server", "path": "packages/cezar/src/foo.test.ts" }] }
+  ]
+}
+```
+- `kept` lists the proven-unchanged relative paths per non-`full` project so D39's Vitest filter drops only proven-kept specs (never unknown specs or new projects). It stays in the JSON manifest (`--out`) and is never written to `$GITHUB_OUTPUT`.
+- `--out <file>` writes the formatted output (`json`, `list`, or `args`) to `<file>` instead of stdout.
+- `--format list` prints one sorted deduplicated relative path per line, or NUL-delimited with `-z` (for `xargs -0 -r`; with `--relative-to-cwd`, relativized to the single selected project's `testPatterns.cwd`).
+- `--format args` prints runner-safe path arguments for non-Vitest runners:
+  - for `node-test`: paths relativized to the entry's `cwd` with Node glob metacharacters (`*`, `?`, `[`, `]`, `{`, `}`, `(`, `)`) escaped in single-character brackets (for example `[` as `[[]`);
+  - for `pytest`: one path per line suitable for `@argsfile`, failing closed to `full: true` if any selected path contains `[` (which pytest parses as a node-id parameter);
+  - for `jest`: raw relative paths paired with Jest's `--runTestsByPath` flag (never positional regex args);
+  - for `vitest`: rejected with exit `2` advising `squeal ci record --select <manifest>` (D39), because Vitest positional args are substring filters.
+- Exit codes: `0` on any valid plan (including `full: true` fallback and empty selection), `2` on usage errors.
+
+### D38. Duration-balanced shard planning and `--github-output`
+
+- **Single-runner shard plans:** shard planning operates on one runner at a time. When an export holds multiple runners (for example Vitest and `node:test`), requesting `--shards`, `--target-seconds`, or `--github-output` without `--runner <name>` or `--project <name>...` narrowing to one runner exits `2` with a clear message naming the runners present.
+- **Duration lookup:** for each selected file, `estimatedMs` comes from the newest input export holding a `kind: "file"` result for `(project, path)`. Files with no recorded duration receive the project's 75th-percentile file duration from the export (or `1000` ms if the project has none), counted in `unknownDurations`.
+- **Full-plan shard count (never 0):** when `full: true` for any project in scope, `shard_count` is `--shards <n>` if given, else `--max-shards <m>` (default `8`) when `--target-seconds` is given, else `1` when neither sharding flag is passed (never `0`). If exports exist (for example after a lockfile edit), exported durations still balance all known files across shards `1..shard_count` via LPT; if no exports exist, `shards` holds `shard_count` entries with empty `files` arrays and D39 splits specs across shards in Squeal's filter.
+- **Fixed shards (`--shards <n>`):** greedy longest-processing-time-first (LPT) assignment across shards `1..n` with deterministic tie-break on `(project, path)`.
+- **Dynamic shards (`--target-seconds <s> [--max-shards <m>]`):** when `full: false`, computes `count = selected.length === 0 ? 0 : Math.min(maxShards, Math.max(1, Math.ceil(totalEstimatedMs / (targetSeconds * 1000))))` and packs with LPT (default `--max-shards`: `8`).
+- **Shard determinism:** matrix shard jobs MUST NOT re-discover `refs/squeal/*` independently (a new ref published mid-workflow would split shards inconsistently). Shards either read the planner's `--out` manifest artifact (recommended) or re-run `ci select` pinned to the exact `--export <sha|ref>...` values emitted in `export_commits` with identical target-environment flags.
+- **`--shard <i>/<n>`:** filters `--format list`, `--format args`, or `shards` to shard `i` of `n` deterministically.
+- **`--github-output`:** appends compact keys to `$GITHUB_OUTPUT` (no file lists, staying far below GitHub's 1 MB output cap):
+  - `full=true|false`
+  - `selected_count=<n>`
+  - `shard_count=<k>`
+  - `matrix={"shard":[1,...,k]}` (or `{"shard":[]}` when `full=false` and `k=0`)
+  - `export_commits=<comma-separated SHAs>`
+- **Empty matrix guard in GitHub Actions:** GitHub rejects `fromJSON('{"shard":[]}')` unless the matrix job has `if: needs.plan.outputs.shard_count != '0'`. README recipes include this `if:` guard plus a lightweight aggregator job for branch-protection required checks that accepts `skipped` shard jobs when `shard_count == '0'`.
+
+### D39. In-process Vitest filter (`squeal ci record --select`) and runner integration
+
+`squeal ci record` (`src/cli/ci.ts`) gains optional flags `--select <manifest>`, `--shard <i>/<n>`, and `--project <name>...`, staying backwards-compatible with `v0` (D20.1):
+
+- **Shard mismatch and incompatible runner flags:**
+  - `ci record` exits `2` if `--shard i/n` specifies an `n` that disagrees with `manifest.shards.length` (when `manifest.shards.length > 0`).
+  - Because `ci record` wraps arbitrary commands (such as `pnpm test`), incompatible Vitest flags cannot be parsed reliably from argv. Instead, `vitest-ci.cjs` detects them inside `Vitest.prototype.start` (non-empty `start(filters)` arguments, or `this.config.shard` or `this.config.changed` set): it emits a warning and skips applying the manifest so Vitest runs unmodified (failing open per D20.2).
+- **Vitest in-process deny-list filter (`src/runners/vitest/ci-runtime/vitest-ci.cjs`):**
+  - `ci record` passes the resolved manifest slice to `vitest-ci.cjs` via a temporary JSON file referenced by an internal env var (never passing paths through argv or large env vars, avoiding Linux's 128 KiB `MAX_ARG_STRLEN` limit).
+  - Inside the existing `Vitest.prototype.start` wrapper (`vitest-ci.cjs:199`), `vitest-ci.cjs` wraps Vitest's specification discovery (`this.specifications.getRelevantTestSpecifications` in Vitest 5.0.3, to be verified against Vitest 4.1.10 during Wave C) to filter `TestSpecification` entries by **removing proven-kept `(project.name, normalizedModuleId)` entries** rather than allow-listing selected ones:
+    1. If a project is marked `full: false` in the manifest and `(project, path)` is in that project's `kept` set, drop the spec.
+    2. If `--shard i/n` is active and `manifest.shards` is populated (including balanced `full: true` plans from D38): keep the spec iff it is assigned to shard `i/n`, OR if `(project, path)` is unknown to the manifest (for example a brand-new project matched by a `projects` glob, or a file missed by `testPatterns`), keep it iff `deterministicHash(project + "\0" + path) % n + 1 === i`. Unknown specs and new projects are never dropped.
+    3. If `manifest.full === true` and `manifest.shards` has empty file lists (no export existed) and `--shard i/n` is active: apply the `1/n` split directly inside Squeal's own specification filter using the same `deterministicHash(project + "\0" + path) % n + 1 === i` rule (rather than mutating `configOverride.shard`, which Vitest only sends to workers and ignores in the main process's shard check), so every shard runs `1/n` of the full suite cleanly.
+  - **Empty filtered shard and part headers:** inside the `Vitest.prototype.start` wrapper, `vitest-ci.cjs` sets `this.config.passWithNoTests = true` directly on the Vitest instance's main config (not `configOverride`, which does not reach the empty-run exit check), preventing `FilesNotFoundError` exit 1 when shard `i/n` filters to 0 specs, and writes Squeal's `--shard i/n` into the recorded part header (`shard: { index: i, count: n }`) instead of `vitest.config.shard` (which would otherwise record `1/1` on every shard and trigger `shardRefusal` in `src/core/ci/export-check.ts:252-274`).
+  - **Corrupt or unreadable manifest:** under D20.2, `ci record` warns and runs the full suite (applying Squeal's `deterministicHash % n + 1 === i` filter when `--shard i/n` was given).
+- **`node:test` and other runners:**
+  - When `full == 'false'`: CI passes shard paths via `squeal ci select --runner <name> --shard i/n --format list -z | xargs -0 -r <runner>` (or `--format args` for `node:test` / `@argsfile` for `pytest` / `--runTestsByPath` for `jest`), wrapped in `squeal ci record -- <cmd>`. Recipes ALWAYS use `xargs -0 -r` or guard `selected_count != 0`, because invoking `node --test`, `pytest`, or `jest` with zero file arguments runs the entire suite.
+  - When `full == 'true'`: CI runs the runner's normal full-suite command (with its native `--shard=i/n` if supported).
+
+### D40. Opt-in PR carry-forward (incremental pushes across one PR)
+
+PR carry-forward reuses passing results from an earlier push of the same PR without touching `refs/squeal/*` or weakening merge-group/main guarantees:
+
+1. **`squeal ci export [--carry <export>...] [--select <manifest>] [--with-input-hashes] --parts <dir|file>... --out <file>`:**
+   - **Carry header and `carryState`:** exports produced with `--carry` or `--select` set `header.carry = true` (marking a partial or carried PR export that `squeal import`, `squeal ci publish`, and `squeal ci proof` refuse). Passing `--carry` or `--with-input-hashes` attaches an optional `carryState` object on `ResultsBundle` built from one `git ls-tree -r HEAD` call and `squeal.config.json` (`--with-input-hashes` alone on a full run attaches `carryState` without setting `header.carry = true`, while Push 1 of a PR using `--select` + `--with-input-hashes` sets both):
+     - `blobs`: relative path -> git blob OID for every referenced closure, observed, runner, startup, and declared-input path (with paths absent at export time stored explicitly as `null`, so later additions are detected);
+     - `trees`: relative directory path -> git tree OID for every listed directory `dir/` (and root tree OID for `./`), so any change at any depth below a listed directory invalidates;
+     - `triggers`: complete map of all trigger-named lockfile and toolchain paths present at any depth -> git blob OID, compared against the complete map at `--to` so newly added lockfiles or toolchain files at any depth are detected;
+     - `configHash`: canonical SHA-256 hash of `squeal.config.json` excluding non-trigger keys (`inputs`, `coverage`, `lint`, `complexity`, `ci.proof`);
+     - `policyInputs`: normalized `squeal.config.json` `inputs` at export time.
+     Strictly honors D2 (no secret values, no absolute paths, no logs).
+   - **Zero-part empty plans:** when `--carry` and `--select <manifest>` are given and `manifest.full === false` with `manifest.shards.length === 0`, `ci export` permits zero `--parts` (relaxing `export-check.ts:198` only for this explicit carry-empty case) and produces a verified carry export for the new push.
+   - **Selected-shard completeness:** when `--select <manifest>` is given (`manifest.full === false`, `manifest.shards.length > 0`), `ci export` validates shard completeness against `manifest.shards.length` (`1/N..N/N`, allowing empty-selection shards) rather than requiring a full-repository shard set.
+   - **Environment, startup and file merge rule:**
+     - For a project present in `--parts`: keep the new run's `ExportedEnvironment` and `ExportedStartup`; carry a kept `(project, path)` from `--carry` only if its `ExportedEnvironment.hash` matches the new run's `ExportedEnvironment.hash` and its inputs are unchanged at `--to` under D37 (via commit diff or `carryState`).
+     - For a project with zero selected files (absent from `--parts`): copy that project's `ExportedEnvironment` and `ExportedStartup` from `--carry` intact only if its `descriptor.files` and `observedStartup` are unchanged at `--to`, then copy its verified kept files.
+   - **Failures never carried:** any file that ran in `--parts` and failed (or had no valid part) is never taken from `--carry` and is omitted from the output export, guaranteeing it re-runs on the next push.
+   - **No coverage carry-over:** PR carry-forward exports carry `squeal-results/1` passes only (no coverage records). Repositories that require full merged PR coverage on every push keep carry-forward off by policy and use D37 main-export selection alone.
+2. **Storage and trust boundary:**
+   - `squeal import` (D3, unless explicitly opted in) and `squeal ci publish` refuse any bundle with `header.carry === true`.
+   - `squeal ci publish` (`src/cli/ci-publish.ts`) already refuses `GITHUB_EVENT_NAME=pull_request` and `pull_request_target` (shipped in row `018-87`, `0.1.784`, D13), so PR exports can never reach `refs/squeal/*`.
+   - PR workflows save `squeal-pr-results.json.gz` using `actions/cache/save` (`if: always()`) with key `squeal-pr-<N>-<run_id>-<attempt>` and restore prefix `squeal-pr-<N>-` (scoped by GitHub to `refs/pull/<N>/merge`). Note: fork PRs under `pull_request` cannot save caches to the base repository; they degrade cleanly to `main`-export selection (D37).
+   - `merge_group` and `main` full runs never pass PR caches to `--export` or `--carry` and remain the sole publishers of `refs/squeal/*`.
+
+### D41. `squeal ci proof`: project-configured tree content proof
+
+```sh
+squeal ci proof [--head <commit>] --against <commit>...
+                [--ignore <glob>...] [--no-config-ignore]
+                [--export <file|ref>...]
+                [--json] [--github-output] [--exit-code]
+```
+
+**Purpose:** answer whether `--head` (default `HEAD`) has a byte-for-byte identical test-relevant git tree to any full-suite passing commit listed in `--against`, so CI can skip a duplicate full-suite run when only project-ignored non-test paths differ.
+
+**Zero hardcoded paths and policy key:**
+- Squeal hardcodes **no** default ignore patterns. Ignored paths come solely from `squeal.config.json` `ci.proof.ignore` (new `SHAPE` entry in `src/core/daemon/policy.ts`, validated as an ordered D35 negation-glob list; older Squeal releases report `ci` as an unknown key and ignore it safely) unioned with any `--ignore <glob>` CLI flags (use `--no-config-ignore` to ignore the config entry).
+- When neither sets any ignore globs, `ci proof` requires exact whole-tree equality (identical git tree SHA).
+
+**Full-suite evidence requirement:**
+- Callers MUST pass in `--against` only commits with passing **full-suite** CI runs (never selected PR runs). When an export is inspected via `--export` or auto-discovered for an `--against` commit, `ci proof` refuses any export marked `header.carry === true`.
+
+**Safety guard against test-read ignored paths:**
+- `ci proof` protects `squeal.config.json` itself plus every path matched by `squeal.config.json` `inputs` (per-rule D35 evaluation) at both `--head` and the candidate `--against` commit: no such path can ever be ignored.
+- When an export is supplied via `--export` or locally available for `--against`, `ci proof` ALSO protects every path in any test file's `closure.paths`, `observed.observed`, `observed.observedDirect`, `observed.observedModules`, `observedStartup`, and `descriptor.files` (and any path under a listed directory `dir/`). If no export is available for `--against`, `ci proof` warns that the guard covers declared `inputs` only (so any test-read path outside `inputs`, such as `docs/**/probes/**` in Squeal, must be re-included with `!` in `ci.proof.ignore`).
+
+**Comparison and CI-safe exit codes:**
+- `ci proof` makes no network calls (the workflow fetches candidate commits). For each `--against <sha>` in order, unavailable local commits are recorded as `unavailable` and skipped; available commits are compared via `git diff-tree -r --no-renames <against> <head>` minus paths matched by the effective ignore matcher outside the protected set.
+- **Proven (`proven: true`):** zero remaining differing paths against the first matching commit `C`. Emits (`--json` `squeal-ci-proof/1`): `{ format: "squeal-ci-proof/1", proven: true, head, matchedCommit: C, guardCoverage: "inputs+export" | "inputs-only", ignoredChangedPaths: [...], treeDiffPaths: [] }`.
+- **Not proven (`proven: false`):** at least one non-ignored path differs against every available `--against` commit (or none is available). Emits `proven: false` with the closest commit's non-ignored differing paths (capped for display).
+- **Exit codes and `--github-output`:** `--github-output` writes `proven=true|false`, `matched_commit=<sha or empty>`, and `diff_count=<n>` to `$GITHUB_OUTPUT`. Default exit code is `0` for both `proven: true` and `proven: false` (honoring D20.2 and Goal 7 so a normal code push never fails the proof step); pass `--exit-code` to exit `1` when not proven; usage errors exit `2`.
+- **Release policy (human-owned `docs/process.md` 6a):** approved by the human 2026-12-11 (recorded in `status.md`; `docs/process.md` is human-owned and updated by the human): a passing full-suite CI run proven by `squeal ci proof` (with identical non-ignored tree outside project-configured `ci.proof.ignore` paths) satisfies the full-suite CI requirement for releasing a commit whose delta from that run is confined to ignored paths.
+
+### D42. `ci/action.yml`, `ci/lib.sh`, `v0` compatibility and failure safety
+
+- All additions (`ci select`, `ci proof`, `ci record --select`, `ci export --carry --select`) are strictly additive under `v0` (D20.1).
+- Both `ci/action.yml` runtime failure handling and `ci/lib.sh` (`squeal_ci_pass_through`, lines 138-163, when Squeal cannot run at all) handle `ci select` and `ci proof` explicitly:
+  - **`ci select` failure or pass-through:** warns, resolves shard count using the same default as D38 (`--shards <n>` if given, else `--max-shards <m>` or `8` when `--target-seconds` was given, else `1` when no sharding flag was passed), writes ALL `$GITHUB_OUTPUT` keys (`full=true`, `selected_count=0`, `shard_count=<n>`, `matrix={"shard":[1,...,n]}`, `export_commits=`), writes a valid `squeal-select/1` `full: true` manifest to `--out` when `--out` was passed, and exits `0`. When Squeal cannot run at all (`squeal_ci_pass_through`), `ci record --select` runs the wrapped command unmodified in every shard (fail open).
+  - **`ci proof` failure or pass-through:** warns, writes `proven=false`, `matched_commit=`, `diff_count=0` to `$GITHUB_OUTPUT` when `--github-output` was passed, and exits `0` (or `1` if `--exit-code` was explicitly requested).
+  - Usage errors (exit `2`) remain exit `2`.
+- README documents three copy-paste recipes: (1) PR selection with `ci select` + `ci record --select` (Vitest) and `xargs -0 -r` (`node:test`, `jest`, `pytest`), including the `if: shard_count != '0'` matrix guard and required-check aggregator job, (2) opt-in PR carry-forward via `actions/cache` (noting fork-PR graceful degradation), and (3) skipping duplicate `main` full runs with `ci proof` + `ci.proof.ignore`.
+
+### D43. Proof in Squeal and Squawk (proposals; each repo CI change needs the human)
+
+1. **Squeal (`hearsay-tools/squeal`):** add `ci.proof.ignore: ["docs/**", "!docs/**/probes/**"]` to `squeal.config.json` and a pre-shard `ci proof` step on `main` pushes comparing against recent passing full-suite `cand/*` runs. Because `squeal.config.json:27` declares `docs/board.md` and `docs/board/**` as inputs of `test/policy/board-layout.test.ts`, the safety guard blocks proofs on board edits (as intended); measure the true post-guard skip rate on non-board doc/spec/research pushes over 7 days.
+2. **Squawk (`hearsay-tools/squawk`):** after upgrading Squawk's pinned Squeal version past the D35 release, narrow `packages/web/e2e/*.e2e.ts` `inputs` to `["packages/web/e2e/**/*.{ts,mts,mjs}", "!packages/web/e2e/*.e2e.ts"]` (negation after positive glob; per-spec E2E selection mattered on 19 of 254 historical merges in `ci-runner-savings.md` 2d), replace `scripts/test-changed.mjs` on PR Vitest + `node:test` + E2E shards with `squeal ci select` + `ci record --select` (D37-D39), verify 0 false skips across a shadow/live window, then trial opt-in PR carry-forward (D40) if PR coverage policy permits.
+
+## Testing
+
+- **D35:** unit tests in `test/keys/glob.test.ts`, `test/keys/closure.test.ts`, `test/daemon/policy.test.ts`, `test/scheduler/deferred-keying*.test.ts`, `test/scheduler/wake-hint.test.ts`, and `test/reach/declared.test.ts` covering ordered include/exclude/re-include, `!`-only list, invalid `!`/`!/` rejection, map-key and non-`inputs`/`ci.proof.ignore` `!` refusal, per-rule union matching (verifying rule A's `!` never cancels rule B's positive glob in `#isDeclared` / `updateDeclaredInputs` / `rekeyListings`), `unmatchedInputs` reporting dead negations per rule, and a negated-`inputs` case in the key-format validity corpus.
+- **D36:** Vitest and `node:test` CI record+export fixtures asserting `ExportedEnvironment.testPatterns` includes `cwd`, `include`, `exclude`, `dot: false`, root `projects` globs, Vitest default extglob conversion, `includeSource` / `typecheck.include`, preserved across `encodeBundle`/`decodeBundle`, and fail-closed (`missing-test-patterns`) on added files when `testPatterns` is absent or `unsupported: true`.
+- **D37 & D38:** stateless `ci select` tests in a scratch git repo (no `node_modules`, no daemon, no store): modified/deleted/renamed/added files, new Vitest workspace package / `vitest.config.*` triggering `new-project` (`shard_count >= 1`), deep directory listings (`dir/new/x.ts` invalidating `dir/` and any add/delete invalidating root `./`), declared inputs (D35 negations + per-path rule-list diff on map-key rename/remove), runner-file changes, nested lockfile/`.node-version`/`squeal.config.json` global triggers, D14 ref integrity while accepting `dirty: true` exports, shallow-clone `shallow-history` fallback, explicit `--target-node`/`--target-platform`/`--target-arch` plus `.node-version`/`.nvmrc` default and `env-unchecked` reporting without planner-process drift, multi-export union (including missing-commit carry export via `carryState` and `export-commit-unavailable` fallback), single-runner shard enforcement, fixed `--shards` and dynamic `--target-seconds` LPT packing, `full: true` never returning `shard_count=0`, `--github-output` formatting, `--format list -z --relative-to-cwd`, and `--format args` (`node:test` escaping, `pytest` `[` fail-closed, `vitest` refusal).
+- **D39:** real Vitest fixture with `squeal ci record --select <manifest> --shard 1/2`: deny-list filtering (removing kept specs, keeping substring-collision names like `a.test.ts` vs `xa.test.ts`, never dropping an unknown spec or newly added project), `this.config.passWithNoTests = true` empty-shard exit 0 with `shard: i/n` part header accepted by `export-check.ts`, balanced `full: true` shard execution vs export-less `full: true` deterministic-hash `1/n` split, exit 2 on mismatched `--shard` count, and hook-side fail-open warning when Vitest runs with `config.shard`, `config.changed`, or CLI positional filters.
+- **D40:** two-push fixture running `ci export --carry <push1.json.gz> --select <manifest> --parts <push2-parts>` after deleting push 1's commit from git: verifies `carryState` (`blobs` with `null` for absent paths, `trees` for deep directory invalidation, `triggers` for newly added lockfiles at any depth, `configHash` for non-`inputs` config edits, and `policyInputs`) works with push 1's commit gone, zero-part carry export works on empty selection, environment-hash merge rules, failed files omitted (and re-selected on push 3), and `squeal import` / `squeal ci publish` / `squeal ci proof` refuse `header.carry === true`.
+- **D41:** scratch git repo tests for `squeal ci proof`: exact whole-tree match with empty ignore, `ci.proof.ignore` policy schema + `--ignore` + `--no-config-ignore` with D35 negations, safety guard protecting both `inputs` AND export `closure`/`observed` paths, refusal of `carry: true` exports, unavailable `--against` skip, default exit 0 with `--github-output` (`proven=true|false`) vs `--exit-code` exit 1, and `--json` schema.
+- **D42:** `ci/action.yml` and `ci/lib.sh` (`squeal_ci_pass_through`) tests confirming crash and unavailable-Squeal fallbacks emit all `$GITHUB_OUTPUT` keys + `--out` manifest (`full=true`, `shard_count >= 1`) for `ci select` and `proven=false` for `ci proof`, plus a workflow test for `if: shard_count != '0'` with an aggregator job.
+
+## Open questions
+
+1. **Vitest hook stability across Vitest 4.1 and 5.0:** verify the exact specification-filtering hook inside `Vitest.prototype.start` in `src/runners/vitest/ci-runtime/vitest-ci.cjs` (`this.specifications.getRelevantTestSpecifications` in Vitest 5.0.3) works identically on Vitest 4.1.10 (Squawk) during Wave C.
+2. **Memory ceiling on large exports:** `JSON.parse` of Squawk's 111 MB export peaked at 515 MB RSS in the probe (`ci-select-command.md` 2); check whether streaming or dropping per-test `results` during `ci select` decode is needed if suites grow further.
+3. ~~**`docs/process.md` 6a wording:** the human owns `docs/process.md`; confirm exact wording for accepting `squeal ci proof` full-suite evidence at release time before landing the Squeal CI change.~~ Answered 2026-12-11: approved by the human (wording recorded in `status.md`; `docs/process.md` is human-owned and updated by the human).
