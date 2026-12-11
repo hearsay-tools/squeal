@@ -64,6 +64,7 @@ import type { Store } from "../types/store.js";
 import type { CandidateBatch } from "../types/watcher.js";
 import { checkIgnored } from "../watcher/git.js";
 import { linkedFiles } from "../watcher/linked-files.js";
+import type { ListingViews } from "./listing-view.js";
 import { Lockfiles } from "./lockfiles.js";
 import { persistedNoteTexts } from "./notes.js";
 import { RefusedObserved } from "./refused-observed.js";
@@ -267,9 +268,14 @@ export class WorktreeKeys {
    * Row 025-65, repair 2: deletes every stored record naming one of the
    * paths, inside the transaction it is called in; the scheduler sets it
    * before its start's reconciliation (`forgetListsNaming`, `scan`). A
-   * field, so the key-format alarm's bundle holds no deletion.
+   * field, so the key-format alarm's bundle holds no deletion. Row 025-58:
+   * returns every path it forgot, the touched ones with the listings they
+   * touch (`forgetStartTouched`), which this start holds as touched too.
    */
-  forgetTouched: ((paths: readonly RelativePath[]) => void) | undefined = undefined;
+  forgetTouched: ((paths: readonly RelativePath[]) => readonly RelativePath[]) | undefined =
+    undefined;
+  /** Row 025-58: the start's snapshot of the listed directories walk views read (`StartListings`). */
+  listingViews: ListingViews | undefined = undefined;
   /**
    * Row 025-50: what each test file's closure in the index was last
    * assembled from, beyond the runner's paths (`#runnerClosures`), by
@@ -391,8 +397,9 @@ export class WorktreeKeys {
     const state = paths.length > 0 ? await head() : null;
     const ignored = paths.length > 0 ? await this.ignoredAmong(paths) : undefined;
     // The deletion first: `commitBatch` changes the cache in memory, so it is the last write.
+    let forgotten: readonly RelativePath[] = touched;
     const revision = store.transaction(() => {
-      this.forgetTouched?.([...touched]);
+      forgotten = this.forgetTouched?.(touched) ?? touched;
       return commitBatch(diff, this.cache, {
         worktreeId,
         head: state,
@@ -401,7 +408,7 @@ export class WorktreeKeys {
         ...(ignored === undefined ? {} : { ignored: (path: RelativePath) => ignored.has(path) }),
       });
     });
-    for (const path of touched) this.startTouched.add(path);
+    for (const path of forgotten) this.startTouched.add(path);
     return revision;
   }
 

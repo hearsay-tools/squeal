@@ -1,10 +1,12 @@
 import {
   mkdirSync,
+  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
@@ -46,6 +48,27 @@ interface Started {
   readonly records: number;
 }
 
+/**
+ * Ages every directory under `root` (`.git` aside) changed in the last few
+ * seconds, as a directory edited well before a start is: a start that reads
+ * a listed directory changed within `RACY_WINDOW_MS` cannot tell a later
+ * same-tick change from none, so the next start walks its lists (row 025-58,
+ * `listing-snapshot.test.ts`). Setting the times moves the identity too, so
+ * a test edits, then ages, then starts.
+ */
+export function aged(root: string): void {
+  const past = new Date(Date.now() - 60_000);
+  const visit = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && !entry.isSymbolicLink() && entry.name !== ".git") {
+        visit(join(dir, entry.name));
+      }
+    }
+    if (Date.now() - statSync(dir).mtimeMs < 5_000) utimesSync(dir, past, past);
+  };
+  visit(root);
+}
+
 /** A start of `root` to its quiet point, then its close; `during` runs inside each walk. */
 async function start(
   repo: CatchUpRepo,
@@ -53,6 +76,7 @@ async function start(
   policy: Partial<Policy>,
   during?: () => void,
 ): Promise<Started> {
+  aged(root);
   let walks = 0;
   const side = catchUpSide(repo, root, {
     files: FILES,
@@ -121,12 +145,14 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
     expect((await start(repo, repo.main, RUN_MISSING)).walks, "deleted").toBe(1);
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recorded absent").toBe(0);
     writeFileSync(join(repo.main, DIR), "a file\n");
+    // Aged as `aged` ages a directory: the start reads its identity, not racy.
+    utimesSync(join(repo.main, DIR), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
     // The key lists a file there as absent; the view reads its kind (review 025-w17 B2).
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "a file there").toBe(1);
     expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "recorded a file").toBe(0);
   });
 
-  it("an entry added while the recording walk runs records nothing; the next start walks", async () => {
+  it("an entry added while the recording walk runs: the next start walks, and the record proves nothing", async () => {
     const repo = catchUpRepo(FILES, [`${DIR}/one.txt`, `${DIR}/two.txt`]);
     await start(repo, repo.main, RUN_MISSING);
     let once = true;
@@ -135,8 +161,13 @@ describe("a list naming a directory the stat cache has not listed (row 025-58)",
       once = false;
     });
     expect(during.walks).toBeGreaterThan(0);
-    expect(during.records, "the view moved during the walk").toBe(0);
-    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks).toBe(1);
+    // Row 025-58 rebuilt: the record names the view the start read before the walk, which no
+    // longer stands; no before/after comparison, the next start's view is what declines it.
+    expect(during.records, "stamped with the view before the walk").toBe(1);
+    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "the view moved").toBe(1);
+    // Removed again: the names the record was stamped with, at a moved identity: touched.
+    rmSync(at(repo.main, "three.txt"));
+    expect((await start(repo, repo.main, LOOKUP_ONLY)).walks, "back to the stamped names").toBe(1);
   });
 
   it("another worktree's write, its directory holding other names, is walked here", async () => {
@@ -206,6 +237,7 @@ async function startWith(
   walk: Walk,
   run = false,
 ): Promise<Kinded> {
+  aged(root);
   let walks = 0;
   const side = catchUpSide(repo, root, {
     files: FILES,
@@ -287,15 +319,17 @@ describe("an entry's kind is part of a listing's view (review 025-w17 B2)", SLOW
     await afterChange(repo, byKind, old);
   });
 
-  it("control: the same names and kinds stay proven", async () => {
+  it("control: the same names and kinds, made again, walk once at the same key", async () => {
     const repo = catchUpRepo(FILES);
     mkdirSync(join(repo.main, ITEM), { recursive: true });
-    await provenAt(repo, byKind);
-    // Emptied and made again: equal names, equal kinds.
+    const old = await provenAt(repo, byKind);
+    // Emptied and made again: equal names, equal kinds, the directory's identity moved (row
+    // 025-58 rebuilt: touched, its records deleted), so walked once; the walk keys as before.
     rmSync(join(repo.main, ITEM), { recursive: true });
     mkdirSync(join(repo.main, ITEM));
     const again = await startWith(repo, repo.main, byKind);
-    expect(again.walks).toBe(0);
+    expect(again.walks).toBe(1);
+    expect(again.key).toBe(old);
     expect(again.current).toBe(true);
   });
 

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, realpathSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { sameList } from "../fs/compare.js";
 import { isFileSync } from "../keys/files.js";
@@ -34,29 +33,33 @@ import type { SchedulerContext } from "./context.js";
  * reads it (`listTrust`): a missing path, or a directory where the list names
  * a file, is absent.
  *
- * Row 025-58 (spec 025 D21, redo after reviews 025-w17 and 025-w17-r2): a
- * listing path is read on demand (`listingViews`), since the stat cache holds
- * files only; before that row every list naming one had no view and was
- * walked at each start. The view proves a walk only where it holds what the
- * walk could read, so it fails closed: a symlink anywhere along the path or
- * among its entries, or any read error, gives no view and the list is walked.
- * `VIEW_ENCODING` moved past `/3` (an unreleased candidate's), so no earlier
- * record certifies this view.
+ * Row 025-58 (spec 025 D21), rebuilt on row 025-65's rule: a listing path
+ * is read from the start's snapshot of this worktree's listed directories
+ * (`StartListings`, `listing-view.ts`), as a file is read from the stat
+ * cache: what stood before the start's walks, never a live read after one.
+ * The next start's touch check guards what changed since (a moved directory
+ * identity, a touched entry). A directory no start has read, or one whose
+ * reader declined (a symlink along it or among its entries, a read error),
+ * gives no view, and its list is walked as before that row.
+ *
+ * `VIEW_ENCODING` is `/6`: `/3` (an unreleased candidate), `/4` (the redo's
+ * candidates) and `/5` (`cand/025-58r2`) read listings live, so a record of
+ * theirs could certify a directory state no walk read (reviews 025-w18 B1,
+ * 025-58-r2 B1); none of them may prove anything now.
  */
 
 /** Bumped when the view's content changes; an earlier record then matches no view. */
-const VIEW_ENCODING = "squeal-walk-view/4";
+const VIEW_ENCODING = "squeal-walk-view/6";
 
 /**
  * The view of `list` for `ref` here; `undefined` when a present file is not
- * hashed yet or a listing path has no view (`listingViews`).
+ * hashed yet or a listing path has no view (`ListingViews.viewOf`).
  */
 export type WalkView = (ref: TestFileRef, list: readonly RelativePath[]) => string | undefined;
 
 /** Views read from the stat cache and the index's environments, as they stand at each call. */
 export function walkViews(context: Pick<SchedulerContext, "root" | "keys">): WalkView {
   const hashOf = gitEntryByKind(context.root, (path) => context.keys.cache.hashOf(path));
-  const listing = listingViews(context.root);
   return (ref, list) => {
     const environment = context.keys.index.environment(ref.project);
     const installed = context.keys.installedOf(ref.project);
@@ -65,7 +68,7 @@ export function walkViews(context: Pick<SchedulerContext, "root" | "keys">): Wal
     for (const path of list) {
       const directory = listedDirectory(path);
       if (directory !== null) {
-        const seen = listing(directory);
+        const seen = context.keys.listingViews?.viewOf(directory);
         if (seen === undefined) return undefined;
         view.update(`${path}\0${seen}\n`);
         continue;
@@ -80,69 +83,6 @@ export function walkViews(context: Pick<SchedulerContext, "root" | "keys">): Wal
     }
     return view.digest("base64");
   };
-}
-
-/**
- * Row 025-58: what a walk of the listed `directory` under `root` could read,
- * read at each call, hashed: its own kind and, for a directory, each entry's
- * name with its kind, as one `JSON.stringify` (names as hex of their bytes),
- * so no name can stand for a delimiter (review 025-w17-r2 B3). `undefined`
- * where it could not prove that: a symlink at or above it under `root`
- * (review 025-w17-r2 B2) or among its entries, a path that escapes `root`,
- * a read error. Nothing here names a repository, runner or path.
- */
-function listingViews(root: AbsolutePath): (directory: RelativePath) => string | undefined {
-  let real: string | undefined;
-  return (directory) => {
-    const parts = directory === "" ? [] : directory.split("/");
-    if (parts.some((part) => part === "" || part === "." || part === "..")) return undefined;
-    try {
-      real ??= realpathSync(root);
-      const own = ownKind(root, parts);
-      if (own === undefined) return undefined;
-      const seen: unknown[] = [own];
-      if (own === "d") {
-        const entries = readdirSync(join(root, directory), {
-          withFileTypes: true,
-          encoding: "buffer",
-        });
-        // Every component counts, after the read too: the real path is the path itself under the root.
-        if (realpathSync(join(root, directory)) !== join(real, directory)) return undefined;
-        const named: [string, string][] = [];
-        for (const entry of entries) {
-          if (entry.isSymbolicLink()) return undefined;
-          named.push([entry.name.toString("hex"), kindOf(entry)]);
-        }
-        seen.push(named.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-      }
-      return createHash("sha256").update(JSON.stringify(seen)).digest("base64");
-    } catch {
-      return undefined;
-    }
-  };
-}
-
-/**
- * The kind of `parts` under `root`, read one component at a time without
- * following a symlink: `d`, `f`, `o`, or `-` where a component is missing or
- * a file stands where a directory would; `undefined` at any symlink.
- */
-function ownKind(root: AbsolutePath, parts: readonly string[]): string | undefined {
-  let path: string = root;
-  for (const [at, part] of parts.entries()) {
-    path = join(path, part);
-    const stats = lstatSync(path, { throwIfNoEntry: false });
-    if (stats === undefined) return "-";
-    if (stats.isSymbolicLink()) return undefined;
-    if (at < parts.length - 1 && !stats.isDirectory()) return "-";
-    if (at === parts.length - 1) return kindOf(stats);
-  }
-  return "d";
-}
-
-/** `f` a file, `d` a directory, `o` anything else that is no symlink. */
-function kindOf(entry: Pick<Stats, "isFile" | "isDirectory">): string {
-  return entry.isFile() ? "f" : entry.isDirectory() ? "d" : "o";
 }
 
 /** A test file's stored list before a walk, and its view then (`walk-view.ts`). */
