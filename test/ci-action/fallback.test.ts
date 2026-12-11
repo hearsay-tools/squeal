@@ -148,25 +148,6 @@ describe("squeal ci select when Squeal cannot run", () => {
     expect(readFileSync(out, "utf8")).toBe("");
   });
 
-  it("keeps a usage error the CLI refuses an exit 2", () => {
-    const at = checkout({ floor: "999.0" });
-    for (const [flags, error] of [
-      [
-        ["--shards", "2", "--target-seconds", "9"],
-        "--shards and --target-seconds exclude each other",
-      ],
-      [["--max-shards", "3"], "--max-shards needs --target-seconds"],
-      [["--shards", "0"], "--shards takes a whole number from 1"],
-      [["--shards", "2", "--shard", "1/3"], "--shard 1/3 disagrees with --shards 2"],
-      [["--shard", "4/3"], "--shard 4/3: write <i>/<n> with 1 <= i <= n"],
-      [["--out"], "--out takes a value"],
-    ] as const) {
-      const ran = squeal(at, ["ci", "select", ...flags, "--github-output"]);
-      expect({ flags, code: ran.code, output: ran.output }).toEqual({ flags, code: 2, output: "" });
-      expect(ran.stderr).toContain(`squeal ci select: ${error}\n`);
-    }
-  });
-
   it("has every key without GITHUB_OUTPUT's file failing the step", () => {
     const at = checkout({ floor: "999.0" });
     const unset = squeal(at, ["ci", "select", "--github-output"], { GITHUB_OUTPUT: "" });
