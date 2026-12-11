@@ -66,7 +66,8 @@ async function listedAgain() {
   const made = await dormantSide({
     repo,
     root: repo.other,
-    files: ALL,
+    // `GONE` is gone: the woken baseline's listing no longer holds it either.
+    files: FILES,
     listing: listing.call,
     policy: policyOf(),
     log: (line) => log.push(line),
