@@ -3,13 +3,14 @@ import { inflateRawSync } from "node:zlib";
 import { isFileSync } from "../keys/files.js";
 import { gitEntryByKind, listedDirectory } from "../keys/observed.js";
 import { hasImportGraphTables } from "../store/import-edges.js";
-import { listWalkKeys, walkHash } from "../store/list-walks.js";
+import { listWalkKeys, type OwnWalkOf, ownWalks, walkHash } from "../store/list-walks.js";
 import { connectionOf } from "../store/store.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { CheckKey, TestFileRef } from "../types/keys.js";
 import type { SchedulerContext } from "./context.js";
 import { storeClosures } from "./revision.js";
 import type { WalkEntry } from "./stored-affected.js";
+import { type WalkView, walkViews } from "./walk-view.js";
 
 /*
  * Row 023-46 (`tasks/023-46-notes.md`): which misses of a start need no
@@ -79,7 +80,7 @@ export function storedWalks(context: Pick<SchedulerContext, "store">): WalkedAt 
  * a walk or by an earlier release, a walk pruned) is `NO_WRITER_WALK`.
  */
 
-/** Why a stored list is not proven here; the one place a later row narrows. */
+/** Why a stored list is not proven here; the one place a later row narrows (row 025-49: `provenHere`). */
 export type Unproven =
   /** The writing walk resolved an import to a path absent here. */
   | "resolved-target-absent"
@@ -131,7 +132,9 @@ export type ListTrust = (ref: TestFileRef, list: readonly RelativePath[]) => Unp
  * is assembled reads the same absences the key would leave out: a missing
  * path and a directory where the list names a file.
  */
-export function listTrust(context: Pick<SchedulerContext, "root" | "keys" | "store">): ListTrust {
+export function listTrust(
+  context: Pick<SchedulerContext, "root" | "keys" | "store" | "worktreeId">,
+): ListTrust {
   const hashOf = gitEntryByKind(context.root, (path) => context.keys.cache.hashOf(path));
   const absent = (path: RelativePath) => {
     if (listedDirectory(path) !== null) return false;
@@ -142,14 +145,44 @@ export function listTrust(context: Pick<SchedulerContext, "root" | "keys" | "sto
   };
   const read = walkReader(context);
   const walkKey = listWalkKeys(context.store);
-  return (ref, list) =>
-    unprovenBy(ref, list, {
+  const ownWalk = ownWalks(context.store, context.worktreeId);
+  const views = walkViews(context);
+  return (ref, list) => {
+    const why = unprovenBy(ref, list, {
       absent,
       writerWalk: () => {
         const recorded = walkKey(ref, list);
         return recorded === undefined ? undefined : read(ref, recorded.key, recorded.walkHash);
       },
     });
+    return why === null || provenHere(ref, list, ownWalk, views, context.keys.index) ? null : why;
+  };
+}
+
+/*
+ * Row 025-49 (spec 025 D13): a list the rule above leaves unproven is proven
+ * by this worktree's own walk that returned it unchanged (`test_file_own_walks`),
+ * while the shared row is still this worktree's write, the view of the list
+ * here (the environment and every listed path's hash or absence,
+ * `walk-view.ts`) equals the record's, and the key the file holds, once the
+ * index holds one, is the record's. Creating or deleting a listed path, an
+ * edit of one, another environment or another worktree's write of the row
+ * each leave it to the rule above, so walked. A start's first lookup asks
+ * before the key is assembled; the view stands in for it there.
+ */
+function provenHere(
+  ref: TestFileRef,
+  list: readonly RelativePath[],
+  ownWalk: OwnWalkOf,
+  views: WalkView,
+  index: Pick<SchedulerContext["keys"]["index"], "key">,
+): boolean {
+  const record = ownWalk(ref);
+  if (record === undefined) return false;
+  const view = views(ref, list);
+  if (view === undefined || view !== record.view) return false;
+  const key = index.key(ref);
+  return key === null || key === record.key;
 }
 
 /** The store's walks, decoded; `undefined` throughout without the walk tables. */

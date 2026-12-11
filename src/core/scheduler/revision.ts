@@ -17,6 +17,13 @@ import { recordOmittedTestFiles } from "./omitted-test-files.js";
 import { catchUpIds, quietQueued } from "./quiet.js";
 import { listingGap, listsInFull } from "./runner-gate.js";
 import { type RunnerPartBound, runnerPartBound } from "./runner-work-bound.js";
+import {
+  type OwnWalkWrite,
+  ownWalksOf,
+  recordOwnWalks,
+  type StoredView,
+  walkViews,
+} from "./walk-view.js";
 
 /** Review, inputs for wave 2: "`oldHash === null` is `add`, `newHash === null` is `delete`, else `change`". */
 export function toInvalidatedPath(change: FileChange): InvalidatedPath {
@@ -385,7 +392,12 @@ export async function resolveClosures(
     const changes: KeyChange[] = [];
     const resolved: TestFileRef[] = [];
     const closures: RunnerClosure[] = [];
+    const views = walkViews(context);
+    const before = new Map<TestFileRef, StoredView>();
     for (const ref of refs) {
+      // Row 025-49: the list stored before the walk, and its view, read before the runner is asked.
+      const stored = context.store.testFiles.get(ref)?.closure.paths;
+      if (stored !== undefined) before.set(ref, { paths: stored, view: views(ref, stored) });
       const closure = await resolveClosure(context, ref, bound, (reason, notRun) =>
         failed(failures, ref.project, reason, notRun),
       );
@@ -395,7 +407,7 @@ export async function resolveClosures(
       closures.push(closure);
     }
     changes.push(...(await context.keys.trackUntracked()));
-    storeClosures(context, resolved, { closures });
+    storeClosures(context, resolved, { closures }, ownWalksOf(context, resolved, before, views));
     return changes;
   });
 }
@@ -423,15 +435,19 @@ async function resolveClosure(
  * D11: in the same transaction, the import edges of `fetched`'s closures and
  * the environment files of its environments, once keyed; row 011-489: and,
  * for each list written with its walk, that walk's key and hash, and for each
- * list written without one, no record (`list-walks.ts`).
+ * list written without one, no record (`list-walks.ts`); row 025-49: with
+ * `own`, a start walk's, this worktree's record of each list its walk
+ * returned unchanged, and none of the rest (`test_file_own_walks`).
  */
 export function storeClosures(
   context: SchedulerContext,
   refs: readonly TestFileRef[],
   fetched: FetchedPart = {},
+  own?: OwnWalkWrite,
 ): void {
   const { store, keys } = context;
   store.transaction(() => {
+    if (own !== undefined) recordOwnWalks(context, own);
     const written = new Map<string, WrittenList>();
     for (const ref of refs) {
       const closure = keys.index.closure(ref);

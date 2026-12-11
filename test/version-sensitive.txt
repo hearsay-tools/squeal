@@ -162,6 +162,7 @@ test/runner-host/remote/pool-router
 test/scheduler/slow-node-test
 test/scheduler/borrowed-list-node-test
 test/scheduler/borrowed-list-provenance
+test/scheduler/own-walk-proof
 test/scheduler/preload-heal
 test/scheduler/preload-refresh
 test/scheduler/observed-growth
