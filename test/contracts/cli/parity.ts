@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { main } from "../../../src/cli/main.js";
-import type { CliCase } from "./cases.js";
+import { type CliCase, SESSION_VARIABLES } from "./cases.js";
 
 /* Spec 032 D7: one case's two runs and the lines of what differs between them. */
 
@@ -11,10 +11,14 @@ export interface Ran {
   readonly error: string | null;
 }
 
-/** The environment of both runs: this process's, with the case's clock and no `SQUEAL_BIN`. */
+/**
+ * The environment of both runs: this process's without `SQUEAL_BIN` and the
+ * harness variables (`SESSION_VARIABLES`), with the case's own and its clock.
+ */
 export function caseEnv(c: CliCase): NodeJS.ProcessEnv {
   const { SQUEAL_BIN: _bin, SQUEAL_BIN_KIND: _kind, ...env } = process.env;
-  return { ...env, SQUEAL_TEST_NOW_MS: String(c.nowMs) };
+  for (const name of SESSION_VARIABLES) delete env[name];
+  return { ...env, ...c.env, SQUEAL_TEST_NOW_MS: String(c.nowMs) };
 }
 
 /** TypeScript's `main()` in process, the clock passed as `now`. */
@@ -56,7 +60,7 @@ function stdoutLine(expected: Buffer, actual: Buffer): string {
   let at = 0;
   while (at < expected.length && at < actual.length && expected[at] === actual[at]) at++;
   const lineAt = (bytes: Buffer) => {
-    const start = bytes.lastIndexOf(0x0a, at - 1) + 1;
+    const start = at === 0 ? 0 : bytes.lastIndexOf(0x0a, at - 1) + 1;
     const end = bytes.indexOf(0x0a, at);
     return JSON.stringify(bytes.subarray(start, end === -1 ? bytes.length : end).toString("utf8"));
   };

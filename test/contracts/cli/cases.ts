@@ -1,8 +1,17 @@
-import { isCodeStoreOpenFailure, openCodeStore } from "../../../src/core/code/store/open.js";
-import { codeState, fn, fnCheck, putFile } from "../../code/delivery/helpers.js";
-import { ON } from "../../code/helpers.js";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { check, state } from "../../status/helpers.js";
 import { FAST, NOW, SLOW_A, seed } from "../../status/slow-tier-seed.js";
+import { codeRecipe, coverageRecipe, filesRecipe, sortRecipe } from "./code-recipes.js";
+import { ONE, sessionsRecipe, TWO } from "./code-sessions.js";
+import {
+  codeMissingRecipe,
+  codeVersionRecipe,
+  complexityOffRecipe,
+  deadDaemonRecipe,
+  noStoreRecipe,
+} from "./code-stores.js";
 
 /*
  * Spec 032 D7: the parity cases. A case is a store recipe built with
@@ -21,7 +30,28 @@ export interface CliCase {
   readonly nowMs: number;
   /** Builds the stores on disk and returns the directory the command runs in. */
   recipe(): string;
+  /**
+   * Variables both sides run with, beyond this process's: a harness's
+   * session variable. Every one `SESSION_VARIABLES` names is unset otherwise.
+   */
+  readonly env?: Readonly<Record<string, string>>;
 }
+
+/**
+ * The variables that name the harness a shell runs in, read by
+ * `waitConsumer` and `statusCommand`, and the plugin directories the
+ * command names read. Both sides run with them unset unless the case sets one.
+ */
+export const SESSION_VARIABLES = [
+  "CLAUDE_CODE_SESSION_ID",
+  "CODEX_SESSION_ID",
+  "ANTIGRAVITY_CONVERSATION_ID",
+  "OPENCODE_SESSION_ID",
+  "OPENCODE_AGENT_ID",
+  "PI_SESSION_ID",
+  "PLUGIN_DATA",
+  "PLUGIN_ROOT",
+] as const;
 
 /**
  * The main worktree at revision 2 with a live daemon (heartbeat a second
@@ -41,28 +71,112 @@ function statusRecipe(): string {
   return repo.main;
 }
 
-/** Complexity on, two functions over the threshold of 20 in one file, one under it in another. */
-function codeRecipe(): string {
-  const { repo } = seed({ complexity: { enabled: true } });
-  const id = repo.mainId;
-  const code = openCodeStore(repo.commonDir, ON);
-  if (isCodeStoreOpenFailure(code)) throw new Error(JSON.stringify(code));
-  const tiers = "src/core/scheduler/tiers.ts";
-  const ledger = "src/ledger.ts";
-  putFile(code, id, tiers, [fn("planTier", 30, 40), fn("selectTier", 23, 120)]);
-  putFile(code, id, ledger, [fn("settle", 4, 10)]);
-  code.states.upsertMany([
-    codeState(id, fnCheck("planTier"), 30, { revision: 1 }),
-    codeState(id, fnCheck("selectTier"), 23, { revision: 2 }),
-    codeState(id, fnCheck("settle", ledger), 4),
-  ]);
-  code.close();
-  return repo.main;
+/** A directory inside no git worktree. */
+function outsideRecipe(): string {
+  return realpathSync(mkdtempSync(join(tmpdir(), "squeal-outside-")));
+}
+
+/** `code` and `code --json` on one recipe, as `code-<id>` and `code-<id>-json`. */
+function both(id: string, recipe: () => string, more: Partial<CliCase> = {}): CliCase[] {
+  const argv = more.argv ?? [];
+  return [
+    { id: `code-${id}`, nowMs: NOW, recipe, ...more, argv: ["code", ...argv] },
+    { id: `code-${id}-json`, nowMs: NOW, recipe, ...more, argv: ["code", ...argv, "--json"] },
+  ];
 }
 
 export const CASES: readonly CliCase[] = [
   { id: "status-json", argv: ["status", "--json"], nowMs: NOW, recipe: statusRecipe },
   { id: "code-json", argv: ["code", "--json"], nowMs: NOW, recipe: codeRecipe },
+  { id: "code", argv: ["code"], nowMs: NOW, recipe: codeRecipe },
+  ...both("files", filesRecipe),
+  ...both("sort", sortRecipe),
+  ...both("coverage", () => coverageRecipe()),
+  {
+    id: "code-coverage-untested",
+    argv: ["code"],
+    nowMs: NOW,
+    recipe: () => coverageRecipe(["uncovered"], false),
+  },
+  {
+    id: "code-coverage-none-on",
+    argv: ["code"],
+    nowMs: NOW,
+    recipe: () => coverageRecipe([], false),
+  },
+  {
+    id: "code-coverage-older",
+    argv: ["code"],
+    nowMs: NOW,
+    recipe: () => coverageRecipe(undefined, false),
+  },
+  ...both("changed", sessionsRecipe, { argv: ["--changed"] }),
+  ...both("told", sessionsRecipe, { argv: ["--told"] }),
+  { id: "code-changed-no-session", argv: ["code", "--changed"], nowMs: NOW, recipe: codeRecipe },
+  {
+    id: "code-told-no-session-json",
+    argv: ["code", "--told", "--json"],
+    nowMs: NOW,
+    recipe: codeRecipe,
+  },
+  // Spec 032 D10: a harness's session variable picks the shell's session.
+  {
+    id: "code-told-claude-code",
+    argv: ["code", "--told"],
+    nowMs: NOW,
+    recipe: sessionsRecipe,
+    env: { CLAUDE_CODE_SESSION_ID: ONE },
+  },
+  {
+    id: "code-told-codex-json",
+    argv: ["code", "--told", "--json"],
+    nowMs: NOW,
+    recipe: sessionsRecipe,
+    env: { CODEX_SESSION_ID: TWO },
+  },
+  {
+    id: "code-changed-codex",
+    argv: ["code", "--changed"],
+    nowMs: NOW,
+    recipe: sessionsRecipe,
+    env: { CODEX_SESSION_ID: TWO },
+  },
+  {
+    id: "code-changed-antigravity-json",
+    argv: ["code", "--changed", "--json"],
+    nowMs: NOW,
+    recipe: sessionsRecipe,
+    env: { ANTIGRAVITY_CONVERSATION_ID: TWO },
+  },
+  {
+    id: "code-told-unregistered",
+    argv: ["code", "--told"],
+    nowMs: NOW,
+    recipe: sessionsRecipe,
+    env: { CLAUDE_CODE_SESSION_ID: "s-gone" },
+  },
+  ...both("no-store", noStoreRecipe),
+  ...both("outside", outsideRecipe),
+  ...both("complexity-off", complexityOffRecipe),
+  ...both("code-store-missing", codeMissingRecipe),
+  ...both("code-store-newer", codeVersionRecipe(2)),
+  { id: "code-code-store-older", argv: ["code"], nowMs: NOW, recipe: codeVersionRecipe(null) },
+  { id: "code-dead-daemon", argv: ["code"], nowMs: NOW, recipe: deadDaemonRecipe(false) },
+  { id: "code-dead-daemon-hashes", argv: ["code"], nowMs: NOW, recipe: deadDaemonRecipe(true) },
+  {
+    id: "code-dead-daemon-hashes-json",
+    argv: ["code", "--json"],
+    nowMs: NOW,
+    recipe: deadDaemonRecipe(true),
+  },
+  { id: "code-stale-heartbeat", argv: ["code"], nowMs: NOW + 11_000, recipe: codeRecipe },
+  { id: "code-unknown-option", argv: ["code", "--nope"], nowMs: NOW, recipe: codeRecipe },
+  {
+    id: "code-changed-and-told",
+    argv: ["code", "--changed", "--told"],
+    nowMs: NOW,
+    recipe: codeRecipe,
+  },
 ];
 
 /** The case's contract test id in `BINARY_GAPS`. */

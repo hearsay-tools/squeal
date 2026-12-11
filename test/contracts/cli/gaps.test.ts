@@ -56,4 +56,11 @@ describe("binary gaps (spec 032 D6)", () => {
       'stdout: differs at byte 10 (line 2, 13 vs 15 bytes): expected "  \\"a\\": 1", got "  \\"a\\": 1.0"',
     );
   });
+
+  it("names the first lines when the first byte differs", () => {
+    const [line] = differences(ran("Complexity: 1\nx\n"), ran("The store\n"));
+    expect(line).toBe(
+      'stdout: differs at byte 0 (line 1, 16 vs 10 bytes): expected "Complexity: 1", got "The store"',
+    );
+  });
 });
