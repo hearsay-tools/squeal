@@ -18,6 +18,8 @@ Checks at `c0d7701e65`:
 - The `CI result` script with six input sets: a proven push with Node 24 `success` passes and writes the notice; a full pass passes; tests skipped without a proof, Node 24 skipped on a proven push, a failed shard and a failed Node 24 each exit 1.
 - The 8 test files that read `ci.yml` or `squeal.config.json`: `timeout 600 pnpm exec vitest run … --maxWorkers=2`, 8 files, 86 tests passed. `biome check .github squeal.config.json`: no fixes. `pnpm run check:private`: ok (local denylist empty). PyYAML parses the workflow; `actionlint` is not installed.
 
+The pull request's CI at `c0d7701e65`, run [48764008698](https://github.com/hearsay-tools/squeal/actions/runs/48764008698): attempt 1 failed in `Node 24` only. All 1012 of its tests passed (5 skipped), but the global teardown killed a store process `test/daemon/composite-runner.test.ts` left running ("1 process(es) from the test build outlived the run"), and `CI result` then failed as designed ("Node 24: failure"). The change touches no test or source file, and none of the 8 newest failed CI runs shows that leak. After a re-run of the failed jobs, attempt 2 passed: six Node 22 shards, Node 24, Node 26, the version job, `CI result` ("The tests ran and passed: Node 22, Node 26: success success; Node 24: success"); `proof` and the nightly skipped, as on any pull request.
+
 Open after the revision: `CLAUDE.md` still says "CI keeps its full-suite runs on candidate and main pushes", which a proven push no longer does (outside the brief's one-sentence scope). Until row `018-98` ships in a release, the workflow cannot record or export, so the guard stays inputs-only (below).
 
 ## What the pull request changes
