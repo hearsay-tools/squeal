@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.791";
+  if (true) return "0.1.792";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -10252,13 +10252,13 @@ var init_queue = __esm({
        * catch-up until then unless it is recent or promoted too (C4 step 4 as
        * amended 2026-10-20, task 011-22).
        */
-      add(ref3, priority, forced = false, recent = false, catchUp = false, by = null) {
+      add(ref3, priority, forced2 = false, recent = false, catchUp = false, by = null) {
         if (this.#settleHeld === 0) this.#promotions.settle(this.#queued);
         const id = testFileId(ref3);
         const entry4 = this.#entries.get(id);
         if (entry4) {
           entry4.priority = Math.min(entry4.priority, priority);
-          entry4.forced ||= forced;
+          entry4.forced ||= forced2;
           entry4.recent ||= recent;
           if (recent) entry4.recentBy.add(by);
           entry4.catchUp ||= catchUp;
@@ -10268,7 +10268,7 @@ var init_queue = __esm({
           ref: ref3,
           priority,
           seq: this.#seq++,
-          forced,
+          forced: forced2,
           recent,
           recentBy: new Set(recent ? [by] : []),
           catchUp,
@@ -10887,7 +10887,7 @@ function failsAfterTestsPassed(records) {
 }
 function queueReruns(context2, ledger, failures) {
   const due = failures.filter(
-    ({ file, key: key5, forced, afterTestsPassed }) => !forced && file.rerunKey !== key5 && (afterTestsPassed === true || !ledger.queue.isSlow(file.ref))
+    ({ file, key: key5, forced: forced2, afterTestsPassed }) => !forced2 && file.rerunKey !== key5 && (afterTestsPassed === true || !ledger.queue.isSlow(file.ref))
   );
   if (due.length === 0) return [];
   if (due.length > context2.rerunCap) {
@@ -11781,9 +11781,9 @@ function notStartedReason(startup) {
 function failStartup(ledger, startup, notStarted2, commit) {
   const projects2 = failedProjects(startup, notStarted2);
   const inTier = new Set(notStarted2.map(({ file }) => file.id));
-  for (const { file, forced } of notStarted2) {
+  for (const { file, forced: forced2 } of notStarted2) {
     if (projects2.has(file.ref.project) || file.key === null || file.blocked !== null) continue;
-    ledger.enqueue(file, priorityOf(file, NOTHING_CHANGED), forced);
+    ledger.enqueue(file, priorityOf(file, NOTHING_CHANGED), forced2);
   }
   const failures = /* @__PURE__ */ new Map();
   for (const project of projects2) failed(failures, project, notStartedReason(startup));
@@ -12361,9 +12361,9 @@ var init_ledger = __esm({
        * the queue instead and waits, unknown, for the listing that retires it. A
        * file that comes back re-keys and is queued as any edited file.
        */
-      enqueue(file, priority, forced = false, recent = false, catchUp = false, by) {
+      enqueue(file, priority, forced2 = false, recent = false, catchUp = false, by) {
         if (this.gone(file.ref)) this.queue.remove(file.ref);
-        else this.queue.add(file.ref, priority, forced, recent, catchUp, by ?? null);
+        else this.queue.add(file.ref, priority, forced2, recent, catchUp, by ?? null);
         this.#syncPhase(file);
       }
       /** Whether `ref`'s own path is known absent: the stat cache looked for it and found no file. */
@@ -12441,12 +12441,12 @@ var init_ledger = __esm({
        * content discard's at the limit: a run the runner withheld gives its own
        * (issue 10, task 011-06).
        */
-      discard(file, key5, forced = false, changed2 = [], reason3 = `inputs changed during ${MAX_DISCARDS} runs in a row`, runId = null) {
+      discard(file, key5, forced2 = false, changed2 = [], reason3 = `inputs changed during ${MAX_DISCARDS} runs in a row`, runId = null) {
         file.discards = file.key === key5 ? file.discards + 1 : 0;
         if (file.discards >= MAX_DISCARDS) {
           this.markUnknown([{ file, key: key5, samples: changed2 }], reason3, { ran: true, runId });
         } else if (file.key !== null && file.blocked === null) {
-          this.enqueue(file, priorityOf(file, NOTHING_CHANGED), this.staysForced(file, key5, forced));
+          this.enqueue(file, priorityOf(file, NOTHING_CHANGED), this.staysForced(file, key5, forced2));
         }
       }
       /**
@@ -12459,8 +12459,8 @@ var init_ledger = __esm({
        * miss (001-171 S1); forced, `settle` would skip its lookup at every later
        * key.
        */
-      staysForced(file, key5, forced) {
-        return forced && (file.key === key5 || this.checkpoints.covers([file.ref], true));
+      staysForced(file, key5, forced2) {
+        return forced2 && (file.key === key5 || this.checkpoints.covers([file.ref], true));
       }
       /**
        * Files whose run read a path first seen during it (`ObservedGrowth.firstSeen`,
@@ -20997,13 +20997,13 @@ var init_store_results = __esm({
 });
 
 // src/core/scheduler/timeout-split.ts
-function requeueSplit(ledger, file, key5, cap2, forced, recent) {
+function requeueSplit(ledger, file, key5, cap2, forced2, recent) {
   file.tierCap = Math.min(cap2, file.tierCap ?? cap2);
   if (file.key === null || file.blocked !== null) return;
   ledger.enqueue(
     file,
     priorityOf(file, NOTHING_CHANGED),
-    ledger.staysForced(file, key5, forced),
+    ledger.staysForced(file, key5, forced2),
     recent
   );
 }
@@ -21051,7 +21051,7 @@ function tierRecord(context2, ledger, tier, report4, end2, setups, storedKeys = 
 }
 function recordFile(record2, entry4) {
   const { ledger, report: report4, tier } = record2;
-  const { file, key: key5, forced } = entry4;
+  const { file, key: key5, forced: forced2 } = entry4;
   record2.storedKeys.set(file.id, null);
   const decision = storeDecision(entry4, record2.end, ledger.files.get(file.id) === file);
   if (decision.kind === "superseded") {
@@ -21061,30 +21061,30 @@ function recordFile(record2, entry4) {
   ledger.setRunning(file, null);
   if (decision.kind === "gone") return;
   if (decision.kind === "withheld") {
-    ledger.discard(file, key5, forced, [], report4.failure ?? `run ${report4.end}`, tier.runId);
+    ledger.discard(file, key5, forced2, [], report4.failure ?? `run ${report4.end}`, tier.runId);
   } else if (decision.kind === "requeue") requeueFile(ledger, entry4);
   else if (decision.kind === "not-started" || decision.kind === "unknown" || decision.kind === "split") {
     recordIncomplete(record2, entry4, decision);
   } else recordCompleted(record2, entry4, decision);
 }
 function requeueFile(ledger, entry4) {
-  const { file, key: key5, forced, recent, catchUp } = entry4;
+  const { file, key: key5, forced: forced2, recent, catchUp } = entry4;
   if (file.key === null || file.blocked !== null) return;
   const priority = priorityOf(file, NOTHING_CHANGED);
-  const again3 = ledger.staysForced(file, key5, forced);
+  const again3 = ledger.staysForced(file, key5, forced2);
   ledger.enqueue(file, priority, again3, recent === true, catchUp === true);
 }
 function recordIncomplete(record2, entry4, decision) {
-  const { file, key: key5, forced } = entry4;
+  const { file, key: key5, forced: forced2 } = entry4;
   if (decision.kind === "split") {
-    requeueSplit(record2.ledger, file, key5, decision.cap, forced, entry4.recent === true);
+    requeueSplit(record2.ledger, file, key5, decision.cap, forced2, entry4.recent === true);
   } else if (decision.kind === "not-started" && record2.setups !== false) {
-    record2.notStarted.push({ file, forced: record2.ledger.staysForced(file, key5, forced) });
+    record2.notStarted.push({ file, forced: record2.ledger.staysForced(file, key5, forced2) });
   } else record2.unknown.push({ file, key: key5 });
 }
 function recordCompleted(record2, entry4, decision) {
   const { context: context2, ledger, tier } = record2;
-  const { file, key: key5, checkpointId, forced } = entry4;
+  const { file, key: key5, checkpointId, forced: forced2 } = entry4;
   const { growth } = decision;
   if (growth !== void 0) {
     const added = context2.keys.addObserved(file.ref, growth.add);
@@ -21092,7 +21092,7 @@ function recordCompleted(record2, entry4, decision) {
     record2.grown.push({ ref: file.ref, checkpointId });
   }
   if (decision.kind === "unstable") {
-    ledger.discard(file, key5, forced, decision.paths, void 0, tier.runId);
+    ledger.discard(file, key5, forced2, decision.paths, void 0, tier.runId);
   } else if (decision.kind === "first-seen") {
     if (decision.rerun) record2.firstSeen.push({ file, firstSeen: growth?.firstSeen ?? [] });
   } else if (decision.kind === "environment") {
@@ -21134,7 +21134,7 @@ function storeOtherMachine(record2, entry4, growth, { ran, keyed }) {
 function storeFile(record2, entry4, decision, storeKey) {
   const { context: context2, ledger, tier, report: report4 } = record2;
   const { store } = context2;
-  const { file, key: key5, checkpointId, forced } = entry4;
+  const { file, key: key5, checkpointId, forced: forced2 } = entry4;
   const { growth } = decision;
   const previous = file.resultKey;
   const records = recordsForFile({
@@ -21151,13 +21151,13 @@ function storeFile(record2, entry4, decision, storeKey) {
   recordFailedLoad(context2, tier.runId, tier.loadPerCpu ?? null, records);
   recordFailedRemote(context2, tier.runId, report4, file.ref, records);
   store.failures.keepReplaced(failing, records, (run9) => readRunLoads(store).get(run9) ?? null);
-  if (forced && file.rerunKey === key5) endRerun(context2, file);
-  if (forced) endRetry(context2, file, key5, records, tier.runId);
+  if (forced2 && file.rerunKey === key5) endRerun(context2, file);
+  if (forced2) endRetry(context2, file, key5, records, tier.runId);
   if ((growth !== void 0 || file.key === key5) && holdsNewFailure(context2, prior, records)) {
     record2.failedAnew.push({
       file,
       key: storeKey,
-      forced,
+      forced: forced2,
       afterTestsPassed: failsAfterTestsPassed(records)
     });
   }
@@ -21776,7 +21776,7 @@ function pickFiles(view, asks, p, shape) {
       asks.drop(ref3);
       continue;
     }
-    const forced = view.isForced(ref3);
+    const forced2 = view.isForced(ref3);
     const recent = view.isRecent(ref3);
     const catchUp = view.isCatchUp(ref3);
     if (!backlog && !view.isFirstGroup(ref3) && !turn && view.backlogSlot(ref3) !== null) {
@@ -21784,7 +21784,7 @@ function pickFiles(view, asks, p, shape) {
       continue;
     }
     let waits2 = false;
-    if (!forced) {
+    if (!forced2) {
       const found4 = asks.lookup(file, key5);
       if (found4 === "settled") continue;
       waits2 = found4.mayWait && !recent;
@@ -21818,7 +21818,7 @@ function pickFiles(view, asks, p, shape) {
     const checkpointId = view.checkpointIdFor(ref3);
     const inputs2 = view.inputs(ref3);
     const runtimePolicy = view.runtimePolicy(ref3);
-    files7.push({ file, key: key5, inputs: inputs2, runtimePolicy, checkpointId, forced, recent, waits: waits2, catchUp });
+    files7.push({ file, key: key5, inputs: inputs2, runtimePolicy, checkpointId, forced: forced2, recent, waits: waits2, catchUp });
   }
   return {
     files: files7,
@@ -65177,8 +65177,8 @@ async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce
   const reading = new Promise((done) => done(beforeForce?.(env))).catch(failed7);
   await settleWithin(reading, BEFORE_FORCE_MS);
   cancel(vitest, collector, reason3);
-  const forced = await settleWithin(run9, GRACE_AFTER_FORCE_MS);
-  if (forced) return stopped2(forced);
+  const forced2 = await settleWithin(run9, GRACE_AFTER_FORCE_MS);
+  if (forced2) return stopped2(forced2);
   return {
     end: timedOut2 ? "timed-out" : "completed",
     failure: `${failure2}; workers did not stop`,
@@ -78467,13 +78467,13 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     (file) => file.key === null && !deferred.has(file.id)
   );
   const owed2 = ledger.checkpoints.takeOwed();
-  const forced = outside(owedStrict(ledger, owed2), [...misses, ...unkeyed]);
+  const forced2 = outside(owedStrict(ledger, owed2), [...misses, ...unkeyed]);
   if (listed16 !== null) {
     ledger.checkpoints.start(
       checkpointId,
       "baseline",
       ledger.revision.number,
-      [...misses, ...unkeyed, ...forced].map((file) => file.ref)
+      [...misses, ...unkeyed, ...forced2].map((file) => file.ref)
     );
   }
   if (lookupOnly2) ledger.checkpoints.finish("abandoned");
@@ -81754,14 +81754,14 @@ var init_slow_tier = __esm({
         const file = ledger.file(ref3);
         const key5 = file?.key ?? null;
         const checkpointId = ledger.checkpoints.idFor(ref3);
-        const forced = ledger.queue.isForced(ref3);
+        const forced2 = ledger.queue.isForced(ref3);
         if (!file || key5 === null || file.blocked !== null) {
           ledger.queue.remove(ref3);
           if (file) ledger.touch(file);
           ledger.commit();
           return null;
         }
-        const { hits, mayWait } = forced ? { hits: [], mayWait: false } : ledger.probe(key5);
+        const { hits, mayWait } = forced2 ? { hits: [], mayWait: false } : ledger.probe(key5);
         if (hits.length > 0) {
           ledger.applyResults(file, key5, hits, checkpointId);
           ledger.commit();
@@ -81771,7 +81771,7 @@ var init_slow_tier = __esm({
         if (waits2 && ledger.claims.holds(key5)) return null;
         const inputs2 = context2.keys.stabilityPaths(ref3);
         const runtimePolicy = context2.keys.runtimePolicy(ref3);
-        return { file, key: key5, inputs: inputs2, runtimePolicy, checkpointId, forced, waits: waits2 };
+        return { file, key: key5, inputs: inputs2, runtimePolicy, checkpointId, forced: forced2, waits: waits2 };
       }
       /**
        * Under the lock, as a slow run ends, recorded, discarded or put back: its
@@ -125799,6 +125799,7 @@ function githubOutput2(plan2) {
 }
 
 // src/core/ci/select-project.ts
+var MISSING = "missing-test-patterns";
 var codeOf3 = (reason3) => {
   const code = reason3.split(":")[0];
   return SELECT_REASONS.includes(code) ? code : "no-export";
@@ -125823,6 +125824,7 @@ function survey(ctx) {
   const universe = /* @__PURE__ */ new Set();
   const files7 = input.to?.files ?? /* @__PURE__ */ new Map();
   let holding2 = 0;
+  let patterned = false;
   for (const e of input.exports) {
     const env = e.bundle?.environments.find((x) => x.project === project);
     if (env === void 0) continue;
@@ -125831,12 +125833,23 @@ function survey(ctx) {
     const matcher5 = typeof patterns === "function" ? patterns : null;
     addTestFiles(universe, files7, matcher5 ?? listedIn(e.bundle, project));
     const why2 = whyNot(e, ctx, env.descriptor, matcher5 !== null);
-    if (why2 === null) usable2.push(ctx.provers.get(e));
-    else if (!reasons.includes(why2)) reasons.push(why2);
+    if (why2 === null) {
+      usable2.push(ctx.provers.get(e));
+      if (matcher5 !== null) patterned = true;
+    } else if (!reasons.includes(why2)) reasons.push(why2);
   }
   if (holding2 === 0) reasons.push("no-export");
-  const isFull = reasons.length > 0 && (full !== void 0 || ctx.planReasons.length > 0 || usable2.length === 0);
+  const unpatterned = failClosed(reasons, usable2.length, patterned);
+  const isFull = unpatterned || reasons.length > 0 && forced(ctx, usable2.length);
   return { paths: [...universe].sort(compare), usable: usable2, reasons, isFull };
+}
+function forced(ctx, usable2) {
+  return ctx.runnerFull.has(ctx.runner) || ctx.planReasons.length > 0 || usable2 === 0;
+}
+function failClosed(reasons, usable2, patterned) {
+  if (usable2 === 0 || patterned) return false;
+  if (!reasons.includes(MISSING)) reasons.push(MISSING);
+  return true;
 }
 function listedIn(bundle, project) {
   const listed16 = new Set(bundle.testFiles.filter((f) => f.project === project).map((f) => f.path));
@@ -125920,7 +125933,7 @@ function whyNot(e, ctx, descriptor, hasPatterns) {
       for (const path of f.closure?.paths ?? []) covered.add(path);
       for (const map of OBSERVED_MAPS) for (const path of f.observed[map] ?? []) covered.add(path);
     }
-    if (e.comparison.addedPaths.some((path) => !covered.has(path))) return "missing-test-patterns";
+    if (e.comparison.addedPaths.some((path) => !covered.has(path))) return MISSING;
   }
   return null;
 }
@@ -152197,7 +152210,7 @@ function budgetSide() {
 }
 async function runOnce(input, checkout, toRun2, round2) {
   const { change: change4, env, seconds: seconds8 } = round2;
-  const forced = forcedReason(input);
+  const forced2 = forcedReason(input);
   const answer4 = await runInChild({
     relaunch: input.relaunch,
     checkout,
@@ -152205,12 +152218,12 @@ async function runOnce(input, checkout, toRun2, round2) {
     budgetSeconds: seconds8,
     // "Whole-checkout check": a checkout that is not the side's expected tree stores nothing;
     // D5.3: nor does a side under a condition, whose key does not record it.
-    store: forced === null && change4 === null,
+    store: forced2 === null && change4 === null,
     // CI of 0.1.562: each run is one observation; the gate's load retry would replace a failure.
     retry: false,
     // Review wave-14 B2: a stored failure reaches a run only when the side may not read it
     // (`reusable` in `proof-side.ts`): the gate runs it again and keeps the rerun.
-    rerunFailures: forced === null && change4 === null,
+    rerunFailures: forced2 === null && change4 === null,
     env,
     forward: input.forward
   });
@@ -152221,16 +152234,16 @@ async function runOnce(input, checkout, toRun2, round2) {
     run: toRun2,
     answer: answer4,
     changed: change4,
-    stored: forced === null,
+    stored: forced2 === null,
     coverage: coverageOn(readPolicy(checkout.tree))
   });
   const out2 = /* @__PURE__ */ new Map();
-  const notStored = change4 === null ? forced : changedText(change4);
+  const notStored = change4 === null ? forced2 : changedText(change4);
   await withStores(checkout.commonDir, async (main2) => {
     for (const file of toRun2) {
       const state = states.get(testFileId(file.ref));
       const keptAt = state !== void 0 && "origin" in state && state.origin.stored === true;
-      const records = main2 !== null && forced === null && keptAt && "key" in state ? resultsAt(main2, file.ref, state.key) : [];
+      const records = main2 !== null && forced2 === null && keptAt && "key" in state ? resultsAt(main2, file.ref, state.key) : [];
       out2.set(testFileId(file.ref), ranSide(state, answer4, file.ref.path, notStored, records));
     }
   });
@@ -153961,13 +153974,13 @@ function fileFacts(found4, inCommit2) {
   };
 }
 function sideFacts(input) {
-  const { commit, change: change4, conditioned, forced } = input;
+  const { commit, change: change4, conditioned, forced: forced2 } = input;
   const side = {
     source: "checkout",
     commit,
     ...change4 !== void 0 && change4 !== null ? { changed: change4 } : {},
     onChanged: conditioned ? "not comparable (condition)" : "run unstored",
-    stored: forced ? "none" : "reusable"
+    stored: forced2 ? "none" : "reusable"
   };
   const byKeyed = /* @__PURE__ */ new Map();
   for (const item of input.keyed ?? []) {
@@ -154756,7 +154769,7 @@ async function withSide(input, body2) {
   const needsByFile = /* @__PURE__ */ new Map();
   const started2 = performance.now();
   const conditioned = hasConditions(input.conditions);
-  const forced = forcedReason(input) !== null;
+  const forced2 = forcedReason(input) !== null;
   const words = { commit: side.code };
   const beforeRemove = async (checkout, keyed, change4) => {
     changed2 = change4;
@@ -154783,7 +154796,7 @@ async function withSide(input, body2) {
       keyed,
       change: change4,
       conditioned,
-      forced,
+      forced: forced2,
       missingImport: missingByFile,
       needs: needsByFile
     });
@@ -154828,7 +154841,7 @@ async function withSide(input, body2) {
     keys,
     change: changed2,
     conditioned,
-    forced,
+    forced: forced2,
     missingImport: missingByFile,
     needs: needsByFile
   });
@@ -161576,7 +161589,7 @@ async function serveRunnerHost(options) {
   let policy = null;
   let sent = "";
   const runs2 = /* @__PURE__ */ new Map();
-  const forced = /* @__PURE__ */ new Map();
+  const forced2 = /* @__PURE__ */ new Map();
   let finish2 = () => {
   };
   const finished = new Promise((resolve68) => {
@@ -161609,7 +161622,7 @@ async function serveRunnerHost(options) {
         run10.signal.abort("stop");
         run10.stop.abort("stop");
       }
-      for (const done of forced.values()) done();
+      for (const done of forced2.values()) done();
       options.admission?.close();
       const closing2 = closeAdapter();
       let timer;
@@ -161728,7 +161741,7 @@ async function serveRunnerHost(options) {
       ...beforeForce === true ? {
         beforeForce: (env) => new Promise((resolve68) => {
           if (ending4) return resolve68();
-          forced.set(id, resolve68);
+          forced2.set(id, resolve68);
           send({ ev: "beforeForce", run: id, env });
         })
       } : {}
@@ -161757,8 +161770,8 @@ async function serveRunnerHost(options) {
       clearInterval(beat2);
       kept6?.drop(data2.runId);
       runs2.delete(id);
-      forced.get(id)?.();
-      forced.delete(id);
+      forced2.get(id)?.();
+      forced2.delete(id);
     }
   };
   const started2 = () => {
@@ -161826,8 +161839,8 @@ async function serveRunnerHost(options) {
     if (!("id" in message4)) {
       if (message4.m === "policy") policy = message4.a[0];
       else {
-        forced.get(message4.a[0])?.();
-        forced.delete(message4.a[0]);
+        forced2.get(message4.a[0])?.();
+        forced2.delete(message4.a[0]);
       }
       return;
     }
