@@ -95,6 +95,7 @@ export class RunnerWake {
       pump: () => host.pump(),
       log: (line) => host.log?.(line),
       backgroundError: (subject, error) => host.backgroundError(subject, error),
+      busy: () => host.busy?.(),
     });
     // Spec 026 D21.3 (row 026-54): a stack that waited for a lease got one.
     this.#unsubBound = host.gate?.onRemoteBound(() => this.#onLeaseBind()) ?? null;
