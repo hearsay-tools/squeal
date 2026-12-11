@@ -26,6 +26,7 @@ import { git } from "../hash/git-repo.js";
 import { compileObserved, compilerSources, sharedBuild } from "../helpers/build-inputs.js";
 import { CODE_OFF } from "../helpers/policy.js";
 import { scratchAt, scratchDir as scratchFolder } from "../helpers/scratch.js";
+import { squealArgv } from "../helpers/squeal-bin.js";
 import {
   findProcesses,
   isAlive,
@@ -214,7 +215,8 @@ export function spawnCli(
   args: readonly string[],
   options: { cwd: string; env: NodeJS.ProcessEnv },
 ): SpawnedProcess {
-  const child = spawn(process.execPath, [cli, ...args], {
+  const [command, ...prefix] = squealArgv(cli);
+  const child = spawn(command, [...prefix, ...args], {
     cwd: options.cwd,
     env: options.env,
     stdio: ["ignore", "pipe", "pipe"],

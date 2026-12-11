@@ -21,6 +21,7 @@ import { type BundleRun, runNode } from "../harness/bundle-helpers.js";
 import { RUN_MISSING, runMissingConfig } from "../helpers/baseline.js";
 import type { PythonVersion } from "../helpers/pytest-env.js";
 import { removeScratch } from "../helpers/scratch.js";
+import { squealArgv } from "../helpers/squeal-bin.js";
 import { quietPoint } from "./agree.js";
 import {
   type AntigravityHook,
@@ -288,11 +289,14 @@ export class E2E {
 
   /** The shipped CLI with `args` in `repo`, synchronously, with the fixture's env and HOME `home`. */
   #runCli(repo: string, args: readonly string[], home: string): void {
-    execFileSync(
-      process.execPath,
-      ["--disable-warning=ExperimentalWarning", this.#cliPath, ...args],
-      { cwd: repo, stdio: "pipe", env: { PATH: process.env.PATH ?? "", HOME: home, ...this.#env } },
-    );
+    const [command, ...prefix] = squealArgv(this.#cliPath, [
+      "--disable-warning=ExperimentalWarning",
+    ]);
+    execFileSync(command, [...prefix, ...args], {
+      cwd: repo,
+      stdio: "pipe",
+      env: { PATH: process.env.PATH ?? "", HOME: home, ...this.#env },
+    });
   }
 
   get #cliPath(): string {

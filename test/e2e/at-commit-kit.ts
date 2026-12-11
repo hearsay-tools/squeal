@@ -14,6 +14,7 @@ import {
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO_ROOT } from "../../src/harness/build.js";
+import { squealArgv } from "../helpers/squeal-bin.js";
 
 /*
  * Spec 023 Testing, end to end (row 023-09): the shipped bundle, as built, run
@@ -128,7 +129,8 @@ export function checkoutAt(b: Bench, dir: string, commit: string): void {
 }
 
 export function squeal(b: Bench, cwd: string, args: readonly string[]): Ran {
-  const r = spawnSync(process.execPath, [BUNDLE, ...args], {
+  const [command, ...prefix] = squealArgv(BUNDLE);
+  const r = spawnSync(command, [...prefix, ...args], {
     cwd,
     env: b.env,
     encoding: "utf8",

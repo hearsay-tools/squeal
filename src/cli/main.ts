@@ -485,7 +485,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   why,
   checks: checksCommand,
   failures: failuresCommand,
-  code: codeCommand,
+  code: (args, io) => codeCommand(args, io, io.now === undefined ? {} : { now: io.now }),
   impact: impactCommand,
   // Spec 015 D11 as amended 2026-11-22 (row 015-128): hidden, deprecated; `squeal impact`'s help.
   reach: reachCommand,
@@ -551,7 +551,19 @@ export function main(argv: readonly string[], io: CliIo): number | Promise<numbe
     io.stdout(commandHelp(HELP_OF[first] ?? first));
     return 0;
   }
-  return command(rest, io);
+  return command(rest, withTestClock(io));
+}
+
+/**
+ * Spec 032 D7: a clock pinned for a CLI in a process of its own. With no
+ * clock given, `SQUEAL_TEST_NOW_MS`, a whole number of milliseconds, is it;
+ * the parity tests run TypeScript and the Rust binary at one moment.
+ */
+function withTestClock(io: CliIo): CliIo {
+  const pinned = (io.env ?? process.env).SQUEAL_TEST_NOW_MS;
+  if (io.now !== undefined || pinned === undefined || !/^\d+$/.test(pinned)) return io;
+  const at = Number(pinned) as EpochMs;
+  return { ...io, now: () => at };
 }
 
 /** The command's entries of `HELP`, each usage line with its description lines. */
