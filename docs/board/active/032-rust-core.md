@@ -10,8 +10,8 @@ Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `de
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-05 `squeal-json`, `squeal-store`, layout and ids, `--version` | running (worker 09f6e694, claude opus high) | JSON writer of D9; read-only store access of D8 with the tolerance cases of D5; worktree root, common dir, worktree and clone ids; `squeal --version` from `package.json` | `cargo test` passes, including `store/rows.jsonl` decoded identically and the four tolerance cases; `--version` matches TypeScript |
-| 032-06 `squeal-keys` reproduces the vectors | running (worker c5c123f7, claude opus high) | every hash of D4 with the three traps as explicit functions | `cargo test` reproduces every vector of `keys/vectors.jsonl` except kind `corpusKey`, which is listed pending for row 032-09 |
+| 032-05 `squeal-json`, `squeal-store`, layout and ids, `--version` | repair (candidate `cand/032w1` at `1b768ad5d1`, review `reviews/wave-1.md` FAIL B1–B3, B5 ruled out; repair worker c67f961e, claude opus high, brief `tasks/wave-1-repair.md`) | JSON writer of D9; read-only store access of D8 with the tolerance cases of D5; worktree root, common dir, worktree and clone ids; `squeal --version` from `package.json` | `cargo test` passes, including `store/rows.jsonl` decoded identically and the four tolerance cases; `--version` matches TypeScript |
+| 032-06 `squeal-keys` reproduces the vectors | repair (candidate `cand/032w1`, review FAIL B1–B4; repair worker c67f961e) | every hash of D4 with the three traps as explicit functions | `cargo test` reproduces every vector of `keys/vectors.jsonl` except kind `corpusKey`, which is listed pending for row 032-09 |
 
 ### Wave 2: Slice 1 (spec D7, D10; brief written after Wave 1's review)
 

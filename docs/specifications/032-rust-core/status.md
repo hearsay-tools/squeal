@@ -1,6 +1,6 @@
 # 032 Rust core: status
 
-Stage: approved (2026-12-11); Wave 0 landed in 0.1.801, Wave 1 next
+Stage: approved (2026-12-11); Wave 0 landed in 0.1.801, Wave 1 in repair after review
 Started: 2026-12-11
 
 ## Decisions so far
@@ -18,6 +18,7 @@ Started: 2026-12-11
 - 2026-12-11, the human (card on task `4398b747`): "Approve and dispatch". Slice 1 narrowed to pathless `code` and `status --json` (spec D10; `ps --json` Wave 3, `impact` Wave 9). The freeze is contract-gated (spec D3). TypeScript features: "Check what tasks are currently running - those should be allowed to land. Then we feature freeze." Rule written into `docs/process.md`, "TypeScript maintenance mode". ADR 0006 accepted.
 
 - 2026-12-11, the coordinator (`4398b747`): Wave 0 landed in 0.1.801 at `afef611d1b` (rows 032-01 to 032-04). Review `reviews/wave-0.md` FAIL B1 (the store row dump wrote the observed-set meta rows by hand, so a change to `SharedPaths`' encoding moved no contract); repaired by the coordinator (`ff496ec29c`: the production writers seed them) and re-reviewed PASS (`reviews/wave-0-r2.md`). Row 025-58 landed first, so the contracts were regenerated at integration (`69c8d14162`: `worktree_listing_views` forced, `VIEW_ENCODING` /7), the first use of D3's rule. Candidate CI 48831960636 green after one rerun of a 5 s timeout in `agent37-git-sync.test.ts` (14 of 14 local passes); Rust 48831960487 green on all three runners, cold jobs 20 to 46 s. Not released by this coordinator; the next release ships it.
+- 2026-12-11, the coordinator (`4398b747`): Wave 1 (rows 032-05, 032-06) integrated as `cand/032w1` at `1b768ad5d1`; the coordinator moved `squeal-store` to sha2 0.11.3 so the workspace builds one sha2. Review `reviews/wave-1.md` FAIL with five blockers: B1 number text on decimal ties, B2 lone surrogates in JSON, B3 the summary cap splitting an emoji, B4 terminal-colour stripping that differs between Node 22.19 and Node 26, B5 a read-only open creating `-wal` and `-shm`. Ruling on B5: not a blocker. TypeScript's `withStatusStore` read creates the same two files (node:sqlite probe, 2026-12-11) and D8 forbids writes, checkpoints and migrations, not sidecars; the repair adds clean-WAL and active-WAL tests only. Repair brief `tasks/wave-1-repair.md`, one worker (c67f961e). B4's repair makes the pattern an explicit argument; which pattern the Rust daemon uses goes to the human before the daemon wave (open question below). N1's ids half and N4 fold into Wave 2.
 
 ## TypeScript rows allowed to land before the feature freeze
 
@@ -38,3 +39,5 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 ## Open questions
 
 Spec 032, "Open questions" 1, 4 and 5 (environment hash for non-Node runners before Wave 5; musl before Wave 11; a SQLite floor for TypeScript).
+
+From the Wave 1 review (B4): TypeScript's failure fingerprint strips terminal colours with the running Node's pattern, which changed between Node 24.15 and 24.21, so a failure message holding a colon-form colour code fingerprints differently on Node 22 and Node 26. After cutover the Rust daemon computes fingerprints; whether it picks the pattern by the Node that produced the stored failure or uses one pattern and accepts one false "changed failure" for such messages goes to the human before the daemon wave.
