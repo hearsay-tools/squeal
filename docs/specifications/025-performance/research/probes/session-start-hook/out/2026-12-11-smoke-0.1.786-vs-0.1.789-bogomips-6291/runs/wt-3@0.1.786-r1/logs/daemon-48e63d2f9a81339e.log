@@ -1,0 +1,11 @@
+2026-12-11T10:44:39.340Z [7295] squeal daemon: serving /home/user/results/runs/wt-3@0.1.786-r1/work/wt0 on /home/user/results/runs/wt-3@0.1.786-r1/work/run/squeal-48e63d2f9a81339e.sock
+2026-12-11T10:44:39.375Z [7295] squeal daemon: full integrity check: ok
+2026-12-11T10:45:25.262Z [7295] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T10:45:25.490Z [7295] squeal daemon: busy, heap in use 74 MiB over twice the last live size of 28 MiB: a last-resort GC took private memory from 377 to 280 MiB in a 55 ms pause; 25 MiB of heap in use after it
+2026-12-11T10:45:36.996Z [7295] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T10:45:37.015Z [7295] squeal daemon: code store: last minute: 107 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T10:46:27.052Z [7295] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 266 to 263 MiB in a 16 ms pause
+2026-12-11T10:46:36.995Z [7295] squeal daemon: hook writes: 6 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T10:46:42.007Z [7295] squeal daemon: daemon stopped: squeal stop
+2026-12-11T10:46:42.073Z [7295] squeal daemon: hook writes: 12 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T10:46:42.075Z [7295] squeal daemon: daemon stopped: squeal stop

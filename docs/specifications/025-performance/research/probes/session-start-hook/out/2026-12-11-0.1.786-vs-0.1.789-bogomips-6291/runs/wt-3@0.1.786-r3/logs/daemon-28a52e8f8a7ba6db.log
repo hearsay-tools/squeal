@@ -1,0 +1,31 @@
+2026-12-11T12:31:59.224Z [184287] squeal daemon: serving /home/user/results/runs/wt-3@0.1.786-r3/work/wt0 on /home/user/results/runs/wt-3@0.1.786-r3/work/run/squeal-28a52e8f8a7ba6db.sock
+2026-12-11T12:31:59.251Z [184287] squeal daemon: full integrity check: ok
+2026-12-11T12:32:43.161Z [184287] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:32:57.285Z [184287] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:32:57.310Z [184287] squeal daemon: code store: last minute: 106 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:33:47.360Z [184287] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 333 to 253 MiB in a 36 ms pause
+2026-12-11T12:33:57.285Z [184287] squeal daemon: hook writes: 6 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T12:34:01.583Z [184287] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:34:57.285Z [184287] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:34:57.311Z [184287] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:35:02.361Z [184287] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 219 to 201 MiB in a 27 ms pause
+2026-12-11T12:35:20.426Z [184287] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:35:57.285Z [184287] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:35:57.310Z [184287] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:36:22.367Z [184287] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 214 to 199 MiB in a 22 ms pause
+2026-12-11T12:36:36.693Z [184287] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:36:57.286Z [184287] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:36:57.311Z [184287] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:37:37.376Z [184287] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 217 to 203 MiB in a 19 ms pause
+2026-12-11T12:37:55.346Z [184287] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:37:57.287Z [184287] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:37:57.312Z [184287] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:38:57.287Z [184287] squeal daemon: hook writes: 3 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T12:38:57.416Z [184287] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 217 to 203 MiB in a 48 ms pause
+2026-12-11T12:39:11.682Z [184287] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:39:57.286Z [184287] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:39:57.312Z [184287] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:40:12.398Z [184287] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 221 to 205 MiB in a 17 ms pause
+2026-12-11T12:40:30.055Z [184287] squeal daemon: daemon stopped: squeal stop
+2026-12-11T12:40:30.148Z [184287] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:40:30.150Z [184287] squeal daemon: daemon stopped: squeal stop

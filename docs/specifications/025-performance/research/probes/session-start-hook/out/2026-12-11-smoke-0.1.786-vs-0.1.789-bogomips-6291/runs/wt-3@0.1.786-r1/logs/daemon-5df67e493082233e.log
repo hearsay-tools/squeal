@@ -1,0 +1,8 @@
+2026-12-11T10:45:20.967Z [11541] squeal daemon: serving /home/user/results/runs/wt-3@0.1.786-r1/work/wt2 on /home/user/results/runs/wt-3@0.1.786-r1/work/run/squeal-5df67e493082233e.sock
+2026-12-11T10:45:25.275Z [11541] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T10:46:18.082Z [11541] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T10:46:18.108Z [11541] squeal daemon: code store: last minute: 50 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T10:46:28.132Z [11541] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 249 to 178 MiB in a 22 ms pause
+2026-12-11T10:46:42.394Z [11541] squeal daemon: daemon stopped: squeal stop
+2026-12-11T10:46:42.433Z [11541] squeal daemon: hook writes: 3 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T10:46:42.435Z [11541] squeal daemon: daemon stopped: squeal stop

@@ -1,0 +1,34 @@
+2026-12-11T12:15:28.563Z [169446] squeal daemon: serving /home/user/results/runs/wt-3@0.1.789-r2/work/wt1 on /home/user/results/runs/wt-3@0.1.789-r2/work/run/squeal-5b4052b30318d50f.sock
+2026-12-11T12:15:32.848Z [169446] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:16:25.527Z [169446] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T12:16:25.557Z [169446] squeal daemon: code store: last minute: 50 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:16:35.586Z [169446] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 244 to 170 MiB in a 25 ms pause
+2026-12-11T12:16:35.586Z [169446] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T12:16:51.447Z [169446] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:17:25.528Z [169446] squeal daemon: hook writes: 3 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T12:17:25.557Z [169446] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:17:55.590Z [169446] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 125 to 108 MiB in a 17 ms pause
+2026-12-11T12:17:55.590Z [169446] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T12:18:10.072Z [169446] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:18:25.529Z [169446] squeal daemon: hook writes: 3 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T12:18:25.558Z [169446] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:19:10.618Z [169446] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 127 to 112 MiB in a 35 ms pause
+2026-12-11T12:19:10.619Z [169446] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T12:19:25.529Z [169446] squeal daemon: hook writes: 3 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T12:19:26.428Z [169446] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:20:25.558Z [169446] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:20:30.624Z [169446] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 128 to 114 MiB in a 28 ms pause
+2026-12-11T12:20:30.624Z [169446] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T12:20:45.087Z [169446] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:21:25.529Z [169446] squeal daemon: hook writes: 3 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:21:25.558Z [169446] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:21:45.629Z [169446] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 131 to 115 MiB in a 24 ms pause
+2026-12-11T12:21:45.629Z [169446] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T12:22:01.404Z [169446] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T12:22:25.530Z [169446] squeal daemon: hook writes: 3 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:22:25.558Z [169446] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T12:23:05.644Z [169446] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 138 to 120 MiB in a 25 ms pause
+2026-12-11T12:23:05.645Z [169446] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T12:23:19.973Z [169446] squeal daemon: daemon stopped: squeal stop
+2026-12-11T12:23:20.007Z [169446] squeal daemon: hook writes: 3 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T12:23:20.008Z [169446] squeal daemon: daemon stopped: squeal stop

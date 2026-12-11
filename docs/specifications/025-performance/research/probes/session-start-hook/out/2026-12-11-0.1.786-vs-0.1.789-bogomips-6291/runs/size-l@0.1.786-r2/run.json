@@ -1,0 +1,22 @@
+{
+  "name": "size-l@0.1.786-r2",
+  "shape": "size-l",
+  "plugin": "0.1.786",
+  "version": "0.1.786",
+  "phases": {
+    "start": {
+      "ms": 545.0381409998517,
+      "code": 0
+    },
+    "runAll": {
+      "ms": 159263.565006,
+      "code": 0
+    }
+  },
+  "daemons": [
+    {
+      "root": "/home/user/results/runs/size-l@0.1.786-r2/work/wt0",
+      "pid": 78585
+    }
+  ]
+}

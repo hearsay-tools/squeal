@@ -1,0 +1,62 @@
+{
+  "name": "wt-3@0.1.789-r1",
+  "shape": "wt-3",
+  "plugin": "0.1.789",
+  "version": "0.1.789",
+  "phases": {
+    "start": {
+      "ms": 410.39325399976224,
+      "code": 0
+    },
+    "runAll": {
+      "ms": 39448.417737000156,
+      "code": 0
+    },
+    "startOthers": [
+      {
+        "ms": 216.90436299983412,
+        "code": 0
+      },
+      {
+        "ms": 287.69845200004056,
+        "code": 0
+      }
+    ],
+    "settleOthers": [
+      {
+        "ms": 3545.1203019996174,
+        "settled": true,
+        "polls": 4,
+        "waitingFor": null,
+        "code": {
+          "files": 1002,
+          "pending": 0
+        }
+      },
+      {
+        "ms": 141.01456500031054,
+        "settled": true,
+        "polls": 1,
+        "waitingFor": null,
+        "code": {
+          "files": 1002,
+          "pending": 0
+        }
+      }
+    ]
+  },
+  "daemons": [
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.789-r1/work/wt0",
+      "pid": 137572
+    },
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.789-r1/work/wt1",
+      "pid": 141764
+    },
+    {
+      "root": "/home/user/results/runs/wt-3@0.1.789-r1/work/wt2",
+      "pid": 141817
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+2026-12-11T11:49:45.037Z [137572] squeal daemon: serving /home/user/results/runs/wt-3@0.1.789-r1/work/wt0 on /home/user/results/runs/wt-3@0.1.789-r1/work/run/squeal-ee896170ea48c1dc.sock
+2026-12-11T11:49:45.073Z [137572] squeal daemon: full integrity check: ok
+2026-12-11T11:50:29.891Z [137572] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T11:50:42.736Z [137572] squeal daemon: hook writes: 2 taken, queue wait p95 2 ms max 2 ms
+2026-12-11T11:50:42.754Z [137572] squeal daemon: code store: last minute: 106 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T11:51:32.806Z [137572] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 347 to 233 MiB in a 34 ms pause
+2026-12-11T11:51:32.807Z [137572] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T11:51:42.736Z [137572] squeal daemon: hook writes: 6 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T11:51:46.959Z [137572] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T11:52:42.737Z [137572] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T11:52:42.754Z [137572] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T11:52:47.800Z [137572] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 213 to 193 MiB in a 17 ms pause
+2026-12-11T11:52:47.800Z [137572] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T11:53:02.007Z [137572] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T11:53:42.738Z [137572] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T11:53:42.754Z [137572] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T11:54:02.814Z [137572] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 209 to 193 MiB in a 23 ms pause
+2026-12-11T11:54:02.815Z [137572] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T11:54:16.998Z [137572] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T11:54:42.737Z [137572] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T11:54:42.754Z [137572] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T11:55:17.821Z [137572] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 211 to 197 MiB in a 18 ms pause
+2026-12-11T11:55:17.821Z [137572] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T11:55:32.026Z [137572] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T11:55:42.737Z [137572] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T11:55:42.754Z [137572] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T11:56:32.832Z [137572] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 211 to 199 MiB in a 21 ms pause
+2026-12-11T11:56:32.833Z [137572] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T11:56:42.737Z [137572] squeal daemon: hook writes: 6 taken, queue wait p95 0 ms max 0 ms
+2026-12-11T11:56:47.039Z [137572] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-11T11:57:42.737Z [137572] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T11:57:42.755Z [137572] squeal daemon: code store: last minute: 9 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-11T11:57:47.844Z [137572] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 218 to 201 MiB in a 20 ms pause
+2026-12-11T11:57:47.844Z [137572] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-11T11:58:01.770Z [137572] squeal daemon: daemon stopped: squeal stop
+2026-12-11T11:58:01.840Z [137572] squeal daemon: hook writes: 15 taken, queue wait p95 1 ms max 1 ms
+2026-12-11T11:58:01.842Z [137572] squeal daemon: daemon stopped: squeal stop

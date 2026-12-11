@@ -1,0 +1,33 @@
+{
+  "startedAt": "2026-12-11T10:44:25.695Z",
+  "node": "v24.22.1",
+  "cpuModel": "AMD EPYC",
+  "bogomips": 6290.54,
+  "family": "26",
+  "model": "2",
+  "vcpus": 4,
+  "memGiB": 7.8,
+  "sha256MiBPerS": [
+    2038.3333333333333,
+    2021.6666666666667,
+    2023.6666666666667
+  ],
+  "plugins": [
+    {
+      "version": "0.1.786",
+      "label": "0.1.786"
+    },
+    {
+      "version": "0.1.789",
+      "label": "0.1.789"
+    }
+  ],
+  "shapes": [
+    "wt-3"
+  ],
+  "repeat": 1,
+  "cycles": 1,
+  "preMs": 25000,
+  "gapMs": 2000,
+  "endedAt": "2026-12-11T10:48:49.723Z"
+}
