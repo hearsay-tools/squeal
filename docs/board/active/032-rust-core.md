@@ -6,13 +6,6 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Coordinator `4398b747`. Waves 3 to 12 are the roadmap of spec D12; their rows are written when the wave before them is reviewed. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
 
-### Wave 2: Slice 1a, `squeal code` (spec D7, D10; brief `specifications/032-rust-core/tasks/wave-2.md`)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 032-07 pathless `squeal code` at parity (1a) | repair (candidate `cand/032w2` at `21e36346d1`, review `reviews/wave-2.md` FAIL B1: an empty `LC_ALL` or `LC_MESSAGES` must select ICU's root locale; repair worker 18c6b69d, claude opus high, also N1 parity triggers and N2 notes) | `code`, `--json`, `--changed`, `--told`, no paths; the `Rust` workflow's parity leg (D2); new crates `squeal-policy` (the four keys `code` reads) and `squeal-code`; main-store readers in `squeal-store/src/repos/`; ICU-equal sorting | every `code` case under `test/contracts/cli/` byte-identical in the `Rust` job, listed gaps `KNOWN` (old `code.sqlite`, the `git status` notice); the collator proven on a 1,000-string corpus with binary sizes in the notes; a live-store smoke run in the notes |
-| 032-10 Wave 1 review follow-ups | review passed its part (`reviews/wave-2.md`: no finding against 032-10); lands with 032-07 on `cand/032w2` | N1 ids half (one owner of worktree and clone id hashing), N4 (unused default features of `sha1`, `sha2`, `fancy-regex`), R2-N2 (the parser's nesting-limit docs) | `cargo test` green with 102 vectors and the rows round trip; `squeal-store` has no `sha2`; the feature diff in the notes |
-
 ### Wave 2b: Slice 1b, `status --json` (spec D7, D10; briefed after Wave 2's review)
 
 `status --json` depends on about 12,000 to 15,000 lines of TypeScript, so 1b is four rows: three in parallel on the readers Wave 2 lands, then the assembly.

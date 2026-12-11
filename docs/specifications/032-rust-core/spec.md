@@ -51,7 +51,7 @@ Wave 0 changes exactly these (`research/toolchain-and-platform.md` 5):
 
 - `.gitignore`: `/rust/target/`. Ignored paths leave Squeal's watcher, the complexity pass and biome.
 - `.github/workflows/ci.yml`: `"!rust/**"` in both `paths` lists, so a change only under `rust/` starts no TypeScript run.
-- `.github/workflows/rust.yml`, workflow name `Rust`: the same triggers and concurrency as `ci.yml`, paths `rust/**`, `test/contracts/**` and itself. Matrix `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`. Steps: toolchain from `rust-toolchain.toml`; cache of the cargo registry and `rust/target` keyed on OS, arch, toolchain file and `Cargo.lock`; `cargo fmt --check`; `cargo clippy --locked --all-targets -- -D warnings`; `cargo test --locked`. From Wave 2, one Linux leg also sets up Node 22.19 with pnpm and runs the parity tests of D7 with `SQUEAL_BIN` pointing at the binary it built.
+- `.github/workflows/rust.yml`, workflow name `Rust`: the same triggers and concurrency as `ci.yml`, paths `rust/**`, `test/contracts/**` and itself. Matrix `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`. Steps: toolchain from `rust-toolchain.toml`; cache of the cargo registry and `rust/target` keyed on OS, arch, toolchain file and `Cargo.lock`; `cargo fmt --check`; `cargo clippy --locked --all-targets -- -D warnings`; `cargo test --locked`. The parity tests of D7 run in a second workflow, `.github/workflows/rust-parity.yml` (`Rust parity`, amended 2026-12-11, `reviews/wave-2.md` N1): one `ubuntu-24.04` job sets up Node 22.19 with pnpm, builds the binary and runs `test/contracts/cli/` with `SQUEAL_BIN` pointing at it. Its paths are `rust/**`, `src/**`, `test/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `vitest.config.ts` and itself, so a TypeScript change to a command's output or to a fixture also runs it.
 - No `package.json` script (it is a key source; a script there re-pins the key format). Generators run as `pnpm exec tsx test/contracts/<contract>/generate.ts`.
 - No change to `tsconfig*.json`, `vitest.config.ts`, `biome.json`, `squeal.config.json` or `scripts/check-*.ts`. Contract files are `.jsonl`, `.sql` or `.txt`, which biome does not check.
 
@@ -94,7 +94,7 @@ The existing black-box tests barely exercise `status` or `code` as a subprocess 
 
 ### D7. Parity tests
 
-`test/contracts/cli/` holds one case per command and fixture: a store recipe built with today's fixtures (`test/status/helpers.ts`, `test/code/helpers.ts`), the argv, and a pinned clock. `test/contracts/cli/cli.parity.test.ts` runs each case through TypeScript's `main()` in process and through `$SQUEAL_BIN`, and compares stdout bytes and exit code. It is skipped when `SQUEAL_BIN` is unset, so the ordinary suite and Squeal's own daemon never run a stale binary, and required in the `Rust` job.
+`test/contracts/cli/` holds one case per command and fixture: a store recipe built with today's fixtures (`test/status/helpers.ts`, `test/code/helpers.ts`), the argv, and a pinned clock. `test/contracts/cli/cli.parity.test.ts` runs each case through TypeScript's `main()` in process and through `$SQUEAL_BIN`, and compares stdout bytes and exit code. It is skipped when `SQUEAL_BIN` is unset, so the ordinary suite and Squeal's own daemon never run a stale binary, and required in the `Rust parity` workflow (D2). A case may carry locale variables; its TypeScript side then runs `main()` in a subprocess with them, because ICU reads the locale once per process.
 
 Both sides read the clock from a test-only variable, `SQUEAL_TEST_NOW_MS`, when set. In TypeScript that is one line where `src/cli/main.ts` builds `io.now`; the name follows the existing `SQUEAL_TEST_*` variables. It changes the plugin bundles, so Wave 0 raises the version and goes through review like any product landing.
 
@@ -134,7 +134,7 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 |---|---|---|
 | 0 | Scaffold and CI (D1, D2), key vectors (D4), store contracts (D5), `SQUEAL_BIN` and the test clock (D6, D7) | this spec |
 | 1 | `squeal-json`, `squeal-store`, layout and ids, `--version`; `squeal-keys` reproduces `keys/vectors.jsonl` | D4, D8, D9 |
-| 2 | Slice 1a: `code` at parity, the parity leg in the `Rust` job; Wave 2b: Slice 1b, `status --json` at parity in four rows (amended 2026-12-11: about 12,000 to 15,000 lines of TypeScript) | D7, D10 |
+| 2 | Slice 1a: `code` at parity, the `Rust parity` workflow (landed 2026-12-11); Wave 2b: Slice 1b, `status --json` at parity in four rows (amended 2026-12-11: about 12,000 to 15,000 lines of TypeScript) | D7, D10 |
 | 3 | Text `status`; `ps --json` behind a `/proc` root | |
 | 4 | Runner-host wire types (`squeal-wire`) with golden frames from TypeScript; a Rust client that starts today's Node host | the host must be the exact bundle version it names |
 | 5 | Watcher (inotify, FSEvents), revisions, keying and scheduling in a `WorktreeEngine` with explicit environment and temp directory | where `nodeVersion`, `platform` and `arch` of the environment hash come from (open question 1) |
