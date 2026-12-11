@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{Value, number};
+use crate::{MAX_SAFE_INTEGER, Value, number};
 
 /// `JSON.stringify(value)`: no whitespace.
 pub fn to_string(value: &Value) -> String {
@@ -33,7 +33,13 @@ fn write_value(out: &mut String, value: &Value, indent: Option<&str>, depth: usi
         Value::Null => out.push_str("null"),
         Value::Bool(true) => out.push_str("true"),
         Value::Bool(false) => out.push_str("false"),
-        Value::Int(n) => write!(out, "{n}").expect("writing to a String cannot fail"),
+        Value::Int(n) if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(n) => {
+            write!(out, "{n}").expect("writing to a String cannot fail");
+        }
+        // Review N3: an integer JavaScript cannot hold exactly is written as the double it
+        // would hold, through `Number::toString`.
+        #[allow(clippy::cast_precision_loss)]
+        Value::Int(n) => out.push_str(&number(*n as f64)),
         Value::Real(x) if x.is_finite() => out.push_str(&number(*x)),
         Value::Real(_) => out.push_str("null"),
         Value::String(text) => write_quoted(out, text),
@@ -162,6 +168,29 @@ mod tests {
             Value::Int(-42),
         ]);
         assert_eq!(to_string(&value), "[1797000653556,3,0,null,null,-42]");
+    }
+
+    #[test]
+    fn an_unsafe_integer_is_written_as_javascript_holds_it() {
+        // Node 26.13: JSON.stringify(9007199254740993) and JSON.stringify(-(2 ** 63)).
+        let value = Value::Array(vec![
+            Value::Int(9007199254740991),
+            Value::Int(9007199254740993),
+            Value::Int(i64::MIN),
+            Value::from(i64::MAX),
+        ]);
+        assert_eq!(
+            to_string(&value),
+            "[9007199254740991,9007199254740992,-9223372036854776000,9223372036854776000]"
+        );
+        assert_eq!(
+            Value::from(9007199254740993),
+            Value::Real(9007199254740992.0)
+        );
+        assert_eq!(
+            Value::from(-9007199254740991),
+            Value::Int(-9007199254740991)
+        );
     }
 
     #[test]
