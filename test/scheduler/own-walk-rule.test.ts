@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -41,8 +42,13 @@ function setUp() {
     ["src/a.ts", "h-a"],
     ["test/t.test.ts", "h-t"],
   ]);
-  const state = { environment: "env-1", key: null as CheckKey | null };
+  const state = {
+    environment: "env-1",
+    installed: "fp-1" as string | undefined,
+    key: null as CheckKey | null,
+  };
   const keys = {
+    installedOf: () => state.installed,
     cache: { hashOf: (path: RelativePath) => hashes.get(path) },
     index: {
       environment: () => state.environment,
@@ -57,12 +63,12 @@ function setUp() {
       updatedAt: 1 as never,
       updatedBy: by as never,
     });
-  const record = (worktreeId = "A") =>
+  const record = (worktreeId = "A", view = walkViews(context)(REF, LIST) as string) =>
     store.transaction(() =>
       writeOwnWalks(
         connectionOf(store),
         worktreeId,
-        [{ testFile: REF, key: K, view: walkViews(context)(REF, LIST) as string }],
+        [{ testFile: REF, key: K, view }],
         [],
         2 as never,
       ),
@@ -105,6 +111,28 @@ describe("this worktree's own walk proves its list (row 025-49)", () => {
     expect(trust(), "created, not hashed yet: no view").toBe(NO_WRITER_WALK);
     hashes.set("src/gone.ts", "h-g");
     expect(trust(), "created and hashed").toBe(NO_WRITER_WALK);
+  });
+
+  it("a moved installed fingerprint, or none read yet, leaves it unproven (review 0.1.785 B1)", () => {
+    const { put, record, trust, state } = setUp();
+    put("A");
+    record();
+    state.installed = "fp-2";
+    expect(trust(), "another install, the environment unchanged").toBe(NO_WRITER_WALK);
+    state.installed = undefined;
+    expect(trust(), "no install read yet: no view").toBe(NO_WRITER_WALK);
+    state.installed = "fp-1";
+    expect(trust()).toBeNull();
+  });
+
+  it("a record made by the earlier view, without the installed fingerprint, proves nothing", () => {
+    const { put, record, trust, hashes } = setUp();
+    put("A");
+    // The 0.1.785 view: the environment hash, then each listed path's hash or absence.
+    const earlier = createHash("sha256").update("env-1\0");
+    for (const path of LIST) earlier.update(`${path}\0${hashes.get(path) ?? "-"}\n`);
+    record("A", earlier.digest("base64"));
+    expect(trust()).toBe(NO_WRITER_WALK);
   });
 
   it("another worktree's write of the row, equal or not, is proven only by row 011-487's rule", () => {

@@ -440,6 +440,17 @@ export class WorktreeKeys {
     return changes;
   }
 
+  /**
+   * The whole installed-dependency fingerprint `project`'s keys were last
+   * read from (`DependencyKeys.installed`); `undefined` before its
+   * environment is read. Row 025-49 repair (review 0.1.785 B1): a walk's view
+   * holds it, since installed packages can move a key's dependency segment
+   * while the environment hash stands.
+   */
+  installedOf(project: ProjectName): string | undefined {
+    return this.#dependencies.get(project)?.installed;
+  }
+
   /** The core `project` is keyed under now (026 D10); `undefined` before its environment is read. */
   coreOf(project: ProjectName): CoreEnvironmentInputs | undefined {
     return this.#cores.get(project);
