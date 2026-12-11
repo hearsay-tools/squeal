@@ -33,7 +33,7 @@ Spec `specifications/018-ci-and-shared-results/spec.md` (stage: second slice bui
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 018-91 stateless `squeal ci select` with duration-balanced shards (D37, D38) | planned | Git-only selection from exports (no daemon, store or `node_modules`), D14 ref checks, target environment flags, listings, new projects, shallow-history and carry-state fallbacks, single-runner LPT shards, `--github-output`, list and args formats. | Spec Testing D37 and D38 pass. |
+| 018-91 stateless `squeal ci select` with duration-balanced shards (D37, D38) | running (worker ff30dd89, claude opus high; brief `tasks/wave-34.md`) | Git-only selection from exports (no daemon, store or `node_modules`), D14 ref checks, target environment flags, listings, new projects, shallow-history and carry-state fallbacks, single-runner LPT shards, `--github-output`, list and args formats. | Spec Testing D37 and D38 pass. |
 
 ### Wave 35: fifth slice, Wave C: Vitest filter, PR carry-forward, action and README (spec D39, D40, D42; after Wave 34 lands; coordinator ee5e5c6c)
 
