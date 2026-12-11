@@ -165,6 +165,14 @@ describe("squeal ci select when Squeal cannot run", () => {
     expect(folded.code).toBe(0);
     expect(asPlan(readFileSync(join(dir, "normalized", "plan.json"), "utf8")).full).toBe(true);
     expect(readdirSync(dir).sort()).toEqual(["normalized", "trailing"]);
+    // A filename's trailing newline is kept: the plan never lands on a sibling (review 0.1.790-r2).
+    writeFileSync(join(dir, "plan.json"), "sentinel");
+    for (const format of [[], ["--format", "list"]]) {
+      const odd = squeal(at, ["ci", "select", ...format, "--out", `${dir}/plan.json\n`]);
+      expect(odd.code).toBe(0);
+      expect(readFileSync(join(dir, "plan.json"), "utf8")).toBe("sentinel");
+      expect(statSync(join(dir, "plan.json\n")).isFile()).toBe(true);
+    }
   });
 
   it("warns and exits 0 when a list or args file cannot be written (review 0.1.790 N1)", () => {

@@ -47,8 +47,9 @@ squeal_ci_select_outputs() {
 # `$GITHUB_OUTPUT` key of a full plan with --github-output, the full manifest
 # to --out or stdout (with --format list or args: no path, as the CLI prints
 # for a full plan), and exits 0. A usage error exits 2.
-# `$1` folded the way the CLI's path.resolve folds it, kept relative when
-# it is: empty and `.` segments and trailing slashes dropped, `..` removing
+# Sets squeal_ci_target to `$1` folded the way the CLI's path.resolve
+# folds it, kept relative when it is (a variable, not printed: command
+# substitution would strip a filename's trailing newlines): empty and `.` segments and trailing slashes dropped, `..` removing
 # the segment before it (at the root it stays the root). Builtins only.
 squeal_ci_normalize() {
   squeal_ci_np=$1 squeal_ci_nr= squeal_ci_ns=
@@ -76,9 +77,9 @@ squeal_ci_normalize() {
     esac
   done
   if [ -n "$squeal_ci_ns" ]; then
-    printf '%s\n' "$squeal_ci_nr$squeal_ci_ns"
+    squeal_ci_target=$squeal_ci_nr$squeal_ci_ns
   else
-    printf '%s\n' "${squeal_ci_nr:-.}"
+    squeal_ci_target=${squeal_ci_nr:-.}
   fi
 }
 
@@ -97,7 +98,7 @@ squeal_ci_select_full() {
   # Creating it needs `mkdir`; without it the write below warns, as before.
   squeal_ci_target=
   if [ -n "$squeal_ci_out" ]; then
-    squeal_ci_target=$(squeal_ci_normalize "$squeal_ci_out")
+    squeal_ci_normalize "$squeal_ci_out"
     case $squeal_ci_target in
       /*/*) mkdir -p -- "${squeal_ci_target%/*}" 2>/dev/null || : ;;
       /*) ;;
