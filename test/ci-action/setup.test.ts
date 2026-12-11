@@ -44,7 +44,7 @@ function runAction(at: Checkout, env: Record<string, string> = {}) {
 }
 
 const PASS_THROUGH =
-  "The squeal command passes through: squeal ci record runs the command without recording, and squeal ci export and squeal ci publish do nothing. Each squeal call checks again, so a Node that a later step puts on the PATH counts there.";
+  "The squeal command passes through: squeal ci record runs the command without recording, squeal ci select plans the full suite, squeal ci proof proves nothing, and squeal ci export and squeal ci publish do nothing. Each squeal call checks again, so a Node that a later step puts on the PATH counts there.";
 
 /** Absolute path the action writes as `SQUEAL_NODE_TEST_REPORTER` (D23.1). */
 function nodeTestReporter(at: Checkout): string {
@@ -70,7 +70,7 @@ describe("the action's setup", () => {
     const ran = runAction(at);
     expect(ran).toMatchObject({ code: 0, stderr: "", summary: "" });
     expect(ran.stdout).toBe(
-      `Squeal 9.9.9 on Node ${process.version}: squeal ci record, squeal ci export and squeal ci publish are on the PATH.\n`,
+      `Squeal 9.9.9 on Node ${process.version}: squeal ci record, select, export, publish and proof are on the PATH.\n`,
     );
     expect(ran.calls).toEqual([["--version"]]);
     const files = workflowFiles(at);
