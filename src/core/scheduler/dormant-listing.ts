@@ -1,5 +1,4 @@
 import { retryWhileBusy } from "../store/busy.js";
-import { isBusy } from "../store/connection.js";
 import type { RevisionNumber } from "../types/common.js";
 import type { DormantListing, DormantListingCall } from "../types/dormant-listing.js";
 import type { Mutex } from "./mutex.js";
@@ -9,7 +8,8 @@ import type { RunnerWorkBusy } from "./refine-apply.js";
  * Spec 026 D28.1, D28.3 (row 026-67): the local listing of a dormant
  * worktree, a tracked background task launched after the start. It calls the
  * daemon's listing holding no lock, then takes a lock turn that applies it
- * unless something changed meanwhile, another after a busy store refused it. A wake or the close aborts it. Its
+ * unless something changed meanwhile, tried again in that turn while a busy
+ * store refuses it. A wake or the close aborts it. Its
  * settling (`settled`) is what the CI reader waits for (D29.1): applied,
  * dropped, answered `null`, or never started.
  */
@@ -31,11 +31,8 @@ export interface DormantListingPorts {
   readonly dropped: (began: ListingBegan) => Promise<string | null>;
   /** Applies the listing in the lock turn (`dormantLookup`, then D28.4's wake). */
   readonly apply: (listing: DormantListing) => Promise<void>;
-  /**
-   * Row 011-498: in the turn a busy store refused, what the next turn
-   * compares: the refused apply's own moves taken in. Absent: `began`.
-   */
-  readonly refused?: (began: ListingBegan) => ListingBegan;
+  /** Row 011-498: the scheduler closed; a busy store's refusal is then thrown, not tried again. */
+  readonly closed?: () => boolean;
   /** Row 011-498: the daemon's busy waits (spec 021 D2); absent, the store's own wait, untold. */
   readonly busy?: () => RunnerWorkBusy | undefined;
   /** After an applied listing: the pump. */
@@ -94,7 +91,7 @@ export class DormantListingTask {
           this.#list(ports.call, controller.signal, ports.log),
         );
         if (listing === null) return;
-        if (await this.#applyTurns(ports, controller.signal, began, listing)) ports.applied();
+        if (await this.#applyTurn(ports, controller.signal, began, listing)) ports.applied();
       } catch (error) {
         ports.error("could not apply the dormant listing", error);
       } finally {
@@ -105,44 +102,39 @@ export class DormantListingTask {
   }
 
   /**
-   * The apply, in a lock turn of its own; true once applied. Row 011-498
-   * (gh-371, dormant-listing-busy-apply): a turn a busy store refused is
-   * tried again in a fresh turn (spec 021 D2), so edits go on between them,
-   * and each turn first drops a listing an abort, the close, a revision move,
-   * a wake or an install made stale. What a refused turn moved itself
-   * (`ListingBegan.revision`, by its runtime reconciliation) is no move.
+   * The apply, in one lock turn; true once applied. Row 011-498 (gh-371,
+   * dormant-listing-busy-apply): an apply a busy store refused is tried
+   * again in the same turn (spec 021 D2), each try waiting at most the
+   * daemon's slice, until it lands or the scheduler closes. Review wave-158
+   * B1: a turn given up between tries left the refused try's keys, retirements and owed
+   * ledger writes for another turn to commit, so an edit or a wake waits for
+   * the turn as it waits behind the baseline's last commit. The turn drops a
+   * listing an abort, the close, a revision move, a wake or an install made
+   * stale before the first try; nothing moves the revision between tries.
    */
-  async #applyTurns(
+  #applyTurn(
     ports: DormantListingPorts,
     signal: AbortSignal,
-    first: ListingBegan,
+    began: ListingBegan,
     listing: DormantListing,
   ): Promise<boolean> {
-    let began = first;
-    const turn = () =>
-      ports.lock.run(async () => {
-        const why = signal.aborted ? "aborted" : await ports.dropped(began);
-        if (why !== null) {
-          ports.log(`dormant listing dropped: ${why}`);
-          return false;
-        }
-        try {
-          await ports.apply(listing);
-        } catch (error) {
-          if (isBusy(error)) began = ports.refused?.(began) ?? began;
-          throw error;
-        }
-        return true;
-      }, "applying the dormant listing");
-    const busy = ports.busy?.();
-    return retryWhileBusy(turn, {
-      sliceMs: busy?.sliceMs,
-      waits: busy?.waits,
-      key: "scheduler:dormant-listing",
-      what: "the dormant listing",
-      // Each turn drops it once stopped: the close or a wake aborts it.
-      stopped: () => false,
-    });
+    return ports.lock.run(async () => {
+      const why = signal.aborted ? "aborted" : await ports.dropped(began);
+      if (why !== null) {
+        ports.log(`dormant listing dropped: ${why}`);
+        return false;
+      }
+      const busy = ports.busy?.();
+      await retryWhileBusy(() => ports.apply(listing), {
+        sliceMs: busy?.sliceMs,
+        waits: busy?.waits,
+        key: "scheduler:dormant-listing",
+        what: "the dormant listing",
+        // A close mid-retry throws, as before; the closing scheduler commits nothing more.
+        stopped: () => ports.closed?.() === true,
+      });
+      return true;
+    }, "applying the dormant listing");
   }
 
   /** The call; `null` on an abort or an error, which the call should never throw (D27.5). */
