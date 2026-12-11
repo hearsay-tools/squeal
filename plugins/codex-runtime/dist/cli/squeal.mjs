@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.795";
+  if (true) return "0.1.796";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -7889,12 +7889,12 @@ function fileClassOf(row2, own2) {
   return classOf(row2, tallyOf(own2));
 }
 function classOf(row2, own2 = NO_STATES) {
-  const has4 = (validity) => own2.validity[validity] > 0;
+  const has5 = (validity) => own2.validity[validity] > 0;
   const queued = row2 !== void 0 && row2.key !== null && row2.pending !== null;
   const unkeyed = row2 === void 0 || row2.key === null;
-  if (queued || has4("pending")) return "pending";
-  if (unkeyed || own2.count === 0 || has4("unknown")) return "unknown";
-  return has4("stale") ? "stale" : "current";
+  if (queued || has5("pending")) return "pending";
+  if (unkeyed || own2.count === 0 || has5("unknown")) return "unknown";
+  return has5("stale") ? "stale" : "current";
 }
 function notCurrentOf(states, keys, openFiles2 = /* @__PURE__ */ new Set(), onRequest = /* @__PURE__ */ new Set()) {
   const testFileCounts = { current: 0, pending: 0, stale: 0, unknown: 0 };
@@ -13451,22 +13451,6 @@ function commitBatch(diff, cache2, context2) {
 function marked2(changes, ignored2) {
   if (ignored2 === void 0) return changes;
   return changes.map((change4) => ignored2(change4.path) ? { ...change4, ignored: true } : change4);
-}
-async function reconcile(batch, cache2, hasher, context2) {
-  const diff = await diffBatch(batch, cache2, hasher);
-  const head2 = diff.changes.length > 0 ? await context2.head() : null;
-  const ignored2 = diff.changes.length > 0 ? await context2.ignored?.(diff.changes.map((c) => c.path)) : void 0;
-  const { store } = context2;
-  return store.transaction(
-    () => commitBatch(diff, cache2, {
-      worktreeId: context2.worktreeId,
-      head: head2,
-      revisions: store.revisions,
-      fileHashes: store.fileHashes,
-      now: () => context2.now?.() ?? Date.now(),
-      ...ignored2 === void 0 ? {} : { ignored: (path) => ignored2.has(path) }
-    })
-  );
 }
 var SETTLE_READS;
 var init_reconcile = __esm({
@@ -22093,7 +22077,7 @@ function yieldView(files7, size, cut) {
     files7.map((file) => [file.id, { ...file, key: NO_KEY, blocked: null, tierCap: null }])
   );
   const of = (ref3) => queued.get(testFileId(ref3));
-  const has4 = (ref3) => of(ref3) !== void 0;
+  const has5 = (ref3) => of(ref3) !== void 0;
   const some = (where3) => [...queued.values()].some((file) => where3(file.ref));
   return {
     now: 0,
@@ -22115,8 +22099,8 @@ function yieldView(files7, size, cut) {
     ordered: () => [...queued.values()].map((file) => file.ref),
     orderedBatches: () => [],
     rankAt: () => null,
-    has: has4,
-    isFirstGroup: has4,
+    has: has5,
+    isFirstGroup: has5,
     isForced: () => false,
     isRecent: () => false,
     isCatchUp: () => false,
@@ -42422,12 +42406,12 @@ async function checkNode(cli, containerId, target) {
   if (parsed5 !== null && nodeAdmitted(parsed5)) return { ok: true, found: parsed5.join(".") };
   const found4 = parsed5 === null ? "none" : parsed5.join(".");
   const need = MIN_NODE.join(".");
-  const has4 = parsed5 === null ? "has no node on its PATH" : `has Node ${found4}`;
+  const has5 = parsed5 === null ? "has no node on its PATH" : `has Node ${found4}`;
   return {
     ok: false,
     state: "node-too-old",
     found: found4,
-    note: `container ${target}: its image ${has4}; Squeal's runner host needs Node >= ${need} inside the image, so its tests did not run`
+    note: `container ${target}: its image ${has5}; Squeal's runner host needs Node >= ${need} inside the image, so its tests did not run`
   };
 }
 function proveMount(hostRoot, rootStat, target) {
@@ -46253,6 +46237,7 @@ var init_keying = __esm({
     init_lockfiles();
     init_notes2();
     init_refused_observed();
+    init_stability();
     PROVISIONAL_ENVIRONMENT = "squeal-provisional-environment/1";
     NONE3 = [];
     WorktreeKeys = class {
@@ -46390,6 +46375,25 @@ var init_keying = __esm({
       #missing = /* @__PURE__ */ new Map();
       #staged = /* @__PURE__ */ new Set();
       /**
+       * Row 025-65: the paths a start's reconciliation found touched, their stat
+       * moved since the stat cache recorded it and their bytes as they were
+       * (`touchedUnchanged`, task 001-159, the one test a batch uses too). A
+       * walk that ran before the stat moved may have read other bytes, so no
+       * stored record naming one proves a closure at this start
+       * (`namesStartTouched`): the reconciliation deletes the stored ones
+       * (`reconcile`), and this set keeps a list this process took from the
+       * store before the touch was found from proving one. The baseline clears
+       * it once every listed file naming one was walked.
+       */
+      startTouched = /* @__PURE__ */ new Set();
+      /**
+       * Row 025-65, repair 2: deletes every stored record naming one of the
+       * paths, inside the transaction it is called in; the scheduler sets it
+       * before its start's reconciliation (`forgetListsNaming`, `scan`). A
+       * field, so the key-format alarm's bundle holds no deletion.
+       */
+      forgetTouched = void 0;
+      /**
        * Row 025-50: what each test file's closure in the index was last
        * assembled from, beyond the runner's paths (`#runnerClosures`), by
        * `testFileId`. An assembly from the same inputs is skipped.
@@ -46457,11 +46461,36 @@ var init_keying = __esm({
         this.#declared = createDeclaredInputs(this.#policy.inputs, this.#declarable());
         return revision;
       }
-      /** `reconcile` on this worktree's cache. Calls must not overlap (the scheduler's lock). */
+      /**
+       * Spec 001 D2's reconciliation (`reconcile` in `reconcile.ts`) on this
+       * worktree's cache, as its three steps, so the touched paths are read
+       * between the diff and its commit (`touchedUnchanged`) and kept
+       * (`startTouched`, row 025-65). Row 025-65, repair 2: the commit that
+       * stores a touched path's new stat deletes, in its transaction, every
+       * stored record naming it (`forgetTouched`): after it no
+       * process can trust a record a walk wrote from other bytes, and a throw
+       * leaves the old stat, so the next start finds the touch again. Calls must
+       * not overlap (the scheduler's lock).
+       */
       async reconcile(batch, head2) {
         const { worktreeId, store, hasher } = this.options;
-        const ignored2 = (paths) => this.ignoredAmong(paths);
-        return reconcile(batch, this.cache, hasher, { worktreeId, store, head: head2, ignored: ignored2 });
+        const diff = await diffBatch(batch, this.cache, hasher);
+        const touched2 = touchedUnchanged(diff, this.cache);
+        const paths = diff.changes.map((change4) => change4.path);
+        const state = paths.length > 0 ? await head2() : null;
+        const ignored2 = paths.length > 0 ? await this.ignoredAmong(paths) : void 0;
+        const revision = store.transaction(() => {
+          this.forgetTouched?.([...touched2]);
+          return commitBatch(diff, this.cache, {
+            worktreeId,
+            head: state,
+            revisions: store.revisions,
+            fileHashes: store.fileHashes,
+            ...ignored2 === void 0 ? {} : { ignored: (path) => ignored2.has(path) }
+          });
+        });
+        for (const path of touched2) this.startTouched.add(path);
+        return revision;
       }
       /**
        * Sets the environment hash of every project from runner output (D3). The
@@ -77563,6 +77592,73 @@ var init_beside = __esm({
   }
 });
 
+// src/core/store/forget-lists.ts
+function forgetListsNaming(store, paths, worktreeId) {
+  if (paths.length === 0) return [];
+  let conn;
+  try {
+    conn = connectionOf(store);
+  } catch {
+    return [];
+  }
+  const refs2 = listsNaming(conn, paths);
+  for (const ref3 of refs2) {
+    const key5 = [ref3.project, ref3.path];
+    conn.run("DELETE FROM test_files WHERE project = ? AND path = ?", ...key5);
+    if (has3(conn, LIST_PACKAGES_TABLE)) {
+      conn.run(`DELETE FROM ${LIST_PACKAGES_TABLE} WHERE project = ? AND path = ?`, ...key5);
+    }
+    if (has3(conn, LIST_WALKS_TABLE)) {
+      if (has3(conn, "test_file_imports")) {
+        conn.run(
+          `DELETE FROM test_file_imports WHERE project = ? AND path = ? AND key IN
+             (SELECT key FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?)`,
+          ...key5,
+          ...key5
+        );
+      }
+      conn.run(`DELETE FROM ${LIST_WALKS_TABLE} WHERE project = ? AND path = ?`, ...key5);
+    }
+    if (has3(conn, OWN_WALKS_TABLE)) {
+      conn.run(
+        `DELETE FROM ${OWN_WALKS_TABLE} WHERE worktree_id = ? AND project = ? AND path = ?`,
+        worktreeId,
+        ...key5
+      );
+    }
+  }
+  return refs2;
+}
+function listsNaming(conn, paths) {
+  const wanted = new Set(paths);
+  const rows = paths.length <= PER_PATH_TESTS ? conn.all(
+    `SELECT project, path, closure_paths FROM test_files
+           WHERE ${paths.map(() => "instr(closure_paths, ?) > 0").join(" OR ")}`,
+    ...paths.map((path) => JSON.stringify(path))
+  ) : conn.all("SELECT project, path, closure_paths FROM test_files");
+  const refs2 = [];
+  for (const row2 of rows) {
+    const list3 = JSON.parse(String(row2.closure_paths));
+    if (Array.isArray(list3) && list3.some((path) => wanted.has(path))) {
+      refs2.push({ project: String(row2.project), path: String(row2.path) });
+    }
+  }
+  return refs2;
+}
+function has3(conn, table) {
+  return conn.get("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== null;
+}
+var PER_PATH_TESTS;
+var init_forget_lists = __esm({
+  "src/core/store/forget-lists.ts"() {
+    "use strict";
+    init_list_packages();
+    init_list_walks();
+    init_store2();
+    PER_PATH_TESTS = 4;
+  }
+});
+
 // src/core/keys/resolution.ts
 import { posix as posix21 } from "node:path";
 function closuresToReresolve(changes, index, isDeclaredInput) {
@@ -78299,6 +78395,10 @@ function storedWalks(context2) {
     key5
   ) !== null;
 }
+function namesStartTouched(keys, list3) {
+  const touched2 = keys.startTouched;
+  return touched2.size > 0 && list3.some((path) => touched2.has(path));
+}
 function defaultSnapshotPath(path) {
   return posix22.join(posix22.dirname(path), "__snapshots__", `${posix22.basename(path)}.snap`);
 }
@@ -78328,6 +78428,7 @@ function listTrust(context2) {
   const ownWalk = ownWalks(context2.store, context2.worktreeId);
   const views2 = walkViews(context2);
   return (ref3, list3) => {
+    if (namesStartTouched(context2.keys, list3)) return START_TOUCHED;
     const why2 = unprovenBy(ref3, list3, {
       absent: absent4,
       writerWalk: () => {
@@ -78393,7 +78494,7 @@ function unprovenWalks(context2, misses) {
   }
   return unproven2.map((file) => file.ref);
 }
-var NO_WRITER_WALK;
+var START_TOUCHED, NO_WRITER_WALK;
 var init_proven_walks = __esm({
   "src/core/scheduler/proven-walks.ts"() {
     "use strict";
@@ -78404,6 +78505,7 @@ var init_proven_walks = __esm({
     init_store2();
     init_revision();
     init_walk_view();
+    START_TOUCHED = "start-touched";
     NO_WRITER_WALK = "no-writer-walk";
   }
 });
@@ -78414,6 +78516,7 @@ async function scan(context2, ledger, resumesRest2 = false) {
   const { store, keys, worktreeId } = context2;
   const latest = store.revisions.latest(worktreeId);
   const refined = readRefined(store, worktreeId) ?? latest?.number ?? 0;
+  keys.forgetTouched = (paths) => forgetListsNaming(store, paths, worktreeId);
   const started2 = await keys.bootstrap(context2.head);
   const revision = started2 ?? latest;
   ledger.revision = revision === null ? { number: 0, ...await context2.head() } : { number: revision.number, head: revision.head, dirty: revision.dirty };
@@ -78460,6 +78563,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     await keys.trackUntracked();
   }
   if (listed16 !== null) retireUnlisted(ledger, listed16, previousKeys.values(), known3);
+  const touchedBefore = new Set(keys.startTouched);
   const runtimeRevision = await keys.reconcileRuntime(context2.head);
   if (runtimeRevision !== null) {
     ledger.revision = {
@@ -78470,6 +78574,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
     unseen.push(new Set(runtimeRevision.changes.map((change4) => change4.path)));
     await readEnvironments(context2, failures, bound);
   }
+  await walkTouchedLate(context2, refs2, touchedBefore, fromStore, failures, bound);
   const checkpointId = randomUUID18();
   const heldFails = /* @__PURE__ */ new Set();
   const lookup = (files7) => ledger.settle(files7, NOTHING_CHANGED, { checkpointId, queueMisses: false, heldFails });
@@ -78542,6 +78647,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   if (failures.size > 0) block(ledger, failures);
   const { number } = ledger.revision;
   await commitLast(ledger, { refined: number }, retry2);
+  keys.startTouched.clear();
   const persisted = persistedNoteTexts(store, worktreeId);
   const testFiles3 = testFilePaths(ledger);
   const unlisted4 = unlistedProjectDirs(context2.policy, testFiles3);
@@ -78552,6 +78658,19 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   )) {
     if (!persisted.has(text5)) context2.note(text5);
   }
+}
+async function walkTouchedLate(context2, refs2, earlier, fromStore, failures, bound) {
+  const { keys } = context2;
+  const late = new Set([...keys.startTouched].filter((path) => !earlier.has(path)));
+  if (late.size === 0) return;
+  const again3 = refs2.filter(
+    (ref3) => (keys.index.closure(ref3)?.paths ?? []).some((path) => late.has(path))
+  );
+  for (const ref3 of again3) {
+    fromStore.delete(testFileId(ref3));
+    keys.removeTestFile(ref3);
+  }
+  if (again3.length > 0) await resolveClosures(context2, again3, failures, bound);
 }
 async function enqueueReached(context2, ledger, queued, reach2, changed2, bound) {
   const { recent, catchUp, direct: direct2, catchUpPaths } = reach2;
@@ -78624,6 +78743,7 @@ async function dormantLookup(context2, ledger, listing) {
     };
     await keys.setEnvironments(listing.environments);
   }
+  unkeyTouched(keys, listing.testFiles);
   recordOmittedTestFiles(store, worktreeId, listing.omitted);
   const heldFails = /* @__PURE__ */ new Set();
   const misses = ledger.settle(listing.testFiles, NOTHING_CHANGED, {
@@ -78645,6 +78765,12 @@ async function dormantLookup(context2, ledger, listing) {
     heldFail: heldFails.size > 0,
     misses: misses.filter((file) => !unkeyed.has(file.id)).length
   };
+}
+function unkeyTouched(keys, refs2) {
+  if (keys.startTouched.size === 0) return;
+  for (const ref3 of refs2) {
+    if (namesStartTouched(keys, keys.index.closure(ref3)?.paths ?? [])) keys.removeTestFile(ref3);
+  }
 }
 function keepDeferred(context2, ledger, listed16, rows, known3) {
   const kept6 = /* @__PURE__ */ new Set();
@@ -78741,7 +78867,11 @@ function restore(file, known3) {
   file.failing = known3.failing;
 }
 function storedOf3(context2) {
-  return storedClosures(context2.store, walkViews(context2));
+  const views2 = walkViews(context2);
+  return storedClosures(
+    context2.store,
+    (ref3, list3) => namesStartTouched(context2.keys, list3) ? void 0 : views2(ref3, list3)
+  );
 }
 var init_bootstrap2 = __esm({
   "src/core/scheduler/bootstrap.ts"() {
@@ -78749,6 +78879,7 @@ var init_bootstrap2 = __esm({
     init_reverse_index();
     init_busy();
     init_connection();
+    init_forget_lists();
     init_list_packages();
     init_checkpoint_requests();
     init_context();
@@ -90732,7 +90863,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
       left.delete(project);
     }
   };
-  const reconcile2 = () => {
+  const reconcile = () => {
     if (sets2.length === 0) return [];
     const changes = sets2.map((set) => set.reconcile());
     members = all2();
@@ -90802,7 +90933,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
     },
     traits,
     async invalidate(paths) {
-      const reconciled = reconcile2();
+      const reconciled = reconcile();
       const { projects: recreated, relist: relist2 } = await gated.invalidate(members, paths);
       const projects2 = /* @__PURE__ */ new Set([...reconciled, ...recreated]);
       return { recreatedProjects: [...projects2].sort(compare), ...relist2 ? { relist: relist2 } : {} };
@@ -100833,8 +100964,8 @@ function assembleRunners(host, parts3 = {}) {
       storePaths2(commonDir).dir,
       storePaths2(commonDir).runsDir,
       idleMs,
-      (reconcile2) => {
-        reconcileSlot = reconcile2;
+      (reconcile) => {
+        reconcileSlot = reconcile;
       }
     );
     listingSlot = await dormantListing(host, remote, processHost, vitestSetup.listing);
@@ -126184,8 +126315,8 @@ function scopeReasons(input, known3, runnerFull, planReasons) {
     planReasons.push("no-export");
   }
   for (const [runner, reason3] of runnerFull) {
-    const has4 = [...known3].some(([p, r]) => r === runner && (named5.size === 0 || named5.has(p)));
-    if (!has4 && (input.runner === null || input.runner === runner) && named5.size === 0) {
+    const has5 = [...known3].some(([p, r]) => r === runner && (named5.size === 0 || named5.has(p)));
+    if (!has5 && (input.runner === null || input.runner === runner) && named5.size === 0) {
       planReasons.push(reason3);
     }
   }
@@ -159489,7 +159620,7 @@ init_text();
 // src/cli/reach-proposals.ts
 init_text();
 var pct = (share4) => share4 > 0 && share4 < 5e-3 ? "<1%" : `${Math.round(share4 * 100)}%`;
-var has3 = (n) => n === 1 ? "has" : "have";
+var has4 = (n) => n === 1 ? "has" : "have";
 var NAMED_PATHS = 10;
 function pathList(paths) {
   if (paths.length > NAMED_PATHS) {
@@ -159500,7 +159631,7 @@ function pathList(paths) {
 }
 function recordsLines(proposal) {
   const { noResult: noResult2, current: current2, testFiles: testFiles3 } = proposal;
-  const count4 = (n) => `${plural(n, "test file")} ${has3(n)}`;
+  const count4 = (n) => `${plural(n, "test file")} ${has4(n)}`;
   const retry2 = noResult2.length <= NAMED_PATHS ? `: \`${proposal.retry} ${noResult2.join(" ")}\` runs ${noResult2.length === 1 ? "it" : "each"} once.` : `; \`${proposal.retry} <test file>...\` runs each once: ${pathList(noResult2)}.`;
   return [
     `${count4(testFiles3)} no coverage record at the current inputs, ${pct(proposal.share)} of the suite's seconds, so their pairs read no record or an older inputs' record.`,
@@ -159529,7 +159660,7 @@ function proposalLines(proposal, coverage) {
     }
     case "seconds":
       return [
-        `${plural(proposal.testFiles, "test file")} of the suite ${has3(proposal.testFiles)} no recorded seconds, left out of every share; ${proposal.command} runs ${proposal.testFiles === 1 ? "it" : "them"}.`
+        `${plural(proposal.testFiles, "test file")} of the suite ${has4(proposal.testFiles)} no recorded seconds, left out of every share; ${proposal.command} runs ${proposal.testFiles === 1 ? "it" : "them"}.`
       ];
     case "coverage": {
       const keys = proposal.keys.map((k) => `\`${k}\``).join(" and ");
@@ -161543,7 +161674,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
     for (const key5 of Object.keys(files7)) delete files7[key5];
     Object.assign(files7, next);
   };
-  const reconcile2 = async (target, given3) => {
+  const reconcile = async (target, given3) => {
     for (const [path, held5] of Object.entries(target)) {
       if (!given3.has(path) || await blobOf3(join255(root, path)) !== held5.blob) delete target[path];
     }
@@ -161575,7 +161706,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
       if (owner2 !== void 0) {
         const handed = await handOver(root, owner2, given3, hostRuns, async (swept) => {
           const shared2 = { ...files7, ...readJson6(recordPath) ?? {} };
-          await reconcile2(shared2, given3);
+          await reconcile(shared2, given3);
           replaceFiles(shared2);
           if (swept.switched && swept.deleted > 0) await rm8(installedPath, { force: true });
           await save();
@@ -161721,7 +161852,7 @@ function createTreeHost(root, output, env = process.env, tools2) {
           return synced;
         },
         async () => {
-          await reconcile2(shared2, synced);
+          await reconcile(shared2, synced);
           replaceFiles(shared2);
           await save();
         }
@@ -162463,8 +162594,8 @@ function nextConsent(root, given3, was) {
   const undeclared = given3.targets.filter((t) => !Object.hasOwn(declared, t));
   if (undeclared.length > 0) {
     const names9 = Object.keys(declared).sort();
-    const has4 = names9.length === 0 ? "it declares none" : `it declares ${names9.join(", ")}`;
-    return `${POLICY_FILE} declares no container target ${undeclared.map((t) => JSON.stringify(t)).join(", ")} (${has4})`;
+    const has5 = names9.length === 0 ? "it declares none" : `it declares ${names9.join(", ")}`;
+    return `${POLICY_FILE} declares no container target ${undeclared.map((t) => JSON.stringify(t)).join(", ")} (${has5})`;
   }
   const composeProject = given3.composeProject ?? was?.composeProject;
   const unfilled = given3.targets.filter((t) => {
