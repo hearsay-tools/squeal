@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.800";
+  if (true) return "0.1.801";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -21862,6 +21862,8 @@ function focusedCandidate(view, asks, busy2, turnDue) {
     key: key5,
     inputs: view.inputs(file.ref),
     runtimePolicy: view.runtimePolicy(file.ref),
+    // Row 018-106 (review 0.1.800 B1): the key's declared inputs, read with it.
+    declared: view.declared(file.ref),
     checkpointId: null,
     forced: false
   }));
@@ -22019,7 +22021,19 @@ function pickFiles(view, asks, p, shape) {
     const checkpointId = view.checkpointIdFor(ref3);
     const inputs2 = view.inputs(ref3);
     const runtimePolicy = view.runtimePolicy(ref3);
-    files7.push({ file, key: key5, inputs: inputs2, runtimePolicy, checkpointId, forced: forced2, recent, waits: waits2, catchUp });
+    const declared = view.declared(ref3);
+    files7.push({
+      file,
+      key: key5,
+      inputs: inputs2,
+      runtimePolicy,
+      declared,
+      checkpointId,
+      forced: forced2,
+      recent,
+      waits: waits2,
+      catchUp
+    });
   }
   return {
     files: files7,
@@ -22302,6 +22316,7 @@ function yieldView(files7, size, cut) {
     file: of,
     inputs: () => [],
     runtimePolicy: () => "",
+    declared: () => [],
     checkpointIdFor: () => null,
     checkpointActive: () => null,
     ordered: () => [...queued.values()].map((file) => file.ref),
@@ -82299,7 +82314,8 @@ var init_slow_tier = __esm({
         if (waits2 && ledger.claims.holds(key5)) return null;
         const inputs2 = context2.keys.stabilityPaths(ref3);
         const runtimePolicy = context2.keys.runtimePolicy(ref3);
-        return { file, key: key5, inputs: inputs2, runtimePolicy, checkpointId, forced: forced2, waits: waits2 };
+        const declared = context2.keys.declaredFor(ref3.path);
+        return { file, key: key5, inputs: inputs2, runtimePolicy, declared, checkpointId, forced: forced2, waits: waits2 };
       }
       /**
        * Under the lock, as a slow run ends, recorded, discarded or put back: its
@@ -84519,6 +84535,7 @@ function liveView(context2, ledger, options) {
     file: (ref3) => ledger.file(ref3),
     inputs: (ref3) => context2.keys.stabilityPaths(ref3),
     runtimePolicy: (ref3) => context2.keys.runtimePolicy(ref3),
+    declared: (ref3) => context2.keys.declaredFor(ref3.path),
     checkpointIdFor: (ref3) => ledger.checkpoints.idFor(ref3),
     checkpointActive: () => ledger.checkpoints.active,
     ordered: (turn) => ledger.ordered(turn, now),
@@ -86561,6 +86578,19 @@ var init_scheduler2 = __esm({
        */
       createdByRun(ref3) {
         return this.#context?.keys.createdByRun(ref3) ?? [];
+      }
+      /**
+       * Row 018-106 (spec 021 D11; review 0.1.800 B1): `ref`'s declared inputs
+       * as the key the run `runId` was selected at holds them, which a remote
+       * run proves with its closure. Captured at the selection (`TierFile.declared`)
+       * and held while the run is in flight, so a policy or glob change during
+       * its planning never moves them. `null` when no run in flight is `runId`
+       * or it has no `ref`: such a run stores no result at a key.
+       */
+      declaredInputs(ref3, runId) {
+        const id = testFileId(ref3);
+        const file = this.#inFlight.get(runId)?.tier.files.find((f) => f.file.id === id);
+        return file?.declared ?? null;
       }
       /**
        * Spec 015 D9 (review 0.1.297 B3): this worktree's own closures and keys;
@@ -96479,6 +96509,9 @@ function createAndAdoptRemote(host, runnerGate, adopt, imports2, createRemote, s
     provenObserved: async (observed3) => await host.scheduler()?.provenObserved?.(observed3) ?? observed3.paths,
     // Row 026-113: a remote run checks its files' createdByRun runtime files on the remote tree.
     createdByRun: (testFile) => host.scheduler()?.createdByRun?.(testFile) ?? [],
+    // Row 018-106: a remote run proves its files' declared inputs, those of the key its run was
+    // selected at (review 0.1.800 B1), this worktree's, with their closures.
+    declaredInputs: (testFile, runId) => host.scheduler()?.declaredInputs?.(testFile, runId) ?? null,
     // Wave 12 (rows 026-30 + 026-32): once a remote recovers from an outage, re-queue the
     // files left unknown by that outage so they heal automatically.
     onRecovered: () => recover2(RECOVERY_TRIES),
@@ -98737,7 +98770,7 @@ function withRemoteLane(options) {
   };
   const blobsHere = (paths) => blobCache.blobs(paths);
   const remoteRun = async (host, testFiles3, run9) => {
-    const inputs2 = await runInputs(host, testFiles3).catch((error) => error);
+    const inputs2 = await runInputs(host, testFiles3, run9.runId).catch((error) => error);
     if (!(inputs2 instanceof Error)) return attemptTier(host, testFiles3, run9, inputs2);
     if (!runnerHostGone(host.adapter)) throw inputs2;
     down("the host ended", false, host);
@@ -98968,14 +99001,15 @@ function withRemoteLane(options) {
       split: splitProof(files7, inputs2, observed3, kinds2)
     };
   };
-  const runInputs = async (host, testFiles3) => {
+  const runInputs = async (host, testFiles3, runId) => {
+    const declared = testFiles3.map((file) => options.declaredInputs?.(file, runId) ?? []);
     const planner = remotePlans ? host.adapter : local3;
     if (remotePlans) await sendPending(host);
     const closures = await Promise.all(testFiles3.map((file) => planner.closure(file)));
     const configs = (await planner.environment()).flatMap((r) => r.files);
     return runInputsOf(
       testFiles3,
-      closures.map((c) => c.paths),
+      closures.map((c, i3) => [...c.paths, ...declared[i3] ?? []]),
       configs
     );
   };
@@ -101169,6 +101203,7 @@ function laneOver(share4, spec, tiers, context2) {
     },
     ...options.provenObserved === void 0 ? {} : { provenObserved: options.provenObserved },
     ...options.createdByRun === void 0 ? {} : { createdByRun: options.createdByRun },
+    ...options.declaredInputs === void 0 ? {} : { declaredInputs: options.declaredInputs },
     remoteCoverage: (runId, records) => {
       for (const remote of records) {
         const record2 = sharedOf2(remote);
