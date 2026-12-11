@@ -6959,7 +6959,7 @@ var init_runtime_files = __esm({
         const applied = [];
         for (const path of this.selected(ref3)) {
           let reason3 = protectedReason(path);
-          let absent4 = false;
+          let absent5 = false;
           const created = createdByRun.includes(path);
           if (path === ref3.path) reason3 = "test file";
           else if (path === "squeal.config.json") reason3 = "policy file";
@@ -6969,13 +6969,13 @@ var init_runtime_files = __esm({
           else {
             const disk = this.#onDisk(path, created, tentative || !verified);
             reason3 = disk.reason ?? reason3;
-            absent4 = disk.absent;
+            absent5 = disk.absent;
           }
           if (!verified) reason3 ??= "runner closure is unverified";
           if (reason3) conflicts.push({ path, reason: reason3 });
           else {
             paths.push(path);
-            if (absent4) missing2.push(path);
+            if (absent5) missing2.push(path);
             if (created) applied.push(path);
           }
         }
@@ -12352,8 +12352,8 @@ var init_ledger = __esm({
           if (file.key === null || file.resultKey === file.key) continue;
           file.discards += 1;
           if (file.discards < MAX_DISCARDS) continue;
-          const absent4 = firstSeen.some((path) => cache2.hashOf(path) === null);
-          exhausted[absent4 ? "absent" : "present"].push({ file, key: file.key, samples: firstSeen });
+          const absent5 = firstSeen.some((path) => cache2.hashOf(path) === null);
+          exhausted[absent5 ? "absent" : "present"].push({ file, key: file.key, samples: firstSeen });
         }
         const reason3 = `${MAX_DISCARDS} runs in a row read paths no earlier run had read`;
         this.markUnknown(exhausted.present, reason3, { ran: true, runId });
@@ -19610,7 +19610,7 @@ function hasListPackagesTable(conn) {
 function writeListPackages(conn, lists) {
   let exists3 = hasListPackagesTable(conn);
   for (const list3 of lists) {
-    if (list3.packages === void 0) {
+    if (list3.packages === void 0 || list3.view === void 0) {
       if (exists3) {
         conn.run(
           `DELETE FROM ${LIST_PACKAGES_TABLE} WHERE project = ? AND path = ?`,
@@ -19625,18 +19625,16 @@ function writeListPackages(conn, lists) {
       exists3 = true;
     }
     conn.run(
-      `INSERT OR REPLACE INTO ${LIST_PACKAGES_TABLE}
-         (project, path, packages, list_updated_at, list_updated_by)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO ${LIST_PACKAGES_TABLE} (project, path, packages, view)
+       VALUES (?, ?, ?, ?)`,
       list3.testFile.project,
       list3.testFile.path,
       JSON.stringify(list3.packages),
-      list3.updatedAt,
-      list3.updatedBy
+      list3.view
     );
   }
 }
-function storedClosures(store) {
+function storedClosures(store, views2) {
   const bare3 = (record2) => ({
     testFile: record2.testFile,
     paths: record2.closure.paths
@@ -19651,19 +19649,14 @@ function storedClosures(store) {
   return (record2) => {
     const { testFile } = record2;
     const row2 = conn.get(
-      `SELECT p.packages FROM ${LIST_PACKAGES_TABLE} p
-       JOIN test_files f ON f.project = p.project AND f.path = p.path
-       WHERE p.project = ? AND p.path = ?
-         AND p.list_updated_at = ? AND p.list_updated_by IS ?
-         AND f.updated_at = p.list_updated_at AND f.updated_by IS p.list_updated_by
-         AND f.closure_paths = ?`,
+      `SELECT packages, view FROM ${LIST_PACKAGES_TABLE} WHERE project = ? AND path = ?`,
       testFile.project,
-      testFile.path,
-      record2.updatedAt,
-      record2.updatedBy,
-      JSON.stringify(record2.closure.paths)
+      testFile.path
     );
-    const packages = row2 === null ? void 0 : parsePackages(row2.packages);
+    if (row2 === null) return bare3(record2);
+    const view = views2(testFile, record2.closure.paths);
+    if (view === void 0 || view !== row2.view) return bare3(record2);
+    const packages = parsePackages(row2.packages);
     return packages === void 0 ? bare3(record2) : { ...bare3(record2), packages };
   };
 }
@@ -19696,14 +19689,13 @@ var init_list_packages = __esm({
   "src/core/store/list-packages.ts"() {
     "use strict";
     init_store2();
-    LIST_PACKAGES_TABLE = "test_file_list_packages";
+    LIST_PACKAGES_TABLE = "test_file_list_package_views";
     LIST_PACKAGES_TABLE_SQL = `
 CREATE TABLE ${LIST_PACKAGES_TABLE} (
   project TEXT NOT NULL,
   path TEXT NOT NULL,
   packages TEXT NOT NULL,
-  list_updated_at INTEGER NOT NULL,
-  list_updated_by TEXT NOT NULL,
+  view TEXT NOT NULL,
   PRIMARY KEY (project, path)
 ) STRICT, WITHOUT ROWID;
 `;
@@ -20464,10 +20456,11 @@ var init_runner_work_bound = __esm({
 
 // src/core/scheduler/walk-view.ts
 import { createHash as createHash16 } from "node:crypto";
-import { join as join29 } from "node:path";
+import { lstatSync as lstatSync7, readdirSync as readdirSync14, realpathSync as realpathSync3, statSync as statSync9 } from "node:fs";
+import { isAbsolute as isAbsolute8, join as join29, relative as relative3, sep as sep5 } from "node:path";
 function walkViews(context2) {
   const hashOf2 = gitEntryByKind(context2.root, (path) => context2.keys.cache.hashOf(path));
-  const listings = new Listings(() => [], context2.root);
+  const listing = listingViews(context2.root);
   return (ref3, list3) => {
     const environment = context2.keys.index.environment(ref3.project);
     const installed3 = context2.keys.installedOf(ref3.project);
@@ -20475,7 +20468,14 @@ function walkViews(context2) {
     const view = createHash16("sha256").update(`${VIEW_ENCODING}\0${environment}\0${installed3}\0`);
     for (const path of list3) {
       const directory = listedDirectory(path);
-      let hash4 = directory === null ? hashOf2(path) : listings.hashOf(directory);
+      if (directory !== null) {
+        const hash5 = listing(directory);
+        if (hash5 === void 0) return void 0;
+        view.update(`${path}\0${hash5}
+`);
+        continue;
+      }
+      let hash4 = hashOf2(path);
       if (hash4 === void 0) {
         if (isFileSync(join29(context2.root, path))) return void 0;
         hash4 = null;
@@ -20485,6 +20485,68 @@ function walkViews(context2) {
     }
     return view.digest("base64");
   };
+}
+function absent2(error) {
+  return ABSENT.has(error.code ?? "");
+}
+function listingViews(root) {
+  let kinds2;
+  return (directory) => {
+    try {
+      kinds2 ??= { root: realpathSync3(root) };
+    } catch {
+      return void 0;
+    }
+    const at2 = join29(root, directory);
+    const own2 = directory === "" ? "d" : pathKind(at2, kinds2);
+    if (own2 === void 0) return void 0;
+    if (own2 !== "d" && !own2.startsWith("ld\0")) return `${own2}
+`;
+    let entries3;
+    try {
+      entries3 = readdirSync14(at2, { withFileTypes: true });
+    } catch (error) {
+      return absent2(error) ? "-\n" : void 0;
+    }
+    const lines = [`${own2}
+`];
+    for (const entry4 of entries3.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+      const kind = kindOf(entry4, join29(at2, entry4.name), kinds2);
+      if (kind === void 0) return void 0;
+      lines.push(`${entry4.name}\0${kind}
+`);
+    }
+    return createHash16("sha256").update(lines.join("")).digest("base64");
+  };
+}
+function pathKind(path, kinds2) {
+  try {
+    return kindOf(lstatSync7(path), path, kinds2);
+  } catch (error) {
+    return absent2(error) ? "-" : void 0;
+  }
+}
+function kindOf(entry4, path, kinds2) {
+  if (entry4.isFile()) return "f";
+  if (entry4.isDirectory()) return "d";
+  if (entry4.isFIFO()) return "p";
+  if (entry4.isSocket()) return "s";
+  if (entry4.isCharacterDevice()) return "c";
+  if (entry4.isBlockDevice()) return "b";
+  if (!entry4.isSymbolicLink()) return void 0;
+  let target;
+  let stats;
+  try {
+    target = realpathSync3(path);
+    stats = statSync9(target);
+  } catch (error) {
+    return absent2(error) ? "l-" : void 0;
+  }
+  const kind = kindOf(stats, target, kinds2);
+  if (kind === void 0) return void 0;
+  const inside2 = relative3(kinds2.root, target);
+  const where3 = inside2 === ".." || inside2.startsWith(`..${sep5}`) || isAbsolute8(inside2) ? target : inside2;
+  return `l${kind}\0${where3}`;
 }
 function ownWalksOf(context2, resolved2, before5, views2) {
   const walks = [];
@@ -20509,7 +20571,7 @@ function recordOwnWalks(context2, own2) {
   }
   writeOwnWalks(conn, context2.worktreeId, own2.walks, own2.dropped, context2.now());
 }
-var VIEW_ENCODING;
+var VIEW_ENCODING, ABSENT;
 var init_walk_view = __esm({
   "src/core/scheduler/walk-view.ts"() {
     "use strict";
@@ -20518,7 +20580,8 @@ var init_walk_view = __esm({
     init_observed();
     init_list_walks();
     init_store2();
-    VIEW_ENCODING = "squeal-walk-view/2";
+    VIEW_ENCODING = "squeal-walk-view/3";
+    ABSENT = /* @__PURE__ */ new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
   }
 });
 
@@ -20717,6 +20780,8 @@ function storeClosures(context2, refs2, fetched = {}, own2) {
     if (own2 !== void 0) recordOwnWalks(context2, own2);
     const written2 = /* @__PURE__ */ new Map();
     const packages = [];
+    const walked = new Map((fetched.closures ?? []).map((c) => [testFileId(c.testFile), c]));
+    const views2 = walked.size > 0 ? walkViews(context2) : void 0;
     for (const ref3 of refs2) {
       const closure = keys.index.closure(ref3);
       if (!closure) continue;
@@ -20729,12 +20794,12 @@ function storeClosures(context2, refs2, fetched = {}, own2) {
         updatedAt,
         updatedBy
       });
-      packages.push({
-        testFile: ref3,
-        packages: keys.keptClosure(ref3)?.packages,
-        updatedAt,
-        updatedBy
-      });
+      const walk7 = walked.get(testFileId(ref3));
+      if (walk7 !== void 0 && views2 !== void 0) {
+        const found4 = walk7.packages;
+        const view = found4 === void 0 ? void 0 : views2(ref3, closure.paths);
+        packages.push({ testFile: ref3, packages: found4, view });
+      }
     }
     recordListPackages(context2, packages);
     recordImportGraph(context2, fetched, written2);
@@ -23175,7 +23240,7 @@ __export(runner_exports, {
   vitestBelowRootReason: () => vitestBelowRootReason,
   vitestDetected: () => vitestDetected
 });
-import { readdirSync as readdirSync14, readFileSync as readFileSync17 } from "node:fs";
+import { readdirSync as readdirSync15, readFileSync as readFileSync17 } from "node:fs";
 import { join as join31, posix as posix10 } from "node:path";
 import { stripVTControlCharacters as stripVTControlCharacters3 } from "node:util";
 function createRecoveringRunner(options) {
@@ -23382,7 +23447,7 @@ function messageOf(error) {
 function vitestDetected(root) {
   let names9;
   try {
-    names9 = readdirSync14(root);
+    names9 = readdirSync15(root);
   } catch {
     return false;
   }
@@ -23712,11 +23777,11 @@ var init_text3 = __esm({
 });
 
 // src/core/daemon/client.ts
-import { statSync as statSync9 } from "node:fs";
+import { statSync as statSync10 } from "node:fs";
 import { createConnection } from "node:net";
 function endpointAt(socketPath) {
   try {
-    const { dev, ino, ctimeNs, birthtimeNs } = statSync9(socketPath, { bigint: true });
+    const { dev, ino, ctimeNs, birthtimeNs } = statSync10(socketPath, { bigint: true });
     return { dev, ino, ctimeNs, birthtimeNs };
   } catch {
     return null;
@@ -25042,7 +25107,7 @@ function judgeMeasure(ctx, j, fn, m, out2) {
   const { worktreeId, revision, at: at2 } = ctx;
   const was = ctx.prior.get(`${m.measure}\0${fn.id}`);
   const { outcome: outcome2 } = m;
-  const crossing = kindOf(was, outcome2, m.value);
+  const crossing = kindOf2(was, outcome2, m.value);
   if (early === true && crossing !== "fail-to-pass" && !besideSkip(j, was, outcome2)) return;
   const kind = quiet === true && was !== void 0 ? null : crossing;
   if (edit !== void 0 && was !== void 0 && edit.revision > was.countedAt) {
@@ -25110,7 +25175,7 @@ function measuresOf(complexity, cov, j, threshold) {
     }
   ];
 }
-function kindOf(was, outcome2, value) {
+function kindOf2(was, outcome2, value) {
   if (outcome2 !== "pass" && outcome2 !== "fail") return null;
   if (was === void 0) return outcome2 === "fail" ? "first-seen-fail" : null;
   if (was.outcome === outcome2 || was.outcome !== "pass" && was.outcome !== "fail") return null;
@@ -25643,7 +25708,7 @@ import {
   readFileSync as readFileSync18,
   renameSync as renameSync3,
   rmSync as rmSync5,
-  statSync as statSync10,
+  statSync as statSync11,
   writeFileSync as writeFileSync4
 } from "node:fs";
 import { join as join32 } from "node:path";
@@ -25675,7 +25740,7 @@ function markUnder(commonDir, file, mark, waitMs) {
       if ([5, 6].includes((error.errcode ?? 0) & 255)) return "busy";
       throw error;
     }
-    const at2 = statSync10(paths.database, { throwIfNoEntry: false });
+    const at2 = statSync11(paths.database, { throwIfNoEntry: false });
     if (at2 === void 0 || at2.dev !== file.dev || at2.ino !== file.ino) return "replaced";
     dropStaleMark(paths.database);
     if (currentMark(paths.database) !== null) return "kept";
@@ -25710,7 +25775,7 @@ function dropStaleMark(database) {
 }
 function names2(mark, database) {
   if (mark.file === void 0) return true;
-  const stat11 = statSync10(database, { throwIfNoEntry: false });
+  const stat11 = statSync11(database, { throwIfNoEntry: false });
   return stat11 !== void 0 && stat11.dev === mark.file.dev && stat11.ino === mark.file.ino;
 }
 function readMark(path) {
@@ -26033,11 +26098,11 @@ function connect(paths, options) {
 }
 function makeIndexes(db) {
   const found4 = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?");
-  const absent4 = () => Object.entries(STORE_INDEXES).filter(([name3]) => found4.get(name3) === void 0);
-  if (absent4().length === 0) return;
+  const absent5 = () => Object.entries(STORE_INDEXES).filter(([name3]) => found4.get(name3) === void 0);
+  if (absent5().length === 0) return;
   db.exec("BEGIN IMMEDIATE");
   try {
-    for (const [, sql] of absent4()) db.exec(sql);
+    for (const [, sql] of absent5()) db.exec(sql);
     db.exec("COMMIT");
   } catch (error) {
     rollback(db);
@@ -28303,13 +28368,13 @@ function openCodeStore(commonDir, policy, options = {}) {
 }
 function makeIndexes2(db) {
   const found4 = db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?");
-  const absent4 = () => Object.entries({ ...CODE_TABLES, ...CODE_INDEXES }).filter(
+  const absent5 = () => Object.entries({ ...CODE_TABLES, ...CODE_INDEXES }).filter(
     ([name3]) => found4.get(name3) === void 0
   );
-  if (absent4().length === 0) return;
+  if (absent5().length === 0) return;
   db.exec("BEGIN IMMEDIATE");
   try {
-    for (const [, sql] of absent4()) db.exec(sql);
+    for (const [, sql] of absent5()) db.exec(sql);
     db.exec("COMMIT");
   } catch (error) {
     rollback(db);
@@ -28329,8 +28394,8 @@ var init_open2 = __esm({
 });
 
 // src/runners/pytest/environment/discover.ts
-import { existsSync as existsSync11, readdirSync as readdirSync15, readFileSync as readFileSync21, statSync as statSync12 } from "node:fs";
-import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute8, join as join35, relative as relative3, resolve as resolve7 } from "node:path";
+import { existsSync as existsSync11, readdirSync as readdirSync16, readFileSync as readFileSync21, statSync as statSync13 } from "node:fs";
+import { basename as basename4, dirname as dirname14, isAbsolute as isAbsolute9, join as join35, relative as relative4, resolve as resolve7 } from "node:path";
 function projectDir(root, project) {
   return project.cwd === void 0 ? root : toAbsolute(root, project.cwd);
 }
@@ -28360,11 +28425,11 @@ function pdmPython(root, cwd) {
     if (isMissing(error)) return null;
     throw error;
   }
-  if (!isAbsolute8(text5) || toRelative(root, text5) === null || !existsSync11(text5)) return null;
+  if (!isAbsolute9(text5) || toRelative(root, text5) === null || !existsSync11(text5)) return null;
   return text5;
 }
 function none(root, cwd, looked2, target) {
-  const venv = relative3(cwd, target) || ".";
+  const venv = relative4(cwd, target) || ".";
   const dirs = [];
   for (let dir2 = cwd; ; dir2 = dirname14(dir2)) {
     dirs.push(dir2);
@@ -28378,7 +28443,7 @@ function none(root, cwd, looked2, target) {
   for (const dir2 of dirs) {
     const files6 = requirementsIn(dir2).map((file) => join35(dir2, file));
     if (files6.length === 0) continue;
-    const install = files6.map((file) => `-r ${relative3(cwd, file)}`).join(" ");
+    const install = files6.map((file) => `-r ${relative4(cwd, file)}`).join(" ");
     const command = `python -m venv ${venv} && ${venv}/bin/pip install ${install}`;
     return { kind: "none", looked: looked2, command, from: files6[0] };
   }
@@ -28387,7 +28452,7 @@ function none(root, cwd, looked2, target) {
 function requirementsIn(dir2) {
   let names9;
   try {
-    names9 = readdirSync15(dir2);
+    names9 = readdirSync16(dir2);
   } catch (error) {
     if (isMissing(error)) return [];
     throw error;
@@ -28396,7 +28461,7 @@ function requirementsIn(dir2) {
 }
 function isDirectory(path) {
   try {
-    return statSync12(path).isDirectory();
+    return statSync13(path).isDirectory();
   } catch (error) {
     if (isMissing(error)) return false;
     throw error;
@@ -29724,11 +29789,11 @@ function openLintStore(commonDir, policy, options = {}) {
 }
 function makeIndexes3(db) {
   const found4 = db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?");
-  const absent4 = () => Object.entries(LINT_INDEXES).filter(([name3]) => found4.get(name3) === void 0);
-  if (absent4().length === 0) return;
+  const absent5 = () => Object.entries(LINT_INDEXES).filter(([name3]) => found4.get(name3) === void 0);
+  if (absent5().length === 0) return;
   db.exec("BEGIN IMMEDIATE");
   try {
-    for (const [, sql] of absent4()) db.exec(sql);
+    for (const [, sql] of absent5()) db.exec(sql);
     db.exec("COMMIT");
   } catch (error) {
     rollback(db);
@@ -29815,12 +29880,12 @@ var init_source2 = __esm({
 });
 
 // src/core/daemon/user-config.ts
-import { readFileSync as readFileSync24, realpathSync as realpathSync5 } from "node:fs";
+import { readFileSync as readFileSync24, realpathSync as realpathSync6 } from "node:fs";
 import { availableParallelism as availableParallelism5, homedir } from "node:os";
-import { dirname as dirname15, isAbsolute as isAbsolute10, join as join40, resolve as resolve10 } from "node:path";
+import { dirname as dirname15, isAbsolute as isAbsolute11, join as join40, resolve as resolve10 } from "node:path";
 function userConfigPath(env = process.env) {
   const xdg = env.XDG_CONFIG_HOME;
-  const base = xdg !== void 0 && xdg !== "" && isAbsolute10(xdg) ? xdg : join40(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir(), ".config");
+  const base = xdg !== void 0 && xdg !== "" && isAbsolute11(xdg) ? xdg : join40(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir(), ".config");
   return join40(base, "squeal", "config.json");
 }
 function defaultHostSlots2(cpus3 = availableParallelism5()) {
@@ -29878,7 +29943,7 @@ function repositoryRootOf(root, commonDir) {
 function gitDirIs(worktree, commonDir) {
   try {
     const gitDir = gitDirOf(worktree);
-    return gitDir !== null && realpathSync5(gitDir) === realpathSync5(commonDir);
+    return gitDir !== null && realpathSync6(gitDir) === realpathSync6(commonDir);
   } catch {
     return false;
   }
@@ -29911,7 +29976,7 @@ function entryProblem3(entry4) {
 }
 function normalize3(path) {
   try {
-    return realpathSync5(path);
+    return realpathSync6(path);
   } catch {
     return resolve10(path);
   }
@@ -29932,7 +29997,7 @@ var init_user_config = __esm({
       const problems = [];
       for (const [root, entry4] of Object.entries(value)) {
         const at2 = `"capacity.projects[${root}]"`;
-        if (!isAbsolute10(root)) {
+        if (!isAbsolute11(root)) {
           problems.push(`${at2} must name an absolute path; it is left out`);
           continue;
         }
@@ -30007,8 +30072,8 @@ var init_refused = __esm({
 });
 
 // src/harness/opencode/host.ts
-import { accessSync, constants as constants3, existsSync as existsSync14, readFileSync as readFileSync25, statSync as statSync13 } from "node:fs";
-import { delimiter, dirname as dirname18, isAbsolute as isAbsolute11, join as join41 } from "node:path";
+import { accessSync, constants as constants3, existsSync as existsSync14, readFileSync as readFileSync25, statSync as statSync14 } from "node:fs";
+import { delimiter, dirname as dirname18, isAbsolute as isAbsolute12, join as join41 } from "node:path";
 function minimumNode() {
   floor ??= true ? "22.19" : manifestFloor();
   return floor;
@@ -30027,9 +30092,9 @@ function usesSquealAt(dir2) {
     let git3 = join41(root, ".git");
     if (isFile2(git3)) {
       const named5 = firstLine3(git3).replace(/^gitdir:/, "").trim();
-      git3 = isAbsolute11(named5) ? named5 : join41(root, named5);
+      git3 = isAbsolute12(named5) ? named5 : join41(root, named5);
       const common = isFile2(join41(git3, "commondir")) ? firstLine3(join41(git3, "commondir")).trim() : "";
-      if (common !== "") git3 = isAbsolute11(common) ? common : join41(git3, common);
+      if (common !== "") git3 = isAbsolute12(common) ? common : join41(git3, common);
     }
     return existsSync14(join41(git3, "squeal"));
   } catch {
@@ -30049,7 +30114,7 @@ var init_host = __esm({
     "use strict";
     isFile2 = (path) => {
       try {
-        return statSync13(path).isFile();
+        return statSync14(path).isFile();
       } catch {
         return false;
       }
@@ -30060,9 +30125,9 @@ var init_host = __esm({
 
 // src/core/node-pin.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { readFileSync as readFileSync26, realpathSync as realpathSync6, statSync as statSync14 } from "node:fs";
+import { readFileSync as readFileSync26, realpathSync as realpathSync7, statSync as statSync15 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { delimiter as delimiter2, dirname as dirname19, isAbsolute as isAbsolute12, join as join42 } from "node:path";
+import { delimiter as delimiter2, dirname as dirname19, isAbsolute as isAbsolute13, join as join42 } from "node:path";
 function pinnedNode(root, env = process.env) {
   const wanted = readPin(root);
   if (nodeSetting(root) === "session") {
@@ -30138,14 +30203,14 @@ function onPath(version2, root, env) {
   const own2 = real(process.execPath);
   const seen2 = /* @__PURE__ */ new Set();
   for (const dir2 of (env.PATH ?? "").split(delimiter2)) {
-    if (!isAbsolute12(dir2)) continue;
+    if (!isAbsolute13(dir2)) continue;
     const candidate2 = join42(dir2, "node");
     const resolved2 = real(candidate2);
     if (resolved2 === null || resolved2 === own2 || seen2.has(resolved2)) continue;
     seen2.add(resolved2);
     const said = probe(candidate2, ["-p", SELF], { env, cwd: root })?.split("\n");
     const binary2 = said?.[1]?.trim();
-    if (said?.[0]?.trim() === `v${version2}` && binary2 !== void 0 && isAbsolute12(binary2)) {
+    if (said?.[0]?.trim() === `v${version2}` && binary2 !== void 0 && isAbsolute13(binary2)) {
       return binary2;
     }
   }
@@ -30153,14 +30218,14 @@ function onPath(version2, root, env) {
 }
 function real(path) {
   try {
-    return realpathSync6(path);
+    return realpathSync7(path);
   } catch {
     return null;
   }
 }
 function fileStat(path) {
   try {
-    return statSync14(path);
+    return statSync15(path);
   } catch {
     return null;
   }
@@ -31658,11 +31723,11 @@ __export(presence_exports, {
   machineScope: () => machineScope,
   worktreePresence: () => worktreePresence
 });
-import { lstatSync as lstatSync7, readlinkSync as readlinkSync5 } from "node:fs";
+import { lstatSync as lstatSync8, readlinkSync as readlinkSync5 } from "node:fs";
 import { hostname } from "node:os";
 function worktreePresence(path) {
   try {
-    lstatSync7(path);
+    lstatSync8(path);
     return "present";
   } catch (error) {
     const code = error.code;
@@ -31689,7 +31754,7 @@ var init_presence = __esm({
 
 // src/core/daemon/low-priority.ts
 import { execFile as execFile2, spawnSync as spawnSync2 } from "node:child_process";
-import { accessSync as accessSync3, constants as constants5, statSync as statSync15 } from "node:fs";
+import { accessSync as accessSync3, constants as constants5, statSync as statSync16 } from "node:fs";
 import { getPriority, setPriority } from "node:os";
 import { delimiter as delimiter4, join as join46 } from "node:path";
 function setTestNice(nice) {
@@ -31740,7 +31805,7 @@ function findIoniceExecutable(pathEnv) {
   const found4 = dirs.map((dir2) => join46(dir2, "ionice")).find((candidate2) => {
     try {
       accessSync3(candidate2, constants5.X_OK);
-      return statSync15(candidate2).isFile();
+      return statSync16(candidate2).isFile();
     } catch {
       return false;
     }
@@ -32025,7 +32090,7 @@ var init_channel = __esm({
 });
 
 // src/core/fs/worktree-paths.ts
-import { sep as sep5 } from "node:path";
+import { sep as sep6 } from "node:path";
 import { stripVTControlCharacters as stripVTControlCharacters4 } from "node:util";
 function remember(memo2, path, value) {
   if (memo2.size >= PATH_MEMO_LIMIT) memo2.clear();
@@ -32051,14 +32116,14 @@ var init_worktree_paths = __esm({
       toRelative(path) {
         const held4 = this.#relative.get(path);
         if (held4 !== void 0) return held4;
-        const relative47 = toRelative(this.root, path);
-        remember(this.#relative, path, relative47);
-        return relative47;
+        const relative48 = toRelative(this.root, path);
+        remember(this.#relative, path, relative48);
+        return relative48;
       }
       isProjectFile(path) {
         const held4 = this.#project.get(path);
         if (held4 !== void 0) return held4;
-        const project = this.toRelative(path) !== null && !path.split(sep5).includes("node_modules");
+        const project = this.toRelative(path) !== null && !path.split(sep6).includes("node_modules");
         remember(this.#project, path, project);
         return project;
       }
@@ -32170,10 +32235,10 @@ var init_slots3 = __esm({
 // src/runners/log-dir.ts
 import { randomUUID as randomUUID6 } from "node:crypto";
 import { existsSync as existsSync18, mkdirSync as mkdirSync8, readFileSync as readFileSync30, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename7, dirname as dirname21, join as join48, relative as relative5, sep as sep6 } from "node:path";
+import { basename as basename7, dirname as dirname21, join as join48, relative as relative6, sep as sep7 } from "node:path";
 function makeLogDir(dir2) {
   let at2 = storeOf(dir2) ?? existing(dirname21(dir2));
-  for (const level of relative5(at2, dir2).split(sep6)) {
+  for (const level of relative6(at2, dir2).split(sep7)) {
     at2 = join48(at2, level);
     try {
       mkdirSync8(at2);
@@ -32384,7 +32449,7 @@ var init_run_summary = __esm({
 });
 
 // src/runners/jest/coverage.ts
-import { readdirSync as readdirSync16, readFileSync as readFileSync31, rmSync as rmSync7 } from "node:fs";
+import { readdirSync as readdirSync17, readFileSync as readFileSync31, rmSync as rmSync7 } from "node:fs";
 import { join as join49 } from "node:path";
 function executedSources(file, paths, interned = /* @__PURE__ */ new Map()) {
   const sources = /* @__PURE__ */ new Map();
@@ -32426,9 +32491,9 @@ function payloadsOf(events, reported, paths) {
   const payloads = [];
   for (const event2 of events) {
     if (event2.type !== "fileResult") continue;
-    const relative47 = paths.toRelative(event2.testFilePath);
-    const testFile = relative47 === null ? void 0 : byPath4.get(relative47);
-    if (testFile !== void 0) byPath4.delete(relative47);
+    const relative48 = paths.toRelative(event2.testFilePath);
+    const testFile = relative48 === null ? void 0 : byPath4.get(relative48);
+    if (testFile !== void 0) byPath4.delete(relative48);
     const { coverageFile, transformSources } = event2;
     if (testFile === void 0 || coverageFile === void 0 || transformSources === void 0) {
       continue;
@@ -32449,7 +32514,7 @@ function dropUnkept(dirs, kept6) {
   for (const dir2 of dirs) {
     let names9;
     try {
-      names9 = readdirSync16(dir2);
+      names9 = readdirSync17(dir2);
     } catch {
       continue;
     }
@@ -32556,7 +32621,7 @@ var init_coverage2 = __esm({
 });
 
 // src/runners/jest/resolve.ts
-import { existsSync as existsSync19, readFileSync as readFileSync32, realpathSync as realpathSync7 } from "node:fs";
+import { existsSync as existsSync19, readFileSync as readFileSync32, realpathSync as realpathSync8 } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname as dirname22, extname, join as join50 } from "node:path";
 function resolveJest(project, cwd, root) {
@@ -32604,7 +32669,7 @@ function resolveJest(project, cwd, root) {
 function findInWorktree(name3, from, root) {
   for (const dir2 of upToRoot(from, root)) {
     const candidate2 = join50(dir2, "node_modules", name3);
-    if (existsSync19(join50(candidate2, "package.json"))) return realpathSync7(candidate2);
+    if (existsSync19(join50(candidate2, "package.json"))) return realpathSync8(candidate2);
   }
   return null;
 }
@@ -32618,12 +32683,12 @@ function* upToRoot(from, root) {
 function packageFrom(name3, from) {
   const require2 = createRequire(join50(from, "package.json"));
   try {
-    return dirname22(realpathSync7(require2.resolve(`${name3}/package.json`)));
+    return dirname22(realpathSync8(require2.resolve(`${name3}/package.json`)));
   } catch {
     for (let dir2 = dirname22(require2.resolve(name3)); dir2 !== dirname22(dir2); dir2 = dirname22(dir2)) {
       const path = join50(dir2, "package.json");
       if (existsSync19(path) && readManifest3(dir2).name === name3)
-        return realpathSync7(dir2);
+        return realpathSync8(dir2);
     }
     throw new Error(`${name3} has no package.json above its entry, resolved from ${from}`);
   }
@@ -32660,7 +32725,7 @@ var init_resolve = __esm({
 });
 
 // src/runners/jest/run/events.ts
-import { readFileSync as readFileSync33, statSync as statSync16 } from "node:fs";
+import { readFileSync as readFileSync33, statSync as statSync17 } from "node:fs";
 function parseJestEvents(text5) {
   const events = [];
   for (const line of text5.split("\n")) {
@@ -32685,7 +32750,7 @@ function readEvents(path, cut) {
 }
 function sizeOf(path) {
   try {
-    return statSync16(path).size;
+    return statSync17(path).size;
   } catch {
     return 0;
   }
@@ -32712,8 +32777,8 @@ function readJestBatch(events, files6, paths) {
   const seen2 = /* @__PURE__ */ new Set();
   for (const event2 of events) {
     if (event2.type !== "fileResult") continue;
-    const relative47 = paths.toRelative(event2.testFilePath);
-    const testFile = relative47 === null ? void 0 : byPath4.get(relative47);
+    const relative48 = paths.toRelative(event2.testFilePath);
+    const testFile = relative48 === null ? void 0 : byPath4.get(relative48);
     if (testFile === void 0 || seen2.has(testFile)) continue;
     seen2.add(testFile);
     reports.push(fileReport(event2, testFile, paths));
@@ -33330,13 +33395,13 @@ import {
   existsSync as existsSync22,
   mkdirSync as mkdirSync10,
   mkdtempSync as mkdtempSync2,
-  readdirSync as readdirSync17,
-  realpathSync as realpathSync8,
+  readdirSync as readdirSync18,
+  realpathSync as realpathSync9,
   rmSync as rmSync8,
-  statSync as statSync17,
+  statSync as statSync18,
   symlinkSync
 } from "node:fs";
-import { dirname as dirname25, join as join54, relative as relative6, sep as sep7 } from "node:path";
+import { dirname as dirname25, join as join54, relative as relative7, sep as sep8 } from "node:path";
 function runBytecode(cacheDir, root, kept6) {
   const shared2 = join54(cacheDir, "pycache");
   const { dir: prefix, remove: remove2 } = runScratch(join54(cacheDir, "pycache-runs"));
@@ -33357,20 +33422,20 @@ function runScratch(parent2) {
 }
 function linkPoints(root, kept6) {
   const points = kept6.flatMap((dir2) => {
-    const fromRoot3 = relative6(root, dir2);
+    const fromRoot3 = relative7(root, dir2);
     if (fromRoot3 === "") return [];
-    if (!fromRoot3.startsWith(`..${sep7}`) && fromRoot3 !== "..") return [dir2];
-    const parts3 = dir2.split(sep7);
-    const rootParts = root.split(sep7);
+    if (!fromRoot3.startsWith(`..${sep8}`) && fromRoot3 !== "..") return [dir2];
+    const parts3 = dir2.split(sep8);
+    const rootParts = root.split(sep8);
     const common = parts3.findIndex((part2, i3) => part2 !== rootParts[i3]);
-    return common === -1 ? [] : [parts3.slice(0, common + 1).join(sep7)];
+    return common === -1 ? [] : [parts3.slice(0, common + 1).join(sep8)];
   });
   const unique3 = [...new Set(points)].sort();
-  return unique3.filter((p) => !unique3.some((q) => q !== p && p.startsWith(`${q}${sep7}`)));
+  return unique3.filter((p) => !unique3.some((q) => q !== p && p.startsWith(`${q}${sep8}`)));
 }
 function keptDirs(env, python) {
   try {
-    return [env, dirname25(dirname25(realpathSync8(python)))];
+    return [env, dirname25(dirname25(realpathSync9(python)))];
   } catch {
     return [env];
   }
@@ -33378,16 +33443,16 @@ function keptDirs(env, python) {
 function prune3(shared2, root, links) {
   const mirror = join54(shared2, root);
   if (!existsSync22(mirror)) return;
-  const kept6 = new Set(links.map((link2) => relative6(root, link2).split(sep7)[0]));
-  for (const name3 of readdirSync17(mirror)) {
+  const kept6 = new Set(links.map((link2) => relative7(root, link2).split(sep8)[0]));
+  for (const name3 of readdirSync18(mirror)) {
     if (!kept6.has(name3)) rmSync8(join54(mirror, name3), { recursive: true, force: true });
   }
 }
 function sweep(runs2) {
-  for (const name3 of readdirSync17(runs2)) {
+  for (const name3 of readdirSync18(runs2)) {
     const path = join54(runs2, name3);
     try {
-      if (Date.now() - statSync17(path).mtimeMs > ABANDONED_MS) {
+      if (Date.now() - statSync18(path).mtimeMs > ABANDONED_MS) {
         rmSync8(path, { recursive: true, force: true });
       }
     } catch {
@@ -33403,11 +33468,11 @@ var init_bytecode = __esm({
 });
 
 // src/runners/pytest/run/basetemp.ts
-import { realpathSync as realpathSync9 } from "node:fs";
+import { realpathSync as realpathSync10 } from "node:fs";
 import { join as join55 } from "node:path";
 function runBasetemp(cacheDir) {
   const scratch = runScratch(join55(cacheDir, "basetemp-runs"));
-  const real4 = realpathSync9(scratch.dir);
+  const real4 = realpathSync10(scratch.dir);
   return {
     dir: (index) => join55(real4, String(index)),
     remove: scratch.remove
@@ -33437,7 +33502,7 @@ var init_basetemp = __esm({
 });
 
 // src/runners/pytest/run/batches.ts
-import { readFileSync as readFileSync34, realpathSync as realpathSync10, writeFileSync as writeFileSync8 } from "node:fs";
+import { readFileSync as readFileSync34, realpathSync as realpathSync11, writeFileSync as writeFileSync8 } from "node:fs";
 import { join as join56 } from "node:path";
 function split2(files6, size, alone) {
   const batches2 = [];
@@ -33483,7 +33548,7 @@ function describeExit2(batch, tier) {
 }
 function realOr(path) {
   try {
-    return realpathSync10(path);
+    return realpathSync11(path);
   } catch {
     return path;
   }
@@ -34331,8 +34396,8 @@ var init_dist = __esm({
 });
 
 // src/runners/pytest/environment/site.ts
-import { readdirSync as readdirSync18, readFileSync as readFileSync35 } from "node:fs";
-import { isAbsolute as isAbsolute13, join as join57, resolve as resolve12 } from "node:path";
+import { readdirSync as readdirSync19, readFileSync as readFileSync35 } from "node:fs";
+import { isAbsolute as isAbsolute14, join as join57, resolve as resolve12 } from "node:path";
 function parsePyvenvCfg(text5) {
   const pairs = {};
   for (const line of text5.split(/\r?\n/)) {
@@ -34362,7 +34427,7 @@ function sitePackagesDir(env) {
 }
 function listOptional(dir2) {
   try {
-    return readdirSync18(dir2).sort(compare);
+    return readdirSync19(dir2).sort(compare);
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return [];
     throw error;
@@ -34382,7 +34447,7 @@ function pthFiles(site) {
 function stdlibDirs(cfg) {
   const version2 = minorVersion(cfg);
   const home = cfg?.home;
-  if (version2 === null || home === void 0 || !isAbsolute13(home)) return [];
+  if (version2 === null || home === void 0 || !isAbsolute14(home)) return [];
   const stdlib = resolve12(home, "..", "lib", `python${version2}`);
   return [stdlib, join57(stdlib, "lib-dynload")];
 }
@@ -34611,7 +34676,7 @@ var init_events2 = __esm({
 });
 
 // src/runners/observe/inputs.ts
-import { statSync as statSync18 } from "node:fs";
+import { statSync as statSync19 } from "node:fs";
 import { dirname as dirname26 } from "node:path";
 function observedInputs(recorded2, completed2, paths) {
   const out2 = [];
@@ -34620,7 +34685,7 @@ function observedInputs(recorded2, completed2, paths) {
   const isDirectory5 = (abs) => {
     let known3 = directories.get(abs);
     if (known3 === void 0) {
-      known3 = statSync18(abs, { throwIfNoEntry: false })?.isDirectory() === true;
+      known3 = statSync19(abs, { throwIfNoEntry: false })?.isDirectory() === true;
       directories.set(abs, known3);
     }
     return known3;
@@ -34628,7 +34693,7 @@ function observedInputs(recorded2, completed2, paths) {
   for (const testFile of completed2) {
     const entry4 = recorded2.get(paths.toAbsolute(testFile.path));
     if (entry4 === void 0) continue;
-    const relative47 = (set, keep) => {
+    const relative48 = (set, keep) => {
       const kept6 = /* @__PURE__ */ new Set();
       for (const abs of set) {
         if (entry4.written.has(abs) || !paths.isProjectFile(abs) || !keep(abs)) continue;
@@ -34637,9 +34702,9 @@ function observedInputs(recorded2, completed2, paths) {
       }
       return [...kept6].sort(compare);
     };
-    const read8 = relative47(entry4.paths, (abs) => abs === git3 || !isDirectory5(abs));
-    const listed16 = relative47(entry4.listed, () => true);
-    const recursive = relative47(entry4.recursive, () => true);
+    const read8 = relative48(entry4.paths, (abs) => abs === git3 || !isDirectory5(abs));
+    const listed16 = relative48(entry4.listed, () => true);
+    const recursive = relative48(entry4.recursive, () => true);
     const rewritten = rewrittenOf(entry4, paths);
     if (read8.length > 0 || listed16.length > 0 || rewritten.length > 0) {
       const written2 = writtenAbove([...read8, ...listed16], entry4.written, paths);
@@ -34675,8 +34740,8 @@ function writtenAbove(kept6, written2, paths) {
   for (const path of kept6) {
     for (let dir2 = dirname26(paths.toAbsolute(path)); dir2.length > root.length; dir2 = dirname26(dir2)) {
       if (!written2.has(dir2)) continue;
-      const relative47 = paths.toRelative(dir2);
-      if (relative47 !== null) out2.add(relative47);
+      const relative48 = paths.toRelative(dir2);
+      if (relative48 !== null) out2.add(relative48);
     }
   }
   return [...out2].sort(compare);
@@ -34695,7 +34760,7 @@ var init_inputs = __esm({
 });
 
 // src/runners/pytest/run/observed.ts
-import { dirname as dirname27, sep as sep8 } from "node:path";
+import { dirname as dirname27, sep as sep9 } from "node:path";
 function observeBatch(edges, files6, paths) {
   const children = /* @__PURE__ */ new Map();
   const spawned = /* @__PURE__ */ new Map();
@@ -34719,12 +34784,12 @@ function observeBatch(edges, files6, paths) {
       continue;
     }
     imports2.push(edge);
-    if (edge.to.endsWith(`${sep8}conftest.py`)) conftests.add(edge.to);
+    if (edge.to.endsWith(`${sep9}conftest.py`)) conftests.add(edge.to);
     const from = edge.from ?? edge.ctx;
     if (from === null) session2.add(edge.to);
     else add4(children, from, edge.to);
   }
-  const relative47 = (all2) => [...all2].flatMap((p) => {
+  const relative48 = (all2) => [...all2].flatMap((p) => {
     const path = paths.toRelative(p);
     return path === null ? [] : [path];
   }).sort(compare);
@@ -34736,19 +34801,19 @@ function observeBatch(edges, files6, paths) {
       seen2.add(next);
       todo.push(...children.get(next) ?? []);
     }
-    return relative47(seen2);
+    return relative48(seen2);
   };
   const closures = files6.map(({ testFile, real: real4 }) => {
     const dir2 = dirname27(real4);
     const own2 = [...conftests].filter(
-      (c) => dir2 === dirname27(c) || dir2.startsWith(`${dirname27(c)}${sep8}`)
+      (c) => dir2 === dirname27(c) || dir2.startsWith(`${dirname27(c)}${sep9}`)
     );
     const loaded = reach2([real4, ...own2]);
     const made = written2.get(real4) ?? /* @__PURE__ */ new Set();
     return {
       testFile,
       paths: loaded,
-      spawned: relative47(spawned.get(real4) ?? []),
+      spawned: relative48(spawned.get(real4) ?? []),
       written: writtenAbove(loaded, made, paths)
     };
   });
@@ -34768,7 +34833,7 @@ var init_observed3 = __esm({
 });
 
 // src/runners/pytest/run/report.ts
-import { join as join58, sep as sep9 } from "node:path";
+import { join as join58, sep as sep10 } from "node:path";
 function readBatch(events, files6, rootdir, paths, basetemp = null) {
   const scrub = (text5, name3) => basetemp === null ? text5 : scrubBasetemp(text5, basetemp, name3);
   const collected = events.find((e) => e.type === "collected");
@@ -34849,8 +34914,8 @@ function joinPhases(item, testFile, phases, rootdir, paths, scrubAll) {
 function checkLocation(phase, testFile, rootdir, paths) {
   const { path, line } = phase.location;
   if (line === null) return null;
-  const relative47 = paths.toRelative(join58(rootdir, path)) ?? testFile.path;
-  return { path: relative47, line: line + 1, column: 1 };
+  const relative48 = paths.toRelative(join58(rootdir, path)) ?? testFile.path;
+  return { path: relative48, line: line + 1, column: 1 };
 }
 function phaseError(phase, paths, scrub) {
   const text5 = scrub(phase.longrepr ?? "");
@@ -34886,7 +34951,7 @@ function skipReason(longrepr) {
   return longrepr ?? "skipped";
 }
 function under2(file, dir2) {
-  return file.startsWith(dir2.endsWith(sep9) ? dir2 : `${dir2}${sep9}`);
+  return file.startsWith(dir2.endsWith(sep10) ? dir2 : `${dir2}${sep10}`);
 }
 var init_report2 = __esm({
   "src/runners/pytest/run/report.ts"() {
@@ -34900,7 +34965,7 @@ var init_report2 = __esm({
 import { createHash as createHash26 } from "node:crypto";
 import { existsSync as existsSync23, mkdirSync as mkdirSync11, writeFileSync as writeFileSync9 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { delimiter as delimiter7, join as join59, relative as relative7, sep as sep10 } from "node:path";
+import { delimiter as delimiter7, join as join59, relative as relative8, sep as sep11 } from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 async function runPytest(options) {
   const started2 = performance.now();
@@ -34945,7 +35010,7 @@ async function runPytest(options) {
     args: [
       ...args2,
       `--basetemp=${basetemp.dir(index)}`,
-      ...files6.map((f) => relative7(cwd, toAbsolute(options.root, f.path)).split(sep10).join("/"))
+      ...files6.map((f) => relative8(cwd, toAbsolute(options.root, f.path)).split(sep11).join("/"))
     ],
     exit: null,
     signalled: false,
@@ -35883,14 +35948,14 @@ var init_tar = __esm({
 
 // src/core/runner-host/remote/bundle.ts
 import { createHash as createHash28 } from "node:crypto";
-import { readdirSync as readdirSync19, readFileSync as readFileSync36 } from "node:fs";
+import { readdirSync as readdirSync20, readFileSync as readFileSync36 } from "node:fs";
 import { basename as basename9, dirname as dirname28, join as join60 } from "node:path";
 function readBundle(cli) {
   if (!cli.endsWith(".mjs")) return null;
   const root = dirname28(dirname28(cli));
   const files6 = [];
   const walk7 = (dir2, rel2) => {
-    for (const entry4 of readdirSync19(dir2, { withFileTypes: true })) {
+    for (const entry4 of readdirSync20(dir2, { withFileTypes: true })) {
       const path = rel2 === "" ? entry4.name : `${rel2}/${entry4.name}`;
       if (entry4.isDirectory()) walk7(join60(dir2, entry4.name), path);
       else if (entry4.isFile() && rel2 !== "") files6.push(path);
@@ -35993,7 +36058,7 @@ var init_bundle = __esm({
 
 // src/core/daemon/required-commands.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
-import { accessSync as accessSync5, constants as constants7, statSync as statSync19 } from "node:fs";
+import { accessSync as accessSync5, constants as constants7, statSync as statSync20 } from "node:fs";
 import { delimiter as delimiter8, join as join61 } from "node:path";
 function commandNeeds(commands2) {
   const need = (entry4) => typeof entry4 === "string" ? { command: entry4 } : entry4;
@@ -36024,7 +36089,7 @@ function missingCommands(commands2, env = process.env) {
 function executable(path) {
   try {
     accessSync5(path, constants7.X_OK);
-    return statSync19(path).isFile();
+    return statSync20(path).isFile();
   } catch {
     return false;
   }
@@ -36559,7 +36624,7 @@ var init_install_command = __esm({
 // src/core/runner-host/remote/package-manager.ts
 import { spawn as spawn6 } from "node:child_process";
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { accessSync as accessSync6, constants as constants8, existsSync as existsSync25, readFileSync as readFileSync37, statSync as statSync20 } from "node:fs";
+import { accessSync as accessSync6, constants as constants8, existsSync as existsSync25, readFileSync as readFileSync37, statSync as statSync21 } from "node:fs";
 import { mkdir as mkdir3, open as open3, rename as rename2, rm as rm3, unlink } from "node:fs/promises";
 import { delimiter as delimiter9, dirname as dirname29, join as join65, resolve as resolve13 } from "node:path";
 import { setTimeout as sleep5 } from "node:timers/promises";
@@ -36590,7 +36655,7 @@ function onPath3(name3, path, cwd) {
 function executable2(path) {
   try {
     accessSync6(path, constants8.X_OK);
-    return statSync20(path).isFile();
+    return statSync21(path).isFile();
   } catch {
     return false;
   }
@@ -40377,7 +40442,7 @@ import {
   linkSync as linkSync2,
   openSync as openSync2,
   readFileSync as readFileSync41,
-  statSync as statSync21,
+  statSync as statSync22,
   unlinkSync as unlinkSync2,
   writeFileSync as writeFileSync10
 } from "node:fs";
@@ -40461,7 +40526,7 @@ function stale(lock2, text5) {
 }
 function ageMs(path) {
   try {
-    return Date.now() - statSync21(path).mtimeMs;
+    return Date.now() - statSync22(path).mtimeMs;
   } catch {
     return 0;
   }
@@ -40502,10 +40567,10 @@ var init_registry_lock = __esm({
 // src/core/runner-host/remote/machines-store.ts
 import { mkdirSync as mkdirSync12, readFileSync as readFileSync42, renameSync as renameSync6, writeFileSync as writeFileSync11 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { dirname as dirname32, isAbsolute as isAbsolute14, join as join72 } from "node:path";
+import { dirname as dirname32, isAbsolute as isAbsolute15, join as join72 } from "node:path";
 function machinesPath(env = process.env) {
   const xdg = env.XDG_STATE_HOME;
-  const base = xdg !== void 0 && xdg !== "" && isAbsolute14(xdg) ? xdg : join72(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir4(), ".local", "state");
+  const base = xdg !== void 0 && xdg !== "" && isAbsolute15(xdg) ? xdg : join72(env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir4(), ".local", "state");
   return join72(base, "squeal", MACHINES_FILE);
 }
 function readMachines(env = process.env) {
@@ -40779,12 +40844,12 @@ var init_ip = __esm({
 
 // src/core/runner-host/remote/providers/proxmox/machine.ts
 import { mkdirSync as mkdirSync13, rmSync as rmSync9 } from "node:fs";
-import { basename as basename11, dirname as dirname33, isAbsolute as isAbsolute15, join as join73 } from "node:path";
+import { basename as basename11, dirname as dirname33, isAbsolute as isAbsolute16, join as join73 } from "node:path";
 function stateOf2(value) {
   if (!isRecord(value)) return null;
   const { node: node2, vmid, guestType, pool: pool2, knownHostsPath, bootstrap: bootstrap3 } = value;
   const text5 = (v) => typeof v === "string" && v !== "";
-  if (!text5(node2) || !text5(pool2) || !text5(knownHostsPath) || !isAbsolute15(knownHostsPath))
+  if (!text5(node2) || !text5(pool2) || !text5(knownHostsPath) || !isAbsolute16(knownHostsPath))
     return null;
   if (!Number.isInteger(vmid) || vmid < 1) return null;
   if (guestType !== "qemu" && guestType !== "lxc") return null;
@@ -41681,8 +41746,8 @@ var init_pools = __esm({
 });
 
 // src/core/runner-host/remote/settings.ts
-import { lstatSync as lstatSync8, readFileSync as readFileSync44, realpathSync as realpathSync11 } from "node:fs";
-import { dirname as dirname34, isAbsolute as isAbsolute16, join as join74, resolve as resolve15 } from "node:path";
+import { lstatSync as lstatSync9, readFileSync as readFileSync44, realpathSync as realpathSync12 } from "node:fs";
+import { dirname as dirname34, isAbsolute as isAbsolute17, join as join74, resolve as resolve15 } from "node:path";
 function idleSleepMinutesOf(lane, sleepOnIdle) {
   return lane.idleSleepMinutes ?? (sleepOnIdle ? 5 : 0);
 }
@@ -41706,7 +41771,7 @@ function legacyRemoteSettingsPath(env = process.env) {
 }
 function present(path) {
   try {
-    lstatSync8(path);
+    lstatSync9(path);
     return true;
   } catch (error) {
     return !isMissing(error);
@@ -41909,7 +41974,7 @@ function diskCheckOf(value, provider) {
 }
 function normalize5(path) {
   try {
-    return realpathSync11(path);
+    return realpathSync12(path);
   } catch {
     return resolve15(path);
   }
@@ -41974,7 +42039,7 @@ var init_settings = __esm({
       const problems = [];
       for (const [key4, entry4] of Object.entries(value)) {
         if (isRecord(entry4) && Object.hasOwn(entry4, "stack")) {
-          stacked[isAbsolute16(key4) ? normalize5(key4) : key4] = entry4;
+          stacked[isAbsolute17(key4) ? normalize5(key4) : key4] = entry4;
           continue;
         }
         const made = laneOf2(entry4);
@@ -41982,7 +42047,7 @@ var init_settings = __esm({
           problems.push(`"repositories[${key4}]" ${made.problem}; it is left out`);
           continue;
         }
-        kept6[isAbsolute16(key4) ? normalize5(key4) : key4] = made.lane;
+        kept6[isAbsolute17(key4) ? normalize5(key4) : key4] = made.lane;
         if (made.note !== void 0) problems.push(`"repositories[${key4}]" ${made.note}`);
       }
       return { kept: { lanes: kept6, stacked }, problems };
@@ -41996,8 +42061,8 @@ var init_settings = __esm({
 });
 
 // src/core/runner-host/container/consent.ts
-import { realpathSync as realpathSync12 } from "node:fs";
-import { dirname as dirname35, isAbsolute as isAbsolute17, join as join75, resolve as resolve16 } from "node:path";
+import { realpathSync as realpathSync13 } from "node:fs";
+import { dirname as dirname35, isAbsolute as isAbsolute18, join as join75, resolve as resolve16 } from "node:path";
 function containerConsentPath(env = process.env) {
   return join75(dirname35(userConfigPath(env)), CONTAINERS_FILE);
 }
@@ -42072,7 +42137,7 @@ function consentOf(entry4) {
 }
 function normalize6(path) {
   try {
-    return realpathSync12(path);
+    return realpathSync13(path);
   } catch {
     return resolve16(path);
   }
@@ -42097,7 +42162,7 @@ var init_consent = __esm({
       for (const [key4, entry4] of Object.entries(value)) {
         const made = consentOf(entry4);
         if ("problem" in made) problems.push(`"allow[${key4}]" ${made.problem}; it is left out`);
-        else kept6[isAbsolute17(key4) ? normalize6(key4) : key4] = made.consent;
+        else kept6[isAbsolute18(key4) ? normalize6(key4) : key4] = made.consent;
       }
       return { kept: kept6, problems };
     };
@@ -42108,7 +42173,7 @@ var init_consent = __esm({
 // src/core/runner-host/container/docker.ts
 import { execFile as execFile7, spawn as spawn9 } from "node:child_process";
 import { existsSync as existsSync28 } from "node:fs";
-import { isAbsolute as isAbsolute18 } from "node:path";
+import { isAbsolute as isAbsolute19 } from "node:path";
 function guarded(command, options, operands) {
   const words = command.split(" ");
   for (const option of options) {
@@ -42133,7 +42198,7 @@ function guarded(command, options, operands) {
   return [...words, ...options, ...operands];
 }
 function missingMountSources(mounts) {
-  return mounts.map((m) => m.source).filter((source2) => !isAbsolute18(source2) || !existsSync28(source2));
+  return mounts.map((m) => m.source).filter((source2) => !isAbsolute19(source2) || !existsSync28(source2));
 }
 function imageInspectArgs(image) {
   return guarded("image inspect", ["--format={{json .}}"], ["--", image]);
@@ -42261,7 +42326,7 @@ var init_docker = __esm({
 });
 
 // src/core/runner-host/container/preflight.ts
-import { statSync as statSync22 } from "node:fs";
+import { statSync as statSync23 } from "node:fs";
 function parseNodeVersion(text5) {
   const match2 = /^v?(\d+)\.(\d+)\.(\d+)/.exec(text5.trim());
   if (match2 === null) return null;
@@ -42292,7 +42357,7 @@ async function checkNode(cli, containerId, target) {
 function proveMount(hostRoot, rootStat, target) {
   let own2 = null;
   try {
-    const stat11 = statSync22(hostRoot);
+    const stat11 = statSync23(hostRoot);
     own2 = { dev: stat11.dev, ino: stat11.ino };
   } catch {
     own2 = null;
@@ -42564,14 +42629,14 @@ var init_manager = __esm({
 // src/core/runner-host/container/index.ts
 import { createHash as createHash37 } from "node:crypto";
 import { existsSync as existsSync29, mkdirSync as mkdirSync14 } from "node:fs";
-import { basename as basename12, dirname as dirname36, isAbsolute as isAbsolute19, join as join76, relative as relative8, resolve as resolve17 } from "node:path";
+import { basename as basename12, dirname as dirname36, isAbsolute as isAbsolute20, join as join76, relative as relative9, resolve as resolve17 } from "node:path";
 function bundleRootFor(cliPath) {
   const cli = resolve17(cliPath);
   const dir2 = dirname36(cli);
   const candidates2 = basename12(dir2) === "cli" ? [dirname36(dir2), dir2] : [dir2];
   for (const root of candidates2) {
-    const inside2 = relative8(root, cli);
-    if (inside2 === "" || inside2.startsWith("..") || isAbsolute19(inside2)) continue;
+    const inside2 = relative9(root, cli);
+    if (inside2 === "" || inside2.startsWith("..") || isAbsolute20(inside2)) continue;
     if (!existsSync29(cli)) continue;
     if (RUNTIME_ASSETS.every((asset) => existsSync29(join76(root, asset)))) return root;
   }
@@ -43245,7 +43310,7 @@ var init_container_guard = __esm({
 });
 
 // src/core/process-label.ts
-import { existsSync as existsSync30, realpathSync as realpathSync13, statSync as statSync23 } from "node:fs";
+import { existsSync as existsSync30, realpathSync as realpathSync14, statSync as statSync24 } from "node:fs";
 import { basename as basename13, delimiter as delimiter10, dirname as dirname37, resolve as resolve18 } from "node:path";
 function argv0For(label3, platform = process.platform) {
   return label3 !== null && platform === "linux" ? label3 : void 0;
@@ -43276,7 +43341,7 @@ function ownNodeArgv0(role, root, command, cwd, env) {
   try {
     const dirs = command.includes("/") ? [""] : (env.PATH ?? DEFAULT_PATH).split(delimiter10);
     const found4 = dirs.map((dir2) => resolve18(cwd, dir2, command)).find(executableFile);
-    const own2 = found4 !== void 0 && realpathSync13(found4) === realpathSync13(process.execPath);
+    const own2 = found4 !== void 0 && realpathSync14(found4) === realpathSync14(process.execPath);
     const id = own2 && existsSync30(root) ? worktreeIdFor(root) : null;
     label3 = own2 ? worktreeLabel(role, root, resolveCommonDir(root), id) : null;
   } catch {
@@ -43284,7 +43349,7 @@ function ownNodeArgv0(role, root, command, cwd, env) {
   return argv0For(label3);
 }
 function executableFile(path) {
-  const stat11 = statSync23(path, { throwIfNoEntry: false });
+  const stat11 = statSync24(path, { throwIfNoEntry: false });
   return stat11?.isFile() === true && (stat11.mode & 73) !== 0;
 }
 var PROJECT_MAX, DEFAULT_PATH;
@@ -43305,7 +43370,7 @@ import {
   ftruncateSync,
   mkdirSync as mkdirSync15,
   openSync as openSync3,
-  statSync as statSync24,
+  statSync as statSync25,
   writeSync
 } from "node:fs";
 import { dirname as dirname38 } from "node:path";
@@ -43314,7 +43379,7 @@ function daemonLogLine(line, at2 = /* @__PURE__ */ new Date(), pid = process.pid
 }
 function rotateDaemonLog(path, maxBytes = DAEMON_LOG_MAX_BYTES) {
   try {
-    if (statSync24(path).size < maxBytes) return;
+    if (statSync25(path).size < maxBytes) return;
     copyFileSync(path, `${path}.1`);
     const fd = openSync3(path, "r+");
     try {
@@ -43369,7 +43434,7 @@ function stderrLog2(root, fd) {
 function sameFile2(path, fd) {
   try {
     const open8 = fstatSync(fd);
-    const file = statSync24(path);
+    const file = statSync25(path);
     return open8.isFile() && open8.ino === file.ino && open8.dev === file.dev;
   } catch {
     return false;
@@ -43388,7 +43453,7 @@ var init_log_file = __esm({
 
 // src/core/daemon/ensure.ts
 import { spawn as spawn10 } from "node:child_process";
-import { closeSync as closeSync4, existsSync as existsSync31, lstatSync as lstatSync9, mkdirSync as mkdirSync16 } from "node:fs";
+import { closeSync as closeSync4, existsSync as existsSync31, lstatSync as lstatSync10, mkdirSync as mkdirSync16 } from "node:fs";
 async function probeDaemon(root, timeoutMs, options = {}) {
   try {
     return (await locateDaemon(root, timeoutMs, options)).probe;
@@ -43452,7 +43517,7 @@ function recordedDaemonLiveness(root, now = Date.now(), busyTimeoutMs = 100) {
     const worktreeId = worktreeIdFor(root);
     let storeMissing = false;
     try {
-      lstatSync9(storePaths(commonDir).database);
+      lstatSync10(storePaths(commonDir).database);
     } catch (error) {
       if (!isMissing(error)) return "unknown";
       storeMissing = true;
@@ -43479,7 +43544,7 @@ function recordedDaemonLiveness(root, now = Date.now(), busyTimeoutMs = 100) {
 }
 function daemonLockLiveness(lockPath) {
   try {
-    lstatSync9(lockPath);
+    lstatSync10(lockPath);
   } catch (error) {
     return isMissing(error) ? "absent" : "unknown";
   }
@@ -43718,7 +43783,7 @@ var init_own_map = __esm({
 
 // src/core/code/coverage/own.ts
 import { readFileSync as readFileSync51 } from "node:fs";
-import { isAbsolute as isAbsolute21, relative as relative9, sep as sep11 } from "node:path";
+import { isAbsolute as isAbsolute22, relative as relative10, sep as sep12 } from "node:path";
 function ownRecord(root, payload, format2, skip = () => false) {
   const sources = [];
   const unread = [];
@@ -43726,12 +43791,12 @@ function ownRecord(root, payload, format2, skip = () => false) {
   for (const script2 of payload.result) {
     const path = scriptPath(script2.url);
     if (path === null || skip(path)) continue;
-    const rel2 = relative9(root, path);
-    if (rel2.startsWith("..") || isAbsolute21(rel2) || rel2.split(sep11).includes("node_modules")) {
+    const rel2 = relative10(root, path);
+    if (rel2.startsWith("..") || isAbsolute22(rel2) || rel2.split(sep12).includes("node_modules")) {
       continue;
     }
-    const executed = ownSource(path, rel2.split(sep11).join("/"), script2.url, cache2[script2.url]);
-    if (executed === null) unread.push(rel2.split(sep11).join("/"));
+    const executed = ownSource(path, rel2.split(sep12).join("/"), script2.url, cache2[script2.url]);
+    if (executed === null) unread.push(rel2.split(sep12).join("/"));
     else sources.push(sourceEntry(script2, executed.source, blobHash(executed.bytes, format2)));
   }
   return recordOf(sources, unread);
@@ -43773,7 +43838,7 @@ var init_own = __esm({
 });
 
 // src/core/code/coverage/mapper.ts
-import { existsSync as existsSync37, readdirSync as readdirSync24, readFileSync as readFileSync52, rmSync as rmSync13, statSync as statSync27 } from "node:fs";
+import { existsSync as existsSync37, readdirSync as readdirSync25, readFileSync as readFileSync52, rmSync as rmSync13, statSync as statSync28 } from "node:fs";
 import { join as join88 } from "node:path";
 import { fileURLToPath as fileURLToPath9 } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -43812,10 +43877,10 @@ function withChildren(own2, children, format2, skip = () => false) {
   if (children === void 0 || !existsSync37(children.dir)) return { record: own2, dropped: [] };
   const records = [];
   const dropped = [];
-  for (const name3 of readdirSync24(children.dir).sort()) {
+  for (const name3 of readdirSync25(children.dir).sort()) {
     const path = join88(children.dir, name3);
     try {
-      const { size } = statSync27(path);
+      const { size } = statSync28(path);
       if (size > CHILD_FILE_LIMIT) {
         dropped.push(`${name3}: over ${CHILD_FILE_LIMIT_TEXT} (${size} bytes)`);
         continue;
@@ -43860,14 +43925,14 @@ function workerMapper(worker, options, onFailure) {
     if (job === void 0) return;
     if (message4.type === "need") {
       const given3 = [];
-      const absent4 = [];
+      const absent5 = [];
       for (const path of message4.paths) {
         const source2 = options.skip(path) ? void 0 : job.file.sources.get(path);
-        if (source2 === void 0) absent4.push(path);
+        if (source2 === void 0) absent5.push(path);
         else given3.push([path, plain(source2)]);
       }
       const sources = idOf4(job.file.sources);
-      post({ type: "sources", id: message4.id, sources, given: given3, absent: absent4 });
+      post({ type: "sources", id: message4.id, sources, given: given3, absent: absent5 });
       return;
     }
     jobs.delete(message4.id);
@@ -43966,7 +44031,7 @@ var init_events3 = __esm({
 });
 
 // src/runners/node-test/run/observed.ts
-import { realpathSync as realpathSync14 } from "node:fs";
+import { realpathSync as realpathSync15 } from "node:fs";
 import { fileURLToPath as fileURLToPath11, pathToFileURL as pathToFileURL3 } from "node:url";
 function observedClosure(testFile, absolute, graphs2, preloads, paths) {
   const processes3 = graphs2.map(parseLines);
@@ -44044,14 +44109,14 @@ function projectPaths(urls, paths) {
     if (!url.startsWith("file:")) continue;
     const file = fileURLToPath11(url.replace(/[?#].*$/, ""));
     if (!paths.isProjectFile(file)) continue;
-    const relative47 = paths.toRelative(file);
-    if (relative47 !== null) out2.add(relative47);
+    const relative48 = paths.toRelative(file);
+    if (relative48 !== null) out2.add(relative48);
   }
   return [...out2].sort(compare);
 }
 function real2(path) {
   try {
-    return realpathSync14(path);
+    return realpathSync15(path);
   } catch {
     return path;
   }
@@ -44308,13 +44373,13 @@ var init_runtime3 = __esm({
 });
 
 // src/runners/observe/read.ts
-import { readdirSync as readdirSync27, readFileSync as readFileSync55, rmSync as rmSync15 } from "node:fs";
+import { readdirSync as readdirSync28, readFileSync as readFileSync55, rmSync as rmSync15 } from "node:fs";
 import { join as join92 } from "node:path";
 function takeRecorded(dir2) {
   const recorded2 = /* @__PURE__ */ new Map();
   let names9;
   try {
-    names9 = readdirSync27(dir2).filter((name3) => name3.endsWith(".ndjson"));
+    names9 = readdirSync28(dir2).filter((name3) => name3.endsWith(".ndjson"));
   } catch {
     return recorded2;
   }
@@ -44419,7 +44484,7 @@ var init_loads = __esm({
 });
 
 // src/runners/vitest/graph.ts
-import { existsSync as existsSync40, statSync as statSync29 } from "node:fs";
+import { existsSync as existsSync40, statSync as statSync30 } from "node:fs";
 import { builtinModules } from "node:module";
 import { basename as basename16, dirname as dirname44, extname as extname2, join as join93, resolve as resolve22 } from "node:path";
 async function importClosure(project, entries3) {
@@ -44518,7 +44583,7 @@ async function importTargets(project, file) {
   return { targets: targets3, bare: bare3, builtins, environment: named5, edges };
 }
 function fileImports(closure, paths, readHash, shared2) {
-  const relative47 = (files6) => [
+  const relative48 = (files6) => [
     ...new Set(files6.flatMap((f) => paths.isProjectFile(f) ? paths.toRelative(f) ?? [] : []))
   ];
   const out2 = [];
@@ -44535,8 +44600,8 @@ function fileImports(closure, paths, readHash, shared2) {
     const entry4 = {
       path,
       sha1,
-      static: relative47(edges.static).sort(compare),
-      dynamic: relative47(edges.dynamic).sort(compare)
+      static: relative48(edges.static).sort(compare),
+      dynamic: relative48(edges.dynamic).sort(compare)
     };
     const same5 = held4 !== void 0 && sameImports(held4, entry4);
     const kept6 = same5 ? held4 : entry4;
@@ -44563,7 +44628,7 @@ function isRelative(specifier) {
 }
 function requireTarget(importer, specifier) {
   const path = resolve22(dirname44(importer), specifier);
-  const kind = (candidate2) => statSync29(candidate2, { throwIfNoEntry: false });
+  const kind = (candidate2) => statSync30(candidate2, { throwIfNoEntry: false });
   if (kind(path)?.isFile()) return path;
   for (const ext of REQUIRE_EXTENSIONS) if (kind(`${path}${ext}`)?.isFile()) return `${path}${ext}`;
   if (!kind(path)?.isDirectory()) return path;
@@ -44847,7 +44912,7 @@ var init_environment2 = __esm({
 // src/runners/vitest/observe.ts
 import { mkdtempSync as mkdtempSync4, rmSync as rmSync16 } from "node:fs";
 import { tmpdir as tmpdir7 } from "node:os";
-import { join as join95, sep as sep16 } from "node:path";
+import { join as join95, sep as sep17 } from "node:path";
 var OBSERVED_ADAPTER_SUFFIX, VitestObserver;
 var init_observe = __esm({
   "src/runners/vitest/observe.ts"() {
@@ -44906,7 +44971,7 @@ var init_observe = __esm({
         const out2 = mkdtempSync4(join95(tmpdir7(), "squeal-observe-"));
         this.#out = out2;
         const temp = tmpdir7();
-        const contains2 = `${this.paths.root}${sep16}`.startsWith(`${temp}${sep16}`);
+        const contains2 = `${this.paths.root}${sep17}`.startsWith(`${temp}${sep17}`);
         const settings = { out: out2, root: this.paths.root, skip: contains2 ? [] : [temp] };
         this.#injected = observeEnv(recorder, settings, process.env.NODE_OPTIONS);
         return { env: this.#injected };
@@ -47453,8 +47518,8 @@ var init_vitest_options = __esm({
 });
 
 // src/runners/node-test/adapter-files.ts
-import { readdirSync as readdirSync29 } from "node:fs";
-import { join as join100, relative as relative13, resolve as resolve23, sep as sep18 } from "node:path";
+import { readdirSync as readdirSync30 } from "node:fs";
+import { join as join100, relative as relative14, resolve as resolve23, sep as sep19 } from "node:path";
 function projectCwd(root, project) {
   return resolve23(root, project.cwd ?? ".");
 }
@@ -47466,7 +47531,7 @@ function listTestFiles(root, project) {
   const walk7 = (dir2) => {
     let entries3;
     try {
-      entries3 = readdirSync29(dir2, { withFileTypes: true });
+      entries3 = readdirSync30(dir2, { withFileTypes: true });
     } catch {
       return;
     }
@@ -47475,8 +47540,8 @@ function listTestFiles(root, project) {
       const path = join100(dir2, entry4.name);
       if (entry4.isDirectory()) walk7(path);
       else if (entry4.isFile()) {
-        const fromCwd = slashes(relative13(cwd, path));
-        if (include(fromCwd) && !exclude(fromCwd)) found4.push(slashes(relative13(root, path)));
+        const fromCwd = slashes(relative14(cwd, path));
+        if (include(fromCwd) && !exclude(fromCwd)) found4.push(slashes(relative14(root, path)));
       }
     }
   };
@@ -47484,7 +47549,7 @@ function listTestFiles(root, project) {
   return found4.sort(compare);
 }
 function includesTestFile(root, project, path) {
-  const fromCwd = slashes(relative13(projectCwd(root, project), join100(root, path)));
+  const fromCwd = slashes(relative14(projectCwd(root, project), join100(root, path)));
   if (fromCwd.startsWith("../")) return false;
   return createInputMatcher(project.include)(fromCwd) && !createInputMatcher(project.exclude ?? [])(fromCwd);
 }
@@ -47504,7 +47569,7 @@ function bases(globs4) {
   );
 }
 function slashes(path) {
-  return path.split(sep18).join("/");
+  return path.split(sep19).join("/");
 }
 var SKIPPED2, GLOB;
 var init_adapter_files = __esm({
@@ -47520,7 +47585,7 @@ var init_adapter_files = __esm({
 // src/runners/node-test/adapter-environment.ts
 import { execFile as execFile9 } from "node:child_process";
 import { createHash as createHash45 } from "node:crypto";
-import { relative as relative14, sep as sep19 } from "node:path";
+import { relative as relative15, sep as sep20 } from "node:path";
 function probeNode(project, cwd) {
   const node2 = project.node ?? "node";
   return new Promise((done) => {
@@ -47541,7 +47606,7 @@ function probeNode(project, cwd) {
   });
 }
 function projectEnvironment2(root, project, probe2, preloads, adapterVersion2, packages, coverage = false) {
-  const cwd = slashes2(relative14(root, projectCwd(root, project)));
+  const cwd = slashes2(relative15(root, projectCwd(root, project)));
   const config = {
     node: project.node ?? "node",
     nodeBuild: probe2.ok ? probe2.build : null,
@@ -47567,7 +47632,7 @@ function projectEnvironment2(root, project, probe2, preloads, adapterVersion2, p
   };
 }
 function slashes2(path) {
-  return path.split(sep19).join("/");
+  return path.split(sep20).join("/");
 }
 var PROBE_TIMEOUT_MS3, PROBE, NODE_UNAVAILABLE;
 var init_adapter_environment = __esm({
@@ -53770,7 +53835,7 @@ var init_closures = __esm({
 });
 
 // src/runners/js-graph/glob.ts
-import { readdirSync as readdirSync30 } from "node:fs";
+import { readdirSync as readdirSync31 } from "node:fs";
 import { dirname as dirname46, extname as extname3, join as join101, resolve as resolve24 } from "node:path";
 function expandGlob(glob2, importer, tsx2) {
   if (!glob2.startsWith("./") && !glob2.startsWith("../")) return null;
@@ -53785,7 +53850,7 @@ function expandGlob(glob2, importer, tsx2) {
   );
   let names9;
   try {
-    names9 = readdirSync30(dir2);
+    names9 = readdirSync31(dir2);
   } catch {
     return [];
   }
@@ -54245,7 +54310,7 @@ var init_parse2 = __esm({
 // src/runners/js-graph/modules.ts
 import { createHash as createHash46 } from "node:crypto";
 import { readFileSync as readFileSync58 } from "node:fs";
-import { dirname as dirname47, relative as relative15, sep as sep20 } from "node:path";
+import { dirname as dirname47, relative as relative16, sep as sep21 } from "node:path";
 function sameEdges(a, b) {
   return sameSet2(a.deps, b.deps) && sameSet2(a.reads, b.reads) && sameSet2(a.candidates, b.candidates) && a.incomplete.join("\n") === b.incomplete.join("\n") && a.pairs.flat().join("\n") === b.pairs.flat().join("\n");
 }
@@ -54313,7 +54378,7 @@ var init_modules2 = __esm({
             try {
               const bytes2 = readFileSync58(file);
               const sha1 = createHash46("sha1").update(bytes2).digest("hex");
-              parsed5 = { ...parseModule(bytes2.toString("utf8"), relative15(this.root, file)), sha1 };
+              parsed5 = { ...parseModule(bytes2.toString("utf8"), relative16(this.root, file)), sha1 };
             } catch {
             }
           }
@@ -54339,7 +54404,7 @@ var init_modules2 = __esm({
             const matches5 = expandGlob(specifier, file, this.tsx);
             if (matches5 === null) {
               incomplete2.push(
-                `import(\`${specifier}\`) in ${relative15(this.root, file)} has no static glob`
+                `import(\`${specifier}\`) in ${relative16(this.root, file)} has no static glob`
               );
               builtins.add(UNNAMED);
             }
@@ -54384,9 +54449,9 @@ var init_modules2 = __esm({
        * written bare specifier stands in for it.
        */
       installed(path, packages, builtins) {
-        if (!path.startsWith(this.root + sep20)) return false;
+        if (!path.startsWith(this.root + sep21)) return false;
         const entry4 = installedPackage(
-          path.slice(this.root.length + 1).split(sep20).join("/")
+          path.slice(this.root.length + 1).split(sep21).join("/")
         );
         if (entry4 === null) builtins.add(UNNAMED);
         else packages.push(entry4);
@@ -54396,7 +54461,7 @@ var init_modules2 = __esm({
       relativeDir(file) {
         const dir2 = dirname47(file);
         if (dir2 === this.root) return "";
-        return dir2.startsWith(this.root + sep20) ? dir2.slice(this.root.length + 1).split(sep20).join("/") : null;
+        return dir2.startsWith(this.root + sep21) ? dir2.slice(this.root.length + 1).split(sep21).join("/") : null;
       }
       /** The specifiers `file` was parsed to, for a preload's hooks check. */
       specifiers(file) {
@@ -54404,7 +54469,7 @@ var init_modules2 = __esm({
       }
       /** Inside the worktree and outside every `node_modules`. */
       inWorktree(path) {
-        return path.startsWith(this.root + sep20) && !path.includes(`${sep20}node_modules${sep20}`);
+        return path.startsWith(this.root + sep21) && !path.includes(`${sep21}node_modules${sep21}`);
       }
     };
     sameSet2 = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
@@ -54451,7 +54516,7 @@ var init_preload_notes = __esm({
 });
 
 // src/runners/js-graph/graph.ts
-import { basename as basename18, join as join102, relative as relative16, sep as sep21 } from "node:path";
+import { basename as basename18, join as join102, relative as relative17, sep as sep22 } from "node:path";
 var MANIFEST2, Graph;
 var init_graph2 = __esm({
   "src/runners/js-graph/graph.ts"() {
@@ -54468,7 +54533,7 @@ var init_graph2 = __esm({
         this.chain = chain;
         this.resolver = resolver;
         this.table = new ModuleTable(root, resolver, chain.rules === "tsx");
-        this.prefix = root + sep21;
+        this.prefix = root + sep22;
       }
       root;
       cwd;
@@ -54707,7 +54772,7 @@ var init_graph2 = __esm({
       }
       /** Every graph path is under the root: a slice, not `path.relative` (100k calls per build). */
       rel(path) {
-        return path.startsWith(this.prefix) ? path.slice(this.prefix.length) : relative16(this.root, path);
+        return path.startsWith(this.prefix) ? path.slice(this.prefix.length) : relative17(this.root, path);
       }
     };
   }
@@ -55326,9 +55391,9 @@ var require_CachedInputFileSystem = __commonJS({
         const lstat16 = this._lstatBackend.provide;
         this.lstat = /** @type {FileSystem["lstat"]} */
         lstat16;
-        const lstatSync21 = this._lstatBackend.provideSync;
+        const lstatSync22 = this._lstatBackend.provideSync;
         this.lstatSync = /** @type {SyncFileSystem["lstatSync"]} */
-        lstatSync21;
+        lstatSync22;
         this._statBackend = createBackend(
           duration2,
           this.fileSystem.stat,
@@ -55338,9 +55403,9 @@ var require_CachedInputFileSystem = __commonJS({
         const stat11 = this._statBackend.provide;
         this.stat = /** @type {FileSystem["stat"]} */
         stat11;
-        const statSync62 = this._statBackend.provideSync;
+        const statSync63 = this._statBackend.provideSync;
         this.statSync = /** @type {SyncFileSystem["statSync"]} */
-        statSync62;
+        statSync63;
         this._readdirBackend = createBackend(
           duration2,
           this.fileSystem.readdir,
@@ -55350,9 +55415,9 @@ var require_CachedInputFileSystem = __commonJS({
         const readdir15 = this._readdirBackend.provide;
         this.readdir = /** @type {FileSystem["readdir"]} */
         readdir15;
-        const readdirSync58 = this._readdirBackend.provideSync;
+        const readdirSync59 = this._readdirBackend.provideSync;
         this.readdirSync = /** @type {SyncFileSystem["readdirSync"]} */
-        readdirSync58;
+        readdirSync59;
         this._readFileBackend = createBackend(
           duration2,
           this.fileSystem.readFile,
@@ -55429,9 +55494,9 @@ var require_CachedInputFileSystem = __commonJS({
         const realpath8 = this._realpathBackend.provide;
         this.realpath = /** @type {FileSystem["realpath"]} */
         realpath8;
-        const realpathSync49 = this._realpathBackend.provideSync;
+        const realpathSync50 = this._realpathBackend.provideSync;
         this.realpathSync = /** @type {SyncFileSystem["realpathSync"]} */
-        realpathSync49;
+        realpathSync50;
       }
       /**
        * @param {(string | Buffer | URL | number | (string | URL | Buffer | number)[] | Set<string | URL | Buffer | number>)=} what what to purge
@@ -58857,8 +58922,8 @@ var require_fileURLToPath = __commonJS({
         return `\\\\${hostname3}${pathname}`;
       }
       const letter = (pathname.codePointAt(1) || 0) | 32;
-      const sep50 = pathname.charAt(2);
-      if (letter < CHAR_LOWERCASE_A || letter > CHAR_LOWERCASE_Z || sep50 !== ":") {
+      const sep51 = pathname.charAt(2);
+      if (letter < CHAR_LOWERCASE_A || letter > CHAR_LOWERCASE_Z || sep51 !== ":") {
         throw new TypeError("File URL path must be absolute");
       }
       return pathname.slice(1);
@@ -61781,14 +61846,14 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
       this.fs = fs3;
       this.lstat = void 0;
       this.lstatSync = void 0;
-      const { lstatSync: lstatSync21 } = fs3;
-      if (lstatSync21) {
+      const { lstatSync: lstatSync22 } = fs3;
+      if (lstatSync22) {
         this.lstat = /** @type {FileSystem["lstat"]} */
         ((arg, options, callback2) => {
           let result;
           try {
             result = /** @type {SyncOrAsyncFunction | undefined} */
-            callback2 ? lstatSync21.call(fs3, arg, options) : lstatSync21.call(fs3, arg);
+            callback2 ? lstatSync22.call(fs3, arg, options) : lstatSync22.call(fs3, arg);
           } catch (err2) {
             return (callback2 || options)(
               /** @type {NodeJS.ErrnoException | null} */
@@ -61802,7 +61867,7 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
           );
         });
         this.lstatSync = /** @type {SyncFileSystem["lstatSync"]} */
-        ((arg, options) => lstatSync21.call(fs3, arg, options));
+        ((arg, options) => lstatSync22.call(fs3, arg, options));
       }
       this.stat = /** @type {FileSystem["stat"]} */
       ((arg, options, callback2) => {
@@ -61923,19 +61988,19 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
       }
       this.realpath = void 0;
       this.realpathSync = void 0;
-      const { realpathSync: realpathSync49 } = fs3;
-      if (realpathSync49) {
+      const { realpathSync: realpathSync50 } = fs3;
+      if (realpathSync50) {
         this.realpath = /** @type {FileSystem["realpath"]} */
         ((arg, options, callback2) => {
           let result;
           try {
             result = /** @type {SyncOrAsyncFunction | undefined} */
-            callback2 ? realpathSync49.call(
+            callback2 ? realpathSync50.call(
               fs3,
               arg,
               /** @type {Exclude<Parameters<NonNullable<FileSystem["realpath"]>>[1], StringCallback>} */
               options
-            ) : realpathSync49.call(fs3, arg);
+            ) : realpathSync50.call(fs3, arg);
           } catch (err2) {
             return (callback2 || options)(
               /** @type {NodeJS.ErrnoException | null} */
@@ -61949,7 +62014,7 @@ var require_SyncAsyncFileSystemDecorator = __commonJS({
           );
         });
         this.realpathSync = /** @type {SyncFileSystem["realpathSync"]} */
-        ((arg, options) => realpathSync49.call(
+        ((arg, options) => realpathSync50.call(
           fs3,
           arg,
           /** @type {Parameters<NonNullable<SyncFileSystem["realpathSync"]>>[1]} */
@@ -63782,7 +63847,7 @@ var require_lib2 = __commonJS({
 });
 
 // src/runners/js-graph/tsconfig.ts
-import { dirname as dirname48, isAbsolute as isAbsolute24, join as join103, resolve as resolve25 } from "node:path";
+import { dirname as dirname48, isAbsolute as isAbsolute25, join as join103, resolve as resolve25 } from "node:path";
 function readTsconfigPaths(file, read8) {
   const files6 = [];
   const load = (config, seen2) => {
@@ -63831,7 +63896,7 @@ function compileAliases(chain, read8) {
   return { exact, patterns, baseUrl: chain.baseUrl };
 }
 function aliasCandidates(aliases, specifier) {
-  const path = isAbsolute24(specifier) || isRelative2(specifier) || DOTS.test(specifier);
+  const path = isAbsolute25(specifier) || isRelative2(specifier) || DOTS.test(specifier);
   if (path || URL_LIKE.test(specifier)) return [];
   const exact = aliases.exact.get(specifier);
   if (exact !== void 0) return [...exact];
@@ -63848,13 +63913,13 @@ function tsxSpecifier(specifier, kind) {
   if (/^data:/i.test(specifier)) return specifier;
   const query = specifier.indexOf("?");
   const fragment = specifier.indexOf("#");
-  const path = isAbsolute24(specifier) || isRelative2(specifier) || URL_LIKE.test(specifier);
+  const path = isAbsolute25(specifier) || isRelative2(specifier) || URL_LIKE.test(specifier);
   const cut = kind === "import" && path && fragment !== -1 && (query === -1 || fragment < query) ? fragment : query;
   return cut === -1 ? specifier : specifier.slice(0, cut);
 }
 function locate(specifier, dir2, read8) {
   const exists3 = (path) => read8(path) !== null;
-  if (specifier.startsWith(".") || isAbsolute24(specifier)) {
+  if (specifier.startsWith(".") || isAbsolute25(specifier)) {
     const path = resolve25(dir2, specifier);
     return [path, `${path}.json`].find(exists3) ?? null;
   }
@@ -63906,7 +63971,7 @@ var init_tsconfig = __esm({
 // src/runners/js-graph/resolver.ts
 import * as fs2 from "node:fs";
 import { isBuiltin } from "node:module";
-import { dirname as dirname49, extname as extname4, join as join104, resolve as resolvePath, sep as sep22 } from "node:path";
+import { dirname as dirname49, extname as extname4, join as join104, resolve as resolvePath, sep as sep23 } from "node:path";
 function createResolver(chain, root, source2 = {}, rules = {}) {
   let fileSystem = new import_enhanced_resolve.default.CachedInputFileSystem(fs2, Number.POSITIVE_INFINITY);
   let resolvers = /* @__PURE__ */ new Map();
@@ -64006,9 +64071,9 @@ function createResolver(chain, root, source2 = {}, rules = {}) {
     }
     return resolver;
   };
-  const inDependency = (dir2) => `${dir2}${sep22}`.includes(NODE_MODULES2);
+  const inDependency = (dir2) => `${dir2}${sep23}`.includes(NODE_MODULES2);
   function inWorktree2(path) {
-    return path.startsWith(root + sep22) && !path.includes(NODE_MODULES2) && !path.endsWith(NODE_MODULES_DIR);
+    return path.startsWith(root + sep23) && !path.includes(NODE_MODULES2) && !path.endsWith(NODE_MODULES_DIR);
   }
   return {
     resolve(specifier, importer, kind) {
@@ -64097,8 +64162,8 @@ var init_resolver = __esm({
       ".cjs": [".cts", ".cjs"]
     };
     NODE_REQUIRE_EXTENSIONS = [".js", ".json", ".node", ".ts", ".cts", ".mts"];
-    NODE_MODULES2 = `${sep22}node_modules${sep22}`;
-    NODE_MODULES_DIR = `${sep22}node_modules`;
+    NODE_MODULES2 = `${sep23}node_modules${sep23}`;
+    NODE_MODULES_DIR = `${sep23}node_modules`;
     COMMONJS = /\.c[jt]s$/;
     MODULE = /\.m[jt]s$/;
     BUILTIN = { path: null, builtin: true, reads: [], candidates: [], pair: null };
@@ -64106,11 +64171,11 @@ var init_resolver = __esm({
 });
 
 // src/runners/node-test/graph/index.ts
-import { realpathSync as realpathSync16 } from "node:fs";
+import { realpathSync as realpathSync17 } from "node:fs";
 async function createNodeTestGraph(options) {
   await parserReady;
-  const root = realpathSync16(options.root);
-  const cwd = realpathSync16(options.cwd);
+  const root = realpathSync17(options.root);
+  const cwd = realpathSync17(options.cwd);
   const chain = readLoaderChain(options.argv);
   const resolver = createResolver(chain, root, { cwd, tsconfigPath: options.tsconfigPath });
   const graph = new Graph(root, cwd, chain, resolver);
@@ -64151,7 +64216,7 @@ var init_graph3 = __esm({
 });
 
 // src/runners/node-test/run/coverage.ts
-import { existsSync as existsSync42, mkdtempSync as mkdtempSync6, readdirSync as readdirSync31, rmSync as rmSync18, symlinkSync as symlinkSync2 } from "node:fs";
+import { existsSync as existsSync42, mkdtempSync as mkdtempSync6, readdirSync as readdirSync32, rmSync as rmSync18, symlinkSync as symlinkSync2 } from "node:fs";
 import { tmpdir as tmpdir9 } from "node:os";
 import { join as join105 } from "node:path";
 function coverageDir(logDir, index) {
@@ -64188,7 +64253,7 @@ function ownPayload(dir2) {
   return own2.length === 1 && own2[0] !== void 0 ? join105(dir2, own2[0]) : null;
 }
 function listed8(dir2) {
-  return existsSync42(dir2) ? readdirSync31(dir2) : [];
+  return existsSync42(dir2) ? readdirSync32(dir2) : [];
 }
 var CoverageLinks, MAIN_THREAD, OWN, CHILDREN2;
 var init_coverage4 = __esm({
@@ -64274,7 +64339,7 @@ var init_signature = __esm({
 // src/runners/node-test/run/reads.ts
 import { mkdirSync as mkdirSync24 } from "node:fs";
 import { tmpdir as tmpdir10 } from "node:os";
-import { join as join106, sep as sep23 } from "node:path";
+import { join as join106, sep as sep24 } from "node:path";
 var NodeTestReads;
 var init_reads = __esm({
   "src/runners/node-test/run/reads.ts"() {
@@ -64304,7 +64369,7 @@ var init_reads = __esm({
         const options = env.NODE_OPTIONS?.trim() ?? "";
         const option = recorderOption(this.recorder, options);
         const temp = tmpdir10();
-        const skip = `${this.root}${sep23}`.startsWith(`${temp}${sep23}`) ? [] : [temp];
+        const skip = `${this.root}${sep24}`.startsWith(`${temp}${sep24}`) ? [] : [temp];
         const settings = { out: this.out, root: this.root, skip, file: absolute };
         return {
           ...env,
@@ -64321,8 +64386,8 @@ var init_reads = __esm({
 });
 
 // src/runners/node-test/run/run.ts
-import { readdirSync as readdirSync32, readFileSync as readFileSync59, writeFileSync as writeFileSync15 } from "node:fs";
-import { join as join107, relative as relative17, sep as sep24 } from "node:path";
+import { readdirSync as readdirSync33, readFileSync as readFileSync59, writeFileSync as writeFileSync15 } from "node:fs";
+import { join as join107, relative as relative18, sep as sep25 } from "node:path";
 async function runNodeTest(options) {
   const started2 = performance.now();
   const runtime = options.runtime ?? nodeTestRuntime();
@@ -64340,7 +64405,7 @@ async function runNodeTest(options) {
   const reads2 = options.observeIgnored ? NodeTestReads.start(options.root, options.logDir) : null;
   const runs2 = options.files.map((testFile, index) => {
     const absolute = toAbsolute(options.root, testFile.path);
-    const arg = relative17(cwd, absolute).split(sep24).join("/");
+    const arg = relative18(cwd, absolute).split(sep25).join("/");
     const args2 = [
       "--enable-source-maps",
       "--require",
@@ -64482,7 +64547,7 @@ function signed(built, run9) {
 }
 function graphs(logDir, index) {
   const prefix = `graph-${index}-`;
-  return readdirSync32(logDir).filter((name3) => name3.startsWith(prefix) && name3.endsWith(".ndjson")).map((name3) => readFileSync59(join107(logDir, name3), "utf8"));
+  return readdirSync33(logDir).filter((name3) => name3.startsWith(prefix) && name3.endsWith(".ndjson")).map((name3) => readFileSync59(join107(logDir, name3), "utf8"));
 }
 function writeRunLog2(logDir, log) {
   const files6 = log.runs.map((r) => ({
@@ -64782,12 +64847,12 @@ __export(adapter_exports, {
   NODE_TEST_ADAPTER_VERSION: () => NODE_TEST_ADAPTER_VERSION,
   createNodeTestAdapter: () => createNodeTestAdapter
 });
-import { realpathSync as realpathSync17, statSync as statSync30 } from "node:fs";
-import { relative as relative18, sep as sep25 } from "node:path";
+import { realpathSync as realpathSync18, statSync as statSync31 } from "node:fs";
+import { relative as relative19, sep as sep26 } from "node:path";
 async function createNodeTestAdapter(project, options) {
-  const root = realpathSync17(options.root);
+  const root = realpathSync18(options.root);
   const cwd = projectCwd(root, project);
-  const where3 = slashes3(relative18(root, cwd)) || ".";
+  const where3 = slashes3(relative19(root, cwd)) || ".";
   const label3 = `node-test project ${JSON.stringify(project.name)}`;
   const note = options.note ?? (() => {
   });
@@ -64858,13 +64923,13 @@ async function createNodeTestAdapter(project, options) {
 }
 function isDirectory2(path) {
   try {
-    return statSync30(path).isDirectory();
+    return statSync31(path).isDirectory();
   } catch {
     return false;
   }
 }
 function slashes3(path) {
-  return path.split(sep25).join("/");
+  return path.split(sep26).join("/");
 }
 var init_adapter = __esm({
   "src/runners/node-test/adapter.ts"() {
@@ -65190,7 +65255,7 @@ var init_run4 = __esm({
 });
 
 // src/runners/vitest/broken.ts
-import { sep as sep26 } from "node:path";
+import { sep as sep27 } from "node:path";
 function instanceTempDirs(vitest) {
   const root = vitest._tmpDir;
   const dirs = vitest.projects.map((p) => p.tmpDir);
@@ -65242,7 +65307,7 @@ function isMissingFile(error) {
   return error.code === "ENOENT" || /^ENOENT\b/.test(error.message ?? "");
 }
 function isModuleRunner(file) {
-  return file.split(sep26).join("/").endsWith("/vite/dist/node/module-runner.js");
+  return file.split(sep27).join("/").endsWith("/vite/dist/node/module-runner.js");
 }
 function mentionedPaths(text5) {
   const found4 = text5.matchAll(/(?:file:\/\/)?(\/[^\s'"`()[\]]+)/g);
@@ -65253,7 +65318,7 @@ function topFrame(stack) {
   return line === void 0 ? null : mentionedPaths(line)[0] ?? null;
 }
 function underAny(path, dirs) {
-  return dirs.some((dir2) => path === dir2 || path.startsWith(`${dir2}${sep26}`));
+  return dirs.some((dir2) => path === dir2 || path.startsWith(`${dir2}${sep27}`));
 }
 var CRASH_CLOSE_MS, CRASHED, RETIRED, UNSETTLED;
 var init_broken = __esm({
@@ -65893,7 +65958,7 @@ var init_sources2 = __esm({
 });
 
 // src/runners/vitest/coverage.ts
-import { existsSync as existsSync45, mkdirSync as mkdirSync25, mkdtempSync as mkdtempSync7, realpathSync as realpathSync18, rmSync as rmSync19, writeFileSync as writeFileSync17 } from "node:fs";
+import { existsSync as existsSync45, mkdirSync as mkdirSync25, mkdtempSync as mkdtempSync7, realpathSync as realpathSync19, rmSync as rmSync19, writeFileSync as writeFileSync17 } from "node:fs";
 import { basename as basename21, dirname as dirname51, join as join112, resolve as resolve26 } from "node:path";
 function coverageWanted(coverage) {
   return coverage !== void 0 && !failed2.has(coverage) && coverage.enabled();
@@ -66072,7 +66137,7 @@ var init_coverage5 = __esm({
        * as Vite's resolver reads it).
        */
       allow(vitest) {
-        const files6 = /* @__PURE__ */ new Set([this.provider, realpathSync18.native(this.provider)]);
+        const files6 = /* @__PURE__ */ new Set([this.provider, realpathSync19.native(this.provider)]);
         const servers2 = /* @__PURE__ */ new Set([vitest.vite, ...vitest.projects.map((p) => p.vite)]);
         for (const server of servers2) {
           const allowed = server.config.server.fs.allow;
@@ -66550,7 +66615,7 @@ var init_optimizer = __esm({
 
 // src/runners/vitest/packages.ts
 import { readFile as readFile9 } from "node:fs/promises";
-import { dirname as dirname53, isAbsolute as isAbsolute25 } from "node:path";
+import { dirname as dirname53, isAbsolute as isAbsolute26 } from "node:path";
 function closurePackages(graph, paths) {
   const imports2 = [];
   const builtins = new Set(graph.builtins);
@@ -66640,7 +66705,7 @@ function configModules(config) {
   const serializers = Array.isArray(config.snapshotSerializers) ? config.snapshotSerializers : [];
   const values = [...serializers, config.runner, config.snapshotEnvironment, config.diff];
   return values.filter(
-    (value) => typeof value === "string" && isAbsolute25(value)
+    (value) => typeof value === "string" && isAbsolute26(value)
   );
 }
 async function loadsOf(file) {
@@ -66697,7 +66762,7 @@ var init_packages3 = __esm({
 });
 
 // src/runners/vitest/resolution-inputs.ts
-import { existsSync as existsSync46, realpathSync as realpathSync19, statSync as statSync31 } from "node:fs";
+import { existsSync as existsSync46, realpathSync as realpathSync20, statSync as statSync32 } from "node:fs";
 import { dirname as dirname54, extname as extname6, join as join114 } from "node:path";
 async function moduleSpecifiers(file, source2, parse18) {
   const lang = LANGS[extname6(file)];
@@ -66765,8 +66830,8 @@ function packageRoot(specifier, from, own2, paths) {
   if (own2.data?.name === name3 && ownManifest !== void 0) return dirname54(ownManifest);
   for (let dir2 = from; ; dir2 = dirname54(dir2)) {
     const link2 = join114(dir2, "node_modules", name3);
-    if (statSync31(link2, { throwIfNoEntry: false })?.isDirectory()) {
-      const real4 = realpathSync19(link2);
+    if (statSync32(link2, { throwIfNoEntry: false })?.isDirectory()) {
+      const real4 = realpathSync20(link2);
       return paths.isProjectFile(real4) ? real4 : null;
     }
     if (dir2 === paths.root || dirname54(dir2) === dir2) return null;
@@ -67296,8 +67361,8 @@ var init_adapter2 = __esm({
         const teardown = this.#teardown;
         if (teardown === void 0) return;
         const paths = this.paths;
-        const relative47 = (files6) => files6.flatMap((file) => paths.toRelative(file) ?? []);
-        hearTeardowns(vitest, (files6) => teardown(relative47(files6)), this.#note);
+        const relative48 = (files6) => files6.flatMap((file) => paths.toRelative(file) ?? []);
+        hearTeardowns(vitest, (files6) => teardown(relative48(files6)), this.#note);
       }
       /**
        * What the reporter of the instance `generation` gives each hook: the
@@ -67789,9 +67854,9 @@ var vitest_exports = {};
 __export(vitest_exports, {
   createVitestAdapter: () => createVitestAdapter
 });
-import { realpathSync as realpathSync20 } from "node:fs";
+import { realpathSync as realpathSync21 } from "node:fs";
 async function createVitestAdapter(options) {
-  const root = realpathSync20(options.root);
+  const root = realpathSync21(options.root);
   const adapter = new SizedVitestAdapter(
     new VitestWidths(options.maxWorkers),
     new WorktreePaths(root),
@@ -74298,7 +74363,7 @@ var init_relay = __esm({
 });
 
 // src/core/daemon/idle-checkpoint.ts
-import { statSync as statSync41 } from "node:fs";
+import { statSync as statSync42 } from "node:fs";
 function truncateWal(db, busyMs) {
   if (db.isTransaction) return null;
   const own2 = Number(Object.values(db.prepare("PRAGMA busy_timeout").get() ?? {})[0]);
@@ -74316,7 +74381,7 @@ function truncateWal(db, busyMs) {
 }
 function passiveCheckpoint(db, walPath, minBytes = PASSIVE_CHECKPOINT_BYTES) {
   if (db.isTransaction) return null;
-  const wal = statSync41(walPath, { throwIfNoEntry: false });
+  const wal = statSync42(walPath, { throwIfNoEntry: false });
   if (wal === void 0 || wal.size < minBytes) return null;
   const row2 = db.prepare("PRAGMA wal_checkpoint(PASSIVE)").get() ?? {};
   return {
@@ -74421,12 +74486,12 @@ var init_notes3 = __esm({
 });
 
 // src/core/daemon/store-file.ts
-import { statSync as statSync42 } from "node:fs";
+import { statSync as statSync43 } from "node:fs";
 function sameFile3(a, b) {
   return a.dev === b.dev && a.ino === b.ino;
 }
 function storeFileOf(commonDir) {
-  const stat11 = statSync42(storePaths(commonDir).database, { throwIfNoEntry: false });
+  const stat11 = statSync43(storePaths(commonDir).database, { throwIfNoEntry: false });
   return stat11 === void 0 ? null : { dev: stat11.dev, ino: stat11.ino };
 }
 function storeCondemned(commonDir, opened4) {
@@ -74453,17 +74518,17 @@ var init_store_file = __esm({
 });
 
 // src/core/daemon/open.ts
-import { existsSync as existsSync58, realpathSync as realpathSync26 } from "node:fs";
+import { existsSync as existsSync58, realpathSync as realpathSync27 } from "node:fs";
 import { join as join157 } from "node:path";
 import { setTimeout as sleep18 } from "node:timers/promises";
 async function openDaemon(rootArgument, now, awaitLockMs, vacantLockWaitMs = VACANT_LOCK_WAIT_MS, decideWithinMs = DAEMON_START_BUSY_TIMEOUT_MS) {
   let root;
   let commonDir;
   try {
-    root = realpathSync26(rootArgument);
+    root = realpathSync27(rootArgument);
     if (!existsSync58(join157(root, ".git"))) throw new Error(`${root} has no .git entry`);
     const out2 = await runGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    commonDir = realpathSync26(out2.trim());
+    commonDir = realpathSync27(out2.trim());
   } catch (error) {
     return exit(
       "not-a-worktree",
@@ -74982,13 +75047,13 @@ var init_transfer_import = __esm({
 // src/core/store/transfer-kept.ts
 import { createHash as createHash56 } from "node:crypto";
 import {
-  lstatSync as lstatSync14,
+  lstatSync as lstatSync15,
   mkdirSync as mkdirSync33,
-  readdirSync as readdirSync44,
+  readdirSync as readdirSync45,
   readFileSync as readFileSync83,
   renameSync as renameSync14,
   rmSync as rmSync35,
-  statSync as statSync43,
+  statSync as statSync44,
   writeFileSync as writeFileSync26
 } from "node:fs";
 import { join as join158 } from "node:path";
@@ -74998,7 +75063,7 @@ function folderOf3(store) {
 }
 function linked(folder) {
   try {
-    return lstatSync14(folder).isSymbolicLink();
+    return lstatSync15(folder).isSymbolicLink();
   } catch {
     return false;
   }
@@ -75029,10 +75094,10 @@ function keepExport(store, fileHash, bytes2) {
   }
 }
 function prune5(folder, kept6) {
-  const files6 = readdirSync44(folder).flatMap((name3) => {
+  const files6 = readdirSync45(folder).flatMap((name3) => {
     if (!HASH.test(name3) && !PARTIAL.test(name3)) return [];
     try {
-      return [{ name: name3, at: statSync43(join158(folder, name3)).mtimeMs }];
+      return [{ name: name3, at: statSync44(join158(folder, name3)).mtimeMs }];
     } catch {
       return [];
     }
@@ -75315,7 +75380,7 @@ var init_run_groups = __esm({
 });
 
 // src/core/daemon/run-groups-stop.ts
-import { readdirSync as readdirSync45, readFileSync as readFileSync85 } from "node:fs";
+import { readdirSync as readdirSync46, readFileSync as readFileSync85 } from "node:fs";
 import { setTimeout as sleep19 } from "node:timers/promises";
 async function stopRuns(runs2, worker = () => false, table = PROC_RUNS) {
   const groups2 = /* @__PURE__ */ new Map();
@@ -75423,7 +75488,7 @@ async function gone3(entries3) {
   }
 }
 function processes() {
-  return readdirSync45("/proc").flatMap((name3) => {
+  return readdirSync46("/proc").flatMap((name3) => {
     const entry4 = /^\d+$/.test(name3) ? statOf(Number(name3)) : null;
     return entry4 === null ? [] : [entry4];
   });
@@ -76476,7 +76541,7 @@ var init_admission = __esm({
 // src/core/commit/compute.ts
 async function differingPaths(view, committed) {
   const differing = /* @__PURE__ */ new Set();
-  const absent4 = [];
+  const absent5 = [];
   const both = /* @__PURE__ */ new Map();
   const consider = (path) => {
     const hash4 = view.hashOf(path);
@@ -76484,12 +76549,12 @@ async function differingPaths(view, committed) {
     const blob = committed.get(path) ?? null;
     if (hash4 === blob) return;
     differing.add(path);
-    if (blob === null) absent4.push(path);
+    if (blob === null) absent5.push(path);
     else if (hash4 !== null) both.set(path, hash4);
   };
   for (const path of view.paths()) consider(path);
   for (const path of committed.keys()) consider(path);
-  if (absent4.length > 0) for (const path of await view.ignoredAmong(absent4)) differing.delete(path);
+  if (absent5.length > 0) for (const path of await view.ignoredAmong(absent5)) differing.delete(path);
   if (both.size === 0) return { differing, unanswered: /* @__PURE__ */ new Set() };
   const { blobs, unanswered: unanswered2 } = await view.storedBlobs(both);
   for (const [path, stored4] of blobs) {
@@ -78126,12 +78191,12 @@ function defaultSnapshotPath(path) {
 }
 function unprovenBy(ref3, list3, facts) {
   const snapshot3 = defaultSnapshotPath(ref3.path);
-  const absent4 = (path) => path !== snapshot3 && facts.absent(path);
-  if (!list3.some(absent4)) return null;
+  const absent5 = (path) => path !== snapshot3 && facts.absent(path);
+  if (!list3.some(absent5)) return null;
   const walk7 = facts.writerWalk();
   if (walk7 === void 0) return NO_WRITER_WALK;
   for (const [path, statics, dynamics] of walk7) {
-    if (absent4(path) || statics.some(absent4) || dynamics.some(absent4)) {
+    if (absent5(path) || statics.some(absent5) || dynamics.some(absent5)) {
       return "resolved-target-absent";
     }
   }
@@ -78139,7 +78204,7 @@ function unprovenBy(ref3, list3, facts) {
 }
 function listTrust(context2) {
   const hashOf2 = gitEntryByKind(context2.root, (path) => context2.keys.cache.hashOf(path));
-  const absent4 = (path) => {
+  const absent5 = (path) => {
     if (listedDirectory(path) !== null) return false;
     const hash4 = hashOf2(path);
     if (hash4 !== void 0) return hash4 === null;
@@ -78151,7 +78216,7 @@ function listTrust(context2) {
   const views2 = walkViews(context2);
   return (ref3, list3) => {
     const why2 = unprovenBy(ref3, list3, {
-      absent: absent4,
+      absent: absent5,
       writerWalk: () => {
         const recorded2 = walkKey(ref3, list3);
         return recorded2 === void 0 ? void 0 : read8(ref3, recorded2.key, recorded2.walkHash);
@@ -78261,7 +78326,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   const fromStore = /* @__PURE__ */ new Set();
   const unresolved = [];
   const trust = listTrust(context2);
-  const stored4 = storedClosures(store);
+  const stored4 = storedOf3(context2);
   for (const ref3 of refs2) {
     const file = ledger.addFile(ref3);
     restore(file, known3.get(file.id));
@@ -78407,7 +78472,7 @@ function deferredStart(context2, ledger) {
   const known3 = knownChecks(context2, ledger);
   const rows = store.testFileKeys.list(worktreeId);
   ledger.keepPredecessorRows(rows);
-  const stored4 = storedClosures(store);
+  const stored4 = storedOf3(context2);
   for (const row2 of rows) {
     const file = ledger.addFile(row2.testFile);
     restore(file, known3.get(file.id));
@@ -78421,7 +78486,7 @@ async function dormantLookup(context2, ledger, listing) {
   await keys.setEnvironments(listing.environments);
   const known3 = knownChecks(context2, ledger);
   const trust = listTrust(context2);
-  const stored4 = storedClosures(store);
+  const stored4 = storedOf3(context2);
   for (const ref3 of listing.testFiles) {
     const file = ledger.addFile(ref3);
     restore(file, known3.get(file.id));
@@ -78472,7 +78537,7 @@ function keepDeferred(context2, ledger, listed16, rows, known3) {
   const kept6 = /* @__PURE__ */ new Set();
   if (listed16 === null || listingGap(listed16) === null) return kept6;
   const ids = new Set(listed16.map(testFileId));
-  const stored4 = storedClosures(context2.store);
+  const stored4 = storedOf3(context2);
   for (const { testFile } of rows) {
     if (ids.has(testFileId(testFile)) || listsInFull(listed16, testFile)) continue;
     const file = ledger.addFile(testFile);
@@ -78562,6 +78627,9 @@ function restore(file, known3) {
   file.checks = [...known3.checks];
   file.failing = known3.failing;
 }
+function storedOf3(context2) {
+  return storedClosures(context2.store, walkViews(context2));
+}
 var init_bootstrap2 = __esm({
   "src/core/scheduler/bootstrap.ts"() {
     "use strict";
@@ -78586,6 +78654,7 @@ var init_bootstrap2 = __esm({
     init_revision();
     init_runner_gate();
     init_runner_work_bound();
+    init_walk_view();
   }
 });
 
@@ -79705,8 +79774,8 @@ var init_install_stamp = __esm({
       }
       async #discoverDirs() {
         const dirs = [];
-        for (const relative47 of await installDirs(this.root)) {
-          const dir2 = join166(this.root, relative47);
+        for (const relative48 of await installDirs(this.root)) {
+          const dir2 = join166(this.root, relative48);
           dirs.push({ dir: dir2, lockfile: (await findInstalledLockfile(dir2, dir2))?.path ?? null });
         }
         return dirs;
@@ -79807,10 +79876,10 @@ var init_mutex = __esm({
 });
 
 // src/core/scheduler/named-relist.ts
-import { statSync as statSync44 } from "node:fs";
+import { statSync as statSync45 } from "node:fs";
 import { join as join167 } from "node:path";
 function isFile3(context2, path) {
-  return statSync44(join167(context2.root, path), { throwIfNoEntry: false })?.isFile() === true;
+  return statSync45(join167(context2.root, path), { throwIfNoEntry: false })?.isFile() === true;
 }
 var NamedRelist;
 var init_named_relist = __esm({
@@ -87486,11 +87555,11 @@ function createPattern(matcher5) {
       if (matcher5.path === string)
         return true;
       if (matcher5.recursive) {
-        const relative47 = sp2.relative(matcher5.path, string);
-        if (!relative47) {
+        const relative48 = sp2.relative(matcher5.path, string);
+        if (!relative48) {
           return false;
         }
-        return !relative47.startsWith("..") && !sp2.isAbsolute(relative47);
+        return !relative48.startsWith("..") && !sp2.isAbsolute(relative48);
       }
       return false;
     };
@@ -88997,14 +89066,14 @@ var init_dir_backend = __esm({
 });
 
 // src/core/watcher/root-recheck.ts
-import { opendirSync, statSync as statSync45 } from "node:fs";
+import { opendirSync, statSync as statSync46 } from "node:fs";
 import { dirname as dirname69, join as join172 } from "node:path";
 function nowNs() {
   return BigInt(Date.now()) * 1000000n;
 }
 function stamp(path, after3) {
   try {
-    const stat11 = statSync45(path, { bigint: true, throwIfNoEntry: false });
+    const stat11 = statSync46(path, { bigint: true, throwIfNoEntry: false });
     if (!stat11 || stat11.isDirectory()) return "absent";
     return stat11.mtimeNs >= after3 || stat11.ctimeNs >= after3 ? "written" : "older";
   } catch {
@@ -89333,7 +89402,7 @@ var init_debounce = __esm({
 
 // src/core/watcher/linked-exclusions.ts
 import { readdir as readdir11 } from "node:fs/promises";
-import { join as join175, relative as relative26 } from "node:path";
+import { join as join175, relative as relative27 } from "node:path";
 async function linkedExclusions(root, links, target, dirs = [target]) {
   const excluded = [];
   let level = [...dirs];
@@ -89360,7 +89429,7 @@ async function linkedExclusions(root, links, target, dirs = [target]) {
 }
 async function ignoredUnderLinks(root, links, target, dirs) {
   if (dirs.length === 0 || links.length === 0) return /* @__PURE__ */ new Set();
-  const below2 = dirs.map((dir2) => relative26(target, dir2));
+  const below2 = dirs.map((dir2) => relative27(target, dir2));
   const answered2 = await ignoredAsDirectories(
     root,
     links.flatMap((link2) => below2.map((rel2) => `${link2}/${rel2}`))
@@ -89388,7 +89457,7 @@ var init_linked_exclusions = __esm({
 
 // src/core/watcher/linked-watch.ts
 import { lstat as lstat13 } from "node:fs/promises";
-import { basename as basename35, dirname as dirname71, join as join176, relative as relative27 } from "node:path";
+import { basename as basename35, dirname as dirname71, join as join176, relative as relative28 } from "node:path";
 async function newDirs(target, paths) {
   const dirs = [];
   for (const path of paths) {
@@ -89575,7 +89644,7 @@ var init_linked_watch = __esm({
         return this.links.get(target) ?? [];
       }
       mapped(target, hint) {
-        const below2 = relative27(target, hint.path);
+        const below2 = relative28(target, hint.path);
         return this.linksOf(target).map((link2) => ({
           ...hint,
           path: join176(this.root, link2, below2)
@@ -90831,18 +90900,18 @@ function classify5(call3) {
     const inner = callee.callee;
     if (inner.type !== "MemberExpression" || inner.computed) return null;
     if (inner.property.type !== "Identifier" || inner.property.name !== "each") return null;
-    const kind2 = kindOf3(inner.object);
+    const kind2 = kindOf4(inner.object);
     return kind2 === null ? null : { kind: kind2, each: true };
   }
   if (callee.type === "TaggedTemplateExpression") return null;
-  const kind = kindOf3(callee);
+  const kind = kindOf4(callee);
   return kind === null ? null : { kind, each: false };
 }
-function kindOf3(callee) {
+function kindOf4(callee) {
   if (callee.type === "Identifier") return KINDS11.get(callee.name) ?? null;
   if (callee.type !== "MemberExpression" || callee.computed) return null;
   if (callee.property.type !== "Identifier" || !MODIFIERS2.has(callee.property.name)) return null;
-  return kindOf3(callee.object);
+  return kindOf4(callee.object);
 }
 function declare2(call3, { kind, each }, ancestors2, source2, found4) {
   const start2 = call3.loc?.start ?? { line: 0, column: -1 };
@@ -90894,8 +90963,8 @@ var init_enumerate2 = __esm({
 
 // src/runners/jest/environment.ts
 import { execFile as execFile11 } from "node:child_process";
-import { existsSync as existsSync62, readdirSync as readdirSync46, readFileSync as readFileSync86, realpathSync as realpathSync27, statSync as statSync46 } from "node:fs";
-import { dirname as dirname72, join as join178, relative as relative28, resolve as resolve45, sep as sep31 } from "node:path";
+import { existsSync as existsSync62, readdirSync as readdirSync47, readFileSync as readFileSync86, realpathSync as realpathSync28, statSync as statSync47 } from "node:fs";
+import { dirname as dirname72, join as join178, relative as relative29, resolve as resolve45, sep as sep32 } from "node:path";
 function isTransformConfig(path) {
   return TRANSFORM_CONFIG_NAMES.has(path.slice(path.lastIndexOf("/") + 1));
 }
@@ -90934,7 +91003,7 @@ function readJestProject(root, project, install, source2) {
 function jestEnvironment(input) {
   const { root, project, install, read: read8 } = input;
   const portable = portablePaths(root);
-  const cwd = slashes4(relative28(root, jestCwd(root, project)));
+  const cwd = slashes4(relative29(root, jestCwd(root, project)));
   const env = projectProcessEnv(root, project, install, input.source);
   const descriptors = Object.fromEntries(
     Object.entries(env).filter(
@@ -90973,7 +91042,7 @@ function jestEnvironment(input) {
   };
 }
 function unavailableEnvironment(root, project, note, adapterVersion2, configDeps = []) {
-  const cwd = slashes4(relative28(root, jestCwd(root, project)));
+  const cwd = slashes4(relative29(root, jestCwd(root, project)));
   const config = {
     config: project.config,
     ...project.project === void 0 ? {} : { inlineProject: project.project },
@@ -91012,7 +91081,7 @@ function configFiles2(root, project, read8, env, extraDirs = []) {
       (v) => typeof v === "string"
     );
     for (const value of [...strings7(read8.project), ...globalHooks]) {
-      if (value.startsWith(root + sep31) && !value.includes(`${sep31}node_modules${sep31}`)) {
+      if (value.startsWith(root + sep32) && !value.includes(`${sep32}node_modules${sep32}`)) {
         if (isFile4(value)) files6.push(value);
       }
     }
@@ -91023,15 +91092,15 @@ function transformConfigsIn(root, dirs) {
   const found4 = [];
   const visited = /* @__PURE__ */ new Set();
   for (const from of dirs) {
-    if (!from.startsWith(root + sep31)) continue;
+    if (!from.startsWith(root + sep32)) continue;
     for (const dir2 of upTo(from, root)) {
       if (visited.has(dir2)) break;
       visited.add(dir2);
-      const parts3 = dir2.slice(root.length + 1).split(sep31);
+      const parts3 = dir2.slice(root.length + 1).split(sep32);
       if (parts3.includes("node_modules") || parts3.includes(".git")) continue;
       let names9;
       try {
-        names9 = readdirSync46(dir2);
+        names9 = readdirSync47(dir2);
       } catch {
         continue;
       }
@@ -91072,7 +91141,7 @@ function packageVersions(root, cwd, read8) {
     versions2[name3] = dir2 === void 0 ? null : manifestOf5(dir2)?.version ?? null;
   }
   for (const value of strings7(read8.project)) {
-    const at2 = value.lastIndexOf(`${sep31}node_modules${sep31}`);
+    const at2 = value.lastIndexOf(`${sep32}node_modules${sep32}`);
     if (at2 <= 0 || !isFile4(value)) continue;
     for (let dir2 = dirname72(value); dir2.length > at2 && dir2 !== dirname72(dir2); dir2 = dirname72(dir2)) {
       const manifest = manifestOf5(dir2);
@@ -91098,7 +91167,7 @@ function strings7(value) {
 }
 function upTo(from, root) {
   const dirs = [from];
-  if (from !== root && !from.startsWith(root + sep31)) return dirs;
+  if (from !== root && !from.startsWith(root + sep32)) return dirs;
   for (let dir2 = from; dir2 !== root && dir2 !== dirname72(dir2); ) {
     dir2 = dirname72(dir2);
     dirs.push(dir2);
@@ -91108,7 +91177,7 @@ function upTo(from, root) {
 function inside(root, paths) {
   const out2 = /* @__PURE__ */ new Set();
   for (const path of paths) {
-    if (path.startsWith(root + sep31)) out2.add(slashes4(path.slice(root.length + 1)));
+    if (path.startsWith(root + sep32)) out2.add(slashes4(path.slice(root.length + 1)));
   }
   return [...out2].sort(compare);
 }
@@ -91127,7 +91196,7 @@ function sorted5(value) {
 function portablePaths(root) {
   let real4 = root;
   try {
-    real4 = realpathSync27(root);
+    real4 = realpathSync28(root);
   } catch {
   }
   const roots = [.../* @__PURE__ */ new Set([root, real4])].sort((a, b) => b.length - a.length);
@@ -91137,13 +91206,13 @@ function portablePaths(root) {
 }
 function isFile4(path) {
   try {
-    return statSync46(path).isFile();
+    return statSync47(path).isFile();
   } catch {
     return false;
   }
 }
 function slashes4(path) {
-  return path.split(sep31).join("/");
+  return path.split(sep32).join("/");
 }
 var JEST_UNAVAILABLE, READ_TIMEOUT_MS, TRANSFORM_CONFIG_NAMES, READER, VOLATILE_PROJECT, VOLATILE_GLOBAL, PACKAGES2, BABEL, TSCONFIGS2;
 var init_environment3 = __esm({
@@ -91396,12 +91465,12 @@ var init_snapshots = __esm({
 });
 
 // src/runners/jest/graph/index.ts
-import { existsSync as existsSync63, realpathSync as realpathSync28 } from "node:fs";
-import { dirname as dirname74, join as join180, sep as sep32 } from "node:path";
+import { existsSync as existsSync63, realpathSync as realpathSync29 } from "node:fs";
+import { dirname as dirname74, join as join180, sep as sep33 } from "node:path";
 async function createJestGraph(options) {
   await parserReady;
-  const root = realpathSync28(options.root);
-  const rootDir = realpathSync28(options.rootDir);
+  const root = realpathSync29(options.root);
+  const rootDir = realpathSync29(options.rootDir);
   const mapper = compileModuleNameMapper(options.moduleNameMapper, rootDir);
   const setup2 = [...options.setupFiles ?? [], ...options.setupFilesAfterEnv ?? []];
   const chain = {
@@ -91489,7 +91558,7 @@ function setupPackages(own2, setup2) {
   return set.packages();
 }
 function nearestTsconfig(dir2, root) {
-  if (dir2 !== root && !dir2.startsWith(root + sep32)) return void 0;
+  if (dir2 !== root && !dir2.startsWith(root + sep33)) return void 0;
   for (let at2 = dir2; ; at2 = dirname74(at2)) {
     for (const name3 of TSCONFIGS3) {
       const path = join180(at2, name3);
@@ -91534,7 +91603,7 @@ import {
   openSync as openSync6,
   readSync,
   rmSync as rmSync38,
-  statSync as statSync47
+  statSync as statSync48
 } from "node:fs";
 import { totalmem as totalmem2 } from "node:os";
 import { join as join181 } from "node:path";
@@ -91563,7 +91632,7 @@ function signatureOf(start2) {
 }
 function tail(file) {
   try {
-    const size = statSync47(file).size;
+    const size = statSync48(file).size;
     const length = Math.min(size, TAIL_BYTES);
     const buffer = Buffer.alloc(length);
     const fd = openSync6(file, "r");
@@ -91900,11 +91969,11 @@ var init_version4 = __esm({
 });
 
 // src/runners/jest/adapter.ts
-import { existsSync as existsSync64, realpathSync as realpathSync29 } from "node:fs";
+import { existsSync as existsSync64, realpathSync as realpathSync30 } from "node:fs";
 import { tmpdir as tmpdir16 } from "node:os";
-import { dirname as dirname75, extname as extname12, join as join182, relative as relative29, sep as sep33 } from "node:path";
+import { dirname as dirname75, extname as extname12, join as join182, relative as relative30, sep as sep34 } from "node:path";
 async function createJestAdapter(project, options) {
-  const root = realpathSync29(options.root);
+  const root = realpathSync30(options.root);
   const paths = new WorktreePaths(root);
   const source2 = options.source ?? process.env;
   const label3 = `jest project ${JSON.stringify(project.name)}`;
@@ -92103,7 +92172,7 @@ function withReads(observed3, reads2, paths, skip) {
 }
 function inProject(abs, paths, skip) {
   return abs.flatMap((file) => {
-    if (!paths.isProjectFile(file) || skip.some((s) => file.startsWith(`${s}${sep33}`))) return [];
+    if (!paths.isProjectFile(file) || skip.some((s) => file.startsWith(`${s}${sep34}`))) return [];
     const path = paths.toRelative(file);
     return path === null ? [] : [path];
   });
@@ -92137,8 +92206,8 @@ function listed11(root, project, read8) {
   const exclude = createInputMatcher(project.exclude);
   const files6 = [];
   for (const abs of read8.testPaths) {
-    if (!abs.startsWith(root + sep33)) continue;
-    const fromCwd = slashes5(relative29(cwd, abs));
+    if (!abs.startsWith(root + sep34)) continue;
+    const fromCwd = slashes5(relative30(cwd, abs));
     if (project.include.length > 0 && !include(fromCwd)) continue;
     if (exclude(fromCwd)) continue;
     files6.push(slashes5(abs.slice(root.length + 1)));
@@ -92200,7 +92269,7 @@ async function relist(root, project, source2, current2) {
 }
 function skipped2(root) {
   const temp = tmpdir16();
-  return `${root}${sep33}`.startsWith(`${temp}${sep33}`) ? [] : [temp];
+  return `${root}${sep34}`.startsWith(`${temp}${sep34}`) ? [] : [temp];
 }
 function isGroup(lane) {
   return lane !== void 0 && isGroupLane(lane);
@@ -92216,7 +92285,7 @@ function unavailable4(failure2) {
   };
 }
 function slashes5(path) {
-  return path.split(sep33).join("/");
+  return path.split(sep34).join("/");
 }
 var MIB2, BUILTIN2;
 var init_adapter3 = __esm({
@@ -92564,7 +92633,7 @@ var init_node_test_runners = __esm({
 });
 
 // src/runners/pytest/environment/config.ts
-import { statSync as statSync48 } from "node:fs";
+import { statSync as statSync49 } from "node:fs";
 import { dirname as dirname76, join as join184 } from "node:path";
 function findPytestConfig(root, cwd) {
   let fallback2 = null;
@@ -92617,7 +92686,7 @@ function pyprojectHoldsPytest(text5) {
 }
 function isFile5(path) {
   try {
-    return statSync48(path).isFile();
+    return statSync49(path).isFile();
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return false;
     throw error;
@@ -92730,8 +92799,8 @@ var init_discovery_defaults = __esm({
 });
 
 // src/runners/pytest/adapter-files.ts
-import { existsSync as existsSync65, readdirSync as readdirSync47 } from "node:fs";
-import { basename as basename38, dirname as dirname77, join as join185, relative as relative30, sep as sep34 } from "node:path";
+import { existsSync as existsSync65, readdirSync as readdirSync48 } from "node:fs";
+import { basename as basename38, dirname as dirname77, join as join185, relative as relative31, sep as sep35 } from "node:path";
 function listTestFiles2(root, project, note) {
   const cwd = projectDir(root, project);
   const include = createInputMatcher(project.include);
@@ -92742,11 +92811,11 @@ function listTestFiles2(root, project, note) {
   const { norecursedirs, pythonFiles } = recursionSettings(root, cwd);
   const env = environmentDir(root, project);
   const listed16 = (path) => {
-    const fromCwd = slashes6(relative30(cwd, path));
-    return include(fromCwd) && !exclude(fromCwd) && (!isDependencyPath(slashes6(relative30(cwd, dirname77(path)))) || optedIn(fromCwd));
+    const fromCwd = slashes6(relative31(cwd, path));
+    return include(fromCwd) && !exclude(fromCwd) && (!isDependencyPath(slashes6(relative31(cwd, dirname77(path)))) || optedIn(fromCwd));
   };
-  const canWalk = (path) => !never2(path, env) && (!isDependencyPath(slashes6(relative30(cwd, path))) || optedRoots.some(
-    (base) => path === base || path.startsWith(`${base}${sep34}`) || base.startsWith(`${path}${sep34}`)
+  const canWalk = (path) => !never2(path, env) && (!isDependencyPath(slashes6(relative31(cwd, path))) || optedRoots.some(
+    (base) => path === base || path.startsWith(`${base}${sep35}`) || base.startsWith(`${path}${sep35}`)
   ));
   const isTest = (path) => listed16(path) && pythonFiles.some((pattern2) => fnmatchEx(pattern2, path));
   const found4 = [];
@@ -92757,8 +92826,8 @@ function listTestFiles2(root, project, note) {
       if (entry4.isDirectory()) {
         if (!canWalk(path)) continue;
         if (!norecursedirs.some((pattern2) => fnmatchEx(pattern2, path))) walk7(path);
-        else if (holds3(path, canWalk, isTest)) skipped3.push(slashes6(relative30(root, path)));
-      } else if (entry4.isFile() && listed16(path)) found4.push(slashes6(relative30(root, path)));
+        else if (holds3(path, canWalk, isTest)) skipped3.push(slashes6(relative31(root, path)));
+      } else if (entry4.isFile() && listed16(path)) found4.push(slashes6(relative31(root, path)));
     }
   };
   for (const base of bases2(project.include)) walk7(join185(cwd, base));
@@ -92766,7 +92835,7 @@ function listTestFiles2(root, project, note) {
   return found4.sort(compare);
 }
 function includesTestFile2(root, project, path) {
-  const fromCwd = slashes6(relative30(projectDir(root, project), join185(root, path)));
+  const fromCwd = slashes6(relative31(projectDir(root, project), join185(root, path)));
   if (fromCwd.startsWith("../")) return false;
   return createInputMatcher(project.include)(fromCwd) && !createInputMatcher(project.exclude ?? [])(fromCwd);
 }
@@ -92796,7 +92865,7 @@ function holds3(dir2, canWalk, isTest) {
 }
 function entries(dir2) {
   try {
-    return readdirSync47(dir2, { withFileTypes: true });
+    return readdirSync48(dir2, { withFileTypes: true });
   } catch {
     return [];
   }
@@ -92849,7 +92918,7 @@ function bases2(globs4) {
   );
 }
 function slashes6(path) {
-  return path.split(sep34).join("/");
+  return path.split(sep35).join("/");
 }
 var NORECURSEDIRS, PYTHON_FILES, GLOB3, NAMED_SKIPPED;
 var init_adapter_files2 = __esm({
@@ -92881,7 +92950,7 @@ var init_adapter_files2 = __esm({
 
 // src/runners/pytest/adapter-environment.ts
 import { existsSync as existsSync66 } from "node:fs";
-import { join as join186, relative as relative31, resolve as resolve48, sep as sep35 } from "node:path";
+import { join as join186, relative as relative32, resolve as resolve48, sep as sep36 } from "node:path";
 function environmentDir(root, project) {
   const discovery = discoverEnvironment(root, project);
   if (discovery.kind === "found") return discovery.env;
@@ -92957,7 +93026,7 @@ function pytestVersion(environment) {
 }
 function projectEnvironment3(parts3) {
   const { root, project, environment } = parts3;
-  const cwd = slashes6(relative31(root, projectDir(root, project)));
+  const cwd = slashes6(relative32(root, projectDir(root, project)));
   const ready2 = environment.state === "ready";
   const config = {
     cwd,
@@ -92986,7 +93055,7 @@ function projectEnvironment3(parts3) {
   };
 }
 function structural(root, dir2) {
-  return [{ path: relative31(root, join186(dir2, "pyvenv.cfg")).split(sep35).join("/"), kind: "change" }];
+  return [{ path: relative32(root, join186(dir2, "pyvenv.cfg")).split(sep36).join("/"), kind: "change" }];
 }
 var PYTEST_UNAVAILABLE, SETTLE_MS2, SETTLE_LIMIT_MS, SETTLE_POLL_MS, REAL_CLOCK;
 var init_adapter_environment2 = __esm({
@@ -93151,7 +93220,7 @@ var init_enumerate3 = __esm({
 
 // src/runners/pytest/environment/fingerprint.ts
 import { createHash as createHash63 } from "node:crypto";
-import { realpathSync as realpathSync30, statSync as statSync49 } from "node:fs";
+import { realpathSync as realpathSync31, statSync as statSync50 } from "node:fs";
 import { join as join187 } from "node:path";
 function readEnvironmentFiles(env, python) {
   const site = sitePackagesDir(env);
@@ -93179,8 +93248,8 @@ function environmentFingerprint2(files6) {
 }
 function interpreterStat(python) {
   try {
-    const realPath4 = realpathSync30(python);
-    const s = statSync49(realPath4, { bigint: true });
+    const realPath4 = realpathSync31(python);
+    const s = statSync50(realPath4, { bigint: true });
     return { realPath: realPath4, stat: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` };
   } catch (error) {
     if (isMissing(error)) return null;
@@ -93196,7 +93265,7 @@ var init_fingerprint3 = __esm({
 });
 
 // src/runners/pytest/environment/states.ts
-import { lstatSync as lstatSync15, readdirSync as readdirSync48, realpathSync as realpathSync31 } from "node:fs";
+import { lstatSync as lstatSync16, readdirSync as readdirSync49, realpathSync as realpathSync32 } from "node:fs";
 import { dirname as dirname78, join as join188, resolve as resolve49 } from "node:path";
 import { fileURLToPath as fileURLToPath22 } from "node:url";
 function environmentState(root, project) {
@@ -93265,7 +93334,7 @@ function outsideEditables(root, env) {
 }
 function buildStageEmpty(site, distInfo, dir2) {
   try {
-    if (!lstatSync15(dir2).isDirectory() || insideGitCheckout(dir2)) return false;
+    if (!lstatSync16(dir2).isDirectory() || insideGitCheckout(dir2)) return false;
     const pths = recordedPths(readOptional(join188(distInfo, "RECORD")));
     if (pths === null || !pths.every((pth) => pthAddsNoCode(site, pth))) return false;
     return codeFree(dir2);
@@ -93275,7 +93344,7 @@ function buildStageEmpty(site, distInfo, dir2) {
 }
 function insideGitCheckout(dir2) {
   for (let at2 = dir2; ; at2 = dirname78(at2)) {
-    if (lstatSync15(join188(at2, ".git"), { throwIfNoEntry: false }) !== void 0) return true;
+    if (lstatSync16(join188(at2, ".git"), { throwIfNoEntry: false }) !== void 0) return true;
     if (dirname78(at2) === at2) return false;
   }
 }
@@ -93289,7 +93358,7 @@ function pthAddsNoCode(site, pth) {
   for (const raw of text5.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (line === "" || line.startsWith("#")) continue;
-    const adds = /^import[ \t]/.test(line) ? emptyFinder(site, line) : lstatSync15(resolve49(site, line)).isDirectory() && codeFree(realOr2(resolve49(site, line)));
+    const adds = /^import[ \t]/.test(line) ? emptyFinder(site, line) : lstatSync16(resolve49(site, line)).isDirectory() && codeFree(realOr2(resolve49(site, line)));
     if (!adds) return false;
   }
   return true;
@@ -93303,7 +93372,7 @@ function codeFree(dir2) {
   const pending = [dir2];
   let seen2 = 0;
   for (let at2 = pending.pop(); at2 !== void 0; at2 = pending.pop()) {
-    for (const entry4 of readdirSync48(at2, { withFileTypes: true })) {
+    for (const entry4 of readdirSync49(at2, { withFileTypes: true })) {
       if (++seen2 > SCAN_LIMIT) return false;
       if (entry4.isDirectory()) {
         if (!SKIPPED3.has(entry4.name)) pending.push(join188(at2, entry4.name));
@@ -93339,7 +93408,7 @@ function editableDir(text5) {
 }
 function realOr2(path) {
   try {
-    return realpathSync31(path);
+    return realpathSync32(path);
   } catch {
     return path;
   }
@@ -93466,7 +93535,7 @@ var init_adapter_run = __esm({
 
 // src/runners/pytest/environment/hash.ts
 import { createHash as createHash64 } from "node:crypto";
-import { realpathSync as realpathSync32 } from "node:fs";
+import { realpathSync as realpathSync33 } from "node:fs";
 import { delimiter as delimiter12, join as join190 } from "node:path";
 function runEnvironment(env, project, source2 = process.env) {
   const result = { ...withoutOwnCompileCache(source2) };
@@ -93544,7 +93613,7 @@ function escapeRegExp4(text5) {
 }
 function realOr3(path) {
   try {
-    return realpathSync32(path);
+    return realpathSync33(path);
   } catch {
     return path;
   }
@@ -93694,12 +93763,12 @@ var init_import_roots = __esm({
 
 // src/runners/pytest/environment/interpreter.ts
 import { execFile as execFile12 } from "node:child_process";
-import { realpathSync as realpathSync33, statSync as statSync50 } from "node:fs";
+import { realpathSync as realpathSync34, statSync as statSync51 } from "node:fs";
 async function queryInterpreter(python) {
   let realPath4;
   let stat11;
   try {
-    realPath4 = realpathSync33(python);
+    realPath4 = realpathSync34(python);
     stat11 = statKey(realPath4);
   } catch (error) {
     return { ok: false, error: `cannot run ${python}: ${error.message}` };
@@ -93713,7 +93782,7 @@ async function queryInterpreter(python) {
   return { ok: true, ...info2 };
 }
 function statKey(path) {
-  const s = statSync50(path, { bigint: true });
+  const s = statSync51(path, { bigint: true });
   return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 }
 function run7(python) {
@@ -94152,8 +94221,8 @@ var init_modules3 = __esm({
 });
 
 // src/runners/pytest/graph/resolver.ts
-import { statSync as statSync51 } from "node:fs";
-import { dirname as dirname80, join as join194, sep as sep36 } from "node:path";
+import { statSync as statSync52 } from "node:fs";
+import { dirname as dirname80, join as join194, sep as sep37 } from "node:path";
 function namespace(portions) {
   return { origin: null, sub: portions };
 }
@@ -94167,7 +94236,7 @@ var init_resolver2 = __esm({
         this.root = root;
         this.env = env;
         this.path = path;
-        this.prefix = root + sep36;
+        this.prefix = root + sep37;
       }
       root;
       env;
@@ -94206,8 +94275,8 @@ var init_resolver2 = __esm({
       /** Inside the worktree and outside its environment. */
       inside(path) {
         if (!path.startsWith(this.prefix)) return false;
-        if (this.env !== null && (path === this.env || path.startsWith(this.env + sep36))) return false;
-        return !path.slice(this.prefix.length).split(sep36).some((part2) => part2.startsWith(".venv"));
+        if (this.env !== null && (path === this.env || path.startsWith(this.env + sep37))) return false;
+        return !path.slice(this.prefix.length).split(sep37).some((part2) => part2.startsWith(".venv"));
       }
       isFile(path) {
         return this.kind(path) === 1;
@@ -94263,7 +94332,7 @@ var init_resolver2 = __esm({
           if (mapped.finder === "setuptools" && this.kind(mapped.path) === 2) {
             return { origin: join194(mapped.path, "__init__.py"), sub: [mapped.path] };
           }
-          const isInit = mapped.path.endsWith(`${sep36}__init__.py`);
+          const isInit = mapped.path.endsWith(`${sep37}__init__.py`);
           return { origin: mapped.path, sub: isInit ? [dirname80(mapped.path)] : null };
         }
         return null;
@@ -94312,7 +94381,7 @@ var init_resolver2 = __esm({
         let kind = this.stats.get(path);
         if (kind === void 0) {
           try {
-            kind = statSync51(path).isFile() ? 1 : 2;
+            kind = statSync52(path).isFile() ? 1 : 2;
           } catch {
             kind = 0;
           }
@@ -94325,8 +94394,8 @@ var init_resolver2 = __esm({
 });
 
 // src/runners/pytest/graph/derive-roots.ts
-import { readdirSync as readdirSync49, statSync as statSync52 } from "node:fs";
-import { join as join195, relative as relative32, resolve as resolve51, sep as sep37 } from "node:path";
+import { readdirSync as readdirSync50, statSync as statSync53 } from "node:fs";
+import { join as join195, relative as relative33, resolve as resolve51, sep as sep38 } from "node:path";
 function deriveRoots(root) {
   const entries3 = [];
   const mapped = [];
@@ -94349,7 +94418,7 @@ function deriveRoots(root) {
         walk7(member2.dir, member2.project);
       } else if (typeof source2?.path === "string" && source2.editable === true) {
         const path = resolve51(dir2, source2.path);
-        const inside2 = path.startsWith(root + sep37);
+        const inside2 = path.startsWith(root + sep38);
         const project2 = inside2 ? readPyproject(path, notes) : null;
         if (project2 !== null) installed3.set(path, project2);
         else if (!inside2)
@@ -94362,7 +94431,7 @@ function deriveRoots(root) {
     layout(dir2, project, {
       entry: (pth, path) => entries3.push({ pth, path }),
       map: (module2, path, finder2) => mapped.push({ module: module2, path, finder: finder2 }),
-      note: (text5) => notes.push(`${relative32(root, dir2) || "."}: ${text5}`)
+      note: (text5) => notes.push(`${relative33(root, dir2) || "."}: ${text5}`)
     });
   }
   entries3.sort((a, b) => a.pth < b.pth ? -1 : a.pth > b.pth ? 1 : 0);
@@ -94426,7 +94495,7 @@ function hatchling(dir2, project, name3, sink2) {
   const exposed = [...packages ?? [], ...only2 ?? []].map((p) => join195(dir2, p));
   if (option("dev-mode-exact") === true) {
     for (const path of exposed) {
-      const module2 = path.slice(path.lastIndexOf(sep37) + 1).replace(/\.py$/, "");
+      const module2 = path.slice(path.lastIndexOf(sep38) + 1).replace(/\.py$/, "");
       sink2.map(module2, isDir(path) ? join195(path, "__init__.py") : path, "editables");
     }
     return;
@@ -94516,21 +94585,21 @@ function dependencyNames(project) {
 }
 function isDir(path) {
   try {
-    return statSync52(path).isDirectory();
+    return statSync53(path).isDirectory();
   } catch {
     return false;
   }
 }
 function isFile6(path) {
   try {
-    return statSync52(path).isFile();
+    return statSync53(path).isFile();
   } catch {
     return false;
   }
 }
 function listDir(dir2) {
   try {
-    return readdirSync49(dir2).sort();
+    return readdirSync50(dir2).sort();
   } catch {
     return [];
   }
@@ -94649,7 +94718,7 @@ var init_search_path = __esm({
 
 // src/runners/pytest/graph/graph.ts
 import { existsSync as existsSync69 } from "node:fs";
-import { basename as basename40, dirname as dirname82, join as join197, relative as relative33, sep as sep38 } from "node:path";
+import { basename as basename40, dirname as dirname82, join as join197, relative as relative34, sep as sep39 } from "node:path";
 var STRUCTURAL, Graph2;
 var init_graph5 = __esm({
   "src/runners/pytest/graph/graph.ts"() {
@@ -94662,7 +94731,7 @@ var init_graph5 = __esm({
     Graph2 = class {
       constructor(settings) {
         this.settings = settings;
-        this.prefix = settings.root + sep38;
+        this.prefix = settings.root + sep39;
         this.path = { locations: [], mapped: [], source: "derived", notes: [] };
         this.resolver = new Resolver(settings.root, settings.env, this.path);
         this.table = new ModuleTable2(this.resolver, (path) => this.rel(path));
@@ -94751,7 +94820,7 @@ var init_graph5 = __esm({
         for (const path of changed2.map((p) => this.abs(p))) {
           if (index.closures.has(path)) direct2.add(path);
           if (basename40(path) === "conftest.py") {
-            const under6 = dirname82(path) + sep38;
+            const under6 = dirname82(path) + sep39;
             for (const file of this.testFiles) if (file.startsWith(under6)) direct2.add(file);
           }
           for (const file of index.holdersOf(path)) {
@@ -94785,7 +94854,7 @@ var init_graph5 = __esm({
         let at2 = dirname82(file);
         for (; ; ) {
           dirs.unshift(at2);
-          if (at2 === top2 || !at2.startsWith(top2 + sep38)) break;
+          if (at2 === top2 || !at2.startsWith(top2 + sep39)) break;
           at2 = dirname82(at2);
         }
         return dirs.map((d) => join197(d, "conftest.py")).filter((c) => c !== file && existsSync69(c));
@@ -94801,23 +94870,23 @@ var init_graph5 = __esm({
         return join197(this.settings.root, path);
       }
       rel(path) {
-        return path.startsWith(this.prefix) ? path.slice(this.prefix.length) : relative33(this.settings.root, path);
+        return path.startsWith(this.prefix) ? path.slice(this.prefix.length) : relative34(this.settings.root, path);
       }
     };
   }
 });
 
 // src/runners/pytest/graph/index.ts
-import { realpathSync as realpathSync34 } from "node:fs";
+import { realpathSync as realpathSync35 } from "node:fs";
 import { resolve as resolve52 } from "node:path";
 async function createPytestGraph(options) {
   await pythonParserReady();
-  const root = realpathSync34(options.root);
-  const cwd = realpathSync34(options.cwd);
+  const root = realpathSync35(options.root);
+  const cwd = realpathSync35(options.cwd);
   const real4 = (path) => {
     const absolute = resolve52(cwd, path);
     try {
-      return realpathSync34(absolute);
+      return realpathSync35(absolute);
     } catch {
       return absolute;
     }
@@ -94866,9 +94935,9 @@ __export(adapter_exports2, {
   PYTEST_ADAPTER_VERSION: () => PYTEST_ADAPTER_VERSION,
   createPytestAdapter: () => createPytestAdapter
 });
-import { realpathSync as realpathSync35, statSync as statSync53 } from "node:fs";
+import { realpathSync as realpathSync36, statSync as statSync54 } from "node:fs";
 async function createPytestAdapter(project, options) {
-  const root = realpathSync35(options.root);
+  const root = realpathSync36(options.root);
   const cwd = projectDir(root, project);
   const label3 = `pytest project ${JSON.stringify(project.name)}`;
   const raw = options.note ?? (() => {
@@ -95111,7 +95180,7 @@ function pluginPaths(built, environment, settings) {
 }
 function isDirectory4(path) {
   try {
-    return statSync53(path).isDirectory();
+    return statSync54(path).isDirectory();
   } catch {
     return false;
   }
@@ -96702,7 +96771,7 @@ var init_admission2 = __esm({
 
 // src/core/runner-host/remote/blob-cache.ts
 import { lstat as lstat14, readdir as readdir12, readFile as readFile19, readlink as readlink4 } from "node:fs/promises";
-import { basename as basename41, join as join199, sep as sep39 } from "node:path";
+import { basename as basename41, join as join199, sep as sep40 } from "node:path";
 function createBlobCache(root, now = Date.now) {
   const entries3 = /* @__PURE__ */ new Map();
   const blobOf4 = async (path) => {
@@ -96828,7 +96897,7 @@ async function probePatches(root, patchesRel, at2) {
     if (isMissing(error)) return { cacheable: true, sig: "missing", racy: false };
     return { cacheable: false };
   }
-  const entries3 = rawEntries.map((entry4) => entry4.split(sep39).join("/")).sort(compare);
+  const entries3 = rawEntries.map((entry4) => entry4.split(sep40).join("/")).sort(compare);
   const parts3 = [];
   let racy = false;
   for (const entry4 of entries3) {
@@ -103702,8 +103771,8 @@ var init_install2 = __esm({
 });
 
 // src/core/lint/provider/oxlint/configs.ts
-import { existsSync as existsSync72, readdirSync as readdirSync50, readFileSync as readFileSync89 } from "node:fs";
-import { basename as basename42, dirname as dirname83, join as join204, posix as posix23, relative as relative34, sep as sep40 } from "node:path";
+import { existsSync as existsSync72, readdirSync as readdirSync51, readFileSync as readFileSync89 } from "node:fs";
+import { basename as basename42, dirname as dirname83, join as join204, posix as posix23, relative as relative35, sep as sep41 } from "node:path";
 function isOxlintConfigInput(path) {
   const name3 = basename42(path);
   return CONFIG_NAMES3.includes(name3) || ROOT_INPUTS.includes(path);
@@ -103720,7 +103789,7 @@ async function findConfigs(root, timeoutMs) {
   const walk7 = (dir2) => {
     let entries3;
     try {
-      entries3 = readdirSync50(join204(root, dir2), { withFileTypes: true });
+      entries3 = readdirSync51(join204(root, dir2), { withFileTypes: true });
     } catch {
       return;
     }
@@ -103862,13 +103931,13 @@ function chainOf(root, file, folders) {
 function configAbove(root) {
   for (let dir2 = dirname83(root); ; dir2 = dirname83(dir2)) {
     for (const name3 of CONFIG_NAMES3) {
-      if (existsSync72(join204(dir2, name3))) return toRelative2(relative34(root, join204(dir2, name3)));
+      if (existsSync72(join204(dir2, name3))) return toRelative2(relative35(root, join204(dir2, name3)));
     }
     if (dirname83(dir2) === dir2) return null;
   }
 }
 function toRelative2(path) {
-  return path.split(sep40).join("/");
+  return path.split(sep41).join("/");
 }
 var CONFIG_NAMES3, ROOT_INPUTS, SKIP;
 var init_configs = __esm({
@@ -105104,14 +105173,14 @@ var init_session = __esm({
 
 // src/core/lint/pass/state.ts
 import {
-  readdirSync as readdirSync51,
+  readdirSync as readdirSync52,
   readFileSync as readFileSync90,
   readlinkSync as readlinkSync7,
-  statSync as statSync54
+  statSync as statSync55
 } from "node:fs";
 import { join as join207 } from "node:path";
 function pathState2(path) {
-  const stat11 = statSync54(path, { throwIfNoEntry: false });
+  const stat11 = statSync55(path, { throwIfNoEntry: false });
   return stat11 === void 0 ? "missing" : written(stat11);
 }
 function written(stat11) {
@@ -105120,7 +105189,7 @@ function written(stat11) {
 function folderEntries(path) {
   let entries3;
   try {
-    entries3 = readdirSync51(path, { withFileTypes: true });
+    entries3 = readdirSync52(path, { withFileTypes: true });
   } catch {
     return null;
   }
@@ -107598,7 +107667,7 @@ import { posix as posix11 } from "node:path";
 // src/runners/jest/describe.ts
 init_json();
 init_paths2();
-import { readFileSync as readFileSync20, realpathSync as realpathSync3, statSync as statSync11 } from "node:fs";
+import { readFileSync as readFileSync20, realpathSync as realpathSync4, statSync as statSync12 } from "node:fs";
 import { dirname as dirname13, join as join34, resolve as resolve6 } from "node:path";
 var OUTPUT_FLAGS = /* @__PURE__ */ new Set([
   "--verbose",
@@ -107722,14 +107791,14 @@ function jestFiles(command, listing) {
 }
 function realPath(path) {
   try {
-    return realpathSync3(resolve6(path));
+    return realpathSync4(resolve6(path));
   } catch {
     return null;
   }
 }
 function isFile(path) {
   try {
-    return statSync11(path).isFile();
+    return statSync12(path).isFile();
   } catch {
     return false;
   }
@@ -107791,7 +107860,7 @@ function nodeTestFiles(command, listing) {
 
 // src/runners/pytest/describe.ts
 init_discover();
-import { realpathSync as realpathSync4 } from "node:fs";
+import { realpathSync as realpathSync5 } from "node:fs";
 import { join as join36, resolve as resolve8 } from "node:path";
 var OUTPUT_FLAG = /^(-[qvs]+|-r[fEsxXpPaAwN]+|--tb=(auto|long|short|line|native|no))$/;
 var PYTEST = {
@@ -107823,7 +107892,7 @@ function pytestHere(root, cwd, projects2) {
 }
 function realPath2(path) {
   try {
-    return realpathSync4(resolve8(path));
+    return realpathSync5(resolve8(path));
   } catch {
     return null;
   }
@@ -107867,7 +107936,7 @@ init_runner2();
 init_json();
 init_text();
 import { readFileSync as readFileSync22 } from "node:fs";
-import { isAbsolute as isAbsolute9, join as join37, relative as relative4, resolve as resolve9 } from "node:path";
+import { isAbsolute as isAbsolute10, join as join37, relative as relative5, resolve as resolve9 } from "node:path";
 var UNCONFIGURED2 = { vitest: true };
 var REPORTER = "--reporter";
 var SILENT_VALUES = /* @__PURE__ */ new Set(["true", "false", "yes", "no", "passed-only"]);
@@ -107951,9 +108020,9 @@ function vitestFiles(command, listing) {
   return vitest.filter((ref3) => selected2.has(ref3));
 }
 function matchesFilter(file, filter, root) {
-  if (isAbsolute9(filter) && file.startsWith(filter)) return true;
-  const testFile = relative4(root, file).toLocaleLowerCase();
-  const rel2 = relative4(root, resolve9(root, filter));
+  if (isAbsolute10(filter) && file.startsWith(filter)) return true;
+  const testFile = relative5(root, file).toLocaleLowerCase();
+  const rel2 = relative5(root, resolve9(root, filter));
   const relativePath = filter.endsWith("/") ? join37(rel2, "/") : rel2;
   return testFile.includes(filter.toLocaleLowerCase()) || testFile.includes(relativePath.toLocaleLowerCase());
 }
@@ -113058,21 +113127,21 @@ import {
   cpSync,
   existsSync as existsSync34,
   mkdirSync as mkdirSync20,
-  readdirSync as readdirSync22,
+  readdirSync as readdirSync23,
   readFileSync as readFileSync49,
   renameSync as renameSync9,
   rmSync as rmSync12,
-  statSync as statSync25
+  statSync as statSync26
 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename15, dirname as dirname43, isAbsolute as isAbsolute20, join as join83, resolve as resolve19 } from "node:path";
+import { basename as basename15, dirname as dirname43, isAbsolute as isAbsolute21, join as join83, resolve as resolve19 } from "node:path";
 
 // src/harness/codex/adapter/layout.ts
 import { createHash as createHash39 } from "node:crypto";
 import {
   linkSync as linkSync3,
   mkdirSync as mkdirSync17,
-  readdirSync as readdirSync20,
+  readdirSync as readdirSync21,
   readFileSync as readFileSync46,
   renameSync as renameSync7,
   rmSync as rmSync10,
@@ -113130,7 +113199,7 @@ function readPin2(path) {
 function pinnedVersions(data2) {
   let names9;
   try {
-    names9 = readdirSync20(sessionsDir(data2)).filter((n) => n.endsWith(".json"));
+    names9 = readdirSync21(sessionsDir(data2)).filter((n) => n.endsWith(".json"));
   } catch {
     return [];
   }
@@ -113181,7 +113250,7 @@ function writeWhole(path, text5) {
 import { join as join82 } from "node:path";
 
 // src/harness/codex/adapter/manifest.ts
-import { lstatSync as lstatSync10, readdirSync as readdirSync21, readFileSync as readFileSync47 } from "node:fs";
+import { lstatSync as lstatSync11, readdirSync as readdirSync22, readFileSync as readFileSync47 } from "node:fs";
 import { join as join80 } from "node:path";
 var RUNTIME_MANIFEST = "runtime.json";
 var PLUGIN_MANIFEST = ".codex-plugin/plugin.json";
@@ -113335,7 +113404,7 @@ function checkRoot(root, expected, node2) {
 }
 function isRegularFile(path) {
   try {
-    return lstatSync10(path).isFile();
+    return lstatSync11(path).isFile();
   } catch {
     return false;
   }
@@ -113343,10 +113412,10 @@ function isRegularFile(path) {
 function listTree(root) {
   const files6 = [];
   const walk7 = (dir2, prefix) => {
-    for (const name3 of readdirSync21(dir2).sort()) {
+    for (const name3 of readdirSync22(dir2).sort()) {
       const path = join80(dir2, name3);
       const rel2 = prefix === "" ? name3 : `${prefix}/${name3}`;
-      const stat11 = lstatSync10(path);
+      const stat11 = lstatSync11(path);
       if (stat11.isDirectory()) walk7(path, rel2);
       else if (!stat11.isFile()) throw invalid(root, `${rel2} is not a regular file or directory`);
       else if (stat11.nlink > 1) throw invalid(root, `${rel2} is hard-linked`);
@@ -113652,7 +113721,7 @@ function keptCacheCli(cli, version2, env = process.env) {
   }
   const data2 = join83(codex, CODEX_DATA);
   if (cli.endsWith(`/${CLI}`) && basename15(root) === "seed" && dirname43(dirname43(root)) === join83(codex, CODEX_CACHE)) {
-    const retainedData = env.PLUGIN_DATA && isAbsolute20(env.PLUGIN_DATA) ? env.PLUGIN_DATA : data2;
+    const retainedData = env.PLUGIN_DATA && isAbsolute21(env.PLUGIN_DATA) ? env.PLUGIN_DATA : data2;
     const retained2 = retainSeedCli(root, retainedData, version2);
     writeLauncher(root, retainedData, version2);
     pruneVersions(retainedData, version2);
@@ -113662,7 +113731,7 @@ function keptCacheCli(cli, version2, env = process.env) {
   return keepVersion({ root, data: data2, version: version2 }) === null ? cli : keptCli(data2, version2) ?? cli;
 }
 function keptAntigravityCli(root, version2, env) {
-  const data2 = env.PLUGIN_DATA && isAbsolute20(env.PLUGIN_DATA) ? env.PLUGIN_DATA : antigravityDataDir(env);
+  const data2 = env.PLUGIN_DATA && isAbsolute21(env.PLUGIN_DATA) ? env.PLUGIN_DATA : antigravityDataDir(env);
   const layout2 = { manifest: ANTIGRAVITY_MANIFEST, copied: ANTIGRAVITY_COPIED };
   if (keepVersion({ root, data: data2, version: version2, ...layout2 }) === null) return null;
   return keptCli(data2, version2, layout2);
@@ -113683,7 +113752,7 @@ function writeLauncher(root, data2, version2) {
 }
 function copies(data2) {
   try {
-    return readdirSync22(join83(data2, "versions")).filter((v) => VERSION3.test(v));
+    return readdirSync23(join83(data2, "versions")).filter((v) => VERSION3.test(v));
   } catch {
     return [];
   }
@@ -113697,7 +113766,7 @@ function pruneVersions(data2, version2) {
   );
   const running4 = processArgs();
   const pinned = protectedVersions(data2);
-  const gone6 = readdirSync22(versions2).filter((name3) => {
+  const gone6 = readdirSync23(versions2).filter((name3) => {
     const left = LEFT.exec(name3);
     return left !== null && !alive2(Number(left[1]));
   });
@@ -113712,7 +113781,7 @@ function pruneVersions(data2, version2) {
 }
 function madeAt(dir2) {
   try {
-    return statSync25(dir2).mtimeMs;
+    return statSync26(dir2).mtimeMs;
   } catch {
     return Number.POSITIVE_INFINITY;
   }
@@ -113940,7 +114009,7 @@ init_git();
 init_observed();
 init_observed2();
 import { createHash as createHash40 } from "node:crypto";
-import { readdirSync as readdirSync23, readFileSync as readFileSync50, statSync as statSync26 } from "node:fs";
+import { readdirSync as readdirSync24, readFileSync as readFileSync50, statSync as statSync27 } from "node:fs";
 import { join as join86 } from "node:path";
 
 // src/core/ci/own-map.ts
@@ -113954,13 +114023,13 @@ function ownValue(map, key4) {
 // src/core/ci/inputs.ts
 function listingHash(root, directory) {
   try {
-    return namesHash(readdirSync23(join86(root, directory)));
+    return namesHash(readdirSync24(join86(root, directory)));
   } catch {
     return ABSENT_LISTING;
   }
 }
 function gitEntryHash(root) {
-  const entry4 = statSync26(join86(root, GIT_ENTRY), { throwIfNoEntry: false });
+  const entry4 = statSync27(join86(root, GIT_ENTRY), { throwIfNoEntry: false });
   if (entry4 === void 0) return null;
   const kind = entry4.isDirectory() ? "directory" : "file";
   return createHash40("sha1").update(`.git ${kind}`).digest("hex");
@@ -114060,7 +114129,7 @@ function readRecorded(dir2) {
 function evidenceLines(dir2) {
   let names9;
   try {
-    names9 = readdirSync23(dir2).sort(compare);
+    names9 = readdirSync24(dir2).sort(compare);
   } catch {
     return { lines: [], hooks: { ms: 0, threads: 0 } };
   }
@@ -114352,20 +114421,20 @@ init_git_index();
 // src/runners/node-test/ci-record.ts
 import { existsSync as existsSync39, mkdirSync as mkdirSync22, mkdtempSync as mkdtempSync3, rmSync as rmSync14 } from "node:fs";
 import { tmpdir as tmpdir6 } from "node:os";
-import { join as join91, sep as sep14 } from "node:path";
+import { join as join91, sep as sep15 } from "node:path";
 import { fileURLToPath as fileURLToPath14 } from "node:url";
 init_runtime();
 init_recorders();
 
 // src/runners/node-test/ci-runs.ts
-import { readdirSync as readdirSync26, readFileSync as readFileSync54 } from "node:fs";
-import { join as join90, relative as relative11, resolve as resolve21, sep as sep13 } from "node:path";
+import { readdirSync as readdirSync27, readFileSync as readFileSync54 } from "node:fs";
+import { join as join90, relative as relative12, resolve as resolve21, sep as sep14 } from "node:path";
 
 // src/core/ci/parts.ts
 init_compare();
 init_environment_descriptor();
 import { randomUUID as randomUUID7 } from "node:crypto";
-import { mkdirSync as mkdirSync21, readdirSync as readdirSync25, readFileSync as readFileSync53, statSync as statSync28, writeFileSync as writeFileSync14 } from "node:fs";
+import { mkdirSync as mkdirSync21, readdirSync as readdirSync26, readFileSync as readFileSync53, statSync as statSync29, writeFileSync as writeFileSync14 } from "node:fs";
 import { join as join89 } from "node:path";
 var PART_FORMAT = "squeal-ci-part/6";
 var PART_FORMATS = [
@@ -114444,8 +114513,8 @@ function readPartsIn(paths) {
     let kind;
     let names9 = [];
     try {
-      kind = statSync28(path, { throwIfNoEntry: false });
-      if (kind?.isDirectory()) names9 = readdirSync25(path);
+      kind = statSync29(path, { throwIfNoEntry: false });
+      if (kind?.isDirectory()) names9 = readdirSync26(path);
     } catch (error) {
       return `cannot read ${path} (${error.code ?? String(error)})`;
     }
@@ -114487,7 +114556,7 @@ init_node_options();
 
 // src/runners/node-test/ci-files.ts
 import { createHash as createHash41 } from "node:crypto";
-import { isAbsolute as isAbsolute22, relative as relative10, resolve as resolve20, sep as sep12 } from "node:path";
+import { isAbsolute as isAbsolute23, relative as relative11, resolve as resolve20, sep as sep13 } from "node:path";
 init_compare();
 function partFile(testFile, results3, fileError, durationMs2, closure) {
   const checks = results3.map((result) => ({
@@ -114528,7 +114597,7 @@ function eventsByFile(events, cwd) {
   for (const event2 of events) {
     const file = event2.data.file;
     if (typeof file !== "string" || file === "") continue;
-    const absolute = isAbsolute22(file) ? file : resolve20(cwd, file);
+    const absolute = isAbsolute23(file) ? file : resolve20(cwd, file);
     const list3 = byFile.get(absolute) ?? [];
     list3.push(event2);
     byFile.set(absolute, list3);
@@ -114539,7 +114608,7 @@ function wrapperName(events, absolute, cwd) {
   const wrapper = events.find(
     (e) => e.type === "test:complete" && e.data.nesting === 0 && e.data.entryFile === void 0 && typeof e.data.name === "string" && resolve20(cwd, e.data.name) === absolute
   );
-  return wrapper?.data.name ?? relative10(cwd, absolute).split(sep12).join("/");
+  return wrapper?.data.name ?? relative11(cwd, absolute).split(sep13).join("/");
 }
 function finalSummary(events) {
   return events.filter((e) => e.type === "test:summary" && e.data.file === null);
@@ -114673,7 +114742,7 @@ function readNodeTestRuns(dirs, context2) {
 }
 function listed7(dir2) {
   try {
-    return readdirSync26(dir2);
+    return readdirSync27(dir2);
   } catch {
     return [];
   }
@@ -114681,7 +114750,7 @@ function listed7(dir2) {
 var FAILED = ".reporter-failed";
 function readFailed(graph) {
   const failed7 = /* @__PURE__ */ new Map();
-  for (const name3 of readdirSync26(graph).filter((n) => n.endsWith(FAILED))) {
+  for (const name3 of readdirSync27(graph).filter((n) => n.endsWith(FAILED))) {
     const pid = Number(name3.slice(0, -FAILED.length));
     let why2 = "";
     try {
@@ -114750,7 +114819,7 @@ function flagsOf(header2) {
   return [...header2.options ?? [], ...header2.execArgv];
 }
 function emptyRun(header2, paths, end2, noFiles) {
-  const cwd = relative11(paths.root, header2.cwd).split(sep13).join("/");
+  const cwd = relative12(paths.root, header2.cwd).split(sep14).join("/");
   const nodeTest = {
     execArgv: [...header2.execArgv],
     cwd,
@@ -114794,7 +114863,7 @@ function headerOf(text5) {
 }
 function readInfos(graph) {
   const infos = [];
-  for (const name3 of readdirSync26(graph).filter((n) => /^\d+\.json$/.test(n))) {
+  for (const name3 of readdirSync27(graph).filter((n) => /^\d+\.json$/.test(n))) {
     try {
       const info2 = JSON.parse(readFileSync54(join90(graph, name3), "utf8"));
       if (typeof info2.file === "string" && typeof info2.ppid === "number") {
@@ -114807,7 +114876,7 @@ function readInfos(graph) {
 }
 function graphTexts(graph, pid) {
   const prefix = `${pid}-`;
-  return readdirSync26(graph).filter((name3) => name3.startsWith(prefix) && name3.endsWith(".ndjson")).map((name3) => readFileSync54(join90(graph, name3), "utf8"));
+  return readdirSync27(graph).filter((name3) => name3.startsWith(prefix) && name3.endsWith(".ndjson")).map((name3) => readFileSync54(join90(graph, name3), "utf8"));
 }
 
 // src/runners/node-test/ci-record.ts
@@ -114872,7 +114941,7 @@ function aloneEnv(options, addition, temp, evidence) {
   const hooks = addition.hooks.map((hook) => recorderOption(hook, own2)).join(" ");
   const root = options.paths.root;
   const system = tmpdir6();
-  const skip = `${root}${sep14}`.startsWith(`${system}${sep14}`) ? [temp] : [system, temp];
+  const skip = `${root}${sep15}`.startsWith(`${system}${sep15}`) ? [temp] : [system, temp];
   const settings = {
     hooks: addition.hooks,
     evidence: { out: evidence, root, skip, format: options.objectFormat },
@@ -114890,14 +114959,14 @@ function aloneEnv(options, addition, temp, evidence) {
 import { existsSync as existsSync41, mkdirSync as mkdirSync23, mkdtempSync as mkdtempSync5, rmSync as rmSync17 } from "node:fs";
 import { createRequire as createRequire2 } from "node:module";
 import { tmpdir as tmpdir8 } from "node:os";
-import { join as join97, sep as sep17 } from "node:path";
+import { join as join97, sep as sep18 } from "node:path";
 import { fileURLToPath as fileURLToPath16 } from "node:url";
 init_read();
 init_runtime();
 init_recorders();
 
 // src/runners/vitest/ci-runs.ts
-import { readdirSync as readdirSync28, readFileSync as readFileSync57 } from "node:fs";
+import { readdirSync as readdirSync29, readFileSync as readFileSync57 } from "node:fs";
 import { join as join96 } from "node:path";
 init_compare();
 init_environment();
@@ -114927,8 +114996,8 @@ function partCoverage(raw, paths) {
 }
 function partInspector(raw, paths) {
   const refs2 = (files6) => files6.flatMap(({ project, path }) => {
-    const relative47 = paths.toRelative(path);
-    return relative47 === null ? [] : [{ project, path: relative47 }];
+    const relative48 = paths.toRelative(path);
+    return relative48 === null ? [] : [{ project, path: relative48 }];
   }).sort((a, b) => compare(a.project, b.project) || compare(a.path, b.path));
   return { loaded: refs2(raw.loaded), unknown: refs2(raw.unknown) };
 }
@@ -114981,7 +115050,7 @@ var PartRecordTable = class {
 // src/runners/vitest/ci-patterns.ts
 init_compare();
 init_test_patterns();
-import { isAbsolute as isAbsolute23, posix as posix15, relative as relative12, sep as sep15 } from "node:path";
+import { isAbsolute as isAbsolute24, posix as posix15, relative as relative13, sep as sep16 } from "node:path";
 function vitestTestPatterns(raw, paths) {
   if (raw === null || raw === void 0) return void 0;
   const dir2 = raw.dir ?? raw.root;
@@ -115017,9 +115086,9 @@ function vitestDiscovery(raw, paths) {
   return discoveryWithoutAbsolute([...new Set(out2)].sort(compare));
 }
 function fromRoot2(glob2, base, paths) {
-  if (isAbsolute23(glob2)) {
-    const inside2 = relative12(paths.root, glob2).split(sep15).join("/");
-    return inside2 === "" || inside2 === ".." || inside2.startsWith("../") || isAbsolute23(inside2) ? null : inside2;
+  if (isAbsolute24(glob2)) {
+    const inside2 = relative13(paths.root, glob2).split(sep16).join("/");
+    return inside2 === "" || inside2 === ".." || inside2.startsWith("../") || isAbsolute24(inside2) ? null : inside2;
   }
   const joined3 = posix15.normalize(posix15.join(base, glob2));
   if (joined3 === ".." || joined3.startsWith("../")) return null;
@@ -115041,7 +115110,7 @@ var REGEXP = "squeal:regexp";
 function readRawRuns(dir2) {
   const runs2 = [];
   const notes = [];
-  for (const name3 of readdirSync28(dir2).filter((n) => n.endsWith(".json")).sort()) {
+  for (const name3 of readdirSync29(dir2).filter((n) => n.endsWith(".json")).sort()) {
     const pid = name3.slice(0, -".json".length);
     let value;
     try {
@@ -115119,8 +115188,8 @@ function loadedOf(module2, path, paths) {
   if (!Array.isArray(module2.loaded)) return {};
   const loaded = /* @__PURE__ */ new Set();
   for (const file of module2.loaded) {
-    const relative47 = paths.isProjectFile(file) ? paths.toRelative(file) : null;
-    if (relative47 !== null) loaded.add(relative47);
+    const relative48 = paths.isProjectFile(file) ? paths.toRelative(file) : null;
+    if (relative48 !== null) loaded.add(relative48);
   }
   return loaded.has(path) ? { loaded: [...loaded].sort(compare) } : {};
 }
@@ -115269,7 +115338,7 @@ function commandEnv(options, hook, recorder, temp, observed3) {
   const withHook = own2 === "" ? hookOption : `${hookOption} ${own2}`;
   const root = options.paths.root;
   const system = tmpdir8();
-  const skip = `${root}${sep17}`.startsWith(`${system}${sep17}`) ? [temp] : [system, temp];
+  const skip = `${root}${sep18}`.startsWith(`${system}${sep18}`) ? [temp] : [system, temp];
   const also = (options.also?.hooks ?? []).map((file) => recorderOption(file, own2));
   const withAlso = (value) => also.length === 0 ? value : value.replace(hookOption, `${hookOption} ${also.join(" ")}`);
   if (recorder === null) {
@@ -115732,11 +115801,11 @@ function endpointHash(part2, path, commit) {
   if (ends === null || commit === null) return null;
   if (ends.touched(path) || ends.unstable.has(path)) return null;
   const committed = commit(path);
-  if (absent2(committed)) return null;
+  if (absent3(committed)) return null;
   const { stable } = ends;
   const held4 = ownValue(stable, path);
   const hash4 = held4 === void 0 ? committed : held4;
-  return hash4 === void 0 || absent2(hash4) ? null : hash4;
+  return hash4 === void 0 || absent3(hash4) ? null : hash4;
 }
 async function inputsHere(part2, inputs2, here2, tree) {
   const contents = /* @__PURE__ */ new Map();
@@ -115758,7 +115827,7 @@ async function inputsHere(part2, inputs2, here2, tree) {
   });
   return { differ, endpoints: differ.length === 0 ? [...ends.keys()] : [] };
 }
-var absent2 = (hash4) => hash4 === null || hash4 === ABSENT_LISTING;
+var absent3 = (hash4) => hash4 === null || hash4 === ABSENT_LISTING;
 var endsByPart = /* @__PURE__ */ new WeakMap();
 function endsOf(part2) {
   let ends = endsByPart.get(part2);
@@ -117250,8 +117319,8 @@ function fileEndId(end2) {
 }
 
 // src/cli/named-listing.ts
-import { statSync as statSync32 } from "node:fs";
-import { isAbsolute as isAbsolute26, join as join115, relative as relative19, resolve as resolve27, sep as sep27 } from "node:path";
+import { statSync as statSync33 } from "node:fs";
+import { isAbsolute as isAbsolute27, join as join115, relative as relative20, resolve as resolve27, sep as sep28 } from "node:path";
 init_install_wait();
 init_refined();
 init_remote_status();
@@ -117652,7 +117721,7 @@ function newToListing(store, worktreeId, root, rels) {
   if (times.length === 0) return [];
   const listedAt = Math.max(...times);
   return rels.filter((rel2) => {
-    const stat11 = statSync32(join115(root, rel2), { throwIfNoEntry: false });
+    const stat11 = statSync33(join115(root, rel2), { throwIfNoEntry: false });
     return stat11?.isFile() === true && stat11.ctimeMs > listedAt;
   });
 }
@@ -117663,9 +117732,9 @@ function newPaths(store, worktreeId, root, unmatched2) {
   return { revision: store.revisions.latest(worktreeId)?.number ?? 0, paths };
 }
 function insideRoot3(root, path) {
-  if (isAbsolute26(path) || path.split(/[\\/]/).includes("..")) return false;
-  const rel2 = relative19(root, resolve27(root, path));
-  return rel2 !== "" && rel2 !== ".." && !rel2.startsWith(`..${sep27}`) && !isAbsolute26(rel2);
+  if (isAbsolute27(path) || path.split(/[\\/]/).includes("..")) return false;
+  const rel2 = relative20(root, resolve27(root, path));
+  return rel2 !== "" && rel2 !== ".." && !rel2.startsWith(`..${sep28}`) && !isAbsolute27(rel2);
 }
 function unlistedHolds(unlisted4, synced) {
   if (unlisted4 === void 0) return false;
@@ -118968,7 +119037,7 @@ function signal2(spec) {
 init_version();
 
 // src/core/daemon/write-protocol.ts
-import { isAbsolute as isAbsolute27 } from "node:path";
+import { isAbsolute as isAbsolute28 } from "node:path";
 var TYPES2 = /* @__PURE__ */ new Set(["lease", "release", "write", "write-status", "write-cancel"]);
 function isWriteRequest(request) {
   return TYPES2.has(request.type);
@@ -119044,7 +119113,7 @@ function parseImport(request) {
   const { worktreeId, storeSchema, file, fileHash, dryRun } = request;
   if (!isText3(worktreeId)) return '"worktreeId" must be a non-empty string';
   if (!Number.isInteger(storeSchema)) return '"storeSchema" must be an integer';
-  if (!isText3(file) || !isAbsolute27(file)) return '"file" must be an absolute path';
+  if (!isText3(file) || !isAbsolute28(file)) return '"file" must be an absolute path';
   if (typeof fileHash !== "string" || !/^[0-9a-f]{64}$/.test(fileHash)) {
     return '"fileHash" must be a SHA-256 in hex';
   }
@@ -120171,13 +120240,13 @@ function buildReading(store, worktreeId, states, keys, header2, files6, fixed, l
 }
 
 // src/cli/named-selection.ts
-import { realpathSync as realpathSync21, statSync as statSync34 } from "node:fs";
-import { isAbsolute as isAbsolute28, relative as relative20, resolve as resolve28, sep as sep28 } from "node:path";
+import { realpathSync as realpathSync22, statSync as statSync35 } from "node:fs";
+import { isAbsolute as isAbsolute29, relative as relative21, resolve as resolve28, sep as sep29 } from "node:path";
 init_policy2();
 init_reverse_index();
 
 // src/cli/retry-unlisted.ts
-import { statSync as statSync33 } from "node:fs";
+import { statSync as statSync34 } from "node:fs";
 import { join as join116, posix as posix18 } from "node:path";
 init_policy2();
 init_runner2();
@@ -120218,7 +120287,7 @@ function notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: gi
   return { text: `Not retried: ${shown3} is not a test file Squeal has keyed in this worktree.` };
 }
 function unkeyedPath(store, worktreeId, root, rel2, keys, policy = readPolicy(root)) {
-  const stat11 = statSync33(join116(root, rel2), { throwIfNoEntry: false });
+  const stat11 = statSync34(join116(root, rel2), { throwIfNoEntry: false });
   if (stat11 === void 0) return { kind: "missing" };
   if (!stat11.isFile() || !mayList(root, rel2, policy)) return { kind: "unlisted-name" };
   const header2 = readListing(store, worktreeId, keys);
@@ -120578,7 +120647,7 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
     const hits = rel2 === null ? [] : own2.length > 0 ? own2 : unlistedTest(rel2) ? [] : readersOf(rel2);
     if (hits.length === 0) unmatched2.push(unmatchedOf(root, cwd, path, rel2, listing ? null : rows));
     for (const row2 of hits) selected2.set(testFileId(row2.testFile), row2.testFile);
-    const kind = kindOf2(own2.length > 0, () => rel2 !== null && notRun(rel2), hits.length > 0);
+    const kind = kindOf3(own2.length > 0, () => rel2 !== null && notRun(rel2), hits.length > 0);
     named5.push(
       withContainer2({ path: rel2 ?? path, kind, selects: hits.length }, rel2, root, readOnce3, env)
     );
@@ -120595,7 +120664,7 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
     ...unlisted4 === null ? {} : { unlisted: unlisted4 }
   };
 }
-function kindOf2(listed16, notRun, selects5) {
+function kindOf3(listed16, notRun, selects5) {
   if (listed16) return "test-file";
   if (notRun()) return "not-run";
   return selects5 ? "source" : "unmatched";
@@ -120633,7 +120702,7 @@ function unmatchedOf(root, cwd, path, rel2, rows) {
     base: baseOf(root, cwd),
     ...starts.length > 0 ? { startsWith: [...new Set(starts)] } : {}
   };
-  if (rows === null || isAbsolute28(path) || own2.base === "") return own2;
+  if (rows === null || isAbsolute29(path) || own2.base === "") return own2;
   const fromRoot3 = worktreePath(root, root, path);
   const listed16 = fromRoot3 !== null && rows.some((row2) => row2.testFile.path === fromRoot3);
   return listed16 ? { ...own2, fromRoot: fromRoot3 } : own2;
@@ -120641,9 +120710,9 @@ function unmatchedOf(root, cwd, path, rel2, rows) {
 function worktreePath(root, cwd, path) {
   for (const base of [cwd, realOrNull(cwd)]) {
     if (base === null) continue;
-    const rel2 = relative20(root, resolve28(base, path));
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep28}`) || isAbsolute28(rel2);
-    if (rel2 !== "" && !outside2) return rel2.split(sep28).join("/");
+    const rel2 = relative21(root, resolve28(base, path));
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute29(rel2);
+    if (rel2 !== "" && !outside2) return rel2.split(sep29).join("/");
   }
   return null;
 }
@@ -120651,22 +120720,22 @@ function folderPath(root, cwd, path) {
   for (const base of [cwd, realOrNull(cwd)]) {
     if (base === null) continue;
     const at2 = resolve28(base, path);
-    const rel2 = relative20(root, at2);
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep28}`) || isAbsolute28(rel2);
-    if (!outside2 && isFolder(at2)) return rel2.split(sep28).join("/");
+    const rel2 = relative21(root, at2);
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute29(rel2);
+    if (!outside2 && isFolder(at2)) return rel2.split(sep29).join("/");
   }
   return null;
 }
 function isFolder(path) {
   try {
-    return statSync34(path).isDirectory();
+    return statSync35(path).isDirectory();
   } catch {
     return false;
   }
 }
 function existsAt(root, rel2) {
   try {
-    statSync34(resolve28(root, rel2));
+    statSync35(resolve28(root, rel2));
     return true;
   } catch {
     return false;
@@ -120675,16 +120744,16 @@ function existsAt(root, rel2) {
 function baseOf(root, cwd) {
   for (const base of [cwd, realOrNull(cwd)]) {
     if (base === null) continue;
-    const rel2 = relative20(root, base);
+    const rel2 = relative21(root, base);
     if (rel2 === "") return "";
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep28}`) || isAbsolute28(rel2);
-    if (!outside2) return rel2.split(sep28).join("/");
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute29(rel2);
+    if (!outside2) return rel2.split(sep29).join("/");
   }
   return cwd;
 }
 function realOrNull(path) {
   try {
-    return realpathSync21(path);
+    return realpathSync22(path);
   } catch {
     return null;
   }
@@ -120692,7 +120761,7 @@ function realOrNull(path) {
 
 // src/cli/status-stale.ts
 import { spawnSync as spawnSync5 } from "node:child_process";
-import { lstatSync as lstatSync11, readFileSync as readFileSync62 } from "node:fs";
+import { lstatSync as lstatSync12, readFileSync as readFileSync62 } from "node:fs";
 import { join as join117 } from "node:path";
 init_git();
 init_git_layout();
@@ -120756,7 +120825,7 @@ function noticeText(latest, what, command) {
 function seen(record2, root, path) {
   let stat11;
   try {
-    stat11 = lstatSync11(join117(root, path));
+    stat11 = lstatSync12(join117(root, path));
   } catch {
     return record2 === null;
   }
@@ -120803,7 +120872,7 @@ function editedOnDisk(root, record2) {
   if (seen(record2, root, record2.path)) return false;
   const at2 = join117(root, record2.path);
   try {
-    if (!lstatSync11(at2).isFile()) return false;
+    if (!lstatSync12(at2).isFile()) return false;
     const format2 = record2.hash.length === 64 ? "sha256" : "sha1";
     return blobHash(readFileSync62(at2), format2) !== record2.hash;
   } catch {
@@ -123748,7 +123817,7 @@ init_glob();
 init_git3();
 init_refs();
 init_transfer_bundle();
-import { readFileSync as readFileSync64, statSync as statSync35 } from "node:fs";
+import { readFileSync as readFileSync64, statSync as statSync36 } from "node:fs";
 import { resolve as resolve31 } from "node:path";
 var GIT_TIMEOUT_MS = 6e4;
 async function git(root, args2) {
@@ -123839,7 +123908,7 @@ async function loadExport(root, cwd, spec) {
   const file = resolve31(cwd, spec);
   let isFile8 = false;
   try {
-    isFile8 = statSync35(file).isFile();
+    isFile8 = statSync36(file).isFile();
   } catch {
   }
   if (isFile8) {
@@ -124097,7 +124166,7 @@ init_git3();
 init_refs();
 import { mkdtempSync as mkdtempSync9, readFileSync as readFileSync65, rmSync as rmSync21 } from "node:fs";
 import { tmpdir as tmpdir12 } from "node:os";
-import { isAbsolute as isAbsolute29, join as join120, resolve as resolve32 } from "node:path";
+import { isAbsolute as isAbsolute30, join as join120, resolve as resolve32 } from "node:path";
 var SCRATCH_REMOTE = "squeal";
 var DATED = "refs/dated";
 var LOCAL_TIMEOUT_MS2 = 3e4;
@@ -124218,7 +124287,7 @@ function processConfig() {
 }
 function remoteUrl(root, url) {
   const local3 = !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^[^/]+:/.test(url);
-  return local3 && !isAbsolute29(url) ? resolve32(root, url) : url;
+  return local3 && !isAbsolute30(url) ? resolve32(root, url) : url;
 }
 function offersFilter(trace) {
   let text5;
@@ -124753,8 +124822,8 @@ function argsView(runner, files6, cwd, z) {
     };
   }
   if (runner === "node-test") {
-    const relative47 = paths.map((p) => relativeTo(p, cwd ?? "").replace(NODE_GLOB, "[$&]"));
-    return joined2(relative47, z);
+    const relative48 = paths.map((p) => relativeTo(p, cwd ?? "").replace(NODE_GLOB, "[$&]"));
+    return joined2(relative48, z);
   }
   if (runner === "pytest") return joined2(paths, z);
   if (runner === "jest") return paths.length === 0 ? "" : joined2(["--runTestsByPath", ...paths], z);
@@ -125140,7 +125209,7 @@ init_fetch();
 init_git3();
 init_refs();
 init_transfer_bundle();
-import { readFileSync as readFileSync67, statSync as statSync36 } from "node:fs";
+import { readFileSync as readFileSync67, statSync as statSync37 } from "node:fs";
 import { resolve as resolve34 } from "node:path";
 var LOCAL_TIMEOUT_MS5 = 6e4;
 var NETWORK_TIMEOUT_MS = 3e4;
@@ -125195,7 +125264,7 @@ async function loadGiven(ctx, spec) {
   const file = resolve34(ctx.options.cwd, spec);
   let isFile8 = false;
   try {
-    isFile8 = statSync36(file).isFile();
+    isFile8 = statSync37(file).isFile();
   } catch {
   }
   if (isFile8) {
@@ -125843,7 +125912,7 @@ function exitOf(result, say) {
 // src/cli/code.ts
 init_checks();
 init_policy2();
-import { relative as relative22, resolve as resolve39 } from "node:path";
+import { relative as relative23, resolve as resolve39 } from "node:path";
 import { setTimeout as sleep14 } from "node:timers/promises";
 init_git_layout();
 init_heartbeat();
@@ -126099,7 +126168,7 @@ function coverageLines(c, changed2, command, told2) {
 }
 
 // src/cli/code-gate.ts
-import { relative as relative21, resolve as resolve38 } from "node:path";
+import { relative as relative22, resolve as resolve38 } from "node:path";
 init_count();
 init_record();
 
@@ -127264,7 +127333,7 @@ import {
   copyFileSync as copyFileSync3,
   existsSync as existsSync51,
   mkdirSync as mkdirSync26,
-  readdirSync as readdirSync33,
+  readdirSync as readdirSync34,
   readFileSync as readFileSync70
 } from "node:fs";
 import { availableParallelism as availableParallelism6 } from "node:os";
@@ -127327,7 +127396,7 @@ function offersLog2({ report: report4, logDir, ran }) {
 }
 function joinDir(from, into) {
   mkdirSync26(into, { recursive: true });
-  for (const entry4 of readdirSync33(from, { withFileTypes: true })) {
+  for (const entry4 of readdirSync34(from, { withFileTypes: true })) {
     const source2 = join122(from, entry4.name);
     const target = join122(into, entry4.name);
     if (entry4.isDirectory()) joinDir(source2, target);
@@ -127577,7 +127646,7 @@ function byWidth(refs2, width, seconds8) {
 init_reverse_index();
 init_mapper();
 init_record();
-import { existsSync as existsSync52, readdirSync as readdirSync34 } from "node:fs";
+import { existsSync as existsSync52, readdirSync as readdirSync35 } from "node:fs";
 function mapPayloads(files6, { format: format2, blobs, provider, children, note }) {
   const mapped = /* @__PURE__ */ new Map();
   for (const file of files6) {
@@ -127604,7 +127673,7 @@ function mapPayloads(files6, { format: format2, blobs, provider, children, note 
 }
 function childFiles(file) {
   const dir2 = file.children?.dir;
-  return dir2 === void 0 || !existsSync52(dir2) ? 0 : readdirSync34(dir2).length;
+  return dir2 === void 0 || !existsSync52(dir2) ? 0 : readdirSync35(dir2).length;
 }
 
 // src/core/code/gate/prepare.ts
@@ -131862,7 +131931,7 @@ function baseWords(stderr, teardowns) {
 var isGate = (args2) => args2.some((a) => a === "--base" || a.startsWith("--base="));
 var EXIT = { pass: 0, violations: 1, incomplete: 3 };
 function underRoot(root, cwd, paths) {
-  const relatives = paths.map((p) => relative21(root, resolve38(cwd, p)));
+  const relatives = paths.map((p) => relative22(root, resolve38(cwd, p)));
   const outside2 = relatives.findIndex((p) => p === ".." || p.startsWith("../"));
   return outside2 < 0 ? relatives : { outside: paths[outside2] };
 }
@@ -132202,7 +132271,7 @@ function coverageChecksOf(root) {
 }
 function answer({ store, root, commonDir }, request) {
   const { cwd, positional } = request;
-  const paths = positional.length === 0 ? null : positional.map((p) => relative22(root, resolve39(cwd, p)));
+  const paths = positional.length === 0 ? null : positional.map((p) => relative23(root, resolve39(cwd, p)));
   const outside2 = paths?.find((p) => p.startsWith(".."));
   if (outside2 !== void 0) return { message: `"${outside2}" is outside the worktree ${root}` };
   const id = worktreeIdFor(root);
@@ -132303,9 +132372,9 @@ function print(read8, json3, io, notice = null) {
 }
 
 // src/cli/codex/runtime.ts
-import { readdirSync as readdirSync37 } from "node:fs";
+import { readdirSync as readdirSync38 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { isAbsolute as isAbsolute30, join as join136, resolve as resolve40 } from "node:path";
+import { isAbsolute as isAbsolute31, join as join136, resolve as resolve40 } from "node:path";
 
 // src/harness/codex/adapter/store.ts
 import { readFileSync as readFileSync72, rmSync as rmSync26 } from "node:fs";
@@ -132642,7 +132711,7 @@ function parseReleaseDescriptor(text5, tag) {
 }
 
 // src/harness/codex/runtime-update/paths.ts
-import { statSync as statSync37 } from "node:fs";
+import { statSync as statSync38 } from "node:fs";
 import { join as join132 } from "node:path";
 var updateStateFile = (data2) => join132(data2, "runtime", "update.json");
 var lockFile = (data2) => join132(data2, "runtime", "update.lock");
@@ -132650,7 +132719,7 @@ var stagingDir = (data2) => join132(data2, "runtime", "staging");
 var STAGED_PREFIX = "squeal-runtime-";
 function isAdapterRoot(root) {
   try {
-    return statSync37(join132(root, "hooks", "hooks.json")).isFile() && statSync37(join132(root, SEED)).isDirectory();
+    return statSync38(join132(root, "hooks", "hooks.json")).isFile() && statSync38(join132(root, SEED)).isDirectory();
   } catch {
     return false;
   }
@@ -132693,7 +132762,7 @@ function recordCheck(data2, result, now) {
 }
 
 // src/harness/codex/runtime-update/update.ts
-import { readdirSync as readdirSync36, rmSync as rmSync29 } from "node:fs";
+import { readdirSync as readdirSync37, rmSync as rmSync29 } from "node:fs";
 import { join as join135 } from "node:path";
 
 // src/harness/codex/runtime-release/artifact.ts
@@ -132701,21 +132770,21 @@ import { constants as constants11, gunzipSync as gunzipSync2, gzipSync as gzipSy
 
 // src/harness/codex/runtime-release/tree.ts
 import { createHash as createHash51 } from "node:crypto";
-import { lstatSync as lstatSync12, readdirSync as readdirSync35, readFileSync as readFileSync74 } from "node:fs";
+import { lstatSync as lstatSync13, readdirSync as readdirSync36, readFileSync as readFileSync74 } from "node:fs";
 import { join as join133 } from "node:path";
 var invalid4 = (message4) => new RuntimeReleaseError("runtime", message4);
 var sha256Of = (bytes2) => createHash51("sha256").update(bytes2).digest("hex");
 var runtimeModeOf = (mode) => mode & 73 ? 493 : 420;
 function walk3(root) {
-  const top2 = lstatSync12(root, { throwIfNoEntry: false });
+  const top2 = lstatSync13(root, { throwIfNoEntry: false });
   if (top2 === void 0 || !top2.isDirectory())
     throw invalid4(`runtime root ${root} is not a directory`);
   const files6 = [];
   const visit3 = (dir2, prefix) => {
-    for (const name3 of readdirSync35(dir2).sort()) {
+    for (const name3 of readdirSync36(dir2).sort()) {
       const path = prefix === "" ? name3 : `${prefix}/${name3}`;
       const full = join133(dir2, name3);
-      const stat11 = lstatSync12(full);
+      const stat11 = lstatSync13(full);
       checkRuntimePath(path);
       if (stat11.isDirectory()) visit3(full, path);
       else if (stat11.isSymbolicLink()) throw invalid4(`runtime path ${path} is a symlink`);
@@ -132731,7 +132800,7 @@ function walk3(root) {
 }
 function validateRuntimeTree(root, options = {}) {
   const manifestPath2 = join133(root, RUNTIME_MANIFEST3);
-  const stat11 = lstatSync12(manifestPath2, { throwIfNoEntry: false });
+  const stat11 = lstatSync13(manifestPath2, { throwIfNoEntry: false });
   if (stat11 === void 0 || !stat11.isFile() || stat11.nlink !== 1)
     throw invalid4(`runtime root ${root} has no regular ${RUNTIME_MANIFEST3}`);
   const manifest = parseRuntimeManifest(readFileSync74(manifestPath2, "utf8"));
@@ -133298,7 +133367,7 @@ function prune4(data2, version2) {
 function removeStaging(data2) {
   let names9;
   try {
-    names9 = readdirSync36(stagingDir(data2));
+    names9 = readdirSync37(stagingDir(data2));
   } catch {
     return;
   }
@@ -133339,7 +133408,7 @@ var FOREGROUND_LOCK_WAIT_MS = 3e4;
 var codexHome = (env) => resolve40(env.CODEX_HOME || join136(env.HOME || homedir7(), ".codex"));
 function codexRuntimeData(env) {
   const data2 = env.PLUGIN_DATA ?? "";
-  if (data2 !== "" && isAbsolute30(data2)) return data2;
+  if (data2 !== "" && isAbsolute31(data2)) return data2;
   return join136(codexHome(env), "plugins", "data", `${PLUGIN_NAME}-${MARKETPLACE_NAME}`);
 }
 function codexAdapterRoot(env) {
@@ -133348,7 +133417,7 @@ function codexAdapterRoot(env) {
   const cache2 = join136(codexHome(env), "plugins", "cache", MARKETPLACE_NAME, PLUGIN_NAME);
   let names9;
   try {
-    names9 = readdirSync37(cache2);
+    names9 = readdirSync38(cache2);
   } catch {
     return null;
   }
@@ -133376,7 +133445,7 @@ function parse10(args2) {
   if (pluginRoot === void 0) return `${action} needs --plugin-root <absolute>`;
   for (const flag3 of ["--plugin-root", "--data"]) {
     const value = values.get(flag3);
-    if (value !== void 0 && !isAbsolute30(value))
+    if (value !== void 0 && !isAbsolute31(value))
       return `${flag3} takes an absolute path, not "${value}"`;
   }
   const tag = values.get("--tag") ?? null;
@@ -133542,7 +133611,7 @@ init_policy_node_test();
 init_errors();
 init_json();
 init_glob();
-import { readdirSync as readdirSync38, readFileSync as readFileSync76 } from "node:fs";
+import { readdirSync as readdirSync39, readFileSync as readFileSync76 } from "node:fs";
 import { join as join137 } from "node:path";
 function seedNodeTest(root) {
   const notes = [];
@@ -133716,7 +133785,7 @@ function workspaceDirs(root, manifest) {
   }
   const dirs = [];
   const walk7 = (dir2, depth) => {
-    for (const entry4 of readdirSync38(join137(root, dir2), { withFileTypes: true })) {
+    for (const entry4 of readdirSync39(join137(root, dir2), { withFileTypes: true })) {
       if (!entry4.isDirectory() || entry4.name === "node_modules" || entry4.name.startsWith(".")) {
         continue;
       }
@@ -133746,7 +133815,7 @@ function overlaps2(path, prefix) {
 }
 function hasManifest(root, dir2) {
   try {
-    return readdirSync38(join137(root, dir2)).includes("package.json");
+    return readdirSync39(join137(root, dir2)).includes("package.json");
   } catch {
     return false;
   }
@@ -134446,13 +134515,13 @@ function within(ms2, stopping = () => false) {
 init_errors();
 init_git();
 init_git_layout();
-import { lstatSync as lstatSync13, readdirSync as readdirSync40, readFileSync as readFileSync80, realpathSync as realpathSync23, rmdirSync, rmSync as rmSync32 } from "node:fs";
-import { basename as basename26, dirname as dirname61, isAbsolute as isAbsolute33, join as join146, resolve as resolve42 } from "node:path";
+import { lstatSync as lstatSync14, readdirSync as readdirSync41, readFileSync as readFileSync80, realpathSync as realpathSync24, rmdirSync, rmSync as rmSync32 } from "node:fs";
+import { basename as basename26, dirname as dirname61, isAbsolute as isAbsolute34, join as join146, resolve as resolve42 } from "node:path";
 
 // src/core/checkout/checkout.ts
 import { randomBytes as randomBytes9 } from "node:crypto";
 import { constants as constants13, copyFileSync as copyFileSync4, mkdirSync as mkdirSync30, rmSync as rmSync31, unlinkSync as unlinkSync4 } from "node:fs";
-import { isAbsolute as isAbsolute31, join as join144, normalize as normalize7, sep as sep29 } from "node:path";
+import { isAbsolute as isAbsolute32, join as join144, normalize as normalize7, sep as sep30 } from "node:path";
 import { setTimeout as sleep16 } from "node:timers/promises";
 init_lock();
 init_git();
@@ -134460,11 +134529,11 @@ init_git_layout();
 
 // src/core/checkout/left-under.ts
 import {
-  readdirSync as readdirSync39,
+  readdirSync as readdirSync40,
   readFileSync as readFileSync78,
   readlinkSync as readlinkSync6,
-  realpathSync as realpathSync22,
-  statSync as statSync38
+  realpathSync as realpathSync23,
+  statSync as statSync39
 } from "node:fs";
 import { basename as basename25, dirname as dirname59, extname as extname9, join as join142, resolve as resolve41 } from "node:path";
 import { setTimeout as sleep15 } from "node:timers/promises";
@@ -134511,7 +134580,7 @@ async function endScanned(scanned3, options = {}) {
 }
 function realFolder(folder) {
   try {
-    return realpathSync22(folder);
+    return realpathSync23(folder);
   } catch {
     return resolve41(folder);
   }
@@ -134572,7 +134641,7 @@ function signal3(pid, name3) {
 }
 function pidsIn(proc) {
   try {
-    return readdirSync39(proc).filter((name3) => /^\d+$/.test(name3)).map(Number);
+    return readdirSync40(proc).filter((name3) => /^\d+$/.test(name3)).map(Number);
   } catch {
     return null;
   }
@@ -134595,7 +134664,7 @@ function startOf3(proc, pid) {
 }
 function ownerOf(proc, pid) {
   try {
-    return statSync38(join142(proc, String(pid))).uid;
+    return statSync39(join142(proc, String(pid))).uid;
   } catch {
     return null;
   }
@@ -134607,7 +134676,7 @@ function cwdOf2(proc, pid) {
   let own2;
   try {
     text5 = readlinkSync6(link2);
-    own2 = statSync38(link2, { bigint: true });
+    own2 = statSync39(link2, { bigint: true });
   } catch {
     return null;
   }
@@ -134797,10 +134866,10 @@ async function addCheckout(options) {
 }
 function copyIntoCheckout(checkout, from, files6) {
   for (const file of files6) {
-    const relative47 = normalize7(file);
-    if (isAbsolute31(relative47) || relative47 === ".." || relative47.startsWith(`..${sep29}`))
+    const relative48 = normalize7(file);
+    if (isAbsolute32(relative48) || relative48 === ".." || relative48.startsWith(`..${sep30}`))
       throw new Error(`squeal: ${file} is not a path inside the tree`);
-    const parts3 = relative47.split(sep29).filter((part2) => part2 !== "" && part2 !== ".");
+    const parts3 = relative48.split(sep30).filter((part2) => part2 !== "" && part2 !== ".");
     const name3 = parts3.pop();
     if (name3 === void 0) throw new Error(`squeal: ${file} names no file`);
     let folder = checkout.tree;
@@ -134812,7 +134881,7 @@ function copyIntoCheckout(checkout, from, files6) {
     const existing2 = lstatOrNull(target);
     if (existing2?.isDirectory()) throw new Error(`squeal: ${file} is a folder in the checkout`);
     if (existing2 !== null) unlinkSync4(target);
-    copyFileSync4(join144(from, relative47), target, constants13.COPYFILE_EXCL);
+    copyFileSync4(join144(from, relative48), target, constants13.COPYFILE_EXCL);
   }
 }
 function ownFolder(folder, file) {
@@ -134887,15 +134956,15 @@ function signalGroup(group, signal4) {
 init_errors();
 init_git_layout();
 import { execFile as execFile10 } from "node:child_process";
-import { statSync as statSync39 } from "node:fs";
+import { statSync as statSync40 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
-import { dirname as dirname60, isAbsolute as isAbsolute32, join as join145 } from "node:path";
+import { dirname as dirname60, isAbsolute as isAbsolute33, join as join145 } from "node:path";
 function cacheCheckoutsRoot(env = process.env, platform = process.platform) {
   return join145(cacheHome(env, platform), "squeal", "checkouts");
 }
 function cacheHome(env, platform) {
   const xdg = env.XDG_CACHE_HOME;
-  if (xdg !== void 0 && xdg !== "" && isAbsolute32(xdg)) return xdg;
+  if (xdg !== void 0 && xdg !== "" && isAbsolute33(xdg)) return xdg;
   const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir8();
   return platform === "darwin" ? join145(home, "Library", "Caches") : join145(home, ".cache");
 }
@@ -134922,7 +134991,7 @@ function deviceOf(path) {
   let current2 = path;
   for (; ; ) {
     try {
-      return statSync39(current2).dev;
+      return statSync40(current2).dev;
     } catch (error) {
       if (!isMissing(error)) return null;
       const parent2 = dirname60(current2);
@@ -134938,7 +135007,7 @@ function packageStore(root, command, timeoutMs = PACKAGE_STORE_TIMEOUT_MS) {
   return new Promise((resolve66) => {
     execFile10("pnpm", ["store", "path"], { cwd: root, timeout }, (error, stdout) => {
       const path = stdout.trim();
-      resolve66(error === null && isAbsolute32(path) ? path : null);
+      resolve66(error === null && isAbsolute33(path) ? path : null);
     });
   });
 }
@@ -134956,7 +135025,7 @@ function commitIdentity(tree) {
 }
 function identityOf3(given3) {
   if (basename26(given3) !== "tree" || lstatOrNull(given3)?.isDirectory() !== true) return null;
-  const tree = realpathSync23(given3);
+  const tree = realpathSync24(given3);
   const folder = dirname61(tree);
   const marker2 = readMarker(folder);
   if (marker2?.fingerprint === void 0) return null;
@@ -134974,17 +135043,17 @@ function isSqueals(tree, commonDir) {
   if (lstatOrNull(dotGit2)?.isFile() !== true) return false;
   const line = /^gitdir: (.+)$/m.exec(readFileSync80(dotGit2, "utf8"))?.[1]?.trim();
   if (line === void 0) return false;
-  const admin = realpathSync23(isAbsolute33(line) ? line : resolve42(tree, line));
+  const admin = realpathSync24(isAbsolute34(line) ? line : resolve42(tree, line));
   if (dirname61(admin) !== join146(commonDir, "worktrees")) return false;
   const back = readFileSync80(join146(admin, "gitdir"), "utf8").trim();
-  if (realpathSync23(isAbsolute33(back) ? back : resolve42(admin, back)) !== realpathSync23(dotGit2))
+  if (realpathSync24(isAbsolute34(back) ? back : resolve42(admin, back)) !== realpathSync24(dotGit2))
     return false;
   return readFileSync80(join146(admin, "locked"), "utf8").trim() === "squeal";
 }
 var GIT = { okCodes: [0, 1, 128], timeoutMs: 12e4 };
 function pathState(path) {
   try {
-    lstatSync13(path);
+    lstatSync14(path);
     return "kept";
   } catch (error) {
     return isMissing(error) ? "removed" : "unknown";
@@ -135018,7 +135087,7 @@ async function clearFolder({ tree, folder, marker: marker2 }, note) {
       return "kept";
     }
   }
-  const names9 = readdirSync40(folder);
+  const names9 = readdirSync41(folder);
   const rest2 = names9.filter((name3) => !ownFile(name3));
   for (const name3 of names9.filter(
     (name4) => ownFile(name4) && (rest2.length === 0 || !isMarker2(name4))
@@ -135231,9 +135300,9 @@ init_json();
 import { createHash as createHash54 } from "node:crypto";
 import {
   mkdirSync as mkdirSync31,
-  readdirSync as readdirSync42,
+  readdirSync as readdirSync43,
   readFileSync as readFileSync81,
-  realpathSync as realpathSync24,
+  realpathSync as realpathSync25,
   renameSync as renameSync12,
   rmSync as rmSync33,
   writeFileSync as writeFileSync25
@@ -135243,7 +135312,7 @@ import { join as join151 } from "node:path";
 
 // src/core/checkout/sweep.ts
 init_errors();
-import { readdirSync as readdirSync41 } from "node:fs";
+import { readdirSync as readdirSync42 } from "node:fs";
 import { join as join150 } from "node:path";
 function listCheckouts(dirs) {
   const listed16 = [];
@@ -135293,7 +135362,7 @@ async function sweepCheckouts(options) {
 }
 function entriesOf8(dir2) {
   try {
-    return readdirSync41(dir2, { withFileTypes: true }).filter((entry4) => entry4.isDirectory()).map((entry4) => entry4.name);
+    return readdirSync42(dir2, { withFileTypes: true }).filter((entry4) => entry4.isDirectory()).map((entry4) => entry4.name);
   } catch (error) {
     if (isMissing(error) || error.code === "ENOTDIR") return [];
     throw error;
@@ -135358,7 +135427,7 @@ function registered(cacheRoot) {
 }
 function registrations(dir2) {
   try {
-    return readdirSync42(dir2).filter((name3) => name3.endsWith(".json"));
+    return readdirSync43(dir2).filter((name3) => name3.endsWith(".json"));
   } catch (error) {
     if (isMissing(error)) return [];
     throw error;
@@ -135374,7 +135443,7 @@ function folderOf2(path) {
 }
 function realOrSelf(path) {
   try {
-    return realpathSync24(path);
+    return realpathSync25(path);
   } catch {
     return path;
   }
@@ -136086,8 +136155,8 @@ function refusals(chosen, needs) {
 
 // src/core/daemon/commit-listings.ts
 init_observed();
-import { readdirSync as readdirSync43, realpathSync as realpathSync25 } from "node:fs";
-import { dirname as dirname62, isAbsolute as isAbsolute34, join as join155, relative as relative23, sep as sep30 } from "node:path";
+import { readdirSync as readdirSync44, realpathSync as realpathSync26 } from "node:fs";
+import { dirname as dirname62, isAbsolute as isAbsolute35, join as join155, relative as relative24, sep as sep31 } from "node:path";
 function listingsHeld(root, blobs) {
   let tracked;
   let top2;
@@ -136097,14 +136166,14 @@ function listingsHeld(root, blobs) {
     top2 ??= real3(root);
     const at2 = top2 === null ? null : walk4(top2, directory);
     if (top2 === null || at2 === null) return false;
-    const inside2 = relative23(top2, at2);
-    if (inside2.startsWith("..") || isAbsolute34(inside2)) return false;
+    const inside2 = relative24(top2, at2);
+    if (inside2.startsWith("..") || isAbsolute35(inside2)) return false;
     tracked ??= namesOf(blobs);
-    const names9 = tracked.get(inside2.split(sep30).join("/"));
+    const names9 = tracked.get(inside2.split(sep31).join("/"));
     if (names9 === void 0) return false;
     let onDisk2;
     try {
-      onDisk2 = readdirSync43(at2);
+      onDisk2 = readdirSync44(at2);
     } catch {
       return false;
     }
@@ -136123,7 +136192,7 @@ function walk4(top2, directory) {
 }
 function real3(path) {
   try {
-    return realpathSync25(path);
+    return realpathSync26(path);
   } catch {
     return null;
   }
@@ -136781,7 +136850,7 @@ init_run_group();
 
 // src/core/daemon/server.ts
 import { randomBytes as randomBytes10 } from "node:crypto";
-import { chmodSync as chmodSync5, mkdirSync as mkdirSync32, renameSync as renameSync13, rmSync as rmSync34, statSync as statSync40 } from "node:fs";
+import { chmodSync as chmodSync5, mkdirSync as mkdirSync32, renameSync as renameSync13, rmSync as rmSync34, statSync as statSync41 } from "node:fs";
 import { createServer } from "node:net";
 import { basename as basename27, dirname as dirname63, join as join156 } from "node:path";
 var IDLE_CONNECTION_MS = 2e3;
@@ -136822,7 +136891,7 @@ async function bindAt(server, socketPath) {
   });
   try {
     chmodSync5(staging, 384);
-    const { dev, ino } = statSync40(staging);
+    const { dev, ino } = statSync41(staging);
     renameSync13(staging, socketPath);
     return { dev, ino };
   } catch (error) {
@@ -136832,7 +136901,7 @@ async function bindAt(server, socketPath) {
 }
 function stillBound(socketPath, bound) {
   try {
-    const { dev, ino } = statSync40(socketPath);
+    const { dev, ino } = statSync41(socketPath);
     return dev === bound.dev && ino === bound.ino;
   } catch {
     return false;
@@ -140790,8 +140859,8 @@ init_configs();
 
 // src/core/lint/provider/oxlint/run.ts
 init_blob();
-import { readFileSync as readFileSync93, realpathSync as realpathSync36 } from "node:fs";
-import { join as join210, relative as relative35, sep as sep41 } from "node:path";
+import { readFileSync as readFileSync93, realpathSync as realpathSync37 } from "node:fs";
+import { join as join210, relative as relative36, sep as sep42 } from "node:path";
 
 // src/core/lint/provider/oxlint/output.ts
 var PLUGIN_ERROR = "Error running JS plugin.";
@@ -140986,12 +141055,12 @@ function unknownOf2(observed3, held4) {
 function heldOf2(root, packageDir, observed3) {
   const roots = [.../* @__PURE__ */ new Set([root, realpathOr(root)])];
   const relativeTo2 = (path) => {
-    if (path.startsWith(packageDir + sep41)) return null;
-    const best = roots.map((r) => relative35(r, path)).sort(
+    if (path.startsWith(packageDir + sep42)) return null;
+    const best = roots.map((r) => relative36(r, path)).sort(
       (a, b) => Number(a.startsWith("..")) - Number(b.startsWith("..")) || a.length - b.length
     )[0];
     if (best === void 0 || best === "") return null;
-    const parts3 = best.split(sep41);
+    const parts3 = best.split(sep42);
     return parts3.includes("node_modules") ? null : parts3.join("/");
   };
   const held4 = /* @__PURE__ */ new Map();
@@ -141036,7 +141105,7 @@ function firstLine6(text5) {
 }
 function realpathOr(path) {
   try {
-    return realpathSync36(path);
+    return realpathSync37(path);
   } catch {
     return path;
   }
@@ -141143,7 +141212,7 @@ function printedConfig(stdout) {
 }
 
 // src/core/lint/provider/oxlint/discover.ts
-import { existsSync as existsSync76, readFileSync as readFileSync94, realpathSync as realpathSync37 } from "node:fs";
+import { existsSync as existsSync76, readFileSync as readFileSync94, realpathSync as realpathSync38 } from "node:fs";
 import { dirname as dirname85, join as join212 } from "node:path";
 var MIN_VERSION = [1, 65];
 function discoverOxlint(root) {
@@ -141157,7 +141226,7 @@ function discoverOxlint(root) {
   }
   const version2 = typeof parsed5.version === "string" ? parsed5.version : "";
   if (!atLeast(version2, MIN_VERSION)) return { off: "oxlint 1.65 or later is needed" };
-  const packageDir = realpathSync37(dirname85(manifest));
+  const packageDir = realpathSync38(dirname85(manifest));
   const bin = binOf2(parsed5.bin);
   return { version: version2, packageDir, bin: join212(packageDir, bin) };
 }
@@ -141935,8 +142004,8 @@ init_git_layout();
 init_paths2();
 init_load();
 init_text2();
-import { realpathSync as realpathSync38 } from "node:fs";
-import { relative as relative36, resolve as resolve53 } from "node:path";
+import { realpathSync as realpathSync39 } from "node:fs";
+import { relative as relative37, resolve as resolve53 } from "node:path";
 init_text();
 init_common();
 init_open3();
@@ -141957,7 +142026,7 @@ function worktreePath2(root, cwd, path) {
   for (const base of [cwd, realOrNull2(cwd)]) {
     if (base === null) continue;
     const absolute = resolve53(base, path);
-    if (relative36(root, absolute) === "") return ".";
+    if (relative37(root, absolute) === "") return ".";
     const rel2 = toRelative(root, absolute);
     if (rel2 !== null) return rel2;
   }
@@ -141965,7 +142034,7 @@ function worktreePath2(root, cwd, path) {
 }
 function realOrNull2(path) {
   try {
-    return realpathSync38(path);
+    return realpathSync39(path);
   } catch {
     return null;
   }
@@ -143161,20 +143230,20 @@ function initAntigravity(io) {
 init_policy2();
 init_git_layout();
 init_glob();
-import { isAbsolute as isAbsolute36, join as join227, normalize as normalize11 } from "node:path";
+import { isAbsolute as isAbsolute37, join as join227, normalize as normalize11 } from "node:path";
 
 // src/cli/setup/block.ts
 init_git();
 import {
   existsSync as existsSync80,
-  lstatSync as lstatSync16,
+  lstatSync as lstatSync17,
   readFileSync as readFileSync97,
   readlinkSync as readlinkSync8,
-  realpathSync as realpathSync39,
+  realpathSync as realpathSync40,
   rmSync as rmSync44,
   writeFileSync as writeFileSync30
 } from "node:fs";
-import { basename as basename44, dirname as dirname86, join as join218, relative as relative37 } from "node:path";
+import { basename as basename44, dirname as dirname86, join as join218, relative as relative38 } from "node:path";
 var BLOCK_VERSION = 1;
 var BEGIN = /^<!-- squeal:begin v(\d+)\b.*-->\s*$/;
 var END3 = /^<!-- squeal:end -->\s*$/;
@@ -143290,16 +143359,16 @@ function claudeReadsAgents(root) {
 function resolved(root, path) {
   const absolute = join218(root, path);
   try {
-    return realpathSync39(absolute);
+    return realpathSync40(absolute);
   } catch {
-    const link2 = lstatSync16(absolute, { throwIfNoEntry: false });
+    const link2 = lstatSync17(absolute, { throwIfNoEntry: false });
     if (link2?.isSymbolicLink() !== true)
-      return join218(realpathSync39(dirname86(absolute)), basename44(absolute));
-    return join218(realpathSync39(dirname86(absolute)), readlinkSync8(absolute));
+      return join218(realpathSync40(dirname86(absolute)), basename44(absolute));
+    return join218(realpathSync40(dirname86(absolute)), readlinkSync8(absolute));
   }
 }
 function realName(root, real4, fallback2) {
-  const inside2 = relative37(root, real4);
+  const inside2 = relative38(root, real4);
   return inside2 !== "" && !inside2.startsWith("..") ? inside2 : fallback2;
 }
 function readOrNull2(path) {
@@ -143429,8 +143498,8 @@ function excludeInto(runners2, glob2, files6, isVitest) {
   for (const p of runners2.nodeTest) {
     const lists = matcher2(p.include.map((g2) => posix24.join(p.cwd, g2)));
     if (!files6.some(lists)) continue;
-    const relative47 = p.cwd === "" ? glob2 : glob2.startsWith(`${p.cwd}/`) ? glob2.slice(p.cwd.length + 1) : null;
-    if (relative47 !== null) into.push({ runner: "nodeTest", project: p.name, glob: relative47 });
+    const relative48 = p.cwd === "" ? glob2 : glob2.startsWith(`${p.cwd}/`) ? glob2.slice(p.cwd.length + 1) : null;
+    if (relative48 !== null) into.push({ runner: "nodeTest", project: p.name, glob: relative48 });
   }
   return into;
 }
@@ -143755,8 +143824,8 @@ init_json();
 init_glob();
 init_environment3();
 init_resolve();
-import { existsSync as existsSync81, readFileSync as readFileSync100, statSync as statSync55 } from "node:fs";
-import { join as join220, posix as posix26, relative as relative38, sep as sep42 } from "node:path";
+import { existsSync as existsSync81, readFileSync as readFileSync100, statSync as statSync56 } from "node:fs";
+import { join as join220, posix as posix26, relative as relative39, sep as sep43 } from "node:path";
 var CONFIG_NAMES4 = [
   "jest.config.js",
   "jest.config.ts",
@@ -143839,12 +143908,12 @@ function listed14(root, project, read8) {
   const exclude = createInputMatcher(project.exclude);
   const files6 = [];
   for (const abs of read8.testPaths) {
-    if (!abs.startsWith(root + sep42)) continue;
-    const fromCwd = relative38(cwd, abs).split(sep42).join("/");
+    if (!abs.startsWith(root + sep43)) continue;
+    const fromCwd = relative39(cwd, abs).split(sep43).join("/");
     if (project.include.length > 0 && !include(fromCwd)) continue;
     if (exclude(fromCwd)) continue;
     files6.push(
-      abs.slice(root.length + 1).split(sep42).join("/")
+      abs.slice(root.length + 1).split(sep43).join("/")
     );
   }
   return files6.sort(compare);
@@ -143902,7 +143971,7 @@ async function expand(root, { config: from, read: read8 }, listed16, env, notes)
   ];
 }
 function projectConfig(root, path) {
-  const rel2 = relative38(root, path).split(sep42).join("/");
+  const rel2 = relative39(root, path).split(sep43).join("/");
   if (rel2 === ".." || rel2.startsWith("../") || posix26.isAbsolute(rel2)) return null;
   if (isFile7(path)) return rel2;
   for (const name3 of [...CONFIG_NAMES4, "package.json"]) {
@@ -143966,7 +144035,7 @@ function dirOf(path) {
 }
 function isFile7(path) {
   try {
-    return existsSync81(path) && statSync55(path).isFile();
+    return existsSync81(path) && statSync56(path).isFile();
   } catch {
     return false;
   }
@@ -144084,8 +144153,8 @@ init_json();
 init_glob();
 init_open3();
 import { execFile as execFile13 } from "node:child_process";
-import { existsSync as existsSync82, readFileSync as readFileSync102, realpathSync as realpathSync40 } from "node:fs";
-import { dirname as dirname88, join as join222, posix as posix27, relative as relative39, sep as sep43 } from "node:path";
+import { existsSync as existsSync82, readFileSync as readFileSync102, realpathSync as realpathSync41 } from "node:fs";
+import { dirname as dirname88, join as join222, posix as posix27, relative as relative40, sep as sep44 } from "node:path";
 async function readRepoFacts(root) {
   const tracked = splitNul(await runGit(root, ["ls-files", "-z"]));
   const manifests = [];
@@ -144266,15 +144335,15 @@ function listedEntries(text5) {
 }
 function insideRoot4(roots, file) {
   for (const root of roots) {
-    const path = relative39(root, file);
-    if (path !== "" && !path.startsWith("..") && !path.startsWith(sep43) && !/^[A-Za-z]:/.test(path))
-      return path.split(sep43).join("/");
+    const path = relative40(root, file);
+    if (path !== "" && !path.startsWith("..") && !path.startsWith(sep44) && !/^[A-Za-z]:/.test(path))
+      return path.split(sep44).join("/");
   }
   return null;
 }
 function realPath3(path) {
   try {
-    return realpathSync40(path);
+    return realpathSync41(path);
   } catch {
     return path;
   }
@@ -144906,7 +144975,7 @@ import { posix as posix32 } from "node:path";
 // src/cli/setup/test-globs.ts
 init_policy2();
 init_glob();
-import { statSync as statSync56 } from "node:fs";
+import { statSync as statSync57 } from "node:fs";
 import { join as join225, posix as posix31 } from "node:path";
 function testFileUniverse(facts, projects2, jestPaths = []) {
   const inProjects = projects2.map(selects4);
@@ -144954,7 +145023,7 @@ function holdsTestFile(files6) {
 function directoryIn(root) {
   return (dir2) => {
     try {
-      return statSync56(join225(root, dir2)).isDirectory();
+      return statSync57(join225(root, dir2)).isDirectory();
     } catch {
       return false;
     }
@@ -145202,11 +145271,11 @@ async function readPlan(root, options) {
   return { plan: plan2, testFiles: universe };
 }
 function seededKeys(raw, runners2) {
-  const absent4 = (key4) => !(isRecord(raw) && key4 in raw);
+  const absent5 = (key4) => !(isRecord(raw) && key4 in raw);
   const seeds = (list3 = []) => list3.some((p) => p.source === "seed");
   return [
-    ...absent4("pytest") && seeds(runners2.pytest) ? ["pytest"] : [],
-    ...absent4("jest") && seeds(runners2.jest) ? ["jest"] : []
+    ...absent5("pytest") && seeds(runners2.pytest) ? ["pytest"] : [],
+    ...absent5("jest") && seeds(runners2.jest) ? ["jest"] : []
   ];
 }
 async function codexTrust(root, harnesses, options) {
@@ -145367,7 +145436,7 @@ async function checkChoices(root, choices, env) {
   }
   if (choices.block !== null && choices.block !== "none") {
     const path = choices.block;
-    if (isAbsolute36(path) || normalize11(path).startsWith("..")) {
+    if (isAbsolute37(path) || normalize11(path).startsWith("..")) {
       return `--block takes a file inside the worktree, not "${path}"`;
     }
     const unfindable = await unfindableBlock(root, path);
@@ -145661,7 +145730,7 @@ function readSettings(path) {
 }
 
 // src/cli/lint.ts
-import { relative as relative40, resolve as resolve55 } from "node:path";
+import { relative as relative41, resolve as resolve55 } from "node:path";
 init_git_layout();
 init_source2();
 init_open3();
@@ -145834,7 +145903,7 @@ var LINT_USAGE = "squeal lint [<path>...] [--changed] [--json]";
 var OPTIONS2 = ["--json", "--changed"];
 function answer3({ store, root, commonDir }, positional, changed2, io) {
   const cwd = io.cwd ?? process.cwd();
-  const paths = positional.length === 0 ? null : positional.map((p) => relative40(root, resolve55(cwd, p)));
+  const paths = positional.length === 0 ? null : positional.map((p) => relative41(root, resolve55(cwd, p)));
   const outside2 = paths?.find((p) => p.startsWith(".."));
   if (outside2 !== void 0) return { message: `"${outside2}" is outside the worktree ${root}` };
   const source2 = lintStoreSource(commonDir, root);
@@ -145903,22 +145972,22 @@ function print2(read8, json3, io, notice = null) {
 }
 
 // src/cli/proof.ts
-import { join as join242, relative as relative45, sep as sep47 } from "node:path";
+import { join as join242, relative as relative46, sep as sep48 } from "node:path";
 init_tree2();
 init_version();
 init_git_layout();
 init_reverse_index();
 
 // src/core/proof/conditions.ts
-import { isAbsolute as isAbsolute37, relative as relative41, resolve as resolve56, sep as sep44 } from "node:path";
+import { isAbsolute as isAbsolute38, relative as relative42, resolve as resolve56, sep as sep45 } from "node:path";
 var NO_CONDITIONS = { env: [], without: [], keep: [] };
 function hasConditions(conditions) {
   return conditions.env.length > 0 || conditions.without.length > 0;
 }
 function under5(from, to) {
-  const rel2 = relative41(from, to);
-  if (rel2 === ".." || rel2.startsWith(`..${sep44}`) || isAbsolute37(rel2)) return null;
-  return rel2.split(sep44).join("/");
+  const rel2 = relative42(from, to);
+  if (rel2 === ".." || rel2.startsWith(`..${sep45}`) || isAbsolute38(rel2)) return null;
+  return rel2.split(sep45).join("/");
 }
 function placeWithout(given3, cwd, root, home) {
   const path = resolve56(cwd, given3);
@@ -146210,14 +146279,14 @@ init_version();
 
 // src/cli/stop.ts
 init_ensure();
-import { realpathSync as realpathSync43 } from "node:fs";
+import { realpathSync as realpathSync44 } from "node:fs";
 import { resolve as resolve57 } from "node:path";
 import { setTimeout as sleep30 } from "node:timers/promises";
 
 // src/core/daemon/leftovers.ts
 init_escaped();
 init_terminate();
-import { readdirSync as readdirSync52, readFileSync as readFileSync105 } from "node:fs";
+import { readdirSync as readdirSync53, readFileSync as readFileSync105 } from "node:fs";
 function marksOf2(pid, token2) {
   const group = statOf(pid)?.pgrp === pid ? pid : null;
   if (group === null || process.platform !== "linux")
@@ -146237,7 +146306,7 @@ function marksOf2(pid, token2) {
   return { pid, token: token2, group, foreign: new Set(foreign3.map(identity4)) };
 }
 function processes2() {
-  return readdirSync52("/proc").flatMap((name3) => {
+  return readdirSync53("/proc").flatMap((name3) => {
     const entry4 = /^\d+$/.test(name3) ? statOf(Number(name3)) : null;
     return entry4 === null ? [] : [entry4];
   });
@@ -146430,7 +146499,7 @@ async function gone4(daemon, ms2) {
 }
 
 // src/cli/stop-removed.ts
-import { realpathSync as realpathSync41 } from "node:fs";
+import { realpathSync as realpathSync42 } from "node:fs";
 import { basename as basename45, dirname as dirname89, join as join230 } from "node:path";
 import { setTimeout as sleep29 } from "node:timers/promises";
 init_paths4();
@@ -146565,7 +146634,7 @@ function formerRoot(named5) {
     below2.unshift(basename45(at2));
     at2 = dirname89(at2);
   }
-  const ancestor = realpathSync41(at2);
+  const ancestor = realpathSync42(at2);
   return { root: join230(ancestor, ...below2), ancestor };
 }
 function savedToken(ping2) {
@@ -146605,13 +146674,13 @@ async function processEnded(pid, start2, ms2) {
 init_run_groups();
 init_run_groups_stop();
 init_git_layout();
-import { realpathSync as realpathSync42 } from "node:fs";
+import { realpathSync as realpathSync43 } from "node:fs";
 async function endRunGroups(root) {
   try {
-    const real4 = realpathSync42(root);
+    const real4 = realpathSync43(root);
     const commonDir = resolveCommonDir(real4);
     if (commonDir === null) return null;
-    const file = runGroupsFile(realpathSync42(commonDir), real4);
+    const file = runGroupsFile(realpathSync43(commonDir), real4);
     const runs2 = readRuns(file);
     if (runs2.length === 0) return null;
     const { stopped: stopped2, spared } = await stopRuns(runs2);
@@ -146886,7 +146955,7 @@ function explicitRoot(named5, io) {
 `);
     return null;
   }
-  if (root !== realpathSync43(named5)) {
+  if (root !== realpathSync44(named5)) {
     io.stderr(
       `squeal: ${named5} is not a worktree root (it lies inside ${root}); nothing stopped
 `
@@ -148289,7 +148358,7 @@ async function inCheckout(main2, input, files6, options) {
 function keyedOf(refs2, out2) {
   return refs2.map((ref3) => ({ ref: ref3, at: out2.get(testFileId(ref3)) }));
 }
-function absent3(path, where3) {
+function absent4(path, where3) {
   const at2 = where3 === null ? "in this worktree" : `at ${where3}`;
   return { notDetermined: { reason: "absent", detail: `${path} does not exist ${at2}` } };
 }
@@ -150825,8 +150894,8 @@ init_compare();
 init_reverse_index();
 
 // src/core/proof/own-home.ts
-import { constants as constants17, copyFileSync as copyFileSync5, lstatSync as lstatSync17, mkdirSync as mkdirSync38, readdirSync as readdirSync53 } from "node:fs";
-import { isAbsolute as isAbsolute38, join as join235, relative as relative42, resolve as resolve58, sep as sep45 } from "node:path";
+import { constants as constants17, copyFileSync as copyFileSync5, lstatSync as lstatSync18, mkdirSync as mkdirSync38, readdirSync as readdirSync54 } from "node:fs";
+import { isAbsolute as isAbsolute39, join as join235, relative as relative43, resolve as resolve58, sep as sep46 } from "node:path";
 var OutOfBudget = class extends Error {
   constructor() {
     super("the budget ended while the kept paths were copied into the own HOME");
@@ -150839,10 +150908,10 @@ function within2(path, folder) {
 function placeKeep(given3, cwd, home, hidden, deadline) {
   const problem = (why2) => ({ usage: `--home-keep ${given3}: ${why2}` });
   if (home === void 0 || home === "") return problem("HOME is not set");
-  const rel2 = relative42(resolve58(home), resolve58(cwd, given3));
-  if (rel2 === ".." || rel2.startsWith(`..${sep45}`) || isAbsolute38(rel2))
+  const rel2 = relative43(resolve58(home), resolve58(cwd, given3));
+  if (rel2 === ".." || rel2.startsWith(`..${sep46}`) || isAbsolute39(rel2))
     return problem("only a path under HOME can be kept");
-  const path = rel2.split(sep45).join("/");
+  const path = rel2.split(sep46).join("/");
   const hiding = hidden.find((h) => within2(path, h));
   if (hiding !== void 0)
     return problem(`it lies in the hidden path ${hiding === "" ? "HOME" : `~/${hiding}`}`);
@@ -150855,7 +150924,7 @@ function linkIn(home, path, hidden, deadline) {
   const parts3 = path === "" ? [] : path.split("/");
   for (let at2 = 1; at2 < parts3.length; at2++) {
     const above = parts3.slice(0, at2).join("/");
-    const stats = lstatSync17(join235(home, above), { throwIfNoEntry: false });
+    const stats = lstatSync18(join235(home, above), { throwIfNoEntry: false });
     if (stats === void 0) return void 0;
     if (stats.isSymbolicLink() || !stats.isDirectory()) return above;
   }
@@ -150864,11 +150933,11 @@ function linkIn(home, path, hidden, deadline) {
 }
 function linkBelow(home, path, hidden, deadline) {
   if (hidden.some((h) => within2(path, h)) || over(deadline)) return null;
-  const stats = lstatSync17(join235(home, path), { throwIfNoEntry: false });
+  const stats = lstatSync18(join235(home, path), { throwIfNoEntry: false });
   if (stats === void 0) return void 0;
   if (stats.isSymbolicLink()) return path;
   if (!stats.isDirectory()) return null;
-  for (const name3 of readdirSync53(join235(home, path))) {
+  for (const name3 of readdirSync54(join235(home, path))) {
     const found4 = linkBelow(home, path === "" ? name3 : `${path}/${name3}`, hidden, deadline);
     if (found4 !== null && found4 !== void 0) return found4;
   }
@@ -150882,7 +150951,7 @@ function ownHome(home, hidden, keep, into, deadline) {
     const parts3 = path === "" ? [] : path.split("/");
     for (let at2 = 1; at2 < parts3.length; at2++) {
       const above = parts3.slice(0, at2).join("/");
-      const stats = lstatSync17(join235(home, above));
+      const stats = lstatSync18(join235(home, above));
       if (stats.isSymbolicLink() || !stats.isDirectory())
         throw new Error(`~/${above} is not a folder; the kept ~/${path} is not copied`);
       mkdirSync38(join235(into, above), { recursive: true });
@@ -150894,11 +150963,11 @@ function copyTree(home, into, path, hidden, deadline) {
   if (hidden.some((h) => within2(path, h))) return;
   if (over(deadline)) throw new OutOfBudget();
   const from = join235(home, path);
-  const stats = lstatSync17(from);
+  const stats = lstatSync18(from);
   if (stats.isSymbolicLink()) throw new Error(`~/${path} is a link; a kept path must hold none`);
   if (stats.isDirectory()) {
     if (path !== "") mkdirSync38(join235(into, path), { recursive: true });
-    for (const name3 of readdirSync53(from))
+    for (const name3 of readdirSync54(from))
       copyTree(home, into, path === "" ? name3 : `${path}/${name3}`, hidden, deadline);
   } else if (stats.isFile()) {
     copyFileSync5(from, join235(into, path), constants17.COPYFILE_EXCL);
@@ -151851,8 +151920,8 @@ function observedOf3(main2, ref3) {
 init_git();
 
 // src/cli/status-at.ts
-import { existsSync as existsSync96, realpathSync as realpathSync44 } from "node:fs";
-import { isAbsolute as isAbsolute39, relative as relative43, resolve as resolve59, sep as sep46 } from "node:path";
+import { existsSync as existsSync96, realpathSync as realpathSync45 } from "node:fs";
+import { isAbsolute as isAbsolute40, relative as relative44, resolve as resolve59, sep as sep47 } from "node:path";
 init_version();
 init_git_layout();
 
@@ -153000,7 +153069,7 @@ async function keysAtCommit(options) {
     let asked = null;
     if (options.files !== void 0) {
       for (const ref3 of options.files) {
-        if (!blobs.has(ref3.path)) files6.set(testFileId(ref3), absent3(ref3.path, commit));
+        if (!blobs.has(ref3.path)) files6.set(testFileId(ref3), absent4(ref3.path, commit));
       }
       asked = options.files.filter((ref3) => blobs.has(ref3.path));
     }
@@ -153300,7 +153369,7 @@ async function locate2(args2, io) {
 }
 function worktreeOf(io) {
   const given3 = resolve59(io.cwd ?? process.cwd());
-  const cwd = existsSync96(given3) ? realpathSync44(given3) : given3;
+  const cwd = existsSync96(given3) ? realpathSync45(given3) : given3;
   const root = findWorktreeRoot(cwd);
   const commonDir = root === null ? null : resolveCommonDir(root);
   if (root === null || commonDir === null) return `${cwd} is not in a git worktree`;
@@ -153357,9 +153426,9 @@ async function statusAtCommand(args2, io, options = {}) {
   return side.at.failure === null && unmatched2.length === 0 ? exitCode(report4.files) : 3;
 }
 function inRoot(root, cwd, path) {
-  const rel2 = relative43(root, resolve59(cwd, path));
-  if (rel2 === ".." || rel2.startsWith(`..${sep46}`) || isAbsolute39(rel2)) return null;
-  return rel2.split(sep46).join("/");
+  const rel2 = relative44(root, resolve59(cwd, path));
+  if (rel2 === ".." || rel2.startsWith(`..${sep47}`) || isAbsolute40(rel2)) return null;
+  return rel2.split(sep47).join("/");
 }
 
 // src/cli/proof-locate.ts
@@ -153737,7 +153806,7 @@ import { execFileSync as execFileSync6 } from "node:child_process";
 import {
   chmodSync as chmodSync6,
   existsSync as existsSync97,
-  lstatSync as lstatSync18,
+  lstatSync as lstatSync19,
   mkdirSync as mkdirSync39,
   mkdtempSync as mkdtempSync16,
   rmSync as rmSync48,
@@ -153746,7 +153815,7 @@ import {
   writeFileSync as writeFileSync38
 } from "node:fs";
 import { tmpdir as tmpdir19 } from "node:os";
-import { dirname as dirname91, join as join241, relative as relative44 } from "node:path";
+import { dirname as dirname91, join as join241, relative as relative45 } from "node:path";
 init_reverse_index();
 init_tree2();
 async function sideKeys(options) {
@@ -153761,7 +153830,7 @@ async function sideKeys(options) {
       const out2 = /* @__PURE__ */ new Map();
       const copied = files6.filter((ref3) => !source2.absent.has(ref3.path));
       for (const ref3 of files6) {
-        if (source2.absent.has(ref3.path)) out2.set(testFileId(ref3), absent3(ref3.path, options.tests));
+        if (source2.absent.has(ref3.path)) out2.set(testFileId(ref3), absent4(ref3.path, options.tests));
       }
       if (copied.length === 0) return out2;
       const paths = [...source2.written];
@@ -153803,12 +153872,12 @@ function removeHidden(tree, path) {
   let folder = tree;
   for (const part2 of parts3) {
     folder = join241(folder, part2);
-    const stats = lstatSync18(folder, { throwIfNoEntry: false });
+    const stats = lstatSync19(folder, { throwIfNoEntry: false });
     if (stats === void 0) return;
     if (stats.isSymbolicLink() || !stats.isDirectory())
       throw new CheckoutFailed(
         "checkout",
-        `--without ${path} lies under ${stats.isSymbolicLink() ? "a link" : "a file"} in the checkout: ${relative44(tree, folder)}`
+        `--without ${path} lies under ${stats.isSymbolicLink() ? "a link" : "a file"} in the checkout: ${relative45(tree, folder)}`
       );
   }
   rmSync48(join241(folder, name3), { recursive: true, force: true });
@@ -153993,7 +154062,7 @@ async function proofCommand2(args2, io, options = {}) {
     );
   const proved = await prove2(common, args2, base, head2, named5, at2);
   if ("usage" in proved) return fail3(proved.usage);
-  const fromCwd = (path) => relative45(cwd, join242(root, path)).split(sep47).join("/");
+  const fromCwd = (path) => relative46(cwd, join242(root, path)).split(sep48).join("/");
   const notRun = proved.files.filter(
     (f) => f.reason === "budget" || f.control?.end.end === "unknown" && f.control.end.reason === NOT_RUN_BUDGET
   ).length;
@@ -154121,7 +154190,7 @@ init_paths4();
 init_user_config();
 init_git_layout();
 import { homedir as homedir10 } from "node:os";
-import { isAbsolute as isAbsolute41, resolve as resolve60 } from "node:path";
+import { isAbsolute as isAbsolute42, resolve as resolve60 } from "node:path";
 import { setTimeout as sleep32 } from "node:timers/promises";
 
 // src/core/ps/containers.ts
@@ -154386,24 +154455,24 @@ init_git_layout();
 init_heartbeat();
 init_stored();
 init_paths();
-import { readFileSync as readFileSync107, statSync as statSync57 } from "node:fs";
-import { isAbsolute as isAbsolute40, join as join245 } from "node:path";
+import { readFileSync as readFileSync107, statSync as statSync58 } from "node:fs";
+import { isAbsolute as isAbsolute41, join as join245 } from "node:path";
 
 // src/core/ps/reads.ts
 init_slot();
-import { lstatSync as lstatSync19, readdirSync as readdirSync54 } from "node:fs";
+import { lstatSync as lstatSync20, readdirSync as readdirSync55 } from "node:fs";
 import { join as join244 } from "node:path";
 var NODE_COMMS = /* @__PURE__ */ new Set(["node-MainThread", "MainThread", "node"]);
 function names8(dir2) {
   try {
-    return readdirSync54(dir2).sort();
+    return readdirSync55(dir2).sort();
   } catch {
     return [];
   }
 }
 function lstatOrNull2(path) {
   try {
-    return lstatSync19(path);
+    return lstatSync20(path);
   } catch {
     return null;
   }
@@ -154525,7 +154594,7 @@ function daemonVerbAt(args2) {
 function found3(source2, row2, args2, at2, locks) {
   const script2 = args2[at2 - 1] ?? "";
   const given3 = args2[at2 + 1];
-  const root = given3 !== void 0 && isAbsolute40(given3) ? given3 : null;
+  const root = given3 !== void 0 && isAbsolute41(given3) ? given3 : null;
   const fromFd = lockFd(source2.fds(row2.pid));
   const lock2 = fromFd ?? (root === null ? null : lockOfRoot(root));
   const commonDir = lock2?.commonDir ?? null;
@@ -154615,7 +154684,7 @@ function socketFiles(source2, places, daemons) {
       const path = join245(dir2, name3);
       let stat11;
       try {
-        stat11 = statSync57(path);
+        stat11 = statSync58(path);
       } catch {
         continue;
       }
@@ -154803,7 +154872,7 @@ import { existsSync as existsSync100 } from "node:fs";
 import { join as join247 } from "node:path";
 
 // src/core/ps/work.ts
-import { existsSync as existsSync99, statSync as statSync58 } from "node:fs";
+import { existsSync as existsSync99, statSync as statSync59 } from "node:fs";
 import { DatabaseSync as DatabaseSync16 } from "node:sqlite";
 init_policy2();
 init_harness_process();
@@ -154870,8 +154939,8 @@ function byStore(daemons) {
 function openReadOnly3(path) {
   let db;
   try {
-    const file = statSync58(path, { bigint: true });
-    const wal = statSync58(`${path}-wal`, { throwIfNoEntry: false });
+    const file = statSync59(path, { bigint: true });
+    const wal = statSync59(`${path}-wal`, { throwIfNoEntry: false });
     const held4 = wal !== void 0 && existsSync99(`${path}-shm`);
     if (!held4 && (wal?.size ?? 0) > 0)
       return `its store ${path} has a WAL whose commits cannot be read without creating its -shm`;
@@ -154888,7 +154957,7 @@ function openReadOnly3(path) {
 }
 function changed(path, before5) {
   try {
-    const after3 = statSync58(path, { bigint: true });
+    const after3 = statSync59(path, { bigint: true });
     return after3.ino !== before5.ino || after3.size !== before5.size || after3.mtimeNs !== before5.mtimeNs || after3.ctimeNs !== before5.ctimeNs;
   } catch {
     return true;
@@ -154906,10 +154975,10 @@ function openRuns2(db) {
 function readOne(db, d, runsOf3, table, namespace2, ownStart, unknown3) {
   const id = d.worktreeId;
   const name3 = (what, why2) => unknown3.push({ what: `daemon ${d.row.pid} ${what}`, why: why2 });
-  const meta = (row3, what, decode2, absent4) => {
+  const meta = (row3, what, decode2, absent5) => {
     const key4 = worktreeMetaKey(row3, id);
     const text5 = get2(db, "SELECT value FROM meta WHERE key = ?", key4)?.value;
-    if (typeof text5 !== "string") return absent4;
+    if (typeof text5 !== "string") return absent5;
     const value = decode2(parsed4(text5));
     if (value !== void 0) return value;
     name3(what, `its ${key4} ${UNKNOWN5}`);
@@ -156846,7 +156915,7 @@ function placesOf(env, commonDir, options) {
     uid: options.uid ?? currentUid(),
     home: env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir10(),
     userConfig: userConfigPath(env),
-    runtimeDir: xdg !== void 0 && xdg !== "" && isAbsolute41(xdg) ? xdg : null,
+    runtimeDir: xdg !== void 0 && xdg !== "" && isAbsolute42(xdg) ? xdg : null,
     tempDir: options.tempDir ?? "/tmp",
     commonDir,
     // Spec 026 D12.2 (row 026-20): names a remote runner host's machine.
@@ -158037,10 +158106,10 @@ function namedFiles(model, facts, paths, options) {
   const files6 = facts.filter(
     (f) => isNamed(f.path) && (exact.has(f.path) || model.snapshot.modules.hasBytes(f.path))
   ).sort((a, b) => compare(a.path, b.path));
-  const absent4 = paths.filter((p) => !files6.some((f) => named4([p])(f.path)));
+  const absent5 = paths.filter((p) => !files6.some((f) => named4([p])(f.path)));
   return [
     ...files6.map((fact) => namedFact(model, fact, options)),
-    ...absent4.map((path) => emptyFact(model, path))
+    ...absent5.map((path) => emptyFact(model, path))
   ];
 }
 function namedFact(model, fact, options) {
@@ -158262,7 +158331,7 @@ init_open3();
 
 // src/cli/reach-args.ts
 init_check_groups();
-import { isAbsolute as isAbsolute42, relative as relative46, resolve as resolve61, sep as sep48 } from "node:path";
+import { isAbsolute as isAbsolute43, relative as relative47, resolve as resolve61, sep as sep49 } from "node:path";
 var IMPACT_USAGE = "squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]";
 var COUNTS = { "--limit": 1, "--offset": 0 };
 var LISTS2 = ["--cut", "--without-input", "--group"];
@@ -158325,9 +158394,9 @@ function parseImpactArgs(args2) {
   };
 }
 function worktreePath3(root, cwd, path) {
-  const rel2 = relative46(root, resolve61(cwd, path));
-  if (rel2 === ".." || rel2.startsWith(`..${sep48}`) || isAbsolute42(rel2)) return null;
-  return rel2.split(sep48).join("/");
+  const rel2 = relative47(root, resolve61(cwd, path));
+  if (rel2 === ".." || rel2.startsWith(`..${sep49}`) || isAbsolute43(rel2)) return null;
+  return rel2.split(sep49).join("/");
 }
 function cutSpecOf(args2, where3, known3) {
   if (args2.cuts.length + args2.withoutInputs.length + args2.groups.length === 0) return null;
@@ -158773,8 +158842,8 @@ init_prune4();
 init_prune_unused2();
 init_settings();
 init_slot_lease();
-import { existsSync as existsSync105, realpathSync as realpathSync45 } from "node:fs";
-import { resolve as resolve62, sep as sep49 } from "node:path";
+import { existsSync as existsSync105, realpathSync as realpathSync46 } from "node:fs";
+import { resolve as resolve62, sep as sep50 } from "node:path";
 
 // src/cli/remote-list.ts
 init_ensure();
@@ -158948,7 +159017,7 @@ function list2(io, env, json3) {
 }
 function recordsOf2(machines, path) {
   const holding2 = machines.filter(
-    (m) => !isSlot(m) && (path === m.worktreeRoot || path.startsWith(`${m.worktreeRoot}${sep49}`))
+    (m) => !isSlot(m) && (path === m.worktreeRoot || path.startsWith(`${m.worktreeRoot}${sep50}`))
   );
   const longest2 = Math.max(...holding2.map((m) => m.worktreeRoot.length));
   return holding2.filter((m) => m.worktreeRoot.length === longest2);
@@ -158957,7 +159026,7 @@ async function sleep33(io, env, worktree, deps) {
   const read8 = machinesOf(io, env);
   if (read8 === null) return FAILED2;
   const asked = resolve62(io.cwd ?? process.cwd(), worktree ?? ".");
-  const path = existsSync105(asked) ? realpathSync45(asked) : asked;
+  const path = existsSync105(asked) ? realpathSync46(asked) : asked;
   const records = recordsOf2(read8.machines, path);
   if (records.length === 0) {
     io.stderr(`squeal pools sleep: no remote machine is tracked for ${path}
@@ -159157,7 +159226,7 @@ init_json();
 init_open();
 init_paths();
 init_paths5();
-import { existsSync as existsSync106, lstatSync as lstatSync20, readdirSync as readdirSync55, readFileSync as readFileSync109, rmSync as rmSync49 } from "node:fs";
+import { existsSync as existsSync106, lstatSync as lstatSync21, readdirSync as readdirSync56, readFileSync as readFileSync109, rmSync as rmSync49 } from "node:fs";
 import { basename as basename49, dirname as dirname94, join as join252 } from "node:path";
 import { setTimeout as sleep34 } from "node:timers/promises";
 var STOP_WAIT_MS = 5e3;
@@ -159368,7 +159437,7 @@ function isPrivate(dir2, uid) {
 }
 function isOwnDir(path, uid, prefix) {
   if (!path.startsWith(prefix)) return false;
-  const stat11 = lstatSync20(path, { throwIfNoEntry: false });
+  const stat11 = lstatSync21(path, { throwIfNoEntry: false });
   return stat11?.isDirectory() === true && stat11.uid === uid;
 }
 function entries2(dir2) {
@@ -159376,7 +159445,7 @@ function entries2(dir2) {
 }
 function safeList2(dir2) {
   try {
-    return readdirSync55(dir2);
+    return readdirSync56(dir2);
   } catch {
     return [];
   }
@@ -159388,7 +159457,7 @@ init_paths2();
 init_load();
 init_records();
 init_text2();
-import { isAbsolute as isAbsolute43, resolve as resolve63 } from "node:path";
+import { isAbsolute as isAbsolute44, resolve as resolve63 } from "node:path";
 init_fingerprint();
 init_remote_status();
 init_text();
@@ -159490,7 +159559,7 @@ function parse16(args2) {
   return { kind: "ask", reason: reason3, paths };
 }
 function inWorktree(root, cwd, path) {
-  return toRelative(root, isAbsolute43(path) ? path : resolve63(cwd, path));
+  return toRelative(root, isAbsolute44(path) ? path : resolve63(cwd, path));
 }
 function busyLine(not, shown3, { busyMs }) {
   return refuse2(
@@ -159977,7 +160046,7 @@ function joinedText(joined3) {
 // src/cli/runner-host.ts
 init_low_priority();
 init_version();
-import { mkdirSync as mkdirSync40, readdirSync as readdirSync56, realpathSync as realpathSync46, statSync as statSync60 } from "node:fs";
+import { mkdirSync as mkdirSync40, readdirSync as readdirSync57, realpathSync as realpathSync47, statSync as statSync61 } from "node:fs";
 import { resolve as resolve64 } from "node:path";
 
 // src/core/runner-host/host.ts
@@ -160127,7 +160196,7 @@ import {
   openSync as openSync7,
   readFileSync as readFileSync110,
   rmSync as rmSync50,
-  statSync as statSync59,
+  statSync as statSync60,
   unlinkSync as unlinkSync6,
   writeFileSync as writeFileSync39
 } from "node:fs";
@@ -160209,7 +160278,7 @@ function readOwner(lock2) {
 }
 function ageMs2(path) {
   try {
-    return Date.now() - statSync59(path).mtimeMs;
+    return Date.now() - statSync60(path).mtimeMs;
   } catch {
     return 0;
   }
@@ -161201,7 +161270,7 @@ async function runnerHostCommand(args2, io, options = {}) {
   try {
     const given3 = resolve64(io.cwd ?? process.cwd(), parsed5.root);
     if (parsed5.tree) mkdirSync40(given3, { recursive: true });
-    root = realpathSync46(given3);
+    root = realpathSync47(given3);
   } catch (error) {
     io.stderr(`squeal runner-host: cannot read the root ${parsed5.root}: ${String(error)}
 `);
@@ -161236,7 +161305,7 @@ function lowerOwnThreads(nice) {
   if (process.platform !== "linux") return;
   let tids;
   try {
-    tids = readdirSync56("/proc/self/task");
+    tids = readdirSync57("/proc/self/task");
   } catch {
     return;
   }
@@ -161247,7 +161316,7 @@ function lowerOwnThreads(nice) {
 }
 function rootStatOf(root) {
   try {
-    const stat11 = statSync60(root);
+    const stat11 = statSync61(root);
     return { dev: stat11.dev, ino: stat11.ino };
   } catch {
     return void 0;
@@ -161309,7 +161378,7 @@ init_policy2();
 init_policy_containers2();
 init_git_layout();
 init_consent();
-import { mkdirSync as mkdirSync41, readFileSync as readFileSync113, realpathSync as realpathSync47, writeFileSync as writeFileSync40 } from "node:fs";
+import { mkdirSync as mkdirSync41, readFileSync as readFileSync113, realpathSync as realpathSync48, writeFileSync as writeFileSync40 } from "node:fs";
 import { dirname as dirname97 } from "node:path";
 
 // src/cli/setup/containers.ts
@@ -161345,7 +161414,7 @@ function allowContainers(root, given3, io) {
   const found4 = containerConsentFor(settings, root, resolveCommonDir(root) ?? root);
   const next = nextConsent(root, given3, found4?.consent);
   if (typeof next === "string") return fail3(2, next);
-  const key4 = found4?.key ?? realpathSync47(root);
+  const key4 = found4?.key ?? realpathSync48(root);
   let text5;
   try {
     text5 = withConsentEntry(readOrNull3(settings.path), key4, next);
@@ -162307,14 +162376,14 @@ function writeRecord2(timing, args2, io, code) {
 // src/cli/store-process.ts
 init_log_file();
 init_paths5();
-import { realpathSync as realpathSync48 } from "node:fs";
-import { isAbsolute as isAbsolute44 } from "node:path";
+import { realpathSync as realpathSync49 } from "node:fs";
+import { isAbsolute as isAbsolute45 } from "node:path";
 
 // src/core/store-process/server.ts
 init_open2();
 init_lock();
 init_paths4();
-import { existsSync as existsSync110, statSync as statSync61 } from "node:fs";
+import { existsSync as existsSync110, statSync as statSync62 } from "node:fs";
 import { DatabaseSync as DatabaseSync17 } from "node:sqlite";
 init_test_pause();
 init_version();
@@ -162852,7 +162921,7 @@ async function runOne2(writer, item, remove2, { log, now, ended: ended2 }) {
 }
 function statKey2(path) {
   try {
-    const { dev, ino, mtimeMs, size } = statSync61(path);
+    const { dev, ino, mtimeMs, size } = statSync62(path);
     return `${dev}:${ino}:${mtimeMs}:${size}`;
   } catch {
     return null;
@@ -162884,13 +162953,13 @@ function fileSchemaReader(path, read8 = readUserVersion) {
 var USAGE14 = "usage: squeal store-process <common dir> --store code\n";
 async function storeProcessCommand(args2, io) {
   const [dir2, flag3, file] = args2;
-  if (dir2 === void 0 || !isAbsolute44(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
+  if (dir2 === void 0 || !isAbsolute45(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
     io.stderr(USAGE14);
     return 2;
   }
   let commonDir;
   try {
-    commonDir = realpathSync48(dir2);
+    commonDir = realpathSync49(dir2);
   } catch (error) {
     io.stderr(`squeal store-process: cannot read ${dir2}: ${String(error)}
 `);
@@ -162936,7 +163005,7 @@ import {
   copyFileSync as copyFileSync6,
   existsSync as existsSync112,
   mkdtempSync as mkdtempSync17,
-  readdirSync as readdirSync57,
+  readdirSync as readdirSync58,
   readFileSync as readFileSync115,
   rmSync as rmSync51
 } from "node:fs";
@@ -163274,14 +163343,14 @@ function pluginDirs(env) {
     if (installPath !== null) dirs.push(installPath);
   const cache2 = codexCache(env);
   if (existsSync112(cache2)) {
-    for (const version2 of readdirSync57(cache2))
+    for (const version2 of readdirSync58(cache2))
       if (!isAdapterRoot(join259(cache2, version2))) dirs.push(join259(cache2, version2));
   }
   const runtime = codexLauncherDir(env);
   if (runtime !== null) dirs.push(runtime);
   for (const packages of [packagesHome("pi", env), packagesHome("opencode", env)]) {
     if (existsSync112(packages))
-      for (const version2 of readdirSync57(packages)) dirs.push(join259(packages, version2));
+      for (const version2 of readdirSync58(packages)) dirs.push(join259(packages, version2));
   }
   if (existsSync112(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
   return dirs;

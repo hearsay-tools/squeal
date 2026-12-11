@@ -13054,14 +13054,13 @@ CREATE TABLE IF NOT EXISTS ${CLOSURE_PATHS_TABLE} (
 `;
 
 // src/core/store/list-packages.ts
-var LIST_PACKAGES_TABLE = "test_file_list_packages";
+var LIST_PACKAGES_TABLE = "test_file_list_package_views";
 var LIST_PACKAGES_TABLE_SQL = `
 CREATE TABLE ${LIST_PACKAGES_TABLE} (
   project TEXT NOT NULL,
   path TEXT NOT NULL,
   packages TEXT NOT NULL,
-  list_updated_at INTEGER NOT NULL,
-  list_updated_by TEXT NOT NULL,
+  view TEXT NOT NULL,
   PRIMARY KEY (project, path)
 ) STRICT, WITHOUT ROWID;
 `;
