@@ -74,7 +74,7 @@ describe("a known state's birth mark (row 005-105)", () => {
     const b = markOf(store, "b");
     expect(a).not.toBeNull();
     expect(b).toBeGreaterThan(a ?? Infinity);
-    // `upsertMany` is `INSERT OR REPLACE`: under an `OR IGNORE` trigger the mark would move.
+    // Earlier releases' `upsertMany` is `INSERT OR REPLACE` (an upsert since row 025-62): under an `OR IGNORE` trigger the mark would move.
     write(store, WT, "a", "a");
     store.knownStates.upsertMany([{ ...knownState(WT, testCheck("a")), outcome: "pass" }]);
     expect(markOf(store, "a")).toBe(a);
