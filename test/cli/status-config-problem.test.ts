@@ -12,10 +12,10 @@ import { appendRevisions, type FakeRepo, fakeRepo, seedStore } from "../status/h
  */
 
 const NOW = Date.UTC(2026, 9, 17, 12, 0, 0);
-const NEGATED = { inputs: { "a.test.mjs": ["!docs/**"] } };
+const ABSOLUTE = { inputs: { "a.test.mjs": ["/docs/**"] } };
 const VALID = { inputs: { "a.test.mjs": ["docs/**"] } };
 const PROBLEM =
-  '"inputs" has a glob Squeal cannot use: squeal: negated input glob is not supported: !docs/**';
+  '"inputs" has a glob Squeal cannot use: squeal: input glob must be relative: /docs/**';
 const LINE = `Config problem: squeal.config.json: ${PROBLEM}; the defaults apply in their place (\`squeal setup --check\` names each)`;
 
 function run(argv: string[], cwd: string) {
@@ -47,7 +47,7 @@ function withStore(): FakeRepo {
 describe("squeal status names a squeal.config.json problem (011-07)", () => {
   it("without a store: the no-store line, then the problem; exit 1 as before", () => {
     const repo = fakeRepo();
-    writeConfig(repo, NEGATED);
+    writeConfig(repo, ABSOLUTE);
 
     const human = run(["status"], repo.main);
     const json = run(["status", "--json"], repo.main);
@@ -69,7 +69,7 @@ describe("squeal status names a squeal.config.json problem (011-07)", () => {
   it("with a store: one line after the checkpoint and outstanding lines; exit 0 as before", () => {
     const repo = withStore();
     // Row 015-64: with the code features on, their lines would come between.
-    writeConfig(repo, { ...CODE_OFF, ...NEGATED });
+    writeConfig(repo, { ...CODE_OFF, ...ABSOLUTE });
 
     const human = run(["status"], repo.main);
     const json = run(["status", "--json"], repo.main);
