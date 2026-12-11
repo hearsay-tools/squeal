@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { testCommandDenied } from "../../src/core/delivery/test-command-denied.js";
-import { listTestFilesOf } from "../../src/core/scheduler/omitted-test-files.js";
+import {
+  listTestFilesOf,
+  recordOmittedTestFiles,
+} from "../../src/core/scheduler/omitted-test-files.js";
 import { RunnerPartBound } from "../../src/core/scheduler/runner-work-bound.js";
 import { Wakes } from "../../src/core/scheduler/wakes.js";
 import type { TestFileRef } from "../../src/core/types/keys.js";
@@ -31,7 +34,10 @@ async function listedFrom(extra: Readonly<Record<string, string>>): Promise<Sque
   const fx = await openFixture("basic", extra);
   const r = squealRepo();
   const bound = new RunnerPartBound(60_000, new Wakes(virtualClock()));
-  const listing = await listTestFilesOf({ ...r, runner: fx.adapter }, bound);
+  const listed = await listTestFilesOf({ runner: fx.adapter }, bound);
+  // Row 011-498: the scheduler records the count after the call, in its retried step.
+  if (listed.omitted !== null) recordOmittedTestFiles(r.store, r.worktreeId, listed.omitted);
+  const listing = listed.listed;
   r.store.testFileKeys.remove(r.worktreeId, [FILE]);
   for (const [i, file] of listing.entries())
     setKey(r.store, `kp${i}`, { file, worktreeId: r.worktreeId });
