@@ -192,6 +192,35 @@ describe("the parts ci export refuses (spec 018 D9)", () => {
     expect(partsRefusal(whole, COMMIT)).toBeNull();
   });
 
+  it("refuses the shards of a run that left out kept files unless the export names its manifest (D39)", () => {
+    const a = part(["test/a.test.ts"]);
+    const empty = part([]);
+    const filtered = (file: string, p: Part, shard: PartShard): NamedPart => ({
+      file,
+      part: { ...p, header: { ...p.header, shard } },
+    });
+    const left = [
+      filtered("p1", a, { index: 1, count: 2, kept: 3 }),
+      filtered("p2", empty, { index: 2, count: 2 }),
+    ];
+    const refused = partsRefusal(left, COMMIT);
+    expect(refused).toEqual({
+      kind: "shards",
+      text: "p1 left out kept test files (ci record --select): export them with --select <manifest>",
+    });
+    expect(partsRefusal(left, COMMIT, { selected: true })).toBeNull();
+    // Still every shard once, with the manifest named.
+    expect(partsRefusal([left[0] as NamedPart], COMMIT, { selected: true })?.text).toContain(
+      "no part of shard 2/2",
+    );
+    // A hash or balanced split that left nothing out, an empty shard among them, is a full run.
+    const split = [
+      filtered("p1", a, { index: 1, count: 2 }),
+      filtered("p2", empty, { index: 2, count: 2 }),
+    ];
+    expect(partsRefusal(split, COMMIT)).toBeNull();
+  });
+
   it("refuses two shards whose snapshot options differ in a field but the update mode", () => {
     const printed = { ...SNAPSHOT, snapshotFormat: configFieldHash({ printBasicPrototype: true }) };
     const refused = partsRefusal(named(part(["a"]), part(["b"], { snapshot: printed })), COMMIT);
