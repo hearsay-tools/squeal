@@ -182,7 +182,7 @@ function manifest(evidence, location) {
   if (typeof module_.findPackageJSON !== "function" || location === undefined) return;
   try {
     const found = module_.findPackageJSON(location);
-    if (typeof found === "string") evidence.read(found);
+    if (typeof found === "string") evidence.read(found, true);
   } catch {}
 }
 
@@ -200,14 +200,16 @@ function wrapModules(evidence) {
       } catch (error) {
         try {
           const target = named(specifier, context?.parentURL);
-          if (target !== null) evidence.read(target instanceof URL ? withoutQuery(target) : target);
+          if (target !== null) {
+            evidence.read(target instanceof URL ? withoutQuery(target) : target, true);
+          }
         } catch {}
         throw error;
       }
       try {
         if (typeof resolved?.url === "string" && resolved.url.startsWith("file:")) {
           const url = withoutQuery(new URL(resolved.url));
-          evidence.read(url);
+          evidence.read(url, true);
           manifest(evidence, url);
         }
         const parent = context?.parentURL;
@@ -224,7 +226,7 @@ function wrapModules(evidence) {
 function wrapProcess(evidence) {
   const evaluated = process.execArgv.some((arg) => /^(-[a-z]*[ep]|--eval|--print)(=|$)/.test(arg));
   if (workerThreads.isMainThread && !evaluated && typeof process.argv[1] === "string") {
-    evidence.read(process.argv[1]);
+    evidence.read(process.argv[1], true);
     manifest(evidence, path.resolve(process.argv[1]));
   }
   process.on("exit", evidence.flush);

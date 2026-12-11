@@ -99,6 +99,12 @@ const SETTLED_MS = 2000;
  * process holds open, which `ofPath` never opens (`held.cjs`). A file whose
  * stat is the one it had at its last hash in this process is not read
  * again, unless it had changed within `SETTLED_MS` of that hash.
+ *
+ * `ofPath(abs, loaded)`: `loaded` when Node's module loader reads `abs`
+ * itself (a module it resolves, its `package.json`, the entry point). Node
+ * opens and closes that file anyway, so the held check, the cost of a read,
+ * is skipped there (row 018-107 (a): 20% of the recording's time in a test
+ * process, nearly all on module loads).
  */
 function contents(original, format) {
   const now = Date.now;
@@ -146,7 +152,7 @@ function contents(original, format) {
       return MISSING.has(again?.code) ? null : undefined;
     }
   };
-  const ofPath = (abs) => {
+  const ofPath = (abs, loaded = false) => {
     let stat;
     try {
       stat = original.lstatSync(abs);
@@ -158,7 +164,11 @@ function contents(original, format) {
     if (!stat.isFile()) return stat.isSocket() ? undefined : null;
     const known = hashed.get(abs);
     if (known?.signature === signatureOf(stat)) return known.hash;
-    if (held(stat)) return HELD;
+    if (!loaded && held(stat)) return HELD;
+    return ofOpened(abs, stat);
+  };
+  /** `abs`, of `stat` and not held, opened, hashed and closed. */
+  const ofOpened = (abs, stat) => {
     let fd;
     try {
       fd = original.openSync(abs, OPEN_FLAGS);
@@ -393,16 +403,17 @@ function createEvidence(settings) {
     if (value !== HELD) out.evidence(rel, value);
     else if (!out.gone(rel)) out.written([rel], []);
   };
-  const read = (p) => {
+  /** `p` read; `loaded` by Node's module loader itself (`ofPath`). */
+  const read = (p, loaded = false) => {
     try {
       const abs = paths.toPath(p);
       if (abs === null) return;
       if (abs === `${paths.root}.git`) return out.evidence(".git", gitKindOf(original, abs));
       if (!paths.kept(abs)) return;
-      take(paths.relative(abs), content.ofPath(abs));
+      take(paths.relative(abs), content.ofPath(abs, loaded));
       const target = paths.target(abs);
       if (target !== abs && paths.kept(target))
-        take(paths.relative(target), content.ofPath(target));
+        take(paths.relative(target), content.ofPath(target, loaded));
     } catch {}
   };
   const list = (p, recursive) => {
