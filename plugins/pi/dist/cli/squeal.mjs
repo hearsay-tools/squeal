@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.794";
+  if (true) return "0.1.795";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -43385,6 +43385,29 @@ var init_container_guard = __esm({
   }
 });
 
+// src/core/env/arena-cap.ts
+function userArenas(env) {
+  return env[ARENA_MAX] !== void 0 || /glibc\.malloc\.arena_max=/.test(env.GLIBC_TUNABLES ?? "");
+}
+function withArenaCap(env, platform = process.platform) {
+  if (platform !== "linux" || userArenas(env)) return env;
+  return { ...env, [ARENA_MAX]: CAPPED_ARENAS, [ARENA_CAP]: "1" };
+}
+function dropArenaCap(env = process.env) {
+  if (env[ARENA_CAP] !== "1") return;
+  Reflect.deleteProperty(env, ARENA_MAX);
+  Reflect.deleteProperty(env, ARENA_CAP);
+}
+var ARENA_MAX, ARENA_CAP, CAPPED_ARENAS;
+var init_arena_cap = __esm({
+  "src/core/env/arena-cap.ts"() {
+    "use strict";
+    ARENA_MAX = "MALLOC_ARENA_MAX";
+    ARENA_CAP = "SQUEAL_ARENA_CAP";
+    CAPPED_ARENAS = "2";
+  }
+});
+
 // src/core/process-label.ts
 import { existsSync as existsSync30, realpathSync as realpathSync13, statSync as statSync23 } from "node:fs";
 import { basename as basename13, delimiter as delimiter10, dirname as dirname37, resolve as resolve18 } from "node:path";
@@ -43654,7 +43677,9 @@ async function ensureDaemonProcess(root, options = {}) {
         cwd,
         detached: true,
         stdio: log === null ? "ignore" : ["ignore", log, log],
-        env: pinned ? { ...process.env, PATH: pathFirst(node2.binary, process.env.PATH) } : process.env
+        env: withArenaCap(
+          pinned ? { ...process.env, PATH: pathFirst(node2.binary, process.env.PATH) } : process.env
+        )
       })
     );
     let ended2 = child.pid === void 0;
@@ -43690,6 +43715,7 @@ var none2, UNAVAILABLE;
 var init_ensure = __esm({
   "src/core/daemon/ensure.ts"() {
     "use strict";
+    init_arena_cap();
     init_errors();
     init_git_layout();
     init_node_pin();
@@ -141334,6 +141360,9 @@ function signalNote(signal4, unit) {
   return `daemon stopped: ${signal4}${where3}; the next Squeal hook starts a new daemon, or \`squeal start\` starts one now`;
 }
 
+// src/cli/daemon.ts
+init_arena_cap();
+
 // src/core/lint/eslint.ts
 init_fingerprint2();
 function eslintFindings(messages, text5) {
@@ -142723,6 +142752,7 @@ var Provider = class {
 // src/cli/daemon.ts
 var USAGE3 = "usage: squeal daemon <root> [--await-lock <ms>]\n";
 async function daemonCommand(args2, io) {
+  dropArenaCap();
   const [root, ...extra] = args2;
   const awaitLockMs = lockWait(extra);
   if (root === void 0 || root.startsWith("-") || awaitLockMs === null) {
@@ -163365,6 +163395,7 @@ function writeRecord2(timing, args2, io, code) {
 
 // src/cli/store-process.ts
 init_log_file();
+init_arena_cap();
 init_paths5();
 import { realpathSync as realpathSync48 } from "node:fs";
 import { isAbsolute as isAbsolute44 } from "node:path";
@@ -163942,6 +163973,7 @@ function fileSchemaReader(path, read8 = readUserVersion) {
 // src/cli/store-process.ts
 var USAGE14 = "usage: squeal store-process <common dir> --store code\n";
 async function storeProcessCommand(args2, io) {
+  dropArenaCap();
   const [dir2, flag3, file] = args2;
   if (dir2 === void 0 || !isAbsolute44(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
     io.stderr(USAGE14);
