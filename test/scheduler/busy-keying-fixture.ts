@@ -59,18 +59,20 @@ export function refuseMeta(store: Store, key: string, plan: Refusals): () => voi
 /**
  * The store's outermost write transactions (`Connection.transaction`, which
  * `store.transaction` and every store module's writes take) refused while
- * `plan` says so and `when(stack)` holds. Returns the restore.
+ * `plan` says so and `when(stack)` holds, with `error` (a busy store's,
+ * unless given). Returns the restore.
  */
 export function refuseTransactions(
   store: Store,
   plan: Refusals,
   when: (stack: string | undefined) => boolean,
+  error: () => Error = busyError,
 ): () => void {
   const conn = connectionOf(store);
   const real = conn.transaction.bind(conn);
   let depth = 0;
   conn.transaction = (<T>(fn: () => T): T => {
-    if (depth === 0 && when(deepStack()) && plan.refuse()) throw busyError();
+    if (depth === 0 && when(deepStack()) && plan.refuse()) throw error();
     depth += 1;
     try {
       return real(fn);
