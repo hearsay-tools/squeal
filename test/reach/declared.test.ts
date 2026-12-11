@@ -70,4 +70,45 @@ describe("buildDeclaredIndex", () => {
     for (let t = 0; t < SUITE.length; t++) for (const p of PRESENT) index.patternsFor(t, p);
     expect(calls).toBe(1);
   });
+
+  // Spec 018 D35: a `!` glob takes its paths out of its entry's earlier positive rules.
+  describe("with ! globs", () => {
+    const present = ["e2e/page.ts", "e2e/a.e2e.ts", "e2e/b.e2e.ts", "e2e/keep.e2e.ts"];
+    const suite = ["e2e/a.e2e.ts", "test/all.test.ts"];
+
+    it("gives a rule per positive glob, the paths no later ! of its entry removes", () => {
+      const index = buildDeclaredIndex(
+        { "e2e/*.e2e.ts": ["e2e/**/*.ts", "!e2e/*.e2e.ts", "e2e/keep.e2e.ts"] },
+        present,
+        suite,
+      );
+      expect(index.rules.map((r) => [r.input, [...r.paths].sort()])).toEqual([
+        ["e2e/**/*.ts", ["e2e/page.ts"]],
+        ["e2e/keep.e2e.ts", ["e2e/keep.e2e.ts"]],
+      ]);
+      expect([...index.pathsFor(0)].sort()).toEqual(["e2e/keep.e2e.ts", "e2e/page.ts"]);
+      expect(index.patternsFor(0, "e2e/b.e2e.ts")).toEqual([]);
+      expect(index.pathsFor(1).size).toBe(0);
+    });
+
+    it("never lets one entry's ! remove another entry's paths", () => {
+      const index = buildDeclaredIndex(
+        { "test/all.test.ts": ["e2e/b.e2e.ts"], "e2e/*.e2e.ts": ["e2e/**", "!e2e/b.e2e.ts"] },
+        present,
+        suite,
+      );
+      expect(index.patternsFor(1, "e2e/b.e2e.ts").map((r) => r.input)).toEqual(["e2e/b.e2e.ts"]);
+      expect(index.patternsFor(0, "e2e/b.e2e.ts")).toEqual([]);
+    });
+
+    it("keeps, after --without-input drops a positive glob, what the entry's other globs keep", () => {
+      const index = buildDeclaredIndex(
+        { "e2e/*.e2e.ts": ["e2e/**", "!e2e/*.e2e.ts", "e2e/keep.e2e.ts"] },
+        present,
+        suite,
+      );
+      expect([...index.withoutPatterns(["e2e/keep.e2e.ts"]).pathsFor(0)]).toEqual(["e2e/page.ts"]);
+      expect([...index.withoutPatterns(["e2e/**"]).pathsFor(0)]).toEqual(["e2e/keep.e2e.ts"]);
+    });
+  });
 });

@@ -19,6 +19,13 @@ describe("unmatchedInputNotes", () => {
     ]);
   });
 
+  // Spec 018 D35: a negation that removes nothing in its own rule.
+  it("says a dead negation removes nothing", () => {
+    expect(unmatchedInputNotes({ testGlobs: [], inputGlobs: ["!fixtures/*.json"] }, 3)).toEqual([
+      'squeal.config.json: inputs glob "!fixtures/*.json" removes no file the globs before it select',
+    ]);
+  });
+
   /*
    * Row 005-153: a pytest project in an unallowed container lists no file while Jest lists
    * many; a key under that project's directory is not a key to rewrite as "**\/<glob>".
