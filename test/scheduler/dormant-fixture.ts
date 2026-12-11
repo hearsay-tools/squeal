@@ -92,6 +92,8 @@ export interface DormantSideOptions {
   readonly unbound?: boolean;
   /** `SchedulerOptions.log`. */
   readonly log?: (line: string) => void;
+  /** Changes the fake runner before the scheduler starts (row 025-59: its closures' packages). */
+  readonly runner?: (runner: CatchUpRunner) => void;
 }
 
 export async function dormantSide(options: DormantSideOptions = {}) {
@@ -108,6 +110,7 @@ export async function dormantSide(options: DormantSideOptions = {}) {
   if (options.dormant !== false) gate.attachRemote(remote);
   const counts = new Map<string, number>();
   const runner = new CatchUpRunner(files);
+  options.runner?.(runner);
   const side = catchUpSide(repo, root, {
     files,
     hostSlots: 4,
