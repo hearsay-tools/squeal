@@ -511,7 +511,7 @@ const FINDERS: Readonly<Record<string, string>> = {
 };
 
 /** Spec 001 D12: "status says the baseline was lost." */
-function recoveryNote(raw: string | null): string | null {
+export function recoveryNote(raw: string | null): string | null {
   if (raw === null) return null;
   try {
     const { at, movedTo, check, checkedAt, found, markedAt } = JSON.parse(raw) as Record<

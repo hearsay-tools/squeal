@@ -1,0 +1,20 @@
+[package]
+name = "squeal-sections"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The code store's readers and `codeSince` for the `code` block (row 032-07).
+squeal-code = { path = "../squeal-code" }
+squeal-json = { path = "../squeal-json" }
+squeal-store = { path = "../squeal-store" }
+
+[dev-dependencies]
+# The golden test loads each case's rows into `schema.sql`'s tables, as `squeal-store`'s tests do.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+
+[lints]
+workspace = true

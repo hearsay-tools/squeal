@@ -496,6 +496,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-sections"
+version = "0.0.0"
+dependencies = [
+ "rusqlite",
+ "squeal-code",
+ "squeal-json",
+ "squeal-store",
+]
+
+[[package]]
 name = "squeal-states"
 version = "0.0.0"
 dependencies = [
