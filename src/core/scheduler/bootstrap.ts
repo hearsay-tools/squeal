@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { testFileId } from "../keys/reverse-index.js";
 import { type BusyRetry, retryWhileBusy } from "../store/busy.js";
 import { isBusy } from "../store/connection.js";
+import { storedClosures } from "../store/list-packages.js";
 import type { CheckId } from "../types/check.js";
 import type { RelativePath } from "../types/common.js";
 import type { DormantListing } from "../types/dormant-listing.js";
@@ -156,6 +157,8 @@ export async function baseline(
   const fromStore = new Set<string>();
   const unresolved: TestFileRef[] = [];
   const trust = listTrust(context);
+  // Row 025-59: a stored list keys with its walk's packages, as that walk keyed it.
+  const stored = storedClosures(store);
   for (const ref of refs) {
     const file = ledger.addFile(ref);
     restore(file, known.get(file.id));
@@ -163,7 +166,7 @@ export async function baseline(
     // Row 011-487: a stored list not proven here is walked, as a file with none is.
     const proven = record !== null && trust(ref, record.closure.paths) === null;
     if (record !== null && proven && !keys.runtimeSelected(ref)) {
-      keys.setClosure({ testFile: ref, paths: record.closure.paths }, true);
+      keys.setClosure(stored(record), true);
       fromStore.add(file.id);
     } else {
       if (keys.runtimeSelected(ref))
@@ -380,12 +383,12 @@ export function deferredStart(context: SchedulerContext, ledger: Ledger): void {
   const known = knownChecks(context, ledger);
   const rows = store.testFileKeys.list(worktreeId);
   ledger.keepPredecessorRows(rows);
+  const stored = storedClosures(store);
   for (const row of rows) {
     const file = ledger.addFile(row.testFile);
     restore(file, known.get(file.id));
     const record = store.testFiles.get(row.testFile);
-    if (record !== null)
-      keys.setClosure({ testFile: row.testFile, paths: record.closure.paths }, true);
+    if (record !== null) keys.setClosure(stored(record), true);
   }
   ledger.commit({ refined: ledger.revision.number });
 }
@@ -424,6 +427,7 @@ export async function dormantLookup(
   await keys.setEnvironments(listing.environments);
   const known = knownChecks(context, ledger);
   const trust = listTrust(context);
+  const stored = storedClosures(store);
   for (const ref of listing.testFiles) {
     const file = ledger.addFile(ref);
     restore(file, known.get(file.id));
@@ -435,10 +439,10 @@ export async function dormantLookup(
       keys.removeTestFile(ref);
       continue;
     }
-    const stored = { testFile: ref, paths: record.closure.paths };
+    const closure = stored(record);
     // Row 026-101: a runtime-selected file is keyed tentatively, kept below only on a hit.
-    if (keys.runtimeSelected(ref)) keys.keyTentatively(stored);
-    else keys.setClosure(stored, true);
+    if (keys.runtimeSelected(ref)) keys.keyTentatively(closure);
+    else keys.setClosure(closure, true);
   }
   retireUnlistedOf(ledger, listing, known);
   await keys.trackUntracked();
@@ -496,12 +500,13 @@ function keepDeferred(
   const kept = new Set<string>();
   if (listed === null || listingGap(listed) === null) return kept;
   const ids = new Set(listed.map(testFileId));
+  const stored = storedClosures(context.store);
   for (const { testFile } of rows) {
     if (ids.has(testFileId(testFile)) || listsInFull(listed, testFile)) continue;
     const file = ledger.addFile(testFile);
     restore(file, known.get(file.id));
     const record = context.store.testFiles.get(testFile);
-    if (record !== null) context.keys.setClosure({ testFile, paths: record.closure.paths }, true);
+    if (record !== null) context.keys.setClosure(stored(record), true);
     kept.add(file.id);
   }
   return kept;
