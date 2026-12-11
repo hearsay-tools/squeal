@@ -40,7 +40,7 @@ export interface OpenLintStoreOptions {
  * hooks write lint deliveries here, so the lint store keeps that with
  * `cache_spill = OFF`: a transaction's pages stay in memory until its commit
  * however many there are, and the cache holds 2 MiB between them (probe
- * `025-performance/research/probes/idle-daemon-ram/`: a 15 MB transaction at
+ * `025-performance/research/probes/idle-daemon-ram/025-56/spill.mjs`: a 15 MB transaction at
  * 2 MiB wrote no WAL frame before its commit with spill off, 18 MB with it on).
  * One `exec`, so a hook's open runs no more statements than before.
  */
