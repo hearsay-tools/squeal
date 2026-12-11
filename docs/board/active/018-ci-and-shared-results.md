@@ -25,9 +25,9 @@ Spec `specifications/018-ci-and-shared-results/spec.md` (stage: second slice bui
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 018-88 ordered `!` globs in `inputs`, per-rule matching everywhere (D35) | planned | `createInputMatcher` evaluates ordered `!`; every flattened `inputGlobs` matcher (keying, wake hint, reach) becomes a union of per-rule matchers; negation-aware `inputs` validation; key-format corpus case. | Spec Testing D35 passes; configs without `!` keep identical keys; key-format alarm result reported. |
-| 018-89 test-file patterns and project discovery in parts and exports (D36) | planned | `testPatterns` on `ExportedEnvironment` and `projectDiscovery` on the bundle for Vitest (part format 6, optional fields) and `node:test`; one Vitest extglob and dotfile compiler shared with `retry-unlisted`. | Spec Testing D36 passes; older parts still export. |
-| 018-90 `squeal ci proof` and `ci.proof.ignore` (D41) | planned | Tree-equivalence proof against full-suite commits; ignore globs from config only; guard on `inputs` and export reads; refuses `carry` exports; exit 0 by default with `--github-output`. | Spec Testing D41 passes. |
+| 018-88 ordered `!` globs in `inputs`, per-rule matching everywhere (D35) | running (worker 53033ce8, claude opus high) | `createInputMatcher` evaluates ordered `!`; every flattened `inputGlobs` matcher (keying, wake hint, reach) becomes a union of per-rule matchers; negation-aware `inputs` validation; key-format corpus case. | Spec Testing D35 passes; configs without `!` keep identical keys; key-format alarm result reported. |
+| 018-89 test-file patterns and project discovery in parts and exports (D36) | running (worker b722bf7d, claude opus high) | `testPatterns` on `ExportedEnvironment` and `projectDiscovery` on the bundle for Vitest (part format 6, optional fields) and `node:test`; one Vitest extglob and dotfile compiler shared with `retry-unlisted`. | Spec Testing D36 passes; older parts still export. |
+| 018-90 `squeal ci proof` and `ci.proof.ignore` (D41) | running (worker 6ea2ac25, claude opus medium) | Tree-equivalence proof against full-suite commits; ignore globs from config only; guard on `inputs` and export reads; refuses `carry` exports; exit 0 by default with `--github-output`. | Spec Testing D41 passes. |
 
 ### Wave 34: fifth slice, Wave B: `squeal ci select` and the shard planner (spec D37, D38; after Wave 33 lands; coordinator ee5e5c6c)
 
