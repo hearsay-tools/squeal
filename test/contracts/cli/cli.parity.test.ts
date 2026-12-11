@@ -22,8 +22,10 @@ describe.skipIf(BIN === undefined)("CLI parity with $SQUEAL_BIN (spec 032 D7)", 
     "%s",
     async (id, c) => {
       const cwd = c.recipe();
-      const expected = await runInProcess(c, cwd);
+      // The binary first: TypeScript's `code` may write the store it reads (it migrates an
+      // older `code.sqlite`), and the binary reads none, so each reads the recipe's stores.
       const actual = runBinary(bin, c, cwd, RUN_MS);
+      const expected = await runInProcess(c, cwd);
       const failed =
         actual.error === null ? differences(expected, actual) : [`run: ${actual.error}`];
       const judged = judge(id, binary, failed, actual.error !== null);

@@ -17,6 +17,14 @@ export const BINARY_GAPS: BinaryGaps = {
   rust: {
     // Slice 1b: `status --json` comes with row 032-08 (Wave 2b); today the binary refuses it.
     "cli/status-json": { spec: "032 D10 (row 032-08, Wave 2b)", fails: ["exit code", "stdout"] },
+    // TypeScript migrates an older code.sqlite in place and answers; Rust writes no store before
+    // cutover and prints what a newer or corrupt one prints (wave 12).
+    "cli/code-code-store-older": {
+      spec: "032 D8 (until cutover, wave 12)",
+      fails: ["exit code", "stdout"],
+    },
+    // The no-daemon notice of text `code` runs `git status`; Slice 1 spawns nothing (wave 3).
+    "cli/code-dead-daemon-hashes": { spec: "032 D10 (notice, wave 3)", fails: ["stdout"] },
   },
   // The reference: the bundle meets every contract it is built from.
   typescript: {},
