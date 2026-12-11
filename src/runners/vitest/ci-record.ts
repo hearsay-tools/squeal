@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Recorded, readRecorded } from "../../core/ci/inputs.js";
+import { ownMap } from "../../core/ci/own-map.js";
 import type {
   PartCoverage,
   PartEnd,
@@ -189,15 +190,15 @@ export function startRecording(options: RecordingOptions): VitestRecording | str
     evidence: { out: evidence, root, skip, format: options.objectFormat },
     coverage: coverageSettings(options, join(temp, "coverage")),
   });
-  const env = withoutNestedRun({
-    ...options.env,
-    ...commandVariables,
-    [CI_RECORD_VARIABLE]: settings,
-  });
-  // D39: one the job's own environment holds never filters this run.
-  delete env[SELECT_VARIABLE];
   const select = options.select ?? null;
-  if (select !== null) env[SELECT_VARIABLE] = selectFile(select, temp);
+  // D39: a slice the job's own environment names never filters this run; only this one's does.
+  const env = withoutNestedRun(
+    ownMap([
+      ...Object.entries({ ...options.env, ...commandVariables, [CI_RECORD_VARIABLE]: settings }),
+      ...(select === null ? [] : [[SELECT_VARIABLE, selectFile(select, temp)] as const]),
+    ]),
+  );
+  if (select === null) delete env[SELECT_VARIABLE];
   return {
     env,
     finish: () => {
