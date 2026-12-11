@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -186,6 +187,10 @@ async function shards(root: string, manifest: SelectPlan | string, count: number
 describe.each(VERSIONS)("squeal ci record --select on %s (spec 018 D39)", (_name, dir) => {
   beforeAll(() => {
     install = dir;
+    // A variable naming no install would read as a run Squeal did not record.
+    if (!existsSync(join(vitestDir(), "package.json"))) {
+      throw new Error(`${vitestDir()} holds no Vitest install`);
+    }
   });
 
   it(

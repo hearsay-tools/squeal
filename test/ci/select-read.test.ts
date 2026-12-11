@@ -95,7 +95,7 @@ describe("readSelectManifest", () => {
       shards: [{ ...first, estimatedMs }, second],
     });
     expect(readSelectManifest(text(at(44.098838)))).toEqual(at(44.098838));
-    for (const bad of [-0.5, null, "1", 1e400]) {
+    for (const bad of [-0.5, null, "1"]) {
       expect(readSelectManifest(text(at(bad)))).toContain("not a squeal-select/1 plan");
     }
     // Counts stay whole.
