@@ -6,7 +6,11 @@ pub struct Status {
     pub ready: bool,
     pub problem: Option<String>,
     pub last_loss: Option<String>,
+    /// Includes a terminal report still awaiting verification or acknowledgement.
     pub running: bool,
+    pub executing: bool,
+    pub hold_until: Option<u64>,
+    pub conflict: bool,
     pub files: Vec<FileStatus>,
     pub hosts: Vec<i64>,
     pub events: u64,
@@ -23,6 +27,11 @@ pub struct FileStatus {
 }
 
 impl WorktreeEngine {
+    /// Pause admission and preemption, not observation, control or runner deadlines.
+    pub fn hold_until(&mut self, until: Option<u64>) {
+        self.hold = until;
+        self.scheduler.hold_until(until);
+    }
     pub fn set_idle(&mut self, idle: bool) {
         self.scheduler.set_idle(idle);
         if idle {
@@ -114,6 +123,9 @@ impl WorktreeEngine {
             problem: self.problem.clone(),
             last_loss: self.last_loss.clone(),
             running: self.flight.is_some(),
+            executing: self.flight.as_ref().is_some_and(Flight::active),
+            hold_until: self.hold.filter(|&t| t > self.now),
+            conflict: self.ledger.head().is_some() && self.held(),
             files,
             hosts: self.hosts.iter().map(|h| h.started().host.pid).collect(),
             events: self.events,

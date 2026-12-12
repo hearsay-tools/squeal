@@ -174,3 +174,27 @@ fn foreign_or_delisted_seed_is_not_a_hit() {
     assert!(e.status().files[0].known.is_none());
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn deadline_cancels_even_while_revision_writer_is_paused() {
+    let t = Scratch::new("writer");
+    let mut e = block(&t, Seed::default());
+    e.reconcile();
+    e.step(1, 1001).unwrap();
+    let (token, Write::Revision(_)) = e.pending().unwrap() else {
+        panic!()
+    };
+    e.step(600_001, 601_001).unwrap();
+    assert_eq!(e.pending().unwrap().0, token);
+    // Let the runner return a cancellation, but do not release the writer yet.
+    until(|| {
+        e.step(600_001, 601_001).unwrap();
+        assert_eq!(e.pending().unwrap().0, token);
+        !e.status().executing
+    });
+    e.ack(token).unwrap();
+    assert_eq!(result(&mut e, 600_001).end, End::TimedOut);
+    assert!(!e.status().files[0].current);
+    e.shutdown().unwrap();
+}

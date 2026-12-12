@@ -207,3 +207,30 @@ fn group_offer_honors_per_file_worker_minimum() {
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn admission_hold_survives_reload_without_suspending_watch() {
+    let t = Scratch::new("hold");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    e.hold_until(Some(100));
+    until(|| {
+        pump(&mut e, 0);
+        e.status().ready
+    });
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"runner":{"tierSize":2},"coverage":{"enabled":false}}"#);
+    t.write("n.mjs", "export default 4;");
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 1);
+        e.status().ready
+    });
+    assert!(e.status().revision > 0);
+    assert_eq!(e.step(99, 1099).unwrap(), 100);
+    assert!(e.active_tier().is_none());
+    assert_eq!(
+        result(&mut e, 100).files[0].states[0].outcome,
+        Outcome::Fail
+    );
+    e.shutdown().unwrap();
+}

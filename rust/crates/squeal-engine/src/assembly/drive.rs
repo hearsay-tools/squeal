@@ -91,7 +91,10 @@ impl WorktreeEngine {
         if let Some(f) = &mut self.flight
             && f.active()
         {
-            if f.bar_all || f.tier.files.iter().all(|id| self.affected.contains(id)) {
+            if f.bar_all
+                || (self.hold.is_none_or(|t| t <= now)
+                    && f.tier.files.iter().all(|id| self.affected.contains(id)))
+            {
                 f.cancel(&mut self.hosts, now, self.reg.close_timeout, false)?;
             }
             if more {
@@ -173,6 +176,7 @@ impl WorktreeEngine {
             }
             self.scheduler = next.scheduler()?;
             self.scheduler.set_idle(self.idle_since.is_some());
+            self.scheduler.hold_until(self.hold);
             self.scheduler.note_revision(self.now);
             self.config = next;
             self.set_load_per_cpu(self.load_per_cpu)?;
