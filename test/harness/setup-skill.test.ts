@@ -312,7 +312,9 @@ describe("the setup skill", () => {
     expect(readFileSync(copy, "utf8")).toBe(policy);
   });
 
+  // Row 005-163 raised it by its measured excess (4,998 to 5,220 characters): installed
+  // help before a suite is called unsupported, and what a `config.problems` entry names.
   it("stays shorter than the squeal skill's own budget", () => {
-    expect(body.length).toBeLessThan(5_000);
+    expect(body.length).toBeLessThan(5_250);
   });
 });

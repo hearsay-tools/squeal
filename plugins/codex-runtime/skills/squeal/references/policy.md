@@ -78,10 +78,13 @@ Stop also waits for the checks of the groups at `"stop"` in `checks`, and for th
 
 ## Host config
 
-`~/.config/squeal/config.json` (under `$XDG_CONFIG_HOME` when set), per user and never committed: settings of the machine, not of the repository.
+`~/.config/squeal/config.json` (under `$XDG_CONFIG_HOME` when it is an absolute path; an empty or relative value is ignored), per user and never committed: settings of the machine, not of the repository. `squeal.config.json` has no capacity key. A slot is one test process Squeal starts: a Vitest worker, or a node:test, pytest or Jest process. A daemon reads the `capacity` keys when it starts, so an edit applies to daemons started after the edit. A bad value keeps its default and a bad `capacity.projects` entry is left out, each with a note in `squeal status`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
+| `capacity.hostSlots` | the CPU count minus one, at least 1 | The test processes the backlog, checkpoint and slow tiers of every daemon of this user run at once on this machine, across all repositories. Each daemon takes at most its fair share at a tier's start and may always run one backlog process without a slot. An edit's tests run without a slot, at `runner.tierSize`, so another daemon never delays your results. A value above the CPU count is cut to the CPU count. |
+| `capacity.projects` | `{}` | Caps for single repositories within `capacity.hostSlots`: a map from a repository's root as an absolute path (the main worktree's root, which its linked worktrees share) to `{ "slots": n }`, the slots every worktree of that repository together may hold. A cap above `capacity.hostSlots` is `capacity.hostSlots`. Example: `{ "/work/app": { "slots": 4 } }`. |
+| `capacity.backgroundShare` | `0.75` | A number from 0 to 1. Background tiers (the backlog's and the baselines') of every daemon of this user take a slot only while the machine's busy CPUs are below this share of its CPUs; while none of them runs, the oldest waiting one still takes its fewest workers, so background work never stops. It does not apply to edit tiers, named waits, checkpoints and your own runs (`squeal exec`, `squeal hold`). |
 | `capacity.groupSlotScope` | `"repository"` | Where `slow.maxParallel` and each check group's `limits.maxParallel` count: `"repository"`, across the worktrees of one repository, so two repositories' slow files may run at once; `"user"`, across every repository of the user, for suites that share fixed ports or a database between repositories. |
 | `runner.hostIdleMinutes` | unset | As `runner.hostIdleMinutes` in `squeal.config.json`, for every repository on this machine, since memory belongs to the machine; it wins over the repository's value. |
 

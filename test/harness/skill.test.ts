@@ -62,7 +62,9 @@ describe("the squeal skill", () => {
   it("puts the steps before the reference, and points at every reference file", () => {
     expect(body.indexOf("## Steps")).toBeGreaterThan(-1);
     expect(body.indexOf("## Steps")).toBeLessThan(body.indexOf("## Reference"));
-    const pointed = [...body.matchAll(/`references\/([a-z-]+\.md)`/g)].map((m) => m[1]).sort();
+    const pointed = [
+      ...new Set([...body.matchAll(/`references\/([a-z-]+\.md)`/g)].map((m) => m[1])),
+    ].sort();
     expect(pointed).toEqual(references);
     // Counts and policy keys live in the references, not the body.
     expect(body).not.toContain("| Key |");
@@ -344,8 +346,10 @@ describe("the squeal skill", () => {
       expect(exec).toContain(limit);
   });
 
+  // Row 005-163 raised it by its measured excess (7,907 to 8,478 characters): step 1's
+  // check of the installed Squeal before a capability is ruled out.
   it("stays within its budget", () => {
-    expect(body.length).toBeLessThan(7_950);
+    expect(body.length).toBeLessThan(8_500);
   });
 
   // Row 005-128: the start message no longer defines a revision; the glossary does, once.
