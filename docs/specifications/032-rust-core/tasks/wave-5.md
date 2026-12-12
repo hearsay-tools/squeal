@@ -132,9 +132,12 @@ reasons; remove only now-passing D10 gap entries. Prove both Node versions
 against the CLI contract, including absence, and no open reader during a
 blocked probe. No changes to the TS implementation or wire.
 
-## 032-43 Promoted remote tier (after 47 and 011-499)
+## 032-43 Promoted remote tier (after 47; verify again after 011-499)
 
-Own scheduler placement, budget and tests. Start from the landed
+Own scheduler placement, budget and tests. While 011-499 awaits its benchmark,
+use its published candidate `a6e6ef067c` for development only. Do not commit
+the fixture. Isolate the fixture-dependent test in the last commit and hold
+that commit for a recheck against main before Wave 5 review. Start from
 `test/contracts/promoted-tier/` and TS `tier-pick.ts`, `tier-start.ts`.
 Use the actual scheduler to reproduce all shared cases, remote grant and
 half-timeout sizing, estimated end and no local lease for wholly remote
