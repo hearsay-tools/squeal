@@ -35,11 +35,9 @@ import {
   state,
 } from "../../status/helpers.js";
 import { keys, NOW, SLOW_POLICY, seed, states } from "../../status/slow-tier-seed.js";
-import { adopt, bundle, here, imported } from "../status-sections/imports-fixture.js";
 import { FAILURE_CASES } from "../status-states/failure-cases.js";
 import { Scratch } from "../status-states/fixture.js";
 import { idOf } from "../status-states/outstanding-cases.js";
-import { WORKTREE } from "../store/fixture.js";
 import { codeStore } from "./code-recipes.js";
 import { deadDaemonRecipe } from "./code-stores.js";
 
@@ -261,47 +259,6 @@ export function lintOlderRecipe(): string {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, "");
   return repo.main;
-}
-
-/**
- * `shared.ref` set and imports with files here (row 032-14's imports
- * fixtures): with `nodeDiffers`, the newest import was recorded on another
- * Node, so TypeScript reads the project's pinned Node (`sharedOf`'s `pin`).
- * The fixtures write the contract's fixed worktree id; the rows are moved
- * to this worktree's id afterwards.
- */
-export function sharedRecipe(nodeDiffers: boolean): () => string {
-  return () => {
-    const { repo, store } = seed({ ...SLOW_POLICY, shared: { ref: "refs/squeal" } });
-    here(store);
-    if (nodeDiffers) {
-      imported(store, bundle({ ci: { nodeVersion: "v26.13.0" } }), "imp", 5);
-      const ci = { nodeVersion: "v22.19.0", platform: "darwin" };
-      imported(store, bundle({ ci, ciHash: "env-ci-2" }), "imp2", 6);
-    } else {
-      imported(store, bundle({ ci: { nodeVersion: "v26.13.0" } }), "imp", 5);
-      imported(store, bundle({ ciHash: "env-ci-2" }), "imp2", 6);
-    }
-    adopt(store);
-    store.close();
-    rehome(join(repo.commonDir, "squeal", "store.sqlite"), WORKTREE, repo.mainId);
-    return repo.main;
-  };
-}
-
-/** Every `worktree_id` column's `from` set to `to`. */
-function rehome(path: string, from: string, to: string): void {
-  const db = new DatabaseSync(path);
-  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all() as {
-    name: string;
-  }[];
-  for (const { name } of tables) {
-    const columns = db.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[];
-    if (columns.some((c) => c.name === "worktree_id")) {
-      db.prepare(`UPDATE "${name}" SET worktree_id = ? WHERE worktree_id = ?`).run(to, from);
-    }
-  }
-  db.close();
 }
 
 /** `HEAD` in the git dir cannot be read: TypeScript's `readGitHead` throws. */

@@ -49,7 +49,6 @@ The rendering was checked on Node 26.13 and 22.19 (the parity cases, both binari
 ## Known gaps (`test/contracts/binary-gaps.ts`, rust)
 
 - `cli/status-json-code-store-older`, `cli/status-json-lint-store-older`: TypeScript migrates an older `code.sqlite` or `lint.sqlite` and gives its block; Rust gives no code block and the lint block's unreadable line (spec 032 D8, until cutover).
-- `cli/status-json-shared-node-differs`: with `shared.ref` set and the newest import on another Node, `sharedOf` reads `pinnedNode(root)`, which may start Node binaries (spec 032 D10, Wave 5). Rust prints `shared` with `ref` and the mismatch fields, without `node`. `cli/status-json-shared` (same Node) passes.
 - The `git status` notice does not reach `status --json` (it is the text's `statusLead`), so no case lists it.
 
 ## Parity harness changes
@@ -186,7 +185,7 @@ Removal probes, each a rebuilt binary over every `status-` case: dropping `owed_
 
 ## Known gaps added
 
-- `cli/status-{text,full,notes}-code-store-older`, `-lint-store-older` (032 D8, until cutover) and `-shared-node-differs` (032 D10, pinned-Node probe): the `--json` cases' gaps, read by text.
+- `cli/status-{text,full,notes}-code-store-older`, and `-lint-store-older` (032 D8, until cutover): the `--json` cases' gaps, read by text.
 - `cli/status-text-codex-bundle`, `-pi`, `-opencode-session`, for both binaries: the command path.
 
 Removed: `cli/code-dead-daemon-hashes`.
@@ -206,3 +205,31 @@ Release binary (`cargo build --locked --release -p squeal-cli`) against the comm
 |---|---|---|
 | row 032-08 (`status --json`) | 9,986,672 | 8,260,080 |
 | this row | 11,270,040 | 9,235,320 |
+
+## Shared Node pin (032-49, spec 018 D19)
+
+`src/snapshot/shared.rs` keeps the newest import's two Node versions and
+`notCurrent.environment` count, the count of Node-only imports, and the
+policy root. It does so only with `shared.ref` and a Node difference on the
+newest import with a file here. An older difference alone does not count.
+The store read includes D21. After `timing::read` returns, `open::read_status`
+finishes only the successful attempt, filling `shared` in place in the order
+`ref`, optional `node`, optional `squeal`. Both renderers use that one result.
+
+`Request.pinned_node` takes that root and returns `io::Result<PinnedNode>`.
+A registered caller can supply its own `WorktreeEnv::pinned_node` for that
+root. The standalone CLI has no session Node executable. It registers the
+caller's OS environment on demand and uses 032-44's manager and PATH search,
+not a daemon identity or a mandatory `node` on PATH. It takes an absolute
+`HOME` or the password database home, the first absolute `TMPDIR`, `TMP`,
+`TEMP` or `/tmp`. Registration errors make the read unavailable. Probe
+failures are not registration errors: see `../squeal-worktree/NOTES.md` for
+search limits and the `missing` result. Pin files and the `node` setting
+are read after the snapshot, so can reflect a later edit.
+
+`test/contracts/cli/status-shared.ts` covers all six states and both pinned
+messages, including D19 and D21 together. `status-pin.test.ts` runs the Rust
+binary from a subdirectory. A PATH shim records the root and waits while a
+writer advances revision 2 to 3 and runs `wal_checkpoint(TRUNCATE)` with zero
+busy timeout. Expected: `(0, 0, 0)`, one probe, the resolved pin and revision
+2. Agreement and no ref make zero calls, including under `--full`.

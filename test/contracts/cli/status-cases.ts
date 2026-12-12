@@ -24,12 +24,12 @@ import {
   outsideRecipe,
   quietRecipe,
   recoveredRecipe,
-  sharedRecipe,
   storeVersionRecipe,
   unlistedFailureRecipe,
   unreadableHeadRecipe,
   unregisteredRecipe,
 } from "./status-recipes.js";
+import { managerPin, sharedRecipe } from "./status-shared.js";
 import { statusTextCases } from "./status-text-cases.js";
 
 /*
@@ -97,9 +97,21 @@ const JSON_CASES: readonly CliCase[] = [
   // Review wave 2d B2, timing: an optional store locked past its busy timeout is left out.
   at("lint-store-locked", codeLintRecipe, { hold: holdOptionalStore("lint") }),
   at("code-store-locked", codeLintRecipe, { hold: holdOptionalStore("code") }),
-  at("shared", sharedRecipe(false)),
+  at("shared", sharedRecipe("same")),
   // Spec 032 D10: TypeScript reads the pinned Node (`pinnedNode`, which may start Node binaries).
-  at("shared-node-differs", sharedRecipe(true)),
+  at("shared-node-differs", sharedRecipe("mixed")),
+  at("shared-range", sharedRecipe("mixed", 'lts/"alias"')),
+  at("shared-too-old", sharedRecipe("mixed", "v22.18.0")),
+  at("shared-session", sharedRecipe("mixed", "v26.13.0", { node: "session" })),
+  at("shared-no-ref", sharedRecipe("mixed", "v26.13.0", { shared: {} })),
+  ...(["missing", "daemon-pinned", "restart"] as const).map((id) => {
+    const { recipe, ...options } = managerPin(
+      id === "daemon-pinned" ? "24.22.1" : "99.2.3",
+      id !== "missing",
+    );
+    return at(`shared-${id}`, recipe, options);
+  }),
+  { ...at("full-shared-node", sharedRecipe("node-only")), argv: ["status", "--json", "--full"] },
   // Row 032-22 (review wave 3): two batches ending at 02:30 in Warsaw, either side of the
   // fall-back change; TypeScript reads `TZ` at its start, so it runs in a process of its own.
   at("fall-back-warsaw", fallBackRecipe, { env: { TZ: "Europe/Warsaw" }, ownProcess: true }),
@@ -127,7 +139,7 @@ const JSON_CASES: readonly CliCase[] = [
   at("quiet", quietRecipe),
   at("no-store-config-problem", noStoreConfigOf({ runner: { timeoutMs: "soon" } })),
   // `--full` reads every import (`importsDetail("all")`), which `--json` prints as `imports`.
-  { ...at("full-shared", sharedRecipe(false)), argv: ["status", "--json", "--full"] },
+  { ...at("full-shared", sharedRecipe("same")), argv: ["status", "--json", "--full"] },
 ];
 
 /** The `status --json` cases, then the text cases on their recipes and text's own (row 032-22). */
