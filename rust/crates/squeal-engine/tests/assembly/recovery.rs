@@ -198,3 +198,50 @@ fn deadline_cancels_even_while_revision_writer_is_paused() {
     assert!(!e.status().files[0].current);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn private_log_tree_lasts_until_ack_and_is_not_reused_after_restart() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let t = Scratch::new("private");
+    let temp = t.0.join("tmp");
+    let sentinel = temp.join("other-data");
+    fs::write(&sentinel, "keep").unwrap();
+    let mut previous = None;
+    for _ in 0..2 {
+        let mut reg = t.reg();
+        reg.incarnation = "../outside".to_owned();
+        let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+        until(|| {
+            e.step(0, 1000).unwrap();
+            if let Some((id, write)) = e.pending() {
+                if matches!(write, Write::Results(_)) {
+                    return true;
+                }
+                e.ack(id).unwrap();
+            }
+            false
+        });
+        let logs = fs::read_dir(&temp)
+            .unwrap()
+            .map(|p| p.unwrap().path())
+            .find(|p| p.is_dir())
+            .unwrap();
+        assert_ne!(previous.as_ref(), Some(&logs));
+        assert_eq!(logs.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(!t.0.join("outside-1").exists());
+        let report = logs.join("node-test/app/run.json");
+        assert!(report.is_file());
+        symlink(&temp, logs.join("link")).unwrap();
+        let token = e.pending().unwrap().0;
+        assert!(e.ack(token + 1).is_err());
+        e.step(1, 1001).unwrap();
+        assert!(report.is_file());
+        e.ack(token).unwrap();
+        assert!(!logs.exists());
+        assert!(e.status().last_loss.is_none());
+        assert_eq!(fs::read_to_string(&sentinel).unwrap(), "keep");
+        previous = Some(logs);
+        e.shutdown().unwrap();
+    }
+}

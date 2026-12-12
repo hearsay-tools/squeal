@@ -47,6 +47,14 @@ There is no store connection, socket, shared capacity manager or runtime here.
   recovery. `conflict` holds dispatch. Native hints may not have arrived or
   finished debouncing. For a fresh observation call `reconcile()` then drive
   through writes to ready. There is no atomic git/filesystem snapshot.
+* `logDir` is an exclusively created private directory per dispatch, not the
+  shared temp root. Node reads graphs by file index, which starts over in
+  each tier. Keep this scratch through result retries. After ack remove only
+  that directory's contents without following links (8,192 entries, 16
+  levels); cleanup errors appear in `last_loss` and never undo a commit.
+  Shutdown without a pending result also cleans up. An abandoned registration,
+  unacknowledged shutdown or failed cleanup can leave scratch in the caller's
+  temp. Retire that temp only after its owner and writer are both finished.
 * `shutdown(self)` stops an active call, closes hosts and drops the feed.
   Resolve pending writes first. For a final report use `cancel` and keep
   stepping to its ack before shutdown. Shutdown itself discards uncommitted

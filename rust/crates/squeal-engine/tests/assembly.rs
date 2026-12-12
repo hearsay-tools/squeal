@@ -237,3 +237,24 @@ fn directory_only_pass_bars_even_a_reverted_listing() {
 mod policy;
 #[path = "assembly/recovery.rs"]
 mod recovery;
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn separate_tiers_cannot_learn_one_anothers_graphs() {
+    let t = Scratch::new("logs");
+    t.write("other.test.mjs", "import test from 'node:test';import fs from 'node:fs';test('other',()=>{if(!fs)throw Error()})");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let a = result(&mut e, 0);
+    assert_eq!(a.files.len(), 1);
+    assert_eq!(a.files[0].file.path, "a.test.mjs");
+    assert_eq!(a.files[0].decision, Decision::Accepted);
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].file.path, "other.test.mjs");
+    assert_eq!(b.files[0].decision, Decision::Accepted);
+    let key = b.files[0].key.clone();
+    t.write("n.mjs", "export default 2;");
+    e.reconcile();
+    assert_eq!(result(&mut e, 1).files[0].file.path, "a.test.mjs");
+    assert!(e.status().files.iter().any(|f| f.key == key && f.current));
+    e.shutdown().unwrap();
+}
