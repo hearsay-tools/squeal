@@ -75,5 +75,9 @@ describe("a remote backlog tier is picked at the remote's last grant (row 021-46
     expect(remote.width?.offer).toBe(2);
     expect(remote.files).toHaveLength(5);
     expect(remote.estimateMs).toBe(60_000);
+    // One file routed here makes it a local ask, even after a remote head.
+    const mixed = first(batch, { runs: (ref) => ref.path !== "b2", grant: 2 });
+    expect(mixed.width?.offer).toBe(4);
+    expect(mixed.files).toHaveLength(9);
   });
 });
