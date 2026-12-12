@@ -56,6 +56,10 @@ impl Pass {
 }
 
 impl Listing {
+    pub(crate) fn format(&self) -> squeal_keys::files::ObjectFormat {
+        self.repo.format
+    }
+
     pub fn new(env: &WorktreeEnv, timeout: Duration) -> io::Result<Self> {
         Ok(Self {
             registration: Arc::new(()),

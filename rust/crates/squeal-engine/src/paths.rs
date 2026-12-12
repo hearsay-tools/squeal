@@ -8,6 +8,10 @@ use std::{cmp::Ordering, collections::HashMap, io, sync::Arc};
 pub struct PathId(u32);
 
 impl PathId {
+    pub(crate) fn slot(self) -> u32 {
+        self.0
+    }
+
     fn at(index: usize) -> io::Result<Self> {
         u32::try_from(index)
             .map(Self)
