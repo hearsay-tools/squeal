@@ -76,6 +76,17 @@ pub fn read_with<T>(
     path: &Path,
     kind: StoreKind,
     options: ReadOptions,
+    f: impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    read_with_setup(path, kind, options, |_| {}, f)
+}
+
+/// Like `read_with`, with a test hook to trace each attempt's read-only connection.
+pub fn read_with_setup<T>(
+    path: &Path,
+    kind: StoreKind,
+    options: ReadOptions,
+    mut setup: impl FnMut(&mut Connection),
     mut f: impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
 ) -> Result<T, StoreError> {
     let started = Instant::now();
@@ -86,7 +97,7 @@ pub fn read_with<T>(
         } else {
             options.busy_timeout.min(left).max(Duration::from_millis(1))
         };
-        match read_once(path, kind, attempt, &mut f) {
+        match read_once(path, kind, attempt, &mut setup, &mut f) {
             Err(error) if is_busy(&error) => {
                 let waited = started.elapsed();
                 if waited >= options.retry {
@@ -106,6 +117,7 @@ fn read_once<T>(
     path: &Path,
     kind: StoreKind,
     busy_timeout: Duration,
+    setup: &mut impl FnMut(&mut Connection),
     f: &mut impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
 ) -> Result<T, StoreError> {
     if !path.exists() {
@@ -115,8 +127,9 @@ fn read_once<T>(
     }
     let sqlite = sqlite_error(path);
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = Connection::open_with_flags(path, flags).map_err(&sqlite)?;
+    let mut conn = Connection::open_with_flags(path, flags).map_err(&sqlite)?;
     conn.busy_timeout(busy_timeout).map_err(&sqlite)?;
+    setup(&mut conn);
     // A deferred transaction: the version check below takes the read snapshot, so the version
     // and every row `f` reads come from one moment of the store.
     let transaction = conn.unchecked_transaction().map_err(&sqlite)?;

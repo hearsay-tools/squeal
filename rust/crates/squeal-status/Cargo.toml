@@ -29,8 +29,10 @@ squeal-store = { path = "../squeal-store" }
 squeal-text = { path = "../squeal-text" }
 
 [dev-dependencies]
+squeal-store = { path = "../squeal-store", features = ["test-read-setup"] }
 # A second connection writes and resets the scratch WAL while the notice waits for git.
-rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# Trace the SQL run by each snapshot attempt, including the bound worktree id.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "trace"] }
 
 [lints]
 workspace = true
