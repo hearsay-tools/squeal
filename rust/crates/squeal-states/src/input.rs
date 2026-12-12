@@ -1,7 +1,8 @@
 //! What the states sections take from other rows and from outside the store, as plain values
 //! (spec 032 wave 2b, shared rules): the daemon view (row 032-12), the host load, the policy facts
-//! (row 032-11 reads the file; the glob matching and group resolution behind these facts are
-//! row 032-08's to wire), and the probes of processes and slot permits.
+//! ([`crate::PolicyFacts`], row 032-15), and the probes of processes and slot permits
+//! (`squeal_presence::host::HostProbes`, row 032-16). `squeal-status` (row 032-08) fills them
+//! from their real sources for `status --json`.
 
 use squeal_json::{JsString, Value};
 
