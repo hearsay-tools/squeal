@@ -26,8 +26,8 @@ env:
   # last release's tree), a released commit's bundles (the daemon hand-over files skip without it),
   # an old commit's plugin or sources. `test/ci-shard.test.ts` walks the test files' imports and
   # fails when a reader is not pinned here (review 0.1.629, B1).
-  # 010-16: the dispose race runs alone, after its shard's files. Row 018-103: so do the three
-  # files `squeal ci record` still changes (see the Node 22 job's last test step).
+  # 010-16: the dispose race runs alone, after its shard's files. Row 018-103: so do the files in
+  # `UNRECORDED` (see the Node 22 job's last test step).
   SHARD_ARGS: >-
     --pin test/keys/validity/compare.test.ts:1
     --pin test/keys/validity/adapters.test.ts:1
@@ -45,9 +45,152 @@ env:
     --pin test/e2e/codex-migration.test.ts:1
     --pin test/e2e/run-triggers-control.test.ts:1
     --exclude test/harness/opencode-dispose.test.ts
-    --exclude test/runners/vitest/ci-inspector-watch.test.ts
-    --exclude test/runners/vitest/observe-fidelity.test.ts
     --exclude test/ci-action/fallback-usage.test.ts
+    --exclude test/ci-action/record-squeal-fails.test.ts
+    --exclude test/ci/export-absolute.test.ts
+    --exclude test/ci/export-carry-vitest.test.ts
+    --exclude test/ci/export-container-parity.test.ts
+    --exclude test/ci/export-evidence.test.ts
+    --exclude test/ci/export-formats.test.ts
+    --exclude test/ci/export-loaded.test.ts
+    --exclude test/ci/export-multi-project.test.ts
+    --exclude test/ci/export-node-test-parity.test.ts
+    --exclude test/ci/export-object-names.test.ts
+    --exclude test/ci/export-patterns.test.ts
+    --exclude test/ci/export-rewritten-many.test.ts
+    --exclude test/ci/export-shard-label.test.ts
+    --exclude test/ci/export-snapshot.test.ts
+    --exclude test/ci/export-unread-clone.test.ts
+    --exclude test/ci/export-unread.test.ts
+    --exclude test/ci/export-wrapper.test.ts
+    --exclude test/ci/export.test.ts
+    --exclude test/ci/glob-import.test.ts
+    --exclude test/ci/record-exit-reads.test.ts
+    --exclude test/ci/record-exit.test.ts
+    --exclude test/ci/record-hidden.test.ts
+    --exclude test/ci/record-workers.test.ts
+    --exclude test/ci/resolution-import.test.ts
+    --exclude test/cli/ci-export-children.test.ts
+    --exclude test/cli/ci-export.test.ts
+    --exclude test/cli/ci-record-endpoints.test.ts
+    --exclude test/cli/ci-record-limit.test.ts
+    --exclude test/cli/ci-record.test.ts
+    --exclude test/cli/code-gate-parts-cases.test.ts
+    --exclude test/cli/code-gate-parts-environment.test.ts
+    --exclude test/cli/code-gate-parts-link.test.ts
+    --exclude test/cli/code-gate-parts-unstarted.test.ts
+    --exclude test/cli/code-gate-parts.test.ts
+    --exclude test/daemon/recorded-serving.test.ts
+    --exclude test/runners/node-test/ci-record-allowlist.test.ts
+    --exclude test/runners/node-test/ci-record-endpoints.test.ts
+    --exclude test/runners/node-test/ci-record-entries.test.ts
+    --exclude test/runners/node-test/ci-record-inherited.test.ts
+    --exclude test/runners/node-test/ci-record-manifest.test.ts
+    --exclude test/runners/node-test/ci-record-nested.test.ts
+    --exclude test/runners/node-test/ci-record-node-options.test.ts
+    --exclude test/runners/node-test/ci-record-refused.test.ts
+    --exclude test/runners/node-test/ci-record-reporter-faults.test.ts
+    --exclude test/runners/node-test/ci-record-stdout.test.ts
+    --exclude test/runners/node-test/ci-record.test.ts
+    --exclude test/runners/vitest/ci-evidence-arguments.test.ts
+    --exclude test/runners/vitest/ci-evidence-children.test.ts
+    --exclude test/runners/vitest/ci-evidence-clock.test.ts
+    --exclude test/runners/vitest/ci-evidence-descriptors.test.ts
+    --exclude test/runners/vitest/ci-evidence-held.test.ts
+    --exclude test/runners/vitest/ci-evidence-replaced.test.ts
+    --exclude test/runners/vitest/ci-evidence-source.test.ts
+    --exclude test/runners/vitest/ci-evidence-threads.test.ts
+    --exclude test/runners/vitest/ci-evidence-writes.test.ts
+    --exclude test/runners/vitest/ci-evidence.test.ts
+    --exclude test/runners/vitest/ci-inspector-watch.test.ts
+    --exclude test/runners/vitest/ci-map-client-clock.test.ts
+    --exclude test/runners/vitest/ci-own-writes.test.ts
+    --exclude test/runners/vitest/ci-record-coverage-drops.test.ts
+    --exclude test/runners/vitest/ci-record-coverage-v8.test.ts
+    --exclude test/runners/vitest/ci-record-coverage-yield.test.ts
+    --exclude test/runners/vitest/ci-record-coverage.test.ts
+    --exclude test/runners/vitest/ci-record-inspector.test.ts
+    --exclude test/runners/vitest/ci-record-nested.test.ts
+    --exclude test/runners/vitest/ci-record-select-plan.test.ts
+    --exclude test/runners/vitest/ci-record-select.test.ts
+    --exclude test/runners/vitest/ci-record-vitest4.test.ts
+    --exclude test/runners/vitest/ci-record.test.ts
+    --exclude test/runners/vitest/observe-fidelity.test.ts
+  # Row 018-103: the test files the Node 22 shards run unrecorded, after their files, and the
+  # nightly beside them; each is also an `--exclude` above. Why each runs unrecorded: the Node 22
+  # job's step `Test unrecorded what recording changes`.
+  UNRECORDED: >-
+    test/ci-action/fallback-usage.test.ts
+    test/ci-action/record-squeal-fails.test.ts
+    test/ci/export-absolute.test.ts
+    test/ci/export-carry-vitest.test.ts
+    test/ci/export-container-parity.test.ts
+    test/ci/export-evidence.test.ts
+    test/ci/export-formats.test.ts
+    test/ci/export-loaded.test.ts
+    test/ci/export-multi-project.test.ts
+    test/ci/export-node-test-parity.test.ts
+    test/ci/export-object-names.test.ts
+    test/ci/export-patterns.test.ts
+    test/ci/export-rewritten-many.test.ts
+    test/ci/export-shard-label.test.ts
+    test/ci/export-snapshot.test.ts
+    test/ci/export-unread-clone.test.ts
+    test/ci/export-unread.test.ts
+    test/ci/export-wrapper.test.ts
+    test/ci/export.test.ts
+    test/ci/glob-import.test.ts
+    test/ci/record-exit-reads.test.ts
+    test/ci/record-exit.test.ts
+    test/ci/record-hidden.test.ts
+    test/ci/record-workers.test.ts
+    test/ci/resolution-import.test.ts
+    test/cli/ci-export-children.test.ts
+    test/cli/ci-export.test.ts
+    test/cli/ci-record-endpoints.test.ts
+    test/cli/ci-record-limit.test.ts
+    test/cli/ci-record.test.ts
+    test/cli/code-gate-parts-cases.test.ts
+    test/cli/code-gate-parts-environment.test.ts
+    test/cli/code-gate-parts-link.test.ts
+    test/cli/code-gate-parts-unstarted.test.ts
+    test/cli/code-gate-parts.test.ts
+    test/daemon/recorded-serving.test.ts
+    test/runners/node-test/ci-record-allowlist.test.ts
+    test/runners/node-test/ci-record-endpoints.test.ts
+    test/runners/node-test/ci-record-entries.test.ts
+    test/runners/node-test/ci-record-inherited.test.ts
+    test/runners/node-test/ci-record-manifest.test.ts
+    test/runners/node-test/ci-record-nested.test.ts
+    test/runners/node-test/ci-record-node-options.test.ts
+    test/runners/node-test/ci-record-refused.test.ts
+    test/runners/node-test/ci-record-reporter-faults.test.ts
+    test/runners/node-test/ci-record-stdout.test.ts
+    test/runners/node-test/ci-record.test.ts
+    test/runners/vitest/ci-evidence-arguments.test.ts
+    test/runners/vitest/ci-evidence-children.test.ts
+    test/runners/vitest/ci-evidence-clock.test.ts
+    test/runners/vitest/ci-evidence-descriptors.test.ts
+    test/runners/vitest/ci-evidence-held.test.ts
+    test/runners/vitest/ci-evidence-replaced.test.ts
+    test/runners/vitest/ci-evidence-source.test.ts
+    test/runners/vitest/ci-evidence-threads.test.ts
+    test/runners/vitest/ci-evidence-writes.test.ts
+    test/runners/vitest/ci-evidence.test.ts
+    test/runners/vitest/ci-inspector-watch.test.ts
+    test/runners/vitest/ci-map-client-clock.test.ts
+    test/runners/vitest/ci-own-writes.test.ts
+    test/runners/vitest/ci-record-coverage-drops.test.ts
+    test/runners/vitest/ci-record-coverage-v8.test.ts
+    test/runners/vitest/ci-record-coverage-yield.test.ts
+    test/runners/vitest/ci-record-coverage.test.ts
+    test/runners/vitest/ci-record-inspector.test.ts
+    test/runners/vitest/ci-record-nested.test.ts
+    test/runners/vitest/ci-record-select-plan.test.ts
+    test/runners/vitest/ci-record-select.test.ts
+    test/runners/vitest/ci-record-vitest4.test.ts
+    test/runners/vitest/ci-record.test.ts
+    test/runners/vitest/observe-fidelity.test.ts
 
 # Spec 010 D3: a newer push cancels a superseded run of the same candidate or pull request. A main
 # run is never cancelled and never waits: its group is its own, so the version job checks every
@@ -212,26 +355,32 @@ jobs:
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
         run: squeal ci record --shard 6/6 --out "$RUNNER_TEMP/squeal-parts" -- pnpm exec vitest run test/harness/opencode-dispose.test.ts
-      # Row 018-103: three files whose outcome `squeal ci record` still changes run unrecorded,
-      # after the shard's files, and are in no shard's list (`--exclude`):
-      # - `ci-inspector-watch` and `observe-fidelity` start Vitest with Squeal's recorders and check
-      #   which recorder or inspector watch each process it starts carries. Under an outer `ci
-      #   record` its hooks reach those processes too, as D8 wants of every Node child, so the tests
-      #   find one they did not add (research ci-record-child-hooks, G3; on 0.1.803 the third G3
-      #   file, `unobserved`, passes recorded).
-      # - `fallback-usage` starts about 60 `sh` processes that each run `node -e` within one 5 s
-      #   test; each such `node` loads the hooks, which made the test take 2 to 2.6 times as long
-      #   (CI 48920317253: the file 10.0 s against 3.8 s unrecorded in CI 48799607158; its test
-      #   timed out).
+      # Row 018-103: the files in `UNRECORDED` run unrecorded, after the shard's files, and are in
+      # no shard's list (`--exclude`). Two kinds:
+      # - 68 files that start a recording of their own: Squeal's tests of `ci record`, `ci export`,
+      #   the gate's `--parts` and the CI hooks start a child or Worker whose env names another
+      #   recording. The outer hook cannot follow that child, so it withholds every path (spec 018
+      #   D8, row 018-23): one such file anywhere in a shard's command left the shard's part
+      #   `touched: "all"` with no evidence, and `squeal ci export` certified none of its files
+      #   (CI 48922438488, research ci-export-uncertified). Each was measured: recorded alone, its
+      #   part is withheld whole; the other 86 files a grep for recordings finds keep their evidence.
+      # - three whose outcome `squeal ci record` changes. `ci-inspector-watch` and
+      #   `observe-fidelity` start Vitest with Squeal's recorders and check which recorder or
+      #   inspector watch each process it starts carries. Under an outer `ci record` its hooks
+      #   reach those processes too, as D8 wants of every Node child, so the tests find one they did
+      #   not add (research ci-record-child-hooks, G3). `fallback-usage` starts about 60 `sh`
+      #   processes that each run `node -e` within one 5 s test; each such `node` loads the hooks,
+      #   which made the test take 2 to 2.6 times as long (CI 48920317253: the file 10.0 s against
+      #   3.8 s unrecorded in CI 48799607158; its test timed out).
       # No part holds them, so `squeal ci export` leaves them out: it exports only the files its
       # parts hold, so nothing unrecorded is certified. `ci select` runs them as missing from the
       # export (D37). The export guard of `proof` (D41) does not hold their reads; that is sound
       # while they read nothing under `ci.proof.ignore`, since every other path must be equal for a
-      # proof: their imports and fixtures are under src/, test/ and ci/, and test/ci-shard.test.ts
-      # checks their text names no `docs/` path.
+      # proof: test/ci-shard.test.ts checks that no file in `UNRECORDED`, nor a helper it imports,
+      # names a `docs/` path.
       - name: Test unrecorded what recording changes
         if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
-        run: pnpm exec vitest run test/runners/vitest/ci-inspector-watch.test.ts test/runners/vitest/observe-fidelity.test.ts test/ci-action/fallback-usage.test.ts
+        run: pnpm exec vitest run $UNRECORDED
       # Row 018-103: the parts for `squeal-export` (cand/** and main pushes); kept on every run, so
       # a pull request's parts can be exported by hand (`squeal ci export --parts`).
       - name: Keep the recorded results
@@ -467,10 +616,10 @@ jobs:
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 3 && steps.test.outcome != 'skipped' }}
         run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
-      # Row 018-103: the three files the Node 22 shards run unrecorded, here as there.
+      # Row 018-103: the files the Node 22 shards run unrecorded (`UNRECORDED`), here as there.
       - name: Test the files the Node 22 shards run unrecorded
         if: ${{ !cancelled() && matrix.shard == 3 && steps.test.outcome != 'skipped' }}
-        run: pnpm exec vitest run test/runners/vitest/ci-inspector-watch.test.ts test/runners/vitest/observe-fidelity.test.ts test/ci-action/fallback-usage.test.ts
+        run: pnpm exec vitest run $UNRECORDED
 
   version:
     # 001-76: Claude Code updates an installed plugin only when its manifest's version changes,

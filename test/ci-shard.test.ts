@@ -233,13 +233,20 @@ function workflowArgs(): string[] {
     .concat(EXCLUDED.flatMap((path) => ["--exclude", path]));
 }
 
-/** The `run:` lines of one job of the workflow, by its key. */
+/** The files of the workflow's folded `UNRECORDED` list (row 018-103). */
+const UNRECORDED = (/^ {2}UNRECORDED: >-\n((?: {4}\S+\n)+)/m.exec(WORKFLOW)?.[1] ?? "")
+  .split(/\s+/)
+  .filter((path) => path !== "");
+
+/** The `run:` lines of one job of the workflow, by its key, with `$UNRECORDED` expanded. */
 function runLines(job: string): string[] {
   const start = WORKFLOW.indexOf(`\n  ${job}:\n`);
   if (start < 0) throw new Error(`the workflow has no job ${job}`);
   const next = WORKFLOW.slice(start + 1).search(/\n {2}[a-z0-9-]+:\n/);
   const body = next < 0 ? WORKFLOW.slice(start) : WORKFLOW.slice(start, start + 1 + next);
-  return [...body.matchAll(/^ +run: (.*)$/gm)].map((match) => match[1] ?? "");
+  return [...body.matchAll(/^ +run: (.*)$/gm)].map((match) =>
+    (match[1] ?? "").replace(/\$\{?UNRECORDED\}?(?![A-Z_])/g, UNRECORDED.join(" ")),
+  );
 }
 
 function printed(index: number, count: number, args: readonly string[]): string[] {
@@ -330,15 +337,20 @@ describe("CI shards by duration (row 010-35)", () => {
         (line) => line.split(/\s+/).includes(path) && !line.includes("squeal ci record"),
       ),
     );
-    expect(unrecorded.sort()).toEqual([
-      "test/ci-action/fallback-usage.test.ts",
-      "test/runners/vitest/ci-inspector-watch.test.ts",
-      "test/runners/vitest/observe-fidelity.test.ts",
-    ]);
+    // Every excluded file but the dispose race, which runs under its own `squeal ci record`.
+    expect(UNRECORDED).toContain("test/ci/export-evidence.test.ts");
+    expect(unrecorded.sort()).toEqual([...UNRECORDED].sort());
+    expect(EXCLUDED.filter((path) => !unrecorded.includes(path))).toEqual([DISPOSE]);
     const { texts } = importGraph(unrecorded, ROOT);
-    // A path under docs/ as a test names one (`../docs/x`, `"docs/x"`), not a glob argument.
+    // A path under docs/ as a test names one (`../docs/x`, `"docs/x"`), not a glob argument. A
+    // comment line reads nothing: a helper cites its research file there.
+    const code = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+        .join("\n");
     const naming = [...texts]
-      .filter(([, text]) => /\.\.\/docs\/|["'`]docs\/[a-z]/.test(text))
+      .filter(([, text]) => /\.\.\/docs\/|["'`]docs\/[a-z]/.test(code(text)))
       .map(([path]) => path);
     expect(naming).toEqual([]);
   });
