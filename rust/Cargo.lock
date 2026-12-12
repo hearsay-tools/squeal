@@ -469,6 +469,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-exec"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "squeal-json"
 version = "0.0.0"
 

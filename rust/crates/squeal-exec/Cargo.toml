@@ -1,0 +1,15 @@
+[package]
+name = "squeal-exec"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# `kill(pid, SIGTERM)`: Node's `killSignal` at a timeout or an output past `maxBuffer`; std's
+# `Child::kill` sends `SIGKILL` (already locked).
+libc = "0.2.191"
+
+[lints]
+workspace = true
