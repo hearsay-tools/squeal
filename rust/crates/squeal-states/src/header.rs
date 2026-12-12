@@ -77,7 +77,7 @@ pub fn read_header(
     let optimizer_off = s
         .meta(&meta_key("optimizer-off.", wt))?
         .filter(|text| !text.is_empty());
-    let runner_part_pending = refined.is_some_and(|r| revision > r);
+    let runner_part_pending = refined.is_some_and(|r| js_revision(revision) > r);
     let listed = part.listed || (!awaiting && last.is_some());
 
     let mut o = Object::new();
@@ -232,12 +232,29 @@ fn head_move(
     Ok(Some((head, dirty, revision)))
 }
 
-/// `readRefined`: the refined revision; `None` when none is recorded or it is not a whole number.
-fn read_refined(s: &Snapshot<'_>, wt: &str) -> Result<Option<i64>, StoreError> {
+/// `readRefined`: the refined revision; `None` when none is recorded or it is not a whole number
+/// (`Number.isInteger`). It stays the JavaScript number: stored text may hold one past 64 bits
+/// (`1e20`), which a cast to `i64` saturated (review wave-3b N1).
+fn read_refined(s: &Snapshot<'_>, wt: &str) -> Result<Option<f64>, StoreError> {
     let raw = s.meta(&meta_key("refined.", wt))?;
     Ok(raw
         .and_then(|raw| js_number(&raw))
-        .and_then(|x| (x.fract() == 0.0 && x.is_finite()).then_some(x as i64)))
+        .filter(|x| x.is_finite() && x.fract() == 0.0))
+}
+
+/// A revision as JavaScript compares it with the refined one: a number.
+#[allow(clippy::cast_precision_loss)] // Revisions are SQLite integers far below 2^53.
+pub(crate) fn js_revision(revision: i64) -> f64 {
+    revision as f64
+}
+
+/// The header's `refinedRevision`, the number `readRefined` gave; `None` for `null`.
+pub(crate) fn refined_of(header: &squeal_json::Object) -> Option<f64> {
+    match header.get("refinedRevision")? {
+        Value::Real(x) => Some(*x),
+        Value::Int(n) => Some(js_revision(*n)),
+        _ => None,
+    }
 }
 
 /// `Number(text)` (`squeal_keys::js_number`, the workspace's one converter, review wave-3 N1);

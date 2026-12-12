@@ -70,7 +70,7 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
                 Some(published_pool_waits(s, wt, started, now)?),
             ),
         };
-        let refined = header.get("refinedRevision").and_then(Value::as_i64);
+        let refined = crate::header::refined_of(header);
         let revision = header.get("revision").and_then(Value::as_i64).unwrap_or(0);
         let lookup_only = r.policy.baseline_on_start() == "lookup-only";
         let reasons = UnknownReasons::new(
@@ -173,7 +173,7 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
             };
             let notable = self.notable.get(&id).map_or(&[][..], Vec::as_slice);
             let unknown = self.reasons.of_counted(row, own.count, notable)?;
-            let refined = self.r.header.get("refinedRevision").and_then(Value::as_i64);
+            let refined = crate::header::refined_of(self.r.header);
             let listing = self.unlisted.is_some() && keyed_unlisted(row, refined, own.count);
             if let Some(claim) = claim {
                 return Ok(Some(claim));

@@ -9,6 +9,7 @@ use squeal_json::{JsString, Value};
 use squeal_store::{Snapshot, StoreError};
 
 use crate::claims::claimant_of;
+use crate::header::js_revision;
 use crate::js::{is_num, is_text};
 use crate::model::{KeyRow, Kind, KnownState, Outcome, TestFileRef, Validity};
 use crate::not_run::stored_not_run;
@@ -39,11 +40,11 @@ pub fn checks_by_file(states: &[KnownState]) -> HashMap<String, Vec<&KnownState>
 }
 
 /// `keyedUnlisted(row, refined, count)`: keyed after the last listed revision, with no result.
-pub fn keyed_unlisted(row: &KeyRow, refined: Option<i64>, count: i64) -> bool {
+pub fn keyed_unlisted(row: &KeyRow, refined: Option<f64>, count: i64) -> bool {
     count == 0
         && row.key.is_some()
         && row.pending.is_none()
-        && refined.is_some_and(|refined| row.revision > refined)
+        && refined.is_some_and(|refined| js_revision(row.revision) > refined)
 }
 
 /// The recorded causes this reader knows (`CAUSES`).
@@ -59,8 +60,8 @@ pub struct UnknownReasons<'s, 'c> {
     unknown_runs: OnceCell<HashMap<String, Value>>,
     /// Projects whose global setup failed.
     setups: HashSet<String>,
-    /// `readRefined` and the latest revision, as the header read them.
-    refined: Option<i64>,
+    /// `readRefined` (a JavaScript number) and the latest revision, as the header read them.
+    refined: Option<f64>,
     latest: i64,
     dormant: OnceCell<Option<String>>,
     lookup_only: bool,
@@ -71,7 +72,7 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
         s: &'s Snapshot<'c>,
         wt: &str,
         notable: &[KnownState],
-        (refined, latest): (Option<i64>, i64),
+        (refined, latest): (Option<f64>, i64),
         lookup_only: bool,
         now: i64,
     ) -> Result<Self, StoreError> {
@@ -175,7 +176,7 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
             return Ok(Self::file(None, None, None));
         }
         // `pendingListing()`: the latest revision is past the last listed one.
-        let pending_listing = self.refined.is_some_and(|r| self.latest > r);
+        let pending_listing = self.refined.is_some_and(|r| js_revision(self.latest) > r);
         if pending_listing && keyed_unlisted(row, self.refined, count) {
             let queues = if row.revision == self.latest {
                 "its listing".to_owned()
