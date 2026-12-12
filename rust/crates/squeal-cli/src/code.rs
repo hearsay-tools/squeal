@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use squeal_code::{CodeReads, CodeReport, Collation, ReportOptions, read_code_report};
 use squeal_json::Value;
+use squeal_status::open;
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir, worktree_id_for};
 use squeal_store::repos::{daemon_liveness, wait_consumer, worktree};
 use squeal_store::{ReadOptions, Snapshot, StoreError, StoreKind};
@@ -96,10 +97,7 @@ fn read(cwd: &Path, now: f64, options: &ReportOptions<'_>) -> Answer {
         _ => None,
     });
     let Some((root, common)) = common else {
-        return unavailable(
-            "no-store",
-            format!("{} is not inside a git worktree", cwd.display()),
-        );
+        return unavailable_answer(open::outside(cwd));
     };
     let paths = StorePaths::of(&common);
     let read = squeal_store::read(&paths.store, StoreKind::Main, |main| {
@@ -107,43 +105,15 @@ fn read(cwd: &Path, now: f64, options: &ReportOptions<'_>) -> Answer {
     });
     match read {
         Ok(answer) => answer,
-        Err(StoreError::Missing { store }) => unavailable(
-            "no-store",
-            format!("no Squeal store at {}", store.display()),
-        ),
-        Err(StoreError::Version { found, .. }) if found > squeal_store::SCHEMA_VERSION => {
-            unavailable(
-                "store-newer",
-                format!("store version newer than this Squeal (store {found}, supported 1)"),
-            )
-        }
-        Err(StoreError::Version { found, .. }) => unavailable(
-            "store-unreadable",
-            format!("store schema {found} is older than supported 1; start a daemon to migrate it"),
-        ),
-        Err(StoreError::Busy { waited, .. }) => unavailable(
-            "timeout",
-            format!(
-                "store busy, waited {} ms: another process holds the store's lock; run the command again once it is released",
-                waited.as_millis()
-            ),
-        ),
-        Err(error) if is_corruption(&error) => unavailable(
-            "store-unreadable",
-            format!("store at {} is corrupt", paths.store.display()),
-        ),
-        Err(error) => unavailable("store-unreadable", format!("store unreadable: {error}")),
+        Err(error) => unavailable_answer(open::unavailable_of(&error, &paths)),
     }
 }
 
-/// SQLITE_CORRUPT or SQLITE_NOTADB (`isCorruption`).
-fn is_corruption(error: &StoreError) -> bool {
-    let StoreError::Sqlite { source, .. } = error else {
-        return false;
-    };
-    source
-        .sqlite_error()
-        .is_some_and(|failure| matches!(failure.extended_code.get() & 0xff, 11 | 26))
+fn unavailable_answer(why: open::Unavailable) -> Answer {
+    Answer::Unavailable {
+        reason: why.reason,
+        message: why.message,
+    }
 }
 
 /// One read inside the main store's transaction (`answer` in `src/cli/code.ts`).
