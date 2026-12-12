@@ -1,0 +1,316 @@
+//! A per-registration result barrier. One successful write acknowledges one
+//! batch. Never feed unfiltered host results to the scheduler or the store.
+
+mod project;
+mod report;
+mod state;
+pub use state::*;
+
+use crate::{
+    paths::PathId,
+    revision::{Batch, Candidate, Content, Ledger, Source, Trigger},
+};
+use squeal_json::Value;
+use squeal_keys::volatile::TempRoots;
+use squeal_store::repos::TestFileRef;
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+};
+
+pub struct Selection {
+    file: TestFileRef,
+    key: String,
+    inputs: Vec<PathId>,
+    remote: Option<String>,
+}
+
+impl Selection {
+    /// All regular and absent file inputs of the key, including the test.
+    pub fn new(file: TestFileRef, key: impl Into<String>, inputs: Vec<PathId>) -> Self {
+        Self {
+            file,
+            key: key.into(),
+            inputs,
+            remote: None,
+        }
+    }
+
+    pub fn on_remote(mut self, machine: impl Into<String>) -> Self {
+        self.remote = Some(machine.into());
+        self
+    }
+}
+
+/// The independently revalidated key. None at the call site means no proof.
+pub struct Current {
+    key: String,
+    remote: Option<String>,
+}
+
+impl Current {
+    pub fn local(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            remote: None,
+        }
+    }
+
+    /// Only after independent proof of the executed tree, runtime and declared
+    /// inputs on this machine. A host's `remote` field is NOT such proof.
+    pub fn verified_remote(key: impl Into<String>, machine: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            remote: Some(machine.into()),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Completion<'a> {
+    Report(&'a Value),
+    Cancelled(Option<&'a Value>),
+    TimedOut(Option<&'a Value>),
+    Lost,
+    NotStarted,
+}
+
+struct Flight {
+    run: Provenance,
+    epoch: u64,
+    files: Vec<Selection>,
+}
+
+type Id = (String, PathId);
+
+fn id(ledger: &Ledger, file: &TestFileRef) -> Option<Id> {
+    Some((
+        file.project.clone(),
+        ledger.paths().lookup(file.path.as_bytes())?,
+    ))
+}
+
+pub struct Outcomes {
+    worktree: String,
+    roots: TempRoots,
+    last: Option<u64>,
+    active: HashMap<u64, Flight>,
+    running: HashMap<Id, u64>,
+    known: HashMap<Id, Known>,
+    pending: Option<ResultBatch>,
+}
+
+impl Outcomes {
+    pub fn new(worktree: impl Into<String>, roots: TempRoots) -> Self {
+        Self {
+            worktree: worktree.into(),
+            roots,
+            last: None,
+            active: HashMap::new(),
+            running: HashMap::new(),
+            known: HashMap::new(),
+            pending: None,
+        }
+    }
+
+    /// Seed only from the worktree's trusted snapshot, preserving stored fingerprints.
+    pub fn seed(&mut self, ledger: &Ledger, file: &TestFileRef, known: Known) -> io::Result<()> {
+        let id = id(ledger, file).ok_or_else(|| io::Error::other("uninterned seed"))?;
+        let mut seen = HashSet::new();
+        if self.last.is_some()
+            || self.known.contains_key(&id)
+            || known.states.iter().any(|s| !seen.insert(&s.check))
+        {
+            return Err(io::Error::other(format!(
+                "late or duplicate seed for {file:?}"
+            )));
+        }
+        self.known.insert(id, known);
+        Ok(())
+    }
+
+    /// Last acknowledged observation, not necessarily current. Compare its key.
+    pub fn known(&self, ledger: &Ledger, file: &TestFileRef) -> Option<&Known> {
+        self.known.get(&id(ledger, file)?)
+    }
+
+    /// Drop a delisted file and invalidate any in-flight observation of it.
+    pub fn forget(&mut self, ledger: &Ledger, file: &TestFileRef) -> io::Result<()> {
+        self.ready()?;
+        if let Some(id) = id(ledger, file) {
+            self.running.remove(&id);
+            self.known.remove(&id);
+        }
+        Ok(())
+    }
+
+    fn ready(&self) -> io::Result<()> {
+        if self.pending.is_some() {
+            return Err(io::Error::other("result batch awaiting acknowledgement"));
+        }
+        Ok(())
+    }
+
+    /// `seq` is the scheduler's increasing run number, not a per-host call id.
+    pub fn start(
+        &mut self,
+        seq: u64,
+        run_id: impl Into<String>,
+        ledger: &Ledger,
+        files: Vec<Selection>,
+    ) -> io::Result<()> {
+        self.ready()?;
+        let run_id = run_id.into();
+        if self.last.is_some_and(|last| seq <= last) || run_id.is_empty() || files.is_empty() {
+            return Err(io::Error::other(format!("late or empty run {seq}")));
+        }
+        let mut seen = HashSet::new();
+        for s in &files {
+            let valid = id(ledger, &s.file).is_some_and(|id| {
+                matches!(ledger.hash(id.1), Content::Present(_))
+                    && s.inputs.contains(&id.1)
+                    && seen.insert(id)
+            });
+            if !valid
+                || s.key.is_empty()
+                || s.remote.as_ref().is_some_and(String::is_empty)
+                || s.inputs.iter().any(|&p| ledger.moved_at(p).is_none())
+            {
+                return Err(io::Error::other(format!(
+                    "run {seq}: duplicate or incomplete selection {:?}",
+                    s.file
+                )));
+            }
+        }
+        let run = Provenance {
+            worktree: self.worktree.clone(),
+            run_id,
+            revision: ledger.number(),
+            commit: ledger.head().and_then(|h| h.head.clone()),
+        };
+        self.running.extend(seen.into_iter().map(|id| (id, seq)));
+        self.last = Some(seq);
+        self.active.insert(
+            seq,
+            Flight {
+                run,
+                epoch: ledger.epoch(),
+                files,
+            },
+        );
+        Ok(())
+    }
+
+    /// Consume the one terminal reply. A failed disk read leaves the flight
+    /// intact: retry with the same report, or settle it explicitly as lost.
+    pub fn finish(
+        &mut self,
+        seq: u64,
+        completion: Completion<'_>,
+        ledger: &Ledger,
+        source: &mut impl Source,
+        at: i64,
+        mut current: impl FnMut(&TestFileRef) -> Option<Current>,
+    ) -> io::Result<&ResultBatch> {
+        self.ready()?;
+        let flight = self
+            .active
+            .get(&seq)
+            .ok_or_else(|| io::Error::other(format!("unknown or finished run {seq}")))?;
+        let reply = report::Report::read(completion, flight);
+        let moved = if reply.has_results() {
+            reobserve(ledger, flight, source, at)?
+        } else {
+            HashSet::new()
+        };
+        let flight = self.active.remove(&seq).unwrap();
+        let mut files = Vec::new();
+        for s in flight.files {
+            let id = id(ledger, &s.file).expect("selection belongs to this ledger");
+            let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
+            let mut out = FileOutcome::new(&s, id.1);
+            if self.running.get(&id) == Some(&seq) {
+                self.running.remove(&id);
+                if let Some(now) = current(&s.file).filter(|now| now.key == s.key) {
+                    out.decision = if s.inputs.iter().any(|&p| {
+                        moved.contains(&p)
+                            || ledger.moved_at(p).is_none_or(|epoch| epoch > flight.epoch)
+                    }) {
+                        Decision::Unstable
+                    } else {
+                        reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
+                    };
+                    out.compare(previous, reply.failure.as_ref());
+                }
+            }
+            files.push(out);
+        }
+        Ok(self.pending.insert(ResultBatch {
+            seq,
+            run: flight.run,
+            revision: ledger.number(),
+            at,
+            end: reply.end,
+            failure: reply.failure,
+            files,
+        }))
+    }
+
+    pub fn pending(&self) -> Option<&ResultBatch> {
+        self.pending.as_ref()
+    }
+
+    pub fn ack(&mut self, seq: u64) -> io::Result<()> {
+        let batch = self
+            .pending
+            .take_if(|b| b.seq == seq)
+            .ok_or_else(|| io::Error::other(format!("no pending result batch {seq}")))?;
+        for file in batch.files {
+            if !file.states.is_empty() {
+                self.known.insert(
+                    (file.file.project, file.path),
+                    Known {
+                        key: (file.decision == Decision::Accepted).then_some(file.key),
+                        run: batch.run.clone(),
+                        remote: file.remote,
+                        states: file.states,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The watcher may be late. Stage a single read of the union, but never
+/// publish that observation as a revision or overwrite a staged edit.
+fn reobserve(
+    ledger: &Ledger,
+    flight: &Flight,
+    source: &mut impl Source,
+    at: i64,
+) -> io::Result<HashSet<PathId>> {
+    let inputs: HashSet<_> = flight
+        .files
+        .iter()
+        .flat_map(|s| s.inputs.iter().copied())
+        .collect();
+    let staged = ledger.stage(
+        source,
+        Batch {
+            trigger: Trigger::Interval,
+            created_at: at,
+            head: ledger
+                .head()
+                .ok_or_else(|| io::Error::other("missing ledger HEAD"))?
+                .clone(),
+            candidates: inputs.into_iter().map(Candidate::file).collect(),
+        },
+    )?;
+    Ok(staged
+        .changes()
+        .iter()
+        .map(|change| change.path)
+        .chain(staged.touched().iter().copied())
+        .collect())
+}

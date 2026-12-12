@@ -1,0 +1,206 @@
+//! One current set per file, plus the delta to write on its replacement.
+use super::Selection;
+use crate::paths::PathId;
+use squeal_json::JsString;
+use squeal_keys::failure::{FailureText, SourceLocation};
+use squeal_store::repos::TestFileRef;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Provenance {
+    pub worktree: String,
+    pub run_id: String,
+    /// Revision and commit selected, not the revision of the transition.
+    pub revision: i64,
+    pub commit: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Check {
+    Test(JsString),
+    File,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Pass,
+    Fail,
+    Skip,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct State {
+    pub check: Check,
+    pub outcome: Outcome,
+    pub duration_ms: Option<f64>,
+    pub location: Option<SourceLocation>,
+    pub summary: Option<JsString>,
+    pub fingerprint: Option<JsString>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Known {
+    /// None for unknown. Only a matching, independently current key proves validity.
+    pub key: Option<String>,
+    pub run: Provenance,
+    pub remote: Option<String>,
+    pub states: Vec<State>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    FirstSeenFail,
+    PassToFail,
+    FailChanged,
+    FailToPass,
+    ToUnknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transition {
+    pub check: Check,
+    pub kind: Kind,
+    pub from: Option<Outcome>,
+    pub to: Outcome,
+    pub from_fingerprint: Option<JsString>,
+    pub to_fingerprint: Option<JsString>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Completed,
+    Crashed,
+    Cancelled,
+    TimedOut,
+    Lost,
+    NotStarted,
+    Invalid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// Includes failures and skips. Never a claim that the tests passed.
+    Accepted,
+    Stale,
+    Unstable,
+    Missing,
+    Invalid,
+    UnprovedRemote,
+    Focused,
+    Cancelled,
+    TimedOut,
+    Lost,
+    NotStarted,
+    Unknown,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResultBatch {
+    pub seq: u64,
+    pub run: Provenance,
+    /// Revision and time at completion, for the transition log.
+    pub revision: i64,
+    pub at: i64,
+    pub end: End,
+    pub failure: Option<JsString>,
+    pub files: Vec<FileOutcome>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FileOutcome {
+    pub file: TestFileRef,
+    pub(super) path: PathId,
+    /// Selected key. Write results under it ONLY for Accepted.
+    pub key: String,
+    pub decision: Decision,
+    pub remote: Option<String>,
+    pub states: Vec<State>,
+    /// Ordered error JSON and its id. Never retained by Known.
+    pub failures: HashMap<Check, Arc<FailureText>>,
+    pub retired: Vec<Check>,
+    pub transitions: Vec<Transition>,
+}
+
+impl FileOutcome {
+    pub(super) fn new(s: &Selection, path: PathId) -> Self {
+        Self {
+            file: s.file.clone(),
+            path,
+            key: s.key.clone(),
+            decision: Decision::Stale,
+            remote: None,
+            states: vec![],
+            failures: HashMap::new(),
+            retired: vec![],
+            transitions: vec![],
+        }
+    }
+
+    pub(super) fn compare(&mut self, previous: &[State], failure: Option<&JsString>) {
+        match self.decision {
+            Decision::Accepted => {
+                let kept: HashSet<_> = self.states.iter().map(|s| &s.check).collect();
+                self.retired.extend(
+                    previous
+                        .iter()
+                        .filter(|s| !kept.contains(&s.check))
+                        .map(|s| s.check.clone()),
+                );
+            }
+            Decision::Cancelled
+            | Decision::Stale
+            | Decision::Unstable
+            | Decision::NotStarted
+            | Decision::Focused => return,
+            reason => {
+                let summary = failure.cloned().unwrap_or_else(|| {
+                    format!("squeal: {reason:?} result for {}", self.file.path).into()
+                });
+                self.states = previous
+                    .iter()
+                    .map(|s| State {
+                        check: s.check.clone(),
+                        outcome: Outcome::Unknown,
+                        duration_ms: None,
+                        location: s.location.clone(),
+                        summary: Some(summary.clone()),
+                        fingerprint: None,
+                    })
+                    .collect();
+            }
+        }
+        let before: HashMap<_, _> = previous.iter().map(|s| (&s.check, s)).collect();
+        self.transitions = self
+            .states
+            .iter()
+            .filter_map(|s| transition(before.get(&s.check).copied(), s))
+            .collect();
+    }
+}
+
+fn transition(before: Option<&State>, next: &State) -> Option<Transition> {
+    use Outcome::*;
+    let from = before.map(|s| s.outcome);
+    let fingerprint = before.and_then(|s| s.fingerprint.as_ref());
+    let kind = match (from, next.outcome) {
+        (Some(Pass), Fail) => Kind::PassToFail,
+        (Some(Fail), Fail) if fingerprint == next.fingerprint.as_ref() => return None,
+        (Some(Fail), Fail) => Kind::FailChanged,
+        (_, Fail) => Kind::FirstSeenFail,
+        (Some(Fail), Pass) => Kind::FailToPass,
+        (Some(Pass | Fail), Unknown) => Kind::ToUnknown,
+        _ => return None,
+    };
+    Some(Transition {
+        kind,
+        check: next.check.clone(),
+        from,
+        to: next.outcome,
+        from_fingerprint: fingerprint.cloned(),
+        to_fingerprint: next.fingerprint.clone(),
+    })
+}
