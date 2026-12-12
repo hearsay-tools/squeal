@@ -74,8 +74,8 @@ export async function listingMoves(
   extra: () => readonly RelativePath[],
 ): Promise<RelativePath[]> {
   if (listings.size === 0) return [];
-  const asked = [...new Set([...listings].map((listing) => listedDirectory(listing) || "."))];
-  const specs = fitsPathspecs(asked) ? ["--", ...asked] : [];
+  const asked = listingDirectories(listings);
+  const specs = listingPathspecs(asked);
   const keys = new Set(asked.flatMap((directory) => byteName(directory) ?? []));
   const names = async (args: readonly string[]) =>
     byteNames(
@@ -116,6 +116,21 @@ export async function listingMoves(
     for (const listing of ancestorListings(path)) if (listings.has(listing)) moved.add(listing);
   }
   return [...moved];
+}
+
+/** The directories of `listings`, each once, `.` for the worktree's root listing. */
+export function listingDirectories(listings: Iterable<RelativePath>): string[] {
+  return [...new Set([...listings].map((listing) => listedDirectory(listing) || "."))];
+}
+
+/**
+ * What follows `listingMoves`' `git ls-files` options for `directories`
+ * (`listingDirectories`): `--` and the directories while they fit one
+ * command line (`fitsPathspecs`), nothing past it, and git lists the whole
+ * worktree (row 018-111).
+ */
+export function listingPathspecs(directories: readonly string[]): string[] {
+  return fitsPathspecs(directories) ? ["--", ...directories] : [];
 }
 
 /**
