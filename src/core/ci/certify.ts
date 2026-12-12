@@ -12,9 +12,8 @@ import type { FileHash } from "../types/keys.js";
  * and change times) and the time of the read (`evidence.cjs`). After the
  * command, `ci record` takes each such path's signature and hash at the end,
  * in a child it kills past the endpoint hashing's limit (review 0.1.803-r2
- * B6): with the second endpoint hashes for a path `HEAD`'s tree holds (D30,
- * signature and bytes through one descriptor), else in a child of its own
- * (`endReads`). A path with no end read, since an end gave up, failed or
+ * B6): with the second endpoint hashes, in their child (D30, signature and
+ * bytes through one descriptor), else in a child of its own (`endReads`). A path with no end read, since an end gave up, failed or
  * did not read it, cancels its reads.
  * A read is certified, as the end hash, only when its signature equals the
  * end signature and the file was settled at the read: no modification or

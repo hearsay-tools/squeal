@@ -16,9 +16,10 @@ import { type Endpoints, type EndpointsOptions, endReads, GAVE_UP, gaveUp } from
 /*
  * Row 018-107 (review 0.1.803-r2 B6, N3, N4): `ci record`'s end step, once
  * the command and the second endpoint hashes are done. Each path a hooked
- * read took a signature of is certified against its end read: the second
- * endpoint hashes' for a path `HEAD`'s tree holds, else one `endReads`
- * takes in a child under the same limit. `ci record`'s own process reads
+ * read took a signature of is certified against its end read, which the
+ * second endpoint hashes take in their child, for every such path
+ * (`endpointsAfter`); without them (`HEAD` moved, no commit), `endReads`
+ * takes it in a child under the same limit. `ci record`'s own process reads
  * no file of the checkout, so a read the operating system never ends holds
  * only a child it kills (D30, D20.2). Once an end gave up or failed, no
  * further read starts, and every path without an end read cancels its

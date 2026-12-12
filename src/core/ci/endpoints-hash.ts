@@ -18,9 +18,10 @@ import { committedInputs, hereOf } from "./inputs.js";
 
 /**
  * What one end hashes: before the command, `HEAD`'s tree; after it, the
- * same paths of the same commit. Or (row 018-107, review 0.1.803-r2 B6)
- * the end reads of the files the command's hooked reads took signatures
- * of (`reads`), each with its signature, wherever they are.
+ * same paths of the same commit, and then (row 018-107, review
+ * 0.1.803-r2 B6) `reads`, the other files the command's hooked reads took
+ * signatures of, each with its signature. Or `reads` alone, when there are
+ * no second endpoint hashes (`HEAD` moved, no commit).
  */
 export type EndWork =
   | { readonly root: AbsolutePath; readonly format: ObjectFormat; readonly commit: null }
@@ -29,6 +30,7 @@ export type EndWork =
       readonly format: ObjectFormat;
       readonly commit: string;
       readonly paths: readonly RelativePath[];
+      readonly reads?: readonly RelativePath[];
     }
   | {
       readonly root: AbsolutePath;
@@ -36,7 +38,10 @@ export type EndWork =
       readonly reads: readonly RelativePath[];
     };
 
-/** The hashes one end took, by `paths`' index; before the command, also the commit's own. */
+/**
+ * The hashes one end took, by `paths`' index; before the command, also the
+ * commit's own. After it, `paths` is the work's paths and then its `reads`.
+ */
 export interface EndHashes {
   /** The commit the paths are of; `""` for `reads`. */
   readonly commit: string;
@@ -78,7 +83,7 @@ export async function hashEnd(
   read: ReadFile | { readonly signed: ReadSigned },
   clock: Clock,
 ): Promise<EndHashes | string> {
-  if ("reads" in work) return readEnds(work, read, clock);
+  if (!("commit" in work)) return readEnds(work, read, clock);
   const { root, format } = work;
   const head = await gitHead(root);
   const signatures = new Map<RelativePath, string | null>();
@@ -98,8 +103,9 @@ export async function hashEnd(
     const hashes = await hashAll(root, paths, file, clock);
     return { commit: head, paths, committed: paths.map(at), hashes };
   }
-  const { commit, paths } = work;
+  const { commit } = work;
   if (head !== commit) return `HEAD moved during the command (${commit} to ${head ?? "none"})`;
+  const paths = work.reads === undefined ? work.paths : [...work.paths, ...work.reads];
   const hashes = await hashAll(root, paths, file, clock);
   if (typeof read === "function") return { commit, paths, hashes };
   return { commit, paths, hashes, signatures: paths.map((path) => signatures.get(path) ?? null) };

@@ -23,7 +23,7 @@ import { findWorktreeRoot } from "../core/fs/git-layout.js";
 import { WorktreePaths } from "../core/fs/worktree-paths.js";
 import type { ObjectFormat } from "../core/hash/blob.js";
 import { readObjectFormat } from "../core/hash/git-index.js";
-import type { AbsolutePath } from "../core/types/common.js";
+import type { AbsolutePath, RelativePath } from "../core/types/common.js";
 import { type NodeTestRecording, startNodeTestRecording } from "../runners/node-test/ci-record.js";
 import {
   NO_VITEST_RUN,
@@ -141,12 +141,14 @@ async function record(
     const before = await hashing(() => endpointsBefore(root, started.objectFormat, options));
     const from = clockOf(deps)();
     const exit = exitOf(await runCommand(args.command, cwd, started.env), say);
+    // Row 018-107: the files to read at the end, in the second hashes' child.
+    const signed = signedOf(started);
     // Spec 018 D30: the second hashes, once the command's processes exited.
     const endpoints =
-      typeof before === "string" ? before : await hashing(() => endpointsAfter(before));
+      typeof before === "string" ? before : await hashing(() => endpointsAfter(before, signed));
     const commandEnd = performance.now();
     try {
-      const end = { endpoints, options, from, env, now: clockOf(deps) };
+      const end = { endpoints, options, from, env, now: clockOf(deps), signed };
       const { certify, notes: endNotes } = await certifyEnd(endStep(started, end));
       const { bodies, notes, recorded } = finishAll(started, shardLabel(args), certify);
       for (const note of [...endNotes, ...notes]) say(note);
@@ -191,12 +193,25 @@ async function hashing<T extends EndpointsBefore | Endpoints>(
 /** The clocks the end step compares (`CiDeps.now`). */
 const clockOf = (deps: CiDeps): (() => Instant) => deps.now ?? instant;
 
-/** The end step's input (`certifyEnd`): every recording's signed paths. */
-function endStep(started: Started, end: Omit<EndStep, "root" | "format" | "signed">): EndStep {
-  const signed = [started.vitest, started.nodeTest].flatMap(
-    (recording) => recording?.signed() ?? [],
-  );
-  return { ...end, root: started.root, format: started.objectFormat, signed: [...new Set(signed)] };
+/** The end step's input (`certifyEnd`). */
+function endStep(started: Started, end: Omit<EndStep, "root" | "format">): EndStep {
+  return { ...end, root: started.root, format: started.objectFormat };
+}
+
+/**
+ * The paths the command's hooked reads took signatures of, in every
+ * recording; none when its evidence cannot be read, so each such read
+ * certifies nothing (D20.2).
+ */
+function signedOf(started: Started): RelativePath[] {
+  try {
+    const signed = [started.vitest, started.nodeTest].flatMap(
+      (recording) => recording?.signed() ?? [],
+    );
+    return [...new Set(signed)];
+  } catch {
+    return [];
+  }
 }
 
 interface Started {

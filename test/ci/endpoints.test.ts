@@ -33,11 +33,11 @@ function repo(): string {
 }
 
 /** The endpoints around `during`, which stands for the command. */
-async function around(root: string, during: () => void) {
+async function around(root: string, during: () => void, reads: string[] = []) {
   const before = await endpointsBefore(root, "sha1");
   if (typeof before === "string") throw new Error(before);
   during();
-  return endpointsAfter(before);
+  return endpointsAfter(before, reads);
 }
 
 describe("endpoint hashes", () => {
@@ -174,6 +174,32 @@ describe("endpoint hashes", () => {
       "a.txt": read("a.txt"),
       "gone/d.txt": read("gone/d.txt"),
     });
+  });
+
+  it("reads each signed path the commit does not hold in the same end, with its signature (review 0.1.803-r2 B6)", async () => {
+    const root = repo();
+    const ends = await around(root, () => {
+      writeFileSync(join(root, "new.txt"), "new\n");
+      symlinkSync("new.txt", join(root, "link.txt"));
+    }, ["a.txt", "new.txt", "link.txt", "none.txt"]);
+    if (typeof ends === "string") throw new Error(ends);
+    const read = (path: string) => ({
+      hash: gitHashObject(root, path),
+      signature: signatureOf(lstatSync(join(root, path))),
+    });
+    expect(Object.fromEntries(ends.ends)).toEqual({
+      "a.txt": read("a.txt"),
+      "gone/d.txt": read("gone/d.txt"),
+      "src/b.ts": read("src/b.ts"),
+      "src/c.ts": read("src/c.ts"),
+      "new.txt": read("new.txt"),
+      // No regular file, or none: an end read with no signature, which certifies no read.
+      "link.txt": { hash: expect.any(String), signature: null },
+      "none.txt": { hash: null, signature: null },
+    });
+    // The extra reads are not endpoint hashes.
+    expect(ends.unstable).toEqual(["./"]);
+    expect(JSON.stringify(ends.stable)).not.toContain("new.txt");
   });
 
   it("takes none when HEAD moves during the command, or the checkout has no commit", async () => {

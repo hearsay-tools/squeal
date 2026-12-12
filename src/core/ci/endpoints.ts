@@ -115,11 +115,21 @@ export async function endpointsBefore(
  * whose two hashes are equal and differ from the commit (`atCommit`), with
  * that hash; `unstable` each path whose two hashes differ. Why none when
  * `HEAD` moved during the command: the part names another commit.
+ * Row 018-107 (review 0.1.803-r2 B6): `ends` holds the end read of each
+ * regular file the commit holds, and of each of `reads` (the paths the
+ * command's hooked reads took signatures of) it does not, read in the
+ * same child under the same limit.
  */
-export async function endpointsAfter(before: EndpointsBefore): Promise<Endpoints | string> {
+export async function endpointsAfter(
+  before: EndpointsBefore,
+  reads: readonly RelativePath[] = [],
+): Promise<Endpoints | string> {
   const start = performance.now();
   const { root, format, commit, paths, committed, hashes, options } = before;
-  const end = await endOf({ root, format, commit, paths }, options);
+  const held = new Set(paths);
+  const more = reads.filter((path) => !held.has(path));
+  const work = { root, format, commit, paths, ...(more.length === 0 ? {} : { reads: more }) };
+  const end = await endOf(work, options);
   if (typeof end === "string") return end;
   const stable: [RelativePath, FileHash | null][] = [];
   const unstable: RelativePath[] = [];
@@ -130,6 +140,10 @@ export async function endpointsAfter(before: EndpointsBefore): Promise<Endpoints
     if (signature !== null) ends.set(path, { hash: end.hashes[index] ?? null, signature });
     if (hash !== (end.hashes[index] ?? null)) unstable.push(path);
     else if (hash !== (committed[index] ?? null)) stable.push([path, hash]);
+  });
+  more.forEach((path, at) => {
+    const index = paths.length + at;
+    ends.set(path, { hash: end.hashes[index] ?? null, signature: end.signatures?.[index] ?? null });
   });
   return {
     stable: ownMap(stable),
