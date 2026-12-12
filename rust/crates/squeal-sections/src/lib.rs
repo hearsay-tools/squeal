@@ -13,7 +13,6 @@ pub mod code;
 pub mod daemon_notes;
 pub mod imports;
 pub mod inputs;
-mod iso;
 mod js_number;
 pub mod keys;
 pub mod lint;

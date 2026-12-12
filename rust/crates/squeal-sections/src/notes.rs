@@ -5,7 +5,7 @@ use squeal_json::{JsString, Value};
 use squeal_store::repos::{latest_revision, worktree};
 use squeal_store::{Snapshot, StoreError};
 
-use crate::iso::iso_string;
+use squeal_zone::iso::iso_string;
 
 /// `META_STORE_RECOVERED` (`src/core/store/open.ts`).
 pub const META_STORE_RECOVERED: &str = "store.recovered";
@@ -71,7 +71,7 @@ pub fn recovery_note(raw: Option<&str>) -> Option<JsString> {
     let member = |key: &str| mark.as_object().and_then(|o| o.get(key));
     let date = |value: Option<&Value>| -> Result<String, ()> {
         match value.and_then(number) {
-            Some(ms) => iso_string(ms).map(|t| format!(" at {t}")).ok_or(()),
+            Some(ms) => iso_string(ms).map(|t| format!(" at {t}")).map_err(|_| ()),
             None => Ok(String::new()),
         }
     };
@@ -98,8 +98,8 @@ pub fn recovery_note(raw: Option<&str>) -> Option<JsString> {
     };
     let marked = match mark_at.and_then(number) {
         Some(ms) if ms > 0.0 => match iso_string(ms) {
-            Some(t) => format!(" at {t}"),
-            None => return Some(fallback()),
+            Ok(t) => format!(" at {t}"),
+            Err(_) => return Some(fallback()),
         },
         _ => String::new(),
     };

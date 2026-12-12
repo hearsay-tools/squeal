@@ -1,8 +1,9 @@
 //! The remote's dormancy as the header reads it (`dormantField`, `src/core/state/listing-facts.ts`),
 //! from the remote summary line (`summaryFacts`, `src/core/runner-host/remote/summary.ts`).
 
-use squeal_json::Object;
+use squeal_json::{JsString, Object};
 use squeal_store::{Snapshot, StoreError};
+use squeal_text::detail::remote::lease_wait_of;
 
 use crate::reads::meta_key;
 
@@ -47,11 +48,10 @@ fn dormant(line: &str) -> bool {
     inner[..close].ends_with(", dormant") && inner[close..].starts_with("): ")
 }
 
-/// `LEASE_WAIT`: `^\S+ dormant: waiting for lease: (.*)$`, the pools; `.` takes no line terminator.
-fn lease_wait(line: &str) -> Option<&str> {
-    let pools = after_word(line)?.strip_prefix("dormant: waiting for lease: ")?;
-    let terminator = |c: char| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}');
-    (!pools.contains(terminator)).then_some(pools)
+/// `LEASE_WAIT`, the pools: `squeal-text`'s one port of it (row 032-22, which moved this one
+/// onto it).
+fn lease_wait(line: &str) -> Option<String> {
+    lease_wait_of(&JsString::from(line)).map(|pools| pools.to_string_lossy().into_owned())
 }
 
 /// The tail `NO_POOL_FREE` reads after the pools' state.
@@ -136,7 +136,7 @@ mod tests {
         assert!(!dormant("box ready: dormant: x"));
         assert!(!dormant(" box dormant: x"));
         assert_eq!(
-            lease_wait("box dormant: waiting for lease: a, b"),
+            lease_wait("box dormant: waiting for lease: a, b").as_deref(),
             Some("a, b")
         );
         assert_eq!(lease_wait("box dormant: waiting for lease: a\nb"), None);

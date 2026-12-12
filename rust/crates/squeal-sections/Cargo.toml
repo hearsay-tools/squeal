@@ -19,6 +19,8 @@ squeal-keys = { path = "../squeal-keys" }
 # same version and features as `squeal-store`'s.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 squeal-store = { path = "../squeal-store" }
+# `toISOString` for the recovered-store note: the one port of it (row 032-22, before a copy here).
+squeal-zone = { path = "../squeal-zone" }
 
 
 [lints]
