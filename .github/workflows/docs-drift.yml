@@ -1,0 +1,56 @@
+name: Docs drift
+
+# Row 005-165 (spec 005 D6): after a Squeal release, compare the published site's machine index,
+# https://squeal.hearsay.tools/docs-contract.json, with the released tree: the settings of
+# squeal.config.json and the user-level config.json, the public command families of
+# `squeal --help`, and each example config through the real loaders. Read-only and not a release
+# gate: the release is already published, and a red run asks for a site or docs fix. The
+# contract is fetched once, in its own step, so an unreachable or broken site fails apart from
+# drift. The suite never reads the network: the test runs only on the local copy it is given.
+# Locally: SQUEAL_DOCS_CONTRACT=<file> pnpm exec vitest run test/docs/docs-drift.test.ts
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Site docs match the release
+    # Squeal's releases only: their tags are `squeal--v<version>`.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'squeal--v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CONTRACT_URL: https://squeal.hearsay.tools/docs-contract.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The released tree on a release, the chosen ref on a dispatch.
+          ref: ${{ github.event.release.tag_name || github.ref }}
+          persist-credentials: false
+      - name: Fetch the site's contract
+        # Once, bounded in time and size, HTTPS only, failing on an HTTP error; no credentials.
+        run: |
+          SQUEAL_DOCS_CONTRACT="$RUNNER_TEMP/docs-contract.json"
+          echo "SQUEAL_DOCS_CONTRACT=$SQUEAL_DOCS_CONTRACT" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --location --proto '=https' --max-redirs 3 \
+            --connect-timeout 10 --max-time 30 --max-filesize 1048576 \
+            --user-agent "squeal-docs-drift (GitHub Actions; ${GITHUB_REPOSITORY})" \
+            --output "$SQUEAL_DOCS_CONTRACT" "$CONTRACT_URL"
+          echo "Fetched $CONTRACT_URL: $(wc -c < "$SQUEAL_DOCS_CONTRACT") bytes"
+      # 017-11: pnpm at package.json's packageManager version, before setup-node reads its store.
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Compare the contract with the release
+        # A contract that does not parse fails here too, naming each problem, before any comparison.
+        # Without the file the contract case would skip: refuse that instead of passing.
+        run: |
+          test -s "$SQUEAL_DOCS_CONTRACT"
+          pnpm exec vitest run test/docs/docs-drift.test.ts
