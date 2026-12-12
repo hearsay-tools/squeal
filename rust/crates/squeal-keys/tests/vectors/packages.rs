@@ -219,3 +219,49 @@ fn escaped_npm_location_does_not_match_a_replacement_character_directory() {
         r#""node_modules/.package-lock.json does not describe the installed packages (not listed in it: node_modules/�; missing: node_modules/\ud800); dependencies are keyed by their package.json files until npm rewrites it""#
     );
 }
+
+#[test]
+fn last_snapshot_for_a_virtual_store_folder_wins_in_lockfile_order() {
+    // pnpmFolderName substitutes '+' for both ':' and '/'. Node 26.13
+    // resolves the same Vite entry differently in the two snapshot orders.
+    let mut tree = Tree::default();
+    let from = "node_modules/.pnpm/a@file+dir+pkg";
+    tree.file(&format!("{from}/node_modules/a/index.js"), "");
+    tree.file(
+        "node_modules/.modules.yaml",
+        r#"{"nodeLinker":"isolated","virtualStoreDir":".pnpm"}"#,
+    );
+    let mut test = packages(&["a"]);
+    test.imports[0].from = from.into();
+    let text = "lockfileVersion: '9.0'
+importers:
+  .: {}
+packages:
+  a@file:dir+pkg:
+    resolution: {integrity: one}
+  a@file:dir/pkg:
+    resolution: {integrity: two}
+snapshots:
+";
+    for (first, last, expected) in [
+        (
+            '+',
+            '/',
+            "34c664b40654c36e5f8b4141c897fc32bb4533302228cd5f8da846dc7a5f798d",
+        ),
+        (
+            '/',
+            '+',
+            "9fc189f5b49a1cae3de85dffe88f9bba0f1f01a48169bcbfe6ae416da38a784e",
+        ),
+    ] {
+        tree.file(
+            "node_modules/.pnpm/lock.yaml",
+            format!("{text}  a@file:dir{first}pkg: {{}}\n  a@file:dir{last}pkg: {{}}\n"),
+        );
+        let read = installed_dependencies(&tree, "").unwrap();
+        assert_eq!(read.note, None);
+        let mut keys = read.dependency_keys(Some(&RunnerPackages::default()));
+        assert_eq!(keys.of(Some(&test)), expected);
+    }
+}

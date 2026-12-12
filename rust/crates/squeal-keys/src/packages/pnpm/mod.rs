@@ -97,7 +97,7 @@ impl<'a> Pnpm<'a> {
         {
             return None;
         }
-        let lock = lock::parse(text)?;
+        let (lock, snapshot_order) = lock::parse(text)?;
         let max = match layout["virtualStoreDirMaxLength"] {
             Value::Int(n) => n as f64,
             Value::Real(n) => n,
@@ -105,10 +105,12 @@ impl<'a> Pnpm<'a> {
         };
         let mut folders = HashMap::new();
         let mut snapshot_of = HashMap::new();
-        for id in lock.snapshots.keys() {
-            let folder = folder_name(id, max);
+        // The last distinct snapshot naming a folder wins, as in JS Map
+        // insertion order. Do not iterate the unordered lookup table here.
+        for id in snapshot_order {
+            let folder = folder_name(&id, max);
             snapshot_of.insert(folder.clone(), id.clone());
-            folders.insert(id.clone(), folder);
+            folders.insert(id, folder);
         }
         let skipped = layout["skipped"]
             .as_array()

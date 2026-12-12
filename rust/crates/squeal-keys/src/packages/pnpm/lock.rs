@@ -44,6 +44,7 @@ enum Part {
 #[derive(Default)]
 struct Reader {
     lock: Lock,
+    snapshot_order: Vec<String>,
     version: bool,
     part: Part,
     current: Option<String>,
@@ -51,7 +52,7 @@ struct Reader {
     dependency: String,
 }
 
-pub(super) fn parse(text: &str) -> Option<Lock> {
+pub(super) fn parse(text: &str) -> Option<(Lock, Vec<String>)> {
     let mut reader = Reader::default();
     for line in text.split('\n') {
         let body = line.trim_start_matches(' ');
@@ -76,7 +77,7 @@ pub(super) fn parse(text: &str) -> Option<Lock> {
             .importers
             .values()
             .all(|deps| deps.values().all(|v| !v.is_empty())))
-    .then_some(lock)
+    .then_some((lock, reader.snapshot_order))
 }
 
 impl Reader {
@@ -163,7 +164,9 @@ impl Reader {
             if !matches!(value.as_str(), "" | "{}") {
                 return None;
             }
-            entries.insert(key.clone(), Edges::new());
+            if entries.insert(key.clone(), Edges::new()).is_none() && !importer {
+                self.snapshot_order.push(key.clone());
+            }
             self.current = Some(key);
             self.reading = false;
             return Some(());
