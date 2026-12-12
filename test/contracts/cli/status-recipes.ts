@@ -143,6 +143,28 @@ export function recoveredRecipe(): string {
   return repo.main;
 }
 
+/**
+ * The daemon's notes, one a listing failure with its not-run reason, which
+ * `statusSnapshotJson` leaves out of `daemonNotes` (row 026-74).
+ */
+export function notesRecipe(): string {
+  const { repo, store } = seed();
+  store.meta.set(
+    `notes.${repo.mainId}`,
+    JSON.stringify([
+      { at: NOW - 9_000, revision: 1, text: "daemon started", topic: "start" },
+      {
+        at: NOW - 8_000,
+        revision: 2,
+        text: "runner testFiles failed: lan-1 cannot be reached",
+        notRun: { kind: "remote-unreachable", remote: "lan-1" },
+      },
+    ]),
+  );
+  store.close();
+  return repo.main;
+}
+
 /** Complexity and lint on: a code store with a function over the threshold, a lint failure. */
 export function codeLintRecipe(): string {
   const { repo, store } = seed({

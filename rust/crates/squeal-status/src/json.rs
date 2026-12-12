@@ -77,3 +77,31 @@ fn with(object: &Object, key: &str, f: impl Fn(&Value) -> Value) -> Object {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::status_snapshot_json;
+    use squeal_json::{Value, parse, to_string};
+
+    fn json_form(text: &str) -> String {
+        let Ok(Value::Object(result)) = parse(text) else {
+            panic!("not an object: {text}");
+        };
+        to_string(&Value::Object(status_snapshot_json(&result)))
+    }
+
+    #[test]
+    fn leaves_out_what_status_json_never_printed_in_place() {
+        let snapshot = r#"{"available":true,"newestImport":{"id":"i"},"daemonNotes":[{"text":"a","notRun":{"kind":"x"}},{"text":"b"}],"listingFailed":"l","listingFailedNotRun":{"kind":"x"},"unknownTestFiles":{"total":1,"files":[{"ran":false,"notRun":{"kind":"x"},"cause":"c"}]},"outstanding":[{"standing":{"kind":"runner","notRun":{"kind":"x"},"at":1}},{"standing":{"kind":"claim","notRun":{"kind":"x"}}}],"code":{"v":1}}"#;
+        assert_eq!(
+            json_form(snapshot),
+            r#"{"available":true,"daemonNotes":[{"text":"a"},{"text":"b"}],"listingFailed":"l","unknownTestFiles":{"total":1,"files":[{"ran":false,"cause":"c"}]},"outstanding":[{"standing":{"kind":"runner","at":1}},{"standing":{"kind":"claim","notRun":{"kind":"x"}}}],"code":{"v":1}}"#
+        );
+    }
+
+    #[test]
+    fn keeps_an_unavailable_result_whole() {
+        let result = r#"{"schemaVersion":1,"available":false,"reason":"no-store","message":"m","newestImport":1}"#;
+        assert_eq!(json_form(result), result);
+    }
+}
