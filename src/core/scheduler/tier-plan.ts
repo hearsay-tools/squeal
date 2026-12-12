@@ -38,8 +38,8 @@ export interface QueueView {
   /** The files a tier beside a running batch's takes (`besideFiles`), read once the first stage starts nothing. */
   beside(): ((ref: TestFileRef) => boolean) | null;
   lane(ref: TestFileRef): string;
-  /** Row 021-46: `RunnerTraits.backgroundRunsRemotely`; absent, `false`. */
-  runsRemotely?(ref: TestFileRef): boolean;
+  /** The runner route for a background tier or a promoted batch; absent, `false`. */
+  runsRemotely?(ref: TestFileRef, promoted: boolean): boolean;
   /** Row 021-46: `RunnerTraits.remoteGrant`; absent, `null`. */
   remoteGrant?(ref: TestFileRef): number | null;
   tierWidth(ref: TestFileRef, grant: number): number;
