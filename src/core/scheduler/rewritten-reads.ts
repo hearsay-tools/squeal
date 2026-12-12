@@ -1,4 +1,5 @@
-import { fitsPathspecs, runGit, splitNul } from "../fs/git.js";
+import { runGitBytes } from "../fs/git.js";
+import { byteName, byteNames, fitsPathspecs } from "../fs/git-names.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { ObservedInputs } from "../types/runner.js";
 
@@ -17,9 +18,11 @@ import type { ObservedInputs } from "../types/runner.js";
  * The `rewritten` paths of each of `observed` that git tracks in `root`,
  * by position. One `git ls-files` for all of them; none when no file has any.
  * Row 018-108: past `fitsPathspecs` the paths stay off the command line
- * (172,820 of them, 18.8 MB, failed with `spawn E2BIG`); git then lists its
- * whole index and the asked paths are kept by exact match, as
- * `--literal-pathspecs` keeps a path with glob characters to itself.
+ * (172,820 of them, 18.8 MB, failed with `spawn E2BIG`), and git lists its
+ * whole index. Either way a path counts when an index name has its bytes
+ * (`byteName`, review 0.1.804 B1), as `--literal-pathspecs` keeps a path
+ * with glob characters to itself; the answer for one path does not
+ * depend on the others asked.
  */
 export async function trackedRewrites(
   root: AbsolutePath,
@@ -28,13 +31,11 @@ export async function trackedRewrites(
   const asked = [...new Set(observed.flatMap((o) => o.rewritten ?? []))];
   if (asked.length === 0) return observed.map(() => []);
   const pathspecs = fitsPathspecs(asked) ? ["--", ...asked] : [];
-  const out = await runGit(root, [
-    "--literal-pathspecs",
-    "ls-files",
-    "-z",
-    "--cached",
-    ...pathspecs,
-  ]);
-  const tracked = new Set(splitNul(out));
-  return observed.map((o) => (o.rewritten ?? []).filter((path) => tracked.has(path)));
+  const args = ["--literal-pathspecs", "ls-files", "-z", "--cached", ...pathspecs];
+  const tracked = new Set(byteNames(await runGitBytes(root, args)));
+  const isTracked = (path: RelativePath) => {
+    const name = byteName(path);
+    return name !== null && tracked.has(name);
+  };
+  return observed.map((o) => (o.rewritten ?? []).filter(isTracked));
 }
