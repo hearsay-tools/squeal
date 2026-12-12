@@ -15,8 +15,11 @@ use std::{
 struct Repo(PathBuf);
 impl Repo {
     fn new() -> Self {
+        Self::new_named("repo")
+    }
+    fn new_named(label: &str) -> Self {
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-            "listing-{}-{}",
+            "listing-{label}-{}-{}",
             std::process::id(),
             std::thread::current().name().unwrap()
         ));
@@ -26,7 +29,11 @@ impl Repo {
         r
     }
     fn git(&self, args: &[&str]) {
-        let output = Command::new("/usr/bin/git")
+        let output = self.run(args);
+        assert!(output.status.success(), "{args:?} {output:?}");
+    }
+    fn run(&self, args: &[&str]) -> std::process::Output {
+        Command::new("/usr/bin/git")
             .current_dir(&self.0)
             .env_clear()
             .env("HOME", &self.0)
@@ -34,8 +41,7 @@ impl Repo {
             .args(["-c", "user.name=test", "-c", "user.email=test@example.org"])
             .args(args)
             .output()
-            .unwrap();
-        assert!(output.status.success(), "{args:?} {output:?}");
+            .unwrap()
     }
     fn write(&self, path: impl AsRef<Path>, data: &str) {
         let file = self.0.join(path);

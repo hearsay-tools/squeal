@@ -121,3 +121,78 @@ fn no_partial_observation_after_git_reports_an_unreadable_ignore_file() -> io::R
     assert_eq!(e.hash("result.out"), Content::Unknown);
     Ok(())
 }
+
+#[test]
+fn a_foreign_listing_cannot_publish_another_worktrees_observation() -> io::Result<()> {
+    let one = Repo::new();
+    let two = Repo::new_named("other");
+    one.write("d/file", "one");
+    let mut first = one.start(Ledger::default())?;
+    first.listing.name(&mut first.ledger, "d/")?;
+    let mut other = two.start(Ledger::default())?;
+    let pass = first.stage(&full(), 0)?;
+    assert!(other.listing.accept(&mut first.ledger, pass).is_err());
+    assert_eq!(first.ledger.epoch(), 0);
+    assert_eq!(other.listing.hash(&other.ledger, "d/"), None);
+    Ok(())
+}
+
+#[test]
+fn conflicts_have_one_raw_id_and_clear_only_on_a_successful_pass() -> io::Result<()> {
+    let repo = Repo::new();
+    let name = "a space\nand newline";
+    repo.write(name, "base");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "base"]);
+    repo.git(&["checkout", "-qb", "other"]);
+    repo.write(name, "theirs");
+    repo.git(&["commit", "-qam", "change"]);
+    repo.git(&["checkout", "-qb", "ours", "HEAD^"]);
+    repo.write(name, "ours");
+    repo.git(&["commit", "-qam", "ours"]);
+    assert_eq!(repo.run(&["merge", "other"]).status.code(), Some(1));
+    let mut e = repo.start(Ledger::default())?;
+    e.start()?;
+    let id = e.ledger.paths().lookup(name.as_bytes()).unwrap();
+    assert_eq!(e.ledger.head().unwrap().unmerged, Some(vec![id]));
+    repo.git(&["add", "."]);
+    let pass = e.stage(&full(), 5)?;
+    assert_eq!(pass.revision().head().unmerged, Some(vec![]));
+    assert_eq!(e.ledger.head().unwrap().unmerged, Some(vec![id]));
+    e.apply(pass)?;
+    assert_eq!(e.ledger.head().unwrap().unmerged, Some(vec![]));
+    Ok(())
+}
+
+#[test]
+fn a_large_missing_input_set_costs_one_ignore_call_and_no_path_argv() -> io::Result<()> {
+    let repo = Repo::new();
+    let trace = repo.0.join(".git/calls");
+    let env = WorktreeEnv::new(
+        repo.0.clone(),
+        repo.0.clone(),
+        repo.0.clone(),
+        "/usr/bin/git".into(),
+        None,
+        [
+            ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+            ("GIT_TRACE".into(), trace.clone().into()),
+        ]
+        .into(),
+    )?;
+    let mut ledger = Ledger::default();
+    let extras = (0..1000)
+        .map(|i| ledger.intern(format!("excluded-user-data-{i}").as_bytes()))
+        .collect::<io::Result<Vec<_>>>()?;
+    let mut listing = Listing::new(&env, Duration::from_secs(5))?;
+    listing.set_extras(&extras);
+    let mut watch = Watch::start(&repo.0, listing.watch_spec(&ledger)?, 0)?;
+    fs::write(&trace, "")?;
+    let pass = listing.stage(&mut ledger, &mut watch, &full(), 0, 1234)?;
+    assert_eq!(pass.revision().updates().len(), extras.len());
+    let calls = fs::read_to_string(trace)?;
+    assert_eq!(calls.matches("built-in: git ").count(), 3, "{calls}");
+    assert!(calls.contains("check-ignore --no-index -z --stdin"));
+    assert!(!calls.contains("excluded-user-data"));
+    Ok(())
+}

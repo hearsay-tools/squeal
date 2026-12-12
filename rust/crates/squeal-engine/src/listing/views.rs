@@ -69,7 +69,10 @@ impl Listing {
         } else {
             Some(ledger.intern(name.as_bytes())?)
         };
-        self.views.entry(id).or_default();
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.views.entry(id) {
+            slot.insert(None);
+            self.registration = std::sync::Arc::new(());
+        }
         Ok(())
     }
 

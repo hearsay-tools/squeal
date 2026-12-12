@@ -17,6 +17,7 @@ use std::{
     io,
     os::unix::ffi::OsStrExt,
     path::Path,
+    sync::Arc,
     time::Duration,
 };
 
@@ -24,13 +25,14 @@ fn path(bytes: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(bytes))
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Rules {
     links: BTreeMap<PathId, u64>,
     held: BTreeSet<PathId>,
 }
 
 pub struct Listing {
+    registration: Arc<()>,
     repo: Repository,
     extras: BTreeSet<PathId>,
     rules: Rules,
@@ -40,6 +42,7 @@ pub struct Listing {
 
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
 pub struct Pass {
+    registration: Arc<()>,
     revision: Staged,
     moved: Vec<String>,
     views: views::Views,
@@ -55,6 +58,7 @@ impl Pass {
 impl Listing {
     pub fn new(env: &WorktreeEnv, timeout: Duration) -> io::Result<Self> {
         Ok(Self {
+            registration: Arc::new(()),
             repo: Repository::new(env, timeout)?,
             extras: BTreeSet::new(),
             rules: Rules::default(),
@@ -66,8 +70,11 @@ impl Listing {
     /// Replace the exact declared/observed inputs, including currently missing files.
     pub fn set_extras(&mut self, extras: &[PathId]) {
         let next = extras.iter().copied().collect();
-        self.full |= self.extras != next;
-        self.extras = next;
+        if self.extras != next {
+            self.full = true;
+            self.registration = Arc::new(());
+            self.extras = next;
+        }
     }
 
     /// Initial registration. The first drain closes the gap after reading exclusions.
@@ -136,10 +143,7 @@ impl Listing {
         let seed =
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
         let selection = self.select(ledger, hints, full, &tree.raw_paths()?)?;
-        let mut rules = Rules {
-            links: self.rules.links.clone(),
-            held: self.rules.held.clone(),
-        };
+        let mut rules = self.rules.clone();
         let mut candidates = Vec::new();
         let mut check_ignore = Vec::new();
         for (id, listed) in selection {
@@ -193,6 +197,7 @@ impl Listing {
         // Also rearm after backend loss when the rule set is unchanged.
         watch.update(spec)?;
         Ok(Pass {
+            registration: self.registration.clone(),
             revision,
             rules,
             views,
@@ -234,6 +239,9 @@ impl Listing {
     }
 
     pub fn accept(&mut self, ledger: &mut Ledger, pass: Pass) -> io::Result<()> {
+        if !Arc::ptr_eq(&self.registration, &pass.registration) {
+            return Err(io::Error::other("foreign or stale listing batch"));
+        }
         ledger.accept(pass.revision)?;
         self.rules = pass.rules;
         self.views = pass.views;
