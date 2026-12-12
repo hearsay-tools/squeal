@@ -94,7 +94,9 @@ test("records inner", () => {
  * record for it exists while the shells run.
  */
 const SHELL_TEST = `import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { expect, test } from "vitest";
+const FILE = join(import.meta.dirname, "s.test.ts");
 const shell = (env) => execFileSync("sh", ["-c", 'printf "%s|" "\${SQUEAL_CI_TEST_FILE-unset}"; env'], { encoding: "utf8", ...(env ? { env } : {}) });
 const KNOWN = ["SQUEAL_CI_GIVEN", "SQUEAL_CI_RECORD", "SQUEAL_OBSERVE", "SQUEAL_TEST_SETTLED_MS"];
 test("shells see no test file", () => {
@@ -108,7 +110,9 @@ test("shells see no test file", () => {
     // daemon recorder's settings, names the test file since wave 12d, outside this row.
     const names = lines.map((line) => line.split("=")[0]).filter((name) => name.startsWith("SQUEAL_"));
     expect(names.filter((name) => !known.includes(name))).toEqual([]);
-    const naming = lines.filter((line) => line.includes("s.test.ts") && !line.startsWith("SQUEAL_OBSERVE="));
+    // Review 0.1.805-r2 S5: this fixture's own path, absolute or as a whole relative value; a
+    // caller's variable naming other files of that name (CI's SHARD_ARGS) is the caller's.
+    const naming = lines.filter((line) => (line.includes(FILE) || line.endsWith("=s.test.ts")) && !line.startsWith("SQUEAL_OBSERVE="));
     expect(naming).toEqual([]);
   }
 });
@@ -133,6 +137,54 @@ const EXPORT_LEFT = (n: string) =>
   `squeal ci export: no test file to export; left out: ${n} whose recorded command started a process its recording could not follow (see ci record's log for details); wrote nothing\n`;
 const EXPORT_FILE = (name: string) =>
   `squeal ci export: left out ${name}: its recorded command started a process its recording could not follow\n`;
+
+/**
+ * Review 0.1.805-r2 B2: two test files in one process (Vitest's threads
+ * pool), held in step by marker files, never by time. B starts a child
+ * asynchronously; while that child lives, A starts its own child, sync or
+ * async, and B's child then starts a process under another recording.
+ * `both-sync`: A and B each wait in a sync spawn when B's child does.
+ */
+const THREADS = {
+  "vitest.config.ts": `import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["*.test.ts"], pool: "threads", maxWorkers: 2 } });\n`,
+};
+/** A child's wait for marker `name` in the directory its first argument names; 30 s to deadlock. */
+const UNTIL = `const fs = require("node:fs"); const dir = process.argv[1]; const until = (name) => { const end = Date.now() + 30000; while (!fs.existsSync(dir + "/" + name)) { if (Date.now() > end) throw new Error("no " + name); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); } };`;
+/** B's child: once A's child runs, it starts a process under another recording. */
+const B_CHILD = `${UNTIL} until("a.running"); require("node:child_process").execFileSync(process.execPath, ["-e", "0"], { env: ${FOREIGN} }); fs.writeFileSync(dir + "/b.done", "");`;
+/** A's child: says it runs, and lives until B's child is done. */
+const A_CHILD = `${UNTIL} fs.writeFileSync(dir + "/a.running", ""); until("b.done");`;
+const TEST_HEAD = `import { execFileSync, spawn } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+const dir = import.meta.dirname;
+const until = async (name) => {
+  const end = Date.now() + 30000;
+  while (!existsSync(join(dir, name))) {
+    if (Date.now() > end) throw new Error("no " + name);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+const exited = (child) => new Promise((resolve) => child.on("exit", resolve));
+`;
+
+/** `a.test.ts` and `b.test.ts` for one interleaving: how A and B start their children. */
+function threadFiles(a: "sync" | "async", b: "sync" | "async"): Record<string, string> {
+  const start = (code: string, how: "sync" | "async") =>
+    how === "sync"
+      ? `execFileSync(process.execPath, ["-e", ${JSON.stringify(code)}, dir]);`
+      : `expect(await exited(spawn(process.execPath, ["-e", ${JSON.stringify(code)}, dir], { stdio: "inherit" }))).toBe(0);`;
+  // B's async child is started, and its record written, before A goes on.
+  const bAsync = `const child = spawn(process.execPath, ["-e", ${JSON.stringify(B_CHILD)}, dir], { stdio: "inherit" });
+  writeFileSync(join(dir, "b.spawned"), "");
+  expect(await exited(child)).toBe(0);`;
+  return {
+    ...THREADS,
+    "a.test.ts": `${TEST_HEAD}test("a", async () => {\n  ${b === "async" ? 'await until("b.spawned");\n  ' : ""}${start(A_CHILD, a)}\n}, 60_000);\n`,
+    "b.test.ts": `${TEST_HEAD}test("b", async () => {\n  ${b === "async" ? bAsync : start(B_CHILD, "sync")}\n}, 60_000);\n`,
+  };
+}
 
 /** `files` recorded under `ci record`, as CI does: what it said, and the parts directory. */
 async function recorded(name: string, files: Record<string, string>, env: NodeJS.ProcessEnv = {}) {
@@ -217,11 +269,16 @@ describe("ci record and ci export name a part withheld whole (row 018-110)", () 
     "puts no test file in a shell's env, own or inherited, plainly or recorded",
     SLOW,
     async () => {
-      const { root, said } = await recorded("withheld-shell", { "s.test.ts": SHELL_TEST });
+      // Review 0.1.805-r2 S5: the caller's env names other files of that name, as CI's does.
+      const caller = {
+        SHARD_ARGS: "--pin test/keys/validity/adapters.test.ts:1 --pin s.test.ts:1",
+      };
+      const { root, said } = await recorded("withheld-shell", { "s.test.ts": SHELL_TEST }, caller);
       expect(said).toContain(LINE("s.test.ts", "s.test.ts"));
       const plain = spawnSync(process.execPath, [VITEST, "run", "s.test.ts"], {
         cwd: root,
         encoding: "utf8",
+        env: { ...process.env, ...caller },
       });
       expect(plain.status, `${plain.stdout}${plain.stderr}`).toBe(0);
     },
@@ -243,6 +300,27 @@ describe("ci record and ci export name a part withheld whole (row 018-110)", () 
     expect(exportSaid).toContain(EXPORT_LEFT("1 test file"));
     expect(exportSaid).toContain(EXPORT_FILE("a.test.ts"));
     expect(exportSaid).not.toMatch(/a test (there )?started/);
+  });
+});
+
+describe("two test files in one process (review 0.1.805-r2 B2)", () => {
+  it("names B, whose async child withholds, while A waits in a sync spawn", SLOW, async () => {
+    const { said } = await recorded("withheld-threads-sync", threadFiles("sync", "async"));
+    expect(said).toContain(LINE("b.test.ts", "b.test.ts"));
+    expect(said).not.toContain("a.test.ts");
+  });
+
+  it("names B when A's child starts asynchronously (control)", SLOW, async () => {
+    const { said } = await recorded("withheld-threads-async", threadFiles("async", "async"));
+    expect(said).toContain(LINE("b.test.ts", "b.test.ts"));
+    expect(said).not.toContain("a.test.ts");
+  });
+
+  it("names no test file when A and B both wait in sync spawns", SLOW, async () => {
+    const { said } = await recorded("withheld-threads-both-sync", threadFiles("sync", "sync"));
+    expect(said).toContain(UNTIED);
+    expect(said).not.toContain("a.test.ts");
+    expect(said).not.toContain("b.test.ts");
   });
 });
 

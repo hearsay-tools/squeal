@@ -273,10 +273,14 @@ function wrapChildren(replace, evidence, attribution) {
         } catch {}
         // `args[0]` is the command again; a shell's `-c` string names no file.
         takeArguments(evidence, options?.file, options?.args?.slice(1), options?.cwd);
-        const file = fileHere();
-        const result = fn.call(this, options);
-        if (file !== undefined) attribution.spawned(this.pid, file);
-        return result;
+        // Row 018-110 (review 0.1.805-r2 B2): the child is recorded by its own pid, with the
+        // file of the thread that started it, `null` for none, so no other thread stands in.
+        const started = attribution.starting(fileHere() ?? null);
+        try {
+          return fn.call(this, options);
+        } finally {
+          started(this.pid);
+        }
       },
   );
 
@@ -318,13 +322,13 @@ function wrapChildren(replace, evidence, attribution) {
           } catch {
             call = args;
           }
-          // Row 018-110: while this thread waits, the child and all below it run under its test file.
-          const file = fileHere();
-          const done = file === undefined ? null : attribution.spawning(file);
+          // Row 018-110: while this thread waits, the child and all below it run under its test
+          // file, `null` for none; a child of this process names it only as its one sync spawn.
+          const done = attribution.spawning(fileHere() ?? null);
           try {
             return fn.apply(this, call);
           } finally {
-            done?.();
+            done();
           }
         },
     );
