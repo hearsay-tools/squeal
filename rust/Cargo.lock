@@ -448,6 +448,7 @@ dependencies = [
  "squeal-code",
  "squeal-json",
  "squeal-policy",
+ "squeal-status",
  "squeal-store",
 ]
 
@@ -518,6 +519,20 @@ dependencies = [
  "squeal-json",
  "squeal-keys",
  "squeal-policy",
+ "squeal-store",
+]
+
+[[package]]
+name = "squeal-status"
+version = "0.0.0"
+dependencies = [
+ "squeal-code",
+ "squeal-json",
+ "squeal-keys",
+ "squeal-policy",
+ "squeal-presence",
+ "squeal-sections",
+ "squeal-states",
  "squeal-store",
 ]
 

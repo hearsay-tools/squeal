@@ -1,0 +1,27 @@
+[package]
+name = "squeal-status"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Every dependency is a workspace crate: the assembly adds no third-party code (row 032-08).
+[dependencies]
+# `localeCompare`'s collation, read from the environment as ICU reads it.
+squeal-code = { path = "../squeal-code" }
+squeal-json = { path = "../squeal-json" }
+# The fingerprint rules' temp roots and terminal-control pattern (`FingerprintRules`).
+squeal-keys = { path = "../squeal-keys" }
+# `loadPolicy(root)`: the settled policy, its problems and unknown keys, `vitestExcluded`.
+squeal-policy = { path = "../squeal-policy" }
+# The daemon view, identity and the host probes.
+squeal-presence = { path = "../squeal-presence" }
+# The store sections that are neither states nor presence (row 032-14).
+squeal-sections = { path = "../squeal-sections" }
+# The header and the states sections, and the policy facts (rows 032-13, 032-15).
+squeal-states = { path = "../squeal-states" }
+squeal-store = { path = "../squeal-store" }
+
+[lints]
+workspace = true

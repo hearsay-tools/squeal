@@ -15,8 +15,6 @@ export type BinaryGaps = Readonly<Record<Binary, Readonly<Record<string, Gap>>>>
 
 export const BINARY_GAPS: BinaryGaps = {
   rust: {
-    // Slice 1b: `status --json` comes with row 032-08 (Wave 2b); today the binary refuses it.
-    "cli/status-json": { spec: "032 D10 (row 032-08, Wave 2b)", fails: ["exit code", "stdout"] },
     // TypeScript migrates an older code.sqlite in place and answers; Rust writes no store before
     // cutover and prints what a newer or corrupt one prints (wave 12).
     "cli/code-code-store-older": {

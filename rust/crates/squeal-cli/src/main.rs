@@ -1,7 +1,9 @@
-//! The `squeal` binary (spec 032 D1). Slice 1 (D10) adds commands: `squeal --version` and pathless
-//! `squeal code [--json] [--changed | --told]`, as TypeScript answers them (`src/cli/main.ts`).
+//! The `squeal` binary (spec 032 D1). Slice 1 (D10) adds commands: `squeal --version`, pathless
+//! `squeal code [--json] [--changed | --told]` and pathless `squeal status --json`, as TypeScript
+//! answers them (`src/cli/main.ts`).
 
 mod code;
+mod status;
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -64,10 +66,11 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "code" if !own_args(rest).iter().any(|a| a == "--help" || a == "-h") => {
             code::code(rest, io)
         }
+        "status" => status::status(rest, io),
         _ => {
             let _ = writeln!(
                 io.stderr,
-                "squeal: this build answers only --version and pathless code (spec 032 D10)"
+                "squeal: this build answers only --version, pathless code and status --json (spec 032 D10)"
             );
             2
         }
@@ -112,7 +115,7 @@ mod tests {
 
     #[test]
     fn refuses_what_it_does_not_answer_yet() {
-        let refused: [&[&str]; 4] = [&[], &["status", "--json"], &["--help"], &["code", "--help"]];
+        let refused: [&[&str]; 3] = [&[], &["--help"], &["code", "--help"]];
         for args in refused {
             let (code, out, err) = call(args);
             assert_eq!((code, out.as_str()), (2, ""), "{args:?}");

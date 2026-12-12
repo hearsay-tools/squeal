@@ -17,6 +17,8 @@ squeal-code = { path = "../squeal-code" }
 squeal-json = { path = "../squeal-json" }
 squeal-policy = { path = "../squeal-policy" }
 squeal-store = { path = "../squeal-store" }
+# Slice 1b: pathless `squeal status --json`, assembled (row 032-08).
+squeal-status = { path = "../squeal-status" }
 
 [build-dependencies]
 # Reads the repository's `package.json` version at build time (spec 032 D1).

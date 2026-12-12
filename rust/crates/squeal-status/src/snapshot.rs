@@ -1,0 +1,245 @@
+//! `snapshot()` (`src/core/status/snapshot.ts` :192): the sections of the section crates spliced
+//! in TypeScript's key order, inside the caller's one read transaction of the main store.
+
+use std::path::Path;
+
+use squeal_code::Collation;
+use squeal_json::{Object, Value};
+use squeal_presence::host::{HostProbes, host_load};
+use squeal_presence::{RevisionCommit, System, daemon_view, live_daemon_version, status_identity};
+use squeal_sections::code::code_status;
+use squeal_sections::daemon_notes::{daemon_notes, listing_failed};
+use squeal_sections::imports::{imports_of, squeal_mismatch_of};
+use squeal_sections::inputs::{DaemonState, HeaderFacts};
+use squeal_sections::keys::test_file_keys;
+use squeal_sections::lint::{LintInputs, lint_status_of};
+use squeal_sections::notes::notes;
+use squeal_sections::remote::{containers_of, remote_of};
+use squeal_sections::runtime::runtime_files;
+use squeal_states::{FingerprintRules, Inputs, states_sections};
+use squeal_store::layout::{StorePaths, worktree_id_for};
+use squeal_store::repos::{ShellSession, latest_revision, worktree};
+use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError};
+
+use crate::Thrown;
+use crate::policy::Policies;
+use crate::unknown::unknown_files;
+
+/// `PAYLOAD_SCHEMA_VERSION`.
+const PAYLOAD_SCHEMA_VERSION: i64 = 1;
+/// `CLOSURE_METHOD`.
+const CLOSURE_METHOD: &str = "static imports plus declared inputs";
+
+/// What a snapshot reads beside the store.
+pub struct Reads<'a> {
+    /// The worktree root the read was asked from (`findWorktreeRoot(cwd)`).
+    pub root: &'a Path,
+    /// `resolveCommonDir(root)`, which holds the store.
+    pub common_dir: &'a Path,
+    /// The read's clock (`now()`, `SQUEAL_TEST_NOW_MS` when pinned).
+    pub now: f64,
+    /// The real clock, which the lint block's CPU wait reads (`Date.now()` in `readCpuWait`).
+    pub wall_ms: f64,
+    pub shell: &'a ShellSession,
+    pub collation: &'a Collation,
+    pub policies: &'a Policies,
+    pub fingerprint: &'a FingerprintRules,
+    /// This binary's version (`squealVersion()`), for `ignoredConfig`.
+    pub version: &'a str,
+}
+
+/// The snapshot of the worktree at `reads.root`, or what TypeScript throws while building it.
+pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Thrown>, StoreError> {
+    let wt = match worktree_id_for(reads.root) {
+        Ok(id) => id,
+        Err(error) => return Ok(Err(Thrown::Io(error))),
+    };
+    let root = reads.root.to_string_lossy();
+    let row = worktree(s, &wt)?;
+    let latest = latest_revision(s, &wt)?;
+    let view = daemon_view(
+        s,
+        &wt,
+        reads.now,
+        row.as_ref(),
+        Some(reads.common_dir),
+        &System,
+    )?;
+    let daemon = squeal_states::DaemonView(view.to_json());
+    let at = row
+        .as_ref()
+        .map_or(root.as_ref(), |w| w.root.as_str())
+        .to_owned();
+    let probes = HostProbes::new(row.as_ref().map(|w| w.common_dir.as_str()));
+    let policy_of = |r: &str| reads.policies.view(r);
+    #[allow(clippy::cast_possible_truncation)]
+    let inputs = Inputs {
+        worktree_id: &wt,
+        root: &root,
+        now: reads.now as i64,
+        daemon: &daemon,
+        load: &host_load,
+        policy: &policy_of,
+        probes: &probes,
+        fingerprint: reads.fingerprint,
+    };
+    let states = states_sections(s, &inputs, reads.collation)?;
+    if let Some(error) = reads.policies.failed() {
+        return Ok(Err(Thrown::Policy(error)));
+    }
+    let empty = Object::new();
+    let header = states
+        .get("header")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let commit = header.get("commit").map(revision_commit);
+    let identity = match status_identity(reads.root, latest.as_ref(), commit.as_ref(), &view) {
+        Ok(identity) => identity,
+        Err(error) => return Ok(Err(Thrown::Io(error))),
+    };
+    let policy = reads.policies.of(&at);
+    let at_path = Path::new(&at);
+    let keys = test_file_keys(s, &wt)?;
+    let alive = if view.is_alive() {
+        DaemonState::Alive
+    } else {
+        DaemonState::NotAlive
+    };
+
+    let mut o = Object::new();
+    o.insert("schemaVersion", PAYLOAD_SCHEMA_VERSION);
+    o.insert("available", true);
+    o.insert("worktreeId", wt.as_str());
+    o.insert("worktreeRoot", at.as_str());
+    for (key, value) in header.iter() {
+        o.insert(key.clone(), value.clone());
+    }
+    for (key, value) in identity.fields() {
+        o.insert(key, value);
+    }
+    o.insert("daemon", view.to_json());
+    copy(&states, &mut o, "holds");
+    copy(&states, &mut o, "knownFailures");
+    copy(&states, &mut o, "knownFailureCounts");
+    copy(&states, &mut o, "inherited");
+    // `importsOf(..., "newest")`: its `newestImport` is the default text's alone (`statusSnapshotJson`).
+    let shared_ref = policy.shared_ref();
+    let imports = imports_of(s, &wt, &keys, shared_ref.is_some())?;
+    if let Some(shared) = shared_ref {
+        o.insert("shared", shared_of(s, &wt, shared, &imports.imports)?);
+    }
+    copy(&states, &mut o, "breakdown");
+    o.insert("closureMethod", CLOSURE_METHOD);
+    o.insert("storeSchemaVersion", SCHEMA_VERSION);
+    o.insert(
+        "notes",
+        Value::Array(notes(s, &wt)?.into_iter().map(Value::from).collect()),
+    );
+    let daemon_notes = daemon_notes(s, &wt)?;
+    o.insert("daemonNotes", Value::Array(daemon_notes.clone()));
+    splice(&mut o, remote_of(s, &wt)?);
+    splice(&mut o, containers_of(s, &wt)?);
+    let facts = HeaderFacts {
+        revision: header.get("revision").and_then(number),
+        test_files_listed: header.get("testFilesListed").and_then(Value::as_bool),
+    };
+    splice(&mut o, listing_failed(&daemon_notes, &facts, alive));
+    copy(&states, &mut o, "checkpoint");
+    let excluded = squeal_policy::status::vitest_excluded(at_path, &policy.loaded);
+    if !excluded.projects.is_empty() {
+        o.insert("vitestExcluded", strings(&excluded.projects));
+    }
+    if !excluded.files.is_empty() {
+        o.insert("vitestExcludedFiles", strings(&excluded.files));
+    }
+    if let Some(problems) = squeal_policy::status::config_problems(&policy.loaded) {
+        o.insert("configProblems", strings(problems));
+    }
+    let live = live_daemon_version(row.as_ref(), &view);
+    crate::open::insert_ignored(&mut o, &policy.loaded, live, reads.version);
+    splice(&mut o, runtime_files(s, &wt, &keys, &policy.runtime())?);
+    copy(&states, &mut o, "pendingRetries");
+    splice(
+        &mut o,
+        unknown_files(s, &wt, &keys, policy.lookup_only(), reads)?,
+    );
+    copy(&states, &mut o, "runsOpen");
+    copy(&states, &mut o, "outstanding");
+    copy(&states, &mut o, "pendingTestFiles");
+    copy(&states, &mut o, "slowSlot");
+    copy(&states, &mut o, "focused");
+    // `worktree?.commonDir ?? resolveCommonDir(at)`: the row's, else the one the store was found by.
+    let common = row.as_ref().map_or(reads.common_dir.to_path_buf(), |w| {
+        Path::new(&w.common_dir).to_path_buf()
+    });
+    let paths = StorePaths::of(&common);
+    let code = policy.code(at_path);
+    splice(
+        &mut o,
+        code_status(s, &wt, Some(&paths.code), &code, reads.shell),
+    );
+    let lint = LintInputs {
+        enabled: policy.lint_enabled(),
+        store: &paths.lint,
+        worktree_id: &wt,
+        shell: reads.shell,
+        collation: reads.collation,
+        now_ms: reads.wall_ms,
+    };
+    splice(&mut o, lint_status_of(s, &lint)?);
+    Ok(Ok(o))
+}
+
+/// `header.commit` as `statusIdentity` reads it.
+fn revision_commit(commit: &Value) -> RevisionCommit {
+    RevisionCommit {
+        head: commit
+            .get("head")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        since_head: commit.get("sinceHead").and_then(Value::as_i64).unwrap_or(0),
+        dirty: commit.get("dirty").and_then(Value::as_bool) == Some(true),
+    }
+}
+
+/// `sharedOf(ref, imports, pin)` with `squealMismatchOf` spread in. The pinned-Node probe
+/// (`pinnedNode(root)`, which may start Node binaries) is not in Slice 1 (spec 032 D10): with a
+/// newest import on another Node, Rust leaves `node` out, a listed gap.
+fn shared_of(
+    s: &Snapshot<'_>,
+    wt: &str,
+    shared_ref: &Value,
+    _imports: &[Value],
+) -> Result<Value, StoreError> {
+    let mut shared = Object::new();
+    shared.insert("ref", shared_ref.clone());
+    splice(&mut shared, squeal_mismatch_of(s, wt)?);
+    Ok(Value::Object(shared))
+}
+
+fn number(value: &Value) -> Option<f64> {
+    match value {
+        #[allow(clippy::cast_precision_loss)]
+        Value::Int(n) => Some(*n as f64),
+        Value::Real(x) => Some(*x),
+        _ => None,
+    }
+}
+
+fn strings(list: &[squeal_json::JsString]) -> Value {
+    Value::Array(list.iter().cloned().map(Value::from).collect())
+}
+
+/// `from[key]` into `to`, when `from` has it.
+fn copy(from: &Object, to: &mut Object, key: &str) {
+    if let Some(value) = from.get(key) {
+        to.insert(key, value.clone());
+    }
+}
+
+/// `{ ...to, ...fields }`.
+pub fn splice(to: &mut Object, fields: Object) {
+    for (key, value) in fields.iter() {
+        to.insert(key.clone(), value.clone());
+    }
+}
