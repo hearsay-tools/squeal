@@ -13,6 +13,7 @@ import {
   writeStore,
 } from "../../ps/fixture-stores.js";
 import { type HostCase, put } from "./host.js";
+import { busy } from "./host-busy.js";
 import { oneDaemon } from "./host-cases.js";
 import { ALPHA_TOKEN, BETA_TOKEN, file, key, NOW, rel, run, writeBase } from "./host-common.js";
 
@@ -211,6 +212,19 @@ const blindPermits: HostCase = {
   },
 };
 
+/**
+ * Review wave-3b N2: the busy host read as another user, `places.uid` this
+ * run's plus one with the fixture unchanged, so `discover` passes over
+ * every Node process it owns (`discover.ts`, a row of another uid).
+ */
+const otherUser: HostCase = {
+  name: "daemons-of-another-user",
+  build: (base, places) => {
+    const built = busy.build(base, places);
+    return { ...built, places: { ...built.places, uid: places.uid + 1 } };
+  },
+};
+
 export const EDGE_CASES: readonly HostCase[] = [
   secondReading,
   foreignMarks,
@@ -219,4 +233,5 @@ export const EDGE_CASES: readonly HostCase[] = [
   daemonVariants,
   noTables,
   blindPermits,
+  otherUser,
 ];

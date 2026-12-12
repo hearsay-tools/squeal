@@ -45,7 +45,8 @@ import { readTree } from "./tree.js";
  * `{ino:<path>}`; this file resolves them, writes `/proc/locks`, runs every
  * stage over the host and records the case. In the recorded case the host
  * directory is `$FIXTURE`, this user's uid in a path `$UID` (`"self"` as the
- * uid), and the worktree id of a repository root `$ID(<root under the
+ * uid; `"other"`, that uid plus one, for a case that reads the host as
+ * another user, review wave-3b N2), and the worktree id of a repository root `$ID(<root under the
  * host>)`, so the file does not depend on the run.
  */
 
@@ -123,6 +124,14 @@ export function stringify(value: unknown): string {
       return { $number: Object.is(v, -0) ? "-0" : String(v) };
     return v;
   });
+}
+
+/** `places.uid` as the golden writes it: `"self"`, or `"other"` for this run's uid plus one. */
+function placeUid(uid: number): "self" | "other" {
+  const self = process.getuid?.() ?? 1000;
+  if (uid === self) return "self";
+  if (uid === self + 1) return "other";
+  throw new Error(`places.uid ${uid}: neither this run's uid nor the next`);
 }
 
 /** `text` with the host, the uid and the worktree ids written as placeholders. */
@@ -283,7 +292,7 @@ export function hostLine(c: HostCase): object {
     const pool = readPool(source, all, daemonPids, [locks, second], source.host().cpus);
     const input = {
       now: built.now,
-      places: { ...all, uid: "self" },
+      places: { ...all, uid: placeUid(all.uid) },
       tree: entries,
       stores,
       locks: built.locks,

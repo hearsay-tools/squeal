@@ -134,8 +134,12 @@ fn optional_at(v: &Value, key: &str, at: &str) -> Option<String> {
 /// The case's places (filled), its uid `"self"` this run's.
 pub fn places(v: &Value, uid: f64) -> PsPlaces {
     let at = "input.places";
-    let given = read::field(v, "uid", at);
-    assert!(*given == "self", "{at}.uid: not \"self\": {given:?}");
+    // `"self"`: this run's uid; `"other"`: the next, another user's (review wave-3b N2).
+    let uid = match read::text(read::field(v, "uid", at), &format!("{at}.uid")).as_str() {
+        "self" => uid,
+        "other" => uid + 1.0,
+        given => panic!("{at}.uid: neither \"self\" nor \"other\": {given:?}"),
+    };
     PsPlaces {
         uid,
         home: text_at(v, "home", at),
