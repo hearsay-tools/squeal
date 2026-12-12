@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { squealBin } from "../../helpers/squeal-bin.js";
 import { binaryOf, judge } from "../binary-gaps.js";
-import { CASES, caseTestId } from "./cases.js";
+import { CASES, type CliCase, caseTestId } from "./cases.js";
 import { differences, type Ran, runBinary, runTypeScript } from "./parity.js";
 
 /*
@@ -12,12 +12,36 @@ import { differences, type Ran, runBinary, runTypeScript } from "./parity.js";
  * the `Rust` job sets it. A case listed in `BINARY_GAPS` for the binary
  * may fail only its listed lines, and fails when it passes.
  *
- * Timing: a case with `hold` locks a store while each side runs and reads
- * the busy timeout's outcome (`status-holds.ts`).
+ * Timing: a case with `hold` locks a store while each side runs, and fails
+ * as fixture-inconclusive when the lock went before a side ended
+ * (`status-holds.ts`).
  */
 
 const BIN = squealBin();
 const RUN_MS = 30_000;
+
+/**
+ * One side's run under the case's `hold`, taken anew for each side
+ * (timing: `status-holds.ts`): the lock is released after the run, which
+ * must have ended under it and left the locked section out.
+ */
+async function held(
+  c: CliCase,
+  cwd: string,
+  side: string,
+  run: () => Ran | Promise<Ran>,
+): Promise<Ran> {
+  const hold = c.hold?.(cwd);
+  if (hold === undefined) return run();
+  let ran: Ran;
+  try {
+    ran = await run();
+  } finally {
+    hold.release(side, Date.now());
+  }
+  hold.omitted(side, ran.stdout);
+  return ran;
+}
 
 describe.skipIf(BIN === undefined)("CLI parity with $SQUEAL_BIN (spec 032 D7)", () => {
   const bin = BIN as string;
@@ -28,17 +52,8 @@ describe.skipIf(BIN === undefined)("CLI parity with $SQUEAL_BIN (spec 032 D7)", 
       const cwd = c.recipe();
       // The binary first: TypeScript's `code` may write the store it reads (it migrates an
       // older `code.sqlite`), and the binary reads none, so each reads the recipe's stores.
-      // A case's `hold` is taken anew for each side (timing: `status-holds.ts`).
-      let release = c.hold?.(cwd);
-      const actual = runBinary(bin, c, cwd, RUN_MS);
-      release?.();
-      release = c.hold?.(cwd);
-      let expected: Ran;
-      try {
-        expected = await runTypeScript(c, cwd, RUN_MS);
-      } finally {
-        release?.();
-      }
+      const actual = await held(c, cwd, "the binary", () => runBinary(bin, c, cwd, RUN_MS));
+      const expected = await held(c, cwd, "TypeScript", () => runTypeScript(c, cwd, RUN_MS));
       if (expected.error !== null) throw new Error(`TypeScript's run: ${expected.error}`);
       const failed =
         actual.error === null ? differences(expected, actual) : [`run: ${actual.error}`];

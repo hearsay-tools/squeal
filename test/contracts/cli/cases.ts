@@ -16,6 +16,7 @@ import {
   noStoreRecipe,
 } from "./code-stores.js";
 import { STATUS_CASES } from "./status-cases.js";
+import type { Hold } from "./status-holds.js";
 import { outsideRecipe } from "./status-recipes.js";
 
 /*
@@ -56,10 +57,11 @@ export interface CliCase {
    */
   readonly ownProcess?: boolean;
   /**
-   * Timing: a lock taken before each side's run and released after it, the
-   * returned function releasing it (`status-holds.ts`).
+   * Timing: a lock taken before each side's run and released after it; the
+   * side must end under it and leave the locked section out
+   * (`status-holds.ts`).
    */
-  readonly hold?: (cwd: string) => () => void;
+  readonly hold?: (cwd: string) => Hold;
 }
 
 /**
