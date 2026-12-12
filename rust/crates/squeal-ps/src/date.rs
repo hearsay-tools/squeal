@@ -19,10 +19,21 @@ pub trait Zone {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LocalZone;
 
+// POSIX `tzset`, which the `libc` crate does not bind.
+#[cfg(unix)]
+#[allow(unsafe_code)] // A declaration of one C library function without arguments.
+unsafe extern "C" {
+    fn tzset();
+}
+
 #[cfg(unix)]
 impl Zone for LocalZone {
-    #[allow(unsafe_code)] // Two libc calls filling structs this function owns.
+    #[allow(unsafe_code)] // `tzset`, and `localtime_r` filling a struct this function owns.
     fn offset_ms(&self, epoch_ms: f64) -> f64 {
+        static TZSET: std::sync::Once = std::sync::Once::new();
+        // SAFETY: `tzset` reads `TZ` and the zone files into the C library's own state, once,
+        // as POSIX asks before `localtime_r`, which need not read them itself.
+        TZSET.call_once(|| unsafe { tzset() });
         let seconds = (epoch_ms / 1000.0).floor() as libc::time_t;
         // SAFETY: `tm` is plain old data; zeroed is a valid value, and the call only writes it.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
