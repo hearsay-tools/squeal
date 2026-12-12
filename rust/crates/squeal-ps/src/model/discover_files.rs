@@ -55,7 +55,7 @@ pub(super) fn antigravity() -> fancy_regex::Regex {
 
 /// `antigravityInstalled`: the installed Antigravity plugin's `plugin.json` for a script under
 /// `<.gemini>/`, and the version it names; `None` for any other script.
-pub fn antigravity_installed(script: &str) -> Option<(String, Option<String>)> {
+pub fn antigravity_installed(script: &str) -> Option<(String, Option<squeal_json::JsString>)> {
     let caps = antigravity().captures(script).ok().flatten()?;
     let gemini = caps.get(1)?.as_str();
     let manifest = join(&[gemini, "config", "plugins", "squeal", "plugin.json"]);
@@ -63,8 +63,7 @@ pub fn antigravity_installed(script: &str) -> Option<(String, Option<String>)> {
         .ok()
         .and_then(|b| squeal_json::parse(&String::from_utf8_lossy(&b)).ok())
         .and_then(|v| v.get("version").and_then(|v| v.as_js_str().cloned()))
-        .filter(|v| !v.is_empty())
-        .map(|v| v.to_string_lossy().into_owned());
+        .filter(|v| !v.is_empty());
     Some((manifest, version))
 }
 
