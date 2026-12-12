@@ -5,8 +5,9 @@ import { worktreeIdOfRealPath } from "../../../src/core/fs/git-layout.js";
 import { readCheckouts } from "../../../src/core/ps/checkouts.js";
 import type { PsPlaces } from "../../../src/core/ps/model.js";
 import { placesUnder } from "../../ps/fixture-stores.js";
-import { removeTree } from "../ps-source/tree.js";
+import { type Entry, removeTree } from "../ps-source/tree.js";
 import { put, stringify } from "./host.js";
+import { withPidNamespace } from "./host-proc.js";
 import { readTree } from "./tree.js";
 
 /*
@@ -18,10 +19,16 @@ import { readTree } from "./tree.js";
  * the worktree admin folders a commit worktree's identity check reads.
  * Markers name owners whose liveness comes from a fake `process.kill`
  * (`signals`), never the host's processes, and `XDG_CACHE_HOME` is the
- * case's own value (`null`: unset), never the environment's. An owner with
- * a start time and the PID namespace `pid:[1]`, which no host has, is
- * `unknown` without a signal. The output is the checkouts, or the message
- * `readCheckouts` threw, and the pids signal 0 went to, in numeric order.
+ * case's own value (`null`: unset), never the environment's. The host's PID
+ * namespace is the case's `pidNamespace`, served for `/proc/self/ns/pid`
+ * (`host-proc.ts`), never the host's: an owner with a start time and the
+ * namespace `pid:[1]`, another one, is `unknown` without a signal. The home's
+ * cache folder is `.cache`, or `Library/Caches` on macOS (`cacheHome`,
+ * `location.ts`), written `home/$CACHE` in the line. `collation` is the
+ * folders' order under `localeCompare`, groups of the paths that compare
+ * equal, for the Rust replay's collation. The output is the checkouts, or
+ * the message `readCheckouts` threw, and the pids signal 0 went to, in
+ * numeric order.
  */
 
 /**
@@ -58,6 +65,12 @@ export function fakeKill(signals: Signals, sent: number[]): () => void {
 }
 
 const SIGNALS: Signals = { live: [101], eperm: [303], other: [404] };
+
+/** The host's PID namespace while a case runs. */
+const PID_NAMESPACE = "pid:[4026531836]";
+
+/** The home's cache folder on this platform (`cacheHome`, `location.ts`). */
+const HOME_CACHE = process.platform === "darwin" ? join("Library", "Caches") : ".cache";
 
 const lease = (pid: unknown, more: object = {}): object => ({
   pid,
@@ -211,9 +224,44 @@ function mainFixture(base: string): void {
   );
 
   // The home's cache, read when `XDG_CACHE_HOME` is unset, empty or relative.
-  const home = join(base, "home", ".cache", "squeal", "checkouts", "home-repo");
+  const home = join(base, "home", HOME_CACHE, "squeal", "checkouts", "home-repo");
   put(home, "tmp-home/marker.json", marker(repo, dead));
 }
+
+/**
+ * Review wave-3b B3: `listCheckouts` sorts the folders by `localeCompare`,
+ * stably, so folders it finds equal keep the order `readdirSync` gives
+ * them, their names' byte order, and the order of the directories they lie
+ * in. Two repository folders of the cache root whose names compare equal
+ * hold one checkout each; `names` are the checkouts of a third, `r`.
+ */
+function equalNamesFixture(names: readonly string[], dirs: readonly string[]) {
+  return (base: string): void => {
+    const root = join(base, "roots");
+    for (const name of names) mkdirSync(join(root, "r", name), { recursive: true });
+    for (const name of dirs) mkdirSync(join(root, name, "c"), { recursive: true });
+  };
+}
+
+/**
+ * Canonically equivalent names (NFC `é` and `e` with U+0301; U+00C5, `A`
+ * with U+030A and U+212B). A file system that folds them, as macOS's
+ * does, cannot hold this fixture.
+ */
+const equivalentFixture = equalNamesFixture(
+  ["tmp-\u212b", "tmp-\u00e9", "tmp-A\u030a", "tmp-e\u0301", "tmp-\u00c5"],
+  ["r-\u00e9", "r-e\u0301"],
+);
+
+/**
+ * Names that differ by a variation selector, which collation ignores:
+ * U+FE00 sorts before U+E0100 by bytes and after it by UTF-16 code units,
+ * so only byte order gives `readdirSync`'s.
+ */
+const ignorableFixture = equalNamesFixture(
+  ["tmp-x\u{e0100}", "tmp-x", "tmp-x\ufe00"],
+  ["r-y\u{e0100}", "r-y\ufe00"],
+);
 
 /** A bare repository whose commit worktree lies in its git folder; no cache. */
 function bareFixture(base: string): void {
@@ -295,6 +343,20 @@ const CASES: readonly CheckoutsCase[] = [
     xdg: unset,
   },
   {
+    name: "canonically-equivalent-folders",
+    build: equivalentFixture,
+    places: (b) => ({ checkoutsRoot: join(b, "roots") }),
+    repo: false,
+    xdg: unset,
+  },
+  {
+    name: "ignorable-variation-folders",
+    build: ignorableFixture,
+    places: (b) => ({ checkoutsRoot: join(b, "roots") }),
+    repo: false,
+    xdg: unset,
+  },
+  {
     name: "cache-root-a-file",
     build: (b) => put(b, "cache-file", "not a folder\n"),
     places: (b) => ({ checkoutsRoot: join(b, "cache-file") }),
@@ -324,10 +386,48 @@ const CASES: readonly CheckoutsCase[] = [
   },
 ];
 
-/** `text` with the temp directory `$FIXTURE` and the worktree id of `repo/.git` `$ID(repo/.git)`. */
+/**
+ * `text` with the temp directory `$FIXTURE`, the worktree id of `repo/.git`
+ * `$ID(repo/.git)` and the home's cache folder `home/$CACHE`.
+ */
 function placeheld(text: string, base: string): string {
   const id = worktreeIdOfRealPath(join(base, "repo", ".git"));
-  return text.replaceAll(base, "$FIXTURE").replaceAll(id, "$ID(repo/.git)");
+  return text
+    .replaceAll(join(base, "home", HOME_CACHE), "$FIXTURE/home/$CACHE")
+    .replaceAll(base, "$FIXTURE")
+    .replaceAll(id, "$ID(repo/.git)");
+}
+
+/**
+ * The tree with the home's cache folder written `home/$CACHE`, without the
+ * folders between `home` and it (macOS's `home/Library`): the same line on
+ * every platform.
+ */
+function portableTree(tree: readonly Entry[]): Entry[] {
+  const cache = `home/${HOME_CACHE}`;
+  return tree
+    .filter((e) => !(e.path.startsWith("home/") && cache.startsWith(`${e.path}/`)))
+    .map((e) =>
+      e.path === cache || e.path.startsWith(`${cache}/`)
+        ? { ...e, path: `home/$CACHE${e.path.slice(cache.length)}` }
+        : e,
+    );
+}
+
+/**
+ * Every folder of the tree, absolute, in `localeCompare` order: groups of
+ * the ones that compare equal (review wave-3b B3).
+ */
+function collationOf(base: string, tree: readonly Entry[]): string[][] {
+  const folders = tree.filter((e) => e.type === "dir").map((e) => join(base, e.path));
+  folders.sort((a, b) => a.localeCompare(b));
+  const groups: string[][] = [];
+  for (const folder of folders) {
+    const last = groups.at(-1);
+    if (last !== undefined && (last[0] as string).localeCompare(folder) === 0) last.push(folder);
+    else groups.push([folder]);
+  }
+  return groups;
 }
 
 function checkoutsLine(c: CheckoutsCase): object {
@@ -343,18 +443,21 @@ function checkoutsLine(c: CheckoutsCase): object {
     const restore = fakeKill(SIGNALS, sent);
     let result: object;
     try {
-      result = { checkouts: readCheckouts(places, c.repo) };
+      result = { checkouts: withPidNamespace(PID_NAMESPACE, () => readCheckouts(places, c.repo)) };
     } catch (error) {
       result = { error: error instanceof Error ? error.message : String(error) };
     } finally {
       restore();
     }
+    const tree = readTree(base);
     const input = {
-      tree: readTree(base),
+      tree: portableTree(tree),
       places: { ...places, uid: "self" },
       repo: c.repo,
       xdgCacheHome: xdg,
       signals: SIGNALS,
+      pidNamespace: PID_NAMESPACE,
+      collation: collationOf(base, tree),
     };
     const output = { ...result, signalled: sent.sort((a, b) => a - b) };
     const line = stringify({ kind: "checkouts", name: c.name, input, output });

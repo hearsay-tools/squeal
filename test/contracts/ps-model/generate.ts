@@ -7,6 +7,7 @@ import { heldLines } from "./held-cases.js";
 import { hostLine, stringify } from "./host.js";
 import { HOST_CASES } from "./host-cases.js";
 import { EDGE_CASES } from "./host-edges.js";
+import { withoutHostProc } from "./host-proc.js";
 import { lockLines } from "./locks-cases.js";
 import { SETTINGS_CASES, settingsLine } from "./settings-cases.js";
 
@@ -26,7 +27,8 @@ export const PS_MODEL_FILE = fileURLToPath(new URL("ps-model.jsonl", import.meta
 
 /** The lines of `ps-model.jsonl`, header first, each without its newline. */
 export async function generatePsModel(): Promise<string[]> {
-  const lines = [
+  // Fixtures only: a read of the host's `/proc` fails generation (`host-proc.ts`).
+  const lines = await withoutHostProc(async () => [
     ...dataLines(),
     ...SETTINGS_CASES.map(settingsLine),
     ...HOST_CASES.map(hostLine),
@@ -35,7 +37,7 @@ export async function generatePsModel(): Promise<string[]> {
     ...lockLines(),
     ...(await containerLines()),
     ...checkoutLines(),
-  ];
+  ]);
   return [stringify({ contract: "squeal-ps-model" }), ...lines.map((l) => JSON.stringify(l))];
 }
 

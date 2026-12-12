@@ -420,7 +420,13 @@ fn every_case_is_typescripts() {
             "measure" => measure_case(line),
             "settings" => settings_case(line),
             k if k.starts_with("container") => ps_model::containers::case(k, line),
-            k if k.starts_with("checkout") => ps_model::checkouts::case(k, line),
+            k if k.starts_with("checkout") => {
+                let Some(actual) = ps_model::checkouts::case(k, line) else {
+                    eprintln!("{kind} {name}: skipped, the file system folds its names");
+                    continue;
+                };
+                actual
+            }
             _ => data_case(kind, line, &lines),
         };
         if let Some(d) = differs(&actual, field(line, "output", "line"), "output") {
@@ -558,10 +564,12 @@ fn malformed_input_fails_with_its_path() {
         req(&["input", "places"], &[T::Obj]),
         req(&["input", "repo"], &[T::Bool]),
         req(&["input", "xdgCacheHome"], &[T::Text, T::Null]),
+        req(&["input", "pidNamespace"], &[T::Text]),
+        req(&["input", "collation"], &[T::List]),
     ];
     checkouts.extend(signals.iter().map(|f| req(f.path, f.allowed)));
     check("checkouts", "all-checkouts", &checkouts, &|l| {
-        ps_model::checkouts::case("checkouts", l)
+        ps_model::checkouts::case("checkouts", l).expect("a file system that holds the case")
     });
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

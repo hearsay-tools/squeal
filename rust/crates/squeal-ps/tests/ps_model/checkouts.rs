@@ -1,13 +1,15 @@
 //! `checkouts` cases (`checkouts-cases.ts`): the fixture tree is rebuilt under a temp dir and
 //! `read_checkouts` reads it with the case's `XDG_CACHE_HOME`, signal 0 answering by the case's
-//! `signals`, and `localeCompare` as code-unit order (the fixture's names order alike in both).
-//! The host's PID namespace is one no marker names, so a lease with a namespace is unknown
-//! without a stat read.
+//! `signals`, the case's PID namespace as the host's, and `localeCompare` as the case's
+//! recorded `collation` (review wave-3b B3). No lease names the case's namespace, so a lease
+//! with one is unknown without a stat read. `home/$CACHE` is the home's cache folder on this
+//! platform: `.cache`, or `Library/Caches` on macOS (review wave-3b B4).
 
+use std::collections::HashMap;
 use std::fs;
+use std::path::Path;
 
 use squeal_json::Value;
-use squeal_keys::js::compare_utf16;
 use squeal_ps::model::checkouts::marker::{LeaseHost, ProcStat};
 use squeal_ps::model::checkouts::{CheckoutReads, PsCheckout, PsFlag, read_checkouts};
 
@@ -47,8 +49,52 @@ fn checkout_json(c: &PsCheckout) -> Value {
     Value::Object(o)
 }
 
-/// The output of a `checkouts` case.
-pub fn case(kind: &str, line: &Value) -> Value {
+/// The home's cache folder on this platform (`cacheHome`, `location.ts`).
+const HOME_CACHE: &str = if cfg!(target_os = "macos") {
+    "Library/Caches"
+} else {
+    ".cache"
+};
+
+/// `value` with `home/$CACHE` as this platform's home cache folder, or back.
+fn home_cache(value: &Value, from: &str, to: &str) -> Value {
+    let text =
+        squeal_json::to_string(value).replace(&format!("home/{from}"), &format!("home/{to}"));
+    squeal_json::parse(&text).expect("a JSON value")
+}
+
+/// Whether the file system folded a name of `tree` into another, as macOS's folds canonically
+/// equivalent ones: a folder the tree names that its parent's listing lacks.
+fn folds(base: &Path, tree: &[Value]) -> bool {
+    tree.iter()
+        .filter(|e| read::text(read::field(e, "type", "input.tree[]"), "type") == "dir")
+        .any(|e| {
+            let path = base.join(read::text(read::field(e, "path", "input.tree[]"), "path"));
+            let name = path.file_name().unwrap().to_owned();
+            // A folder its mode closes cannot be listed; such names are ASCII.
+            fs::read_dir(path.parent().unwrap())
+                .is_ok_and(|mut names| !names.any(|d| d.unwrap().file_name() == name))
+        })
+}
+
+/// `localeCompare` over the case's folders: the rank of each in `collation`, groups of paths
+/// that compare equal, in order. A path it does not hold fails.
+fn collation(groups: &Value) -> HashMap<String, usize> {
+    let mut ranks = HashMap::new();
+    for (rank, group) in read::list(groups, "input.collation").iter().enumerate() {
+        let at = format!("input.collation[{rank}]");
+        for path in read::texts(group, &at) {
+            assert!(
+                ranks.insert(path.clone(), rank).is_none(),
+                "{at}: {path} twice"
+            );
+        }
+    }
+    ranks
+}
+
+/// The output of a `checkouts` case; `None` when the file system cannot hold its fixture.
+pub fn case(kind: &str, line: &Value) -> Option<Value> {
     assert_eq!(kind, "checkouts", "kind");
     let dir = TempDir::new("checkouts");
     let base = dir.path().to_owned();
@@ -56,9 +102,20 @@ pub fn case(kind: &str, line: &Value) -> Value {
         use std::os::unix::fs::MetadataExt;
         f64::from(fs::metadata(&base).unwrap().uid())
     };
-    let input = fill(read::field(line, "input", "line"), &base, uid);
-    read::list(read::field(&input, "tree", "input"), "input.tree");
+    let input = home_cache(
+        &fill(read::field(line, "input", "line"), &base, uid),
+        "$CACHE",
+        HOME_CACHE,
+    );
+    let tree = read::list(read::field(&input, "tree", "input"), "input.tree");
     write_entries(&base, read::field(&input, "tree", "input"));
+    if folds(&base, tree) {
+        // Linux file systems keep every name; only there must each case run.
+        if cfg!(target_os = "linux") {
+            panic!("the temp dir's file system folds names");
+        }
+        return None;
+    }
     let places = places(read::field(&input, "places", "input"), uid);
     let repo = match input.get("repo") {
         Some(Value::Bool(b)) => *b,
@@ -74,6 +131,17 @@ pub fn case(kind: &str, line: &Value) -> Value {
         other => panic!("input.xdgCacheHome: not text or null: {other:?}"),
     };
     let signals = Signals::of(read::field(&input, "signals", "input"), "input.signals");
+    let namespace = read::text(
+        read::field(&input, "pidNamespace", "input"),
+        "input.pidNamespace",
+    );
+    let ranks = collation(read::field(&input, "collation", "input"));
+    let rank = |path: &str| -> usize {
+        *ranks
+            .get(path)
+            .unwrap_or_else(|| panic!("input.collation: no rank for {path}"))
+    };
+    let compare = |a: &str, b: &str| rank(a).cmp(&rank(b));
     let send = |pid: i32| signals.send(pid);
     let no_stat = |pid: f64| -> Result<Option<ProcStat>, ()> {
         panic!("a stat read of {pid}: no lease names this namespace")
@@ -83,11 +151,11 @@ pub fn case(kind: &str, line: &Value) -> Value {
         xdg_cache_home: xdg.as_deref(),
         home_dir: &no_home,
         host: LeaseHost {
-            namespace: Some("pid:[4026531836]"),
+            namespace: Some(&namespace),
             stat: &no_stat,
             signal: &send,
         },
-        compare: &compare_utf16,
+        compare: &compare,
     };
     let result = match read_checkouts(&places, repo, &reads) {
         Ok(checkouts) => (
@@ -105,5 +173,9 @@ pub fn case(kind: &str, line: &Value) -> Value {
             Value::Array(sent.into_iter().map(num).collect()),
         ),
     ]);
-    placeheld(&output, &base, uid, &["repo/.git".to_owned()])
+    Some(home_cache(
+        &placeheld(&output, &base, uid, &["repo/.git".to_owned()]),
+        HOME_CACHE,
+        "$CACHE",
+    ))
 }
