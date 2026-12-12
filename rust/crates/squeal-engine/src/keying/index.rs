@@ -12,6 +12,7 @@ use squeal_wire::runner::{Change, InvalidatedPath};
 use std::{
     collections::{BTreeSet, HashMap},
     io,
+    sync::Weak,
 };
 
 #[derive(Debug)]
@@ -52,6 +53,7 @@ pub struct Impact {
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
     pub projects: HashMap<String, ProjectKey>,
+    live: Weak<()>,
     epoch: u64,
     files: Vec<(Id, FileKey)>,
     slots: HashMap<Id, u32>,
@@ -61,8 +63,9 @@ pub struct Index {
 }
 
 impl Index {
-    pub(super) fn new(epoch: u64, declared: Vec<super::policy::Rule>) -> Self {
+    pub(super) fn new(live: Weak<()>, epoch: u64, declared: Vec<super::policy::Rule>) -> Self {
         Self {
+            live,
             epoch,
             declared,
             projects: HashMap::new(),
@@ -96,13 +99,14 @@ impl Index {
     }
     pub fn selection(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Selection> {
         let key = self.get(ledger, file)?;
-        (ledger.epoch() == self.epoch)
+        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch)
             .then(|| Selection::new(file.clone(), &key.key, key.inputs.clone()))
     }
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        (ledger.epoch() == self.epoch && key.unmade.is_empty()).then(|| Current::local(&key.key))
+        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch && key.unmade.is_empty())
+            .then(|| Current::local(&key.key))
     }
     fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {
         let mut refs = vec![];

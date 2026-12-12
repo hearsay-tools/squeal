@@ -190,13 +190,14 @@ pub(super) fn build(
     listing: &Listing,
     read: &Observation<'_>,
     plan: Plan<'_>,
+    live: std::sync::Weak<()>,
 ) -> io::Result<Index> {
     let inputs = Inputs {
         ledger,
         listing,
         root: read.env.root(),
     };
-    let mut index = Index::new(ledger.epoch(), plan.policy.rules);
+    let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     for (
         name,
         Project {

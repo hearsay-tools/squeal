@@ -88,6 +88,15 @@ fn normal(name: &str) -> io::Result<String> {
     Ok(path)
 }
 
+// Edge targets and project roots are graph metadata, not extra segments.
+fn intern_targets(ledger: &mut Ledger, imports: &Option<Vec<FileImports>>) -> io::Result<()> {
+    for i in imports.iter().flatten() {
+        for p in i.static_paths.iter().chain(&i.dynamic) {
+            ledger.intern(p.as_bytes())?;
+        }
+    }
+    Ok(())
+}
 fn import_names(imports: &Option<Vec<FileImports>>) -> impl Iterator<Item = &str> {
     imports.iter().flatten().map(|i| i.path.as_str())
 }
@@ -102,6 +111,10 @@ impl<'a> Plan<'a> {
         let mut projects = BTreeMap::new();
         for source in read.environments {
             read.identity.check(&source.runner.runner_name)?;
+            intern_targets(ledger, &source.imports)?;
+            for name in source.roots.iter().flatten() {
+                ledger.intern(name.as_bytes())?;
+            }
             let mut runner = source.runner.clone();
             if let Some(startup) = observed.startup.get(&runner.project) {
                 for &id in startup {
@@ -126,6 +139,7 @@ impl<'a> Plan<'a> {
         }
         observed.see_globs(ledger, read.closures)?;
         for closure in read.closures {
+            intern_targets(ledger, &closure.imports)?;
             let file = &closure.test_file;
             let project = projects
                 .get_mut(&file.project)

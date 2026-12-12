@@ -1,6 +1,7 @@
 //! Read only the settled policy. An ignored path in the ledger because one
 //! file observed it must not become a declared input of a different file.
 use super::{Observation, invalid};
+use crate::{paths::PathId, revision::Ledger};
 use squeal_json::{JsString, Value};
 use squeal_policy::InputMatcher;
 use squeal_store::repos::TestFileRef;
@@ -152,6 +153,15 @@ impl<'a> Policy<'a> {
                 .as_bool()
                 .ok_or_else(bad)?,
         })
+    }
+    // A name can enter or leave git scope without changing the union of
+    // exact inputs (e.g. a previously missing import becomes an input).
+    pub fn members(&self, ledger: &mut Ledger) -> io::Result<BTreeSet<PathId>> {
+        self.selected
+            .iter()
+            .flatten()
+            .map(|name| ledger.intern(name.as_bytes()))
+            .collect()
     }
     pub fn declared(&self, test: &str) -> impl Iterator<Item = &str> {
         self.rules

@@ -94,7 +94,11 @@ impl Keying {
     /// Also accepts seed evidence in the shape of the two report fields.
     /// Reassemble after growth, never bless a new input retrospectively.
     pub fn learn(&mut self, ledger: &mut Ledger, report: &Value) -> io::Result<()> {
+        self.invalidate();
         for row in rows(report, "environmentObserved")? {
+            if row["paths"].as_array().is_none() {
+                return Err(invalid("missing startup paths"));
+            }
             let project = row["project"]
                 .as_str()
                 .ok_or_else(|| invalid("missing startup project"))?;
@@ -104,6 +108,9 @@ impl Keying {
             }
         }
         for row in rows(report, "observed")? {
+            if row["paths"].as_array().is_none() || row["directories"].as_array().is_none() {
+                return Err(invalid("missing observed inputs"));
+            }
             let file = TestFileRef::from_json(&row["testFile"])
                 .ok_or_else(|| invalid("missing observed file"))?;
             let id = (file.project, ledger.intern(file.path.as_bytes())?);

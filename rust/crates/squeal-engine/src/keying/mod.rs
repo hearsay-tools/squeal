@@ -18,7 +18,7 @@ use plan::Plan;
 use squeal_json::Object;
 use squeal_wire::runner::{Closure, Environment};
 use squeal_worktree::WorktreeEnv;
-use std::{collections::BTreeSet, io, time::Duration};
+use std::{collections::BTreeSet, io, sync::Arc, time::Duration};
 
 /// One complete local observation. No stored or tentative walks.
 pub struct Observation<'a> {
@@ -35,6 +35,8 @@ type Id = (String, PathId);
 
 #[derive(Default)]
 pub struct Keying {
+    live: Arc<()>,
+    declared: BTreeSet<PathId>,
     extras: BTreeSet<PathId>,
     listings: BTreeSet<Directory>,
     waiting: Option<u64>,
@@ -64,6 +66,11 @@ fn directory(ledger: &Ledger, listing: &str) -> io::Result<Directory> {
 }
 
 impl Keying {
+    /// Retire the last selection on host loss, policy replacement or failed reads.
+    pub fn invalidate(&mut self) {
+        self.live = Arc::new(());
+    }
+
     /// None means register then run a full Listing pass and await its acknowledgement.
     /// Do not keep using the previous index on either None or error.
     pub fn refresh(
@@ -72,13 +79,18 @@ impl Keying {
         listing: &mut Listing,
         read: &Observation<'_>,
     ) -> io::Result<Option<Index>> {
+        self.invalidate();
         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
             return Ok(None);
         }
         let plan = Plan::new(ledger, listing, read, &mut self.observed)?;
         let mut extras = BTreeSet::new();
         let mut named = BTreeSet::new();
+        let declared = plan.policy.members(ledger)?;
         for name in plan.inputs() {
+            if name != ".git" && name.split('/').any(|p| p == ".git") {
+                return Err(invalid(format!("unsupported git metadata path {name}")));
+            }
             if name.ends_with('/') {
                 listing.name(ledger, name)?;
                 named.insert(directory(ledger, name)?);
@@ -86,8 +98,9 @@ impl Keying {
                 extras.insert(ledger.intern(name.as_bytes())?);
             }
         }
-        if extras != self.extras || !named.is_subset(&self.listings) {
+        if extras != self.extras || declared != self.declared || !named.is_subset(&self.listings) {
             listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
+            self.declared = declared;
             self.extras = extras;
             self.listings.extend(named);
             self.waiting = Some(ledger.epoch());
@@ -99,6 +112,6 @@ impl Keying {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
             }
         }
-        reads::build(ledger, listing, read, plan).map(Some)
+        reads::build(ledger, listing, read, plan, Arc::downgrade(&self.live)).map(Some)
     }
 }

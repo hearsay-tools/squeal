@@ -157,3 +157,52 @@ fn variable_presence_config_and_producer_change_keys() {
     t.environments[0].runner.runner_name = "pytest".into();
     assert!(t.refresh().is_err());
 }
+
+#[test]
+fn a_new_declared_member_already_named_as_absent_still_needs_ack() {
+    let mut t = Fixture::new();
+    t.add("a", &["later.txt"]);
+    t.policy.insert("inputs", array!["*.txt"]);
+    t.pass();
+    let before = t.index();
+    t.write("later.txt", "newly declared");
+    assert!(t.refresh().unwrap().is_none());
+    assert!(before.current(&t.ledger, &file("a")).is_none());
+    let after = t.index();
+    assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+}
+
+#[test]
+fn a_failed_or_incomplete_observation_retires_selection_but_not_diff_evidence() {
+    let mut t = Fixture::new();
+    t.add("a", &[]);
+    t.pass();
+    let before = t.index();
+    t.environments.clear();
+    assert!(t.refresh().is_err());
+    assert!(before.selection(&t.ledger, &file("a")).is_none());
+    assert!(before.current(&t.ledger, &file("a")).is_none());
+    assert!(before.get(&t.ledger, &file("a")).is_some());
+}
+
+#[test]
+fn unrepresentable_directory_names_never_become_empty_listings() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let mut t = Fixture::new();
+    t.add("a", &["seen/"]);
+    t.pass();
+    let before = t.index();
+    t.write("seen/ok", "ok");
+    std::fs::write(
+        t.env
+            .root()
+            .join("seen")
+            .join(OsStr::from_bytes(b"bad-\xff")),
+        [],
+    )
+    .unwrap();
+    let pass = t.stage();
+    assert!(before.impact(&t.ledger, &pass).is_err());
+    t.accept(pass);
+    assert!(t.refresh().is_err());
+}
