@@ -1,0 +1,29 @@
+2026-12-12T21:00:19.876Z [91970] squeal daemon: serving /home/user/results/cells/ref@0.1.807-r3/work/wt0 on /home/user/results/cells/ref@0.1.807-r3/work/run/squeal-b817e263d181acd2.sock
+2026-12-12T21:00:19.907Z [91970] squeal daemon: full integrity check: ok
+2026-12-12T21:01:17.859Z [91970] squeal daemon: code store: last minute: 98 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-12T21:02:02.909Z [91970] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 233 to 165 MiB in a 37 ms pause
+2026-12-12T21:02:02.910Z [91970] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-12T21:02:05.883Z [91970] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-12T21:02:17.835Z [91970] squeal daemon: hook writes: 4 taken, queue wait p95 1 ms max 1 ms
+2026-12-12T21:02:17.860Z [91970] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-12T21:02:28.135Z [91970] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-12T21:02:38.991Z [91970] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-12T21:02:44.494Z [91970] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-12T21:03:00.976Z [91970] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-12T21:03:17.836Z [91970] squeal daemon: hook writes: 18 taken, queue wait p95 1 ms max 1 ms
+2026-12-12T21:03:17.861Z [91970] squeal daemon: code store: last minute: 105 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-12T21:03:24.994Z [91970] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-12T21:03:39.332Z [91970] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-12T21:04:01.188Z [91970] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-12T21:04:01.727Z [91970] squeal daemon: busy, heap in use 50 MiB over twice the last live size of 24 MiB: a last-resort GC took private memory from 216 to 156 MiB in a 40 ms pause; 27 MiB of heap in use after it
+2026-12-12T21:04:17.838Z [91970] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-12-12T21:04:17.862Z [91970] squeal daemon: code store: last minute: 85 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-12T21:04:19.219Z [91970] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-12T21:04:25.835Z [91970] squeal daemon: promotion: 9 test files for 60 s, 9 selected, capped: no, catch-up woken: no
+2026-12-12T21:04:53.022Z [91970] squeal daemon: promotion: 0 test files for 300 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-12T21:05:17.837Z [91970] squeal daemon: hook writes: 10 taken, queue wait p95 1 ms max 1 ms
+2026-12-12T21:05:17.861Z [91970] squeal daemon: code store: last minute: 62 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-12T21:05:31.769Z [91970] squeal daemon: daemon stopped: squeal stop
+2026-12-12T21:05:31.773Z [91970] squeal daemon: code store: last minute: 20 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-12T21:05:31.841Z [91970] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-12T21:05:31.842Z [91970] squeal daemon: daemon stopped: squeal stop

@@ -112,4 +112,6 @@ The proposed `retry-untriggered-group` row is now [gh-359](../proposed/gh-359.md
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 011-499 Size promoted tiers at the remote grant (#375) | running (`05d045e9`; approved by the human, 2026-12-12) | Pick and start fully remote batches without local admission. Budget half the timeout. | A narrower remote determines chunk boundaries and estimated end. Shared cases for 032-43 prove it. |
+| 011-499 Size promoted tiers at the remote grant (#375) | review (`ca50b0f647`, worker `05d045e9`; approved by the human, 2026-12-12) | Pick and start fully remote batches without local admission. Budget half the timeout. | A narrower remote determines chunk boundaries and estimated end. Shared cases for 032-43 prove it. |
+
+011-499: [paired scheduler scorecard](../../../bench/results/2026-12-12-0.1.806-vs-0.1.807-default-AMD-EPYC/scorecard.md), 24/24 correct. Scores vs 0.1.806: ref −1, size-l +3, wt-3 +3, load-50 −1, all noise. The label 0.1.807 here means candidate `cfe3fb4994`, not the Actions release. Same scheduler as `ca50b0f647` (0.1.808).
