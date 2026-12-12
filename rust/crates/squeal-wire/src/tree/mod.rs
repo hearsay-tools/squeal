@@ -139,7 +139,7 @@ impl Tree<'_> {
     pub fn object_format(&self) -> io::Result<squeal_keys::files::ObjectFormat> {
         use squeal_keys::files::ObjectFormat;
         match self
-            .run(&["rev-parse", "--show-object-format"], &[])?
+            .observe(&["rev-parse", "--show-object-format"], &[])?
             .as_slice()
         {
             b"sha1\n" => Ok(ObjectFormat::Sha1),
