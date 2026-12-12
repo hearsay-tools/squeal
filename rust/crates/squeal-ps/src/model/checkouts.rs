@@ -13,6 +13,7 @@
 use std::cmp::Ordering;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use squeal_json::JsString;
@@ -186,8 +187,10 @@ pub fn list_checkouts(
 }
 
 /// `entriesOf` (`sweep.ts`): the names of the directories in `dir` (by the entry's own type, a
-/// link to one is none); none when `dir` is missing or no directory. Any other error is the
-/// message `readdirSync` throws: `EACCES: permission denied, scandir '<dir>'`.
+/// link to one is none), in the order `readdirSync` gives them: libuv's `scandir` sorts them by
+/// their bytes (`strcmp`), whatever order the file system lists them in (review wave-3b B3).
+/// None when `dir` is missing or no directory. Any other error is the message `readdirSync`
+/// throws: `EACCES: permission denied, scandir '<dir>'`.
 fn entries_of(dir: &str) -> Result<Vec<String>, String> {
     let scandir = |error: io::Error| -> Result<Vec<String>, String> {
         if error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(ENOTDIR) {
@@ -208,10 +211,14 @@ fn entries_of(dir: &str) -> Result<Vec<String>, String> {
             Err(error) => return scandir(error),
         };
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            names.push(entry.file_name().to_string_lossy().into_owned());
+            names.push(entry.file_name());
         }
     }
-    Ok(names)
+    names.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    Ok(names
+        .iter()
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect())
 }
 
 /// `ENOTDIR` on Linux and macOS alike.
