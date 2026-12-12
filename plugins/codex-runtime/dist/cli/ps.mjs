@@ -329,8 +329,8 @@ function pidAlive(pid) {
 
 // src/core/ps/containers.ts
 var PS_MS = 3e3;
-function listManagedContainers(run6 = dockerPs, alive = pidAlive) {
-  return run6(psArgs({})).then((text2) => parsePs(text2).map((listing) => psContainer(listing, alive))).catch(() => []);
+function listManagedContainers(run5 = dockerPs, alive = pidAlive) {
+  return run5(psArgs({})).then((text2) => parsePs(text2).map((listing) => psContainer(listing, alive))).catch(() => []);
 }
 function psContainer(listing, alive) {
   const pid = /^\d+$/.test(listing.pid) ? Number(listing.pid) : null;
@@ -5312,6 +5312,9 @@ function declareTraits(stated = {}) {
 }
 var NO_TRAITS = declareTraits();
 
+// src/core/fs/command-line.ts
+var COMMAND_LINE_PATH_BYTES = 16 * 1024;
+
 // src/runners/jest/run/wrapper-config.ts
 var INLINE_PROJECT_RULE = String.raw`
 const inlineName = (entry) => {
@@ -5471,9 +5474,6 @@ var MISSING_SCRIPT = [
 var SETUP_MS = 9e5;
 
 // src/core/runner-host/remote/tree.ts
-import { execFile as execFile3 } from "node:child_process";
-import { promisify as promisify3 } from "node:util";
-var run2 = promisify3(execFile3);
 var WRITE_BYTES = 8 * 1024 * 1024;
 
 // src/core/keys/pnpm-lockfile.ts
@@ -5514,12 +5514,12 @@ var BootstrapAborted = class extends Error {
 };
 
 // src/core/runner-host/remote/providers/bootstrap/bundle-cache.ts
-import { execFile as execFile4 } from "node:child_process";
+import { execFile as execFile3 } from "node:child_process";
 import { createHash as createHash5, randomBytes } from "node:crypto";
 import { copyFile, link, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join as join26, resolve as resolve4 } from "node:path";
-import { promisify as promisify4 } from "node:util";
-var run3 = promisify4(execFile4);
+import { promisify as promisify3 } from "node:util";
+var run2 = promisify3(execFile3);
 var MAX_CACHED_BUNDLES = 2;
 var SINGLE_THREAD_PACK = ["-c", "pack.threads=1"];
 function fullBundleKey(local) {
@@ -5538,7 +5538,7 @@ function expectedBundleRefs(local) {
 }
 async function currentFullBundleKey(root, signal) {
   try {
-    const { stdout } = await run3("git", ["-C", root, "show-ref", "--head", "--tags"], {
+    const { stdout } = await run2("git", ["-C", root, "show-ref", "--head", "--tags"], {
       maxBuffer: 64 * 1024 * 1024,
       ...signal === void 0 ? {} : { signal }
     });
@@ -5554,7 +5554,7 @@ async function currentFullBundleKey(root, signal) {
 }
 async function bundleMatchesState(bundlePath, local, signal) {
   try {
-    const { stdout } = await run3("git", ["bundle", "list-heads", bundlePath], {
+    const { stdout } = await run2("git", ["bundle", "list-heads", bundlePath], {
       maxBuffer: 64 * 1024 * 1024,
       ...signal === void 0 ? {} : { signal }
     });
@@ -5582,7 +5582,7 @@ async function bundleMatchesState(bundlePath, local, signal) {
 }
 async function gitCommonDir(root) {
   try {
-    const { stdout } = await run3("git", ["-C", root, "rev-parse", "--git-common-dir"], {
+    const { stdout } = await run2("git", ["-C", root, "rev-parse", "--git-common-dir"], {
       maxBuffer: 1024 * 1024
     });
     const raw = stdout.trim();
@@ -5592,7 +5592,7 @@ async function gitCommonDir(root) {
   }
 }
 async function createGitBundle(root, target, args, signal) {
-  await run3("git", ["-C", root, ...SINGLE_THREAD_PACK, "bundle", "create", "-q", target, ...args], {
+  await run2("git", ["-C", root, ...SINGLE_THREAD_PACK, "bundle", "create", "-q", target, ...args], {
     maxBuffer: 1024 * 1024,
     ...signal === void 0 ? {} : { signal }
   });
@@ -5722,12 +5722,12 @@ async function sharedFullBundle(root, local, callerDir, deadlineMs, signal) {
 }
 
 // src/core/runner-host/remote/providers/bootstrap/git-index.ts
-import { execFile as execFile5, spawn as spawn2 } from "node:child_process";
+import { execFile as execFile4, spawn as spawn2 } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { join as join27 } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { promisify as promisify5 } from "node:util";
-var run4 = promisify5(execFile5);
+import { promisify as promisify4 } from "node:util";
+var run3 = promisify4(execFile4);
 var INDEX_HASH = `{ git ls-files -s -z; printf '.\\0'; git diff --cached --no-renames --no-color --no-ext-diff --ignore-submodules=none --name-status -z; } | git hash-object --stdin`;
 var INDEX_SCRIPT = `set -eu
 D=$(cd "$1" && pwd -P)
@@ -5746,7 +5746,7 @@ if [ -s "$A" ]; then GIT_LITERAL_PATHSPECS=1 git reset -q -N HEAD --pathspec-fro
 `;
 var GITLINK = "160000";
 async function gitLines(root, args) {
-  const { stdout } = await run4("git", ["-C", root, "-c", "core.quotePath=true", ...args], {
+  const { stdout } = await run3("git", ["-C", root, "-c", "core.quotePath=true", ...args], {
     maxBuffer: 256 * 1024 * 1024
   });
   return stdout.split("\n").filter((line) => line !== "");
@@ -5775,7 +5775,7 @@ async function stagedIndex(root, dir) {
     })
   );
   const here = byPath(staged);
-  const empty = (await run4("git", ["-C", root, "hash-object", "-t", "blob", "/dev/null"])).stdout.trim();
+  const empty = (await run3("git", ["-C", root, "hash-object", "-t", "blob", "/dev/null"])).stdout.trim();
   const zero = "0".repeat(empty.length);
   const out = [];
   const blobs = /* @__PURE__ */ new Set();
@@ -5835,13 +5835,13 @@ async function packBlobs(root, blobs, path) {
 }
 
 // src/core/runner-host/remote/providers/bootstrap/git-tree.ts
-import { execFile as execFile6 } from "node:child_process";
+import { execFile as execFile5 } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { mkdtemp, rm as rm2 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as join28 } from "node:path";
 import { Readable } from "node:stream";
-import { promisify as promisify6 } from "node:util";
+import { promisify as promisify5 } from "node:util";
 
 // src/core/runner-host/remote/providers/bootstrap/tools.ts
 var MISSING_EXIT = 4;
@@ -5908,7 +5908,7 @@ async function ensureNode(target, node2, version, deadlineMs, signal) {
 }
 
 // src/core/runner-host/remote/providers/bootstrap/git-tree.ts
-var run5 = promisify6(execFile6);
+var run4 = promisify5(execFile5);
 var STATE = `git symbolic-ref -q HEAD || true
 echo .
 git show-ref --head --tags || true
@@ -5956,7 +5956,7 @@ function gitStateOf(text2) {
 index ${index}`, refs };
 }
 async function localGitState(root) {
-  const { stdout } = await run5("sh", ["-c", STATE], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+  const { stdout } = await run4("sh", ["-c", STATE], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
   return gitStateOf(stdout);
 }
 async function remoteGitState(target, tree, deadlines, signal) {
@@ -5975,7 +5975,7 @@ async function remoteGitState(target, tree, deadlines, signal) {
   return gitStateOf(looked.stdout);
 }
 async function knownHere(root, commit) {
-  return run5("git", ["-C", root, "cat-file", "-e", `${commit}^{commit}`]).then(
+  return run4("git", ["-C", root, "cat-file", "-e", `${commit}^{commit}`]).then(
     () => true,
     () => false
   );
@@ -6105,10 +6105,10 @@ function gitKeeper(place, reached) {
   return {
     current,
     sync(ssh, signal) {
-      const run6 = turn.then(() => bring(ssh, signal));
-      turn = run6.catch(() => {
+      const run5 = turn.then(() => bring(ssh, signal));
+      turn = run5.catch(() => {
       });
-      return run6.catch(() => false);
+      return run5.catch(() => false);
     }
   };
 }
@@ -7150,18 +7150,18 @@ import { createHash as createHash7 } from "node:crypto";
 // src/core/runner-host/remote/providers/hook.ts
 import { spawn as spawn3 } from "node:child_process";
 var KEEP3 = 4e3;
-function runHook(run6) {
-  const [program, ...args] = run6.argv;
-  const what = `the ${run6.name} hook (${program ?? ""})`;
+function runHook(run5) {
+  const [program, ...args] = run5.argv;
+  const what = `the ${run5.name} hook (${program ?? ""})`;
   return new Promise((resolve6, reject) => {
-    if (run6.signal?.aborted === true) {
+    if (run5.signal?.aborted === true) {
       reject(new Error(`${what} was aborted`));
       return;
     }
     let child;
     try {
       child = spawn3(program ?? "", args, {
-        env: run6.env,
+        env: run5.env,
         stdio: ["ignore", "pipe", "pipe"],
         detached: process.platform !== "win32"
       });
@@ -7176,7 +7176,7 @@ function runHook(run6) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      run6.signal?.removeEventListener("abort", onAbort);
+      run5.signal?.removeEventListener("abort", onAbort);
       if (error === null) resolve6(stdout);
       else reject(error);
     };
@@ -7194,10 +7194,10 @@ function runHook(run6) {
     };
     const onAbort = () => fail("was aborted");
     const timer = setTimeout(
-      () => fail(`did not finish within ${run6.timeoutMs} ms`),
-      run6.timeoutMs
+      () => fail(`did not finish within ${run5.timeoutMs} ms`),
+      run5.timeoutMs
     );
-    run6.signal?.addEventListener("abort", onAbort, { once: true });
+    run5.signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout?.setEncoding("utf8").on("data", (chunk) => {
       stdout += chunk;
     });
@@ -8534,10 +8534,10 @@ function apiOf2(settings, env, timing) {
 function jitterMs(jitter) {
   return jitter.min + Math.floor(Math.random() * Math.max(0, jitter.max - jitter.min));
 }
-async function retrying(attempts, jitter, run6, signal) {
+async function retrying(attempts, jitter, run5, signal) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await run6();
+      return await run5();
     } catch (error) {
       if (attempt >= attempts || !isRetryableRace(error) || signal?.aborted === true) throw error;
       await pause(jitterMs(jitter), signal);
