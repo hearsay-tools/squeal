@@ -5,25 +5,26 @@
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 
 use crate::model::path::join;
 use crate::model::sql::number_of;
 use crate::model::work::{HarnessProcess, to_harness};
 
-/// `CommandHoldEntry`, as `ps` reads it.
+/// `CommandHoldEntry`, as `ps` reads it. Free text keeps its JavaScript units (review wave-3b
+/// B2): a lone surrogate in a stored hold's command stays in the model and its output.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandHoldEntry {
-    pub token: String,
+    pub token: JsString,
     pub since: f64,
     pub until: f64,
-    pub command: String,
+    pub command: JsString,
     pub wrapper: Option<HarnessProcess>,
     pub child: Option<HarnessProcess>,
     /// `"local"` or `"remote"`; `None` when absent or anything else.
     pub placement: Option<String>,
     /// Kept only with `placement: "remote"`.
-    pub remote_machine_id: Option<String>,
+    pub remote_machine_id: Option<JsString>,
 }
 
 /// `isRecord`: an object, not an array.
@@ -31,8 +32,9 @@ fn record(value: &Value) -> Option<&Object> {
     value.as_object()
 }
 
-fn text(o: &Object, key: &str) -> Option<String> {
-    o.get(key).and_then(Value::as_str).map(str::to_owned)
+/// `typeof o[key] === "string"`: any JavaScript string, lone surrogates included.
+fn text(o: &Object, key: &str) -> Option<JsString> {
+    o.get(key).and_then(Value::as_js_str).cloned()
 }
 
 /// `parseCommandHolds(raw)`: `{v: 1, entries: [...]}`'s valid entries; none for anything else.
@@ -60,7 +62,12 @@ fn command_hold(entry: &Value) -> Option<CommandHoldEntry> {
         Value::Null => Some(None),
         other => to_harness(other).map(Some),
     };
-    let placement = text(o, "placement").filter(|p| p == "local" || p == "remote");
+    // An enum: only the two exact values are placements.
+    let placement = o
+        .get("placement")
+        .and_then(Value::as_str)
+        .filter(|p| *p == "local" || *p == "remote")
+        .map(str::to_owned);
     let remote_machine_id = match placement.as_deref() {
         Some("remote") => text(o, "remoteMachineId"),
         _ => None,
@@ -82,8 +89,8 @@ fn command_hold(entry: &Value) -> Option<CommandHoldEntry> {
 pub struct ExecMark {
     pub pid: f64,
     pub permit_index: Option<f64>,
-    pub worktree_id: String,
-    pub command: String,
+    pub worktree_id: JsString,
+    pub command: JsString,
 }
 
 /// `MARK_PREFIX`.
@@ -149,7 +156,7 @@ fn parse_mark(text: &str) -> Option<Option<ExecMark>> {
         Value::Array(_) => &empty,
         _ => return None,
     };
-    let id = record.get("id").and_then(Value::as_str)?;
+    let id = record.get("id").and_then(Value::as_js_str)?;
     count(record.get("want"))?;
     count(record.get("grant"))?;
     match record.get("since") {

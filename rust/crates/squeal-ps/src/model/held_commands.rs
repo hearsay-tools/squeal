@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 use std::path::Path;
 
 use rusqlite::types::Value as Sql;
+use squeal_json::JsString;
 use squeal_keys::js::compare_utf16;
 
 use crate::model::command_holds::{CommandHoldEntry, ExecMark, exec_marks_in, parse_command_holds};
@@ -29,11 +30,12 @@ const AFTER_COMMAND_HOLD: &str = "command-hold;";
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeldCommandModel {
     pub root: Option<String>,
-    pub worktree_id: Option<String>,
+    /// A store row's key's id, or an exec mark's `worktreeId`, which may hold a lone surrogate.
+    pub worktree_id: Option<JsString>,
     pub common_dir: Option<String>,
-    pub command: String,
+    pub command: JsString,
     pub placement: Option<String>,
-    pub remote_machine_id: Option<String>,
+    pub remote_machine_id: Option<JsString>,
     pub wrapper_pid: Option<f64>,
     pub child_pid: Option<f64>,
     pub until: Option<f64>,
@@ -52,10 +54,10 @@ pub struct HeldReading {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PsHeldCommand {
     pub root: Option<String>,
-    pub worktree_id: Option<String>,
-    pub command: String,
+    pub worktree_id: Option<JsString>,
+    pub command: JsString,
     pub placement: Option<String>,
-    pub remote_machine_id: Option<String>,
+    pub remote_machine_id: Option<JsString>,
     pub pid: Option<f64>,
     pub wrapper_pid: Option<f64>,
     pub cpu_pct: Option<f64>,
@@ -116,7 +118,7 @@ pub fn read_held_commands(
                 .map(|(_, r)| r.clone());
             held.push(HeldCommandModel {
                 root,
-                worktree_id: Some(worktree_id),
+                worktree_id: Some(JsString::from(worktree_id.as_str())),
                 common_dir: Some(common_dir.clone()),
                 command: entry.command.clone(),
                 placement: entry.placement.clone(),
@@ -183,7 +185,7 @@ fn add_mark(
     }
     let known = roots
         .iter()
-        .find(|(id, _)| *id == exec.worktree_id)
+        .find(|(id, _)| exec.worktree_id == *id.as_str())
         .map(|(_, k)| k);
     held.push(HeldCommandModel {
         root: known.map(|k| k.root.clone()),

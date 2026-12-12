@@ -21,6 +21,10 @@ fn opt_text(s: Option<&String>) -> Value {
     s.map_or(Value::Null, |s| Value::from(s.as_str()))
 }
 
+fn opt_js(s: Option<&squeal_json::JsString>) -> Value {
+    s.map_or(Value::Null, Value::from)
+}
+
 fn opt_bool(b: Option<bool>) -> Value {
     b.map_or(Value::Null, Value::Bool)
 }
@@ -113,7 +117,7 @@ fn record(r: &DaemonRecord) -> Value {
     .into_iter()
     .collect();
     if let Some(token) = &r.token {
-        o.insert("token", text(token));
+        o.insert("token", Value::from(token));
     }
     Value::Object(o)
 }
@@ -163,7 +167,7 @@ fn work(w: &DaemonWork) -> Value {
     obj([
         ("record", w.record.as_ref().map_or(Value::Null, record)),
         ("recordedStartedAt", opt(w.recorded_started_at)),
-        ("token", opt_text(w.token.as_ref())),
+        ("token", opt_js(w.token.as_ref())),
         ("pending", num(w.pending)),
         ("running", num(w.running)),
         ("tiers", list(&w.tiers, tier)),
@@ -357,11 +361,11 @@ pub fn store_locks(l: &squeal_ps::model::locks::PsLocks) -> Value {
 fn held_model(h: &squeal_ps::model::held_commands::HeldCommandModel) -> Value {
     obj([
         ("root", opt_text(h.root.as_ref())),
-        ("worktreeId", opt_text(h.worktree_id.as_ref())),
+        ("worktreeId", opt_js(h.worktree_id.as_ref())),
         ("commonDir", opt_text(h.common_dir.as_ref())),
-        ("command", text(&h.command)),
+        ("command", Value::from(&h.command)),
         ("placement", opt_text(h.placement.as_ref())),
-        ("remoteMachineId", opt_text(h.remote_machine_id.as_ref())),
+        ("remoteMachineId", opt_js(h.remote_machine_id.as_ref())),
         ("wrapperPid", opt(h.wrapper_pid)),
         ("childPid", opt(h.child_pid)),
         ("until", opt(h.until)),
@@ -384,10 +388,10 @@ pub fn held_reading(r: &squeal_ps::model::held_commands::HeldReading) -> Value {
 pub fn held_shape(s: &squeal_ps::model::held_commands::PsHeldCommand) -> Value {
     obj([
         ("root", opt_text(s.root.as_ref())),
-        ("worktreeId", opt_text(s.worktree_id.as_ref())),
-        ("command", text(&s.command)),
+        ("worktreeId", opt_js(s.worktree_id.as_ref())),
+        ("command", Value::from(&s.command)),
         ("placement", opt_text(s.placement.as_ref())),
-        ("remoteMachineId", opt_text(s.remote_machine_id.as_ref())),
+        ("remoteMachineId", opt_js(s.remote_machine_id.as_ref())),
         ("pid", opt(s.pid)),
         ("wrapperPid", opt(s.wrapper_pid)),
         ("cpuPct", opt(s.cpu_pct)),

@@ -28,7 +28,8 @@ pub struct DaemonRecord {
     pub heartbeat_at: f64,
     pub heartbeat_interval_ms: f64,
     pub squeal_version: String,
-    pub token: Option<String>,
+    /// The `daemon-token:` meta row's, a JavaScript string (review wave-3b B2).
+    pub token: Option<JsString>,
 }
 
 /// `HarnessProcess`: a consumer's harness, as its `harnessProcess` slot records it.
@@ -62,7 +63,7 @@ pub struct LastUse {
 pub struct DaemonWork {
     pub record: Option<DaemonRecord>,
     pub recorded_started_at: Option<f64>,
-    pub token: Option<String>,
+    pub token: Option<JsString>,
     pub pending: f64,
     pub running: f64,
     pub tiers: Vec<PsTier>,

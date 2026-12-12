@@ -186,14 +186,14 @@ impl Reader<'_> {
                     "token",
                     |v| {
                         let o = v?.as_object()?;
-                        let token = o.get("token")?.as_str()?.to_owned();
+                        let token = o.get("token")?.as_js_str()?.clone();
                         let same = o.get("startedAt").and_then(number_of) == Some(s)
                             && match &version {
                                 None => o.get("squealVersion").is_some_and(Value::is_null),
-                                Some(v) => {
-                                    o.get("squealVersion").and_then(Value::as_str)
-                                        == Some(v.as_str())
-                                }
+                                Some(v) => o
+                                    .get("squealVersion")
+                                    .and_then(Value::as_js_str)
+                                    .is_some_and(|given| *given == **v),
                             };
                         Some(same.then_some(token))
                     },
@@ -416,7 +416,10 @@ impl Reader<'_> {
 }
 
 /// `recordOf`: the row's daemon record; `None` when it names no socket.
-pub(super) fn record_of(row: &Row, token: Option<String>) -> Result<Option<DaemonRecord>, String> {
+pub(super) fn record_of(
+    row: &Row,
+    token: Option<JsString>,
+) -> Result<Option<DaemonRecord>, String> {
     let Some(socket_path) = row.text_or_null("daemon_socket")? else {
         return Ok(None);
     };

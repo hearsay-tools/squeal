@@ -78,10 +78,10 @@ pub fn attribute(
         }
     }
 
-    let mut by_token: Vec<(&str, &ProcessOwner)> = Vec::new();
+    let mut by_token: Vec<(&squeal_json::JsString, &ProcessOwner)> = Vec::new();
     for o in owners {
         if let Some(token) = &o.token
-            && !by_token.iter().any(|(t, _)| t == token)
+            && !by_token.iter().any(|(t, _)| *t == token)
         {
             by_token.push((token, o));
         }
@@ -98,9 +98,10 @@ pub fn attribute(
         let by = match (ancestor, &parsed) {
             (Some(a), _) => owner.get(a).copied(),
             (None, None) => None,
+            // A mark's token is decoded from environ bytes, so it never holds a lone surrogate.
             (None, Some(p)) => by_token
                 .iter()
-                .find(|(t, _)| *t == p.token)
+                .find(|(t, _)| **t == *p.token.as_str())
                 .map(|(_, o)| *o),
         };
         let Some(by) = by else {
