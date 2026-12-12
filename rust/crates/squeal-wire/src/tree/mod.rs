@@ -1,6 +1,10 @@
 //! The runner-host client's worktree (021 D10, 032 D14).
 
+mod entries;
 mod git;
+mod index;
+
+pub use entries::{TreeEntry, TreeMode};
 
 use squeal_json::JsString;
 use squeal_keys::js::sorted_unique;

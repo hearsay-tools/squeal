@@ -1,9 +1,11 @@
 use squeal_json::JsString;
-use squeal_wire::tree::{Tree, tree_pathspecs};
+use squeal_keys::files::{ObjectFormat, blob_hash};
+use squeal_wire::tree::{Tree, TreeMode, tree_pathspecs};
 use std::ffi::OsString;
 use std::fs;
 #[cfg(target_os = "linux")]
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -58,6 +60,13 @@ impl Repo {
 
     fn write(&self, path: impl AsRef<Path>, data: &str) {
         fs::write(self.root.join(path), data).unwrap();
+    }
+
+    fn age(&self, path: &str) {
+        fs::File::open(self.root.join(path))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_600_000_000))
+            .unwrap();
     }
 
     fn tree(&self) -> Tree<'_> {
@@ -138,6 +147,23 @@ fn exact_names_on_both_sides_of_both_caps() {
     check(&asked, false);
     asked.push("overflow".into());
     check(&asked, true);
+
+    let entries = tree.tree_entries().unwrap();
+    assert_eq!(
+        entries.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        [".gitignore", "[x]", "dir/f", "😀", "�.txt"]
+    );
+    // The literal U+FFFD file is now untracked, not ignored. The tracked
+    // raw name must not lend it its index blob, even outside the racy window.
+    repo.write(".gitignore", "");
+    repo.age("bad-�.txt");
+    let entry = tree
+        .tree_entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.path == "bad-�.txt")
+        .unwrap();
+    assert_eq!(entry.blob, blob_hash(b"ignored", ObjectFormat::Sha1));
 }
 
 #[test]
@@ -160,4 +186,108 @@ fn deadline_covers_child_and_inherited_pipes() {
         assert_eq!(err.kind(), std::io::ErrorKind::TimedOut, "{err}");
         assert!(start.elapsed() < Duration::from_secs(5));
     }
+}
+
+#[test]
+fn full_sync_uses_disk_modes_and_unconverted_bytes() {
+    let repo = Repo::new();
+    repo.write(".gitignore", ".gitattributes\n");
+    for path in ["dirty", "assumed", "sparse", "converted", "run"] {
+        repo.write(path, "line\n");
+    }
+    symlink("run", repo.root.join("link")).unwrap();
+    symlink("absent", repo.root.join("broken")).unwrap();
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "tracked"]);
+    repo.git(&["config", "core.filemode", "false"]);
+    repo.git(&["config", "core.symlinks", "false"]);
+    repo.git(&["update-index", "--assume-unchanged", "assumed"]);
+    repo.git(&["update-index", "--skip-worktree", "sparse"]);
+    repo.write(".gitattributes", "converted text eol=crlf\n");
+    repo.write("converted", "line\r\n");
+    repo.git(&["add", "converted"]);
+    for path in ["dirty", "assumed", "sparse"] {
+        repo.write(path, "edited");
+        repo.age(path);
+    }
+    fs::set_permissions(repo.root.join("run"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::remove_file(repo.root.join("link")).unwrap();
+    repo.write("link", "run");
+    for path in ["link", "converted", "run"] {
+        repo.age(path);
+    }
+    let entries = repo.tree().tree_entries().unwrap();
+    for (path, data, mode) in [
+        ("dirty", "edited", TreeMode::Plain),
+        ("assumed", "edited", TreeMode::Plain),
+        ("sparse", "edited", TreeMode::Plain),
+        ("link", "run", TreeMode::Plain),
+        ("converted", "line\r\n", TreeMode::Plain),
+        ("run", "line\n", TreeMode::Executable),
+        ("broken", "absent", TreeMode::Link),
+    ] {
+        let entry = entries.iter().find(|e| e.path == path).unwrap();
+        assert_eq!(
+            entry.blob,
+            blob_hash(data.as_bytes(), ObjectFormat::Sha1),
+            "{path}"
+        );
+        assert_eq!(entry.mode, mode, "{path}");
+        let json = squeal_json::Value::from(entry.clone());
+        assert_eq!(
+            json["mode"].as_str(),
+            match mode {
+                TreeMode::Plain => None,
+                TreeMode::Executable => Some("x"),
+                TreeMode::Link => Some("link"),
+            }
+        );
+        if mode == TreeMode::Plain {
+            assert!(json.get("mode").is_none());
+        }
+    }
+}
+
+#[test]
+fn reuses_only_stable_sha1_entries() {
+    let repo = Repo::new();
+    // Give git a distinguishable blob id. Change one file between the two
+    // lstat calls and give another a future mtime (inside the racy window).
+    let oid = "a".repeat(40);
+    repo.write(
+        "ls-files",
+        &format!(
+            r#"
+        for path in clean changed future; do
+            if [ "$1" = --stage ]; then printf 'H 100644 {oid} 0\t'; fi
+            printf '%s\0' "$path"
+        done
+    "#
+        ),
+    );
+    repo.write("rev-parse", "echo sha1");
+    repo.write("config", "exit 1");
+    repo.write("status", "printf edited > changed");
+    repo.write("check-attr", "exec git check-attr \"$@\"");
+    for path in ["clean", "changed", "future"] {
+        repo.write(path, "disk");
+        repo.age(path);
+    }
+    fs::File::open(repo.root.join("future"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + Duration::from_secs(60))
+        .unwrap();
+    let tree = Tree {
+        git: Path::new("/bin/sh"),
+        ..repo.tree()
+    };
+    let entries = tree.tree_entries().unwrap();
+    assert_eq!(entries[0].blob, blob_hash(b"edited", ObjectFormat::Sha1));
+    assert_eq!(entries[1].blob, oid);
+    assert_eq!(entries[2].blob, blob_hash(b"disk", ObjectFormat::Sha1));
+    repo.write("config", "echo input");
+    assert_eq!(tree.tree_entries().unwrap()[1].blob, entries[2].blob);
+    repo.write("config", "exit 1");
+    repo.write("rev-parse", "echo sha256");
+    assert_eq!(tree.tree_entries().unwrap()[1].blob, entries[2].blob);
 }
