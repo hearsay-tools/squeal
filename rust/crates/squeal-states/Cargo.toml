@@ -24,6 +24,8 @@ squeal-policy = { path = "../squeal-policy" }
 # JavaScript's whitespace for the stack-frame patterns: the one port of each.
 squeal-keys = { path = "../squeal-keys" }
 squeal-store = { path = "../squeal-store" }
+# `timeText` in the host's zone for a standing's group (`group_id`): the one port (row 032-17).
+squeal-text = { path = "../squeal-text" }
 
 [lints]
 workspace = true
