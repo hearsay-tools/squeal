@@ -159,6 +159,28 @@ Text status keeps every value a `JsString` from the snapshot to stdout, which is
 - `status-json-full-shared`: `status --json --full`, which prints `imports`.
 - `lone-surrogate-notes` in each form: two notes stopping `\ud800z` and `\ufffda`, which Node sorts in that order; and `antigravity-lone-surrogate-version`: a manifest `{"version":"\ud800","disabled":true}` and no config, a disabled plugin (review wave-3c B2). Back on the lossy collation and `as_str`, `status-full-lone-surrogate-notes` differs at byte 1399 and the Antigravity case at byte 1066.
 - `dead-daemon-git-overflow`: git's output past 1 MiB, no notice (review wave-3c B3, "The no-daemon notice").
+- Review wave-3c B5, each a `status --json` case and so in the three text forms too (52 cases): `checkpoint-owed-baseline`, `checkpoint-owed-run-all`, `checkpoint-running`, `excluded-projects`, `excluded-files`, `excluded-both`, `counts`, `counts-file-level`, `on-request`, `unlisted-failure`, `failures-in-src`, `quiet`, `no-store-config-problem`.
+
+## The branches `formatStatus` builds itself (review wave-3c B5)
+
+`text.rs` orders the renderers of rows 032-17, 032-19 and 032-21, whose own branches their goldens cover. The branches `formatStatus`, `affected`, `freshText`, `owedLine`, `excludedLine`, `listText` and `formatUnavailable` take are this row's. Each is taken by the cases named, found by a temporary per-branch log in the binary over every `status-` case (not committed), or has the reason given.
+
+| Branch | Cases (`status-{text,full,notes}-…` unless named) |
+|---|---|
+| Unavailable: the message alone; with the config problems; with problems and ignored keys | `outside`, `no-store` and the other unavailable recipes (32 runs); `no-store-config-problem`; `no-store-config-problems` |
+| `testFilesListed` false: no `Known failures:` without a failure; with one, both lines | `empty` and four other recipes (15 runs); `unlisted-failure` |
+| A failure's summary, empty or not; a location or none; recorded facts, recorded unknown, neither | `failures`, `failures-in-src`, `unlisted-failure` and the other recipes with failures: each of the seven taken in 6 to 21 runs |
+| A failure's retry path from a `base` below the root (`fromBase`), and the outstanding lines' | `failures-in-src` |
+| `Affected checks:` skipped, stale, unknown, on request | `counts`, `counts-file-level`; `on-request` (stale also in an earlier recipe) |
+| The same with no file-level counts (`fileLevelCounts`, `fileLevelByOutcome` or `fileLevelByPhase` absent) | Not reachable from the CLI: `readStatus` always builds all three (`header-part.ts`, `snapshot.ts` `breakdownOf`); they are optional only in the type |
+| `freshText`: no running file without checks; some running | every other case; `checkpoint-running`, `checkpoint-owed-*` |
+| `owedLine`: none; the baseline; `run --all` | every other case; `checkpoint-owed-baseline`; `checkpoint-owed-run-all` |
+| `excludedLine`: projects; globs; both | `excluded-projects`; `excluded-files`; `excluded-both` |
+| `--full` and `--notes` against `More:` | the three forms of every case |
+| `listText` of `More:`'s parts: one; two; three | `quiet`; most cases (43 runs); a recipe with test files without a result and notes (3 runs). None is not reachable: "the worktree and daemon" is always a part. The function's own unit test covers none to three |
+| `capitalize_first` of a message starting with a lowercase ASCII letter | every unavailable case. A non-ASCII first letter is not reachable: every message starts `status unavailable` |
+
+Removal probes, each a rebuilt binary over every `status-` case: dropping `owed_line` and `excluded_lines` (the review's mutation) fails 15 cases (`checkpoint-owed-*`, `excluded-*`, each form); `owed_line` always naming the baseline fails the 3 `checkpoint-owed-run-all`; `fresh_text` always empty fails the 9 `checkpoint-*`; the `Known failures:` line dropped whenever unlisted and `skipped` never counted fail the 9 `counts`, `counts-file-level` and `unlisted-failure`. Each restored, every case passes.
 
 ## Known gaps added
 

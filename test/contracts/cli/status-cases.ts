@@ -4,22 +4,29 @@ import { ONE, sessionsRecipe } from "./code-sessions.js";
 import { codeVersionRecipe, noStoreRecipe } from "./code-stores.js";
 import { holdOptionalStore } from "./status-holds.js";
 import {
+  checkpointRecipe,
   codeLintRecipe,
   configRecipe,
+  countsRecipe,
   damagedStoreRecipe,
   deadMarksRecipe,
   emptyRecipe,
+  failuresInSrcRecipe,
   failuresRecipe,
   fallBackRecipe,
   heldLockRecipe,
   lintOlderRecipe,
   localeRecipe,
+  noStoreConfigOf,
   noStoreConfigRecipe,
   notesRecipe,
+  onRequestRecipe,
   outsideRecipe,
+  quietRecipe,
   recoveredRecipe,
   sharedRecipe,
   storeVersionRecipe,
+  unlistedFailureRecipe,
   unreadableHeadRecipe,
   unregisteredRecipe,
 } from "./status-recipes.js";
@@ -96,6 +103,29 @@ const JSON_CASES: readonly CliCase[] = [
   // Row 032-22 (review wave 3): two batches ending at 02:30 in Warsaw, either side of the
   // fall-back change; TypeScript reads `TZ` at its start, so it runs in a process of its own.
   at("fall-back-warsaw", fallBackRecipe, { env: { TZ: "Europe/Warsaw" }, ownProcess: true }),
+  // Review wave-3c B5: a checkpoint a stopped daemon owes, of each kind, and one a live daemon
+  // runs with test files without checks running (`freshText`).
+  at("checkpoint-owed-baseline", checkpointRecipe("baseline", true)),
+  at("checkpoint-owed-run-all", checkpointRecipe("run-all", true)),
+  at("checkpoint-running", checkpointRecipe("baseline", false)),
+  // Review wave-3c B5: the Vitest projects and the `vitest.exclude` globs Squeal never runs.
+  at("excluded-projects", configRecipe({ vitest: { excludeProjects: ["e2e", "E*", "*-bench"] } })),
+  at(
+    "excluded-files",
+    configRecipe({ vitest: { exclude: ["a/**", "b/**", "c/**", "d/**", "e/**"] } }),
+  ),
+  at(
+    "excluded-both",
+    configRecipe({ vitest: { excludeProjects: ["e2e"], exclude: ["test/e2e/**"] } }),
+  ),
+  // Review wave-3c B5: each branch `formatStatus` builds itself (squeal-status NOTES).
+  at("counts", countsRecipe(false)),
+  at("counts-file-level", countsRecipe(true)),
+  at("on-request", onRequestRecipe),
+  at("unlisted-failure", unlistedFailureRecipe),
+  at("failures-in-src", failuresInSrcRecipe),
+  at("quiet", quietRecipe),
+  at("no-store-config-problem", noStoreConfigOf({ runner: { timeoutMs: "soon" } })),
   // `--full` reads every import (`importsDetail("all")`), which `--json` prints as `imports`.
   { ...at("full-shared", sharedRecipe(false)), argv: ["status", "--json", "--full"] },
 ];

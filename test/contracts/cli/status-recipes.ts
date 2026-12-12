@@ -17,13 +17,24 @@ import {
   openLintStore,
 } from "../../../src/core/lint/store/open.js";
 import { spawnMarkFor, stopMarkFor } from "../../../src/core/presence/marks.js";
+import { writeCheckpointProgress } from "../../../src/core/scheduler/checkpoint-progress.js";
 import { publishPromotions } from "../../../src/core/scheduler/promotions-row.js";
 import { META_STORE_RECOVERED } from "../../../src/core/store/open.js";
 import { lockFileFor } from "../../../src/core/store/paths.js";
-import type { AbsolutePath, RevisionNumber } from "../../../src/core/types/common.js";
+import type { AbsolutePath, RelativePath, RevisionNumber } from "../../../src/core/types/common.js";
+import type { KnownState } from "../../../src/core/types/state.js";
+import type { Store } from "../../../src/core/types/store.js";
 import { codeState, fn, fnCheck, putFile } from "../../code/delivery/helpers.js";
-import { fakeRepo, seedStore } from "../../status/helpers.js";
-import { keys, NOW, SLOW_POLICY, seed } from "../../status/slow-tier-seed.js";
+import {
+  appendRevisions,
+  check,
+  type FakeRepo,
+  fakeRepo,
+  fileCheck,
+  seedStore,
+  state,
+} from "../../status/helpers.js";
+import { keys, NOW, SLOW_POLICY, seed, states } from "../../status/slow-tier-seed.js";
 import { adopt, bundle, here, imported } from "../status-sections/imports-fixture.js";
 import { FAILURE_CASES } from "../status-states/failure-cases.js";
 import { Scratch } from "../status-states/fixture.js";
@@ -385,4 +396,176 @@ export function gitOverflowRecipe(): string {
   mkdirSync(many);
   for (let i = 0; i < 6_000; i++) writeFileSync(join(many, `${"x".repeat(200)}${i}`), "");
   return root;
+}
+
+/**
+ * Review wave-3c B5: a checkpoint of `kind` at revision 2, 4 of 20 test files
+ * done, and 8 test files without checks, 3 of them running. `owed`: its
+ * daemon stopped first (`Checkpoint owed:`, task 001-219), no daemon now;
+ * else a live daemon runs it (an outstanding group, and `freshText`'s
+ * running files without checks, task 001-217).
+ */
+export function checkpointRecipe(kind: "baseline" | "run-all", owed: boolean): () => string {
+  return () => {
+    const { repo, store } = seed(null, { alive: !owed });
+    const record = store.checkpoints.start({
+      id: "cp-1",
+      worktreeId: repo.mainId,
+      revision: 2 as RevisionNumber,
+      kind,
+      testFiles: [],
+      startedAt: NOW - 90_000,
+    });
+    writeCheckpointProgress(store, repo.mainId, {
+      id: record.id,
+      kind,
+      revision: 2 as RevisionNumber,
+      startedAt: record.startedAt,
+      done: 4,
+      total: 20,
+      ...(owed
+        ? {
+            owed: {
+              ids: ["cp-1"],
+              remaining: [{ project: "", path: "test/f1.test.ts" as RelativePath }],
+              strict: [],
+            },
+          }
+        : {}),
+    });
+    store.testFileKeys.upsertMany(
+      Array.from({ length: 8 }, (_, i) => ({
+        worktreeId: repo.mainId,
+        testFile: { project: "", path: `test/f${i}.test.ts` as RelativePath },
+        key: `key-${i}`,
+        revision: 2 as RevisionNumber,
+        pending: i < 3 ? ("running" as const) : ("queued" as const),
+      })),
+    );
+    store.close();
+    return repo.main;
+  };
+}
+
+/**
+ * Review wave-3c B5: a pass, a skip, a stale and an unknown test of one test
+ * file, every test file listed: `Affected checks:` names skipped, stale and
+ * unknown. `fileLevel`: file-level checks too, a stale and an unknown, so each
+ * count names its test files apart.
+ */
+export function countsRecipe(fileLevel: boolean): () => string {
+  return () => {
+    const { repo, store } = seed(null);
+    const id = repo.mainId;
+    const unknown: Partial<KnownState> = {
+      outcome: "unknown",
+      validity: "unknown",
+      observedAt: null,
+      origin: null,
+    };
+    store.knownStates.upsertMany([
+      state(id, check("src/a.test.ts", "passes"), { observedAt: 2 }),
+      state(id, check("src/a.test.ts", "todo"), { outcome: "skip" }),
+      state(id, check("src/a.test.ts", "old"), { validity: "stale" }),
+      state(id, check("src/a.test.ts", "never"), unknown),
+      ...(fileLevel
+        ? [
+            state(id, fileCheck("src/a.test.ts"), { observedAt: 2 }),
+            state(id, fileCheck("src/b.test.ts"), { validity: "stale" }),
+            state(id, fileCheck("src/c.test.ts"), unknown),
+          ]
+        : []),
+    ]);
+    keys(store, repo, {
+      "src/a.test.ts": null,
+      ...(fileLevel ? { "src/b.test.ts": null, "src/c.test.ts": null } : {}),
+    });
+    store.close();
+    return repo.main;
+  };
+}
+
+/** Review wave-3c B5: three test files of a manual group, queued: `on request` (row 011-426). */
+export function onRequestRecipe(): string {
+  const files = ["test/browser/a.test.ts", "test/browser/b.test.ts", "test/browser/c.test.ts"];
+  const { repo, store } = seed(
+    { checks: [{ name: "browser", runner: "vitest", tests: ["test/browser/**"], at: "manual" }] },
+    { revisions: 3 },
+  );
+  keys(store, repo, Object.fromEntries(files.map((path) => [path, "queued" as const])));
+  states(
+    store,
+    repo,
+    files.map(() => ({ validity: "pending" as const })),
+    files,
+  );
+  store.close();
+  return repo.main;
+}
+
+/**
+ * A registered worktree with a live daemon and two revisions, no key row and
+ * no policy: what `unlistedFailureRecipe` and `quietRecipe` add to.
+ */
+function revisedWorktree(): { repo: FakeRepo; store: Store } {
+  const repo = fakeRepo();
+  const store = seedStore(repo);
+  store.worktrees.upsert({
+    id: repo.mainId,
+    root: repo.main,
+    commonDir: repo.commonDir,
+    isMain: true,
+    registeredAt: 1,
+    daemon: {
+      socketPath: "/run/squeal.sock",
+      startedAt: NOW - 60_000,
+      heartbeatAt: NOW - 1_000,
+      heartbeatIntervalMs: 5_000,
+      squealVersion: "0.0.0",
+    },
+  });
+  appendRevisions(store, repo.mainId, 2, { head: null, dirty: true });
+  return { repo, store };
+}
+
+/** Review wave-3c B5: a known failure before the daemon listed the test files (no key row). */
+export function unlistedFailureRecipe(): string {
+  const { repo, store } = revisedWorktree();
+  store.knownStates.upsertMany([
+    state(repo.mainId, check("src/a.test.ts", "breaks"), {
+      outcome: "fail",
+      observedAt: 2,
+      summary: "expected 1, received 2",
+    }),
+  ]);
+  store.close();
+  return repo.main;
+}
+
+/** Review wave-3c B5: `failuresRecipe` from its `src` directory, so `base` is `src`. */
+export function failuresInSrcRecipe(): string {
+  const src = join(failuresRecipe(), "src");
+  mkdirSync(src, { recursive: true });
+  return src;
+}
+
+/** Review wave-3c B5: one listed test file with a current pass and no note: `More:` names one part. */
+export function quietRecipe(): string {
+  const { repo, store } = revisedWorktree();
+  store.knownStates.upsertMany([
+    state(repo.mainId, check("src/a.test.ts", "passes"), { observedAt: 2 }),
+  ]);
+  keys(store, repo, { "src/a.test.ts": null });
+  store.close();
+  return repo.main;
+}
+
+/** Review wave-3c B5: no `store.sqlite`, and `config` written: the unavailable text's config lines. */
+export function noStoreConfigOf(config: object): () => string {
+  return () => {
+    const { repo, store } = seed(config);
+    store.close();
+    rmSync(join(repo.commonDir, "squeal"), { recursive: true, force: true });
+    return repo.main;
+  };
 }
