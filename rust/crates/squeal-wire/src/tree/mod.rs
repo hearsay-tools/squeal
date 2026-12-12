@@ -98,3 +98,45 @@ impl Tree<'_> {
         Ok(tree_members(paths, out.split(|&b| b == 0)))
     }
 }
+
+impl Tree<'_> {
+    /// NUL-delimited cached and non-ignored untracked names. Unlike the JS
+    /// tree request, native reconciliation must keep non-Unicode names too.
+    pub fn raw_paths(&self) -> io::Result<Vec<u8>> {
+        self.list(None)
+    }
+
+    /// One status supplies HEAD (including unborn), conflicts, ignored paths
+    /// and nested checkouts. Never open an optional index lock or count commits.
+    pub fn raw_status(&self) -> io::Result<Vec<u8>> {
+        self.run(
+            &[
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "--no-ahead-behind",
+                "-z",
+                "--untracked-files=all",
+                "--ignored=matching",
+                "--no-renames",
+                "--ignore-submodules=all",
+            ],
+            &[],
+        )
+    }
+
+    pub fn object_format(&self) -> io::Result<squeal_keys::files::ObjectFormat> {
+        use squeal_keys::files::ObjectFormat;
+        match self
+            .run(&["rev-parse", "--show-object-format"], &[])?
+            .as_slice()
+        {
+            b"sha1\n" => Ok(ObjectFormat::Sha1),
+            b"sha256\n" => Ok(ObjectFormat::Sha256),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "unknown git object format",
+            )),
+        }
+    }
+}
