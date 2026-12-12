@@ -14,7 +14,12 @@ import { inZone, recordZone } from "./zone.js";
  */
 
 const FIXTURES = join(import.meta.dirname, "..", "..", "ps", "fixtures", "darwin");
-const fixture = (name: string): string => readFileSync(join(FIXTURES, name), "utf8");
+/**
+ * A fixture output. Another user's home in `ps-1.txt` moves under `/Users/user`, since the
+ * private-material check refuses any other home name in new lines; the source reads no path.
+ */
+const fixture = (name: string): string =>
+  readFileSync(join(FIXTURES, name), "utf8").replace(/\/Users\/(?=other\/)/g, "/Users/user/");
 
 export const PS_COMMAND = [
   "env",
@@ -51,13 +56,21 @@ export interface DarwinCase {
   readonly nowMs?: number;
   /** The `uptime()` value; the boot's distance from now by default. */
   readonly uptime?: number;
-  readonly outputs: { readonly ps: string | null; readonly vm_stat: string | null; readonly sysctl: string | null };
+  readonly outputs: {
+    readonly ps: string | null;
+    readonly vm_stat: string | null;
+    readonly sysctl: string | null;
+  };
   readonly os?: Partial<Omit<DarwinOsInput, "uptime">>;
   readonly steps: readonly Step[];
 }
 
 const CPU = { user: 40_000, nice: 0, sys: 10_000, idle: 150_000, irq: 0 };
-const STANDARD = { ps: fixture("ps-1.txt"), vm_stat: fixture("vm_stat.txt"), sysctl: fixture("swapusage.txt") };
+const STANDARD = {
+  ps: fixture("ps-1.txt"),
+  vm_stat: fixture("vm_stat.txt"),
+  sysctl: fixture("swapusage.txt"),
+};
 const BOOT = [2026, 10, 13, 8, 0, 0];
 const NOW = [2026, 10, 21, 10, 21, 0];
 const PIDS = [1, 612, 4810, 5120, 5233, 5240, 5301, 8120, 6001, 7002, 9999];
@@ -166,7 +179,10 @@ export const DARWIN_CASES: readonly DarwinCase[] = [
       ["load-short", { loadavg: [] }],
       ["load-not-finite", { loadavg: [1, Number.NaN, 2] }],
       ["load-four", { loadavg: [1, 2, 3, 4], totalmem: 1024 }],
-      ["load-infinite", { loadavg: [1, 2, Number.POSITIVE_INFINITY], totalmem: 0, availableParallelism: 1 }],
+      [
+        "load-infinite",
+        { loadavg: [1, 2, Number.POSITIVE_INFINITY], totalmem: 0, availableParallelism: 1 },
+      ],
     ] as const
   ).map(
     ([name, os]): DarwinCase => ({
@@ -247,7 +263,13 @@ export function darwinLine(c: DarwinCase): object {
     const results: unknown[] = [];
     for (const step of c.steps) {
       if (step.op === "call") {
-        const { result, table } = callResult(source, step, tables, (path) => path, (uid) => uid);
+        const { result, table } = callResult(
+          source,
+          step,
+          tables,
+          (path) => path,
+          (uid) => uid,
+        );
         results.push(result);
         tables.push(table);
       } else if (step.op === "set") {

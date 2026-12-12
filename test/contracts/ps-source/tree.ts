@@ -28,7 +28,12 @@ export type Entry =
       readonly hex?: string;
       readonly mode?: number;
     }
-  | { readonly path: string; readonly type: "link"; readonly target?: string; readonly hex?: string };
+  | {
+      readonly path: string;
+      readonly type: "link";
+      readonly target?: string;
+      readonly hex?: string;
+    };
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 

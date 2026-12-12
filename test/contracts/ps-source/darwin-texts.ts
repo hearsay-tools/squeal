@@ -81,10 +81,38 @@ export const LSTART_CASES: readonly (readonly [
   readonly number[],
   string,
 ])[] = [
-  ["lstart-utc", "UTC", [1899, 2028], [2026, 10, 13, 8, 0, 0], [2026, 10, 21, 10, 21, 0], UTC_LINES],
-  ["lstart-warsaw-dst", "Europe/Warsaw", [2026, 2026], [2026, 3, 28, 12, 0, 0], [2026, 10, 26, 12, 0, 0], WARSAW_LINES],
-  ["lstart-st-johns-dst", "America/St_Johns", [2026, 2026], [2026, 3, 1, 0, 0, 0], [2026, 11, 2, 0, 0, 0], ST_JOHNS_LINES],
-  ["lstart-kolkata", "Asia/Kolkata", [1969, 2026], [2026, 10, 1, 0, 0, 0], [2026, 10, 22, 0, 0, 0], KOLKATA_LINES],
+  [
+    "lstart-utc",
+    "UTC",
+    [1899, 2028],
+    [2026, 10, 13, 8, 0, 0],
+    [2026, 10, 21, 10, 21, 0],
+    UTC_LINES,
+  ],
+  [
+    "lstart-warsaw-dst",
+    "Europe/Warsaw",
+    [2026, 2026],
+    [2026, 3, 28, 12, 0, 0],
+    [2026, 10, 26, 12, 0, 0],
+    WARSAW_LINES,
+  ],
+  [
+    "lstart-st-johns-dst",
+    "America/St_Johns",
+    [2026, 2026],
+    [2026, 3, 1, 0, 0, 0],
+    [2026, 11, 2, 0, 0, 0],
+    ST_JOHNS_LINES,
+  ],
+  [
+    "lstart-kolkata",
+    "Asia/Kolkata",
+    [1969, 2026],
+    [2026, 10, 1, 0, 0, 0],
+    [2026, 10, 22, 0, 0, 0],
+    KOLKATA_LINES,
+  ],
 ];
 
 /** `[command, output]` set one after another, each followed by a `host()` read. */

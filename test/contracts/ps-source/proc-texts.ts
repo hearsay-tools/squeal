@@ -7,11 +7,40 @@ import { SS_XLE } from "../../ps/fixture.js";
  */
 
 /** A stat line: `pid (comm)` then 50 fields, `fields` replacing some by index after the `)`. */
-export function stat(pid: string, comm: string | Buffer, fields: Record<number, string> = {}): Buffer {
-  const base = ["S", "1", "1", "1", "0", "-1", "4194560", "0", "0", "0", "0", "300", "100", "40", "2", "20", "0", "1", "0", "5000"];
+export function stat(
+  pid: string,
+  comm: string | Buffer,
+  fields: Record<number, string> = {},
+): Buffer {
+  const base = [
+    "S",
+    "1",
+    "1",
+    "1",
+    "0",
+    "-1",
+    "4194560",
+    "0",
+    "0",
+    "0",
+    "0",
+    "300",
+    "100",
+    "40",
+    "2",
+    "20",
+    "0",
+    "1",
+    "0",
+    "5000",
+  ];
   while (base.length < 50) base.push("0");
   for (const [i, value] of Object.entries(fields)) base[Number(i)] = value;
-  return Buffer.concat([Buffer.from(`${pid} (`), Buffer.from(comm), Buffer.from(`) ${base.join(" ")}\n`)]);
+  return Buffer.concat([
+    Buffer.from(`${pid} (`),
+    Buffer.from(comm),
+    Buffer.from(`) ${base.join(" ")}\n`),
+  ]);
 }
 
 export const STAT_LINES: readonly (readonly [string, string | Buffer])[] = [
@@ -47,7 +76,13 @@ export const CMDLINES: readonly (readonly [string, string | Buffer])[] = [
   ["7003", "no-trailing-nul"],
   ["7004", "a\0\0b\0"],
   ["7005", "\0"],
-  ["7006", Buffer.from([0x61, 0xff, 0x00, 0xc3, 0x78, 0x00, 0xed, 0xa0, 0x80, 0x00, 0xc0, 0x80, 0xf0, 0x9f, 0x98, 0x00])],
+  [
+    "7006",
+    Buffer.from([
+      0x61, 0xff, 0x00, 0xc3, 0x78, 0x00, 0xed, 0xa0, 0x80, 0x00, 0xc0, 0x80, 0xf0, 0x9f, 0x98,
+      0x00,
+    ]),
+  ],
   ["7007", "é\0\u{1F600}\0﻿\0"],
 ];
 
@@ -56,7 +91,10 @@ export const ENVIRONS: readonly (readonly [string, string | Buffer])[] = [
   ["8001", `${MARK}=tok:vitest\0HOME=/x\0`],
   ["8002", `A=1\0${MARK}=mid:slow:vitest#run-1\0B=2\0`],
   ["8003", `X${MARK}=no\0${MARK}=yes\0`],
-  ["8004", Buffer.concat([Buffer.from(`${MARK}=a`), Buffer.from([0xff, 0xc3]), Buffer.from("b\0")])],
+  [
+    "8004",
+    Buffer.concat([Buffer.from(`${MARK}=a`), Buffer.from([0xff, 0xc3]), Buffer.from("b\0")]),
+  ],
   ["8005", `A=1\0${MARK}=last`],
   ["8006", `${MARK}=\0`],
   ["8007", `${MARK}=first\0${MARK}=second\0`],
@@ -130,9 +168,15 @@ const lines = (...rows: string[]) => [HEADER, ...rows, ""].join("\n");
 
 export const SS_OUTPUTS: readonly (string | null)[] = [
   // Without the unix_diag module ss reads /proc/net/unix: no `<->`, no `ino:` (#294).
-  lines("u_str LISTEN 0      0      @/tmp/.X11-unix/X0 31337            * 0", "u_str LISTEN 0      0      /tmp/probe-439.sock 3829            * 0"),
+  lines(
+    "u_str LISTEN 0      0      @/tmp/.X11-unix/X0 31337            * 0",
+    "u_str LISTEN 0      0      /tmp/probe-439.sock 3829            * 0",
+  ),
   lines("u_str LISTEN 0      0      probe.sock 3830            * 0"),
-  lines("u_str LISTEN 0      4096   @/tmp/.X11-unix/X0 31337            * 0", "u_str LISTEN 0      128    * 31338            * 0"),
+  lines(
+    "u_str LISTEN 0      4096   @/tmp/.X11-unix/X0 31337            * 0",
+    "u_str LISTEN 0      128    * 31338            * 0",
+  ),
   null,
   "",
   SS_XLE.replaceAll("\n", "\r\n"),
@@ -155,8 +199,15 @@ export const HOST_FILES: readonly (readonly (readonly [string, string | null])[]
   [["loadavg", "0x10 1e3 2.5 1/2 3\n"]],
   [["loadavg", "  1 2 3"]],
   [["loadavg", "Infinity 1 2"]],
-  [["pressure", null], ["pressure/cpu", "some avg10=1.2.3 avg60=0\n"], ["pressure/memory", "some avg10=5\n"]],
-  [["pressure/cpu", "full avg10=0.5\nsome avg10=.\n"], ["pressure/memory", "full avg10=2\nsome avg10=1\nsome avg10=3\n"]],
+  [
+    ["pressure", null],
+    ["pressure/cpu", "some avg10=1.2.3 avg60=0\n"],
+    ["pressure/memory", "some avg10=5\n"],
+  ],
+  [
+    ["pressure/cpu", "full avg10=0.5\nsome avg10=.\n"],
+    ["pressure/memory", "full avg10=2\nsome avg10=1\nsome avg10=3\n"],
+  ],
   [["meminfo", "MemTotal: 10 kB\nSwapTotal: 5 kB\n"]],
   [["meminfo", "SwapTotal: 1 kB\nSwapFree: 3 kB\nMemAvailable: 0 kB\n"]],
   [["stat", "cpu 1 2 3\nbtime x\n"]],

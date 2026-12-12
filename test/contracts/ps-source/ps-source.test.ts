@@ -16,33 +16,36 @@ const kindAndName = (line: string | undefined) => {
   return kind === undefined ? "the header" : `${kind} "${name}"`;
 };
 
-describe.skipIf(process.getuid?.() === 0)("golden ps source cases (spec 032 Wave 3, row 032-18)", () => {
-  it("ps-source.jsonl is what the TypeScript sources give now", () => {
-    const generated = generatePsSource();
-    const stored = readFileSync(PS_SOURCE_FILE, "utf8");
-    if (stored !== psSourceText(generated)) {
-      const lines = stored.split("\n");
-      const differing = generated
-        .map((line, i) => (line === lines[i] ? null : kindAndName(line)))
-        .filter((d) => d !== null);
-      expect.fail(
-        `ps-source.jsonl differs from the TypeScript sources (${lines.length - 1} stored lines, ` +
-          `${generated.length} generated); differing: ` +
-          `${differing.slice(0, 10).join(", ") || "only lines past the generated ones"}. ` +
-          "Rewrite it with `pnpm exec tsx test/contracts/ps-source/generate.ts --write` only for " +
-          "a deliberate change, and add a rust-parity row.",
-      );
-    }
-  }, 60_000);
+describe.skipIf(process.getuid?.() === 0)(
+  "golden ps source cases (spec 032 Wave 3, row 032-18)",
+  () => {
+    it("ps-source.jsonl is what the TypeScript sources give now", () => {
+      const generated = generatePsSource();
+      const stored = readFileSync(PS_SOURCE_FILE, "utf8");
+      if (stored !== psSourceText(generated)) {
+        const lines = stored.split("\n");
+        const differing = generated
+          .map((line, i) => (line === lines[i] ? null : kindAndName(line)))
+          .filter((d) => d !== null);
+        expect.fail(
+          `ps-source.jsonl differs from the TypeScript sources (${lines.length - 1} stored lines, ` +
+            `${generated.length} generated); differing: ` +
+            `${differing.slice(0, 10).join(", ") || "only lines past the generated ones"}. ` +
+            "Rewrite it with `pnpm exec tsx test/contracts/ps-source/generate.ts --write` only for " +
+            "a deliberate change, and add a rust-parity row.",
+        );
+      }
+    }, 60_000);
 
-  it("covers both kinds the Rust test reads", () => {
-    const kinds = new Set(
-      readFileSync(PS_SOURCE_FILE, "utf8")
-        .trimEnd()
-        .split("\n")
-        .slice(1)
-        .map((line) => (JSON.parse(line) as { kind: string }).kind),
-    );
-    expect([...kinds].sort()).toEqual(["darwin", "proc"]);
-  });
-});
+    it("covers both kinds the Rust test reads", () => {
+      const kinds = new Set(
+        readFileSync(PS_SOURCE_FILE, "utf8")
+          .trimEnd()
+          .split("\n")
+          .slice(1)
+          .map((line) => (JSON.parse(line) as { kind: string }).kind),
+      );
+      expect([...kinds].sort()).toEqual(["darwin", "proc"]);
+    });
+  },
+);

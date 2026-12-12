@@ -13,8 +13,6 @@ import {
   writeProcess,
   writeTree,
 } from "../../ps/fixture.js";
-import { call, callResult, everything, type Step } from "./steps.js";
-import { type Entry, readTree, removeTree, writeEntries } from "./tree.js";
 import {
   CMDLINES,
   ENVIRONS,
@@ -25,6 +23,8 @@ import {
   STAT_LINES,
   STATUS_FILES,
 } from "./proc-texts.js";
+import { call, callResult, everything, type Step } from "./steps.js";
+import { type Entry, readTree, removeTree, writeEntries } from "./tree.js";
 
 /*
  * Row 032-18: the `/proc` cases. Each builds a tree with `test/ps/fixture.ts`
@@ -76,7 +76,9 @@ function raw(root: string, dir: string, comm: string, files: Record<string, stri
 }
 
 const perProcess = (pids: readonly number[]) =>
-  pids.flatMap((pid) => (["cmdline", "markOf", "memory", "fds"] as const).map((m) => call(m, { pid })));
+  pids.flatMap((pid) =>
+    (["cmdline", "markOf", "memory", "fds"] as const).map((m) => call(m, { pid })),
+  );
 
 export const PROC_CASES: readonly ProcCase[] = [
   {
@@ -137,7 +139,10 @@ export const PROC_CASES: readonly ProcCase[] = [
     },
     ss: null,
     cpus: 4,
-    steps: [...CMDLINES.map(([dir]) => call("cmdline", { pid: Number(dir) })), call("cmdline", { pid: 7099 })],
+    steps: [
+      ...CMDLINES.map(([dir]) => call("cmdline", { pid: Number(dir) })),
+      call("cmdline", { pid: 7099 }),
+    ],
   },
   {
     name: "environ-marks",
@@ -160,7 +165,8 @@ export const PROC_CASES: readonly ProcCase[] = [
       for (const c of FD_CASES) {
         raw(root, c.dir, "fds", {});
         mkdirSync(join(root, "proc", c.dir, "fd"), { recursive: true });
-        for (const [fd, target] of c.links) symlinkSync(target, join(root, "proc", c.dir, "fd", fd));
+        for (const [fd, target] of c.links)
+          symlinkSync(target, join(root, "proc", c.dir, "fd", fd));
         for (const fd of c.files) writeFileSync(join(root, "proc", c.dir, "fd", fd), "");
       }
       writeProcess(root, { ...fixture(349493), pid: 9050 });
@@ -171,7 +177,10 @@ export const PROC_CASES: readonly ProcCase[] = [
     },
     ss: null,
     cpus: 4,
-    steps: [...FD_CASES.map((c) => call("fds", { pid: Number(c.dir) })), ...[9050, 9051, 9052].map((pid) => call("fds", { pid }))],
+    steps: [
+      ...FD_CASES.map((c) => call("fds", { pid: Number(c.dir) })),
+      ...[9050, 9051, 9052].map((pid) => call("fds", { pid })),
+    ],
   },
   {
     name: "status-memory",
@@ -218,10 +227,11 @@ export const PROC_CASES: readonly ProcCase[] = [
       ...HOST_FILES.flatMap((files): Step[] => [
         {
           op: "add",
-          entries: files.map(([path, text]): Entry =>
-            text === null
-              ? { path: `proc/${path}`, type: "dir" }
-              : { path: `proc/${path}`, type: "file", text },
+          entries: files.map(
+            ([path, text]): Entry =>
+              text === null
+                ? { path: `proc/${path}`, type: "dir" }
+                : { path: `proc/${path}`, type: "file", text },
           ),
         },
         call("host"),
