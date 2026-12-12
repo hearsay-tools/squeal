@@ -93,7 +93,7 @@ pub fn git_entry(kind: &str) -> Option<GitEntry> {
     }
 }
 
-fn environment(kind: &str, input: &Value) -> Value {
+pub fn environments(input: &Value) -> (CoreEnvironment, RunnerEnvironment) {
     let (c, r) = (&input["core"], &input["runner"]);
     let core = CoreEnvironment {
         node_version: text(c, "nodeVersion").to_owned(),
@@ -110,6 +110,11 @@ fn environment(kind: &str, input: &Value) -> Value {
         resolved_config: text(r, "resolvedConfig").to_owned(),
         files: texts(&r["files"]),
     };
+    (core, runner)
+}
+
+fn environment(kind: &str, input: &Value) -> Value {
+    let (core, runner) = environments(input);
     let table = Table::of(&input["hashes"]);
     // `hashTable` answers every path, `null` for an unlisted one.
     let hash_of = |p: &str| Some(table.hash(p));

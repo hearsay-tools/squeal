@@ -3,6 +3,7 @@
 //! lazy scans made later by [`DependencyKeys::of`]. Nothing reads the host.
 mod folders;
 mod npm;
+mod pnpm;
 mod scans;
 mod segments;
 
@@ -126,6 +127,7 @@ pub fn installed_dependencies<'a>(
             };
             let reading = match path {
                 NPM => npm::read(&install, &String::from_utf8_lossy(&content))?,
+                PNPM => pnpm::read(&install, &String::from_utf8_lossy(&content))?,
                 _ => Reading::Whole,
             };
             let mut hash = Sha256::new();

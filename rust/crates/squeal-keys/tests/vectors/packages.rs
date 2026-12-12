@@ -100,3 +100,95 @@ fn npm_nested_install_links_cycles_and_binary_patches() {
             .contains("newer than it: node_modules/t")
     );
 }
+
+// Node 26.13, same TS readers as above. These links are symlinks in the
+// oracle tree, unlike the directory stand-ins of the validity corpus.
+#[test]
+fn pnpm_scoped_link_or_missing_or_installed_despite_skip() {
+    const LOCK: &str = "node_modules/.pnpm/lock.yaml";
+    const TEXT: &str = "lockfileVersion: '9.0'
+importers:
+  .: {}
+  app:
+    dependencies:
+      '@s/A':
+        version: 1
+      lib:
+        specifier: workspace:^1
+        version: link:../lib
+    optionalDependencies:
+      opt:
+        version: 2
+packages:
+  '@s/A@1':
+    resolution: {tarball: abc, integrity: sha512-a}
+snapshots:
+  '@s/A@1': {}
+";
+    let mut tree = Tree::default();
+    let env = RunnerPackages::default();
+    let test = packages(&["@s/A", "lib", "absent"]);
+    tree.file(
+        "node_modules/.modules.yaml",
+        r#"{"nodeLinker":"isolated","virtualStoreDir":".pnpm","skipped":["opt@2"]}"#,
+    );
+    let folder = "node_modules/.pnpm/@s+A@1_72a32f7bc7737d753e7781e600bce801/node_modules/@s/A";
+    tree.file(&format!("{folder}/index.mjs"), "");
+    tree.link("app/node_modules/lib", "../../lib");
+    tree.file(LOCK, TEXT);
+    let missing = installed_dependencies(&tree, "app/test").unwrap();
+    assert_eq!(
+        missing.fingerprint,
+        "325d165e95ae3ba208044e8ab470160986a09039e258569a35b73cb819241feb"
+    );
+    assert!(
+        missing
+            .note
+            .as_ref()
+            .unwrap()
+            .contains("missing: app/node_modules/@s/A")
+    );
+    assert_eq!(missing.dependency_keys(Some(&env)).of(Some(&test)), "");
+    tree.link("app/node_modules/@s/A", &format!("../../../{folder}"));
+    for specifier in ["workspace:^1", "workspace:^2"] {
+        tree.file(LOCK, TEXT.replace("workspace:^1", specifier));
+        let read = installed_dependencies(&tree, "app/test").unwrap();
+        assert_eq!(read.note, None);
+        assert_eq!(
+            read.fingerprint,
+            "0fe721717f7d16f496bd0cc3b88257950aa1d34bd42278c4fecca89440456169"
+        );
+        let mut keys = read.dependency_keys(Some(&env));
+        assert_eq!(
+            keys.environment,
+            "74d5a3b349d207a7117da1136f3dab78e7088f0555a012cdf10c122481f3386f"
+        );
+        assert_eq!(
+            keys.of(Some(&test)),
+            "97fb270790578ba4a7a6407d71fedf7785ae566a9b0046be5dc98b261c8df1bf"
+        );
+    }
+    tree.file(LOCK, TEXT.replace("version: 1", "version: [1]"));
+    let malformed = installed_dependencies(&tree, "app/test").unwrap();
+    assert_eq!(malformed.note, None);
+    assert_eq!(
+        malformed.fingerprint,
+        "2e0c4579b2c5403b3918492a5088a5563a632145dc844c11db7ce30834740718"
+    );
+    assert_eq!(malformed.dependency_keys(Some(&env)).of(Some(&test)), "");
+    tree.file("app/node_modules/opt/package.json", r#"{"name":"opt"}"#);
+    tree.file("app/node_modules/unlisted/package.json", "{");
+    tree.file(LOCK, TEXT);
+    tree.newer = Some("app/node_modules/lib".into());
+    let stale = installed_dependencies(&tree, "app/test").unwrap();
+    assert_eq!(
+        stale.fingerprint,
+        "cc5f6fb8f7acea5e5baf2e3abf3411a5cb632dd09de9c937f094d5fca2309975"
+    );
+    assert_eq!(
+        stale.note.as_deref(),
+        Some(
+            "node_modules/.pnpm/lock.yaml does not describe the installed packages (not listed in it: app/node_modules/unlisted; newer than it: app/node_modules/lib; installed though skipped: app/node_modules/opt); dependencies are keyed by their package.json files until pnpm rewrites it"
+        )
+    );
+}

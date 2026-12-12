@@ -6,6 +6,7 @@
 //! list cannot go stale. Outputs compare as `JSON.stringify` text.
 
 mod core;
+mod corpus;
 mod failure;
 mod input;
 mod lint;
@@ -21,13 +22,14 @@ const VECTORS: &str = concat!(
 );
 
 /// Kinds another row ports, with that row.
-const PENDING: &[(&str, &str)] = &[("corpusKey", "032-09: the npm and pnpm lockfile readers")];
+const PENDING: &[(&str, &str)] = &[];
 
 /// What a reader gives: the output, or no reader for the kind.
 pub type Outcome = Option<Value>;
 
 fn reproduce(kind: &str, input: &Value) -> Outcome {
     core::reproduce(kind, input)
+        .or_else(|| (kind == "corpusKey").then(|| corpus::reproduce(input)))
         .or_else(|| lint::reproduce(kind, input))
         .or_else(|| failure::reproduce(kind, input))
 }
@@ -35,6 +37,7 @@ fn reproduce(kind: &str, input: &Value) -> Outcome {
 #[derive(Default)]
 struct Tally {
     matched: usize,
+    corpus: usize,
     pending: BTreeMap<String, (usize, usize)>,
     failures: Vec<String>,
 }
@@ -62,7 +65,10 @@ fn check(lines: &str, pending: &[(&str, &str)]) -> Tally {
             None => tally
                 .failures
                 .push(format!("{at}: no reader for this kind")),
-            Some(_) if same => tally.matched += 1,
+            Some(_) if same => {
+                tally.matched += 1;
+                tally.corpus += usize::from(kind == "corpusKey");
+            }
             Some(actual) => {
                 tally
                     .failures
@@ -96,11 +102,11 @@ fn reproduces_every_vector() {
     );
     let pending: usize = tally.pending.values().map(|(count, _)| count).sum();
     println!(
-        "{} vectors reproduced, {pending} pending ({:?})",
-        tally.matched, tally.pending
+        "{} vectors reproduced ({} corpusKey), {pending} pending ({:?})",
+        tally.matched, tally.corpus, tally.pending
     );
-    assert_eq!(tally.pending.keys().collect::<Vec<_>>(), ["corpusKey"]);
-    assert!(tally.matched > 0);
+    assert!(tally.pending.is_empty());
+    assert!(tally.corpus >= 16);
 }
 
 #[test]
