@@ -161,7 +161,7 @@ export function stepCases(): TextCase[] {
       [
         ["no base", undefined, "src/a.test.ts"],
         ["the root", "", "src/a.test.ts"],
-        ["an absolute base", "/home/x", "src/a.test.ts"],
+        ["an absolute base", "/srv/x", "src/a.test.ts"],
         ["a parent of the path", "src", "src/a.test.ts"],
         ["a deeper parent", "src/a", "src/a/b/c.test.ts"],
         ["a sibling", "test", "src/x.test.ts"],

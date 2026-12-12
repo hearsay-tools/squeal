@@ -278,7 +278,7 @@
 {"kind":"fill","name":"a CLI name with patterns","input":{"text":"{squeal} {squeal}","cmd":null,"command":"$`-$'","it":"it"},"output":"- {squeal} {squeal} -"}
 {"kind":"fromBase","name":"no base","input":{"path":"src/a.test.ts"},"output":"src/a.test.ts"}
 {"kind":"fromBase","name":"the root","input":{"base":"","path":"src/a.test.ts"},"output":"src/a.test.ts"}
-{"kind":"fromBase","name":"an absolute base","input":{"base":"/home/x","path":"src/a.test.ts"},"output":"src/a.test.ts"}
+{"kind":"fromBase","name":"an absolute base","input":{"base":"/srv/x","path":"src/a.test.ts"},"output":"src/a.test.ts"}
 {"kind":"fromBase","name":"a parent of the path","input":{"base":"src","path":"src/a.test.ts"},"output":"a.test.ts"}
 {"kind":"fromBase","name":"a deeper parent","input":{"base":"src/a","path":"src/a/b/c.test.ts"},"output":"b/c.test.ts"}
 {"kind":"fromBase","name":"a sibling","input":{"base":"test","path":"src/x.test.ts"},"output":"../src/x.test.ts"}
