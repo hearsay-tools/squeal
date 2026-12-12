@@ -547,6 +547,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-text"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "squeal-json",
+ "squeal-keys",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

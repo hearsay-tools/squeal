@@ -1,0 +1,22 @@
+[package]
+name = "squeal-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# JavaScript strings (`JsString`), `String(n)` (`number`) and `JSON.stringify` of a text
+# (`quote_js`): the one port of each (spec 032 D9).
+squeal-json = { path = "../squeal-json" }
+# JavaScript's whitespace for `trim` and `trimEnd` in `parseCheck`: the one port of it.
+squeal-keys = { path = "../squeal-keys" }
+
+[target.'cfg(unix)'.dependencies]
+# `localtime_r` and `tzset`: the local zone's offset from the same `TZ` and `/etc/localtime`
+# Node reads (row 032-17); already locked.
+libc = "0.2.191"
+
+[lints]
+workspace = true
