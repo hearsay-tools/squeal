@@ -18,6 +18,17 @@ const MAX_BUFFER: u64 = 16 * 1024 * 1024;
 /// (invalid bytes become U+FFFD). A command that exits other than 0, is killed by a signal, runs
 /// past 2 s or writes more than 16 MiB gives `None`, as `execFileSync` throws for each.
 pub fn run_command(command: &str, args: &[&str]) -> Option<String> {
+    run_bounded(command, args, TIMEOUT, MAX_BUFFER)
+}
+
+/// [`run_command`] with its own `timeout` and `maxBuffer`, as `execFile` takes them: `docker ps`
+/// runs with 3 s and Node's default 1 MiB (`containers.ts`).
+pub fn run_bounded(
+    command: &str,
+    args: &[&str],
+    timeout: Duration,
+    max_buffer: u64,
+) -> Option<String> {
     let mut child = Command::new(command)
         .args(args)
         .stdin(Stdio::null())
@@ -30,7 +41,7 @@ pub fn run_command(command: &str, args: &[&str]) -> Option<String> {
     let reader = thread::spawn(move || {
         let mut bytes = Vec::new();
         stdout
-            .take(MAX_BUFFER + 1)
+            .take(max_buffer + 1)
             .read_to_end(&mut bytes)
             .map(|_| bytes)
     });
@@ -38,7 +49,7 @@ pub fn run_command(command: &str, args: &[&str]) -> Option<String> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() < TIMEOUT => thread::sleep(Duration::from_millis(5)),
+            Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(5)),
             _ => break None,
         }
     };
@@ -47,10 +58,10 @@ pub fn run_command(command: &str, args: &[&str]) -> Option<String> {
         let _ = child.wait();
         return None;
     };
-    // The commands run here (`ss`, `ps`, `vm_stat`, `sysctl`) start no children of their own,
+    // The commands run here (`ss`, `ps`, `vm_stat`, `sysctl`, `docker ps`) start no children of their own,
     // so the pipe closes when the command exits.
     let bytes = reader.join().ok()?.ok()?;
-    if !status.success() || bytes.len() as u64 > MAX_BUFFER {
+    if !status.success() || bytes.len() as u64 > max_buffer {
         return None;
     }
     Some(String::from_utf8_lossy(&bytes).into_owned())
@@ -70,5 +81,15 @@ mod tests {
         assert_eq!(run_command("sh", &["-c", "echo out; exit 3"]), None);
         assert_eq!(run_command("squeal-no-such-command", &[]), None);
         assert_eq!(run_command("sleep", &["5"]), None);
+        let short = Duration::from_millis(200);
+        assert_eq!(run_bounded("sleep", &["1"], short, 16), None);
+        assert_eq!(
+            run_bounded("printf", &["0123456789abcdef"], short, 16).as_deref(),
+            Some("0123456789abcdef")
+        );
+        assert_eq!(
+            run_bounded("printf", &["0123456789abcdefg"], short, 16),
+            None
+        );
     }
 }

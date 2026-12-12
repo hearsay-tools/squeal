@@ -12,6 +12,7 @@
 //! name or a `ps` line is `Number(text)`. The golden cases are
 //! `test/contracts/ps-source/ps-source.jsonl`; `NOTES.md` maps each TypeScript branch to them.
 
+pub mod command;
 mod darwin;
 mod darwin_os;
 mod darwin_parse;
@@ -23,6 +24,7 @@ mod proc;
 mod proc_parse;
 mod root;
 mod run;
+pub mod snapshot;
 mod table;
 mod types;
 
@@ -35,7 +37,7 @@ pub use date::LocalZone;
 pub use date::{Zone, local_time_ms};
 pub use proc::ProcSource;
 pub use root::ProcRoot;
-pub use run::{CommandRunner, run_command};
+pub use run::{CommandRunner, run_bounded, run_command};
 pub use table::ProcessTable;
 pub use types::{
     Access, CpuTimes, HostReading, LockEntry, LockRange, MemoryKind, MemoryPressure, ProcessMemory,
