@@ -729,3 +729,29 @@ Shared cases: `test/contracts/path-bounds/` (spec 032 D13).
 1. **Vitest hook stability across Vitest 4.1 and 5.0:** verify the exact specification-filtering hook inside `Vitest.prototype.start` in `src/runners/vitest/ci-runtime/vitest-ci.cjs` (`this.specifications.getRelevantTestSpecifications` in Vitest 5.0.3) works identically on Vitest 4.1.10 (Squawk) during Wave C.
 2. **Memory ceiling on large exports:** `JSON.parse` of Squawk's 111 MB export peaked at 515 MB RSS in the probe (`ci-select-command.md` 2); check whether streaming or dropping per-test `results` during `ci select` decode is needed if suites grow further.
 3. ~~**`docs/process.md` 6a wording:** the human owns `docs/process.md`; confirm exact wording for accepting `squeal ci proof` full-suite evidence at release time before landing the Squeal CI change.~~ Answered 2026-12-11: approved by the human (wording recorded in `status.md`; `docs/process.md` is human-owned and updated by the human).
+
+# Sixth slice: composable GitHub Actions
+
+Scope reviewed by the human 2026-12-12 (task `4750628d`, “get it done” on the four-action proposal). Source: `research/github-action-scope.md`. The project owns checkout, Node, dependencies, job conditions, matrix, permissions and the actual test command. No reusable workflow or change to Squeal's own CI. These are adapters to the existing public CLI, not TypeScript or Rust features (032 D3).
+
+### D45. `hearsay-tools/squeal/select@v0`
+
+All four new paths are self-contained composite actions on GitHub.com Linux runners. Keep `ci@v0` and its D20 and D42 contracts unchanged. Use `sh "$GITHUB_ACTION_PATH/../ci/setup.sh"` then the sibling `ci/bin/squeal` from the same commit, never a second moving ref. No hardcoded runtime or new package dependency. Pass inputs via environment, not expressions in scripts. Each invocation uses a fresh directory under runner temp. Use same-run artifacts, retention one day, scoped by `github.run_attempt` so a retry never consumes stale parts. Use `actions/upload-artifact` v7.0.2 (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`) and `actions/download-artifact` v8.0.2 (`9000827ccba6bdab643e8b6fd33ac0654aef8333`) by SHA. One pipeline per workflow run. Re-run all jobs to restore all artifacts.
+
+`select` accepts `runner` (default `vitest`), optional `base`, `shards` or `target-seconds` with optional `max-shards`. Delegate to D37/D38 `ci select --github-output --out .../plan.json`. Return its five outputs verbatim: `matrix`, `shard_count`, `full`, `selected_count`, `export_commits`. Upload that file as `squeal-select-<attempt>`. No shard re-plans. Only an explicit zero `shard_count` skips the matrix. Missing outputs or broken planning must never be treated as an empty plan. The CLI handles unavailability, missing history or baseline. The example uses D38's stable required check.
+
+### D46. `hearsay-tools/squeal/record@v0`
+
+`command` is required, trusted Bash from the workflow, run once under `ci record --out <fresh dir> ... -- bash -eo pipefail -c "$COMMAND"`. Preserve its status, including failures. Do not interpolate untrusted values into `command`. Numeric `shard` (one-based matrix index) means selected Vitest: download D45's artifact, get N from `plan.json`'s shards and pass `--select <file> --shard i/N`. Never filter with a different commit's plan. If the plan is missing or unreadable, warn and run the entire command unfiltered. Reject invalid indices. This path is for Vitest only (D39). Other runners keep their CLI recipes.
+
+Omit `shard` for the full, unfiltered command; `shard: i/N` instead labels a command that **already** splits itself (D39, no plan). Upload full-run parts as `squeal-parts-<attempt>-<i>` (default i=1); selected parts use `squeal-selected-<attempt>-<i>` even on fallback, never D47's input. Artifact transfers must not hide a test failure or turn a passing command red on loss of optional results. Only successful runs need upload. No PR carry-forward here.
+
+### D47. `hearsay-tools/squeal/export@v0`
+
+After the full test jobs pass, in a read-only checkout of the same commit with dependencies, download and merge `squeal-parts-<attempt>-*` into a fresh directory. Run `ci export --parts <dir> --out <fresh path>/squeal-results.json.gz`. D9 checks completeness and provenance. Upload only an actual export from this invocation as `squeal-results-<attempt>`. Missing parts, failed downloads or refusal must leave no uploaded result. No publication or write permission.
+
+### D48. `hearsay-tools/squeal/publish@v0`
+
+Explicit final job only, no install. Accept `keep` (default 100). Only a push to the repository's default branch or `merge_group` may publish. Guard before downloading. Check the checkout matches the event commit. Download exactly `squeal-results-<attempt>` to a fresh directory and call `ci publish` only with that export. Use the job's checkout authentication, never take credentials as action inputs. D13 applies. A missing export, disallowed event or runtime refusal warns without claiming success. No `published` output inferred from wrapper status. Only this job needs `contents: write`. For other policies use the existing CLI.
+
+**Proof.** Test each adapter's actual action metadata and scripts against success and loss of evidence. Demonstrate the handoffs in checked examples, including a full fallback with zero named files and a nonzero matrix, a selected run, a failing test, and no publication from a PR. No live ref mutation in tests.
