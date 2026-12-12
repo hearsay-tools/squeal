@@ -9,7 +9,7 @@ The `ps` host source: `src/core/ps/source.ts` (`PsSource`), `proc.ts` (`createPr
 - `proc.rs`: `ProcSource` (`new(root)`, `with_cpus`, `with_runner`), `file_key` and glibc's `major`/`minor` split. `proc_parse.rs`: the stat line, `kilobytes`, `pressure`, `cpuTime`, `btime`, `/proc/locks` and `ss -xle` lines.
 - `darwin.rs`: `DarwinSource` (`new(run, os, now, zone)`, `host()` on macOS). `darwin_parse.rs`: `ROW`, `ticksOf`, `usedMemory`, `swapUsage`, `cpuTime`. `darwin_os.rs`: `DarwinOs` and `MacOs`, libuv's reads (`getloadavg`, `hw.memsize`, `host_processor_info`, `kern.boottime`).
 - `date.rs`: re-exports `squeal-zone`'s `Zone`, `Local` (as `LocalZone`) and `local_time_ms`, `new Date(y, m, d, h, mi, s)` with `getDate()`/`getMonth()`. `squeal-zone` is the one home of the local zone, shared with `squeal-text`; it resolves `TZ` as ICU does for Node (review wave-3 B3, N1; its NOTES).
-- `run.rs`: `CommandRunner` and `run_command` (`runCommand`). `js.rs`: `Number(string)`, `Math.round`, `Math.max(0, x)`, `String(n)`, `path.basename`, and the pattern spelling.
+- `run.rs`: `CommandRunner` and `run_command` (`runCommand`). `js.rs`: `Number(string)` (re-exported from `squeal_keys::js_number`, the workspace's one converter since row 032-20), `Math.round`, `Math.max(0, x)`, `String(n)`, `path.basename`, and the pattern spelling.
 
 ## Rules kept on purpose
 
@@ -55,8 +55,8 @@ The `ps` host source: `src/core/ps/source.ts` (`PsSource`), `proc.ts` (`createPr
 - `available_parallelism` is Rust's, as `squeal-presence`'s `host::load` (its notes say where it differs from libuv: a cgroup `cpu.weight` other than 100).
 - `ProcRoot` joins the root without normalizing `..` as Node's `path.join` does; the root is `/` or a test's absolute temp directory.
 - `Number(text)` of a `0x`, `0o` or `0b` literal rounds the exact integer once (`round_bits`: 53 bits, a guard bit, a sticky bit, ties to even), not digit by digit (review wave-3 B1).
-- `string_to_number` is a third copy (`squeal-presence`, `squeal-sections` hold the others); one home in `squeal-keys::js` is a change outside this row.
-- `squeal-presence/src/host/load.rs` still reads `/proc/loadavg` by its fixed path: that is libuv's `uv_loadavg` for `hostLoad`, not this source, and outside this row's files.
+- `string_to_number` has one home since row 032-20: `squeal_keys::js_number` (review wave-3 N1). `squeal-ps`, `squeal-presence` and `squeal-sections` re-export it.
+- `squeal-presence/src/host/load.rs` reads `/proc/loadavg` (libuv's `uv_loadavg` for `hostLoad`) through `ProcRoot::host()` since row 032-20.
 
 ## For row 032-20
 

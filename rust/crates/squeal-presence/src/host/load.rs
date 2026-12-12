@@ -13,18 +13,22 @@ pub fn host_load() -> HostLoad {
 }
 
 /// `uv_loadavg` on Linux: the first of three numbers in `/proc/loadavg`, else `sysinfo`'s
-/// `loads[0] / 65536`, else 0.
+/// `loads[0] / 65536`, else 0. The file is read through `squeal_ps::ProcRoot`, the one place
+/// that names `/proc`.
 #[cfg(target_os = "linux")]
 fn one_minute() -> Option<f64> {
-    let from_proc = std::fs::read("/proc/loadavg").ok().and_then(|bytes| {
-        let text = String::from_utf8_lossy(&bytes);
-        let fields: Vec<f64> = text
-            .split_ascii_whitespace()
-            .take(3)
-            .map_while(|field| field.parse().ok())
-            .collect();
-        (fields.len() == 3).then(|| fields[0])
-    });
+    let from_proc = squeal_ps::ProcRoot::host()
+        .bytes("loadavg")
+        .ok()
+        .and_then(|bytes| {
+            let text = String::from_utf8_lossy(&bytes);
+            let fields: Vec<f64> = text
+                .split_ascii_whitespace()
+                .take(3)
+                .map_while(|field| field.parse().ok())
+                .collect();
+            (fields.len() == 3).then(|| fields[0])
+        });
     Some(from_proc.or_else(crate::sys::sysinfo_load).unwrap_or(0.0))
 }
 

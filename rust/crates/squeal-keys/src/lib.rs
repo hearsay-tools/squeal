@@ -12,6 +12,7 @@ pub mod environment;
 pub mod failure;
 pub mod files;
 pub mod js;
+pub mod js_number;
 pub mod lint;
 pub mod text_hash;
 pub mod volatile;
