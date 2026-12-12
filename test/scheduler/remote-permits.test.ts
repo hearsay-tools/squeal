@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { createPermitPool } from "../../src/core/capacity/pool.js";
 import type { HostedAdapter } from "../../src/core/runner-host/host.js";
 import { type HostAdmission, UNGRANTED } from "../../src/core/runner-host/remote/admission.js";
@@ -12,12 +12,14 @@ import type { RunnerAdapter } from "../../src/core/types/runner.js";
 import { RUN_MISSING } from "../helpers/baseline.js";
 import { inProcessHost, POLICY } from "../runner-host/fake-channel.js";
 import { until } from "../runner-host/remote/lane-fixture.js";
+import { X } from "./batch-fixture.js";
 import {
   type CatchUpFile,
   type CatchUpRunner,
   catchUpRepo,
   catchUpSide,
 } from "./catch-up-fixture.js";
+import { heldRun, ref } from "./tier-yields-fixture.js";
 
 /*
  * Spec 021 D18, last bullet (row 021-21; the coordinator, request
@@ -53,14 +55,19 @@ function free(dir: string): number {
  * files; its machine refuses the first two looks. `seen` gets the local
  * pool's free permits at each look and during the run.
  */
-function busyRemote(runner: CatchUpRunner, root: string, seen: (at: string) => void) {
+function busyRemote(
+  runner: CatchUpRunner,
+  root: string,
+  seen: (at: string) => void,
+  limit = Infinity,
+) {
   const remoteRoot = join(scratch, `remote-${Date.now()}-${Math.random()}`, "root");
   mkdirSync(remoteRoot, { recursive: true });
   let looks = 0;
   const admission: HostAdmission = {
     admit: (ask) => {
       seen("look");
-      return ++looks <= 2 ? { grant: 0 } : { grant: ask.want };
+      return ++looks <= 2 ? { grant: 0 } : { grant: Math.min(ask.want, limit) };
     },
     // A grant without a pool behind it: the run goes ungranted.
     claim: () => UNGRANTED,
@@ -169,3 +176,63 @@ describe("a background tier on a remote holds no local permit (spec 021 D18, row
     outsider.close();
   });
 });
+
+it("011-499: the edit-only lane's first promoted grant sizes the next chunk even with no local slots", async () => {
+  const paths = Array.from({ length: 8 }, (_, i) => `test/p${i}.test.ts`);
+  const files = [
+    { path: X, ms: 10, imports: ["src/x.ts"] },
+    ...paths.map((path) => ({ path, ms: 20_000, imports: ["src/p.ts"] })),
+  ];
+  const repo = catchUpRepo(files);
+  const statuses: string[] = [];
+  const seen: string[] = [];
+  const side = catchUpSide(repo, repo.main, {
+    files,
+    hostSlots: SLOTS,
+    timeoutMs: 120_000,
+    policy: RUN_MISSING,
+    wrapRunner: (runner) =>
+      withRemoteLane({
+        target: "box",
+        whenLost: "local",
+        lanes: ["edit"],
+        root: repo.main,
+        version: "0.0.0-test",
+        local: runner,
+        connect: () => busyRemote(runner, repo.main, (at) => seen.push(at), 2),
+        allowlist: () => [],
+        status: (text) => statuses.push(text),
+        log: () => {},
+        admitEveryMs: 10,
+      }),
+  });
+  await until(() => statuses.some((s) => s.includes("go there")));
+  await side.scheduler.start();
+  await side.quiet();
+  const base = side.runner.runs.length;
+  side.runner.hold();
+  await side.edit("watch", "src/x.ts", "config.json");
+  await heldRun(side, X, base);
+  await side.scheduler.promote(
+    paths.map((path) => ref(path)),
+    600_000,
+  );
+  const outsider = createPermitPool({
+    dir: repo.poolDir,
+    owner: { pid: process.pid, worktreeId: "other" },
+    hostSlots: SLOTS,
+    cores: null,
+  });
+  onTestFinished(() => outsider.close());
+  expect(outsider.acquire(SLOTS, "fast", 1, "checkpoint")?.grant).toBe(SLOTS);
+  side.runner.release();
+  await side.quiet();
+  // The one-file edit did not seed the width. The cold batch asks for three,
+  // gets two, then picks five at that grant. Both chunks execute there.
+  expect(side.runner.runs.slice(base + 1).map((r) => [r.files.length, r.workers])).toEqual([
+    [3, 2],
+    [5, 2],
+  ]);
+  expect(seen.filter((at) => at === "run")).toHaveLength(3);
+  expect(paths.every((path) => side.current(path))).toBe(true);
+}, 60_000);

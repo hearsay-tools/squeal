@@ -198,7 +198,7 @@ describe("the six former self-calls of selectTier (row 011-346)", () => {
     const ask = candidate(p.first).width;
     expect(ask?.atGrant(6).narrower).toBe(false);
     expect(ask?.atGrant(6).files).toHaveLength(6);
-    // At 2 workers the 600 s budget holds 2 files of 500 s; an edit's tier would run 4.
+    // At 2 workers the first round takes 2 files of 500 s despite the 300 s budget; an edit's tier would run 4.
     const low = ask?.atGrant(2);
     expect(low?.files.map((f) => f.file.ref.path)).toEqual(["w1", "w2"]);
     expect(low?.narrower).toBe(true);
