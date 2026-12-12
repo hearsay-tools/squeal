@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.807";
+  if (true) return "0.1.808";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -17742,6 +17742,15 @@ var init_local_permits = __esm({
     "use strict";
     init_capacity();
     TierPermits = class _TierPermits {
+      constructor(capacity, lease, least, recheckMs = CAPACITY_RECHECK_MS, waitKey = null, kind = "backlog") {
+        this.kind = kind;
+        this.#capacity = capacity;
+        this.#lease = lease;
+        this.#least = least;
+        this.#recheckMs = recheckMs;
+        this.#waitKey = waitKey;
+      }
+      kind;
       #capacity;
       #least;
       #recheckMs;
@@ -17751,21 +17760,14 @@ var init_local_permits = __esm({
       #gaveBack = null;
       /** `#lease` was taken by `back`, not the tier's own. */
       #again = false;
-      constructor(capacity, lease, least, recheckMs = CAPACITY_RECHECK_MS, waitKey = null) {
-        this.#capacity = capacity;
-        this.#lease = lease;
-        this.#least = least;
-        this.#recheckMs = recheckMs;
-        this.#waitKey = waitKey;
-      }
       /**
        * Row 021-46: the permits of a background tier the scheduler started for
        * the remote without a local grant (`RunnerTraits.backgroundRunsRemotely`):
        * already away, as if it had given back `want` workers. A run that comes
        * back here waits for them (`back`); one that goes there holds none.
        */
-      static away(capacity, want, least, recheckMs = CAPACITY_RECHECK_MS, waitKey = null) {
-        const permits = new _TierPermits(capacity, null, least, recheckMs, waitKey);
+      static away(capacity, want, least, recheckMs = CAPACITY_RECHECK_MS, waitKey = null, kind = "backlog") {
+        const permits = new _TierPermits(capacity, null, least, recheckMs, waitKey, kind);
         permits.#gaveBack = Math.max(1, want);
         return permits;
       }
@@ -17784,7 +17786,7 @@ var init_local_permits = __esm({
         if (want === null) return this.#lease?.grant ?? null;
         let waited = false;
         while (signal4?.aborted !== true) {
-          const taken2 = this.#capacity.take(want, "fast", Math.min(want, this.#least), "backlog");
+          const taken2 = this.#capacity.take(want, "fast", Math.min(want, this.#least), this.kind);
           if (taken2 === null) {
             if (waited && this.#waitKey !== null) this.#capacity.waitEnded(this.#waitKey, false);
             return want;
@@ -21750,7 +21752,7 @@ async function executeTier(context2, tier, observeIgnored = false, stop2, onFile
         ...tier.priority === void 0 ? {} : { priority: tier.priority },
         ...observeIgnored ? { observeIgnored } : {},
         ...workers === void 0 ? {} : { workers },
-        // Spec 021 D12 (row 021-14): only a backlog tier or turn may go remote; a batch is waited for.
+        // Named batches retain edit routing and checkpoint admission on the remote.
         ...background(tier) ? { background: true } : {},
         ...permits === null ? {} : { permits },
         ...tier.focus === void 0 ? {} : { checks: tier.focus },
@@ -21772,7 +21774,7 @@ async function executeTier(context2, tier, observeIgnored = false, stop2, onFile
   }
 }
 function tierPermits(context2, tier) {
-  if (!background(tier) || context2.capacity === void 0) return null;
+  if (!background(tier) && tier.remote !== true || context2.capacity === void 0) return null;
   const { traits } = context2.runner;
   const least = fewest(traits, tier.files);
   const key5 = runWaitKey(tier.runId);
@@ -21785,7 +21787,8 @@ function tierPermits(context2, tier) {
     widest(traits, tier.files),
     least,
     CAPACITY_RECHECK_MS,
-    key5
+    key5,
+    tier.promoted ? "checkpoint" : "backlog"
   );
 }
 function unleasedCpu(context2, tier, permits) {
@@ -21794,9 +21797,15 @@ function unleasedCpu(context2, tier, permits) {
 }
 async function workersAtStart(context2, tier, permits, signal4) {
   if (tier.remote !== true || permits === null) return tier.lease?.grant;
-  const { traits } = context2.runner;
-  if (tier.files.every(({ file }) => traits.backgroundRunsRemotely(file.ref))) return void 0;
+  if (tier.files.every(
+    ({ file }) => runsRemotely(context2, file.ref, tier.lane, tier.promoted === true)
+  ))
+    return void 0;
   return permits.back(signal4);
+}
+function runsRemotely(context2, ref3, lane, promoted) {
+  const { traits } = context2.runner;
+  return traits.lane(ref3) === lane && (promoted ? traits.promotedRunsRemotely(ref3) : traits.backgroundRunsRemotely(ref3));
 }
 function background(tier) {
   return (tier.kind === "backlog" || tier.kind === "turn") && tier.promoted !== true;
@@ -21978,7 +21987,7 @@ var init_tier_focus = __esm({
 
 // src/core/scheduler/promoted-tier.ts
 function batchBudget(timeoutMs) {
-  return timeoutMs ?? Number.POSITIVE_INFINITY;
+  return timeoutMs === null ? Number.POSITIVE_INFINITY : timeoutMs / 2;
 }
 function answeredOf(context2, ledger) {
   let raw;
@@ -22017,18 +22026,37 @@ function shapeOf(view, asks, p, free) {
   const budgetAt = (workers) => shareBudget(full, workers, widest3);
   const budget2 = budgetAt(offer);
   const remoteAt = (ref3) => {
-    if (!backlog || batch !== null || asEdit || view.runsRemotely?.(ref3) !== true) return null;
+    if (!backlog || asEdit || view.runsRemotely?.(ref3, batch !== null) !== true) return null;
     const grant = view.remoteGrant?.(ref3) ?? null;
+    if (batch !== null) return { offer: grant ?? 1, budgetAt };
     return { offer: grant ?? size, budgetAt: (workers) => shareBudget(full, workers, grant) };
   };
   return { free, batch, asEdit, backlog, turn, size, offer, budget: budget2, budgetAt, remoteAt };
 }
+function pickWall(view, shape, files7) {
+  function at2(sizing) {
+    const wall = new BacklogWall(sizing === shape ? shape.budget : sizing.budgetAt(sizing.offer));
+    const take3 = (file) => wall.take(file.durationMs, view.tierWidth(file.ref, sizing.offer), view.tierPart(file.ref));
+    return { sizing, take: take3 };
+  }
+  let current2;
+  function take2(file, slot2) {
+    current2 ??= at2(shape.remoteAt(file.ref) ?? shape);
+    if (slot2 !== null) return true;
+    if (!current2.take(file)) return false;
+    if (shape.batch === null || current2.sizing === shape || files7.length === 0 || view.runsRemotely?.(file.ref, true))
+      return true;
+    const local3 = at2(shape);
+    if (!files7.every((picked) => local3.take(picked.file)) || !local3.take(file)) return false;
+    current2 = local3;
+    return true;
+  }
+  return { take: take2, sizing: () => current2?.sizing ?? shape };
+}
 function pickFiles(view, asks, p, shape) {
   const { batch, backlog, turn } = shape;
   const files7 = [];
-  let sizing = shape;
-  let { offer } = shape;
-  let wall = backlog && !shape.asEdit ? new BacklogWall(shape.budget) : null;
+  const wall = backlog && !shape.asEdit ? pickWall(view, shape, files7) : null;
   let { size } = shape;
   let turnTier = false;
   let batchRank = null;
@@ -22075,19 +22103,13 @@ function pickFiles(view, asks, p, shape) {
     if (files7.length === 0 && (backlog || turn && !view.isFirstGroup(ref3))) {
       turnTier = !backlog;
       slot2 = view.backlogSlot(ref3);
-      const remote = shape.remoteAt(ref3);
-      if (remote !== null && wall !== null) {
-        sizing = remote;
-        offer = remote.offer;
-        wall = new BacklogWall(remote.budgetAt(offer));
-      }
     } else if (slot2 !== null && !joinsSlot(files7, file, (r) => view.tierPart(r))) break;
     if (!backlog && slot2 === null) {
       const joined3 = joinSpan(span, file.durationMs, view.cut.cutPastEstimate(file));
       if (joined3 === null) continue;
       span = joined3;
     }
-    if (slot2 === null && wall !== null && !wall.take(file.durationMs, view.tierWidth(ref3, offer), view.tierPart(ref3))) {
+    if (wall !== null && !wall.take(file, slot2)) {
       trimmed = true;
       break;
     }
@@ -22121,7 +22143,7 @@ function pickFiles(view, asks, p, shape) {
     tookBacklog,
     lane,
     focusWaits: focusWaits.size,
-    sizing
+    sizing: wall?.sizing() ?? shape
   };
 }
 function batchFiles(view, free) {
@@ -23460,6 +23482,7 @@ function declareTraits(stated = {}) {
     focuses: (testFile) => focuses?.(testFile) ?? false,
     lane: (testFile) => lane?.(testFile) ?? "",
     backgroundRunsRemotely: (testFile) => backgroundRunsRemotely?.(testFile) ?? false,
+    promotedRunsRemotely: (testFile) => stated.promotedRunsRemotely?.(testFile) ?? false,
     remoteGrant: (testFile) => {
       const grant = remoteGrant?.(testFile) ?? null;
       return grant === null || !(grant >= 1) ? null : Math.floor(grant);
@@ -23477,6 +23500,7 @@ function liveTraits(current2) {
     focuses: (testFile) => current2().focuses(testFile),
     lane: (testFile) => current2().lane(testFile),
     backgroundRunsRemotely: (testFile) => current2().backgroundRunsRemotely(testFile),
+    promotedRunsRemotely: (testFile) => current2().promotedRunsRemotely(testFile),
     remoteGrant: (testFile) => current2().remoteGrant(testFile)
   };
 }
@@ -84620,11 +84644,7 @@ function liveView(context2, ledger, options) {
     tierWidth: (ref3, grant) => traits.tierWidth(ref3, grant),
     tierPart: (ref3) => traits.tierPart(ref3),
     backlogSlot: (ref3) => backlogSlot(context2, ref3),
-    // Row 021-46: only the runner's own lane sends its backlog there (`startsRemote`).
-    runsRemotely: (ref3) => {
-      const { traits: traits2 } = context2.runner;
-      return laneOf(context2, ref3) === traits2.lane(ref3) && traits2.backgroundRunsRemotely(ref3);
-    },
+    runsRemotely: (ref3, promoted) => runsRemotely(context2, ref3, laneOf(context2, ref3), promoted),
     remoteGrant: (ref3) => context2.runner.traits.remoteGrant(ref3),
     file: (ref3) => ledger.file(ref3),
     inputs: (ref3) => context2.keys.stabilityPaths(ref3),
@@ -84760,11 +84780,10 @@ function take(context2, ask2) {
   return context2.capacity?.take(ask2.want, "fast", ask2.least, ask2.kind, ask2.lane, ask2.refusalWaits);
 }
 function startsRemote(context2, candidate2) {
-  if (candidate2.width === null || candidate2.promoted || candidate2.beside) return false;
+  if (candidate2.width === null || candidate2.beside) return false;
   if (candidate2.kind !== "backlog" && candidate2.kind !== "turn") return false;
-  const { traits } = context2.runner;
   return candidate2.files.every(
-    ({ file }) => traits.lane(file.ref) === candidate2.lane && traits.backgroundRunsRemotely(file.ref)
+    ({ file }) => runsRemotely(context2, file.ref, candidate2.lane, candidate2.promoted)
   );
 }
 function grantOf2(lease, ask2, tier) {
@@ -91491,6 +91510,7 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
     lane: (testFile) => owners.get(testFile.project)?.name ?? members.map((a) => a.name).join("+"),
     // Row 021-46: the owner's lane says whether its background runs leave this machine.
     backgroundRunsRemotely: (testFile) => of(testFile)?.backgroundRunsRemotely(testFile),
+    promotedRunsRemotely: (testFile) => of(testFile)?.promotedRunsRemotely(testFile),
     remoteGrant: (testFile) => of(testFile)?.remoteGrant(testFile)
   });
   return {
@@ -98704,6 +98724,7 @@ function withRemoteLane(options) {
     }
     return globs4;
   };
+  const runsRemotely2 = (tier, file) => tiers.includes(tier) && !closed && (state.kind === "ready" || options.whenLost === "not-run") && route.split([file]).there.length === 1;
   const route = repositoryRoute(
     options.needsRepository ?? (() => []),
     options.repository ?? options.status,
@@ -99122,7 +99143,7 @@ function withRemoteLane(options) {
         return { lost: lostReport(testFiles3) };
       }
       if (grant === null) return { cancelled: cancelledRun() };
-      if (run8.background === true && grant > 0) lastGrant = grant;
+      if ((run8.background === true || run8.permits !== void 0) && grant > 0) lastGrant = grant;
       const end2 = await (options.gitLease?.() ?? NO_LEASE);
       const { permits: _permits, ...sent } = run8;
       let started2 = {};
@@ -99382,8 +99403,8 @@ function withRemoteLane(options) {
     adapterVersion: local3.adapterVersion,
     traits: {
       ...local3.traits,
-      // Row 021-46: a background tier of a file that goes there takes no local permit to start.
-      backgroundRunsRemotely: (testFile) => tiers.includes("background") && !closed && (state.kind === "ready" || options.whenLost === "not-run") && route.split([testFile]).there.length === 1,
+      backgroundRunsRemotely: (file) => runsRemotely2("background", file),
+      promotedRunsRemotely: (file) => runsRemotely2("edit", file),
       remoteGrant: () => lastGrant
     },
     invalidate(paths) {
