@@ -14,8 +14,10 @@ const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 export function readTree(base: string): Entry[] {
   const entries = readSourceTree(base);
   // Entries that refuse their owner access are opened as `readTree` opens them, then restored.
-  const closed = entries.filter((e) => e.type !== "link" && e.mode !== undefined);
-  for (const e of closed) chmodSync(join(base, e.path), (e.mode ?? 0) | 0o700);
+  const closed = entries.flatMap((e) =>
+    e.type !== "link" && e.mode !== undefined ? [{ path: e.path, mode: e.mode }] : [],
+  );
+  for (const e of closed) chmodSync(join(base, e.path), e.mode | 0o700);
   try {
     return entries.map((e) => {
       if (e.type !== "file" || e.text === undefined) return e;
@@ -25,6 +27,6 @@ export function readTree(base: string): Entry[] {
       return { ...rest, hex: bytes.toString("hex") };
     });
   } finally {
-    for (const e of closed.reverse()) chmodSync(join(base, e.path), e.mode ?? 0);
+    for (const e of closed.reverse()) chmodSync(join(base, e.path), e.mode);
   }
 }
