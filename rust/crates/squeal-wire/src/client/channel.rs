@@ -1,0 +1,116 @@
+//! Submit whole lines in order. A wake byte interrupts poll, even when the host
+//! stopped reading stdin. The bytes do not carry the commands themselves.
+use std::io::{self, Write};
+use std::os::unix::net::UnixStream;
+use std::process::Command;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use super::{Call, ClientError, End, Event, Message, Method, Value, encode_line, pump};
+
+pub(super) struct Channel {
+    next: i64,
+    queue: mpsc::Sender<pump::Outbound>,
+    wake: UnixStream,
+    pub end: End,
+    pub done: mpsc::Receiver<()>,
+}
+
+impl Channel {
+    pub fn open(command: Command) -> Result<(Self, mpsc::Receiver<Event>), ClientError> {
+        let (queue, input) = mpsc::channel();
+        let (events, output) = mpsc::channel();
+        let (finished, done) = mpsc::channel();
+        let (wake, reader) = UnixStream::pair()?;
+        wake.set_nonblocking(true)?;
+        reader.set_nonblocking(true)?;
+        let end = End::default();
+        let terminal = end.clone();
+        let host = pump::Host::spawn(command, reader, events)?;
+        std::thread::Builder::new()
+            .name("runner-host".into())
+            .spawn(move || {
+                host.run(input, terminal);
+                let _ = finished.send(());
+            })?;
+        Ok((
+            Self {
+                next: 1,
+                queue,
+                wake,
+                end,
+                done,
+            },
+            output,
+        ))
+    }
+
+    pub fn request(
+        &mut self,
+        method: Method,
+        args: Vec<Value>,
+        timeout: Duration,
+    ) -> Result<Call, ClientError> {
+        self.submit(
+            Message::Request {
+                id: self.next,
+                method,
+                args,
+            },
+            timeout,
+        )
+    }
+
+    pub fn submit(&mut self, message: Message, timeout: Duration) -> Result<Call, ClientError> {
+        let Message::Request { id, method, .. } = message else {
+            unreachable!()
+        };
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or_else(|| ClientError::Invalid("deadline overflow".into()))?;
+        let (send, reply) = mpsc::channel();
+        self.send(
+            encode_line(message)?,
+            Some(pump::Pending {
+                id,
+                method,
+                deadline,
+                send,
+            }),
+        )?;
+        self.next += 1;
+        Ok(Call {
+            id,
+            deadline,
+            reply,
+            end: self.end.clone(),
+        })
+    }
+
+    pub fn send(&self, line: String, pending: Option<pump::Pending>) -> Result<(), ClientError> {
+        if let Some(end) = self.end.get() {
+            return Err(end.clone());
+        }
+        let closed = || self.end.get().cloned().unwrap_or(ClientError::Closed);
+        self.queue.send((line, pending)).map_err(|_| closed())?;
+        // A full wake socket already wakes poll. It carries no message data.
+        match (&self.wake).write(&[1]) {
+            Err(e)
+                if !matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                Err(closed())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Drop for Channel {
+    fn drop(&mut self) {
+        let _ = self.wake.shutdown(std::net::Shutdown::Both);
+        let _ = self.done.recv_timeout(Duration::from_secs(1));
+    }
+}

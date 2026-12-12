@@ -10,7 +10,9 @@ use super::{ClientError, End, Event, Message, Method, Reply, unix};
 use crate::LineReader;
 
 const DRAIN: Duration = Duration::from_millis(200);
-const TAIL: usize = 8_000;
+// channel.ts keeps the last 2,000 UTF-16 units. Bound the raw bytes too,
+// leaving room for a partial multibyte character at the start of the buffer.
+const TAIL: usize = 2_000;
 
 pub(super) struct Pending {
     pub id: i64,
@@ -39,7 +41,16 @@ impl Host {
         events: Sender<Event>,
     ) -> io::Result<Self> {
         let host = Self {
-            child: command.spawn()?,
+            child: command.spawn().map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!(
+                        "launch {:?} in {:?}: {error}",
+                        command.get_program(),
+                        command.get_current_dir()
+                    ),
+                )
+            })?,
             wake,
             events,
             pending: HashMap::new(),
@@ -55,7 +66,7 @@ impl Host {
     }
 
     pub fn run(mut self, input: Receiver<Outbound>, end: End) {
-        let reason = match self.drive(&input) {
+        let reason = match self.drive(&input, &end) {
             Ok(()) => ClientError::Closed,
             Err(ClientError::Invalid(reason)) => self.lost(reason, false),
             Err(e) => e,
@@ -68,20 +79,22 @@ impl Host {
     }
 
     fn lost(&self, reason: impl Into<squeal_json::JsString>, timed_out: bool) -> ClientError {
+        let units: Vec<_> = String::from_utf8_lossy(&self.tail).encode_utf16().collect();
+        let tail = &units[units.len().saturating_sub(TAIL)..];
         ClientError::Lost {
             reason: reason.into(),
             timed_out,
-            stderr: String::from_utf8_lossy(&self.tail).trim().to_owned(),
+            stderr: String::from_utf16_lossy(tail).trim().to_owned(),
         }
     }
 
-    fn drive(&mut self, input: &Receiver<Outbound>) -> Result<(), ClientError> {
+    fn drive(&mut self, input: &Receiver<Outbound>, end: &End) -> Result<(), ClientError> {
         let mut writes = VecDeque::new();
         let mut offset = 0;
         let mut drain = None;
         loop {
             // Bound every turn, even if a pipe or producer never goes quiet.
-            if read(&mut self.wake, &mut [0; 1024])? == Some(0) {
+            if end.get().is_some() || read(&mut self.wake, &mut [0; 1024])? == Some(0) {
                 return Ok(());
             }
             for (line, call) in input.try_iter().take(1024) {
@@ -144,6 +157,9 @@ impl Host {
                 }
                 wait = wait.min(left).min(Duration::from_millis(10));
             }
+            if self.closing {
+                wait = wait.min(Duration::from_millis(10));
+            }
             let fds = [
                 self.wake.as_raw_fd(),
                 fd(&self.child.stdout),
@@ -172,7 +188,7 @@ impl Host {
                 }
                 Some(n) => {
                     self.tail.extend_from_slice(&bytes[..n]);
-                    self.tail.drain(..self.tail.len().saturating_sub(TAIL));
+                    self.tail.drain(..self.tail.len().saturating_sub(4 * TAIL));
                 }
                 None => (),
             }
@@ -189,30 +205,39 @@ impl Host {
             if n == 0 {
                 self.child.stdout.take();
             }
-            for message in self.lines.push(&bytes[..n])? {
-                match message {
-                    Message::Event(event) => {
-                        let _ = self.events.send(event);
-                    }
-                    Message::Reply { id, result } => {
-                        let Some(p) = self.pending.get(&id) else {
-                            continue;
-                        };
-                        if let Err(e) = &result
-                            && e.ends
-                        {
-                            return Err(self.lost(e.message.clone(), false));
-                        }
-                        if p.method == Method::Close && result.is_ok() {
-                            self.closing = true;
-                            self.child.stdin.take();
-                        }
-                        let _ = p.send.send(result.map_err(ClientError::Rejected));
-                        self.pending.remove(&id);
-                    }
-                    _ => return Err(self.lost("unexpected daemon frame", false)),
+            // A malformed line loses the host, never earlier replies that
+            // happened to share the same read. Leave reassembly to LineReader.
+            for part in bytes[..n].split_inclusive(|b| *b == b'\n') {
+                for message in self.lines.push(part)? {
+                    self.receive(message)?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, message: Message) -> Result<(), ClientError> {
+        match message {
+            Message::Event(event) => {
+                let _ = self.events.send(event);
+            }
+            Message::Reply { id, result } => {
+                let Some(p) = self.pending.get(&id) else {
+                    return Ok(());
+                };
+                if let Err(e) = &result
+                    && e.ends
+                {
+                    return Err(self.lost(e.message.clone(), false));
+                }
+                if p.method == Method::Close && result.is_ok() {
+                    self.closing = true;
+                    self.child.stdin.take();
+                }
+                let _ = p.send.send(result.map_err(ClientError::Rejected));
+                self.pending.remove(&id);
+            }
+            _ => return Err(self.lost("unexpected daemon frame", false)),
         }
         Ok(())
     }
