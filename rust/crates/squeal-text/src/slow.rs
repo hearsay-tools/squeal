@@ -5,7 +5,9 @@ use squeal_json::JsString;
 use crate::group::GroupWords;
 use crate::js;
 use crate::js::num;
-use crate::views::{Activity, Lane, LaneWait, SlotHolders, SlotWait, SlowPending, TierHeader};
+use crate::views::{
+    Activity, HolderKind, Lane, LaneWait, SlotHolders, SlotWait, SlowPending, TierHeader,
+};
 use crate::words::{duration_text, plural, test_file_text};
 use crate::zone::{Zone, clock_text};
 
@@ -44,7 +46,7 @@ fn slot_held(slot: Option<&SlotHolders>) -> bool {
         && slot
             .holders
             .iter()
-            .all(|h| h.kind == "live" && h.own != Some(true))
+            .all(|h| h.kind == HolderKind::Live && h.own != Some(true))
 }
 
 /// `filesText(paths)`: `a`, `a and b`, `a, b and 2 more`.

@@ -5,7 +5,7 @@
 use squeal_json::{JsString, Value};
 
 use crate::check::CheckId;
-use crate::decode::{Decoded, Fields, boolean, list, number, one_of, text, texts};
+use crate::decode::{Decoded, Fields, list, number, one_of, only_true, text, texts};
 
 /// `TestFileRef`: a test file and its project, `""` for the default one.
 #[derive(Debug, Clone, PartialEq)]
@@ -175,7 +175,7 @@ impl SlowTier {
         Ok(SlowTier {
             lane: Lane::decode(&f)?,
             max_holds: f.opt("maxHolds", number)?,
-            pauses_only: f.opt("pausesOnly", boolean)?,
+            pauses_only: f.opt("pausesOnly", only_true)?,
         })
     }
 }
@@ -231,10 +231,32 @@ impl GroupTier {
     }
 }
 
+/// A `SlotHolder`'s kind (`src/core/types/standing.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HolderKind {
+    Live,
+    Stale,
+    Missing,
+    Unreadable,
+}
+
+impl HolderKind {
+    pub fn decode(value: &Value, what: &str) -> Decoded<Self> {
+        use HolderKind::*;
+        let names = [
+            ("live", Live),
+            ("stale", Stale),
+            ("missing", Missing),
+            ("unreadable", Unreadable),
+        ];
+        one_of(value, what, &names)
+    }
+}
+
 /// A `SlotHolder`'s fields `slotHeld` reads: its kind, its permits and `self`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlotHolder {
-    pub kind: JsString,
+    pub kind: HolderKind,
     pub permits: f64,
     pub own: Option<bool>,
 }
@@ -252,9 +274,9 @@ impl SlotHolders {
         let holder = |v: &Value, w: &str| {
             let h = Fields::of(v, w)?;
             Ok(SlotHolder {
-                kind: h.req("kind", text)?,
+                kind: h.req("kind", HolderKind::decode)?,
                 permits: h.req("permits", number)?,
-                own: h.opt("self", boolean)?,
+                own: h.opt("self", only_true)?,
             })
         };
         Ok(SlotHolders {
@@ -264,12 +286,25 @@ impl SlotHolders {
     }
 }
 
+/// `DaemonLiveness["state"]`: whether a daemon is validating.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DaemonState {
+    Alive,
+    Down,
+}
+
+impl DaemonState {
+    pub fn decode(value: &Value, what: &str) -> Decoded<Self> {
+        one_of(value, what, &[("alive", Self::Alive), ("down", Self::Down)])
+    }
+}
+
 /// The `StatusHeader` fields the tier lines read, with the slot's holders status read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TierHeader {
     pub revision: f64,
     /// `header.daemon?.state`.
-    pub daemon_state: Option<JsString>,
+    pub daemon_state: Option<DaemonState>,
     pub slow_tier: Option<SlowTier>,
     pub group_tiers: Option<Vec<GroupTier>>,
     pub slow_slot: Option<SlotHolders>,
@@ -278,7 +313,7 @@ pub struct TierHeader {
 impl TierHeader {
     pub fn decode(value: &Value, what: &str) -> Decoded<Self> {
         let f = Fields::of(value, what)?;
-        let state = |v: &Value, w: &str| Fields::of(v, w)?.req("state", text);
+        let state = |v: &Value, w: &str| Fields::of(v, w)?.req("state", DaemonState::decode);
         Ok(TierHeader {
             revision: f.req("revision", number)?,
             daemon_state: f.opt("daemon", state)?,
@@ -290,7 +325,7 @@ impl TierHeader {
 
     /// `header.daemon?.state === "down"`: no daemon is validating.
     pub fn late(&self) -> bool {
-        self.daemon_state.as_ref().is_some_and(|s| *s == "down")
+        self.daemon_state == Some(DaemonState::Down)
     }
 }
 

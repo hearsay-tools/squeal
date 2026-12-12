@@ -2,7 +2,7 @@
 
 use squeal_json::{JsString, Value};
 
-use crate::decode::{Decoded, Fields, boolean, number, one_of, text, texts};
+use crate::decode::{Decoded, Fields, number, one_of, only_true, text, texts};
 use crate::views::{LaneWait, Moment, SlotWait};
 
 /// `RetryReason`.
@@ -94,7 +94,7 @@ impl RecordedFacts {
             load_per_cpu: f.nullable("loadPerCpu", number)?,
             remote: f.opt("remote", text)?,
             retry: f.opt("retry", RetryFact::decode)?,
-            no_earlier_pass: f.opt("noEarlierPass", boolean)?,
+            no_earlier_pass: f.opt("noEarlierPass", only_true)?,
         })
     }
 }

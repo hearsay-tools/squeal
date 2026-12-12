@@ -42,6 +42,14 @@ pub fn boolean(value: &Value, what: &str) -> Decoded<bool> {
     value.as_bool().ok_or_else(|| wrong(what, value))
 }
 
+/// A field TypeScript types as the literal `true` (`self?: true`): `false` is the wrong type.
+pub fn only_true(value: &Value, what: &str) -> Decoded<bool> {
+    match value {
+        Value::Bool(true) => Ok(true),
+        other => Err(wrong(what, other)),
+    }
+}
+
 pub fn list<T>(
     value: &Value,
     what: &str,
