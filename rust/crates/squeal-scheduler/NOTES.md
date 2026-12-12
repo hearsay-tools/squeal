@@ -1,0 +1,93 @@
+# Tier planning (032-47)
+
+`Scheduler` is per worktree. No dependencies, time source, slot files, store,
+processes or background tasks. The caller serializes its operations. All times
+are **absolute monotonic milliseconds** in one clock domain, not epoch times.
+Map a deadline to wall time at the reporting boundary, not on every edit.
+`Idle(Some(at))` can therefore name the actual quiet boundary rather than a
+poll for jumps of the calendar. No sleep is needed in a test.
+
+## 032-54: feeding and draining
+
+1. `Scheduler::new(Policy::new(tier_size, backlog_size, timeout_ms))`. Supply
+   validated, positive sizes. Map the engine's `TestFileRef` to `FileId` with
+   the engine's checked `u32` project and path ids. Never truncate a hash to
+   make an id. Keep the mapping stable until all flights using it finish.
+   Intern distinct runner/group lane identities as `Lane(u32)`. Use the same
+   slot trait for a whole lane (`Some(1)` for node:test, `None` for a runner
+   with cancellable tiers). Parts in one lane execute serially.
+2. Install slow policies with `configure_group` before queueing, in increasing
+   group-id order. `Group::slow` follows the fast queue. Supply the group's
+   `max_defer_ms` and update `set_overloaded` from its load guard. Supply
+   `set_idle` for pause/stop. The scheduler does not infer a pause. Call
+   `note_revision(at)` on every accepted revision, including unrelated changes.
+3. `cached(work)` seeds a trusted hit, `forget(id)` removes a deleted or
+   unkeyable file. Supply final misses via `enqueue(now, work, origin)`.
+   `Work::new(id, key, revision, lane)` takes the **content key**, not a
+   generation. Set the last duration, `Priority`, `forced`, runner widths,
+   part, slot, placement and optional group as known. Do not feed stale
+   observations after deletion. Equal keys can stay in flight. Feed each
+   changed key even if a later edit reverts it. 032-53 must still check touches
+   and other stability evidence not visible in the key.
+4. `Origin::Edit` is the edit's own work. `EditCatchUp` starts the 120 s
+   catch-up timer, `CatchUp` (e.g. a pull) only extends an active timer.
+   `Backlog` is baseline/checkpoint work. Use the final classification, not a
+   provisional edit followed by a demotion. `release_catch_up(Some(rev))` on
+   a qualifying HEAD change covers later arrivals through `rev`. Use `None`
+   for release without a watermark. Neither ends the separate 20 s wait after
+   a backlog cancellation. `release_all()` ends both waits for `run --all`.
+5. `promote(now, ids, until)` orders named batches, not a slow trigger.
+   `request(id,key)` explicitly releases a queued group file at this key.
+   `defer(id,key,until)` blocks admission (e.g. another worktree's claim);
+   refresh claims or take hits **before** stepping at that boundary. Use
+   `hold_until(Some(at))` to prevent starts or edit preemption until `at`,
+   `None` to release. Holds never suppress run deadlines.
+6. Drive `step(now, |ask| Some(Grant::local(ask.want)))` with the actual
+   capacity provider instead of the example unlimited one. `Ask` is a pure
+   query, not a lease; return `None` on refusal. One call emits one action:
+   - `Start(tier)`: reserve only `tier.allocation` and submit `tier.files`
+     in order. `selected(tier.id, file)` holds the immutable `Work` for a
+     flight, even if `state(file)` has moved. Capture input evidence and the
+     current workspace revision at start in the engine. A reservation or
+     submission failure **before** execution calls `finish(id, End::NotStarted,
+     [])` immediately, before the next step. Use `defer` or await a capacity
+     change before trying a failed submission again.
+   - `Cancel(id, cause)`: signal the host once. It still owns the lane.
+     Bound host shutdown outside the scheduler. `file_ended(id,file)` is
+     progress, not proof. Drain reports and call `finish` even on host loss.
+   - `Idle(wake)`: next absolute wake, `None` for events only. Take the
+     minimum with watcher, host and reconciliation bounds. Repeat after any
+     input, progress, completion or action, with a work limit per engine turn.
+7. `finish(run, end, [(file, Report::Accepted), ...])` consumes the **filtered**
+   032-53 decisions, never raw runner events. Accepted includes failure and
+   is not a claim of passing. Omit unfinished files. `Report::Unstable` retries
+   up to three observations; `Unknown` stops. Missing reports become unknown
+   except for cancellation, failed submission or multi-file fast timeout
+   (retry with half the incomplete count, at least one). A duplicate or
+   replaced run cannot settle a new selection. Read `queued`, `running` and
+   `state` for status. Run ids are local, not persisted globally unique ids.
+
+## 032-43: placement seam
+
+`Work.placement` is `Local` or `Remote(last_grant: Option<usize>)`. `None`
+inside Remote means unsampled. `width.rs::allocate` fits ordinary wholly
+remote background tiers without asking for local capacity. `Allocation`
+distinguishes that case from local grants and unleased edits. `plan.rs` passes
+its actual width to `estimate_ms`; `Tier.estimated_end` retains fractional
+milliseconds. `Kind::Batch` is the promoted path: currently the local full
+run deadline and narrow-grant edit fallback. Add remote batch sizing and
+fallback there, before the local ask. Exercise the public `step` path. The
+promoted-tier contract was not present at this row's base.
+
+## Limits
+
+This is engine scheduling, not CLI or daemon parity. The engine resolves
+policies, key stability, claim/load observations, checkpoint membership,
+remote availability, clock conversion and host cancellation grace. The crate
+models whole-file named waits, not focused checks, ordered/leading `--at`
+requests, persisted wait handover or a second runner instance beside a batch.
+Slow groups here use low-priority lanes; configured normal-priority group
+special cases, token ranking and cross-worktree slot arbitration are not
+modeled. Width inputs are min/max clamps. Policy intervals and stored duration
+inputs are integral milliseconds. A new scheduler starts with no elapsed
+waits. There is no live launcher to benchmark in Wave 5.
