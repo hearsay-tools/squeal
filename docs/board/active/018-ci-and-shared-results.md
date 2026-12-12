@@ -32,13 +32,3 @@ Spec `specifications/018-ci-and-shared-results/spec.md` (stage: second slice bui
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 018-101 address the automated review on draft PR hearsay-tools/squawk#5265 (D43 item 2) | proposed, awaiting the human's review: draft PR hearsay-tools/squawk#5265 at `9440a0d4` (CI 48763777906 green), review thread answered and left for the owner to resolve; note in `research/ci-select-squawk-proposal.md` (worker 20ddc560, claude opus medium) | Branch `ci/squeal-select-shadow` only: the shadow script handles a full fallback plan with no project list and keeps selective projects beside a full one; the description fills Squawk's template. | Both fixes pushed with tests, review thread answered, CI result reported; merged only on the human's word. |
-
-### Wave 44: composable GitHub Actions (the human 2026-12-12; D45-D48; `tasks/wave-44.md`; coordinator 4750628d)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 018-112 select | review (7c139cf2) | D45, `select/` | One plan and five outputs; full fallback is not empty. |
-| 018-113 record | review (5de1aa0f) | D46, `record/` | Vitest shards consume that plan; failure exits unchanged; full and selected parts stay separate. |
-| 018-114 export | review (53451532) | D47, `export/` | Only full parts reach export; only a fresh result uploads. |
-| 018-115 publish | review (df9821c1) | D48, `publish/` | Only trusted events publish, without running a project's tests or install. |
-| 018-116 action recipes | review (9fd85c6e) | D45-D48, README and tested handoff | Working selection and full publication recipes show the required guard and least permissions. |
