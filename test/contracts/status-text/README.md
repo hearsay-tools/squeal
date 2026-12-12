@@ -47,4 +47,4 @@ Line 1 is the header, `{"contract":"status-text","kinds"}`. Every other line is 
 ## Left to later rows
 
 - The renderers that call these helpers (`src/core/status/*`) are row 032-19's; `formatStatus` and the CLI are row 032-21's. They wire the production zone (`squeal_text::zone::Local`).
-- `localtime_r` against Node is not in this file: `squeal-text`'s `tests/zone.rs` starts child processes under six `TZ` values and compares both live.
+- The production zone against Node is not in this file: `squeal-zone`'s `tests/node.rs` and `squeal-text`'s `tests/zone.rs` start child processes under each `TZ` and compare both live.
