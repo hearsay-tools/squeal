@@ -13,6 +13,7 @@
 mod checks;
 mod containers;
 mod defaults;
+mod deferred;
 pub mod facts;
 mod file;
 mod glob;
@@ -34,6 +35,7 @@ mod v8_json;
 
 use squeal_json::{JsString, Object};
 
+pub use deferred::keying_deferred;
 pub use file::{ConfigFile, POLICY_FILE, node_error, read_config};
 pub use glob_match::InputMatcher;
 pub use groups::{ResolvedGroup, SLOW_GROUP, TESTS_GROUP};

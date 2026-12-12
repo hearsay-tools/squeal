@@ -24,11 +24,11 @@ pub struct ResolvedGroup {
     /// `quietMs`, the JS number.
     pub quiet_ms: f64,
     pub stop_requires: bool,
-    select: Select,
+    pub(crate) select: Select,
 }
 
 #[derive(Debug, Clone)]
-enum Select {
+pub(crate) enum Select {
     Lint,
     Tests {
         /// The runner's `squeal.config.json` key: `vitest`, `nodeTest` or `pytest`.
