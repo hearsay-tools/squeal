@@ -623,6 +623,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-scheduler"
+version = "0.0.0"
+
+[[package]]
 name = "squeal-sections"
 version = "0.0.0"
 dependencies = [
