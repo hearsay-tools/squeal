@@ -70,12 +70,12 @@ impl Flight {
             Completion::NotStarted
         } else if self.timed_out {
             Completion::TimedOut(self.report.as_ref())
-        } else if self.report.is_none() {
-            Completion::Lost
-        } else if self.stop_at.is_some() {
-            Completion::Cancelled(self.report.as_ref())
         } else {
-            Completion::Report(self.report.as_ref().unwrap())
+            match self.report.as_ref() {
+                None => Completion::Lost,
+                Some(report) if self.stop_at.is_some() => Completion::Cancelled(Some(report)),
+                Some(report) => Completion::Report(report),
+            }
         }
     }
 }
@@ -133,7 +133,13 @@ impl WorktreeEngine {
             Allocation::Local(n) => n,
             _ => files.len(),
         };
-        let options = object! {"runId"=>run.clone(),"logDir"=>text(self.reg.env.temp())?,"timeoutMs"=>timeout.map_or(Value::Null,|ms|Value::from(ms as i64)),"workers"=>workers as i64,"beforeForce"=>true};
+        let options = object! {
+            "runId" => run.clone(),
+            "logDir" => text(self.reg.env.temp())?,
+            "timeoutMs" => timeout.map_or(Value::Null, |ms| Value::from(ms as i64)),
+            "workers" => i64::try_from(workers).map_err(io::Error::other)?,
+            "beforeForce" => true
+        };
         let budget = Duration::from_millis(timeout.unwrap_or(3_600_000))
             .saturating_add(self.reg.close_timeout);
         self.outcomes.start(seq, run, &self.ledger, selected)?;
