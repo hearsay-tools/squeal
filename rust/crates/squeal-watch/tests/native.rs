@@ -166,3 +166,49 @@ fn invalid_updates_keep_the_old_watch_and_never_follow_links() {
     fs::write(root.join("safe"), "still active").unwrap();
     live.until(&["safe"]);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn moving_the_watched_root_signals_loss_and_same_rules_can_rearm_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("work");
+    fs::create_dir(&root).unwrap();
+    let mut live = Live::start(&root, WatchSpec::default());
+    fs::rename(&root, tmp.path().join("old")).unwrap();
+    fs::create_dir(&root).unwrap();
+    let batch = live.watch.drain(0).unwrap();
+    assert!(batch.reconcile && batch.lost.is_some());
+    live.watch.update(WatchSpec::default()).unwrap();
+    assert!(live.watch.drain(0).unwrap().reconcile);
+    fs::write(root.join("replacement"), "fresh").unwrap();
+    fs::write(tmp.path().join("old/outside"), "outside").unwrap();
+    assert_eq!(live.until(&["replacement"]), [Path::new("replacement")]);
+}
+
+#[test]
+fn inode_replacement_rejects_stale_observations_and_rearms_after_update() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("work");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("name");
+    let old = tmp.path().join("alias");
+    let new = tmp.path().join("alias2");
+    fs::write(&old, "first").unwrap();
+    fs::write(&new, "second").unwrap();
+    let spec = |p: &Path| {
+        let mut spec = WatchSpec::default();
+        spec.hard_links
+            .insert("name".into(), fs::metadata(p).unwrap().ino());
+        spec
+    };
+    fs::hard_link(&old, &file).unwrap();
+    let mut live = Live::start(&root, spec(&old));
+    fs::remove_file(&file).unwrap();
+    fs::hard_link(&new, &file).unwrap();
+    live.until(&["name"]);
+    assert!(Watch::start(&root, spec(&old), 0).is_err());
+    live.watch.update(spec(&new)).unwrap();
+    assert!(live.watch.drain(live.now).unwrap().reconcile);
+    fs::write(&new, "external").unwrap();
+    live.until(&["name"]);
+}

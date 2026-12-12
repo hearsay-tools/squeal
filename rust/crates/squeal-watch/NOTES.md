@@ -1,0 +1,65 @@
+# Native hints (032-45)
+
+## Engine handoff, 032-52 and 032-54
+
+1. Start `Watch::start(&absolute_root, WatchSpec::default(), now_ms)?` before
+   observing membership. Prefer supplying known exclusions up front. The root
+   is canonicalized once. One `Watch` per worktree. Drop it to stop. No Node,
+   git process, environment lookup, working directory or store is involved.
+2. Drive `watch.drain(now_ms) -> Option<Batch>` and include `watch.next_wake()`
+   in the minimum of the engine's deadlines. Both times are absolute `u64`
+   milliseconds from the same caller-supplied monotonic clock. At most 25 ms
+   to the next native queue check. This does not poll the filesystem for edits.
+3. `Batch.paths` are sorted, unique, **root-relative** `PathBuf` hints. Use
+   `OsStrExt::as_bytes`, not lossy strings. Resolve current membership, expand
+   directory hints including prior descendants on removal, and re-stat. A file
+   written before a new inotify watch attaches may have just its directory's
+   hint. No event kind, rename pairing, existence or hash is promised.
+4. `Batch.reconcile` requires a full pass even with no paths. It is set at
+   startup, every 30 s since the last full request delivered, after a rule
+   change, on `.gitignore` or `.git` hints, and on loss. No idle backoff yet.
+   `Batch.lost` is the first reason since the last drain. Surface it, invalidate
+   uncertain evidence and reconcile. Use `watch.request_reconcile()` after an
+   observation fails. Drain is a handoff, not proof the pass was committed.
+5. For **both** hinted and full observations call
+   `watch.hold_temp(now_ms, &relative_path, exists, tracked)` for candidates
+   before advancing the ledger. Skip when true. A new `*.tmp.<pid>.<alnum>`
+   gets a single 5 s hold from its first observation; disappearance cancels
+   it. The next batch at expiry names it for one recheck. Process a batch
+   before taking another. Ordinary hints debounce for 100 ms quiet or 500 ms
+   from the first hint. An urgent full pass need not wait for quiet.
+6. After full passes and membership changes call `watch.update(spec)?` with
+   the complete current rules, **even after loss with unchanged rules**. A
+   backend drop or error requests re-registration on that update. Registration
+   precedes replacement; failure leaves the old watch in place, returns an
+   error and requests reconciliation. Back off on persistent failures.
+
+`WatchSpec` takes relative `excluded` and `extra_files` sets and a `hard_links`
+map from **each** in-scope alias of a multiply-linked regular file to its
+observed inode. Supply updated inodes on replacement. Exact extra names bypass
+ordinary exclusions, not `.git`, nested checkout boundaries or symlink checks.
+The engine owns git scope, stat evidence, input discovery and durable path ids.
+Policy names have checked subscription-local u32 ids. The public `Feed` drives
+the same timing state with synthetic `hint` and `report_loss` inputs, without
+OS registration. It is not a fallback backend.
+
+## Bounds and limitations
+
+- 4,096 distinct pending paths and separately 4,096 holds, each at most 4,096
+  bytes. A batch can include both sets. Capacity loss requires a full pass;
+  excess temps are admitted normally, with one note per saturation episode.
+- Linux registers inotify through `/proc/self/fd` on no-follow descriptors.
+  One nonblocking read of up to 16 KiB per drain. Directory scans are on the
+  owner, not a callback. Registration permits 2,000,000 dirents and refresh
+  65,536 per drain. Unsupported dirent types, missing procfs, watch limits and
+  I/O errors surface rather than switching to polling. Local filesystem calls
+  have work bounds, not a wall-clock guarantee against a stalled filesystem.
+- macOS uses a file-level FSEvents stream on a serial dispatch queue. It needs
+  a UTF-8 root. The callback copies at most 4,096 names to a bounded 4,096-slot
+  channel with `try_send`; loss has a separate atomic flag. Kqueue supplements
+  FSEvents for external hard-link writes (one fd per supplied alias, up to 64
+  ready notifications per drain). Neither backend follows directory symlinks.
+- Start and update can fail, including while holding two subscriptions during
+  replacement. Do not treat a failed watch as a healthy empty tree. Ordinary
+  Cargo tests exercise real OS notifications; macOS execution requires the
+  macOS CI job, not just cross-compilation.

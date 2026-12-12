@@ -1,5 +1,5 @@
 //! One nonblocking read per step. No reader thread or userspace event queue.
-use super::{Feed, Loss, MAX_PATH, WatchSpec, native::Root};
+use super::{Feed, Loss, MAX_PATH, Rules, native::Root};
 use rustix::fs::{
     Dir, FileType,
     inotify::{self, CreateFlags, ReadFlags as Event, WatchFlags as Mask},
@@ -21,7 +21,7 @@ pub(super) struct Native {
 }
 
 impl Native {
-    pub fn new(path: &Path, spec: &WatchSpec) -> io::Result<Self> {
+    pub fn new(path: &Path, spec: &Rules) -> io::Result<Self> {
         let mut native = Self {
             root: Root::open(path)?,
             fd: inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?,
@@ -59,10 +59,10 @@ impl Native {
         self.register(path, &file, Mask::empty())
     }
 
-    fn add_tree(&mut self, start: PathBuf, spec: &WatchSpec, budget: &mut usize) -> io::Result<()> {
+    fn add_tree(&mut self, start: PathBuf, spec: &Rules, budget: &mut usize) -> io::Result<()> {
         let mut todo = vec![start];
         while let Some(path) = todo.pop() {
-            if !path.as_os_str().is_empty() && !descend(spec, &path) {
+            if !path.as_os_str().is_empty() && !spec.includes(&path) && !spec.extra_below(&path) {
                 continue;
             }
             if path.as_os_str().len() > MAX_PATH {
@@ -177,21 +177,8 @@ impl Native {
         }
         let mut budget = 65536;
         for path in changed {
-            if !feed.spec.includes(&path) && descend(&feed.spec, &path) {
-                feed.request_reconcile(); // extra inputs may have appeared here
-            }
             self.add_tree(path, &feed.spec, &mut budget)?;
         }
         Ok(())
     }
-}
-
-fn descend(spec: &WatchSpec, path: &Path) -> bool {
-    !path.iter().any(|part| part == ".git")
-        && (spec.includes(path)
-            || spec
-                .extra_files
-                .range(path.to_owned()..)
-                .next()
-                .is_some_and(|p| p.starts_with(path)))
 }

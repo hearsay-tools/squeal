@@ -3,7 +3,7 @@
 //! FSEvents reports the *other* path when a hard link outside this root is used.
 #![allow(unsafe_code)]
 
-use super::{Feed, Loss, MAX_HINTS, MAX_PATH, WatchSpec, native::Root};
+use super::{Feed, Loss, MAX_HINTS, MAX_PATH, Rules, native::Root};
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2_core_foundation::{CFArray, CFString};
 use objc2_core_services::*;
@@ -89,13 +89,6 @@ unsafe impl Send for Stream {}
 
 impl Stream {
     fn start(inbox: &Arc<Inbox>) -> io::Result<Self> {
-        let mut context = FSEventStreamContext {
-            version: 0,
-            info: Arc::as_ptr(inbox).cast_mut().cast(),
-            retain: Some(retain),
-            release: Some(release),
-            copyDescription: None,
-        };
         let path = CFString::from_str(
             inbox
                 .root
@@ -104,6 +97,13 @@ impl Stream {
         );
         let paths = CFArray::from_retained_objects(&[path]);
         let queue = DispatchQueue::new("squeal.watch", None);
+        let mut context = FSEventStreamContext {
+            version: 0,
+            info: Arc::into_raw(Arc::clone(inbox)).cast_mut().cast(),
+            retain: Some(retain),
+            release: Some(release),
+            copyDescription: None,
+        };
         // SAFETY: one CFString path, valid context for the duration of Create;
         // retain/release manage it independently of the owner's lifetime.
         unsafe {
@@ -118,6 +118,9 @@ impl Stream {
                     | kFSEventStreamCreateFlagWatchRoot
                     | kFSEventStreamCreateFlagNoDefer,
             );
+            // Balance into_raw even on failure. When successful, the stream
+            // now has its own reference via the context's retain callback.
+            release(context.info);
             if stream.is_null() {
                 return Err(io::Error::other("FSEventStreamCreate failed"));
             }
@@ -155,7 +158,7 @@ pub(super) struct Native {
 }
 
 impl Native {
-    pub fn new(path: &Path, _: &WatchSpec) -> io::Result<Self> {
+    pub fn new(path: &Path, _: &Rules) -> io::Result<Self> {
         let root = Root::open(path)?;
         let (tx, rx) = mpsc::sync_channel(MAX_HINTS);
         let inbox = Arc::new(Inbox {

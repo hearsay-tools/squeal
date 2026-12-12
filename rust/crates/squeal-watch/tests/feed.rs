@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn a_storm_cannot_extend_the_first_deadline_or_overflow_silently() {
-    let mut feed = Feed::new(0, WatchSpec::default());
+    let mut feed = Feed::new(0, WatchSpec::default()).unwrap();
     assert!(feed.drain(0).unwrap().reconcile);
     for t in (0..500).step_by(50) {
         feed.hint(t, Path::new("src/input"));
@@ -22,7 +22,7 @@ fn a_storm_cannot_extend_the_first_deadline_or_overflow_silently() {
 #[test]
 fn quiet_dedup_byte_names_and_periodic_pass_even_under_load() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-    let mut feed = Feed::new(1, WatchSpec::default());
+    let mut feed = Feed::new(1, WatchSpec::default()).unwrap();
     feed.drain(1).unwrap();
     let raw = Path::new(OsStr::from_bytes(b"src/\xff"));
     feed.hint(2, raw);
@@ -40,7 +40,7 @@ fn quiet_dedup_byte_names_and_periodic_pass_even_under_load() {
 
 #[test]
 fn temp_release_is_once_and_only_new_existing_files_wait() {
-    let mut feed = Feed::new(0, WatchSpec::default());
+    let mut feed = Feed::new(0, WatchSpec::default()).unwrap();
     feed.drain(0).unwrap();
     let temp = Path::new("dir/file.tmp.123.aB4");
     for normal in [
@@ -69,7 +69,7 @@ fn paths_are_relative_and_exclusions_are_component_aware() {
     let mut spec = WatchSpec::default();
     spec.excluded.insert("out".into());
     spec.extra_files.insert("out/important".into());
-    let mut feed = Feed::new(0, spec);
+    let mut feed = Feed::new(0, spec).unwrap();
     feed.drain(0).unwrap();
     for p in [".git/store", "out", "out/gen", "out/important", "outside"] {
         feed.hint(0, p.as_ref());
@@ -92,7 +92,7 @@ fn paths_are_relative_and_exclusions_are_component_aware() {
 #[test]
 fn loss_is_latched_and_an_unsuccessful_pass_can_be_requested_again() {
     use squeal_watch::Loss;
-    let mut feed = Feed::new(0, WatchSpec::default());
+    let mut feed = Feed::new(0, WatchSpec::default()).unwrap();
     feed.drain(0).unwrap();
     feed.hint(10, Path::new("edit"));
     feed.report_loss(Loss::Dropped);
@@ -109,7 +109,7 @@ fn loss_is_latched_and_an_unsuccessful_pass_can_be_requested_again() {
 
 #[test]
 fn temp_release_does_not_flush_an_unrelated_burst_early() {
-    let mut feed = Feed::new(0, WatchSpec::default());
+    let mut feed = Feed::new(0, WatchSpec::default()).unwrap();
     feed.drain(0).unwrap();
     let temp = Path::new("a.tmp.1.a");
     assert!(feed.hold_temp(1, temp, true, false));
@@ -117,4 +117,30 @@ fn temp_release_does_not_flush_an_unrelated_burst_early() {
     assert_eq!(feed.drain(5001).unwrap().paths, [temp]);
     assert_eq!(feed.next_wake(), 5100);
     assert_eq!(feed.drain(5100).unwrap().paths, [Path::new("unrelated")]);
+}
+
+#[test]
+fn a_prepopulated_ignored_tree_can_bring_an_extra_input_into_scope() {
+    let mut spec = WatchSpec::default();
+    spec.excluded.insert("logs".into());
+    spec.extra_files.insert("logs/sub/input".into());
+    let mut feed = Feed::new(0, spec).unwrap();
+    feed.drain(0).unwrap();
+    feed.hint(1, Path::new("logs/sub"));
+    let batch = feed.drain(1).unwrap();
+    assert!(batch.reconcile && batch.paths.is_empty());
+}
+
+#[test]
+fn exceeding_temp_capacity_does_not_schedule_a_tight_full_pass_loop() {
+    let mut feed = Feed::new(0, WatchSpec::default()).unwrap();
+    feed.drain(0).unwrap();
+    for i in 0..5000 {
+        feed.hold_temp(1, Path::new(&format!("a.tmp.{i}.a")), true, false);
+    }
+    let full = feed.drain(1).unwrap();
+    assert!(full.reconcile && full.lost.is_some());
+    assert!(!feed.hold_temp(2, Path::new("a.tmp.4999.a"), true, false));
+    assert!(feed.drain(2).is_none());
+    assert!(feed.drain(5001).unwrap().paths.len() < 5000);
 }

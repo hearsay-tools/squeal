@@ -1,4 +1,4 @@
-use super::{Batch, Feed, Loss, WatchSpec, backend::Native, relative};
+use super::{Batch, Feed, Loss, Rules, WatchSpec, backend::Native};
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
 use std::io;
@@ -10,6 +10,7 @@ pub struct Watch {
     native: Native,
     feed: Feed,
     pump: u64,
+    rearm: bool,
 }
 
 impl Watch {
@@ -19,20 +20,24 @@ impl Watch {
             return Err(io::Error::other("watch root must be absolute"));
         }
         let root = root.canonicalize()?;
-        let native = subscribe(&root, &spec)?;
+        let feed = Feed::new(now, spec)?;
+        let native = subscribe(&root, &feed.spec)?;
         Ok(Self {
             root,
             native,
-            feed: Feed::new(now, spec),
+            feed,
             pump: now,
+            rearm: false,
         })
     }
 
     /// Register the replacement first. On error the old subscription is still live.
     pub fn update(&mut self, spec: WatchSpec) -> io::Result<()> {
-        if self.feed.spec != spec {
+        let spec = Rules::new(spec).inspect_err(|_| self.request_reconcile())?;
+        if self.rearm || self.feed.spec != spec {
             self.request_reconcile();
             self.native = subscribe(&self.root, &spec)?;
+            self.rearm = false;
             self.feed.pending.clear();
             self.feed.temps.retain(|p, _| spec.includes(p));
             self.feed.spec = spec;
@@ -69,6 +74,9 @@ impl Watch {
                 }
             }
         });
+        // Lost topology changes can leave inotify watching the wrong tree.
+        // Retry registration when the caller provides fresh rules after a pass.
+        self.rearm |= matches!(batch.lost, Some(Loss::Dropped | Loss::Watch(_)));
         (batch.reconcile || !batch.paths.is_empty()).then_some(batch)
     }
 
@@ -82,26 +90,10 @@ impl Watch {
     }
 }
 
-fn subscribe(root: &Path, spec: &WatchSpec) -> io::Result<Native> {
-    for path in spec
-        .excluded
-        .iter()
-        .chain(&spec.extra_files)
-        .chain(spec.hard_links.keys())
-    {
-        if !relative(path) {
-            return Err(io::Error::other(format!(
-                "invalid watch path: {}",
-                path.display()
-            )));
-        }
-    }
+fn subscribe(root: &Path, spec: &Rules) -> io::Result<Native> {
     let mut native = Native::new(root, spec)?;
-    for (path, inode) in &spec.hard_links {
-        if !spec.includes(path) {
-            continue;
-        }
-        let file = native.root.file(path, *inode).map_err(|e| {
+    for (path, inode) in spec.links() {
+        let file = native.root.file(path, inode).map_err(|e| {
             io::Error::new(e.kind(), format!("watch hard link {}: {e}", path.display()))
         })?;
         native.link(path, file)?;

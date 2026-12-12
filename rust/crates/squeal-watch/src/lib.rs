@@ -8,21 +8,9 @@ const MAX_HINTS: usize = 4096;
 const MAX_PATH: usize = 4096;
 const RECONCILE: u64 = 30_000;
 
-#[derive(Default, Debug, PartialEq, Eq)]
-pub struct WatchSpec {
-    pub excluded: BTreeSet<PathBuf>,
-    pub extra_files: BTreeSet<PathBuf>,
-    /// Per-file watches for aliases of hard-linked files, with observed inode.
-    pub hard_links: BTreeMap<PathBuf, u64>,
-}
-
-impl WatchSpec {
-    fn includes(&self, path: &Path) -> bool {
-        !path.iter().any(|name| name == ".git")
-            && (self.extra_files.contains(path)
-                || !path.ancestors().any(|p| self.excluded.contains(p)))
-    }
-}
+mod rules;
+use rules::Rules;
+pub use rules::WatchSpec;
 
 fn relative(path: &Path) -> bool {
     !path.as_os_str().is_empty()
@@ -49,7 +37,7 @@ pub enum Loss {
 
 /// The engine-facing debounce state, independent of OS delivery.
 pub struct Feed {
-    spec: WatchSpec,
+    spec: Rules,
     now: u64,
     pending: BTreeSet<PathBuf>,
     quiet: u64,
@@ -59,11 +47,13 @@ pub struct Feed {
     // None: re-hinted, awaiting candidate processing. Keep the original deadline
     // through repeated writes and full passes, including while a retry is due.
     temps: BTreeMap<PathBuf, Option<u64>>,
+    temp_overflow: bool,
 }
 
 impl Feed {
-    pub fn new(now: u64, spec: WatchSpec) -> Self {
-        Self {
+    pub fn new(now: u64, spec: WatchSpec) -> std::io::Result<Self> {
+        let spec = Rules::new(spec)?;
+        Ok(Self {
             now,
             spec,
             full: now,
@@ -71,8 +61,9 @@ impl Feed {
             limit: u64::MAX,
             pending: BTreeSet::new(),
             temps: BTreeMap::new(),
+            temp_overflow: false,
             lost: None,
-        }
+        })
     }
 
     pub fn hint(&mut self, now: u64, path: &Path) {
@@ -88,6 +79,9 @@ impl Feed {
             self.request_reconcile();
         }
         if !self.spec.includes(path) {
+            if self.spec.extra_below(path) {
+                self.request_reconcile();
+            }
             return;
         }
         if self.pending.is_empty() {
@@ -169,9 +163,15 @@ impl Feed {
         }
         if !self.temps.contains_key(path) {
             if self.temps.len() == MAX_HINTS || !relative(path) {
-                self.report_loss(Loss::Capacity);
+                // The recovery pass can encounter the very same excess temp.
+                // Admit it normally and signal once until we have space again.
+                if !self.temp_overflow {
+                    self.report_loss(Loss::Capacity);
+                    self.temp_overflow = true;
+                }
                 return false;
             }
+            self.temp_overflow = false;
             self.temps
                 .insert(path.to_owned(), Some(self.now.saturating_add(5000)));
         }
