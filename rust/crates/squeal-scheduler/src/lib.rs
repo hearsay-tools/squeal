@@ -2,9 +2,12 @@
 //! Drive `Scheduler::step` until idle. Never release a lane on a cancel request.
 
 mod plan;
+mod queue;
+mod runs;
+pub use runs::{Cancel, End, Report};
 mod width;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The engine interns both halves of a TestFileRef. Paths alone are not unique.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -31,6 +34,8 @@ pub enum Priority {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Origin {
     Edit,
+    /// Catch-up caused by an edit. Starts the lane clock, unlike a pull.
+    EditCatchUp,
     CatchUp,
     Backlog,
 }
@@ -157,6 +162,8 @@ pub struct Tier {
 #[derive(Debug, PartialEq)]
 pub enum Step {
     Start(Tier),
+    Cancel(RunId, Cancel),
+    /// Absolute next wake. None means wait for input only.
     Idle(Option<u64>),
 }
 
@@ -174,11 +181,14 @@ struct Entry {
     origin: Origin,
     phase: Phase,
     cap: usize,
+    discards: u8,
 }
 
 struct Flight {
     tier: Tier,
     slot: bool,
+    cancelled: Option<Cancel>,
+    ended: BTreeSet<FileId>,
 }
 
 pub struct Scheduler {
@@ -187,6 +197,7 @@ pub struct Scheduler {
     files: BTreeMap<FileId, Entry>,
     flights: BTreeMap<RunId, Flight>,
     recent_tiers: usize,
+    quiet: queue::Quiet,
 }
 
 impl Scheduler {
@@ -197,6 +208,7 @@ impl Scheduler {
             files: BTreeMap::new(),
             flights: BTreeMap::new(),
             recent_tiers: 0,
+            quiet: queue::Quiet::default(),
         }
     }
 
@@ -222,32 +234,5 @@ impl Scheduler {
 
     pub fn state(&self, id: FileId) -> Option<(&Work, Phase)> {
         self.files.get(&id).map(|e| (&e.work, e.phase))
-    }
-
-    pub fn enqueue(&mut self, _now: u64, mut work: Work, mut origin: Origin) {
-        let mut seq = self.sequence();
-        if let Some(old) = self.files.get(&work.id) {
-            if old.work.revision > work.revision {
-                return;
-            }
-            if old.phase == Phase::Queued {
-                seq = old.seq;
-                origin = origin.min(old.origin);
-                work.priority = work.priority.min(old.work.priority);
-                work.forced |= old.work.forced;
-            } else if old.work.key == work.key && !work.forced && old.phase != Phase::Unknown {
-                return;
-            }
-        }
-        self.files.insert(
-            work.id,
-            Entry {
-                work,
-                seq,
-                origin,
-                phase: Phase::Queued,
-                cap: usize::MAX,
-            },
-        );
     }
 }

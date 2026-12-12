@@ -80,7 +80,10 @@ impl Scheduler {
     /// One admission per call. The offer callback must not acquire resources:
     /// the fit may shrink an offer or prefer an unleased edit instead.
     pub fn step(&mut self, now: u64, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
-        let mut wake = None;
+        let mut wake = queue::Wake::default();
+        if let Some(cancel) = self.cancellations(now, &mut wake) {
+            return cancel;
+        }
         let mut queue: Vec<_> = self.pending().filter(|e| !self.busy(e)).collect();
         queue.sort_unstable_by_key(|e| e.order());
         let first = queue.iter().any(|e| e.origin == Origin::Edit);
@@ -97,12 +100,21 @@ impl Scheduler {
             } else {
                 Kind::Edit
             };
+            if self.quiet.holds(now, head, kind, &mut wake) {
+                queue.remove(0);
+                continue;
+            }
             let size = if kind == Kind::Backlog {
                 self.policy.backlog_size
             } else {
                 self.policy.tier_size
             };
-            let mut selected = pick(&queue, kind, size);
+            let eligible: Vec<_> = queue
+                .iter()
+                .copied()
+                .filter(|e| !self.quiet.holds(now, e, kind, &mut wake))
+                .collect();
+            let mut selected = pick(&eligible, kind, size);
             if let Some(allocation) = allocate(&mut selected, kind, self.policy, &mut grant) {
                 let workers = match allocation {
                     Allocation::Local(n) | Allocation::Remote(Some(n)) => n,
@@ -137,11 +149,13 @@ impl Scheduler {
                     Flight {
                         tier: tier.clone(),
                         slot,
+                        cancelled: None,
+                        ended: BTreeSet::new(),
                     },
                 );
                 return Step::Start(tier);
             }
-            wake = Some(now.saturating_add(2_000));
+            wake.at(now.saturating_add(2_000));
             if turn {
                 turn = false;
                 queue.retain(|e| e.origin == Origin::Edit);
@@ -149,6 +163,6 @@ impl Scheduler {
                 queue.retain(|e| e.work.lane != lane);
             }
         }
-        Step::Idle(wake)
+        Step::Idle(wake.0)
     }
 }

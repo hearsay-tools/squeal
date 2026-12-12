@@ -1,0 +1,143 @@
+use super::*;
+
+const BACKLOG_MS: u64 = 20_000;
+const CATCH_UP_MS: u64 = 120_000;
+
+#[derive(Default)]
+pub(super) struct Quiet {
+    backlog: BTreeMap<Lane, u64>,
+    catch_up: BTreeMap<Lane, u64>,
+    released: Option<u64>,
+}
+
+impl Quiet {
+    pub fn cancelled(&mut self, now: u64, lane: Lane) {
+        self.backlog.insert(lane, now.saturating_add(BACKLOG_MS));
+    }
+
+    fn queued(&mut self, now: u64, work: &Work, origin: Origin, was_catch_up: bool) {
+        let lane = work.lane;
+        if self.backlog.get(&lane).is_some_and(|&end| end > now) {
+            self.cancelled(now, lane);
+        }
+        if work.slot.is_some() || self.released.is_some_and(|r| work.revision <= r) {
+            return;
+        }
+        let restart = (was_catch_up || origin == Origin::CatchUp)
+            && self.catch_up.get(&lane).is_some_and(|&end| end > now);
+        if origin == Origin::EditCatchUp || restart {
+            self.catch_up.insert(lane, now.saturating_add(CATCH_UP_MS));
+        }
+    }
+
+    pub fn holds(&self, now: u64, e: &Entry, kind: Kind, wake: &mut Wake) -> bool {
+        let lane = &e.work.lane;
+        let backlog = (kind == Kind::Backlog)
+            .then(|| self.backlog.get(lane))
+            .flatten();
+        let caught = (e.origin == Origin::CatchUp && matches!(kind, Kind::Backlog | Kind::Turn))
+            .then(|| self.catch_up.get(lane))
+            .flatten();
+        if let Some(&end) = backlog.max(caught).filter(|&&end| end > now) {
+            wake.at(end);
+            return true;
+        }
+        false
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Wake(pub Option<u64>);
+impl Wake {
+    pub fn at(&mut self, time: u64) {
+        self.0 = Some(self.0.map_or(time, |old| old.min(time)));
+    }
+}
+
+impl Scheduler {
+    /// A HEAD move releases even the delayed runner part of that revision.
+    /// A named wait uses None: release current waits but do not set a watermark.
+    pub fn release_catch_up(&mut self, through: Option<u64>) {
+        self.quiet.released = self.quiet.released.max(through);
+        self.quiet.catch_up.clear();
+    }
+
+    pub fn release_all(&mut self) {
+        self.release_catch_up(None);
+        self.quiet.backlog.clear();
+    }
+
+    /// Use for unlisted, deleted or unkeyable files. A late run cannot recreate one.
+    pub fn forget(&mut self, id: FileId) {
+        self.files.remove(&id);
+    }
+
+    /// Seed a trusted result or consume a store hit. A forced request cannot be met by a hit.
+    pub fn cached(&mut self, work: Work) -> bool {
+        if work.forced
+            || self.files.get(&work.id).is_some_and(|e| {
+                e.work.revision > work.revision
+                    || (e.work.key == work.key
+                        && (matches!(e.phase, Phase::Running(_))
+                            || (e.phase == Phase::Queued && e.work.forced)))
+            })
+        {
+            return false;
+        }
+        let id = work.id;
+        self.files
+            .insert(id, Entry::new(work, 0, Origin::Backlog, Phase::Settled));
+        true
+    }
+
+    /// Supply a miss, including the content key. Only an actual input change
+    /// supersedes a run: a newer revision alone does not invalidate the key.
+    pub fn enqueue(&mut self, now: u64, mut work: Work, mut origin: Origin) {
+        let mut seq = self.sequence();
+        let mut was_catch_up = false;
+        let mut cap = usize::MAX;
+        let mut discards = 0;
+        if let Some(old) = self.files.get(&work.id) {
+            if old.work.revision > work.revision {
+                return;
+            }
+            let same = old.work.key == work.key;
+            if old.phase == Phase::Queued {
+                seq = old.seq;
+                was_catch_up = old.origin == Origin::CatchUp;
+                work.priority = work.priority.min(old.work.priority);
+                work.forced |= old.work.forced;
+                if same {
+                    cap = old.cap;
+                    discards = old.discards;
+                }
+            } else if same && !work.forced && old.phase != Phase::Unknown {
+                return;
+            }
+            if old.phase == Phase::Queued {
+                origin = origin.min(old.origin);
+            }
+        }
+        self.quiet.queued(now, &work, origin, was_catch_up);
+        if origin == Origin::EditCatchUp {
+            origin = Origin::CatchUp;
+        }
+        let mut entry = Entry::new(work, seq, origin, Phase::Queued);
+        entry.cap = cap;
+        entry.discards = discards;
+        self.files.insert(entry.work.id, entry);
+    }
+}
+
+impl Entry {
+    fn new(work: Work, seq: u64, origin: Origin, phase: Phase) -> Self {
+        Self {
+            work,
+            seq,
+            origin,
+            phase,
+            cap: usize::MAX,
+            discards: 0,
+        }
+    }
+}
