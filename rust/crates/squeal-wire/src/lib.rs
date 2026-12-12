@@ -6,6 +6,7 @@ mod frame;
 mod message;
 mod start;
 mod tags;
+pub mod tree;
 
 pub use frame::{LineReader, MARKER, MAX_DEPTH, encode_line};
 pub use message::{Event, HostError, Message, Notice};
