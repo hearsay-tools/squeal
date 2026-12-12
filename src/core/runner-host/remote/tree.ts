@@ -3,7 +3,8 @@ import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { fitsCommandLine } from "../../fs/command-line.js";
-import { runGit, splitNul } from "../../fs/git.js";
+import { runGit, runGitBytes, splitNul } from "../../fs/git.js";
+import { byteName, byteNames } from "../../fs/git-names.js";
 import { readObjectFormat } from "../../hash/git-index.js";
 import { RACY_WINDOW_MS } from "../../hash/stat-cache.js";
 import type { AbsolutePath } from "../../types/common.js";
@@ -72,24 +73,39 @@ export function treePathspecs(paths: readonly string[]): string[] | null {
 }
 
 /**
+ * Of `paths`, those `names` holds (git's names, each as its bytes,
+ * `byteNames`): a path counts when a name has exactly its UTF-8 bytes
+ * (`byteName`), so a name no UTF-8 reads (`bad-<ff>.txt`) never makes
+ * another path (`bad-\uFFFD.txt`) a member, and a path no UTF-8 holds is
+ * none (review 0.1.806 B1). A directory is no member: git lists the files
+ * below it, never it.
+ */
+export function treeMembers(paths: readonly string[], names: ReadonlySet<string>): Set<string> {
+  const members = new Set<string>();
+  for (const path of paths) {
+    if (!insideRoot(path)) continue;
+    const name = byteName(path);
+    if (name !== null && names.has(name)) members.add(path);
+  }
+  return members;
+}
+
+/**
  * Of `paths`, those that belong to `root`'s tree (tracked, or untracked and
- * not ignored), with the files below one that is a directory. Avoids listing
- * the whole repository on small invalidations; past `treePathspecs`, the
- * whole tree, a superset that answers each of `paths` alike.
+ * not ignored). Avoids listing the whole repository on small invalidations;
+ * past `treePathspecs` git lists the whole tree. Either way git's names stay
+ * bytes until `treeMembers` matches them (review 0.1.806 B1), so each path's
+ * answer does not depend on how many others are asked.
  */
 export async function treePathsFor(
   root: AbsolutePath,
   paths: readonly string[],
 ): Promise<Set<string>> {
   const specs = treePathspecs(paths);
-  if (specs === null) return new Set(await treePaths(root));
-  if (specs.length === 0) return new Set();
-  const { stdout } = await run(
-    "git",
-    ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...specs],
-    { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" },
-  );
-  return new Set(stdout.split("\0").filter((path) => path !== "" && insideRoot(path)));
+  if (specs !== null && specs.length === 0) return new Set();
+  const listed = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+  const args = specs === null ? listed : [...listed, "--", ...specs];
+  return treeMembers(paths, new Set(byteNames(await runGitBytes(root, args))));
 }
 
 async function statOne(root: AbsolutePath, path: string): Promise<DiskStat | null> {
