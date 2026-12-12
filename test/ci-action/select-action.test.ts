@@ -243,6 +243,17 @@ describe("select's plan step", () => {
     }
   });
 
+  it("refuses a matrix that does not list shard_count shards", () => {
+    const short = SELECTED.replace("[1,2]", "[1]");
+    const ran = plan(squealAt(), {}, { STUB_GITHUB_OUTPUT: short, STUB_PLAN: PLAN_JSON });
+    expect({ code: ran.code, raw: ran.raw, uploads: ran.uploads }).toEqual({
+      code: 1,
+      raw: "",
+      uploads: [],
+    });
+    expect(ran.steps.plan?.stdout).toContain("::error title=Squeal select::");
+  });
+
   it("checks out no second Squeal: the plan step names only its own commit's files", () => {
     for (const name of ["action.yml", "plan.sh"]) {
       const text = readFileSync(join(REPO, "select", name), "utf8");

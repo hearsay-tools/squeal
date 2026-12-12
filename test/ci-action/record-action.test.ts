@@ -168,6 +168,8 @@ describe("the record action", () => {
   it.each<[string, (j: Job) => void, string, { download?: "fail" | "partial" }?]>([
     ["lost", (j: Job) => planArtifact(j, 3, j.head, "6"), "no readable plan"],
     ["not downloaded", atHead, "no readable plan", { download: "fail" }],
+    // A failed download's leftover file is no plan: the download's outcome decides.
+    ["left behind by a failed download", atHead, "no readable plan", { download: "partial" }],
     [
       "unreadable",
       (j: Job) => {
