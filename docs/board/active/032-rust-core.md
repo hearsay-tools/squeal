@@ -38,9 +38,9 @@ Also 032-43 above, after 032-47 and the TypeScript regression fixture.
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-44 WorktreeEnv and pinned Node | running (`4d1bc023`) | `squeal-worktree`: registration inputs, project pin search and bounded child settings | Two roots have independent HOME, PATH, cwd, temp and Node answers. Pin reasons, managers, shims and timeouts tested. |
-| 032-45 Native watcher and debounce | running (`792fe521`) | `squeal-watch`: inotify and FSEvents, bounded feed and loss recovery signal | Native create, rename, delete, new subtrees and teardown pass on Linux and macOS. Clock tests cover save holds, max latency, exclusions, overflow and periodic reconciliation. |
-| 032-46 Content revision ledger | running (`594ae0b0`) | `squeal-engine` paths and revisions: per-root u32 ids, settled reads and staged changes | Seed, races, retries, conflicts, no-ops, deletes and restarts keep provenance and monotonic numbering. |
+| 032-44 WorktreeEnv and pinned Node | review | `squeal-worktree`: registration inputs, project pin search and bounded child settings | Two roots have independent HOME, PATH, cwd, temp and Node answers. Pin reasons, managers, shims and timeouts tested. |
+| 032-45 Native watcher and debounce | review | `squeal-watch`: inotify and FSEvents, bounded feed and loss recovery signal | Native create, rename, delete, new subtrees and teardown pass on Linux and macOS. Clock tests cover save holds, max latency, exclusions, overflow and periodic reconciliation. |
+| 032-46 Content revision ledger | review | `squeal-engine` paths and revisions: per-root u32 ids, settled reads and staged changes | Seed, races, retries, conflicts, no-ops, deletes and restarts keep provenance and monotonic numbering. |
 | 032-47 Tier planner and quiet timers | running (`67ed93cd`) | `squeal-scheduler`: queues, lane admission, grant widths, priorities, cancellations, wakeups and retries | Deterministic clock tests cover supersession, promotion, slow tiers, quiet boundaries, holds and partial runs. |
 | 032-48 Worktree install reader | planned (after 46) | engine disk `InstallSource` | Real npm/pnpm, aliases, cycles, missing and existing escapes and reinstall prove the D3 adapter. |
 | 032-49 Pinned Node in pathless status | planned (after 44) | D10 status consumer, conditional post-read probe, gap removals | JSON/text parity on both Nodes, no probe for agreement, no WAL held during probe. |
