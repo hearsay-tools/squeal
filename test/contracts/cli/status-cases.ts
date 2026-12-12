@@ -2,9 +2,11 @@ import { NOW, SLOW_POLICY } from "../../status/slow-tier-seed.js";
 import type { CliCase } from "./cases.js";
 import { ONE, sessionsRecipe } from "./code-sessions.js";
 import { codeVersionRecipe, noStoreRecipe } from "./code-stores.js";
+import { holdOptionalStore } from "./status-holds.js";
 import {
   codeLintRecipe,
   configRecipe,
+  damagedStoreRecipe,
   deadMarksRecipe,
   emptyRecipe,
   failuresRecipe,
@@ -61,7 +63,19 @@ export const STATUS_CASES: readonly CliCase[] = [
   // Spec 032 D8: TypeScript migrates an older code or lint store and reads it; Rust writes none.
   at("code-store-older", codeVersionRecipe(null)),
   at("lint-store-older", lintOlderRecipe),
+  // Review wave 2d B1: what TypeScript's read throws, as `String(error)` words it.
   at("unreadable-head", unreadableHeadRecipe),
+  at(
+    "malformed-run",
+    damagedStoreRecipe("UPDATE runs SET test_files = 'not JSON' WHERE id = 'r'", {
+      inFlight: true,
+    }),
+  ),
+  at("missing-runs-table", damagedStoreRecipe("DROP TABLE runs")),
+  at("unknown-trigger", damagedStoreRecipe("UPDATE revisions SET trigger = 'bogus'")),
+  // Review wave 2d B2, timing: an optional store locked past its busy timeout is left out.
+  at("lint-store-locked", codeLintRecipe, { hold: holdOptionalStore("lint") }),
+  at("code-store-locked", codeLintRecipe, { hold: holdOptionalStore("code") }),
   at("shared", sharedRecipe(false)),
   // Spec 032 D10: TypeScript reads the pinned Node (`pinnedNode`, which may start Node binaries).
   at("shared-node-differs", sharedRecipe(true)),

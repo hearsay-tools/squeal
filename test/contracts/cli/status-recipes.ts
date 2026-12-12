@@ -19,7 +19,7 @@ import {
 import { spawnMarkFor, stopMarkFor } from "../../../src/core/presence/marks.js";
 import { META_STORE_RECOVERED } from "../../../src/core/store/open.js";
 import { lockFileFor } from "../../../src/core/store/paths.js";
-import type { AbsolutePath } from "../../../src/core/types/common.js";
+import type { AbsolutePath, RevisionNumber } from "../../../src/core/types/common.js";
 import { codeState, fn, fnCheck, putFile } from "../../code/delivery/helpers.js";
 import { fakeRepo, seedStore } from "../../status/helpers.js";
 import { keys, NOW, SLOW_POLICY, seed } from "../../status/slow-tier-seed.js";
@@ -84,6 +84,33 @@ export function storeVersionRecipe(version: number): () => string {
     store.close();
     const db = new DatabaseSync(join(repo.commonDir, "squeal", "store.sqlite"));
     db.exec(`PRAGMA user_version = ${version}`);
+    db.close();
+    return repo.main;
+  };
+}
+
+/**
+ * The seeded store after `sql` (review wave 2d B1): a row or table that
+ * makes TypeScript's read throw, so status prints `String(error)`. With
+ * `inFlight`, run `r` of revision 2 is open since `NOW - 1000` first.
+ */
+export function damagedStoreRecipe(sql: string, { inFlight = false } = {}): () => string {
+  return () => {
+    const { repo, store } = seed();
+    if (inFlight) {
+      store.runs.start({
+        id: "r",
+        worktreeId: repo.mainId,
+        revision: 2 as RevisionNumber,
+        testFiles: [],
+        checkpointId: null,
+        logDir: "/tmp/r",
+        startedAt: NOW - 1_000,
+      });
+    }
+    store.close();
+    const db = new DatabaseSync(join(repo.commonDir, "squeal", "store.sqlite"));
+    db.exec(sql);
     db.close();
     return repo.main;
   };

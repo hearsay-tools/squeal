@@ -55,6 +55,11 @@ export interface CliCase {
    * `package.json`, as the binary does.
    */
   readonly ownProcess?: boolean;
+  /**
+   * Timing: a lock taken before each side's run and released after it, the
+   * returned function releasing it (`status-holds.ts`).
+   */
+  readonly hold?: (cwd: string) => () => void;
 }
 
 /**

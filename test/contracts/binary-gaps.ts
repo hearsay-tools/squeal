@@ -39,13 +39,6 @@ export const BINARY_GAPS: BinaryGaps = {
       spec: "032 D10 (pinned-Node probe, wave 5)",
       fails: ["stdout"],
     },
-    // A file `status` cannot read throws in TypeScript, which prints Node's error with its path
-    // (`EACCES: permission denied, open '<path>'`); presence's `io::Error` carries no path, so
-    // Rust prints the same reason and exit code with its own text (squeal-status NOTES).
-    "cli/status-json-unreadable-head": {
-      spec: "032 D10 (a thrown error's text, row 032-08 NOTES)",
-      fails: ["stdout"],
-    },
   },
   // The reference: the bundle meets every contract it is built from.
   typescript: {},
