@@ -65,3 +65,36 @@ than publishing unproved bytes. Short or growing reads also return `WouldBlock`.
 Retain the candidates for retry and do not claim the previous ledger is current
 until reconciliation succeeds. As with the TS stat cache, no observation proves
 that an unobserved write and revert within one filesystem tick did not occur.
+
+## Live proof and Wave 6 handoff (032-55)
+
+From `rust/`, point the two variables at absolute executables for Node 22.19
+and development Node 26. Rust parity runs this in both orders, plus the
+ignored `assembly`, `keying` and `outcomes` host cases.
+
+```sh
+SQUEAL_NODE="$floor" SQUEAL_PEER_NODE="$dev" ~/.cargo/bin/cargo test \
+  --locked -j 2 -p squeal-engine --test live -- --ignored
+```
+
+`tests/live.rs` drives two engines for the same scratch commit, one in a
+linked worktree. The driver services both on each wake. It requires `Watch`
+for every numbered change. No explicit reconciliation, injected hints or
+requests. Revision 0 runs both files per root. The helper edits fail once,
+repeat quietly and recover by rename at 1 to 3. At 4 the test holds a passing
+value. Admission hold prevents preemption until the engine observes revision
+5 and rejects the completed old run as stale. Only the new run can fail at
+5. In the linked root a test appears, runs and disappears. An unrelated
+edit advances its revision without changing the dependent result. The
+unrelated test runs once per root. Reusing the registration temp as the run
+log directory breaks this: node:test can read earlier tiers' graph files
+with the same file index. Give every tier its own directory.
+
+The driver acknowledges in memory, not through SQLite. Wave 6 owns clone
+registration and the socket, independent per-root loops and capacity,
+ordered writes through one prioritized writer per store, restart snapshots,
+and lifecycle including scratch cleanup. Follow [the assembly contract](src/assembly/NOTES.md)
+for borrowed data, token retry and publish-after-commit order. `ready` is
+not a verdict. `executing` ends before the result write. `current` can
+include failure. Test durable recovery and isolation under writer delay on
+scratch stores. This proof covers neither daemon delivery nor persistence.

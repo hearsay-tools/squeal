@@ -13,6 +13,7 @@ on:
       - "src/**"
       - "plugins/claude-code/dist/**"
       - "test/**"
+      - ".node-version"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -25,6 +26,7 @@ on:
       - "src/**"
       - "plugins/claude-code/dist/**"
       - "test/**"
+      - ".node-version"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -86,4 +88,21 @@ jobs:
         run: SQUEAL_HOST_PROBES_BIN=$GITHUB_WORKSPACE/rust/target/debug/examples/host-probes pnpm exec vitest run test/contracts/host-probes/
       - name: Rust client against the committed Node runner host
         working-directory: rust
-        run: SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-wire --lib client::bundle -- --ignored
+        run: SQUEAL_NODE=$(command -v node) cargo test --locked -j 2 -p squeal-wire --lib client::bundle -- --ignored
+      # Keep the floor executable for a second simultaneous registration (032-55).
+      - name: Remember Node 22.19
+        run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Engine host tests and live worktrees on both Node versions
+        working-directory: rust
+        timeout-minutes: 5
+        run: |
+          dev=$(command -v node)
+          engine() {
+            SQUEAL_NODE="$1" SQUEAL_PEER_NODE="$2" cargo test --locked -j 2 -p squeal-engine \
+              --test assembly --test keying --test outcomes --test live -- --ignored --test-threads=2
+          }
+          engine "$FLOOR_NODE" "$dev"
+          engine "$dev" "$FLOOR_NODE"

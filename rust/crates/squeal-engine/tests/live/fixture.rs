@@ -53,7 +53,7 @@ test('dependent', async () => {
 const OTHER: &str = r#"
 import test from 'node:test';
 import { appendFileSync } from 'node:fs';
-test('unrelated', () => appendFileSync(process.env.TMPDIR + '/other', 'x'));
+test('other', () => appendFileSync(process.env.TMPDIR + '/other', 'x'));
 "#;
 
 fn git(dir: &Path, args: &[&str]) {
@@ -84,14 +84,14 @@ fn git(dir: &Path, args: &[&str]) {
     }
 }
 
-pub struct Clone(PathBuf);
-impl Drop for Clone {
+pub struct Scratch(PathBuf);
+impl Drop for Scratch {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
     }
 }
 
-impl Clone {
+impl Scratch {
     pub fn new() -> Self {
         let dir =
             Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("live-{}", std::process::id()));

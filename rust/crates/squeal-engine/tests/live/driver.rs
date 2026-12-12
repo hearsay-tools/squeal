@@ -1,6 +1,6 @@
 use super::fixture::Root;
 use squeal_engine::{
-    assembly::{Status, Write},
+    assembly::{FileStatus, Status, Write},
     outcomes::{Check, Decision, End, Kind, Known, Outcome},
     revision::Trigger,
 };
@@ -9,14 +9,14 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub fn file<'a>(status: &'a Status, path: &str) -> &'a squeal_engine::assembly::FileStatus {
+pub fn file<'a>(status: &'a Status, path: &str) -> &'a FileStatus {
     status.files.iter().find(|f| f.file.path == path).unwrap()
 }
 
 pub fn settled(s: &Status, revision: i64, size: usize) -> bool {
     s.ready
         && !s.running
-        && s.revision >= revision
+        && s.revision == revision
         && s.files.len() == size
         && s.files.iter().all(|f| f.current)
 }
@@ -79,6 +79,11 @@ impl Root {
                 }
             }
             Write::Inventory(index) => {
+                assert!(!s.ready);
+                for f in e.inventory_files() {
+                    let key = index.get(e.ledger(), &f).unwrap();
+                    assert!(!key.key.is_empty() && key.unmade.is_empty(), "{f:?}");
+                }
                 let version = &index.projects["app"].environment.descriptor.node_version;
                 if self.version.is_empty() {
                     self.version = version.clone();
@@ -87,6 +92,12 @@ impl Root {
             }
             Write::Results(batch) => {
                 assert!(s.running && !s.executing);
+                for result in &batch.files {
+                    assert!(
+                        !file(&s, &result.file.path).current,
+                        "published before ack: {s:?}"
+                    );
+                }
                 assert_eq!(batch.end, End::Completed, "{batch:?}");
                 assert_eq!(batch.run.worktree, e.worktree());
                 assert_eq!(batch.revision, s.revision);
@@ -100,6 +111,21 @@ impl Root {
         }
         e.ack(token).unwrap();
         now
+    }
+
+    pub fn shutdown(self) {
+        assert_eq!(fs::read_to_string(self.temp.join("other")).unwrap(), "x");
+        let hosts = self.engine.status().hosts;
+        assert_eq!(hosts.len(), 1);
+        let start = Instant::now();
+        self.engine.shutdown().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(5));
+        #[cfg(target_os = "linux")]
+        assert!(
+            !std::path::Path::new(&format!("/proc/{}", hosts[0]))
+                .try_exists()
+                .unwrap()
+        );
     }
 
     pub fn baseline(&mut self, s: &Status) {
@@ -139,6 +165,12 @@ impl Root {
             "{f:?}"
         );
         assert_eq!(file(s, path).known.as_ref().unwrap().run, batch.run);
+        for t in &f.transitions {
+            assert_eq!(t.check, Check::Test("dependent".into()));
+            if t.kind == Kind::PassToFail {
+                assert!(f.failures[&t.check].text.errors.contains("helper broken"));
+            }
+        }
     }
 }
 
@@ -148,16 +180,14 @@ pub fn current<'a>(s: &'a Status, path: &str, outcome: Outcome) -> &'a Known {
     assert!(f.current && !f.key.is_empty());
     assert_eq!(k.key.as_ref(), Some(&f.key));
     assert_eq!(k.states.len(), 2, "{k:?}");
-    for state in &k.states {
-        assert_eq!(
-            state.outcome,
-            if state.check == Check::File {
-                Outcome::Pass
-            } else {
-                outcome
-            },
-            "{k:?}"
-        );
+    let test = Check::Test(path.strip_suffix(".test.mjs").unwrap().into());
+    for (check, expected) in [(test, outcome), (Check::File, Outcome::Pass)] {
+        let state = k
+            .states
+            .iter()
+            .find(|state| state.check == check)
+            .unwrap_or_else(|| panic!("missing {check:?}: {k:?}"));
+        assert_eq!(state.outcome, expected, "{k:?}");
     }
     k
 }
