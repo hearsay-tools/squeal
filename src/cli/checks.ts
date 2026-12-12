@@ -1,5 +1,5 @@
 import { consentFor } from "../core/daemon/container-guard.js";
-import { readPolicy } from "../core/daemon/policy.js";
+import { loadPolicy } from "../core/daemon/policy.js";
 import { worktreeIdFor } from "../core/fs/git-layout.js";
 import { testFileId } from "../core/keys/reverse-index.js";
 import { containerConsentPath } from "../core/runner-host/container/consent.js";
@@ -14,6 +14,7 @@ import type { KnownState } from "../core/types/state.js";
 import type { Store } from "../core/types/store.js";
 import { notCovered } from "../harness/shared/not-covered.js";
 import { runnerCoverage } from "../runners/descriptions.js";
+import { checksConfig } from "./checks-config.js";
 import { type CheckResults, checksText, type MachineFacts, type StoreView } from "./checks-text.js";
 import { containerProjects } from "./container-blocked.js";
 import { worktreeRoot } from "./daemon-access.js";
@@ -24,7 +25,7 @@ import { statusCommand } from "./status-command.js";
 /**
  * Row 005-126: `squeal checks`, the checks this repository defines and when
  * each runs (`checksText`). Read-only and with no daemon: the policy from
- * `squeal.config.json`, and, where a store is, each test check's listed
+ * `squeal.config.json` with what it rejected (row 005-164), and, where a store is, each test check's listed
  * files and last results through the read `squeal status` uses. Exit 0, 1
  * outside a git worktree, 2 on an argument.
  */
@@ -35,7 +36,9 @@ export function checksCommand(args: readonly string[], io: CliIo): number {
   }
   const root = worktreeRoot(undefined, io);
   if (root === null) return 1;
-  const policy = readPolicy(root);
+  // Row 005-164: one read gives the policy and the problems it left out.
+  const loaded = loadPolicy(root);
+  const { policy } = loaded;
   const view = groupView(policy);
   const read = withStatusStore(root, { busyRetryMs: CLI_READ_RETRY_MS }, ({ store }) =>
     readTransaction(store, () => ({
@@ -49,7 +52,9 @@ export function checksCommand(args: readonly string[], io: CliIo): number {
   const left = notCovered(runnerCoverage(policy, root));
   const env = io.env ?? process.env;
   const facts = machineFacts(policy, root, env, store === null ? null : (found?.listed ?? null));
-  io.stdout(checksText(policy, view.groups, store, statusCommand(env), left, facts));
+  const command = statusCommand(env);
+  const config = checksConfig(loaded);
+  io.stdout(checksText(policy, view.groups, store, command, left, facts, config));
   return 0;
 }
 

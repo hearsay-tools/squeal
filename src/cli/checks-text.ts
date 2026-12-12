@@ -5,6 +5,12 @@ import type { CheckMoment, ResolvedGroup } from "../core/types/check-groups.js";
 import type { Policy } from "../core/types/policy.js";
 import { type ConfigKey, KINDS, RUNNER_KINDS } from "../core/types/runner-kinds.js";
 import { TESTS_GROUP } from "../core/types/scheduler.js";
+import {
+  type ChecksConfig,
+  introLine,
+  NO_CONFIG_PROBLEMS,
+  problemsBlock,
+} from "./checks-config.js";
 
 /*
  * Row 005-126: `squeal checks`' text. One block per check, in config order,
@@ -74,7 +80,8 @@ function runnerName(key: ConfigKey): string {
 
 /**
  * Every block of `squeal checks` for `groups` (`resolveGroups`' order) under
- * `policy`, with `store`'s counts when there is one; `command` names the CLI.
+ * `policy`, with `store`'s counts when there is one; `command` names the CLI;
+ * `config`, what squeal.config.json gave that Squeal could not use (row 005-164).
  */
 export function checksText(
   policy: Policy,
@@ -83,6 +90,7 @@ export function checksText(
   command: string,
   notCovered: string,
   facts: MachineFacts = {},
+  config: ChecksConfig = NO_CONFIG_PROBLEMS,
 ): string {
   const unlisted = unlistedOwners(groups, policy, facts.containers?.unlistedProjects ?? []);
   const blocks = groups.flatMap((group) => {
@@ -96,10 +104,10 @@ export function checksText(
   const containers =
     facts.containers === undefined ? null : containersLine(facts.containers, command);
   if (containers !== null) blocks.push(`${containers}\n`);
-  const intro =
-    policy.checks.length === 0
-      ? "squeal.config.json has no checks key; these are the default checks."
-      : "The checks Squeal runs in this repository (squeal.config.json):";
+  // Row 005-164: what the config could not give comes before the checks it did.
+  const problems = problemsBlock(config, command);
+  if (problems !== null) blocks.unshift(problems);
+  const intro = introLine(config, policy.checks.length);
   const fact = gateFact(policy, command);
   const tail = fact === null ? notCovered : `${fact}\n\n${notCovered}`;
   return `${intro}\n\n${blocks.join("\n")}\n${tail}\n`;

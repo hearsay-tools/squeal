@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { checksText } from "../../src/cli/checks-text.js";
 import { type CliIo, main } from "../../src/cli/main.js";
-import { readPolicy } from "../../src/core/daemon/policy.js";
+import { loadPolicy, readPolicy } from "../../src/core/daemon/policy.js";
 import { groupView } from "../../src/core/scheduler/slow.js";
 import type { RevisionNumber } from "../../src/core/types/common.js";
 import type { CheckKey } from "../../src/core/types/keys.js";
@@ -166,13 +166,13 @@ describe("squeal checks (row 005-126)", () => {
     expect(stdout).not.toContain("tests\n");
   });
 
-  it("prints the default checks of a config with no checks key", () => {
+  it("prints the default checks of a config with no checks key, without claiming the key is absent (row 005-164)", () => {
     const root = repo({ lint: { enabled: true } }, [["test/a.test.ts", "pass"]]);
     const { code, stdout } = run(root);
     expect(code).toBe(0);
     expect(stdout).toBe(
       [
-        "squeal.config.json has no checks key; these are the default checks.",
+        "squeal.config.json declares no checks; these are the default checks.",
         "",
         "tests",
         "  Selects: the test files no other check selects",
@@ -377,7 +377,7 @@ describe("squeal checks (row 005-126)", () => {
     const NOT_COVERED =
       "Squeal does not cover typecheck, build or any other test suite: run those yourself.";
     const BASE_DEFAULT_LINES = [
-      "squeal.config.json has no checks key; these are the default checks.",
+      "squeal.config.json declares no checks; these are the default checks.",
       "",
       "tests",
       "  Selects: the test files no other check selects",
@@ -445,7 +445,7 @@ describe("squeal checks (row 005-126)", () => {
     });
 
     it("reads the policy once with the paragraph and once without", () => {
-      const spy = vi.mocked(readPolicy);
+      const spy = vi.mocked(loadPolicy);
       const offRoot = repo({ coverage: { enabled: false } });
       const onRoot = repo({ coverage: { enabled: true }, complexity: { enabled: true } });
 
