@@ -1,4 +1,5 @@
-import { runGit, splitNul } from "../fs/git.js";
+import { runGitBytes } from "../fs/git.js";
+import { byteName, byteNames, decodedName, fitsPathspecs, namesBelow } from "../fs/git-names.js";
 import type { StatCache } from "../hash/stat-cache.js";
 import { ancestorListings, listedDirectory } from "../keys/observed.js";
 import { isEditorScratch, scratchMovedListings } from "../scheduler/editor-scratch.js";
@@ -59,6 +60,12 @@ export function filesBelow(
  * with the ignored files watched anyway, `extra`), against those. A
  * submodule and an untracked repository inside the worktree are no file. A
  * failed read throws: the keeper then keeps none of the run's files.
+ * Row 018-111: past `fitsPathspecs` the directories stay off git's command
+ * line and git lists the whole worktree. Either way a name counts when its
+ * bytes lie below a listing's (`namesBelow`, review 0.1.804 B1), so an
+ * untracked path outside the listings reaches neither the answer nor
+ * `linkedFiles`, and the answer does not depend on how many listings
+ * there are.
  */
 export async function listingMoves(
   root: AbsolutePath,
@@ -67,28 +74,34 @@ export async function listingMoves(
   extra: () => readonly RelativePath[],
 ): Promise<RelativePath[]> {
   if (listings.size === 0) return [];
-  const directories = ["--", ...[...listings].map((listing) => listedDirectory(listing) || ".")];
-  const files = async (args: readonly string[]) =>
-    splitNul(
-      await runGit(root, ["--literal-pathspecs", "ls-files", "-z", ...args, ...directories]),
+  const asked = [...new Set([...listings].map((listing) => listedDirectory(listing) || "."))];
+  const specs = fitsPathspecs(asked) ? ["--", ...asked] : [];
+  const keys = new Set(asked.flatMap((directory) => byteName(directory) ?? []));
+  const names = async (args: readonly string[]) =>
+    byteNames(
+      await runGitBytes(root, ["--literal-pathspecs", "ls-files", "-z", ...args, ...specs]),
     );
   const [cached, others, deleted] = await Promise.all([
-    files(["--stage"]),
-    files(["--others", "--exclude-standard"]),
-    files(["--deleted"]),
+    names(["--stage"]),
+    names(["--others", "--exclude-standard"]),
+    names(["--deleted"]),
   ]);
   const gone = new Set(deleted);
+  const pathOf = (entry: string) => entry.slice(entry.indexOf("\t") + 1);
+  const inside = new Set(namesBelow(cached.map(pathOf), keys));
   const now = new Set<RelativePath>();
   // The links git tracks, and every untracked path, which may be one.
   const links: RelativePath[] = [];
   for (const entry of cached) {
-    const path = entry.slice(entry.indexOf("\t") + 1);
-    if (entry.startsWith(GITLINK) || gone.has(path)) continue;
+    const name = pathOf(entry);
+    if (!inside.has(name) || entry.startsWith(GITLINK) || gone.has(name)) continue;
+    const path = decodedName(name);
     now.add(path);
     if (entry.startsWith(SYMLINK)) links.push(path);
   }
-  for (const path of others) {
-    if (path.endsWith("/")) continue;
+  for (const name of namesBelow(others, keys)) {
+    if (name.endsWith("/")) continue;
+    const path = decodedName(name);
     now.add(path);
     links.push(path);
   }
