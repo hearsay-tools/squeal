@@ -5433,7 +5433,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.805";
+  if (true) return "0.1.806";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -7763,8 +7763,8 @@ function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// src/core/fs/git-names.ts
-var PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
+// src/core/fs/command-line.ts
+var COMMAND_LINE_PATH_BYTES = 16 * 1024;
 
 // src/core/daemon/paths.ts
 import { chmodSync, lstatSync as lstatSync2, mkdirSync as mkdirSync2 } from "node:fs";

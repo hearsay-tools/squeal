@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.805";
+  if (true) return "0.1.806";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -830,9 +830,9 @@ function removeCommandHold(store, worktreeId, token2) {
 }
 function clearLocalCommandHolds(store, worktreeId, ended2) {
   return store.transaction(() => {
-    const split5 = splitLocalCommandHolds(readCommandHolds(store, worktreeId), ended2);
-    if (split5.cleared.length > 0) writeCommandHolds(store, worktreeId, split5.kept);
-    return split5;
+    const split4 = splitLocalCommandHolds(readCommandHolds(store, worktreeId), ended2);
+    if (split4.cleared.length > 0) writeCommandHolds(store, worktreeId, split4.kept);
+    return split4;
   });
 }
 function splitLocalCommandHolds(entries3, ended2) {
@@ -1486,14 +1486,14 @@ function describe(stopped2, what) {
   const commands2 = stopped2.map(({ args: args2 }) => args2);
   return { text: `stopped ${count4} ${what}: ${list3}`, stopped: { what, commands: commands2 } };
 }
-function entryText({ pid, args: args2, ppid, parent: parent2, ageSeconds, killed, run: run9 }) {
+function entryText({ pid, args: args2, ppid, parent: parent2, ageSeconds, killed, run: run8 }) {
   const ended2 = killed ? `SIGKILL after ${GRACE_MS / 1e3} s` : "SIGTERM";
   const parentText = `parent ${ppid} ${parent2}`.trimEnd();
   const facts = [
     parentText,
     `${ageText(ageSeconds)} old`,
     ended2,
-    ...run9 === void 0 ? [] : [run9]
+    ...run8 === void 0 ? [] : [run8]
   ];
   return `${`${pid} ${args2}`.trimEnd()} (${facts.join(", ")})`;
 }
@@ -4326,9 +4326,9 @@ function parseOne(value) {
 }
 function legacyNotRun(sentence) {
   if (!sentence.includes('whenLost "not-run"')) return void 0;
-  const run9 = LEGACY_RUN.exec(sentence);
-  if (run9 !== null) {
-    const [, remote2, refusal7, files7, lost] = run9;
+  const run8 = LEGACY_RUN.exec(sentence);
+  if (run8 !== null) {
+    const [, remote2, refusal7, files7, lost] = run8;
     if (refusal7 !== void 0) return { kind: "remote-refused", remote: remote2, why: refusal7 };
     if (lost === void 0) return { kind: "remote-unreachable", remote: remote2 };
     return { kind: "remote-lost", remote: remote2, files: Number(files7), why: lost, whenLost: "not-run" };
@@ -11561,11 +11561,11 @@ function holdText(wait, command) {
 }
 function groupHoldText(wait, command) {
   const group = `the ${wait.group} group`;
-  const run9 = `; \`${command} run ${wait.group}\` runs it now`;
+  const run8 = `; \`${command} run ${wait.group}\` runs it now`;
   const { lane } = wait;
   if (lane === null) {
     if (wait.at === "commit")
-      return `: ${group} runs at a commit only the files that commit changes${run9}`;
+      return `: ${group} runs at a commit only the files that commit changes${run8}`;
     if (wait.at === "manual") return `: ${group} waits for \`${command} run ${wait.group}\``;
     return `; what holds it in ${group} is not known`;
   }
@@ -11580,9 +11580,9 @@ function groupHoldText(wait, command) {
     case "pool":
       return `: ${group} waits for the shared worker pool`;
     case "load":
-      return `: ${group} waits for the host load to drop${run9}`;
+      return `: ${group} waits for the host load to drop${run8}`;
     case "idle":
-      return `: ${group} waits for the agent to pause${run9}`;
+      return `: ${group} waits for the agent to pause${run8}`;
   }
 }
 function retryStartText(wait, command = "squeal") {
@@ -12621,7 +12621,7 @@ var init_ledger = __esm({
        * applied. A busy store's refusal that `run` gives up on puts back what
        * no slice wrote yet (row 011-126).
        */
-      async commitInSlices(options, run9 = async (write5) => write5(), slice = WRITE_SLICE_FILES) {
+      async commitInSlices(options, run8 = async (write5) => write5(), slice = WRITE_SLICE_FILES) {
         this.ends?.committed(this.files);
         const drained = this.#drain();
         const { refined } = options;
@@ -12630,7 +12630,7 @@ var init_ledger = __esm({
           const last = i3 === parts3.length - 1;
           if (i3 > 0) await nextTurn();
           try {
-            await run9(() => this.#write(part2, last ? options : {}, last ? null : refined ?? null));
+            await run8(() => this.#write(part2, last ? options : {}, last ? null : refined ?? null));
           } catch (error) {
             if (isBusy(error)) for (const rest2 of parts3.slice(i3).reverse()) this.#putBack(rest2);
             throw error;
@@ -12982,8 +12982,8 @@ function ignoredAsDirectories(root, links) {
   if (links.length === 0) return Promise.resolve(/* @__PURE__ */ new Set());
   const scratch = join12(tmpdir2(), `squeal-links-${hashOf(root)}`);
   const previous = scratchQueue.get(scratch) ?? Promise.resolve();
-  const run9 = previous.then(() => askAsDirectories(root, scratch, links));
-  const settled3 = run9.then(
+  const run8 = previous.then(() => askAsDirectories(root, scratch, links));
+  const settled3 = run8.then(
     () => {
     },
     () => {
@@ -12993,7 +12993,7 @@ function ignoredAsDirectories(root, links) {
   void settled3.then(() => {
     if (scratchQueue.get(scratch) === settled3) scratchQueue.delete(scratch);
   });
-  return run9;
+  return run8;
 }
 async function askAsDirectories(root, scratch, links) {
   await rm(scratch, { recursive: true, force: true });
@@ -13212,12 +13212,29 @@ var init_link_target = __esm({
   }
 });
 
+// src/core/fs/command-line.ts
+function commandLineBytes(arg) {
+  return Buffer.byteLength(arg) + 1;
+}
+function fitsCommandLine(args2) {
+  let bytes2 = 0;
+  for (const arg of args2) {
+    bytes2 += commandLineBytes(arg);
+    if (bytes2 > COMMAND_LINE_PATH_BYTES) return false;
+  }
+  return true;
+}
+var COMMAND_LINE_PATH_BYTES;
+var init_command_line = __esm({
+  "src/core/fs/command-line.ts"() {
+    "use strict";
+    COMMAND_LINE_PATH_BYTES = 16 * 1024;
+  }
+});
+
 // src/core/fs/git-names.ts
 function fitsPathspecs(paths) {
-  if (paths.length > PATHSPEC_LIMIT.paths) return false;
-  let bytes2 = 0;
-  for (const path of paths) bytes2 += Buffer.byteLength(path) + 1;
-  return bytes2 <= PATHSPEC_LIMIT.bytes;
+  return paths.length <= PATHSPEC_LIMIT.paths && fitsCommandLine(paths);
 }
 function byteName(path) {
   if (ASCII.test(path)) return path;
@@ -13233,6 +13250,10 @@ function decodedName(name3) {
   if (ASCII.test(name3)) return name3;
   return Buffer.from(name3, "latin1").toString("utf8");
 }
+function textName(name3) {
+  const text5 = decodedName(name3);
+  return byteName(text5) === name3 ? text5 : null;
+}
 function namesBelow(names9, directories) {
   if (directories.has(".")) return [...names9];
   return names9.filter((name3) => {
@@ -13247,7 +13268,8 @@ var PATHSPEC_LIMIT, ASCII;
 var init_git_names = __esm({
   "src/core/fs/git-names.ts"() {
     "use strict";
-    PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
+    init_command_line();
+    PATHSPEC_LIMIT = { paths: 100, bytes: COMMAND_LINE_PATH_BYTES };
     ASCII = /^[\x00-\x7f]*$/;
   }
 });
@@ -13274,7 +13296,7 @@ var init_rewritten_reads = __esm({
 });
 
 // src/core/scheduler/observed.ts
-async function observedGrowth(context2, report4, run9) {
+async function observedGrowth(context2, report4, run8) {
   const out2 = /* @__PURE__ */ new Map();
   const { keys } = context2;
   const reported = (report4.observed ?? []).filter((o) => keys.observes(o.testFile.project));
@@ -13309,7 +13331,7 @@ async function observedGrowth(context2, report4, run9) {
   await keys.track(tracked);
   for (const { testFile, add: add4, growth } of grown2) {
     const hashed = growth.filter(
-      (path) => listedDirectory(path) === null && path !== GIT_ENTRY && keys.firstHashedDuringRun(path, run9)
+      (path) => listedDirectory(path) === null && path !== GIT_ENTRY && keys.firstHashedDuringRun(path, run8)
     );
     const firstSeen = [...hashed, ...ignoredListings(growth, ignored2)];
     out2.set(testFileId(testFile), { add: add4, growth, firstSeen });
@@ -13361,8 +13383,8 @@ function scratchOf(written2, ignored2) {
     return false;
   };
 }
-function prepareObserved(context2, report4, run9) {
-  return observedGrowth(context2, report4, run9);
+function prepareObserved(context2, report4, run8) {
+  return observedGrowth(context2, report4, run8);
 }
 var NOTHING_OBSERVED;
 var init_observed2 = __esm({
@@ -14544,26 +14566,32 @@ function filesBelow(cache2, extra, listings) {
 }
 async function listingMoves(root, before5, listings, extra) {
   if (listings.size === 0) return [];
-  const directories = ["--", ...[...listings].map((listing) => listedDirectory(listing) || ".")];
-  const files7 = async (args2) => splitNul(
-    await runGit(root, ["--literal-pathspecs", "ls-files", "-z", ...args2, ...directories])
+  const asked = listingDirectories(listings);
+  const specs = listingPathspecs(asked);
+  const keys = new Set(asked.flatMap((directory) => byteName(directory) ?? []));
+  const names9 = async (args2) => byteNames(
+    await runGitBytes(root, ["--literal-pathspecs", "ls-files", "-z", ...args2, ...specs])
   );
   const [cached, others, deleted] = await Promise.all([
-    files7(["--stage"]),
-    files7(["--others", "--exclude-standard"]),
-    files7(["--deleted"])
+    names9(["--stage"]),
+    names9(["--others", "--exclude-standard"]),
+    names9(["--deleted"])
   ]);
   const gone6 = new Set(deleted);
+  const pathOf3 = (entry4) => entry4.slice(entry4.indexOf("	") + 1);
+  const inside2 = new Set(namesBelow(cached.map(pathOf3), keys));
   const now = /* @__PURE__ */ new Set();
   const links = [];
   for (const entry4 of cached) {
-    const path = entry4.slice(entry4.indexOf("	") + 1);
-    if (entry4.startsWith(GITLINK) || gone6.has(path)) continue;
+    const name3 = pathOf3(entry4);
+    if (!inside2.has(name3) || entry4.startsWith(GITLINK) || gone6.has(name3)) continue;
+    const path = decodedName(name3);
     now.add(path);
     if (entry4.startsWith(SYMLINK)) links.push(path);
   }
-  for (const path of others) {
-    if (path.endsWith("/")) continue;
+  for (const name3 of namesBelow(others, keys)) {
+    if (name3.endsWith("/")) continue;
+    const path = decodedName(name3);
     now.add(path);
     links.push(path);
   }
@@ -14578,6 +14606,12 @@ async function listingMoves(root, before5, listings, extra) {
     for (const listing of ancestorListings(path)) if (listings.has(listing)) moved4.add(listing);
   }
   return [...moved4];
+}
+function listingDirectories(listings) {
+  return [...new Set([...listings].map((listing) => listedDirectory(listing) || "."))];
+}
+function listingPathspecs(directories) {
+  return fitsPathspecs(directories) ? ["--", ...directories] : [];
 }
 function changedDuring(revisions, listings) {
   if (revisions === void 0) return [];
@@ -14602,6 +14636,7 @@ var init_listings = __esm({
   "src/core/run-evidence/listings.ts"() {
     "use strict";
     init_git();
+    init_git_names();
     init_observed();
     init_editor_scratch();
     init_linked_files();
@@ -14893,12 +14928,12 @@ async function keepDecisions(sources, files7, report4) {
   });
   const evidence = await readKeepEvidence(sources, entries3, report4);
   const outcome2 = recordOutcome(entries3, report4, evidence, { ...KEEP_FACTS, held: evidence.held });
-  const run9 = { files: entries3, lane: KEEP_LANE, changes: /* @__PURE__ */ new Set(), cancel: null };
+  const run8 = { files: entries3, lane: KEEP_LANE, changes: /* @__PURE__ */ new Set(), cancel: null };
   const observed3 = evidence.observed ?? NOTHING_OBSERVED;
   const { changed: changed2 } = evidence;
   const { runtime: source2, root } = sources;
   const runtime = source2 === void 0 ? void 0 : runtimeAtEnd2(source2, root);
-  const end2 = runEnd(run9, outcome2.report, changed2, outcome2.requeue, observed3, runtime);
+  const end2 = runEnd(run8, outcome2.report, changed2, outcome2.requeue, observed3, runtime);
   return new Map(entries3.map((entry4) => [entry4.file.id, decisionOf(entry4, end2, outcome2, true)]));
 }
 function keeps(decision) {
@@ -15301,10 +15336,10 @@ function partnerRuns(dir2, group, permits, own2, now = Date.now()) {
   for (let i3 = 0; i3 < Math.max(1, permits); i3++) {
     const path = join17(dir2, files7.permit(i3));
     if (!existsSync4(path)) continue;
-    for (const run9 of ranOf(path, own2, now - RAN_FRESH_MS)) {
-      const id = `${run9.project}\0${run9.path}`;
+    for (const run8 of ranOf(path, own2, now - RAN_FRESH_MS)) {
+      const id = `${run8.project}\0${run8.path}`;
       const known3 = first2.get(id);
-      if (known3 === void 0 || run9.at < known3.at) first2.set(id, run9);
+      if (known3 === void 0 || run8.at < known3.at) first2.set(id, run8);
     }
   }
   return [...first2.values()].sort((a, b) => a.at - b.at);
@@ -16262,8 +16297,8 @@ var init_escaped = __esm({
         const own2 = runId === null ? void 0 : `run ${runId}`;
         const shared2 = runsText(overlapped);
         const stopped2 = (await this.#stop({ lane, since, alone })).map(({ found: found4, stopped: stopped3 }) => {
-          const run9 = found4.own ? own2 : shared2;
-          return run9 === void 0 ? stopped3 : { ...stopped3, run: run9 };
+          const run8 = found4.own ? own2 : shared2;
+          return run8 === void 0 ? stopped3 : { ...stopped3, run: run8 };
         });
         return describe(stopped2, "a test left running after its tier");
       }
@@ -20343,21 +20378,21 @@ function readFocused(store, worktreeId) {
 }
 function writeFocused(store, worktreeId, runs2) {
   if (runs2.length === 0) return;
-  const ids = new Set(runs2.map((run9) => testFileId(run9.testFile)));
-  const kept6 = readFocused(store, worktreeId).filter((run9) => !ids.has(testFileId(run9.testFile)));
-  const now = Math.max(...runs2.map((run9) => run9.endedAt ?? run9.startedAt));
+  const ids = new Set(runs2.map((run8) => testFileId(run8.testFile)));
+  const kept6 = readFocused(store, worktreeId).filter((run8) => !ids.has(testFileId(run8.testFile)));
+  const now = Math.max(...runs2.map((run8) => run8.endedAt ?? run8.startedAt));
   const open9 = openWaitFiles(store, worktreeId, now);
   const all2 = [...kept6, ...runs2];
-  const free = all2.filter((run9) => !open9.has(testFileId(run9.testFile)));
+  const free = all2.filter((run8) => !open9.has(testFileId(run8.testFile)));
   const dropped = new Set(free.slice(0, Math.max(0, free.length - FOCUSED_FILES)));
-  const left = all2.filter((run9) => !dropped.has(run9));
+  const left = all2.filter((run8) => !dropped.has(run8));
   store.meta.set(focusedMetaKey(worktreeId), JSON.stringify(left));
 }
 function isFocusedRun(value) {
   if (typeof value !== "object" || value === null) return false;
-  const run9 = value;
-  const file = run9.testFile;
-  return typeof file?.project === "string" && typeof file.path === "string" && typeof run9.key === "string" && typeof run9.revision === "number" && typeof run9.runId === "string" && Array.isArray(run9.texts) && Array.isArray(run9.checks);
+  const run8 = value;
+  const file = run8.testFile;
+  return typeof file?.project === "string" && typeof file.path === "string" && typeof run8.key === "string" && typeof run8.revision === "number" && typeof run8.runId === "string" && Array.isArray(run8.texts) && Array.isArray(run8.checks);
 }
 var FOCUSED_FILES, FOCUSED_CHECKS;
 var init_focused_row = __esm({
@@ -21393,7 +21428,7 @@ function storeFile(record2, entry4, decision, storeKey) {
   const prior = storeResults(context2, records, healsUnheld(store, inputs2));
   recordFailedLoad(context2, tier.runId, tier.loadPerCpu ?? null, records);
   recordFailedRemote(context2, tier.runId, report4, file.ref, records);
-  store.failures.keepReplaced(failing, records, (run9) => readRunLoads(store).get(run9) ?? null);
+  store.failures.keepReplaced(failing, records, (run8) => readRunLoads(store).get(run8) ?? null);
   if (forced2 && file.rerunKey === key5) endRerun(context2, file);
   if (forced2) endRetry(context2, file, key5, records, tier.runId);
   if ((growth !== void 0 || file.key === key5) && holdsNewFailure(context2, prior, records)) {
@@ -21888,15 +21923,15 @@ function focusedCandidate(view, asks, busy2, turnDue) {
   let lane = null;
   for (const entry4 of asks.focusWaiting(view.now)) {
     if (picked.length >= view.runner.tierSize) break;
-    const run9 = view.focusRunnable(entry4);
-    if (run9 === null) {
+    const run8 = view.focusRunnable(entry4);
+    if (run8 === null) {
       asks.dropFocus(entry4);
       continue;
     }
     const at2 = view.lane(entry4.ref);
     if (busy2.has(at2) || lane !== null && at2 !== lane) continue;
     lane = at2;
-    picked.push({ entry: entry4, ...run9 });
+    picked.push({ entry: entry4, ...run8 });
   }
   if (lane === null) return null;
   const files7 = picked.map(({ file, key: key5 }) => ({
@@ -27885,9 +27920,9 @@ function mergeFunctions(entries3) {
     }
   }
   const functions = [];
-  for (const { hits, split: split5, fn } of spans2.values()) {
+  for (const { hits, split: split4, fn } of spans2.values()) {
     const [startLine, startColumn, endLine, endColumn] = fn;
-    const kept6 = split5 ? [...hits] : [hits.has(1) ? 1 : 0];
+    const kept6 = split4 ? [...hits] : [hits.has(1) ? 1 : 0];
     for (const hit of kept6) functions.push([startLine, startColumn, endLine, endColumn, hit]);
   }
   return functions.sort(byFunction);
@@ -32750,6 +32785,37 @@ var init_pool2 = __esm({
   }
 });
 
+// src/runners/process/split.ts
+function splitTier(files7, size, argOf, alone) {
+  const batches2 = [];
+  let open9 = [];
+  let bytes2 = 0;
+  const close = () => {
+    if (open9.length > 0) batches2.push(open9);
+    open9 = [];
+    bytes2 = 0;
+  };
+  for (const file of files7) {
+    if (alone?.(file) === true) {
+      batches2.push([file]);
+      continue;
+    }
+    const cost = commandLineBytes(argOf(file));
+    if (bytes2 + cost > COMMAND_LINE_PATH_BYTES) close();
+    open9.push(file);
+    bytes2 += cost;
+    if (open9.length >= Math.max(1, size)) close();
+  }
+  close();
+  return batches2;
+}
+var init_split = __esm({
+  "src/runners/process/split.ts"() {
+    "use strict";
+    init_command_line();
+  }
+});
+
 // src/runners/run-summary.ts
 function runSummary(report4) {
   const { end: end2, failure: failure2, durationMs: durationMs2, fileDurations, completedFiles, fileErrors: fileErrors3, startedProjects: startedProjects2 } = report4;
@@ -33462,7 +33528,7 @@ async function runJest(options) {
           ...options.idleIo === true ? { idleIo: true } : {}
         });
       }
-      const run9 = warm.run(
+      const run8 = warm.run(
         warmStart(batch.coverage !== null, { ...own2, SQUEAL_JEST_RUNTIME: install.runtime }),
         {
           files: batch.files.map((f) => toAbsolute(root, f.path)),
@@ -33478,9 +33544,9 @@ async function runJest(options) {
           stderr
         }
       );
-      batch.worker = run9.pid ?? null;
-      pendingHostModules.set(batch, run9.runtimeHostModules);
-      return run9;
+      batch.worker = run8.pid ?? null;
+      pendingHostModules.set(batch, run8.runtimeHostModules);
+      return run8;
     },
     ended: async (batch, exit2) => {
       batch.exit = exit2;
@@ -33559,7 +33625,12 @@ function makeBatches(options, wrapper, cacheDir, reporter) {
     "--"
   ];
   const size = options.batchSize ?? project.batchSize ?? DEFAULT_BATCH_SIZE;
-  return coverageGroups(options.files, coverage?.covered).flatMap(({ files: files7, covered }) => split(files7, size, options.alone).map((f) => ({ f, covered }))).map(({ f: files7, covered }, index) => ({
+  return coverageGroups(options.files, coverage?.covered).flatMap(
+    ({ files: files7, covered }) => splitTier(files7, size, (f) => toAbsolute(root, f.path), options.alone).map((f) => ({
+      f,
+      covered
+    }))
+  ).map(({ f: files7, covered }, index) => ({
     index,
     files: files7,
     args: [...common(covered), ...files7.map((f) => toAbsolute(root, f.path))],
@@ -33600,22 +33671,6 @@ function warmPoolOf(options) {
   if (Object.values(project.env).some((value) => SLOT_TEMPLATE.test(value))) return void 0;
   return options.warmPool;
 }
-function split(files7, size, alone) {
-  const batches2 = [];
-  let open9 = [];
-  for (const file of files7) {
-    if (alone?.(file) === true) batches2.push([file]);
-    else {
-      open9.push(file);
-      if (open9.length === Math.max(1, size)) {
-        batches2.push(open9);
-        open9 = [];
-      }
-    }
-  }
-  if (open9.length > 0) batches2.push(open9);
-  return batches2;
-}
 function defaultCacheDir(root, project) {
   const id = createHash25("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
   return join53(tmpdir3(), "squeal-jest", id);
@@ -33640,6 +33695,7 @@ var init_run = __esm({
     init_runtime();
     init_group();
     init_pool2();
+    init_split();
     init_run_summary();
     init_coverage2();
     init_resolve();
@@ -33828,22 +33884,12 @@ var init_basetemp = __esm({
 
 // src/runners/pytest/run/batches.ts
 import { readFileSync as readFileSync34, realpathSync as realpathSync10, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join56 } from "node:path";
-function split2(files7, size, alone) {
-  const batches2 = [];
-  let open9 = [];
-  for (const file of files7) {
-    if (alone?.(file) === true) batches2.push([file]);
-    else {
-      open9.push(file);
-      if (open9.length === Math.max(1, size)) {
-        batches2.push(open9);
-        open9 = [];
-      }
-    }
-  }
-  if (open9.length > 0) batches2.push(open9);
-  return batches2;
+import { join as join56, relative as relative7, sep as sep8 } from "node:path";
+function split(files7, size, pathOf3, alone) {
+  return splitTier(files7, size, pathOf3, alone);
+}
+function pytestPath(root, cwd, testFile) {
+  return relative7(cwd, toAbsolute(root, testFile.path)).split(sep8).join("/");
 }
 function ending2(batches2, done, expired3, tier) {
   const unfinished3 = batches2.filter((b) => b.files.some((f) => !done.has(f.testFile)));
@@ -33899,6 +33945,8 @@ function writeRunLog(logDir, log) {
 var init_batches = __esm({
   "src/runners/pytest/run/batches.ts"() {
     "use strict";
+    init_paths2();
+    init_split();
     init_run_summary();
   }
 });
@@ -35085,7 +35133,7 @@ var init_inputs = __esm({
 });
 
 // src/runners/pytest/run/observed.ts
-import { dirname as dirname27, sep as sep8 } from "node:path";
+import { dirname as dirname27, sep as sep9 } from "node:path";
 function observeBatch(edges, files7, paths) {
   const children = /* @__PURE__ */ new Map();
   const spawned = /* @__PURE__ */ new Map();
@@ -35109,7 +35157,7 @@ function observeBatch(edges, files7, paths) {
       continue;
     }
     imports2.push(edge);
-    if (edge.to.endsWith(`${sep8}conftest.py`)) conftests.add(edge.to);
+    if (edge.to.endsWith(`${sep9}conftest.py`)) conftests.add(edge.to);
     const from = edge.from ?? edge.ctx;
     if (from === null) session2.add(edge.to);
     else add4(children, from, edge.to);
@@ -35131,7 +35179,7 @@ function observeBatch(edges, files7, paths) {
   const closures = files7.map(({ testFile, real: real4 }) => {
     const dir2 = dirname27(real4);
     const own2 = [...conftests].filter(
-      (c) => dir2 === dirname27(c) || dir2.startsWith(`${dirname27(c)}${sep8}`)
+      (c) => dir2 === dirname27(c) || dir2.startsWith(`${dirname27(c)}${sep9}`)
     );
     const loaded = reach2([real4, ...own2]);
     const made = written2.get(real4) ?? /* @__PURE__ */ new Set();
@@ -35158,7 +35206,7 @@ var init_observed3 = __esm({
 });
 
 // src/runners/pytest/run/report.ts
-import { join as join58, sep as sep9 } from "node:path";
+import { join as join58, sep as sep10 } from "node:path";
 function readBatch(events, files7, rootdir, paths, basetemp = null) {
   const scrub = (text5, name3) => basetemp === null ? text5 : scrubBasetemp(text5, basetemp, name3);
   const collected = events.find((e) => e.type === "collected");
@@ -35276,7 +35324,7 @@ function skipReason(longrepr) {
   return longrepr ?? "skipped";
 }
 function under2(file, dir2) {
-  return file.startsWith(dir2.endsWith(sep9) ? dir2 : `${dir2}${sep9}`);
+  return file.startsWith(dir2.endsWith(sep10) ? dir2 : `${dir2}${sep10}`);
 }
 var init_report2 = __esm({
   "src/runners/pytest/run/report.ts"() {
@@ -35290,7 +35338,7 @@ var init_report2 = __esm({
 import { createHash as createHash26 } from "node:crypto";
 import { existsSync as existsSync23, mkdirSync as mkdirSync11, writeFileSync as writeFileSync9 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { delimiter as delimiter7, join as join59, relative as relative7, sep as sep10 } from "node:path";
+import { delimiter as delimiter7, join as join59 } from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 async function runPytest(options) {
   const started2 = performance.now();
@@ -35320,9 +35368,11 @@ async function runPytest(options) {
   );
   const rootdir = realOr(environment.config?.rootdir ?? cwd);
   const basetemp = runBasetemp(cacheDir);
-  const batches2 = split2(
+  const pathOf3 = (testFile) => pytestPath(options.root, cwd, testFile);
+  const batches2 = split(
     options.files,
     options.batchSize ?? DEFAULT_BATCH_SIZE2,
+    pathOf3,
     options.alone
   ).map((files7, index) => ({
     index,
@@ -35332,11 +35382,7 @@ async function runPytest(options) {
       return texts2 === null ? { testFile, real: real4 } : { testFile, real: real4, texts: texts2 };
     }),
     // After `args`, so it wins over the project's own `--basetemp` (task 007-37).
-    args: [
-      ...args2,
-      `--basetemp=${basetemp.dir(index)}`,
-      ...files7.map((f) => relative7(cwd, toAbsolute(options.root, f.path)).split(sep10).join("/"))
-    ],
+    args: [...args2, `--basetemp=${basetemp.dir(index)}`, ...files7.map(pathOf3)],
     exit: null,
     signalled: false,
     read: null,
@@ -35769,7 +35815,7 @@ var init_connection2 = __esm({
 });
 
 // src/core/runner-host/coverage-wire.ts
-function encodeCoverageRun(run9) {
+function encodeCoverageRun(run8) {
   const index = /* @__PURE__ */ new Map();
   const sources = [];
   const tableOf = /* @__PURE__ */ new Map();
@@ -35782,7 +35828,7 @@ function encodeCoverageRun(run9) {
     }
     return [path, at2];
   };
-  const files7 = run9.files.map(({ sources: map, ...file }) => {
+  const files7 = run8.files.map(({ sources: map, ...file }) => {
     let table = tableOf.get(map);
     if (table === void 0) {
       table = tables2.push([...map].map(entry4)) - 1;
@@ -35790,7 +35836,7 @@ function encodeCoverageRun(run9) {
     }
     return { ...file, table };
   });
-  return { runId: run9.runId, sources, tables: tables2, files: files7 };
+  return { runId: run8.runId, sources, tables: tables2, files: files7 };
 }
 function decodeCoverageRun(wire) {
   const decoded = /* @__PURE__ */ new Map();
@@ -36055,9 +36101,9 @@ var init_proxy = __esm({
             return;
           case "beforeForce": {
             const hook = this.#runs.get(message4.run)?.beforeForce;
-            const run9 = message4.run;
+            const run8 = message4.run;
             void (hook?.(message4.env) ?? Promise.resolve()).catch(() => {
-            }).then(() => this.#connection.notice({ m: "forced", a: [run9] }));
+            }).then(() => this.#connection.notice({ m: "forced", a: [run8] }));
             return;
           }
           case "coverage":
@@ -36235,7 +36281,7 @@ function tarOf(files7) {
 }
 function header(path, size) {
   const block3 = Buffer.alloc(BLOCK);
-  const [prefix, name3] = split3(path);
+  const [prefix, name3] = split2(path);
   block3.write(name3, 0, 100, "utf8");
   octal(block3, 100, 8, 420);
   octal(block3, 108, 8, 0);
@@ -36251,7 +36297,7 @@ function header(path, size) {
   block3.write(`${sum2.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
   return block3;
 }
-function split3(path) {
+function split2(path) {
   if (Buffer.byteLength(path) <= 100) return ["", path];
   for (let at2 = path.indexOf("/"); at2 > 0; at2 = path.indexOf("/", at2 + 1)) {
     const prefix = path.slice(0, at2);
@@ -36690,39 +36736,44 @@ var init_git_index = __esm({
 });
 
 // src/core/runner-host/remote/tree.ts
-import { execFile as execFile3 } from "node:child_process";
 import { lstat as lstat3, readFile as readFile6, readlink as readlink2 } from "node:fs/promises";
 import { join as join63 } from "node:path";
-import { promisify as promisify3 } from "node:util";
 async function treePaths(root) {
-  const { stdout } = await run3(
-    "git",
-    ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { maxBuffer: 256 * 1024 * 1024, encoding: "utf8" }
-  );
-  const paths = new Set(stdout.split("\0").filter((path) => path !== "" && insideRoot2(path)));
+  const out2 = await runGitBytes(root, [
+    "ls-files",
+    "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard"
+  ]);
+  const paths = /* @__PURE__ */ new Set();
+  for (const name3 of byteNames(out2)) {
+    const path = textName(name3);
+    if (path !== null && insideRoot2(path)) paths.add(path);
+  }
   return [...paths].sort();
 }
-async function treePathsFor(root, paths) {
+function treePathspecs(paths) {
   const valid = [...new Set(paths)].filter((path) => insideRoot2(path));
-  if (valid.length === 0) return /* @__PURE__ */ new Set();
-  if (valid.length > NARROW_LIMIT) return new Set(await treePaths(root));
-  const { stdout } = await run3(
-    "git",
-    [
-      "-C",
-      root,
-      "ls-files",
-      "-z",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
-      ...valid.map((path) => `:(literal)${path}`)
-    ],
-    { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }
-  );
-  return new Set(stdout.split("\0").filter((path) => path !== "" && insideRoot2(path)));
+  if (valid.length > NARROW_LIMIT) return null;
+  const specs = valid.map((path) => `:(literal)${path}`);
+  return fitsCommandLine(specs) ? specs : null;
+}
+function treeMembers(paths, names9) {
+  const members = /* @__PURE__ */ new Set();
+  for (const path of paths) {
+    if (!insideRoot2(path)) continue;
+    const name3 = byteName(path);
+    if (name3 !== null && names9.has(name3)) members.add(path);
+  }
+  return members;
+}
+async function treePathsFor(root, paths) {
+  const specs = treePathspecs(paths);
+  if (specs !== null && specs.length === 0) return /* @__PURE__ */ new Set();
+  const listed17 = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+  const args2 = specs === null ? listed17 : [...listed17, "--", ...specs];
+  return treeMembers(paths, new Set(byteNames(await runGitBytes(root, args2))));
 }
 async function statOne(root, path) {
   try {
@@ -36763,7 +36814,7 @@ function sameDiskStat(a, b) {
 async function cleanIndexEntries(root) {
   const [autocrlf, staged, status4] = await Promise.all([
     runGit(root, ["config", "--get", "core.autocrlf"], { okCodes: [0, 1] }),
-    runGit(root, ["ls-files", "--stage", "-v", "-z"]),
+    runGitBytes(root, ["ls-files", "--stage", "-v", "-z"]),
     runGit(root, [
       "status",
       "--porcelain=v1",
@@ -36776,13 +36827,13 @@ async function cleanIndexEntries(root) {
   if (AUTOCRLF_ON2.has(autocrlf.trim().toLowerCase())) return /* @__PURE__ */ new Map();
   const listed17 = new Set(splitNul(status4).map((line) => line.slice(3)));
   const clean = /* @__PURE__ */ new Map();
-  for (const line of splitNul(staged)) {
+  for (const line of byteNames(staged)) {
     const tab = line.indexOf("	");
     if (tab < 0) continue;
     const [tag, mode, oid, stage2] = line.slice(0, tab).split(" ");
-    const path = line.slice(tab + 1);
-    if (tag !== "H" || stage2 !== "0" || oid === void 0 || !insideRoot2(path) || listed17.has(path))
-      continue;
+    const path = textName(line.slice(tab + 1));
+    if (path === null || tag !== "H" || stage2 !== "0" || oid === void 0) continue;
+    if (!insideRoot2(path) || listed17.has(path)) continue;
     if (mode === "100644" || mode === "100755") clean.set(path, { oid, isLink: false });
     else if (mode === "120000") clean.set(path, { oid, isLink: true });
   }
@@ -36871,15 +36922,16 @@ async function writesFor(root, paths, tree, limit = WRITE_BYTES) {
   await flush();
   return writes;
 }
-var run3, WRITE_BYTES, NARROW_LIMIT, STAT_CONCURRENCY, AUTOCRLF_ON2, CONVERTING_ATTRIBUTES2;
+var WRITE_BYTES, NARROW_LIMIT, STAT_CONCURRENCY, AUTOCRLF_ON2, CONVERTING_ATTRIBUTES2;
 var init_tree = __esm({
   "src/core/runner-host/remote/tree.ts"() {
     "use strict";
+    init_command_line();
     init_git();
+    init_git_names();
     init_git_index();
     init_stat_cache();
     init_tree_wire();
-    run3 = promisify3(execFile3);
     WRITE_BYTES = 8 * 1024 * 1024;
     NARROW_LIMIT = 256;
     STAT_CONCURRENCY = 64;
@@ -37064,8 +37116,8 @@ function readJson2(path) {
     return null;
   }
 }
-function runOutput(file, args2, run9) {
-  const { cwd, env, output, what } = run9;
+function runOutput(file, args2, run8) {
+  const { cwd, env, output, what } = run8;
   return new Promise((resolve68, reject) => {
     const child = spawn6(file, args2, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let tail2 = "";
@@ -37412,10 +37464,10 @@ function mib(bytes2) {
   return `${(bytes2 / 1048576).toFixed(1)} MiB`;
 }
 function withLogs(adapter, coverageFormat) {
-  const run9 = adapter.run.bind(adapter);
+  const run8 = adapter.run.bind(adapter);
   const asked = coverageFormat === void 0 ? {} : { coverageFormat };
   adapter.run = async (testFiles3, options) => {
-    const report4 = await run9(testFiles3, { ...options, ...asked });
+    const report4 = await run8(testFiles3, { ...options, ...asked });
     const { logs, ...rest2 } = report4;
     for (const log of logs ?? []) {
       if (!insideRoot2(log.name)) continue;
@@ -37469,11 +37521,11 @@ var init_abort = __esm({
 });
 
 // src/core/runner-host/remote/providers/bootstrap/bundle-cache.ts
-import { execFile as execFile4 } from "node:child_process";
+import { execFile as execFile3 } from "node:child_process";
 import { createHash as createHash31, randomBytes as randomBytes3 } from "node:crypto";
 import { copyFile as copyFile2, link, mkdir as mkdir5, readdir as readdir4, rename as rename4, rm as rm5, stat as stat5 } from "node:fs/promises";
 import { join as join68, resolve as resolve14 } from "node:path";
-import { promisify as promisify4 } from "node:util";
+import { promisify as promisify3 } from "node:util";
 function fullBundleKey(local3) {
   const lines = local3.refs.split("\n").filter((line) => !line.startsWith("ref "));
   return createHash31("sha256").update(lines.join("\n")).digest("hex").slice(0, 24);
@@ -37490,7 +37542,7 @@ function expectedBundleRefs(local3) {
 }
 async function currentFullBundleKey(root, signal4) {
   try {
-    const { stdout } = await run4("git", ["-C", root, "show-ref", "--head", "--tags"], {
+    const { stdout } = await run3("git", ["-C", root, "show-ref", "--head", "--tags"], {
       maxBuffer: 64 * 1024 * 1024,
       ...signal4 === void 0 ? {} : { signal: signal4 }
     });
@@ -37506,7 +37558,7 @@ async function currentFullBundleKey(root, signal4) {
 }
 async function bundleMatchesState(bundlePath, local3, signal4) {
   try {
-    const { stdout } = await run4("git", ["bundle", "list-heads", bundlePath], {
+    const { stdout } = await run3("git", ["bundle", "list-heads", bundlePath], {
       maxBuffer: 64 * 1024 * 1024,
       ...signal4 === void 0 ? {} : { signal: signal4 }
     });
@@ -37534,7 +37586,7 @@ async function bundleMatchesState(bundlePath, local3, signal4) {
 }
 async function gitCommonDir(root) {
   try {
-    const { stdout } = await run4("git", ["-C", root, "rev-parse", "--git-common-dir"], {
+    const { stdout } = await run3("git", ["-C", root, "rev-parse", "--git-common-dir"], {
       maxBuffer: 1024 * 1024
     });
     const raw = stdout.trim();
@@ -37544,7 +37596,7 @@ async function gitCommonDir(root) {
   }
 }
 async function createGitBundle(root, target, args2, signal4) {
-  await run4("git", ["-C", root, ...SINGLE_THREAD_PACK, "bundle", "create", "-q", target, ...args2], {
+  await run3("git", ["-C", root, ...SINGLE_THREAD_PACK, "bundle", "create", "-q", target, ...args2], {
     maxBuffer: 1024 * 1024,
     ...signal4 === void 0 ? {} : { signal: signal4 }
   });
@@ -37672,25 +37724,25 @@ async function sharedFullBundle(root, local3, callerDir, deadlineMs, signal4) {
   await createGitBundle(root, fallback2, ["HEAD", "--tags"], signal4);
   return fallback2;
 }
-var run4, MAX_CACHED_BUNDLES, SINGLE_THREAD_PACK;
+var run3, MAX_CACHED_BUNDLES, SINGLE_THREAD_PACK;
 var init_bundle_cache = __esm({
   "src/core/runner-host/remote/providers/bootstrap/bundle-cache.ts"() {
     "use strict";
     init_lock();
-    run4 = promisify4(execFile4);
+    run3 = promisify3(execFile3);
     MAX_CACHED_BUNDLES = 2;
     SINGLE_THREAD_PACK = ["-c", "pack.threads=1"];
   }
 });
 
 // src/core/runner-host/remote/providers/bootstrap/git-index.ts
-import { execFile as execFile5, spawn as spawn7 } from "node:child_process";
+import { execFile as execFile4, spawn as spawn7 } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { join as join69 } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { promisify as promisify5 } from "node:util";
+import { promisify as promisify4 } from "node:util";
 async function gitLines(root, args2) {
-  const { stdout } = await run5("git", ["-C", root, "-c", "core.quotePath=true", ...args2], {
+  const { stdout } = await run4("git", ["-C", root, "-c", "core.quotePath=true", ...args2], {
     maxBuffer: 256 * 1024 * 1024
   });
   return stdout.split("\n").filter((line) => line !== "");
@@ -37718,7 +37770,7 @@ async function stagedIndex(root, dir2) {
     })
   );
   const here2 = byPath(staged);
-  const empty3 = (await run5("git", ["-C", root, "hash-object", "-t", "blob", "/dev/null"])).stdout.trim();
+  const empty3 = (await run4("git", ["-C", root, "hash-object", "-t", "blob", "/dev/null"])).stdout.trim();
   const zero = "0".repeat(empty3.length);
   const out2 = [];
   const blobs = /* @__PURE__ */ new Set();
@@ -37775,12 +37827,12 @@ async function packBlobs(root, blobs, path) {
   const code = await exited2;
   if (code !== 0) throw new Error(`git pack-objects failed: ${stderr.trim().split("\n").at(-1)}`);
 }
-var run5, INDEX_HASH, INDEX_SCRIPT, GITLINK2, pathOf, INTENT_TO_ADD;
+var run4, INDEX_HASH, INDEX_SCRIPT, GITLINK2, pathOf, INTENT_TO_ADD;
 var init_git_index2 = __esm({
   "src/core/runner-host/remote/providers/bootstrap/git-index.ts"() {
     "use strict";
     init_bundle_cache();
-    run5 = promisify5(execFile5);
+    run4 = promisify4(execFile4);
     INDEX_HASH = `{ git ls-files -s -z; printf '.\\0'; git diff --cached --no-renames --no-color --no-ext-diff --ignore-submodules=none --name-status -z; } | git hash-object --stdin`;
     INDEX_SCRIPT = `set -eu
 D=$(cd "$1" && pwd -P)
@@ -37882,13 +37934,13 @@ printf '%s\\n' "$D/bin/node"`;
 });
 
 // src/core/runner-host/remote/providers/bootstrap/git-tree.ts
-import { execFile as execFile6 } from "node:child_process";
+import { execFile as execFile5 } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { mkdtemp, rm as rm6 } from "node:fs/promises";
 import { tmpdir as tmpdir5 } from "node:os";
 import { join as join70 } from "node:path";
 import { Readable } from "node:stream";
-import { promisify as promisify6 } from "node:util";
+import { promisify as promisify5 } from "node:util";
 function gitStateOf(text5) {
   const lines = text5.split("\n").map((line) => line.trim());
   const dot = lines.indexOf(".");
@@ -37906,7 +37958,7 @@ function gitStateOf(text5) {
 index ${index}`, refs: refs2 };
 }
 async function localGitState(root) {
-  const { stdout } = await run6("sh", ["-c", STATE], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+  const { stdout } = await run5("sh", ["-c", STATE], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
   return gitStateOf(stdout);
 }
 async function remoteGitState(target, tree, deadlines, signal4) {
@@ -37925,7 +37977,7 @@ async function remoteGitState(target, tree, deadlines, signal4) {
   return gitStateOf(looked2.stdout);
 }
 async function knownHere(root, commit) {
-  return run6("git", ["-C", root, "cat-file", "-e", `${commit}^{commit}`]).then(
+  return run5("git", ["-C", root, "cat-file", "-e", `${commit}^{commit}`]).then(
     () => true,
     () => false
   );
@@ -38027,7 +38079,7 @@ ${staged.intent}.
   }
   return gitStateOf(sent.stdout);
 }
-var run6, STATE, LOOK_SCRIPT, SYNC_SCRIPT;
+var run5, STATE, LOOK_SCRIPT, SYNC_SCRIPT;
 var init_git_tree = __esm({
   "src/core/runner-host/remote/providers/bootstrap/git-tree.ts"() {
     "use strict";
@@ -38036,7 +38088,7 @@ var init_git_tree = __esm({
     init_git_index2();
     init_node();
     init_tools();
-    run6 = promisify6(execFile6);
+    run5 = promisify5(execFile5);
     STATE = `git symbolic-ref -q HEAD || true
 echo .
 git show-ref --head --tags || true
@@ -38097,10 +38149,10 @@ function gitKeeper(place2, reached) {
   return {
     current: current2,
     sync(ssh, signal4) {
-      const run9 = turn.then(() => bring(ssh, signal4));
-      turn = run9.catch(() => {
+      const run8 = turn.then(() => bring(ssh, signal4));
+      turn = run8.catch(() => {
       });
-      return run9.catch(() => false);
+      return run8.catch(() => false);
     }
   };
 }
@@ -39535,18 +39587,18 @@ var init_agent37 = __esm({
 
 // src/core/runner-host/remote/providers/hook.ts
 import { spawn as spawn8 } from "node:child_process";
-function runHook(run9) {
-  const [program, ...args2] = run9.argv;
-  const what = `the ${run9.name} hook (${program ?? ""})`;
+function runHook(run8) {
+  const [program, ...args2] = run8.argv;
+  const what = `the ${run8.name} hook (${program ?? ""})`;
   return new Promise((resolve68, reject) => {
-    if (run9.signal?.aborted === true) {
+    if (run8.signal?.aborted === true) {
       reject(new Error(`${what} was aborted`));
       return;
     }
     let child;
     try {
       child = spawn8(program ?? "", args2, {
-        env: run9.env,
+        env: run8.env,
         stdio: ["ignore", "pipe", "pipe"],
         detached: process.platform !== "win32"
       });
@@ -39561,7 +39613,7 @@ function runHook(run9) {
       if (settled3) return;
       settled3 = true;
       clearTimeout(timer);
-      run9.signal?.removeEventListener("abort", onAbort);
+      run8.signal?.removeEventListener("abort", onAbort);
       if (error === null) resolve68(stdout);
       else reject(error);
     };
@@ -39579,10 +39631,10 @@ function runHook(run9) {
     };
     const onAbort = () => fail3("was aborted");
     const timer = setTimeout(
-      () => fail3(`did not finish within ${run9.timeoutMs} ms`),
-      run9.timeoutMs
+      () => fail3(`did not finish within ${run8.timeoutMs} ms`),
+      run8.timeoutMs
     );
-    run9.signal?.addEventListener("abort", onAbort, { once: true });
+    run8.signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout?.setEncoding("utf8").on("data", (chunk) => {
       stdout += chunk;
     });
@@ -41229,10 +41281,10 @@ function apiOf2(settings, env, timing) {
 function jitterMs(jitter) {
   return jitter.min + Math.floor(Math.random() * Math.max(0, jitter.max - jitter.min));
 }
-async function retrying(attempts, jitter, run9, signal4) {
+async function retrying(attempts, jitter, run8, signal4) {
   for (let attempt2 = 1; ; attempt2++) {
     try {
-      return await run9();
+      return await run8();
     } catch (error) {
       if (attempt2 >= attempts || !isRetryableRace(error) || signal4?.aborted === true) throw error;
       await pause(jitterMs(jitter), signal4);
@@ -42496,7 +42548,7 @@ var init_consent = __esm({
 });
 
 // src/core/runner-host/container/docker.ts
-import { execFile as execFile7, spawn as spawn9 } from "node:child_process";
+import { execFile as execFile6, spawn as spawn9 } from "node:child_process";
 import { existsSync as existsSync28 } from "node:fs";
 import { isAbsolute as isAbsolute18 } from "node:path";
 function guarded(command, options, operands) {
@@ -42592,8 +42644,8 @@ function parseImage(text5) {
   };
 }
 function dockerCli(docker = "docker") {
-  const run9 = (args2, timeoutMs = COMMAND_MS) => new Promise((resolve68) => {
-    execFile7(
+  const run8 = (args2, timeoutMs = COMMAND_MS) => new Promise((resolve68) => {
+    execFile6(
       docker,
       args2,
       { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" },
@@ -42604,7 +42656,7 @@ function dockerCli(docker = "docker") {
     );
   });
   const ok = async (args2) => {
-    const result = await run9(args2);
+    const result = await run8(args2);
     if (result.code !== 0) {
       throw new Error(`docker ${args2[0]} failed: ${result.stderr.trim().slice(-500)}`);
     }
@@ -42612,13 +42664,13 @@ function dockerCli(docker = "docker") {
   };
   const cli = {
     imageInspect: async (image) => {
-      const result = await run9(imageInspectArgs(image));
+      const result = await run8(imageInspectArgs(image));
       if (result.code === 0) return parseImage(result.stdout.trim());
       if (/no such image/i.test(result.stderr)) return null;
       throw new Error(`docker image inspect failed: ${result.stderr.trim().slice(-500)}`);
     },
     runIdle: async (spec) => (await ok(runIdleArgs(spec))).trim(),
-    execSyncText: (containerId, argv, timeoutMs) => run9(execArgs(containerId, argv), timeoutMs),
+    execSyncText: (containerId, argv, timeoutMs) => run8(execArgs(containerId, argv), timeoutMs),
     spawnExec: (containerId, argv) => spawn9(docker, execArgs(containerId, argv), { stdio: ["pipe", "pipe", "pipe"] }),
     psManaged: async (filter) => parsePs(await ok(psArgs(filter))),
     removeManaged: async (containerId) => {
@@ -43001,7 +43053,7 @@ var init_container = __esm({
 });
 
 // src/core/runner-host/container/key.ts
-import { execFile as execFile8 } from "node:child_process";
+import { execFile as execFile7 } from "node:child_process";
 import { createHash as createHash38 } from "node:crypto";
 import { readFileSync as readFileSync45 } from "node:fs";
 import { join as join77 } from "node:path";
@@ -43128,7 +43180,7 @@ async function inspectServices(cli, services, composeProject, listImage = (args2
 function commandText2(command, args2) {
   const options = { timeout: PROBE_MS, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 };
   return new Promise((resolve68, reject) => {
-    execFile8(
+    execFile7(
       command,
       args2,
       options,
@@ -47613,8 +47665,8 @@ var init_keying = __esm({
        * cache held neither its hash nor its absence when the run started, so what
        * the run read cannot be compared with anything (D5 as amended, task 001-134).
        */
-      firstHashedDuringRun(path, run9) {
-        return (this.#firstHashed.get(path) ?? 0) >= run9;
+      firstHashedDuringRun(path, run8) {
+        return (this.#firstHashed.get(path) ?? 0) >= run8;
       }
       /** Gitignored paths watched anyway (D2), sorted. */
       extraFiles() {
@@ -47988,13 +48040,13 @@ var init_adapter_files = __esm({
 });
 
 // src/runners/node-test/adapter-environment.ts
-import { execFile as execFile9 } from "node:child_process";
+import { execFile as execFile8 } from "node:child_process";
 import { createHash as createHash45 } from "node:crypto";
 import { relative as relative14, sep as sep19 } from "node:path";
 function probeNode(project, cwd) {
   const node2 = project.node ?? "node";
   return new Promise((done) => {
-    execFile9(
+    execFile8(
       node2,
       ["-e", PROBE],
       { cwd, env: projectEnv(project, process.env), timeout: PROBE_TIMEOUT_MS3, encoding: "utf8" },
@@ -60518,7 +60570,7 @@ ${this.header()}${this.contentWithInterceptors({
         onResult,
         onDone,
         rethrowIfPossible,
-        onTap = (i3, run9) => run9()
+        onTap = (i3, run8) => run8()
       }) {
         const { taps } = this.options;
         const tapsLength = taps.length;
@@ -60652,7 +60704,7 @@ var require_AsyncParallelBailHook = __commonJS({
             code2 += "}\n";
             return code2;
           },
-          onTap: (i3, run9, done, _doneBreak) => {
+          onTap: (i3, run8, done, _doneBreak) => {
             let code2 = "";
             if (i3 > 0) {
               code2 += `if(${i3} >= _results.length) {
@@ -60660,7 +60712,7 @@ var require_AsyncParallelBailHook = __commonJS({
               code2 += done();
               code2 += "} else {\n";
             }
-            code2 += run9();
+            code2 += run8();
             if (i3 > 0) code2 += "}\n";
             return code2;
           },
@@ -64850,35 +64902,35 @@ async function runNodeTest(options) {
       signal: options.signal,
       concurrency: options.concurrency,
       shouldContinue: ours,
-      start: (run9) => {
-        const done = options.fileStarted?.(run9.testFile);
-        if (done !== void 0) fileEnded.set(run9, done);
+      start: (run8) => {
+        const done = options.fileStarted?.(run8.testFile);
+        if (done !== void 0) fileEnded.set(run8, done);
         return startGroup({
           command: node2,
-          args: run9.args,
+          args: run8.args,
           argv0,
           cwd,
           env: {
-            ...reads2 === null ? env : reads2.env(env, run9.absolute),
-            ...run9.coverage === null ? {} : coverageEnv(run9.coverage, links.at(run9.index), run9.covering),
-            SQUEAL_NODE_TEST_GRAPH: join107(options.logDir, `graph-${run9.index}`)
+            ...reads2 === null ? env : reads2.env(env, run8.absolute),
+            ...run8.coverage === null ? {} : coverageEnv(run8.coverage, links.at(run8.index), run8.covering),
+            SQUEAL_NODE_TEST_GRAPH: join107(options.logDir, `graph-${run8.index}`)
           },
-          stdout: join107(options.logDir, `stdout-${run9.index}.log`),
-          stderr: join107(options.logDir, `stderr-${run9.index}.log`),
+          stdout: join107(options.logDir, `stdout-${run8.index}.log`),
+          stderr: join107(options.logDir, `stderr-${run8.index}.log`),
           ...options.idleIo === true ? { idleIo: true } : {}
         });
       },
-      ended: (run9, exit2, signalled) => {
-        run9.exit = exit2;
-        run9.signalled = signalled;
-        run9.stream = readFileStream(
-          { testFile: run9.testFile, arg: run9.arg, events: readEvents2(options.logDir, run9.index) },
+      ended: (run8, exit2, signalled) => {
+        run8.exit = exit2;
+        run8.signalled = signalled;
+        run8.stream = readFileStream(
+          { testFile: run8.testFile, arg: run8.arg, events: readEvents2(options.logDir, run8.index) },
           paths
         );
       },
-      cleanup: (run9) => {
-        const done = fileEnded.get(run9);
-        fileEnded.delete(run9);
+      cleanup: (run8) => {
+        const done = fileEnded.get(run8);
+        fileEnded.delete(run8);
         done?.();
       }
     }));
@@ -64942,12 +64994,12 @@ function readEvents2(logDir, index) {
     return [];
   }
 }
-function signed(built, run9) {
-  const { reads: reads2, runtime } = run9;
+function signed(built, run8) {
+  const { reads: reads2, runtime } = run8;
   return withRecorderSignatures(built, {
     files: reads2 === null ? [runtime.recorder] : [runtime.recorder, reads2.recorder],
     inNodeOptions: true,
-    relativize: (text5) => run9.paths.relativizeText(text5)
+    relativize: (text5) => run8.paths.relativizeText(text5)
   });
 }
 function graphs(logDir, index) {
@@ -65481,7 +65533,7 @@ async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce
     collector.note(failure3);
     return { end: "completed", failure: failure3, hung: false };
   }
-  const run9 = vitest.runTestSpecifications([...specs]).then(
+  const run8 = vitest.runTestSpecifications([...specs]).then(
     () => ({ end: "completed", failure: null, hung: false }),
     (error) => ({
       end: "crashed",
@@ -65490,8 +65542,8 @@ async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce
       rejected: { error }
     })
   );
-  if (timeoutMs === null && signal4 === void 0) return run9;
-  const first2 = await settleOrStop(run9, timeoutMs, signal4);
+  if (timeoutMs === null && signal4 === void 0) return run8;
+  const first2 = await settleOrStop(run8, timeoutMs, signal4);
   if (first2 !== "timeout" && first2 !== "abort") return first2;
   collector.cancelRequested = true;
   const timedOut2 = first2 === "timeout";
@@ -65507,14 +65559,14 @@ async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce
     ...execution.rejected === void 0 ? {} : { rejected: execution.rejected }
   } : { ...execution, failure: execution.failure ?? failure2, ...keepsWhole };
   cancel(vitest, collector, reason3);
-  const graceful = await settleWithin(run9, GRACE_BEFORE_FORCE_MS);
+  const graceful = await settleWithin(run8, GRACE_BEFORE_FORCE_MS);
   if (graceful) return stopped2(graceful);
   const env = vitest.config.env ?? {};
   const failed7 = (error) => collector.note(`beforeForce: ${describeError(error)}`);
   const reading = new Promise((done) => done(beforeForce?.(env))).catch(failed7);
   await settleWithin(reading, BEFORE_FORCE_MS);
   cancel(vitest, collector, reason3);
-  const forced2 = await settleWithin(run9, GRACE_AFTER_FORCE_MS);
+  const forced2 = await settleWithin(run8, GRACE_AFTER_FORCE_MS);
   if (forced2) return stopped2(forced2);
   return {
     end: timedOut2 ? "timed-out" : "completed",
@@ -65523,7 +65575,7 @@ async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce
     ...keepsWhole
   };
 }
-async function settleOrStop(run9, timeoutMs, signal4) {
+async function settleOrStop(run8, timeoutMs, signal4) {
   let timer;
   let onAbort;
   const stop2 = new Promise((resolve68) => {
@@ -65532,7 +65584,7 @@ async function settleOrStop(run9, timeoutMs, signal4) {
     signal4?.addEventListener("abort", onAbort, { once: true });
   });
   try {
-    return await Promise.race([run9, stop2]);
+    return await Promise.race([run8, stop2]);
   } finally {
     clearTimeout(timer);
     if (onAbort) signal4?.removeEventListener("abort", onAbort);
@@ -67327,10 +67379,10 @@ function classify4(vitest, specs, collector, error, paths) {
 }
 function setupOwner(vitest, specs, text5) {
   const named5 = (project) => setupFiles(project.config.globalSetup).filter((file2) => text5.includes(file2));
-  const run9 = [...new Set(specs.map((spec) => spec.project))];
+  const run8 = [...new Set(specs.map((spec) => spec.project))];
   const root = vitest.getRootProject();
-  const owners = run9.flatMap((project) => named5(project).map((file2) => ({ project, file: file2 })));
-  const rootFiles = run9.includes(root) ? [] : named5(root);
+  const owners = run8.flatMap((project) => named5(project).map((file2) => ({ project, file: file2 })));
+  const rootFiles = run8.includes(root) ? [] : named5(root);
   const files7 = /* @__PURE__ */ new Set([...owners.map((o) => o.file), ...rootFiles]);
   const [file] = files7;
   if (file === void 0 || files7.size > 1) return null;
@@ -75293,12 +75345,12 @@ function otherKeyFormat(bundle) {
 }
 async function importSliced(store, bundle, options) {
   const tally2 = emptyTally();
-  const run9 = options.run ?? retriedSlice(BUSY_BOUND_MS, options.stopped);
+  const run8 = options.run ?? retriedSlice(BUSY_BOUND_MS, options.stopped);
   const pause2 = options.pause ?? ((ms2) => delay3(ms2));
   for (const slice of slicesOf(store, bundle, options, tally2)) {
     if (options.stopped?.() === true) throw new ImportStopped();
     let held4 = 0;
-    await run9(timed2(slice, (ms2) => held4 = ms2));
+    await run8(timed2(slice, (ms2) => held4 = ms2));
     await pause2(turnGapMs(held4));
   }
   return { ...tally2 };
@@ -75626,9 +75678,9 @@ function readRuns(file) {
     return [];
   }
   if (!isRecord(value) || value.v !== RECORD_VERSION || !Array.isArray(value.runs)) return [];
-  return value.runs.flatMap((run9) => {
-    if (!isRecord(run9)) return [];
-    const { token: token2, runId, groups: groups2 } = run9;
+  return value.runs.flatMap((run8) => {
+    if (!isRecord(run8)) return [];
+    const { token: token2, runId, groups: groups2 } = run8;
     if (typeof token2 !== "string" || token2.length < 16 || typeof runId !== "string") return [];
     return [{ token: token2, runId, groups: Array.isArray(groups2) ? groups2.flatMap(groupOf3) : [] }];
   });
@@ -75671,19 +75723,19 @@ var init_run_groups = __esm({
       list() {
         return this.#runs;
       }
-      add(run9) {
-        if (this.#runs.some(({ token: token2 }) => token2 === run9.token)) return;
-        this.#runs = [...this.#runs, run9];
+      add(run8) {
+        if (this.#runs.some(({ token: token2 }) => token2 === run8.token)) return;
+        this.#runs = [...this.#runs, run8];
         this.#write();
       }
       /** Adds `groups` to the run of `token`, those it lacks. */
       saw(token2, groups2) {
-        const run9 = this.#runs.find((known3) => known3.token === token2);
-        if (run9 === void 0) return;
-        const fresh2 = groups2.filter((group) => !run9.groups.some((known3) => sameGroup(known3, group)));
+        const run8 = this.#runs.find((known3) => known3.token === token2);
+        if (run8 === void 0) return;
+        const fresh2 = groups2.filter((group) => !run8.groups.some((known3) => sameGroup(known3, group)));
         if (fresh2.length === 0) return;
-        const next = { ...run9, groups: [...run9.groups, ...fresh2] };
-        this.#runs = this.#runs.map((known3) => known3 === run9 ? next : known3);
+        const next = { ...run8, groups: [...run8.groups, ...fresh2] };
+        this.#runs = this.#runs.map((known3) => known3 === run8 ? next : known3);
         this.#write();
       }
       remove(tokens) {
@@ -75708,7 +75760,7 @@ import { setTimeout as sleep19 } from "node:timers/promises";
 async function stopRuns(runs2, worker = () => false, table = PROC_RUNS) {
   const groups2 = /* @__PURE__ */ new Map();
   if (runs2.length === 0 || table === null) return { stopped: [], spared: [], groups: groups2 };
-  const byToken = new Map(runs2.map((run9) => [run9.token, run9]));
+  const byToken = new Map(runs2.map((run8) => [run8.token, run8]));
   const stopped2 = [];
   let spared = [];
   const seen2 = /* @__PURE__ */ new Set();
@@ -75743,24 +75795,24 @@ function targets2(byToken, entries3, table, worker) {
   const runOf5 = /* @__PURE__ */ new Map();
   for (const entry4 of others) {
     const token2 = table.token(entry4.pid);
-    const run9 = token2 === null ? void 0 : byToken.get(token2);
-    if (run9 !== void 0 && !worker(entry4, table)) runOf5.set(entry4.pid, run9);
+    const run8 = token2 === null ? void 0 : byToken.get(token2);
+    if (run8 !== void 0 && !worker(entry4, table)) runOf5.set(entry4.pid, run8);
   }
   const leaders = /* @__PURE__ */ new Map();
   const groups2 = /* @__PURE__ */ new Map();
   for (const entry4 of others) {
-    const run9 = runOf5.get(entry4.pid);
-    if (run9 === void 0 || entry4.pgrp !== entry4.pid) continue;
-    leaders.set(entry4.pid, run9);
+    const run8 = runOf5.get(entry4.pid);
+    if (run8 === void 0 || entry4.pgrp !== entry4.pid) continue;
+    leaders.set(entry4.pid, run8);
     const led = { pgid: entry4.pid, start: entry4.start };
-    groups2.set(run9.token, [...groups2.get(run9.token) ?? [], led]);
+    groups2.set(run8.token, [...groups2.get(run8.token) ?? [], led]);
   }
   const found4 = [];
   const spared = [];
   for (const entry4 of others) {
-    const run9 = runOf5.get(entry4.pid) ?? leaders.get(entry4.pgrp);
-    if (run9 !== void 0) {
-      if (!worker(entry4, table)) found4.push({ entry: entry4, runId: run9.runId });
+    const run8 = runOf5.get(entry4.pid) ?? leaders.get(entry4.pgrp);
+    if (run8 !== void 0) {
+      if (!worker(entry4, table)) found4.push({ entry: entry4, runId: run8.runId });
       continue;
     }
     const of = sparedBy(byToken, entry4);
@@ -75769,9 +75821,9 @@ function targets2(byToken, entries3, table, worker) {
   return { found: found4, spared, groups: groups2 };
 }
 function sparedBy(byToken, entry4) {
-  for (const run9 of byToken.values())
-    for (const group of run9.groups)
-      if (group.pgid === entry4.pgrp && entry4.start >= group.start) return run9;
+  for (const run8 of byToken.values())
+    for (const group of run8.groups)
+      if (group.pgid === entry4.pgrp && entry4.start >= group.start) return run8;
   return null;
 }
 function workersOf2(self = process.pid) {
@@ -75883,17 +75935,17 @@ function withRunGroups(runner, options) {
     async run(testFiles3, runOptions) {
       if (process.platform !== "linux" || !options.requests.flagged(testFiles3))
         return runner.run(testFiles3, runOptions);
-      const run9 = { token: randomUUID16(), runId: runOptions.runId, groups: [] };
-      options.record.add(run9);
-      const childEnv2 = { ...runOptions.childEnv, [RUN_GROUP_VARIABLE]: run9.token };
+      const run8 = { token: randomUUID16(), runId: runOptions.runId, groups: [] };
+      options.record.add(run8);
+      const childEnv2 = { ...runOptions.childEnv, [RUN_GROUP_VARIABLE]: run8.token };
       try {
         return await runner.run(testFiles3, { ...runOptions, childEnv: childEnv2 });
       } finally {
         options.requests.ran(testFiles3);
-        const result = await stop2([run9], workers());
-        const led = result.groups.get(run9.token) ?? [];
-        if (led.length > 0) options.record.saw(run9.token, led);
-        if (result.spared.length === 0) options.record.remove([run9.token]);
+        const result = await stop2([run8], workers());
+        const led = result.groups.get(run8.token) ?? [];
+        if (led.length > 0) options.record.saw(run8.token, led);
+        if (result.spared.length === 0) options.record.remove([run8.token]);
         const note = runStopNote(result);
         if (note !== null) options.note(note);
       }
@@ -77063,7 +77115,7 @@ function createLintKeyer(basis, blobOf4) {
   let paths = null;
   let segments3 = [];
   const around = /* @__PURE__ */ new Map();
-  const split5 = (at2) => {
+  const split4 = (at2) => {
     let parts3 = around.get(at2);
     if (parts3 === void 0) {
       parts3 = [segments3.slice(0, at2).join(""), segments3.slice(at2).join("")];
@@ -77083,7 +77135,7 @@ function createLintKeyer(basis, blobOf4) {
     }
     const at2 = sortedIndex(paths, path);
     const own2 = paths[at2] === path ? "" : encodeSegment(path, blobOf4(path));
-    const [before5, after3] = split5(at2);
+    const [before5, after3] = split4(at2);
     const dependencies = inputs2.wholeProgram ? `program:${segment2}` : "";
     return keyFromSegments(environment, { project, path }, [before5, own2, after3], dependencies);
   };
@@ -79699,7 +79751,7 @@ function recordFocusedTier(context2, ledger, tier, report4, ended2) {
     writeFocused(store, worktreeId, runs2);
   });
   const again3 = new Set(
-    runs2.filter((run9) => run9.end === "discarded" || run9.end === "cancelled").map((run9) => testFileId(run9.testFile))
+    runs2.filter((run8) => run8.end === "discarded" || run8.end === "cancelled").map((run8) => testFileId(run8.testFile))
   );
   ledger.queue.focused.ended(tier.runId, (id) => again3.has(id), now);
   return [...moved4].sort();
@@ -80799,9 +80851,9 @@ var init_narrow_run = __esm({
 // src/core/scheduler/stored-outages.ts
 function storedOutages(store, worktreeId, ledger, match2) {
   const runs2 = /* @__PURE__ */ new Map();
-  for (const run9 of store.failures.unknownRuns(worktreeId)) {
-    const notRun = storedNotRun(run9.notRun, run9.reason);
-    if (notRun !== void 0 && match2(notRun)) runs2.set(testFileId(run9.testFile), run9);
+  for (const run8 of store.failures.unknownRuns(worktreeId)) {
+    const notRun = storedNotRun(run8.notRun, run8.reason);
+    if (notRun !== void 0 && match2(notRun)) runs2.set(testFileId(run8.testFile), run8);
   }
   if (runs2.size === 0) return [];
   const candidates2 = [];
@@ -81702,8 +81754,8 @@ function followPartner(refs2, ledger, at2, runs2) {
   const ranks = refs2.map((ref3) => ledger.queue.rankAt(ref3, at2));
   if (!ranks.some((rank3) => rank3?.place !== void 0)) return refs2;
   const lead = ranks[0];
-  for (const run9 of runs2()) {
-    const index = refs2.findIndex((r) => r.project === run9.project && r.path === run9.path);
+  for (const run8 of runs2()) {
+    const index = refs2.findIndex((r) => r.project === run8.project && r.path === run8.path);
     if (index === 0) return refs2;
     const rank3 = ranks[index];
     if (index < 0 || rank3?.place === void 0) continue;
@@ -83552,15 +83604,15 @@ var init_runner_wake = __esm({
         }
         const open9 = k5Replay ? "all" : rule3.open;
         const owe = k5Replay ? void 0 : "owed" in rule3.leaseWait ? resolveOwedKey(rule3.leaseWait.owed, RULES.request) : void 0;
-        const run9 = this.#requestRunner(req, rule3.first);
+        const run8 = this.#requestRunner(req, rule3.first);
         const decision = decideWake("request", { open: open9 }, this.#facts());
-        if (decision === null) return run9();
+        if (decision === null) return run8();
         switch (decision.route) {
           case "awaited":
-            return this.#open.afterWake(decision, req, run9, owe);
+            return this.#open.afterWake(decision, req, run8, owe);
           case "after-turn":
             this.#open.wakeLater(decision);
-            return run9();
+            return run8();
           case "in-turn":
             throw new Error("request wake cannot run in-turn without a lock turn");
         }
@@ -84480,8 +84532,8 @@ var init_step = __esm({
       if (out2.held || rewalkRead(reads2)) return void 0;
       const stamp2 = reads2?.install?.stamp ?? "";
       for (const group of ports.admit(at2).ask) {
-        const decided = ports.askLane(group, at2, (run9) => {
-          out2.decide({ kind: "start-tier", tier: run9.tier, stamp: stamp2, turn: run9.turn, slow: run9 });
+        const decided = ports.askLane(group, at2, (run8) => {
+          out2.decide({ kind: "start-tier", tier: run8.tier, stamp: stamp2, turn: run8.turn, slow: run8 });
         });
         out2.laneAnswered = true;
         if (decided === "started" || decided === "again") return AGAIN;
@@ -90829,7 +90881,7 @@ var init_change_feed = __esm({
        * queue; one that delivers batches names the trigger it retries as (`retry`).
        */
       enqueue(task, retryAs) {
-        const run9 = this.queue.then(async () => {
+        const run8 = this.queue.then(async () => {
           if (this.closed) return;
           try {
             await task();
@@ -90840,8 +90892,8 @@ var init_change_feed = __esm({
             this.armIdle();
           }
         });
-        this.queue = run9;
-        return run9;
+        this.queue = run8;
+        return run8;
       }
       /** Schedules the idle reconciliation; any hint or batch pushes it back. */
       armIdle() {
@@ -91763,7 +91815,7 @@ var init_enumerate2 = __esm({
 });
 
 // src/runners/jest/environment.ts
-import { execFile as execFile11 } from "node:child_process";
+import { execFile as execFile10 } from "node:child_process";
 import { existsSync as existsSync62, readdirSync as readdirSync47, readFileSync as readFileSync88, realpathSync as realpathSync28, statSync as statSync47 } from "node:fs";
 import { dirname as dirname74, join as join179, relative as relative28, resolve as resolve47, sep as sep31 } from "node:path";
 function isTransformConfig(path) {
@@ -91785,7 +91837,7 @@ function readJestProject(root, project, install, source2) {
   const config = toAbsolute(root, project.config);
   const args2 = ["-e", READER, install.config, config, root, project.project ?? ""];
   return new Promise((done) => {
-    execFile11(
+    execFile10(
       process.execPath,
       args2,
       { cwd: jestCwd(root, project), env, timeout: READ_TIMEOUT_MS, maxBuffer: 64 << 20 },
@@ -94248,7 +94300,7 @@ async function runProject(context2, testFiles3, runOptions) {
   const note = syncNote(project, environment.fingerprint, currentFingerprint(root, environment));
   if (note !== null) return { kind: "moved", report: unavailable5(note) };
   const inGroup2 = groupRun2(runOptions.lane);
-  const run9 = await runPytest({
+  const run8 = await runPytest({
     root,
     project,
     environment,
@@ -94268,16 +94320,16 @@ async function runProject(context2, testFiles3, runOptions) {
   const after3 = syncNote(project, environment.fingerprint, currentFingerprint(root, environment));
   if (after3 !== null) return { kind: "moved", report: unavailable5(after3) };
   const skipped3 = await Promise.all(
-    run9.skippedFiles.map(
+    run8.skippedFiles.map(
       ({ testFile }) => skipKnown(root, testFile, context2.names, focusedTexts(runOptions.checks, testFile))
     )
   );
-  const report4 = skipped3.length === 0 ? run9.report : {
-    ...run9.report,
-    results: [...run9.report.results, ...skipped3.flat()],
-    skippedFiles: run9.skippedFiles
+  const report4 = skipped3.length === 0 ? run8.report : {
+    ...run8.report,
+    results: [...run8.report.results, ...skipped3.flat()],
+    skippedFiles: run8.skippedFiles
   };
-  return { kind: "ran", run: run9, report: report4 };
+  return { kind: "ran", run: run8, report: report4 };
 }
 function concurrencyOf2(inGroup2, size, workers) {
   if (inGroup2) return {};
@@ -94352,10 +94404,10 @@ function runEnvironment(env, project, source2 = process.env) {
   result.VIRTUAL_ENV = env;
   return result;
 }
-function pytestVariables(run9) {
+function pytestVariables(run8) {
   const variables2 = {};
   for (const name3 of PYTEST_VARIABLES) {
-    const value = run9[name3];
+    const value = run8[name3];
     if (value !== void 0) variables2[name3] = value;
   }
   return variables2;
@@ -94563,7 +94615,7 @@ var init_import_roots = __esm({
 });
 
 // src/runners/pytest/environment/interpreter.ts
-import { execFile as execFile12 } from "node:child_process";
+import { execFile as execFile11 } from "node:child_process";
 import { realpathSync as realpathSync34, statSync as statSync51 } from "node:fs";
 async function queryInterpreter(python) {
   let realPath4;
@@ -94576,7 +94628,7 @@ async function queryInterpreter(python) {
   }
   const cached = cache.get(realPath4);
   if (cached?.stat === stat11) return { ok: true, ...cached.info };
-  const answer4 = await run7(python);
+  const answer4 = await run6(python);
   if (!answer4.ok) return answer4;
   const info2 = { realPath: realPath4, ...answer4.info };
   cache.set(realPath4, { stat: stat11, info: info2 });
@@ -94586,9 +94638,9 @@ function statKey(path) {
   const s = statSync51(path, { bigint: true });
   return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 }
-function run7(python) {
+function run6(python) {
   return new Promise((done) => {
-    execFile12(
+    execFile11(
       python,
       ["-I", "-S", "-c", QUERY],
       { env: {}, timeout: QUERY_TIMEOUT_MS, encoding: "utf8" },
@@ -96076,7 +96128,7 @@ function buildListedSets(host, remote, processHost, inContainers, idleMs, pathsO
   const runnerCoverage2 = {
     enabled: () => coverageOn(host.policy()),
     children: () => host.policy().coverage.children,
-    collected: (run9) => host.coverage()?.collected(run9)
+    collected: (run8) => host.coverage()?.collected(run8)
   };
   return makeListedSets(() => host.policy(), {
     "node-test": (projects2) => createNodeTestRunnerSet(projects2, {
@@ -96489,8 +96541,8 @@ function predecessorOutage(host, imports2) {
     read8 = true;
     const { store, worktreeId } = host.opened;
     try {
-      return store.failures.unknownRuns(worktreeId).some((run9) => {
-        const notRun = imports2.storedNotRun(run9.notRun, run9.reason);
+      return store.failures.unknownRuns(worktreeId).some((run8) => {
+        const notRun = imports2.storedNotRun(run8.notRun, run8.reason);
         return notRun !== void 0 && imports2.healsOnRecovery(notRun);
       });
     } catch (error) {
@@ -96726,7 +96778,7 @@ function createVitestRunners(host, vitest, idleMs) {
     policy: () => host.policy(),
     provider,
     tempDir: host.opened.scratch.tempDir,
-    collected: (run9) => host.coverage()?.collected(run9)
+    collected: (run8) => host.coverage()?.collected(run8)
   });
   const instanceOptions = (lane, workers) => ({
     ...vitestOptions,
@@ -96901,8 +96953,8 @@ function remoteCoverage(skip, log = () => {
     return kept6;
   };
   return {
-    collected(run9) {
-      runs2.set(run9.runId, [...runs2.get(run9.runId) ?? [], ...run9.files]);
+    collected(run8) {
+      runs2.set(run8.runId, [...runs2.get(run8.runId) ?? [], ...run8.files]);
     },
     take(runId, format) {
       const records = [];
@@ -97325,9 +97377,9 @@ function createRunPlacement(ports) {
     withoutFiles: withoutFiles3,
     recordsWithout: recordsWithout2
   } = ports;
-  const instead = async (testFiles3, run10, refusal6) => {
+  const instead = async (testFiles3, run9, refusal6) => {
     const full = refusal6 === void 0 && policy.full !== void 0 ? await policy.full().catch(() => null) : null;
-    if (policy.whenLost() === "local") return localHost.run(testFiles3, run10, "here");
+    if (policy.whenLost() === "local") return localHost.run(testFiles3, run9, "here");
     there.leftNotRun(testFiles3.length);
     if (full !== null) {
       const report4 = poolFullRun(target, full);
@@ -97337,19 +97389,19 @@ function createRunPlacement(ports) {
     const refusalWhy = refusal6 ?? there.refusal();
     return refusalWhy === null ? remoteUnreachableRun(target) : remoteRefusedRun(target, refusalWhy);
   };
-  const lostTier = (lost, testFiles3, run10) => {
-    const cancelled2 = run10.signal?.aborted === true || run10.stop?.aborted === true;
-    if (policy.whenLost() === "local" && !cancelled2) return instead(testFiles3, run10);
+  const lostTier = (lost, testFiles3, run9) => {
+    const cancelled2 = run9.signal?.aborted === true || run9.stop?.aborted === true;
+    if (policy.whenLost() === "local" && !cancelled2) return instead(testFiles3, run9);
     if (policy.whenLost() === "not-run") {
       there.leftNotRun(testFiles3.length);
     }
     return lost;
   };
-  const kept6 = async (report4, run10, refused) => {
+  const kept6 = async (report4, run9, refused) => {
     there.kept();
     const failed7 = route.guard(report4);
     const records = recordsWithout2(there.coverage(report4), failed7);
-    if (records.length > 0) coverage?.(run10.runId, records);
+    if (records.length > 0) coverage?.(run9.runId, records);
     if (failed7.length > 0) {
       log(
         `remote ${target}: ${failed7.map((f) => f.path).join(", ")} failed there as not a Git repository; running here`
@@ -97365,7 +97417,7 @@ function createRunPlacement(ports) {
     const again3 = runLocally ? [...failed7, ...refusedFiles] : failed7;
     const ran = again3.length === 0 ? proven2 : merge3([
       { adapter: { name: `remote ${target}` }, report: proven2 },
-      { adapter: { name: "here" }, report: await localHost.run(again3, run10, "here") }
+      { adapter: { name: "here" }, report: await localHost.run(again3, run9, "here") }
     ]);
     if (refused === void 0 || runLocally) return ran;
     there.leftNotRun(refusedFiles.length);
@@ -97373,32 +97425,32 @@ function createRunPlacement(ports) {
     log(`${refusal6.failure}: ${refusedFiles.map((f) => f.path).join(", ")}`);
     return withRemoteRefused(ran, target, refused.refused);
   };
-  const remoteTier = async (testFiles3, run10) => {
-    const report4 = await there.run(testFiles3, run10);
-    if (report4 === null) return instead(testFiles3, run10);
-    if ("partial" in report4) return kept6(report4.partial, run10, report4);
-    if ("refused" in report4) return instead(testFiles3, run10, report4.refused);
+  const remoteTier = async (testFiles3, run9) => {
+    const report4 = await there.run(testFiles3, run9);
+    if (report4 === null) return instead(testFiles3, run9);
+    if ("partial" in report4) return kept6(report4.partial, run9, report4);
+    if ("refused" in report4) return instead(testFiles3, run9, report4.refused);
     if ("cancelled" in report4) return report4.cancelled;
-    if ("lost" in report4) return lostTier(report4.lost, testFiles3, run10);
-    return kept6(report4, run10);
+    if ("lost" in report4) return lostTier(report4.lost, testFiles3, run9);
+    return kept6(report4, run9);
   };
-  const run9 = async (testFiles3, run10) => {
-    if (!there.takes(run10)) return localHost.direct(testFiles3, run10);
+  const run8 = async (testFiles3, run9) => {
+    if (!there.takes(run9)) return localHost.direct(testFiles3, run9);
     await there.refresh();
-    const wait = there.beforeSplit(run10);
+    const wait = there.beforeSplit(run9);
     if (wait !== null) await wait;
-    const split5 = route.split(testFiles3);
-    if (split5.there.length === 0) return localHost.direct(testFiles3, run10);
-    if (split5.here.length === 0) return remoteTier(split5.there, run10);
-    const own2 = await localHost.run(split5.here, run10, "repository");
-    if (run10.stop?.aborted === true) return own2;
-    if (own2.startupFailure !== void 0) return deferredTo2(own2, split5.there);
+    const split4 = route.split(testFiles3);
+    if (split4.there.length === 0) return localHost.direct(testFiles3, run9);
+    if (split4.here.length === 0) return remoteTier(split4.there, run9);
+    const own2 = await localHost.run(split4.here, run9, "repository");
+    if (run9.stop?.aborted === true) return own2;
+    if (own2.startupFailure !== void 0) return deferredTo2(own2, split4.there);
     return merge3([
       { adapter: { name: "here" }, report: own2 },
-      { adapter: { name: `remote ${target}` }, report: await remoteTier(split5.there, run10) }
+      { adapter: { name: `remote ${target}` }, report: await remoteTier(split4.there, run9) }
     ]);
   };
-  return { run: run9 };
+  return { run: run8 };
 }
 var init_placement = __esm({
   "src/core/scheduler/placement/placement.ts"() {
@@ -97526,19 +97578,19 @@ async function remoteAdmission(admit3, ask2, wait) {
   }
   return null;
 }
-function admitRun(admit3, testFiles3, run9, wait) {
-  run9.permits?.away();
+function admitRun(admit3, testFiles3, run8, wait) {
+  run8.permits?.away();
   const tierWidth2 = (file, grant) => wait.tierWidth(file, grant);
   const ask2 = {
     want: widthOver(tierWidth2, testFiles3, testFiles3.length),
     least: widthOver(tierWidth2, testFiles3, 1),
     ...wait.token === void 0 ? {} : { token: wait.token },
-    ...run9.background === true ? {} : { kind: "checkpoint" }
+    ...run8.background === true ? {} : { kind: "checkpoint" }
   };
-  return remoteAdmission(admit3, ask2, { ...wait, cancel: cancelOf(run9) });
+  return remoteAdmission(admit3, ask2, { ...wait, cancel: cancelOf(run8) });
 }
-function cancelOf(run9) {
-  const signals = [run9.signal, run9.stop].filter((signal4) => signal4 !== void 0);
+function cancelOf(run8) {
+  const signals = [run8.signal, run8.stop].filter((signal4) => signal4 !== void 0);
   return signals.length > 1 ? AbortSignal.any(signals) : signals[0];
 }
 function cancelledFirst(promise2, cancel2) {
@@ -98811,14 +98863,14 @@ function withRemoteLane(options) {
     return result;
   };
   const blobsHere = (paths) => blobCache.blobs(paths);
-  const remoteRun = async (host, testFiles3, run9) => {
-    const inputs2 = await runInputs(host, testFiles3, run9.runId).catch((error) => error);
-    if (!(inputs2 instanceof Error)) return attemptTier(host, testFiles3, run9, inputs2);
+  const remoteRun = async (host, testFiles3, run8) => {
+    const inputs2 = await runInputs(host, testFiles3, run8.runId).catch((error) => error);
+    if (!(inputs2 instanceof Error)) return attemptTier(host, testFiles3, run8, inputs2);
     if (!runnerHostGone(host.adapter)) throw inputs2;
     down("the host ended", false, host);
     return { lost: lostReport(testFiles3) };
   };
-  const attemptTier = async (host, testFiles3, run9, inputs2) => {
+  const attemptTier = async (host, testFiles3, run8, inputs2) => {
     const tally2 = {
       parts: [],
       ignoredFiles: [],
@@ -98833,7 +98885,7 @@ function withRemoteLane(options) {
     let remaining = testFiles3;
     let counted4 = 0;
     do {
-      const step2 = await attempt2(host, remaining, run9, inputs2);
+      const step2 = await attempt2(host, remaining, run8, inputs2);
       if (!("ran" in step2)) return step2;
       if (failedToStart(tally2, step2)) {
         return setupFailed(host, tally2, remaining, step2, inputs2.all.length);
@@ -98842,19 +98894,19 @@ function withRemoteLane(options) {
       remaining = onward.again;
       counted4 += onward.spent ? 1 : 0;
     } while (remaining.length > 0 && again2("differs", counted4));
-    return settled3(host, tally2, [...remaining, ...tally2.stayedFiles], inputs2.all.length, run9);
+    return settled3(host, tally2, [...remaining, ...tally2.stayedFiles], inputs2.all.length, run8);
   };
   const failedToStart = (tally2, { part: part2 }) => {
     if (part2 === null) return false;
     tally2.parts.push(part2);
     return part2.report.startupFailure !== void 0;
   };
-  const setupFailed = (host, tally2, files7, { split: split5, syncable }, paths) => {
+  const setupFailed = (host, tally2, files7, { split: split4, syncable }, paths) => {
     if (syncable.length > 0) {
       options.log(`remote ${target}: tree differs at ${shown2(syncable)}; the next run sends it`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
-    const unproved = split5 === null ? [] : files7.filter((file) => !split5.proven.includes(file));
+    const unproved = split4 === null ? [] : files7.filter((file) => !split4.proven.includes(file));
     const joined3 = joinParts(tally2.parts, `remote ${target}`);
     proven2(host, paths);
     const listed17 = new Set(joined3.report.startupFailure?.testFiles.map(testFileId));
@@ -98863,22 +98915,22 @@ function withRemoteLane(options) {
     if (joined3.coverage.length > 0) coverageOf3.set(report5, joined3.coverage);
     return report5;
   };
-  const next = (tally2, files7, { ran, split: split5, syncable, remoteOnly, observed: observed3 }, counted4, inputs2) => {
-    if (split5 === null) return { again: [], spent: true };
-    const spent = ran || syncable.length > 0 || split5.unsyncable.length === 0;
+  const next = (tally2, files7, { ran, split: split4, syncable, remoteOnly, observed: observed3 }, counted4, inputs2) => {
+    if (split4 === null) return { again: [], spent: true };
+    const spent = ran || syncable.length > 0 || split4.unsyncable.length === 0;
     const limit = !again2("differs", counted4 + (spent ? 1 : 0));
-    const retried2 = ran ? split5.retry : files7.filter((file) => !split5.unsyncable.includes(file));
+    const retried2 = ran ? split4.retry : files7.filter((file) => !split4.unsyncable.includes(file));
     const persisted = limit ? syncable.filter((path) => tally2.resent.has(path)) : [];
     const staying = taintedBy(files7, inputs2, observed3, persisted);
     const stays2 = [
-      ...split5.syncableToo.filter((f) => !split5.onlyThere.includes(f) && staying.includes(f)),
+      ...split4.syncableToo.filter((f) => !split4.onlyThere.includes(f) && staying.includes(f)),
       ...limit ? retried2.filter((file) => staying.includes(file)) : []
     ];
     tally2.stayedFiles.push(...stays2);
     if (limit) tally2.deferredFiles.push(...retried2.filter((file) => !staying.includes(file)));
-    tally2.ignoredFiles.push(...split5.unsyncable.filter((file) => !stays2.includes(file)));
-    for (const file of split5.onlyThere) tally2.remoteOnlyFiles.add(testFileId(file));
-    for (const path of split5.ignored) tally2.ignored.add(path);
+    tally2.ignoredFiles.push(...split4.unsyncable.filter((file) => !stays2.includes(file)));
+    for (const file of split4.onlyThere) tally2.remoteOnlyFiles.add(testFileId(file));
+    for (const path of split4.ignored) tally2.ignored.add(path);
     for (const path of remoteOnly) tally2.remoteOnly.add(path);
     if (syncable.length > 0) {
       if (limit) tally2.stayed = persisted;
@@ -98887,14 +98939,14 @@ function withRemoteLane(options) {
       options.log(`remote ${target}: tree differs at ${shown2(syncable)}; ${then2}`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
-    if (split5.unsyncable.length > 0) {
+    if (split4.unsyncable.length > 0) {
       options.log(
-        `remote ${target}: ${unsyncableReason(split5.ignored, tally2.remoteOnly)}; refused ${split5.unsyncable.map((f) => f.path).join(", ")}`
+        `remote ${target}: ${unsyncableReason(split4.ignored, tally2.remoteOnly)}; refused ${split4.unsyncable.map((f) => f.path).join(", ")}`
       );
     }
     return { again: limit ? [] : retried2, spent };
   };
-  const settled3 = async (host, tally2, stayed, paths, run9) => {
+  const settled3 = async (host, tally2, stayed, paths, run8) => {
     const joined3 = joinParts(tally2.parts, `remote ${target}`);
     if (joined3 !== null) {
       proven2(host, paths);
@@ -98903,8 +98955,8 @@ function withRemoteLane(options) {
     const runsHere2 = (options.ignoredInputs?.() ?? "here") === "here";
     const here3 = runsHere2 ? tally2.ignoredFiles.filter((file) => !tally2.remoteOnlyFiles.has(testFileId(file))) : [];
     const unsyncable = tally2.ignoredFiles.filter((file) => !here3.includes(file));
-    const local4 = await ignoredHere2(here3, run9);
-    if (cancelOf(run9)?.aborted === true) {
+    const local4 = await ignoredHere2(here3, run8);
+    if (cancelOf(run8)?.aborted === true) {
       const left = [
         ...local4 === null ? here3 : [],
         ...unsyncable,
@@ -98926,9 +98978,9 @@ function withRemoteLane(options) {
     if (report5 === null) return { refused: reasons.join("; ") };
     return { partial: report5, refused: reasons.join("; "), files: files7 };
   };
-  const ignoredHere2 = async (here3, run9) => {
-    if (here3.length === 0 || cancelOf(run9)?.aborted === true) return null;
-    const report5 = await runHere2(here3, run9, "ignored");
+  const ignoredHere2 = async (here3, run8) => {
+    if (here3.length === 0 || cancelOf(run8)?.aborted === true) return null;
+    const report5 = await runHere2(here3, run8, "ignored");
     return report5.notRun?.kind === "cancelled" ? null : report5;
   };
   const cancelledTier = (joined3, local4, left) => {
@@ -98979,7 +99031,7 @@ function withRemoteLane(options) {
     }
     if (parts3.length > 0) options.status(`remote ${target}: ${parts3.join("; ")}`);
   };
-  const attempt2 = async (host, files7, run9, inputs2) => {
+  const attempt2 = async (host, files7, run8, inputs2) => {
     await sendPending(host);
     const { differences: unequal, remoteCore: runCore } = await compared3(host);
     if (runnerHostGone(host.adapter)) {
@@ -98992,7 +99044,7 @@ function withRemoteLane(options) {
     }
     const need = new Map(files7.map((file) => [file, options.createdByRun?.(file) ?? []]));
     const asked = [...new Set([...need.values()].flat())].sort();
-    const reply = await admittedRun(host, files7, run9, inputsFor(inputs2, files7), asked);
+    const reply = await admittedRun(host, files7, run8, inputsFor(inputs2, files7), asked);
     if ("lost" in reply || "cancelled" in reply) return reply;
     if (runnerHostGone(host.adapter)) return { lost: cutShort2(host, reply, files7) };
     const ran = reply.refused === void 0;
@@ -99007,10 +99059,10 @@ function withRemoteLane(options) {
       const part3 = provenPart(report5, reply.coverage, []);
       return { ran, split: null, syncable: [], remoteOnly: [], part: part3 };
     }
-    const { syncable, remoteOnly, split: split5 } = await splitBy(files7, inputs2, reply, differ, observed3);
-    const unproved = files7.filter((file) => !split5.proven.includes(file));
-    const part2 = ran && split5.proven.length > 0 ? provenPart(report5, reply.coverage, unproved) : null;
-    return { ran, split: split5, syncable, remoteOnly, part: part2, observed: observed3 };
+    const { syncable, remoteOnly, split: split4 } = await splitBy(files7, inputs2, reply, differ, observed3);
+    const unproved = files7.filter((file) => !split4.proven.includes(file));
+    const part2 = ran && split4.proven.length > 0 ? provenPart(report5, reply.coverage, unproved) : null;
+    return { ran, split: split4, syncable, remoteOnly, part: part2, observed: observed3 };
   };
   const differing = async (reply, expected, sent) => {
     const proof2 = reply.proof ?? {};
@@ -99055,10 +99107,10 @@ function withRemoteLane(options) {
       configs
     );
   };
-  const admittedRun = async (host, testFiles3, run9, inputs2, createdByRun) => {
+  const admittedRun = async (host, testFiles3, run8, inputs2, createdByRun) => {
     for (let late = 1; ; late++) {
-      const token2 = `${run9.runId}:${++attempts}`;
-      const grant = await admitRun((ask2) => host.admit(ask2), testFiles3, run9, {
+      const token2 = `${run8.runId}:${++attempts}`;
+      const grant = await admitRun((ask2) => host.admit(ask2), testFiles3, run8, {
         token: token2,
         tierWidth: (file, grant2) => local3.traits.tierWidth(file, grant2),
         everyMs: options.admitEveryMs ?? ADMIT_EVERY_MS,
@@ -99070,9 +99122,9 @@ function withRemoteLane(options) {
         return { lost: lostReport(testFiles3) };
       }
       if (grant === null) return { cancelled: cancelledRun() };
-      if (run9.background === true && grant > 0) lastGrant = grant;
+      if (run8.background === true && grant > 0) lastGrant = grant;
       const end2 = await (options.gitLease?.() ?? NO_LEASE);
-      const { permits: _permits, ...sent } = run9;
+      const { permits: _permits, ...sent } = run8;
       let started2 = {};
       const reply = await blobsHere(inputs2).then((expected) => {
         started2 = expected;
@@ -99119,34 +99171,34 @@ function withRemoteLane(options) {
       remoteKey && remoteCore !== null ? `${remoteKeyStatusLine(target, remoteCore)}; proven at ${at2} (blob ids equal before and after)` : `remote ${target}: ${tiersName} runs of ${local3.name} go there; proven at ${at2} (blob ids equal before and after)`
     );
   };
-  const runLocal = async (testFiles3, run9, dir2) => {
-    const { permits, ...rest2 } = run9;
-    const cancel2 = cancelOf(run9);
+  const runLocal = async (testFiles3, run8, dir2) => {
+    const { permits, ...rest2 } = run8;
+    const cancel2 = cancelOf(run8);
     const cancelled2 = () => cancel2?.aborted === true;
     if (cancelled2()) return cancelledRun();
-    const workers = permits === void 0 ? run9.workers : await permits.back(cancel2);
+    const workers = permits === void 0 ? run8.workers : await permits.back(cancel2);
     if (workers === null || cancelled2()) return cancelledRun();
     opened4 = true;
     const report5 = await here2.run(testFiles3, {
       ...rest2,
-      ...dir2 === void 0 ? {} : { logDir: join202(run9.logDir, dir2) },
+      ...dir2 === void 0 ? {} : { logDir: join202(run8.logDir, dir2) },
       ...workers === void 0 ? {} : { workers }
     });
     return remoteKey ? tagReportCore(report5, localCore()) : report5;
   };
-  const runHere2 = (testFiles3, run9, dir2) => runLocal(testFiles3, run9, dir2);
-  const runDirect = (testFiles3, run9) => runLocal(testFiles3, run9);
-  const droppedOnce = (lost, run9) => again2("dropped", 0) && options.whenLost === "not-run" && lost.end !== "timed-out" && run9.signal?.aborted !== true && run9.stop?.aborted !== true && !closed && options.ending?.() !== true && options.exitSignal?.aborted !== true;
-  const reconnectOnce = async (lost, testFiles3, run9) => {
+  const runHere2 = (testFiles3, run8, dir2) => runLocal(testFiles3, run8, dir2);
+  const runDirect = (testFiles3, run8) => runLocal(testFiles3, run8);
+  const droppedOnce = (lost, run8) => again2("dropped", 0) && options.whenLost === "not-run" && lost.end !== "timed-out" && run8.signal?.aborted !== true && run8.stop?.aborted !== true && !closed && options.ending?.() !== true && options.exitSignal?.aborted !== true;
+  const reconnectOnce = async (lost, testFiles3, run8) => {
     options.log(
       `remote ${target}: connection dropped (${why2}); reconnecting once before giving up`
     );
     if (state.kind === "down" || state.kind === "asleep" && !state.going) connect3();
-    const signals = [cancelOf(run9), options.exitSignal].filter((signal4) => signal4 !== void 0);
+    const signals = [cancelOf(run8), options.exitSignal].filter((signal4) => signal4 !== void 0);
     const cancel2 = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
     const host = await reach2(true, cancel2);
     if (host === CANCELLED2 || host === null) return lost;
-    return remoteRun(host, testFiles3, run9);
+    return remoteRun(host, testFiles3, run8);
   };
   const report4 = () => {
     const machine = remoteKey && remoteCore !== null ? { machine: machineText(remoteCore) } : {};
@@ -99251,14 +99303,14 @@ function withRemoteLane(options) {
     run: runHere2
   };
   const there = {
-    takes: (run9) => goesRemote(run9, tiers),
+    takes: (run8) => goesRemote(run8, tiers),
     refresh: refreshRepository,
     /** What `run` awaits before its split; `null`: nothing. */
-    beforeSplit: (run9) => {
+    beforeSplit: (run8) => {
       const waits2 = options.awaitConnect === true || options.whenLost === "not-run";
       const commands2 = state.kind === "ready" ? null : commandRoute2();
       if (waits2 && commands2 !== null && commands2.globs.length > 0) {
-        return ready2(true, cancelOf(run9));
+        return ready2(true, cancelOf(run8));
       }
       if (commands2?.provisional === true) {
         return reach2(false);
@@ -99266,15 +99318,15 @@ function withRemoteLane(options) {
       return null;
     },
     /** Ready, run, reconnect once: today's chain in `remoteTier` up to its `.finally`; not async. */
-    run: (testFiles3, run9) => {
+    run: (testFiles3, run8) => {
       remoteRuns++;
       activity();
       const wait = options.awaitConnect === true || options.whenLost === "not-run";
-      return ready2(wait, cancelOf(run9)).then(
-        (host) => host === CANCELLED2 ? { cancelled: cancelledRun() } : host === null ? null : remoteRun(host, testFiles3, run9)
+      return ready2(wait, cancelOf(run8)).then(
+        (host) => host === CANCELLED2 ? { cancelled: cancelledRun() } : host === null ? null : remoteRun(host, testFiles3, run8)
       ).then((outcome2) => {
         if (outcome2 === null || !("lost" in outcome2)) return outcome2;
-        return droppedOnce(outcome2.lost, run9) ? reconnectOnce(outcome2, testFiles3, run9) : outcome2;
+        return droppedOnce(outcome2.lost, run8) ? reconnectOnce(outcome2, testFiles3, run8) : outcome2;
       }).finally(() => {
         remoteRuns--;
         activity();
@@ -99868,10 +99920,10 @@ function shareMachine(options) {
     }
   };
   const sleepAll = (m, inner, stands2) => {
-    const run9 = sleepChain(m, inner, stands2);
-    sleeping = run9.catch(() => {
+    const run8 = sleepChain(m, inner, stands2);
+    sleeping = run8.catch(() => {
     });
-    return run9;
+    return run8;
   };
   const sleepChain = async (m, inner, stands2) => {
     if (execs.size > 0) return { busy: execBusyText(execs.size) };
@@ -100006,10 +100058,10 @@ function shareMachine(options) {
       if (signal4?.aborted === true) throw new MachineEnding("its lane closed");
       return work();
     };
-    const run9 = queue.then(turn, turn);
-    queue = run9.catch(() => {
+    const run8 = queue.then(turn, turn);
+    queue = run8.catch(() => {
     });
-    return run9;
+    return run8;
   };
   const leaseFree = (signal4) => new Promise((resolve68) => {
     if (leased === 0 || exited2() || signal4?.aborted === true) return resolve68();
@@ -101202,10 +101254,10 @@ function coreHere(version2) {
   });
 }
 function ranHere(adapter, version2) {
-  const run9 = async (testFiles3, options) => tagReportCore(await adapter.run(testFiles3, options), coreHere(version2));
+  const run8 = async (testFiles3, options) => tagReportCore(await adapter.run(testFiles3, options), coreHere(version2));
   return new Proxy(adapter, {
     get(target, name3) {
-      if (name3 === "run") return run9;
+      if (name3 === "run") return run8;
       const value = Reflect.get(target, name3, target);
       return typeof value === "function" ? value.bind(target) : value;
     }
@@ -102645,9 +102697,9 @@ function createCoverageWriter(options) {
     settle4?.();
   };
   return {
-    collected(run9) {
-      for (const file of run9.files) {
-        const job = { runId: run9.runId, testFile: file.testFile, file, attempt: 0 };
+    collected(run8) {
+      for (const file of run8.files) {
+        const job = { runId: run8.runId, testFile: file.testFile, file, attempt: 0 };
         if (stopping) drop2(job, "closed");
         else if (unstored2(job)) removePayload2(file);
         else queue.push(job);
@@ -107111,8 +107163,8 @@ function claimantOf(store, worktreeId, ref3, key5, now) {
     const row2 = store.testFileKeys.list(worktree.id, [ref3])[0];
     if (row2?.key !== key5 || row2.pending !== "running") continue;
     const runs2 = store.runs.inFlight(worktree.id, worktree.daemon.startedAt);
-    const run9 = runs2.find((r) => r.testFiles.some((f) => testFileId(f) === id)) ?? null;
-    return { worktree, run: run9 };
+    const run8 = runs2.find((r) => r.testFiles.some((f) => testFileId(f) === id)) ?? null;
+    return { worktree, run: run8 };
   }
   return null;
 }
@@ -107272,7 +107324,7 @@ function readPresenceFacts(store, worktreeId, now, row2, commonDir) {
       const w2 = worktree();
       const record2 = w2?.daemon ?? null;
       if (w2 === null || record2 === null) return [];
-      return store.runs.inFlight(w2.id, record2.startedAt).map((run9) => ({ id: run9.id, revision: run9.revision, testFiles: run9.testFiles }));
+      return store.runs.inFlight(w2.id, record2.startedAt).map((run8) => ({ id: run8.id, revision: run8.revision, testFiles: run8.testFiles }));
     })
   };
 }
@@ -107601,7 +107653,7 @@ init_awaiting_install();
 init_run_log();
 var DIED_FILES_SHOWN = 5;
 function deathText(died) {
-  const during = died.runs.length === 0 ? "between runs" : `during ${died.runs.map((run9) => `run ${run9.id} (revision ${run9.revision}) of ${files(run9.testFiles)}`).join("; ")}`;
+  const during = died.runs.length === 0 ? "between runs" : `during ${died.runs.map((run8) => `run ${run8.id} (revision ${run8.revision}) of ${files(run8.testFiles)}`).join("; ")}`;
   return `died without shutting down, ${during}`;
 }
 var DEATH_CAUSE = "A SIGKILL, or a test that signals its own process group (`kill(0, ...)`), ends a daemon this way.";
@@ -108025,8 +108077,8 @@ function unknownReasons(store, worktreeId, states, root, now) {
   const recorded2 = readUnknownFiles(store, worktreeId);
   const unknownRuns = once2(() => {
     const byFile = /* @__PURE__ */ new Map();
-    for (const run9 of store.failures.unknownRuns(worktreeId)) {
-      byFile.set(testFileId(run9.testFile), run9);
+    for (const run8 of store.failures.unknownRuns(worktreeId)) {
+      byFile.set(testFileId(run8.testFile), run8);
     }
     return byFile;
   });
@@ -108045,9 +108097,9 @@ function unknownReasons(store, worktreeId, states, root, now) {
   const reason3 = (row2, count4, own2) => {
     const summary = own2.find((s) => s.validity === "unknown")?.summary ?? null;
     if (summary !== null) {
-      const run9 = unknownRuns().get(testFileId(row2.testFile));
+      const run8 = unknownRuns().get(testFileId(row2.testFile));
       const notRun = storedNotRun(
-        run9 !== void 0 && run9.reason === summary ? run9.notRun : void 0,
+        run8 !== void 0 && run8.reason === summary ? run8.notRun : void 0,
         summary
       );
       return { reason: summary, ...notRun === void 0 ? {} : { notRun } };
@@ -108271,12 +108323,12 @@ init_json();
 
 // src/core/status/overrun-facts.ts
 init_reverse_index();
-function overrunOf(ref3, pending, run9, row2, now) {
-  if (pending.kind !== "running" || run9 === void 0) return {};
-  const tier = row2.overruns?.get(run9.id);
+function overrunOf(ref3, pending, run8, row2, now) {
+  if (pending.kind !== "running" || run8 === void 0) return {};
+  const tier = row2.overruns?.get(run8.id);
   if (tier === void 0 || now < tier.at) return {};
   const id = testFileId(ref3);
-  if ((row2.endedFiles.get(run9.id) ?? []).some((f) => testFileId(f) === id)) return {};
+  if ((row2.endedFiles.get(run8.id) ?? []).some((f) => testFileId(f) === id)) return {};
   const file = tier.files.find((f) => testFileId(f) === id);
   if (file === void 0) return {};
   const overrun = {
@@ -108300,23 +108352,23 @@ init_runner();
 function liveYieldRow(store, worktreeId, startedAt) {
   return startedAt === null ? NO_YIELD_ROW : publishedYieldRow(store, worktreeId, startedAt);
 }
-function withYieldFacts(pending, lane, run9, { row: row2, startedAt, laneOf: laneOf3 }) {
-  const last = lastIn(row2, lane, run9?.id, laneOf3);
-  const ended2 = run9 === void 0 ? void 0 : row2.ended.get(run9.id);
+function withYieldFacts(pending, lane, run8, { row: row2, startedAt, laneOf: laneOf3 }) {
+  const last = lastIn(row2, lane, run8?.id, laneOf3);
+  const ended2 = run8 === void 0 ? void 0 : row2.ended.get(run8.id);
   if (pending.kind === "queued")
     return last === void 0 ? pending : { ...pending, lastYield: last };
-  if (run9 === void 0) return pending;
+  if (run8 === void 0) return pending;
   if (pending.kind === "unlisted") {
     const waited = {
       lane,
-      since: run9.startedAt,
-      files: run9.testFiles.length,
+      since: run8.startedAt,
+      files: run8.testFiles.length,
       ...ended2 === void 0 ? {} : { ended: ended2 }
     };
     return { ...pending, run: waited };
   }
-  const tier = row2.tiers.get(run9.id);
-  const first2 = startedAt !== null && firstTier(row2, lane, run9, laneOf3);
+  const tier = row2.tiers.get(run8.id);
+  const first2 = startedAt !== null && firstTier(row2, lane, run8, laneOf3);
   return {
     ...pending,
     ...tier === void 0 ? {} : { yields: tier },
@@ -108326,19 +108378,19 @@ function withYieldFacts(pending, lane, run9, { row: row2, startedAt, laneOf: lan
   };
 }
 var UNREPORTED_SHOWN = 3;
-function endOf(ref3, pending, run9, { row: row2 }) {
-  if (pending.kind !== "running" || run9 === void 0) return {};
-  const end2 = fileEndOf(ref3, run9, row2);
+function endOf(ref3, pending, run8, { row: row2 }) {
+  if (pending.kind !== "running" || run8 === void 0) return {};
+  const end2 = fileEndOf(ref3, run8, row2);
   return end2 === void 0 ? {} : { end: end2 };
 }
-function fileEndOf(ref3, run9, row2) {
-  const named5 = row2.endedFiles.get(run9.id);
+function fileEndOf(ref3, run8, row2) {
+  const named5 = row2.endedFiles.get(run8.id);
   if (named5 === void 0 || row2.at === void 0) return void 0;
   const ended2 = new Set(named5.map(testFileId));
   if (!ended2.has(testFileId(ref3))) return void 0;
-  const unreported = run9.testFiles.filter((f) => !ended2.has(testFileId(f)));
+  const unreported = run8.testFiles.filter((f) => !ended2.has(testFileId(f)));
   return {
-    revision: run9.revision,
+    revision: run8.revision,
     asOf: row2.at,
     unreported: unreported.slice(0, UNREPORTED_SHOWN),
     unreportedCount: unreported.length
@@ -108350,8 +108402,8 @@ function lastIn(row2, lane, runId, laneOf3) {
   if (last === null || cut === void 0 || last.runId === runId) return void 0;
   return laneOf3(cut) === lane ? { ...last, lane } : void 0;
 }
-function firstTier(row2, lane, run9, laneOf3) {
-  if (run9.testFiles.length < 2 || isSlowLane(lane) || row2.last !== null) return false;
+function firstTier(row2, lane, run8, laneOf3) {
+  if (run8.testFiles.length < 2 || isSlowLane(lane) || row2.last !== null) return false;
   return ![...row2.lanes.values()].some((ref3) => laneOf3(ref3) === lane);
 }
 
@@ -108415,19 +108467,19 @@ function parseCheck(name3) {
   if (match2 === null) return null;
   const project = match2[1] ?? "";
   const rest2 = match2[2] ?? "";
-  const split5 = rest2.indexOf(" > ");
-  if (split5 === -1 && rest2.endsWith(GLOBAL_SETUP)) {
+  const split4 = rest2.indexOf(" > ");
+  if (split4 === -1 && rest2.endsWith(GLOBAL_SETUP)) {
     return { kind: "setup", project, testPath: rest2.slice(0, -GLOBAL_SETUP.length).trimEnd() };
   }
-  if (split5 === -1) {
+  if (split4 === -1) {
     const testPath = rest2.endsWith(FILE_LEVEL) ? rest2.slice(0, -FILE_LEVEL.length) : rest2;
     return { kind: "file", project, testPath };
   }
   return {
     kind: "test",
     project,
-    testPath: rest2.slice(0, split5),
-    fullName: rest2.slice(split5 + 3)
+    testPath: rest2.slice(0, split4),
+    fullName: rest2.slice(split4 + 3)
   };
 }
 
@@ -108538,7 +108590,7 @@ var JEST = {
   coverage: ({ projects: projects2 }) => ({ jest: projects2 }),
   excluded: () => null,
   context: (policy, root, cwd) => ({ jest: jestHere(root, cwd, policy.jest) }),
-  command: (words, context2, split5) => jestCommand(words, context2.jest ?? [], split5),
+  command: (words, context2, split4) => jestCommand(words, context2.jest ?? [], split4),
   resolves: () => true,
   files: (command, listing) => command.runner === "jest" ? jestFiles(command, listing) : null,
   // The daemon reads `jest[].slow` from the policy itself, as `pytest[].slow` (004 D1).
@@ -108579,7 +108631,7 @@ function discovers(dir2, config) {
   const found4 = realPath(candidates2[0]);
   return found4 !== null && found4 === realPath(config);
 }
-function jestCommand(words, here2, split5) {
+function jestCommand(words, here2, split4) {
   if (here2.length !== 1) return null;
   const at2 = here2[0];
   if (Object.keys(at2.project.env).length > 0) return null;
@@ -108588,7 +108640,7 @@ function jestCommand(words, here2, split5) {
     const { scripts } = at2;
     if (!Object.hasOwn(scripts, "test")) return null;
     if (Object.hasOwn(scripts, "pretest") || Object.hasOwn(scripts, "posttest")) return null;
-    const script2 = split5(scripts.test);
+    const script2 = split4(scripts.test);
     const command = script2 === null ? null : direct(script2, at2);
     return command?.paths === null ? command : null;
   }
@@ -108813,7 +108865,7 @@ var VITEST = {
   context: (_policy, root, cwd) => ({
     scripts: cwd === root ? rootScripts(root) : {}
   }),
-  command: (words, context2, split5) => context2.atRoot === false ? null : vitestCommand(words) ?? npmCommand(words, context2, split5),
+  command: (words, context2, split4) => context2.atRoot === false ? null : vitestCommand(words) ?? npmCommand(words, context2, split4),
   // 004 D7: a file `vitest.exclude` drops is one a bare Vitest command still runs; read live, so
   // an exclusion added since the last listing counts too (review 004 wave-12 B2).
   resolves: (live) => live.vitest.exclude.length === 0,
@@ -108849,13 +108901,13 @@ function vitestCommand(words) {
   }
   return { runner: "vitest", filters };
 }
-function npmCommand(words, { scripts }, split5) {
+function npmCommand(words, { scripts }, split4) {
   if (words[0] !== "npm") return null;
   const name3 = words.length === 2 && words[1] === "test" ? "test" : words.length === 3 && words[1] === "run" ? words[2] : void 0;
   if (name3 === void 0) return null;
   if (!Object.hasOwn(scripts, name3)) return null;
   if (Object.hasOwn(scripts, `pre${name3}`) || Object.hasOwn(scripts, `post${name3}`)) return null;
-  const script2 = split5(scripts[name3]);
+  const script2 = split4(scripts[name3]);
   return script2 === null ? null : vitestCommand(script2);
 }
 function vitestFiles(command, listing) {
@@ -109616,45 +109668,45 @@ var FOCUSED_SHOWN = 3;
 var NAMES_SHOWN = 3;
 function readFocusedFiles(store, worktreeId, files7) {
   const runs2 = readFocused(store, worktreeId);
-  const refs2 = files7 ?? runs2.map((run9) => run9.testFile);
+  const refs2 = files7 ?? runs2.map((run8) => run8.testFile);
   if (refs2.length === 0) return [];
   const keys = new Map(
     store.testFileKeys.list(worktreeId, refs2).map((row2) => [testFileId(row2.testFile), row2.key])
   );
-  const byFile = new Map(runs2.map((run9) => [testFileId(run9.testFile), run9]));
+  const byFile = new Map(runs2.map((run8) => [testFileId(run8.testFile), run8]));
   return refs2.map((testFile) => {
     const key5 = keys.get(testFileId(testFile)) ?? null;
-    const run9 = byFile.get(testFileId(testFile));
+    const run8 = byFile.get(testFileId(testFile));
     const results3 = key5 === null ? [] : store.results.byKey(key5, 0);
-    const applies = run9 !== void 0 && run9.key === key5 && results3.length === 0;
-    return { testFile, key: key5, ...run9 === void 0 ? {} : { run: run9 }, results: results3, applies };
+    const applies = run8 !== void 0 && run8.key === key5 && results3.length === 0;
+    return { testFile, key: key5, ...run8 === void 0 ? {} : { run: run8 }, results: results3, applies };
   });
 }
 function readStatusFocused(store, worktreeId, phases) {
-  return readFocusedFiles(store, worktreeId).flatMap(({ testFile, run: run9, applies }) => {
-    if (run9 === void 0) return [];
+  return readFocusedFiles(store, worktreeId).flatMap(({ testFile, run: run8, applies }) => {
+    if (run8 === void 0) return [];
     const phase = phases.get(testFileId(testFile))?.phase ?? null;
-    return [{ ...statusFocusedOf(run9, applies), phase }];
+    return [{ ...statusFocusedOf(run8, applies), phase }];
   });
 }
-function statusFocusedOf(run9, applies) {
+function statusFocusedOf(run8, applies) {
   return {
-    testFile: run9.testFile,
-    key: run9.key,
-    revision: run9.revision,
-    texts: run9.texts,
-    runId: run9.runId,
-    logDir: run9.logDir,
-    startedAt: run9.startedAt,
-    endedAt: run9.endedAt,
-    durationMs: run9.endedAt === null ? null : Math.max(0, run9.endedAt - run9.startedAt),
-    end: run9.end,
-    reason: run9.reason,
-    collected: run9.collected,
-    matched: run9.matched,
-    checks: run9.checks.map(focusedCheckOf),
-    more: run9.more,
-    ...countsOf2(run9.outcomes) ?? {},
+    testFile: run8.testFile,
+    key: run8.key,
+    revision: run8.revision,
+    texts: run8.texts,
+    runId: run8.runId,
+    logDir: run8.logDir,
+    startedAt: run8.startedAt,
+    endedAt: run8.endedAt,
+    durationMs: run8.endedAt === null ? null : Math.max(0, run8.endedAt - run8.startedAt),
+    end: run8.end,
+    reason: run8.reason,
+    collected: run8.collected,
+    matched: run8.matched,
+    checks: run8.checks.map(focusedCheckOf),
+    more: run8.more,
+    ...countsOf2(run8.outcomes) ?? {},
     applies
   };
 }
@@ -109668,13 +109720,13 @@ function focusedCheckOf(c) {
     location: c.location
   };
 }
-function focusedTally(run9) {
-  if (run9.outcomes !== void 0) {
-    const { pass: pass2, fail: fail3, skip } = run9.outcomes;
+function focusedTally(run8) {
+  if (run8.outcomes !== void 0) {
+    const { pass: pass2, fail: fail3, skip } = run8.outcomes;
     return { failed: fail3, total: pass2 + fail3 + skip, atLeast: false };
   }
-  const failed7 = run9.checks.filter((c) => c.outcome === "fail").length;
-  return { failed: failed7, total: run9.checks.length + run9.more, atLeast: run9.more > 0 };
+  const failed7 = run8.checks.filter((c) => c.outcome === "fail").length;
+  return { failed: failed7, total: run8.checks.length + run8.more, atLeast: run8.more > 0 };
 }
 function countsOf2(outcomes2) {
   if (typeof outcomes2 !== "object" || outcomes2 === null) return null;
@@ -109737,26 +109789,26 @@ function focusedLines(s, full = false) {
   return more2 > 0 ? [...lines, `  and ${more2} more`] : lines;
 }
 function focusedCheckIds(store, worktreeId) {
-  return readFocused(store, worktreeId).flatMap((run9) => run9.checks.map((c) => c.check));
+  return readFocused(store, worktreeId).flatMap((run8) => run8.checks.map((c) => c.check));
 }
 function whyFocusedOf(store, worktreeId, check3, key5) {
   const [file] = readFocusedFiles(store, worktreeId, [testFileOf(check3)]);
-  const run9 = file?.run;
-  if (file === void 0 || run9 === void 0) return void 0;
-  const at2 = run9.checks.findIndex((c) => checkIdentity(c.check) === checkIdentity(check3));
+  const run8 = file?.run;
+  if (file === void 0 || run8 === void 0) return void 0;
+  const at2 = run8.checks.findIndex((c) => checkIdentity(c.check) === checkIdentity(check3));
   if (at2 === -1) return void 0;
-  const status4 = statusFocusedOf(run9, file.applies);
+  const status4 = statusFocusedOf(run8, file.applies);
   const result = status4.checks[at2];
-  return result === void 0 ? void 0 : { run: status4, result, keyMoved: key5 !== run9.key };
+  return result === void 0 ? void 0 : { run: status4, result, keyMoved: key5 !== run8.key };
 }
 function whyFocusedLines(focused) {
   if (focused === void 0) return [];
-  const { run: run9, result, keyMoved } = focused;
-  const took = run9.durationMs === null ? "" : `${focusedSecondsText(run9.durationMs)}, `;
+  const { run: run8, result, keyMoved } = focused;
+  const took = run8.durationMs === null ? "" : `${focusedSecondsText(run8.durationMs)}, `;
   const outcome2 = result.outcome.toUpperCase();
-  const since = run9.applies ? "" : keyMoved ? "; its key moved since" : "; the file's own run stored its result at this key since";
+  const since = run8.applies ? "" : keyMoved ? "; its key moved since" : "; the file's own run stored its result at this key since";
   return [
-    `  Focused run at revision ${run9.revision} (${took}log ${run9.logDir}): ${outcome2}, not a stored result; the file's own run decides${since}`
+    `  Focused run at revision ${run8.revision} (${took}log ${run8.logDir}): ${outcome2}, not a stored result; the file's own run decides${since}`
   ];
 }
 
@@ -110309,8 +110361,8 @@ function runText(lane, since, files7, ended2) {
   const count4 = ended2 === void 0 ? "" : `, ${ended2} of them ended`;
   return `in the ${laneText(lane)} tier of ${files7} test files running${at2}${count4}`;
 }
-function waitedRunText(run9) {
-  return runText(run9.lane, run9.since, run9.files, run9.ended).replace(/^in /, "");
+function waitedRunText(run8) {
+  return runText(run8.lane, run8.since, run8.files, run8.ended).replace(/^in /, "");
 }
 var TO = {
   edit: "to an edit's work",
@@ -110321,10 +110373,10 @@ function keptYieldText(last) {
   const one = last.files.length === 1;
   const cut = one ? "1 file" : `${last.files.length} files`;
   const their = one ? "its" : "their";
-  const run9 = last.runEndedAt === null ? `; ${their} run since ${timeText(last.runStartedAt)} is still stopping` : ` after ${Math.max(0, Math.round((last.runEndedAt - last.runStartedAt) / 1e3))} s of ${their} run`;
+  const run8 = last.runEndedAt === null ? `; ${their} run since ${timeText(last.runStartedAt)} is still stopping` : ` after ${Math.max(0, Math.round((last.runEndedAt - last.runStartedAt) / 1e3))} s of ${their} run`;
   const bound = YIELD_REMAINDER_MS / 1e3;
   const why2 = last.rule === "remainder" ? `estimated remainder ${Math.round(last.remainderMs / 1e3)} s, over ${bound} s` : `${bound} s past its estimate`;
-  return `; a yield at ${timeText(last.at)} cut ${cut}${run9} (${TO[last.to]}; ${why2})`;
+  return `; a yield at ${timeText(last.at)} cut ${cut}${run8} (${TO[last.to]}; ${why2})`;
 }
 function noKeptYieldText(since) {
   return `; no yield kept since the daemon started at ${timeText(since)}`;
@@ -110533,10 +110585,10 @@ function unlistedText3(s) {
   if (s.run === void 0 && s.yields === void 0) {
     return `${listed17}; no tier starts until the listing ends`;
   }
-  const run9 = s.run === void 0 ? "" : ` (${waitedRunText(s.run)})`;
+  const run8 = s.run === void 0 ? "" : ` (${waitedRunText(s.run)})`;
   const bound = `each of its calls bounded at ${Math.ceil(s.callBoundMs / 1e3)} s`;
   const yielded = s.yields === void 0 ? "" : yieldText(s.yields, "run");
-  return `${listed17}; it waits for the run in flight${run9}, ${bound}${yielded}`;
+  return `${listed17}; it waits for the run in flight${run8}, ${bound}${yielded}`;
 }
 function keptOnQueued(s, step2) {
   if (s.lastYield === void 0) return step2;
@@ -111126,15 +111178,15 @@ function unknownRunOf(store, worktreeId, check3, knownState2, logOf) {
   }
   const { runId, revision } = record2;
   if (runId === null) return { runId, worktreeId, revision, error, missing: "never-written" };
-  const run9 = store.runs.get(runId);
-  if (run9 === null) return { runId, worktreeId, revision, error, missing: "pruned" };
-  const log = logOf({ runId, worktreeId: run9.worktreeId }, run9.logDir);
-  const at2 = { runId, worktreeId: run9.worktreeId, revision: run9.revision, error };
+  const run8 = store.runs.get(runId);
+  if (run8 === null) return { runId, worktreeId, revision, error, missing: "pruned" };
+  const log = logOf({ runId, worktreeId: run8.worktreeId }, run8.logDir);
+  const at2 = { runId, worktreeId: run8.worktreeId, revision: run8.revision, error };
   return log.state === "pruned" ? { ...at2, missing: "never-written" } : { ...at2, log };
 }
 function unknownRunLines(why2, unknown3) {
   const where3 = unknown3.worktreeId === why2.worktreeId ? `${why2.worktreeRoot} (this worktree)` : why2.worktreeRoots[unknown3.worktreeId] ?? `removed worktree ${unknown3.worktreeId}`;
-  const run9 = `run ${unknown3.runId ?? "unknown"} in ${where3}${unknown3.revision === null ? "" : ` at revision ${unknown3.revision}`}`;
+  const run8 = `run ${unknown3.runId ?? "unknown"} in ${where3}${unknown3.revision === null ? "" : ` at revision ${unknown3.revision}`}`;
   switch (unknown3.missing) {
     case "older-daemon":
       return [
@@ -111142,21 +111194,21 @@ function unknownRunLines(why2, unknown3) {
       ];
     case "pruned":
       return [
-        `Run log: none; ${run9} ended this check UNKNOWN, and its run record and log were pruned`
+        `Run log: none; ${run8} ended this check UNKNOWN, and its run record and log were pruned`
       ];
     case "never-written":
       return unknown3.runId === null ? [
         "Run log: none; no run ended this check UNKNOWN (its runner, install or environment failed before one ran), so none was written"
-      ] : [`Run log: none; ${run9} ended this check UNKNOWN and never wrote its log`];
+      ] : [`Run log: none; ${run8} ended this check UNKNOWN and never wrote its log`];
     default:
-      return logLines(unknown3.log, run9);
+      return logLines(unknown3.log, run8);
   }
 }
-function logLines(log, run9) {
+function logLines(log, run8) {
   if (log === void 0) return [];
-  const capital = `${run9.charAt(0).toUpperCase()}${run9.slice(1)}`;
+  const capital = `${run8.charAt(0).toUpperCase()}${run8.slice(1)}`;
   const lines = log.state === "not-vitest" ? [
-    `Run log: none, ${run9} wrote no ${basename5(log.path)}`,
+    `Run log: none, ${run8} wrote no ${basename5(log.path)}`,
     `  ${capital} ended this check UNKNOWN; its runner's output is under ${dirname16(log.path)}`
   ] : [
     `Run log: ${log.path}`,
@@ -111612,8 +111664,8 @@ function pendingRetriesOf(store, keys, load = hostLoad, runs2 = []) {
   );
   const retries = [...byFile.values()].map((records) => {
     const id = testFileId(records[0].testFile);
-    const run9 = running4.has(id) ? runs2.find((r) => r.testFiles.some((f) => testFileId(f) === id)) : void 0;
-    return { ...entry2(records), ...run9 === void 0 ? {} : { runningSince: run9.startedAt } };
+    const run8 = running4.has(id) ? runs2.find((r) => r.testFiles.some((f) => testFileId(f) === id)) : void 0;
+    return { ...entry2(records), ...run8 === void 0 ? {} : { runningSince: run8.startedAt } };
   });
   const { oneMinute, cpus: cpus3 } = load();
   return { pendingRetries: { retries, loadAverage: oneMinute, cpus: cpus3 } };
@@ -112082,7 +112134,7 @@ var UNKNOWN = { kind: "unknown" };
 function retryWaitOf(ref3, reads2) {
   const { isSlow, activity, runs: runs2, groupOf: groupOf6 } = reads2;
   const id = testFileId(ref3);
-  const own2 = runs2.find((run9) => run9.testFiles.some((f) => testFileId(f) === id));
+  const own2 = runs2.find((run8) => run8.testFiles.some((f) => testFileId(f) === id));
   if (own2 !== void 0) return { kind: "running", since: own2.startedAt };
   const group = groupOf6?.(ref3) ?? null;
   if (group !== null) return groupWaitOf(group);
@@ -112102,7 +112154,7 @@ function retryWaitOf(ref3, reads2) {
   return fast === null ? UNKNOWN : { kind: "fast", since: fast };
 }
 function earliest2(runs2, holds7) {
-  const starts = runs2.filter((run9) => run9.testFiles.some(holds7)).map((run9) => run9.startedAt);
+  const starts = runs2.filter((run8) => run8.testFiles.some(holds7)).map((run8) => run8.startedAt);
   return starts.length === 0 ? null : Math.min(...starts);
 }
 function groupWaitOf({ name: name3, at: at2, after: after3, activity }) {
@@ -112298,8 +112350,8 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
     startedAt,
     laneOf: (f) => laneFor(policy, f, runnerLaneOf(policy, f.project))
   };
-  const yieldFacts = (pending, lane, run9) => {
-    if (pending.kind === "running") return withYieldFacts(pending, lane, run9, yieldReads);
+  const yieldFacts = (pending, lane, run8) => {
+    if (pending.kind === "running") return withYieldFacts(pending, lane, run8, yieldReads);
     if (pending.kind !== "queued" && pending.kind !== "unlisted") return pending;
     return withYieldFacts(pending, lane, runIn(runs2, lane, policy), yieldReads);
   };
@@ -112343,22 +112395,22 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
     }
     const running4 = row3?.pending === "running" || own2.running;
     const lane = laneFor(policy, ref3, runnerLaneOf(policy, ref3.project));
-    const run9 = running4 ? runOf(runs2, ref3) : void 0;
+    const run8 = running4 ? runOf(runs2, ref3) : void 0;
     const setup2 = isGroupLane(lane) ? setups.get(ref3.project) : void 0;
     const base = running4 ? {
       kind: "running",
       lane,
-      since: run9?.startedAt ?? null,
-      ...run9 === void 0 ? {} : { files: run9.testFiles.length },
+      since: run8?.startedAt ?? null,
+      ...run8 === void 0 ? {} : { files: run8.testFiles.length },
       ...setup2 === void 0 ? {} : { setup: setup2 }
     } : unlisted4 ?? queuedReason(store, worktreeId, ref3, key5, lane, runs2, policy, now);
-    const told2 = yieldFacts(base, lane, run9);
+    const told2 = yieldFacts(base, lane, run8);
     const asRetry = told2.kind === "queued" && !promoted.has(testFileId(ref3)) && retried2(ref3, key5);
-    const runPool = told2.kind === "running" && run9 !== void 0 ? pool2?.get(runWaitKey(run9.id)) : void 0;
+    const runPool = told2.kind === "running" && run8 !== void 0 ? pool2?.get(runWaitKey(run8.id)) : void 0;
     const pending = told2.kind === "running" ? {
       ...told2,
       ...batchOf2(ref3),
-      ...overrunOf(ref3, told2, run9, yieldReads.row, now),
+      ...overrunOf(ref3, told2, run8, yieldReads.row, now),
       ...runPool === void 0 ? {} : { pool: runPool }
     } : asRetry ? { ...told2, retried: true } : told2;
     if (hold !== void 0 && (pending.kind === "queued" || pending.kind === "slow")) {
@@ -112402,9 +112454,9 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
       }
     }
     if (pending.kind === "unlisted" && promoted.has(testFileId(ref3))) {
-      const run10 = yieldIn(runs2, lane, policy, yields);
-      if (run10?.kind === "yields") {
-        const yielding = { ...pending, yields: run10 };
+      const run9 = yieldIn(runs2, lane, policy, yields);
+      if (run9?.kind === "yields") {
+        const yielding = { ...pending, yields: run9 };
         return { testFile: ref3, state, pending: yielding, standing: yielding };
       }
     }
@@ -112413,7 +112465,7 @@ function standingsOf(store, worktreeId, root, daemon, now, load = hostLoad, read
       state,
       pending,
       standing: pending,
-      ...endOf(ref3, pending, run9, yieldReads)
+      ...endOf(ref3, pending, run8, yieldReads)
     };
   };
   return (files7, answers2) => {
@@ -112467,12 +112519,12 @@ function outsideTurn(group) {
   return group.name !== TESTS_GROUP && group.at !== "edit";
 }
 function yieldIn(runs2, lane, policy, yields) {
-  const run9 = runIn(runs2, lane, policy);
-  return run9 === void 0 ? void 0 : yields.get(run9.id);
+  const run8 = runIn(runs2, lane, policy);
+  return run8 === void 0 ? void 0 : yields.get(run8.id);
 }
 function runIn(runs2, lane, policy) {
   return runs2.find(
-    (run9) => run9.testFiles.some((f) => laneFor(policy, f, runnerLaneOf(policy, f.project)) === lane)
+    (run8) => run8.testFiles.some((f) => laneFor(policy, f, runnerLaneOf(policy, f.project)) === lane)
   );
 }
 function runnerLaneOf(policy, project) {
@@ -112510,7 +112562,7 @@ function unlistedReason(header2, policy) {
 }
 function runOf(runs2, ref3) {
   const id = testFileId(ref3);
-  return runs2.find((run9) => run9.testFiles.some((f) => testFileId(f) === id));
+  return runs2.find((run8) => run8.testFiles.some((f) => testFileId(f) === id));
 }
 function resolveAnswer(given3, row2, own2) {
   if (given3 === void 0) return fileAnswer(row2, own2);
@@ -112882,7 +112934,7 @@ function inheritedSources(store, states) {
   return { count: count4, sources };
 }
 function openFiles(runs2) {
-  return new Set(runs2.flatMap((run9) => run9.testFiles.map(testFileId)));
+  return new Set(runs2.flatMap((run8) => run8.testFiles.map(testFileId)));
 }
 function breakdown(states, keys, running4, onRequest) {
   const filePhase = new Map(keys.map((k) => [testFileId(k.testFile), k.pending]));
@@ -113065,8 +113117,8 @@ init_run_log();
 import { existsSync as existsSync15, readFileSync as readFileSync27 } from "node:fs";
 import { join as join43 } from "node:path";
 var WHY_LOG_LINE_LIMIT = 200;
-function runLogOf(run9, logDir, check3, runsDir, includeLogs) {
-  const { runId, worktreeId } = run9;
+function runLogOf(run8, logDir, check3, runsDir, includeLogs) {
+  const { runId, worktreeId } = run8;
   const dir2 = logDir ?? join43(runsDir, runId);
   const nodeTest = nodeTestLogs(dir2, check3);
   if (nodeTest !== null) {
@@ -113167,11 +113219,11 @@ function unshownLog(store, worktreeId, knownState2, key5, replaced, logOf) {
   if (producer2 !== void 0 && producer2.runId !== replaced?.runId) {
     const failureKey = readFailureKeys(store, worktreeId).get(id);
     const named5 = failureKey !== void 0 && (knownState2.validity !== "current" || failureKey === key5);
-    const run9 = store.runs.get(producer2.runId);
+    const run8 = store.runs.get(producer2.runId);
     const source2 = originWorktree(origin) ?? worktreeId;
-    if (named5 && run9 === null) return gap("producer-pruned");
-    if (named5 && run9 !== null && run9.worktreeId === source2) {
-      const log = logOf({ runId: run9.id, worktreeId: run9.worktreeId }, run9.logDir);
+    if (named5 && run8 === null) return gap("producer-pruned");
+    if (named5 && run8 !== null && run8.worktreeId === source2) {
+      const log = logOf({ runId: run8.id, worktreeId: run8.worktreeId }, run8.logDir);
       return { runLog: { ...log, fromProducer: true } };
     }
   }
@@ -113290,7 +113342,7 @@ function report({ store, root, commonDir }, check3, includeLogs, session2, kept6
   const olderFailures = all2.slice(WHY_RESULT_LIMIT).filter((r) => r.outcome === "fail").slice(0, WHY_OLDER_FAILURE_LIMIT).map(entry4);
   const replacedFailures = replacedOfCheck(store, check3, worktreeRoots, kept6);
   const runsDir = storePaths(commonDir).runsDir;
-  const logOf = (run9, logDir) => runLogOf(run9, logDir, check3, runsDir, includeLogs);
+  const logOf = (run8, logDir) => runLogOf(run8, logDir, check3, runsDir, includeLogs);
   const unknownRun = unknownRunOf(store, worktreeId, check3, knownState2, logOf);
   const key5 = currentKey(store, worktreeId, check3);
   const heldFailure2 = heldFor(store, worktreeId, key5, all2);
@@ -114831,8 +114883,8 @@ function clockStepped(from, to) {
 var NO_END = (_path, value) => isSignature(value) ? void 0 : value;
 function certifyAtEnd(state) {
   const settledMs = state.settledMs ?? SETTLED_MS;
-  const { run: run9 } = state;
-  if (run9 !== void 0 && clockStepped(run9.from, run9.to)) return NO_END;
+  const { run: run8 } = state;
+  if (run8 !== void 0 && clockStepped(run8.from, run8.to)) return NO_END;
   return (path, value) => {
     if (!isSignature(value)) return value;
     const at2 = value.lastIndexOf("@");
@@ -114840,7 +114892,7 @@ function certifyAtEnd(state) {
     const time = Number(value.slice(at2 + 1));
     const [, , , mtimeMs, ctimeMs] = signature.split(":").map(Number);
     if (at2 < 0 || mtimeMs === void 0 || ctimeMs === void 0) return void 0;
-    if (run9 !== void 0 && !(time >= run9.from.wall && time <= run9.to.wall)) return void 0;
+    if (run8 !== void 0 && !(time >= run8.from.wall && time <= run8.to.wall)) return void 0;
     if (!(time - Math.max(mtimeMs, ctimeMs) > settledMs)) return void 0;
     const end2 = state.end(path);
     return end2?.signature === signature ? end2.hash : void 0;
@@ -115905,9 +115957,9 @@ function processRun(header2, events, infos, graph, context2, notes) {
     );
   }
   const loadedFirst = [...new Set(closures.flatMap((c) => c.preloadPaths))].sort(compare);
-  const run9 = emptyRun(header2, paths, "completed");
-  const nodeTest = loadedFirst.length > 0 ? { ...run9.nodeTest, preloads: loadedFirst } : run9.nodeTest;
-  return { ...run9, nodeTest, testFiles: files7.sort((a, b) => compare(a.path, b.path)) };
+  const run8 = emptyRun(header2, paths, "completed");
+  const nodeTest = loadedFirst.length > 0 ? { ...run8.nodeTest, preloads: loadedFirst } : run8.nodeTest;
+  return { ...run8, nodeTest, testFiles: files7.sort((a, b) => compare(a.path, b.path)) };
 }
 function refusal3(header2) {
   const daemon = "a run the daemon never makes: no test file recorded";
@@ -116238,35 +116290,35 @@ function revive(_key, value) {
   const end2 = text5.lastIndexOf("/");
   return new RegExp(text5.slice(1, end2), text5.slice(end2 + 1));
 }
-function recordedRun(run9, context2) {
-  const end2 = endOf3(run9);
-  const coverage = partCoverage(run9.coverage, context2.paths);
+function recordedRun(run8, context2) {
+  const end2 = endOf3(run8);
+  const coverage = partCoverage(run8.coverage, context2.paths);
   const table = coverage !== void 0 && "provider" in coverage ? new PartRecordTable() : null;
-  const files7 = end2 === "completed" ? testFiles(run9, context2, table) : [];
+  const files7 = end2 === "completed" ? testFiles(run8, context2, table) : [];
   const records = table?.records();
   return {
     end: end2,
-    runnerVersion: run9.vitest,
-    shard: run9.shard ?? { index: 1, count: 1 },
+    runnerVersion: run8.vitest,
+    shard: run8.shard ?? { index: 1, count: 1 },
     observing: context2.observing,
-    projects: run9.projects.map((project) => partProject(project, run9, context2)),
+    projects: run8.projects.map((project) => partProject(project, run8, context2)),
     testFiles: files7,
     ...coverage === void 0 ? {} : { coverage },
     ...records === void 0 ? {} : { records }
   };
 }
-function endOf3(run9) {
-  if (run9.unhandled.some((path) => path === null)) return "crashed";
-  return run9.reason === "interrupted" ? "interrupted" : "completed";
+function endOf3(run8) {
+  if (run8.unhandled.some((path) => path === null)) return "crashed";
+  return run8.reason === "interrupted" ? "interrupted" : "completed";
 }
 var ENDED = /* @__PURE__ */ new Set(["passed", "failed", "skipped"]);
-function testFiles(run9, context2, table) {
+function testFiles(run8, context2, table) {
   const { paths } = context2;
   const named5 = new Set(
-    run9.unhandled.flatMap((path) => path === null ? [] : [paths.toRelative(path) ?? path])
+    run8.unhandled.flatMap((path) => path === null ? [] : [paths.toRelative(path) ?? path])
   );
   const files7 = [];
-  for (const module2 of run9.modules) {
+  for (const module2 of run8.modules) {
     const path = paths.toRelative(module2.moduleId);
     if (path === null || !ENDED.has(module2.state)) continue;
     const ref3 = { project: module2.project, path };
@@ -116322,7 +116374,7 @@ function sharedNames2(tests2) {
   }
   return [...shared2].sort(compare);
 }
-function partProject(project, run9, context2) {
+function partProject(project, run8, context2) {
   const configured = {
     serializedConfig: project.config,
     config: { globalSetup: [...project.globalSetup] }
@@ -116332,16 +116384,16 @@ function partProject(project, run9, context2) {
       squealVersion: context2.squealVersion,
       installedDependencies: "none",
       allowlist: context2.allowlist,
-      env: run9.env
+      env: run8.env
     }),
-    nodeVersion: run9.node.version,
-    platform: run9.node.platform,
-    arch: run9.node.arch
+    nodeVersion: run8.node.version,
+    platform: run8.node.platform,
+    arch: run8.node.arch
   };
   const runner = {
     project: project.name,
     runnerName: "vitest",
-    runnerVersion: run9.vitest,
+    runnerVersion: run8.vitest,
     // As `VitestObserver.adapterVersion` gives it; `test/runners/vitest/ci-record.test.ts` holds them equal.
     adapterVersion: context2.observing ? `${VITEST_ADAPTER_VERSION}${OBSERVED_ADAPTER_SUFFIX}` : VITEST_ADAPTER_VERSION,
     resolvedConfig: canonicalConfig(configured, context2.paths),
@@ -116351,7 +116403,7 @@ function partProject(project, run9, context2) {
   const { installedDependencies: _installed, files: _files, ...descriptor } = full;
   const snapshot3 = project.config.snapshotOptions;
   const testPatterns = vitestTestPatterns(project.patterns, context2.paths);
-  const projectDiscovery = vitestDiscovery(run9.discovery, context2.paths);
+  const projectDiscovery = vitestDiscovery(run8.discovery, context2.paths);
   return {
     descriptor,
     updateSnapshot: String(snapshot3?.updateSnapshot ?? "unknown"),
@@ -116450,7 +116502,7 @@ function startRecording(options) {
       const context2 = { ...options, observing: recorder !== null, recorded: recorded2 };
       const none3 = runs2.length === 0 && notes.length === 0;
       return {
-        runs: runs2.map((run9) => recordedRun(run9, context2)),
+        runs: runs2.map((run8) => recordedRun(run8, context2)),
         notes: none3 ? [NO_VITEST_RUN] : notes,
         ...readRecorded(evidence, certify)
       };
@@ -116632,9 +116684,9 @@ var DaemonKeying = class {
    */
   async grow(report4) {
     const { keys } = this;
-    const run9 = keys.beginRun();
+    const run8 = keys.beginRun();
     try {
-      const growth = await observedGrowth({ root: this.#root, keys }, report4, run9);
+      const growth = await observedGrowth({ root: this.#root, keys }, report4, run8);
       for (const { testFile } of report4.observed ?? []) {
         const grown2 = growth.get(testFileId(testFile));
         if (grown2 !== void 0) keys.addObserved(testFile, grown2.add);
@@ -117194,8 +117246,8 @@ function reuseRefusal(named5, here2, project) {
     const text5 = `${file} holds no environment of project ${JSON.stringify(project)}`;
     return { kind: "environment", text: text5 };
   }
-  for (const run9 of runs2) {
-    const refused = runRefusal(file, run9, here2);
+  for (const run8 of runs2) {
+    const refused = runRefusal(file, run8, here2);
     if (refused !== null) return refused;
   }
   return null;
@@ -117204,21 +117256,21 @@ function providerRan(part2) {
   const { coverage } = part2.header;
   return coverage !== void 0 && !("off" in coverage && coverage.off === "no-provider");
 }
-function runRefusal(file, run9, here2) {
-  const project = JSON.stringify(run9.descriptor.project);
-  if (run9.updateSnapshot !== "none") {
-    const text6 = `${file} ran project ${project} with snapshot update "${run9.updateSnapshot}"; only a run that writes no snapshot ("none", as in CI) gives evidence`;
+function runRefusal(file, run8, here2) {
+  const project = JSON.stringify(run8.descriptor.project);
+  if (run8.updateSnapshot !== "none") {
+    const text6 = `${file} ran project ${project} with snapshot update "${run8.updateSnapshot}"; only a run that writes no snapshot ("none", as in CI) gives evidence`;
     return { kind: "snapshot", text: text6 };
   }
   if (here2 === void 0) return null;
-  const there = here2.runs.get(run9.descriptor.project);
+  const there = here2.runs.get(run8.descriptor.project);
   if (there === void 0) {
     return {
       kind: "environment",
       text: `${here2.runner} has no project ${project}, which ${file} ran`
     };
   }
-  const differences2 = runDifferences(run9, there);
+  const differences2 = runDifferences(run8, there);
   if (differences2.length === 0) return null;
   const text5 = `${file} ran project ${project} in another environment than ${here2.name}: ${texts(differences2)} (the export as ${file}'s, here as ${here2.name})`;
   return { kind: "environment", text: text5 };
@@ -117313,14 +117365,14 @@ function duplicateRefusal(parts3) {
 function environmentRefusal(parts3) {
   const first2 = /* @__PURE__ */ new Map();
   for (const { file, part: part2 } of parts3) {
-    for (const run9 of part2.projects) {
-      const { descriptor } = run9;
+    for (const run8 of part2.projects) {
+      const { descriptor } = run8;
       const held4 = first2.get(descriptor.project);
       if (held4 === void 0) {
-        first2.set(descriptor.project, { file, run: run9 });
+        first2.set(descriptor.project, { file, run: run8 });
         continue;
       }
-      const differences2 = runDifferences(held4.run, run9);
+      const differences2 = runDifferences(held4.run, run8);
       if (differences2.length === 0) continue;
       const text5 = `${held4.file} and ${file} ran project ${JSON.stringify(descriptor.project)} in different environments: ${texts(differences2)} (the export as the first, here as the second)`;
       return { kind: "environment", text: text5 };
@@ -117383,15 +117435,15 @@ function entryRefusal(entry4, parts3) {
   const runs2 = parts3.map((p) => p.part.header.nodeTest);
   if (entry4.node === null) return `${project}: its Node does not run here`;
   const { version: version2, nodeBuild } = entry4.node;
-  const other = runs2.find((run9) => run9.version !== version2);
+  const other = runs2.find((run8) => run8.version !== version2);
   if (other !== void 0) {
     return `node:test ran on Node ${other.version}; ${project} runs ${version2} here`;
   }
-  if (runs2.some((run9) => run9.nodeBuild !== nodeBuild)) {
+  if (runs2.some((run8) => run8.nodeBuild !== nodeBuild)) {
     return `node:test ran on another build of Node ${version2} than ${project} runs here`;
   }
   const variables2 = Object.keys(entry4.env).sort(compare).filter(
-    (name3) => runs2.some((run9) => ownValue(run9.env, name3) !== configFieldHash(entry4.env[name3]))
+    (name3) => runs2.some((run8) => ownValue(run8.env, name3) !== configFieldHash(entry4.env[name3]))
   );
   if (variables2.length > 0) {
     return `node:test ran with another value of ${variables2.join(", ")} than ${project} sets`;
@@ -117400,12 +117452,12 @@ function entryRefusal(entry4, parts3) {
 }
 function allowlistRefusal(project, entry4, runs2) {
   const names9 = Object.keys(entry4.allowlisted).sort(compare);
-  const unknown3 = names9.filter((name3) => runs2.some((run9) => !Object.hasOwn(run9.env, name3)));
+  const unknown3 = names9.filter((name3) => runs2.some((run8) => !Object.hasOwn(run8.env, name3)));
   if (unknown3.length > 0) {
     return `the node:test parts of ${project} do not say what ${unknown3.join(", ")} held`;
   }
   const other = names9.filter(
-    (name3) => runs2.some((run9) => ownValue(run9.env, name3) !== entry4.allowlisted[name3])
+    (name3) => runs2.some((run8) => ownValue(run8.env, name3) !== entry4.allowlisted[name3])
   );
   if (other.length === 0) return null;
   return `node:test of ${project} ran with another value of ${other.join(", ")} than this job's environment`;
@@ -120042,7 +120094,7 @@ function fileEntry(f, command, base) {
   const next = standing4 === void 0 ? null : withFileEnd(namedStep(standing4), f.end);
   const reason3 = f.unknown !== void 0 ? `${f.unknown.ran ? "ran, nothing recorded" : "no result"}: ${f.unknown.reason ?? "no reason was kept"}` : next === null ? void 0 : reasonWords(next, [named5], command);
   const step2 = next === null ? "" : stepText(next.step, [named5], command);
-  const run9 = next === null ? null : stepCommand(next.step, [named5], command);
+  const run8 = next === null ? null : stepCommand(next.step, [named5], command);
   return {
     project,
     path,
@@ -120050,7 +120102,7 @@ function fileEntry(f, command, base) {
     ...f.verdict === void 0 ? {} : { verdict: f.verdict },
     ...reason3 === void 0 ? {} : { reason: reason3 },
     ...step2 === "" ? {} : { next: step2 },
-    ...run9 === null ? {} : { command: run9 },
+    ...run8 === null ? {} : { command: run8 },
     ...yieldFields(standing4),
     ...f.end === void 0 ? {} : { fileEnd: f.end }
   };
@@ -120337,13 +120389,13 @@ init_focus();
 
 // src/cli/status-wait-focus-answer.ts
 init_focus();
-function answeredRun(run9) {
-  return run9.end !== null && run9.end !== "discarded" && run9.end !== "cancelled";
+function answeredRun(run8) {
+  return run8.end !== null && run8.end !== "discarded" && run8.end !== "cancelled";
 }
-function answerOf(run9, texts2) {
-  if (!texts2.every((t) => run9.texts.includes(t))) return void 0;
-  const status4 = statusFocusedOf(run9, true);
-  const same5 = run9.texts.every((t) => texts2.includes(t));
+function answerOf(run8, texts2) {
+  if (!texts2.every((t) => run8.texts.includes(t))) return void 0;
+  const status4 = statusFocusedOf(run8, true);
+  const same5 = run8.texts.every((t) => texts2.includes(t));
   const { view, tally: tally2 } = same5 ? { view: status4, tally: focusedTally(status4) } : projected(status4, texts2);
   if (!answeredRun(view)) return { run: view };
   if (!tally2.atLeast || tally2.failed > 0) return { run: view, tally: tally2 };
@@ -120423,14 +120475,14 @@ function answered(file) {
   return file.whole === void 0 && file.tally !== void 0;
 }
 function focusedFileOf(read8, texts2, whole) {
-  const { testFile, key: key5, run: run9, results: results3 } = read8;
+  const { testFile, key: key5, run: run8, results: results3 } = read8;
   const reason3 = whole.get(testFileId(testFile));
   if (reason3 !== void 0) return { testFile, key: key5, whole: reason3 };
   if (results3.length > 0) {
     const stored4 = storedOf(results3, texts2);
     return { testFile, key: key5, stored: stored4, tally: focusedTally({ checks: stored4.checks, more: 0 }) };
   }
-  const answer4 = run9 !== void 0 && read8.applies ? answerOf(run9, texts2) : void 0;
+  const answer4 = run8 !== void 0 && read8.applies ? answerOf(run8, texts2) : void 0;
   if (answer4 === void 0) return { testFile, key: key5 };
   return {
     testFile,
@@ -120500,7 +120552,7 @@ function fileLines(file, texts2, base) {
   const path = fromBase(base, file.testFile.path);
   if (file.whole !== void 0)
     return [`Focused: ${path}: ${file.whole}; waiting for the file's run`];
-  const { stored: stored4, run: run9 } = file;
+  const { stored: stored4, run: run8 } = file;
   if (stored4 !== void 0) {
     if (stored4.checks.length === 0) {
       return [
@@ -120513,23 +120565,23 @@ function fileLines(file, texts2, base) {
     ];
   }
   const { tally: tally2 } = file;
-  if (run9 === void 0 || tally2 === void 0) {
-    const running4 = run9?.endedAt === null ? `; running since ${timeText(run9.startedAt)}` : "";
+  if (run8 === void 0 || tally2 === void 0) {
+    const running4 = run8?.endedAt === null ? `; running since ${timeText(run8.startedAt)}` : "";
     return [`Focused: ${path}: no focused outcome yet${running4}`];
   }
-  if (run9.end === "completed" && run9.matched === 0) {
-    const collected = run9.collected === null ? "" : ` (the run collected ${plural(run9.collected, "check")})`;
+  if (run8.end === "completed" && run8.matched === 0) {
+    const collected = run8.collected === null ? "" : ` (the run collected ${plural(run8.collected, "check")})`;
     return [
-      `No check of ${path} holds ${textsText(texts2)} at revision ${run9.revision}${collected}.`
+      `No check of ${path} holds ${textsText(texts2)} at revision ${run8.revision}${collected}.`
     ];
   }
-  const took = focusedTookText(run9);
-  const ended2 = run9.end === "completed" ? "" : `, ended ${run9.end}${run9.reason === null ? "" : ` (${run9.reason})`}`;
-  const own2 = run9.collected === null ? "" : ` (${plural(run9.collected, "check")})`;
-  const count4 = tally2.total === null ? `at least ${plural(run9.checks.length, "check")}` : plural(tally2.total, "check");
+  const took = focusedTookText(run8);
+  const ended2 = run8.end === "completed" ? "" : `, ended ${run8.end}${run8.reason === null ? "" : ` (${run8.reason})`}`;
+  const own2 = run8.collected === null ? "" : ` (${plural(run8.collected, "check")})`;
+  const count4 = tally2.total === null ? `at least ${plural(run8.checks.length, "check")}` : plural(tally2.total, "check");
   return [
-    `Focused: ${count4} of ${path} at revision ${run9.revision}, ${took}${ended2}; not the file's verdict.`,
-    ...focusedCheckLines(run9.checks, run9.more, "  "),
+    `Focused: ${count4} of ${path} at revision ${run8.revision}, ${took}${ended2}; not the file's verdict.`,
+    ...focusedCheckLines(run8.checks, run8.more, "  "),
     `  A first run each, not re-run; the file's own run${own2} decides.`
   ];
 }
@@ -120565,7 +120617,7 @@ function focusPayload(focus) {
   };
 }
 function fileEntry2(file, texts2) {
-  const { stored: stored4, run: run9 } = file;
+  const { stored: stored4, run: run8 } = file;
   const none3 = {
     ...file.testFile,
     source: null,
@@ -120594,21 +120646,21 @@ function fileEntry2(file, texts2) {
       checks: stored4.checks
     };
   }
-  if (run9 === void 0) return none3;
+  if (run8 === void 0) return none3;
   return {
     ...none3,
     source: "focused",
-    key: run9.key,
-    revision: run9.revision,
-    texts: run9.texts,
-    runId: run9.runId,
-    durationMs: run9.durationMs,
-    end: run9.end,
-    startedAt: run9.startedAt,
-    matched: run9.matched,
-    collected: run9.collected,
-    checks: run9.checks,
-    more: run9.more
+    key: run8.key,
+    revision: run8.revision,
+    texts: run8.texts,
+    runId: run8.runId,
+    durationMs: run8.durationMs,
+    end: run8.end,
+    startedAt: run8.startedAt,
+    matched: run8.matched,
+    collected: run8.collected,
+    checks: run8.checks,
+    more: run8.more
   };
 }
 
@@ -120635,8 +120687,8 @@ function groupQuietText(group, command) {
   const them = open9 === 1 ? "it" : "them";
   const runs2 = group.pending === 0 ? "" : runsClause(group, them);
   const files7 = `${plural(open9, `${group.name} test file`)} ${open9 === 1 ? "is" : "are"} not current${runs2}`;
-  const run9 = groupRunText(group, command, open9);
-  return group.stopWaitMs === void 0 ? `; ${files7}; this repository does not require ${them} before you finish; ${run9}` : `; ${files7}, which this wait does not hold for: ${run9}`;
+  const run8 = groupRunText(group, command, open9);
+  return group.stopWaitMs === void 0 ? `; ${files7}; this repository does not require ${them} before you finish; ${run8}` : `; ${files7}, which this wait does not hold for: ${run8}`;
 }
 function runsClause(group, them) {
   const asked = requestedOf(group);
@@ -120678,12 +120730,12 @@ function leftGroupText(group, command, base) {
   const more2 = narrow2 ? "" : ` and ${n - SHOWN2} more`;
   const them = n === 1 ? "it" : "them";
   const paths = narrow2 ? leftPathsText(group.files, base) : "";
-  const run9 = `\`${command} run ${group.name} ${paths}--wait 60000\``;
+  const run8 = `\`${command} run ${group.name} ${paths}--wait 60000\``;
   const other = LEFT_FOR[group.at];
   const what = `${plural(n, `${group.name} test file`)} ${n === 1 ? "waits" : "wait"} for ${other === null ? "" : `${other} or `}\`${command} run ${group.name}\`, which this wait does not hold for: ${shown3}${more2}`;
   const results3 = n === 1 ? "its result" : "their results";
   const does = narrow2 || other === null ? `runs ${them} now and waits for ${results3}` : `waits for ${results3}`;
-  return group.stopRequires ? `${what}; this repository requires ${them} before you finish: ${run9} runs and waits for ${them}` : `${what}; this repository does not require ${them} before you finish; ${run9} ${does}`;
+  return group.stopRequires ? `${what}; this repository requires ${them} before you finish: ${run8} runs and waits for ${them}` : `${what}; this repository does not require ${them} before you finish; ${run8} ${does}`;
 }
 function leftPathsText(files7, base) {
   const paths = new Set(files7.map((ref3) => fromBase(base, ref3.path)));
@@ -121261,12 +121313,12 @@ function writeSession(parse17, longLine) {
     handle: (request, context2, { sessions }) => sessions.writes?.answer(request, context2.phase()) ?? errorResponse(NO_WRITES)
   });
 }
-function commitSession(context2, run9) {
+function commitSession(context2, run8) {
   const desk = context2.commitDesk;
   if (desk === void 0) return errorResponse("this daemon serves no commit worktree");
   if (context2.phase() === "stopping") return errorResponse("daemon is stopping");
   context2.onActivity();
-  return run9(desk);
+  return run8(desk);
 }
 function pingAnswer(context2, recorded2) {
   return {
@@ -123035,30 +123087,30 @@ function askedEnds(store, worktreeId, runs2, all2, asks, quiet) {
   );
   const checks = checksByFile(store.knownStates.list(worktreeId, refs2));
   const noResult2 = new Set(
-    held4.filter((run9) => {
-      const row2 = rows.get(testFileId(run9.testFile));
-      const state = classFrom(row2, checks.get(testFileId(run9.testFile)) ?? []);
-      return row2?.key === run9.key && (state === "stale" || state === "unknown");
-    }).map((run9) => run9.record)
+    held4.filter((run8) => {
+      const row2 = rows.get(testFileId(run8.testFile));
+      const state = classFrom(row2, checks.get(testFileId(run8.testFile)) ?? []);
+      return row2?.key === run8.key && (state === "stale" || state === "unknown");
+    }).map((run8) => run8.record)
   );
   if (!all2 && noResult2.size === 0) return runs2.map((r) => ({ ...r, ...none3 }));
   const records = new Map(readRetries(store).map((r) => [r.id, r]));
   const reasons = unknownReasons(store, worktreeId, [], void 0, Date.now());
-  return runs2.map((run9) => {
-    if (run9.record === void 0) return { ...run9, ...none3 };
-    const record2 = records.get(run9.record);
+  return runs2.map((run8) => {
+    if (run8.record === void 0) return { ...run8, ...none3 };
+    const record2 = records.get(run8.record);
     const end2 = record2?.end ?? null;
-    if (end2 !== null) return { ...run9, outcome: end2.outcome, ...none3 };
-    const untaken = noResult2.has(run9.record);
-    const row2 = rows.get(testFileId(run9.testFile));
-    const own2 = checks.get(testFileId(run9.testFile)) ?? [];
+    if (end2 !== null) return { ...run8, outcome: end2.outcome, ...none3 };
+    const untaken = noResult2.has(run8.record);
+    const row2 = rows.get(testFileId(run8.testFile));
+    const own2 = checks.get(testFileId(run8.testFile)) ?? [];
     const reason3 = untaken && row2 !== void 0 ? heldReason(reasons.of(row2, own2)) : null;
-    if (reason3 === null) return { ...run9, pending: true, untaken };
-    const askedAt = asks.get(run9.record);
+    if (reason3 === null) return { ...run8, pending: true, untaken };
+    const askedAt = asks.get(run8.record);
     const tried = (record2?.outageTriedAt ?? 0) >= (askedAt ?? Infinity);
     const idle2 = !tried && quiet(askedAt);
     return {
-      ...run9,
+      ...run8,
       pending: true,
       untaken: false,
       held: { reason: reason3, tried, ...idle2 ? { idle: true } : {} }
@@ -123093,7 +123145,7 @@ var WaitAsks = class {
   /** What the asks `toAsk` gave got; `at`, wall-clock ms before they were asked. */
   asked(runs2, at2 = Date.now()) {
     this.#runs = runs2;
-    for (const run9 of runs2) if (run9.record !== void 0) this.#at.set(run9.record, at2);
+    for (const run8 of runs2) if (run8.record !== void 0) this.#at.set(run8.record, at2);
   }
   /** The asked runs whose request the daemon has not taken at this read: each holds the wait. */
   untaken(store, worktreeId) {
@@ -124360,9 +124412,9 @@ function nothingRunsLine(snapshot3, groups2, command) {
   if (groups2.length === 0) return NOTHING_RUNS_TEXT;
   const runs2 = groups2.map((name3) => `\`${command} run ${name3} --wait\``);
   const names9 = listText3(groups2);
-  const run9 = runs2.length === 1 ? "runs" : "run";
+  const run8 = runs2.length === 1 ? "runs" : "run";
   const wait = runs2.length === 1 ? "waits" : "wait";
-  return `${NOTHING_RUNS_TEXT} The edits affect ${names9} test files that do not run by themselves: ${listText3(runs2)} ${run9} them and ${wait} for their results.`;
+  return `${NOTHING_RUNS_TEXT} The edits affect ${names9} test files that do not run by themselves: ${listText3(runs2)} ${run8} them and ${wait} for their results.`;
 }
 function listText3(items) {
   if (items.length <= 1) return items.join("");
@@ -125756,8 +125808,8 @@ import { performance as performance4 } from "node:perf_hooks";
 init_version();
 init_head();
 init_key_format();
-function vitestBody(run9) {
-  const { projects: projects2, testFiles: testFiles3, end: end2, runnerVersion, shard, observing, coverage, records } = run9;
+function vitestBody(run8) {
+  const { projects: projects2, testFiles: testFiles3, end: end2, runnerVersion, shard, observing, coverage, records } = run8;
   return {
     header: {
       runner: "vitest",
@@ -125772,8 +125824,8 @@ function vitestBody(run9) {
     ...records === void 0 ? {} : { coverage: records }
   };
 }
-function nodeTestBody(run9) {
-  const { testFiles: testFiles3, end: end2, runnerVersion, shard, observing, nodeTest } = run9;
+function nodeTestBody(run8) {
+  const { testFiles: testFiles3, end: end2, runnerVersion, shard, observing, nodeTest } = run8;
   return {
     header: { runner: "node-test", runnerVersion, shard, end: end2, observing, nodeTest },
     projects: [],
@@ -126729,8 +126781,8 @@ function manifestFor(args2, cwd) {
     read8 = `it does not read (${error instanceof Error ? error.message : String(error)})`;
   }
   if (typeof read8 === "string") {
-    const split5 = args2.shard === null ? "" : `, split by hash for shard ${args2.shard.index}/${args2.shard.count}`;
-    return { plan: null, warning: `--select ${args2.select}: ${read8}; every spec runs${split5}` };
+    const split4 = args2.shard === null ? "" : `, split by hash for shard ${args2.shard.index}/${args2.shard.count}`;
+    return { plan: null, warning: `--select ${args2.select}: ${read8}; every spec runs${split4}` };
   }
   const mismatch = shardMismatch(read8, args2.shard);
   return mismatch === null ? { plan: read8 } : { error: mismatch };
@@ -127662,14 +127714,14 @@ function finishAll(started2, label3, certify) {
   const vitest = started2.vitest?.finish(certify);
   const nodeTest = started2.nodeTest?.finish(certify);
   const labels = [];
-  const labelled = (run9) => {
-    const { shard, note } = labelShard(run9.shard, label3);
+  const labelled = (run8) => {
+    const { shard, note } = labelShard(run8.shard, label3);
     if (note !== void 0) labels.push(note);
-    return { ...run9, shard };
+    return { ...run8, shard };
   };
   const bodies2 = [
-    ...(vitest?.runs ?? []).map((run9) => vitestBody(labelled(run9))),
-    ...(nodeTest?.runs ?? []).map((run9) => nodeTestBody(labelled(run9)))
+    ...(vitest?.runs ?? []).map((run8) => vitestBody(labelled(run8))),
+    ...(nodeTest?.runs ?? []).map((run8) => nodeTestBody(labelled(run8)))
   ];
   const vitestNotes = vitest?.notes ?? [];
   const quiet = (nodeTest?.runs.length ?? 0) > 0 && vitestNotes.join() === NO_VITEST_RUN;
@@ -127736,8 +127788,8 @@ var CAUSE_UNKNOWN = "cause unknown";
 function pendingWords2({ reason: reason3, waiting: waiting2 }, command = SQUEAL_COMMAND) {
   const count4 = waiting2 > 1 ? ` (${plural(waiting2, "test file")} wait)` : "";
   const them = waiting2 > 1 ? "them" : "it";
-  const run9 = reason3 === "run" ? `; ${command} run --all runs ${them}` : "";
-  return `${PENDING3[reason3]}${count4}${run9}`;
+  const run8 = reason3 === "run" ? `; ${command} run --all runs ${them}` : "";
+  return `${PENDING3[reason3]}${count4}${run8}`;
 }
 function crapFor(states, file, blob, crapOn, command = SQUEAL_COMMAND) {
   const { crap, complexity } = states;
@@ -128271,7 +128323,7 @@ var OUTCOMES11 = [
   ["not-finished", "did not finish, so the first failure stands"]
 ];
 function retriedText(runs2) {
-  const retried2 = runs2.flatMap((run9) => Object.entries(run9.retried ?? {}));
+  const retried2 = runs2.flatMap((run8) => Object.entries(run8.retried ?? {}));
   if (retried2.length === 0) return "";
   const highest = retried2.map(([, r]) => r).reduce((top2, r) => r.load / r.cpus > top2.load / top2.cpus ? r : top2);
   const outcomes2 = OUTCOMES11.flatMap(([outcome2, said]) => {
@@ -128309,9 +128361,9 @@ function storedRerunOf(files7) {
 var RERUN_STORED_FLAG = "--rerun-stored-failures";
 var failedFiles2 = (n) => n === 1 ? "1 failed test file" : `${n} failed test files`;
 function storedFailuresText(runs2, command) {
-  const named5 = runs2.flatMap((run9) => {
-    const failed7 = new Set(run9.failed.map((f) => f.path));
-    return Object.entries(run9.from ?? {}).filter(([path, from]) => from === "store" && failed7.has(path)).filter(([path]) => run9.storedRerun?.[path] === void 0).map(([path]) => path);
+  const named5 = runs2.flatMap((run8) => {
+    const failed7 = new Set(run8.failed.map((f) => f.path));
+    return Object.entries(run8.from ?? {}).filter(([path, from]) => from === "store" && failed7.has(path)).filter(([path]) => run8.storedRerun?.[path] === void 0).map(([path]) => path);
   });
   const paths = [...new Set(named5)].sort(compare);
   if (paths.length === 0) return "";
@@ -128327,7 +128379,7 @@ var STORED_OUTCOMES = [
   ["not-finished", "did not finish, so the stored failure stands"]
 ];
 function storedRerunText(runs2) {
-  const reran = runs2.flatMap((run9) => Object.entries(run9.storedRerun ?? {}));
+  const reran = runs2.flatMap((run8) => Object.entries(run8.storedRerun ?? {}));
   if (reran.length === 0) return "";
   const outcomes2 = STORED_OUTCOMES.flatMap(([outcome2, said]) => {
     const paths = reran.filter(([, r]) => r.outcome === outcome2).map(([path]) => path);
@@ -128398,7 +128450,7 @@ function entriesOf7(evidence) {
 function preparesOf(evidence) {
   const runs2 = evidence.prepares ?? [];
   if (runs2.length === 0) return null;
-  return [...runs2].map((run9) => ({ ...run9, notRun: [...run9.notRun].sort(compare) })).sort((a, b) => compare(a.project, b.project));
+  return [...runs2].map((run8) => ({ ...run8, notRun: [...run8.notRun].sort(compare) })).sort((a, b) => compare(a.project, b.project));
 }
 function containersOf2(evidence) {
   const holds7 = evidence.containers ?? [];
@@ -128518,20 +128570,20 @@ function tallyScope(scope3) {
         if (place2.inScope) listedInScope += 1;
         else count4(place2).files += 1;
       }
-      const run9 = [];
+      const run8 = [];
       const leftOut3 = [];
       for (const ref3 of chosen) {
         const place2 = placeFile(scope3, runner, ref3);
-        if (place2.inScope) run9.push(ref3);
+        if (place2.inScope) run8.push(ref3);
         else if (tests2.has(ref3.path)) {
-          run9.push(ref3);
+          run8.push(ref3);
           count4(place2).tests += 1;
         } else {
           leftOut3.push({ ref: ref3, group: place2.group });
           count4(place2).selected += 1;
         }
       }
-      return { run: run9, leftOut: leftOut3 };
+      return { run: run8, leftOut: leftOut3 };
     },
     evidence(files7, failures = []) {
       const order2 = scope3.groups.map((g2) => g2.name);
@@ -128840,16 +128892,16 @@ async function leftOutFiles(picked) {
 async function keptLogs(keep, ended2) {
   if (keep === void 0) return [];
   const logs = [];
-  for (const runner of new Set(ended2.map((run9) => run9.runner))) {
-    const offered = ended2.filter((run9) => run9.runner === runner && offersLog(run9));
+  for (const runner of new Set(ended2.map((run8) => run8.runner))) {
+    const offered = ended2.filter((run8) => run8.runner === runner && offersLog(run8));
     if (offered.length === 0) continue;
     const path = await keep({
       runner,
-      files: offered.flatMap((run9) => run9.files),
-      logDirs: offered.map((run9) => run9.logDir),
+      files: offered.flatMap((run8) => run8.files),
+      logDirs: offered.map((run8) => run8.logDir),
       report: {
-        end: offered.find((run9) => run9.report?.end !== "completed")?.report?.end ?? "completed",
-        durationMs: offered.reduce((sum2, run9) => sum2 + (run9.report?.durationMs ?? 0), 0)
+        end: offered.find((run8) => run8.report?.end !== "completed")?.report?.end ?? "completed",
+        durationMs: offered.reduce((sum2, run8) => sum2 + (run8.report?.durationMs ?? 0), 0)
       }
     });
     if (path !== null) logs.push({ runner, path });
@@ -128878,22 +128930,22 @@ var OUTCOMES12 = [
   ["not-run", "did not run"],
   ["stored", "read from the stores"]
 ];
-function outcomeOf3(run9, path) {
-  if (run9.from?.[path] === "store") return "stored";
-  if (run9.completed.includes(path)) return "ran";
-  if (run9.notStarted?.includes(path) || run9.overBudget?.includes(path)) return "not-run";
-  return run9.notFinished.includes(path) ? "unfinished" : "not-run";
+function outcomeOf3(run8, path) {
+  if (run8.from?.[path] === "store") return "stored";
+  if (run8.completed.includes(path)) return "ran";
+  if (run8.notStarted?.includes(path) || run8.overBudget?.includes(path)) return "not-run";
+  return run8.notFinished.includes(path) ? "unfinished" : "not-run";
 }
 function refusedText(runs2) {
   return refusedLines(runs2).join("");
 }
 function refusedLines(runs2) {
-  return runs2.flatMap((run9) => {
-    const refused = Object.entries(run9.refused ?? {}).sort(([a], [b]) => compare(a, b));
+  return runs2.flatMap((run8) => {
+    const refused = Object.entries(run8.refused ?? {}).sort(([a], [b]) => compare(a, b));
     return TOLD3.flatMap(([reason3, text5]) => {
       const files7 = refused.filter(([, r]) => r.reason === reason3);
       if (files7.length === 0) return [];
-      const outcomes2 = files7.map(([path]) => outcomeOf3(run9, path));
+      const outcomes2 = files7.map(([path]) => outcomeOf3(run8, path));
       const where3 = OUTCOMES12.flatMap(([outcome2, said]) => {
         const count5 = outcomes2.filter((o) => o === outcome2).length;
         return count5 === 0 ? [] : [`${count5} ${said}`];
@@ -128901,7 +128953,7 @@ function refusedLines(runs2) {
       const names9 = files7.slice(0, REFUSED_NAMES).map(([path, r]) => r.input === void 0 ? path : `${path}: ${r.input}`);
       const more2 = files7.length > REFUSED_NAMES ? `, and ${files7.length - REFUSED_NAMES} more` : "";
       const count4 = files7.length === 1 ? "1 test file" : `${files7.length} test files`;
-      const runner = RUNNER_NAMES[run9.runner];
+      const runner = RUNNER_NAMES[run8.runner];
       return [
         `squeal code: ${runner}: ${count4} not taken from the parts, ${where3}: ${text5} (${names9.join(", ")}${more2})
 `
@@ -129167,15 +129219,15 @@ function joinedLogs(chunks2, into) {
   if (offered.length <= 1) return [...chunks2];
   const [first2] = offered;
   if (first2 === void 0) return [];
-  for (const run9 of offered) joinDir(run9.logDir, into);
-  const reports = offered.flatMap((run9) => run9.report === null ? [] : [run9.report]);
+  for (const run8 of offered) joinDir(run8.logDir, into);
+  const reports = offered.flatMap((run8) => run8.report === null ? [] : [run8.report]);
   return [
     {
       runner: first2.runner,
-      files: offered.flatMap((run9) => run9.files),
+      files: offered.flatMap((run8) => run8.files),
       logDir: into,
       report: joinedReport(reports),
-      ran: offered.flatMap((run9) => run9.ran)
+      ran: offered.flatMap((run8) => run8.ran)
     }
   ];
 }
@@ -129267,8 +129319,8 @@ function estimateAll(runners2) {
   });
   return { seconds: runSeconds(each), known: stored4.length };
 }
-function fitBudget(run9, budget2) {
-  const { seconds: seconds8, known: known3, load } = run9;
+function fitBudget(run8, budget2) {
+  const { seconds: seconds8, known: known3, load } = run8;
   const { leftSeconds } = budget2;
   const fit = { leftSeconds, seconds: seconds8, known: known3, ...load === void 0 ? {} : { load } };
   if (seconds8 === null || seconds8 <= leftSeconds) return fit;
@@ -129308,14 +129360,14 @@ function loaderOrder(files7, changed2, inputs2) {
 }
 function splitEarly(files7, functions, inputs2) {
   const paths = new Set(functions);
-  const run9 = [];
+  const run8 = [];
   const overBudget = [];
   for (const ref3 of files7) {
     const loads2 = inputs2.loads(ref3);
     const may = loads2 === null || inputs2.kept(ref3) || loads2.some((path) => paths.has(path));
-    (may ? run9 : overBudget).push(ref3);
+    (may ? run8 : overBudget).push(ref3);
   }
-  return { run: run9, overBudget };
+  return { run: run8, overBudget };
 }
 
 // src/core/code/gate/runner-order.ts
@@ -129376,8 +129428,8 @@ async function fitRuns(order2, changed2, context2) {
   const told2 = budgetTold(fit, runs2, context2.rerun ?? defaultRerun(changed2.ref));
   return { runs: runs2, told: told2 };
 }
-async function stoppedEarly(runner, run9, children) {
-  const overBudget = run9.overBudget ?? [];
+async function stoppedEarly(runner, run8, children) {
+  const overBudget = run8.overBudget ?? [];
   const evidence = [];
   for (const ref3 of overBudget) {
     evidence.push({
@@ -129385,7 +129437,7 @@ async function stoppedEarly(runner, run9, children) {
       overBudget: true
     });
   }
-  return { chosen: run9.pick.run.filter((ref3) => !overBudget.includes(ref3)), evidence };
+  return { chosen: run8.pick.run.filter((ref3) => !overBudget.includes(ref3)), evidence };
 }
 var defaultRerun = (ref3) => (seconds8) => `squeal code --base ${shellWord(ref3)} --timeout ${seconds8}`;
 function budgetTold(fit, runs2, command) {
@@ -129394,29 +129446,29 @@ function budgetTold(fit, runs2, command) {
   const rerun = { seconds: rerunSeconds, command: command(rerunSeconds) };
   if (fit.early !== true) return { fit, rerun };
   const overBudget = runs2.flatMap((r) => (r.overBudget ?? []).map((ref3) => ref3.path));
-  const run9 = runs2.reduce((sum2, r) => sum2 + r.files.length, 0);
-  return { fit, rerun, early: { run: run9, overBudget: [...new Set(overBudget)].sort(compare) } };
+  const run8 = runs2.reduce((sum2, r) => sum2 + r.files.length, 0);
+  return { fit, rerun, early: { run: run8, overBudget: [...new Set(overBudget)].sort(compare) } };
 }
 async function inLoaderOrder(runs2, context2) {
   const seconds8 = context2.durations ?? (() => null);
   const { early } = context2;
   const ordered = [];
-  for (const run9 of runs2) {
+  for (const run8 of runs2) {
     const loads2 = /* @__PURE__ */ new Map();
-    for (const ref3 of run9.files) {
-      loads2.set(ref3, await loadsOf2(run9.pick.adapter, ref3));
+    for (const ref3 of run8.files) {
+      loads2.set(ref3, await loadsOf2(run8.pick.adapter, ref3));
     }
     const inputs2 = { loads: (ref3) => loads2.get(ref3) ?? null, seconds: seconds8 };
-    const files7 = loaderOrder(run9.files, context2.changed, inputs2);
+    const files7 = loaderOrder(run8.files, context2.changed, inputs2);
     if (early === void 0) {
-      ordered.push({ ...run9, files: files7 });
+      ordered.push({ ...run8, files: files7 });
       continue;
     }
-    const declared = new Set((run9.pick.byInputs ?? []).map(testFileId));
+    const declared = new Set((run8.pick.byInputs ?? []).map(testFileId));
     const kept6 = (ref3) => early.tests.includes(ref3.path) || declared.has(testFileId(ref3));
-    const split5 = splitEarly(files7, early.functions, { loads: inputs2.loads, kept: kept6 });
-    const skipped3 = split5.overBudget.length === 0 ? {} : { overBudget: split5.overBudget };
-    ordered.push({ ...run9, files: split5.run, ...skipped3 });
+    const split4 = splitEarly(files7, early.functions, { loads: inputs2.loads, kept: kept6 });
+    const skipped3 = split4.overBudget.length === 0 ? {} : { overBudget: split4.overBudget };
+    ordered.push({ ...run8, files: split4.run, ...skipped3 });
   }
   return ordered;
 }
@@ -129704,9 +129756,9 @@ function tellEstimates(estimated, estimates, told2, wholeProjects2) {
   });
   return { estimates, ...told2.rerun === void 0 ? {} : { rerun: told2.rerun } };
 }
-async function tellRan(ran, run9) {
-  const { report: report4 } = run9;
-  if (ran !== void 0 && report4 !== null) await ran({ ...run9, report: report4 });
+async function tellRan(ran, run8) {
+  const { report: report4 } = run8;
+  if (ran !== void 0 && report4 !== null) await ran({ ...run8, report: report4 });
 }
 
 // src/core/code/gate/lanes.ts
@@ -129772,7 +129824,7 @@ async function runLanes2(runs2, context2) {
     const stored4 = storedToRerun(chosen, context2.known);
     if (stored4.length > 0) storedRuns.push({ planned, files: stored4 });
   }
-  const first2 = await Promise.all(toRun2.map((run9) => runChunks(run9.planned, run9.files, context2)));
+  const first2 = await Promise.all(toRun2.map((run8) => runChunks(run8.planned, run8.files, context2)));
   const reruns = await Promise.all(
     toRun2.map(({ planned }, i3) => {
       const files7 = (first2[i3] ?? []).flatMap((chunk) => chunk.overloaded?.files ?? []);
@@ -129784,15 +129836,15 @@ async function runLanes2(runs2, context2) {
     const rerun = reruns[i3] ?? null;
     const again4 = rerun?.report == null ? null : rerun.ran;
     let at2 = 0;
-    for (const run9 of chunks2) {
-      const { overloaded } = run9;
-      if (overloaded === void 0) testFiles3.push(...run9.ran);
+    for (const run8 of chunks2) {
+      const { overloaded } = run8;
+      if (overloaded === void 0) testFiles3.push(...run8.ran);
       else {
         const own2 = again4?.slice(at2, at2 + overloaded.files.length) ?? null;
         at2 += overloaded.files.length;
-        testFiles3.push(...afterRetry(run9.files, run9.ran, overloaded, own2));
+        testFiles3.push(...afterRetry(run8.files, run8.ran, overloaded, own2));
       }
-      timedOut2 ||= run9.report === null || run9.report.end === "timed-out";
+      timedOut2 ||= run8.report === null || run8.report.end === "timed-out";
     }
     const index = toRun2[i3]?.planned.index ?? i3;
     ended2.push(...joinedLogs(chunks2, join124(context2.temp, "runs", `${index}`)));
@@ -129803,9 +129855,9 @@ async function runLanes2(runs2, context2) {
   const again3 = await Promise.all(
     storedRuns.map((r) => runOne(r.planned, r.files, context2, STORED))
   );
-  for (const run9 of again3.filter((r) => r.report !== null)) {
-    ended2.push(run9);
-    timedOut2 ||= run9.report?.end === "timed-out";
+  for (const run8 of again3.filter((r) => r.report !== null)) {
+    ended2.push(run8);
+    timedOut2 ||= run8.report?.end === "timed-out";
   }
   return {
     testFiles: afterStoredRerun(testFiles3, context2.known, again3),
@@ -129902,7 +129954,7 @@ async function leftOutFailures(picked, lookup) {
 init_reverse_index();
 init_edit_select();
 async function narrowRun(input) {
-  const { adapter, listed: listed17, run: run9, paths, tests: tests2, tierSize, observed: observed3 } = input;
+  const { adapter, listed: listed17, run: run8, paths, tests: tests2, tierSize, observed: observed3 } = input;
   const files7 = /* @__PURE__ */ new Map();
   for (const ref3 of listed17) {
     const seconds8 = input.durations?.(ref3) ?? null;
@@ -129912,10 +129964,10 @@ async function narrowRun(input) {
       durationMs: seconds8 === null ? null : seconds8 * 1e3
     });
   }
-  const groups2 = new Map(run9.map((ref3) => [testFileId(ref3), input.groupOf?.(ref3) ?? ""]));
+  const groups2 = new Map(run8.map((ref3) => [testFileId(ref3), input.groupOf?.(ref3) ?? ""]));
   const kept6 = /* @__PURE__ */ new Set();
   const named5 = /* @__PURE__ */ new Set([...paths, ...tests2]);
-  for (const ref3 of run9) if (named5.has(ref3.path)) kept6.add(testFileId(ref3));
+  for (const ref3 of run8) if (named5.has(ref3.path)) kept6.add(testFileId(ref3));
   const testPaths = new Set(listed17.map((ref3) => ref3.path));
   const idsOf = (refs2) => new Set(refs2.map(testFileId));
   for (const source2 of new Set(paths)) {
@@ -129937,14 +129989,14 @@ async function narrowRun(input) {
     }
   }
   return {
-    kept: run9.filter((ref3) => kept6.has(testFileId(ref3))),
-    dropped: run9.filter((ref3) => !kept6.has(testFileId(ref3)))
+    kept: run8.filter((ref3) => kept6.has(testFileId(ref3))),
+    dropped: run8.filter((ref3) => !kept6.has(testFileId(ref3)))
   };
 }
 function narrowing(scope3, options) {
-  return async (kind, adapter, listed17, run9) => {
+  return async (kind, adapter, listed17, run8) => {
     const groupOf6 = (ref3) => placeFile(scope3, kind, ref3).group;
-    const { kept: kept6, dropped } = await narrowRun({ ...options, adapter, listed: listed17, run: run9, groupOf: groupOf6 });
+    const { kept: kept6, dropped } = await narrowRun({ ...options, adapter, listed: listed17, run: run8, groupOf: groupOf6 });
     const leftOut3 = dropped.map((ref3) => ({ ref: ref3, group: placeFile(scope3, kind, ref3).group }));
     return { run: kept6, leftOut: leftOut3 };
   };
@@ -129972,8 +130024,8 @@ function setupFilesOf(environment) {
 }
 async function projectInputs2(picked) {
   const inputs2 = [];
-  for (const { kind, adapter, run: run9 } of picked) {
-    if (run9.length === 0) continue;
+  for (const { kind, adapter, run: run8 } of picked) {
+    if (run8.length === 0) continue;
     const environments3 = await Promise.resolve().then(() => adapter.environment()).catch(() => []);
     for (const environment of environments3) {
       inputs2.push({
@@ -129981,7 +130033,7 @@ async function projectInputs2(picked) {
         project: environment.project,
         files: new Set(environment.files),
         setupFiles: new Set(setupFilesOf(environment)),
-        selected: run9.filter((ref3) => ref3.project === environment.project)
+        selected: run8.filter((ref3) => ref3.project === environment.project)
       });
     }
   }
@@ -130092,10 +130144,10 @@ async function summarize(picked, changed2, context2) {
     ...whole.length === 0 ? {} : { wholeProjects: whole }
   };
 }
-function byGroup(scope3, runner, run9) {
+function byGroup(scope3, runner, run8) {
   if (scope3 === void 0) return [];
   const counts = /* @__PURE__ */ new Map();
-  for (const ref3 of run9) {
+  for (const ref3 of run8) {
     const { group } = placeFile(scope3, runner, ref3);
     counts.set(group, (counts.get(group) ?? 0) + 1);
   }
@@ -130111,8 +130163,8 @@ async function setupsOf2(picked) {
 async function unloadedPaths(picked, candidates2, known3) {
   const listed17 = new Set(picked.flatMap((p) => p.listed.map((ref3) => ref3.path)));
   const left = new Set(candidates2.filter((path) => !listed17.has(path)));
-  for (const { adapter, run: run9, leftOut: leftOut3 } of picked) {
-    for (const ref3 of [...run9, ...leftOut3.map((l) => l.ref)]) {
+  for (const { adapter, run: run8, leftOut: leftOut3 } of picked) {
+    for (const ref3 of [...run8, ...leftOut3.map((l) => l.ref)]) {
       if (left.size === 0) return [];
       const held4 = known3.get(ref3);
       if (held4?.inContainer !== void 0) {
@@ -130209,7 +130261,7 @@ async function openRunners(adapters, root, policy, {
 }, runners2) {
   if (runsVitest(root, policy)) {
     const covered = [];
-    const collected = (run9) => covered.push(...run9.files);
+    const collected = (run8) => covered.push(...run8.files);
     const adapter = await adapters.vitest({
       root,
       note,
@@ -130231,7 +130283,7 @@ async function openRunners(adapters, root, policy, {
   }
   for (const project of policy.nodeTest) {
     const covered = [];
-    const collected = (run9) => covered.push(...run9.files);
+    const collected = (run8) => covered.push(...run8.files);
     const adapter = await adapters.nodeTest(project, {
       root,
       note,
@@ -130345,9 +130397,9 @@ async function collectEvidence(cwd, changed2, options) {
     const known3 = new Map([...held4.known, ...stored4]);
     const load = (options.hostLoad ?? hostLoad)();
     const order2 = orderRuns(picked, known3, { durations: durations2, tierSize: policy.runner.tierSize, load });
-    const inOrder3 = order2.runs.map((run9) => run9.pick);
+    const inOrder3 = order2.runs.map((run8) => run8.pick);
     const { runs: runs2, told: told2 } = await fitRuns(order2, changed2, { ...options, deadline });
-    const scheduled = new Set(runs2.flatMap((run9) => run9.files).map(testFileId));
+    const scheduled = new Set(runs2.flatMap((run8) => run8.files).map(testFileId));
     const planned = (ref3) => scheduled.has(testFileId(ref3));
     const hearSelected = hears(options.tell, "selected");
     let summary;
@@ -130422,14 +130474,14 @@ async function select(runners2, {
     );
     for (const ref3 of byInputs) add4(ref3);
     const all2 = [...chosen.values()].sort(byPath2);
-    const split5 = tally2?.split(kind, listed17, all2, new Set(tests2));
-    let [run9, leftOut3] = [split5?.run ?? all2, split5?.leftOut ?? []];
+    const split4 = tally2?.split(kind, listed17, all2, new Set(tests2));
+    let [run8, leftOut3] = [split4?.run ?? all2, split4?.leftOut ?? []];
     if (narrow2 !== null) {
-      const cut = await narrow2(kind, adapter, listed17, run9);
-      [run9, leftOut3] = [cut.run, [...leftOut3, ...cut.leftOut]];
+      const cut = await narrow2(kind, adapter, listed17, run8);
+      [run8, leftOut3] = [cut.run, [...leftOut3, ...cut.leftOut]];
     }
     const declaredOnly = byInputs.length === 0 ? {} : { byInputs: byInputs.sort(byPath2) };
-    picked.push({ runner, kind, adapter, listed: listed17, run: run9, leftOut: leftOut3, ...declaredOnly });
+    picked.push({ runner, kind, adapter, listed: listed17, run: run8, leftOut: leftOut3, ...declaredOnly });
   }
   const unknown3 = tests2.filter((path) => !matched.has(path));
   if (unknown3.length > 0) {
@@ -130475,9 +130527,9 @@ var LOG_BUSY_TIMEOUT_MS = 2e3;
 function runLogKeeper(root, options) {
   const now = options.now ?? Date.now;
   let retention = null;
-  const keep = async (run9) => {
+  const keep = async (run8) => {
     const notKept3 = (why2) => {
-      options.note(`${RUNNER_NAMES[run9.runner]} run: its log was not kept: ${why2}`);
+      options.note(`${RUNNER_NAMES[run8.runner]} run: its log was not kept: ${why2}`);
       return null;
     };
     const commonDir = resolveCommonDir(root);
@@ -130489,11 +130541,11 @@ function runLogKeeper(root, options) {
     try {
       let registered3;
       try {
-        registered3 = finishRun(store, run9, { id, root, logDir: path, endedAt: now() });
+        registered3 = finishRun(store, run8, { id, root, logDir: path, endedAt: now() });
       } catch (error) {
         return notKept3(`the store did not take its run: ${messageOf2(error)}`);
       }
-      const unowned = copyOwned(store, id, run9.logDirs, path);
+      const unowned = copyOwned(store, id, run8.logDirs, path);
       if (unowned !== null) {
         rmSync23(path, { recursive: true, force: true });
         return notKept3(unowned);
@@ -130895,12 +130947,12 @@ var Expectations = class {
     const paths = new Set([...files7.values()].flatMap((f) => f.paths));
     const snapshot3 = copyInputs(keys.cache, paths);
     const listed17 = copyListed(keys, paths);
-    const run9 = keys.beginRun();
+    const run8 = keys.beginRun();
     const pending = {
       runner,
       keys,
       hasher,
-      run: run9,
+      run: run8,
       snapshot: snapshot3,
       listed: listed17,
       files: files7,
@@ -130921,14 +130973,14 @@ var Expectations = class {
    * and the window its keep is judged over runs from the lookup to that
    * run's end.
    */
-  take(run9) {
+  take(run8) {
     const taken2 = /* @__PURE__ */ new Set();
-    for (const ref3 of run9.files) {
-      const pending = this.#expected.get(expectationOf(run9.runner, testFileId(ref3)));
+    for (const ref3 of run8.files) {
+      const pending = this.#expected.get(expectationOf(run8.runner, testFileId(ref3)));
       if (pending !== void 0) taken2.add(pending);
     }
-    const ran = new Set(run9.files.map(testFileId));
-    const retrying2 = new Set((run9.retrying ?? []).map(testFileId));
+    const ran = new Set(run8.files.map(testFileId));
+    const retrying2 = new Set((run8.retrying ?? []).map(testFileId));
     const decides = (id) => ran.has(id) && !retrying2.has(id);
     return [...taken2].map((pending) => {
       this.#drop(pending);
@@ -131502,20 +131554,20 @@ var StoreWait = class {
 };
 function runTime(runs2) {
   const runOf5 = /* @__PURE__ */ new Map();
-  for (const run9 of runs2) for (const file of run9.files) runOf5.set(file, run9);
+  for (const run8 of runs2) for (const file of run8.files) runOf5.set(file, run8);
   return (files7) => {
     const byRun = /* @__PURE__ */ new Map();
     for (const file of files7) {
-      const run9 = runOf5.get(file);
-      if (run9 !== void 0) byRun.set(run9, [...byRun.get(run9) ?? [], file]);
+      const run8 = runOf5.get(file);
+      if (run8 !== void 0) byRun.set(run8, [...byRun.get(run8) ?? [], file]);
     }
     let total = 0;
-    for (const [run9, left] of byRun) total += runShare(run9, left);
+    for (const [run8, left] of byRun) total += runShare(run8, left);
     return total;
   };
 }
-function runShare(run9, left) {
-  const { durationMs: durationMs2, fileDurations = [] } = run9.report;
+function runShare(run8, left) {
+  const { durationMs: durationMs2, fileDurations = [] } = run8.report;
   const own2 = new Map(fileDurations.map((d) => [testFileId(d.testFile), d.durationMs]));
   let sum2 = 0;
   for (const file of left) {
@@ -131602,10 +131654,10 @@ var PassState = class {
   }
   /** The runs left from the cursor on, with their reads while they were not merged. */
   left() {
-    const { run: run9, file } = this.cursor;
+    const { run: run8, file } = this.cursor;
     return this.queued.flatMap((q, i3) => {
-      if (i3 < run9) return [];
-      const files7 = i3 === run9 ? q.files.slice(file) : q.files;
+      if (i3 < run8) return [];
+      const files7 = i3 === run8 ? q.files.slice(file) : q.files;
       const seen2 = this.merged ? [] : q.seen;
       return files7.length + seen2.length === 0 ? [] : [{ ...q, files: files7, seen: seen2 }];
     });
@@ -131921,8 +131973,8 @@ var Keeper = class {
    * them while the other runs go on, which this does not wait for (row
    * 020-59); a failure only costs the write.
    */
-  async ran(run9) {
-    for (const taken2 of this.#expected.take(run9)) await this.#queue(taken2, run9);
+  async ran(run8) {
+    for (const taken2 of this.#expected.take(run8)) await this.#queue(taken2, run8);
     this.#decided();
     this.#early.kick();
   }
@@ -131993,11 +132045,11 @@ var Keeper = class {
       keptEarly: this.#keptEarly
     };
   }
-  async #queue({ pending, endsRun }, run9) {
+  async #queue({ pending, endsRun }, run8) {
     try {
       let kept6;
       try {
-        kept6 = await this.#keepable(pending, run9);
+        kept6 = await this.#keepable(pending, run8);
       } finally {
         if (endsRun) pending.keys.endRun();
       }
@@ -132006,7 +132058,7 @@ var Keeper = class {
         this.#queued.push({
           files: files7,
           seen: seen2,
-          report: run9.report,
+          report: run8.report,
           pending,
           runId: `gate-${randomUUID13()}`
         });
@@ -132030,13 +132082,13 @@ var Keeper = class {
    * before the run and held still, is kept at the key with those reads
    * (`atStoreKey`); the runs' reads are merged as the daemon's are (`seen`).
    */
-  async #keepable(pending, run9) {
-    const { report: report4 } = run9;
+  async #keepable(pending, run8) {
+    const { report: report4 } = run8;
     const completed2 = new Set(report4.completedFiles.map(testFileId));
     for (const id of pending.files.keys()) if (completed2.has(id)) this.#completed += 1;
     const candidates2 = [];
     for (const [id, file] of pending.files) {
-      const record2 = run9.records.get(testFileId(file.ref))?.record ?? null;
+      const record2 = run8.records.get(testFileId(file.ref))?.record ?? null;
       if (completed2.has(id) && record2 !== null) candidates2.push({ ...file, record: record2 });
     }
     if (candidates2.length === 0) return { files: [], seen: [] };
@@ -132134,9 +132186,9 @@ var NotRead = class {
     this.#runners.set(runner, why2);
   }
   /** Each file `run` completed, not kept because its runner read no store. */
-  ran(run9, why2) {
+  ran(run8, why2) {
     const reason3 = `the stores were not read: ${why2}`;
-    for (const ref3 of run9.report.completedFiles) this.#files.push({ ...ref3, reason: reason3 });
+    for (const ref3 of run8.report.completedFiles) this.#files.push({ ...ref3, reason: reason3 });
     this.#tell();
   }
   /** `KeepOptions.decided` for the keeper: its decisions, with these files after them. */
@@ -132245,10 +132297,10 @@ function openStored(options) {
   return {
     stored: stored4,
     peek,
-    ran: async (run9) => {
-      const why2 = notRead2.why(run9.runner);
-      if (why2 === void 0) await keeper3.ran(run9);
-      else notRead2.ran(run9, why2);
+    ran: async (run8) => {
+      const why2 = notRead2.why(run8.runner);
+      if (why2 === void 0) await keeper3.ran(run8);
+      else notRead2.ran(run8, why2);
     },
     flush: () => keeper3.flush(),
     notKept: () => new Map([...keeper3.notKeptFiles(), ...notRead2.files()]),
@@ -132701,7 +132753,7 @@ function conditionsOutsideKey(env, base, allowlist) {
 }
 var running2 = 0;
 var held3 = false;
-async function withEnvironment(env, run9) {
+async function withEnvironment(env, run8) {
   if (held3 || env !== null && running2 > 0) {
     throw new Error("runGateFiles: another call runs in this process with its own environment");
   }
@@ -132712,7 +132764,7 @@ async function withEnvironment(env, run9) {
     replace(env);
   }
   try {
-    return await run9();
+    return await run8();
   } finally {
     if (saved !== null) {
       replace(saved);
@@ -132824,7 +132876,7 @@ init_text();
 // src/cli/code-gate-args.ts
 var CODE_GATE_USAGE = "squeal code --base <ref> [<path>...] [--test <file>...] [--group <name>...] [--parts <dir|file>...] [--timeout <seconds>] [--exceptions <file>] [--narrow] [--rerun-stored-failures] [--json]";
 var DEFAULT_BUDGET_SECONDS = 600;
-function split4(arg) {
+function split3(arg) {
   const eq = arg.indexOf("=");
   return arg.startsWith("--") && eq > 0 ? [arg.slice(0, eq), arg.slice(eq + 1)] : [arg, void 0];
 }
@@ -132884,7 +132936,7 @@ function parseGateArgs(args2) {
   };
   for (let i3 = 0; i3 < args2.length; i3++) {
     const arg = args2[i3];
-    const [flag3, inline] = split4(arg);
+    const [flag3, inline] = split3(arg);
     const valued2 = VALUED5[flag3];
     const take2 = valued2 === void 0 ? LISTED2[flag3] : (values2, into) => valued2(values2[0] ?? "", into);
     if (flag3 === "--changed" || flag3 === "--told") {
@@ -132938,7 +132990,7 @@ async function exceptionsOf(cwd, file) {
 // src/cli/code-gate-log.ts
 function keptLogsLine(runs2, retention) {
   const kept6 = runs2.flatMap(
-    (run9) => run9.log === void 0 ? [] : [`${RUNNER_NAMES[run9.runner]} ${run9.log}`]
+    (run8) => run8.log === void 0 ? [] : [`${RUNNER_NAMES[run8.runner]} ${run8.log}`]
   );
   if (kept6.length === 0) return null;
   const what = kept6.length === 1 ? "log" : "logs";
@@ -133106,14 +133158,14 @@ function narrowAndFailuresText(report4) {
 
 // src/cli/code-gate-prerun.ts
 function runnerLine(selection) {
-  const { runner, files: files7, run: run9, known: known3, groups: groups2 } = selection;
+  const { runner, files: files7, run: run8, known: known3, groups: groups2 } = selection;
   const name3 = RUNNER_NAMES[runner];
   if (files7 === 0) return `${name3}: no test file to run`;
   const byGroup3 = groups2.length === 0 ? "" : ` (${groups2.map((g2) => `${g2.name} ${g2.files}`).join(", ")})`;
   const declared = byInputsText(selection.byInputs ?? []);
   const again3 = selection.storedRerun ?? 0;
   const rerun = again3 === 0 ? "" : ` (${again3} once more after a stored failure)`;
-  if (run9 === files7) {
+  if (run8 === files7) {
     return `${name3}: ${plural(files7, "test file")} to run${byGroup3}${rerun}${declared}`;
   }
   const held4 = selection.inContainer ?? 0;
@@ -133122,7 +133174,7 @@ function runnerLine(selection) {
     ...known3.store === 0 ? [] : [`${known3.store} read from the stores`],
     ...held4 === 0 ? [] : [`${held4} in a container`]
   ];
-  const runs2 = `${run9 === 0 ? "none" : run9} to run${rerun}`;
+  const runs2 = `${run8 === 0 ? "none" : run8} to run${rerun}`;
   return `${name3}: ${plural(files7, "test file")} selected${byGroup3}: ${[runs2, ...read8].join(", ")}${declared}`;
 }
 var NAMED6 = 3;
@@ -133171,13 +133223,13 @@ function wholeProjectText(whole, fit) {
 `).join("");
 }
 function wholeProjectLine(whole, fit) {
-  const { runner, paths, setupFiles: setupFiles2, projects: projects2, files: files7, run: run9 } = whole;
+  const { runner, paths, setupFiles: setupFiles2, projects: projects2, files: files7, run: run8 } = whole;
   const name3 = RUNNER_NAMES[runner];
   const named5 = projects2.filter((p) => p !== "").map((p) => JSON.stringify(p));
   const of = named5.length === 0 ? `every ${name3} test file` : `every test file of ${name3} ${named5.length === 1 ? "project" : "projects"} ${listPaths(named5, NAMED6)}`;
   const marked4 = paths.map((p) => setupFiles2.includes(p) ? `${p} (setupFiles)` : p);
   const all2 = files7 === 1 ? "its 1 test file is" : `all ${files7} of them are`;
-  const here2 = run9 === files7 ? "" : `, ${run9 === 0 ? "none" : run9} to run here`;
+  const here2 = run8 === files7 ? "" : `, ${run8 === 0 ? "none" : run8} to run here`;
   return `${of} depends on ${listPaths(marked4, NAMED6)}, so ${all2} selected${here2}; ${wholeRunText(fit)}`;
 }
 function wholeRunText({ seconds: seconds8, leftSeconds, load }) {
@@ -133190,11 +133242,11 @@ var WAYS_OUT = "To fit it: a longer --timeout, paths that narrow the changed fil
 function estimateText(estimates, leftSeconds, budget2) {
   const lines = estimates.map(({ runner, seconds: seconds8, files: files7, known: known3, width, load }) => {
     const name3 = RUNNER_NAMES[runner];
-    const run9 = `${plural(files7, "test file")} to run here, up to ${width} at once`;
-    if (seconds8 === null) return `${name3}: ${run9}; no stored duration, so the time is unknown`;
+    const run8 = `${plural(files7, "test file")} to run here, up to ${width} at once`;
+    if (seconds8 === null) return `${name3}: ${run8}; no stored duration, so the time is unknown`;
     const from = known3 < files7 ? `the stored durations of ${known3} (the others at their median)` : files7 === 1 ? "its stored duration" : "their stored durations";
     const over2 = seconds8 > leftSeconds ? `, over the ${leftSeconds} s left of the budget. ${WAYS_OUT}` : "";
-    return `${name3}: ${run9}: about ${seconds8} s from ${from}${scaledText(load)}${over2}`;
+    return `${name3}: ${run8}: about ${seconds8} s from ${from}${scaledText(load)}${over2}`;
   });
   const fit = budget2 === void 0 ? null : budgetLine(budget2);
   return [...lines, ...fit === null ? [] : [fit]].map((line) => `squeal code: ${line}
@@ -133210,8 +133262,8 @@ function budgetLine({ fit, rerun, early }) {
   if (early === void 0 || early.overBudget.length === 0) {
     return `${all2}, over the ${fit.leftSeconds} s left of the budget. A rerun that fits: ${rerun.command}`;
   }
-  const { run: run9, overBudget } = early;
-  const runs2 = run9 === 0 ? "it runs no test file" : `it runs the ${plural(run9, "test file")} that may load a changed function`;
+  const { run: run8, overBudget } = early;
+  const runs2 = run8 === 0 ? "it runs no test file" : `it runs the ${plural(run8, "test file")} that may load a changed function`;
   const left = `the ${overBudget.length} that load none (${listPaths(overBudget, NAMED6)}; the report lists them all)`;
   return [
     `${all2}, at least twice the ${fit.leftSeconds} s left of the budget, so the gate stops early:`,
@@ -133344,9 +133396,9 @@ async function relaunchGate(relaunch, args2, io, signals = process) {
     for (const [signal4, listener] of listeners) signals.off(signal4, listener);
   }
 }
-async function runAsChild(fd, run9) {
+async function runAsChild(fd, run8) {
   let report4 = "";
-  const code = await run9((text5) => {
+  const code = await run8((text5) => {
     report4 += text5;
   });
   sendReport(fd, report4);
@@ -133465,26 +133517,26 @@ function outcomesText(reran, words) {
     return paths.length === 0 ? [] : [`${paths.length} ${said} (${listPaths(paths.sort(compare), RERUN_NAMED)})`];
   }).join(", ");
 }
-function loadRerunLine(run9) {
-  const reran = Object.entries(run9.retried ?? {});
+function loadRerunLine(run8) {
+  const reran = Object.entries(run8.retried ?? {});
   if (reran.length === 0) return [];
   const highest = reran.map(([, r]) => r).reduce((top2, r) => r.load / r.cpus > top2.load / top2.cpus ? r : top2);
-  const files7 = plural(reran.length, `${RUNNER_NAMES[run9.runner]} test file`);
+  const files7 = plural(reran.length, `${RUNNER_NAMES[run8.runner]} test file`);
   const load = `${highest.load} on ${highest.cpus} CPUs`;
   return [
     `  ${files7} failed while the host load was at or over its CPU count (${load}) and ran once more: ${outcomesText(reran, LOAD_OUTCOMES)}`
   ];
 }
-function storedRerunLine(run9) {
-  const reran = Object.entries(run9.storedRerun ?? {});
+function storedRerunLine(run8) {
+  const reran = Object.entries(run8.storedRerun ?? {});
   if (reran.length === 0) return [];
-  const files7 = plural(reran.length, `failed ${RUNNER_NAMES[run9.runner]} test file`);
+  const files7 = plural(reran.length, `failed ${RUNNER_NAMES[run8.runner]} test file`);
   return [
     `  ${files7} read from the stores ran once more (--rerun-stored-failures): ${outcomesText(reran, STORED_OUTCOMES2)}`
   ];
 }
-function rerunLines(run9) {
-  return [...loadRerunLine(run9), ...storedRerunLine(run9)];
+function rerunLines(run8) {
+  return [...loadRerunLine(run8), ...storedRerunLine(run8)];
 }
 
 // src/cli/code-gate-text.ts
@@ -133574,27 +133626,27 @@ function unusedLine({ entry: entry4, why: why2 }) {
   const name3 = `${entry4.path} ${entry4.qualifiedName}`;
   return `  ${entryText2(entry4)} for ${name3}: unused: ${UNUSED_WORDS[why2]}`;
 }
-function runLines(run9, budgetSeconds) {
-  const failed7 = run9.failed.map(({ path, tests: tests2 }) => {
+function runLines(run8, budgetSeconds) {
+  const failed7 = run8.failed.map(({ path, tests: tests2 }) => {
     const shown3 = tests2.slice(0, NAMED_TESTS2).join("; ");
     const more2 = tests2.length > NAMED_TESTS2 ? ` and ${tests2.length - NAMED_TESTS2} more` : "";
     return `  ${path}: failed: ${shown3}${more2}`;
   });
-  const notStarted2 = new Set(run9.notStarted ?? []);
-  const late = run9.notFinished.filter((path) => !notStarted2.has(path)).map((path) => `  ${path}: did not finish in the ${budgetSeconds} s budget`);
+  const notStarted2 = new Set(run8.notStarted ?? []);
+  const late = run8.notFinished.filter((path) => !notStarted2.has(path)).map((path) => `  ${path}: did not finish in the ${budgetSeconds} s budget`);
   const unstarted = notStarted2.size === 0 ? [] : [
-    `  ${plural(notStarted2.size, `${RUNNER_NAMES[run9.runner]} test file`)} did not start in the ${budgetSeconds} s budget; --json lists them`
+    `  ${plural(notStarted2.size, `${RUNNER_NAMES[run8.runner]} test file`)} did not start in the ${budgetSeconds} s budget; --json lists them`
   ];
-  const prepares = (run9.prepare ?? []).flatMap(prepareLine);
-  const containers = (run9.inContainer ?? []).map(containerLine);
+  const prepares = (run8.prepare ?? []).flatMap(prepareLine);
+  const containers = (run8.inContainer ?? []).map(containerLine);
   return [
     ...failed7,
     ...late,
     ...unstarted,
-    ...overBudgetLine(run9),
+    ...overBudgetLine(run8),
     ...prepares,
     ...containers,
-    ...rerunLines(run9)
+    ...rerunLines(run8)
   ];
 }
 var OVER_BUDGET_NAMED = 3;
@@ -133653,7 +133705,7 @@ function formatGateReport(report4, json3) {
   const functions = listed17.map((f) => functionLine(f, report4));
   const paths = report4.uncounted.map((u) => `  ${u.path}: ${UNCOUNTED_WORDS[u.reason]}`);
   const unused = (report4.exceptions?.unused ?? []).map(unusedLine);
-  const runs2 = report4.runs.flatMap((run9) => runLines(run9, report4.budget.seconds));
+  const runs2 = report4.runs.flatMap((run8) => runLines(run8, report4.budget.seconds));
   const lines = [
     verdictLine(report4),
     ...functions,
@@ -133737,8 +133789,8 @@ async function codeGateCommand(args2, io, adapters = ADAPTERS) {
     if (reportFd !== void 0 && reportFd !== null) {
       const parent2 = takeParentPid();
       if (parent2 !== void 0) watchParent(parent2);
-      const run9 = (stdout) => gate(args2, { ...io, stdout }, adapters, afterReport);
-      return await runAsChild(reportFd, run9);
+      const run8 = (stdout) => gate(args2, { ...io, stdout }, adapters, afterReport);
+      return await runAsChild(reportFd, run8);
     }
     if (reportFd === void 0 && io.relaunch !== void 0 && wantsJson(args2)) {
       return await relaunchGate(io.relaunch, args2, io);
@@ -133797,18 +133849,18 @@ Usage: ${CODE_GATE_USAGE}
     })
   };
   const words = baseWords((text5) => io.stderr(text5), teardowns);
-  const outcome2 = await gateAtBase(ask2, words, (run9) => {
-    teardowns.tell(run9.evidence.testFiles, io.stderr);
+  const outcome2 = await gateAtBase(ask2, words, (run8) => {
+    teardowns.tell(run8.evidence.testFiles, io.stderr);
     const createdAt = new Date((io.now ?? Date.now)()).toISOString();
-    const times = { createdAt, durationsMs: run9.runMs };
-    const report4 = evaluate(run9.changed, run9.evidence, run9.policy, versions(), times, exceptions);
+    const times = { createdAt, durationsMs: run8.runMs };
+    const report4 = evaluate(run8.changed, run8.evidence, run8.policy, versions(), times, exceptions);
     const command = (flag3) => `${statusCommand(io.env ?? process.env)} code ${[...args2.map(shellWord), flag3].join(" ")}`;
     const json3 = command("--json");
     io.stdout(
       parsed5.json ? `${JSON.stringify(report4, null, 2)}
 ` : formatGateReport(report4, json3)
     );
-    afterVerdict(report4.runs, run9.logRetention, io, command(RERUN_STORED_FLAG));
+    afterVerdict(report4.runs, run8.logRetention, io, command(RERUN_STORED_FLAG));
     return EXIT[report4.verdict];
   });
   if ("refused" in outcome2) return fail3(outcome2.refused, outcome2.usage);
@@ -136781,7 +136833,7 @@ function signalGroup(group, signal4) {
 // src/core/checkout/location.ts
 init_errors();
 init_git_layout();
-import { execFile as execFile10 } from "node:child_process";
+import { execFile as execFile9 } from "node:child_process";
 import { statSync as statSync39 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
 import { dirname as dirname62, isAbsolute as isAbsolute32, join as join145 } from "node:path";
@@ -136831,7 +136883,7 @@ function packageStore(root, command, timeoutMs = PACKAGE_STORE_TIMEOUT_MS) {
   if (!command.startsWith("pnpm ") || timeoutMs <= 0) return Promise.resolve(null);
   const timeout = Math.ceil(timeoutMs);
   return new Promise((resolve68) => {
-    execFile10("pnpm", ["store", "path"], { cwd: root, timeout }, (error, stdout) => {
+    execFile9("pnpm", ["store", "path"], { cwd: root, timeout }, (error, stdout) => {
       const path = stdout.trim();
       resolve68(error === null && isAbsolute32(path) ? path : null);
     });
@@ -139140,9 +139192,9 @@ var FullCheckOwner = class {
     let answered2 = false;
     try {
       if (this.#stopped) return;
-      const run9 = this.#context.run ?? runFullCheck;
+      const run8 = this.#context.run ?? runFullCheck;
       const file = storeFileOrNull(commonDir);
-      this.#check = run9(
+      this.#check = run8(
         storePaths(commonDir).database,
         storeCheckLabel(commonDir),
         this.#context.nice
@@ -139430,7 +139482,7 @@ async function importInDaemon(context2, request) {
   const rekeying = rekeyingHere(store, worktreeId, blobs, context2.inputs ?? [], context2.closure);
   if (request.dryRun !== true) keepExport(store, fileHash, bytes2);
   let sliceFrom = Date.now();
-  const run9 = (slice) => {
+  const run8 = (slice) => {
     sliceFrom = Date.now();
     return context2.writes.write(
       slice.what,
@@ -139447,7 +139499,7 @@ async function importInDaemon(context2, request) {
       clock: context2.now,
       dryRun: request.dryRun,
       rekeying,
-      run: run9,
+      run: run8,
       stopped: context2.stopping
     });
     return { counts, commitHere: blobs !== null };
@@ -142648,9 +142700,9 @@ var EslintProvider = class {
     await thread?.terminate();
   }
   serial(work) {
-    const run9 = this.queue.then(work, work);
-    this.queue = run9.catch(() => void 0);
-    return run9;
+    const run8 = this.queue.then(work, work);
+    this.queue = run8.catch(() => void 0);
+    return run8;
   }
 };
 function merged5(whole, delta) {
@@ -142951,10 +143003,10 @@ async function debugFiles(ctx, paths, maxBytes = DEBUG_BYTES) {
   const linted = /* @__PURE__ */ new Set();
   let loaded = true;
   for (const chunk of chunkDebugPaths(paths, maxBytes)) {
-    const run9 = await runOxlint(ctx, ["--debug", "files", "--threads", "1", "--", ...chunk]);
-    if (run9.failure !== null) return { failure: run9.failure, timedOut: run9.process.timedOut };
-    loaded &&= run9.process.code === 0;
-    const listed17 = run9.process.code === 0 ? run9.process.stdout.split("\n") : chunk;
+    const run8 = await runOxlint(ctx, ["--debug", "files", "--threads", "1", "--", ...chunk]);
+    if (run8.failure !== null) return { failure: run8.failure, timedOut: run8.process.timedOut };
+    loaded &&= run8.process.code === 0;
+    const listed17 = run8.process.code === 0 ? run8.process.stdout.split("\n") : chunk;
     for (const line of listed17) if (line.trim() !== "") linted.add(line.trim());
   }
   return { linted, loaded };
@@ -142981,17 +143033,17 @@ async function runOxlint(ctx, args2) {
   const failure2 = failureOf4(process2, observed3, report4, ctx.guardMs);
   return { process: process2, report: report4, text: text5, held: held4, unknown: failure2 ?? unknownOf2(observed3, held4), failure: failure2 };
 }
-function failureOf4(run9, observed3, report4, guardMs) {
-  if (run9.timedOut) return `timed out after ${guardMs / 1e3} s`;
-  if (run9.error !== null) return `oxlint did not start: ${run9.error}`;
-  if (run9.signal !== null) return `oxlint ended by ${run9.signal}`;
+function failureOf4(run8, observed3, report4, guardMs) {
+  if (run8.timedOut) return `timed out after ${guardMs / 1e3} s`;
+  if (run8.error !== null) return `oxlint did not start: ${run8.error}`;
+  if (run8.signal !== null) return `oxlint ended by ${run8.signal}`;
   if (observed3?.uncaught != null) return `oxlint's JavaScript side threw: ${observed3.uncaught}`;
   if (observed3 === null)
-    return `oxlint exited with code ${run9.code} and no report from Squeal's preload`;
+    return `oxlint exited with code ${run8.code} and no report from Squeal's preload`;
   if (report4 === null)
-    return run9.code === 0 || run9.code === 1 ? null : `oxlint exited with code ${run9.code}`;
+    return run8.code === 0 || run8.code === 1 ? null : `oxlint exited with code ${run8.code}`;
   const errors = report4.diagnostics.some((d) => d.severity === "error");
-  return run9.code === 0 || run9.code === 1 && errors ? null : `oxlint exited with code ${run9.code}`;
+  return run8.code === 0 || run8.code === 1 && errors ? null : `oxlint exited with code ${run8.code}`;
 }
 function unknownOf2(observed3, held4) {
   if (observed3?.started != null) return `oxlint's JavaScript side started ${observed3.started}`;
@@ -143034,17 +143086,17 @@ function blobsNow(root, paths, format) {
   }
   return out2;
 }
-function resultsOf(run9, texts2) {
-  const reason3 = run9.unknown ?? (run9.report === null ? configReason(run9.text) : null);
-  if (run9.process.timedOut && reason3 !== null) {
+function resultsOf(run8, texts2) {
+  const reason3 = run8.unknown ?? (run8.report === null ? configReason(run8.text) : null);
+  if (run8.process.timedOut && reason3 !== null) {
     return new Map([...texts2.keys()].map((p) => [p, { unknown: reason3, timedOut: true }]));
   }
-  if (reason3 !== null || run9.report === null) {
+  if (reason3 !== null || run8.report === null) {
     return new Map(
       [...texts2.keys()].map((p) => [p, { unknown: reason3 ?? "oxlint printed no report" }])
     );
   }
-  return fileResults2(run9.report.diagnostics, texts2);
+  return fileResults2(run8.report.diagnostics, texts2);
 }
 function configReason(text5) {
   return `the oxlint config does not load: ${text5 === null || text5 === "" ? "oxlint printed no report" : text5}`;
@@ -143115,15 +143167,15 @@ async function printConfig(ctx, failed7, key5, hit) {
   if (hit?.config != null) {
     return { printed: hit.config.printed, held: new Map(hit.config.held), entry: hit };
   }
-  const run9 = await runOxlint({ ...ctx, observe: true }, ["--print-config", "--threads", "1"]);
-  if (run9.failure !== null && !run9.process.timedOut) {
-    const off = failed7(run9.failure);
+  const run8 = await runOxlint({ ...ctx, observe: true }, ["--print-config", "--threads", "1"]);
+  if (run8.failure !== null && !run8.process.timedOut) {
+    const off = failed7(run8.failure);
     if (off !== null) return { off, reason: off.off };
   }
-  const printed = printedConfig(run9.process.stdout);
-  const keep = printed !== null && run9.unknown === null && !unobserved(run9.held);
-  const entry4 = keep ? { key: key5, config: { printed, held: [...run9.held] }, linted: {} } : null;
-  return { printed, held: run9.held, entry: entry4 };
+  const printed = printedConfig(run8.process.stdout);
+  const keep = printed !== null && run8.unknown === null && !unobserved(run8.held);
+  const entry4 = keep ? { key: key5, config: { printed, held: [...run8.held] }, linted: {} } : null;
+  return { printed, held: run8.held, entry: entry4 };
 }
 async function lookUp2(ctx, cache2, keyed) {
   const key5 = cacheKey(ctx.install, ctx.format, blobsNow(ctx.root, keyed, ctx.format));
@@ -143507,19 +143559,19 @@ var Provider = class {
       }
       if (files7.length === 0) return this.report(/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map());
       const args2 = ["--format", "json", "--threads", "1", "--", ...texts2.keys()];
-      const run9 = await runOxlint(ready2.ctx, args2);
-      if (run9.failure !== null && !run9.process.timedOut && this.failed(run9.failure) !== null) {
+      const run8 = await runOxlint(ready2.ctx, args2);
+      if (run8.failure !== null && !run8.process.timedOut && this.failed(run8.failure) !== null) {
         return { off: this.off ?? "" };
       }
-      const results3 = resultsOf(run9, texts2);
-      const counted4 = await this.counted(ready2.ctx, run9, results3);
+      const results3 = resultsOf(run8, texts2);
+      const counted4 = await this.counted(ready2.ctx, run8, results3);
       if (counted4 !== null) return counted4;
       for (const [path, blob] of blobsNow(this.options.root, texts2.keys(), this.format)) {
         const given3 = files7.find((f) => f.path === path);
         const expected = given3?.blob ?? blobHash(Buffer.from(given3?.text ?? ""), this.format);
         if (blob !== expected) results3.set(path, { unknown: "it changed while oxlint ran" });
       }
-      return this.report(results3, run9.held);
+      return this.report(results3, run8.held);
     });
   }
   /**
@@ -143527,9 +143579,9 @@ var Provider = class {
    * kept so no pass asks again (review 0.1.616 B3); fewer means one is
    * ignored now, which `--debug files` names. Off at a third failure.
    */
-  async counted(ctx, run9, results3) {
-    if (run9.unknown !== null) return null;
-    const counted4 = run9.report?.number_of_files;
+  async counted(ctx, run8, results3) {
+    if (run8.unknown !== null) return null;
+    const counted4 = run8.report?.number_of_files;
     if (counted4 === void 0) return null;
     if (counted4 !== results3.size) return this.ignoredNow(ctx, results3);
     await this.memo?.remember([...results3.keys()], new Set(results3.keys()));
@@ -143687,9 +143739,9 @@ var Provider = class {
     return this.refused(`the oxlint run failed ${FAILURES2} times; ${reason3}`);
   }
   serial(work) {
-    const run9 = this.queue.then(work, work);
-    this.queue = run9.catch(() => void 0);
-    return run9;
+    const run8 = this.queue.then(work, work);
+    this.queue = run8.catch(() => void 0);
+    return run8;
   }
 };
 
@@ -146141,7 +146193,7 @@ init_git_layout();
 init_json();
 init_glob();
 init_open3();
-import { execFile as execFile13 } from "node:child_process";
+import { execFile as execFile12 } from "node:child_process";
 import { existsSync as existsSync82, readFileSync as readFileSync104, realpathSync as realpathSync41 } from "node:fs";
 import { dirname as dirname90, join as join223, posix as posix27, relative as relative39, sep as sep43 } from "node:path";
 async function readRepoFacts(root) {
@@ -146248,7 +146300,7 @@ async function vitestListing(root, policy) {
   const bin = vitestBin(root);
   if (bin === null) return null;
   const out2 = await new Promise((resolve68) => {
-    execFile13(
+    execFile12(
       bin,
       ["list", "--filesOnly", "--json"],
       {
@@ -146670,7 +146722,7 @@ function checksOwned(policy, runs2) {
     ({ select: select3 }) => (project !== null || select3.kind === "tests" && select3.project === null) && selects(select3, { kind: "test", runner, project: project ?? "", path })
   );
   const byPath4 = /* @__PURE__ */ new Map();
-  for (const run9 of runs2) byPath4.set(run9.path, (byPath4.get(run9.path) ?? true) && owns(run9));
+  for (const run8 of runs2) byPath4.set(run8.path, (byPath4.get(run8.path) ?? true) && owns(run8));
   return (file) => byPath4.get(file) === true;
 }
 function excludeProposal(dir2, files7, evidenced, universe, runners2, isVitest) {
@@ -148677,7 +148729,7 @@ async function endRunGroups(root) {
     const lines = [];
     if (stopped2.length > 0) {
       const named5 = stopped2.map(
-        ({ pid, args: args2, run: run9 }) => `${pid} ${args2}`.trimEnd().concat(run9 === void 0 ? "" : ` (${run9})`)
+        ({ pid, args: args2, run: run8 }) => `${pid} ${args2}`.trimEnd().concat(run8 === void 0 ? "" : ` (${run8})`)
       );
       const count4 = stopped2.length === 1 ? "1 process" : `${stopped2.length} processes`;
       lines.push(`Ended ${count4} a \`--run\` run started: ${named5.join("; ")}
@@ -149709,8 +149761,8 @@ function notRunLines(notRun) {
 init_run_group();
 init_text();
 var RECORD_WAIT_MS3 = 1e4;
-async function runLintGroupCommand(run9, io) {
-  const { root, group, waitMs: wait, paths } = run9;
+async function runLintGroupCommand(run8, io) {
+  const { root, group, waitMs: wait, paths } = run8;
   const noVerdict = (text5) => {
     if (wait === null) {
       io.stderr(`squeal: ${text5}
@@ -149831,8 +149883,8 @@ async function baseChanges(root, ref3) {
   const paths = [.../* @__PURE__ */ new Set([...splitNul(diff), ...splitNul(untracked)])].sort(compare);
   return { ref: ref3, mergeBase: base, paths };
 }
-async function runBaseCommand(run9, io, usageError) {
-  const { root, group, ref: ref3, waitMs, json: json3 } = run9;
+async function runBaseCommand(run8, io, usageError) {
+  const { root, group, ref: ref3, waitMs, json: json3 } = run8;
   let changes;
   try {
     changes = await baseChanges(root, ref3);
@@ -149848,7 +149900,7 @@ async function runBaseCommand(run9, io, usageError) {
     return code;
   }
   if (group.select.kind === "lint") {
-    if (json3) return lintJson(run9, changes, io);
+    if (json3) return lintJson(run8, changes, io);
     io.stdout(`${head2}; group ${group.name} lints the lint checks of these paths.
 `);
     return runLintGroupCommand({ root, group, waitMs, paths: changes.paths }, io);
@@ -149867,7 +149919,7 @@ async function runBaseCommand(run9, io, usageError) {
     io.stdout(jsonLine(baseJson(group, changes, { verdict: null, code, pending: requestId })));
     return code;
   }
-  return testJson(run9, changes, asked.taken, io);
+  return testJson(run8, changes, asked.taken, io);
 }
 function baseHead({ ref: ref3, mergeBase: base, paths }) {
   return `Changes since ${base.slice(0, 12)} (merge base of ${ref3} and HEAD): ${plural(paths.length, "changed path")}`;
@@ -150022,8 +150074,8 @@ ${usage4}${GROUP_USAGE}`);
     );
   }
   if (options.base !== null) {
-    const run9 = { root, group, ref: options.base, waitMs: args2.waitMs, json: options.json };
-    return runBaseCommand(run9, io, usageError);
+    const run8 = { root, group, ref: options.base, waitMs: args2.waitMs, json: options.json };
+    return runBaseCommand(run8, io, usageError);
   }
   if (group.select.kind === "lint" && paths.length > 0) {
     return usageError(`group ${name3} is a lint group, which takes no paths: squeal run ${name3}`);
@@ -150440,22 +150492,22 @@ function namedRun(runs2, call3, running4, seconds8, at2) {
   const holding2 = /* @__PURE__ */ new Map();
   const lone = /* @__PURE__ */ new Map();
   for (const ref3 of running4) {
-    const run10 = newest2.find((r) => r.testFiles.some((f) => testFileId(f) === testFileId(ref3)));
-    if (run10 === void 0) continue;
-    const into = run10.testFiles.every((f) => own2.has(testFileId(f))) ? lone : holding2;
-    into.set(run10, [...into.get(run10) ?? [], ref3]);
+    const run9 = newest2.find((r) => r.testFiles.some((f) => testFileId(f) === testFileId(ref3)));
+    if (run9 === void 0) continue;
+    const into = run9.testFiles.every((f) => own2.has(testFileId(f))) ? lone : holding2;
+    into.set(run9, [...into.get(run9) ?? [], ref3]);
   }
   const alone = holding2.size === 0;
   const byStart = [...alone ? lone : holding2].sort(([a], [b]) => b.startedAt - a.startedAt);
-  const [run9, named5] = byStart[0] ?? [];
-  if (run9 === void 0 || named5 === void 0) return null;
-  const all2 = run9.testFiles.map(seconds8);
+  const [run8, named5] = byStart[0] ?? [];
+  if (run8 === void 0 || named5 === void 0) return null;
+  const all2 = run8.testFiles.map(seconds8);
   const files7 = all2.length;
   const known3 = all2.filter((s) => s !== null);
-  const ran = Math.max(0, Math.round((at2.now - run9.startedAt) / 1e3));
+  const ran = Math.max(0, Math.round((at2.now - run8.startedAt) / 1e3));
   const whole = wholeSeconds(all2, known3, Math.min(at2.width, files7), at2);
   const left = whole === null ? null : Math.max(0, whole - ran);
-  const { startedAt } = run9;
+  const { startedAt } = run8;
   const out2 = { named: named5, files: files7, startedAt, ran, known: known3.length, seconds: left };
   return alone ? { ...out2, alone: true } : out2;
 }
@@ -150472,33 +150524,33 @@ function wholeSeconds(all2, known3, width, at2) {
   return Math.ceil(whole * (at2.factor ?? 1));
 }
 var sum = (list3) => list3.reduce((a, s) => a + s, 0);
-function namedRunText(run9, time) {
-  const [first2] = run9.named;
-  const more2 = run9.named.length - 1;
+function namedRunText(run8, time) {
+  const [first2] = run8.named;
+  const more2 = run8.named.length - 1;
   const who = more2 === 0 ? first2?.path ?? "" : `${first2?.path ?? ""} and ${more2} more named test files`;
   const verb = more2 === 0 ? "runs" : "run";
   const its = more2 === 0 ? "its result comes" : "their results come";
-  if (run9.alone === true) {
+  if (run8.alone === true) {
     const own2 = more2 === 0 ? "its own" : "their own";
-    return `${who} ${verb} on ${own2} (${run9.seconds === null ? aloneUnknown(run9) : endText(run9, time)})`;
+    return `${who} ${verb} on ${own2} (${run8.seconds === null ? aloneUnknown(run8) : endText(run8, time)})`;
   }
-  const ago = time(run9.ran).replace(/^about /, "");
-  const end2 = run9.seconds === null ? unknownText(run9) : run9.seconds === 0 ? "any time now: it has run past its stored durations" : time(run9.seconds);
-  return `${who} ${verb} in a batch of ${run9.files} test files started ${ago} ago; ${its} when that batch ends (${end2})`;
+  const ago = time(run8.ran).replace(/^about /, "");
+  const end2 = run8.seconds === null ? unknownText(run8) : run8.seconds === 0 ? "any time now: it has run past its stored durations" : time(run8.seconds);
+  return `${who} ${verb} in a batch of ${run8.files} test files started ${ago} ago; ${its} when that batch ends (${end2})`;
 }
-function endText(run9, time) {
-  if (run9.seconds === 0) return "any time now: it has run past its stored durations";
-  return time(run9.seconds ?? 0);
+function endText(run8, time) {
+  if (run8.seconds === 0) return "any time now: it has run past its stored durations";
+  return time(run8.seconds ?? 0);
 }
-function aloneUnknown(run9) {
-  if (run9.known === 0)
-    return `time unknown: ${run9.files === 1 ? "it has no stored duration" : "none of them has a stored duration"}`;
-  return unknownText(run9);
+function aloneUnknown(run8) {
+  if (run8.known === 0)
+    return `time unknown: ${run8.files === 1 ? "it has no stored duration" : "none of them has a stored duration"}`;
+  return unknownText(run8);
 }
-function unknownText(run9) {
-  if (run9.known === 0) return "time unknown: none of its files has a stored duration";
-  const have = run9.known === 1 ? "has" : "have";
-  return `time unknown: too few runs stored (${run9.known} of its ${run9.files} files ${have} a stored duration) and this call measured no rate`;
+function unknownText(run8) {
+  if (run8.known === 0) return "time unknown: none of its files has a stored duration";
+  const have = run8.known === 1 ? "has" : "have";
+  return `time unknown: too few runs stored (${run8.known} of its ${run8.files} files ${have} a stored duration) and this call measured no rate`;
 }
 
 // src/cli/status-at-estimate-rate.ts
@@ -150535,11 +150587,11 @@ function partOf(g2, index, measured3, width, factor) {
     return { ...at2, seconds: time, basis: "measured", rate: { done: own2, seconds: seconds8 } };
   }
   const elsewhere = { done: measured3.done, own: own2, seconds: seconds8 };
-  const run9 = tooFew(known3, files7) ? null : groupedSeconds([g2], width);
-  if (run9 === null) return { ...at2, seconds: null, basis: "unknown", elsewhere };
+  const run8 = tooFew(known3, files7) ? null : groupedSeconds([g2], width);
+  if (run8 === null) return { ...at2, seconds: null, basis: "unknown", elsewhere };
   const basis = known3 * 2 < files7 ? "guess" : "durations";
-  if (factor === null) return { ...at2, seconds: run9, basis, elsewhere };
-  return { ...at2, seconds: Math.ceil(run9 * factor), basis, load: factor, elsewhere };
+  if (factor === null) return { ...at2, seconds: run8, basis, elsewhere };
+  return { ...at2, seconds: Math.ceil(run8 * factor), basis, load: factor, elsewhere };
 }
 function measuredElsewhere(e) {
   if (e.elsewhere === void 0 || e.group === void 0) return "this call measured no rate";
@@ -150639,7 +150691,7 @@ function staleRunWait(store, id, activity, queued, who, now) {
   const open9 = store.runs.inFlight(id, 0);
   const stale3 = named5.filter(
     (ref3) => still.has(testFileId(ref3)) && open9.some(
-      (run9) => run9.testFiles.some((f) => f.project === ref3.project && f.path === ref3.path)
+      (run8) => run8.testFiles.some((f) => f.project === ref3.project && f.path === ref3.path)
     )
   );
   if (stale3.length === 0) return null;
@@ -150786,21 +150838,21 @@ function estimateSide(work, width, factor) {
   );
   const longest2 = Math.max(0, ...all2.map((s) => s ?? 0));
   const { measured: measured3 } = work;
-  const split5 = byGroup2(runs2, measured3, width, factor);
-  if (split5 !== null) return { files: files7, width: wide, known: known3, ...limits2, ...split5 };
+  const split4 = byGroup2(runs2, measured3, width, factor);
+  if (split4 !== null) return { files: files7, width: wide, known: known3, ...limits2, ...split4 };
   if (measured3 !== null && measured3.done >= MEASURED_LEAST && measured3.ms > 0) {
     const rated = Math.ceil(files7 * measured3.ms / 1e3 / measured3.done);
     const seconds8 = Math.max(rated, Math.ceil(longest2 * (factor ?? 1)));
     const rate = { done: measured3.done, seconds: Math.round(measured3.ms / 1e3) };
     return { files: files7, width: wide, seconds: seconds8, basis: "measured", known: known3, rate, ...limits2 };
   }
-  const run9 = tooFew(known3, files7) ? null : groupedSeconds(runs2, width);
-  if (run9 === null)
+  const run8 = tooFew(known3, files7) ? null : groupedSeconds(runs2, width);
+  if (run8 === null)
     return { files: files7, width: wide, seconds: null, basis: "unknown", known: known3, ...limits2 };
   const basis = known3 * 2 < files7 ? "guess" : "durations";
   const at2 = { files: files7, width: wide, basis, known: known3, ...limits2 };
-  if (factor === null) return { ...at2, seconds: run9 };
-  return { ...at2, seconds: Math.ceil(run9 * factor), load: factor };
+  if (factor === null) return { ...at2, seconds: run8 };
+  return { ...at2, seconds: Math.ceil(run8 * factor), load: factor };
 }
 var loadNow = () => loadFactor(hostLoad());
 function timeText2(seconds8) {
@@ -150861,8 +150913,8 @@ function runWidth(files7, env = process.env) {
   return widthsOf(readPoolView(env, []), sides)[0] ?? 1;
 }
 function estimateOf(files7, durationOf2, width = runWidth(files7.length)) {
-  const run9 = estimateRun("vitest", [{ width, seconds: files7.map((f) => durationOf2(f.ref)) }]);
-  return tooFew(run9.known, run9.files) ? { ...run9, seconds: null } : run9;
+  const run8 = estimateRun("vitest", [{ width, seconds: files7.map((f) => durationOf2(f.ref)) }]);
+  return tooFew(run8.known, run8.files) ? { ...run8, seconds: null } : run8;
 }
 
 // src/cli/status-at-run-select.ts
@@ -150896,12 +150948,12 @@ async function refuse(input, keyed, wanted) {
     if (!refused.has(file.ref.path)) refused.set(file.ref.path, { ref: file.ref, why: why2 });
     states.set(testFileId(file.ref), { state: "not comparable", reason: why2 });
   }
-  const run9 = [];
+  const run8 = [];
   for (const file of wanted) {
     const id = testFileId(file.ref);
     const sibling2 = refused.get(file.ref.path);
     if (states.has(id)) continue;
-    if (sibling2 === void 0) run9.push(file);
+    if (sibling2 === void 0) run8.push(file);
     else {
       const project = sibling2.ref.project === "" ? "the default project" : `project ${sibling2.ref.project}`;
       const reason3 = `it runs with ${project}'s ${file.ref.path}: ${sibling2.why}`;
@@ -150910,7 +150962,7 @@ async function refuse(input, keyed, wanted) {
   }
   const asked = new Set(wanted.map((f) => testFileId(f.ref)));
   for (const id of [...states.keys()]) if (!asked.has(id)) states.delete(id);
-  return { run: run9, states };
+  return { run: run8, states };
 }
 async function changedSince4(root, commit) {
   const out2 = await runGit(root, ["diff", "--name-only", "--no-renames", "-z", commit, "HEAD"]);
@@ -150957,13 +151009,13 @@ var filesText5 = (n) => `${n} file${n === 1 ? "" : "s"}`;
 var estimate = (step2) => step2.seconds === null ? "" : ` (estimate ${step2.seconds} s)`;
 function nextLine(next, at2) {
   if (next === void 0) return null;
-  const { run: run9, allMissing } = next;
+  const { run: run8, allMissing } = next;
   const all2 = allMissing === null ? "" : `\`${allMissing.command}\` runs ${allMissing.files === 1 ? "the 1 file" : `all ${allMissing.files} files`}${estimate(allMissing)}`;
-  if (run9 === null)
+  if (run8 === null)
     return allMissing === null ? null : `The change since ${at2} selects no file with no result there; ${all2}.`;
-  const runs2 = `\`${run9.command}\` runs the ${filesText5(run9.files)} with no result there`;
-  if (allMissing === null) return `${runs2}${estimate(run9)}.`;
-  return `${runs2} that the change since ${at2} selects${estimate(run9)}; ${all2}.`;
+  const runs2 = `\`${run8.command}\` runs the ${filesText5(run8.files)} with no result there`;
+  if (allMissing === null) return `${runs2}${estimate(run8)}.`;
+  return `${runs2} that the change since ${at2} selects${estimate(run8)}; ${all2}.`;
 }
 function nextOf(probe2, at2) {
   if (probe2 === null || at2.failure !== null || at2.changed !== null) return {};
@@ -151182,8 +151234,8 @@ init_text();
 
 // src/cli/status-at-report-join.ts
 init_text();
-function idleLines(run9, at2) {
-  const { idle: idle2 } = run9;
+function idleLines(run8, at2) {
+  const { idle: idle2 } = run8;
   if (idle2 === void 0) return [];
   const command = `\`${idle2.command}\``;
   const line = (n, queues2, there, here2) => `${n} test file${n === 1 ? "" : "s"} with a result ${there} ${n === 1 ? "has" : "have"} none ${here2}, and none is queued or running there; ${promise(command, n, queues2)}`;
@@ -151203,8 +151255,8 @@ function promise(command, n, queues) {
   return `${command} queues ${queues} of them; it does not select the other ${other}`;
 }
 var RESOLVED_SHOWN = 20;
-function resolvedLines(run9, at2) {
-  const { resolved: resolved2 } = run9;
+function resolvedLines(run8, at2) {
+  const { resolved: resolved2 } = run8;
   if (resolved2 === void 0) return [];
   const line = (paths, where3) => `${paths.length} test file${paths.length === 1 ? "" : "s"} went from running to a result ${where3}: ${listPaths(paths, RESOLVED_SHOWN)}`;
   return [
@@ -151229,9 +151281,9 @@ function failedThere(failed7, where3) {
   const n = failed7.setupFailed.reduce((sum2, f) => sum2 + (f.elsewhere?.running ?? 0), 0);
   return n === 0 ? "" : `${n} of them in a batch whose setup failed ${where3}`;
 }
-function namedLine2(run9, at2) {
-  if (run9.paths === void 0 || run9.paths.length === 0) return null;
-  const { commit, now } = run9;
+function namedLine2(run8, at2) {
+  if (run8.paths === void 0 || run8.paths.length === 0) return null;
+  const { commit, now } = run8;
   const setup2 = commit.setup ?? null;
   if (setup2 === null && now.setup !== true && commit.running + now.running === 0) return null;
   const of = (side, where3) => {
@@ -151245,18 +151297,18 @@ function namedLine2(run9, at2) {
   };
   const there = setup2 === null ? of(commit, `at ${at2}`) : `still setting up at ${at2} (${setup2})`;
   const here2 = now.setup === true ? "still setting up in the working tree" : of(now, "in the working tree");
-  return `${run9.paths.join(", ")}: ${there}, ${here2}`;
+  return `${run8.paths.join(", ")}: ${there}, ${here2}`;
 }
 function stillText(side, verb) {
   const queued = side.queued ?? 0;
   if (queued === 0) return verb === "" ? `${side.running}` : `${side.running} ${verb}`;
   return `${side.running - queued} running and ${queued} queued`;
 }
-function restLine(run9, at2) {
-  const there = run9.commit.rest ?? 0;
-  const here2 = run9.now.rest ?? 0;
+function restLine(run8, at2) {
+  const there = run8.commit.rest ?? 0;
+  const here2 = run8.now.rest ?? 0;
   if (there + here2 === 0) return null;
-  const outside2 = run9.paths === void 0 ? "this call's files" : "these paths";
+  const outside2 = run8.paths === void 0 ? "this call's files" : "these paths";
   return `The rest of the queue, outside ${outside2}: ${there} more test files queued or running at ${at2} (its worktree), ${here2} in the working tree`;
 }
 
@@ -151311,37 +151363,37 @@ function runAgain(given3, paths) {
 }
 var retryText4 = (side, retry2) => side.late && retry2 !== null ? `; ${retry2} queues them again` : "";
 var seconds7 = (ms2) => `${(ms2 / 1e3).toFixed(1)} s`;
-function queuedLines(run9, at2) {
-  const { commit, now } = run9;
-  const named5 = namedLine2(run9, at2);
-  const lines = [...named5 === null ? [] : [named5], ...commitLines2(run9, at2), ...nowLines(run9, at2)];
-  if (run9.mode === "join" && commit.files + now.files === 0)
+function queuedLines(run8, at2) {
+  const { commit, now } = run8;
+  const named5 = namedLine2(run8, at2);
+  const lines = [...named5 === null ? [] : [named5], ...commitLines2(run8, at2), ...nowLines(run8, at2)];
+  if (run8.mode === "join" && commit.files + now.files === 0)
     lines.push(
       `--wait: nothing is queued or running for these files at ${at2} or in the working tree`
     );
-  lines.push(...resolvedLines(run9, at2), ...idleLines(run9, at2));
-  const rest2 = restLine(run9, at2);
+  lines.push(...resolvedLines(run8, at2), ...idleLines(run8, at2));
+  const rest2 = restLine(run8, at2);
   if (rest2 !== null) lines.push(rest2);
-  const estimate2 = estimateLine(run9.estimate, at2, run9.narrow ?? null);
+  const estimate2 = estimateLine(run8.estimate, at2, run8.narrow ?? null);
   if (estimate2 !== null) lines.push(estimate2);
   const setup2 = commit.setup ?? null;
   const nowSetup = now.setup === true;
-  if ((setup2 !== null || nowSetup || commit.running + now.running > 0) && run9.again !== null) {
+  if ((setup2 !== null || nowSetup || commit.running + now.running > 0) && run8.again !== null) {
     const failedHere = failedThere(now, "in the working tree");
     const failedAt = failedThere(commit, `at ${at2}`);
     const there = setup2 === null ? `${stillText(commit, "still running")} at ${at2} (its worktree${failedHere === "" ? "" : `; ${failedHere}`})` : `still setting up at ${at2} (${setup2})`;
     const here2 = nowSetup ? "still setting up in the working tree (its daemon starts or loads its configuration)" : `${stillText(now, "")} in the working tree${failedAt === "" ? "" : ` (${failedAt})`}`;
     lines.push(
-      `${there}, ${here2}; their runs go on in the daemons. ${run9.again} waits for them; squeal ps shows them.`
+      `${there}, ${here2}; their runs go on in the daemons. ${run8.again} waits for them; squeal ps shows them.`
     );
   }
   return lines;
 }
-var flagOf = (run9) => run9.mode === "queue" ? "--run" : "--wait";
-var verbOf = (run9) => run9.mode === "queue" ? "queued" : "joined";
-function commitLines2(run9, at2) {
-  const { commit } = run9;
-  const flag3 = flagOf(run9);
+var flagOf = (run8) => run8.mode === "queue" ? "--run" : "--wait";
+var verbOf = (run8) => run8.mode === "queue" ? "queued" : "joined";
+function commitLines2(run8, at2) {
+  const { commit } = run8;
+  const flag3 = flagOf(run8);
   const lines = [];
   const where3 = commit.tree === null ? "" : ` (its worktree ${commit.tree})`;
   const setup2 = commit.setup ?? null;
@@ -151349,43 +151401,43 @@ function commitLines2(run9, at2) {
     lines.push(
       `${flag3}: still setting up at ${at2} (${setup2}) in its commit daemon${where3}; it queues the files with no result there that the change selects, then runs them`
     );
-  else if (run9.mode === "queue" && commit.files === 0 && commit.problem !== null)
-    lines.push(`--run: nothing queued at ${at2}: ${commit.problem}${retryText4(commit, run9.retry)}`);
-  else if (run9.mode === "queue" && commit.files === 0)
+  else if (run8.mode === "queue" && commit.files === 0 && commit.problem !== null)
+    lines.push(`--run: nothing queued at ${at2}: ${commit.problem}${retryText4(commit, run8.retry)}`);
+  else if (run8.mode === "queue" && commit.files === 0)
     lines.push(`--run: no file with no result at ${at2} that the change selects to run`);
   else if (commit.files > 0 && !commit.reached)
     lines.push(
-      `${flag3}: ${commit.files} test files with no result at ${at2} not queued: ${commit.problem ?? "no commit daemon"}${retryText4(commit, run9.retry)}`
+      `${flag3}: ${commit.files} test files with no result at ${at2} not queued: ${commit.problem ?? "no commit daemon"}${retryText4(commit, run8.retry)}`
     );
   else if (commit.files > 0)
     lines.push(
-      `${flag3}: ${verbOf(run9)} ${commit.files} test files with no result at ${at2} in its commit daemon${where3}; ${commit.known} have a result now (${seconds7(run9.usedMs)})`
+      `${flag3}: ${verbOf(run8)} ${commit.files} test files with no result at ${at2} in its commit daemon${where3}; ${commit.known} have a result now (${seconds7(run8.usedMs)})`
     );
-  if (run9.notSelected > 0)
+  if (run8.notSelected > 0)
     lines.push(
-      `${run9.notSelected} more with no result at ${at2} not selected by the change did not run; \`--all-missing\` runs ${run9.notSelected === 1 ? "it" : "them"}`
+      `${run8.notSelected} more with no result at ${at2} not selected by the change did not run; \`--all-missing\` runs ${run8.notSelected === 1 ? "it" : "them"}`
     );
-  return [...lines, ...sideLines(commit, "", `at ${at2}`, "in the working tree", run9.retry)];
+  return [...lines, ...sideLines(commit, "", `at ${at2}`, "in the working tree", run8.retry)];
 }
-function nowLines(run9, at2) {
-  const { now } = run9;
-  const flag3 = flagOf(run9);
+function nowLines(run8, at2) {
+  const { now } = run8;
+  const flag3 = flagOf(run8);
   const lines = [];
   if (now.files > 0 && !now.reached)
     lines.push(
-      `${flag3}, now: ${now.files} test files the change selects with no result in the working tree not queued: ${now.problem ?? "no daemon"}${retryText4(now, run9.retry)}`
+      `${flag3}, now: ${now.files} test files the change selects with no result in the working tree not queued: ${now.problem ?? "no daemon"}${retryText4(now, run8.retry)}`
     );
   else if (now.files > 0)
     lines.push(
-      `${flag3}, now: ${verbOf(run9)} ${now.files} test files the change selects with no result in the working tree in this worktree's daemon; ${now.known} have a result now`
+      `${flag3}, now: ${verbOf(run8)} ${now.files} test files the change selects with no result in the working tree in this worktree's daemon; ${now.known} have a result now`
     );
   else if (now.setup === true)
     lines.push(
       `${flag3}, now: this worktree's daemon is still setting up (it starts or loads its configuration); nothing is known or queued in the working tree yet`
     );
-  else if (run9.mode === "queue")
+  else if (run8.mode === "queue")
     lines.push("--run, now: every test file the change selects has a result in the working tree");
-  return [...lines, ...sideLines(now, "now: ", "in the working tree", `at ${at2}`, run9.retry)];
+  return [...lines, ...sideLines(now, "now: ", "in the working tree", `at ${at2}`, run8.retry)];
 }
 function sideLines(side, prefix, here2, there, retry2) {
   if (!side.reached) return [];
@@ -152995,19 +153047,19 @@ async function runGateFiles(options) {
     })
   };
   const record2 = progressRecorder(options.progress);
-  const run9 = await gateFilesAt(ask2, (e) => {
+  const run8 = await gateFilesAt(ask2, (e) => {
     if (e.kind === "policy-problem" || e.kind === "note") options.note?.(e.text);
     else if (e.kind === "prepare-output") options.output?.(e.text);
     else record2?.(e);
   });
-  return answerOf2(run9, options.budgetSeconds);
+  return answerOf2(run8, options.budgetSeconds);
 }
-function answerOf2(run9, budgetSeconds) {
-  const runs2 = run9.evidence.testFiles.map(fileRun);
-  const base = { runs: runs2, timedOut: run9.evidence.timedOut, budgetSeconds };
-  if (run9.kept === void 0 || run9.notKept === void 0) return base;
-  const notKept3 = [...run9.notKept].map(([path, reason3]) => ({ path, reason: reason3 }));
-  const kept6 = run9.kept.map(({ ref: ref3, key: key5 }) => ({ project: ref3.project, path: ref3.path, key: key5 }));
+function answerOf2(run8, budgetSeconds) {
+  const runs2 = run8.evidence.testFiles.map(fileRun);
+  const base = { runs: runs2, timedOut: run8.evidence.timedOut, budgetSeconds };
+  if (run8.kept === void 0 || run8.notKept === void 0) return base;
+  const notKept3 = [...run8.notKept].map(([path, reason3]) => ({ path, reason: reason3 }));
+  const kept6 = run8.kept.map(({ ref: ref3, key: key5 }) => ({ project: ref3.project, path: ref3.path, key: key5 }));
   return { ...base, notKept: notKept3, kept: kept6 };
 }
 function fileRun(file) {
@@ -153040,8 +153092,8 @@ function progressRecorder(tell) {
   return (event2) => {
     if (event2.kind === "run-ended") {
       for (const { ref: ref3, evidence } of event2.files) {
-        const run9 = { ...fileRun(evidence), project: ref3.project };
-        runs2.set(`${evidence.runner}\0${ref3.project}\0${ref3.path}`, run9);
+        const run8 = { ...fileRun(evidence), project: ref3.project };
+        runs2.set(`${evidence.runner}\0${ref3.project}\0${ref3.path}`, run8);
       }
     } else {
       kept6 = event2.so.kept.map(({ ref: ref3, key: key5 }) => ({
@@ -153111,22 +153163,22 @@ function recordAt(path) {
     return void 0;
   }
 }
-async function runInChild(run9) {
-  const [command, ...flags4] = run9.relaunch ?? [];
+async function runInChild(run8) {
+  const [command, ...flags4] = run8.relaunch ?? [];
   if (command === void 0) return { error: "no command to start the run's process with" };
-  const { checkout } = run9;
+  const { checkout } = run8;
   const request = join237(checkout.folder, "at-run-request.json");
   const answer4 = join237(checkout.folder, "at-run-answer.json");
   const progress2 = join237(checkout.folder, "at-run-record.json");
   const asked = {
     tree: checkout.tree,
-    files: run9.files,
-    budgetSeconds: run9.budgetSeconds,
+    files: run8.files,
+    budgetSeconds: run8.budgetSeconds,
     tempDir: checkout.run,
     answer: answer4,
-    store: run9.store,
-    ...run9.retry === void 0 ? {} : { retry: run9.retry },
-    ...run9.rerunFailures === true ? { rerunFailures: true } : {},
+    store: run8.store,
+    ...run8.retry === void 0 ? {} : { retry: run8.retry },
+    ...run8.rerunFailures === true ? { rerunFailures: true } : {},
     progress: progress2
   };
   writeFileSync37(request, JSON.stringify(asked));
@@ -153135,7 +153187,7 @@ async function runInChild(run9) {
   const child = spawn23(command, [...flags4, "status", "--at", checkout.commit], {
     cwd: checkout.tree,
     env: {
-      ...run9.env,
+      ...run8.env,
       [RUN_REQUEST_VARIABLE]: request,
       [PARENT_PID_VARIABLE]: String(process.pid)
     },
@@ -153153,7 +153205,7 @@ async function runInChild(run9) {
     }
   }
   for (const pipe of [child.stdout, child.stderr]) {
-    pipe?.on("data", (chunk) => run9.forward(chunk.toString("utf8")));
+    pipe?.on("data", (chunk) => run8.forward(chunk.toString("utf8")));
   }
   const pid = child.pid;
   let stopped2 = false;
@@ -153163,7 +153215,7 @@ async function runInChild(run9) {
       if (pid !== void 0) void stopGroup(pid).catch(() => {
       });
     },
-    (run9.budgetSeconds + GRACE_SECONDS) * 1e3
+    (run8.budgetSeconds + GRACE_SECONDS) * 1e3
   );
   const how2 = await exited2;
   clearTimeout(limit);
@@ -153251,8 +153303,8 @@ function asRun2(state, commit, stored4) {
   const origin = { kind: "run", worktreeId: null, commit, stored: stored4 };
   return state.state === "pass" || state.state === "fail" ? { ...state, origin } : state;
 }
-function runOf2(run9, ref3) {
-  return run9.path === ref3.path && (run9.project === void 0 || run9.project === ref3.project);
+function runOf2(run8, ref3) {
+  return run8.path === ref3.path && (run8.project === void 0 || run8.project === ref3.project);
 }
 function maybeStored(stopped2) {
   const lead = stopped2 ? "the run was stopped at the budget before its record said whether the gate kept it" : "the run ended before its record said whether the gate kept it";
@@ -154746,8 +154798,8 @@ var REPORT_RESERVE_MS = 2e3;
 async function daemonCall(input) {
   const { args: args2, place: place2, io, options } = input;
   const { root, commonDir, commit } = place2;
-  const run9 = args2.run ?? null;
-  const waitMs = args2.waitMs ?? (run9 === null ? 0 : options.defaultWaitMs ?? RUN_WAIT_MS);
+  const run8 = args2.run ?? null;
+  const waitMs = args2.waitMs ?? (run8 === null ? 0 : options.defaultWaitMs ?? RUN_WAIT_MS);
   const note = (text5) => io.stderr(text5.startsWith("squeal: ") ? `${text5}
 ` : `squeal: ${text5}
 `);
@@ -154772,15 +154824,15 @@ async function daemonCall(input) {
     worktreeId: place2.worktreeId,
     paths: place2.paths
   };
-  const nowRead = worktreeNow(nowPlace, askBy, run9 !== null);
-  const [atQueue, nowQueue] = run9 === null ? await Promise.all([
+  const nowRead = worktreeNow(nowPlace, askBy, run8 !== null);
+  const [atQueue, nowQueue] = run8 === null ? await Promise.all([
     joinedCommit(daemons, commitInput, commonDir, place2.paths, { bound, askBy }),
     nowRead.then(
       ({ side }) => joinNow({ daemons, root, refs: side.refs, now: side.state, deadline: bound })
     )
-  ]) : await queueBoth(input, { daemons, commit: commitInput, now: nowRead, bound, askBy, run: run9 });
+  ]) : await queueBoth(input, { daemons, commit: commitInput, now: nowRead, bound, askBy, run: run8 });
   const first2 = await nowRead;
-  const after3 = await readAfter(input, atQueue, nowQueue, run9 !== null, nowPlace, first2);
+  const after3 = await readAfter(input, atQueue, nowQueue, run8 !== null, nowPlace, first2);
   const report4 = await assembleReport({
     root,
     commit,
@@ -154789,7 +154841,7 @@ async function daemonCall(input) {
     current: after3.current,
     // Review wave-23 S2: Q1's step was read before the wait; the call's own lines say what is next.
     side: { at: after3.at, probe: null, state: after3.at.state },
-    queued: queuedRun(input, waitMs, [atQueue, nowQueue], after3, run9 !== null),
+    queued: queuedRun(input, waitMs, [atQueue, nowQueue], after3, run8 !== null),
     // Row 023-53 (V8): a narrowed call's counts say what they cover.
     scope: {
       given: args2.commit,
@@ -155291,12 +155343,12 @@ function parseAt(args2) {
   }
   const commit = values2.get("--at");
   if (commit === void 0 || commit === "") return "--at needs a commit";
-  const run9 = runOf3(flags4);
-  if (typeof run9 === "string") return run9;
+  const run8 = runOf3(flags4);
+  if (typeof run8 === "string") return run8;
   const json3 = flags4.has("--json");
   const full = flags4.has("--full") ? { full: true } : {};
   const waitMs = wait.waitMs === null ? {} : { waitMs: wait.waitMs };
-  return { commit, paths, json: json3, ...full, run: run9, ...waitMs };
+  return { commit, paths, json: json3, ...full, run: run8, ...waitMs };
 }
 function takeAtWait(args2) {
   const at2 = args2.findIndex((a) => a === "--wait" || a.startsWith("--wait="));
@@ -155315,10 +155367,10 @@ function takeAtWait(args2) {
   return { waitMs: Number.POSITIVE_INFINITY, rest: args2.filter((_, i3) => i3 !== at2) };
 }
 function runOf3(flags4) {
-  const run9 = flags4.has("--run");
+  const run8 = flags4.has("--run");
   const allMissing = flags4.has("--all-missing");
-  if (!run9 && allMissing) return "--all-missing needs --run";
-  return run9 ? { allMissing } : null;
+  if (!run8 && allMissing) return "--all-missing needs --run";
+  return run8 ? { allMissing } : null;
 }
 function valuedOption(args2, i3) {
   const arg = args2[i3] ?? "";
@@ -155962,7 +156014,7 @@ async function withSide(input, body2) {
       if (state.state === "to run") pending.set(id, file);
       else files7.set(id, proofWords(state, words));
     }
-    const run9 = async (refs3) => {
+    const run8 = async (refs3) => {
       const toRun2 = refs3.map((ref3) => pending.get(testFileId(ref3))).filter((f) => f !== void 0 && !files7.has(testFileId(f.ref)));
       if (toRun2.length === 0) return;
       ran += await runFiles2(input, checkout, toRun2, change4, files7);
@@ -155971,7 +156023,7 @@ async function withSide(input, body2) {
       keyed,
       admit: async () => {
       },
-      run: run9
+      run: run8
     };
     value = await body2(open9);
   };
@@ -156185,10 +156237,10 @@ import { setTimeout as sleep32 } from "node:timers/promises";
 // src/core/ps/containers.ts
 init_docker();
 init_manager();
-import { execFile as execFile14 } from "node:child_process";
+import { execFile as execFile13 } from "node:child_process";
 var PS_MS = 3e3;
-function listManagedContainers(run9 = dockerPs, alive4 = pidAlive) {
-  return run9(psArgs({})).then((text5) => parsePs(text5).map((listing) => psContainer(listing, alive4))).catch(() => []);
+function listManagedContainers(run8 = dockerPs, alive4 = pidAlive) {
+  return run8(psArgs({})).then((text5) => parsePs(text5).map((listing) => psContainer(listing, alive4))).catch(() => []);
 }
 function psContainer(listing, alive4) {
   const pid = /^\d+$/.test(listing.pid) ? Number(listing.pid) : null;
@@ -156214,7 +156266,7 @@ function containerBlock(containers) {
 }
 function dockerPs(args2) {
   return new Promise((resolve68, reject) => {
-    execFile14(
+    execFile13(
       "docker",
       args2,
       { timeout: PS_MS, encoding: "utf8" },
@@ -160533,9 +160585,9 @@ var COVERAGE = {
   noRecord: "no record",
   unknown: "unknown"
 };
-function coverageText(split5) {
-  const total = Object.values(split5).reduce((s, v) => s + v, 0);
-  const parts3 = Object.entries(split5).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+function coverageText(split4) {
+  const total = Object.values(split4).reduce((s, v) => s + v, 0);
+  const parts3 = Object.entries(split4).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   if (parts3.length === 1 && parts3[0]?.[0] === "unknown") return "called: unknown";
   return parts3.map(([k, v]) => `${COVERAGE[k]} ${pct2(share3(v, total))}`).join(", ") || "none";
 }
@@ -160788,7 +160840,7 @@ async function impactCommand(args2, io) {
     const promotedGroups = new Set(
       (spec?.groups ?? []).filter((g2) => g2.at !== "manual").map((g2) => g2.name)
     );
-    const run9 = (code2) => {
+    const run8 = (code2) => {
       const { snapshot: snapshot3, listed: listed17 } = readSnapshot({
         store: context2.store,
         root,
@@ -160805,9 +160857,9 @@ async function impactCommand(args2, io) {
       });
     };
     const code = openExistingCodeStore(context2.commonDir, CLI_READ_RETRY_MS);
-    if (code === null) return run9(null);
+    if (code === null) return run8(null);
     try {
-      return code.read(() => run9(code));
+      return code.read(() => run8(code));
     } finally {
       code.close();
     }
@@ -162737,7 +162789,7 @@ function readJson6(path) {
 var CLOSE_MS3 = 5e3;
 async function serveRunnerHost(options) {
   const send = (message4) => options.write(encodeLine(message4));
-  const around = options.around ?? ((_, run10) => run10());
+  const around = options.around ?? ((_, run9) => run9());
   const within4 = options.within ?? ((call3) => call3());
   let adapter = null;
   let building = null;
@@ -162773,9 +162825,9 @@ async function serveRunnerHost(options) {
   const stopAll = () => {
     ending4 = true;
     stopping ??= (async () => {
-      for (const run10 of runs2.values()) {
-        run10.signal.abort("stop");
-        run10.stop.abort("stop");
+      for (const run9 of runs2.values()) {
+        run9.signal.abort("stop");
+        run9.stop.abort("stop");
       }
       for (const done of forced2.values()) done();
       options.admission?.close();
@@ -162796,7 +162848,7 @@ async function serveRunnerHost(options) {
     },
     note: (text5, topic) => send({ ev: "note", text: text5, ...topic === void 0 ? {} : { topic } }),
     optimizer: (projects2) => send({ ev: "optimizer", projects: projects2 }),
-    coverage: (run10) => kept6 === null ? send({ ev: "coverage", run: encodeCoverageRun(run10) }) : kept6.collected(run10)
+    coverage: (run9) => kept6 === null ? send({ ev: "coverage", run: encodeCoverageRun(run9) }) : kept6.collected(run9)
   };
   const start2 = async (args2) => {
     if (args2.protocol !== RUNNER_HOST_PROTOCOL || args2.version !== options.version) {
@@ -162844,7 +162896,7 @@ async function serveRunnerHost(options) {
       ...rootStat === void 0 ? {} : { rootStat }
     };
   };
-  const run9 = async (id, args2) => {
+  const run8 = async (id, args2) => {
     const [files7, wire] = args2;
     const admission = wire.admitted === true ? options.admission : void 0;
     const claimed = admission === void 0 ? "ungranted" : admission.claim(wire.admitToken);
@@ -162938,7 +162990,7 @@ async function serveRunnerHost(options) {
       case "start":
         return start2(args2[0]);
       case "run":
-        return run9(id, args2);
+        return run8(id, args2);
       case "cancel": {
         const [target, which, reason3] = args2;
         const found4 = runs2.get(target);
@@ -163191,8 +163243,8 @@ function hostWorkers(self = process.pid, hostIo = true) {
   let lowInFlight = 0;
   let restoreArgs = null;
   let pendingIdle = null;
-  return async (options, run9) => {
-    if (process.platform !== "linux") return run9();
+  return async (options, run8) => {
+    if (process.platform !== "linux") return run8();
     const mark = markOf2(options);
     const since = mark === null ? 0 : Math.max(0, uptimeTicks() - TICKS_PER_SECOND);
     const low = hostIo && runPriority(options.priority, options.lane ?? mark?.lane ?? "") === "low";
@@ -163208,7 +163260,7 @@ function hostWorkers(self = process.pid, hostIo = true) {
       await pendingIdle;
     }
     try {
-      return await run9();
+      return await run8();
     } finally {
       if (low && --lowInFlight === 0) {
         pendingIdle = null;
@@ -164042,24 +164094,24 @@ ${choices.map((c, i3) => `  ${i3 + 1}. ${c}${i3 === 0 ? " (default)" : ""}
 }
 
 // src/cli/setup/flow.ts
-async function runSetup2(run9, io) {
-  const { plan: plan2 } = run9;
+async function runSetup2(run8, io) {
+  const { plan: plan2 } = run8;
   io.stdout(formatPlan(plan2));
-  if (run9.asker === null && !run9.yes) {
+  if (run8.asker === null && !run8.yes) {
     io.stdout("\nQuestions, the default first:\n");
-    await answerPlan(plan2, run9.given, listPick(io.stdout));
+    await answerPlan(plan2, run8.given, listPick(io.stdout));
     io.stderr(
       "\nsqueal setup: no terminal to ask on; rerun on a terminal, or with --yes to take the defaults (one flag per choice to change one); nothing changed\n"
     );
     return 1;
   }
   io.stdout("\n");
-  const pick = run9.yes ? defaultPick(io.stdout) : terminalPick(askOf(run9.asker), io.stdout);
+  const pick = run8.yes ? defaultPick(io.stdout) : terminalPick(askOf(run8.asker), io.stdout);
   let answers2;
   try {
-    answers2 = await answerPlan(plan2, run9.given, pick);
+    answers2 = await answerPlan(plan2, run8.given, pick);
   } finally {
-    run9.asker?.close();
+    run8.asker?.close();
   }
   io.stdout("\n");
   let code = await apply2(answers2, io);
@@ -164073,7 +164125,7 @@ async function runSetup2(run9, io) {
     }
   }
   if (answers2.harnesses.includes("codex")) {
-    if (await prepareCodexRuntime(plan2.codexRuntime, io, run9.codexRuntime) !== 0) code = 1;
+    if (await prepareCodexRuntime(plan2.codexRuntime, io, run8.codexRuntime) !== 0) code = 1;
   }
   if (answers2.warmup) {
     io.stdout("\n");
@@ -164125,8 +164177,8 @@ async function apply2(answers2, io) {
 }
 function showChanges(plan2, blocks, io) {
   const git3 = (args2) => {
-    const run9 = spawnSync7("git", ["-C", plan2.root, ...args2], { encoding: "utf8" });
-    return run9.status === 0 || run9.status === 1 ? run9.stdout : "";
+    const run8 = spawnSync7("git", ["-C", plan2.root, ...args2], { encoding: "utf8" });
+    return run8.status === 0 || run8.status === 1 ? run8.stdout : "";
   };
   const files7 = [
     .../* @__PURE__ */ new Set([...plan2.instructions.flatMap((f) => [f.path, ...f.aliases]), ...blocks])
@@ -164312,7 +164364,7 @@ import { join as join257 } from "node:path";
 function cliLogFor(commonDir, worktreeId) {
   return join257(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
 }
-function timedStatus(args2, io, run9, clock = () => performance.now()) {
+function timedStatus(args2, io, run8, clock = () => performance.now()) {
   const origin = io.relaunch === void 0 ? clock() : 0;
   beginCallTiming(() => clock() - origin);
   const end2 = (code) => {
@@ -164321,7 +164373,7 @@ function timedStatus(args2, io, run9, clock = () => performance.now()) {
   };
   let result;
   try {
-    result = run9();
+    result = run8();
   } catch (error) {
     end2(void 0);
     throw error;
@@ -165236,7 +165288,7 @@ function updateTargets(cwd, env, io, agy) {
       {
         name: `${NAMES2[h.id]}: ${PLUGIN_ID}`,
         version: h.plugin.version,
-        update: () => UPDATE_COMMANDS[h.id].every((command) => run8(command, cwd, env, io)),
+        update: () => UPDATE_COMMANDS[h.id].every((command) => run7(command, cwd, env, io)),
         versionAfter: () => after3().get(h.id) ?? null,
         ...h.id === "codex" ? {
           adapter: (version2) => version2 !== null && isAdapterRoot(join260(codexCache(env), version2))
@@ -165278,12 +165330,12 @@ function runInstallSh(flag3, cwd, env, io) {
   try {
     const script2 = join260(dir2, "install.sh");
     const url = env.SQUEAL_INSTALL_SH ?? LATEST_INSTALL_SH;
-    return run8(["curl", "-fsSL", "-o", script2, url], cwd, env, io) && run8(["sh", script2, flag3], cwd, env, io);
+    return run7(["curl", "-fsSL", "-o", script2, url], cwd, env, io) && run7(["sh", script2, flag3], cwd, env, io);
   } finally {
     rmSync51(dir2, { recursive: true, force: true });
   }
 }
-function run8(command, cwd, env, io) {
+function run7(command, cwd, env, io) {
   const [file = "", ...args2] = command;
   io.stdout(`$ ${command.join(" ")}
 `);
