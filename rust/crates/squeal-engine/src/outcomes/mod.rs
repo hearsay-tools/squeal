@@ -3,7 +3,9 @@
 
 mod project;
 mod report;
+mod selection;
 mod state;
+pub use selection::*;
 pub use state::*;
 
 use crate::{
@@ -17,63 +19,6 @@ use std::{
     collections::{HashMap, HashSet},
     io,
 };
-
-pub struct Selection {
-    file: TestFileRef,
-    key: String,
-    inputs: Vec<PathId>,
-    remote: Option<String>,
-}
-
-impl Selection {
-    /// All regular and absent file inputs of the key, including the test.
-    pub fn new(file: TestFileRef, key: impl Into<String>, inputs: Vec<PathId>) -> Self {
-        Self {
-            file,
-            key: key.into(),
-            inputs,
-            remote: None,
-        }
-    }
-
-    pub fn on_remote(mut self, machine: impl Into<String>) -> Self {
-        self.remote = Some(machine.into());
-        self
-    }
-}
-
-/// The independently revalidated key. None at the call site means no proof.
-pub struct Current {
-    key: String,
-    remote: Option<String>,
-}
-
-impl Current {
-    pub fn local(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            remote: None,
-        }
-    }
-
-    /// Only after independent proof of the executed tree, runtime and declared
-    /// inputs on this machine. A host's `remote` field is NOT such proof.
-    pub fn verified_remote(key: impl Into<String>, machine: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            remote: Some(machine.into()),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub enum Completion<'a> {
-    Report(&'a Value),
-    Cancelled(Option<&'a Value>),
-    TimedOut(Option<&'a Value>),
-    Lost,
-    NotStarted,
-}
 
 struct Flight {
     run: Provenance,
@@ -182,11 +127,15 @@ impl Outcomes {
                 )));
             }
         }
+        let head = ledger
+            .head()
+            .ok_or_else(|| io::Error::other("missing selection HEAD"))?;
         let run = Provenance {
             worktree: self.worktree.clone(),
             run_id,
             revision: ledger.number(),
-            commit: ledger.head().and_then(|h| h.head.clone()),
+            commit: head.head.clone(),
+            dirty: head.dirty,
         };
         self.running.extend(seen.into_iter().map(|id| (id, seq)));
         self.last = Some(seq);
@@ -217,6 +166,12 @@ impl Outcomes {
             .active
             .get(&seq)
             .ok_or_else(|| io::Error::other(format!("unknown or finished run {seq}")))?;
+        let ids = flight
+            .files
+            .iter()
+            .map(|s| id(ledger, &s.file))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| io::Error::other(format!("run {seq} does not belong to this ledger")))?;
         let reply = report::Report::read(completion, flight);
         let moved = if reply.has_results() {
             reobserve(ledger, flight, source, at)?
@@ -225,8 +180,7 @@ impl Outcomes {
         };
         let flight = self.active.remove(&seq).unwrap();
         let mut files = Vec::new();
-        for s in flight.files {
-            let id = id(ledger, &s.file).expect("selection belongs to this ledger");
+        for (s, id) in flight.files.into_iter().zip(ids) {
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {
@@ -240,7 +194,7 @@ impl Outcomes {
                     } else {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
                     };
-                    out.compare(previous, reply.failure.as_ref());
+                    out.compare(previous, reply.failure.as_ref(), &self.roots);
                 }
             }
             files.push(out);
@@ -272,6 +226,7 @@ impl Outcomes {
                     Known {
                         key: (file.decision == Decision::Accepted).then_some(file.key),
                         run: batch.run.clone(),
+                        recorded_at: batch.at,
                         remote: file.remote,
                         states: file.states,
                     },

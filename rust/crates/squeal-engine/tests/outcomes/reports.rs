@@ -1,0 +1,186 @@
+use super::fixture::*;
+use squeal_engine::outcomes::*;
+use squeal_json::{Value, array, object};
+use squeal_store::repos::TestFileRef;
+
+#[test]
+fn partial_report_preserves_only_proven_complete_files() {
+    let mut t = Tree::new("partial");
+    let cancelled = pass();
+    let timeout = with(pass(), "end", "timed-out");
+    let crash = with(pass(), "end", "crashed");
+    for (i, (completion, missing)) in [
+        (Completion::Report(&timeout), Decision::TimedOut),
+        (Completion::Cancelled(Some(&cancelled)), Decision::Cancelled),
+        (Completion::Report(&crash), Decision::Unknown),
+        (Completion::Report(&cancelled), Decision::Missing),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let seq = i as u64;
+        let other = Selection::new(TestFileRef::new("other", "test.js"), "key", t.inputs());
+        t.out
+            .start(seq, "partial", &t.ledger, vec![t.select(), other])
+            .unwrap();
+        let batch = t.finish(seq, completion);
+        assert_eq!(batch.files[0].decision, Decision::Accepted);
+        assert_eq!(batch.files[1].decision, missing);
+        assert!(batch.files[1].states.is_empty());
+    }
+}
+
+#[test]
+fn a_completed_envelope_never_proves_a_missing_check_or_an_incomplete_file() {
+    let mut t = Tree::new("missing");
+    let r = pass()["results"][0].clone();
+    let reference = object! {"testFile"=>file().json()};
+    let cases = [
+        (with(pass(), "completedFiles", array![]), Decision::Missing),
+        (with(pass(), "results", array![]), Decision::Missing),
+        (
+            with(pass(), "withheld", array![file().json()]),
+            Decision::Unstable,
+        ),
+        (
+            with(pass(), "focused", array![reference.clone()]),
+            Decision::Focused,
+        ),
+        (
+            with(pass(), "startupFailure", reference),
+            Decision::NotStarted,
+        ),
+        (with(pass(), "notRun", "unreachable"), Decision::NotStarted),
+        (
+            with(
+                pass(),
+                "completedFiles",
+                array![file().json(), file().json()],
+            ),
+            Decision::Invalid,
+        ),
+        (
+            with(pass(), "results", array![r.clone(), r.clone()]),
+            Decision::Invalid,
+        ),
+        (
+            with(pass(), "results", array![with(r, "outcome", "running")]),
+            Decision::Invalid,
+        ),
+        (
+            with(pass(), "results", array![Value::Null]),
+            Decision::Invalid,
+        ),
+        (
+            with(
+                pass(),
+                "completedFiles",
+                array![TestFileRef::new("", "wrong").json()],
+            ),
+            Decision::Invalid,
+        ),
+    ];
+    for (seq, (report, decision)) in cases.into_iter().enumerate() {
+        let out = t.run(seq as u64, &report);
+        assert_eq!(out.decision, decision, "{report}");
+        assert!(out.states.is_empty());
+    }
+}
+
+#[test]
+fn completion_without_a_report_cannot_be_a_pass() {
+    let mut t = Tree::new("terminal");
+    for (seq, (end, decision)) in [
+        (Completion::Lost, Decision::Lost),
+        (Completion::Cancelled(None), Decision::Cancelled),
+        (Completion::TimedOut(None), Decision::TimedOut),
+        (Completion::NotStarted, Decision::NotStarted),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        t.start(seq as u64);
+        assert_eq!(t.finish(seq as u64, end).files[0].decision, decision);
+        assert!(t.out.known(&t.ledger, &file()).is_none());
+    }
+}
+
+#[test]
+fn runtime_and_environment_growth_are_not_named_by_the_selected_key() {
+    let mut t = Tree::new("growth");
+    let observed = |path| {
+        array![object! {"testFile"=>file().json(), "paths"=>array![path],"directories"=>array![]}]
+    };
+    assert_eq!(
+        t.run(1, &with(pass(), "observed", observed("helper")))
+            .decision,
+        Decision::Accepted
+    );
+    assert_eq!(
+        t.run(2, &with(pass(), "observed", observed("new")))
+            .decision,
+        Decision::Unstable
+    );
+    let env = array![object! {"project"=>"", "paths"=>array!["new"]}];
+    assert_eq!(
+        t.run(3, &with(pass(), "environmentObserved", env)).decision,
+        Decision::Unstable
+    );
+}
+
+#[test]
+fn remote_machine_names_alone_never_prove_the_executed_inputs() {
+    let mut t = Tree::new("remote");
+    let remote = with(pass(), "remote", "worker");
+    assert_eq!(t.run(1, &remote).decision, Decision::UnprovedRemote);
+    let file_remote = array![object! {"testFile"=>file().json(),"remote"=>"worker"}];
+    let split = with(pass(), "fileRemotes", file_remote);
+    let missing = with(
+        remote.clone(),
+        "remoteRuntimeUnmade",
+        array![object! {"testFile"=>file().json(),"paths"=>array!["runtime"]}],
+    );
+    let core = with(remote.clone(), "executedCore", object! {});
+    for (i, report) in [&remote, &split, &missing, &core].into_iter().enumerate() {
+        let seq = i as u64 + 2;
+        t.out
+            .start(
+                seq,
+                "remote",
+                &t.ledger,
+                vec![t.select().on_remote("worker")],
+            )
+            .unwrap();
+        let batch = t.settle(seq, Completion::Report(report), |_| {
+            Some(if seq == 2 {
+                Current::local("key")
+            } else {
+                Current::verified_remote("key", "worker")
+            })
+        });
+        if seq == 3 {
+            assert_eq!(batch.files[0].decision, Decision::Accepted);
+            assert_eq!(t.known().remote.as_deref(), Some("worker"));
+        } else {
+            assert_eq!(batch.files[0].decision, Decision::UnprovedRemote);
+        }
+    }
+}
+
+#[test]
+fn a_skip_without_a_known_test_is_not_a_file_pass_and_a_remote_runtime_row_is_not_local() {
+    let mut t = Tree::new("no-tests");
+    let skipped = with(
+        with(pass(), "results", array![]),
+        "skippedFiles",
+        array![object! {"testFile"=>file().json(),"reason"=>"todo"}],
+    );
+    let out = t.run(1, &skipped);
+    assert_eq!(out.states[0].outcome, Outcome::Skip);
+    let reported = with(
+        pass(),
+        "remoteRuntimeUnmade",
+        array![object! {"testFile"=>file().json(),"paths"=>array![]}],
+    );
+    assert_eq!(t.run(2, &reported).decision, Decision::UnprovedRemote);
+}

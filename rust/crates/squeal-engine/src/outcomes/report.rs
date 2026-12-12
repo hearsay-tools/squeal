@@ -168,8 +168,10 @@ impl<'a> Report<'a> {
             self.row(r)?.unproved = true;
         }
         for r in optional(v, "remoteRuntimeUnmade")? {
-            if !r["paths"].as_array()?.is_empty() {
-                self.row(r)?.unproved = true;
+            let row = self.row(r)?;
+            // Even an empty list is evidence of execution on a remote.
+            if row.remote.is_none() || !r["paths"].as_array()?.is_empty() {
+                row.unproved = true;
             }
         }
         Some(())
@@ -216,6 +218,9 @@ impl<'a> Report<'a> {
             .unwrap_or_default();
         if row.covered(ledger, &s.inputs, environment) != Some(true) {
             return Decision::Unstable;
+        }
+        if row.results.is_empty() && row.errors.is_empty() && !row.skipped {
+            return Decision::Missing;
         }
         if row.project(out, previous, roots).is_none() {
             out.states.clear();

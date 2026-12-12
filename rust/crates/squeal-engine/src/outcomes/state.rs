@@ -1,5 +1,5 @@
 //! One current set per file, plus the delta to write on its replacement.
-use super::Selection;
+use super::{Selection, TempRoots};
 use crate::paths::PathId;
 use squeal_json::JsString;
 use squeal_keys::failure::{FailureText, SourceLocation};
@@ -16,6 +16,7 @@ pub struct Provenance {
     /// Revision and commit selected, not the revision of the transition.
     pub revision: i64,
     pub commit: Option<String>,
+    pub dirty: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -47,6 +48,7 @@ pub struct Known {
     /// None for unknown. Only a matching, independently current key proves validity.
     pub key: Option<String>,
     pub run: Provenance,
+    pub recorded_at: i64,
     pub remote: Option<String>,
     pub states: Vec<State>,
 }
@@ -140,7 +142,12 @@ impl FileOutcome {
         }
     }
 
-    pub(super) fn compare(&mut self, previous: &[State], failure: Option<&JsString>) {
+    pub(super) fn compare(
+        &mut self,
+        previous: &[State],
+        failure: Option<&JsString>,
+        roots: &TempRoots,
+    ) {
         match self.decision {
             Decision::Accepted => {
                 let kept: HashSet<_> = self.states.iter().map(|s| &s.check).collect();
@@ -157,9 +164,11 @@ impl FileOutcome {
             | Decision::NotStarted
             | Decision::Focused => return,
             reason => {
-                let summary = failure.cloned().unwrap_or_else(|| {
-                    format!("squeal: {reason:?} result for {}", self.file.path).into()
-                });
+                let summary = failure
+                    .map(|s| squeal_keys::failure::cap(s, squeal_keys::failure::SUMMARY_MAX_CHARS))
+                    .unwrap_or_else(|| {
+                        format!("squeal: {reason:?} result for {}", self.file.path).into()
+                    });
                 self.states = previous
                     .iter()
                     .map(|s| State {
@@ -177,18 +186,27 @@ impl FileOutcome {
         self.transitions = self
             .states
             .iter()
-            .filter_map(|s| transition(before.get(&s.check).copied(), s))
+            .filter_map(|s| transition(before.get(&s.check).copied(), s, roots))
             .collect();
     }
 }
 
-fn transition(before: Option<&State>, next: &State) -> Option<Transition> {
+fn transition(before: Option<&State>, next: &State, roots: &TempRoots) -> Option<Transition> {
     use Outcome::*;
     let from = before.map(|s| s.outcome);
     let fingerprint = before.and_then(|s| s.fingerprint.as_ref());
     let kind = match (from, next.outcome) {
         (Some(Pass), Fail) => Kind::PassToFail,
-        (Some(Fail), Fail) if fingerprint == next.fingerprint.as_ref() => return None,
+        (Some(Fail), Fail)
+            if fingerprint == next.fingerprint.as_ref()
+                || fingerprint
+                    .zip(next.fingerprint.as_ref())
+                    .is_some_and(|(a, b)| {
+                        roots.renormalize_fingerprint(a) == roots.renormalize_fingerprint(b)
+                    }) =>
+        {
+            return None;
+        }
         (Some(Fail), Fail) => Kind::FailChanged,
         (_, Fail) => Kind::FirstSeenFail,
         (Some(Fail), Pass) => Kind::FailToPass,

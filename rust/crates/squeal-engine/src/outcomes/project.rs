@@ -28,9 +28,6 @@ impl Evidence<'_> {
         previous: &[State],
         roots: &TempRoots,
     ) -> Option<()> {
-        if self.results.is_empty() && self.errors.is_empty() && !self.skipped {
-            return None;
-        }
         if self.skipped && !self.errors.is_empty() {
             return None;
         }
@@ -73,8 +70,15 @@ impl Evidence<'_> {
         }
         let duration = self.duration.unwrap_or_default();
         if self.errors.is_empty() {
+            // With no fallback test or previous check a module skip is the
+            // only evidence. Do not turn it into a lone pass.
+            let loaded = if self.skipped && out.states.is_empty() {
+                Outcome::Skip
+            } else {
+                Outcome::Pass
+            };
             out.states
-                .push(State::new(Check::File, Outcome::Pass, duration, None));
+                .push(State::new(Check::File, loaded, duration, None));
             return Some(());
         }
         let phase = if ran.is_empty() {
