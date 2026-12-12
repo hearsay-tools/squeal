@@ -125,6 +125,7 @@ impl Scheduler {
     /// the fit may shrink an offer or prefer an unleased edit instead.
     pub fn step(&mut self, now: u64, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
         let mut wake = Wake::default();
+        self.quiet.expire(now);
         self.waits.retain(|_, (_, end)| *end > now);
         for group in self.groups.values_mut() {
             group.charge(now);
@@ -188,13 +189,16 @@ impl Scheduler {
             }
             None
         };
-        if (self.turns.batch_turn || (self.turns.recent_tiers >= 4 && first && batches.is_empty()))
-            && let Some(turn) = try_kind(
+        if self.turns.batch_turn || (self.turns.recent_tiers >= 4 && first && batches.is_empty()) {
+            let turn = try_kind(
                 Kind::Turn,
                 queue.iter().copied().filter(|e| !e.first()).collect(),
-            )
-        {
-            return Some(turn);
+            );
+            // A refusal only falls through for first-group work, not a
+            // second ask of the same pool for the same backlog files.
+            if turn.is_some() || !first {
+                return turn;
+            }
         }
         if !batches.is_empty() {
             batches.sort_unstable_by_key(|e| (e.batch, Reverse(e.work.duration_ms), e.seq));

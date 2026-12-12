@@ -11,6 +11,11 @@ pub(super) struct Quiet {
 }
 
 impl Quiet {
+    pub fn expire(&mut self, now: u64) {
+        self.backlog.retain(|_, end| *end > now);
+        self.catch_up.retain(|_, end| *end > now);
+    }
+
     pub fn cancelled(&mut self, now: u64, lane: Lane) {
         self.backlog.insert(lane, now.saturating_add(BACKLOG_MS));
     }
@@ -135,6 +140,12 @@ impl Scheduler {
     /// Supply a miss, including the content key. Only an actual input change
     /// supersedes a run: a newer revision alone does not invalidate the key.
     pub fn enqueue(&mut self, now: u64, work: Work, mut origin: Origin) {
+        if let Some(group) = work.group {
+            assert!(
+                self.groups.contains_key(&group),
+                "unconfigured scheduler group {group}"
+            );
+        }
         let seq = self.sequence();
         let old = self.files.get_mut(&work.id);
         if let Some(e) = old.as_deref()

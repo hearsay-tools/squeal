@@ -118,3 +118,101 @@ fn holds_prevent_admission_not_timeouts_and_retries_need_no_edit() {
     assert_eq!(step(&mut s, 100), Step::Idle(Some(150)));
     assert_eq!(start(&mut s, 150).files, [file(1).id]);
 }
+
+#[test]
+fn an_unasked_manual_group_does_not_hold_a_follower_or_lend_it_capacity() {
+    let mut s = scheduler(Moment::Manual);
+    s.configure_group(
+        2,
+        Group {
+            after: vec![1],
+            workers_per_file: 2,
+            ..Group::slow(Moment::Stop, 4)
+        },
+    );
+    s.set_idle(true);
+    s.enqueue(0, slow(0), Origin::Edit);
+    for i in 1..5 {
+        s.enqueue(
+            0,
+            Work {
+                group: Some(2),
+                lane: Lane(2),
+                ..file(i)
+            },
+            Origin::Edit,
+        );
+    }
+    let Step::Start(t) = s.step(1, |ask| {
+        assert_eq!((ask.lane, ask.least, ask.want), (Lane(2), 2, 8));
+        Some(Grant::local(5))
+    }) else {
+        panic!()
+    };
+    assert_eq!(t.files.len(), 2);
+    assert_eq!(t.allocation, Allocation::Local(4));
+    assert_eq!(s.queued().count(), 3);
+}
+
+#[test]
+fn a_refused_group_leaves_files_pending_and_the_next_group_can_start() {
+    let mut s = scheduler(Moment::Pause);
+    s.set_idle(true);
+    s.configure_group(2, Group::slow(Moment::Pause, 1));
+    s.enqueue(0, slow(0), Origin::Backlog);
+    s.enqueue(
+        0,
+        Work {
+            group: Some(2),
+            lane: Lane(2),
+            ..file(1)
+        },
+        Origin::Edit,
+    );
+    let mut asks = vec![];
+    let Step::Start(t) = s.step(10, |ask| {
+        asks.push(ask.lane);
+        (ask.lane == Lane(2)).then_some(Grant::local(1))
+    }) else {
+        panic!()
+    };
+    assert_eq!(asks, [Lane(1), Lane(2)]);
+    assert_eq!(t.files, [file(1).id]);
+    assert_eq!(s.step(10, |_| None), Step::Idle(Some(15_010)));
+}
+
+#[test]
+fn commit_release_does_not_end_the_cancel_clock_and_run_all_does() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    s.enqueue(0, file(0), Origin::Backlog);
+    let run = start(&mut s, 0);
+    s.enqueue(1, file(1), Origin::Edit);
+    assert_eq!(step(&mut s, 1), Step::Cancel(run.id, Cancel::Backlog));
+    s.finish(run.id, End::Cancelled, []);
+    let edit = start(&mut s, 1);
+    s.finish(edit.id, End::Completed, [(file(1).id, Report::Accepted)]);
+    s.release_catch_up(Some(1));
+    s.enqueue(10, file(2), Origin::EditCatchUp);
+    assert_eq!(step(&mut s, 11), Step::Idle(Some(20_010)));
+    s.release_all();
+    assert_eq!(start(&mut s, 12).files, [file(2).id, file(0).id]);
+}
+
+#[test]
+fn a_refused_post_batch_turn_only_asks_once_per_lane() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    s.enqueue(0, file(0), Origin::Backlog);
+    s.enqueue(0, file(1), Origin::Backlog);
+    s.promote(0, &[file(0).id], 50);
+    let t = start(&mut s, 0);
+    s.finish(t.id, End::Completed, [(file(0).id, Report::Accepted)]);
+    let mut asks = 0;
+    assert_eq!(
+        s.step(1, |_| {
+            asks += 1;
+            None
+        }),
+        Step::Idle(Some(2_001))
+    );
+    assert_eq!(asks, 1);
+}
