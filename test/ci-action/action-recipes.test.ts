@@ -1,7 +1,15 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NODE_PATH, REPO, scratch } from "./checkout.js";
+import {
+  type ActionName,
+  type Artifacts,
+  metadata,
+  REPOSITORY,
+  repository,
+  runAction,
+} from "./composite.js";
 import {
   bash,
   checkReferences,
@@ -20,11 +28,14 @@ import { parseYaml } from "./workflow-yaml.js";
 /*
  * Spec 018 D45-D48 (row 018-116): the README's recipes for the select,
  * record, export and publish actions. Both workflows are parsed and their
- * references checked; the handoff between jobs is held to the actions'
- * contract: the plan's outputs reach the guard and the matrix, the shard
- * count `record` reads from the plan equals the matrix's, and only the
- * publish job can write. Squeal's real `ci select` gives the full fallback
- * plan (no export: zero named files, a nonzero matrix).
+ * references checked against the actions' metadata, and only the publish
+ * job can write. The handoff between jobs runs: each job's action runs
+ * from its own action.yml (composite.ts) with the `with:` the README gives
+ * it, and the jobs of one workflow run share their artifacts. On a pull
+ * request, select@v0 runs Squeal's real `ci select` from this repository
+ * (no export: a full plan of zero named files and four shards), and each
+ * matrix shard's record@v0 reads that plan; on main, record@v0's parts go
+ * through export@v0 to publish@v0. Other CLI calls are a stub.
  */
 
 const README = readFileSync(join(REPO, "README.md"), "utf8");
@@ -41,7 +52,7 @@ const ACTIONS = {
   export: { inputs: [] as string[], required: [] as string[], outputs: [] as string[] },
   publish: { inputs: ["keep"], required: [] as string[], outputs: [] as string[] },
 } as const;
-type Action = keyof typeof ACTIONS;
+type Action = keyof typeof ACTIONS & ActionName;
 
 function workflows(): { select: YamlMap; full: YamlMap } {
   const start = README.indexOf(HEADING);
@@ -72,6 +83,32 @@ function actionSteps(workflow: YamlMap): { job: string; action: Action; step: Ya
 function guardRuns(condition: string, shardCount: string | undefined): boolean {
   expect(condition).toBe("needs.plan.outputs.shard_count != '0'");
   return (shardCount ?? "") !== "0";
+}
+
+/** `text` with each `${{ x }}` replaced by `context[x]`; any other expression throws. */
+function evaluate(text: string, context: Readonly<Record<string, string>>): string {
+  return text.replace(/\$\{\{ (.+?) \}\}/g, (_, inner: string) => {
+    const value = context[inner];
+    if (value === undefined) throw new Error(`expression outside the recipe test: ${inner}`);
+    return value;
+  });
+}
+
+/** The `with:` the job gives `action`, evaluated in `context`. */
+function given(job: YamlMap, action: Action, context: Record<string, string> = {}) {
+  const step = stepWith(job, "uses", `hearsay-tools/squeal/${action}@v0`);
+  const inputs = isMap(step.with) ? step.with : {};
+  return Object.fromEntries(
+    Object.entries(inputs).map(([key, value]) => [key, evaluate(String(value), context)]),
+  );
+}
+
+/** A directory with an `npx` that prints its command line instead of installing anything. */
+function npx(): string {
+  const bin = scratch("npx");
+  writeFileSync(join(bin, "npx"), '#!/bin/sh\necho "npx $*"\n');
+  chmodSync(join(bin, "npx"), 0o755);
+  return bin;
 }
 
 describe("the README's recipes with Squeal's actions", () => {
@@ -139,35 +176,65 @@ describe("the README's recipes with Squeal's actions", () => {
     expect(run("failure", "skipped", "")).not.toBe(0);
   });
 
-  it("runs every shard of a full fallback plan that names no file", () => {
-    // What select delegates to (D45): its inputs as `ci select` flags, runner vitest by default.
-    const given = map(stepWith(map(jobsOf(workflows().select).plan), "id", "select").with);
-    const flags = Object.entries(given).flatMap(([key, value]) => [`--${key}`, String(value)]);
-    const dir = scratch("action-plan");
-    const output = join(dir, "output");
-    writeFileSync(output, "");
-    // Outside a git worktree there is no export: Squeal plans everything.
-    const ran = bash(
-      `squeal ci select --runner vitest ${flags.join(" ")} --out "$PWD/plan.json" --github-output`,
-      { PATH: `${join(REPO, "ci/bin")}:${NODE_PATH}`, HOME: dir, GITHUB_OUTPUT: output },
-      dir,
+  it("hands select's plan to every matrix shard's record, which splits it by the plan's N", () => {
+    const jobs = jobsOf(workflows().select);
+    const plan = map(jobs.plan);
+    const vitest = map(jobs.vitest);
+    const artifacts: Artifacts = {};
+    const event = { name: "pull_request", attempt: "2" };
+    // Outside a git worktree there is no export: Squeal's real ci select plans everything.
+    const selected = runAction("select", {
+      at: REPOSITORY,
+      inputs: given(plan, "select"),
+      event,
+      artifacts,
+    });
+    expect(selected.code, selected.stderr).toBe(0);
+    const context = Object.fromEntries(
+      Object.entries(selected.outputs).map(([k, v]) => [`steps.select.outputs.${k}`, v]),
     );
-    expect(ran.status, ran.stderr).toBe(0);
     const outputs = Object.fromEntries(
-      readFileSync(output, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+      Object.entries(map(plan.outputs)).map(([k, v]) => [k, evaluate(String(v), context)]),
     );
-    expect(outputs).toMatchObject({ full: "true", selected_count: "0", shard_count: "4" });
-    const vitest = map(jobsOf(workflows().select).vitest);
+    expect(outputs).toEqual({ shard_count: "4", matrix: '{"shard":[1,2,3,4]}' });
+    expect(selected.outputs).toMatchObject({ full: "true", selected_count: "0" });
     expect(guardRuns(String(vitest.if), outputs.shard_count)).toBe(true);
-    const matrix = JSON.parse(outputs.matrix ?? "") as { shard: number[] };
-    expect(matrix.shard).toEqual([1, 2, 3, 4]);
-    // Each shard's record passes --shard i/N with N from the plan file: the same N.
-    const manifest = JSON.parse(readFileSync(join(dir, "plan.json"), "utf8"));
-    expect(manifest).toMatchObject({ format: "squeal-select/1", full: true });
-    expect(manifest.shards).toHaveLength(matrix.shard.length);
+    expect(Object.keys(artifacts)).toEqual(["squeal-select-2"]);
+
+    const { dir } = repository();
+    // fromJSON of the plan job's output: the matrix GitHub expands into jobs.
+    const matrix = evaluate(String(map(vitest.strategy).matrix), {
+      "fromJSON(needs.plan.outputs.matrix)": outputs.matrix ?? "",
+    });
+    for (const shard of (JSON.parse(matrix) as { shard: number[] }).shard) {
+      const recorded = runAction("record", {
+        workspace: dir,
+        inputs: given(vitest, "record", { "matrix.shard": String(shard) }),
+        event,
+        artifacts,
+        env: { PATH: `${npx()}:${NODE_PATH}` },
+      });
+      expect(recorded.code, recorded.stderr).toBe(0);
+      expect(recorded.stderr).not.toContain("::warning");
+      expect(recorded.steps["Run the command"]?.stdout).toBe("npx vitest run\n");
+      const file = join(recorded.downloads[0]?.path ?? "", "plan.json");
+      expect(readFileSync(file, "utf8")).toBe(artifacts["squeal-select-2"]?.["plan.json"]);
+      expect(recorded.calls).toEqual([
+        [
+          "ci",
+          "record",
+          "--out",
+          recorded.steps.prepare?.outputs.parts,
+          "--select",
+          file,
+          "--shard",
+          `${shard}/4`,
+          "--",
+          ...["bash", "-eo", "pipefail", "-c", "npx vitest run"],
+        ],
+      ]);
+      expect(recorded.uploads.map((u) => u.name)).toEqual([`squeal-selected-2-${shard}`]);
+    }
     // Only an explicit 0 skips; a missing output runs the matrix, which then fails.
     expect(guardRuns(String(vitest.if), "0")).toBe(false);
     expect(guardRuns(String(vitest.if), undefined)).toBe(true);
@@ -206,36 +273,59 @@ describe("the README's recipes with Squeal's actions", () => {
     // No token plumbing: the publish action uses the checkout's own credentials.
     expect(strings(full).join("\n")).not.toMatch(/token|secrets\.|GIT_CONFIG|squeal ci /i);
   });
+
+  it("hands main's full record through export to publish, in this run attempt only", () => {
+    const { full } = workflows();
+    const jobs = jobsOf(full);
+    const { dir, head } = repository();
+    const artifacts: Artifacts = {};
+    const push = { name: "push", ref: "refs/heads/main", sha: head, defaultBranch: "main" };
+    const event = { ...push, attempt: "3" };
+    const recorded = runAction("record", {
+      workspace: dir,
+      inputs: given(map(jobs.test), "record"),
+      event,
+      artifacts,
+      env: { PATH: `${npx()}:${NODE_PATH}` },
+    });
+    expect(recorded.code, recorded.stderr).toBe(0);
+    expect(recorded.calls[0]).not.toContain("--shard");
+    // An earlier attempt's export never reaches publish.
+    artifacts["squeal-results-2"] = { "squeal-results.json.gz": "stale" };
+    const exported = runAction("export", {
+      workspace: dir,
+      inputs: given(map(jobs["squeal-export"]), "export"),
+      event,
+      artifacts,
+    });
+    expect(exported.code, exported.stderr).toBe(0);
+    expect(exported.uploads.map((u) => [u.name, u.files])).toEqual([
+      ["squeal-results-3", { "squeal-results.json.gz": "part-1.json" }],
+    ]);
+    const published = runAction("publish", {
+      workspace: dir,
+      inputs: given(map(jobs["squeal-publish"]), "publish"),
+      event,
+      artifacts,
+    });
+    expect(published.code, published.stderr).toBe(0);
+    const file = join(published.downloads[0]?.path ?? "", "squeal-results.json.gz");
+    expect(published.calls).toEqual([["ci", "publish", file, "--keep", "100"]]);
+    expect(readFileSync(file, "utf8")).toBe("part-1.json");
+    expect(published.stderr).not.toContain("::warning");
+  });
 });
 
-const PRESENT = (Object.keys(ACTIONS) as Action[]).filter((a) =>
-  existsSync(join(REPO, a, "action.yml")),
-);
-
-/** The keys of a top-level block (`inputs:` or `outputs:`) of an action.yml, with their text. */
-function block(text: string, name: string): Record<string, string> {
-  const body = new RegExp(`^${name}:\\n((?:(?: .*)?\\n)*)`, "m").exec(text)?.[1] ?? "";
-  return Object.fromEntries(
-    body.split(/^(?= {2}[\w-]+:)/m).flatMap((part) => {
-      const key = /^ {2}([\w-]+):/.exec(part)?.[1];
-      return key === undefined ? [] : [[key, part]];
-    }),
-  );
-}
-
-// The four actions land beside this row (018-112 to 018-115); once any is in, all must be.
-describe.skipIf(PRESENT.length === 0)("the recipes against the actions' metadata", () => {
-  const text = (action: Action) => readFileSync(join(REPO, action, "action.yml"), "utf8");
-
+describe("the recipes against the actions' metadata", () => {
   it("declares every input the recipes give, the outputs they read, and no token input", () => {
-    expect(PRESENT).toEqual(Object.keys(ACTIONS));
-    for (const action of PRESENT) {
-      const inputs = block(text(action), "inputs");
-      const outputs = block(text(action), "outputs");
+    for (const action of Object.keys(ACTIONS) as Action[]) {
+      const declared = metadata(action).action;
+      const inputs = declared.inputs == null ? {} : map(declared.inputs);
+      const outputs = declared.outputs == null ? {} : map(declared.outputs);
       expect(Object.keys(inputs).sort(), action).toEqual([...ACTIONS[action].inputs].sort());
       expect(Object.keys(outputs).sort(), action).toEqual([...ACTIONS[action].outputs].sort());
-      for (const [key, body] of Object.entries(inputs)) {
-        const required = /required: true/.test(body) && !/default:/.test(body);
+      for (const [key, value] of Object.entries(inputs)) {
+        const required = map(value).required === "true" && map(value).default === undefined;
         expect({ action, key, required }).toEqual({
           action,
           key,
@@ -244,16 +334,5 @@ describe.skipIf(PRESENT.length === 0)("the recipes against the actions' metadata
       }
       expect(Object.keys(inputs).join(" ")).not.toMatch(/token|secret/i);
     }
-  });
-
-  it("hands on each artifact by the run attempt: plan, parts, export", () => {
-    const attempt = String.raw`(?:\$\{\{ github\.run_attempt \}\}|\$\{?GITHUB_RUN_ATTEMPT\}?)`;
-    const names = (prefix: string) => new RegExp(`${prefix}-${attempt}`);
-    expect(text("select")).toMatch(names("squeal-select"));
-    expect(text("record")).toMatch(names("squeal-select"));
-    expect(text("record")).toMatch(names("squeal-parts"));
-    expect(text("export")).toMatch(names("squeal-parts"));
-    expect(text("export")).toMatch(names("squeal-results"));
-    expect(text("publish")).toMatch(names("squeal-results"));
   });
 });

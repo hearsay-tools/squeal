@@ -1,26 +1,20 @@
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Checkout, checkout, NODE_PATH, REPO, scratch } from "./checkout.js";
-import { parseYaml, type Yaml } from "./workflow-yaml.js";
+import { REPO } from "./checkout.js";
+import { type ActionRun, actionCheckout, metadata, runAction } from "./composite.js";
+import { map } from "./recipes-kit.js";
 
 /*
- * Spec 018 D45, row 018-112: `hearsay-tools/squeal/select@v0`. The test
- * reads the action's metadata as GitHub does, then runs its own `run:`
- * lines with the inputs GitHub would put in each step's environment, in a
- * checkout of Squeal with `ci/` and `select/` from this repository. A stub
- * CLI shows the exact invocation; the real `ci/` fallback shows a full plan
- * when Squeal cannot run. Nothing is uploaded: the upload step is checked
- * against the file the plan step names.
+ * Spec 018 D45, row 018-112: `hearsay-tools/squeal/select@v0`. The tests
+ * read the action's metadata as GitHub does, then run all its steps
+ * (composite.ts) in a checkout of Squeal with `ci/` and `select/` from this
+ * repository. A stub CLI shows the exact invocation; the real `ci/`
+ * fallback shows a full plan when Squeal cannot run. The upload step puts
+ * the plan into the run's artifacts, where record@v0 downloads it.
  */
 
-const ACTION = parseYaml(readFileSync(join(REPO, "select/action.yml"), "utf8")) as Record<
-  string,
-  Yaml
->;
-const map = (value: Yaml | undefined) => value as Record<string, Yaml>;
-const STEPS = map(ACTION.runs).steps as Record<string, Yaml>[];
+const { action: ACTION, steps: STEPS } = metadata("select");
 const stepNamed = (name: string) => {
   const found = STEPS.find((step) => step.name === name);
   if (found === undefined) throw new Error(`no step ${name}`);
@@ -33,85 +27,24 @@ const UPLOAD = stepNamed("Upload the plan");
 const OUTPUTS = ["matrix", "shard_count", "full", "selected_count", "export_commits"];
 const UPLOAD_SHA = "cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 
-/** A CLI that logs its arguments, appends STUB_GITHUB_OUTPUT, writes STUB_PLAN to `--out=` and exits STUB_EXIT. */
-const SELECT_STUB = `import { appendFileSync, writeFileSync } from "node:fs";
-const args = process.argv.slice(2);
-if (args[0] === "--version") { process.stdout.write("9.9.9\\n"); process.exit(0); }
-appendFileSync(process.env.STUB_LOG, JSON.stringify(args) + "\\n");
-if (process.env.STUB_GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, process.env.STUB_GITHUB_OUTPUT);
-const out = args.find((arg) => arg.startsWith("--out="));
-if (out && process.env.STUB_PLAN !== undefined) writeFileSync(out.slice(6), process.env.STUB_PLAN);
-process.exit(Number(process.env.STUB_EXIT ?? "0"));
-`;
+/** A checkout of Squeal with `select/` beside `ci/`; `floor` 999.0 makes Squeal unable to run. */
+const squealAt = (floor?: string) => actionCheckout("select", floor === undefined ? {} : { floor });
 
-/** A checkout of Squeal with `select/` beside `ci/`. */
-function squealAt(cli: string | null = SELECT_STUB, floor?: string): Checkout {
-  const at = checkout({ cli, ...(floor === undefined ? {} : { floor }) });
-  cpSync(join(REPO, "select"), join(at.root, "select"), { recursive: true });
-  return at;
-}
-
-/** `${{ inputs.<name> }}` as GitHub evaluates it: the given input, else its default. */
-function evaluate(text: string, inputs: Readonly<Record<string, string>>): string {
-  return text.replace(/\$\{\{ inputs\.([a-z-]+) \}\}/g, (_, name: string) => {
-    const declared = map(ACTION.inputs)[name];
-    if (declared === undefined) throw new Error(`undeclared input ${name}`);
-    return inputs[name] ?? (map(declared).default as string);
-  });
-}
-
-interface Planned {
-  readonly code: number | null;
-  readonly stdout: string;
-  readonly calls: readonly string[][];
-  readonly outputs: Record<string, string>;
+interface Planned extends ActionRun {
+  /** The plan step's outputs, and what it wrote to `$GITHUB_OUTPUT`. */
+  readonly planned: Readonly<Record<string, string>>;
   readonly raw: string;
-  readonly temp: string;
 }
 
-/** Runs the action's setup and plan steps as a job would; the plan step's outputs. */
+/** Runs the action as a job would, as run attempt 5. */
 function plan(
-  at: Checkout,
+  at: ReturnType<typeof squealAt>,
   inputs: Readonly<Record<string, string>> = {},
   env: Readonly<Record<string, string>> = {},
 ): Planned {
-  const temp = scratch("runner-temp");
-  const files = scratch("files");
-  const file = (name: string) => join(files, name);
-  const base = {
-    PATH: NODE_PATH,
-    RUNNER_TEMP: temp,
-    GITHUB_ACTION_PATH: join(at.root, "select"),
-    GITHUB_STEP_SUMMARY: file("summary"),
-    GITHUB_PATH: file("path"),
-    GITHUB_ENV: file("env"),
-    STUB_LOG: file("log"),
-  };
-  const run = (step: Record<string, Yaml>, output: string) => {
-    const stepEnv = Object.fromEntries(
-      Object.entries(map(step.env ?? {})).map(([k, v]) => [k, evaluate(v as string, inputs)]),
-    );
-    return spawnSync("bash", ["-e", "-c", step.run as string], {
-      encoding: "utf8",
-      env: { ...base, GITHUB_OUTPUT: output, ...stepEnv, ...env },
-    });
-  };
-  for (const name of ["summary", "path", "env", "log", "setup-out", "plan-out"]) {
-    spawnSync("touch", [file(name)]);
-  }
-  expect(run(SETUP, file("setup-out")).status).toBe(0);
-  const ran = run(PLAN, file("plan-out"));
-  const raw = readFileSync(file("plan-out"), "utf8");
-  const outputs: Record<string, string> = {};
-  for (const line of raw.split("\n").filter((l) => l !== "")) {
-    const at = line.indexOf("=");
-    outputs[line.slice(0, at)] = line.slice(at + 1);
-  }
-  const calls = readFileSync(file("log"), "utf8")
-    .split("\n")
-    .filter((l) => l !== "")
-    .map((l) => JSON.parse(l) as string[]);
-  return { code: ran.status, stdout: ran.stdout, calls, outputs, raw, temp };
+  const ran = runAction("select", { at, inputs, env, event: { attempt: "5" } });
+  const step = ran.steps.plan;
+  return { ...ran, planned: step?.outputs ?? {}, raw: step?.written ?? "" };
 }
 
 const lines = (outputs: readonly string[]) => `${outputs.join("\n")}\n`;
@@ -133,7 +66,7 @@ const PLAN_JSON = '{"format":"squeal-select/1"}\n';
 
 /** The plan output's path, under a fresh directory of the runner's temp. */
 function planFile(ran: Planned): string {
-  const file = ran.outputs.plan as string;
+  const file = ran.planned.plan as string;
   expect(dirname(dirname(file))).toBe(ran.temp);
   expect(file.endsWith("/plan.json")).toBe(true);
   return file;
@@ -198,8 +131,19 @@ describe("select's plan step", () => {
       ["ci", "select", "--runner=vitest", "--github-output", `--out=${file}`],
     ]);
     expect(ran.raw).toBe(`${SELECTED}plan=${file}\n`);
-    // What the upload step's `path` names is the manifest the CLI wrote.
+    // The upload step uploads the manifest the CLI wrote, by this attempt.
     expect(readFileSync(file, "utf8")).toBe(PLAN_JSON);
+    expect(ran.uploads).toEqual([
+      expect.objectContaining({ name: "squeal-select-5", files: { "plan.json": PLAN_JSON } }),
+    ]);
+    // The action's outputs are the plan step's five, without `plan`.
+    expect(ran.outputs).toEqual({
+      matrix: '{"shard":[1,2]}',
+      shard_count: "2",
+      full: "false",
+      selected_count: "7",
+      export_commits: "abc123,def456",
+    });
   });
 
   it("passes base, fixed and dynamic sharding as the CLI's flags, in a fresh directory each time", () => {
@@ -237,7 +181,7 @@ describe("select's plan step", () => {
 
   it("returns the fallback's full plan with no named files and a nonzero matrix", () => {
     // Squeal cannot run here: ci/bin/squeal's own fallback plans (D42).
-    const at = squealAt(SELECT_STUB, "999.0");
+    const at = squealAt("999.0");
     const ran = plan(at, { "target-seconds": "300", "max-shards": "4" });
     expect(ran.code).toBe(0);
     expect(ran.calls).toEqual([]);
@@ -256,12 +200,12 @@ describe("select's plan step", () => {
     expect(manifest.shards).toHaveLength(4);
     // With no sharding input, a full plan is one shard, never zero.
     const one = plan(at);
-    expect(one.outputs).toMatchObject({ full: "true", shard_count: "1", matrix: '{"shard":[1]}' });
+    expect(one.planned).toMatchObject({ full: "true", shard_count: "1", matrix: '{"shard":[1]}' });
   });
 
   it("fails a usage error with exit 2 and no outputs", () => {
     // The fallback refuses what the CLI refuses (ci/args.sh).
-    const unable = plan(squealAt(SELECT_STUB, "999.0"), { shards: "2", "target-seconds": "300" });
+    const unable = plan(squealAt("999.0"), { shards: "2", "target-seconds": "300" });
     expect(unable.code).toBe(2);
     expect(unable.raw).toBe("");
     const stubbed = plan(squealAt(), { shards: "x" }, { STUB_EXIT: "2", STUB_GITHUB_OUTPUT: "" });
@@ -289,8 +233,13 @@ describe("select's plan step", () => {
           ...(manifest === undefined ? {} : { STUB_PLAN: manifest }),
         },
       );
-      expect({ why, code: ran.code, raw: ran.raw }).toEqual({ why, code: 1, raw: "" });
-      expect(ran.stdout).toContain("::error title=Squeal select::");
+      expect({ why, code: ran.code, raw: ran.raw, uploads: ran.uploads }).toEqual({
+        why,
+        code: 1,
+        raw: "",
+        uploads: [],
+      });
+      expect(ran.steps.plan?.stdout).toContain("::error title=Squeal select::");
     }
   });
 

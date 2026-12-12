@@ -1,212 +1,45 @@
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkout, NODE_PATH, REPO, scratch } from "./checkout.js";
-import { parseYaml, type Yaml } from "./workflow-yaml.js";
+import { REPO, scratch } from "./checkout.js";
+import {
+  type Artifacts,
+  DOWNLOAD,
+  type Event,
+  metadata,
+  repository,
+  runAction,
+} from "./composite.js";
+import { map } from "./recipes-kit.js";
 
 /*
  * Spec 018 D48 with D45 (row 018-115): `hearsay-tools/squeal/publish@v0`
- * run step by step as GitHub runs a composite action, from its own
- * metadata, in a checkout of Squeal whose CLI is a stub (checkout.ts), so
- * nothing is pushed. The download step is a stub that serves the artifacts
- * a test names. Only the expressions the action uses are evaluated; any
- * other throws, so the test cannot pass an expression it does not read.
+ * run step by step as GitHub runs a composite action (composite.ts), from
+ * its own metadata, in a checkout of Squeal whose CLI is a stub, so nothing
+ * is pushed. The download serves the artifacts a test names. Only the
+ * expressions the action uses are evaluated; any other throws, so the test
+ * cannot pass an expression it does not read.
  */
 
-type Map = { readonly [key: string]: Yaml };
-const map = (v: Yaml | undefined): Map => {
-  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("not a mapping");
-  return v;
-};
-
-const ACTION = map(parseYaml(readFileSync(join(REPO, "publish/action.yml"), "utf8")));
-const STEPS = (map(ACTION.runs).steps as Yaml[]).map(map);
-const DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
+const { action: ACTION, steps: STEPS } = metadata("publish");
 const EXPORT = "squeal-results.json.gz";
 
-interface Event {
-  readonly name: string;
-  readonly ref?: string;
-  readonly sha?: string;
-  readonly defaultBranch?: string;
-  readonly mergeGroupHead?: string;
-  readonly attempt?: string;
-}
-
-interface Run {
-  readonly code: number | null;
-  readonly stderr: string;
-  readonly summary: string;
-  /** The stub CLI's `ci` calls (setup's `--version` left out). */
-  readonly calls: readonly (readonly string[])[];
-  /** The artifact names the download step asked for, with the directory it named. */
-  readonly downloads: readonly { readonly name: string; readonly path: string }[];
-  /** Which steps ran, by name. */
-  readonly ran: readonly string[];
-}
-
-/** A git checkout with one commit; returns its directory and commit. */
-function repository(message = "head"): { dir: string; head: string } {
-  const dir = scratch("publish-workspace");
-  const git = (...args: string[]) =>
-    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
-      cwd: dir,
-      encoding: "utf8",
-      env: { PATH: NODE_PATH, HOME: dir },
-    }).stdout.trim();
-  git("init", "-q");
-  git("commit", "-q", "--allow-empty", "-m", message);
-  return { dir, head: git("rev-parse", "HEAD") };
-}
-
-type Steps = Record<string, { outputs: Record<string, string>; outcome: string }>;
-
-/** The expressions publish/action.yml uses, read as GitHub reads them; any other throws. */
-function evaluator(event: Event, inputs: Record<string, string>, steps: Steps) {
-  const context = (path: string): string => {
-    const [head, ...rest] = path.split(".");
-    if (head === "inputs" && rest.length === 1) return inputs[rest[0] as string] ?? "";
-    if (head === "steps" && rest.length === 3 && rest[1] === "outputs")
-      return steps[rest[0] as string]?.outputs[rest[2] as string] ?? "";
-    if (head === "steps" && rest.length === 2 && rest[1] === "outcome")
-      return steps[rest[0] as string]?.outcome ?? "";
-    const github: Record<string, string> = {
-      "github.sha": event.sha ?? "",
-      "github.event.repository.default_branch": event.defaultBranch ?? "",
-      "github.event.merge_group.head_sha": event.mergeGroupHead ?? "",
-    };
-    if (path in github) return github[path] as string;
-    throw new Error(`unread expression ${path}`);
-  };
-  const expr = (text: string): string =>
-    text
-      .split(" || ")
-      .map((part) => context(part.trim()))
-      .find((value) => value !== "") ?? "";
-  const value = (text: Yaml | undefined): string => {
-    if (typeof text !== "string") throw new Error("not a string");
-    return text.replace(/\$\{\{ (.+?) \}\}/g, (_, inner: string) => expr(inner));
-  };
-  const condition = (text: Yaml | undefined): boolean => {
-    if (text === undefined) return true;
-    const match = /^(\S+) == '([^']*)'$/.exec(String(text));
-    if (match === null) throw new Error(`unread condition ${String(text)}`);
-    return context(match[1] as string) === match[2];
-  };
-
-  return { value, condition };
-}
-
-/** The stub download: writes `files` into `want.path`, or fails when there are none. */
-function serve(want: { path: string }, files: Record<string, string> | undefined): string {
-  if (files === undefined) return "failure";
-  mkdirSync(want.path, { recursive: true });
-  for (const [file, body] of Object.entries(files)) writeFileSync(join(want.path, file), body);
-  return "success";
-}
-
-/**
- * Runs the action for `event` with `inputs`, in `workspace`. `artifacts`
- * maps an artifact's name to its files; the stub download serves those.
- */
+/** Runs the action for `event` with `inputs`, in `workspace`, with the run's `artifacts`. */
 function publish(options: {
   event: Event;
   workspace: string;
   inputs?: Record<string, string>;
-  artifacts?: Record<string, Record<string, string>>;
+  artifacts?: Artifacts;
   env?: Record<string, string>;
-}): Run {
-  const at = checkout();
-  cpSync(join(REPO, "publish"), join(at.root, "publish"), { recursive: true });
-  const temp = scratch("publish-runner-temp");
-  const { event } = options;
-  const inputs: Record<string, string> = { keep: "100", ...options.inputs };
-  const steps: Steps = {};
-  const { value, condition } = evaluator(event, inputs, steps);
-
-  const files = at.files;
-  const read = (name: string) => readFileSync(join(files, name), "utf8");
-  const extra: Record<string, string> = {};
-  const downloads: { name: string; path: string }[] = [];
-  const ran: string[] = [];
-  let stderr = "";
-  for (const step of STEPS) {
-    if (!condition(step.if)) continue;
-    const name = String(step.name);
-    ran.push(name);
-    const id = typeof step.id === "string" ? step.id : name;
-    if (step.uses !== undefined) {
-      expect(step.uses).toBe(DOWNLOAD);
-      const w = map(step.with);
-      const want = { name: value(w.name), path: value(w.path) };
-      downloads.push(want);
-      const outcome = serve(want, options.artifacts?.[want.name]);
-      steps[id] = { outputs: {}, outcome };
-      if (outcome === "failure" && step["continue-on-error"] !== "true") break;
-      continue;
-    }
-    writeFileSync(join(files, "output"), "");
-    const env: Record<string, string> = {};
-    for (const [key, text] of Object.entries(step.env === undefined ? {} : map(step.env)))
-      env[key] = value(text);
-    const path = read("path").split("\n").filter(Boolean).reverse().join(":");
-    const result = spawnSync(
-      "bash",
-      ["--noprofile", "--norc", "-eo", "pipefail", "-c", String(step.run)],
-      {
-        cwd: options.workspace,
-        encoding: "utf8",
-        env: {
-          PATH: path === "" ? NODE_PATH : `${path}:${NODE_PATH}`,
-          GITHUB_ACTION_PATH: join(at.root, "publish"),
-          GITHUB_EVENT_NAME: event.name,
-          GITHUB_REF: event.ref ?? "",
-          GITHUB_SHA: event.sha ?? "",
-          GITHUB_RUN_ATTEMPT: event.attempt ?? "1",
-          RUNNER_TEMP: temp,
-          GITHUB_STEP_SUMMARY: join(files, "summary.md"),
-          GITHUB_PATH: join(files, "path"),
-          GITHUB_ENV: join(files, "env"),
-          GITHUB_OUTPUT: join(files, "output"),
-          STUB_LOG: join(files, "log"),
-          ...extra,
-          ...options.env,
-          ...env,
-        },
-      },
-    );
-    stderr += result.stderr;
-    const outputs: Record<string, string> = {};
-    for (const line of read("output").split("\n").filter(Boolean)) {
-      const at = line.indexOf("=");
-      outputs[line.slice(0, at)] = line.slice(at + 1);
-    }
-    for (const line of read("env").split("\n").filter(Boolean)) {
-      const at = line.indexOf("=");
-      extra[line.slice(0, at)] = line.slice(at + 1);
-    }
-    steps[id] = { outputs, outcome: result.status === 0 ? "success" : "failure" };
-    if (result.status !== 0) {
-      return {
-        code: result.status,
-        stderr,
-        summary: read("summary.md"),
-        calls: calls(),
-        downloads,
-        ran,
-      };
-    }
-  }
-  return { code: 0, stderr, summary: read("summary.md"), calls: calls(), downloads, ran };
-
-  function calls() {
-    return read("log")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as string[])
-      .filter((args) => args[0] === "ci");
-  }
+}) {
+  const { event, workspace, inputs, artifacts = {}, env } = options;
+  return runAction("publish", {
+    event,
+    workspace,
+    artifacts: { ...artifacts },
+    ...(inputs ? { inputs } : {}),
+    ...(env ? { env } : {}),
+  });
 }
 
 const PUBLISHED_NOTHING = /::warning title=Squeal::Squeal publish: .*; published nothing\.\n/;

@@ -1,77 +1,43 @@
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Checkout, checkout, NODE_PATH, REPO, scratch } from "./checkout.js";
-import { list, map, type Map as YamlMap } from "./recipes-kit.js";
-import { parseYaml } from "./workflow-yaml.js";
+import {
+  type Artifacts,
+  actionCheckout,
+  DOWNLOAD,
+  metadata,
+  repository,
+  runAction,
+  UPLOAD,
+} from "./composite.js";
+import { map } from "./recipes-kit.js";
 
 /*
  * Spec 018 D46 (row 018-113): `hearsay-tools/squeal/record@v0`. The tests run
- * record/action.yml's own steps in order, as GitHub runs a composite action:
- * its `if:`, `env:` and `with:` expressions resolved, its `run:` under bash,
- * the artifact actions replaced by a store of directories. The CLI is a stub
- * that logs its arguments, writes a part into `--out` and runs the command.
+ * record/action.yml's own steps in order, as GitHub runs a composite action
+ * (composite.ts): its `if:`, `env:` and `with:` expressions resolved, its
+ * `run:` under bash, the artifact actions replaced by the run's store of
+ * artifacts. The CLI is a stub that logs its arguments, writes a part into
+ * `--out` and runs the command.
  */
 
-const DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
-const UPLOAD = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
-const ACTION = map(parseYaml(readFileSync(join(REPO, "record/action.yml"), "utf8")));
-const STEPS = list(map(ACTION.runs).steps).map(map);
-
-const CLI = `import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-const args = process.argv.slice(2);
-if (args[0] === "--version") { console.log("9.9.9"); process.exit(0); }
-appendFileSync(process.env.STUB_LOG, JSON.stringify(args) + "\\n");
-mkdirSync(args[args.indexOf("--out") + 1], { recursive: true });
-writeFileSync(args[args.indexOf("--out") + 1] + "/part-1.json", "{}");
-const at = args.indexOf("--");
-process.exit(spawnSync(args[at + 1], args.slice(at + 2), { stdio: "inherit" }).status ?? 1);
-`;
-
-interface Upload {
-  readonly name: string;
-  readonly files: readonly string[];
-  readonly retention: string;
-}
-
-interface Run {
-  /** The exit code of the step that failed the action, else 0. */
-  readonly code: number;
-  readonly stdout: string;
-  readonly stderr: string;
-  /** The stub CLI's argument lists. */
-  readonly calls: readonly (readonly string[])[];
-  readonly uploads: readonly Upload[];
-  /** The `with.name` of each download asked for. */
-  readonly downloads: readonly string[];
-  readonly outputs: Readonly<Record<string, string>>;
-}
+const { action: ACTION, steps: STEPS } = metadata("record");
 
 interface Job {
-  readonly at: Checkout;
+  readonly at: ReturnType<typeof actionCheckout>;
   /** The job's workspace: a git repository with one commit. */
   readonly work: string;
   readonly head: string;
-  /** Artifacts this run attempt uploaded earlier, by name: directories. */
-  readonly artifacts: Record<string, string>;
+  /** Artifacts this run attempt uploaded earlier. */
+  readonly artifacts: Artifacts;
 }
 
 function job(): Job {
-  const at = checkout({ cli: CLI });
-  cpSync(join(REPO, "record"), join(at.root, "record"), { recursive: true });
-  const work = scratch("work");
-  const git = (...args: string[]) =>
-    spawnSync("git", args, { cwd: work, encoding: "utf8" }).stdout.trim();
-  git("init", "-q");
-  git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x");
-  return { at, work, head: git("rev-parse", "HEAD"), artifacts: {} };
+  const { dir, head } = repository();
+  return { at: actionCheckout("record"), work: dir, head, artifacts: {} };
 }
 
 /** The plan `squeal ci select --out` writes, with `count` shards at `commit`. */
 function planArtifact(j: Job, count: number, commit: string | null, attempt = "7"): void {
-  const dir = scratch("plan");
   const shards = Array.from({ length: count }, (_, i) => ({
     index: i + 1,
     count,
@@ -79,140 +45,41 @@ function planArtifact(j: Job, count: number, commit: string | null, attempt = "7
     files: [],
   }));
   const plan = { format: "squeal-select/1", to: { commit }, exports: [], full: true, shards };
-  writeFileSync(join(dir, "plan.json"), JSON.stringify({ ...plan, reasons: [], projects: [] }));
-  j.artifacts[`squeal-select-${attempt}`] = dir;
-}
-
-/** The `k=v` lines of workflow file `file`. */
-const pairs = (file: string): Record<string, string> =>
-  Object.fromEntries(
-    readFileSync(file, "utf8")
-      .split("\n")
-      .filter((line) => line.includes("="))
-      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
-  );
-
-/** One run of the composite action: its expression context and what it did. */
-class Composite {
-  readonly steps: Record<string, Record<string, string>> = {};
-  readonly env: Record<string, string> = {};
-  readonly temp = scratch("runner-temp");
-  failed = 0;
-  stdout = "";
-  stderr = "";
-  readonly uploads: Upload[] = [];
-  readonly downloads: string[] = [];
-
-  constructor(
-    private readonly j: Job,
-    private readonly inputs: Readonly<Record<string, string>>,
-    private readonly attempt: string,
-    private readonly uploadFails: boolean,
-  ) {}
-
-  expr(text: string): string {
-    const [head, id = "", , key = ""] = text.trim().split(".");
-    if (head === "inputs") {
-      return this.inputs[id] ?? String(map(map(ACTION.inputs)[id]).default ?? "");
-    }
-    if (text.trim() === "github.run_attempt") return this.attempt;
-    if (head === "steps") return this.steps[id]?.[key] ?? "";
-    throw new Error(`expression outside the tested subset: ${text}`);
-  }
-
-  resolve(text: string): string {
-    return text.replace(/\$\{\{([^}]*)\}\}/g, (_, e: string) => this.expr(e));
-  }
-
-  /** Step `if:`, with GitHub's implicit `success()`; `&&` of `success()` and `x == 'v'`, `x != 'v'`. */
-  runs(step: YamlMap): boolean {
-    const condition = typeof step.if === "string" ? step.if : "success()";
-    const all = condition.includes("success()") ? condition : `success() && ${condition}`;
-    return all.split(" && ").every((part) => {
-      if (part === "success()") return this.failed === 0;
-      const [, left = "", op, right = ""] = /^(\S+) (==|!=) '(.*)'$/.exec(part) ?? [];
-      if (op === undefined) throw new Error(`condition outside the tested subset: ${part}`);
-      return (this.expr(left) === right) === (op === "==");
-    });
-  }
-
-  ended(step: YamlMap, code: number): void {
-    if (code !== 0 && step["continue-on-error"] !== "true") this.failed = code;
-  }
-
-  /** The artifact actions, against the job's store of directories. */
-  artifact(step: YamlMap): void {
-    const given = step.with === undefined ? {} : map(step.with);
-    const arg = (key: string) => this.resolve(String(given[key] ?? ""));
-    if (step.uses === DOWNLOAD) {
-      this.downloads.push(arg("name"));
-      const from = this.j.artifacts[arg("name")];
-      if (from === undefined) this.ended(step, 1);
-      else cpSync(from, arg("path"), { recursive: true });
-      return;
-    }
-    expect(step.uses).toBe(UPLOAD);
-    if (this.uploadFails) this.ended(step, 1);
-    const path = arg("path");
-    const files = existsSync(path) ? readdirSync(path) : [];
-    this.uploads.push({ name: arg("name"), files, retention: arg("retention-days") });
-  }
-
-  /** A `run:` step under GitHub's bash, with the workflow files of the checkout. */
-  shell(step: YamlMap, first: boolean): void {
-    expect(step.shell).toBe("bash");
-    const files = this.j.at.files;
-    writeFileSync(join(files, "output"), "");
-    const own = step.env === undefined ? {} : map(step.env);
-    const stepEnv = Object.fromEntries(
-      Object.entries(own).map(([k, v]) => [k, this.resolve(String(v))]),
-    );
-    const args = ["--noprofile", "--norc", "-eo", "pipefail", "-c", String(step.run)];
-    const ran = spawnSync("bash", args, {
-      cwd: this.j.work,
-      encoding: "utf8",
-      env: {
-        PATH: NODE_PATH,
-        GITHUB_ACTION_PATH: join(this.j.at.root, "record"),
-        GITHUB_OUTPUT: join(files, "output"),
-        GITHUB_ENV: join(files, "env"),
-        GITHUB_PATH: join(files, "path"),
-        GITHUB_STEP_SUMMARY: join(files, "summary.md"),
-        RUNNER_TEMP: this.temp,
-        STUB_LOG: join(files, "log"),
-        ...this.env,
-        ...stepEnv,
-      },
-    });
-    // The setup's own line is not the command's output.
-    if (!first) this.stdout += ran.stdout;
-    this.stderr += ran.stderr;
-    Object.assign(this.env, pairs(join(files, "env")));
-    if (typeof step.id === "string") this.steps[step.id] = pairs(join(files, "output"));
-    this.ended(step, ran.status ?? 1);
-  }
+  j.artifacts[`squeal-select-${attempt}`] = {
+    "plan.json": JSON.stringify({ ...plan, reasons: [], projects: [] }),
+  };
 }
 
 /** Runs the action in `j` with `inputs`, as run attempt `attempt` (default 7). */
 function record(
   j: Job,
   inputs: Record<string, string>,
-  options: { attempt?: string; uploadFails?: boolean } = {},
-): Run {
-  const files = j.at.files;
-  for (const name of ["log", "output", "env"]) writeFileSync(join(files, name), "");
-  const run = new Composite(j, inputs, options.attempt ?? "7", options.uploadFails === true);
-  for (const [n, step] of STEPS.entries()) {
-    if (!run.runs(step)) continue;
-    if (step.uses === undefined) run.shell(step, n === 0);
-    else run.artifact(step);
-  }
-  const calls = readFileSync(join(files, "log"), "utf8")
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as string[]);
-  const { failed: code, stdout, stderr, uploads, downloads } = run;
-  return { code, stdout, stderr, calls, uploads, downloads, outputs: run.steps.prepare ?? {} };
+  options: { attempt?: string; uploadFails?: boolean; download?: "fail" | "partial" } = {},
+) {
+  const { attempt = "7", ...faults } = options;
+  // A copy: each call is a job of its own run, so names never collide.
+  const artifacts = { ...j.artifacts };
+  const run = runAction("record", {
+    at: j.at,
+    workspace: j.work,
+    inputs,
+    event: { attempt },
+    artifacts,
+    ...faults,
+  });
+  return {
+    code: run.code,
+    stdout: run.steps["Run the command"]?.stdout ?? "",
+    stderr: run.stderr,
+    calls: run.calls,
+    uploads: run.uploads.map((u) => ({
+      name: u.name,
+      files: Object.keys(u.files),
+      retention: u.with["retention-days"],
+    })),
+    downloads: run.downloads.map((d) => d.name),
+    outputs: run.steps.prepare?.outputs ?? {},
+  };
 }
 
 /** What `ci record` ran after `--`, for `command`. */
@@ -244,6 +111,7 @@ describe("the record action", () => {
     expect(run.uploads).toEqual([
       { name: "squeal-parts-7-1", files: ["part-1.json"], retention: "1" },
     ]);
+    expect(run.downloads).toEqual([]);
     // Each invocation has a fresh directory.
     expect(record(j, { command }).outputs.parts).not.toBe(run.outputs.parts);
   });
@@ -296,21 +164,23 @@ describe("the record action", () => {
     expect(record(fallback, { command: "true", shard: "1" }).calls[0]).toContain("1/4");
   });
 
-  it.each([
+  const atHead = (j: Job) => planArtifact(j, 3, j.head);
+  it.each<[string, (j: Job) => void, string, { download?: "fail" | "partial" }?]>([
     ["lost", (j: Job) => planArtifact(j, 3, j.head, "6"), "no readable plan"],
+    ["not downloaded", atHead, "no readable plan", { download: "fail" }],
     [
       "unreadable",
       (j: Job) => {
         planArtifact(j, 3, j.head);
-        writeFileSync(join(j.artifacts["squeal-select-7"] as string, "plan.json"), "{");
+        j.artifacts["squeal-select-7"] = { "plan.json": "{" };
       },
       "no readable plan",
     ],
     ["stale", (j: Job) => planArtifact(j, 3, "0".repeat(40)), `for commit ${"0".repeat(40)}`],
-  ])("warns and runs the whole command unfiltered when the plan is %s", (_, make, why) => {
+  ])("warns and runs the whole command unfiltered when the plan is %s", (_, make, why, faults) => {
     const j = job();
     make(j);
-    const run = record(j, { command: "echo ran; exit 4", shard: "2" });
+    const run = record(j, { command: "echo ran; exit 4", shard: "2" }, faults);
     expect(run).toMatchObject({ code: 4, stdout: "ran\n", uploads: [] });
     expect(run.stderr).toContain(`::warning title=Squeal::`);
     expect(run.stderr).toContain(why);
@@ -318,7 +188,7 @@ describe("the record action", () => {
       ["ci", "record", "--out", run.outputs.parts, ...wrapped("echo ran; exit 4")],
     ]);
     // A passing fallback still uploads as selected parts, never export's input.
-    expect(record(j, { command: "true", shard: "2" }).uploads.map((u) => u.name)).toEqual([
+    expect(record(j, { command: "true", shard: "2" }, faults).uploads.map((u) => u.name)).toEqual([
       "squeal-selected-7-2",
     ]);
   });
