@@ -6,6 +6,16 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Coordinator `4398b747`. Waves 3 to 12 are the roadmap of spec D12; their rows are written when the wave before them is reviewed. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
 
+### Wave 3b: the status section renderers and the `ps` model (spec D12; brief `specifications/032-rust-core/tasks/wave-3b.md`)
+
+Three rows on disjoint files, in parallel. Next, Wave 3c: the text `status` assembly (032-22) and the `ps` snapshot with `ps --json` (032-23), written after this wave's review.
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-19 the work lines of text `status` in `squeal-text` | planned | `src/core/status/` `outstanding-text`, `next-step`, `next-step-text`, `tier-text`, `holds`, `feed-late`, `slot-holders` (text), `focused`, `test-frame`, `phase-files`; `delivery/header.ts` `noResultsText` | golden `test/contracts/status-work/` matches in `cargo test` |
+| 032-20 the `ps` model in `squeal-ps`; one `Number(text)` converter | planned | `src/core/ps/` `measure`, `processes`, `host`, `reads`, `locks`, `containers`, `discover`, `store-processes`, `model`, `work`, `held-commands`, `checkouts`, with the source, clock, wait, temp directory and environment injected; the converter's three copies made one (review wave-3 N1); presence's `/proc/loadavg` through `ProcRoot` | golden `test/contracts/ps-model/` matches in `cargo test`; every earlier golden unchanged |
+| 032-21 the detail and configuration lines of text `status` in `squeal-text` | planned | `src/core/status/` `status-detail`, `identity`, `commit-lines`, `import-lines`, `checks`, `remote-status`, `code-status`, `lint-status`, `container-status`, `ignored-config`, `config-problems`, `node-mismatch`, `squeal-mismatch`; `state/header.ts` `fullSuiteText`; `cap` and `list_paths` take JavaScript numbers (review wave-3 N2) | golden `test/contracts/status-detail/` matches in `cargo test` |
+
 ### Later: rows the roadmap of spec D12 needs before cutover (briefed when their wave comes)
 
 | Task | Status | Scope | Done when |
