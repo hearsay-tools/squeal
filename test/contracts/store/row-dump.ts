@@ -36,6 +36,8 @@ export const ENCODED: Readonly<Record<string, "json" | "json-if-object" | "defla
   "store.sqlite/checkpoints.test_files": "json",
   "store.sqlite/failure_texts.errors": "json",
   "store.sqlite/environments.descriptor": "json",
+  // An import's header: JSON text (row 032-14's imports cases hold import rows).
+  "store.sqlite/imports.header": "json-if-object",
   "store.sqlite/environment_walks.files": "json",
   "store.sqlite/environment_walks.roots": "json",
   "store.sqlite/environment_walks.imports": "deflate-json",

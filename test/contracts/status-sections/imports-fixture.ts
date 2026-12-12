@@ -8,15 +8,6 @@ import type { ExportedTestFile, ResultsBundle } from "../../../src/core/store/tr
 import { importResults } from "../../../src/core/store/transfer-import.js";
 import type { Store } from "../../../src/core/types/store.js";
 import { WORKTREE } from "../store/fixture.js";
-import { ENCODED } from "../store/row-dump.js";
-
-/*
- * The store contract's dump knows no `imports.header`: its scratch store holds
- * no import row (`test/contracts/store/`). An import's header is JSON text, so
- * the dump these cases take would refuse it as unlisted; named here until the
- * store contract lists it (no `rows.jsonl` line changes when it does).
- */
-(ENCODED as Record<string, string>)["store.sqlite/imports.header"] = "json-if-object";
 
 /*
  * Row 032-14: the stores of the imports cases, after
