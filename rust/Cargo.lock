@@ -564,7 +564,9 @@ dependencies = [
  "squeal-keys",
  "squeal-policy",
  "squeal-store",
+ "squeal-watch",
  "squeal-wire",
+ "squeal-worktree",
 ]
 
 [[package]]
