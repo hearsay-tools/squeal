@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use squeal_code::CodeReads;
+use squeal_code::coverage::read_summary;
 use squeal_code::since::{CodeSince, SinceScope, code_since, is_own};
 use squeal_code::store::{CodeFile, CodeState, Measure, Outcome};
 use squeal_code::told::{read_uncountable, uncountable_files};
@@ -196,22 +197,12 @@ fn coverage(
     policy: &CodePolicy,
     count: &dyn Fn(Measure, Outcome) -> i64,
 ) -> Result<Option<Result<Object, ()>>, StoreError> {
-    let Some(text) = code.meta(&format!("coverage:{worktree_id}"))? else {
+    let Some(summary) = read_summary(code, worktree_id)? else {
         return Ok(None);
     };
-    let Ok(Value::Object(summary)) = squeal_json::parse(&text) else {
-        return Ok(None);
-    };
-    let is_number = |v: &Value| matches!(v, Value::Int(_) | Value::Real(_));
-    let one = summary
-        .get("v")
-        .is_some_and(|v| matches!(v, Value::Int(1)) || *v == Value::Real(1.0));
     let Some(files) = summary.get("files").and_then(Value::as_object) else {
         return Ok(None);
     };
-    if !one || !summary.get("since").is_some_and(is_number) {
-        return Ok(None);
-    }
     if files.iter().any(|(_, f)| f.is_null()) {
         return Ok(Some(Err(())));
     }

@@ -41,7 +41,8 @@ pub struct CoverageReport {
 const MEASURES: [Measure; 2] = [Measure::Crap, Measure::Uncovered];
 
 /// `readSummary`: `{ v: 1, since: number, files: object, ... }`; `None` before the first step.
-fn read_summary(code: &CodeReads<'_, '_>, worktree_id: &str) -> Result<Option<Object>, StoreError> {
+/// The one reader of the summary: `squeal code` and the `code` block of `status` both read it.
+pub fn read_summary(code: &CodeReads<'_, '_>, worktree_id: &str) -> Result<Option<Object>, StoreError> {
     let Some(text) = code.meta(&format!("coverage:{worktree_id}"))? else {
         return Ok(None);
     };
