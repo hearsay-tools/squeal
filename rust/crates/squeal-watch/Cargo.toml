@@ -8,3 +8,21 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Descriptor-relative no-follow traversal, and nonblocking Linux inotify with raw names.
+rustix = { version = "1.1.6", features = ["fs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Check native FSEvents stream creation and start, including dropped-event flags.
+objc2-core-services = { version = "0.3.2", default-features = false, features = ["std", "FSEvents", "dispatch2"] }
+# Own the CFString array supplied to FSEventStreamCreate.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFArray"] }
+# Schedule the event stream on a serial dispatch queue without a private run loop.
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
+# Supplement directory events with kqueue inode notifications for hard links.
+libc = "0.2.191"
+
+[dev-dependencies]
+# Isolated directories with automatic cleanup for native notification tests.
+tempfile = "3"

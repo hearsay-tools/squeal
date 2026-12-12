@@ -1,0 +1,166 @@
+use super::{Batch, Feed, Loss, WatchSpec, backend::Native, relative};
+use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
+use rustix::io::Errno;
+use std::io;
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+
+pub struct Watch {
+    root: PathBuf,
+    native: Native,
+    feed: Feed,
+    pump: u64,
+}
+
+impl Watch {
+    /// Register before the first full observation. No polling fallback on error.
+    pub fn start(root: &Path, spec: WatchSpec, now: u64) -> io::Result<Self> {
+        if !root.is_absolute() {
+            return Err(io::Error::other("watch root must be absolute"));
+        }
+        let root = root.canonicalize()?;
+        let native = subscribe(&root, &spec)?;
+        Ok(Self {
+            root,
+            native,
+            feed: Feed::new(now, spec),
+            pump: now,
+        })
+    }
+
+    /// Register the replacement first. On error the old subscription is still live.
+    pub fn update(&mut self, spec: WatchSpec) -> io::Result<()> {
+        if self.feed.spec != spec {
+            self.request_reconcile();
+            self.native = subscribe(&self.root, &spec)?;
+            self.feed.pending.clear();
+            self.feed.temps.retain(|p, _| spec.includes(p));
+            self.feed.spec = spec;
+        }
+        Ok(())
+    }
+
+    /// Check the native queue at least every 25ms, not the contents of the tree.
+    pub fn next_wake(&self) -> u64 {
+        self.pump.min(self.feed.next_wake())
+    }
+
+    pub fn drain(&mut self, now: u64) -> Option<Batch> {
+        self.feed.now = self.feed.now.max(now);
+        self.pump = self.feed.now.saturating_add(25);
+        if let Err(e) = self.native.pump(&mut self.feed) {
+            self.feed.report_loss(Loss::Watch(e));
+        }
+        let mut batch = self.feed.drain(now)?;
+        // A marker may appear after we queued the hint. Check once per unique
+        // path, at delivery, including hard links and released temps.
+        batch.paths.retain(|path| {
+            let parent = path.parent().unwrap();
+            if parent.as_os_str().is_empty() {
+                return true;
+            }
+            match self.native.root.directory(parent, false) {
+                Ok(dir) => dir.is_some(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+                Err(e) => {
+                    batch.lost.get_or_insert(Loss::Watch(e));
+                    batch.reconcile = true;
+                    false
+                }
+            }
+        });
+        (batch.reconcile || !batch.paths.is_empty()).then_some(batch)
+    }
+
+    pub fn request_reconcile(&mut self) {
+        self.feed.request_reconcile();
+    }
+
+    /// See [`Feed::hold_temp`].
+    pub fn hold_temp(&mut self, now: u64, path: &Path, exists: bool, tracked: bool) -> bool {
+        self.feed.hold_temp(now, path, exists, tracked)
+    }
+}
+
+fn subscribe(root: &Path, spec: &WatchSpec) -> io::Result<Native> {
+    for path in spec
+        .excluded
+        .iter()
+        .chain(&spec.extra_files)
+        .chain(spec.hard_links.keys())
+    {
+        if !relative(path) {
+            return Err(io::Error::other(format!(
+                "invalid watch path: {}",
+                path.display()
+            )));
+        }
+    }
+    let mut native = Native::new(root, spec)?;
+    for (path, inode) in &spec.hard_links {
+        if !spec.includes(path) {
+            continue;
+        }
+        let file = native.root.file(path, *inode).map_err(|e| {
+            io::Error::new(e.kind(), format!("watch hard link {}: {e}", path.display()))
+        })?;
+        native.link(path, file)?;
+    }
+    Ok(native)
+}
+
+// Pin each component before opening the next. Neither descent nor registering
+// a hard link can be redirected by replacing an ancestor with a symlink.
+pub(super) struct Root(OwnedFd);
+const DIRECTORY: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
+impl Root {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        Ok(Self(fs::open(path, DIRECTORY, Mode::empty())?))
+    }
+
+    // None means an opaque nested checkout, including a gitfile or dangling link.
+    pub fn directory(&self, path: &Path, allow_nested_leaf: bool) -> io::Result<Option<OwnedFd>> {
+        let mut dir = fs::openat(&self.0, ".", DIRECTORY, Mode::empty())?;
+        let mut parts = path.iter().peekable();
+        while let Some(part) = parts.next() {
+            dir = fs::openat(&dir, part, DIRECTORY, Mode::empty())?;
+            if (!allow_nested_leaf || parts.peek().is_some()) && Self::nested(&dir)? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(dir))
+    }
+
+    pub fn nested(dir: &OwnedFd) -> io::Result<bool> {
+        match fs::statat(dir, ".git", AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(_) => Ok(true),
+            Err(Errno::NOENT) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn file(&self, path: &Path, inode: u64) -> io::Result<OwnedFd> {
+        let parent = self
+            .directory(path.parent().unwrap(), false)?
+            .ok_or_else(|| io::Error::other("nested checkout"))?;
+        #[cfg(target_os = "linux")]
+        let flags = OFlags::PATH;
+        #[cfg(target_os = "macos")]
+        let flags = OFlags::RDONLY;
+        let file = fs::openat(
+            &parent,
+            path.file_name().unwrap(),
+            flags | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        )?;
+        let stat = fs::fstat(&file)?;
+        if !FileType::from_raw_mode(stat.st_mode).is_file() || stat.st_ino != inode {
+            return Err(io::Error::other("hard-link identity changed"));
+        }
+        Ok(file)
+    }
+}

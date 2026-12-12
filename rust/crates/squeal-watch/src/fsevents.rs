@@ -1,0 +1,254 @@
+//! The only asynchronous producer. The callback never walks the tree, waits for
+//! the engine or retains an unbounded batch. File identity needs a second sensor:
+//! FSEvents reports the *other* path when a hard link outside this root is used.
+#![allow(unsafe_code)]
+
+use super::{Feed, Loss, MAX_HINTS, MAX_PATH, WatchSpec, native::Root};
+use dispatch2::{DispatchQueue, DispatchRetained};
+use objc2_core_foundation::{CFArray, CFString};
+use objc2_core_services::*;
+use std::collections::BTreeMap;
+use std::ffi::{CStr, OsStr, c_char, c_void};
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::ptr::{self, NonNull};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, SyncSender},
+};
+
+struct Inbox {
+    root: PathBuf,
+    tx: SyncSender<PathBuf>,
+    lost: AtomicBool,
+}
+
+// SAFETY: FSEventStreamCreate receives the pointer of a live Arc<Inbox>. The
+// framework retains the context on creation and releases it after callbacks.
+unsafe extern "C-unwind" fn retain(info: *const c_void) -> *const c_void {
+    unsafe { Arc::increment_strong_count(info.cast::<Inbox>()) };
+    info
+}
+unsafe extern "C-unwind" fn release(info: *const c_void) {
+    unsafe { Arc::decrement_strong_count(info.cast::<Inbox>()) };
+}
+
+unsafe extern "C-unwind" fn receive(
+    _: ConstFSEventStreamRef,
+    info: *mut c_void,
+    count: usize,
+    paths: NonNull<c_void>,
+    flags: NonNull<u32>,
+    _: NonNull<u64>,
+) {
+    // SAFETY: the retained context is live; without UseCFTypes the event arrays
+    // contain `count` C strings and flag words valid until this callback returns.
+    let inbox = unsafe { &*info.cast::<Inbox>() };
+    let mask = kFSEventStreamEventFlagMustScanSubDirs
+        | kFSEventStreamEventFlagKernelDropped
+        | kFSEventStreamEventFlagUserDropped
+        | kFSEventStreamEventFlagRootChanged
+        | kFSEventStreamEventFlagEventIdsWrapped
+        | kFSEventStreamEventFlagUnmount;
+    if count > MAX_HINTS {
+        inbox.lost.store(true, Ordering::Release);
+        return;
+    }
+    for i in 0..count {
+        if unsafe { *flags.as_ptr().add(i) } & mask != 0 {
+            inbox.lost.store(true, Ordering::Release);
+            continue;
+        }
+        let raw = unsafe { CStr::from_ptr(*paths.cast::<*const c_char>().as_ptr().add(i)) };
+        let full = Path::new(OsStr::from_bytes(raw.to_bytes()));
+        let Ok(path) = full.strip_prefix(&inbox.root) else {
+            inbox.lost.store(true, Ordering::Release);
+            continue;
+        };
+        if path.as_os_str().is_empty() {
+            continue;
+        }
+        if path.as_os_str().len() > MAX_PATH || inbox.tx.try_send(path.to_owned()).is_err() {
+            inbox.lost.store(true, Ordering::Release);
+            return;
+        }
+    }
+}
+
+struct Stream {
+    stream: FSEventStreamRef,
+    _queue: DispatchRetained<DispatchQueue>,
+}
+
+// SAFETY: the owner is unique. Delivery on the serial dispatch queue only uses
+// the shared Inbox, not the stream pointer or the owner's thread/run loop.
+unsafe impl Send for Stream {}
+
+impl Stream {
+    fn start(inbox: &Arc<Inbox>) -> io::Result<Self> {
+        let mut context = FSEventStreamContext {
+            version: 0,
+            info: Arc::as_ptr(inbox).cast_mut().cast(),
+            retain: Some(retain),
+            release: Some(release),
+            copyDescription: None,
+        };
+        let path = CFString::from_str(
+            inbox
+                .root
+                .to_str()
+                .ok_or_else(|| io::Error::other("non-UTF8 FSEvents root"))?,
+        );
+        let paths = CFArray::from_retained_objects(&[path]);
+        let queue = DispatchQueue::new("squeal.watch", None);
+        // SAFETY: one CFString path, valid context for the duration of Create;
+        // retain/release manage it independently of the owner's lifetime.
+        unsafe {
+            let stream = FSEventStreamCreate(
+                None,
+                Some(receive),
+                &mut context,
+                (*paths).as_ref(),
+                kFSEventStreamEventIdSinceNow,
+                0.01,
+                kFSEventStreamCreateFlagFileEvents
+                    | kFSEventStreamCreateFlagWatchRoot
+                    | kFSEventStreamCreateFlagNoDefer,
+            );
+            if stream.is_null() {
+                return Err(io::Error::other("FSEventStreamCreate failed"));
+            }
+            FSEventStreamSetDispatchQueue(stream, Some(&queue));
+            if !FSEventStreamStart(stream) {
+                FSEventStreamInvalidate(stream);
+                FSEventStreamRelease(stream);
+                return Err(io::Error::other("FSEventStreamStart failed"));
+            }
+            Ok(Self {
+                stream,
+                _queue: queue,
+            })
+        }
+    }
+}
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // SAFETY: only a scheduled, started stream reaches Drop, exactly once.
+        unsafe {
+            FSEventStreamStop(self.stream);
+            FSEventStreamInvalidate(self.stream);
+            FSEventStreamRelease(self.stream);
+        }
+    }
+}
+
+pub(super) struct Native {
+    pub root: Root,
+    _stream: Stream,
+    inbox: Arc<Inbox>,
+    rx: Receiver<PathBuf>,
+    kq: OwnedFd,
+    links: BTreeMap<u32, (OwnedFd, PathBuf)>,
+}
+
+impl Native {
+    pub fn new(path: &Path, _: &WatchSpec) -> io::Result<Self> {
+        let root = Root::open(path)?;
+        let (tx, rx) = mpsc::sync_channel(MAX_HINTS);
+        let inbox = Arc::new(Inbox {
+            root: path.to_owned(),
+            tx,
+            lost: AtomicBool::new(false),
+        });
+        // SAFETY: kqueue takes no arguments and returns a fresh descriptor on success.
+        let fd = unsafe { libc::kqueue() };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let kq = unsafe { OwnedFd::from_raw_fd(fd) };
+        rustix::io::fcntl_setfd(&kq, rustix::io::FdFlags::CLOEXEC)?;
+        Ok(Self {
+            root,
+            _stream: Stream::start(&inbox)?,
+            inbox,
+            rx,
+            kq,
+            links: BTreeMap::new(),
+        })
+    }
+
+    pub fn link(&mut self, path: &Path, file: OwnedFd) -> io::Result<()> {
+        let id = u32::try_from(file.as_raw_fd()).map_err(io::Error::other)?;
+        let change = libc::kevent {
+            ident: id as usize,
+            filter: libc::EVFILT_VNODE,
+            flags: libc::EV_ADD | libc::EV_CLEAR,
+            fflags: libc::NOTE_WRITE
+                | libc::NOTE_ATTRIB
+                | libc::NOTE_DELETE
+                | libc::NOTE_RENAME
+                | libc::NOTE_LINK,
+            data: 0,
+            udata: ptr::null_mut(),
+        };
+        // SAFETY: one initialized change, no output list and no wait.
+        if unsafe {
+            libc::kevent(
+                self.kq.as_raw_fd(),
+                &change,
+                1,
+                ptr::null_mut(),
+                0,
+                ptr::null(),
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        self.links.insert(id, (file, path.to_owned()));
+        Ok(())
+    }
+
+    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<()> {
+        if self.inbox.lost.swap(false, Ordering::AcqRel) {
+            feed.report_loss(Loss::Dropped);
+        }
+        for path in self.rx.try_iter().take(MAX_HINTS) {
+            feed.hint(feed.now, &path);
+        }
+        if !self.links.is_empty() {
+            let zero = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            // SAFETY: zero is a valid kevent; the kernel fills up to 64 entries.
+            let mut events: [libc::kevent; 64] = unsafe { std::mem::zeroed() };
+            let n = unsafe {
+                libc::kevent(
+                    self.kq.as_raw_fd(),
+                    ptr::null(),
+                    0,
+                    events.as_mut_ptr(),
+                    64,
+                    &zero,
+                )
+            };
+            if n < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            for event in &events[..n as usize] {
+                let id = u32::try_from(event.ident).map_err(io::Error::other)?;
+                if event.flags & libc::EV_ERROR != 0 {
+                    feed.report_loss(Loss::Dropped);
+                }
+                if let Some((_, path)) = self.links.get(&id) {
+                    feed.hint(feed.now, path);
+                }
+            }
+        }
+        Ok(())
+    }
+}

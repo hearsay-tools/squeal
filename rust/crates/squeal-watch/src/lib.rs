@@ -129,16 +129,23 @@ impl Feed {
         if self.now < self.next_wake() {
             return None;
         }
-        let mut paths = std::mem::take(&mut self.pending);
-        self.limit = u64::MAX;
-        self.quiet = u64::MAX;
+        let reconcile = self.now >= self.full;
+        let mut paths = if reconcile || self.now >= self.limit.min(self.quiet) {
+            self.limit = u64::MAX;
+            self.quiet = u64::MAX;
+            std::mem::take(&mut self.pending)
+        } else {
+            BTreeSet::new()
+        };
+        // Unconsumed releases (ignored or gone before listing) must not keep
+        // slots forever or waive a later save's hold under the same name.
+        self.temps.retain(|_, deadline| deadline.is_some());
         for (path, deadline) in &mut self.temps {
             if deadline.is_some_and(|t| t <= self.now) {
                 paths.insert(path.clone());
                 *deadline = None;
             }
         }
-        let reconcile = self.now >= self.full;
         if reconcile {
             self.full = self.now.saturating_add(RECONCILE);
         }
@@ -186,3 +193,12 @@ fn atomic_temp(path: &Path) -> bool {
         && parts.next().is_some_and(|s| s.eq_ignore_ascii_case(b"tmp"))
         && parts.next().is_some()
 }
+
+#[cfg(target_os = "linux")]
+#[path = "inotify.rs"]
+mod backend;
+#[cfg(target_os = "macos")]
+#[path = "fsevents.rs"]
+mod backend;
+mod native;
+pub use native::Watch;

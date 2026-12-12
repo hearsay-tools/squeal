@@ -88,3 +88,33 @@ fn paths_are_relative_and_exclusions_are_component_aware() {
         assert!(feed.drain(202).unwrap().reconcile);
     }
 }
+
+#[test]
+fn loss_is_latched_and_an_unsuccessful_pass_can_be_requested_again() {
+    use squeal_watch::Loss;
+    let mut feed = Feed::new(0, WatchSpec::default());
+    feed.drain(0).unwrap();
+    feed.hint(10, Path::new("edit"));
+    feed.report_loss(Loss::Dropped);
+    feed.report_loss(Loss::Watch(std::io::Error::other("watch limit")));
+    let batch = feed.drain(11).unwrap();
+    assert!(matches!(batch.lost, Some(Loss::Dropped)) && batch.reconcile);
+    assert!(feed.drain(11).is_none());
+    feed.request_reconcile();
+    let retry = feed.drain(12).unwrap();
+    assert!(retry.reconcile && retry.lost.is_none());
+    feed.report_loss(Loss::Watch(std::io::Error::other("watch limit")));
+    assert!(matches!(feed.drain(12).unwrap().lost, Some(Loss::Watch(_))));
+}
+
+#[test]
+fn temp_release_does_not_flush_an_unrelated_burst_early() {
+    let mut feed = Feed::new(0, WatchSpec::default());
+    feed.drain(0).unwrap();
+    let temp = Path::new("a.tmp.1.a");
+    assert!(feed.hold_temp(1, temp, true, false));
+    feed.hint(5000, Path::new("unrelated"));
+    assert_eq!(feed.drain(5001).unwrap().paths, [temp]);
+    assert_eq!(feed.next_wake(), 5100);
+    assert_eq!(feed.drain(5100).unwrap().paths, [Path::new("unrelated")]);
+}
