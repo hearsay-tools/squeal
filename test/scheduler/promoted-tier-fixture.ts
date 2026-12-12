@@ -68,6 +68,7 @@ export async function promotedBehindEdit(
   const side = catchUpSide(repo, repo.main, {
     files: FILES,
     hostSlots,
+    timeoutMs: 1_200_000, // 600 s selection budget, including the wide-batch cases.
     policy: RUN_MISSING,
     ...(clock === undefined ? { now: new ModelClock().now } : { clock }),
   });
@@ -90,7 +91,7 @@ export async function heldWide(setup: Setup = {}) {
   const held = await promotedBehindEdit(holdXP, setup);
   held.side.runner.release();
   const wide = await heldRun(held.side, P[0] ?? "", held.after);
-  // Row 011-268: a batch's tier takes all of P within the run's deadline, at 4 slots too.
+  // Row 011-268: a batch's tier takes all of P within half the run's deadline, at 4 slots too.
   expect(paths(wide).toSorted()).toEqual(P);
   return { ...held, wide };
 }

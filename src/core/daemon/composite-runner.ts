@@ -137,6 +137,7 @@ export function createCompositeRunner(
     lane: (testFile) => owners.get(testFile.project)?.name ?? members.map((a) => a.name).join("+"),
     // Row 021-46: the owner's lane says whether its background runs leave this machine.
     backgroundRunsRemotely: (testFile) => of(testFile)?.backgroundRunsRemotely(testFile),
+    promotedRunsRemotely: (testFile) => of(testFile)?.promotedRunsRemotely(testFile),
     remoteGrant: (testFile) => of(testFile)?.remoteGrant(testFile),
   });
 

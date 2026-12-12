@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { PoolLease } from "../capacity/pool.js";
+import type { PoolLease, PoolTierKind } from "../capacity/pool.js";
 import type { LocalPermits } from "../types/runner.js";
 import {
   CAPACITY_RECHECK_MS,
@@ -35,6 +35,7 @@ export class TierPermits implements LocalPermits {
     least: number,
     recheckMs = CAPACITY_RECHECK_MS,
     waitKey: string | null = null,
+    private readonly kind: PoolTierKind = "backlog",
   ) {
     this.#capacity = capacity;
     this.#lease = lease;
@@ -55,8 +56,9 @@ export class TierPermits implements LocalPermits {
     least: number,
     recheckMs = CAPACITY_RECHECK_MS,
     waitKey: string | null = null,
+    kind: PoolTierKind = "backlog",
   ): TierPermits {
-    const permits = new TierPermits(capacity, null, least, recheckMs, waitKey);
+    const permits = new TierPermits(capacity, null, least, recheckMs, waitKey, kind);
     permits.#gaveBack = Math.max(1, want);
     return permits;
   }
@@ -78,7 +80,7 @@ export class TierPermits implements LocalPermits {
     if (want === null) return this.#lease?.grant ?? null;
     let waited = false;
     while (signal?.aborted !== true) {
-      const taken = this.#capacity.take(want, "fast", Math.min(want, this.#least), "backlog");
+      const taken = this.#capacity.take(want, "fast", Math.min(want, this.#least), this.kind);
       if (taken === null) {
         if (waited && this.#waitKey !== null) this.#capacity.waitEnded(this.#waitKey, false);
         return want;

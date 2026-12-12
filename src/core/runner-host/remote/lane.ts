@@ -499,7 +499,7 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
    */
   let unlisted: RemoteHost | null = null;
   let closed = false;
-  /** Row 021-46: the workers the remote machine last granted a background run; `null` before one. */
+  /** Row 021-46: the workers the remote machine last granted a background run or named batch; `null` before one. */
   let lastGrant: number | null = null;
   /** Ends when a sleep in flight asked its machine; a planning call waits for it. */
   let sleepEnd: Promise<void> = Promise.resolve();
@@ -552,6 +552,11 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     }
     return globs;
   };
+  const runsRemotely = (tier: RemoteTier, file: TestFileRef) =>
+    tiers.includes(tier) &&
+    !closed &&
+    (state.kind === "ready" || options.whenLost === "not-run") &&
+    route.split([file]).there.length === 1;
   const route = repositoryRoute(
     options.needsRepository ?? (() => []),
     options.repository ?? options.status,
@@ -1223,7 +1228,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
         return { lost: lostReport(testFiles) };
       }
       if (grant === null) return { cancelled: cancelledRun() };
-      if (run.background === true && grant > 0) lastGrant = grant;
+      // Only named batches carry permits on the edit route. Ordinary edits need not fill the lane.
+      if ((run.background === true || run.permits !== undefined) && grant > 0) lastGrant = grant;
       // Row 026-30: the Git lease from the grant on, never across the wait for permits.
       const end = await (options.gitLease?.() ?? NO_LEASE);
       const { permits: _permits, ...sent } = run;
@@ -1619,12 +1625,8 @@ export function withRemoteLane(options: RemoteLaneOptions): RemoteLaneRunner {
     adapterVersion: local.adapterVersion,
     traits: {
       ...local.traits,
-      // Row 021-46: a background tier of a file that goes there takes no local permit to start.
-      backgroundRunsRemotely: (testFile) =>
-        tiers.includes("background") &&
-        !closed &&
-        (state.kind === "ready" || options.whenLost === "not-run") &&
-        route.split([testFile]).there.length === 1,
+      backgroundRunsRemotely: (file) => runsRemotely("background", file),
+      promotedRunsRemotely: (file) => runsRemotely("edit", file),
       remoteGrant: () => lastGrant,
     },
     invalidate(paths) {

@@ -7,7 +7,7 @@ import { ref, settle } from "./tier-yields-fixture.js";
  * `research/named-wait-batches.md` Recommendation 1, 3 and 4, done-when
  * tests 1, 2 and 5's second half): a named wait's queued files form one
  * batch, which runs as one tier at the whole grant, longest first, with no
- * wall budget but the run's deadline, and which lasts until each of its
+ * wall budget beyond half the run's deadline, and which lasts until each of its
  * files settles, not until the wait's deadline. The setup is
  * `batch-fixture.ts`. Row 011-368: the scheduler's clock is virtual; a
  * wait's deadline passes only when the test moves it, and each check reads
@@ -32,7 +32,7 @@ describe("a named wait's files run as one batch, longest first (spec 011 C15, ro
   });
 
   it("2. past the wait's deadline the batch keeps its files: a re-wait forms none, and no lapse lets the backlog in", async () => {
-    // At 4 workers the batch needs several tiers, each within the run's 600 s deadline.
+    // At 4 workers the batch needs several tiers, each within the 600 s budget.
     const { side, gate, batch, after } = await heldBatch({
       ...VIRTUAL,
       waitMs: 10_000,

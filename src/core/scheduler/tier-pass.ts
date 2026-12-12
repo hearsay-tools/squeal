@@ -63,7 +63,7 @@ export type Steps = Generator<Candidate, Tier | null, Outcome>;
  *
  * A named wait's batch (C15) leads its lane, an edit's work queued or not:
  * its tier holds one batch's files, longest first, as the backlog's at the
- * grant, with no wall budget but the run's deadline (`batchFiles`, C4 step
+ * grant, with half the run's deadline as its budget (`batchFiles`, C4 step
  * 5 as amended 2026-10-29, row 011-268). It never starts later or narrower
  * than an edit's tier would (C10 Capacity and C15 as amended 2026-11-07,
  * row 011-308): when the pool refuses it, or grants fewer workers than an

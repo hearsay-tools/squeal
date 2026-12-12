@@ -4,14 +4,11 @@ import type { Ledger } from "./ledger.js";
 import type { SelectedFacts } from "./promotions.js";
 
 /**
- * The estimated wall time a batch's tier selects at most: `runner.timeoutMs`,
- * since a tier estimated past the run's deadline would time out (C4's
- * timeout rule; Recommendation 5: at 2 workers the 55-file batch's estimate
- * is about 1,900 s, more than cezar's 900 s); none without a deadline. Not
- * the backlog's 120 s budget, which kept the gate in tiers of 4 to 11.
+ * Leave half the deadline for runs slower than their estimates (011-499).
+ * Unlike the backlog, a batch has no 120 s ceiling.
  */
 export function batchBudget(timeoutMs: number | null): number {
-  return timeoutMs ?? Number.POSITIVE_INFINITY;
+  return timeoutMs === null ? Number.POSITIVE_INFINITY : timeoutMs / 2;
 }
 
 /**
