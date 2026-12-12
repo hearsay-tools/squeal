@@ -1,0 +1,90 @@
+use squeal_watch::{Feed, WatchSpec};
+use std::path::{Path, PathBuf};
+
+#[test]
+fn a_storm_cannot_extend_the_first_deadline_or_overflow_silently() {
+    let mut feed = Feed::new(0, WatchSpec::default());
+    assert!(feed.drain(0).unwrap().reconcile);
+    for t in (0..500).step_by(50) {
+        feed.hint(t, Path::new("src/input"));
+        assert!(feed.drain(t).is_none());
+    }
+    assert_eq!(feed.next_wake(), 500);
+    assert_eq!(feed.drain(500).unwrap().paths, [PathBuf::from("src/input")]);
+    for n in 0..10_000 {
+        feed.hint(501, Path::new(&format!("src/{n}")));
+    }
+    let batch = feed.drain(501).unwrap();
+    assert!(batch.reconcile && batch.lost.is_some());
+    assert!(batch.paths.len() < 10_000);
+}
+
+#[test]
+fn quiet_dedup_byte_names_and_periodic_pass_even_under_load() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let mut feed = Feed::new(1, WatchSpec::default());
+    feed.drain(1).unwrap();
+    let raw = Path::new(OsStr::from_bytes(b"src/\xff"));
+    feed.hint(2, raw);
+    feed.hint(101, raw);
+    assert!(feed.drain(200).is_none());
+    assert_eq!(feed.next_wake(), 201);
+    let batch = feed.drain(201).unwrap();
+    assert!(!batch.reconcile && batch.lost.is_none());
+    assert_eq!(batch.paths, [raw]);
+    assert_eq!(feed.next_wake(), 30_001);
+    feed.hint(30_000, raw);
+    assert!(feed.drain(30_001).unwrap().reconcile);
+    assert!(feed.drain(30_002).is_none());
+}
+
+#[test]
+fn temp_release_is_once_and_only_new_existing_files_wait() {
+    let mut feed = Feed::new(0, WatchSpec::default());
+    feed.drain(0).unwrap();
+    let temp = Path::new("dir/file.tmp.123.aB4");
+    for normal in [
+        "src/real",
+        "a.tmp.1.",
+        "a.tmp.1.$",
+        "a.tmp.a.1",
+        "a.tmp.1.a/name",
+    ] {
+        assert!(!feed.hold_temp(10, Path::new(normal), true, false));
+    }
+    assert!(!feed.hold_temp(10, temp, true, true));
+    assert!(feed.hold_temp(11, temp, true, false));
+    assert!(!feed.hold_temp(12, temp, false, false));
+    assert!(feed.hold_temp(15, temp, true, false));
+    assert!(feed.hold_temp(250, temp, true, false));
+    assert_eq!(feed.next_wake(), 5015);
+    assert!(feed.drain(5014).is_none());
+    assert_eq!(feed.drain(5015).unwrap().paths, [temp]);
+    assert!(!feed.hold_temp(5015, temp, true, false));
+    assert!(feed.drain(5016).is_none());
+}
+
+#[test]
+fn paths_are_relative_and_exclusions_are_component_aware() {
+    let mut spec = WatchSpec::default();
+    spec.excluded.insert("out".into());
+    spec.extra_files.insert("out/important".into());
+    let mut feed = Feed::new(0, spec);
+    feed.drain(0).unwrap();
+    for p in [".git/store", "out", "out/gen", "out/important", "outside"] {
+        feed.hint(0, p.as_ref());
+    }
+    assert_eq!(
+        feed.drain(100).unwrap().paths,
+        [Path::new("out/important"), Path::new("outside")]
+    );
+    for p in ["", "/tmp", "x/../y"] {
+        feed.hint(101, p.as_ref());
+        let batch = feed.drain(101).unwrap();
+        assert!(batch.reconcile && batch.lost.is_some() && batch.paths.is_empty());
+    }
+    for p in ["nested/.git", "dir/.gitignore"] {
+        feed.hint(102, p.as_ref());
+        assert!(feed.drain(202).unwrap().reconcile);
+    }
+}
