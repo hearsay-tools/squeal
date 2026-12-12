@@ -556,6 +556,7 @@ dependencies = [
 name = "squeal-status"
 version = "0.0.0"
 dependencies = [
+ "rusqlite",
  "squeal-code",
  "squeal-exec",
  "squeal-json",
