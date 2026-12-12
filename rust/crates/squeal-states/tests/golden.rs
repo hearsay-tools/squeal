@@ -8,6 +8,7 @@ mod common;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
 
 use common::{TempDir, contract, facts_json, root_of, test_file};
 
@@ -209,7 +210,7 @@ fn fingerprint_rules(facts: &Value) -> FingerprintRules {
 
 /// Each worktree root's policy facts, computed from its recorded files; each must equal the
 /// facts the case records for that root.
-fn policies_of(name: &str, input: &Value) -> HashMap<String, PolicyFacts> {
+fn policies_of(name: &str, input: &Value) -> HashMap<String, Rc<dyn PolicyView>> {
     let recorded = input["policies"].as_object().expect("policies");
     let files = input["rootFiles"].as_object().expect("rootFiles");
     let roots = |o: &squeal_json::Object| -> Vec<String> {
@@ -240,7 +241,7 @@ fn policies_of(name: &str, input: &Value) -> HashMap<String, PolicyFacts> {
                 squeal_json::to_string(want),
                 "{name}: the policy facts of {root}"
             );
-            (root.to_owned(), facts)
+            (root.to_owned(), Rc::new(facts) as Rc<dyn PolicyView>)
         })
         .collect()
 }
@@ -268,7 +269,7 @@ fn sections_of(name: &str, input: &Value) -> Value {
     };
     let rules = fingerprint_rules(&input["fingerprint"]);
     let load_fn = move || load_now;
-    let policy_fn = |root: &str| policies.get(root).map(|p| p as &dyn PolicyView);
+    let policy_fn = |root: &str| policies.get(root).cloned();
     let inputs = Inputs {
         worktree_id: input["worktreeId"].as_str().unwrap(),
         root: input["root"].as_str().unwrap(),

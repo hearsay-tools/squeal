@@ -1,9 +1,10 @@
 //! `readPolicy(root)` as one status read uses it: each worktree root's policy loaded once, with
 //! its facts (`PolicyFacts`, row 032-15), and the plain policy inputs the section crates take.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use squeal_json::{JsString, Value};
 use squeal_policy::{ConfigFile, LoadedPolicy, load_policy, read_config};
@@ -14,41 +15,47 @@ use squeal_states::{PolicyFacts, PolicyView};
 /// not compile, where TypeScript throws).
 pub struct RootPolicy {
     pub loaded: LoadedPolicy,
-    facts: Result<PolicyFacts, JsString>,
+    facts: OnceCell<Result<Rc<PolicyFacts>, JsString>>,
 }
 
-/// The policies one snapshot reads, by root, each read at its first use. A root's policy lives
-/// as long as the process: the states sections hold `&'a dyn PolicyView` for the whole read, so
-/// each is leaked once. A `status` process reads one per worktree root at most.
+/// One read owns the policies of all roots it visits. A section can keep a handle to the
+/// current root while a live slow-slot holder adds another root to the map.
 #[derive(Default)]
 pub struct Policies {
-    roots: RefCell<HashMap<String, &'static RootPolicy>>,
+    roots: RefCell<HashMap<PathBuf, Rc<RootPolicy>>>,
     /// The first facts error a section met: TypeScript threw there, so the read gives no snapshot.
-    failed: RefCell<Option<JsString>>,
+    failed: OnceCell<JsString>,
 }
 
 impl Policies {
     /// The policy at `root`, read now if this read has not read it yet.
-    pub fn of(&self, root: &str) -> &'static RootPolicy {
+    pub fn of(&self, root: impl AsRef<Path>) -> Rc<RootPolicy> {
+        let root = root.as_ref();
         if let Some(policy) = self.roots.borrow().get(root) {
-            return policy;
+            return Rc::clone(policy);
         }
-        let loaded = load_policy(Path::new(root));
-        let facts = PolicyFacts::of(Path::new(root), &loaded);
-        let policy: &'static RootPolicy = Box::leak(Box::new(RootPolicy { loaded, facts }));
-        self.roots.borrow_mut().insert(root.to_owned(), policy);
+        let policy = Rc::new(RootPolicy {
+            loaded: load_policy(root),
+            facts: OnceCell::new(),
+        });
+        self.roots
+            .borrow_mut()
+            .insert(root.to_owned(), Rc::clone(&policy));
         policy
     }
 
     /// The facts at `root`, as `Inputs::policy` asks for them; a facts error is recorded and the
     /// root reads as none (the read is then refused, [`Policies::failed`]).
-    pub fn view(&self, root: &str) -> Option<&'static dyn PolicyView> {
-        match &self.of(root).facts {
-            Ok(facts) => Some(facts),
+    pub fn view(&self, root: &str) -> Option<Rc<dyn PolicyView>> {
+        let policy = self.of(root);
+        // An unavailable status needs only the settled policy, not Vitest detection.
+        match policy
+            .facts
+            .get_or_init(|| PolicyFacts::of(Path::new(root), &policy.loaded).map(Rc::new))
+        {
+            Ok(facts) => Some(facts.clone()),
             Err(error) => {
-                self.failed
-                    .borrow_mut()
-                    .get_or_insert_with(|| error.clone());
+                self.failed.get_or_init(|| error.clone());
                 None
             }
         }
@@ -56,7 +63,7 @@ impl Policies {
 
     /// The facts error a section met, if any.
     pub fn failed(&self) -> Option<JsString> {
-        self.failed.borrow().clone()
+        self.failed.get().cloned()
     }
 }
 
@@ -147,5 +154,50 @@ impl RootPolicy {
             file_sets_crap: file_sets("crap", "enabled"),
             file_sets_untested: file_sets("coverage", "untested"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn current_and_peer_policies_die_with_the_read() {
+        let (roots, views) = {
+            let policies = Policies::default();
+            // slowSlotOf holds the current view across a live peer lookup.
+            let current = policies.view("current").unwrap();
+            let peer = policies.view("peer").unwrap();
+            assert!(!Rc::ptr_eq(&current, &peer));
+            let roots = [("current", &current), ("peer", &peer)].map(|(root, view)| {
+                let entry = policies.of(root);
+                assert!(Rc::ptr_eq(&entry, &policies.of(root)));
+                assert!(Rc::ptr_eq(view, &policies.view(root).unwrap()));
+                Rc::downgrade(&entry)
+            });
+            assert!(policies.failed().is_none());
+            (roots, [Rc::downgrade(&current), Rc::downgrade(&peer)])
+        };
+        assert!(roots.iter().all(|root| root.upgrade().is_none()));
+        assert!(views.iter().all(|view| view.upgrade().is_none()));
+    }
+
+    #[test]
+    fn first_requested_facts_error_wins_and_both_roots_drop() {
+        let roots = {
+            let policies = Policies::default();
+            let roots = ["current", "peer"].map(|root| {
+                let entry = policies.of(root);
+                // The loader normally filters out every glob that would fail to compile.
+                entry.facts.set(Err(root.into())).unwrap();
+                Rc::downgrade(&entry)
+            });
+            assert!(policies.failed().is_none());
+            assert!(policies.view("peer").is_none());
+            assert!(policies.view("current").is_none());
+            assert_eq!(policies.failed().unwrap(), "peer");
+            roots
+        };
+        assert!(roots.iter().all(|root| root.upgrade().is_none()));
     }
 }

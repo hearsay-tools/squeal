@@ -4,6 +4,8 @@
 //! (`squeal_presence::host::HostProbes`, row 032-16). `squeal-status` (row 032-08) fills them
 //! from their real sources for `status --json`.
 
+use std::rc::Rc;
+
 use squeal_json::{JsString, Value};
 
 use crate::model::{TestFileRef, number};
@@ -153,7 +155,7 @@ pub struct Inputs<'a> {
     /// The host load, read at most once and only when a section asks (`once(hostLoad)`).
     pub load: &'a dyn Fn() -> HostLoad,
     /// The policy at a worktree root; `None` when the root has none to read (no such root).
-    pub policy: &'a dyn Fn(&str) -> Option<&'a dyn PolicyView>,
+    pub policy: &'a dyn Fn(&str) -> Option<Rc<dyn PolicyView>>,
     pub probes: &'a dyn Probes,
     /// How stored fingerprints are compared and described (`sameFingerprint`, `fingerprintOf`).
     pub fingerprint: &'a FingerprintRules,

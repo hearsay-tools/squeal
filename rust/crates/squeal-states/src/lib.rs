@@ -127,10 +127,11 @@ pub fn states_sections(
     }
     // `readPolicy(at)`: a root the inputs hold no policy of reads as one with no config file.
     let no_policy = outstanding::NoPolicy::default();
+    let policy = (inputs.policy)(at);
     let reads = standing::Reads {
         wt,
         now: inputs.now,
-        policy: (inputs.policy)(at).unwrap_or(&no_policy),
+        policy: policy.as_deref().unwrap_or(&no_policy),
         states: &states,
         keys: &keys,
         header: &header.json,

@@ -72,6 +72,7 @@ pub fn read_header(
     };
     let root = reads.worktree()?.map(|w| w.root.clone());
     let policy = root.as_deref().and_then(|r| (inputs.policy)(r));
+    let policy = policy.as_deref();
     let on_request = on_request_files(s, wt, keys, policy, &reads)?;
     let part = HeaderPart::of(states, keys, policy, held, &on_request, collation);
     let optimizer_off = s

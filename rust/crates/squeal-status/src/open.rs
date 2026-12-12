@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use squeal_json::{JsString, Object, Value};
+use squeal_policy::LoadedPolicy;
 use squeal_policy::status::{config_problems, ignored_config};
-use squeal_policy::{LoadedPolicy, load_policy};
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir};
 use squeal_store::{SCHEMA_VERSION, StoreError, StoreKind};
 
@@ -151,7 +151,7 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
         .as_deref()
         .and_then(|root| resolve_common_dir(root).ok().flatten());
     let (Some(root), Some(common)) = (root.clone(), common) else {
-        return with_config_problems(outside(request.cwd), root.as_deref(), request.version);
+        return with_config_problems(outside(request.cwd), root.as_deref(), owned);
     };
     let paths = StorePaths::of(&common);
     let read = crate::timing::read(&paths.store, StoreKind::Main, |s| {
@@ -163,7 +163,7 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
         Ok(Err(Thrown::Policy(error))) => thrown(&concat("Error: ", &error)),
         Err(error) => unavailable_of(&error, &paths),
     };
-    with_config_problems(failed, Some(&root), request.version)
+    with_config_problems(failed, Some(&root), owned)
 }
 
 /// What a read owns beside its paths, for [`Reads`].
@@ -196,19 +196,23 @@ impl ReadsOwned<'_> {
 }
 
 /// `withConfigProblems(result, cwd)`: outside a worktree, nothing more.
-fn with_config_problems(failed: Unavailable, root: Option<&Path>, version: &str) -> Object {
+fn with_config_problems(
+    failed: Unavailable,
+    root: Option<&Path>,
+    owned: &ReadsOwned<'_>,
+) -> Object {
     let mut o = failed.to_object();
     let Some(root) = root else {
         return o;
     };
-    let loaded = load_policy(root);
-    if let Some(problems) = config_problems(&loaded) {
+    let policy = owned.policies.of(root);
+    if let Some(problems) = config_problems(&policy.loaded) {
         o.insert(
             "configProblems",
             Value::Array(problems.iter().cloned().map(Value::from).collect()),
         );
     }
-    insert_ignored(&mut o, &loaded, None, version);
+    insert_ignored(&mut o, &policy.loaded, None, owned.version);
     o
 }
 

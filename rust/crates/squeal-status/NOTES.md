@@ -6,7 +6,7 @@ Pathless `squeal status --json` (spec 032 D10, Slice 1b; text `status` is row 03
 
 - `open.rs`: `withStatusStore` and `withConfigProblems`. The worktree root and common dir, one `squeal_store::read` of `store.sqlite` (busy retry 5 s, `CLI_READ_RETRY_MS`), each unavailable result with TypeScript's reason and message, and an unavailable result inside a worktree with `configProblems` and `ignoredConfig` (no daemon read). `squeal code` uses the same mapping (`squeal-cli/src/code.rs`).
 - `snapshot.rs`: `snapshot()` in its key order. The header and the states sections come from `squeal_states::states_sections`, the identity from `squeal_presence::status_identity`, the other store sections from `squeal-sections`, the policy sections from `squeal_policy::status`. Spread sections go in with `Object::insert`, which keeps an existing key's place, as a JavaScript spread does.
-- `policy.rs`: `readPolicy(root)` for one read: each root's `LoadedPolicy` and its `PolicyFacts`, read at first use and kept for the read (leaked, at most one per worktree root in a process); the plain `CodePolicy` and `RuntimePolicy` the sections take.
+- `policy.rs`: `readPolicy(root)` for one read: each root's `LoadedPolicy` and its `PolicyFacts`, held by `Rc` handles for the read, including the unavailable path (032-31); the plain `CodePolicy` and `RuntimePolicy` the sections take.
 - `unknown.rs`: `unknownTestFilesOf`'s inputs: the states as `StatesView`, lookup-only, and `claimant_of`.
 - `json.rs`: `statusSnapshotJson`'s leave-outs, unit-tested.
 - `lib.rs`: `status_json(request)` and the fingerprint rules.
@@ -15,7 +15,7 @@ Pathless `squeal status --json` (spec 032 D10, Slice 1b; text `status` is row 03
 
 | Input | Source |
 |---|---|
-| Policy facts | `PolicyFacts::of(root, load_policy(root))`, once per root per read, for every root a section asks (the worktree's, and a slow-slot holder's). |
+| Policy facts | `PolicyFacts::of(root, &policy.loaded)` on first view, once per root per read, for every root a section asks (the worktree's, and a slow-slot holder's). |
 | Daemon view | `squeal_presence::daemon_view` with `System` probes, inside the read. A busy retry runs it, and its lock probe, again. |
 | Code and lint stores | One attempt each under the 1,000 ms busy timeout (`ReadOptions::ONCE`), as `codeSource` and `openForReading` open them (`DEFAULT_BUSY_TIMEOUT_MS`). A store locked past it leaves its section out; the main store keeps its 5 s retry, and an optional store's failure never retries the main read (review wave 2d B2). |
 | Identity | `status_identity(root, latest revision, header.commit, view)`; `header.commit` is read back from the header's JSON. |
