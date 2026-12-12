@@ -1,0 +1,24 @@
+[package]
+name = "squeal-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Descriptor-relative stat, readlink and no-follow opens under the supplied worktree.
+rustix = { version = "1", features = ["fs"] }
+# Shared blob, install, listing and check key encodings (032 D4).
+squeal-keys = { path = "../squeal-keys" }
+# Revision trigger and existing worktree record types, no writer.
+squeal-store = { path = "../squeal-store" }
+# Per-worktree project, group and declared input rules.
+squeal-policy = { path = "../squeal-policy" }
+# Preserve ordered fields and UTF-16 at the host and key boundaries.
+squeal-json = { path = "../squeal-json" }
+# Git membership and the verified Node runner session (032 D14).
+squeal-wire = { path = "../squeal-wire" }
+
+[lints]
+workspace = true
