@@ -1,8 +1,10 @@
 //! The `squeal` binary (spec 032 D1). Slice 1 (D10) adds commands: `squeal --version`, pathless
 //! `squeal code [--json] [--changed | --told]` and pathless `squeal status [--full] [--notes]
-//! [--json]` (rows 032-08, 032-22), as TypeScript answers them (`src/cli/main.ts`).
+//! [--json]` (rows 032-08, 032-22), and `squeal ps --json`, `--repo --json` and `--locks
+//! [--repo] --json` (row 032-23), as TypeScript answers them (`src/cli/main.ts`).
 
 mod code;
+mod ps;
 mod status;
 
 use std::io::{self, Write};
@@ -74,6 +76,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             let origin = io.origin;
             status::status(rest, io, origin)
         }
+        "ps" => ps::ps(rest, io),
         _ => {
             let _ = writeln!(
                 io.stderr,
