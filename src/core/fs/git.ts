@@ -26,24 +26,6 @@ export interface RunGitOptions {
 }
 
 /**
- * Most paths, and most of their bytes, a caller passes git on one command
- * line as pathspecs (row 018-108). Past either, it lists without them and
- * keeps the paths it asked for. Git matches each index entry against each
- * pathspec: on Squeal's tree (32,882 files) one full `ls-files` took 10 ms,
- * 100 pathspecs 25 ms, and 164,410 pathspecs, in batches under 200 KB, 14.9
- * s. A command line holds about 2 MB on Linux and 32 KiB on Windows.
- */
-const PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 } as const;
-
-/** Whether `paths` fit one git command line as pathspecs (`PATHSPEC_LIMIT`). */
-export function fitsPathspecs(paths: readonly string[]): boolean {
-  if (paths.length > PATHSPEC_LIMIT.paths) return false;
-  let bytes = 0;
-  for (const path of paths) bytes += Buffer.byteLength(path) + 1;
-  return bytes <= PATHSPEC_LIMIT.bytes;
-}
-
-/**
  * Runs git in `cwd` and resolves with stdout. Exit codes outside `okCodes`
  * reject with the command, directory and stderr. Never takes optional locks,
  * so a status read does not rewrite the worktree's index.
@@ -53,6 +35,15 @@ export function runGit(
   args: readonly string[],
   options: RunGitOptions = {},
 ): Promise<string> {
+  return runGitBytes(cwd, args, options).then((out) => out.toString("utf8"));
+}
+
+/** `runGit`'s stdout as git wrote it, its names' bytes undecoded (row 018-108, review 0.1.804 B1). */
+export function runGitBytes(
+  cwd: AbsolutePath,
+  args: readonly string[],
+  options: RunGitOptions = {},
+): Promise<Buffer> {
   const okCodes = options.okCodes ?? [0];
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
   for (const name of REPOSITORY_VARIABLES) delete env[name];
@@ -83,7 +74,7 @@ export function runGit(
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== null && okCodes.includes(code)) {
-        resolve(Buffer.concat(stdout).toString("utf8"));
+        resolve(Buffer.concat(stdout));
         return;
       }
       const message = Buffer.concat(stderr).toString("utf8").trim();

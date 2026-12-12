@@ -3,7 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LS_TREE_TIMEOUT_MS, lsTreeArgs } from "../commit/tree.js";
 import { compare } from "../fs/compare.js";
-import { fitsPathspecs, runGit, splitNul } from "../fs/git.js";
+import { runGit, runGitBytes, splitNul } from "../fs/git.js";
+import { byteName, byteNames, decodedName, fitsPathspecs, namesBelow } from "../fs/git-names.js";
 import {
   ABSENT_LISTING,
   GIT_ENTRY,
@@ -159,7 +160,10 @@ export async function inputsOfReadsHere(
  * as the daemon's keys list files (`WorktreeKeys.bootstrap`): tracked and
  * untracked, a deleted one not. No git call when `directories` is empty.
  * Past `fitsPathspecs`, git lists every file, the directories off its
- * command line (row 018-108).
+ * command line (row 018-108). Either way the names below a directory are
+ * kept by their bytes before they are decoded (`namesBelow`, review
+ * 0.1.804 B1), and each directory is literal, so the files below one do
+ * not depend on the others asked.
  */
 export async function listingsBelowHere(
   root: AbsolutePath,
@@ -167,14 +171,18 @@ export async function listingsBelowHere(
 ): Promise<ListingsBelow> {
   if (directories.length === 0) return (directory) => [listingPath(directory)];
   const asked = [...new Set(directories.map((d) => (d === "" ? "." : d)))];
-  // Row 018-108: past one command line, every file, of which `below` keeps those below a directory.
   const specs = fitsPathspecs(asked) ? ["--", ...asked] : [];
+  const names = (args: readonly string[]) =>
+    runGitBytes(root, ["--literal-pathspecs", "ls-files", "-z", ...args, ...specs]).then(byteNames);
   const [listed, deleted] = await Promise.all([
-    runGit(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", ...specs]),
-    runGit(root, ["ls-files", "-z", "--deleted", ...specs]),
+    names(["--cached", "--others", "--exclude-standard"]),
+    names(["--deleted"]),
   ]);
-  const gone = new Set(splitNul(deleted));
-  const files = splitNul(listed).filter((path) => !gone.has(path));
+  const keys = asked.flatMap((d) => byteName(d.replace(/\/+$/, "")) ?? []);
+  const gone = new Set(deleted);
+  const files = namesBelow(listed, new Set(keys))
+    .filter((name) => !gone.has(name))
+    .map(decodedName);
   const listings = new Listings(() => files, root);
   return (directory) => listings.below(directory);
 }
