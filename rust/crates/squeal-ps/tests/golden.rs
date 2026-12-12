@@ -14,8 +14,10 @@ use std::rc::Rc;
 
 use common::darwin::{darwin_case, recorded_zone};
 use common::steps::{World, joined, outcome, run_steps};
-use common::{TempDir, golden, number, opt, remove_tree, write_entries};
-use squeal_json::Value;
+use common::{
+    TempDir, golden, nullable_text, number, opt, output_text, remove_tree, write_entries,
+};
+use squeal_json::{Object, Value};
 use squeal_ps::{LocalZone, ProcSource};
 
 struct ProcWorld {
@@ -25,11 +27,12 @@ struct ProcWorld {
 }
 
 impl World for ProcWorld {
-    fn change(&self, step: &Value) {
+    fn change(&self, index: usize, step: &Value) {
         match step["op"].as_str() {
             Some("set") => {
                 assert_eq!(step["command"], "ss");
-                *self.ss.borrow_mut() = step["output"].as_str().map(str::to_owned);
+                *self.ss.borrow_mut() =
+                    output_text(step, "output", &format!("input.steps[{index}].output"));
             }
             Some("remove") => remove_tree(&self.root.join(step["path"].as_str().unwrap())),
             Some("add") => write_entries(&self.root, &step["entries"]),
@@ -54,7 +57,7 @@ fn proc_case(input: &Value) -> String {
     let dir = TempDir::new("proc");
     let root = dir.path().to_owned();
     write_entries(&root, &input["tree"]);
-    let ss = Rc::new(RefCell::new(input["ss"].as_str().map(str::to_owned)));
+    let ss = Rc::new(RefCell::new(output_text(input, "ss", "input.ss")));
     let commands = Rc::new(RefCell::new(Vec::new()));
     let cpus = number(&input["cpus"]);
     let (ss_run, log) = (Rc::clone(&ss), Rc::clone(&commands));
@@ -151,4 +154,120 @@ fn local_zone_child() {
         squeal_json::to_string(&case["output"]),
         "{name} with the local zone"
     );
+}
+
+/// The wrong JSON types a recorded command output may not have, and `None` for missing.
+fn wrong_outputs() -> Vec<(&'static str, Option<Value>)> {
+    vec![
+        ("true", Some(Value::Bool(true))),
+        ("42", Some(Value::Int(42))),
+        ("[]", Some(Value::Array(Vec::new()))),
+        ("{}", Some(Value::Object(Object::new()))),
+        ("missing", None),
+    ]
+}
+
+/// `object` with `key` set to `value`, or left out for `None`.
+fn with_field(object: &Value, key: &str, value: Option<Value>) -> Value {
+    let mut out = Object::new();
+    for (k, v) in object.as_object().expect("an object").iter() {
+        if *k != key {
+            out.insert(k, v.clone());
+        }
+    }
+    if let Some(value) = value {
+        out.insert(key, value);
+    }
+    Value::Object(out)
+}
+
+/// `input` with `steps[index]` replaced by `step`.
+fn with_step(input: &Value, index: usize, step: Value) -> Value {
+    let mut steps = input["steps"].as_array().expect("steps").clone();
+    steps[index] = step;
+    with_field(input, "steps", Some(Value::Array(steps)))
+}
+
+/// The panic message of `run`, which must fail.
+fn failure(run: impl FnOnce() -> String) -> String {
+    let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+        .expect_err("a wrong recorded output must fail the replay");
+    match (error.downcast_ref::<String>(), error.downcast_ref::<&str>()) {
+        (Some(text), _) => text.clone(),
+        (None, Some(text)) => (*text).to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn case<'c>(cases: &'c [Value], name: &str) -> &'c Value {
+    cases.iter().find(|c| c["name"] == name).expect(name)
+}
+
+/// The index of the first step setting `command`'s output.
+fn set_step(input: &Value, command: &str) -> usize {
+    let steps = input["steps"].as_array().expect("steps");
+    steps
+        .iter()
+        .position(|s| s["op"] == "set" && s["command"] == command)
+        .expect("a set step")
+}
+
+#[test]
+fn a_command_output_is_null_or_text_and_nothing_else() {
+    let parent = |v: Option<Value>| with_field(&Value::Object(Object::new()), "out", v);
+    assert_eq!(
+        nullable_text(&parent(Some(Value::Null)), "out", "p"),
+        Ok(None)
+    );
+    assert_eq!(
+        nullable_text(&parent(Some(Value::from("x\n"))), "out", "p"),
+        Ok(Some("x\n".to_owned()))
+    );
+    for (label, value) in wrong_outputs() {
+        let error = nullable_text(&parent(value), "out", "input.outputs.ps").unwrap_err();
+        assert!(error.starts_with("input.outputs.ps: "), "{label}: {error}");
+    }
+    assert!(nullable_text(&Value::Null, "out", "p").is_err());
+}
+
+#[test]
+fn a_wrong_recorded_output_fails_every_replay() {
+    let (header, cases) = golden();
+    let darwin = case(&cases, "ps-fails-and-empty");
+    let host = case(&cases, "host-outputs");
+    let ss = case(&cases, "ss-outputs");
+    for (label, value) in wrong_outputs() {
+        // The initial macOS outputs (the review's probe), then a changed one.
+        for key in ["ps", "vm_stat", "sysctl"] {
+            let outputs = with_field(&darwin["input"]["outputs"], key, value.clone());
+            let input = with_field(&darwin["input"], "outputs", Some(outputs));
+            let zone = || recorded_zone(&darwin["input"]["zone"]);
+            let message = failure(|| darwin_case(&header, &input, zone()));
+            assert!(
+                message.contains(&format!("input.outputs.{key}: ")),
+                "{label}: {message}"
+            );
+        }
+        let at = set_step(&host["input"], "sysctl");
+        let step = with_field(&host["input"]["steps"][at], "output", value.clone());
+        let input = with_step(&host["input"], at, step);
+        let message = failure(|| darwin_case(&header, &input, recorded_zone(&input["zone"])));
+        assert!(
+            message.contains(&format!("input.steps[{at}].output: ")),
+            "{label}: {message}"
+        );
+
+        // The initial `ss` output, then a changed one.
+        let input = with_field(&ss["input"], "ss", value.clone());
+        let message = failure(|| proc_case(&input));
+        assert!(message.contains("input.ss: "), "{label}: {message}");
+        let at = set_step(&ss["input"], "ss");
+        let step = with_field(&ss["input"]["steps"][at], "output", value.clone());
+        let input = with_step(&ss["input"], at, step);
+        let message = failure(|| proc_case(&input));
+        assert!(
+            message.contains(&format!("input.steps[{at}].output: ")),
+            "{label}: {message}"
+        );
+    }
 }

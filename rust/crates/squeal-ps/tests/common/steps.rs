@@ -10,7 +10,8 @@ use super::{host, lock, num, number, obj, opt, row, strings};
 
 /// The steps' changes to what a source reads next.
 pub trait World {
-    fn change(&self, step: &Value);
+    /// Applies the non-call step at `index` of the case's steps.
+    fn change(&self, index: usize, step: &Value);
     fn file_key_path(&self, path: &str) -> PathBuf;
     fn uid(&self, uid: Option<f64>) -> Value;
 }
@@ -19,9 +20,9 @@ pub trait World {
 pub fn run_steps(source: &dyn PsSource, steps: &Value, world: &dyn World) -> Vec<Value> {
     let mut tables: Vec<Option<ProcessTable>> = Vec::new();
     let mut results = Vec::new();
-    for step in steps.as_array().expect("steps") {
+    for (index, step) in steps.as_array().expect("steps").iter().enumerate() {
         if step["op"] != "call" {
-            world.change(step);
+            world.change(index, step);
             continue;
         }
         let pid = || number(&step["pid"]);

@@ -48,6 +48,7 @@ The `ps` host source: `src/core/ps/source.ts` (`PsSource`), `proc.ts` (`createPr
 ## Decisions the brief did not settle
 
 - The trees are not committed as files: the generator builds each with `test/ps/fixture.ts` (or raw files), records the tree it built as entries in the case's input (bytes as text or hex, mode 000 kept), and the Rust test rebuilds them.
+- The golden decoder fails on a wrong type (review wave-3 B2): a recorded command output (`input.ss`, `input.outputs.<command>`, a `set` step's `output`) is read by `tests/common`'s `nullable_text`, where only `null` is `None` and only text is `Some`; a missing field or any other type fails with its path. A tree entry needs exactly one of `text` (or `target`) and `hex`. `a_wrong_recorded_output_fails_every_replay` replays real cases with `true`, `42`, `[]`, `{}` and the field missing.
 - A row's uid is the generator's own in every `/proc` case; the golden writes it `"self"`, so CI's uid gives the same file.
 - `DarwinSource::new` takes the clock's value, not a clock: TypeScript reads `now()` once, in the constructor.
 - `run_command`: a command that writes past 16 MiB fails, as `maxBuffer` does, but only when it exits or times out (Node kills it at once). Commands that start children of their own are not waited for past their exit; `ss`, `ps`, `vm_stat` and `sysctl` start none.

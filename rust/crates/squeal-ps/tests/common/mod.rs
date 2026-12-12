@@ -94,6 +94,28 @@ fn hex(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// A recorded command output, `parent[key]`: `null` is `None` (the command failed), text is
+/// `Some`; a missing field or any other type is an error naming `path` (review wave-3 B2).
+pub fn nullable_text(parent: &Value, key: &str, path: &str) -> Result<Option<String>, String> {
+    let Value::Object(object) = parent else {
+        return Err(format!("{path}: its parent is not an object: {parent:?}"));
+    };
+    match object.get(key) {
+        None => Err(format!("{path}: missing")),
+        Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => text
+            .as_str()
+            .map(|t| Some(t.to_owned()))
+            .ok_or_else(|| format!("{path}: text with a lone surrogate: {text:?}")),
+        Some(other) => Err(format!("{path}: not text or null: {other:?}")),
+    }
+}
+
+/// [`nullable_text`], failing the test on an error.
+pub fn output_text(parent: &Value, key: &str, path: &str) -> Option<String> {
+    nullable_text(parent, key, path).unwrap_or_else(|e| panic!("{e}"))
+}
+
 fn text<'v>(v: &'v Value, key: &str) -> &'v str {
     v[key]
         .as_str()
@@ -105,11 +127,11 @@ pub fn write_entries(root: &Path, entries: &Value) {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
     let entries = entries.as_array().expect("entries");
-    let bytes = |e: &Value, key: &str| match e.get("hex") {
-        Some(h) => hex(h.as_str().expect("hex text")),
-        None => e
-            .get(key)
-            .map_or_else(Vec::new, |t| t.as_str().expect("text").as_bytes().to_vec()),
+    // Exactly one of `hex` and `key` (`text` or `target`), as a string.
+    let bytes = |e: &Value, key: &str| match (e.get("hex"), e.get(key)) {
+        (Some(_), None) => hex(text(e, "hex")),
+        (None, Some(_)) => text(e, key).as_bytes().to_vec(),
+        _ => panic!("entry {e:?} needs exactly one of hex and {key}"),
     };
     for e in entries {
         let path = root.join(text(e, "path"));

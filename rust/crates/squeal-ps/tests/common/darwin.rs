@@ -9,7 +9,7 @@ use squeal_json::Value;
 use squeal_ps::{CpuMs, DarwinOs, DarwinSource, Zone};
 
 use super::steps::{World, joined, outcome, run_steps};
-use super::{number, opt};
+use super::{number, opt, output_text};
 
 /// A zone the golden recorded: its offsets over a window, refused outside it.
 struct RecordedZone {
@@ -83,7 +83,7 @@ struct DarwinWorld {
 }
 
 impl World for DarwinWorld {
-    fn change(&self, step: &Value) {
+    fn change(&self, index: usize, step: &Value) {
         match step["op"].as_str() {
             Some("set") => {
                 let command = match step["command"].as_str().unwrap() {
@@ -92,9 +92,8 @@ impl World for DarwinWorld {
                     "sysctl" => "sysctl -n vm.swapusage".to_owned(),
                     other => panic!("no command {other}"),
                 };
-                self.outputs
-                    .borrow_mut()
-                    .insert(command, step["output"].as_str().map(str::to_owned));
+                let output = output_text(step, "output", &format!("input.steps[{index}].output"));
+                self.outputs.borrow_mut().insert(command, output);
             }
             Some("cpus") => *self.cpus.borrow_mut() = cpus_of(&step["cpus"]),
             other => panic!("a macOS case has no {other:?} step"),
@@ -122,7 +121,10 @@ pub fn darwin_case(header: &Value, input: &Value, zone: Box<dyn Zone>) -> String
         ("sysctl -n vm.swapusage".to_owned(), "sysctl"),
     ]
     .into_iter()
-    .map(|(line, key)| (line, recorded[key].as_str().map(str::to_owned)))
+    .map(|(line, key)| {
+        let output = output_text(recorded, key, &format!("input.outputs.{key}"));
+        (line, output)
+    })
     .collect();
     let outputs = Rc::new(RefCell::new(outputs));
     let cpus = Rc::new(RefCell::new(cpus_of(&input["os"]["cpus"])));
