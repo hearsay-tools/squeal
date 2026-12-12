@@ -7,6 +7,9 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+mod deadlines;
+
 use super::{ClientError, End, Event, Message, Method, Reply, unix};
 use crate::LineReader;
 
@@ -36,6 +39,8 @@ pub(super) struct Host {
     tail: Vec<u8>,
     closing: bool,
     status: Option<ExitStatus>,
+    #[cfg(test)]
+    decoded_at: Option<Box<dyn Fn() -> Instant + Send>>,
 }
 
 impl Host {
@@ -66,6 +71,8 @@ impl Host {
             tail: vec![],
             closing: false,
             status: None,
+            #[cfg(test)]
+            decoded_at: None,
         };
         unix::nonblocking(host.stdin.as_ref().unwrap())?;
         unix::nonblocking(host.stdout.as_ref().unwrap())?;
@@ -115,18 +122,10 @@ impl Host {
                 self.status = self.child.as_mut().unwrap().try_wait()?;
             }
             self.stderr()?;
-            let mut wait = DRAIN;
-            if let Some(first) = self.pending.values().min_by_key(|p| p.deadline) {
-                let left = first.deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return Err(self.lost(
-                        format!("{} #{} timed out", first.method.as_str(), first.id),
-                        true,
-                    ));
-                }
-                wait = wait.min(left);
-            }
-            self.stdout()?;
+            let checked = Instant::now();
+            let wait = self.remaining(end, Instant::now)?;
+            self.stdout(end)?;
+            let mut wait = wait.saturating_sub(checked.elapsed());
             if let Some(status) = self.status {
                 if self.stdout.is_none() && self.stderr.is_none() {
                     return self.exited(status);
@@ -199,7 +198,32 @@ impl Host {
         Ok(())
     }
 
-    fn stdout(&mut self) -> Result<(), ClientError> {
+    // One missed deadline loses every open call, not just the reply being
+    // decoded. A caller may already have published that loss via its guard.
+    fn remaining(
+        &self,
+        end: &End,
+        clock: impl FnOnce() -> Instant,
+    ) -> Result<Duration, ClientError> {
+        let first = self.pending.values().min_by_key(|p| p.deadline);
+        let now = clock();
+        if let Some(reason) = end.get() {
+            return Err(reason.clone());
+        }
+        let Some(first) = first else {
+            return Ok(DRAIN);
+        };
+        let left = first.deadline.saturating_duration_since(now);
+        if left.is_zero() {
+            return Err(self.lost(
+                format!("{} #{} timed out", first.method.as_str(), first.id),
+                true,
+            ));
+        }
+        Ok(DRAIN.min(left))
+    }
+
+    fn stdout(&mut self, end: &End) -> Result<(), ClientError> {
         let mut bytes = [0; 16384];
         let Some(stdout) = &mut self.stdout else {
             return Ok(());
@@ -212,6 +236,15 @@ impl Host {
             // happened to share the same read. Leave reassembly to LineReader.
             for part in bytes[..n].split_inclusive(|b| *b == b'\n') {
                 for message in self.lines.push(part)? {
+                    // The last LF can decode an entire accumulated frame.
+                    // Decide again before settling it, never after sending it.
+                    self.remaining(end, || {
+                        #[cfg(test)]
+                        if let Some(clock) = &self.decoded_at {
+                            return clock();
+                        }
+                        Instant::now()
+                    })?;
                     self.receive(message)?;
                 }
             }
