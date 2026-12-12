@@ -29,6 +29,11 @@ pub enum Report {
 }
 
 impl Scheduler {
+    /// Frozen key/revision and routing facts, even after re-key or deletion.
+    pub fn selected(&self, run: RunId, id: FileId) -> Option<&Work> {
+        self.flights.get(&run)?.selected.get(&id)
+    }
+
     /// Progress only. The final report, not this event, settles a file.
     pub fn file_ended(&mut self, run: RunId, id: FileId) -> bool {
         self.flights
@@ -49,7 +54,11 @@ impl Scheduler {
                 if let Some(deadline) = f.tier.deadline {
                     wake.at(deadline);
                 }
-                self.preempt(f, now, wake)
+                if self.hold.is_some() {
+                    None
+                } else {
+                    self.preempt(f, now, wake)
+                }
             };
             if let Some(reason) = reason {
                 if f.tier.kind == Kind::Backlog
@@ -66,7 +75,11 @@ impl Scheduler {
 
     fn preempt(&self, f: &Flight, now: u64, wake: &mut Wake) -> Option<Cancel> {
         let tier = &f.tier;
-        if f.slot || tier.kind == Kind::Slow || f.ended.len() == tier.files.len() {
+        if f.slot
+            || f.selected[&tier.files[0]].slot.is_some()
+            || tier.kind == Kind::Slow
+            || f.ended.len() == tier.files.len()
+        {
             return None;
         }
         let left = tier.files.iter().filter(|id| !f.ended.contains(id));
@@ -80,7 +93,7 @@ impl Scheduler {
         }
         let edits = || {
             self.pending()
-                .any(|e| e.work.lane == tier.lane && e.origin == Origin::Edit)
+                .any(|e| e.ready_at <= now && e.work.lane == tier.lane && e.origin == Origin::Edit)
         };
         if tier.kind == Kind::Backlog && (left.clone().any(replaced) || edits()) {
             return Some(Cancel::Backlog);
@@ -96,7 +109,8 @@ impl Scheduler {
             rank = rank.min(e.batch.unwrap_or(u64::MAX));
         }
         let waiting = self.pending().any(|e| {
-            e.work.lane == tier.lane
+            e.ready_at <= now
+                && e.work.lane == tier.lane
                 && (e.batch.is_some_and(|b| b < rank)
                     || (tier.kind != Kind::Batch && e.origin == Origin::Edit && e.seq > f.seq))
         });

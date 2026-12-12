@@ -55,6 +55,24 @@ impl Wake {
 }
 
 impl Scheduler {
+    /// Suppress new starts and edit cancellations, but not host deadlines.
+    pub fn hold_until(&mut self, until: Option<u64>) {
+        self.hold = until;
+    }
+
+    /// A keyed admission barrier, e.g. a held claim or an external retry gate.
+    /// A new key drops the barrier. A time at or before now releases it.
+    pub fn defer(&mut self, id: FileId, key: &str, until: u64) -> bool {
+        let Some(e) = self.files.get_mut(&id) else {
+            return false;
+        };
+        if e.work.key != key || e.phase != Phase::Queued {
+            return false;
+        }
+        e.ready_at = until;
+        true
+    }
+
     /// Named waits take open files in request order. Unseen files can join
     /// up to (but not at) `until`. Open members survive that boundary.
     pub fn promote(&mut self, now: u64, files: &[FileId], until: u64) {
@@ -157,6 +175,14 @@ impl Scheduler {
                     .filter(|&(_, end)| now < end)
                     .map(|(rank, _)| rank)
             });
+        if let Some(old) = self.files.get(&entry.work.id)
+            && old.phase == Phase::Queued
+            && old.work.key == entry.work.key
+        {
+            entry.requested = old.requested;
+            entry.ready_at = old.ready_at;
+            entry.cut = old.cut;
+        }
         entry.cap = cap;
         entry.discards = discards;
         self.files.insert(entry.work.id, entry);
@@ -174,6 +200,8 @@ impl Entry {
             discards: 0,
             batch: None,
             cut: false,
+            requested: false,
+            ready_at: 0,
         }
     }
 }

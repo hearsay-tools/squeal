@@ -1,6 +1,8 @@
 //! One worktree's scheduler. All times are caller-supplied monotonic milliseconds.
 //! Drive `Scheduler::step` until idle. Never release a lane on a cancel request.
 
+mod groups;
+pub use groups::{Group, Moment};
 mod plan;
 mod queue;
 mod runs;
@@ -53,6 +55,8 @@ pub struct Work {
     pub key: String,
     pub revision: u64,
     pub lane: Lane,
+    /// None for the fast queue. Group ids follow policy order.
+    pub group: Option<u32>,
     pub priority: Priority,
     pub forced: bool,
     pub duration_ms: Option<u64>,
@@ -72,6 +76,7 @@ impl Work {
             key,
             revision,
             lane,
+            group: None,
             priority: Priority::NeverRun,
             forced: false,
             duration_ms: None,
@@ -184,6 +189,8 @@ struct Entry {
     discards: u8,
     batch: Option<u64>,
     cut: bool,
+    requested: bool,
+    ready_at: u64,
 }
 
 struct Flight {
@@ -192,6 +199,7 @@ struct Flight {
     seq: u64,
     cancelled: Option<Cancel>,
     ended: BTreeSet<FileId>,
+    selected: BTreeMap<FileId, Work>,
 }
 
 pub struct Scheduler {
@@ -203,6 +211,10 @@ pub struct Scheduler {
     batch_turn: bool,
     waits: BTreeMap<FileId, (u64, u64)>,
     quiet: queue::Quiet,
+    groups: BTreeMap<u32, groups::GroupState>,
+    hold: Option<u64>,
+    idle: bool,
+    revision_at: Option<u64>,
 }
 
 impl Scheduler {
@@ -216,6 +228,10 @@ impl Scheduler {
             batch_turn: false,
             waits: BTreeMap::new(),
             quiet: queue::Quiet::default(),
+            groups: BTreeMap::new(),
+            hold: None,
+            idle: false,
+            revision_at: None,
         }
     }
 

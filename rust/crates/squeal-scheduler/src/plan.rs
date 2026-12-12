@@ -4,11 +4,11 @@ use std::cmp::Reverse;
 use width::{allocate, estimate_ms};
 
 impl Entry {
-    fn first(&self) -> bool {
+    pub(super) fn first(&self) -> bool {
         self.origin == Origin::Edit || self.batch.is_some()
     }
 
-    fn order(&self) -> (Origin, u64, bool, Priority, u64, u64) {
+    pub(super) fn order(&self) -> (Origin, u64, bool, Priority, u64, u64) {
         let catch_up = self.origin == Origin::CatchUp && !self.first();
         let edited = self.work.priority == Priority::Edited;
         let unknown = if edited && !catch_up { 0 } else { u64::MAX };
@@ -126,10 +126,23 @@ impl Scheduler {
     pub fn step(&mut self, now: u64, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
         let mut wake = Wake::default();
         self.waits.retain(|_, (_, end)| *end > now);
+        for group in self.groups.values_mut() {
+            group.charge(now);
+        }
+        self.hold = self.hold.filter(|&end| end > now);
         if let Some(cancel) = self.cancellations(now, &mut wake) {
             return cancel;
         }
-        let next = self.fast(now, &mut grant, &mut wake);
+        if let Some(end) = self.hold {
+            wake.at(end);
+            return Step::Idle(wake.0);
+        }
+        for entry in self.pending().filter(|e| e.ready_at > now) {
+            wake.at(entry.ready_at);
+        }
+        let next = self
+            .fast(now, &mut grant, &mut wake)
+            .or_else(|| self.slow(now, &mut grant, &mut wake));
         match next {
             Some(candidate) => self.begin(now, candidate),
             None => Step::Idle(wake.0),
@@ -142,7 +155,10 @@ impl Scheduler {
         grant: &mut impl FnMut(Ask) -> Option<Grant>,
         wake: &mut Wake,
     ) -> Option<Candidate> {
-        let mut queue: Vec<_> = self.pending().filter(|e| !self.busy(e)).collect();
+        let mut queue: Vec<_> = self
+            .pending()
+            .filter(|e| e.work.group.is_none() && e.ready_at <= now && !self.busy(e))
+            .collect();
         if queue.is_empty() {
             return None;
         }
@@ -203,22 +219,27 @@ impl Scheduler {
             estimated_end: now as f64 + next.estimate,
             deadline: self.policy.timeout_ms.map(|ms| now.saturating_add(ms)),
         };
+        let mut selected = BTreeMap::new();
         for file in &tier.files {
+            selected.insert(*file, self.files[file].work.clone());
             self.files.get_mut(file).unwrap().phase = Phase::Running(id);
         }
-        let waiting = self.pending().any(|e| !e.first());
-        if !waiting || next.took_backlog {
-            self.batch_turn = false;
-            self.recent_tiers = 0;
-        } else if next.kind == Kind::Batch {
-            self.batch_turn = true;
-        } else {
-            self.recent_tiers += 1;
+        if next.kind != Kind::Slow {
+            let waiting = self.pending().any(|e| e.work.group.is_none() && !e.first());
+            if !waiting || next.took_backlog {
+                self.batch_turn = false;
+                self.recent_tiers = 0;
+            } else if next.kind == Kind::Batch {
+                self.batch_turn = true;
+            } else {
+                self.recent_tiers += 1;
+            }
         }
         self.flights.insert(
             id,
             Flight {
                 tier: tier.clone(),
+                selected,
                 slot: next.slot,
                 seq: self.seq,
                 cancelled: None,
