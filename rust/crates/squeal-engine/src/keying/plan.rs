@@ -1,0 +1,213 @@
+//! One attempt's transient paths, never kept in a running selection.
+use super::{Observation, invalid, observed::Observed, path, policy::Policy};
+use crate::{listing::Listing, paths::validate, revision::Ledger};
+use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
+use squeal_wire::runner::{Closure, Environment, FileImports};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+};
+
+pub(super) struct Plan<'a> {
+    pub policy: Policy<'a>,
+    pub projects: BTreeMap<String, Project<'a>>,
+}
+pub(super) struct Project<'a> {
+    pub source: &'a Environment,
+    pub runner: RunnerEnvironment,
+    pub locks: Vec<String>,
+    pub files: Vec<File<'a>>,
+}
+pub(super) struct File<'a> {
+    pub closure: &'a Closure,
+    pub paths: Vec<String>,
+    pub runtime: BTreeMap<String, bool>,
+}
+
+// Watch potential replacements as well as today's lock, including nearer
+// workspaces. Only installed_dependencies chooses and encodes the install.
+fn locks(mut root: &str) -> io::Result<Vec<String>> {
+    let mut names = vec![];
+    if !root.is_empty() {
+        validate(root.as_bytes())?;
+    }
+    loop {
+        let prefix = if root.is_empty() {
+            String::new()
+        } else {
+            format!("{root}/")
+        };
+        for lock in [
+            "node_modules/.package-lock.json",
+            "node_modules/.yarn-state.yml",
+            ".pnp.cjs",
+            ".pnp.js",
+            "node_modules/.yarn-integrity",
+            "node_modules/.pnpm/lock.yaml",
+            ".rush/temp/shrinkwrap-deps.json",
+            "bun.lock",
+            "bun.lockb",
+        ] {
+            names.push(format!("{prefix}{lock}"));
+        }
+        if root.is_empty() {
+            return Ok(names);
+        }
+        root = root.rsplit_once('/').map_or("", |(base, _)| base);
+    }
+}
+
+fn normal(name: &str) -> io::Result<String> {
+    let name = name.replace('\\', "/");
+    if name.starts_with('/') || name.as_bytes().get(1..3) == Some(b":/") || name.contains('\0') {
+        return Err(invalid(format!("invalid input {name:?}")));
+    }
+    let mut parts = vec![];
+    for part in name.split('/') {
+        match part {
+            "" | "." => (),
+            ".." => {
+                parts
+                    .pop()
+                    .ok_or_else(|| invalid(format!("escaping input {name}")))?;
+            }
+            _ => parts.push(part),
+        }
+    }
+    let path = parts.join("/");
+    if name.ends_with('/') {
+        return Ok(if path.is_empty() {
+            "./".into()
+        } else {
+            format!("{path}/")
+        });
+    }
+    if path.is_empty() {
+        return Err(invalid("empty closure input"));
+    }
+    Ok(path)
+}
+
+fn import_names(imports: &Option<Vec<FileImports>>) -> impl Iterator<Item = &str> {
+    imports.iter().flatten().map(|i| i.path.as_str())
+}
+impl<'a> Plan<'a> {
+    pub fn new(
+        ledger: &mut Ledger,
+        listing: &Listing,
+        read: &Observation<'a>,
+        observed: &mut Observed,
+    ) -> io::Result<Self> {
+        let policy = Policy::read(read)?;
+        let mut projects = BTreeMap::new();
+        for source in read.environments {
+            read.identity.check(&source.runner.runner_name)?;
+            let mut runner = source.runner.clone();
+            if let Some(startup) = observed.startup.get(&runner.project) {
+                for &id in startup {
+                    runner.files.push(path(ledger, id)?.to_owned());
+                }
+            }
+            let locks = locks(source.root.as_deref().unwrap_or(""))?;
+            if projects
+                .insert(
+                    runner.project.clone(),
+                    Project {
+                        source,
+                        runner,
+                        locks,
+                        files: vec![],
+                    },
+                )
+                .is_some()
+            {
+                return Err(invalid("duplicate environment"));
+            }
+        }
+        observed.see_globs(ledger, read.closures)?;
+        for closure in read.closures {
+            let file = &closure.test_file;
+            let project = projects
+                .get_mut(&file.project)
+                .ok_or_else(|| invalid(format!("no environment for {}", file.project)))?;
+            let test = ledger.intern(file.path.as_bytes())?;
+            let mut names = BTreeSet::from([file.path.clone()]);
+            for name in &closure.paths {
+                names.insert(normal(name)?);
+            }
+            let runtime = policy.runtime(file);
+            let held = observed.files.get_mut(&(file.project.clone(), test));
+            for p in runtime.keys() {
+                let protected = names.contains(p)
+                    || project.runner.files.contains(p)
+                    || p == "squeal.config.json"
+                    || p.rsplit('/').next() == Some("package.json")
+                    || policy
+                        .rules
+                        .iter()
+                        .any(|rule| rule.applies(&file.path) && rule.matches(p));
+                let loaded = ledger.paths().lookup(p.as_bytes()).is_some_and(|id| {
+                    held.as_ref().is_some_and(|r| {
+                        r.modules.contains(&id)
+                            || (project.source.observed_loads && r.paths.contains(&id))
+                    })
+                });
+                if protected || loaded {
+                    return Err(invalid(format!("runtime input conflict for {file:?}: {p}")));
+                }
+            }
+            let mut extra = vec![];
+            for p in &names {
+                if let Some(module) = ledger.paths().lookup(p.as_bytes())
+                    && let Some(dirs) = observed.globs.get_mut(&(file.project.clone(), module))
+                {
+                    extra.extend(dirs.expand(ledger, listing)?);
+                }
+            }
+            if (policy.observe || project.source.observed_loads)
+                && let Some(reads) = held
+            {
+                for &id in &reads.paths {
+                    let name = path(ledger, id)?;
+                    if !runtime.contains_key(name) {
+                        extra.push(normal(name)?);
+                    }
+                }
+                extra.extend(reads.directories.expand(ledger, listing)?);
+            }
+            names.extend(extra);
+            names.extend(policy.declared(&file.path).map(str::to_owned));
+            let mut paths: Vec<_> = names
+                .into_iter()
+                .filter(|p| {
+                    p.ends_with('/')
+                        || !(p.starts_with("node_modules/") || p.contains("/node_modules/"))
+                })
+                .collect();
+            sort_utf16(&mut paths);
+            project.files.push(File {
+                closure,
+                paths,
+                runtime,
+            });
+        }
+        Ok(Self { projects, policy })
+    }
+    pub fn inputs(&self) -> impl Iterator<Item = &str> {
+        self.projects.values().flat_map(|p| {
+            p.runner
+                .files
+                .iter()
+                .chain(&p.locks)
+                .map(String::as_str)
+                .chain(import_names(&p.source.imports))
+                .chain(p.files.iter().flat_map(|f| {
+                    f.paths
+                        .iter()
+                        .chain(f.runtime.keys())
+                        .map(String::as_str)
+                        .chain(import_names(&f.closure.imports))
+                }))
+        })
+    }
+}

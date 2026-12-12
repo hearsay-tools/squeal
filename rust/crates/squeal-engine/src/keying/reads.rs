@@ -1,0 +1,266 @@
+//! Read the acknowledged ledger and views. Disk reads here are additional
+//! evidence, never a substitute for an unobserved file or directory.
+use super::{
+    FileKey, Imports, Index, Observation, ProjectKey, directory, invalid,
+    plan::{File, Plan, Project},
+};
+use crate::{
+    install::DiskInstall,
+    listing::Listing,
+    paths::PathId,
+    revision::{Content, Ledger},
+};
+use squeal_keys::{
+    check_key::{TestFile, encode_segment, key_from_segments, runtime_identity},
+    digest::sha1_hex,
+    environment::{KEY_FORMAT_VERSION, environment_record},
+    files::{GitEntry, ObjectFormat, blob_hash, git_entry_hash},
+    js::sort_utf16,
+    packages::{InstallSource, installed_dependencies},
+    walk::{ViewRead, walk_view},
+};
+use squeal_wire::runner::FileImports;
+use std::{
+    collections::{BTreeSet, HashMap},
+    io,
+    path::Path,
+};
+
+struct Inputs<'a> {
+    ledger: &'a Ledger,
+    listing: &'a Listing,
+    root: &'a Path,
+}
+impl Inputs<'_> {
+    fn id(&self, p: &str) -> io::Result<PathId> {
+        self.ledger
+            .paths()
+            .lookup(p.as_bytes())
+            .ok_or_else(|| invalid(format!("missing path id for {p}")))
+    }
+    fn hash(&self, p: &str) -> io::Result<Option<String>> {
+        if p.ends_with('/') {
+            return self
+                .listing
+                .hash(self.ledger, p)
+                .map(|h| Some(h.into()))
+                .ok_or_else(|| invalid(format!("unknown listing {p}")));
+        }
+        if p == ".git" {
+            let meta = self.root.join(p).symlink_metadata()?;
+            return Ok(git_entry_hash(Some(if meta.is_dir() {
+                GitEntry::Directory
+            } else {
+                GitEntry::File
+            })));
+        }
+        match self.ledger.hash(self.id(p)?) {
+            Content::Present(h) => Ok(Some(h.into())),
+            Content::Absent => Ok(None),
+            Content::Unknown => Err(invalid(format!("unobserved input {p}"))),
+        }
+    }
+    fn view(&self, name: &str) -> ViewRead {
+        if name.ends_with('/') {
+            return self.listing.view(self.ledger, name);
+        }
+        match self.hash(name) {
+            Ok(Some(h)) => ViewRead::Hash(h),
+            Ok(None) => ViewRead::Absent,
+            Err(_) => ViewRead::Unknown,
+        }
+    }
+    fn verify(&self, source: &DiskInstall, name: &str) -> io::Result<String> {
+        let stale = || invalid(format!("unverified bytes for {name}"));
+        let hash = self.hash(name)?.ok_or_else(stale)?;
+        let bytes = source.read(name)?.ok_or_else(stale)?;
+        let format = if hash.len() == 40 {
+            ObjectFormat::Sha1
+        } else {
+            ObjectFormat::Sha256
+        };
+        if blob_hash(&bytes, format) != hash {
+            return Err(stale());
+        }
+        Ok(sha1_hex(&[&bytes]))
+    }
+    fn imports(
+        &self,
+        source: &DiskInstall,
+        imports: &Option<Vec<FileImports>>,
+        hashes: &mut HashMap<PathId, String>,
+    ) -> io::Result<Option<Vec<Imports>>> {
+        let Some(imports) = imports else {
+            return Ok(None);
+        };
+        let mut verified = vec![];
+        for row in imports {
+            let id = self.id(&row.path)?;
+            if let std::collections::hash_map::Entry::Vacant(slot) = hashes.entry(id) {
+                slot.insert(self.verify(source, &row.path)?);
+            }
+            if hashes[&id] != row.sha1 {
+                return Err(invalid(format!("stale import graph for {}", row.path)));
+            }
+            let ids = |names: &[String]| {
+                names
+                    .iter()
+                    .map(|p| self.id(p))
+                    .collect::<io::Result<Vec<_>>>()
+            };
+            verified.push(Imports {
+                path: id,
+                static_paths: ids(&row.static_paths)?,
+                dynamic: ids(&row.dynamic)?,
+            });
+        }
+        Ok(Some(verified))
+    }
+    fn file(
+        &self,
+        source: &DiskInstall,
+        file: File<'_>,
+        project: &ProjectKey,
+        shared: &[PathId],
+        dependencies: String,
+        hashes: &mut HashMap<PathId, String>,
+    ) -> io::Result<FileKey> {
+        let test = &file.closure.test_file;
+        if !matches!(self.ledger.hash(self.id(&test.path)?), Content::Present(_)) {
+            return Err(invalid(format!("missing test {test:?}")));
+        }
+        let mut inputs = BTreeSet::from_iter(shared.iter().copied());
+        let mut segments = vec![];
+        let mut listings = vec![];
+        for name in &file.paths {
+            let hash = self.hash(name)?;
+            segments.push(encode_segment(name, hash.as_deref()));
+            if name.ends_with('/') {
+                listings.push((directory(self.ledger, name)?, hash.unwrap()));
+            } else if name != ".git" {
+                inputs.insert(self.id(name)?);
+            }
+        }
+        let mut paths = file.runtime.keys().cloned().collect::<Vec<_>>();
+        sort_utf16(&mut paths);
+        let mut missing = vec![];
+        let mut unmade = vec![];
+        for name in &paths {
+            let id = self.id(name)?;
+            inputs.insert(id);
+            if self.hash(name)?.is_some() {
+                self.verify(source, name)?;
+            } else if source.modified(name)?.is_some() {
+                return Err(invalid(format!("unsupported runtime entry {name}")));
+            } else if file.runtime[name] {
+                unmade.push(id);
+            } else {
+                missing.push(name.clone());
+            }
+        }
+        let runtime = runtime_identity(&paths, &missing);
+        let env = &project.environment.hash;
+        let key = key_from_segments(
+            env,
+            TestFile {
+                project: &test.project,
+                path: &test.path,
+            },
+            &segments,
+            &dependencies,
+            &runtime,
+        );
+        let view = walk_view(env, &project.installed, &file.paths, |name| self.view(name));
+        let imports = self.imports(source, &file.closure.imports, hashes)?;
+        Ok(FileKey {
+            key,
+            inputs: inputs.into_iter().collect(),
+            dependencies,
+            runtime,
+            listings,
+            imports,
+            view,
+            unmade,
+        })
+    }
+}
+
+pub(super) fn build(
+    ledger: &Ledger,
+    listing: &Listing,
+    read: &Observation<'_>,
+    plan: Plan<'_>,
+) -> io::Result<Index> {
+    let inputs = Inputs {
+        ledger,
+        listing,
+        root: read.env.root(),
+    };
+    let mut index = Index::new(ledger.epoch(), plan.policy.rules);
+    for (
+        name,
+        Project {
+            source: host,
+            runner,
+            files,
+            locks,
+        },
+    ) in plan.projects
+    {
+        let source = DiskInstall::new(inputs.root)?;
+        let deps = installed_dependencies(&source, host.root.as_deref().unwrap_or(""))?;
+        let note = deps.note.clone();
+        let patches = deps.patches.clone();
+        let mut keys = deps.dependency_keys(host.packages.as_ref());
+        let core = read
+            .identity
+            .core(&keys.environment, plan.policy.env.clone());
+        let environment = environment_record(
+            &core,
+            &runner,
+            |p| inputs.hash(p).ok(),
+            plan.policy.ci,
+            KEY_FORMAT_VERSION,
+        )
+        .map_err(io::Error::other)?;
+        let mut hashes = HashMap::new();
+        let imports = inputs.imports(&source, &host.imports, &mut hashes)?;
+        let roots = host
+            .roots
+            .as_ref()
+            .map(|names| {
+                names
+                    .iter()
+                    .map(|s| inputs.id(s))
+                    .collect::<io::Result<_>>()
+            })
+            .transpose()?;
+        let project = ProjectKey {
+            environment,
+            installed: keys.installed.clone(),
+            note,
+            patches,
+            imports,
+            roots,
+        };
+        let shared = runner
+            .files
+            .iter()
+            .chain(&locks)
+            .filter(|p| p.as_str() != ".git" && !p.ends_with('/'))
+            .map(|p| inputs.id(p))
+            .collect::<io::Result<Vec<_>>>()?;
+        for file in files {
+            let id = inputs.id(&file.closure.test_file.path)?;
+            let dependencies = keys.of(file.closure.packages.as_ref());
+            let entry = inputs.file(&source, file, &project, &shared, dependencies, &mut hashes)?;
+            index.add((name.clone(), id), entry)?;
+        }
+        // Q2: lazy scans can suppress disk failures and still return a digest.
+        // Nothing escapes this attempt before every source passes finish().
+        drop(keys);
+        source.finish()?;
+        index.projects.insert(name, project);
+    }
+    Ok(index)
+}

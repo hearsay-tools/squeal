@@ -1,0 +1,181 @@
+use super::{Directory, Id, directory, invalid, path};
+use crate::{
+    listing::Pass,
+    outcomes::{Current, Selection},
+    paths::PathId,
+    revision::Ledger,
+};
+use squeal_json::JsString;
+use squeal_keys::{environment::EnvironmentRecord, js::compare_utf16};
+use squeal_store::repos::TestFileRef;
+use squeal_wire::runner::{Change, InvalidatedPath};
+use std::{
+    collections::{BTreeSet, HashMap},
+    io,
+};
+
+#[derive(Debug)]
+pub struct Imports {
+    pub path: PathId,
+    pub static_paths: Vec<PathId>,
+    pub dynamic: Vec<PathId>,
+}
+
+pub struct ProjectKey {
+    pub environment: EnvironmentRecord,
+    pub installed: String,
+    pub note: Option<JsString>,
+    pub patches: String,
+    pub roots: Option<Vec<PathId>>,
+    pub imports: Option<Vec<Imports>>,
+}
+
+#[derive(Debug)]
+pub struct FileKey {
+    pub key: String,
+    pub dependencies: String,
+    pub runtime: String,
+    pub inputs: Vec<PathId>,
+    pub listings: Vec<(Option<PathId>, String)>,
+    pub imports: Option<Vec<Imports>>,
+    pub view: Option<String>,
+    pub unmade: Vec<PathId>,
+}
+
+pub struct Impact {
+    pub affected: Vec<TestFileRef>,
+    /// Even a same-names replacement is a barrier for running readers.
+    pub listing_readers: Vec<TestFileRef>,
+    pub invalidations: Vec<InvalidatedPath>,
+}
+
+/// Reverse edges store only a checked file slot and an interned path.
+pub struct Index {
+    pub projects: HashMap<String, ProjectKey>,
+    epoch: u64,
+    files: Vec<(Id, FileKey)>,
+    slots: HashMap<Id, u32>,
+    readers: HashMap<PathId, Vec<u32>>,
+    directories: HashMap<Directory, Vec<u32>>,
+    pub(super) declared: Vec<super::policy::Rule>,
+}
+
+impl Index {
+    pub(super) fn new(epoch: u64, declared: Vec<super::policy::Rule>) -> Self {
+        Self {
+            epoch,
+            declared,
+            projects: HashMap::new(),
+            files: vec![],
+            slots: HashMap::new(),
+            readers: HashMap::new(),
+            directories: HashMap::new(),
+        }
+    }
+    pub(super) fn add(&mut self, id: Id, entry: FileKey) -> io::Result<()> {
+        let slot = u32::try_from(self.files.len()).map_err(io::Error::other)?;
+        if self.slots.insert(id.clone(), slot).is_some() {
+            return Err(invalid("duplicate test closure"));
+        }
+        for &input in &entry.inputs {
+            self.readers.entry(input).or_default().push(slot);
+        }
+        for (dir, _) in &entry.listings {
+            self.directories.entry(*dir).or_default().push(slot);
+        }
+        self.files.push((id, entry));
+        Ok(())
+    }
+    /// Snapshot lookup, including old keys for diffing. Not a currentness claim.
+    pub fn get(&self, ledger: &Ledger, file: &TestFileRef) -> Option<&FileKey> {
+        let id = (
+            file.project.clone(),
+            ledger.paths().lookup(file.path.as_bytes())?,
+        );
+        Some(&self.files[*self.slots.get(&id)? as usize].1)
+    }
+    pub fn selection(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Selection> {
+        let key = self.get(ledger, file)?;
+        (ledger.epoch() == self.epoch)
+            .then(|| Selection::new(file.clone(), &key.key, key.inputs.clone()))
+    }
+    /// Only call on a newly revalidated index with no intervening listing barrier.
+    pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
+        let key = self.get(ledger, file)?;
+        (ledger.epoch() == self.epoch && key.unmade.is_empty()).then(|| Current::local(&key.key))
+    }
+    fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {
+        let mut refs = vec![];
+        for slot in slots {
+            let (project, id) = &self.files[slot as usize].0;
+            refs.push(TestFileRef::new(project, path(ledger, *id)?));
+        }
+        refs.sort_by(|a, b| {
+            compare_utf16(&a.project, &b.project).then_with(|| compare_utf16(&a.path, &b.path))
+        });
+        Ok(refs)
+    }
+    /// Read before accept; act on the returned delta only after ack. On raw
+    /// names the JS session cannot be invalidated exactly: discard it.
+    pub fn impact(&self, ledger: &Ledger, pass: &Pass) -> io::Result<Impact> {
+        let mut affected = BTreeSet::new();
+        let mut listed = BTreeSet::new();
+        let mut invalidations = vec![];
+        for name in pass.moved() {
+            if let Some(readers) = self.directories.get(&directory(ledger, name)?) {
+                listed.extend(readers);
+                invalidations.push(InvalidatedPath {
+                    path: name.clone(),
+                    kind: Change::Change,
+                });
+            }
+        }
+        affected.extend(&listed);
+        let rev = pass.revision();
+        let changes = rev.changes().iter().map(|c| {
+            (
+                c.path,
+                if c.old_hash.is_none() {
+                    Change::Add
+                } else if c.new_hash.is_none() {
+                    Change::Delete
+                } else {
+                    Change::Change
+                },
+            )
+        });
+        for (id, kind) in changes.chain(rev.touched().iter().map(|&id| (id, Change::Touch))) {
+            let name = path(ledger, id)?;
+            if let Some(readers) = self.readers.get(&id) {
+                affected.extend(readers);
+            }
+            if name == "squeal.config.json"
+                || name.ends_with(".gitignore")
+                || name
+                    .split('/')
+                    .any(|p| matches!(p, "node_modules" | "patches"))
+            {
+                affected.extend(self.slots.values());
+            } else if matches!(kind, Change::Add | Change::Delete) {
+                for rule in &self.declared {
+                    if rule.matches(name) {
+                        for ((_, test), slot) in &self.slots {
+                            if rule.applies(path(ledger, *test)?) {
+                                affected.insert(*slot);
+                            }
+                        }
+                    }
+                }
+            }
+            invalidations.push(InvalidatedPath {
+                path: name.into(),
+                kind,
+            });
+        }
+        Ok(Impact {
+            affected: self.refs(ledger, affected)?,
+            listing_readers: self.refs(ledger, listed)?,
+            invalidations,
+        })
+    }
+}

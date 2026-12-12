@@ -1,3 +1,104 @@
 //! Content keys from an acknowledged worktree and a complete host observation.
 mod identity;
+mod index;
+mod observed;
+mod plan;
+mod policy;
+mod reads;
+
+use crate::{
+    listing::Listing,
+    paths::PathId,
+    revision::{Content, Ledger},
+};
 pub use identity::Identity;
+pub use index::{FileKey, Impact, Imports, Index, ProjectKey};
+use observed::Observed;
+use plan::Plan;
+use squeal_json::Object;
+use squeal_wire::runner::{Closure, Environment};
+use squeal_worktree::WorktreeEnv;
+use std::{collections::BTreeSet, io, time::Duration};
+
+/// One complete local observation. No stored or tentative walks.
+pub struct Observation<'a> {
+    pub env: &'a WorktreeEnv,
+    pub policy: &'a Object,
+    pub identity: &'a Identity,
+    pub environments: &'a [Environment],
+    pub closures: &'a [Closure],
+    pub git_timeout: Duration,
+}
+
+type Directory = Option<PathId>; // None is the worktree root.
+type Id = (String, PathId);
+
+#[derive(Default)]
+pub struct Keying {
+    extras: BTreeSet<PathId>,
+    listings: BTreeSet<Directory>,
+    waiting: Option<u64>,
+    observed: Observed,
+}
+
+fn invalid(reason: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, reason.into())
+}
+
+fn path(ledger: &Ledger, id: PathId) -> io::Result<&str> {
+    str::from_utf8(ledger.paths().require(id)?).map_err(io::Error::other)
+}
+
+fn directory(ledger: &Ledger, listing: &str) -> io::Result<Directory> {
+    if listing == "./" {
+        return Ok(None);
+    }
+    let name = listing
+        .strip_suffix('/')
+        .ok_or_else(|| invalid("missing listing marker"))?;
+    ledger
+        .paths()
+        .lookup(name.as_bytes())
+        .map(Some)
+        .ok_or_else(|| invalid(format!("unregistered listing {listing}")))
+}
+
+impl Keying {
+    /// None means register then run a full Listing pass and await its acknowledgement.
+    /// Do not keep using the previous index on either None or error.
+    pub fn refresh(
+        &mut self,
+        ledger: &mut Ledger,
+        listing: &mut Listing,
+        read: &Observation<'_>,
+    ) -> io::Result<Option<Index>> {
+        if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
+            return Ok(None);
+        }
+        let plan = Plan::new(ledger, listing, read, &mut self.observed)?;
+        let mut extras = BTreeSet::new();
+        let mut named = BTreeSet::new();
+        for name in plan.inputs() {
+            if name.ends_with('/') {
+                listing.name(ledger, name)?;
+                named.insert(directory(ledger, name)?);
+            } else if name != ".git" {
+                extras.insert(ledger.intern(name.as_bytes())?);
+            }
+        }
+        if extras != self.extras || !named.is_subset(&self.listings) {
+            listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
+            self.extras = extras;
+            self.listings.extend(named);
+            self.waiting = Some(ledger.epoch());
+            return Ok(None);
+        }
+        self.waiting = None;
+        for &id in &extras {
+            if ledger.hash(id) == Content::Unknown {
+                return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
+            }
+        }
+        reads::build(ledger, listing, read, plan).map(Some)
+    }
+}

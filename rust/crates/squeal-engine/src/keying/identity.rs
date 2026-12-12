@@ -60,3 +60,21 @@ impl Identity {
         }
     }
 }
+
+impl Identity {
+    pub(super) fn check(&self, runner: &str) -> io::Result<()> {
+        let native = matches!(runner, "pytest" | "process");
+        if native != (self.version == "native")
+            || (!native
+                && !matches!(
+                    runner,
+                    "node-test" | "node:test" | "vitest" | "jest" | "eslint"
+                ))
+        {
+            return Err(io::Error::other(format!(
+                "wrong producer identity for {runner}"
+            )));
+        }
+        Ok(())
+    }
+}
