@@ -86,13 +86,43 @@ fn radix_number(digits: &str, radix: u32) -> f64 {
     if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
         return f64::NAN;
     }
-    match u128::from_str_radix(digits, radix) {
-        // `u128 as f64` rounds to nearest, as the literal's value is rounded.
-        Ok(n) => n as f64,
-        Err(_) => digits.chars().fold(0.0, |acc, c| {
-            acc * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0))
-        }),
+    // 2, 8 and 16 are the only radices `StringToNumber` accepts: each digit is whole bits.
+    let width = radix.trailing_zeros();
+    let mut bits = digits.chars().flat_map(|c| {
+        let digit = c.to_digit(radix).unwrap_or(0);
+        (0..width).rev().map(move |i| (digit >> i) & 1 == 1)
+    });
+    let bits: Vec<bool> = bits.by_ref().skip_while(|bit| !bit).collect();
+    round_bits(&bits)
+}
+
+/// The integer whose binary digits are `bits` (most significant first, the first one set, or
+/// none), rounded once to the nearest double, ties to even: the top 53 bits, then the guard bit
+/// and the sticky bit of everything below it, as ECMAScript rounds a literal's exact value.
+/// Past `f64::MAX` it is `Infinity`.
+fn round_bits(bits: &[bool]) -> f64 {
+    const SIGNIFICAND: usize = 53;
+    let value = |bits: &[bool]| bits.iter().fold(0u64, |n, &bit| (n << 1) | u64::from(bit));
+    if bits.len() <= SIGNIFICAND {
+        return value(bits) as f64;
     }
+    let mut significand = value(&bits[..SIGNIFICAND]);
+    let guard = bits[SIGNIFICAND];
+    let sticky = bits[SIGNIFICAND + 1..].iter().any(|&bit| bit);
+    let mut exponent = bits.len() - SIGNIFICAND;
+    if guard && (sticky || significand & 1 == 1) {
+        significand += 1;
+        if significand == 1 << SIGNIFICAND {
+            significand >>= 1;
+            exponent += 1;
+        }
+    }
+    // The value is below 2^(exponent + 53); a double holds it while that is at most 2^1024.
+    if exponent + SIGNIFICAND > 1024 {
+        return f64::INFINITY;
+    }
+    // 2^exponent exactly, from its bits (exponent at most 971 here), then one exact product.
+    significand as f64 * f64::from_bits(((exponent as u64) + 1023) << 52)
 }
 
 /// `Number.isInteger`.
@@ -160,6 +190,43 @@ mod tests {
             assert!(string_to_number(text).is_nan(), "{text:?}");
         }
         assert_eq!(string_to_number(&"9".repeat(400)), f64::INFINITY);
+    }
+
+    #[test]
+    fn radix_literals_round_once() {
+        // Node 26.13: `Number(text)` of each, as IEEE-754 bits (review wave-3 B1).
+        for (text, bits) in [
+            (
+                "0x100000000000008000000000000000001",
+                0x47f0_0000_0000_0001_u64,
+            ),
+            ("0x100000000000008000000000000000000", 0x47f0_0000_0000_0000),
+            ("0x100000000000018000000000000000000", 0x47f0_0000_0000_0002),
+            ("0xffffffffffffffffffffffffffffffff", 0x47f0_0000_0000_0000),
+            ("0x20000000000001", 0x4340_0000_0000_0000),
+            ("0x20000000000003", 0x4340_0000_0000_0002),
+            ("0x1fffffffffffff", 0x433f_ffff_ffff_ffff),
+            ("0x0", 0),
+            ("0x000", 0),
+        ] {
+            assert_eq!(string_to_number(text).to_bits(), bits, "{text}");
+        }
+        assert_eq!(
+            string_to_number(&format!("0x{}", "f".repeat(256))),
+            f64::INFINITY
+        );
+        assert_eq!(
+            string_to_number(&format!("0xfffffffffffff8{}", "0".repeat(242))),
+            f64::MAX
+        );
+        assert_eq!(
+            string_to_number(&format!("0xfffffffffffff7{}", "f".repeat(242))),
+            f64::MAX
+        );
+        assert_eq!(
+            string_to_number(&format!("0x3{}", "f".repeat(32))),
+            2f64.powi(130)
+        );
     }
 
     #[test]
