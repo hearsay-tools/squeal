@@ -131,13 +131,16 @@ fn req<T>(input: &Value, key: &str, read: impl Fn(&Value, &str) -> Decoded<T>) -
     opt(input, key, read).unwrap_or_else(|| panic!("input.{key} missing"))
 }
 
+/// A field the golden holds as a value or `null`; missing fails.
 fn nullable<T>(input: &Value, key: &str, read: impl Fn(&Value, &str) -> Decoded<T>) -> Option<T> {
-    let v = &input[key];
+    let v = input
+        .get(key)
+        .unwrap_or_else(|| panic!("input.{key} missing"));
     (!v.is_null()).then(|| read(v, key).unwrap())
 }
 
 fn bool_of(input: &Value, key: &str) -> bool {
-    input[key].as_bool().unwrap()
+    req(input, key, squeal_text::decode::boolean)
 }
 
 /// A `Step` as TypeScript holds it, strictly: the `text` of a test input is leaked to the
@@ -230,10 +233,11 @@ fn options(i: &Value) -> OutstandingOptions {
     let Some(o) = i.get("options") else {
         return OutstandingOptions::default();
     };
+    let flag = |key| opt(o, key, squeal_text::decode::boolean) == Some(true);
     OutstandingOptions {
-        all: o.get("all").is_some_and(|v| v.as_bool().unwrap()),
+        all: flag("all"),
         base: opt(o, "base", text),
-        locked: o.get("locked").is_some_and(|v| v.as_bool().unwrap()),
+        locked: flag("locked"),
     }
 }
 
