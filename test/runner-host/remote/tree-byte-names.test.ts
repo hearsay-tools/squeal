@@ -1,13 +1,16 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { commandLineBytes } from "../../../src/core/fs/command-line.js";
+import { RACY_WINDOW_MS } from "../../../src/core/hash/stat-cache.js";
 import {
+  treeEntries,
+  treePaths,
   treePathsFor,
   treePathspecs,
   writesFor,
 } from "../../../src/core/runner-host/remote/tree.js";
-import { unpackFiles } from "../../../src/core/runner-host/remote/tree-wire.js";
+import { treeBlob, unpackFiles } from "../../../src/core/runner-host/remote/tree-wire.js";
 import type { AbsolutePath } from "../../../src/core/types/common.js";
 import { git, initRepo, tempDir } from "../../hash/git-repo.js";
 
@@ -129,5 +132,27 @@ describe.skipIf(process.platform !== "linux")("treePathsFor by bytes (review 0.1
         removed: [IGNORED, "gone.ts", "src"].sort(),
       });
     }
+  });
+
+  // The whole tree's first sync (`treeEntries`) listed through the same decoding.
+  it("leaves a name no UTF-8 reads out of the whole tree, so the ignored file is never an entry", async () => {
+    const root = repo();
+    const paths = await treePaths(root);
+    expect(paths).not.toContain(IGNORED);
+    const entries = await treeEntries(root);
+    expect(entries.map((e) => e.path)).not.toContain(IGNORED);
+    expect(entries.some((e) => e.blob === treeBlob(Buffer.from(SECRET)))).toBe(false);
+  });
+
+  it("never lends a raw name's index blob to the valid path it decodes to", async () => {
+    const root = repo();
+    // Not ignored now: the valid `bad-\uFFFD.txt` is an untracked file of the tree, old enough
+    // for the clean-index path, beside the clean tracked `bad-<ff>.txt` holding `raw\n`.
+    writeFileSync(join(root, ".gitignore"), "");
+    git(root, ["commit", "-qam", "unignore"]);
+    const old = new Date(Date.now() - RACY_WINDOW_MS - 60_000);
+    utimesSync(join(root, IGNORED), old, old);
+    const entry = (await treeEntries(root)).find((e) => e.path === IGNORED);
+    expect(entry?.blob).toBe(treeBlob(Buffer.from(SECRET)));
   });
 });
