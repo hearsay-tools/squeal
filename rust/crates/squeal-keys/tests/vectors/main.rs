@@ -9,6 +9,8 @@ mod core;
 mod failure;
 mod input;
 mod lint;
+mod packages;
+mod tree;
 
 use squeal_json::Value;
 use std::collections::BTreeMap;

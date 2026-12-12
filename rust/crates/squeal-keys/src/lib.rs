@@ -14,6 +14,7 @@ pub mod files;
 pub mod js;
 pub mod js_number;
 pub mod lint;
+pub mod packages;
 pub mod text_hash;
 pub mod volatile;
 pub mod walk;
