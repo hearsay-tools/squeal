@@ -5,7 +5,6 @@ use std::collections::HashSet;
 
 use squeal_code::Collation;
 use squeal_json::{Object, Value};
-use squeal_store::repos::latest_revision;
 use squeal_store::{Snapshot, StoreError};
 
 use crate::commit::commit_line;
@@ -48,10 +47,10 @@ pub fn read_header(
     collation: &Collation,
 ) -> Result<Header, StoreError> {
     let wt = inputs.worktree_id;
-    let reads = LaneReads::new(s, wt);
-    let latest = latest_revision(s, wt)?;
-    let revision = latest.as_ref().map_or(0, |r| r.number);
-    let commit = revision_commit(s, wt, latest.as_ref())?;
+    let reads = LaneReads::new(s, wt, inputs.worktree);
+    let latest = inputs.latest;
+    let revision = latest.map_or(0, |r| r.number);
+    let commit = revision_commit(s, wt, latest)?;
     let refined = read_refined(s, wt)?;
     let wait = install_wait(s, wt)?;
     let awaiting = wait.is_some();
@@ -70,8 +69,7 @@ pub fn read_header(
             _ => None,
         }
     };
-    let root = reads.worktree()?.map(|w| w.root.clone());
-    let policy = root.as_deref().and_then(|r| (inputs.policy)(r));
+    let policy = inputs.worktree.and_then(|w| (inputs.policy)(&w.root));
     let policy = policy.as_deref();
     let on_request = on_request_files(s, wt, keys, policy, &reads)?;
     let part = HeaderPart::of(states, keys, policy, held, &on_request, collation);
@@ -119,10 +117,7 @@ pub fn read_header(
     }
     o.insert("refinedRevision", refined);
     o.insert("runnerPartPending", runner_part_pending);
-    if runner_part_pending
-        && root.is_some()
-        && let Some(policy) = policy
-    {
+    if runner_part_pending && let Some(policy) = policy {
         let runners: Vec<Value> = policy.listing_runners().iter().map(Value::from).collect();
         o.insert("listingRunners", Value::Array(runners));
     }

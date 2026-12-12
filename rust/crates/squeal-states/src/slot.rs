@@ -2,7 +2,7 @@
 //! tier waits for the slow slot, who holds its permits, longest first.
 
 use squeal_json::{Object, Value};
-use squeal_store::repos::worktree;
+use squeal_store::repos::{WorktreeRecord, worktree};
 use squeal_store::{Snapshot, StoreError};
 
 use crate::input::Inputs;
@@ -111,21 +111,31 @@ fn holder_of(
     let pid = crate::model::number(&record["pid"]).unwrap_or(-1);
     let live = inputs.probes.pid_runs(pid);
     let holder = text(&record["worktreeId"]);
-    let root = worktree(s, &holder)?.map(|w| w.root);
+    let own = holder == inputs.worktree_id;
+    let peer;
+    let row = if own {
+        inputs.worktree
+    } else {
+        peer = worktree(s, &holder)?;
+        peer.as_ref()
+    };
     let mut o = Object::new();
     o.insert("kind", if live { "live" } else { "stale" });
     o.insert("permits", permits);
     o.insert("pid", record["pid"].clone());
     o.insert("worktreeId", record["worktreeId"].clone());
-    o.insert("root", root.clone());
-    if holder == inputs.worktree_id {
+    o.insert("root", row.map(|w| w.root.as_str()));
+    if own {
         o.insert("self", true);
     }
     o.insert("since", record["since"].clone());
     let held = time(&record["since"]).map_or(f64::NAN, |since| inputs.now as f64 - since);
     o.insert("heldMs", ms(held.max(0.0)));
-    if live && let Some(root) = root.filter(|_| holder != inputs.worktree_id) {
-        slow_work(s, inputs, &holder, &root, &mut o)?;
+    if live
+        && !own
+        && let Some(row) = row
+    {
+        slow_work(s, inputs, row, &mut o)?;
     }
     Ok(Value::Object(o))
 }
@@ -143,11 +153,11 @@ fn ms(x: f64) -> Value {
 fn slow_work(
     s: &Snapshot<'_>,
     inputs: &Inputs<'_>,
-    holder: &str,
-    root: &str,
+    row: &WorktreeRecord,
     o: &mut Object,
 ) -> Result<(), StoreError> {
-    let Some(policy) = (inputs.policy)(root).filter(|p| p.slow().is_some()) else {
+    let holder = &row.id;
+    let Some(policy) = (inputs.policy)(&row.root).filter(|p| p.slow().is_some()) else {
         return Ok(());
     };
     let in_lane = |f: &TestFileRef| policy.is_slow(f);
@@ -157,7 +167,7 @@ fn slow_work(
         .collect();
     let states = read_worktree_states(s, holder)?;
     let lane = lane_counts(&states, &classify_slow(&states, &keys, &in_lane));
-    let reads = LaneReads::new(s, holder);
+    let reads = LaneReads::new(s, holder, Some(row));
     let activity = live_activity(&reads, &keys, &in_lane, SLOW_GROUP, inputs.probes)?;
     if let Some(activity) = activity.filter(|a| a["kind"] == "running") {
         let running = match activity.get("paths") {

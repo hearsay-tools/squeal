@@ -270,19 +270,24 @@ fn sections_of(name: &str, input: &Value) -> Value {
     let rules = fingerprint_rules(&input["fingerprint"]);
     let load_fn = move || load_now;
     let policy_fn = |root: &str| policies.get(root).cloned();
-    let inputs = Inputs {
-        worktree_id: input["worktreeId"].as_str().unwrap(),
-        root: input["root"].as_str().unwrap(),
-        now: number(&input["now"]).unwrap(),
-        daemon: &daemon,
-        load: &load_fn,
-        policy: &policy_fn,
-        probes: &probes,
-        fingerprint: &rules,
-    };
     let collation = Collation::from_env(|key| std::env::var(key).ok());
     let read = squeal_store::read(&path, StoreKind::Main, |s| {
-        states_sections(s, &inputs, &collation)
+        let wt = input["worktreeId"].as_str().unwrap();
+        let row = squeal_store::repos::worktree(s, wt)?;
+        let latest = squeal_store::repos::latest_revision(s, wt)?;
+        let inputs = Inputs {
+            worktree_id: wt,
+            worktree: row.as_ref(),
+            latest: latest.as_ref(),
+            root: input["root"].as_str().unwrap(),
+            now: number(&input["now"]).unwrap(),
+            daemon: &daemon,
+            load: &load_fn,
+            policy: &policy_fn,
+            probes: &probes,
+            fingerprint: &rules,
+        };
+        states_sections(s, &inputs, &collation).map(|sections| sections.json)
     })
     .unwrap_or_else(|e| panic!("{e}"));
     Value::Object(read)

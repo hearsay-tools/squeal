@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use squeal_json::{JsString, Value};
 pub use squeal_presence::host::{HarnessProcess, HeldPermit, HostLoad, Probes};
+use squeal_store::repos::{Revision, WorktreeRecord};
 
 use crate::model::{TestFileRef, number};
 use crate::results::FingerprintRules;
@@ -107,9 +108,11 @@ pub trait PolicyView {
     fn runner_kind(&self, project: &str) -> &str;
 }
 
-/// Everything the states sections take besides the store.
+/// The current snapshot attempt's inputs. A missing row is a known absence, not a lazy read.
 pub struct Inputs<'a> {
     pub worktree_id: &'a str,
+    pub worktree: Option<&'a WorktreeRecord>,
+    pub latest: Option<&'a Revision>,
     /// The root the read was asked for; the worktree row's root wins when there is one.
     pub root: &'a str,
     pub now: i64,

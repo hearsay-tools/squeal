@@ -3,10 +3,10 @@
 //! `snapshot()` builds them (`src/core/status/snapshot.ts` :192).
 //!
 //! [`states_sections`] reads them in the caller's read transaction ([`squeal_store::read`]) and
-//! returns one JSON object, a key per section, a section TypeScript spreads in only sometimes
-//! absent when it would be. What comes from other rows or from outside the store is an argument
-//! ([`Inputs`]): the daemon view, the host load, the policy facts and the probes of processes and
-//! slot permits. `test/contracts/status-states/README.md` maps each section to its TypeScript
+//! returns the states and one JSON object, omitting the same optional sections as TypeScript.
+//! [`Inputs`] supplies the worktree and latest revision, daemon view, host load, policy facts
+//! and probes of processes and slot permits.
+//! `test/contracts/status-states/README.md` maps each section to its TypeScript
 //! function.
 
 mod checkpoint;
@@ -46,7 +46,6 @@ use std::collections::HashSet;
 
 use squeal_code::Collation;
 use squeal_json::{Object, Value};
-use squeal_store::repos::worktree;
 use squeal_store::{Snapshot, StoreError};
 
 pub use claims::claimant_of;
@@ -56,25 +55,31 @@ pub use input::{
 pub use policy_facts::PolicyFacts;
 pub use results::FingerprintRules;
 
+/// One attempt's sections and the state load behind them. The unknown-file projection borrows
+/// this load instead of running the grouped and notable queries again.
+pub struct StatesSections {
+    pub json: Object,
+    pub states: states::WorktreeStates,
+}
+
 /// The states sections of the worktree `inputs.worktree_id`, as `snapshot()` makes them, in the
 /// caller's read transaction.
 pub fn states_sections(
     s: &Snapshot<'_>,
     inputs: &Inputs<'_>,
     collation: &Collation,
-) -> Result<Object, StoreError> {
+) -> Result<StatesSections, StoreError> {
     let wt = inputs.worktree_id;
-    let row = worktree(s, wt)?;
+    let row = inputs.worktree;
     let states = states::read_worktree_states(s, wt)?;
     let keys = reads::key_rows(s, wt)?;
     let live_started = row
-        .as_ref()
         .and_then(|w| w.daemon.as_ref())
         .filter(|_| inputs.daemon.alive())
         .map(|d| d.started_at);
-    let runs = match (&row, live_started) {
-        (Some(_), Some(started)) => reads::runs_in_flight(s, wt, started)?,
-        _ => Vec::new(),
+    let runs = match live_started {
+        Some(started) => reads::runs_in_flight(s, wt, started)?,
+        None => Vec::new(),
     };
     let held: HashSet<String> = runs
         .iter()
@@ -94,7 +99,7 @@ pub fn states_sections(
     let load_once = std::cell::OnceCell::new();
     let load = || *load_once.get_or_init(|| (inputs.load)());
     let focused = focused::read_focused(s, wt, &keys, &phases)?;
-    let at = row.as_ref().map_or(inputs.root, |w| w.root.as_str());
+    let at = row.map_or(inputs.root, |w| w.root.as_str());
     let slow_slot = slot::slow_slot(s, inputs, at, &header.json)?;
     let retries = retries::read_retries(s)?;
     let pending_retries = pending::pending_retries(&retries, &keys, &load, &runs);
@@ -161,5 +166,5 @@ pub fn states_sections(
     if !focused.is_empty() {
         o.insert("focused", focused);
     }
-    Ok(o)
+    Ok(StatesSections { json: o, states })
 }

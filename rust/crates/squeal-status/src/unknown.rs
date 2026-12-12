@@ -8,7 +8,7 @@ use squeal_sections::keys::TestFileKey;
 use squeal_sections::unknown::{UnknownReads, unknown_test_files};
 use squeal_states::claimant_of;
 use squeal_states::model::{TestFileRef, Validity};
-use squeal_states::states::read_worktree_states;
+use squeal_states::states::WorktreeStates;
 use squeal_store::{Snapshot, StoreError};
 
 use crate::snapshot::Reads;
@@ -17,12 +17,11 @@ use crate::snapshot::Reads;
 pub fn unknown_files(
     s: &Snapshot<'_>,
     wt: &str,
+    states: &WorktreeStates,
     keys: &[TestFileKey],
     lookup_only: bool,
     reads: &Reads<'_>,
 ) -> Result<Object, StoreError> {
-    // The states sections read the same states in this transaction and keep them; read again.
-    let states = read_worktree_states(s, wt)?;
     let files = states
         .files
         .iter()

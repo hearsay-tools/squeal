@@ -79,7 +79,7 @@ Release binary (`cargo build --locked --release -p squeal-cli`) and the committe
 ## Decisions the brief did not settle
 
 - A policy facts error is recorded when a section asks for that root, and the read then gives `store-unreadable` with the error. It never falls back to default facts. Rust computes a root's facts when it loads the policy; TypeScript compiles a glob only when it matches, so a broken slow glob may throw in Rust where TypeScript, never matching, would not.
-- `unknownTestFiles` reads the worktree's states a second time: `states_sections` keeps its own read. Both reads are in the same transaction, so the two see the same rows.
+- Since 032-37, `states_sections` returns `StatesSections` with the JSON and its `WorktreeStates`. `unknown_files` borrows the latter for `StatesView`. Each `snapshot` attempt supplies the header's worktree and revision, including known absences. A live peer still reads its own states. Extend `StatesSections` with the typed key list for 032-38. `src/snapshot/queries.rs` traces expanded SQL in the real retry loop, with a scratch WAL write and an injected busy error after the first snapshot.
 - `NotableState.summary` takes `KnownState.summary`, a `String`; a lone surrogate in a stored summary is not kept there.
 - Every other `status` form (paths, `--wait`, `--at`, `--check`, `--help`) exits 2 with "not in this build" (row 032-22 added text, `--full` and `--notes`).
 

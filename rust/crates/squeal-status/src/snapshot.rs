@@ -16,7 +16,7 @@ use squeal_sections::lint::{LintInputs, lint_status_of};
 use squeal_sections::notes::notes;
 use squeal_sections::remote::{containers_of, remote_of};
 use squeal_sections::runtime::runtime_files;
-use squeal_states::{FingerprintRules, Inputs, states_sections};
+use squeal_states::{FingerprintRules, Inputs, StatesSections, states_sections};
 use squeal_store::layout::{StorePaths, worktree_id_for};
 use squeal_store::repos::{ShellSession, latest_revision, worktree};
 use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError};
@@ -91,6 +91,8 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
     #[allow(clippy::cast_possible_truncation)]
     let inputs = Inputs {
         worktree_id: &wt,
+        worktree: row.as_ref(),
+        latest: latest.as_ref(),
         root: &root,
         now: reads.now as i64,
         daemon: &daemon,
@@ -99,7 +101,10 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
         probes: &probes,
         fingerprint: reads.fingerprint,
     };
-    let states = states_sections(s, &inputs, reads.collation)?;
+    let StatesSections {
+        json: states,
+        states: worktree_states,
+    } = states_sections(s, &inputs, reads.collation)?;
     if let Some(error) = reads.policies.failed() {
         return Ok(Err(Thrown::Policy(error)));
     }
@@ -191,7 +196,7 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
     copy(&states, &mut o, "pendingRetries");
     splice(
         &mut o,
-        unknown_files(s, &wt, &keys, policy.lookup_only(), reads)?,
+        unknown_files(s, &wt, &worktree_states, &keys, policy.lookup_only(), reads)?,
     );
     copy(&states, &mut o, "runsOpen");
     copy(&states, &mut o, "outstanding");
@@ -273,3 +278,6 @@ pub fn splice(to: &mut Object, fields: Object) {
         to.insert(key.clone(), value.clone());
     }
 }
+
+#[cfg(test)]
+mod queries;

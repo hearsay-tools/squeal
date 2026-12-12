@@ -5,7 +5,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use squeal_json::{Object, Value};
-use squeal_store::repos::{self, DaemonRecord, WorktreeRecord};
+use squeal_store::repos::{self, WorktreeRecord};
 use squeal_store::{Snapshot, StoreError};
 
 use crate::input::{Probes, SlowFacts};
@@ -150,11 +150,11 @@ pub struct LaneRequests {
     pub requested: HashSet<String>,
 }
 
-/// What one header read reads of the worktree row and its lanes, each once (`LaneReads`).
+/// Per-header lane reads, using the start time from the supplied worktree row (`LaneReads`).
 pub struct LaneReads<'s, 'c> {
     s: &'s Snapshot<'c>,
-    worktree_id: String,
-    worktree: OnceCell<Option<WorktreeRecord>>,
+    worktree_id: &'s str,
+    started_at: Option<i64>,
     requests: OnceCell<LaneRequests>,
     slow_activity: OnceCell<Option<Value>>,
     group_activities: OnceCell<Option<squeal_json::Object>>,
@@ -162,11 +162,11 @@ pub struct LaneReads<'s, 'c> {
 }
 
 impl<'s, 'c> LaneReads<'s, 'c> {
-    pub fn new(s: &'s Snapshot<'c>, worktree_id: &str) -> Self {
+    pub fn new(s: &'s Snapshot<'c>, worktree_id: &'s str, row: Option<&WorktreeRecord>) -> Self {
         Self {
             s,
-            worktree_id: worktree_id.to_owned(),
-            worktree: OnceCell::new(),
+            worktree_id,
+            started_at: row.and_then(|w| w.daemon.as_ref()).map(|d| d.started_at),
             requests: OnceCell::new(),
             slow_activity: OnceCell::new(),
             group_activities: OnceCell::new(),
@@ -174,25 +174,12 @@ impl<'s, 'c> LaneReads<'s, 'c> {
         }
     }
 
-    pub fn worktree(&self) -> Result<Option<&WorktreeRecord>, StoreError> {
-        if self.worktree.get().is_none() {
-            let row = repos::worktree(self.s, &self.worktree_id)?;
-            let _ = self.worktree.set(row);
-        }
-        Ok(self.worktree.get().and_then(Option::as_ref))
-    }
-
-    pub fn daemon(&self) -> Result<Option<&DaemonRecord>, StoreError> {
-        Ok(self.worktree()?.and_then(|w| w.daemon.as_ref()))
-    }
-
     /// `publishedLaneRequests` of the live daemon; none without one.
     pub fn requests(&self) -> Result<&LaneRequests, StoreError> {
         if self.requests.get().is_none() {
-            let started = self.daemon()?.map(|d| d.started_at);
-            let requests = match started {
+            let requests = match self.started_at {
                 None => LaneRequests::default(),
-                Some(started) => published_requests(self.s, &self.worktree_id, started)?,
+                Some(started) => published_requests(self.s, self.worktree_id, started)?,
             };
             let _ = self.requests.set(requests);
         }
@@ -203,7 +190,7 @@ impl<'s, 'c> LaneReads<'s, 'c> {
     pub fn activity(&self, group: &str) -> Result<Option<Value>, StoreError> {
         if group == SLOW_GROUP {
             if self.slow_activity.get().is_none() {
-                let raw = meta_json(self.s, &meta_key("slow-tier:", &self.worktree_id))?;
+                let raw = meta_json(self.s, &meta_key("slow-tier:", self.worktree_id))?;
                 let _ = self
                     .slow_activity
                     .set(raw.and_then(|v| to_slow_activity(&v)));
@@ -211,7 +198,7 @@ impl<'s, 'c> LaneReads<'s, 'c> {
             return Ok(self.slow_activity.get().cloned().flatten());
         }
         if self.group_activities.get().is_none() {
-            let raw = meta_json(self.s, &meta_key("group-tier:", &self.worktree_id))?;
+            let raw = meta_json(self.s, &meta_key("group-tier:", self.worktree_id))?;
             let entries = match raw {
                 Some(Value::Object(entries)) => Some(entries),
                 _ => None,
@@ -231,12 +218,12 @@ impl<'s, 'c> LaneReads<'s, 'c> {
         if let Some(&known) = self.in_turn.get() {
             return Ok(known);
         }
-        let turns = meta_json(self.s, &meta_key("turn:", &self.worktree_id))?;
+        let turns = meta_json(self.s, &meta_key("turn:", self.worktree_id))?;
         let turns = match turns {
             Some(Value::Object(turns)) => turns,
             _ => squeal_json::Object::new(),
         };
-        let consumers = repos::consumers(self.s, &self.worktree_id)?;
+        let consumers = repos::consumers(self.s, self.worktree_id)?;
         let in_turn = consumers.iter().any(|record| {
             let turn = turns.get(&repos::slot(&record.consumer));
             matches!(turn, Some(Value::Object(t)) if t.get("turn").is_some_and(|v| *v == "in-turn"))
@@ -382,8 +369,8 @@ pub fn live_activity(
         return Ok(fast.then(|| squeal_json::object! { "kind" => "waiting", "for" => "fast" }));
     }
     let since = activity["since"].clone();
-    if let Some(daemon) = reads.daemon()?
-        && number_of(&since) < daemon.started_at as f64
+    if let Some(started) = reads.started_at
+        && number_of(&since) < started as f64
     {
         return Ok(None);
     }
