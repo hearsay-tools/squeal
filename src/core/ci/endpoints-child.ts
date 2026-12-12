@@ -21,6 +21,14 @@ import { type Clock, type EndHashes, type EndWork, hashEnd } from "./endpoints-h
  * ending it ends the group: past the limit the parent kills the group, and
  * a child whose parent is gone kills its own. Without groups (Windows),
  * `taskkill /T` ends the child and every process it started.
+ *
+ * Row 018-107 (review 0.1.803-r3 B6): the child ends only with its
+ * result. On any other end, an error the child sends (one read failed
+ * while another may never end), an error starting or talking to it, or
+ * its exit without a result, the parent ends the child's group before it
+ * lets go of it, as past the limit; and a child that fails ends its own
+ * group once it told its parent, with its guard against a lost parent kept
+ * until then. Neither waits for reads still in flight.
  */
 
 /** The hidden `squeal ci` subcommand of the child. */
@@ -61,39 +69,40 @@ export function hashInChild(
     child.stderr?.destroy();
     child.unref();
   };
+  const abandon = () => {
+    endTree(child.pid);
+    child.kill("SIGKILL");
+    release();
+  };
   return new Promise((resolve, reject) => {
     let settled = false;
-    const settle = (end: () => void) => {
+    /** The one end of the child: with its result it ends itself; otherwise its group is ended first. */
+    const settle = (end: () => void, result = false) => {
       if (settled || stop.aborted) return;
       settled = true;
       stop.removeEventListener("abort", abandon);
-      release();
+      if (result) release();
+      else abandon();
       end();
     };
-    const abandon = () => {
-      endTree(child.pid);
-      child.kill("SIGKILL");
-      release();
-    };
+    const fail = (error: unknown) => settle(() => reject(error));
     stop.addEventListener("abort", abandon, { once: true });
     child.on("message", (message: FromChild) => {
       if ("begin" in message) clock.begin(message.begin);
       else if ("hashed" in message) clock.hashed(message.hashed);
-      else if ("result" in message) settle(() => resolve(message.result));
-      else settle(() => reject(new Error(message.error)));
+      else if ("result" in message) settle(() => resolve(message.result), true);
+      else fail(new Error(message.error));
     });
-    child.once("error", (error) => settle(() => reject(error)));
+    child.once("error", fail);
     child.once("exit", (code, signal) => {
-      // A child that ended without a result may leave its git behind.
-      if (!settled && !WINDOWS) endTree(child.pid);
       const how = signal === null ? `with exit code ${code}` : `on ${signal}`;
       const why = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
-      settle(() => reject(new Error(`its process ended ${how} without a result${why}`)));
+      fail(new Error(`its process ended ${how} without a result${why}`));
     });
     try {
       child.send(work);
     } catch (error) {
-      settle(() => reject(error));
+      fail(error);
     }
   });
 }
@@ -129,18 +138,25 @@ export function serveEnd(): Promise<number> {
   };
   return new Promise((resolve) => {
     process.once("message", (work: EndWork) => {
-      const done = (message: FromChild) => {
+      const done = (result: EndHashes | string) => {
         flush();
         process.off("disconnect", gone);
-        send(message, () => {
+        send({ result } satisfies FromChild, () => {
           process.disconnect();
           resolve(0);
         });
       };
-      hashEnd(work, { signed: hashFileSigned }, clock).then(
-        (result) => done({ result }),
-        (error: unknown) => done({ error: error instanceof Error ? error.message : String(error) }),
-      );
+      // Another read may never end: once the parent has the error, this group ends, not waiting for it.
+      const failed = (error: unknown) => {
+        flush();
+        const message = error instanceof Error ? error.message : String(error);
+        try {
+          send({ error: message } satisfies FromChild, gone);
+        } catch {
+          gone();
+        }
+      };
+      hashEnd(work, { signed: hashFileSigned }, clock).then(done, failed);
     });
   });
 }

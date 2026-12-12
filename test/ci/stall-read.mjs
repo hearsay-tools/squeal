@@ -14,16 +14,29 @@ import { basename } from "node:path";
  * test entry), a synchronous open of `stall.txt` blocks the same way, and
  * says so on stderr first (`SYNC_STALL`): a read `ci record` takes itself,
  * outside a child it can kill, never ends.
+ *
+ * Review 0.1.803-r3 B6: with `SQUEAL_TEST_STALL_MARKER`, a held read of
+ * `stall.txt` writes that file, and an open of `error.txt` waits for it and
+ * then fails with EIO: an end read that fails while another never ends.
  */
 
 const fifo = process.env.SQUEAL_TEST_STALL_FIFO;
 const promises = fs.promises;
 const open = promises.open;
 
+const marker = process.env.SQUEAL_TEST_STALL_MARKER;
+
 promises.open = async (path, ...rest) => {
-  if (fifo !== undefined && basename(String(path)) === "stall.txt") {
+  const name = basename(String(path));
+  if (fifo !== undefined && name === "stall.txt") {
     const fd = fs.openSync(fifo, fs.constants.O_RDWR);
+    if (marker !== undefined) fs.writeFileSync(marker, String(process.pid));
     await new Promise((resolve) => fs.read(fd, Buffer.alloc(1), 0, 1, null, resolve));
+  }
+  if (marker !== undefined && name === "error.txt") {
+    // Only once a read of `stall.txt` is held, so the error never comes first.
+    while (!fs.existsSync(marker)) await new Promise((resolve) => setTimeout(resolve, 5));
+    throw Object.assign(new Error("PROBE_EIO"), { code: "EIO" });
   }
   return open(path, ...rest);
 };
