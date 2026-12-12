@@ -16,20 +16,19 @@
 
 No function reads a file, `.git` or the clock: each takes values or a callback (`hash_of`, `blob_of`, `read`). The I/O that TypeScript does inline (`gitEntryByKind`'s stat, `walkViews`' `isFileSync`, `os.tmpdir()`) is the caller's.
 
-## Choices the spec left open
+## Encoding and runtime choices
 
 - **`stripVTControlCharacters` differs by Node version** (review wave 1 B4). Node 22.19 and 24.15 have one pattern; 24.21 and 26.13 have another (any OSC sequence, `:` between parameters). The TypeScript fingerprint, summary and failure-text id therefore depend on the Node that ran the daemon: `A ESC[38:2:1:2:3m B` is `A:2:1:2:3mB` on Node 22.19 and `AB` on Node 26.13. Both patterns are here, and `describe_failure` and `strip_vt_control` take the one to use as a `VtPattern` argument (`Node22`, `Node24_21`), with no default. The vectors' escapes (`ESC[31m`, `ESC[39m`) strip the same under both, and the vector test reads every `describeFailure` vector under both.
-- **Which pattern the Rust daemon uses is not decided here.** It goes to the human before the daemon wave: a fixed pattern (and which), or the pattern of the Node that wrote a store's existing fingerprints, and how a store written under the other one is treated at cutover (a changed fingerprint reads as a changed failure).
+- **New runner failures use the Node 26 pattern** (spec 032 D14). `describe_runner_failure` selects `VtPattern::Node24_21` regardless of the host version. A stored fingerprint wins; a later observation under the new rule may report a changed failure once.
 - **JavaScript regex semantics.** `\d`, `\w` and `\b` are ASCII without the `u` flag, and `/i` folds ASCII only. The patterns spell each as an explicit ASCII class, `\b` as a one-sided lookaround, and `\s` as JavaScript's set. `fancy-regex` supplies the lookarounds.
 - **JSON is `squeal-json`'s** (review wave 1 N1, JSON half): the keys' private `json.rs` is gone. `configFieldHash` re-serializes a resolved config through `squeal_json::parse` (array-index keys first, a lone-surrogate escape kept, `1e400` as `Infinity`, all as `JSON.parse`) and `squeal_json::to_string` (ECMAScript number text, a lone surrogate written `\ud800`). `resolved_config = {"argv":["\ud800"]}` keeps its `argv` field, as TypeScript does (`environment::tests`).
 - **JavaScript strings** are `squeal_json::JsString`: UTF-16 code units, a lone surrogate kept. A `String` while well-formed, code units otherwise; see its module for why not WTF-8. The failure summary is one: its caps cut code units, so an emoji across the 300-unit cap leaves the lone high half, and `JSON.stringify([summary, ...])`, the failure-text id's input, writes it `\ud83d` (review wave 1 B3, `failure_tests.rs`). It becomes UTF-8 lossily, each lone half as U+FFFD, only where Node encodes: a hash of the string itself (`bodyHash`'s `slice`) and a SQLite TEXT binding (the store's).
-- **`CheckError`'s fields are Rust strings.** A runner's message cannot carry a lone surrogate into `describe_failure` yet. TypeScript's would, and its summary keeps it. The wire rows that fill `CheckError` (a later wave) decide whether those fields become `JsString`; the fingerprint's regex steps (`volatile.rs`) run on `&str` and would then need a path that keeps the halves.
+- **`CheckError` keeps UTF-16.** `describe_runner_failure` projects ordered error JSON through `failure/projection.rs`. Pass the same original values to `failure_text` for the id, not a reconstruction from the projection.
 - **`programSegment`'s comparator** (`a.path < b.path ? -1 : 1`) is inconsistent for equal paths. Here it is a stable UTF-16 sort, the same for unique paths, which a listing has.
 
 ## Contract gaps (reported, not edited)
 
 - No `walkView` vector hashes a file line. The first list stops at `data/`, a listing path with no listing view, so its output is `null` before `src/a.ts` counts. The second list has the same shape, and the third is empty. `walk::tests::file_lines_as_typescript_hashes_them` pins one value from TypeScript's `walkViews` instead. A vector whose list holds only files and `.git` would cover it in the contract.
-- `failureText` takes errors as JSON values, in their own key order. The Rust type that a runner fills comes with the wire rows.
 
 ## The test
 

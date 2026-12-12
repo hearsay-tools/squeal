@@ -140,3 +140,18 @@ sections and status key consumers and query-count tests. Include quality
 slice 1: import `KEY_FORMAT_VERSION` in `squeal-sections/src/imports/mismatch.rs`.
 Verify pending validation, nulls, shared-ref refusal and one ordered load per
 attempt without changing snapshot bytes or cross-worktree claims.
+
+## Wave 4.5: 032-09 repair
+
+Use /worker. Repair `reviews/wave-4.md` B1 to B3 together. Own only
+`squeal-keys/src/packages/` and its package tests, as in 032-09. Start at
+`InstallSource` with the linked patch-directory regression. Preserve logical
+paths, refuse cycles rather than trusting an empty digest, and leave the npm
+folder census alone. Keep imported package names in UTF-16 through lookup,
+absent markers and ordering. Exercise lone halves versus U+FFFD in npm and
+pnpm, and all four JS line terminators in the README suffix versus ordinary
+documentation. Pin the TypeScript bytes for the review examples and both
+patch edits. No new TS behaviour or edits to frozen fixtures. Verify the
+review cases on Node 22.19 and 26, all vectors with zero pending, keys
+tests, fmt, clippy and affected status. The coordinator handles N1; S1 is
+an input to the Wave 5 host row.
