@@ -134,6 +134,9 @@ function slowCases(): TextCase[] {
     slow("waiting for a slot this worktree holds", lane({ activity: waiting("slot") }), {
       slowSlot: { permits: 2, holders: [live(1), live(1, true)] },
     }),
+    slow("waiting for a slot a stale holder shares", lane({ activity: waiting("slot") }), {
+      slowSlot: { permits: 2, holders: [live(1), { ...live(1), kind: "stale" }] },
+    }),
     slow("waiting for a slot partly held", lane({ activity: waiting("slot") }), {
       slowSlot: { permits: 2, holders: [live(1), { kind: "missing", permits: 0 }] },
     }),
