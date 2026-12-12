@@ -37,7 +37,8 @@ function run(cwd: string) {
 
 const UNIT = { name: "unit", runner: "vitest", tests: ["test/unit/**"], at: "edit" };
 const ON_DEMAND = { name: "e2e", runner: "vitest", tests: ["test/e2e/**"], at: "on-demand" };
-const AT_PROBLEM = '"checks[1].at" must be one of "edit", "pause", "stop", "commit", "manual"';
+const AT_PROBLEM =
+  '"checks[1].at" must be one of "edit", "pause", "stop", "commit", "manual"; group "e2e" is left out';
 
 const DEFAULT_TESTS = [
   "tests",
@@ -138,7 +139,7 @@ describe("squeal checks names rejected checks (row 005-164)", () => {
     const wide = { name: "wide", runner: "vitest", at: "edit", tests: ["ok", { token: "xyz" }] };
     const { stdout } = run(repo(JSON.stringify({ checks: [UNIT, wide, [{ token: "abc" }]] })));
     expect(stdout).toContain(
-      '  "checks[1].tests" must be a non-empty array of strings\n  "checks[2]" must be an object\n',
+      '  "checks[1].tests" must be a non-empty array of strings; group "wide" is left out\n  "checks[2]" must be an object\n',
     );
     expect(stdout).not.toMatch(/token|xyz|abc/);
   });

@@ -64,10 +64,12 @@ export function problemsBlock(config: ChecksConfig, command: string): string | n
 /**
  * `problem` without the file's text: the loader's reason up to its `, got
  * <value>`, which can quote a whole object or the parser's view of the
- * file. The path and the reason stay; the value is never printed.
+ * file. Keep the path, the reason and the loader's validated group name.
  */
 function shown(problem: string): string {
   if (problem.startsWith("not valid JSON")) return "not valid JSON";
   const got = problem.indexOf(", got ");
-  return got === -1 ? problem : problem.slice(0, got);
+  if (got === -1) return problem;
+  const group = /; group "[A-Za-z0-9][A-Za-z0-9_-]*" is left out$/.exec(problem);
+  return problem.slice(0, got) + (group?.[0] ?? "");
 }
