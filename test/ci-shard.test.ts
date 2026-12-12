@@ -24,6 +24,7 @@ interface Options {
   pins: Map<string, number>;
   excludes: string[];
   print: boolean;
+  files: string[] | null;
 }
 interface ShardModule {
   DEFAULT_MS: number;
@@ -238,13 +239,24 @@ const UNRECORDED = (/^ {2}UNRECORDED: >-\n((?: {4}\S+\n)+)/m.exec(WORKFLOW)?.[1]
   .split(/\s+/)
   .filter((path) => path !== "");
 
-/** The `run:` lines of one job of the workflow, by its key, with `$UNRECORDED` expanded. */
-function runLines(job: string): string[] {
+/** One job of the workflow, by its key. */
+function jobText(job: string): string {
   const start = WORKFLOW.indexOf(`\n  ${job}:\n`);
   if (start < 0) throw new Error(`the workflow has no job ${job}`);
   const next = WORKFLOW.slice(start + 1).search(/\n {2}[a-z0-9-]+:\n/);
-  const body = next < 0 ? WORKFLOW.slice(start) : WORKFLOW.slice(start, start + 1 + next);
-  return [...body.matchAll(/^ +run: (.*)$/gm)].map((match) =>
+  return next < 0 ? WORKFLOW.slice(start) : WORKFLOW.slice(start, start + 1 + next);
+}
+
+/** The steps of one job, each from its `- name:` line to the next. */
+function steps(job: string): string[] {
+  return jobText(job)
+    .split(/\n(?= +- name: )/)
+    .slice(1);
+}
+
+/** The `run:` lines of one job of the workflow, by its key, with `$UNRECORDED` expanded. */
+function runLines(job: string): string[] {
+  return [...jobText(job).matchAll(/^ +run: (.*)$/gm)].map((match) =>
     (match[1] ?? "").replace(/\$\{?UNRECORDED\}?(?![A-Z_])/g, UNRECORDED.join(" ")),
   );
 }
@@ -252,7 +264,8 @@ function runLines(job: string): string[] {
 function printed(index: number, count: number, args: readonly string[]): string[] {
   const out = execFileSync(
     process.execPath,
-    [SCRIPT, "--shard", `${index}/${count}`, ...args, "--print"],
+    // `--print` first: the files after `--` end the arguments.
+    [SCRIPT, "--shard", `${index}/${count}`, "--print", ...args],
     {
       cwd: ROOT,
       encoding: "utf8",
@@ -320,13 +333,59 @@ describe("CI shards by duration (row 010-35)", () => {
   it("runs each excluded file in a step of its own in the Node 22 shards and the nightly (row 018-103)", () => {
     expect(EXCLUDED).toContain(DISPOSE);
     for (const job of ["node22", "nightly"]) {
-      const runs = runLines(job).filter((line) => /\bvitest run\b/.test(line));
+      // A step that names its files: `vitest run <file>...` or `ci-shard.mjs ... -- <file>...`.
+      const runs = runLines(job).filter((line) => /\bvitest run\b|ci-shard\.mjs .* -- /.test(line));
       for (const path of EXCLUDED)
         expect(
           runs.filter((line) => line.split(/\s+/).includes(path)),
           `${job}: ${path}`,
         ).toHaveLength(1);
     }
+  });
+
+  it.each([
+    ["node22", 6],
+    ["nightly", 3],
+  ] as const)(
+    "splits the files %s runs unrecorded across its %i shards, each in one (row 018-103)",
+    (job, count) => {
+      // The job's shard count and its one step that runs them: every shard, by the script.
+      expect(jobText(job)).toContain(
+        `shard: [${Array.from({ length: count }, (_, at) => at + 1).join(", ")}]`,
+      );
+      const running = steps(job).filter((step) => step.includes("$UNRECORDED"));
+      expect(running).toHaveLength(1);
+      const step = running[0] ?? "";
+      expect(step).toContain(
+        `run: node scripts/ci-shard.mjs --shard \${{ matrix.shard }}/${count} -- $UNRECORDED\n`,
+      );
+      expect(step).not.toMatch(/^ +if: .*matrix\.shard/m);
+      // Each file in exactly one shard: none twice, none dropped.
+      const shards = Array.from({ length: count }, (_, at) =>
+        printed(at + 1, count, ["--", ...UNRECORDED]),
+      );
+      const all = shards.flat();
+      expect(new Set(all).size).toBe(all.length);
+      expect(all.sort()).toEqual([...UNRECORDED].sort());
+      expect(new Set(UNRECORDED).size).toBe(UNRECORDED.length);
+    },
+  );
+
+  it("refuses a file after -- that is no test file or is named twice (row 018-103)", () => {
+    const options = (files: string[]) => shard.parseArgs(["--shard", "1/2", "--", ...files]);
+    expect(options([COMPARE, DISPOSE]).files).toEqual([COMPARE, DISPOSE]);
+    expect(shard.parseArgs(["--shard", "1/2"]).files).toBeNull();
+    const run = (files: string[]) =>
+      spawnSync(process.execPath, [SCRIPT, "--shard", "1/2", "--print", "--", ...files], {
+        cwd: ROOT,
+        encoding: "utf8",
+      });
+    const gone = run([COMPARE, "test/gone.test.ts"]);
+    expect([gone.status, gone.stderr]).toEqual([2, expect.stringContaining("no such test file")]);
+    const twice = run([COMPARE, DISPOSE, COMPARE]);
+    expect([twice.status, twice.stderr]).toEqual([2, expect.stringContaining("named twice")]);
+    const both = [1, 2].flatMap((index) => printed(index, 2, ["--", COMPARE, DISPOSE]));
+    expect(both.sort()).toEqual([COMPARE, DISPOSE].sort());
   });
 
   it("leaves out of the recording only files that read no path under docs/ (row 018-103)", () => {

@@ -117,8 +117,10 @@ env:
     --exclude test/runners/vitest/ci-record.test.ts
     --exclude test/runners/vitest/observe-fidelity.test.ts
   # Row 018-103: the test files the Node 22 shards run unrecorded, after their files, and the
-  # nightly beside them; each is also an `--exclude` above. Why each runs unrecorded: the Node 22
-  # job's step `Test unrecorded what recording changes`.
+  # nightly beside them; each is also an `--exclude` above. `scripts/ci-shard.mjs --shard i/n --`
+  # splits them across the shards by `ci/test-timings.json`, as it splits the recorded files, so a
+  # file added here lands in one shard. Why each runs unrecorded: the Node 22 job's step
+  # `Test unrecorded what recording changes`.
   UNRECORDED: >-
     test/ci-action/fallback-usage.test.ts
     test/ci-action/record-squeal-fails.test.ts
@@ -356,7 +358,8 @@ jobs:
         if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
         run: squeal ci record --shard 6/6 --out "$RUNNER_TEMP/squeal-parts" -- pnpm exec vitest run test/harness/opencode-dispose.test.ts
       # Row 018-103: the files in `UNRECORDED` run unrecorded, after the shard's files, and are in
-      # no shard's list (`--exclude`). Two kinds:
+      # no shard's recorded list (`--exclude`). `scripts/ci-shard.mjs` splits them across the six
+      # shards by duration, apart from the recorded files: each runs in one shard. Two kinds:
       # - 68 files that start a recording of their own: Squeal's tests of `ci record`, `ci export`,
       #   the gate's `--parts` and the CI hooks start a child or Worker whose env names another
       #   recording. The outer hook cannot follow that child, so it withholds every path (spec 018
@@ -379,8 +382,8 @@ jobs:
       # proof: test/ci-shard.test.ts checks that no file in `UNRECORDED`, nor a helper it imports,
       # names a `docs/` path.
       - name: Test unrecorded what recording changes
-        if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
-        run: pnpm exec vitest run $UNRECORDED
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/6 -- $UNRECORDED
       # Row 018-103: the parts for `squeal-export` (cand/** and main pushes); kept on every run, so
       # a pull request's parts can be exported by hand (`squeal ci export --parts`).
       - name: Keep the recorded results
@@ -616,10 +619,11 @@ jobs:
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 3 && steps.test.outcome != 'skipped' }}
         run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
-      # Row 018-103: the files the Node 22 shards run unrecorded (`UNRECORDED`), here as there.
+      # Row 018-103: the files the Node 22 shards run unrecorded (`UNRECORDED`), split across the
+      # three shards as there across six.
       - name: Test the files the Node 22 shards run unrecorded
-        if: ${{ !cancelled() && matrix.shard == 3 && steps.test.outcome != 'skipped' }}
-        run: pnpm exec vitest run $UNRECORDED
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/3 -- $UNRECORDED
 
   version:
     # 001-76: Claude Code updates an installed plugin only when its manifest's version changes,
