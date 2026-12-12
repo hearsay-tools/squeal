@@ -123,6 +123,9 @@ impl WorktreeEngine {
         let g = &self.config.facts.groups()[group];
         if g.index.is_some() || g.name != "tests" {
             w.group = Some(group as u32);
+            if let Some(n) = self.config.limits(group)["maxWorkers"].as_i64() {
+                w.max_workers = n as usize;
+            }
         }
         let known = self.outcomes.known(&self.ledger, f);
         w.duration_ms = known.map(|k| {

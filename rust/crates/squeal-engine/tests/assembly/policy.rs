@@ -126,3 +126,32 @@ fn shutdown_during_a_run_does_not_wait_for_its_normal_deadline() {
     e.shutdown().unwrap();
     assert!(started.elapsed() < Duration::from_secs(4));
 }
+
+#[test]
+fn rejects_oversize_or_nonregular_policy_instead_of_inheriting_defaults() {
+    let t = Scratch::new("bad");
+    let file = t.0.join("repo/squeal.config.json");
+    t.write(
+        "squeal.config.json",
+        &format!("{{}}{}", " ".repeat(1024 * 1024)),
+    );
+    assert!(WorktreeEngine::start(t.reg(), Seed::default(), 0).is_err());
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert!(WorktreeEngine::start(t.reg(), Seed::default(), 0).is_err());
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn two_projects_share_one_worktree_but_not_test_keys_or_ownership() {
+    let t = Scratch::new("multi");
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"one","include":["**/*.test.mjs"]},{"name":"two","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let a = result(&mut e, 0);
+    let b = result(&mut e, 0);
+    assert_ne!(a.files[0].file.project, b.files[0].file.project);
+    assert_ne!(a.files[0].key, b.files[0].key);
+    assert_eq!(e.status().files.len(), 2);
+    assert!(e.status().files.iter().all(|f| f.current));
+    e.shutdown().unwrap();
+}

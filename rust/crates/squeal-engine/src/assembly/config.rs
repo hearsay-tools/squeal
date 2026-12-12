@@ -1,15 +1,16 @@
 //! Translate an ordinary settled project policy, never a caller-built wire frame.
 use super::*;
+use squeal_policy::ConfigFile;
 use squeal_policy::{Kind, LoadedPolicy, facts::PolicyFacts};
 use squeal_scheduler::{Group, Moment, Policy};
 use squeal_wire::{HostRunner, Launch};
-use squeal_worktree::NodeLaunch;
+use std::io::Read;
 
 pub(super) struct Config {
     pub loaded: LoadedPolicy,
     pub facts: PolicyFacts,
     pub timeout: Option<u64>,
-    pub node: NodeLaunch,
+    pub effective: WorktreeEnv,
     pub hosts: Vec<(HostRunner, Value)>,
     policy: Value,
 }
@@ -26,12 +27,12 @@ impl Config {
     pub fn matches(&self, other: &Self) -> bool {
         self.loaded == other.loaded
             && self.hosts == other.hosts
-            && self.node.program == other.node.program
-            && self.node.env == other.node.env
+            && self.effective.session_node() == other.effective.session_node()
+            && self.effective.vars() == other.effective.vars()
     }
     pub fn read(reg: &Registration) -> io::Result<Self> {
         let env = &reg.env;
-        let loaded = squeal_policy::load_policy(env.root());
+        let loaded = load(env.root())?;
         if !loaded.problems.is_empty() || loaded.unparsed {
             return Err(io::Error::other(format!(
                 "squeal.config.json: {:?}",
@@ -47,7 +48,12 @@ impl Config {
         {
             return Err(io::Error::other("pytest and lint are not JS test hosts"));
         }
-        let timeout = facts.runner_timeout_ms().map(|n| n.ceil() as u64);
+        let timeout = get("runner")
+            .get("timeoutMs")
+            .filter(|v| !v.is_null())
+            .map(int)
+            .transpose()?
+            .map(|n| n as u64);
         let temp = text(env.temp())?;
         let mut hosts = vec![];
         if facts.listing_runners().contains(&Kind::Vitest) {
@@ -87,7 +93,14 @@ impl Config {
             loaded,
             facts,
             timeout,
-            node,
+            effective: WorktreeEnv::new(
+                env.root().into(),
+                env.temp().into(),
+                env.home().into(),
+                env.git().into(),
+                Some(node.program),
+                node.env,
+            )?,
             hosts,
             policy,
         })
@@ -96,10 +109,10 @@ impl Config {
     pub fn start(&self, reg: &Registration, id: usize) -> io::Result<Session> {
         let (kind, options) = &self.hosts[id];
         let launch = Launch {
-            program: self.node.program.clone(),
+            program: self.effective.session_node().unwrap().into(),
             cwd: reg.env.root().into(),
             temp: reg.env.temp().into(),
-            env: self.node.env.clone().into_iter().collect(),
+            env: self.effective.vars().clone(),
             cli: reg.cli.clone(),
         };
         Session::start(
@@ -112,6 +125,12 @@ impl Config {
         .map_err(io::Error::other)
     }
 
+    pub fn limits(&self, id: usize) -> &Value {
+        match self.facts.groups()[id].index {
+            Some(n) => &self.loaded.policy.get("checks").unwrap()[n]["limits"],
+            None => self.loaded.policy.get("slow").unwrap(),
+        }
+    }
     pub fn scheduler(&self) -> io::Result<Scheduler> {
         let runner = self.loaded.policy.get("runner").unwrap();
         let mut scheduler = Scheduler::new(Policy::new(
@@ -132,7 +151,16 @@ impl Config {
                 Some("manual") => Moment::Manual,
                 _ => return Err(io::Error::other("unsupported group trigger")),
             };
-            let mut policy = Group::slow(moment, int(&slow["maxParallel"])?);
+            if g.select_kind() == "lint" {
+                return Err(io::Error::other("lint group requires native support"));
+            }
+            let limits = self.limits(id);
+            let parallel = limits
+                .get("maxParallel")
+                .map(int)
+                .transpose()?
+                .unwrap_or(int(&runner["tierSize"])?);
+            let mut policy = Group::slow(moment, parallel);
             policy.after_fast = g.after.iter().any(|name| *name == "tests");
             for name in &g.after {
                 if *name != "tests" {
@@ -143,9 +171,54 @@ impl Config {
                     policy.after.push(slot(pos)?);
                 }
             }
-            policy.max_defer_ms = slow["maxDeferMs"].as_i64().map(|n| n as u64);
+            let defer = if g.name == "slow" {
+                Some(slow)
+            } else {
+                limits.get("deferUnderLoad")
+            };
+            policy.max_defer_ms = defer.map(|v| match v["maxDeferMs"] {
+                Value::Real(ms) => ms.ceil() as u64,
+                Value::Int(ms) => ms as u64,
+                _ => 600_000,
+            });
             scheduler.configure_group(slot(id)?, policy);
         }
         Ok(scheduler)
     }
+}
+
+// Registration uses the same config size limit as the Node pin resolver.
+// A FIFO must not block an engine loop or be interpreted as default policy.
+fn load(root: &Path) -> io::Result<LoadedPolicy> {
+    use rustix::fs::{Mode, OFlags, open};
+    const LIMIT: u64 = 1024 * 1024;
+    let manifest = root.join("package.json");
+    match manifest.symlink_metadata() {
+        Ok(m) if !m.is_file() || m.len() > 16 * LIMIT => {
+            return Err(io::Error::other("unsupported worktree package.json"));
+        }
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => (),
+    }
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let path = root.join(squeal_policy::POLICY_FILE);
+    let file = match open(&path, flags, Mode::empty()) {
+        Err(rustix::io::Errno::NOENT) => return Ok(LoadedPolicy::defaults()),
+        Err(e) => return Err(io::Error::other(format!("{}: {e}", path.display()))),
+        Ok(fd) => std::fs::File::from(fd),
+    };
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("expected regular squeal.config.json"));
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT as usize {
+        return Err(io::Error::other("squeal.config.json exceeds 1 MiB"));
+    }
+    let Value::Object(object) = squeal_json::parse(&String::from_utf8_lossy(&bytes))
+        .map_err(|e| io::Error::other(format!("squeal.config.json: {e}")))?
+    else {
+        return Err(io::Error::other("expected object in squeal.config.json"));
+    };
+    Ok(LoadedPolicy::of(&ConfigFile::Object(object)))
 }

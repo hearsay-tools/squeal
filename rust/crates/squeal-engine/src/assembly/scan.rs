@@ -30,6 +30,7 @@ impl Scan {
         &mut self,
         hosts: &mut [Session],
         changes: &[InvalidatedPath],
+        config: &Config,
         budget: Duration,
     ) -> Result<bool, ClientError> {
         let Some(host) = hosts.get_mut(self.part) else {
@@ -59,7 +60,20 @@ impl Scan {
             }
             Call::Environment(p) => {
                 let part = slot(self.part)?;
-                for env in take!(p) {
+                let envs = take!(p);
+                let (kind, options) = &config.hosts[self.part];
+                let expected = options["process"]["project"]["name"].as_str();
+                if envs.is_empty()
+                    || envs.iter().any(|e| {
+                        e.runner.runner_name != kind.as_str()
+                            || expected.is_some_and(|p| e.runner.project != p)
+                    })
+                {
+                    return Err(ClientError::Invalid(format!(
+                        "missing or inconsistent {kind:?} environment"
+                    )));
+                }
+                for env in envs {
                     if env.runner.runner_version == "unavailable"
                         || self
                             .parts

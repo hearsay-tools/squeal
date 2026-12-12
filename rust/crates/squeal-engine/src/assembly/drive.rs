@@ -110,7 +110,12 @@ impl WorktreeEngine {
                         .push(self.config.start(&self.reg, self.hosts.len())?);
                 } else if self
                     .scan
-                    .poll(&mut self.hosts, &self.invalidations, self.reg.call_timeout)
+                    .poll(
+                        &mut self.hosts,
+                        &self.invalidations,
+                        &self.config,
+                        self.reg.call_timeout,
+                    )
                     .map_err(io::Error::other)?
                 {
                     self.invalidations.clear();
@@ -197,7 +202,7 @@ impl WorktreeEngine {
             }
         }
         let observation = Observation {
-            env: &self.reg.env,
+            env: &self.config.effective,
             policy: &self.config.loaded.policy,
             identity: &identity,
             environments: &self.scan.environments,
