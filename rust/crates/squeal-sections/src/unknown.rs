@@ -7,12 +7,11 @@ use std::collections::{HashMap, HashSet};
 use squeal_code::Collation;
 use squeal_json::{Object, Value};
 use squeal_store::repos::latest_revision;
-use squeal_store::{Snapshot, StoreError};
+use squeal_store::{Snapshot, StoreError, stored_not_run};
 
 use crate::inputs::{FileTally, NotableState, StatesView};
 use crate::js_number::string_to_number;
 use crate::keys::{TestFileKey, test_file_id};
-use crate::not_run::stored_not_run;
 use crate::notes::number;
 use crate::remote::{dormant_not_run, remote_summary};
 

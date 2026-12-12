@@ -13,6 +13,7 @@ pub mod dump;
 mod error;
 mod kind;
 pub mod layout;
+mod not_run;
 mod read;
 pub mod read_only;
 pub mod repos;
@@ -20,5 +21,6 @@ mod value;
 
 pub use error::StoreError;
 pub use kind::StoreKind;
+pub use not_run::stored_not_run;
 pub use read::{BUSY_TIMEOUT, READ_RETRY, ReadOptions, SCHEMA_VERSION, Snapshot, read, read_with};
 pub use value::{Row, Stored};

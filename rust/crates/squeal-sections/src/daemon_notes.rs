@@ -4,10 +4,9 @@
 use std::collections::HashMap;
 
 use squeal_json::{JsString, Object, Value};
-use squeal_store::{Snapshot, StoreError};
+use squeal_store::{Snapshot, StoreError, stored_not_run};
 
 use crate::inputs::{DaemonState, HeaderFacts};
-use crate::not_run::stored_not_run;
 
 /// Notes kept per worktree (`MAX_PERSISTED_NOTES`).
 const MAX_PERSISTED_NOTES: usize = 20;

@@ -6,13 +6,12 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use squeal_json::{JsString, Value};
-use squeal_store::{Snapshot, StoreError};
+use squeal_store::{Snapshot, StoreError, stored_not_run};
 
 use crate::claims::claimant_of;
 use crate::header::js_revision;
 use crate::js::{is_num, is_text};
 use crate::model::{KeyRow, Kind, KnownState, Outcome, TestFileRef, Validity};
-use crate::not_run::stored_not_run;
 use crate::reads::{meta_json, meta_key};
 use crate::remote::dormant_not_run;
 

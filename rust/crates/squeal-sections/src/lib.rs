@@ -16,7 +16,6 @@ pub mod inputs;
 mod js_number;
 pub mod keys;
 pub mod lint;
-mod not_run;
 pub mod notes;
 pub mod remote;
 pub mod runtime;

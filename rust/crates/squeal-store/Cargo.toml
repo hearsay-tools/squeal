@@ -14,6 +14,8 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 # Raw-deflate inflate of the stored import walks, closure paths and coverage pieces (D5), which end
 # on a sync flush with no final block; `flate2` would add a wrapper over this same crate.
 miniz_oxide = "0.8.9"
+# Pre-0.1.684 not-run sentences use JavaScript patterns. Same regex engine as squeal-keys.
+fancy-regex = { version = "0.21.0", default-features = false, features = ["perf", "std", "unicode"] }
 squeal-json = { path = "../squeal-json" }
 # The worktree and clone id hashes, which `layout` calls once it has resolved the paths (one owner
 # of the ids, review wave 1 N1).

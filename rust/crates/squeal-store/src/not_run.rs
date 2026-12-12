@@ -3,8 +3,9 @@
 
 use std::sync::LazyLock;
 
-use fancy_regex::Regex;
+use fancy_regex::{Captures, Regex};
 use squeal_json::{JsString, Object, Value, object};
+use squeal_keys::js_number::string_to_number;
 
 /// `storedNotRun(stored, sentence)`. `stored` is `None` where the record has no such member
 /// (`undefined`); an explicit `null` is no reason. Otherwise the value when this reader knows its
@@ -16,14 +17,9 @@ pub fn stored_not_run(stored: Option<&Value>, sentence: &JsString) -> Option<Val
     stored.and_then(parse_reason).or_else(|| legacy(sentence))
 }
 
-fn record(value: &Value) -> Option<&Object> {
-    value.as_object()
-}
-
 /// `parseNotRunReason`.
 fn parse_reason(value: &Value) -> Option<Value> {
-    let kind = record(value)?.get("kind")?.as_js_str()?;
-    if kind.as_str() == Some("several") {
+    if value["kind"] == "several" {
         let reasons = value.get("reasons")?.as_array()?;
         let each: Vec<Value> = reasons.iter().filter_map(parse_one).collect();
         // `mergedNotRun`: none, the one, or `several` in the parts' order.
@@ -38,11 +34,13 @@ fn parse_reason(value: &Value) -> Option<Value> {
 
 /// `parseOne`: a reason of one kind this reader knows, rebuilt member by member.
 fn parse_one(value: &Value) -> Option<Value> {
-    let v = record(value)?;
-    let text = |key: &str| v.get(key).and_then(Value::as_js_str).cloned();
+    let v = value.as_object()?;
+    let text = |key: &str| v.get(key)?.as_js_str();
     let kind = v.get("kind")?.as_str()?;
     Some(match kind {
-        "remote-unreachable" => object! { "kind" => kind, "remote" => text("remote")? },
+        "remote-unreachable" | "lane-closed" => {
+            object! { "kind" => kind, "remote" => text("remote")? }
+        }
         "remote-lost" => {
             let files = v
                 .get("files")
@@ -73,7 +71,6 @@ fn parse_one(value: &Value) -> Option<Value> {
             object! { "kind" => kind, "summary" => summary, "waitsForLease" => waits, "call" => call }
         }
         "not-planned" => not_planned(v)?,
-        "lane-closed" => object! { "kind" => kind, "remote" => text("remote")? },
         "container" => object! { "kind" => kind, "note" => text("note")? },
         "cancelled" => object! { "kind" => kind },
         _ => return None,
@@ -155,19 +152,19 @@ static LEGACY_PLAN: LazyLock<Regex> = js_pattern!(
 /// offsets, so a lone surrogate it holds is kept.
 fn legacy(sentence: &JsString) -> Option<Value> {
     let lossy = sentence.to_string_lossy();
-    let lossy: &str = &lossy;
     if !lossy.contains("whenLost \"not-run\"") {
         return None;
     }
     let units = |byte: usize| lossy[..byte].encode_utf16().count();
-    let group = |c: &fancy_regex::Captures<'_, str>, i: usize| {
-        c.get(i)
-            .map(|m| Value::from(sentence.slice(units(m.start()), units(m.end()))))
+    let group = |c: &Captures<'_, str>, i: usize| {
+        let m = c.get(i)?;
+        Some(if sentence.is_well_formed() {
+            JsString::from(m.as_str())
+        } else {
+            sentence.slice(units(m.start()), units(m.end()))
+        })
     };
-    let or_empty_of = |c: &fancy_regex::Captures<'_, str>, i: usize| {
-        group(c, i).unwrap_or_else(|| Value::from(""))
-    };
-    if let Ok(Some(run)) = LEGACY_RUN.captures(lossy) {
+    if let Some(run) = LEGACY_RUN.captures(lossy.as_ref()).ok()? {
         let remote = group(&run, 1)?;
         if let Some(refusal) = group(&run, 2) {
             return Some(
@@ -178,7 +175,7 @@ fn legacy(sentence: &JsString) -> Option<Value> {
             return Some(object! { "kind" => "remote-unreachable", "remote" => remote });
         };
         // Digits only: the same text either way.
-        let files = run.get(3).map_or("", |m| m.as_str());
+        let files = run.get(3)?.as_str();
         return Some(object! {
             "kind" => "remote-lost",
             "remote" => remote,
@@ -187,15 +184,15 @@ fn legacy(sentence: &JsString) -> Option<Value> {
             "whenLost" => "not-run",
         });
     }
-    let plan = LEGACY_PLAN.captures(lossy).ok()??;
+    let plan = LEGACY_PLAN.captures(lossy.as_ref()).ok()??;
     let remote = group(&plan, 1)?;
-    let or_empty = |i: usize| or_empty_of(&plan, i);
-    if group(&plan, 2).is_some() {
+    let or_empty = |i: usize| group(&plan, i).unwrap_or_default();
+    if plan.get(2).is_some() {
         return Some(object! {
             "kind" => "not-planned", "remote" => remote, "state" => "refused", "why" => or_empty(3),
         });
     }
-    if group(&plan, 4).is_some() {
+    if plan.get(4).is_some() {
         return Some(object! {
             "kind" => "not-planned",
             "remote" => remote,
@@ -204,7 +201,7 @@ fn legacy(sentence: &JsString) -> Option<Value> {
             "since" => or_empty(5),
         });
     }
-    if group(&plan, 7).is_some() {
+    if plan.get(7).is_some() {
         return Some(object! {
             "kind" => "not-planned", "remote" => remote, "state" => "not connected", "why" => or_empty(8),
         });
@@ -216,6 +213,6 @@ fn legacy(sentence: &JsString) -> Option<Value> {
 fn js_number(digits: &str) -> Value {
     match digits.parse::<i64>() {
         Ok(n) => Value::from(n),
-        Err(_) => Value::Real(digits.parse::<f64>().unwrap_or(f64::NAN)),
+        Err(_) => Value::Real(string_to_number(digits)),
     }
 }
