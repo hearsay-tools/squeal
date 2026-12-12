@@ -17,16 +17,54 @@ pub enum ObjectFormat {
 /// `objectFormat=sha256` repository. No git filter applies; a symlink hashes
 /// its target path's bytes.
 pub fn blob_hash(bytes: &[u8], format: ObjectFormat) -> String {
-    let head = format!("blob {}\0", bytes.len());
-    match format {
-        ObjectFormat::Sha1 => hex(&Sha1::new()
-            .chain_update(head)
-            .chain_update(bytes)
-            .finalize()),
-        ObjectFormat::Sha256 => hex(&Sha256::new()
-            .chain_update(head)
-            .chain_update(bytes)
-            .finalize()),
+    let mut blob = BlobHasher::new(bytes.len() as u64, format);
+    blob.update(bytes);
+    blob.finish().expect("the entire slice was supplied")
+}
+
+/// The same git object framing for callers that supply the content in chunks.
+pub struct BlobHasher {
+    digest: BlobDigest,
+    remaining: Option<u64>,
+}
+
+enum BlobDigest {
+    Sha1(Sha1),
+    Sha256(Sha256),
+}
+
+impl BlobHasher {
+    pub fn new(size: u64, format: ObjectFormat) -> Self {
+        let head = format!("blob {size}\0");
+        let digest = match format {
+            ObjectFormat::Sha1 => BlobDigest::Sha1(Sha1::new().chain_update(head)),
+            ObjectFormat::Sha256 => BlobDigest::Sha256(Sha256::new().chain_update(head)),
+        };
+        Self {
+            digest,
+            remaining: Some(size),
+        }
+    }
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.remaining = self
+            .remaining
+            .and_then(|n| n.checked_sub(bytes.len() as u64));
+        match &mut self.digest {
+            BlobDigest::Sha1(hash) => hash.update(bytes),
+            BlobDigest::Sha256(hash) => hash.update(bytes),
+        }
+    }
+
+    /// Never return a hash of content that disagrees with its length header.
+    pub fn finish(self) -> Option<String> {
+        if self.remaining != Some(0) {
+            return None;
+        }
+        Some(match self.digest {
+            BlobDigest::Sha1(hash) => hex(&hash.finalize()),
+            BlobDigest::Sha256(hash) => hex(&hash.finalize()),
+        })
     }
 }
 
@@ -83,6 +121,26 @@ fn first_16_of_sha256(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streamed_blobs_agree_at_every_split_and_check_the_length() {
+        let data = (0..=255).collect::<Vec<u8>>();
+        for format in [ObjectFormat::Sha1, ObjectFormat::Sha256] {
+            for bytes in [&[][..], &data[..]] {
+                let expected = blob_hash(bytes, format);
+                for split in 0..=bytes.len() {
+                    let mut blob = BlobHasher::new(bytes.len() as u64, format);
+                    blob.update(&bytes[..split]);
+                    blob.update(&bytes[split..]);
+                    assert_eq!(blob.finish().as_deref(), Some(expected.as_str()));
+                }
+            }
+            assert!(BlobHasher::new(1, format).finish().is_none());
+            let mut long = BlobHasher::new(1, format);
+            long.update(b"ab");
+            assert!(long.finish().is_none());
+        }
+    }
 
     #[test]
     fn listing_markers_are_their_hashes() {
