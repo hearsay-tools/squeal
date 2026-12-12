@@ -238,3 +238,29 @@ fn a_docker_child_holding_stdout_does_not_hold_the_command() {
         "took {elapsed:?}"
     );
 }
+
+/// Review wave-3c r2 B3: Node's decoder flushes `E2 82` at stderr's end as one U+FFFD, so
+/// 1,048,575 `a` and it are 1,048,578 decoded bytes: `ERR_CHILD_PROCESS_STDIO_MAXBUFFER`, and
+/// `dockerPs` lists nothing.
+#[test]
+fn an_incomplete_utf8_end_of_dockers_stderr_counts_against_the_buffer() {
+    let tail =
+        format!("head -c 1048575 /dev/zero | tr '\\0' a >&2\nprintf '\\342\\202' >&2\n{ROW}");
+    assert_eq!(
+        ps_with_docker("stderr-utf8-end", &tail).0,
+        Vec::<String>::new()
+    );
+}
+
+/// Review wave-3c r2 B3: a `docker` still running at `PS_MS` (3 s) that exits 0 on `SIGTERM`:
+/// `execFile` calls back with no error and the row it wrote, so TypeScript lists it.
+#[test]
+fn a_docker_that_exits_0_on_sigterm_at_the_deadline_is_listed() {
+    let script = format!("trap 'exit 0' TERM\n{ROW}\nwhile :; do sleep 0.1; done");
+    let (names, elapsed) = ps_with_docker("term-0", &script);
+    assert_eq!(names, ["squeal-fixture"]);
+    assert!(
+        elapsed < std::time::Duration::from_secs(12),
+        "took {elapsed:?}"
+    );
+}
