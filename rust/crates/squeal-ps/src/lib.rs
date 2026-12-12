@@ -16,6 +16,7 @@ mod darwin;
 mod darwin_os;
 mod darwin_parse;
 mod date;
+mod file_key;
 mod js;
 mod proc;
 mod proc_parse;

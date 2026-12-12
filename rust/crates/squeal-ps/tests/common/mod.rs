@@ -3,6 +3,9 @@
 
 #![allow(dead_code)] // Each test binary uses its own part.
 
+pub mod darwin;
+pub mod steps;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
