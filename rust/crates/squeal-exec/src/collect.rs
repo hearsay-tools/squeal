@@ -184,7 +184,7 @@ pub fn collect(call: &Call<'_>, policy: &Policy) -> io::Result<Collected> {
     };
     let nonblocking = pipes.fds().try_for_each(set_nonblocking);
     if let Err(e) = nonblocking {
-        let _ = terminate_and_wait(&mut child, pipes);
+        let _ = terminate_and_wait(&mut child, pipes, policy.node);
         return Err(e);
     }
     let mut counter = Counter {
@@ -216,7 +216,7 @@ pub fn collect(call: &Call<'_>, policy: &Policy) -> io::Result<Collected> {
                 status
             } else {
                 got.terminated = true;
-                terminate_and_wait(&mut child, pipes)?
+                terminate_and_wait(&mut child, pipes, policy.node)?
             }
         }
     };
@@ -279,13 +279,24 @@ fn read(
     }
 }
 
-/// Closes the pipes, so a later write by the child fails (`EPIPE`) and a grandchild holding one
-/// cannot hold the caller; sends `SIGTERM`; and waits for the exit without bound, as Node's
-/// `execFile` and `spawnSync` wait. A child that ignores the signal holds the caller in both
-/// (`NOTES.md`, "After `SIGTERM`").
+/// Sends `SIGTERM` and closes the pipes, so a later write by the child fails (`EPIPE`) and a
+/// grandchild holding one cannot hold the caller, in `node`'s order: `execFile` destroys its
+/// streams and then kills; `spawnSync` (and `execFileSync`) kills and then closes them. Then it
+/// waits for the exit without bound, as Node waits: a child that ignores the signal holds the
+/// caller in both (`NOTES.md`, "After `SIGTERM`").
+fn terminate_and_wait(child: &mut Child, pipes: Pipes, node: Node) -> io::Result<ExitStatus> {
+    if node == Node::ExecFile {
+        drop(pipes);
+        sigterm(child);
+    } else {
+        sigterm(child);
+        drop(pipes);
+    }
+    child.wait()
+}
+
 #[allow(unsafe_code)] // One `kill(2)` with a pid this process spawned and has not reaped.
-fn terminate_and_wait(child: &mut Child, pipes: Pipes) -> io::Result<ExitStatus> {
-    drop(pipes);
+fn sigterm(child: &Child) {
     let pid = libc::pid_t::try_from(child.id()).unwrap_or(0);
     if pid > 0 {
         // SAFETY: `kill` takes plain integers; the pid is our unreaped child, so not reused.
@@ -293,5 +304,4 @@ fn terminate_and_wait(child: &mut Child, pipes: Pipes) -> io::Result<ExitStatus>
             libc::kill(pid, libc::SIGTERM);
         }
     }
-    child.wait()
 }

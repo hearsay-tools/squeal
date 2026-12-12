@@ -35,7 +35,7 @@ The child writes `good`, then runs until `SIGTERM` (`term0.js`: `process.on("SIG
 
 So Node closes its pipe ends at the deadline (or past the limit), sends `SIGTERM` to a child still running, and waits for its exit without bound; the answer is that exit. The collector does the same:
 
-- the pipes close first, so a later write fails and a grandchild holding one cannot hold the caller (case 3);
+- the pipes close, so a later write fails and a grandchild holding one cannot hold the caller (case 3). The order is Node's: `execFile` destroys its streams and then kills; `spawnSync` kills and then closes its pipes. With `execFile`'s order a `spawnSync` child could reach a write to a closed pipe, and die of `SIGPIPE`, before the `SIGTERM` it answers with exit 0 arrives (case 5 failed 1 run in 120 under load until the order followed Node);
 - a child that already exited keeps its exit and gets no signal;
 - a running child gets `SIGTERM`, and `child.wait()` waits for it (case 2);
 - `Collected::output` reads the real exit: `execFile` answers on exit 0 unless past the limit, `execFileSync` never answers after a timeout or `ENOBUFS`, `spawnSync` answers on `status === 0` alone, `ENOBUFS` included (case 5).

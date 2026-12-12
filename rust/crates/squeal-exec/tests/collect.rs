@@ -19,10 +19,17 @@ fn run(script: &str, policy: Policy) -> Option<String> {
 
 const LONG: Duration = Duration::from_secs(10);
 
+/// Keeps the command running after its last write. Past `maxBuffer`, `spawnSync`'s `status` is
+/// the real exit: a child that already exited 0 when the read that went over came keeps 0, in
+/// Node as in the collector. Node won that race in 300 of 300 runs of these commands, but tests
+/// running in parallel here can lose it (5 of 60 runs). A child still running when it goes over
+/// is the case Node measures: it gets `SIGTERM`, and `status` is `null`.
+const STILL_RUNNING: &str = "; sleep 2";
+
 #[test]
 fn stderr_past_the_buffer_fails_exec_file_and_spawn_sync() {
     // Node: execFile errs with ERR_CHILD_PROCESS_STDIO_MAXBUFFER; spawnSync with ENOBUFS.
-    let over = "head -c 1048577 /dev/zero >&2; printf ok";
+    let over = &format!("head -c 1048577 /dev/zero >&2; printf ok{STILL_RUNNING}");
     assert_eq!(run(over, Policy::exec_file(LONG)), None);
     assert_eq!(run(over, Policy::spawn_sync(LONG)), None);
     // At the limit both answer.
@@ -30,12 +37,13 @@ fn stderr_past_the_buffer_fails_exec_file_and_spawn_sync() {
     assert_eq!(run(at, Policy::exec_file(LONG)).as_deref(), Some("ok"));
     // execFileSync with stderr ignored never counts it.
     let ignored = Policy::exec_file_sync_stdout(LONG, 16);
-    assert_eq!(run(over, ignored).as_deref(), Some("ok"));
+    let over_then_exit = "head -c 1048577 /dev/zero >&2; printf ok";
+    assert_eq!(run(over_then_exit, ignored).as_deref(), Some("ok"));
 }
 
 #[test]
 fn stdout_past_the_buffer_fails() {
-    let over = "head -c 1048577 /dev/zero";
+    let over = &format!("head -c 1048577 /dev/zero{STILL_RUNNING}");
     let len = |policy| run(over, policy).map(|s| s.len());
     assert_eq!(len(Policy::exec_file(LONG)), None);
     assert_eq!(len(Policy::spawn_sync(LONG)), None);
