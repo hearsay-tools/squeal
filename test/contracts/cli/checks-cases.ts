@@ -18,7 +18,7 @@ const ON_DEMAND = { name: "e2e", runner: "vitest", tests: ["test/e2e/**"], at: "
 const NO_PROJECT = { name: "py", runner: "pytest", project: "nope", at: "stop" };
 
 /** A repository with `checks` in squeal.config.json and no store. */
-function checksRecipe(checks: readonly object[]): () => string {
+function checksRecipe(checks: readonly unknown[]): () => string {
   return () => {
     const repo = fakeRepo();
     writeFileSync(join(repo.main, "squeal.config.json"), JSON.stringify({ checks }));
