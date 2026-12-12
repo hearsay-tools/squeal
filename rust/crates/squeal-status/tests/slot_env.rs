@@ -73,6 +73,7 @@ fn alternating_status_requests_see_only_their_own_slot() {
                 assert!(!home_set);
                 root.join("fallback").to_string_lossy().into_owned()
             },
+            pinned_node: &|_| panic!("no shared ref"),
             version: "v",
         };
         let (json, available) = status_json(&request, ImportsDetail::Newest);

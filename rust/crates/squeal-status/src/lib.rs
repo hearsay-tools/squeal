@@ -44,6 +44,8 @@ pub struct Request<'a> {
     pub env: &'a dyn Fn(&str) -> Option<String>,
     /// The caller's home fallback when HOME is unset or empty.
     pub home_dir: &'a dyn Fn() -> String,
+    /// D19: called once with the policy root after a successful read, only on a mismatch.
+    pub pinned_node: &'a dyn Fn(&Path) -> std::io::Result<squeal_worktree::PinnedNode>,
     /// The caller's real uid, for slot paths and private-directory checks.
     pub uid: u32,
     /// This binary's version (`squealVersion()`).

@@ -52,16 +52,9 @@ export const BINARY_GAPS: BinaryGaps = {
       spec: "032 D8 (until cutover, wave 12)",
       fails: ["stdout"],
     },
-    // `sharedOf` reads the project's pinned Node when the newest import's Node differs
-    // (`pinnedNode`, which may start Node binaries); Slice 1 spawns nothing: Rust leaves `node` out.
-    "cli/status-json-shared-node-differs": {
-      spec: "032 D10 (pinned-Node probe, wave 5)",
-      fails: ["stdout"],
-    },
     // Row 032-22: text `status` reads the same snapshot, so its forms share the gaps above.
     ...textForms("code-store-older", "032 D8 (until cutover, wave 12)"),
     ...textForms("lint-store-older", "032 D8 (until cutover, wave 12)"),
-    ...textForms("shared-node-differs", "032 D10 (pinned-Node probe, wave 5)"),
     ...COMMAND_PATH_GAPS,
     // Rows 018-108, 018-109 and 018-110 for spec 032 D13: `ci` answers in TypeScript only.
     "cli/ci-export-withheld-shard": {

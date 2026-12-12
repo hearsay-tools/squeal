@@ -6,6 +6,10 @@
 //!
 //! Not in this build: paths, `--wait`, `--at`, `--check` and `--help`; each exits 2.
 
+use squeal_worktree::{PinnedNode, WorktreeEnv};
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use squeal_status::timing;
@@ -45,6 +49,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
         now: io.now,
         wall_ms: wall_ms(),
         env: io.env,
+        pinned_node: &pinned_node,
         home_dir: &squeal_presence::host::home_dir,
         uid: squeal_presence::host::uid(),
         version: VERSION,
@@ -76,6 +81,27 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
             None
         }
     }
+}
+
+/// Capture the complete child environment only for D19. The standalone Rust CLI has no
+/// session executable: look through the managers and PATH, including cwd-sensitive shims.
+fn pinned_node(root: &Path) -> std::io::Result<PinnedNode> {
+    let mut vars: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+    let temp = ["TMPDIR", "TMP", "TEMP"]
+        .into_iter()
+        .filter_map(|name| vars.get(OsStr::new(name)).map(PathBuf::from))
+        .find(|path| path.is_absolute())
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    let home = match vars.get(OsStr::new("HOME")) {
+        Some(home) if Path::new(home).is_absolute() => PathBuf::from(home),
+        _ => {
+            vars.remove(OsStr::new("HOME"));
+            PathBuf::from(squeal_presence::host::home_dir())
+        }
+    };
+    // Registration requires an absolute git path; pin resolution never invokes git.
+    let env = WorktreeEnv::new(root.into(), temp, home, "/usr/bin/git".into(), None, vars)?;
+    Ok(env.pinned_node())
 }
 
 /// What TypeScript's uncaught throw would print first: `RangeError: Invalid time value` where

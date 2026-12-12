@@ -20,9 +20,11 @@ use squeal_store::layout::{StorePaths, worktree_id_for};
 use squeal_store::repos::{ShellSession, latest_revision, worktree};
 use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError};
 
+mod shared;
 use crate::Thrown;
 use crate::policy::Policies;
 use crate::unknown::unknown_files;
+use shared::{Pending, Shared};
 
 /// `PAYLOAD_SCHEMA_VERSION`.
 const PAYLOAD_SCHEMA_VERSION: i64 = 1;
@@ -60,7 +62,10 @@ pub enum ImportsDetail {
 }
 
 /// The snapshot of the worktree at `reads.root`, or what TypeScript throws while building it.
-pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Thrown>, StoreError> {
+pub(super) fn snapshot(
+    s: &Snapshot<'_>,
+    reads: &Reads<'_>,
+) -> Result<Result<Pending, Thrown>, StoreError> {
     let wt = match worktree_id_for(reads.root) {
         Ok(id) => id,
         Err(error) => return Ok(Err(Thrown::Io(error))),
@@ -159,9 +164,18 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
             all
         }
     };
-    if let Some(shared) = shared_ref {
-        o.insert("shared", shared_of(s, &wt, shared, &imports)?);
-    }
+    let shared = if let Some(reference) = shared_ref {
+        // Reserve the key's place. D19 fills it after the store read (including D21) ends.
+        o.insert("shared", Value::Null);
+        Some(Shared::new(
+            reference,
+            at_path,
+            &imports,
+            squeal_mismatch_of(s, &wt)?,
+        ))
+    } else {
+        None
+    };
     copy(&states, &mut o, "breakdown");
     o.insert("closureMethod", CLOSURE_METHOD);
     o.insert("storeSchemaVersion", SCHEMA_VERSION);
@@ -221,7 +235,7 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
         now_ms: reads.wall_ms,
     };
     splice(&mut o, lint_status_of(s, &lint)?);
-    Ok(Ok(o))
+    Ok(Ok(Pending { fields: o, shared }))
 }
 
 /// `header.commit` as `statusIdentity` reads it.
@@ -234,21 +248,6 @@ fn revision_commit(commit: &Value) -> RevisionCommit {
         since_head: commit.get("sinceHead").and_then(Value::as_i64).unwrap_or(0),
         dirty: commit.get("dirty").and_then(Value::as_bool) == Some(true),
     }
-}
-
-/// `sharedOf(ref, imports, pin)` with `squealMismatchOf` spread in. The pinned-Node probe
-/// (`pinnedNode(root)`, which may start Node binaries) is not in Slice 1 (spec 032 D10): with a
-/// newest import on another Node, Rust leaves `node` out, a listed gap.
-fn shared_of(
-    s: &Snapshot<'_>,
-    wt: &str,
-    shared_ref: &Value,
-    _imports: &[Value],
-) -> Result<Value, StoreError> {
-    let mut shared = Object::new();
-    shared.insert("ref", shared_ref.clone());
-    splice(&mut shared, squeal_mismatch_of(s, wt)?);
-    Ok(Value::Object(shared))
 }
 
 fn number(value: &Value) -> Option<f64> {

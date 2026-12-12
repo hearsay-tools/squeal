@@ -12,6 +12,8 @@ name = "squeal"
 path = "src/main.rs"
 
 [dependencies]
+# Register the calling environment for bounded Node pin resolution (032-49).
+squeal-worktree = { path = "../squeal-worktree" }
 # Spec 032 D10, Slice 1a: pathless `squeal code`, its report, its JSON and the stores it reads.
 squeal-code = { path = "../squeal-code" }
 squeal-json = { path = "../squeal-json" }

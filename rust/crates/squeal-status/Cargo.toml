@@ -8,6 +8,8 @@ publish.workspace = true
 
 # Every dependency is a workspace crate: the assembly adds no third-party code (row 032-08).
 [dependencies]
+# Resolve D19 pin states from the registration result without launching a host (032-49).
+squeal-worktree = { path = "../squeal-worktree" }
 # `localeCompare`'s collation, read from the environment as ICU reads it.
 squeal-code = { path = "../squeal-code" }
 # The no-daemon notice's `git status`, bounded as `spawnSync` bounds it (review wave-3c B3).

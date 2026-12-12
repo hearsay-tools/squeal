@@ -160,7 +160,11 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
         snapshot(s, &owned.reads(&root, &common, &host_env, request.uid))
     });
     let failed = match read {
-        Ok(Ok(snapshot)) => return snapshot,
+        // The retry loop has ended and the connection is closed. Never probe under the read.
+        Ok(Ok(snapshot)) => match snapshot.finish(request) {
+            Ok(fields) => return fields,
+            Err(error) => thrown(&format!("Error: Node pin registration: {error}").into()),
+        },
         Ok(Err(Thrown::Io(error))) => thrown(&fs_text(&error)),
         Ok(Err(Thrown::Policy(error))) => thrown(&concat("Error: ", &error)),
         Err(error) => unavailable_of(&error, &paths),
