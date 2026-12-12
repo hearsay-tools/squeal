@@ -125,6 +125,8 @@ fn imports_need_the_sha1_of_the_same_bytes_not_a_blob_id() {
     assert!(t.refresh().is_err());
 }
 
+#[path = "keying/accept.rs"]
+mod accept;
 #[path = "keying/contracts.rs"]
 mod contracts;
 #[path = "keying/impact.rs"]

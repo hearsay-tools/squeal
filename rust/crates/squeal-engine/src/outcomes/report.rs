@@ -5,6 +5,7 @@ use squeal_json::JsString;
 
 pub(super) struct Report<'a> {
     pub end: End,
+    epoch: u64,
     pub failure: Option<JsString>,
     files: HashMap<TestFileRef, Evidence<'a>>,
     environment: HashMap<&'a str, &'a [Value]>,
@@ -50,6 +51,7 @@ impl<'a> Report<'a> {
         };
         let mut reply = Self {
             end,
+            epoch: flight.epoch,
             failure: None,
             files: HashMap::new(),
             environment: HashMap::new(),
@@ -216,7 +218,7 @@ impl<'a> Report<'a> {
             .get(s.file.project.as_str())
             .copied()
             .unwrap_or_default();
-        if row.covered(ledger, &s.inputs, environment) != Some(true) {
+        if row.covered(ledger, s, now, self.epoch, environment) != Some(true) {
             return Decision::Unstable;
         }
         if row.results.is_empty() && row.errors.is_empty() && !row.skipped {
@@ -234,12 +236,19 @@ impl<'a> Report<'a> {
 
 impl Evidence<'_> {
     /// A newly observed input needs a new key and another run. A directory
-    /// read needs a listing barrier, not a file stat. Do not bless either.
-    fn covered(&self, ledger: &Ledger, inputs: &[PathId], environment: &[Value]) -> Option<bool> {
+    /// read needs matching keyed observations on both sides of the run.
+    fn covered(
+        &self,
+        ledger: &Ledger,
+        selected: &Selection,
+        now: &Current,
+        start: u64,
+        environment: &[Value],
+    ) -> Option<bool> {
         if self.observed.is_none() && environment.is_empty() {
             return Some(true);
         }
-        let inputs: HashSet<_> = inputs.iter().copied().collect();
+        let inputs: HashSet<_> = selected.inputs.iter().copied().collect();
         let named = |v: &Value| {
             v.as_str()
                 .and_then(|p| ledger.paths().lookup(p.as_bytes()))
@@ -255,7 +264,10 @@ impl Evidence<'_> {
             v["paths"].as_array()?.iter().all(named)
                 && optional(v, "modules")?.iter().all(named)
                 && optional(v, "direct")?.iter().all(named)
-                && v["directories"].as_array()?.is_empty()
+                && v["directories"].as_array()?.iter().all(|read| {
+                    selected.remote.is_none()
+                        && selected.listings.covers(&now.listings, ledger, start, read)
+                })
                 && optional(v, "recursive")?.is_empty()
                 && optional(v, "rewritten")?.is_empty(),
         )

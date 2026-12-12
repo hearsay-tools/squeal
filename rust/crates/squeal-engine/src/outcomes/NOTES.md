@@ -95,3 +95,14 @@ From `rust/`: `SQUEAL_NODE=$(command -v node) cargo test --locked -j 2
 -p squeal-engine --test outcomes -- --include-ignored` includes a real
 node:test failure from the checked-in host. The ordinary tests use scratch
 files, the real ledger and ordered reports with deterministic times.
+
+## Local directory evidence (032-51 integration)
+
+Use `keying::Index::selection` and, on a fresh rekey after a full acknowledged
+completion pass, `Index::current`. Each reported directory must have the same
+interned id and names digest at both ends, including root. Ordinary constructors
+supply no listing proof. Unsupported recursive, rewritten and remote directory
+reads remain unstable. For each running file remember **every** intervening
+`Impact::listing_readers` hit, including an equal-names move and a revert.
+On any such hit or a lost observation return `None` instead of `current`.
+Same digests alone cannot prove stability. See `tests/keying/accept.rs`.

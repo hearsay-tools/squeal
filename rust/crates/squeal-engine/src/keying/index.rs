@@ -99,14 +99,16 @@ impl Index {
     }
     pub fn selection(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Selection> {
         let key = self.get(ledger, file)?;
-        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch)
-            .then(|| Selection::new(file.clone(), &key.key, key.inputs.clone()))
+        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch).then(|| {
+            Selection::new(file.clone(), &key.key, key.inputs.clone())
+                .with_listings(self.epoch, &key.listings)
+        })
     }
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
         let key = self.get(ledger, file)?;
         (self.live.upgrade().is_some() && ledger.epoch() == self.epoch && key.unmade.is_empty())
-            .then(|| Current::local(&key.key))
+            .then(|| Current::local(&key.key).with_listings(self.epoch, &key.listings))
     }
     fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {
         let mut refs = vec![];
