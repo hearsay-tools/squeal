@@ -200,9 +200,42 @@ struct Ps {
     ran: bool,
 }
 
+/// The commands the platform's process source runs through `PATH`: macOS's runs `env`, which
+/// finds `ps` on `PATH`, then `vm_stat` and `sysctl`; Linux's reads `/proc`.
+const SOURCE_COMMANDS: &[&str] = if cfg!(target_os = "macos") {
+    &["env", "ps", "vm_stat", "sysctl"]
+} else {
+    &[]
+};
+
+/// The directories of the host's `PATH` that hold [`SOURCE_COMMANDS`], the first holding each
+/// as `execvp` finds it. None may hold a `docker`: a `PATH` of the stub's directory and these
+/// keeps the source working and leaves no `docker` to fall through to but the stub.
+fn source_dirs() -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for command in SOURCE_COMMANDS {
+        let dir = std::env::split_paths(&path)
+            .find(|d| d.join(command).is_file())
+            .unwrap_or_else(|| panic!("no {command} on PATH"));
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    for dir in &dirs {
+        assert!(
+            fs::symlink_metadata(dir.join("docker")).is_err(),
+            "{} holds a docker: the control could fall through to it",
+            dir.display()
+        );
+    }
+    dirs
+}
+
 /// `squeal ps --json` with a fixture `docker` (the shell `script`, with file mode `mode`) first
-/// on `PATH`, or alone on it when `alone`. `execFile` runs `docker` through `PATH`, so this is
-/// the production runner and its bounds.
+/// on `PATH`. With `alone`, `PATH` is the stub's directory and [`source_dirs`] only, so no other
+/// `docker` is on it. `execFile` runs `docker` through `PATH`, so this is the production runner
+/// and its bounds.
 fn ps_with_stub(case: &str, script: &str, mode: u32, alone: bool) -> Ps {
     let dir = std::env::temp_dir().join(format!("squeal-ps-docker-{case}-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -216,7 +249,9 @@ fn ps_with_stub(case: &str, script: &str, mode: u32, alone: bool) -> Ps {
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut paths = vec![dir.clone()];
-    if !alone {
+    if alone {
+        paths.extend(source_dirs());
+    } else {
         paths.extend(std::env::split_paths(&path));
     }
     let started = std::time::Instant::now();
@@ -227,7 +262,12 @@ fn ps_with_stub(case: &str, script: &str, mode: u32, alone: bool) -> Ps {
     let elapsed = started.elapsed();
     let ran = marker.exists();
     let _ = fs::remove_dir_all(&dir);
-    assert!(matches!(output.status.code(), Some(0 | 1)), "{case}: exit");
+    assert!(
+        matches!(output.status.code(), Some(0 | 1)),
+        "{case}: exit {:?}: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
     let text = String::from_utf8(output.stdout).unwrap();
     let snapshot = squeal_json::parse(text.trim_end()).expect("JSON");
     let Value::Array(containers) = &snapshot["containers"] else {
@@ -255,8 +295,8 @@ fn ps_with_docker(case: &str, script: &str) -> Ps {
 }
 
 /// A stub that cannot start lists no containers too: the marker is what tells the two apart.
-/// The stub is alone on `PATH`: `execvp` passes over a file it may not run and would run a
-/// `docker` later on the host's `PATH`.
+/// No other `docker` is on `PATH` (the stub's directory and [`source_dirs`]): `execvp` passes
+/// over a file it may not run and would run a `docker` later on the host's `PATH`.
 #[test]
 fn the_marker_tells_a_docker_that_never_ran() {
     let ps = ps_with_stub("not-executable", ROW, 0o644, true);
