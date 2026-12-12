@@ -37,8 +37,7 @@ function run(cwd: string) {
 
 const UNIT = { name: "unit", runner: "vitest", tests: ["test/unit/**"], at: "edit" };
 const ON_DEMAND = { name: "e2e", runner: "vitest", tests: ["test/e2e/**"], at: "on-demand" };
-const AT_PROBLEM =
-  '"checks[1].at" must be one of "edit", "pause", "stop", "commit", "manual", got "on-demand"; group "e2e" is left out';
+const AT_PROBLEM = '"checks[1].at" must be one of "edit", "pause", "stop", "commit", "manual"';
 
 const DEFAULT_TESTS = [
   "tests",
@@ -125,23 +124,42 @@ describe("squeal checks names rejected checks (row 005-164)", () => {
     );
   });
 
-  it("names a checks key of the wrong type without printing its value", () => {
-    const big = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`k${i}`, "secretish"]));
-    const { code, stdout } = run(repo(JSON.stringify({ checks: big })));
+  it("names a checks key of the wrong type without printing its value, however short", () => {
+    const { code, stdout } = run(repo(JSON.stringify({ checks: { token: "xyz" } })));
     expect(code).toBe(0);
     expect(stdout).toContain(
-      'Squeal accepted no check in squeal.config.json, so these are the default checks.\n\nRejected in squeal.config.json, so Squeal does not run them:\n  "checks" must be an array of check groups, got a longer value (not shown)\n',
+      'Squeal accepted no check in squeal.config.json, so these are the default checks.\n\nRejected in squeal.config.json, so Squeal does not run them:\n  "checks" must be an array of check groups\n',
     );
-    expect(stdout).not.toContain("secretish");
+    expect(stdout).not.toContain("token");
+    expect(stdout).not.toContain("xyz");
   });
 
-  it("keeps a short rejected value and an entry's tail when the value is long", () => {
-    const long = { name: "wide", runner: "vitest", at: "edit", tests: "x".repeat(80) };
-    const { stdout } = run(repo(JSON.stringify({ checks: [UNIT, long, 7] })));
+  it("prints no rejected value of an entry, object or scalar", () => {
+    const wide = { name: "wide", runner: "vitest", at: "edit", tests: ["ok", { token: "xyz" }] };
+    const { stdout } = run(repo(JSON.stringify({ checks: [UNIT, wide, [{ token: "abc" }]] })));
     expect(stdout).toContain(
-      '  "checks[1].tests" must be a non-empty array of strings, got a longer value (not shown); group "wide" is left out\n  "checks[2]" must be an object, got 7; it is left out\n',
+      '  "checks[1].tests" must be a non-empty array of strings\n  "checks[2]" must be an object\n',
     );
-    expect(stdout).not.toContain("x".repeat(61));
+    expect(stdout).not.toMatch(/token|xyz|abc/);
+  });
+
+  it("names an unknown field of a group and the group it leaves out", () => {
+    const { stdout } = run(repo(JSON.stringify({ checks: [{ ...UNIT, colour: "red" }] })));
+    expect(stdout).toContain(
+      'Rejected in squeal.config.json, so Squeal does not run them:\n  unknown key "checks[0].colour"; group "unit" is left out\n',
+    );
+    expect(stdout).not.toContain("red");
+  });
+
+  it("does not take another key's problem whose value reads checks for a checks one", () => {
+    const config = { checks: [UNIT], runner: { timeoutMs: "checks" }, checksX: 1 };
+    const { code, stdout } = run(repo(JSON.stringify(config)));
+    expect(code).toBe(0);
+    expect(stdout.split("\n")[0]).toBe(
+      "The checks Squeal runs in this repository (squeal.config.json):",
+    );
+    expect(stdout).not.toContain("Rejected");
+    expect(stdout).not.toContain("timeoutMs");
   });
 
   it("with a file that is not JSON, says it cannot use it, without the parser's quote of the file", () => {
@@ -164,7 +182,8 @@ describe("squeal checks names rejected checks (row 005-164)", () => {
 
   it("with a file that is not an object, says so", () => {
     const { stdout } = run(repo("[1]"));
-    expect(stdout).toContain("squeal.config.json: must be a JSON object, got an array\n");
+    expect(stdout).toContain("squeal.config.json: must be a JSON object\n");
+    expect(stdout).not.toContain("got");
   });
 
   it("leaves out problems of other keys, and writes nothing", () => {

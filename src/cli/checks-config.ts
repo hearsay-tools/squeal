@@ -18,8 +18,12 @@ export interface ChecksConfig {
 
 export const NO_CONFIG_PROBLEMS: ChecksConfig = { unusable: null, rejected: [] };
 
-/** A problem of `checks` names its path, `"checks"` or `"checks[<n>]..."`, quoted. */
-const CHECKS_PROBLEM = /"checks(?:"|\[)/;
+/**
+ * A problem of `checks` starts with its quoted path, `"checks"` or
+ * `"checks[<n>]..."`, or is an unknown key under one: anchored, so a value
+ * elsewhere that reads "checks" is not one.
+ */
+const CHECKS_PROBLEM = /^(?:unknown key )?"checks(?:"|\[)/;
 
 export function checksConfig(loaded: LoadedPolicy): ChecksConfig {
   if (loaded.unparsed === true) return { unusable: loaded.problems[0] ?? null, rejected: [] };
@@ -57,21 +61,13 @@ export function problemsBlock(config: ChecksConfig, command: string): string | n
   ].join("\n");
 }
 
-/** A value longer than this, in code points, is not shown. */
-const SHOWN_VALUE_MAX = 60;
-
 /**
- * `problem` without the file's text: the JSON parser's message quotes the
- * file, so only that it is not valid JSON; a rejected value longer than
- * `SHOWN_VALUE_MAX` (a whole object or array) is named, not printed.
+ * `problem` without the file's text: the loader's reason up to its `, got
+ * <value>`, which can quote a whole object or the parser's view of the
+ * file. The path and the reason stay; the value is never printed.
  */
 function shown(problem: string): string {
   if (problem.startsWith("not valid JSON")) return "not valid JSON";
-  const match =
-    /^(.*?, got )(.*?)((?:; group "[^"]*" is left out|; it is left out|; it is skipped)?)$/s.exec(
-      problem,
-    );
-  if (match === null) return problem;
-  const [, head, value, tail] = match as unknown as [string, string, string, string];
-  return [...value].length > SHOWN_VALUE_MAX ? `${head}a longer value (not shown)${tail}` : problem;
+  const got = problem.indexOf(", got ");
+  return got === -1 ? problem : problem.slice(0, got);
 }
