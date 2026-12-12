@@ -354,7 +354,7 @@ export async function executeTier(
         ...(tier.priority === undefined ? {} : { priority: tier.priority }),
         ...(observeIgnored ? { observeIgnored } : {}),
         ...(workers === undefined ? {} : { workers }),
-        // Spec 021 D12 (row 021-14): only a backlog tier or turn may go remote; a batch is waited for.
+        // Named batches retain edit routing and checkpoint admission on the remote.
         ...(background(tier) ? { background: true as const } : {}),
         ...(permits === null ? {} : { permits }),
         ...(tier.focus === undefined ? {} : { checks: tier.focus }),
@@ -382,7 +382,7 @@ export async function executeTier(
  * none to give, so its permits start away, at the width it would ask.
  */
 function tierPermits(context: SchedulerContext, tier: Tier): TierPermits | null {
-  if (!background(tier) || context.capacity === undefined) return null;
+  if ((!background(tier) && tier.remote !== true) || context.capacity === undefined) return null;
   const { traits } = context.runner;
   const least = fewest(traits, tier.files);
   const key = runWaitKey(tier.runId);
@@ -396,6 +396,7 @@ function tierPermits(context: SchedulerContext, tier: Tier): TierPermits | null 
     least,
     CAPACITY_RECHECK_MS,
     key,
+    tier.promoted ? "checkpoint" : "backlog",
   );
 }
 
@@ -426,9 +427,27 @@ async function workersAtStart(
   signal: AbortSignal | undefined,
 ): Promise<number | null | undefined> {
   if (tier.remote !== true || permits === null) return tier.lease?.grant;
-  const { traits } = context.runner;
-  if (tier.files.every(({ file }) => traits.backgroundRunsRemotely(file.ref))) return undefined;
+  if (
+    tier.files.every(({ file }) =>
+      runsRemotely(context, file.ref, tier.lane, tier.promoted === true),
+    )
+  )
+    return undefined;
   return permits.back(signal);
+}
+
+/** Pick, admission and the reload check must agree on the lane and its route. */
+export function runsRemotely(
+  context: SchedulerContext,
+  ref: TestFileRef,
+  lane: string,
+  promoted: boolean,
+): boolean {
+  const { traits } = context.runner;
+  return (
+    traits.lane(ref) === lane &&
+    (promoted ? traits.promotedRunsRemotely(ref) : traits.backgroundRunsRemotely(ref))
+  );
 }
 
 /** A backlog tier or the backlog's turn, not a named wait's batch (`RunOptions.background`). */

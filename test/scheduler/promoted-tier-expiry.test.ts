@@ -97,8 +97,8 @@ describe("a batch's tier runs on past its wait's deadline (review 0.1.377 B1, ro
   /*
    * Review `reviews/0.1.377.md` S1, as row 011-268 amended it: at 4 slots
    * the wide tier took 12 of P within the backlog's 120 s budget, and E
-   * started in the 14th tier after it. A batch's tier has no budget but the
-   * run's deadline: at 4 workers, 56 files of 31 s are about 457 s, under
+   * started in the 14th tier after it. With half the run's deadline as the
+   * batch budget: at 4 workers, 56 files of 31 s are about 457 s, under
    * 600 s, so it takes all 56, the edit does not cut it, and E starts
    * beside it at once (row 011-269).
    */

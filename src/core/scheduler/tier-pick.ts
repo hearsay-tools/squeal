@@ -33,7 +33,7 @@ export interface Shape {
    * Row 021-46: a backlog tier whose first file goes to the remote is sized
    * there, not by this machine's pool: at the remote's last grant, its wall
    * budget whole at that grant; before the first grant, at the tier's size,
-   * its budget whole. `null`: the file's tier is sized here.
+   * its budget whole. A cold batch starts conservatively at one worker. `null`: the file's tier is sized here.
    */
   readonly remoteAt: (ref: TestFileRef) => Sizing | null;
 }
@@ -74,8 +74,9 @@ export function shapeOf(
   const budgetAt = (workers: number) => shareBudget(full, workers, widest);
   const budget = budgetAt(offer);
   const remoteAt = (ref: TestFileRef): Sizing | null => {
-    if (!backlog || batch !== null || asEdit || view.runsRemotely?.(ref) !== true) return null;
+    if (!backlog || asEdit || view.runsRemotely?.(ref, batch !== null) !== true) return null;
     const grant = view.remoteGrant?.(ref) ?? null;
+    if (batch !== null) return { offer: grant ?? 1, budgetAt };
     return { offer: grant ?? size, budgetAt: (workers) => shareBudget(full, workers, grant) };
   };
   return { free, batch, asEdit, backlog, turn, size, offer, budget, budgetAt, remoteAt };
@@ -227,7 +228,7 @@ export function pickFiles(view: QueueView, asks: PlanAsks, p: Pass, shape: Shape
  * tiers, holds a promoted file, whether or not an edit's work is queued. It
  * holds the files of one batch, the first with a file that can start, in
  * `RunQueue.orderedBatches`' order, longest first. It is chosen as the
- * backlog's, a grant from the pool, with no wall budget: up to
+ * backlog's, at the local offer or remote grant: up to
  * `runner.backlogTierSize` files within `batchBudget`. It never waits for
  * the pool (C10 Capacity and C15 as amended 2026-11-07, row 011-308): when
  * the pool refuses it, or grants fewer workers than an edit's tier of its

@@ -1,0 +1,57 @@
+[
+  {
+    "name": "narrow remote",
+    "localSlots": 8,
+    "localBusy": false,
+    "remoteGrant": 2,
+    "timeoutMs": 120000,
+    "durationMs": 20000,
+    "files": 12,
+    "chunks": [5, 5, 2],
+    "estimatesMs": [60000, 60000, 30000]
+  },
+  {
+    "name": "no local capacity",
+    "localSlots": 8,
+    "localBusy": true,
+    "remoteGrant": 2,
+    "timeoutMs": 120000,
+    "durationMs": 20000,
+    "files": 7,
+    "chunks": [5, 2],
+    "estimatesMs": [60000, 30000]
+  },
+  {
+    "name": "cold remote",
+    "localSlots": 8,
+    "localBusy": false,
+    "remoteGrant": null,
+    "timeoutMs": 120000,
+    "durationMs": 20000,
+    "files": 7,
+    "chunks": [3, 3, 1],
+    "estimatesMs": [60000, 60000, 20000]
+  },
+  {
+    "name": "first round over budget",
+    "localSlots": 8,
+    "localBusy": false,
+    "remoteGrant": 2,
+    "timeoutMs": 60000,
+    "durationMs": 40000,
+    "files": 3,
+    "chunks": [2, 1],
+    "estimatesMs": [60000, 40000]
+  },
+  {
+    "name": "no deadline",
+    "localSlots": 8,
+    "localBusy": false,
+    "remoteGrant": 2,
+    "timeoutMs": null,
+    "durationMs": 60000,
+    "files": 10,
+    "chunks": [10],
+    "estimatesMs": [330000]
+  }
+]

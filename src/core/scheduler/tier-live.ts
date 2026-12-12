@@ -9,7 +9,7 @@ import { quietHolds, quietSleepMs } from "./quiet.js";
 import type { CutFiles } from "./sharing.js";
 import { backlogSlot } from "./slots.js";
 import type { PlanAsks, QueueView } from "./tier-plan.js";
-import { laneOf } from "./tiers.js";
+import { laneOf, runsRemotely } from "./tiers.js";
 
 /** What the caller gives the live view beside the daemon's own state. */
 export interface LiveViewOptions {
@@ -57,11 +57,7 @@ export function liveView(
     tierWidth: (ref, grant) => traits.tierWidth(ref, grant),
     tierPart: (ref) => traits.tierPart(ref),
     backlogSlot: (ref) => backlogSlot(context, ref),
-    // Row 021-46: only the runner's own lane sends its backlog there (`startsRemote`).
-    runsRemotely: (ref) => {
-      const { traits } = context.runner;
-      return laneOf(context, ref) === traits.lane(ref) && traits.backgroundRunsRemotely(ref);
-    },
+    runsRemotely: (ref, promoted) => runsRemotely(context, ref, laneOf(context, ref), promoted),
     remoteGrant: (ref) => context.runner.traits.remoteGrant(ref),
     file: (ref) => ledger.file(ref),
     inputs: (ref) => context.keys.stabilityPaths(ref),
