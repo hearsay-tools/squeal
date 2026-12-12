@@ -1,0 +1,222 @@
+//! Observe git scope and reconcile one native batch. Publish only after ack.
+mod git;
+mod inspect;
+
+use crate::{
+    paths::{PathId, validate},
+    revision::{Batch, Candidate, Disk, Ledger, Staged, Trigger},
+};
+use git::{Repository, Status};
+use inspect::{Entry, inspect};
+use squeal_watch::{Batch as Hints, Watch, WatchSpec};
+use squeal_worktree::WorktreeEnv;
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    ffi::OsStr,
+    io,
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    time::Duration,
+};
+
+fn path(bytes: &[u8]) -> &Path {
+    Path::new(OsStr::from_bytes(bytes))
+}
+
+#[derive(Default)]
+struct Rules {
+    links: BTreeMap<PathId, u64>,
+    held: BTreeSet<PathId>,
+}
+
+pub struct Listing {
+    repo: Repository,
+    extras: BTreeSet<PathId>,
+    rules: Rules,
+    full: bool,
+}
+
+#[must_use = "acknowledge the pass after writing, or request reconciliation"]
+pub struct Pass {
+    revision: Staged,
+    rules: Rules,
+}
+
+impl Pass {
+    pub fn revision(&self) -> &Staged {
+        &self.revision
+    }
+}
+
+impl Listing {
+    pub fn new(env: &WorktreeEnv, timeout: Duration) -> io::Result<Self> {
+        Ok(Self {
+            repo: Repository::new(env, timeout)?,
+            extras: BTreeSet::new(),
+            rules: Rules::default(),
+            full: true,
+        })
+    }
+
+    /// Replace the exact declared/observed inputs, including currently missing files.
+    pub fn set_extras(&mut self, extras: &[PathId]) {
+        let next = extras.iter().copied().collect();
+        self.full |= self.extras != next;
+        self.extras = next;
+    }
+
+    /// Initial registration. The first drain closes the gap after reading exclusions.
+    pub fn watch_spec(&self, ledger: &Ledger) -> io::Result<WatchSpec> {
+        let status = Status::read(&self.repo.tree()?)?;
+        self.spec(ledger, &status, &self.rules)
+    }
+
+    fn spec(&self, ledger: &Ledger, status: &Status, rules: &Rules) -> io::Result<WatchSpec> {
+        let mut spec = WatchSpec {
+            excluded: status.excluded.clone(),
+            ..WatchSpec::default()
+        };
+        for &id in &self.extras {
+            spec.extra_files
+                .insert(path(ledger.paths().require(id)?).to_owned());
+        }
+        for (&id, &inode) in &rules.links {
+            spec.hard_links
+                .insert(path(ledger.paths().require(id)?).to_owned(), inode);
+        }
+        Ok(spec)
+    }
+
+    /// Process one drain before the next. `now` is the watch clock; `created_at`
+    /// is epoch ms. On error the next drain requires a new full observation.
+    pub fn stage(
+        &self,
+        ledger: &mut Ledger,
+        watch: &mut Watch,
+        hints: &Hints,
+        now: u64,
+        created_at: i64,
+    ) -> io::Result<Pass> {
+        self.observe(ledger, watch, hints, now, created_at)
+            .inspect_err(|_| watch.request_reconcile())
+    }
+
+    fn observe(
+        &self,
+        ledger: &mut Ledger,
+        watch: &mut Watch,
+        hints: &Hints,
+        now: u64,
+        created_at: i64,
+    ) -> io::Result<Pass> {
+        let tree = self.repo.tree()?;
+        let status = Status::read(&tree)?;
+        let full = self.full
+            || hints.reconcile
+            || hints.lost.is_some()
+            || ledger.head().is_none_or(|h| h.head != status.head)
+            || hints.paths.iter().any(|p| {
+                p.file_name()
+                    .is_some_and(|n| n == ".git" || n == ".gitignore")
+            });
+        let trigger = if ledger.head().is_none() {
+            Trigger::Start
+        } else if hints.lost.is_some() {
+            Trigger::DroppedEvents
+        } else if hints.reconcile {
+            Trigger::Interval
+        } else {
+            Trigger::Watch
+        };
+        let seed =
+            ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
+        let selection = self.select(ledger, hints, full, &tree.raw_paths()?)?;
+        let mut rules = Rules {
+            links: self.rules.links.clone(),
+            held: self.rules.held.clone(),
+        };
+        let mut candidates = Vec::new();
+        for (id, listed) in selection {
+            let rel = path(ledger.paths().require(id)?);
+            let tracked = ledger.record(id).is_some();
+            let entry = inspect(&self.repo.root, rel)?;
+            let exists = matches!(entry, Entry::File(_) | Entry::Link);
+            if watch.hold_temp(now, rel, exists, tracked) {
+                rules.held.insert(id);
+                continue;
+            }
+            rules.held.remove(&id);
+            rules.links.remove(&id);
+            let ignored = !listed && rel.ancestors().any(|p| status.excluded.contains(p));
+            // A removal hint is not proof: let the ledger stat the path again.
+            // Only a scope boundary proves absence without touching the file.
+            if matches!(entry, Entry::Outside) || (ignored && !self.extras.contains(&id)) {
+                if tracked {
+                    candidates.push(Candidate::absent(id));
+                }
+                continue;
+            }
+            if let Entry::File(Some(inode)) = entry {
+                rules.links.insert(id, inode);
+            }
+            let candidate = if seed {
+                Candidate::seed(id)
+            } else {
+                Candidate::file(id)
+            };
+            candidates.push(candidate.ignored(ignored));
+        }
+        let spec = self.spec(ledger, &status, &rules)?;
+        let batch = Batch {
+            trigger,
+            created_at,
+            head: status.into_head(ledger)?,
+            candidates,
+        };
+        let mut source = Disk::new(&self.repo.root, self.repo.format, || created_at)?;
+        let revision = ledger.stage(&mut source, batch)?;
+        // Also rearm after backend loss when the rule set is unchanged.
+        watch.update(spec)?;
+        Ok(Pass { revision, rules })
+    }
+
+    /// True for a git member. Carry removed descendants too, even if the
+    /// directory still exists or has become a file since the hint.
+    fn select(
+        &self,
+        ledger: &mut Ledger,
+        hints: &Hints,
+        full: bool,
+        raw: &[u8],
+    ) -> io::Result<BTreeMap<PathId, bool>> {
+        let roots: HashSet<_> = hints.paths.iter().map(|p| p.as_path()).collect();
+        let selected = |p: &Path| full || p.ancestors().any(|parent| roots.contains(parent));
+        let mut ids = BTreeMap::new();
+        for name in git::records(raw)? {
+            if name.ends_with(b"/") {
+                continue;
+            }
+            validate(name)?;
+            if selected(path(name)) {
+                ids.insert(ledger.intern(name)?, true);
+            }
+        }
+        for id in ledger
+            .present()
+            .chain(self.extras.iter().copied())
+            .chain(self.rules.held.iter().copied())
+        {
+            if selected(path(ledger.paths().require(id)?)) {
+                ids.entry(id).or_insert(false);
+            }
+        }
+        Ok(ids)
+    }
+
+    pub fn accept(&mut self, ledger: &mut Ledger, pass: Pass) -> io::Result<()> {
+        ledger.accept(pass.revision)?;
+        self.rules = pass.rules;
+        self.full = false;
+        Ok(())
+    }
+}
