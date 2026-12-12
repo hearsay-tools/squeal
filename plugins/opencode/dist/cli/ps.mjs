@@ -5304,6 +5304,7 @@ function declareTraits(stated = {}) {
     focuses: (testFile) => focuses?.(testFile) ?? false,
     lane: (testFile) => lane?.(testFile) ?? "",
     backgroundRunsRemotely: (testFile) => backgroundRunsRemotely?.(testFile) ?? false,
+    promotedRunsRemotely: (testFile) => stated.promotedRunsRemotely?.(testFile) ?? false,
     remoteGrant: (testFile) => {
       const grant = remoteGrant?.(testFile) ?? null;
       return grant === null || !(grant >= 1) ? null : Math.floor(grant);

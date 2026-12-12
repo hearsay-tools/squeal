@@ -5457,7 +5457,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.806";
+  if (true) return "0.1.807";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -6675,6 +6675,7 @@ function declareTraits(stated2 = {}) {
     focuses: (testFile) => focuses?.(testFile) ?? false,
     lane: (testFile) => lane?.(testFile) ?? "",
     backgroundRunsRemotely: (testFile) => backgroundRunsRemotely?.(testFile) ?? false,
+    promotedRunsRemotely: (testFile) => stated2.promotedRunsRemotely?.(testFile) ?? false,
     remoteGrant: (testFile) => {
       const grant = remoteGrant?.(testFile) ?? null;
       return grant === null || !(grant >= 1) ? null : Math.floor(grant);
