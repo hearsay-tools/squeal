@@ -133,3 +133,24 @@ impl Status {
         })
     }
 }
+
+pub(super) fn mark_ignored(
+    tree: &Tree<'_>,
+    ledger: &Ledger,
+    input: &[u8],
+    candidates: &mut [crate::revision::Candidate],
+) -> io::Result<()> {
+    if input.is_empty() {
+        return Ok(());
+    }
+    let raw = tree.raw_ignored(input)?;
+    let mut ignored = BTreeSet::new();
+    for name in records(&raw)? {
+        let path = name.strip_prefix(b"./").ok_or_else(invalid)?;
+        ignored.insert(ledger.paths().lookup(path).ok_or_else(invalid)?);
+    }
+    for candidate in candidates {
+        candidate.ignored |= ignored.contains(&candidate.path);
+    }
+    Ok(())
+}

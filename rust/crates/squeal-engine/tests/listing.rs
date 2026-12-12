@@ -130,3 +130,97 @@ fn directory_hint_replaces_previous_descendants() -> io::Result<()> {
 
 #[path = "listing/views.rs"]
 mod views;
+
+#[path = "listing/recovery.rs"]
+mod recovery;
+
+fn full() -> Batch {
+    Batch {
+        reconcile: true,
+        ..hints(&[])
+    }
+}
+
+#[test]
+fn changed_ignores_nested_checkouts_and_exact_inputs() -> io::Result<()> {
+    let repo = Repo::new();
+    repo.write(".gitignore", "out/\n");
+    repo.write("out/build", "ignored");
+    repo.write("out/input", "extra");
+    repo.write("sub/a", "a");
+    repo.write("nested/a", "a");
+    repo.git(&["add", "sub", "nested"]);
+    repo.git(&["init", "-q", "nested"]);
+    let mut e = repo.start(Ledger::default())?;
+    let extra = e.ledger.intern(b"out/input")?;
+    let missing = e.ledger.intern(b"out/missing")?;
+    let nested = e.ledger.intern(b"nested/a")?;
+    e.listing.set_extras(&[extra, missing, nested]);
+    e.start()?;
+    assert_eq!(e.hash("nested/a"), Content::Unknown);
+    assert_eq!(e.hash("out/build"), Content::Unknown);
+    assert!(matches!(e.hash("out/input"), Content::Present(_)));
+    assert_eq!(e.hash("out/missing"), Content::Absent);
+    repo.write("out/input", "changed");
+    let pass = e.stage(&hints(&["out"]), 20)?;
+    assert_eq!(pass.revision().changes().len(), 1);
+    assert!(pass.revision().changes()[0].ignored);
+    e.apply(pass)?;
+    repo.git(&["rm", "-qr", "--cached", "sub"]);
+    repo.write(".gitignore", "sub/\n");
+    let pass = e.stage(&hints(&[".gitignore"]), 30)?;
+    e.apply(pass)?;
+    assert!(matches!(e.hash("out/build"), Content::Present(_)));
+    assert_eq!(e.hash("sub/a"), Content::Absent);
+    repo.write(".gitignore", "sub/\nout/\n");
+    let pass = e.stage(&full(), 40)?;
+    e.apply(pass)?;
+    assert_eq!(e.hash("out/build"), Content::Absent);
+    fs::remove_file(repo.0.join("out/input"))?;
+    let pass = e.stage(&hints(&["out/input"]), 50)?;
+    assert!(pass.revision().changes()[0].ignored);
+    e.apply(pass)?;
+    assert_eq!(e.hash("out/input"), Content::Absent);
+    Ok(())
+}
+
+#[test]
+fn atomic_temp_is_held_across_start_full_and_hint_until_one_release() -> io::Result<()> {
+    let repo = Repo::new();
+    let tmp = "test.tmp.123.a";
+    repo.write(tmp, "partial");
+    let mut e = repo.start(Ledger::default())?;
+    e.start()?;
+    assert_eq!(e.hash(tmp), Content::Unknown);
+    for (time, batch) in [(200, hints(&[tmp])), (4999, full())] {
+        let pass = e.stage(&batch, time)?;
+        assert!(pass.revision().changes().is_empty());
+        e.apply(pass)?;
+        assert_eq!(e.hash(tmp), Content::Unknown);
+    }
+    let expired = e.watch.drain(5000).unwrap();
+    assert!(expired.paths.contains(&PathBuf::from(tmp)));
+    let pass = e.stage(&expired, 5000)?;
+    assert_eq!(pass.revision().changes().len(), 1);
+    e.apply(pass)?;
+    repo.write(tmp, "now-tracked");
+    let pass = e.stage(&full(), 5100)?;
+    assert_eq!(pass.revision().changes().len(), 1);
+    e.apply(pass)?;
+    Ok(())
+}
+
+#[test]
+fn hard_link_rules_update_with_membership_and_disappearance() -> io::Result<()> {
+    let repo = Repo::new();
+    repo.write("one", "a");
+    fs::hard_link(repo.0.join("one"), repo.0.join("two"))?;
+    let mut e = repo.start(Ledger::default())?;
+    e.start()?;
+    assert_eq!(e.listing.watch_spec(&e.ledger)?.hard_links.len(), 2);
+    fs::remove_file(repo.0.join("two"))?;
+    let pass = e.stage(&full(), 500)?;
+    e.apply(pass)?;
+    assert!(e.listing.watch_spec(&e.ledger)?.hard_links.is_empty());
+    Ok(())
+}

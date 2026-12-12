@@ -141,6 +141,7 @@ impl Listing {
             held: self.rules.held.clone(),
         };
         let mut candidates = Vec::new();
+        let mut check_ignore = Vec::new();
         for (id, listed) in selection {
             let rel = path(ledger.paths().require(id)?);
             let tracked = ledger.record(id).is_some();
@@ -152,12 +153,12 @@ impl Listing {
             }
             rules.held.remove(&id);
             rules.links.remove(&id);
-            let ignored = !listed && rel.ancestors().any(|p| status.excluded.contains(p));
+            let excluded = !listed && rel.ancestors().any(|p| status.excluded.contains(p));
             // A removal hint is not proof: let the ledger stat the path again.
             // Only a scope boundary proves absence without touching the file.
-            if matches!(entry, Entry::Outside) || (ignored && !self.extras.contains(&id)) {
+            if matches!(entry, Entry::Outside) || (excluded && !self.extras.contains(&id)) {
                 if tracked {
-                    candidates.push(Candidate::absent(id));
+                    candidates.push(Candidate::absent(id).ignored(excluded));
                 }
                 continue;
             }
@@ -169,8 +170,16 @@ impl Listing {
             } else {
                 Candidate::file(id)
             };
-            candidates.push(candidate.ignored(ignored));
+            if !listed && !excluded {
+                // Status omits ignored paths after deletion. Prefix ./ to
+                // prevent leading colons from becoming pathspec magic.
+                check_ignore.extend_from_slice(b"./");
+                check_ignore.extend_from_slice(rel.as_os_str().as_bytes());
+                check_ignore.push(0);
+            }
+            candidates.push(candidate.ignored(excluded));
         }
+        git::mark_ignored(&tree, ledger, &check_ignore, &mut candidates)?;
         let spec = self.spec(ledger, &status, &rules)?;
         let batch = Batch {
             trigger,
