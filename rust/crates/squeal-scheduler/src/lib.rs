@@ -42,7 +42,7 @@ pub enum Origin {
     Backlog,
 }
 
-/// Routing observation for background runs. `None` means no remote grant observed yet.
+/// Routing observation for one class of runs. `None` means no remote grant observed yet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Placement {
     Local,
@@ -60,7 +60,10 @@ pub struct Work {
     pub priority: Priority,
     pub forced: bool,
     pub duration_ms: Option<u64>,
+    /// Background route for backlog tiers and turns.
     pub placement: Placement,
+    /// A named batch follows edit routing, independently of the background route.
+    pub promoted_placement: Placement,
     /// Runner part (parts in the same lane execute serially).
     pub part: u32,
     pub min_workers: usize,
@@ -81,6 +84,7 @@ impl Work {
             forced: false,
             duration_ms: None,
             placement: Placement::Local,
+            promoted_placement: Placement::Local,
             part: 0,
             min_workers: 1,
             max_workers: usize::MAX,

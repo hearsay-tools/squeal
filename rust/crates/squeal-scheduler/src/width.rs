@@ -57,6 +57,53 @@ fn width(files: &[&Entry], workers: usize) -> usize {
         .min(files.len())
 }
 
+/// A named batch follows edit routing. Test the first local file against
+/// both walls (tier-pick.ts): only switch to local sizing if it joins the
+/// remote prefix and the whole prefix including it fits here too.
+fn batch(
+    files: &mut Vec<&Entry>,
+    ask: Ask,
+    tier_size: usize,
+    budget: f64,
+    grant: &mut impl FnMut(Ask) -> Option<Grant>,
+) -> Option<Allocation> {
+    let route = files[0].work.promoted_placement;
+    let local = files
+        .iter()
+        .position(|e| e.work.promoted_placement == Placement::Local)
+        .unwrap_or(files.len());
+    if let Placement::Remote(remote) = route {
+        if remote == Some(0) {
+            return None;
+        }
+        let prefix = &files[..(local + 1).min(files.len())];
+        let keep = fit(prefix, remote.unwrap_or(1), budget);
+        if keep <= local {
+            files.truncate(keep);
+            return Some(Allocation::Remote(remote));
+        }
+    }
+
+    // The local offer is a query only. A failed replay leases nothing.
+    let workers = grant(ask).map_or(0, |g| g.workers.min(ask.want));
+    let keep = fit(files, workers, budget);
+    if keep <= local
+        && let Placement::Remote(remote) = route
+    {
+        files.truncate(local);
+        return Some(Allocation::Remote(remote));
+    }
+
+    // Refused or narrower than an edit: re-pick without the wall or a lease.
+    let edit = tier_size.min(files.len());
+    if workers < ask.least || width(&files[..keep], workers) < width(&files[..edit], edit) {
+        files.truncate(edit);
+        return Some(Allocation::Unleased);
+    }
+    files.truncate(keep);
+    Some(Allocation::Local(workers.min(keep)))
+}
+
 pub(super) fn allocate(
     files: &mut Vec<&Entry>,
     kind: Kind,
@@ -74,8 +121,13 @@ pub(super) fn allocate(
         want: if slot { 1 } else { width(files, files.len()) },
         least: if slot { 1 } else { width(files, 1) },
     };
-    let timeout = policy.timeout_ms.map_or(f64::INFINITY, |ms| ms as f64);
-    let budget = (timeout / 2.0).min(120_000.0);
+    let half = policy
+        .timeout_ms
+        .map_or(f64::INFINITY, |ms| ms as f64 / 2.0);
+    if kind == Kind::Batch {
+        return batch(files, ask, policy.tier_size, half, grant);
+    }
+    let budget = half.min(120_000.0);
     if matches!(kind, Kind::Backlog | Kind::Turn)
         && let Placement::Remote(remote) = first.placement
         && files.iter().all(|e| e.work.placement == first.placement)
@@ -88,27 +140,13 @@ pub(super) fn allocate(
         }
         return Some(Allocation::Remote(remote));
     }
-    let g = grant(ask).filter(|g| g.workers >= ask.least);
-    if kind == Kind::Batch {
-        // A named wait never gets fewer workers than an unleased edit.
-        let edit = policy.tier_size.min(files.len());
-        if g.is_none_or(|g| width(files, g.workers) < width(&files[..edit], edit)) {
-            files.truncate(edit);
-            return Some(Allocation::Unleased);
-        }
-    }
-    let g = g?;
+    let g = grant(ask).filter(|g| g.workers >= ask.least)?;
     let workers = g.workers.min(ask.want);
-    if !slot && matches!(kind, Kind::Backlog | Kind::Batch) {
+    if !slot && kind == Kind::Backlog {
         let share = g
             .full_width
             .map_or(1.0, |full| (workers as f64 / full.max(1) as f64).min(1.0));
-        let wall = if kind == Kind::Batch {
-            timeout
-        } else {
-            budget * share
-        };
-        files.truncate(fit(files, workers, wall));
+        files.truncate(fit(files, workers, budget * share));
     }
     Some(Allocation::Local(workers.min(files.len())))
 }

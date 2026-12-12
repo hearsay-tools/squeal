@@ -1,6 +1,6 @@
 # Tier planning (032-47)
 
-`Scheduler` is per worktree. No dependencies, time source, slot files, store,
+`Scheduler` is per worktree. No runtime dependencies, time source, slot files, store,
 processes or background tasks. The caller serializes its operations. All times
 are **absolute monotonic milliseconds** in one clock domain, not epoch times.
 Map a deadline to wall time at the reporting boundary, not on every edit.
@@ -67,17 +67,27 @@ poll for jumps of the calendar. No sleep is needed in a test.
    replaced run cannot settle a new selection. Read `queued`, `running` and
    `state` for status. Run ids are local, not persisted globally unique ids.
 
-## 032-43: placement seam
+## 032-43: placement and sizing
 
-`Work.placement` is `Local` or `Remote(last_grant: Option<usize>)`. `None`
-inside Remote means unsampled. `width.rs::allocate` fits ordinary wholly
-remote background tiers without asking for local capacity. `Allocation`
-distinguishes that case from local grants and unleased edits. `plan.rs` passes
-its actual width to `estimate_ms`; `Tier.estimated_end` retains fractional
-milliseconds. `Kind::Batch` is the promoted path: currently the local full
-run deadline and narrow-grant edit fallback. Add remote batch sizing and
-fallback there, before the local ask. Exercise the public `step` path. The
-promoted-tier contract was not present at this row's base.
+Set both `Work.placement` (background) and `Work.promoted_placement` (edit
+routing for `Kind::Batch`), independently. Both default to `Local`. Supply
+`Remote(Some(n))` with the last positive grant of the lane, `Remote(None)`
+before the first sample. Refresh queued work on route or grant changes with
+`enqueue` at its existing key, revision and origin. `Some(0)` blocks admission
+rather than implying a local fallback. Slot promotions remain edit tiers.
+
+A batch uses half the timeout, without the backlog's 120 s cap or local share
+scaling. The first file sets the remote width, one when cold. `estimated_end`
+uses the same grant and the actual start. A local file must fit both the remote
+prefix and its replay at the local offer to switch the batch to local sizing.
+Otherwise the remote prefix starts alone. A refused or narrow local grant
+still falls back to `Unleased` at edit size.
+
+`Allocation::Remote` records a sizing observation, **not** a worker limit
+or lease. Do not reserve local capacity for it. If routing changes before
+submission, use `End::NotStarted` and refresh the route before stepping
+again. The caller owns validation at submission and permit acquisition for
+any subsequent return to local execution, not this planner.
 
 ## Limits
 

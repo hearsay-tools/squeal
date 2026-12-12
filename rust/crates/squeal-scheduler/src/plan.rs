@@ -87,6 +87,7 @@ impl Candidate {
     pub fn new(files: &[&Entry], kind: Kind, allocation: Allocation) -> Self {
         let workers = match allocation {
             Allocation::Local(n) | Allocation::Remote(Some(n)) => n,
+            Allocation::Remote(None) if kind == Kind::Batch => 1,
             _ => files.len(),
         };
         Self {
