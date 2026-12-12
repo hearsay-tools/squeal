@@ -152,6 +152,61 @@ pub struct WithoutLocks<S>(pub S);
 /// A table with no children's times, as macOS gives (`measure-cases.ts`).
 pub struct WithoutChildTicks<S>(pub S);
 
+/// `withoutMarks` (`host.ts`): a platform that reads no marks (D10), as macOS's.
+pub struct WithoutMarks(pub Box<dyn PsSource>);
+
+impl PsSource for WithoutMarks {
+    fn platform(&self) -> PsPlatform {
+        self.0.platform()
+    }
+    fn memory_kind(&self) -> MemoryKind {
+        self.0.memory_kind()
+    }
+    fn reads_marks(&self) -> bool {
+        false
+    }
+    fn clock_ticks(&self) -> f64 {
+        self.0.clock_ticks()
+    }
+    fn boot_time(&self) -> Option<f64> {
+        self.0.boot_time()
+    }
+    fn process_table(
+        &self,
+        pids: Option<&[f64]>,
+        since: Option<&ProcessTable>,
+    ) -> Result<ProcessTable, TableError> {
+        self.0.process_table(pids, since)
+    }
+    fn cmdline(&self, pid: f64) -> Option<Vec<String>> {
+        self.0.cmdline(pid)
+    }
+    fn mark_of(&self, _pid: f64) -> Option<String> {
+        None
+    }
+    fn memory(&self, pid: f64) -> Option<ProcessMemory> {
+        self.0.memory(pid)
+    }
+    fn fds(&self, pid: f64) -> Option<Vec<String>> {
+        self.0.fds(pid)
+    }
+    fn locks(&self) -> Option<Vec<LockEntry>> {
+        self.0.locks()
+    }
+    fn file_key(&self, path: &Path) -> Option<String> {
+        self.0.file_key(path)
+    }
+    fn unix_listeners(&self) -> Option<Vec<UnixListener>> {
+        self.0.unix_listeners()
+    }
+    fn pid_namespace(&self) -> Option<String> {
+        self.0.pid_namespace()
+    }
+    fn host(&self) -> HostReading {
+        self.0.host()
+    }
+}
+
 macro_rules! through {
     () => {
         fn platform(&self) -> PsPlatform {

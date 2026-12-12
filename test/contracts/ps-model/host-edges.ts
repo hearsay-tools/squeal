@@ -1,11 +1,20 @@
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { worktreeMetaKey } from "../../../src/core/types/store.js";
 import { writeProcess } from "../../ps/fixture.js";
-import { lockLine, makeRepo } from "../../ps/fixture-stores.js";
+import {
+  daemonProcess,
+  daemonRecord,
+  HOME,
+  lockLine,
+  makeRepo,
+  STARTED_AT,
+  writeStore,
+} from "../../ps/fixture-stores.js";
 import { type HostCase, put } from "./host.js";
 import { oneDaemon } from "./host-cases.js";
-import { BETA_TOKEN, key, NOW } from "./host-common.js";
+import { ALPHA_TOKEN, BETA_TOKEN, file, key, NOW, run, writeBase } from "./host-common.js";
 
 /*
  * Row 032-20: host cases for the branches the others leave: a daemon's lock
@@ -15,7 +24,7 @@ import { BETA_TOKEN, key, NOW } from "./host-common.js";
  * source without locks.
  */
 
-const marked = (pid: number, ppid: number, mark: string) => ({
+const child = (pid: number, ppid: number) => ({
   pid,
   ppid,
   pgid: pid,
@@ -24,8 +33,13 @@ const marked = (pid: number, ppid: number, mark: string) => ({
   ageS: 40,
   lifeCpuPct: 1,
   cmdline: ["node", `w${pid}`],
+});
+const marked = (pid: number, ppid: number, mark: string) => ({
+  ...child(pid, ppid),
   environ: { SQUEAL_DAEMON_CHILD: mark },
 });
+/** A process whose command line cannot be read. */
+const noCmdline = (base: string, pid: number) => rmSync(join(base, "proc", String(pid), "cmdline"));
 
 const secondReading: HostCase = {
   name: "second-reading-and-edges",
@@ -53,10 +67,108 @@ const foreignMarks: HostCase = {
     writeProcess(base, marked(1501, 1500, `${BETA_TOKEN}:vitest`));
     writeProcess(base, marked(1600, 1601, `${BETA_TOKEN}:slow:vitest`));
     writeProcess(base, marked(1601, 1600, `${BETA_TOKEN}:slow:vitest`));
+    // Below a head of no daemon, unmarked; a daemon's child with no mark and no command line.
+    writeProcess(base, child(1502, 1500));
+    writeProcess(base, child(1700, 800));
+    noCmdline(base, 1700);
     return {
       now: NOW,
       roots: ["alpha"],
       locks: [lockLine(1, 800, key(base, alpha.lockPath))],
+    };
+  },
+};
+
+/** One run while the slow tier's record is of an unknown format: its lane is unknown. */
+const laneUnknown: HostCase = {
+  name: "lane-unknown",
+  build: (base) => {
+    writeBase(base);
+    const alpha = makeRepo(base, "alpha");
+    writeProcess(base, daemonProcess({ pid: 800, root: alpha.root, lockPath: alpha.lockPath }));
+    writeProcess(base, marked(1800, 800, `${ALPHA_TOKEN}:vitest`));
+    writeStore(
+      alpha,
+      daemonRecord(alpha, { token: ALPHA_TOKEN, heartbeatAt: NOW - 5_000 }),
+      (store) => {
+        store.meta.set(worktreeMetaKey("slowTier", alpha.id), "42");
+        run(store, alpha, "lone", STARTED_AT + 1_000, ["a"]);
+      },
+    );
+    return { now: NOW, roots: ["alpha"], locks: [lockLine(1, 800, key(base, alpha.lockPath))] };
+  },
+};
+
+/** D10: a platform that reads no marks (macOS): a daemon's children are its tests. */
+const noMarks: HostCase = {
+  name: "without-marks",
+  build: (base) => {
+    const alpha = oneDaemon(base);
+    writeProcess(base, child(810, 800));
+    writeProcess(base, child(811, 810));
+    writeProcess(base, child(812, 800));
+    noCmdline(base, 812);
+    // No boot time: whether the recorded start is this daemon's cannot be told.
+    put(base, "proc/stat", "cpu  1 0 0 1 0 0 0 0 0 0\n");
+    return {
+      now: NOW,
+      roots: ["alpha"],
+      locks: [lockLine(1, 800, key(base, alpha.lockPath))],
+      withoutMarks: true,
+    };
+  },
+};
+
+/**
+ * Daemons the other cases do not start: an Antigravity install's own plugin
+ * with `--await-lock` last, whose row says it stopped serving, with a
+ * harness record of an unknown format, no slow tier and a run of a file
+ * that is no record; one by a relative root whose store has no row of its worktree;
+ * one whose root is no repository.
+ */
+const daemonVariants: HostCase = {
+  name: "daemon-variants",
+  build: (base) => {
+    writeBase(base);
+    const alpha = makeRepo(base, "alpha");
+    const gamma = makeRepo(base, "gamma");
+    mkdirSync(join(base, "plain"), { recursive: true });
+    writeProcess(base, {
+      ...daemonProcess({ pid: 800, root: alpha.root, lockPath: alpha.lockPath }),
+      cmdline: [
+        "node",
+        `${HOME}/.gemini/config/plugins/squeal/dist/cli/squeal.mjs`,
+        "daemon",
+        alpha.root,
+        "--await-lock",
+      ],
+    });
+    writeProcess(base, daemonProcess({ pid: 802, root: "rel", lockPath: gamma.lockPath }));
+    writeProcess(base, daemonProcess({ pid: 803, root: join(base, "plain") }));
+    writeStore(
+      alpha,
+      daemonRecord(alpha, { token: ALPHA_TOKEN, heartbeatAt: NOW - 5_000 }),
+      (store) => {
+        store.meta.set(worktreeMetaKey("harnessProcess", alpha.id), "[1]");
+        store.meta.set(worktreeMetaKey("slowTier", alpha.id), "null");
+        run(store, alpha, "odd-files", STARTED_AT + 1_000, ["a"]);
+      },
+    );
+    const a = new DatabaseSync(alpha.storePath);
+    a.exec("UPDATE worktrees SET daemon_socket = NULL");
+    a.prepare("UPDATE runs SET test_files = ?").run(JSON.stringify(["x", file("a")]));
+    a.close();
+    writeStore(gamma, null);
+    const g = new DatabaseSync(gamma.storePath);
+    g.exec("DELETE FROM worktrees");
+    g.close();
+    return {
+      now: NOW,
+      roots: ["alpha", "gamma", "plain"],
+      locks: [
+        lockLine(1, 800, key(base, alpha.lockPath)),
+        lockLine(2, 802, key(base, gamma.lockPath)),
+      ],
     };
   },
 };
@@ -76,15 +188,29 @@ const noTables: HostCase = {
 const blindPermits: HostCase = {
   name: "without-locks-permits",
   build: (base) => {
-    oneDaemon(base);
-    put(base, `tmp/squeal-${process.getuid?.() ?? 1000}/pool.0.lock`);
-    return { now: NOW, roots: ["alpha"], locks: [], withoutLocks: true };
+    const alpha = oneDaemon(base);
+    const user = `tmp/squeal-${process.getuid?.() ?? 1000}`;
+    put(base, `${user}/pool.0.lock`);
+    // With no runtime dir, sockets are only the temp dir's; whose it is, nobody's locks tell.
+    const sock = `${user}/squeal-${alpha.id}.sock`;
+    put(base, sock);
+    return {
+      now: NOW,
+      roots: ["alpha"],
+      mtimes: { [sock]: NOW - 60_000 },
+      locks: [],
+      withoutLocks: true,
+      places: { runtimeDir: null },
+    };
   },
 };
 
 export const EDGE_CASES: readonly HostCase[] = [
   secondReading,
   foreignMarks,
+  laneUnknown,
+  noMarks,
+  daemonVariants,
   noTables,
   blindPermits,
 ];

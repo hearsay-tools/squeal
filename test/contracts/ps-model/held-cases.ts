@@ -172,4 +172,10 @@ const held: HostCase = {
   },
 };
 
-export const heldLines = (): object[] => [held].map(hostLine);
+/** The same, with the window's second `/proc/locks` reading lost. */
+const heldLost: HostCase = {
+  name: "held-commands-second-reading-lost",
+  build: (base, places) => ({ ...held.build(base, places), locksAgain: null }),
+};
+
+export const heldLines = (): object[] => [held, heldLost].map(hostLine);

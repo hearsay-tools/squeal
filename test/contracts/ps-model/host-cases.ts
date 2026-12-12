@@ -206,9 +206,12 @@ const firstLost: HostCase = {
   name: "first-locks-reading-lost",
   build: (base) => {
     const alpha = oneDaemon(base);
+    // Its socket's holder, named from the daemon alone, stands when the second reading comes.
+    const sock = put(base, `run/squeal-${alpha.id}.sock`).slice(base.length + 1);
     return {
       now: NOW,
       roots: ["alpha"],
+      mtimes: { [sock]: NOW - 30_000 },
       locks: null,
       locksAgain: [lockLine(1, 800, key(base, alpha.lockPath))],
     };

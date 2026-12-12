@@ -26,11 +26,14 @@ interface MeasureCase {
     readonly atMs: number;
     readonly processes: readonly FixtureProcess[];
     readonly cpu: string;
+    /** `/proc/meminfo` in place of the fixture's. */
+    readonly meminfo?: string;
   };
   readonly second: {
     readonly atMs: number;
     readonly processes: readonly FixtureProcess[];
     readonly cpu: string;
+    readonly meminfo?: string;
   };
   readonly childTicks?: false;
 }
@@ -146,15 +149,52 @@ const MEASURE_CASES: readonly MeasureCase[] = [
     second: {
       atMs: 1_010,
       cpu: cpu(150, 200),
-      processes: [p(100, 1, 1_100), p(101, 100, 260), noMemory(p(300, 1, 10))],
+      // 103 is born in the window, with no children's times to add.
+      processes: [
+        p(100, 1, 1_100),
+        p(101, 100, 260),
+        p(103, 100, 30, { ageS: 1 }),
+        noMemory(p(300, 1, 10)),
+      ],
+    },
+  },
+  {
+    // No CPU line and no MemTotal: the host's shares are unknown. Row 20 lives; its child 21
+    // and row 22 below it end: nobody is left to have waited for 22. 70 is born under 69,
+    // which no sample holds.
+    name: "host-unread-and-orphans",
+    pids: [20, 22, 60],
+    first: {
+      atMs: 0,
+      cpu: "",
+      meminfo: "MemAvailable:   16890700 kB\n",
+      processes: [
+        p(1, 0, 10),
+        p(20, 1, 300),
+        p(21, 20, 400, { childTicks: 10 }),
+        p(22, 21, 50),
+        p(60, 1, 100),
+      ],
+    },
+    second: {
+      atMs: 1_000,
+      cpu: "",
+      meminfo: "MemAvailable:   16890700 kB\n",
+      processes: [p(1, 0, 10), p(20, 1, 320), p(60, 1, 120), p(70, 69, 5, { ageS: 1 })],
     },
   },
   {
     // The samples at one moment: no window, so no window CPU.
     name: "no-window",
     pids: [100],
+    // All memory available: no memory is used, so no memory share.
     first: { atMs: 7, cpu: cpu(100, 100), processes: [p(100, 1, 1_000)] },
-    second: { atMs: 7, cpu: cpu(200, 100), processes: [p(100, 1, 1_100)] },
+    second: {
+      atMs: 7,
+      cpu: cpu(200, 100),
+      meminfo: "MemTotal:       16890700 kB\nMemAvailable:   16890700 kB\n",
+      processes: [p(100, 1, 1_100)],
+    },
   },
 ];
 
@@ -184,6 +224,7 @@ function writeSample(base: string, s: MeasureCase["first"]): ReturnType<typeof r
   rmSync(join(base, "proc"), { recursive: true, force: true });
   writeHost(base);
   writeFileSync(join(base, "proc", "stat"), `${s.cpu}\nbtime 1792000000\n`);
+  if (s.meminfo !== undefined) writeFileSync(join(base, "proc", "meminfo"), s.meminfo);
   for (const process of s.processes) writeProcess(base, process);
   return readTree(base);
 }

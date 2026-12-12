@@ -61,6 +61,8 @@ export interface HostBuilt {
   readonly mtimes?: Readonly<Record<string, number>>;
   /** D10: a source without fds, locks or `ss`. */
   readonly withoutLocks?: boolean;
+  /** D10: a source that reads no marks, as macOS's. */
+  readonly withoutMarks?: boolean;
   readonly now: number;
   readonly places?: Partial<PsPlaces>;
 }
@@ -202,6 +204,27 @@ function settled(line: HostLine): HostLine {
 }
 
 /** The golden line of `c`. */
+/** `source` as a platform that reads no marks sees it (D10); the rest is read through. */
+function withoutMarks(source: PsSource): PsSource {
+  return {
+    platform: source.platform,
+    memoryKind: source.memoryKind,
+    readsMarks: false,
+    clockTicks: () => source.clockTicks(),
+    bootTime: () => source.bootTime(),
+    processTable: (pids, since) => source.processTable(pids, since),
+    cmdline: (pid) => source.cmdline(pid),
+    markOf: () => null,
+    memory: (pid) => source.memory(pid),
+    fds: (pid) => source.fds(pid),
+    locks: () => source.locks(),
+    fileKey: (path) => source.fileKey(path),
+    unixListeners: () => source.unixListeners(),
+    pidNamespace: () => source.pidNamespace(),
+    host: () => source.host(),
+  };
+}
+
 export function hostLine(c: HostCase): object {
   const host = makeHost();
   const base = host.base;
@@ -217,7 +240,8 @@ export function hostLine(c: HostCase): object {
       availableParallelism: () => CPUS,
       run: (command) => (command === "ss" && ss !== null ? resolve(ss, base, proc) : null),
     });
-    const source = built.withoutLocks === true ? withoutLocks(proc) : proc;
+    const locked = built.withoutLocks === true ? withoutLocks(proc) : proc;
+    const source = built.withoutMarks === true ? withoutMarks(locked) : locked;
     writeLocksFile(base, built.locks, proc);
     const allEntries = readTree(base);
     const stores = storesOf(base, allEntries);
@@ -267,6 +291,7 @@ export function hostLine(c: HostCase): object {
       ss,
       mtimes: built.mtimes ?? {},
       withoutLocks: built.withoutLocks === true,
+      withoutMarks: built.withoutMarks === true,
       roots: built.roots,
     };
     const output = {

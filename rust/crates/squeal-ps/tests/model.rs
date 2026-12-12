@@ -15,7 +15,9 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use common::{TempDir, number, remove_tree, write_entries};
-use ps_model::{WithoutChildTicks, WithoutLocks, differs, fill, golden, json, placeheld, places};
+use ps_model::{
+    WithoutChildTicks, WithoutLocks, WithoutMarks, differs, fill, golden, json, placeheld, places,
+};
 use squeal_json::Value;
 use squeal_policy::{keying_deferred, load_policy};
 use squeal_ps::model::discover::{antigravity_installed, discover, locked_again};
@@ -167,6 +169,11 @@ fn host_case(line: &Value) -> Value {
         Box::new(WithoutLocks(proc))
     } else {
         Box::new(proc)
+    };
+    let source: Box<dyn PsSource> = match &input["withoutMarks"] {
+        Value::Bool(true) => Box::new(WithoutMarks(source)),
+        Value::Bool(false) => source,
+        other => panic!("input.withoutMarks: not a boolean: {other:?}"),
     };
     let source = source.as_ref();
 

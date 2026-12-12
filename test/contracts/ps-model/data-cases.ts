@@ -37,6 +37,8 @@ const HOSTS: readonly (readonly string[])[] = [
   ["ssh", "box", "runner-host /r"],
   ["/usr/bin/ssh", "runner-host", "--runner", "a"],
   ["sshd", "box", " runner-host "],
+  // One argument, both the program and the command: no target before it.
+  ["x runner-host /ssh"],
   [],
 ];
 
