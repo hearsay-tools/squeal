@@ -3552,7 +3552,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.803";
+  if (true) return "0.1.804";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -5398,6 +5398,9 @@ var REPOSITORY_VARIABLES = [
   "GIT_OBJECT_DIRECTORY"
 ];
 function runGit(cwd, args, options = {}) {
+  return runGitBytes(cwd, args, options).then((out) => out.toString("utf8"));
+}
+function runGitBytes(cwd, args, options = {}) {
   const okCodes = options.okCodes ?? [0];
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
   for (const name2 of REPOSITORY_VARIABLES) delete env[name2];
@@ -5424,7 +5427,7 @@ function runGit(cwd, args, options = {}) {
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== null && okCodes.includes(code)) {
-        resolve7(Buffer.concat(stdout).toString("utf8"));
+        resolve7(Buffer.concat(stdout));
         return;
       }
       const message = Buffer.concat(stderr).toString("utf8").trim();
@@ -14077,6 +14080,9 @@ function loadRetryText(loadPerCpu, words, fresh2) {
   const when = fresh2 ? "if the changed files are not the cause, " : "";
   return `; ${when}\`${words.command} retry ${shellWord(words.path)} --reason load\` runs it once more when the one-minute load average is below the CPU count`;
 }
+
+// src/core/fs/git-names.ts
+var PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
 
 // src/core/daemon/outlived.ts
 import { execFile } from "node:child_process";
