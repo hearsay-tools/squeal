@@ -240,3 +240,4 @@ Started: 2026-10-31
 ## Wave 44: GitHub Actions
 
 - 2026-12-12, the human (task `4750628d`): “get it done” on the reviewed proposal for select, record, export and publish as four composable GitHub Actions beside the existing setup. D45-D48 record the scope and adapter contracts. Wave 44 (018-112 to 018-116). Coordinators `ee5e5c6c` and `4ff61713` confirmed the allocation and no Rust overlap. No CLI, frozen surface or TypeScript implementation change.
+- 2026-12-12, coordinator `4750628d`: `reviews/wave-44.md` FAIL at `ed7b88f6ca`. B1: a parseable but invalid manifest could suppress or hash-split the command. Wave 44.5 uses D39's reader before trusting N. Also S1: validate `keep` like the CLI before downloading.
