@@ -6,6 +6,7 @@ import { dataLines } from "./data-cases.js";
 import { heldLines } from "./held-cases.js";
 import { hostLine, stringify } from "./host.js";
 import { HOST_CASES } from "./host-cases.js";
+import { EDGE_CASES } from "./host-edges.js";
 import { lockLines } from "./locks-cases.js";
 import { SETTINGS_CASES, settingsLine } from "./settings-cases.js";
 
@@ -29,6 +30,7 @@ export async function generatePsModel(): Promise<string[]> {
     ...dataLines(),
     ...SETTINGS_CASES.map(settingsLine),
     ...HOST_CASES.map(hostLine),
+    ...EDGE_CASES.map(hostLine),
     ...heldLines(),
     ...lockLines(),
     ...(await containerLines()),

@@ -5,8 +5,9 @@ import { worktreeIdOfRealPath } from "../../../src/core/fs/git-layout.js";
 import { readCheckouts } from "../../../src/core/ps/checkouts.js";
 import type { PsPlaces } from "../../../src/core/ps/model.js";
 import { placesUnder } from "../../ps/fixture-stores.js";
-import { readTree, removeTree } from "../ps-source/tree.js";
+import { removeTree } from "../ps-source/tree.js";
 import { put, stringify } from "./host.js";
+import { readTree } from "./tree.js";
 
 /*
  * Row 032-20: the temporary checkouts `squeal ps` lists (`checkouts.ts`,

@@ -184,7 +184,7 @@ const linked: HostCase = {
   },
 };
 
-function oneDaemon(base: string) {
+export function oneDaemon(base: string) {
   writeBase(base);
   const alpha = makeRepo(base, "alpha");
   writeProcess(base, daemonProcess({ pid: 800, root: alpha.root, lockPath: alpha.lockPath }));

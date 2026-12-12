@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { worktreeIdFor } from "../../../src/core/fs/git-layout.js";
 import { discover, lockedAgain, phaseOn } from "../../../src/core/ps/discover.js";
 import {
@@ -31,8 +32,9 @@ import { attribute } from "../../../src/core/ps/processes.js";
 import type { PsSource } from "../../../src/core/ps/source.js";
 import { readWork } from "../../../src/core/ps/work.js";
 import { makeHost, withoutLocks } from "../../ps/fixture-stores.js";
-import { type Entry, readTree, removeTree } from "../ps-source/tree.js";
+import { type Entry, removeTree } from "../ps-source/tree.js";
 import { dumpRows } from "../store/row-dump.js";
+import { readTree } from "./tree.js";
 
 /*
  * Row 032-20: one host case. `build` writes a fixture host under a temp
@@ -133,6 +135,20 @@ function placeheld(text: string, base: string, roots: readonly string[]): string
   return out;
 }
 
+function hasTables(path: string): boolean {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const names = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'worktrees')",
+      )
+      .all();
+    return names.length === 2;
+  } finally {
+    db.close();
+  }
+}
+
 /** The `store.sqlite` files under `base` that are whole databases with no `-wal`, as rows. */
 function storesOf(base: string, entries: readonly Entry[]): Record<string, unknown[]> {
   const stores: Record<string, unknown[]> = {};
@@ -149,6 +165,8 @@ function storesOf(base: string, entries: readonly Entry[]): Record<string, unkno
     try {
       const copy = join(scratch, "store.sqlite");
       copyFileSync(join(base, e.path), copy);
+      // Rust rebuilds a store from `schema.sql`: one without its tables stays a file of bytes.
+      if (!hasTables(copy)) continue;
       stores[e.path] = dumpRows("store.sqlite", copy, new Set()).map((line) => {
         const { table, row } = JSON.parse(line) as { table: string; row: unknown };
         return { table, row };

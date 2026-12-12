@@ -7,8 +7,8 @@ import type { Sample } from "../../../src/core/ps/model.js";
 import { createProcSource } from "../../../src/core/ps/proc.js";
 import type { ProcessTable, PsSource } from "../../../src/core/ps/source.js";
 import { type FixtureProcess, writeHost, writeProcess } from "../../ps/fixture.js";
-import { readTree } from "../ps-source/tree.js";
 import { stringify } from "./host.js";
+import { readTree } from "./tree.js";
 
 /*
  * Row 032-20: two samples of a fixture `/proc` tree with CPU moving between
@@ -95,6 +95,9 @@ const MEASURE_CASES: readonly MeasureCase[] = [
         noMemory(p(105, 100, 70, { state: "Z" })),
         p(200, 1, 400, { ageS: 1 }),
         p(201, 200, 60, { ageS: 1 }),
+        // Born in the window as each other's parent: a table read across a reused pid.
+        p(500, 501, 10, { ageS: 1 }),
+        p(501, 500, 10, { ageS: 1 }),
         p(400, 1, 95),
       ],
     },

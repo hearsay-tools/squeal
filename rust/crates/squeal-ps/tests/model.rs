@@ -18,7 +18,7 @@ use common::{TempDir, number, remove_tree, write_entries};
 use ps_model::{WithoutChildTicks, WithoutLocks, differs, fill, golden, json, placeheld, places};
 use squeal_json::Value;
 use squeal_policy::{keying_deferred, load_policy};
-use squeal_ps::model::discover::{discover, locked_again};
+use squeal_ps::model::discover::{antigravity_installed, discover, locked_again};
 use squeal_ps::model::held_commands::{
     held_pids, held_shape, measured_pids, read_held_commands, with_permits,
 };
@@ -388,6 +388,24 @@ fn data_case(kind: &str, line: &Value, all: &[Value]) -> Value {
                 lines(store_process_lines(&[])),
                 lines(store_process_lines(&stores)),
             ])
+        }
+        "antigravityInstalled" => {
+            let dir = TempDir::new("antigravity");
+            let base = dir.path().to_owned();
+            let input = fill(input, &base, own_uid(&base));
+            write_entries(&base, &input["tree"]);
+            let found = strings(&input["scripts"], "input.scripts")
+                .iter()
+                .map(|s| {
+                    antigravity_installed(s).map_or(Value::Null, |(manifest, version)| {
+                        common::obj([
+                            ("manifest", Value::from(manifest)),
+                            ("version", version.map_or(Value::Null, Value::from)),
+                        ])
+                    })
+                })
+                .collect();
+            placeheld(&list(found), &base, own_uid(&base), &[])
         }
         other => panic!("unknown kind {other}"),
     }
