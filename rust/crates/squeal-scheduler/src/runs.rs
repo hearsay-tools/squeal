@@ -38,7 +38,7 @@ impl Scheduler {
     pub fn file_ended(&mut self, run: RunId, id: FileId) -> bool {
         self.flights
             .get_mut(&run)
-            .is_some_and(|f| f.tier.files.contains(&id) && f.ended.insert(id))
+            .is_some_and(|f| f.selected.contains_key(&id) && f.ended.insert(id))
     }
 
     pub(super) fn cancellations(&mut self, now: u64, wake: &mut Wake) -> Option<Step> {
@@ -135,6 +135,16 @@ impl Scheduler {
         let Some(f) = self.flights.remove(&run) else {
             return false;
         };
+        // An offer is not an acquisition. Undo the immediate launch if the
+        // caller lost a race, never roll back a later admission in another lane.
+        if let Some((last, turns)) = self.before_start
+            && last == run
+        {
+            if end == End::NotStarted {
+                self.turns = turns;
+            }
+            self.before_start = None;
+        }
         let mut results = BTreeMap::new();
         for (id, report) in reports {
             results

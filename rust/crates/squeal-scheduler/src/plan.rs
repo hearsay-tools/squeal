@@ -188,7 +188,7 @@ impl Scheduler {
             }
             None
         };
-        if (self.batch_turn || (self.recent_tiers >= 4 && first && batches.is_empty()))
+        if (self.turns.batch_turn || (self.turns.recent_tiers >= 4 && first && batches.is_empty()))
             && let Some(turn) = try_kind(
                 Kind::Turn,
                 queue.iter().copied().filter(|e| !e.first()).collect(),
@@ -225,14 +225,15 @@ impl Scheduler {
             self.files.get_mut(file).unwrap().phase = Phase::Running(id);
         }
         if next.kind != Kind::Slow {
+            self.before_start = Some((id, self.turns));
             let waiting = self.pending().any(|e| e.work.group.is_none() && !e.first());
             if !waiting || next.took_backlog {
-                self.batch_turn = false;
-                self.recent_tiers = 0;
+                self.turns.batch_turn = false;
+                self.turns.recent_tiers = 0;
             } else if next.kind == Kind::Batch {
-                self.batch_turn = true;
+                self.turns.batch_turn = true;
             } else {
-                self.recent_tiers += 1;
+                self.turns.recent_tiers += 1;
             }
         }
         self.flights.insert(

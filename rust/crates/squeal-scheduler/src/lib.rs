@@ -202,13 +202,19 @@ struct Flight {
     selected: BTreeMap<FileId, Work>,
 }
 
+#[derive(Default, Clone, Copy)]
+struct Turns {
+    recent_tiers: usize,
+    batch_turn: bool,
+}
+
 pub struct Scheduler {
     policy: Policy,
     seq: u64,
     files: BTreeMap<FileId, Entry>,
     flights: BTreeMap<RunId, Flight>,
-    recent_tiers: usize,
-    batch_turn: bool,
+    turns: Turns,
+    before_start: Option<(RunId, Turns)>,
     waits: BTreeMap<FileId, (u64, u64)>,
     quiet: queue::Quiet,
     groups: BTreeMap<u32, groups::GroupState>,
@@ -224,8 +230,8 @@ impl Scheduler {
             seq: 0,
             files: BTreeMap::new(),
             flights: BTreeMap::new(),
-            recent_tiers: 0,
-            batch_turn: false,
+            turns: Turns::default(),
+            before_start: None,
             waits: BTreeMap::new(),
             quiet: queue::Quiet::default(),
             groups: BTreeMap::new(),

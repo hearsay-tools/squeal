@@ -167,3 +167,100 @@ fn a_later_batch_does_not_cut_a_running_promotion_but_an_overrun_yields_once() {
     s.finish(third.id, End::Cancelled, []);
     assert_eq!(start(&mut s, 30_002).files, [work(3).id]);
 }
+
+#[test]
+fn a_late_rekey_cannot_overwrite_a_newer_observation_of_the_same_content() {
+    let mut s = Scheduler::new(Policy::new(1, 1, None));
+    let id = work(0).id;
+    s.enqueue(0, work(0), Origin::Edit);
+    let run = start(&mut s, 0);
+    s.enqueue(
+        1,
+        Work {
+            revision: 3,
+            ..work(0)
+        },
+        Origin::Edit,
+    );
+    s.enqueue(
+        2,
+        Work {
+            revision: 2,
+            key: "obsolete".into(),
+            ..work(0)
+        },
+        Origin::Edit,
+    );
+    assert_eq!(s.selected(run.id, id).unwrap().revision, 1);
+    assert_eq!(s.state(id).unwrap().0.revision, 3);
+    assert_eq!(step(&mut s, 2), Step::Idle(None));
+    complete(&mut s, &run);
+    assert_eq!(phase(&s, 0), Phase::Settled);
+}
+
+#[test]
+fn forced_work_bypasses_cached_results_and_missing_files_are_not_resurrected() {
+    let mut s = Scheduler::new(Policy::new(2, 2, None));
+    assert!(s.cached(work(0)));
+    s.enqueue(1, work(0), Origin::Edit);
+    assert_eq!(step(&mut s, 1), Step::Idle(None));
+    s.enqueue(
+        2,
+        Work {
+            forced: true,
+            ..work(0)
+        },
+        Origin::Edit,
+    );
+    assert!(!s.cached(work(0)));
+    s.enqueue(2, work(1), Origin::Edit);
+    let t = start(&mut s, 2);
+    s.forget(work(1).id);
+    s.finish(
+        t.id,
+        End::Completed,
+        [
+            (work(0).id, Report::Accepted),
+            (work(0).id, Report::Accepted),
+            (work(1).id, Report::Accepted),
+        ],
+    );
+    assert_eq!(phase(&s, 0), Phase::Unknown);
+    assert!(s.state(work(1).id).is_none());
+}
+
+#[test]
+fn failure_to_submit_a_batch_does_not_consume_its_turn() {
+    let mut s = Scheduler::new(Policy::new(2, 10, None));
+    s.enqueue(0, work(0), Origin::Backlog);
+    s.enqueue(0, work(1), Origin::Backlog);
+    s.promote(0, &[work(0).id], 100);
+    let batch = start(&mut s, 1);
+    s.finish(batch.id, End::NotStarted, []);
+    let again = start(&mut s, 2);
+    assert_eq!(again.files, batch.files);
+}
+
+#[test]
+fn a_partially_superseded_tier_retains_untouched_results_and_rejects_stale_ones() {
+    let mut s = Scheduler::new(Policy::new(2, 10, None));
+    for i in 0..2 {
+        s.enqueue(0, work(i), Origin::Edit);
+    }
+    let tier = start(&mut s, 0);
+    s.enqueue(
+        1,
+        Work {
+            revision: 2,
+            key: "changed".into(),
+            ..work(1)
+        },
+        Origin::Edit,
+    );
+    assert_eq!(s.selected(tier.id, work(1).id).unwrap().key, "k1");
+    assert!(s.file_ended(tier.id, work(0).id));
+    assert_eq!(step(&mut s, 1), Step::Cancel(tier.id, Cancel::Superseded));
+    complete(&mut s, &tier);
+    assert_eq!(phase(&s, 0), Phase::Settled);
+    assert_eq!(phase(&s, 1), Phase::Queued);
+}

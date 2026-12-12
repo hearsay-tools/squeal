@@ -201,3 +201,69 @@ fn a_wholly_remote_backlog_uses_no_local_offer_and_sizes_at_the_remote_width() {
     assert_eq!(t.files.len(), 2);
     assert_eq!(t.estimated_end, 4000.0);
 }
+
+#[test]
+fn a_runner_minimum_is_real_and_the_grants_share_caps_backlog_wall() {
+    let mut s = Scheduler::new(Policy::new(2, 20, Some(12_000)));
+    for i in 0..10 {
+        s.enqueue(
+            0,
+            Work {
+                min_workers: 2,
+                max_workers: 2,
+                duration_ms: Some(1_000),
+                ..work(i)
+            },
+            Origin::Backlog,
+        );
+    }
+    assert_eq!(
+        s.step(0, |ask| {
+            assert_eq!((ask.least, ask.want), (2, 2));
+            Some(Grant::local(1))
+        }),
+        Step::Idle(Some(2_000))
+    );
+    let Step::Start(t) = s.step(2, |_| {
+        Some(Grant {
+            workers: 2,
+            full_width: Some(4),
+        })
+    }) else {
+        panic!()
+    };
+    assert_eq!(t.files.len(), 5);
+    assert_eq!(t.estimated_end, 3_002.0);
+}
+
+#[test]
+fn first_round_is_only_the_first_part_and_serial_parts_add_their_costs() {
+    let mut s = Scheduler::new(Policy::new(2, 20, Some(6_000)));
+    for i in 0..5 {
+        s.enqueue(
+            0,
+            Work {
+                part: i % 2,
+                duration_ms: Some(2_000),
+                ..work(i)
+            },
+            Origin::Backlog,
+        );
+    }
+    assert_eq!(start(&mut s, 0).files, [work(0).id]);
+}
+
+#[test]
+fn a_promotion_can_overtake_a_deferred_batch_not_fall_through_its_key_barrier() {
+    let mut s = Scheduler::new(Policy::new(2, 20, None));
+    for i in 0..2 {
+        s.enqueue(0, work(i), Origin::Backlog);
+        s.promote(0, &[work(i).id], 10);
+    }
+    assert!(s.defer(work(0).id, "key-0", 20));
+    let later = start(&mut s, 1);
+    assert_eq!(later.files, [work(1).id]);
+    assert_eq!(s.step(1, |_| None), Step::Idle(Some(20)));
+    done(&mut s, &later);
+    assert_eq!(start(&mut s, 20).files, [work(0).id]);
+}

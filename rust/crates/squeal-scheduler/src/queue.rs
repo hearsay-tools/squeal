@@ -134,57 +134,50 @@ impl Scheduler {
 
     /// Supply a miss, including the content key. Only an actual input change
     /// supersedes a run: a newer revision alone does not invalidate the key.
-    pub fn enqueue(&mut self, now: u64, mut work: Work, mut origin: Origin) {
-        let mut seq = self.sequence();
-        let mut was_catch_up = false;
-        let mut cap = usize::MAX;
-        let mut discards = 0;
-        if let Some(old) = self.files.get(&work.id) {
-            if old.work.revision > work.revision {
-                return;
-            }
-            let same = old.work.key == work.key;
-            if old.phase == Phase::Queued {
-                seq = old.seq;
-                was_catch_up = old.origin == Origin::CatchUp;
-                work.priority = work.priority.min(old.work.priority);
-                work.forced |= old.work.forced;
-                if same {
-                    cap = old.cap;
-                    discards = old.discards;
-                }
-            } else if same && !work.forced && old.phase != Phase::Unknown {
-                return;
-            }
-            if old.phase == Phase::Queued {
-                origin = origin.min(old.origin);
-            }
-        }
-        self.quiet.queued(now, &work, origin, was_catch_up);
-        if origin == Origin::EditCatchUp {
-            origin = Origin::CatchUp;
+    pub fn enqueue(&mut self, now: u64, work: Work, mut origin: Origin) {
+        let seq = self.sequence();
+        let old = self.files.get_mut(&work.id);
+        if let Some(e) = old.as_deref()
+            && e.work.revision > work.revision
+        {
+            return;
         }
         let mut entry = Entry::new(work, seq, origin, Phase::Queued);
-        entry.batch = self
-            .files
-            .get(&entry.work.id)
-            .and_then(|e| e.batch)
-            .or_else(|| {
-                self.waits
-                    .remove(&entry.work.id)
-                    .filter(|&(_, end)| now < end)
-                    .map(|(rank, _)| rank)
-            });
-        if let Some(old) = self.files.get(&entry.work.id)
-            && old.phase == Phase::Queued
-            && old.work.key == entry.work.key
-        {
-            entry.requested = old.requested;
-            entry.ready_at = old.ready_at;
-            entry.cut = old.cut;
+        let mut was_catch_up = false;
+        if let Some(old) = old {
+            let same = old.work.key == entry.work.key;
+            if old.phase == Phase::Queued {
+                entry.seq = old.seq;
+                was_catch_up = old.origin == Origin::CatchUp;
+                origin = origin.min(old.origin);
+                entry.work.priority = entry.work.priority.min(old.work.priority);
+                entry.work.forced |= old.work.forced;
+                if same {
+                    entry.cap = old.cap;
+                    entry.discards = old.discards;
+                    entry.requested = old.requested;
+                    entry.ready_at = old.ready_at;
+                    entry.cut = old.cut;
+                }
+            } else if same && !entry.work.forced && old.phase != Phase::Unknown {
+                // The selected revision remains frozen on the flight. Remember
+                // this observation too, so a delayed older rekey cannot win.
+                old.work.revision = entry.work.revision;
+                return;
+            }
+            entry.batch = old.batch;
         }
-        entry.cap = cap;
-        entry.discards = discards;
+        self.quiet.queued(now, &entry.work, origin, was_catch_up);
+        entry.origin = if origin == Origin::EditCatchUp {
+            Origin::CatchUp
+        } else {
+            origin
+        };
+        if let Some((rank, end)) = self.waits.remove(&entry.work.id)
+            && now < end
+        {
+            entry.batch.get_or_insert(rank);
+        }
         self.files.insert(entry.work.id, entry);
     }
 }
