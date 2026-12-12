@@ -1,0 +1,191 @@
+use super::*;
+use squeal_scheduler::{Lane, Origin, Priority, Work};
+use squeal_wire::HostRunner;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub(super) struct Inventory {
+    pub index: Option<Index>,
+    projects: HashMap<String, u32>,
+    names: Vec<String>,
+    // Host part and path table id. Project slots survive a relist in a different order.
+    entries: BTreeMap<FileId, (u32, PathId)>,
+}
+impl Inventory {
+    pub fn replace(&self, scan: &Scan, index: Index, ledger: &Ledger) -> io::Result<Self> {
+        let mut next = Self {
+            index: Some(index),
+            projects: self.projects.clone(),
+            names: self.names.clone(),
+            entries: BTreeMap::new(),
+        };
+        for c in &scan.closures {
+            let f = &c.test_file;
+            let n = slot(next.names.len())?;
+            let project = *next.projects.entry(f.project.clone()).or_insert_with(|| {
+                next.names.push(f.project.clone());
+                n
+            });
+            let path = ledger.paths().lookup(f.path.as_bytes()).unwrap();
+            next.entries.insert(
+                FileId {
+                    project,
+                    path: path.slot(),
+                },
+                (scan.parts[&f.project], path),
+            );
+        }
+        Ok(next)
+    }
+    pub fn id(&self, ledger: &Ledger, file: &TestFileRef) -> Option<FileId> {
+        let id = FileId {
+            project: *self.projects.get(&file.project)?,
+            path: ledger.paths().lookup(file.path.as_bytes())?.slot(),
+        };
+        self.entries.contains_key(&id).then_some(id)
+    }
+    pub fn part(&self, id: FileId) -> usize {
+        self.entries[&id].0 as usize
+    }
+    pub fn file(&self, ledger: &Ledger, id: FileId) -> TestFileRef {
+        let path = ledger.paths().resolve(self.entries[&id].1).unwrap();
+        TestFileRef::new(
+            &self.names[id.project as usize],
+            str::from_utf8(path).unwrap(),
+        )
+    }
+    pub fn files<'a>(
+        &'a self,
+        ledger: &'a Ledger,
+    ) -> impl Iterator<Item = (FileId, TestFileRef)> + 'a {
+        self.entries.keys().map(|&id| (id, self.file(ledger, id)))
+    }
+    pub fn key<'a>(&'a self, ledger: &Ledger, file: &TestFileRef) -> &'a str {
+        &self.index.as_ref().unwrap().get(ledger, file).unwrap().key
+    }
+}
+
+pub(super) fn trusted(k: &Known, key: &str) -> bool {
+    !key.is_empty()
+        && k.key.as_deref() == Some(key)
+        && !k.states.is_empty()
+        && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
+}
+
+impl WorktreeEngine {
+    /// Promote a named request, including an unseen baseline miss. No remote fallback.
+    pub fn request(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
+        if self.state != State::Ready || self.pending().is_some() || self.held() {
+            return Err(io::Error::other("not ready to request tests"));
+        }
+        let mut ids = vec![];
+        for f in files {
+            let id = self
+                .inventory
+                .id(&self.ledger, f)
+                .ok_or_else(|| io::Error::other(format!("not listed: {f:?}")))?;
+            ids.push(id);
+        }
+        for (&id, file) in ids.iter().zip(files) {
+            if self
+                .scheduler
+                .state(id)
+                .is_none_or(|(_, phase)| phase == Phase::Unknown)
+            {
+                let work = self.work(&self.inventory, id, file);
+                self.scheduler.enqueue(self.now, work, Origin::Backlog);
+            }
+            self.scheduler
+                .request(id, self.inventory.key(&self.ledger, file));
+        }
+        self.scheduler.promote(self.now, &ids, until);
+        Ok(())
+    }
+
+    fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
+        let part = inventory.entries[&id].0;
+        let mut w = Work::new(
+            id,
+            inventory.key(&self.ledger, f).into(),
+            self.ledger.number() as u64,
+            Lane(part),
+        );
+        w.part = part;
+        w.placement = self.reg.background;
+        w.promoted_placement = self.reg.promoted;
+        if self.config.hosts[part as usize].0 == HostRunner::NodeTest {
+            w.slot = Some(1);
+        }
+        let group = self
+            .config
+            .facts
+            .owner_of(&f.project, &f.path.encode_utf16().collect::<Vec<_>>());
+        let g = &self.config.facts.groups()[group];
+        if g.index.is_some() || g.name != "tests" {
+            w.group = Some(group as u32);
+        }
+        let known = self.outcomes.known(&self.ledger, f);
+        w.duration_ms = known.map(|k| {
+            k.states
+                .iter()
+                .filter_map(|s| s.duration_ms)
+                .sum::<f64>()
+                .ceil() as u64
+        });
+        w.priority = if known.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail)) {
+            Priority::Failing
+        } else if self.changed.contains(&inventory.entries[&id].1) {
+            Priority::Edited
+        } else if self.affected.contains(&id) {
+            Priority::Transitive
+        } else {
+            Priority::NeverRun
+        };
+        w
+    }
+
+    pub(super) fn publish(&mut self, next: Inventory) -> io::Result<()> {
+        for (id, file) in self.inventory.files(&self.ledger) {
+            if !next.entries.contains_key(&id) {
+                self.scheduler.forget(id);
+                self.outcomes.forget(&self.ledger, &file)?;
+            }
+        }
+        let baseline = self.inventory.index.is_none();
+        let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
+        for (id, file) in next.files(&self.ledger) {
+            let key = next
+                .index
+                .as_ref()
+                .unwrap()
+                .get(&self.ledger, &file)
+                .unwrap();
+            let moved = self
+                .inventory
+                .index
+                .as_ref()
+                .and_then(|i| i.get(&self.ledger, &file))
+                .is_none_or(|before| before.key != key.key);
+            let work = self.work(&next, id, &file);
+            let known = self.outcomes.known(&self.ledger, &file);
+            if key.unmade.is_empty() && known.is_some_and(|k| trusted(k, &key.key)) {
+                self.scheduler.cached(work);
+            } else if moved {
+                let edited = key.inputs.iter().any(|p| self.changed.contains(p));
+                if baseline && !warm && !edited {
+                    continue;
+                }
+                let origin = if baseline && !edited {
+                    Origin::Backlog
+                } else {
+                    Origin::Edit
+                };
+                self.scheduler.enqueue(self.now, work, origin);
+            }
+        }
+        self.inventory = next;
+        self.changed.clear();
+        self.affected.clear();
+        Ok(())
+    }
+}

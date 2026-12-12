@@ -1,0 +1,137 @@
+use super::*;
+use crate::keying::Impact;
+use squeal_watch::Batch;
+
+pub(super) struct PendingPass {
+    pass: Pass,
+    impact: Option<Impact>,
+    lost: bool,
+}
+
+impl WorktreeEngine {
+    /// A retry reads the same token and data until the exact submission is acknowledged.
+    pub fn pending(&self) -> Option<(u64, Write<'_>)> {
+        let write = if let Some(batch) = &self.pass {
+            Write::Revision(batch.pass.revision())
+        } else if let Some(next) = &self.publishing {
+            Write::Inventory(next.index.as_ref().unwrap())
+        } else {
+            Write::Results(self.outcomes.pending()?)
+        };
+        Some((self.token, write))
+    }
+    /// Resolve file ids while serializing the pending inventory; no table-local ids on disk.
+    pub fn inventory_files(&self) -> impl Iterator<Item = TestFileRef> + '_ {
+        self.publishing
+            .as_ref()
+            .unwrap_or(&self.inventory)
+            .files(&self.ledger)
+            .map(|(_, f)| f)
+    }
+    pub fn learned(&self) -> Option<&Value> {
+        self.flight.as_ref()?.learned.as_ref()
+    }
+    pub fn ack(&mut self, token: u64) -> io::Result<()> {
+        if token != self.token || self.pending().is_none() {
+            return Err(io::Error::other("no matching writer submission"));
+        }
+        if let Some(batch) = self.pass.take() {
+            return self.accept_pass(batch);
+        }
+        if let Some(next) = self.publishing.take() {
+            self.publish(next)?;
+            self.state = State::Ready;
+            self.problem = None;
+            return Ok(());
+        }
+        self.accept_results()
+    }
+    pub(super) fn submit(&mut self) -> io::Result<()> {
+        self.token = self
+            .token
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("writer tokens exhausted"))?;
+        Ok(())
+    }
+    pub(super) fn stage(&mut self, batch: Batch, at: i64) -> io::Result<()> {
+        if let Some(loss) = &batch.lost {
+            self.loss(format!("watch: {loss:?}"));
+        }
+        let pass = self
+            .listing
+            .stage(&mut self.ledger, &mut self.watch, &batch, self.now, at)?;
+        let impact = self
+            .inventory
+            .index
+            .as_ref()
+            .map(|i| i.impact(&self.ledger, &pass))
+            .transpose()?;
+        self.submit()?;
+        self.pass = Some(PendingPass {
+            pass,
+            impact,
+            lost: batch.lost.is_some(),
+        });
+        Ok(())
+    }
+    fn accept_pass(&mut self, batch: PendingPass) -> io::Result<()> {
+        let rev = batch.pass.revision();
+        let changed = rev.number().is_some()
+            || !rev.touched().is_empty()
+            || !batch.pass.moved().is_empty()
+            || batch.lost;
+        if rev.number().is_some() {
+            self.scheduler.note_revision(self.now);
+            self.changed.extend(rev.changes().iter().map(|c| c.path));
+        }
+        if self
+            .ledger
+            .head()
+            .is_some_and(|h| h.head != rev.head().head)
+        {
+            self.scheduler
+                .release_catch_up(Some(rev.number().unwrap_or(self.ledger.number()) as u64));
+        }
+        self.listing.accept(&mut self.ledger, batch.pass)?;
+        if self.held() {
+            if let Some(f) = &mut self.flight {
+                f.bar_all = true;
+            }
+            self.state = State::Dirty;
+            self.restart = true;
+        }
+        if let Some(impact) = batch.impact {
+            for file in &impact.affected {
+                if let Some(id) = self.inventory.id(&self.ledger, file) {
+                    self.affected.insert(id);
+                }
+            }
+            if let Some(f) = &mut self.flight {
+                f.barred.extend(
+                    impact
+                        .listing_readers
+                        .iter()
+                        .filter_map(|file| self.inventory.id(&self.ledger, file)),
+                );
+            }
+            if !impact.invalidations.is_empty() {
+                // Bound retained changes to one pass: two undelivered passes require a fresh graph.
+                if !self.invalidations.is_empty() {
+                    self.restart = true;
+                }
+                self.invalidations = impact.invalidations;
+            }
+        } else if changed && !self.hosts.is_empty() {
+            self.restart = true;
+        }
+        if changed || self.held() {
+            self.scan = Scan::default();
+            self.state = State::Dirty;
+        } else if self.state == State::Fence {
+            self.state = State::Key;
+        } else if self.state == State::Ready {
+            self.state = State::Dirty;
+        }
+        Ok(())
+    }
+}

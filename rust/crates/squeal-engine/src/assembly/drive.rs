@@ -1,0 +1,206 @@
+use super::*;
+use squeal_scheduler::{Ask, End, Grant, Step};
+use squeal_watch::Batch;
+use squeal_wire::Event;
+
+impl WorktreeEngine {
+    /// Absolute monotonic next wake. `at` is the epoch clock in ms for records and stats.
+    pub fn step(&mut self, now: u64, at: i64) -> io::Result<u64> {
+        self.step_with(now, at, |ask| Some(Grant::local(ask.want)), |_| {})
+    }
+    /// Poll rather than waiting on runner replies. Each root has an independent owner loop.
+    pub fn step_with(
+        &mut self,
+        now: u64,
+        at: i64,
+        grant: impl FnMut(Ask) -> Option<Grant>,
+        mut event: impl FnMut(Event),
+    ) -> io::Result<u64> {
+        if now < self.now {
+            return Err(io::Error::other("engine monotonic clock went backwards"));
+        }
+        self.now = now;
+        let wake = match self.drive(at, grant, &mut event) {
+            Ok(next) => next,
+            Err(e) => {
+                let message = e.to_string();
+                self.loss(message.clone());
+                self.problem = Some(message);
+                self.keying.invalidate();
+                self.hosts.clear();
+                self.scan = Scan::default();
+                if let Some(f) = &mut self.flight {
+                    f.lost();
+                }
+                self.state = State::Dirty;
+                self.watch.request_reconcile();
+                self.retry_at = now.saturating_add(1000);
+                self.retry_at
+            }
+        };
+        Ok(self
+            .idle_deadline()
+            .filter(|d| *d > now)
+            .map_or(wake, |d| wake.min(d)))
+    }
+    pub(super) fn loss(&mut self, message: String) {
+        self.last_loss = Some(message);
+        self.restart = true;
+        if let Some(f) = &mut self.flight {
+            f.bar_all = true;
+        }
+    }
+    fn drive(
+        &mut self,
+        at: i64,
+        grant: impl FnMut(Ask) -> Option<Grant>,
+        event: &mut impl FnMut(Event),
+    ) -> io::Result<u64> {
+        let now = self.now;
+        if now < self.retry_at {
+            return Ok(self.retry_at);
+        }
+        let more = self.drain(event)?;
+        self.poll_run()?;
+        let soon = now.saturating_add(5);
+        if self.pending().is_some() {
+            return Ok(soon);
+        }
+        if more {
+            return Ok(now);
+        }
+        let batch = self.watch.drain(now);
+        let wake = self.watch.next_wake();
+        if let Some(batch) = batch {
+            self.stage(batch, at)?;
+            return Ok(now);
+        }
+        if let Some(f) = &mut self.flight
+            && f.active()
+        {
+            if f.bar_all || f.tier.files.iter().all(|id| self.affected.contains(id)) {
+                f.cancel(&mut self.hosts, now, self.reg.close_timeout, false)?;
+            }
+            return Ok(soon
+                .min(wake)
+                .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX)));
+        }
+        if self.held() {
+            return Ok(wake);
+        }
+        match self.state {
+            State::Dirty => {
+                self.learn()?;
+                self.prepare()?;
+            }
+            State::Discover => {
+                if self.hosts.len() < self.config.hosts.len() {
+                    self.hosts
+                        .push(self.config.start(&self.reg, self.hosts.len())?);
+                } else if self
+                    .scan
+                    .poll(&mut self.hosts, &self.invalidations, self.reg.call_timeout)
+                    .map_err(io::Error::other)?
+                {
+                    self.invalidations.clear();
+                    self.state = State::Fence;
+                } else {
+                    return Ok(wake.min(soon));
+                }
+            }
+            State::Fence => {
+                // Always close the discovery window, even when no native hint arrived.
+                self.stage(
+                    Batch {
+                        reconcile: true,
+                        paths: vec![],
+                        lost: None,
+                    },
+                    at,
+                )?;
+            }
+            State::Key => self.key()?,
+            State::Publish => unreachable!("waiting for inventory ack"),
+            State::Ready if self.flight.is_some() => self.finish(at)?,
+            State::Ready => match self.scheduler.step(now, grant) {
+                Step::Start(tier) => {
+                    let id = tier.id;
+                    if let Err(e) = self.launch(tier) {
+                        self.scheduler.finish(id, End::NotStarted, []);
+                        return Err(e);
+                    }
+                }
+                Step::Idle(next) => return Ok(next.map_or(wake, |n| n.min(wake))),
+                Step::Cancel(..) => unreachable!("only step when no flight owns the host"),
+            },
+        }
+        Ok(now)
+    }
+    fn prepare(&mut self) -> io::Result<()> {
+        let next = Config::read(&self.reg)?;
+        if self.config.loaded != next.loaded
+            || self.config.hosts != next.hosts
+            || self.config.node.program != next.node.program
+            || self.config.node.env != next.node.env
+        {
+            if let Some(f) = &mut self.flight {
+                f.bar_all = true;
+            }
+            self.scheduler = next.scheduler()?;
+            self.config = next;
+            self.restart = true;
+        }
+        if self.restart {
+            self.hosts.clear();
+            self.invalidations.clear();
+            self.restart = false;
+        }
+        self.scan = Scan::default();
+        self.state = State::Discover;
+        Ok(())
+    }
+    fn key(&mut self) -> io::Result<()> {
+        if self
+            .hosts
+            .iter()
+            .any(|h| h.values().omitted_test_files != 0)
+        {
+            return Err(io::Error::other("host omitted test files"));
+        }
+        let first = self
+            .hosts
+            .first()
+            .ok_or_else(|| io::Error::other("no JS host"))?
+            .started();
+        let identity = Identity::host(first)?;
+        for host in &self.hosts {
+            let h = &host.started().host;
+            if h.node_version != first.host.node_version
+                || h.arch != first.host.arch
+                || h.platform != first.host.platform
+            {
+                return Err(io::Error::other("inconsistent JS host identity"));
+            }
+        }
+        let observation = Observation {
+            env: &self.reg.env,
+            policy: &self.config.loaded.policy,
+            identity: &identity,
+            environments: &self.scan.environments,
+            closures: &self.scan.closures,
+            git_timeout: self.reg.git_timeout,
+        };
+        if let Some(index) =
+            self.keying
+                .refresh(&mut self.ledger, &mut self.listing, &observation)?
+        {
+            self.publishing = Some(self.inventory.replace(&self.scan, index, &self.ledger)?);
+            self.scan = Scan::default();
+            self.state = State::Publish;
+            self.submit()?;
+        } else {
+            self.watch.request_reconcile();
+        }
+        Ok(())
+    }
+}

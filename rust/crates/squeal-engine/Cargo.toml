@@ -24,5 +24,8 @@ squeal-watch = { path = "../squeal-watch" }
 # Explicit worktree environment for bounded git observations.
 squeal-worktree = { path = "../squeal-worktree" }
 
+# Tier admission, priorities, cancellation and quiet clocks for this registration.
+squeal-scheduler = { path = "../squeal-scheduler" }
+
 [lints]
 workspace = true
