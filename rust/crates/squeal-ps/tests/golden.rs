@@ -35,7 +35,7 @@ impl World for ProcWorld {
                     output_text(step, "output", &format!("input.steps[{index}].output"));
             }
             Some("remove") => remove_tree(&self.root.join(step["path"].as_str().unwrap())),
-            Some("add") => write_entries(&self.root, &step["entries"]),
+            Some("add") => write_entries(&self.root, &step["entries"], "step.entries"),
             other => panic!("a /proc case has no {other:?} step"),
         }
     }
@@ -56,7 +56,7 @@ fn proc_case(input: &Value) -> String {
     use std::os::unix::fs::MetadataExt;
     let dir = TempDir::new("proc");
     let root = dir.path().to_owned();
-    write_entries(&root, &input["tree"]);
+    write_entries(&root, &input["tree"], "input.tree");
     let ss = Rc::new(RefCell::new(output_text(input, "ss", "input.ss")));
     let commands = Rc::new(RefCell::new(Vec::new()));
     let cpus = number(&input["cpus"]);

@@ -1,6 +1,8 @@
 //! `test/contracts/ps-snapshot/ps-snapshot.jsonl` (row 032-23): what TypeScript's `psCommand`
 //! prints and exits with over fixture hosts, its header and its source wrappers.
 
+#[cfg(test)]
+mod eager;
 pub mod host;
 
 use std::fs;

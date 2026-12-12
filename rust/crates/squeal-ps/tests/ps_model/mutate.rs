@@ -39,7 +39,7 @@ pub struct Field {
 }
 
 /// `value` with the field at `path` replaced (`Some`) or removed (`None`).
-fn set(value: &Value, path: &[&str], to: Option<&Value>) -> Value {
+pub fn set(value: &Value, path: &[&str], to: Option<&Value>) -> Value {
     let Value::Object(object) = value else {
         // A parent of another type stays: the mutation of its child is then its own type's.
         return value.clone();
@@ -70,7 +70,7 @@ fn set(value: &Value, path: &[&str], to: Option<&Value>) -> Value {
     Value::Object(out)
 }
 
-fn message(payload: &(dyn std::any::Any + Send)) -> String {
+pub fn message(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<String>()
         .cloned()

@@ -48,9 +48,42 @@ fn store_schema() -> Vec<String> {
 /// A store at `path` holding `rows` (`[{"table","row"}]`, typed as `rows.jsonl` types them;
 /// placeholders already filled), at `path` (`at` names it in a failure).
 pub fn make_store(path: &Path, rows: &Value, at: &str) {
-    let rows = rows
-        .as_array()
-        .unwrap_or_else(|| panic!("{at}: not a list: {rows:?}"));
+    make_store_of(path, &store_rows(rows, at));
+}
+
+/// One row of a store: its table and its columns' bound values.
+pub struct StoreRow {
+    table: String,
+    row: Vec<(String, Sql)>,
+}
+
+/// The rows at `at` (`[{"table","row"}]`), decoded in full (review wave-3c B4).
+pub fn store_rows(rows: &Value, at: &str) -> Vec<StoreRow> {
+    super::read::list(rows, at)
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let at = format!("{at}[{i}]");
+            let table = super::read::text(
+                super::read::field(line, "table", &at),
+                &format!("{at}.table"),
+            );
+            let row =
+                super::read::object(super::read::field(line, "row", &at), &format!("{at}.row"))
+                    .iter()
+                    .map(|(c, v)| {
+                        let column = c.to_string_lossy().into_owned();
+                        let value = bound(v, &format!("{at}.row.{column}"));
+                        (column, value)
+                    })
+                    .collect();
+            StoreRow { table, row }
+        })
+        .collect()
+}
+
+/// [`make_store`] of rows already decoded.
+pub fn make_store_of(path: &Path, rows: &[StoreRow]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let conn = Connection::open(path).unwrap();
     let (pragmas, rest): (Vec<String>, Vec<String>) = store_schema()
@@ -65,26 +98,14 @@ pub fn make_store(path: &Path, rows: &Value, at: &str) {
         conn.execute_batch(entry)
             .unwrap_or_else(|e| panic!("{entry}: {e}"));
     }
-    for (i, line) in rows.iter().enumerate() {
-        let at = format!("{at}[{i}]");
-        let table = &super::read::text(
-            super::read::field(line, "table", &at),
-            &format!("{at}.table"),
-        );
-        let row = super::read::object(super::read::field(line, "row", &at), &format!("{at}.row"));
-        let columns: Vec<String> = row
-            .iter()
-            .map(|(c, _)| format!("\"{}\"", c.as_str().unwrap()))
-            .collect();
+    for StoreRow { table, row } in rows {
+        let columns: Vec<String> = row.iter().map(|(c, _)| format!("\"{c}\"")).collect();
         let marks = vec!["?"; columns.len()].join(", ");
         let sql = format!(
             "INSERT INTO \"{table}\" ({}) VALUES ({marks})",
             columns.join(", ")
         );
-        let values: Vec<Sql> = row
-            .iter()
-            .map(|(c, v)| bound(v, &format!("{at}.row.{}", c.to_string_lossy())))
-            .collect();
+        let values = row.iter().map(|(_, v)| v.clone());
         conn.execute(&sql, rusqlite::params_from_iter(values))
             .unwrap_or_else(|e| panic!("{sql}: {e}"));
     }

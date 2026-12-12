@@ -4,6 +4,7 @@
 #![allow(dead_code)] // Each test binary uses its own part.
 
 pub mod darwin;
+pub mod entries;
 pub mod steps;
 
 use std::fs;
@@ -87,13 +88,6 @@ pub fn remove_tree(path: &Path) {
     }
 }
 
-fn hex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex"))
-        .collect()
-}
-
 /// A recorded command output, `parent[key]`: `null` is `None` (the command failed), text is
 /// `Some`; a missing field or any other type is an error naming `path` (review wave-3 B2).
 pub fn nullable_text(parent: &Value, key: &str, path: &str) -> Result<Option<String>, String> {
@@ -116,42 +110,9 @@ pub fn output_text(parent: &Value, key: &str, path: &str) -> Option<String> {
     nullable_text(parent, key, path).unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn text<'v>(v: &'v Value, key: &str) -> &'v str {
-    v[key]
-        .as_str()
-        .unwrap_or_else(|| panic!("{key} is not a string: {:?}", v[key]))
-}
-
-/// `writeEntries`: directories, files and links in order, then the modes, deepest first.
-pub fn write_entries(root: &Path, entries: &Value) {
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::PermissionsExt;
-    let entries = entries.as_array().expect("entries");
-    // Exactly one of `hex` and `key` (`text` or `target`), as a string.
-    let bytes = |e: &Value, key: &str| match (e.get("hex"), e.get(key)) {
-        (Some(_), None) => hex(text(e, "hex")),
-        (None, Some(_)) => text(e, key).as_bytes().to_vec(),
-        _ => panic!("entry {e:?} needs exactly one of hex and {key}"),
-    };
-    for e in entries {
-        let path = root.join(text(e, "path"));
-        match text(e, "type") {
-            "dir" => fs::create_dir_all(&path).unwrap(),
-            "file" => fs::write(&path, bytes(e, "text")).unwrap(),
-            "link" => {
-                let target = bytes(e, "target");
-                std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&target), &path).unwrap();
-            }
-            other => panic!("unknown entry type {other}"),
-        }
-    }
-    for e in entries.iter().rev() {
-        if let Some(mode) = e.get("mode") {
-            let mode = number(mode) as u32;
-            fs::set_permissions(root.join(text(e, "path")), fs::Permissions::from_mode(mode))
-                .unwrap();
-        }
-    }
+/// `writeEntries` of the entries at `at`, decoded in full before the first is written.
+pub fn write_entries(root: &Path, entries: &Value, at: &str) {
+    entries::write(root, &entries::entries(entries, at));
 }
 
 /// A number as the golden writes it: plain, or `{"$number": "NaN" | "Infinity" | "-Infinity" |

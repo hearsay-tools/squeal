@@ -149,8 +149,8 @@ struct Ran {
 }
 
 fn run_case(base: &Path, input: &Value, uid: f64) -> Ran {
-    host::build(base, input);
-    let change = host::Change::of(input);
+    let host = host::Host::of(input);
+    host.build(base);
     let source = source_of(base, input);
     let text = |key: &str| read::text(field(input, key, "input"), &format!("input.{key}"));
     let platform = text("platform");
@@ -169,11 +169,16 @@ fn run_case(base: &Path, input: &Value, uid: f64) -> Ran {
     let advanced = Cell::new(false);
     let now = read::number_field(input, "now", "input");
     let waits = RefCell::new(Vec::new());
-    let env = read::object(field(input, "env", "input"), "input.env");
-    let env = |name: &str| {
-        env.get(name)
-            .map(|v| read::text(v, &format!("input.env.{name}")))
-    };
+    // Every variable is decoded now, read by the command or not (review wave-3c B4).
+    let env: HashMap<String, String> = read::object(field(input, "env", "input"), "input.env")
+        .iter()
+        .map(|(name, v)| {
+            let name = name.to_string_lossy().into_owned();
+            let value = read::text(v, &format!("input.env.{name}"));
+            (name, value)
+        })
+        .collect();
+    let env = |name: &str| env.get(name).cloned();
     let live: Vec<f64> = read::list(field(input, "signals", "input"), "input.signals")
         .iter()
         .map(|n| number_at(n, "input.signals[]"))
@@ -218,7 +223,7 @@ fn run_case(base: &Path, input: &Value, uid: f64) -> Ran {
     };
     let wait = |ms: f64| {
         waits.borrow_mut().push(ms);
-        change.apply(base);
+        host.change(base);
         mono.set(mono.get() + window.unwrap_or(ms));
     };
     let mut io = PsIo {
@@ -275,7 +280,7 @@ fn first_difference(actual: &str, expected: &str) -> String {
     )
 }
 
-fn check(line: &Value) -> Option<String> {
+pub(crate) fn check(line: &Value) -> Option<String> {
     let name = read::text(field(line, "name", "line"), "line.name");
     let dir = TempDir::new("snapshot");
     let base: PathBuf = dir.path().to_owned();

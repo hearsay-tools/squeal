@@ -1,6 +1,6 @@
 //! A `ps-snapshot.jsonl` case's fixture host, rebuilt under a temp dir as `host.ts` wrote it:
 //! the stores first, then the tree, the mtimes and `/proc/locks`; and the second-sample change
-//! the wait applies.
+//! the wait applies. Both are decoded in full before anything is written or run.
 
 use std::fs;
 use std::path::Path;
@@ -9,9 +9,10 @@ use std::time::{Duration, SystemTime};
 use squeal_json::Value;
 use squeal_ps::{ProcSource, PsSource};
 
-use crate::common::{number_at, remove_tree, write_entries};
+use crate::common::entries::{self, Entry, Kind};
+use crate::common::{number_at, remove_tree};
 use crate::ps_model::read::{self, field, texts};
-use crate::ps_model::store::make_store;
+use crate::ps_model::store::{StoreRow, make_store_of, store_rows};
 
 /// `{key:<path>}` as `file_key` names the file, `{ino:<path>}` as its inode (`resolveKeys`).
 pub fn resolve(text: &str, base: &Path) -> String {
@@ -60,96 +61,121 @@ fn set_mtime(path: &Path, ms: f64) {
     file.set_times(times).unwrap();
 }
 
-fn stores(base: &Path, v: &Value, at: &str) {
-    for (path, rows) in read::object(v, at).iter() {
-        let path = path.to_string_lossy();
-        let file = base.join(&*path);
+/// The stores at `at` (`{<path>: rows}`), decoded in full.
+type Stores = Vec<(String, Vec<StoreRow>)>;
+
+fn stores_of(v: &Value, at: &str) -> Stores {
+    read::object(v, at)
+        .iter()
+        .map(|(path, rows)| {
+            let path = path.to_string_lossy().into_owned();
+            let rows = store_rows(rows, &format!("{at}.{path}"));
+            (path, rows)
+        })
+        .collect()
+}
+
+fn write_stores(base: &Path, stores: &Stores) {
+    for (path, rows) in stores {
+        let file = base.join(path);
         for extra in ["", "-wal", "-shm", "-journal"] {
             let _ = fs::remove_file(format!("{}{extra}", file.display()));
         }
-        make_store(&file, rows, &format!("{at}.{path}"));
+        make_store_of(&file, rows);
     }
 }
 
-fn mtimes(base: &Path, v: &Value, at: &str) {
-    for (path, ms) in read::object(v, at).iter() {
-        let path = path.to_string_lossy();
-        set_mtime(&base.join(&*path), number_at(ms, &format!("{at}.{path}")));
+/// The mtimes at `at` (`{<path>: ms}`), decoded in full.
+fn mtimes_of(v: &Value, at: &str) -> Vec<(String, f64)> {
+    read::object(v, at)
+        .iter()
+        .map(|(path, ms)| {
+            let path = path.to_string_lossy().into_owned();
+            let ms = number_at(ms, &format!("{at}.{path}"));
+            (path, ms)
+        })
+        .collect()
+}
+
+fn write_mtimes(base: &Path, mtimes: &[(String, f64)]) {
+    for (path, ms) in mtimes {
+        set_mtime(&base.join(path), *ms);
     }
 }
 
-fn tree(base: &Path, v: &Value, at: &str) {
+fn write_tree(base: &Path, tree: &[Entry]) {
     // A link the change rewrites goes first: a link cannot be written over.
-    for (i, e) in read::list(v, at).iter().enumerate() {
-        let entry = format!("{at}[{i}]");
-        let kind = read::text(field(e, "type", &entry), &format!("{entry}.type"));
-        let path = base.join(read::text(
-            field(e, "path", &entry),
-            &format!("{entry}.path"),
-        ));
-        if kind == "link" && fs::symlink_metadata(&path).is_ok() {
+    for e in tree {
+        let path = base.join(&e.path);
+        if matches!(e.kind, Kind::Link(_)) && fs::symlink_metadata(&path).is_ok() {
             remove_tree(&path);
         }
     }
-    write_entries(base, v);
+    entries::write(base, tree);
 }
 
-/// The first-sample host of `input` (filled) under `base`.
-pub fn build(base: &Path, input: &Value) {
-    // The stores first: closing one removes its `-shm`, which the tree may hold.
-    stores(base, field(input, "stores", "input"), "input.stores");
-    tree(base, field(input, "tree", "input"), "input.tree");
-    mtimes(base, field(input, "mtimes", "input"), "input.mtimes");
-    let locks = nullable_lines(field(input, "locks", "input"), "input.locks");
-    write_locks(base, locks.as_deref());
+/// One sample's writes, decoded in full before any is made (review wave-3c B4): the stores,
+/// the tree and the mtimes at `<at>.stores`, `<at>.tree` and `<at>.mtimes`.
+struct Writes {
+    stores: Stores,
+    tree: Vec<Entry>,
+    mtimes: Vec<(String, f64)>,
 }
 
-/// The wait's change, decoded before the command runs: the paths removed, the stores and tree
-/// entries written, their mtimes, then the second `/proc/locks` reading.
-pub struct Change<'v> {
-    removed: Vec<String>,
-    stores: &'v Value,
-    tree: &'v Value,
-    mtimes: &'v Value,
-    locks: Option<Vec<String>>,
-}
-
-impl<'v> Change<'v> {
-    pub fn of(input: &'v Value) -> Self {
-        let at = "input.second";
-        let change = field(input, "second", "input");
-        let checked = |key: &str, check: fn(&Value, &str)| {
-            let v = field(change, key, at);
-            check(v, &format!("{at}.{key}"));
-            v
-        };
+impl Writes {
+    fn of(v: &Value, at: &str) -> Self {
         Self {
-            removed: texts(field(change, "removed", at), &format!("{at}.removed")),
-            stores: checked("stores", |v, at| {
-                for (path, rows) in read::object(v, at).iter() {
-                    read::list(rows, &format!("{at}.{}", path.to_string_lossy()));
-                }
-            }),
-            tree: checked("tree", |v, at| {
-                read::list(v, at);
-            }),
-            mtimes: checked("mtimes", |v, at| {
-                for (path, ms) in read::object(v, at).iter() {
-                    number_at(ms, &format!("{at}.{}", path.to_string_lossy()));
-                }
-            }),
-            locks: nullable_lines(field(input, "locksAgain", "input"), "input.locksAgain"),
+            stores: stores_of(field(v, "stores", at), &format!("{at}.stores")),
+            tree: entries::entries(field(v, "tree", at), &format!("{at}.tree")),
+            mtimes: mtimes_of(field(v, "mtimes", at), &format!("{at}.mtimes")),
         }
     }
 
-    pub fn apply(&self, base: &Path) {
-        let at = "input.second";
+    /// The stores first: closing one removes its `-shm`, which the tree may hold.
+    fn write(&self, base: &Path) {
+        write_stores(base, &self.stores);
+        write_tree(base, &self.tree);
+        write_mtimes(base, &self.mtimes);
+    }
+}
+
+/// A case's two samples, decoded in full before the first is written: the first-sample host,
+/// and the wait's change (the paths removed, the stores and tree entries written, their mtimes,
+/// then the second `/proc/locks` reading).
+pub struct Host {
+    first: Writes,
+    locks: Option<Vec<String>>,
+    removed: Vec<String>,
+    second: Writes,
+    locks_again: Option<Vec<String>>,
+}
+
+impl Host {
+    pub fn of(input: &Value) -> Self {
+        Self {
+            first: Writes::of(input, "input"),
+            locks: nullable_lines(field(input, "locks", "input"), "input.locks"),
+            removed: texts(
+                field(field(input, "second", "input"), "removed", "input.second"),
+                "input.second.removed",
+            ),
+            second: Writes::of(field(input, "second", "input"), "input.second"),
+            locks_again: nullable_lines(field(input, "locksAgain", "input"), "input.locksAgain"),
+        }
+    }
+
+    /// The first-sample host under `base`.
+    pub fn build(&self, base: &Path) {
+        self.first.write(base);
+        write_locks(base, self.locks.as_deref());
+    }
+
+    /// The wait's change.
+    pub fn change(&self, base: &Path) {
         for path in &self.removed {
             remove_tree(&base.join(path));
         }
-        stores(base, self.stores, &format!("{at}.stores"));
-        tree(base, self.tree, &format!("{at}.tree"));
-        mtimes(base, self.mtimes, &format!("{at}.mtimes"));
-        write_locks(base, self.locks.as_deref());
+        self.second.write(base);
+        write_locks(base, self.locks_again.as_deref());
     }
 }

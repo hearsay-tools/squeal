@@ -108,7 +108,7 @@ pub fn case(kind: &str, line: &Value) -> Option<Value> {
         HOME_CACHE,
     );
     let tree = read::list(read::field(&input, "tree", "input"), "input.tree");
-    write_entries(&base, read::field(&input, "tree", "input"));
+    write_entries(&base, read::field(&input, "tree", "input"), "input.tree");
     if folds(&base, tree) {
         // Linux file systems keep every name; only there must each case run.
         if cfg!(target_os = "linux") {

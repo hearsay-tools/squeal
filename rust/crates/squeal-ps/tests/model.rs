@@ -66,11 +66,9 @@ fn nullable_lines(v: &Value, at: &str) -> Option<Vec<String>> {
     (!v.is_null()).then(|| texts(v, at))
 }
 
-/// A tree of `tree.ts` entries at `parent.key`, checked to be a list before it is written.
+/// A tree of `tree.ts` entries at `parent.key`, decoded in full before it is written.
 fn write_tree(root: &Path, parent: &Value, key: &str, at: &str) {
-    let tree = field(parent, key, at);
-    read::list(tree, &format!("{at}.{key}"));
-    write_entries(root, tree);
+    write_entries(root, field(parent, key, at), &format!("{at}.{key}"));
 }
 
 /// `{key:<path>}` as `file_key` names the file, `{ino:<path>}` as its inode (`resolve`).
