@@ -704,6 +704,16 @@ squeal ci proof [--head <commit>] --against <commit>...
 1. **Squeal (`hearsay-tools/squeal`):** add `ci.proof.ignore: ["docs/**", "!docs/**/probes/**"]` to `squeal.config.json` and a pre-shard `ci proof` step on `main` pushes comparing against recent passing full-suite `cand/*` runs. Because `squeal.config.json:27` declares `docs/board.md` and `docs/board/**` as inputs of `test/policy/board-layout.test.ts`, the safety guard blocks proofs on board edits (as intended); measure the true post-guard skip rate on non-board doc/spec/research pushes over 7 days.
 2. **Squawk (`hearsay-tools/squawk`):** after upgrading Squawk's pinned Squeal version past the D35 release, narrow `packages/web/e2e/*.e2e.ts` `inputs` to `["packages/web/e2e/**/*.{ts,mts,mjs}", "!packages/web/e2e/*.e2e.ts"]` (negation after positive glob; per-spec E2E selection mattered on 19 of 254 historical merges in `ci-runner-savings.md` 2d), replace `scripts/test-changed.mjs` on PR Vitest + `node:test` + E2E shards with `squeal ci select` + `ci record --select` (D37-D39), verify 0 false skips across a shadow/live window, then trial opt-in PR carry-forward (D40) if PR coverage policy permits.
 
+### D44. Paths on one command line (rows 018-108 and 018-111)
+
+A list of paths Squeal passes a child process on one command line stays within 16 KiB, each path counted as its UTF-8 bytes plus one (`COMMAND_LINE_PATH_BYTES` in `src/core/fs/command-line.ts`). Linux refuses about 2 MB of arguments and Windows 32,767 characters with `spawn E2BIG`; the bound is the same on every platform, so the same work runs the same way everywhere. Past it:
+
+- A git query lists without pathspecs and keeps a name when its bytes equal an asked path's or lie below an asked directory's (`ci export`'s rewritten reads and the gate's `--parts`, row 018-108; the `squeal code` keeper's listing moves, row 018-111). The answer does not depend on how many paths were asked.
+- A runner's tier closes a batch at `batchSize` files or before its test file arguments pass the bound (Jest and pytest); a file whose argument alone is past it runs alone. A split tier reports as any tier of several batches does.
+- The remote runner host's `treePathsFor` lists the whole tree past 256 paths or past the bound of its pathspecs, as it already did past 256 paths; what crosses the runner-host protocol is unchanged.
+
+Shared cases: `test/contracts/path-bounds/` (spec 032 D13).
+
 ## Testing
 
 - **D35:** unit tests in `test/keys/glob.test.ts`, `test/keys/closure.test.ts`, `test/daemon/policy.test.ts`, `test/scheduler/deferred-keying*.test.ts`, `test/scheduler/wake-hint.test.ts`, and `test/reach/declared.test.ts` covering ordered include/exclude/re-include, `!`-only list, invalid `!`/`!/` rejection, map-key and non-`inputs`/`ci.proof.ignore` `!` refusal, per-rule union matching (verifying rule A's `!` never cancels rule B's positive glob in `#isDeclared` / `updateDeclaredInputs` / `rekeyListings`), `unmatchedInputs` reporting dead negations per rule, and a negated-`inputs` case in the key-format validity corpus.
