@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
@@ -16,6 +17,7 @@ import { initRepo, tempDir } from "../hash/git-repo.js";
 
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const CHILD = resolve(import.meta.dirname, "endpoints-child-entry.ts");
+const START = resolve(import.meta.dirname, "endpoints-child-start-entry.ts");
 const RELAUNCH = [process.execPath, "--import", TSX, CHILD];
 const SLOW = { timeout: 60_000 } as const;
 
@@ -55,5 +57,18 @@ describe("endpoint hashing in a child process", () => {
     await expect(endpointsBefore(root, "sha1", { relaunch })).rejects.toThrow(
       "its process ended with exit code 3 without a result: broken",
     );
+  });
+
+  // Row 018-109 (review 0.1.803-r4 N6): ENOENT, then the first send's EPIPE, which once ended the process with code 1.
+  it("rejects once with the start error of a child that cannot start", SLOW, () => {
+    const root = repo();
+    const missing = join(root, "no-such-relaunch");
+    const run = spawnSync(process.execPath, ["--import", TSX, START, missing, root], {
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual(["ENOENT"]);
   });
 });

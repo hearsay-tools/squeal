@@ -29,6 +29,11 @@ import { type Clock, type EndHashes, type EndWork, hashEnd } from "./endpoints-h
  * lets go of it, as past the limit; and a child that fails ends its own
  * group once it told its parent, with its guard against a lost parent kept
  * until then. Neither waits for reads still in flight.
+ *
+ * Row 018-109 (review 0.1.803-r4 N6): the call settles once. A child that
+ * cannot start rejects with its start error; any later error of the same
+ * child, the EPIPE of the work sent to it among them, finds the call
+ * settled and is dropped, never an uncaught exception.
  */
 
 /** The hidden `squeal ci` subcommand of the child. */
@@ -93,14 +98,17 @@ export function hashInChild(
       else if ("result" in message) settle(() => resolve(message.result), true);
       else fail(new Error(message.error));
     });
-    child.once("error", fail);
+    // Every error, not only the first: a later one finds the call settled (row 018-109).
+    child.on("error", fail);
     child.once("exit", (code, signal) => {
       const how = signal === null ? `with exit code ${code}` : `on ${signal}`;
       const why = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
       fail(new Error(`its process ended ${how} without a result${why}`));
     });
     try {
-      child.send(work);
+      child.send(work, (error) => {
+        if (error !== null) fail(error);
+      });
     } catch (error) {
       fail(error);
     }
