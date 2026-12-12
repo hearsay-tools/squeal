@@ -9,6 +9,7 @@ use squeal_wire::{Cancel, ClientError, Event, runner::Pending};
 
 pub(super) struct Flight {
     pub tier: Tier,
+    sequence: u64,
     part: usize,
     call: Option<Pending<Value>>,
     cancel: Option<Pending<bool>>,
@@ -82,7 +83,12 @@ impl WorktreeEngine {
         Ok(())
     }
     pub(super) fn launch(&mut self, tier: Tier) -> io::Result<()> {
-        let seq = tier.id.0;
+        // Policy reload replaces the planner. Its local ids can repeat, outcome ids cannot.
+        self.sequence = self
+            .sequence
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("run sequence exhausted"))?;
+        let seq = self.sequence;
         let run = format!("{}-{seq}", self.reg.incarnation);
         let part = self.inventory.part(tier.files[0]);
         let promoted = matches!(tier.kind, Kind::Batch | Kind::Edit);
@@ -128,6 +134,7 @@ impl WorktreeEngine {
         let call = self.hosts[part].run(&files, options, budget);
         self.flight = Some(Flight {
             tier,
+            sequence: seq,
             part,
             call: None,
             cancel: None,
@@ -268,7 +275,7 @@ impl WorktreeEngine {
         let mut disk = Disk::new(self.reg.env.root(), self.listing.format(), || at)?;
         let inv = &self.inventory;
         self.outcomes.finish(
-            f.tier.id.0,
+            f.sequence,
             f.completion(),
             &self.ledger,
             &mut disk,

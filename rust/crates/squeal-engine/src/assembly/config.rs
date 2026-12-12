@@ -23,6 +23,12 @@ fn int(value: &Value) -> io::Result<usize> {
 }
 
 impl Config {
+    pub fn matches(&self, other: &Self) -> bool {
+        self.loaded == other.loaded
+            && self.hosts == other.hosts
+            && self.node.program == other.node.program
+            && self.node.env == other.node.env
+    }
     pub fn read(reg: &Registration) -> io::Result<Self> {
         let env = &reg.env;
         let loaded = squeal_policy::load_policy(env.root());

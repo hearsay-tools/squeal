@@ -8,6 +8,15 @@ pub(super) struct PendingPass {
     lost: bool,
 }
 
+impl PendingPass {
+    fn changed(&self) -> bool {
+        let rev = self.pass.revision();
+        rev.number().is_some()
+            || !rev.touched().is_empty()
+            || !self.pass.moved().is_empty()
+            || self.lost
+    }
+}
 impl WorktreeEngine {
     /// A retry reads the same token and data until the exact submission is acknowledged.
     pub fn pending(&self) -> Option<(u64, Write<'_>)> {
@@ -54,6 +63,27 @@ impl WorktreeEngine {
         Ok(())
     }
     pub(super) fn stage(&mut self, batch: Batch, at: i64) -> io::Result<()> {
+        self.pass = Some(self.observe(batch, at)?);
+        self.submit()
+    }
+    pub(super) fn completion_moved(&mut self, at: i64) -> io::Result<bool> {
+        let check = self.observe(
+            Batch {
+                paths: vec![],
+                lost: None,
+                reconcile: true,
+            },
+            at,
+        )?;
+        if !check.changed() && self.ledger.head() == Some(check.pass.revision().head()) {
+            // Comparison only. No stat, epoch or listing publication without ack.
+            return Ok(false);
+        }
+        self.pass = Some(check);
+        self.submit()?;
+        Ok(true)
+    }
+    fn observe(&mut self, batch: Batch, at: i64) -> io::Result<PendingPass> {
         if let Some(loss) = &batch.lost {
             self.loss(format!("watch: {loss:?}"));
         }
@@ -66,20 +96,15 @@ impl WorktreeEngine {
             .as_ref()
             .map(|i| i.impact(&self.ledger, &pass))
             .transpose()?;
-        self.submit()?;
-        self.pass = Some(PendingPass {
+        Ok(PendingPass {
             pass,
             impact,
             lost: batch.lost.is_some(),
-        });
-        Ok(())
+        })
     }
     fn accept_pass(&mut self, batch: PendingPass) -> io::Result<()> {
         let rev = batch.pass.revision();
-        let changed = rev.number().is_some()
-            || !rev.touched().is_empty()
-            || !batch.pass.moved().is_empty()
-            || batch.lost;
+        let changed = batch.changed();
         if rev.number().is_some() {
             self.scheduler.note_revision(self.now);
             self.changed.extend(rev.changes().iter().map(|c| c.path));

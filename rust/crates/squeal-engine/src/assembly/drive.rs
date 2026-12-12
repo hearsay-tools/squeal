@@ -121,7 +121,7 @@ impl WorktreeEngine {
             }
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
-            State::Ready if self.flight.is_some() => self.finish(at)?,
+            State::Ready if self.flight.is_some() => self.complete(at)?,
             State::Ready => match self.scheduler.step(now, grant) {
                 Step::Start(tier) => {
                     let id = tier.id;
@@ -138,15 +138,18 @@ impl WorktreeEngine {
     }
     fn prepare(&mut self) -> io::Result<()> {
         let next = Config::read(&self.reg)?;
-        if self.config.loaded != next.loaded
-            || self.config.hosts != next.hosts
-            || self.config.node.program != next.node.program
-            || self.config.node.env != next.node.env
-        {
+        if !self.config.matches(&next) {
             if let Some(f) = &mut self.flight {
                 f.bar_all = true;
             }
+            self.reschedule
+                .extend(self.scheduler.queued().map(|w| w.id));
+            if let Some(f) = &self.flight {
+                self.reschedule.extend(&f.tier.files);
+            }
             self.scheduler = next.scheduler()?;
+            self.scheduler.set_idle(self.idle_since.is_some());
+            self.scheduler.note_revision(self.now);
             self.config = next;
             self.restart = true;
         }
@@ -159,7 +162,7 @@ impl WorktreeEngine {
         self.state = State::Discover;
         Ok(())
     }
-    fn key(&mut self) -> io::Result<()> {
+    fn refresh(&mut self) -> io::Result<Option<Index>> {
         if self
             .hosts
             .iter()
@@ -190,17 +193,54 @@ impl WorktreeEngine {
             closures: &self.scan.closures,
             git_timeout: self.reg.git_timeout,
         };
-        if let Some(index) =
-            self.keying
-                .refresh(&mut self.ledger, &mut self.listing, &observation)?
-        {
+        self.keying
+            .refresh(&mut self.ledger, &mut self.listing, &observation)
+    }
+    fn key(&mut self) -> io::Result<()> {
+        if let Some(index) = self.refresh()? {
             self.publishing = Some(self.inventory.replace(&self.scan, index, &self.ledger)?);
-            self.scan = Scan::default();
+            if self.flight.is_none() {
+                self.scan = Scan::default();
+            }
             self.state = State::Publish;
             self.submit()?;
         } else {
             self.watch.request_reconcile();
         }
         Ok(())
+    }
+    /// A writer ack may have taken arbitrarily long. Do not spend the discovery
+    /// fence twice. Recheck even directory-only and non-git install inputs here.
+    fn complete(&mut self, at: i64) -> io::Result<()> {
+        if self.completion_moved(at)? {
+            return Ok(());
+        }
+        let config = Config::read(&self.reg)?;
+        if !self.config.matches(&config) {
+            self.state = State::Dirty;
+            return Ok(());
+        }
+        let Some(index) = self.refresh()? else {
+            self.state = State::Dirty;
+            self.watch.request_reconcile();
+            return Ok(());
+        };
+        let old = self.inventory.index.as_ref().unwrap();
+        if index.projects.iter().any(|(name, project)| {
+            old.projects.get(name).is_none_or(|p| {
+                p.installed != project.installed || p.environment != project.environment
+            })
+        }) || self.inventory.files(&self.ledger).any(|(_, f)| {
+            index
+                .get(&self.ledger, &f)
+                .is_none_or(|k| k.key != self.inventory.key(&self.ledger, &f))
+        }) {
+            self.state = State::Dirty;
+            self.restart = true;
+            return Ok(());
+        }
+        self.inventory.index = Some(index);
+        self.scan = Scan::default();
+        self.finish(at)
     }
 }

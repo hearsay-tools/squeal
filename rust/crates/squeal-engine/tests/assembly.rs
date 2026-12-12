@@ -329,3 +329,5 @@ fn host_death_is_visible_and_cannot_settle_selected_work() {
     e.shutdown().unwrap();
 }
 
+#[path = "assembly/policy.rs"]
+mod policy;

@@ -170,7 +170,7 @@ impl WorktreeEngine {
             let known = self.outcomes.known(&self.ledger, &file);
             if key.unmade.is_empty() && known.is_some_and(|k| trusted(k, &key.key)) {
                 self.scheduler.cached(work);
-            } else if moved {
+            } else if moved || self.reschedule.contains(&id) {
                 let edited = key.inputs.iter().any(|p| self.changed.contains(p));
                 if baseline && !warm && !edited {
                     continue;
@@ -184,6 +184,7 @@ impl WorktreeEngine {
             }
         }
         self.inventory = next;
+        self.reschedule.clear();
         self.changed.clear();
         self.affected.clear();
         Ok(())
