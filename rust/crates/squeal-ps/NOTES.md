@@ -114,7 +114,107 @@ Divergences no Squeal writer reaches: JSON nested deeper than `squeal_json`'s li
 
 ### Reads left for Wave 3c
 
-- `snapshot.ts` (`readWindow`: the two samples, `followed`, `measured`, `only`, `ownersOf`, the wait between samples through the injected sleep, `locksRead`), `shape.ts`, `flag.ts`, `render.ts` and `psCommand`: the snapshot and `ps --json` (row 032-23).
-- `lockHolders` and `refusedLockHolders` (a busy store's message): `squeal-store`'s when its writer is ported, over `lock_holders.rs` made public there or moved.
-- `flags.ts` and `flags-processes.ts`: the flags, which call `antigravity_installed` (ported, in the golden as `antigravityInstalled`) and `lstatOrNull` (`reads.ts`, not ported).
-- The production seams: the real `/proc` source and `ps` (`host_source()`), signal 0 (`libc::kill`), the `docker` runner with its bound, `readProcStat` and the PID namespace (`squeal-presence`, which `squeal-ps` cannot depend on), ICU's collation (`squeal-code`), and `HOME`, `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME` and `os.homedir()` from the process.
+Row 032-23 ported them all (below) but two: `lockHolders` and `refusedLockHolders` (a busy store's message), which wait for `squeal-store`'s writer, over `lock_holders.rs` made public there or moved; and `render.ts`, the text form, which is not in this build.
+
+## The snapshot and `squeal ps --json` (row 032-23, 2026-12-12)
+
+The snapshot and `psCommand` are at parity on `test/contracts/ps-snapshot/ps-snapshot.jsonl`: 57 cases, whose `README.md` lists them with the input format. The TypeScript is `snapshot.ts`, `snapshot-shape.ts`, `snapshot-unknown.ts`, `flags.ts`, `flags-files.ts`, `flags-processes.ts` and `psCommand` (`src/cli/ps.ts`); the Rust is in `src/snapshot/` and `src/command.rs`.
+
+- `tests/snapshot.rs` rebuilds each case's host (stores, tree, mtimes, `/proc/locks`) and runs `ps_command` with the generator's injections. It compares, byte for byte, the exit code, stdout, stderr, the waits asked for, the `docker` argument lists and the pids signalled.
+- `squeal-cli/tests/ps.rs` runs the built binary on the real host.
+
+### Where things are
+
+- `command.rs`: `ps_command(args, io, options)`, with argument parsing, `--locks`, `placesOf` and the git common dir.
+  - `PsIo`: stdout, stderr, cwd, env and the epoch clock.
+  - `PsCommandOptions`: platform, source, monotonic clock, wait, temp dir, uid, `os.homedir()`, the container lister, `CheckoutReads` and the Node version.
+- `snapshot/window.rs`: `take_snapshot`, plus `blind`, `ownersOf`, `followed` and `only`.
+  - `readWindow` keeps TypeScript's read order: the first sample, discovery, work, attribution, held commands, the wait, the second sample, `lockedAgain`, the pool, then measuring.
+  - The container lister runs on its own thread inside `thread::scope` while the window is read, as TypeScript's `Promise` runs beside the sleep.
+- `snapshot/shape_of.rs`: `shapeOf` (repositories, `--repo` filtering, totals, the flag count), over `shape_daemons.rs` (a daemon with its work, consumers, test processes and runner hosts).
+- `snapshot/unknown.rs`: `unknownOf`. `shape.rs`: the shape's types. `machines.rs`: `readMachinesAt`, `machineOf`.
+- `snapshot/json.rs` and `json_daemon.rs`: `JSON.stringify`, with keys in the order of TypeScript's object literals.
+- The flags:
+  - `snapshot/flags.rs`: `flag`, the daemon flags, `rootGone`.
+  - `flags_life.rs`: older, installed, hung, draining, past departure, idle and unused, dead consumers.
+  - `flags_duplicates.rs`.
+  - `flags_files.rs`: stale sockets and pool marks, unflagged files, `lstatOrNull` as `symlink_metadata`.
+  - `flags_processes.rs`: `overdue`, `orphans`.
+  - `model.rs`: `PsModel`, `FlagFindings`. `units.rs`: `sentenceDuration`, `dateOf`, `NO_BOOT`.
+- `snapshot/installed.rs`: what the older flag compares with.
+  - `claudeLoaded`, `codexNewest`.
+  - `codexRuntimeVersion`, with `runtimeReadiness`'s current and seed runtimes (`checkRoot`, the canonical `runtime.json`, the required inventory, `meetsFloor`).
+- `run.rs`: `run_bounded(command, args, timeout, max_buffer)`, shared by `run_command` and `docker ps`.
+- `squeal-cli/src/ps.rs`: the production reads (next section).
+
+### What production wires (`squeal-cli/src/ps.rs`)
+
+- **The source**: `host_source()` (`/proc` at `/`, macOS `ps`). On other platforms there is none, and the command exits 3 as `sourceFor` does.
+- **Signal 0**: `libc::kill(pid, 0)`. `ESRCH` means gone, `EPERM` alive, any other error unknown (`SignalRefusal`).
+- **`docker ps`**: `run_bounded("docker", .., 3 s, 1 MiB)`, which is `PS_MS` and `execFile`'s default `maxBuffer`. A container's owner is alive by signal 0.
+- **`readProcStat` and the PID namespace**: `squeal_presence::host::{read_proc_stat, pid_namespace}`, mapped into `LeaseHost` in `squeal-cli`. Nothing moved: `squeal-ps` cannot depend on `squeal-presence`, and its goldens are untouched.
+- **Collation**: `squeal_code::Collation::from_env` over the command's environment, the default locale `localeCompare` uses.
+- **The environment**:
+  - `HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and `XDG_CACHE_HOME` for `readCheckouts`, all from the command's environment.
+  - `os.homedir()` is `getpwuid_r`'s home of the real uid, read only when `HOME` is unset or empty.
+  - The uid comes from `getuid`. The temp dir is `/tmp` (`options.tempDir ?? "/tmp"`).
+- **The clocks**: `Instant` for `performance.now`, `thread::sleep` for the wait.
+- **The Node version**: `node --version` of the `node` on `PATH`, read once, bounded at 3 s, and only when a Codex runtime's floor is compared.
+
+### Decisions the brief did not settle
+
+- **The text form is refused.**
+  - `squeal ps` without `--json` and without `--locks` exits 2 with `squeal ps: the text form is not in this build; use --json (spec 032 D10)`.
+  - The refusal comes after the checks TypeScript makes first: usage, platform, and `--repo` outside a repository.
+  - `--locks` without `--json` prints `renderLocks`, which row 032-20 ported.
+- **A Codex runtime's Node floor is compared with the `node` on `PATH`.**
+  - TypeScript compares with `process.versions.node`: the Node that ran `squeal ps`, and the one the hooks run.
+  - With no `node` found, or one that prints no plain version, every floor counts as met.
+  - Case `codex-runtime-node-floor` fails when the floor is ignored. Its floors are `99.0.0` and `0.0.1`, which give the same answer on every real Node; the replay injects `22.19.0`.
+- **`readProcStat` and the PID namespace are wired in `squeal-cli`**, not moved (previous section).
+- **A file time `toISOString` cannot hold ends the snapshot**, as TypeScript's throw does: `squeal ps: no snapshot: Invalid time value`, exit 3 (`date_of` returns `Err`).
+- **Inputs TypeScript reads from its process are recorded per case** and injected in Rust:
+  - `XDG_CACHE_HOME`: the generator sets `process.env`.
+  - The signals: `fakeKill` makes the listed pids alive and any other `ESRCH`.
+  - The PID namespace: recorded, but no case's lease has a start time, so none is compared.
+  - The collation of the checkout folders: `localeCompare` groups, as in the model golden.
+- **The replay compares text, not filled values.** It writes its own output with the generator's placeholders (`$FIXTURE`, `$UID`, `$ID(<root>)`, the roots taken from the line's own `$ID(...)` names). So padding or escapes cannot hide behind a filled expectation.
+- **The binary test lives outside `squeal-ps`**, in a new file, `squeal-cli/tests/ps.rs`.
+  - It starts `sh` through a link named `node`, since discovery reads `node` processes only, with the command line of a store process.
+  - `ps --json` must list that pid once, with `file` and `commonDir`. The snapshot's keys must be in order, `sampleMs` plausible, and the exit 1 exactly when `flags > 0`.
+  - `ps --locks --json` must parse as `{version, repositories}`.
+  - On failure it prints only key names and its own child's fields, no host data.
+
+### Every branch
+
+`BRANCHES.md`, section "Row 032-23", covers `ps.ts`, the snapshot and flag files, and the helpers they call. It gives a case for each branch arm, found by running each case alone under V8 coverage, and says why no case takes the rest.
+
+`malformed_input_fails_with_its_path` checks strict decoding. It replaces every input and output field of two cases with each JSON type the contract does not allow, or removes it, and the replay must fail naming that field. The second-sample change is decoded before the command runs, so a case that never waits still rejects a malformed one.
+
+### Smoke run (2026-12-12, this host, release binary vs the committed bundle 0.1.805)
+
+`rust/target/release/squeal ps <args>` and `node plugins/claude-code/dist/cli/squeal.mjs ps <args>` ran back to back from this worktree, three pairs for each command.
+
+- **Masked**: `at`, `sampleMs`, the CPU, memory and swap figures and shares, `host`, `skipped`, `remainingMs`, `drainLeftMs` and `startedAt`. Every remaining value is compared by path.
+- Nothing of the host's process list is kept here.
+
+`ps --json`:
+- Rust took 2.02 to 2.03 s at 26.6 to 27.3 MB peak RSS; TypeScript took 2.21 to 2.23 s at 106 to 110 MB.
+- Both exit 1, because this host has flags. Key order is equal in every pair.
+- The differing values all moved with the host:
+
+  | Pair | Values that differ | Why |
+  |---|---|---|
+  | 1 | 1 of 375 | a consumer's `alive` |
+  | 2 | 3 of 374 | another consumer's `alive`, flipped the other way, and one unknown entry |
+  | 3 | 110 of 380 | a daemon stopped between the two runs (4 daemons, then 3) |
+  | 4 (Rust first) | 0 of 360 | |
+  | 5 (Rust first) | 4 of 372 | one consumer and one daemon's `departedAt`: a daemon leaving |
+
+The other commands:
+
+| Command | Rust | TypeScript | Masked diff |
+|---|---|---|---|
+| `ps --repo --json` | about 2.0 s | about 2.2 s | 0 of 183 values differ, three pairs |
+| `ps --locks --json` | 0.01 to 0.03 s at 6.8 to 7.2 MB | 0.20 s at 94 MB | byte-identical |
+| `ps --locks --repo --json` | under 0.01 s at 5.6 MB | 0.18 to 0.19 s at 93 MB | 0 of 7 values differ |

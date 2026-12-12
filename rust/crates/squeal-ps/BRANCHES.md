@@ -569,3 +569,520 @@ An entry reads `line kind (function): case per arm`, arms in order (`if`: then, 
 ## `text.ts`
 
 - 61 cond-expr (`shellWord`): checkouts · checkouts
+
+
+## Row 032-23: the snapshot, the flags and `psCommand`
+
+Each branch of `src/cli/ps.ts`, the snapshot and flag files (`snapshot.ts`, `snapshot-shape.ts`, `snapshot-unknown.ts`, `flags.ts`, `flags-files.ts`, `flags-processes.ts`) and the helpers they call that this row ported (`render-units.ts`, `daemon/version.ts`, `daemon/codex-runtime-version.ts`, the Codex adapter's `store.ts`, `manifest.ts` and `layout.ts`, `runner-host/remote/machines-store.ts`), with a `ps-snapshot.jsonl` case per arm. Each of the 57 cases was run alone under V8 coverage (`vitest --coverage.provider=v8`, json reporter); an arm names the first case, in the golden's order, that takes it. Of 470 branches' arms, 209 are taken by no case; each says why. Lines are the TypeScript's at this row's base (no file under `src/` changed). Files whose every function `ps` calls is listed in full; functions of those files that `ps` does not call show as such. `render-units.ts`' untaken arms are the text form's (`count`, `bytes`, `age`, ...); `sentenceDuration`, `dateOf` and `NO_BOOT` are taken.
+
+### `cli/ps.ts`
+
+- 70 default-arg: unknown-option
+- 73 if (`psCommand`): unknown-option · win32-not-covered
+- 77 binary-expr (`psCommand`): win32-not-covered · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 78 binary-expr: unknown-option · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it; the first arm of the inner `??`: `win32-not-covered` only names no source
+- 78 binary-expr: NONE · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it; the first arm of the inner `??`: `win32-not-covered` only names no source
+- 79 if (`psCommand`): win32-not-covered · unknown-option
+- 83 binary-expr (`psCommand`): repo-outside-repository · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 85 if (`psCommand`): repo-outside-repository · unknown-option
+- 85 binary-expr (`psCommand`): unknown-option · repo-outside-repository
+- 89 if (`psCommand`): locks-on-darwin · no-snapshot
+- 94 binary-expr (`psCommand`): no-snapshot · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 95 binary-expr (`psCommand`): unknown-option · no-snapshot
+- 99 binary-expr (`psCommand`): unknown-option · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 100 binary-expr: unknown-option · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 106 cond-expr (`psCommand`): no-snapshot · NONE — none: a throw that is no `Error`: no source or reader throws one
+- 110 cond-expr (`psCommand`): snapshot-of-lock-host · NONE — none: the text form (`render`, `renderLocks` is row 032-20's): out of this row's scope
+- 111 cond-expr (`psCommand`): snapshot-of-lock-host · busy-json
+- 117 if (`parseArgs`): unknown-option · locks-with-full
+- 118 if (`parseArgs`): locks-with-full · win32-not-covered
+- 118 binary-expr (`parseArgs`): locks-with-full · locks-with-full
+- 139 if (`locksCommand`): locks-on-darwin · locks-json
+- 145 binary-expr (`locksCommand`): locks-json · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 149 binary-expr (`locksCommand`): locks-on-darwin · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 152 cond-expr (`locksCommand`): locks-json · NONE — none: the text form (`render`, `renderLocks` is row 032-20's): out of this row's scope
+- 156 cond-expr (`locksCommand`): locks-table-fails · NONE — none: a throw that is no `Error`: no source or reader throws one
+- 166 cond-expr (`commonDirOf`): repo-outside-repository · locks-on-darwin
+- 180 binary-expr (`placesOf`): locks-json · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 181 cond-expr (`placesOf`): locks-json · NONE — none: `homedir()`, the real home: no case empties `HOME` (Rust: `getpwuid_r`, `squeal-cli` unit test)
+- 181 binary-expr (`placesOf`): locks-json · locks-json
+- 183 cond-expr (`placesOf`): locks-json · processes-and-files-no-runtime-dir
+- 183 binary-expr (`placesOf`): locks-json · locks-json · locks-json
+- 184 binary-expr (`placesOf`): locks-json · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
+- 194 binary-expr (`containerLister`): no-snapshot · no-snapshot
+- 194 cond-expr (`containerLister`): NONE · no-snapshot — none: the real Docker lister without injected options: production only (`squeal-cli/src/ps.rs`, `run_bounded`)
+- 195 cond-expr (`containerLister`): no-snapshot · containers-listed
+
+### `daemon/codex-runtime-version.ts`
+
+- 17 if (`codexRuntimeVersion`): flags-install-and-older · busy-json
+- 20 binary-expr (`codexRuntimeVersion`): busy-json · codex-runtimes · codex-runtimes
+- 22 if (`codexRuntimeVersion`): busy-json · flags-install-and-older
+- 27 if (`codexRuntimeVersion`): codex-runtimes · codex-runtimes
+- 27 binary-expr (`codexRuntimeVersion`): codex-runtimes · codex-runtimes
+- 28 cond-expr (`codexRuntimeVersion`): codex-runtimes · codex-runtimes
+- 28 binary-expr (`codexRuntimeVersion`): codex-runtimes · codex-runtimes · codex-runtimes
+- 32 cond-expr (`codexRuntimeVersion`): codex-runtimes · codex-runtimes
+
+### `daemon/version.ts`
+
+- 27 if (`squealVersion`): NONE · NONE — none: a function `ps` does not call
+- 28 binary-expr (`squealVersion`): NONE · NONE — none: a function `ps` does not call
+- 40 if (`manifestVersion`): NONE · NONE — none: a function `ps` does not call
+- 42 if (`manifestVersion`): NONE · NONE — none: a function `ps` does not call
+- 50 if (`readVersion`): NONE · NONE — none: a function `ps` does not call
+- 50 binary-expr (`readVersion`): NONE · NONE — none: a function `ps` does not call
+- 52 cond-expr (`readVersion`): NONE · NONE — none: a function `ps` does not call
+- 52 binary-expr (`readVersion`): NONE · NONE — none: a function `ps` does not call
+- 67 if (`isNewerVersion`): claude-installs · busy-json
+- 67 binary-expr (`isNewerVersion`): busy-json · busy-json
+- 69 if (`isNewerVersion`): flags-install-and-older · busy-json
+- 69 binary-expr (`isNewerVersion`): flags-install-and-older · NONE — none: `?? 0`: both versions compared always have three parts
+- 69 binary-expr (`isNewerVersion`): flags-install-and-older · NONE — none: `?? 0`: both versions compared always have three parts
+- 76 cond-expr (`versionParts`): flags-install-and-older · busy-json
+- 104 cond-expr (`claudeInstalls`): busy-json · claude-installs
+- 104 binary-expr (`claudeInstalls`): busy-json · busy-json
+- 105 cond-expr: busy-json · busy-json
+- 106 cond-expr: busy-json · flags-install-and-older
+- 125 if (`claudeLoaded`): claude-installs · busy-json
+- 125 binary-expr (`claudeLoaded`): busy-json · busy-json
+- 126 if (`claudeLoaded`): busy-json · claude-installs
+- 126 binary-expr (`claudeLoaded`): busy-json · claude-installs · claude-installs · claude-installs
+- 148 if (`codexNewest`): busy-json · flags-install-and-older
+- 148 binary-expr (`codexNewest`): busy-json · busy-json · flags-install-and-older
+
+### `ps/flags-files.ts`
+
+- 42 if (`staleSockets`): busy-json · busy-json
+- 43 if (`staleSockets`): busy-other-user · busy-json
+- 65 if (`stalePoolMarks`): busy-json · processes-and-files-full
+- 68 if (`stalePoolMarks`): processes-and-files-full · processes-and-files-full
+- 68 binary-expr (`stalePoolMarks`): processes-and-files-full · processes-and-files-full · processes-and-files-full
+- 90 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 98 if (`unflagged`): snapshot-of-lock-host · busy-json
+- 99 if (`unflagged`): busy-json · processes-and-files-full
+- 105 if (`unflagged`): busy-json · busy-json
+- 105 binary-expr (`unflagged`): busy-json · busy-json
+- 118 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 119 cond-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 130 if (`sessionDirs`): snapshot-of-lock-host · processes-and-files-no-runtime-dir
+
+### `ps/flags-processes.ts`
+
+- 39 if (`overdue`): without-marks · snapshot-of-lock-host
+- 42 binary-expr (`overdue`): busy-json · overdue-store-lost-in-window
+- 43 if (`overdue`): busy-json · busy-json
+- 43 binary-expr (`overdue`): busy-json · busy-json
+- 47 if (`overdue`): busy-json · crowded-no-boot-time
+- 47 binary-expr (`overdue`): busy-json · busy-json
+- 49 if (`overdue`): crowded-no-boot-time · crowded-with-boot-time
+- 50 if (`overdue`): crowded-no-boot-time · crowded-with-boot-time
+- 50 binary-expr (`overdue`): crowded-no-boot-time · crowded-with-boot-time
+- 51 if (`overdue`): processes-and-files-full · crowded-with-boot-time
+- 51 binary-expr (`overdue`): crowded-with-boot-time · processes-and-files-full
+- 53 cond-expr (`overdue`): crowded-with-boot-time · processes-and-files-full
+- 58 binary-expr (`overdue`): busy-json · crowded-with-boot-time
+- 76 binary-expr (`orphans`): snapshot-of-lock-host · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 78 if: held-commands · busy-json
+- 79 binary-expr: busy-json · busy-json
+- 86 if (`orphans`): snapshot-of-lock-host · snapshot-of-lock-host
+- 86 binary-expr (`orphans`): snapshot-of-lock-host · snapshot-of-lock-host · snapshot-of-lock-host
+- 87 if: snapshot-of-lock-host · busy-json
+- 87 binary-expr: snapshot-of-lock-host · busy-json
+- 89 if (`orphans`): busy-json · processes-and-files-full
+- 90 if (`orphans`): processes-and-files-full · processes-and-files-full
+- 90 binary-expr (`orphans`): processes-and-files-full · processes-and-files-full
+- 98 if (`orphans`): processes-and-files-full · processes-and-files-full
+- 98 binary-expr (`orphans`): processes-and-files-full · processes-and-files-full
+- 105 binary-expr: busy-json · busy-json
+- 108 binary-expr: busy-json · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 109 cond-expr: NONE · busy-json — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 123 if (`orphanTestProcesses`): without-marks · snapshot-of-lock-host
+- 126 if: snapshot-of-lock-host · snapshot-of-lock-host
+- 126 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 135 if (`orphanTestProcesses`): window-sub-second · busy-other-user
+- 147 if (`orphanTestProcesses`): processes-and-files-full · busy-other-user
+- 147 binary-expr (`orphanTestProcesses`): busy-other-user · busy-other-user · busy-other-user
+- 150 if (`orphanTestProcesses`): busy-other-user · busy-other-user
+- 150 binary-expr (`orphanTestProcesses`): busy-other-user · busy-other-user
+- 152 cond-expr (`orphanTestProcesses`): window-no-boot-time · busy-other-user
+
+### `ps/flags.ts`
+
+- 46 if: crowded-no-boot-time · snapshot-of-lock-host
+- 51 if: crowded-without-locks · snapshot-of-lock-host
+- 53 cond-expr: crowded-without-locks · second-locks-reading-missing
+- 54 if: without-marks · snapshot-of-lock-host
+- 60 cond-expr: window-no-boot-time · snapshot-of-lock-host
+- 63 cond-expr: window-no-boot-time · snapshot-of-lock-host
+- 71 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 75 if: flags-install-and-older · snapshot-of-lock-host
+- 76 if: flags-install-and-older · snapshot-of-lock-host
+- 100 if (`drainLeftMs`): NONE · flags-install-and-older — none: its only caller checks for a departure first
+- 100 binary-expr (`drainLeftMs`): flags-install-and-older · flags-install-and-older
+- 101 if (`drainLeftMs`): flags-life · flags-install-and-older
+- 101 binary-expr (`drainLeftMs`): flags-install-and-older · flags-life
+- 103 cond-expr (`drainLeftMs`): flags-install-and-older · flags-life
+- 108 if (`ownDeparture`): snapshot-of-lock-host · flags-install-and-older
+- 108 binary-expr (`ownDeparture`): snapshot-of-lock-host · snapshot-of-lock-host · snapshot-of-lock-host
+- 109 cond-expr (`ownDeparture`): flags-install-and-older · flags-life
+- 118 binary-expr (`daemonFlags`): snapshot-of-lock-host · snapshot-of-lock-host · snapshot-of-lock-host
+- 124 cond-expr (`daemonFlags`): snapshot-of-lock-host · snapshot-of-lock-host
+- 126 if (`daemonFlags`): snapshot-of-lock-host · snapshot-of-lock-host
+- 129 if (`daemonFlags`): flags-install-and-older · snapshot-of-lock-host
+- 132 if (`daemonFlags`): flags-install-and-older · snapshot-of-lock-host
+- 135 cond-expr (`daemonFlags`): snapshot-of-lock-host · snapshot-of-lock-host
+- 135 binary-expr (`daemonFlags`): snapshot-of-lock-host · snapshot-of-lock-host
+- 138 binary-expr (`daemonFlags`): snapshot-of-lock-host · snapshot-of-lock-host
+- 139 if (`daemonFlags`): flags-install-and-older · snapshot-of-lock-host
+- 140 if (`daemonFlags`): flags-install-and-older · snapshot-of-lock-host
+- 142 if (`daemonFlags`): flags-install-and-older · flags-install-and-older
+- 147 if (`daemonFlags`): crowded-no-boot-time · snapshot-of-lock-host
+- 149 if (`daemonFlags`): crowded-no-boot-time · crowded-with-boot-time
+- 150 if (`daemonFlags`): crowded-with-boot-time · flags-locks
+- 158 if (`daemonFlags`): flags-life · snapshot-of-lock-host
+- 159 if (`daemonFlags`): flags-life · snapshot-of-lock-host
+- 164 binary-expr (`daemonFlags`): snapshot-of-lock-host · snapshot-of-lock-host · busy-json
+- 165 if (`daemonFlags`): crowded-no-boot-time · snapshot-of-lock-host
+- 165 binary-expr (`daemonFlags`): snapshot-of-lock-host · busy-json · busy-json
+- 166 if (`daemonFlags`): crowded-no-boot-time · crowded-with-boot-time
+- 167 if (`daemonFlags`): crowded-with-boot-time · crowded-with-boot-time
+- 174 binary-expr (`daemonFlags`): snapshot-of-lock-host · snapshot-of-lock-host
+- 184 if (`rootGone`): flags-install-and-older · snapshot-of-lock-host
+- 192 cond-expr (`rootGone`): flags-install-and-older · snapshot-of-lock-host
+- 192 binary-expr (`rootGone`): snapshot-of-lock-host · busy-json
+- 200 cond-expr (`bundleOf`): busy-json · snapshot-of-lock-host
+- 215 if (`olderOf`): busy-json · snapshot-of-lock-host
+- 217 if (`olderOf`): NONE · snapshot-of-lock-host — none: a known version always comes with plugins, a marketplace or Antigravity
+- 220 if (`olderOf`): snapshot-of-lock-host · busy-json
+- 227 if (`olderOf`): busy-json · flags-install-and-older
+- 228 binary-expr (`olderOf`): flags-install-and-older · flags-install-and-older
+- 229 binary-expr: flags-install-and-older · flags-install-and-older
+- 232 if (`olderOf`): flags-install-and-older · snapshot-of-lock-host
+- 233 if: flags-install-and-older · flags-install-and-older
+- 233 binary-expr: flags-install-and-older · flags-install-and-older
+- 249 if (`installedOf`): flags-install-and-older · snapshot-of-lock-host
+- 252 if (`installedOf`): NONE · snapshot-of-lock-host — none: as 217
+- 252 binary-expr (`installedOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 254 cond-expr (`installedOf`): snapshot-of-lock-host · busy-json
+- 255 binary-expr (`installedOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 265 binary-expr (`hungOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 267 if (`hungOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 267 binary-expr (`hungOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 269 if (`hungOf`): snapshot-of-lock-host · flags-life
+- 294 if (`lifeOf`): flags-install-and-older · snapshot-of-lock-host
+- 297 if (`lifeOf`): flags-install-and-older · flags-life
+- 299 binary-expr (`lifeOf`): flags-life · flags-life
+- 300 if (`lifeOf`): flags-life · flags-install-and-older
+- 300 binary-expr (`lifeOf`): flags-install-and-older · flags-life
+- 304 if (`lifeOf`): flags-life · flags-life
+- 304 binary-expr (`lifeOf`): flags-life · flags-life
+- 308 if (`lifeOf`): flags-life · flags-life
+- 308 binary-expr (`lifeOf`): flags-life · flags-life
+- 315 cond-expr (`lifeOf`): snapshot-of-lock-host · busy-json
+- 316 if (`lifeOf`): flags-life · snapshot-of-lock-host
+- 323 if (`lifeOf`): snapshot-of-lock-host · busy-json
+- 325 if (`lifeOf`): snapshot-of-lock-host · flags-life
+- 330 if (`lifeOf`): busy-json · flags-life
+- 331 cond-expr (`lifeOf`): flags-life · flags-life
+- 342 binary-expr (`deadConsumers`): snapshot-of-lock-host · snapshot-of-lock-host
+- 343 binary-expr (`deadConsumers`): snapshot-of-lock-host · snapshot-of-lock-host
+- 344 if (`deadConsumers`): snapshot-of-lock-host · snapshot-of-lock-host
+- 344 binary-expr (`deadConsumers`): snapshot-of-lock-host · snapshot-of-lock-host
+- 348 if (`deadConsumers`): flags-life · busy-json
+- 349 if (`deadConsumers`): flags-install-and-older · busy-json
+- 355 binary-expr: busy-json · busy-json
+- 357 if (`deadConsumers`): busy-json · flags-life
+- 357 binary-expr (`deadConsumers`): busy-json · flags-life · flags-life
+- 381 if (`duplicates`): snapshot-of-lock-host · snapshot-of-lock-host
+- 381 binary-expr (`duplicates`): snapshot-of-lock-host · snapshot-of-lock-host
+- 386 if (`duplicates`): snapshot-of-lock-host · crowded-no-boot-time
+- 389 if: crowded-no-boot-time · crowded-with-boot-time
+- 390 binary-expr: crowded-no-boot-time · crowded-with-boot-time
+- 392 if (`duplicates`): crowded-without-locks · crowded-no-boot-time
+- 393 if (`duplicates`): flags-locks-without-locks · crowded-without-locks
+- 406 if (`duplicates`): crowded-no-boot-time · crowded-no-boot-time
+- 406 binary-expr (`duplicates`): crowded-no-boot-time · crowded-no-boot-time
+- 408 if (`duplicates`): flags-locks-one-reading · crowded-no-boot-time
+- 413 if (`duplicates`): crowded-no-boot-time · crowded-no-boot-time
+- 414 cond-expr: crowded-no-boot-time · flags-locks
+- 415 if (`duplicates`): flags-locks · crowded-no-boot-time
+- 421 if (`duplicates`): crowded-with-boot-time · crowded-no-boot-time
+- 421 binary-expr (`duplicates`): crowded-no-boot-time · crowded-no-boot-time
+- 423 binary-expr (`duplicates`): crowded-with-boot-time · flags-locks
+- 424 cond-expr (`duplicates`): flags-locks · crowded-with-boot-time
+- 424 binary-expr (`duplicates`): crowded-with-boot-time · flags-locks
+- 438 cond-expr (`heldBy`): crowded-with-boot-time · flags-locks
+- 442 cond-expr (`within`): home-with-trailing-slash · snapshot-of-lock-host
+
+### `ps/render-units.ts`
+
+- 26 default-arg (`count`): NONE — none: a function `ps` does not call
+- 27 cond-expr (`count`): NONE · NONE — none: a function `ps` does not call
+- 37 cond-expr (`share`): NONE · NONE — none: a function `ps` does not call
+- 42 cond-expr (`percent`): NONE · NONE — none: a function `ps` does not call
+- 51 default-arg (`bytes`): NONE — none: a function `ps` does not call
+- 52 if (`bytes`): NONE · NONE — none: a function `ps` does not call
+- 52 cond-expr (`bytes`): NONE · NONE — none: a function `ps` does not call
+- 53 if (`bytes`): NONE · NONE — none: a function `ps` does not call
+- 55 cond-expr (`bytes`): NONE · NONE — none: a function `ps` does not call
+- 57 cond-expr (`bytes`): NONE · NONE — none: a function `ps` does not call
+- 60 cond-expr (`bytes`): NONE · NONE — none: a function `ps` does not call
+- 70 cond-expr (`age`): NONE · NONE — none: a function `ps` does not call
+- 76 if (`sentenceDuration`): busy-other-user · crowded-with-boot-time
+- 78 if (`sentenceDuration`): crowded-with-boot-time · crowded-with-boot-time
+- 85 if (`columnDuration`): NONE · NONE — none: a function `ps` does not call
+- 86 if (`columnDuration`): NONE · NONE — none: a function `ps` does not call
+- 87 if (`columnDuration`): NONE · NONE — none: a function `ps` does not call
+- 93 if (`cpuTime`): NONE · NONE — none: a function `ps` does not call
+- 96 if (`cpuTime`): NONE · NONE — none: a function `ps` does not call
+
+### `ps/snapshot-shape.ts`
+
+- 66 cond-expr: window-no-boot-time · snapshot-of-lock-host
+- 73 cond-expr: NONE · busy-json — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 79 binary-expr: busy-json · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 89 binary-expr: busy-json · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 90 cond-expr: NONE · busy-json — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 94 cond-expr: busy-json · busy-full-json
+- 98 binary-expr: busy-full-json · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 102 binary-expr: busy-json · busy-json
+- 109 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host · snapshot-of-lock-host
+- 111 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 119 binary-expr: snapshot-of-lock-host · busy-json · busy-json
+- 123 cond-expr: crowded-without-locks · snapshot-of-lock-host
+- 123 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 124 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 125 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 126 binary-expr: busy-json · flags-life
+- 131 binary-expr: snapshot-of-lock-host · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 138 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 139 if: snapshot-of-lock-host · busy-json
+- 148 cond-expr: NONE · busy-json — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 159 binary-expr: busy-json · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 160 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 163 binary-expr: snapshot-of-lock-host · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 168 binary-expr (`shapeOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 176 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 181 binary-expr: busy-json · crowded-no-boot-time
+- 184 binary-expr: snapshot-of-lock-host · busy-repo-json
+- 185 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 189 cond-expr (`shapeOf`): snapshot-of-lock-host · busy-repo-json
+- 189 cond-expr (`shapeOf`): NONE · busy-repo-json — none: `--repo` with no current repository exits 2 before any snapshot
+- 191 binary-expr (`shapeOf`): snapshot-of-lock-host · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 193 binary-expr: held-commands · held-commands-repo · held-commands-repo · held-commands-repo · held-commands-repo
+- 199 binary-expr: snapshot-of-lock-host · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 201 cond-expr: snapshot-of-lock-host · busy-repo-json
+- 202 cond-expr (`shapeOf`): busy-repo-json · snapshot-of-lock-host
+- 226 cond-expr (`shapeOf`): busy-full-json · snapshot-of-lock-host
+- 233 binary-expr: snapshot-of-lock-host · busy-repo-json
+- 234 binary-expr: snapshot-of-lock-host · NONE — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 242 if (`costOf`): NONE · snapshot-of-lock-host — none: a fallback for a value the model always fills (each measured pid has a cost, each row read is in the first table, each daemon a flags entry, `heldCommands` and `remoteMachines` always set)
+- 250 binary-expr (`workOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 251 binary-expr (`workOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 252 binary-expr (`workOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 253 binary-expr (`workOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 254 binary-expr (`workOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 256 binary-expr (`workOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 262 if (`byPath`): snapshot-of-lock-host · snapshot-of-lock-host
+- 262 binary-expr (`byPath`): snapshot-of-lock-host · snapshot-of-lock-host
+- 269 binary-expr: busy-repo-json · busy-repo-json
+- 273 binary-expr (`socketIdOf`): busy-repo-json · processes-and-files-repo
+- 279 binary-expr (`ofKept`): busy-repo-json · busy-repo-json
+- 293 if (`machineOf`): busy-json · busy-json
+- 296 binary-expr: busy-json · busy-json
+- 297 binary-expr: busy-json · busy-json
+- 298 if (`machineOf`): busy-json · busy-json
+
+### `ps/snapshot-unknown.ts`
+
+- 31 if: snapshot-of-lock-host · snapshot-of-lock-host
+- 36 if (`unknownOf`): host-files-unread · snapshot-of-lock-host
+- 37 if (`unknownOf`): host-files-unread · snapshot-of-lock-host
+- 37 binary-expr (`unknownOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 39 if (`unknownOf`): host-files-unread · snapshot-of-lock-host
+- 39 binary-expr (`unknownOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 41 if (`unknownOf`): host-files-unread · snapshot-of-lock-host
+- 41 binary-expr (`unknownOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 43 if (`unknownOf`): snapshot-of-lock-host · busy-json
+- 48 if (`unknownOf`): host-idle-window · snapshot-of-lock-host
+- 48 binary-expr (`unknownOf`): snapshot-of-lock-host · snapshot-of-lock-host · snapshot-of-lock-host
+- 50 if (`unknownOf`): host-idle-window · snapshot-of-lock-host
+- 50 binary-expr (`unknownOf`): snapshot-of-lock-host · host-files-unread · host-files-unread
+- 52 if (`unknownOf`): crowded-without-locks · snapshot-of-lock-host
+- 56 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 58 binary-expr: busy-json · busy-json
+- 59 if (`unknownOf`): busy-json · snapshot-of-lock-host
+- 64 binary-expr: busy-json · busy-json
+- 71 cond-expr (`unknownOf`): snapshot-of-lock-host · busy-json
+- 76 cond-expr (`unknownOf`): snapshot-of-lock-host · window-reaper-unknown
+- 79 cond-expr (`unknownOf`): snapshot-of-lock-host · busy-json
+- 83 if (`unknownOf`): busy-json · snapshot-of-lock-host
+- 89 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 91 if (`unknownOf`): busy-json · snapshot-of-lock-host
+- 94 cond-expr (`unknownOf`): window-orphan-claimed · busy-json
+- 97 if (`unknownOf`): busy-json · snapshot-of-lock-host
+- 103 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host · snapshot-of-lock-host
+- 105 if (`unknownOf`): busy-json · snapshot-of-lock-host
+- 108 cond-expr (`unknownOf`): NONE · busy-json — none: macOS only: memory read as RSS
+- 115 if: window-no-boot-time · snapshot-of-lock-host
+- 120 binary-expr: busy-json · busy-json
+- 121 if (`unknownOf`): flags-install-and-older · snapshot-of-lock-host
+- 124 cond-expr (`unknownOf`): flags-install-and-older · flags-life
+- 135 if (`daemonOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 137 if (`daemonOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 138 if (`daemonOf`): busy-json · snapshot-of-lock-host
+- 140 if (`daemonOf`): snapshot-of-lock-host · snapshot-of-lock-host
+- 143 cond-expr (`daemonOf`): crowded-no-boot-time · snapshot-of-lock-host
+- 148 if (`daemonOf`): busy-json · snapshot-of-lock-host
+- 148 binary-expr (`daemonOf`): snapshot-of-lock-host · busy-json
+- 154 if (`waitedFor`): window-reaper-unknown · busy-json
+- 155 cond-expr (`waitedFor`): busy-json · window-orphan-claimed
+- 155 cond-expr (`waitedFor`): window-orphan-claimed · host-idle-window
+- 156 cond-expr (`waitedFor`): window-orphan-claimed · busy-json
+- 161 cond-expr (`afterParent`): window-one-reaper-unknown · busy-json
+- 167 cond-expr (`counted`): busy-json · busy-json
+- 171 cond-expr (`were`): window-orphan-claimed · busy-json
+- 177 cond-expr (`pids`): busy-json · busy-json
+
+### `ps/snapshot.ts`
+
+- 76 cond-expr (`takeSnapshot`): checkouts-cache-unreadable · NONE — none: a throw that is no `Error`: no source or reader throws one
+- 80 binary-expr (`takeSnapshot`): snapshot-of-lock-host · snapshot-of-lock-host
+- 81 cond-expr (`takeSnapshot`): snapshot-of-lock-host · containers-listed
+- 112 cond-expr (`readWindow`): snapshot-of-lock-host · busy-other-user
+- 131 cond-expr (`readWindow`): snapshot-of-lock-host · crowded-without-locks
+- 131 cond-expr (`readWindow`): second-locks-reading-missing · crowded-without-locks
+- 159 if: snapshot-of-lock-host · NONE — none: macOS only: a table without children's CPU (`blind`)
+- 176 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 176 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 196 binary-expr: snapshot-of-lock-host · snapshot-of-lock-host
+- 215 if (`followed`): busy-json · flags-life
+- 224 if (`only`): snapshot-of-lock-host · busy-json
+
+### `runner-host/remote/machines-store.ts`
+
+- 43 default-arg (`machinesPath`): locks-json
+- 46 cond-expr (`machinesPath`): locks-json · machines-missing-relative-dirs
+- 46 binary-expr (`machinesPath`): locks-json · locks-json · locks-json
+- 48 cond-expr (`machinesPath`): machines-missing-relative-dirs · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 48 binary-expr (`machinesPath`): machines-missing-relative-dirs · machines-missing-relative-dirs
+- 53 default-arg (`readMachines`): NONE — none: a function `ps` does not call
+- 63 if (`readMachinesAt`): machines-missing-relative-dirs · machines-unreadable
+- 68 if (`readMachinesAt`): busy-json · machines-not-json
+- 68 binary-expr (`readMachinesAt`): busy-json · busy-json · busy-json
+- 78 default-arg (`recordMachine`): NONE — none: a function `ps` does not call
+- 89 default-arg: NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 92 cond-expr: NONE · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 92 binary-expr: NONE · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 106 if (`patched`): NONE · NONE — none: a function `ps` does not call
+- 107 if (`patched`): NONE · NONE — none: a function `ps` does not call
+- 137 if: NONE · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 138 cond-expr: NONE · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 153 binary-expr: NONE · NONE · NONE · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 164 default-arg: NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 181 binary-expr: NONE · NONE · NONE · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 183 binary-expr: NONE · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 197 default-arg: NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 204 if: NONE · NONE — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 205 if (`changeMachinesSoon`): NONE · NONE — none: a function `ps` does not call
+- 224 binary-expr (`same`): NONE · NONE — none: a function `ps` does not call
+- 253 binary-expr (`isMachineRecord`): busy-json · busy-json · busy-json · busy-json · busy-json · busy-json · busy-json · busy-json · busy-json · busy-json · busy-json · busy-json · busy-json
+- 274 binary-expr (`withDefaults`): busy-json · busy-json · busy-json
+- 279 cond-expr (`withDefaults`): NONE · busy-json — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 283 cond-expr (`withDefaults`): NONE · busy-json — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 287 cond-expr (`withDefaults`): NONE · busy-json — none: machine fields the snapshot does not show (`withDefaults`, writers), or a function `ps` does not call
+- 289 cond-expr (`withDefaults`): busy-json · busy-json
+- 293 binary-expr (`withDefaults`): busy-json · busy-json
+- 301 cond-expr (`leaseOf`): NONE · NONE — none: a function `ps` does not call
+- 301 binary-expr (`leaseOf`): NONE · NONE · NONE · NONE · NONE — none: a function `ps` does not call
+
+### `harness/codex/adapter/layout.ts`
+
+- 60 if (`isNewer`): NONE · NONE — none: a function `ps` does not call
+- 60 binary-expr (`isNewer`): NONE · NONE — none: a function `ps` does not call
+- 62 if (`isNewer`): NONE · NONE — none: a function `ps` does not call
+- 62 binary-expr (`isNewer`): NONE · NONE — none: a function `ps` does not call
+- 62 binary-expr (`isNewer`): NONE · NONE — none: a function `ps` does not call
+- 68 cond-expr (`parts`): NONE · NONE — none: a function `ps` does not call
+- 72 binary-expr: codex-runtimes · codex-runtimes · codex-runtimes
+- 80 cond-expr (`readJson`): codex-runtimes · codex-runtimes
+- 92 if (`readCurrent`): codex-runtimes · codex-runtimes
+- 93 cond-expr (`readCurrent`): codex-runtimes · codex-runtimes
+- 93 binary-expr (`readCurrent`): codex-runtimes · codex-runtimes · codex-runtimes · codex-runtimes
+- 104 if (`readPin`): NONE · codex-runtimes — none: a pin file that vanishes between listing and reading: a race
+- 105 cond-expr (`readPin`): codex-runtimes · codex-runtimes
+- 105 binary-expr (`readPin`): codex-runtimes · codex-runtimes · codex-runtimes · codex-runtimes · codex-runtimes
+- 125 if (`pinnedVersions`): codex-runtimes · codex-runtimes
+- 125 binary-expr (`pinnedVersions`): codex-runtimes · codex-runtimes
+- 138 if (`protectedVersions`): NONE · NONE — none: a function `ps` does not call
+- 138 binary-expr (`protectedVersions`): NONE · NONE — none: a function `ps` does not call
+- 169 if (`createExclusive`): NONE · NONE — none: a function `ps` does not call
+
+### `harness/codex/adapter/manifest.ts`
+
+- 84 binary-expr: codex-runtimes · codex-runtimes · codex-runtimes
+- 91 binary-expr (`meetsFloor`): codex-runtimes · NONE — none: `?? 0`: a plain version has three parts; `floors_compare_by_part` (unit) takes it
+- 92 binary-expr (`meetsFloor`): codex-runtimes · NONE — none: as 91
+- 93 if (`meetsFloor`): codex-runtimes · NONE — none: all parts equal: only a floor exactly the running Node's, which would tie the golden to one Node; `floors_compare_by_part` takes it
+- 103 if (`isInventoryPath`): codex-runtimes-refused · codex-runtimes
+- 103 binary-expr (`isInventoryPath`): codex-runtimes · codex-runtimes · codex-runtimes
+- 104 binary-expr: codex-runtimes · codex-runtimes · codex-runtimes
+- 115 if (`parseManifest`): codex-runtimes-refused · codex-runtimes
+- 115 binary-expr (`parseManifest`): codex-runtimes · codex-runtimes
+- 119 if (`parseManifest`): codex-runtimes-refused · codex-runtimes
+- 119 binary-expr (`parseManifest`): codex-runtimes · codex-runtimes
+- 122 if (`parseManifest`): codex-runtimes-refused · codex-runtimes
+- 122 binary-expr (`parseManifest`): codex-runtimes · codex-runtimes
+- 127 if (`parseManifest`): codex-runtimes-refused · codex-runtimes
+- 129 if (`parseManifest`): codex-runtimes-refused · codex-runtimes
+- 132 if (`parseManifest`): codex-runtimes-refused · codex-runtimes
+- 140 if (`parseInventory`): codex-runtimes-refused · codex-runtimes
+- 143 if (`parseInventory`): codex-runtimes-refused · codex-runtimes
+- 146 if (`parseInventory`): codex-runtimes-refused · codex-runtimes
+- 146 binary-expr (`parseInventory`): codex-runtimes · codex-runtimes · codex-runtimes
+- 149 if (`parseInventory`): codex-runtimes-refused · codex-runtimes
+- 149 binary-expr (`parseInventory`): codex-runtimes · codex-runtimes
+- 181 if (`pluginVersion`): codex-runtimes-refused · codex-runtimes
+- 181 binary-expr (`pluginVersion`): codex-runtimes · codex-runtimes · codex-runtimes
+- 207 if (`checkRoot`): codex-runtimes-refused · codex-runtimes
+- 213 if (`checkRoot`): codex-runtimes-refused · codex-runtimes
+- 213 binary-expr (`checkRoot`): codex-runtimes · codex-runtimes
+- 216 if (`checkRoot`): codex-runtime-node-floor · codex-runtimes
+- 223 if (`checkRoot`): codex-runtimes-refused · codex-runtimes
+- 246 cond-expr: NONE · NONE — none: `listTree`: a function `ps` does not call
+- 248 if: NONE · NONE — none: `listTree`: a function `ps` does not call
+- 249 if: NONE · NONE — none: `listTree`: a function `ps` does not call
+- 250 if: NONE · NONE — none: `listTree`: a function `ps` does not call
+- 272 if (`verifyTree`): NONE · NONE — none: a function `ps` does not call
+- 274 if (`verifyTree`): NONE · NONE — none: a function `ps` does not call
+- 280 if (`checkBytes`): NONE · NONE — none: a function `ps` does not call
+- 287 if (`samePayload`): NONE · NONE — none: a function `ps` does not call
+- 287 binary-expr (`samePayload`): NONE · NONE — none: a function `ps` does not call
+- 288 if (`samePayload`): NONE · NONE — none: a function `ps` does not call
+- 290 binary-expr: NONE · NONE — none: inside `samePayload`, a function `ps` does not call
+
+### `harness/codex/adapter/store.ts`
+
+- 55 binary-expr (`selectRuntime`): NONE · NONE — none: a function `ps` does not call
+- 57 if (`selectRuntime`): NONE · NONE — none: a function `ps` does not call
+- 61 if (`selectRuntime`): NONE · NONE — none: a function `ps` does not call
+- 63 if (`selectRuntime`): NONE · NONE — none: a function `ps` does not call
+- 71 if (`selectRuntime`): NONE · NONE — none: a function `ps` does not call
+- 87 if (`usePin`): NONE · NONE — none: a function `ps` does not call
+- 87 binary-expr (`usePin`): NONE · NONE — none: a function `ps` does not call
+- 97 if (`usePin`): NONE · NONE — none: a function `ps` does not call
+- 97 binary-expr (`usePin`): NONE · NONE — none: a function `ps` does not call
+- 115 if (`chooseNew`): NONE · NONE — none: a function `ps` does not call
+- 121 if (`chooseNew`): NONE · NONE — none: a function `ps` does not call
+- 121 binary-expr (`chooseNew`): NONE · NONE — none: a function `ps` does not call
+- 130 cond-expr (`chooseNew`): NONE · NONE — none: a function `ps` does not call
+- 139 if (`usable`): NONE · NONE — none: a function `ps` does not call
+- 140 if (`usable`): NONE · NONE — none: a function `ps` does not call
+- 180 binary-expr (`runtimeReadiness`): codex-runtimes · codex-runtimes
+- 190 cond-expr (`runtimeReadiness`): codex-runtimes · codex-runtimes
+- 192 cond-expr (`runtimeReadiness`): codex-runtimes · codex-runtimes
+- 206 binary-expr (`runtimeReadiness`): codex-runtimes · codex-runtimes
+- 213 cond-expr (`adapterVersion`): codex-runtimes · codex-runtimes
+- 213 binary-expr (`adapterVersion`): codex-runtimes · codex-runtimes · codex-runtimes
+- 214 cond-expr (`adapterVersion`): codex-runtimes · codex-runtimes
