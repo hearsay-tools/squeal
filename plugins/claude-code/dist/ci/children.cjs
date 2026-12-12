@@ -34,6 +34,20 @@
 // same arguments: the command and each one that is no option and holds a
 // `/`, `\` or `.`, from the spawn's `cwd`; `execSync`'s shell command none.
 //
+// The hook in a child restores what its spawner passed once it has loaded
+// (`hidden.cjs`; row 018-107 (b)): each env this adds to says, in
+// `SQUEAL_CI_GIVEN`, the caller's own `NODE_OPTIONS`, `SQUEAL_OBSERVE` and
+// `SQUEAL_CI_` values, `null` for none. This process may have hidden its own
+// already, so the settings and the variables a child keeps are the ones the
+// hooks read at load (`recordingVariables`), never what `process.env` holds
+// at the spawn.
+//
+// Where the spawn's own command runs a `--require` (`spawnRequires`, as the
+// daemon's recorder reads it), the hooks go in as `--require` too: Node runs
+// `NODE_OPTIONS`' preloads before the command line's, so the hooks load
+// ahead of a recorder the command preloads and write their own files
+// through `fs` as it was (`own-fs.cjs`; row 018-107 (c)).
+//
 // Below a Vitest run, in its CLI process (`markNested`) and in its test
 // workers (`__vitest_worker__`), the settings each child gets say `nested`:
 // a Vitest run that a test starts is not the project's, so its hook takes
@@ -46,11 +60,27 @@ const childProcess = require("node:child_process");
 const path = require("node:path");
 const workerThreads = require("node:worker_threads");
 const { pathToFileURL } = require("node:url");
+const {
+  GIVEN,
+  givenOf,
+  recordingValue,
+  recordingVariables,
+  shareRecording,
+} = require("./hidden.cjs");
 const { ownMap } = require("./own-map.cjs");
+/** The observe recorder's reading of a spawn's own `--require` (`preloads.cjs`; `dist/observe/` in a bundle). */
+const { optionsRequire, shellRequires, spawnRequires } = (() => {
+  try {
+    return require("../observe/preloads.cjs");
+  } catch {
+    const no = () => false;
+    return { optionsRequire: no, shellRequires: no, spawnRequires: no };
+  }
+})();
 
 const VARIABLE = "SQUEAL_CI_RECORD";
-/** The prefix of the variables a child keeps from this process (D24.2). */
-const CARRIED = "SQUEAL_CI_";
+/** The daemon's recorder's settings, which `observe/spawn.cjs` puts into the same envs. */
+const OBSERVE = "SQUEAL_OBSERVE";
 /** A `--require` or `-r` token in `NODE_OPTIONS`. */
 const REQUIRE = /(^|\s)(-r|--require)(=|\s|$)/;
 /** Vitest's own name for a test worker's state on `globalThis`. */
@@ -134,13 +164,12 @@ function takeArguments(evidence, command, args, cwd) {
  * hook cannot follow.
  */
 function wrapChildren(replace, evidence) {
-  const settings = process.env[VARIABLE];
+  const settings = recordingValue(VARIABLE);
   if (typeof settings !== "string") return;
   const nested = nestedOf(settings);
   const hooks = hooksOf(settings).map((file) => ({ file, url: pathToFileURL(file).href }));
-  /** This process's `SQUEAL_CI_` variables but the settings, read at each spawn. */
-  const carriedNames = () =>
-    Object.keys(process.env).filter((name) => name.startsWith(CARRIED) && name !== VARIABLE);
+  /** This process's `SQUEAL_CI_` variables but the settings, as the recording set them. */
+  const carriedNames = () => recordingVariables(VARIABLE);
   /** Whether `env` names another recording, whose child this run cannot follow. */
   const foreign = (env) => {
     const own = env[VARIABLE];
@@ -156,7 +185,7 @@ function wrapChildren(replace, evidence) {
    * Worker. `env` itself when it has both; with another recording's
    * settings, `env` itself, and every path withheld.
    */
-  const carried = (env, inherited) => {
+  const carried = (env, inherited, require = false) => {
     const own = env[VARIABLE];
     if (foreign(env)) {
       withhold();
@@ -172,16 +201,18 @@ function wrapChildren(replace, evidence) {
     const read = [];
     if (inherited) for (const key in env) read.push([key, env[key]]);
     else read.push(...Object.entries(env));
-    const byRequire = REQUIRE.test(options);
+    const byRequire = require || REQUIRE.test(options);
     const added = missing
       .map(({ file, url }) => (byRequire ? `--require ${quote(file)}` : `--import ${quote(url)}`))
       .join(" ");
     const preload = options.trim() === "" ? added : `${added} ${options}`;
+    const given = givenOf(env, ["NODE_OPTIONS", OBSERVE, VARIABLE, ...lacking]);
     return ownMap([
       ...read,
       [VARIABLE, want],
-      ...lacking.map((name) => [name, process.env[name]]),
+      ...lacking.map((name) => [name, recordingValue(name)]),
       ...(missing.length > 0 ? [["NODE_OPTIONS", preload]] : []),
+      [GIVEN, given],
     ]);
   };
 
@@ -199,7 +230,8 @@ function wrapChildren(replace, evidence) {
                 return at > 0 ? [[pair.slice(0, at), pair.slice(at + 1)]] : [];
               }),
             );
-            const next = carried(env, true);
+            const argv = Array.isArray(options.args) ? options.args.slice(1) : [];
+            const next = carried(env, true, spawnRequires(options.file, argv));
             if (next !== env) options.envPairs = Object.entries(next).map(([k, v]) => `${k}=${v}`);
           }
         } catch {}
@@ -223,7 +255,13 @@ function wrapChildren(replace, evidence) {
             const env = options == null ? undefined : ownEnv(options);
             if (at !== -1 && (!env || typeof env === "object")) {
               const from = env || process.env;
-              const next = carried(from, true);
+              const argv = Array.isArray(args[1]) ? args[1] : [];
+              // As `observe/spawn.cjs` reads it: Node's `shell` joins the command and its arguments.
+              const require =
+                name === "execSync" || options?.shell
+                  ? shellRequires([args[0], ...argv].join(" "))
+                  : spawnRequires(args[0], argv);
+              const next = carried(from, true, require);
               if (next !== from) {
                 call = [...args];
                 while (call.length < at) call.push(undefined);
@@ -246,6 +284,42 @@ function wrapChildren(replace, evidence) {
     );
   }
 
+  /**
+   * Row 018-107, review 0.1.803 B4: a `SHARE_ENV` Worker of a process that
+   * hid its recording. Started with this thread's options (no `execArgv` of
+   * its own), it runs this thread's preloads, the hooks among them, and
+   * reads no `NODE_OPTIONS`. Started with an `execArgv`, its own or one the
+   * daemon's recorder gives it (`observe/spawn.cjs`, where this thread's
+   * runs a `--require`), Node reads the shared env's `NODE_OPTIONS`, which
+   * no longer names the hooks, and nothing here writes that env, which
+   * every thread reads meanwhile: the hooks go ahead of that `execArgv` as
+   * `--require`, and leave the thread's `process.execArgv` once loaded
+   * (`hidden.cjs`). The settings go in the thread's environment data
+   * (`shareRecording`).
+   *
+   * Review 0.1.803-r2 B5: Node runs a `--require` of that `NODE_OPTIONS`
+   * before any of the `execArgv`, so no hook can load ahead of it, and a
+   * preload that wraps `fs` would see the hooks' own writes. Such a Worker
+   * starts as it would unrecorded, without the hooks, and every path of the
+   * run is withheld: what it reads is not recorded.
+   */
+  const shared = (options) => {
+    if (!isOptions(options)) {
+      shareRecording();
+      return options;
+    }
+    const own = options.execArgv;
+    const argv = Array.isArray(own) ? own : process.execArgv;
+    const readsOptions = argv === own || optionsRequire(argv);
+    if (readsOptions && REQUIRE.test(process.env.NODE_OPTIONS ?? "")) {
+      withhold();
+      return options;
+    }
+    if (!shareRecording() || !readsOptions) return options;
+    const ahead = hooks.flatMap(({ file }) => ["--require", file]);
+    return withOwn(options, "execArgv", [...ahead, ...argv]);
+  };
+
   // Node reads a Worker's `options.env` through the prototype; null or undefined is `process.env`.
   const Worker = workerThreads.Worker;
   workerThreads.Worker = class Worker_ extends Worker {
@@ -257,10 +331,13 @@ function wrapChildren(replace, evidence) {
         const replaced =
           env !== workerThreads.SHARE_ENV && (env == null || typeof env === "object");
         if (replaced && (options === undefined || isOptions(options))) {
+          // Review 0.1.803 B5: a `--require` the Worker runs, its own or this thread's, comes after the hooks'.
+          const argv = Array.isArray(options?.execArgv) ? options.execArgv : process.execArgv;
           const from = env ?? process.env;
-          const env_ = carried(from, false);
+          const env_ = carried(from, false, optionsRequire(argv));
           if (env_ !== from) next = [withOwn(options, "env", env_), ...rest.slice(1)];
         } else if (env === workerThreads.SHARE_ENV && foreign(process.env)) withhold();
+        else if (env === workerThreads.SHARE_ENV) next = [shared(options), ...rest.slice(1)];
       } catch {
         next = rest;
       }

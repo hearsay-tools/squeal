@@ -48,6 +48,8 @@ const path = require("node:path");
 const module_ = require("node:module");
 const url = require("node:url");
 const workerThreads = require("node:worker_threads");
+/** Row 018-107 (c): the hook's own writes, through `fs` taken before any wrapper. */
+const ownFs = require("./shared.cjs").shared("own-fs.cjs");
 
 /** A specifier that names the inspector, with or without `node:`. */
 const INSPECTOR = /^(?:node:)?inspector(?:\/promises)?$/;
@@ -72,9 +74,11 @@ function tell(raw, none) {
   try {
     const file = noProvider(raw, process.pid);
     if (none) {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, "");
-    } else fs.rmSync(file, { force: true });
+      // A directory made only when missing: a recorder the run loaded first records each mkdir.
+      if (!ownFs.existsSync(path.dirname(file)))
+        ownFs.mkdirSync(path.dirname(file), { recursive: true });
+      ownFs.writeFileSync(file, "");
+    } else ownFs.rmSync(file, { force: true });
   } catch {}
 }
 
@@ -108,13 +112,13 @@ function installWatch(raw, provider) {
   if (typeof raw !== "string" || workerThreads.isInternalThread) return;
   if (typeof module_.registerHooks !== "function" || globalThis.__squealCiInspector) return;
   const owner = workerThreads.isMainThread ? process.ppid : process.pid;
-  const none = fs.existsSync(noProvider(raw, owner));
+  const none = ownFs.existsSync(noProvider(raw, owner));
   // Review of 0.1.444-r2 N1: a thread's owner is its process, which told already.
   if (workerThreads.isMainThread) tell(raw, none);
   if (none) return;
   globalThis.__squealCiInspector = true;
-  const append = fs.appendFileSync;
-  const mkdir = fs.mkdirSync;
+  const append = ownFs.appendFileSync;
+  const mkdir = ownFs.mkdirSync;
   const dir = path.join(raw, WATCH);
   const out = path.join(dir, `${owner}-${process.pid}-${workerThreads.threadId}.ndjson`);
   /** Each test file written, by `keyOf`: whether it was written as loading the inspector. */

@@ -4,8 +4,15 @@
 // `evidence-hooks.cjs` calls it from the `fs` calls and module loads of every
 // process and thread of the recorded command; the daemon never loads it.
 //
-// `read(p)`: the content of `p` now, as git stores it (`hashFile`), `null`
-// when there is no file, and its symlink target's when that is kept.
+// `read(p)`: what `p` is now: a regular file's signature (`lstat`: device,
+// inode, size, modification and change times) and the time of the read,
+// which `ci record` certifies after the command against the file's
+// signature and hash then (`certify.ts`; spec 018 D9, D31; row 018-107,
+// review 0.1.803 B3, the human's option (ii)); `null` when there is no file;
+// a symbolic link's target as git stores it, and its target's signature when
+// that is kept. The read opens nothing, so it neither drops a lock this
+// process holds on the file (a close drops every POSIX lock the process
+// has on it, SQLite's included) nor sees a file replaced between two calls.
 // `list(p, recursive)`: the names in directory `p` now (`namesHash`), each
 // directory's below it for a recursive listing, `ABSENT_LISTING` when there
 // is none. `write(p, how)`: `p` written, before the call that writes it, and
@@ -29,7 +36,8 @@
 // records nothing new; for a written path it asks only `readlink`, which that
 // recorder does not observe.
 //
-// Output: lines `{"e":{path:hash|null}}` and `{"w":[path],"t":[path]}`
+// Output: lines `{"e":{path:value}}` (a hash, `null`, or a signature
+// `s:<dev>:<ino>:<size>:<mtimeMs>:<ctimeMs>@<time>`) and `{"w":[path],"t":[path]}`
 // appended to `<out>/<pid>-<thread>-<time>.ndjson`: `e` evidence, `w` paths
 // written, `t` paths written with everything below them (`""` the root: every
 // path, a withheld run). Paths are relative to the root with `/`; a listing
@@ -49,8 +57,6 @@ const { fileURLToPath } = require("node:url");
 const clock = require("./clock.cjs");
 const { ownMap } = require("./own-map.cjs");
 
-const OPEN_FLAGS =
-  fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 const MISSING = new Set(["ENOENT", "ENOTDIR"]);
 /** `ABSENT_LISTING` in `src/core/keys/observed.ts`. */
 const ABSENT_LISTING = crypto.createHash("sha1").update("\0absent").digest("hex");
@@ -64,14 +70,14 @@ function namesHash(names) {
 /** The `fs` functions as they were before `evidence-hooks.cjs` wrapped them. */
 function originals() {
   return {
-    openSync: fs.openSync,
-    closeSync: fs.closeSync,
     fstatSync: fs.fstatSync,
+    lstatSync: fs.lstatSync,
     readSync: fs.readSync,
     readlinkSync: fs.readlinkSync,
     readdirSync: fs.readdirSync,
     statSync: fs.statSync,
-    appendFileSync: fs.appendFileSync,
+    // Row 018-107 (c): through `fs` as it was when the first hook loaded (`own-fs.cjs`).
+    appendFileSync: require("./own-fs.cjs").appendFileSync,
     realpath: fs.realpathSync.native,
   };
 }
@@ -82,12 +88,27 @@ const DUE_MS = 20;
 /** A file changed this recently may change again with the same stat (coarse file times). */
 const SETTLED_MS = 2000;
 
+/** A read's value that is a signature (`ofPath`), `SIGNATURE` in `src/core/ci/certify.ts`. */
+const SIGNATURE = "s:";
+
+/** `signatureOf` in `src/core/ci/certify.ts`. */
+const signatureOf = (stat) =>
+  `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+
+/** What the hook compares to skip a value it gave before: a signature without its time. */
+const sameAs = (value) =>
+  typeof value === "string" && value.startsWith(SIGNATURE)
+    ? value.slice(0, value.lastIndexOf("@"))
+    : value;
+
 /**
- * What git stores for a path now (`hashFile`): `ofPath(abs)`, and through an
- * open descriptor `ofOpen(fd, abs)` with positional reads, which leave its
- * offset as it was. `null` no file; `undefined` unknown. A file whose stat is
- * the one it had at its last hash in this process is not read again, unless
- * it had changed within `SETTLED_MS` of that hash.
+ * What a path is now: `ofPath(abs)`, a regular file's signature and the time
+ * (`signatureOf`), a link's target as git stores it, `null` no file,
+ * `undefined` unknown. Through a descriptor the run opened, `ofOpen(fd,
+ * abs)`: the content its file holds now, hashed with positional reads, which
+ * leave its offset as it was. A file whose stat is the one it had at its
+ * last hash in this process is not read again, unless it had changed within
+ * `SETTLED_MS` of that hash.
  */
 function contents(original, format) {
   const now = Date.now;
@@ -104,44 +125,45 @@ function contents(original, format) {
     // A file that grew since the stat is being written: no evidence.
     return original.readSync(fd, Buffer.alloc(1), 0, 1, size) === 0 ? bytes : undefined;
   };
+  /** The hash of `abs` through `fd`, whose stat is `stat`. */
+  const ofStat = (fd, abs, stat) => {
+    const at = now();
+    if (!stat.isFile()) return null;
+    const signature = signatureOf(stat);
+    const known = hashed.get(abs);
+    if (known?.signature === signature) return known.hash;
+    const bytes = bytesOf(fd, stat.size);
+    const hash = bytes === undefined ? undefined : blob(bytes);
+    if (at - Math.max(stat.mtimeMs, stat.ctimeMs) > SETTLED_MS) {
+      hashed.set(abs, { signature, hash });
+    } else hashed.delete(abs);
+    return hash;
+  };
   const ofOpen = (fd, abs) => {
     try {
-      const at = now();
-      const stat = original.fstatSync(fd);
-      if (!stat.isFile()) return null;
-      const signature = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-      const known = hashed.get(abs);
-      if (known?.signature === signature) return known.hash;
-      const bytes = bytesOf(fd, stat.size);
-      const hash = bytes === undefined ? undefined : blob(bytes);
-      if (at - Math.max(stat.mtimeMs, stat.ctimeMs) > SETTLED_MS) {
-        hashed.set(abs, { signature, hash });
-      } else hashed.delete(abs);
-      return hash;
+      return ofStat(fd, abs, original.fstatSync(fd));
     } catch {
       return undefined;
     }
   };
+  const ofLink = (abs) => {
+    try {
+      return blob(original.readlinkSync(abs, { encoding: "buffer" }));
+    } catch (again) {
+      return MISSING.has(again?.code) ? null : undefined;
+    }
+  };
   const ofPath = (abs) => {
-    let fd;
+    let stat;
     try {
-      fd = original.openSync(abs, OPEN_FLAGS);
+      stat = original.lstatSync(abs);
     } catch (error) {
-      if (MISSING.has(error?.code)) return null;
-      if (error?.code !== "ELOOP") return undefined;
-      try {
-        return blob(original.readlinkSync(abs, { encoding: "buffer" }));
-      } catch (again) {
-        return MISSING.has(again?.code) ? null : undefined;
-      }
+      return MISSING.has(error?.code) ? null : undefined;
     }
-    try {
-      return ofOpen(fd, abs);
-    } finally {
-      try {
-        original.closeSync(fd);
-      } catch {}
-    }
+    if (stat.isSymbolicLink()) return ofLink(abs);
+    // A socket does not open (ENXIO): unknown, as before; a directory, a FIFO or a device is no file.
+    if (!stat.isFile()) return stat.isSocket() ? undefined : null;
+    return `${SIGNATURE}${signatureOf(stat)}@${now()}`;
   };
   return { ofPath, ofOpen };
 }
@@ -270,7 +292,12 @@ function outputOf(settings, original) {
   /** This turn's evidence by path; a `Map`, so a path named `__proto__` stays one (review 0.1.582-r2). */
   let pending = new Map();
   let scheduled = false;
-  const last = new Map();
+  /**
+   * Per path, each value it gave since its last write (a signature without
+   * its time): the reader cancels a path with two, so a value again adds
+   * nothing, and the first read's time is the one a signature is certified at.
+   */
+  const given = new Map();
   /** Paths this process wrote, and trees: their evidence is cancelled for the run. */
   const gone = new Set();
   const goneTrees = new Set();
@@ -308,16 +335,20 @@ function outputOf(settings, original) {
       if (!scheduled && clock.spent() - told >= DUE_MS) schedule();
     },
     evidence: (rel, value) => {
-      if (value === undefined || last.get(rel) === value) return;
+      if (value === undefined) return;
+      const same = sameAs(value);
+      const values = given.get(rel);
+      if (values?.has(same)) return;
+      if (values === undefined) given.set(rel, new Set([same]));
+      else values.add(same);
       // Another value in the same turn goes out beside the first, not over it.
       if (pending.has(rel)) flushEvidence();
-      last.set(rel, value);
       pending.set(rel, value);
       schedule();
     },
     written: (exact, trees) => {
       if (exact.length === 0 && trees.length === 0) return;
-      for (const rel of [...exact, ...trees]) last.delete(rel);
+      for (const rel of [...exact, ...trees]) given.delete(rel);
       for (const rel of exact) gone.add(rel);
       for (const rel of trees) goneTrees.add(rel);
       flushEvidence();
@@ -348,6 +379,7 @@ function createEvidence(settings) {
       return !MISSING.has(error?.code);
     }
   };
+  /** `p` read. */
   const read = (p) => {
     try {
       const abs = paths.toPath(p);
@@ -356,9 +388,8 @@ function createEvidence(settings) {
       if (!paths.kept(abs)) return;
       out.evidence(paths.relative(abs), content.ofPath(abs));
       const target = paths.target(abs);
-      if (target !== abs && paths.kept(target)) {
+      if (target !== abs && paths.kept(target))
         out.evidence(paths.relative(target), content.ofPath(target));
-      }
     } catch {}
   };
   const list = (p, recursive) => {

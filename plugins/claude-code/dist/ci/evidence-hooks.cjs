@@ -20,12 +20,16 @@ const workerThreads = require("node:worker_threads");
 const { wrapChildren } = require("./children.cjs");
 const { opensToWrite, wrapDescriptors } = require("./descriptors.cjs");
 const { createEvidence } = require("./evidence.cjs");
+const { recordingValue } = require("./hidden.cjs");
+const { keepSource } = require("./source-text.cjs");
 
+/** `target[name]` replaced by `make(fn)`, with `fn`'s properties and source text (`source-text.cjs`). */
 function replace(target, name, make) {
   const fn = target?.[name];
   if (typeof fn !== "function") return;
   const wrapped = make(fn);
   Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(fn));
+  keepSource(wrapped, fn);
   target[name] = wrapped;
 }
 
@@ -92,6 +96,7 @@ const READS = [
   "realpathSync",
 ];
 const LISTINGS = ["readdir", "readdirSync", "opendir", "opendirSync"];
+
 const WRITES = [
   "writeFile",
   "writeFileSync",
@@ -113,7 +118,9 @@ function wrapFs(evidence) {
   // A removal or a rename acts on the entry: a link's target stays as it was.
   const entry = { ...tree, entry: true };
   for (const target of [fs, promises]) {
-    for (const name of READS) around(target, name, (args) => evidence.read(args[0]));
+    for (const name of READS) {
+      around(target, name, (args) => evidence.read(args[0]));
+    }
     for (const name of LISTINGS) {
       around(target, name, (args) => evidence.list(args[0], recursive(args[1])));
     }
@@ -196,7 +203,9 @@ function wrapModules(evidence) {
       } catch (error) {
         try {
           const target = named(specifier, context?.parentURL);
-          if (target !== null) evidence.read(target instanceof URL ? withoutQuery(target) : target);
+          if (target !== null) {
+            evidence.read(target instanceof URL ? withoutQuery(target) : target);
+          }
         } catch {}
         throw error;
       }
@@ -259,7 +268,7 @@ function installEvidence(settings) {
 /** The evidence's settings in `SQUEAL_CI_RECORD` (`evidence`), or `null`. */
 function evidenceSettings() {
   try {
-    const value = JSON.parse(process.env.SQUEAL_CI_RECORD ?? "")?.evidence;
+    const value = JSON.parse(recordingValue("SQUEAL_CI_RECORD") ?? "")?.evidence;
     if (typeof value?.out !== "string" || typeof value.root !== "string") return null;
     const skip = Array.isArray(value.skip) ? value.skip.filter((s) => typeof s === "string") : [];
     return { out: value.out, root: value.root, skip, format: value.format };

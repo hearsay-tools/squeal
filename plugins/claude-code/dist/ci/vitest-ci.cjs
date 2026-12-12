@@ -52,9 +52,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createRequire } = require("node:module");
-const { isMainThread } = require("node:worker_threads");
+const { isInternalThread, isMainThread } = require("node:worker_threads");
+// Row 018-107 (c): first, so the hook writes its own files through `fs` taken before any wrapper.
+const own = require("./shared.cjs").shared("own-fs.cjs");
 const clock = require("./shared.cjs").shared("clock.cjs");
 const { ownMap } = require("./shared.cjs").shared("own-map.cjs");
+// Row 018-107 (b): loaded here, before the evidence's hooks, so no process records loading it.
+const hidden = require("./shared.cjs").shared("hidden.cjs");
 const { coveredModules, coveredReporter, startCoverage } = require("./coverage.cjs");
 const { installWatch, watchWorkers } = require("./inspector.cjs");
 const { applySelect, readSlice, selectedShard } = require("./select-filter.cjs");
@@ -64,7 +68,8 @@ const REGEXP = "squeal:regexp";
 
 function readSettings() {
   try {
-    const value = JSON.parse(process.env[VARIABLE] ?? "");
+    // As the recording set it: a `SHARE_ENV` thread's env may hide it (row 018-107).
+    const value = JSON.parse(hidden.recordingValue(VARIABLE) ?? "");
     if (typeof value.raw !== "string") return null;
     const variables = Array.isArray(value.variables)
       ? value.variables.filter((v) => typeof v === "string")
@@ -102,8 +107,8 @@ function nearestManifest(start) {
 
 function writeRaw(file, value) {
   const replacer = (_key, item) => (item instanceof RegExp ? { [REGEXP]: String(item) } : item);
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(value, replacer), { mode: 0o600 });
-  fs.renameSync(`${file}.tmp`, file);
+  own.writeFileSync(`${file}.tmp`, JSON.stringify(value, replacer), { mode: 0o600 });
+  own.renameSync(`${file}.tmp`, file);
 }
 
 function diagnosticOf(module) {
@@ -211,10 +216,12 @@ function reporterFor(vitest, file, settings, fail, modules, selection) {
     }),
     // `covered`: the coverage `coveredReporter` waited for (spec 020 D13).
     onTestRunEnd: safe((_modules, unhandledErrors, reason, covered) => {
+      // As the recording set them: a name it hid (row 018-107) reads as before.
       const env = ownMap(
-        settings.variables.flatMap((name) =>
-          process.env[name] === undefined ? [] : [[name, process.env[name]]],
-        ),
+        settings.variables.flatMap((name) => {
+          const value = hidden.recordingValue(name);
+          return value === undefined ? [] : [[name, value]];
+        }),
       );
       // Spec 018 D39: under `--select`, Squeal's shard, not Vitest's (which is unset then).
       const shard = vitest.config?.shard;
@@ -394,7 +401,14 @@ if (settings !== null && isMainThread && !globalThis.__squealCiRecord) {
     if (root !== null) {
       require("./shared.cjs").shared("children.cjs").markNested();
       // Row 018-54: a node:test test's process and what it starts carry its file's name.
-      if (!settings.nested && !process.env.SQUEAL_CI_NODE_TEST_FILE) install(settings, root);
+      if (!settings.nested && !hidden.recordingValue("SQUEAL_CI_NODE_TEST_FILE")) {
+        install(settings, root);
+      }
     }
   } catch {}
 }
+
+// Row 018-107 (b): once the last CI hook has loaded, the process sees what its spawner passed.
+try {
+  if (!isInternalThread) hidden.loaded(__filename);
+} catch {}

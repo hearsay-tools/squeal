@@ -26,16 +26,27 @@ const DAEMON_REPORTER = ["../node-test/reporter.mjs", "../runtime/reporter.mjs"]
 /** The suffix of the mark a failed recording leaves in the graph directory (`ci-runs.ts`). */
 const FAILED = ".reporter-failed";
 
+/**
+ * Row 018-107 (b): a variable as the recording set it. Once the CI hook hid the recording from
+ * this process (`hidden.cjs`), its values sit on `globalThis` under this symbol.
+ */
+const recordingValue = (name) => {
+  const hidden = globalThis[Symbol.for("squeal.ci.hidden")];
+  const own = name === "NODE_OPTIONS" || name === "SQUEAL_OBSERVE" || name.startsWith("SQUEAL_CI_");
+  if (hidden === undefined || !own) return process.env[name];
+  return Object.hasOwn(hidden, name) ? hidden[name] : undefined;
+};
+
 const strings = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : []);
 
 function settings() {
   try {
-    const record = JSON.parse(process.env.SQUEAL_CI_RECORD ?? "");
+    const record = JSON.parse(recordingValue("SQUEAL_CI_RECORD") ?? "");
     const nodeTest = record?.nodeTest;
     if (typeof nodeTest?.events !== "string" || !isAbsolute(nodeTest.events)) return null;
     // Row 018-54: a `node --test` that a test started, below a Vitest run (`nested`) or a node:test
     // test (`SQUEAL_CI_NODE_TEST_FILE`), is the test's own run: it writes no part.
-    if (record.nested === true || process.env.SQUEAL_CI_NODE_TEST_FILE) return null;
+    if (record.nested === true || recordingValue("SQUEAL_CI_NODE_TEST_FILE")) return null;
     const graph = typeof nodeTest.graph === "string" ? nodeTest.graph : null;
     return {
       events: nodeTest.events,
@@ -62,8 +73,8 @@ function header(found) {
         platform: process.platform,
         arch: process.arch,
       },
-      env: Object.fromEntries(found.variables.map((name) => [name, process.env[name] ?? null])),
-      nodeOptions: process.env.NODE_OPTIONS ?? null,
+      env: Object.fromEntries(found.variables.map((name) => [name, recordingValue(name) ?? null])),
+      nodeOptions: recordingValue("NODE_OPTIONS") ?? null,
       hooks: found.hooks,
     },
   };

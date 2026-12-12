@@ -42,7 +42,7 @@
 set -eu
 
 # The release this script belongs to; the Pi package comes from its tag.
-SQUEAL_VERSION=0.1.802
+SQUEAL_VERSION=0.1.803
 # Squeal's Node floor, engines.node in package.json (011-86).
 NODE_FLOOR=22.19
 PLUGIN=squeal@hearsay

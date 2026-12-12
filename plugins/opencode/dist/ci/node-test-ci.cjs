@@ -49,11 +49,25 @@ function shared(name) {
   );
 }
 
+/** Row 018-107 (b): loaded here, before the evidence's hooks, so no process records loading it. */
+const hidden = (() => {
+  try {
+    return shared("hidden.cjs");
+  } catch {
+    return null;
+  }
+})();
+
+/** A variable as the recording set it, hidden or not (`hidden.cjs`). */
+function recorded(name) {
+  return hidden === null ? process.env[name] : hidden.recordingValue(name);
+}
+
 /** The settings' graph directory, whether a Vitest run is above this process, and whether
  * the command's env carries `NODE_TEST_CONTEXT`, or `null`. */
 function graphDir() {
   try {
-    const settings = JSON.parse(process.env[VARIABLE] ?? "");
+    const settings = JSON.parse(recorded(VARIABLE) ?? "");
     const nodeTest = settings?.nodeTest;
     const graph = nodeTest?.graph;
     if (typeof graph !== "string" || !path.isAbsolute(graph)) return null;
@@ -74,6 +88,15 @@ const probe = () => ({
   },
 });
 
+/** Row 018-107 (c): the hook's own writes, through `fs` taken before any wrapper. */
+const own = (() => {
+  try {
+    return shared("own-fs.cjs");
+  } catch {
+    return fs;
+  }
+})();
+
 const found = isInternalThread ? null : graphDir();
 if (found !== null) {
   const { graph, nested, skipped } = found;
@@ -86,7 +109,7 @@ if (found !== null) {
     const testFile =
       isMainThread &&
       process.env.NODE_TEST_CONTEXT &&
-      !process.env[FILE] &&
+      !recorded(FILE) &&
       !nested &&
       !skipped &&
       script;
@@ -94,13 +117,18 @@ if (found !== null) {
       process.env[FILE] = path.resolve(script);
       process.env[PROCESS] = String(process.pid);
       const info = { file: process.env[FILE], ppid: process.ppid, cwd: process.cwd(), ...probe() };
-      fs.writeFileSync(path.join(graph, `${process.pid}.json`), JSON.stringify(info));
+      own.writeFileSync(path.join(graph, `${process.pid}.json`), JSON.stringify(info));
     }
-    const owner = process.env[PROCESS];
-    if (process.env[FILE] && owner && /^\d+$/.test(owner)) {
+    const owner = recorded(PROCESS);
+    if (recorded(FILE) && owner && /^\d+$/.test(owner)) {
       const prefix = path.join(graph, owner);
       process.env[GRAPH] = prefix;
       if (!testFile) process.env[STARTED] = prefix;
     }
   } catch {}
 }
+
+// Row 018-107 (b): once the last CI hook has loaded, the process sees what its spawner passed.
+try {
+  if (!isInternalThread && hidden !== null) hidden.loaded(__filename);
+} catch {}
