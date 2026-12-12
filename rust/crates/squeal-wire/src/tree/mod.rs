@@ -1,7 +1,14 @@
 //! The runner-host client's worktree (021 D10, 032 D14).
 
+mod git;
+
 use squeal_json::JsString;
+use squeal_keys::js::sorted_unique;
 use std::collections::HashSet;
+use std::ffi::OsString;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
 
 fn inside_root(path: &str) -> bool {
     !path.contains('\0')
@@ -40,4 +47,50 @@ pub fn tree_members<'a>(paths: &[JsString], names: impl Iterator<Item = &'a [u8]
         .filter(|path| inside_root(path) && listed.remove(path.as_bytes()))
         .map(str::to_owned)
         .collect()
+}
+
+/// Inputs for one worktree. Paths are absolute, `env` replaces rather than
+/// extends the process environment, and `timeout` applies per git invocation.
+pub struct Tree<'a> {
+    pub root: &'a Path,
+    pub git: &'a Path,
+    pub env: &'a [(OsString, OsString)],
+    pub temp_dir: &'a Path,
+    pub timeout: Duration,
+}
+
+impl Tree<'_> {
+    fn list(&self, specs: Option<&[String]>) -> io::Result<Vec<u8>> {
+        let mut args = vec![
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ];
+        if let Some(specs) = specs {
+            if specs.is_empty() {
+                return Ok(Vec::new());
+            }
+            args.push("--");
+            args.extend(specs.iter().map(String::as_str));
+        }
+        self.run(&args, &[])
+    }
+
+    /// Tracked and untracked non-ignored names, once each, in JS sort order.
+    pub fn tree_paths(&self) -> io::Result<Vec<String>> {
+        let out = self.list(None)?;
+        Ok(sorted_unique(
+            out.split(|&b| b == 0)
+                .filter_map(|name| str::from_utf8(name).ok())
+                .filter(|path| inside_root(path)),
+        ))
+    }
+
+    /// Membership uses the same bytes whether git lists a subset or the whole tree.
+    pub fn tree_paths_for(&self, paths: &[JsString]) -> io::Result<Vec<String>> {
+        let out = self.list(tree_pathspecs(paths).as_deref())?;
+        Ok(tree_members(paths, out.split(|&b| b == 0)))
+    }
 }
