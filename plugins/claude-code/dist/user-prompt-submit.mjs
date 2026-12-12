@@ -5446,7 +5446,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.803";
+  if (true) return "0.1.804";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -5589,6 +5589,9 @@ var REPOSITORY_VARIABLES = [
   "GIT_OBJECT_DIRECTORY"
 ];
 function runGit(cwd, args, options = {}) {
+  return runGitBytes(cwd, args, options).then((out) => out.toString("utf8"));
+}
+function runGitBytes(cwd, args, options = {}) {
   const okCodes = options.okCodes ?? [0];
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
   for (const name2 of REPOSITORY_VARIABLES) delete env[name2];
@@ -5615,7 +5618,7 @@ function runGit(cwd, args, options = {}) {
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== null && okCodes.includes(code)) {
-        resolve8(Buffer.concat(stdout).toString("utf8"));
+        resolve8(Buffer.concat(stdout));
         return;
       }
       const message = Buffer.concat(stderr).toString("utf8").trim();
@@ -7784,6 +7787,9 @@ function readRunRemotes(store) {
 function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+// src/core/fs/git-names.ts
+var PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
 
 // src/core/daemon/paths.ts
 import { chmodSync, lstatSync as lstatSync2, mkdirSync as mkdirSync2 } from "node:fs";

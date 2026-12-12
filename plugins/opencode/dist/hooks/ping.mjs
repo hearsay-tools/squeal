@@ -3665,6 +3665,9 @@ function waitedText(ms) {
 }
 var BOUND_TEXT = waitedText(LOAD_RETRY_WAIT_MS);
 
+// src/core/fs/git-names.ts
+var PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
+
 // src/core/daemon/outlived.ts
 import { execFile } from "node:child_process";
 import { readdirSync as readdirSync4, readFileSync as readFileSync9 } from "node:fs";

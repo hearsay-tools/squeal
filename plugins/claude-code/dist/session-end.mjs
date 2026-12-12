@@ -12919,6 +12919,9 @@ function waitedText(ms) {
 }
 var BOUND_TEXT = waitedText(LOAD_RETRY_WAIT_MS);
 
+// src/core/fs/git-names.ts
+var PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
+
 // src/core/daemon/outlived.ts
 import { execFile } from "node:child_process";
 import { readdirSync as readdirSync8, readFileSync as readFileSync16 } from "node:fs";
@@ -13887,7 +13890,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.803";
+  if (true) return "0.1.804";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {

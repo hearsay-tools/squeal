@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.803";
+  if (true) return "0.1.804";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -4745,6 +4745,9 @@ var init_errors = __esm({
 // src/core/fs/git.ts
 import { spawn } from "node:child_process";
 function runGit(cwd, args2, options = {}) {
+  return runGitBytes(cwd, args2, options).then((out2) => out2.toString("utf8"));
+}
+function runGitBytes(cwd, args2, options = {}) {
   const okCodes = options.okCodes ?? [0];
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
   for (const name3 of REPOSITORY_VARIABLES) delete env[name3];
@@ -4771,7 +4774,7 @@ function runGit(cwd, args2, options = {}) {
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== null && okCodes.includes(code)) {
-        resolve68(Buffer.concat(stdout).toString("utf8"));
+        resolve68(Buffer.concat(stdout));
         return;
       }
       const message4 = Buffer.concat(stderr).toString("utf8").trim();
@@ -13209,25 +13212,64 @@ var init_link_target = __esm({
   }
 });
 
+// src/core/fs/git-names.ts
+function fitsPathspecs(paths) {
+  if (paths.length > PATHSPEC_LIMIT.paths) return false;
+  let bytes2 = 0;
+  for (const path of paths) bytes2 += Buffer.byteLength(path) + 1;
+  return bytes2 <= PATHSPEC_LIMIT.bytes;
+}
+function byteName(path) {
+  if (ASCII.test(path)) return path;
+  const bytes2 = Buffer.from(path, "utf8");
+  return bytes2.toString("utf8") === path ? bytes2.toString("latin1") : null;
+}
+function byteNames(out2) {
+  const names9 = out2.toString("latin1").split("\0");
+  if (names9.at(-1) === "") names9.pop();
+  return names9;
+}
+function decodedName(name3) {
+  if (ASCII.test(name3)) return name3;
+  return Buffer.from(name3, "latin1").toString("utf8");
+}
+function namesBelow(names9, directories) {
+  if (directories.has(".")) return [...names9];
+  return names9.filter((name3) => {
+    if (directories.has(name3)) return true;
+    for (let at2 = name3.indexOf("/"); at2 !== -1; at2 = name3.indexOf("/", at2 + 1)) {
+      if (directories.has(name3.slice(0, at2))) return true;
+    }
+    return false;
+  });
+}
+var PATHSPEC_LIMIT, ASCII;
+var init_git_names = __esm({
+  "src/core/fs/git-names.ts"() {
+    "use strict";
+    PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
+    ASCII = /^[\x00-\x7f]*$/;
+  }
+});
+
 // src/core/scheduler/rewritten-reads.ts
 async function trackedRewrites(root, observed3) {
   const asked = [...new Set(observed3.flatMap((o) => o.rewritten ?? []))];
   if (asked.length === 0) return observed3.map(() => []);
-  const out2 = await runGit(root, [
-    "--literal-pathspecs",
-    "ls-files",
-    "-z",
-    "--cached",
-    "--",
-    ...asked
-  ]);
-  const tracked = new Set(splitNul(out2));
-  return observed3.map((o) => (o.rewritten ?? []).filter((path) => tracked.has(path)));
+  const pathspecs = fitsPathspecs(asked) ? ["--", ...asked] : [];
+  const args2 = ["--literal-pathspecs", "ls-files", "-z", "--cached", ...pathspecs];
+  const tracked = new Set(byteNames(await runGitBytes(root, args2)));
+  const isTracked2 = (path) => {
+    const name3 = byteName(path);
+    return name3 !== null && tracked.has(name3);
+  };
+  return observed3.map((o) => (o.rewritten ?? []).filter(isTracked2));
 }
 var init_rewritten_reads = __esm({
   "src/core/scheduler/rewritten-reads.ts"() {
     "use strict";
     init_git();
+    init_git_names();
   }
 });
 
@@ -114879,6 +114921,7 @@ import { join as join87 } from "node:path";
 init_tree2();
 init_compare();
 init_git();
+init_git_names();
 init_observed();
 init_observed2();
 import { createHash as createHash40 } from "node:crypto";
@@ -114962,13 +115005,16 @@ async function inputsOfReadsHere(root, reads2) {
 }
 async function listingsBelowHere(root, directories) {
   if (directories.length === 0) return (directory) => [listingPath(directory)];
-  const specs = ["--", ...new Set(directories.map((d) => d === "" ? "." : d))];
+  const asked = [...new Set(directories.map((d) => d === "" ? "." : d))];
+  const specs = fitsPathspecs(asked) ? ["--", ...asked] : [];
+  const names9 = (args2) => runGitBytes(root, ["--literal-pathspecs", "ls-files", "-z", ...args2, ...specs]).then(byteNames);
   const [listed16, deleted] = await Promise.all([
-    runGit(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", ...specs]),
-    runGit(root, ["ls-files", "-z", "--deleted", ...specs])
+    names9(["--cached", "--others", "--exclude-standard"]),
+    names9(["--deleted"])
   ]);
-  const gone6 = new Set(splitNul(deleted));
-  const files7 = splitNul(listed16).filter((path) => !gone6.has(path));
+  const keys = asked.flatMap((d) => byteName(d.replace(/\/+$/, "")) ?? []);
+  const gone6 = new Set(deleted);
+  const files7 = namesBelow(listed16, new Set(keys)).filter((name3) => !gone6.has(name3)).map(decodedName);
   const listings = new Listings(() => files7, root);
   return (directory) => listings.below(directory);
 }
@@ -115175,14 +115221,16 @@ function hashInChild(relaunch, work, clock, stop2) {
       else if ("result" in message4) settle4(() => resolve68(message4.result), true);
       else fail3(new Error(message4.error));
     });
-    child.once("error", fail3);
+    child.on("error", fail3);
     child.once("exit", (code, signal4) => {
       const how2 = signal4 === null ? `with exit code ${code}` : `on ${signal4}`;
       const why2 = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
       fail3(new Error(`its process ended ${how2} without a result${why2}`));
     });
     try {
-      child.send(work);
+      child.send(work, (error) => {
+        if (error !== null) fail3(error);
+      });
     } catch (error) {
       fail3(error);
     }
