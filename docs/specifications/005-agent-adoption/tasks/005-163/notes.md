@@ -6,7 +6,7 @@ Worker notes, 2026-12-13, on parent HEAD ef65bf5a82 (Wave 47).
 
 - Runtime squeal skill (Claude Code, Codex runtime, Pi, Antigravity; the fixed Codex plugin untouched): the intro no longer says Squeal runs tests after every edit; each check runs at the moment `squeal checks` shows. Step 1 checks the installed Squeal (`squeal --version`, `references/policy.md`, `squeal <command> --help`, `squeal checks`) before a capability is ruled out, reads `config.problems` from `squeal setup --check --json` for a missing group, says a rejected entry, a key turned off or a `"manual"` group is configuration and not a missing feature, and points at the cookbook as optional examples. Step 1's moment list moved to the intro.
 - Setup skill (Claude Code, Codex runtime, Antigravity): installed help before a suite is called unsupported, the cookbook optional, and what a `config.problems` entry names.
-- Policy reference, Host config (human request mid-row): rows for `capacity.hostSlots`, `capacity.projects`, `capacity.backgroundShare` beside the existing two, what a slot is, when an edit applies, and `$XDG_CONFIG_HOME` only when absolute. Checked against `src/core/daemon/user-config.ts` and `src/core/capacity/background.ts`; `test/harness/skill-host-config.test.ts` reads the loader's keys and defaults.
+- Policy reference, Host config (coordinator request mid-row): rows for `capacity.hostSlots`, `capacity.projects`, `capacity.backgroundShare` beside the existing two, what a slot is, when an edit applies, and `$XDG_CONFIG_HOME` only when absolute. Checked against `src/core/daemon/user-config.ts` and `src/core/capacity/background.ts`; `test/harness/skill-host-config.test.ts` reads the loader's keys and defaults.
 
 ## Decisions the brief left open
 

@@ -91,7 +91,8 @@ describe.each(Object.entries(SETUPS))("the %s setup skill (005-163)", (_name, di
     expect(body).toMatch(/optional/i);
   });
 
-  it("reads each `config.problems` entry as one Squeal left out, with its reason", () => {
-    expect(body).toContain("each `config.problems` entry names one Squeal left out and why");
+  it("points to the JSON check for config problems", () => {
+    expect(body).toContain("`squeal setup --check --json`");
+    expect(body).toContain("`config.problems`");
   });
 });
