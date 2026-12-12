@@ -64,3 +64,56 @@ The `ps` host source: `src/core/ps/source.ts` (`PsSource`), `proc.ts` (`createPr
 - `LockEntry::range` is `None` where TypeScript's entry has no `start` and `end`; `end: None` is `EOF`.
 - `host_source()` picks the platform; tests build `ProcSource::new(root).with_runner(..)` and `DarwinSource::new(..)`.
 - The macOS source has not run on a Mac here: it is compile-checked for `aarch64-apple-darwin` (`cargo clippy --target`), and CI's `macos-26` job runs `tests/live.rs`'s `this_process_through_ps` and the golden there.
+
+## The model (row 032-20, 2026-12-12)
+
+The stages between the source and the snapshot (`src/core/ps/` `measure`, `processes`, `host`, `reads`, `discover`, `store-processes`, `work`, `held-commands`, `locks`, `containers`, `checkouts`; `model.ts` is types only), in `src/model/`, at parity on `test/contracts/ps-model/ps-model.jsonl` (its `README.md` lists the cases). `tests/model.rs` rebuilds each host case (tree, stores from `schema.sql`, mtimes, both `/proc/locks` readings, `ss`) and compares every stage's value by path.
+
+### Where things are
+
+- `types.rs` (`PsPlaces`, `PsUnknown`, tiers, owners, attribution), `pids.rs` (`PidMap`, `PidSet`: `Map`/`Set` order and `SameValueZero` keys), `path.rs` (Node's `path.join`, `dirname`, `isAbsolute`).
+- `measure.rs` (`take_sample` with an injected monotonic clock, `below`, `measure`, `sum_costs`), `host.rs` (`host_totals`, `cpu_share`, `memory_share`, `read_pool`, capacity), `processes.rs` (`parse_mark`, `attribute`, `host_of`), `store_processes.rs`, `reads.rs` (`names`, `pool_dirs`).
+- `discover.rs` (`discover`, `locked_again`, `own_start_on`, sockets, lock files), `work.rs` (`read_work`, `phase_on`, `heartbeat_fresh`; stores read through `squeal_store::read_only`), `sql.rs` (a row as `node:sqlite` gives it; `JSON.parse` with V8's message), `settings.rs` (`settings_of`, `daemon_exits` with `squeal_policy::keying_deferred`).
+- `locks.rs` (`read_locks`, `render_locks`, `code_store_of`) over `lock_holders.rs` (`holdersFrom`, `shortCommand`, `describeHolders` of `store/lock-holders.ts`, private).
+- `held_commands.rs` (`read_held_commands`, `with_permits`, `held_pids`, `measured_pids`, `held_shape`) over `command_holds.rs` (`parseCommandHolds` of `scheduler/hold-rows.ts`, and `readMarks` of `capacity/marks.ts` for its `kind: "exec"` fields, private).
+- `containers.rs` (`ps_args`, `parse_ps`, `list_managed_containers`, `ps_container`, `container_block`, `signal_zero`, `pid_alive`): `containers.ts` with `listManagedContainers` of `runner-host/container/manager.ts` and the `docker ps` arguments of `docker.ts`.
+- `checkouts.rs` (`read_checkouts`, `cache_checkouts_root`, `git_checkouts_dir`, `list_checkouts`) over `checkout_identity.rs` (`commitIdentity`, `commitFolderName`, `isCheckoutLocation` of `checkout/commit-identity.ts`; Node's `realpathSync`) and `checkout_marker.rs` (`readMarker`, `markerPath`, `treePath`, `ownerOf`, `ownerState` of `checkout/marker.ts`; `leaseProcessAlive` of `daemon/lease-process.ts`).
+- Split for size, as private submodules: `discover_files.rs` (sockets, lock files, `antigravity_installed`), `work_reader.rs` (one store's reads; 431 lines, most of them `read_one`, which mirrors `readOne`), `held_store.rs` (the stores `read_held_commands` reads).
+
+### What is injected
+
+Everything `psCommand` injects is a parameter: the source (`&dyn PsSource`, so `/proc` under any root and the `ss` runner), the places (home, user config, runtime and temp directories, uid, common dir), `now` for every stage that reads the time, the monotonic clock of `take_sample`, the runner of `docker ps`, the liveness of a pid, and the environment `readCheckouts` reads. No stage reads `std::env`, the real `/proc` or a clock of its own. Stores are opened only through `squeal_store::read_only::open_read_only` (immutable without `-wal` and `-shm`, plain read-only with both; a `-wal` with frames and no `-shm` refused), as `openReadOnly` does.
+
+### Decisions the brief did not settle
+
+- **Store reads belong to `squeal-store`** (the parent, request 92372e88): `squeal-store/src/read_only.rs` holds `open_read_only`, `ReadOnlyStore::changed` (inode, size, mtime and ctime in nanoseconds) and the refusal texts; `squeal-ps` adds `rusqlite` only for a row's value types.
+- **`keyingDeferred` lives in `squeal-policy`** (`deferred.rs`), beside the groups it reads; `settings.rs` calls it. The golden compares it with TypeScript over 14 configs (`settings` cases); stubbed to `false`, six fail.
+- **Numbers keep their JavaScript type**: every count, pid and time is `f64`; a stored value is a number when SQLite gives INTEGER or REAL, as `node:sqlite` does.
+- **Text**: paths, commands and store values are `String`; a holder's command is a `JsString`, since `shortCommand` cuts it by UTF-16 index (case `store-write-locks`, pid 903: a cut inside a surrogate pair). A store or mark value with a lone surrogate escape (`"\ud800"`) reads as no text in Rust, where TypeScript reads a string; no Squeal writer produces one.
+- **`readdirSync` order**: libuv sorts names by `strcmp`, so `command_holds.rs` sorts bytes; `names` (TypeScript `.sort()`) sorts UTF-16 units.
+- **Golden comparison**: values compare by path, numbers as JavaScript holds them (`1` and `1.0` are one, tagged `NaN`, `-0` and `Infinity` by tag), an object's keys as a set. Key order is the JSON writer's, row 032-23's (`ps --json`).
+- **The generator's own reads are not the stages' state**: a store is dumped from a copy, since opening it left its `-wal` and `-shm` beside it, which changed what `holdersFrom` and `openReadOnly` saw. The tree and each table's rows sort by text once worktree ids are placeholders, so the golden does not depend on the run's temp directory; this run's uid is `"self"` and `$UID` only in the temp dir's user directory, since fixture texts name a `/tmp/squeal-1000` of their own (CI and Squeal's runner have other uids).
+- **Rust rebuilds stores before the tree**: closing a store removes its `-shm`, which the tree may hold.
+- `read_locks` returns `Result<_, TableError>`: TypeScript's `readLocks` throws when the macOS table read fails.
+
+### Containers and checkouts
+
+- **Injected**: the `docker` runner (`run(args) -> Option<String>`: `None` when Docker is absent, fails or passes its bound) and the liveness of a container's pid (`pid_alive` over an injected `signal`, signal 0 as `process.kill(pid, 0)` sends it: `ESRCH` gone, `EPERM` alive); `CheckoutReads` holds `XDG_CACHE_HOME`, `os.homedir()` (read only when `places.home` is empty), the host `leaseProcessAlive` reads (PID namespace, `readProcStat`, signal 0) and the collation that orders the listing.
+- **Collation is injected**: `readCheckouts` sorts with `localeCompare`, ICU's default locale. `squeal-ps` does not depend on `squeal-code`, so production passes `squeal_code::Collation::compare` (Wave 3c); the golden's folders differ only in lowercase ASCII letters, digits, `-` and `/`, which ICU's root collation orders as code units do, so the test passes `compare_utf16`.
+- **`realpathSync`** is Node's: the path resolved first (`..` taken lexically, as `path.resolve`), then canonicalized.
+- **Texts** a folder name or marker field carries are `JsString`; `path.join` and `dirname` act on them through `JsPath`, which keeps every UTF-16 unit (a surrogate as one private-use character) and gives the `JsString` back exactly.
+- `read_checkouts` is `Result<_, String>`: a cache folder that cannot be listed throws in TypeScript, `EACCES: permission denied, scandir '<dir>'`, which the snapshot reports (case `cache-root-unreadable`).
+- Not in the golden: `os.homedir()` (the real home; `xdg-unset` gives `HOME`), the macOS cache folder (`cfg(target_os = "macos")`, compile-checked), a directory entry whose type `readdir` does not give (skipped, as `isDirectory()` is false for it), and the production `docker` runner.
+
+### Every branch
+
+`BRANCHES.md` lists each branch of the TypeScript model files and of the ported helpers with a case that takes each arm, and why for the 46 arms no case takes (unreachable from `ps`, a race between a read and its check, the `STRICT` schema, a real home, macOS, Docker itself, or a store with `-wal` and `-shm`, which `squeal-store/tests/read_only.rs` covers). The cases were found by running each case group alone under V8 coverage.
+
+Divergences no Squeal writer reaches: JSON nested deeper than `squeal_json`'s limit reads as no JSON in Rust (a mark, a hold row, a marker or a manifest), where `JSON.parse` reads it; a store value with a lone surrogate escape reads as no text.
+
+### Reads left for Wave 3c
+
+- `snapshot.ts` (`readWindow`: the two samples, `followed`, `measured`, `only`, `ownersOf`, the wait between samples through the injected sleep, `locksRead`), `shape.ts`, `flag.ts`, `render.ts` and `psCommand`: the snapshot and `ps --json` (row 032-23).
+- `lockHolders` and `refusedLockHolders` (a busy store's message): `squeal-store`'s when its writer is ported, over `lock_holders.rs` made public there or moved.
+- `flags.ts` and `flags-processes.ts`: the flags, which call `antigravity_installed` (ported, in the golden as `antigravityInstalled`) and `lstatOrNull` (`reads.ts`, not ported).
+- The production seams: the real `/proc` source and `ps` (`host_source()`), signal 0 (`libc::kill`), the `docker` runner with its bound, `readProcStat` and the PID namespace (`squeal-presence`, which `squeal-ps` cannot depend on), ICU's collation (`squeal-code`), and `HOME`, `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME` and `os.homedir()` from the process.
