@@ -24,6 +24,7 @@ interface Options {
   pins: Map<string, number>;
   excludes: string[];
   print: boolean;
+  files: string[] | null;
 }
 interface ShardModule {
   DEFAULT_MS: number;
@@ -42,6 +43,8 @@ const MODULE: string = "../scripts/ci-shard.mjs";
 const shard = (await import(MODULE)) as ShardModule;
 
 const DISPOSE = "test/harness/opencode-dispose.test.ts";
+/** The files the workflow's shard lists leave out (`--exclude`): each runs in a step of its own. */
+const EXCLUDED = [...WORKFLOW.matchAll(/--exclude (\S+)/g)].map((match) => match[1] ?? "");
 const COMPARE = "test/keys/validity/compare.test.ts";
 
 /*
@@ -223,16 +226,46 @@ function historyReaders(files: readonly string[], root = ROOT): string[] {
   return files.filter((path) => units.get(path)?.some((unit) => reads.has(unit)));
 }
 
-/** The pins and the exclude the workflow passes the script, for any shard count. */
+/** The pins and the excludes the workflow passes the script, for any shard count. */
 function workflowArgs(): string[] {
   const pins = [...WORKFLOW.matchAll(/--pin (\S+):1\b/g)].map((match) => match[1] ?? "");
-  return [...new Set(pins)].flatMap((path) => ["--pin", `${path}:1`]).concat("--exclude", DISPOSE);
+  return [...new Set(pins)]
+    .flatMap((path) => ["--pin", `${path}:1`])
+    .concat(EXCLUDED.flatMap((path) => ["--exclude", path]));
+}
+
+/** The files of the workflow's folded `UNRECORDED` list (row 018-103). */
+const UNRECORDED = (/^ {2}UNRECORDED: >-\n((?: {4}\S+\n)+)/m.exec(WORKFLOW)?.[1] ?? "")
+  .split(/\s+/)
+  .filter((path) => path !== "");
+
+/** One job of the workflow, by its key. */
+function jobText(job: string): string {
+  const start = WORKFLOW.indexOf(`\n  ${job}:\n`);
+  if (start < 0) throw new Error(`the workflow has no job ${job}`);
+  const next = WORKFLOW.slice(start + 1).search(/\n {2}[a-z0-9-]+:\n/);
+  return next < 0 ? WORKFLOW.slice(start) : WORKFLOW.slice(start, start + 1 + next);
+}
+
+/** The steps of one job, each from its `- name:` line to the next. */
+function steps(job: string): string[] {
+  return jobText(job)
+    .split(/\n(?= +- name: )/)
+    .slice(1);
+}
+
+/** The `run:` lines of one job of the workflow, by its key, with `$UNRECORDED` expanded. */
+function runLines(job: string): string[] {
+  return [...jobText(job).matchAll(/^ +run: (.*)$/gm)].map((match) =>
+    (match[1] ?? "").replace(/\$\{?UNRECORDED\}?(?![A-Z_])/g, UNRECORDED.join(" ")),
+  );
 }
 
 function printed(index: number, count: number, args: readonly string[]): string[] {
   const out = execFileSync(
     process.execPath,
-    [SCRIPT, "--shard", `${index}/${count}`, ...args, "--print"],
+    // `--print` first: the files after `--` end the arguments.
+    [SCRIPT, "--shard", `${index}/${count}`, "--print", ...args],
     {
       cwd: ROOT,
       encoding: "utf8",
@@ -276,7 +309,109 @@ describe("CI shards by duration (row 010-35)", () => {
     const shards = Array.from({ length: count }, (_, at) => printed(at + 1, count, args));
     const all = shards.flat();
     expect(new Set(all).size).toBe(all.length);
-    expect(all.sort()).toEqual(files.filter((path) => path !== DISPOSE));
+    expect(all.sort()).toEqual(files.filter((path) => !EXCLUDED.includes(path)));
+    // Row 018-103: `squeal ci record --shard i/6` leaves a part only when Vitest runs, and
+    // `squeal ci export` refuses a set that misses a shard.
+    expect(shards.map((each) => each.length > 0)).toEqual(shards.map(() => true));
+  });
+
+  it("leaves no shard empty once it has a measured file per shard, whatever the pins (row 018-103)", () => {
+    // An empty shard weighs 0, so it is the lightest and takes the next measured file.
+    const measured = new Map([
+      ["m1", 50],
+      ["m2", 40],
+      ["m3", 30],
+    ]);
+    const pins = new Map([
+      ["p1", 1],
+      ["p2", 1],
+    ]);
+    const packed = shard.partition(["p1", "p2", "u1", "m1", "m2", "m3"], 3, measured, pins);
+    expect(packed.map((each) => each.files.length > 0)).toEqual([true, true, true]);
+  });
+
+  it("runs each excluded file in a step of its own in the Node 22 shards and the nightly (row 018-103)", () => {
+    expect(EXCLUDED).toContain(DISPOSE);
+    for (const job of ["node22", "nightly"]) {
+      // A step that names its files: `vitest run <file>...` or `ci-shard.mjs ... -- <file>...`.
+      const runs = runLines(job).filter((line) => /\bvitest run\b|ci-shard\.mjs .* -- /.test(line));
+      for (const path of EXCLUDED)
+        expect(
+          runs.filter((line) => line.split(/\s+/).includes(path)),
+          `${job}: ${path}`,
+        ).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    ["node22", 6],
+    ["nightly", 3],
+  ] as const)(
+    "splits the files %s runs unrecorded across its %i shards, each in one (row 018-103)",
+    (job, count) => {
+      // The job's shard count and its one step that runs them: every shard, by the script.
+      expect(jobText(job)).toContain(
+        `shard: [${Array.from({ length: count }, (_, at) => at + 1).join(", ")}]`,
+      );
+      const running = steps(job).filter((step) => step.includes("$UNRECORDED"));
+      expect(running).toHaveLength(1);
+      const step = running[0] ?? "";
+      expect(step).toContain(
+        `run: node scripts/ci-shard.mjs --shard \${{ matrix.shard }}/${count} -- $UNRECORDED\n`,
+      );
+      expect(step).not.toMatch(/^ +if: .*matrix\.shard/m);
+      // Each file in exactly one shard: none twice, none dropped.
+      const shards = Array.from({ length: count }, (_, at) =>
+        printed(at + 1, count, ["--", ...UNRECORDED]),
+      );
+      const all = shards.flat();
+      expect(new Set(all).size).toBe(all.length);
+      expect(all.sort()).toEqual([...UNRECORDED].sort());
+      expect(new Set(UNRECORDED).size).toBe(UNRECORDED.length);
+    },
+  );
+
+  it("refuses a file after -- that is no test file or is named twice (row 018-103)", () => {
+    const options = (files: string[]) => shard.parseArgs(["--shard", "1/2", "--", ...files]);
+    expect(options([COMPARE, DISPOSE]).files).toEqual([COMPARE, DISPOSE]);
+    expect(shard.parseArgs(["--shard", "1/2"]).files).toBeNull();
+    const run = (files: string[]) =>
+      spawnSync(process.execPath, [SCRIPT, "--shard", "1/2", "--print", "--", ...files], {
+        cwd: ROOT,
+        encoding: "utf8",
+      });
+    const gone = run([COMPARE, "test/gone.test.ts"]);
+    expect([gone.status, gone.stderr]).toEqual([2, expect.stringContaining("no such test file")]);
+    const twice = run([COMPARE, DISPOSE, COMPARE]);
+    expect([twice.status, twice.stderr]).toEqual([2, expect.stringContaining("named twice")]);
+    const both = [1, 2].flatMap((index) => printed(index, 2, ["--", COMPARE, DISPOSE]));
+    expect(both.sort()).toEqual([COMPARE, DISPOSE].sort());
+  });
+
+  it("leaves out of the recording only files that read no path under docs/ (row 018-103)", () => {
+    // `proof` ignores `docs/**` but never a path the export says a test read. A file the Node 22
+    // shards run unrecorded is in no export, so a `docs/` path it read would go unguarded.
+    const unrecorded = EXCLUDED.filter((path) =>
+      runLines("node22").some(
+        (line) => line.split(/\s+/).includes(path) && !line.includes("squeal ci record"),
+      ),
+    );
+    // Every excluded file but the dispose race, which runs under its own `squeal ci record`.
+    expect(UNRECORDED).toContain("test/ci/export-evidence.test.ts");
+    expect(unrecorded.sort()).toEqual([...UNRECORDED].sort());
+    expect(EXCLUDED.filter((path) => !unrecorded.includes(path))).toEqual([DISPOSE]);
+    const { texts } = importGraph(unrecorded, ROOT);
+    // A path under docs/ as a test names one (`../docs/x`, `"docs/x"`), not a glob argument. A
+    // comment line reads nothing: a helper cites its research file there.
+    const code = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+        .join("\n");
+    const naming = [...texts]
+      .filter(([, text]) => /\.\.\/docs\/|["'`]docs\/[a-z]/.test(code(text)))
+      .map(([path]) => path);
+    expect(naming).toEqual([]);
   });
 
   it("finds the history readers behind helpers: a release's tree, a released bundle, an old commit", () => {
@@ -314,7 +449,7 @@ describe("CI shards by duration (row 010-35)", () => {
       expect([...pins.keys()].filter((path) => !reading.includes(path))).toEqual([]);
       const first = printed(1, count, args);
       expect([...pins.keys()].filter((path) => !first.includes(path))).toEqual([]);
-      const kept = files.filter((path) => path !== DISPOSE);
+      const kept = files.filter((path) => !EXCLUDED.includes(path));
       const loads = shard.partition(kept, count, timings, pins).map((each) => each.ms);
       expect(Math.max(...loads) - Math.min(...loads)).toBeLessThan(Math.max(...timings.values()));
     },

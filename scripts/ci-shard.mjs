@@ -2,10 +2,11 @@
 /*
  * Row 010-35 (spec 010 D5): one CI shard's test files, balanced by duration.
  *
- *   node scripts/ci-shard.mjs --shard <i>/<n> [--pin <path>:<shard>]... [--exclude <path>]... [--print]
+ *   node scripts/ci-shard.mjs --shard <i>/<n> [--pin <path>:<shard>]... [--exclude <path>]... [--print] [-- <path>...]
  *
  * It finds the files `vitest.config.ts` includes (`test/**` and `src/**` `*.test.ts`, outside
- * `test/fixtures`), weighs each by `ci/test-timings.json` (a file not listed weighs 500 ms) and
+ * `test/fixtures`), or takes the test files named after `--` (row 018-103: CI splits the files it
+ * runs unrecorded across its shards this way, apart from the recorded ones), weighs each by `ci/test-timings.json` (a file not listed weighs 500 ms) and
  * packs them into n shards: pinned files first, then each unlisted file in the shard its path's
  * sha1 names, then the listed files, longest first, each into the lightest shard. `--print` writes
  * shard i's files, one per line; without it the script runs `pnpm exec vitest run` on them.
@@ -60,11 +61,18 @@ const fail = (message) => {
   throw new Error(`ci-shard: ${message}`);
 };
 
-/** `--shard i/n`, `--pin path:shard` and `--exclude path`, repeatable, and `--print`. */
+/**
+ * `--shard i/n`, `--pin path:shard` and `--exclude path`, repeatable, `--print`, and after `--` the
+ * test files to split instead of every file (`files`, null without `--`).
+ */
 export function parseArgs(argv) {
-  const options = { index: 0, count: 0, pins: new Map(), excludes: [], print: false };
+  const options = { index: 0, count: 0, pins: new Map(), excludes: [], print: false, files: null };
   for (let at = 0; at < argv.length; at++) {
     const flag = argv[at];
+    if (flag === "--") {
+      options.files = argv.slice(at + 1);
+      break;
+    }
     if (flag === "--print") {
       options.print = true;
       continue;
@@ -123,9 +131,19 @@ export function partition(files, count, timings, pins = new Map()) {
   return shards;
 }
 
-/** Shard `index` of `options` (1-based) over the repository's files, with excludes applied. */
+/**
+ * Shard `index` of `options` (1-based) over the repository's files, or over the files named after
+ * `--`, each once and each a test file, with excludes applied.
+ */
 export function plan(options, root = ROOT) {
-  const files = discover(root);
+  const discovered = discover(root);
+  const files = options.files ?? discovered;
+  const seen = new Set();
+  for (const path of options.files ?? []) {
+    if (!discovered.includes(path)) fail(`${path}: no such test file`);
+    if (seen.has(path)) fail(`${path} is named twice`);
+    seen.add(path);
+  }
   for (const path of options.excludes)
     if (!files.includes(path)) fail(`--exclude ${path}: no such test file`);
   const kept = files.filter((path) => !options.excludes.includes(path));
