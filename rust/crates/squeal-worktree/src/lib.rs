@@ -1,4 +1,7 @@
 //! One registration's inputs for native children, git and the Node host (032 D14).
+mod pin;
+mod probe;
+pub use pin::{NodeLaunch, PinnedNode, UnpinnedReason};
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -15,6 +18,7 @@ pub struct WorktreeEnv {
     git: PathBuf,
     session_node: Option<PathBuf>,
     vars: BTreeMap<OsString, OsString>,
+    versions: probe::Versions,
 }
 
 impl WorktreeEnv {
@@ -33,6 +37,15 @@ impl WorktreeEnv {
         {
             absolute(path)?;
         }
+        // An '=' in a supplied name would create a different variable at exec.
+        if vars.iter().any(|(name, value)| {
+            name.as_bytes().iter().any(|&b| b == 0 || b == b'=') || value.as_bytes().contains(&0)
+        }) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid environment entry",
+            ));
+        }
         let home = vars.entry("HOME".into()).or_insert(home_fallback.into());
         absolute(Path::new(home))?;
         vars.insert("PWD".into(), root.clone().into());
@@ -45,6 +58,7 @@ impl WorktreeEnv {
             git,
             session_node,
             vars,
+            versions: Default::default(),
         })
     }
 
@@ -77,7 +91,7 @@ impl WorktreeEnv {
 }
 
 fn absolute(path: &Path) -> io::Result<()> {
-    if path.is_absolute() {
+    if path.is_absolute() && !path.as_os_str().as_bytes().contains(&0) {
         Ok(())
     } else {
         Err(io::Error::new(

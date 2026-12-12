@@ -54,3 +54,21 @@ fn no_registration_path_can_be_daemon_relative() {
     }
     assert!(path_first(Path::new("/a:b/node"), None).is_err());
 }
+
+#[test]
+fn invalid_os_entries_cannot_smuggle_another_home_into_a_child() {
+    for (name, value) in [("HOME=other", "bad"), ("RAW", "a\0b"), ("RAW\0", "bad")] {
+        let vars = [(name.into(), value.into())].into();
+        assert!(
+            WorktreeEnv::new(
+                "/repo".into(),
+                "/tmp".into(),
+                "/fallback".into(),
+                "/git".into(),
+                None,
+                vars
+            )
+            .is_err()
+        );
+    }
+}

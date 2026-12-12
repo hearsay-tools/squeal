@@ -8,3 +8,11 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Nonblocking reads and process-group termination even when a shim leaves stdout open.
+libc = "0.2"
+# Parse the one node setting with the same JSON semantics as the policy loader.
+squeal-json = { path = "../squeal-json" }
+# Pin files and probe replies use ECMAScript trim, including FEFF but not 0085.
+squeal-keys = { path = "../squeal-keys" }
