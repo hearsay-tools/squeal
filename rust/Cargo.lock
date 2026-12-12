@@ -539,6 +539,7 @@ dependencies = [
  "squeal-ps",
  "squeal-status",
  "squeal-store",
+ "squeal-worktree",
  "squeal-zone",
 ]
 
@@ -667,6 +668,7 @@ dependencies = [
  "squeal-states",
  "squeal-store",
  "squeal-text",
+ "squeal-worktree",
 ]
 
 [[package]]
