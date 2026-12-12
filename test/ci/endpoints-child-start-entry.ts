@@ -12,7 +12,12 @@ const [missing = "", root = process.cwd()] = process.argv.slice(2);
 const clock = { over: false, begin: () => {}, hashed: () => {} };
 const stop = new AbortController();
 const rejections: string[] = [];
-hashInChild([missing], { root: root as AbsolutePath, format: "sha1", commit: null }, clock, stop.signal).then(
+hashInChild(
+  [missing],
+  { root: root as AbsolutePath, format: "sha1", commit: null },
+  clock,
+  stop.signal,
+).then(
   () => rejections.push("resolved"),
   (error: NodeJS.ErrnoException) => rejections.push(error.code ?? error.message),
 );
