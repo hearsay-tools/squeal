@@ -12,7 +12,7 @@
 | `programSegment`, `lintEnvironment`, `lintKey`, `createLintKeyer` | `lint/pass/keys.ts` | `lint` |
 | `walkHash`, `walkView` | `store/list-walks.ts`, `scheduler/walk-view.ts` | `walk` |
 | `describeFailure`, `failureText` | `state/fingerprint.ts`, `store/repos/results.ts` | `failure`, `volatile` |
-| `corpusKey` (pending, row 032-09) | `keys/environment.ts`, the lockfile readers | none yet |
+| `corpusKey` | `keys/environment.ts`, the lockfile readers, `keys/dependencies.ts` | `packages`, then `environment` and `check_key` |
 
 No function reads a file, `.git` or the clock: each takes values or a callback (`hash_of`, `blob_of`, `read`). The I/O that TypeScript does inline (`gitEntryByKind`'s stat, `walkViews`' `isFileSync`, `os.tmpdir()`) is the caller's.
 
@@ -33,7 +33,7 @@ No function reads a file, `.git` or the clock: each takes values or a callback (
 
 ## The test
 
-`tests/vectors/main.rs` dispatches each vector by `kind`. A kind with no reader fails. `PENDING` holds `corpusKey` with row 032-09; a pending kind whose every vector matches fails as an UNEXPECTED PASS (`a_pending_kind_that_passes_fails`). `a_changed_output_fails` flips one character of an output and expects exactly one failure.
+`tests/vectors/main.rs` dispatches each vector by `kind`. A kind with no reader fails. `PENDING` is empty after row 032-09; a pending kind whose every vector matches fails as an UNEXPECTED PASS (`a_pending_kind_that_passes_fails`). `a_changed_output_fails` flips one character of an output and expects exactly one failure.
 
 A manual run of the same check, 2026-12-11: `lineHash "plain"`'s output `e20f8fec2450dd92` was edited to `X20f8fec2450dd92`. `cargo test -p squeal-keys --test vectors reproduces_every_vector` then printed `1 vectors differ: line 76 lineHash "plain": expected "X20f8fec2450dd92" actual "e20f8fec2450dd92"` and `FAILED`. `git checkout` restored the file, sha256 `b94e79bc…bb923` before and after.
 
@@ -51,3 +51,11 @@ A manual run of the same check, 2026-12-11: `lineHash "plain"`'s output `e20f8fe
 | `squeal-store` | `sha2` `default` | `squeal-keys` (the ids' one owner, N1) |
 
 `cargo tree --locked -i sha2` lists `squeal-keys` and `squeal-store` before, `squeal-keys` alone after (with `squeal-store` under it). `squeal-store` now compiles `fancy-regex` and `sha1` too, through `squeal-keys`: the cost of one owner for the ids. The linker drops what a binary does not call.
+
+## Installed dependencies (032-09, 2026-12-12)
+
+- `packages::installed_dependencies(source, project)` takes a worktree-scoped `InstallSource` and a normalized project directory relative to it (`""` for the root). Supply `readIfFile` bytes, immediate dirents, `lstat` times (`js::stat_ms`) and link targets. The source owns filesystem access and worktree boundaries. A missing directory is `NotFound`, not an empty listing: the scans treat unreadable packages as runtime and opaque. No store or process state is involved.
+- `npm.rs` and `pnpm/mod.rs` check folder and link observations before trusting a graph. `folders.rs` implements the two stale fallbacks: npm sorts all paths together, pnpm walks sorted roots depth first. The note is a `JsString` because an escaped missing path can hold an unpaired surrogate. `pnpm/lock.rs` recognizes the same limited text layout as `pnpm-lockfile.ts`, not general YAML. Unknown layouts keep the normalized whole fingerprint without a graph.
+- Save the note and patches if needed before consuming the reading with `read.dependency_keys(environment)`. Put `keys.environment` in the core environment, `keys.of(test_packages)` in each check, and use `keys.installed` for whole-install comparisons. `None` and a known empty package list differ. Reuse the reader for files of this project and observation only. The closures and lazy package scans live with it, not in a global cache.
+- `tests/vectors/corpus.rs` follows `corpus-vectors.ts` over an in-memory tree. The 16 cases compare every intermediate value and both keys. `tests/vectors/packages.rs` also pins TypeScript `installedDependencies` and `dependencyKeys` readings on scratch trees with real symlinks, patches and malformed inputs. Node 22.19.0 and 26.13.0 agreed. Two snapshot ids mapping to the same virtual folder must resolve in JS Map insertion order, not Rust hash iteration order.
+- Manual check against this worktree's pnpm install: a scratch filesystem adapter and the TypeScript readers produced identical whole fingerprint (`2b60a68e…233d`), null note, empty-import environment, and five segments from `test` (`acorn`, `chokidar`, `smol-toml`, `@parcel/watcher` as whole, `missing`). No generated contract changed.
