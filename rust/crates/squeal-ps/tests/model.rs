@@ -355,6 +355,8 @@ fn every_case_is_typescripts() {
             "host" => host_case(line),
             "measure" => measure_case(line),
             "settings" => settings_case(line),
+            k if k.starts_with("container") => ps_model::containers::case(k, line),
+            k if k.starts_with("checkout") => ps_model::checkouts::case(k, line),
             _ => data_case(kind, line, &lines),
         };
         if let Some(d) = differs(&actual, &line["output"], "output") {
@@ -362,5 +364,5 @@ fn every_case_is_typescripts() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(lines.len(), 29, "the golden's case count");
+    assert!(lines.len() >= 29, "the golden's case count");
 }

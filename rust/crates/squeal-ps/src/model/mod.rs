@@ -4,8 +4,12 @@
 //! Everything `psCommand` injects is a parameter: the source, the places (temp directory, uid,
 //! home, runtime directory), the clocks and the command runner.
 
+pub mod checkouts;
+pub mod containers;
 pub mod discover;
+pub mod held_commands;
 pub mod host;
+pub mod locks;
 pub mod measure;
 pub mod path;
 pub mod pids;

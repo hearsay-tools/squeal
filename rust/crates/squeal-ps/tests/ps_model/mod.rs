@@ -3,6 +3,8 @@
 
 #![allow(dead_code)] // Shared with no other binary; each part is used by `model.rs`.
 
+pub mod checkouts;
+pub mod containers;
 pub mod json;
 pub mod store;
 

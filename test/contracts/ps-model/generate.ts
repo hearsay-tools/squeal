@@ -1,8 +1,12 @@
 import { realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { checkoutLines } from "./checkouts-cases.js";
+import { containerLines } from "./containers-cases.js";
 import { dataLines } from "./data-cases.js";
+import { heldLines } from "./held-cases.js";
 import { hostLine, stringify } from "./host.js";
 import { HOST_CASES } from "./host-cases.js";
+import { lockLines } from "./locks-cases.js";
 import { SETTINGS_CASES, settingsLine } from "./settings-cases.js";
 
 /*
@@ -20,8 +24,16 @@ import { SETTINGS_CASES, settingsLine } from "./settings-cases.js";
 export const PS_MODEL_FILE = fileURLToPath(new URL("ps-model.jsonl", import.meta.url));
 
 /** The lines of `ps-model.jsonl`, header first, each without its newline. */
-export function generatePsModel(): string[] {
-  const lines = [...dataLines(), ...SETTINGS_CASES.map(settingsLine), ...HOST_CASES.map(hostLine)];
+export async function generatePsModel(): Promise<string[]> {
+  const lines = [
+    ...dataLines(),
+    ...SETTINGS_CASES.map(settingsLine),
+    ...HOST_CASES.map(hostLine),
+    ...heldLines(),
+    ...lockLines(),
+    ...(await containerLines()),
+    ...checkoutLines(),
+  ];
   return [stringify({ contract: "squeal-ps-model" }), ...lines.map((l) => JSON.stringify(l))];
 }
 
@@ -31,7 +43,7 @@ export function psModelText(lines: readonly string[]): string {
 
 const invoked = process.argv[1] === undefined ? "" : realpathSync(process.argv[1]);
 if (invoked === fileURLToPath(import.meta.url)) {
-  const lines = generatePsModel();
+  const lines = await generatePsModel();
   if (process.argv.includes("--write")) {
     writeFileSync(PS_MODEL_FILE, psModelText(lines));
     console.log(`wrote ${lines.length - 1} cases to test/contracts/ps-model/ps-model.jsonl`);
