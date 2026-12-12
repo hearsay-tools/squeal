@@ -2,17 +2,24 @@
 //! `src/core/status/standing-groups.ts`).
 
 use squeal_json::{JsString, Object, Value};
+use squeal_text::zone::{Local, Zone, time_text};
 
 use crate::js::{join, kind, less, num, text};
 
 /// `groupId(standing)`: the line a standing reads in, as JavaScript text, so two reasons apart
-/// only in a lone surrogate read in two lines.
+/// only in a lone surrogate read in two lines. Its clock texts read the host's zone, as
+/// TypeScript's `timeText` does (row 032-17).
 pub fn group_id(s: &Object) -> JsString {
+    group_id_in(s, &Local)
+}
+
+/// [`group_id`] with its clock texts in `zone`.
+pub fn group_id_in(s: &Object, zone: &dyn Zone) -> JsString {
     let field = |key: &str| text(s.get(key));
     match kind(s) {
-        "running" => running_id(s),
-        "queued" => queued_id(s),
-        "unlisted" => words(&["unlisted".into(), yield_id(s.get("yields"))]),
+        "running" => running_id(s, zone),
+        "queued" => queued_id(s, zone),
+        "unlisted" => words(&["unlisted".into(), yield_id(s.get("yields"), zone)]),
         "claim" => words(&["claim".into(), field("worktree")]),
         "remote-unbound" => words(&["remote-unbound".into(), field("reason")]),
         "stale" => words(&["stale".into(), field("verdict"), field("lookupOnly")]),
@@ -47,7 +54,7 @@ fn or(value: Option<&Value>, fallback: &str) -> JsString {
 }
 
 /// `runningId`: an overrunning file or a run waiting for CPU reads apart.
-fn running_id(s: &Object) -> JsString {
+fn running_id(s: &Object, zone: &dyn Zone) -> JsString {
     let files = s.get("files").filter(|f| !f.is_null());
     let many = files.map_or(1.0, |f| num(f).unwrap_or(f64::NAN)) > 1.0;
     let setup = s.get("setup").and_then(|v| v.get("file"));
@@ -58,35 +65,35 @@ fn running_id(s: &Object) -> JsString {
         text(s.get("lane")),
         plain(many),
         or(setup, ""),
-        batch_id(s.get("batch")),
+        batch_id(s.get("batch"), zone),
         or(overrun, "-"),
         or(pool, "-"),
     ])
 }
 
-fn queued_id(s: &Object) -> JsString {
+fn queued_id(s: &Object, zone: &dyn Zone) -> JsString {
     let pool = s.get("pool").and_then(|v| v.get("since"));
     words(&[
         "queued".into(),
         text(s.get("lane")),
         plain(s.get("behind").is_some_and(Value::is_null)),
         plain(s.get("promoted") == Some(&Value::Bool(true))),
-        yield_id(s.get("yields")),
+        yield_id(s.get("yields"), zone),
         or(s.get("quietUntil"), "-"),
         plain(s.get("quietCatchUp") == Some(&Value::Bool(true))),
-        batch_id(s.get("batch")),
+        batch_id(s.get("batch"), zone),
         or(pool, "-"),
     ])
 }
 
 /// `batchId`: files of two batches never share a line.
-fn batch_id(batch: Option<&Value>) -> JsString {
+fn batch_id(batch: Option<&Value>, zone: &dyn Zone) -> JsString {
     let Some(batch) = batch else {
         return "-".into();
     };
     let end = match batch.get("estimatedEnd") {
         Some(Value::Null) => "-".to_owned(),
-        end => time_text(end.and_then(num).unwrap_or(f64::NAN)),
+        end => time_text(end.and_then(num).unwrap_or(f64::NAN), zone),
     };
     let place = join(&[text(batch.get("position")), text(batch.get("of"))], "/");
     words(&[
@@ -98,7 +105,7 @@ fn batch_id(batch: Option<&Value>) -> JsString {
 }
 
 /// `yieldId`: a yield as its line words it.
-fn yield_id(tier: Option<&Value>) -> JsString {
+fn yield_id(tier: Option<&Value>, zone: &dyn Zone) -> JsString {
     let Some(tier) = tier else {
         return "-".into();
     };
@@ -119,26 +126,12 @@ fn yield_id(tier: Option<&Value>) -> JsString {
         }
         Some("overrun") => words(&[
             "overrun".into(),
-            time_text(tier.get("yieldsAt").and_then(num).unwrap_or(f64::NAN))
+            time_text(tier.get("yieldsAt").and_then(num).unwrap_or(f64::NAN), zone)
                 .as_str()
                 .into(),
         ]),
         _ => text(tier.get("kind")),
     }
-}
-
-/// `timeText(at)`: `HH:MM:SS`. TypeScript reads the host's zone; a line's identity reads the
-/// same in UTC, as two moments share a local clock text exactly when they share a UTC one, but
-/// across a change of the zone's offset.
-fn time_text(at: f64) -> String {
-    // `new Date(at)` is invalid past 8.64e15 ms, and for `NaN`.
-    if !at.is_finite() || at.abs() > 8.64e15 {
-        return "NaN:NaN:NaN".to_owned();
-    }
-    // `TimeClip` drops a fraction of a millisecond toward zero.
-    let seconds = (at.trunc() / 1000.0).floor() as i64;
-    let day = seconds.rem_euclid(86_400);
-    format!("{:02}:{:02}:{:02}", day / 3600, day % 3600 / 60, day % 60)
 }
 
 /// `widest(a, b)`: of two standings of one group, the earliest start or the latest bound.
@@ -170,5 +163,101 @@ pub fn widest(a: Object, b: Object) -> Object {
             }
         }
         _ => a,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Row 032-17: `groupId` under a zone, against `test/contracts/status-text/text.jsonl`.
+
+    use std::collections::HashMap;
+
+    use squeal_json::{JsString, Value};
+    use squeal_text::zone::{UTC, Zone};
+
+    use super::group_id_in;
+
+    const GOLDEN: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../test/contracts/status-text/text.jsonl"
+    );
+
+    /// The offsets Node used at a case's instants; any other instant fails.
+    struct Recorded(HashMap<u64, f64>);
+
+    impl Zone for Recorded {
+        fn offset_ms(&self, t: f64) -> f64 {
+            let found = self.0.get(&(t + 0.0).to_bits());
+            *found.unwrap_or_else(|| panic!("no offset recorded at {t}"))
+        }
+    }
+
+    fn real(v: &Value) -> f64 {
+        match v {
+            Value::Int(n) => *n as f64,
+            Value::Real(x) => *x,
+            other => panic!("not a number: {other:?}"),
+        }
+    }
+
+    /// Each `groupId` case: its name, standing, zone and TypeScript's id.
+    fn cases() -> Vec<(String, Value, Recorded, JsString)> {
+        let golden = std::fs::read_to_string(GOLDEN).unwrap();
+        golden
+            .lines()
+            .map(|line| squeal_json::parse(line).unwrap())
+            .filter(|case| case["kind"].as_str() == Some("groupId"))
+            .map(|case| {
+                let offsets = case["zone"]["offsets"].as_array().unwrap();
+                let zone = offsets
+                    .iter()
+                    .map(|p| ((real(&p[0usize]) + 0.0).to_bits(), real(&p[1usize])))
+                    .collect();
+                let name = case["name"].as_str().unwrap().to_owned();
+                let id = case["output"].as_js_str().unwrap().clone();
+                (name, case["input"]["standing"].clone(), Recorded(zone), id)
+            })
+            .collect()
+    }
+
+    fn id_of(cases: &[(String, Value, Recorded, JsString)], name: &str) -> JsString {
+        let (_, _, _, id) = cases.iter().find(|c| c.0 == name).unwrap();
+        id.clone()
+    }
+
+    #[test]
+    fn group_ids_read_the_zone_as_typescript_does() {
+        let cases = cases();
+        assert_eq!(cases.len(), 12);
+        for (name, standing, zone, id) in &cases {
+            let ours = group_id_in(standing.as_object().unwrap(), zone);
+            assert_eq!(&ours, id, "{name}");
+        }
+        // In Warsaw the fall-back pair shares a line and the noon pair does not.
+        for kind in ["queued", "overrun"] {
+            let id = |which: &str| id_of(&cases, &format!("{kind}, {which}"));
+            assert_eq!(id("fall back, first 02:30"), id("fall back, second 02:30"));
+            assert_ne!(
+                id("the day before the change at noon UTC"),
+                id("the day after the change at noon UTC")
+            );
+        }
+    }
+
+    #[test]
+    fn in_utc_the_same_pairs_group_the_other_way() {
+        let cases = cases();
+        let utc = |name: &str| {
+            let (_, standing, _, _) = cases.iter().find(|c| c.0 == name).unwrap();
+            group_id_in(standing.as_object().unwrap(), &UTC)
+        };
+        assert_ne!(
+            utc("queued, fall back, first 02:30"),
+            utc("queued, fall back, second 02:30")
+        );
+        assert_eq!(
+            utc("queued, the day before the change at noon UTC"),
+            utc("queued, the day after the change at noon UTC")
+        );
     }
 }
