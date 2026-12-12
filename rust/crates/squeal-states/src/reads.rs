@@ -4,10 +4,11 @@
 
 use rusqlite::types::ValueRef;
 use squeal_json::Value;
+pub use squeal_store::repos::test_file_keys as key_rows;
 use squeal_store::{Snapshot, StoreError};
 
 use crate::model::{
-    CheckId, Checkpoint, KeyRow, Kind, KnownState, Location, Origin, Outcome, Phase, RunRecord,
+    CheckId, Checkpoint, Kind, KnownState, Location, Origin, Outcome, Phase, RunRecord,
     TestFileRef, Validity,
 };
 
@@ -183,24 +184,6 @@ pub(crate) fn known_state(c: &Cols<'_, '_, '_>) -> Result<KnownState, StoreError
         summary: c.text_or_null("summary")?,
         fingerprint: c.text_or_null("fingerprint")?,
     })
-}
-
-/// `testFileKeys.list(worktreeId)`.
-pub fn key_rows(s: &Snapshot<'_>, worktree_id: &str) -> Result<Vec<KeyRow>, StoreError> {
-    query(
-        s,
-        "SELECT project, path, key, revision, pending FROM test_file_keys
-         WHERE worktree_id = ?1 ORDER BY project, path",
-        [worktree_id],
-        |c| {
-            Ok(KeyRow {
-                test_file: TestFileRef::new(c.text("project")?, c.text("path")?),
-                key: c.text_or_null("key")?,
-                revision: c.int("revision")?,
-                pending: c.one_of_or_null("pending", Phase::of)?,
-            })
-        },
-    )
 }
 
 /// `runs.inFlight(worktreeId, startedSince)`.

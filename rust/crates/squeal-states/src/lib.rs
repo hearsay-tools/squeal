@@ -3,7 +3,7 @@
 //! `snapshot()` builds them (`src/core/status/snapshot.ts` :192).
 //!
 //! [`states_sections`] reads them in the caller's read transaction ([`squeal_store::read`]) and
-//! returns the states and one JSON object, omitting the same optional sections as TypeScript.
+//! returns the states, keys and one JSON object, omitting the same optional sections as TypeScript.
 //! [`Inputs`] supplies the worktree and latest revision, daemon view, host load, policy facts
 //! and probes of processes and slot permits.
 //! `test/contracts/status-states/README.md` maps each section to its TypeScript
@@ -55,11 +55,12 @@ pub use input::{
 pub use policy_facts::PolicyFacts;
 pub use results::FingerprintRules;
 
-/// One attempt's sections and the state load behind them. The unknown-file projection borrows
-/// this load instead of running the grouped and notable queries again.
+/// One attempt's sections and the data behind them. Imports, runtime and unknown files borrow
+/// these same keys. The unknown-file projection also borrows the grouped and notable states.
 pub struct StatesSections {
     pub json: Object,
     pub states: states::WorktreeStates,
+    pub keys: Vec<model::KeyRow>,
 }
 
 /// The states sections of the worktree `inputs.worktree_id`, as `snapshot()` makes them, in the
@@ -166,5 +167,9 @@ pub fn states_sections(
     if !focused.is_empty() {
         o.insert("focused", focused);
     }
-    Ok(StatesSections { json: o, states })
+    Ok(StatesSections {
+        json: o,
+        states,
+        keys,
+    })
 }

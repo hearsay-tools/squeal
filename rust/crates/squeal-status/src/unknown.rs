@@ -7,7 +7,7 @@ use squeal_sections::inputs::{FileTally, NotableState, StatesView};
 use squeal_sections::keys::TestFileKey;
 use squeal_sections::unknown::{UnknownReads, unknown_test_files};
 use squeal_states::claimant_of;
-use squeal_states::model::{TestFileRef, Validity};
+use squeal_states::model::Validity;
 use squeal_states::states::WorktreeStates;
 use squeal_store::{Snapshot, StoreError};
 
@@ -53,11 +53,7 @@ pub fn unknown_files(
         let Some(key) = &row.key else {
             return Ok(None);
         };
-        let file = TestFileRef {
-            project: row.project.clone(),
-            path: row.path.clone(),
-        };
-        claimant_of(s, wt, &file, key, now)
+        claimant_of(s, wt, &row.test_file, key, now)
     };
     let unknown = UnknownReads {
         states: &view,

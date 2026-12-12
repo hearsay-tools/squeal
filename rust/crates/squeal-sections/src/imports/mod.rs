@@ -83,7 +83,7 @@ pub fn read_imports(
     let here = Here::read(s, worktree_id, keys, &identities)?;
     let files: Vec<Value> = keys
         .iter()
-        .map(|k| squeal_json::array![k.project.as_str(), k.path.as_str()])
+        .map(|k| squeal_json::array![k.test_file.project.as_str(), k.test_file.path.as_str()])
         .collect();
     let listed_files = squeal_json::to_string(&Value::Array(files));
     let listed = |records: &[&ImportRecord]| -> Result<Vec<Value>, StoreError> {

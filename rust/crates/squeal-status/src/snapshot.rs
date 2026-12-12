@@ -11,7 +11,6 @@ use squeal_sections::code::code_status;
 use squeal_sections::daemon_notes::{daemon_notes, listing_failed};
 use squeal_sections::imports::{imports_of, read_imports, squeal_mismatch_of};
 use squeal_sections::inputs::{DaemonState, HeaderFacts};
-use squeal_sections::keys::test_file_keys;
 use squeal_sections::lint::{LintInputs, lint_status_of};
 use squeal_sections::notes::notes;
 use squeal_sections::remote::{containers_of, remote_of};
@@ -104,6 +103,7 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
     let StatesSections {
         json: states,
         states: worktree_states,
+        keys,
     } = states_sections(s, &inputs, reads.collation)?;
     if let Some(error) = reads.policies.failed() {
         return Ok(Err(Thrown::Policy(error)));
@@ -120,7 +120,6 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
     };
     let policy = reads.policies.of(&at);
     let at_path = Path::new(&at);
-    let keys = test_file_keys(s, &wt)?;
     let alive = if view.is_alive() {
         DaemonState::Alive
     } else {

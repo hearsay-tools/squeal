@@ -14,7 +14,7 @@ use squeal_store::{ReadOptions, StoreKind};
 
 use super::*;
 
-fn assert_state_load(sql: &[String], wt: &str) {
+fn assert_worktree_load(sql: &[String], wt: &str) {
     let id = format!("'{wt}'");
     let states: Vec<_> = sql
         .iter()
@@ -23,9 +23,22 @@ fn assert_state_load(sql: &[String], wt: &str) {
     assert_eq!(states.len(), 2, "{wt}: {states:#?}");
     assert!(states[0].contains("GROUP BY"));
     assert!(states[1].contains("s.validity = 'unknown'"));
+
+    // Exclude the claimant join and its point lookup in the peer.
+    let keys: Vec<_> = sql
+        .iter()
+        .filter(|q| {
+            q.contains("test_file_keys")
+                && q.contains(&id)
+                && !q.contains("JOIN")
+                && !q.contains("AND project =")
+        })
+        .collect();
+    assert_eq!(keys.len(), 1, "{wt}: {keys:#?}");
+    assert!(keys[0].contains("ORDER BY project, path"));
 }
 
-fn write_unknown(db: &Connection, wt: &str) {
+fn write_unknown(db: &Connection, wt: &str, holder: &str) {
     db.execute(
         "INSERT INTO revisions VALUES (?1, 2, 1, NULL, 0, 'watch', '[]')",
         [wt],
@@ -36,8 +49,11 @@ fn write_unknown(db: &Connection, wt: &str) {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO test_file_keys VALUES (?1, '', 'other.ts', 'other', 2, NULL)",
-        [wt],
+        "INSERT INTO test_file_keys VALUES
+         (?1, '', 'other.ts', 'other', 2, NULL),
+         (?1, '', 'shared.ts', 'shared', 2, NULL),
+         (?2, '', 'shared.ts', 'shared', 1, 'running')",
+        [wt, holder],
     )
     .unwrap();
     db.execute(
@@ -49,7 +65,7 @@ fn write_unknown(db: &Connection, wt: &str) {
 }
 
 #[test]
-fn one_state_load_per_worktree_per_attempt() {
+fn one_state_and_key_load_per_worktree_per_attempt() {
     let dir = std::env::temp_dir().join(format!("squeal-status-queries-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let root = dir.canonicalize().unwrap();
@@ -111,8 +127,8 @@ fn one_state_load_per_worktree_per_attempt() {
             attempts += 1;
             let status = Value::Object(snapshot(s, &reads)?.unwrap());
             let sql: Vec<_> = rx.try_iter().collect();
-            assert_state_load(&sql, &wt);
-            assert_state_load(&sql, &holder);
+            assert_worktree_load(&sql, &wt);
+            assert_worktree_load(&sql, &holder);
             assert_eq!(
                 status["slowSlot"]["holders"].as_array().unwrap()[0]["pending"],
                 1
@@ -129,10 +145,19 @@ fn one_state_load_per_worktree_per_attempt() {
                 assert_eq!(status["revision"], 0);
                 assert!(status.get("unknownTestFiles").is_none());
                 // Write while the reader still sees its old snapshot. Force the real retry loop.
-                write_unknown(&db, &wt);
+                write_unknown(&db, &wt, &holder);
                 let busy = ffi::Error::new(ffi::SQLITE_BUSY);
                 return Err(s.error(rusqlite::Error::SqliteFailure(busy, None)));
             }
+            assert!(
+                sql.iter()
+                    .any(|q| q.contains("FROM test_file_keys k JOIN worktrees")
+                        && q.contains("k.key = 'shared'")
+                        && q.contains(&format!("k.worktree_id <> '{wt}'")))
+            );
+            assert!(sql.iter().any(|q| q.contains("FROM test_file_keys")
+                && q.contains(&format!("worktree_id = '{holder}'"))
+                && q.contains("path = 'shared.ts'")));
             Ok(status)
         },
     )
@@ -140,9 +165,12 @@ fn one_state_load_per_worktree_per_attempt() {
     assert_eq!(attempts, 2);
     assert_eq!(result["revision"], 2);
     assert_eq!(result["counts"]["unknown"], 1);
+    let files = result["unknownTestFiles"]["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0]["reason"], "second attempt");
     assert_eq!(
-        result["unknownTestFiles"]["files"].as_array().unwrap()[0]["reason"],
-        "second attempt"
+        files[1]["reason"],
+        format!("{}'s daemon is running its key", peer.display()).as_str()
     );
     drop((lock, db));
     fs::remove_dir_all(dir).unwrap();

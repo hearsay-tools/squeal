@@ -137,7 +137,7 @@ impl<'s, 'c> Reasons<'s, 'c> {
         claimant: &mut Claimant<'_>,
     ) -> Result<Value, StoreError> {
         let mut out = Object::new();
-        out.insert("testFile", test_file(row));
+        out.insert("testFile", row.test_file.json());
         if let Some(entry) = self.recorded.get(&row.id()) {
             // `entry.key === row.key`: `null` or a string (`isEntry`); a string with a lone
             // surrogate equals no stored key.
@@ -197,7 +197,7 @@ impl<'s, 'c> Reasons<'s, 'c> {
             out.insert("cause", "runner");
             return Ok(());
         }
-        if self.setups.contains(&row.project) {
+        if self.setups.contains(&row.test_file.project) {
             out.insert("reason", "its project's global setup failed");
             out.insert("cause", "setup");
             return Ok(());
@@ -269,13 +269,6 @@ impl<'s, 'c> Reasons<'s, 'c> {
         }
         Ok(self.unknown_runs.as_ref().expect("read above"))
     }
-}
-
-fn test_file(row: &TestFileKey) -> Value {
-    let mut file = Object::new();
-    file.insert("project", row.project.as_str());
-    file.insert("path", row.path.as_str());
-    Value::Object(file)
 }
 
 /// A `meta` value holding a JSON array (`readMetaList`); empty when absent or unreadable.

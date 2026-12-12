@@ -2,39 +2,7 @@
 //! (`src/core/types/state.ts`, `src/core/types/store-records.ts`), and their JSON.
 
 use squeal_json::{Object, Value};
-
-/// A test file: its project and path (`TestFileRef`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct TestFileRef {
-    pub project: String,
-    pub path: String,
-}
-
-impl TestFileRef {
-    pub fn new(project: impl Into<String>, path: impl Into<String>) -> Self {
-        Self {
-            project: project.into(),
-            path: path.into(),
-        }
-    }
-
-    /// `testFileId`: project and path joined by a NUL.
-    pub fn id(&self) -> String {
-        format!("{}\0{}", self.project, self.path)
-    }
-
-    pub fn json(&self) -> Value {
-        squeal_json::object! { "project" => self.project.as_str(), "path" => self.path.as_str() }
-    }
-
-    /// A `{ project, path }` object; `None` when either is not a string.
-    pub fn from_json(value: &Value) -> Option<Self> {
-        Some(Self::new(
-            value.get("project")?.as_str()?,
-            value.get("path")?.as_str()?,
-        ))
-    }
-}
+pub use squeal_store::repos::{PendingPhase as Phase, TestFileKey as KeyRow, TestFileRef};
 
 /// A known state's validity (`Validity`), in the order TypeScript's counts list them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -131,30 +99,6 @@ impl Kind {
 
     pub fn index(self) -> usize {
         self as usize
-    }
-}
-
-/// A pending state's or a key row's phase (`PendingPhase`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Phase {
-    Queued,
-    Running,
-}
-
-impl Phase {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Phase::Queued => "queued",
-            Phase::Running => "running",
-        }
-    }
-
-    pub fn of(text: &str) -> Option<Self> {
-        match text {
-            "queued" => Some(Phase::Queued),
-            "running" => Some(Phase::Running),
-            _ => None,
-        }
     }
 }
 
@@ -260,16 +204,6 @@ pub struct KnownState {
     pub location: Option<Location>,
     pub summary: Option<String>,
     pub fingerprint: Option<String>,
-}
-
-/// A `test_file_keys` row (`TestFileKeyRecord`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct KeyRow {
-    pub test_file: TestFileRef,
-    /// `None` for a file its runner could not key.
-    pub key: Option<String>,
-    pub revision: i64,
-    pub pending: Option<Phase>,
 }
 
 /// A `runs` row (`RunRecord`).
