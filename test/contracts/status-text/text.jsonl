@@ -19,6 +19,16 @@
 {"kind":"cap","name":"max zero","input":{"text":"abcdef","max":0},"output":"abc..."}
 {"kind":"cap","name":"lone surrogate kept","input":{"text":"\ud800\ud800xyz","max":4},"output":"\ud800..."}
 {"kind":"cap","name":"non-ASCII","input":{"text":"żółwie żółte","max":8},"output":"żółwi..."}
+{"kind":"cap","name":"max NaN","input":{"text":"abcdef","max":{"$num":"NaN"}},"output":"..."}
+{"kind":"cap","name":"max a fraction","input":{"text":"abcdef","max":4.5},"output":"a..."}
+{"kind":"cap","name":"max a fraction that rounds the end to -0","input":{"text":"abc","max":2.5},"output":"..."}
+{"kind":"cap","name":"max a fraction above the length","input":{"text":"abc","max":3.5},"output":"abc"}
+{"kind":"cap","name":"max -0","input":{"text":"abcdef","max":{"$num":"-0"}},"output":"abc..."}
+{"kind":"cap","name":"max negative, end before the start","input":{"text":"abcdef","max":-10},"output":"..."}
+{"kind":"cap","name":"max negative fraction","input":{"text":"abcdef","max":-1.5},"output":"ab..."}
+{"kind":"cap","name":"max Infinity","input":{"text":"abcdef","max":{"$num":"Infinity"}},"output":"abcdef"}
+{"kind":"cap","name":"max -Infinity","input":{"text":"abcdef","max":{"$num":"-Infinity"}},"output":"..."}
+{"kind":"cap","name":"max past 2^53","input":{"text":"abcdef","max":1e+300},"output":"abcdef"}
 {"kind":"durationText","name":"zero","input":{"ms":0,"round":"round"},"output":"0 s"}
 {"kind":"durationText","name":"a half second rounds up","input":{"ms":500,"round":"round"},"output":"1 s"}
 {"kind":"durationText","name":"just under a minute","input":{"ms":59499,"round":"round"},"output":"59 s"}
@@ -48,6 +58,15 @@
 {"kind":"listPaths","name":"five","input":{"paths":["a","b","c","d","e"]},"output":"a, b, c, d, e"}
 {"kind":"listPaths","name":"six","input":{"paths":["a","b","c","d","e","f"]},"output":"a, b, c, d, e and 1 more"}
 {"kind":"listPaths","name":"max two of four","input":{"paths":["a","b","c","d\ud800"],"max":2},"output":"a, b and 2 more"}
+{"kind":"listPaths","name":"max NaN","input":{"paths":["a","b"],"max":{"$num":"NaN"}},"output":""}
+{"kind":"listPaths","name":"max a fraction","input":{"paths":["a","b","c"],"max":1.5},"output":"a and 1.5 more"}
+{"kind":"listPaths","name":"max -0","input":{"paths":["a","b"],"max":{"$num":"-0"}},"output":" and 2 more"}
+{"kind":"listPaths","name":"max negative","input":{"paths":["a","b","c"],"max":-1},"output":"a, b and 4 more"}
+{"kind":"listPaths","name":"max negative past the start","input":{"paths":["a","b","c"],"max":-5},"output":" and 8 more"}
+{"kind":"listPaths","name":"max negative fraction","input":{"paths":["a","b","c"],"max":-1.5},"output":"a, b and 4.5 more"}
+{"kind":"listPaths","name":"max Infinity","input":{"paths":["a","b"],"max":{"$num":"Infinity"}},"output":"a, b"}
+{"kind":"listPaths","name":"max -Infinity","input":{"paths":["a","b"],"max":{"$num":"-Infinity"}},"output":" and Infinity more"}
+{"kind":"listPaths","name":"max zero","input":{"paths":["a","b"],"max":0},"output":" and 2 more"}
 {"kind":"excludedProjectsText","name":"none","input":{"entries":[]},"output":{"text":"","plural":false}}
 {"kind":"excludedProjectsText","name":"one name","input":{"entries":["web"]},"output":{"text":"project \"web\"","plural":false}}
 {"kind":"excludedProjectsText","name":"two names","input":{"entries":["web","api"]},"output":{"text":"projects \"web\" and \"api\"","plural":true}}

@@ -22,10 +22,10 @@ Line 1 is the header, `{"contract":"status-text","kinds"}`. Every other line is 
 | --- | --- | --- | --- |
 | `plural` | `plural` (`src/core/text.ts`) | `words::plural` | 8: 0, 1, 2, a half, -1, -0, 1e21, NaN |
 | `testFileText` | `testFileText` | `words::test_file_text` | 4: default project, a project, non-ASCII, lone surrogates |
-| `cap` | `cap` | `words::cap` | 8: shorter, exact, cut, cut inside a surrogate pair, max below 3, max 0, lone surrogates, non-ASCII |
+| `cap` | `cap` | `words::cap` | 18: shorter, exact, cut, cut inside a surrogate pair, max below 3, max 0, lone surrogates, non-ASCII; review Wave 3 N2: max `NaN`, fractions (one whose end truncates to `-0`), `-0`, negatives, the infinities, past 2^53 |
 | `durationText` | `durationText`, `Math.round` and `Math.floor` | `words::duration_text`, `duration_text_by` | 16: seconds, halves, minute edges, the floor bound, negative, a rounded `-0`, huge, NaN, Infinity |
 | `shellWord` | `shellWord` | `words::shell_word` | 8: safe, space, quote, empty, every safe sign, `$`, non-ASCII, a lone surrogate |
-| `listPaths` | `listPaths` | `words::list_paths` | 5: none, one, five, six, a smaller max |
+| `listPaths` | `listPaths` | `words::list_paths` | 14: none, one, five, six, a smaller max; review Wave 3 N2: max `NaN`, a fraction, `-0`, 0, negatives within and past the start, a negative fraction, the infinities |
 | `excludedProjectsText` | `excludedProjectsText` | `words::excluded_projects_text` | 8: none, names, patterns, both, quotes and surrogates |
 | `excludedFilesText` | `excludedFilesText` | `words::excluded_files_text` | 7: none (`undefined`), one to five globs, non-ASCII |
 | `timeText`, `clockText` | `timeText` (`text.ts`), `clockText` (`state/slow-text.ts`) | `zone::time_text`, `zone::clock_text` | 60 each: 15 instants in UTC, Europe/Warsaw, Asia/Kolkata, America/St_Johns (both 2026 Warsaw changes, the epoch, fractions, local mean time in 1900, the range's ends, past it, NaN, Infinity) |

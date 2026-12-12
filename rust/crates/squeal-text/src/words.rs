@@ -24,19 +24,33 @@ pub fn test_file_text(file: &TestFileRef) -> JsString {
     }
 }
 
-/// `cap(text, max)`: at most `max` code units, ending in `...` when cut. Below 3, `max - 3` is a
-/// negative end, which `slice` counts from the end.
-pub fn cap(text: &JsString, max: usize) -> JsString {
+/// The end `slice(0, end)` keeps of `len` items: ECMA-262's `ToIntegerOrInfinity` (`NaN` is 0,
+/// a fraction truncates toward zero), then a negative end counts from the end, both clamped to
+/// `0..=len` (review Wave 3 N2).
+pub fn slice_end(len: usize, end: f64) -> usize {
+    let end = if end.is_nan() { 0.0 } else { end.trunc() };
+    let len_f = len as f64;
+    let at = if end < 0.0 {
+        (len_f + end).max(0.0)
+    } else {
+        end.min(len_f)
+    };
+    // `at` is a whole number in `0..=len`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let at = at as usize;
+    at
+}
+
+/// `cap(text, max)`: at most `max` code units, ending in `...` when cut. `max` is any number, as
+/// in TypeScript: `text.length <= max` compares doubles (false for `NaN`), and the cut is
+/// `slice(0, max - 3)` with `slice`'s coercion ([`slice_end`]), so below 3 a negative end counts
+/// from the end and `NaN` keeps nothing.
+pub fn cap(text: &JsString, max: f64) -> JsString {
     let len = text.len_utf16();
-    if len <= max {
+    if len as f64 <= max {
         return text.clone();
     }
-    let end = if max >= 3 {
-        max - 3
-    } else {
-        len.saturating_sub(3 - max)
-    };
-    js![text.slice(0, end), "..."]
+    js![text.slice(0, slice_end(len, max - 3.0)), "..."]
 }
 
 /// `durationText(ms)`: `12 s`, `1 min 12 s`, `10 min`, whole seconds by `Math.round`.
@@ -92,13 +106,14 @@ pub fn shell_word(word: &JsString) -> JsString {
 }
 
 /// `PATHS_NAMED`: the most paths a note or a reason names before "N more".
-pub const PATHS_NAMED: usize = 5;
+pub const PATHS_NAMED: f64 = 5.0;
 
-/// `listPaths(paths, max)`: at most `max` paths, then `and N more`.
-pub fn list_paths(paths: &[JsString], max: usize) -> JsString {
-    let shown = js::join(&paths[..paths.len().min(max)], ", ");
-    if paths.len() > max {
-        js![shown, " and ", num((paths.len() - max) as f64), " more"]
+/// `listPaths(paths, max)`: at most `max` paths, then `and N more`. `max` is any number:
+/// `slice(0, max)` coerces it ([`slice_end`]), and the count is `paths.length - max` as a double.
+pub fn list_paths(paths: &[JsString], max: f64) -> JsString {
+    let shown = js::join(&paths[..slice_end(paths.len(), max)], ", ");
+    if paths.len() as f64 > max {
+        js![shown, " and ", num(paths.len() as f64 - max), " more"]
     } else {
         shown
     }

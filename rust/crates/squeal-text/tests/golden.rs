@@ -122,7 +122,7 @@ fn run(kind: &str, i: &Value, zone: &dyn Zone) -> Value {
     match kind {
         "plural" => s(plural(req(i, "count", number), i["word"].as_str().unwrap())),
         "testFileText" => s(test_file_text(&req(i, "file", TestFileRef::decode))),
-        "cap" => s(cap(&req(i, "text", text), req(i, "max", number) as usize)),
+        "cap" => s(cap(&req(i, "text", text), req(i, "max", number))),
         "durationText" => {
             let ms = req(i, "ms", number);
             s(match i["round"].as_str() {
@@ -132,7 +132,7 @@ fn run(kind: &str, i: &Value, zone: &dyn Zone) -> Value {
         }
         "shellWord" => s(shell_word(&req(i, "word", text))),
         "listPaths" => {
-            let max = opt(i, "max", number).map_or(PATHS_NAMED, |m| m as usize);
+            let max = opt(i, "max", number).unwrap_or(PATHS_NAMED);
             s(list_paths(&req(i, "paths", texts), max))
         }
         "excludedProjectsText" => {
