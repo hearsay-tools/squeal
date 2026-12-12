@@ -96,7 +96,9 @@ start a new feature for issue 376.
 
 Own `squeal-wire` client, new `runner` module and its tests only. Start
 with review S1 at `client/pump.rs`: reap a delayed exit off the caller path
-and test the handoff. Provide the engine a production session over `Client`
+and test the handoff. Check reply settlement at the submission deadline,
+including loss during frame decode (`quality/2026-12-2.md` Q1).
+Provide the engine a production session over `Client`
 for the methods needed by 51/54: start and identity, discovery, environment,
 closures/packages, invalidation, runs, events and cancellation. Follow
 `src/core/runner-host/proxy.ts` and `types/runner.ts`. Preserve ordered payloads
@@ -114,7 +116,10 @@ follows only within the worktree and preserves logical paths. Reject cycles
 and escapes even for missing targets. No stale memo between observations.
 Check equal and edited npm and pnpm installs, aliasing, opaque packages,
 mtime trust, permission/I/O failure and both states of the review escape.
-Supply the observation API to 51. No new digest code.
+See `quality/2026-12-2.md` Q2. Retain hard listing errors on the observation
+before a compatibility reader can swallow them. Test scope denial and a
+virtual-store fault separately from optional absent directories. Give 51
+one completeness decision for the observation. No new digest code.
 
 ## 032-49 Pinned Node in status (after 44)
 
@@ -161,7 +166,8 @@ runtime evidence and opaque fallback. Provide per-file keys, invalidation
 and compact reverse index; never call incomplete observations current. Check
 real npm/pnpm and TS-derived bytes, unchanged and transitive edits,
 missing-to-present, conservative uncertain inputs and changed environment.
-Supply the exact API to 54. No new JS parser.
+Check 48's observation completeness after all reads (Q2); a digest alone
+does not certify a complete observation. Supply the API to 54. No new parser.
 
 ## 032-53 Result acceptance (after 46, 50)
 
