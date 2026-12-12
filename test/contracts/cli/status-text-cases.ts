@@ -2,7 +2,13 @@ import { NOW } from "../../status/slow-tier-seed.js";
 import type { CliCase } from "./cases.js";
 import { ONE, sessionsRecipe, TWO } from "./code-sessions.js";
 import { deadDaemonRecipe } from "./code-stores.js";
-import { antigravityHome, emptyRecipe, fallBackRecipe, outsideRecipe } from "./status-recipes.js";
+import {
+  antigravityHome,
+  emptyRecipe,
+  fallBackRecipe,
+  gitOverflowRecipe,
+  outsideRecipe,
+} from "./status-recipes.js";
 
 /*
  * Row 032-22: pathless text `status`, `status --full` and `status --notes`
@@ -67,6 +73,8 @@ export const statusTextCases = (json: readonly CliCase[]): CliCase[] => [
   ...fromJson(json),
   // Spec 026 D2.4: no daemon, a file the stat cache holds gone, and files git lists untracked.
   ...each("dead-daemon-hashes", deadDaemonRecipe(true)),
+  // Review wave-3c B3: git's output past 1 MiB is no answer, so no notice.
+  one("dead-daemon-git-overflow", gitOverflowRecipe),
   // Spec 002 D6: a Codex session no consumer registered, the command `PLUGIN_ROOT`'s CLI.
   one("codex-unregistered", emptyRecipe, {
     env: { CODEX_SESSION_ID: "s-codex", PLUGIN_ROOT },

@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 # `localeCompare`'s collation, read from the environment as ICU reads it.
 squeal-code = { path = "../squeal-code" }
+# The no-daemon notice's `git status`, bounded as `spawnSync` bounds it (review wave-3c B3).
+squeal-exec = { path = "../squeal-exec" }
 squeal-json = { path = "../squeal-json" }
 # The fingerprint rules' temp roots and terminal-control pattern (`FingerprintRules`).
 squeal-keys = { path = "../squeal-keys" }

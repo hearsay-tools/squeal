@@ -30,6 +30,7 @@ import { Scratch } from "../status-states/fixture.js";
 import { idOf } from "../status-states/outstanding-cases.js";
 import { WORKTREE } from "../store/fixture.js";
 import { codeStore } from "./code-recipes.js";
+import { deadDaemonRecipe } from "./code-stores.js";
 
 /*
  * Row 032-08: the worktree states pathless `status --json` is compared in
@@ -345,4 +346,17 @@ export function antigravityHome(enabled: boolean): string {
     JSON.stringify({ plugins: { squeal: { enabled } } }),
   );
   return home;
+}
+
+/**
+ * Review wave-3c B3: `deadDaemonRecipe(true)` with 6,000 untracked files whose
+ * names make `git status`'s output about 1.3 MB, past `spawnSync`'s default
+ * 1 MiB `maxBuffer`: git's answer is lost, so no notice is printed.
+ */
+export function gitOverflowRecipe(): string {
+  const root = deadDaemonRecipe(true)();
+  const many = join(root, "many");
+  mkdirSync(many);
+  for (let i = 0; i < 6_000; i++) writeFileSync(join(many, `${"x".repeat(200)}${i}`), "");
+  return root;
 }

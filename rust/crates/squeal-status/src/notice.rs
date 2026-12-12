@@ -4,13 +4,12 @@
 //! differs from the daemon's cache (`file_hashes`) or that `git status` lists and the cache does
 //! not hold. `squeal status` leads its text with it and `squeal code` its report.
 
-use std::io::Read;
+use std::ffi::OsStr;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use squeal_exec::{Call, Env, Policy, output_text};
 use squeal_json::{JsString, Value};
 use squeal_keys::js::{compare_utf16, stat_ms};
 use squeal_presence::read_git_head;
@@ -24,6 +23,15 @@ use crate::timing;
 
 /// `STALE_GIT_TIMEOUT_MS`: past it, no notice; unknown is not stale.
 pub const STALE_GIT_TIMEOUT: Duration = Duration::from_millis(1_000);
+
+/// `git status`'s fixed argv.
+const GIT_STATUS_ARGS: [&str; 5] = [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+    "--ignore-submodules=all",
+];
 
 /// `REPOSITORY_VARIABLES`: what would point git at another repository than the worktree.
 const REPOSITORY_VARIABLES: [&str; 5] = [
@@ -237,55 +245,28 @@ fn seen(record: Option<&Cached>, root: &Path, path: &str) -> bool {
 }
 
 /// `gitStatusPaths(root)`: the paths `git status` lists, untracked ones included; `None` when
-/// git fails or is not done within [`STALE_GIT_TIMEOUT`] (then killed, as `spawnSync`'s
-/// `timeout` kills it). No path goes to git: its argv is fixed.
+/// git fails, is not done within [`STALE_GIT_TIMEOUT`] (then sent `SIGTERM`) or writes more than
+/// Node's default `maxBuffer` (1 MiB over stdout and stderr together), as `spawnSync` read as
+/// `status === 0` answers (`squeal-exec`'s `Policy::spawn_sync`). No path goes to git: its argv
+/// is fixed.
 fn git_status_paths(root: &Path) -> Option<Vec<String>> {
-    let mut command = Command::new("git");
-    command
-        .args([
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-        ])
-        .current_dir(root)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    for name in REPOSITORY_VARIABLES {
-        command.env_remove(name);
-    }
-    let output = run_bounded(command, STALE_GIT_TIMEOUT)?;
-    Some(parse_porcelain(&String::from_utf8_lossy(&output)))
+    git_status_paths_with(root, OsStr::new("git"), STALE_GIT_TIMEOUT)
 }
 
-/// Runs `command` and gives its stdout when it exits 0 within `bound`; past it, kills it.
-fn run_bounded(mut command: Command, bound: Duration) -> Option<Vec<u8>> {
-    let started = Instant::now();
-    let mut child = command.spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
-    let reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = stdout.read_to_end(&mut bytes);
-        bytes
-    });
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() < bound => thread::sleep(Duration::from_millis(2)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-        }
+/// [`git_status_paths`] with the program and the deadline given, for the tests.
+fn git_status_paths_with(root: &Path, git: &OsStr, timeout: Duration) -> Option<Vec<String>> {
+    let args = GIT_STATUS_ARGS.map(OsStr::new);
+    let call = Call {
+        program: git,
+        args: &args,
+        cwd: Some(root),
+        env: Env::Inherit {
+            set: &[("GIT_OPTIONAL_LOCKS", "0")],
+            remove: &REPOSITORY_VARIABLES,
+        },
     };
-    let bytes = reader.join().ok()?;
-    status
-        .filter(std::process::ExitStatus::success)
-        .map(|_| bytes)
+    let output = output_text(&call, &Policy::spawn_sync(timeout))?;
+    Some(parse_porcelain(&output))
 }
 
 /// `splitNul` and the path of each `-z` porcelain entry; a rename or copy is followed by its
@@ -311,8 +292,10 @@ fn parse_porcelain(output: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_porcelain, run_bounded};
-    use std::process::{Command, Stdio};
+    use super::{git_status_paths_with, parse_porcelain};
+    use std::ffi::OsStr;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -325,18 +308,110 @@ mod tests {
         assert_eq!(parse_porcelain(""), Vec::<String>::new());
     }
 
-    #[test]
-    fn a_late_command_is_killed_at_the_bound() {
-        let mut command = Command::new("sleep");
-        command.arg("5").stdout(Stdio::piped());
+    /// A directory of its own holding an executable `git` stub with `body` after `#!/bin/sh`.
+    fn stub(name: &str, body: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "squeal-status-notice-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = dir.join("git");
+        std::fs::write(&git, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, git)
+    }
+
+    fn paths(name: &str, body: &str, timeout: Duration) -> (Option<Vec<String>>, Duration) {
+        let (dir, git) = stub(name, body);
         let started = Instant::now();
-        assert_eq!(run_bounded(command, Duration::from_millis(100)), None);
-        assert!(started.elapsed() < Duration::from_secs(2));
-        let mut ok = Command::new("printf");
-        ok.arg("x").stdout(Stdio::piped());
-        assert_eq!(run_bounded(ok, Duration::from_secs(5)), Some(b"x".to_vec()));
-        let mut failed = Command::new("false");
-        failed.stdout(Stdio::piped());
-        assert_eq!(run_bounded(failed, Duration::from_secs(5)), None);
+        let listed = git_status_paths_with(&dir, git.as_os_str(), timeout);
+        let took = started.elapsed();
+        std::fs::remove_dir_all(&dir).unwrap();
+        (listed, took)
+    }
+
+    #[test]
+    fn git_gets_the_fixed_argv_in_the_root_with_optional_locks_off() {
+        let (listed, _) = paths(
+            "argv",
+            r#"printf ' M %s\0' "$*" "lock=$GIT_OPTIONAL_LOCKS" "dir=${GIT_DIR-unset}" "$(basename "$PWD")""#,
+            Duration::from_secs(5),
+        );
+        let dir = format!("squeal-status-notice-argv-{}", std::process::id());
+        assert_eq!(
+            listed.unwrap(),
+            [
+                "status --porcelain=v1 -z --untracked-files=all --ignore-submodules=all",
+                "lock=0",
+                "dir=unset",
+                &dir,
+            ]
+        );
+    }
+
+    #[test]
+    fn output_past_one_mib_over_both_streams_is_no_answer() {
+        // `spawnSync`'s default `maxBuffer` counts stdout and stderr together (review wave-3c
+        // B3): 1,048,576 bytes are an answer, one more is `ENOBUFS`.
+        let fill = |n: usize| format!("head -c {n} /dev/zero | tr '\\0' x");
+        let entry = r"printf '?? a\0'";
+        let (at, _) = paths(
+            "at-limit",
+            &format!("{entry}; {} >&2", fill(1024 * 1024 - 5)),
+            Duration::from_secs(5),
+        );
+        assert_eq!(at.unwrap(), ["a"]);
+        let (past, _) = paths(
+            "past-limit",
+            &format!("{entry}; {} >&2", fill(1024 * 1024 - 4)),
+            Duration::from_secs(5),
+        );
+        assert_eq!(past, None);
+        let (stdout, _) = paths(
+            "past-limit-stdout",
+            &format!("{entry}; {}", fill(1024 * 1024)),
+            Duration::from_secs(5),
+        );
+        assert_eq!(stdout, None);
+    }
+
+    #[test]
+    fn a_late_git_is_no_answer_at_the_deadline() {
+        let (listed, took) = paths(
+            "late",
+            r"printf '?? a\0'; sleep 5",
+            Duration::from_millis(200),
+        );
+        assert_eq!(listed, None);
+        assert!(took < Duration::from_secs(2), "{took:?}");
+    }
+
+    #[test]
+    fn a_grandchild_holding_stdout_does_not_hold_the_deadline() {
+        // Git exited 0; a child it left holds stdout open past the deadline: `spawnSync`'s
+        // `status` is 0 and its stdout what was read by then.
+        let (listed, took) = paths(
+            "grandchild",
+            r"sleep 3 & printf '?? a\0'",
+            Duration::from_millis(200),
+        );
+        assert_eq!(listed.unwrap(), ["a"]);
+        assert!(took < Duration::from_secs(2), "{took:?}");
+    }
+
+    #[test]
+    fn a_git_that_cannot_start_or_fails_is_no_answer() {
+        let missing = OsStr::new("/nonexistent/git");
+        assert_eq!(
+            git_status_paths_with(&std::env::temp_dir(), missing, Duration::from_secs(1)),
+            None
+        );
+        let (failed, _) = paths(
+            "failed",
+            r"printf '?? a\0'; exit 128",
+            Duration::from_secs(5),
+        );
+        assert_eq!(failed, None);
     }
 }

@@ -557,6 +557,7 @@ name = "squeal-status"
 version = "0.0.0"
 dependencies = [
  "squeal-code",
+ "squeal-exec",
  "squeal-json",
  "squeal-keys",
  "squeal-policy",
