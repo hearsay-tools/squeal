@@ -99,7 +99,7 @@ Not ported, because no status line calls them: the store and process reads (`rea
 - `phase-files.ts`: none read, no files, running only, queued only, cut lists past both bounds, only omitted; focused runs in flight that move (queued listed and not, phase absent listed and not, running, `null`), not applying, ended, and a later mark of one file.
 - `test-frame.ts` `atText`: no frame, a frame with and without a column.
 
-### Left to Wave 3c (row 032-22)
+### Wired in Wave 3c (row 032-22, done: `squeal-status/src/text.rs`)
 
 - No read: every field `WorkSnapshot` decodes is already in the Rust snapshot (`squeal-states`, `squeal-status`). Row 032-22 decodes the snapshot value once into `WorkSnapshot` and passes `Local`, `now`, the command, `--full` (`OutstandingOptions::all`, `focused_lines`' `full`), `base` (`baseOf(root, cwd)`, from the CLI's cwd) and `locked` (a wait's).
 - `formatStatus` itself calls `unlistedText` (`remote-status.ts`, row 032-21's) with `noResultsText(command)`.
@@ -132,7 +132,7 @@ Not ported: the store and file reads beside them (`remoteOf`, `containersOf`, `c
 - **Views per renderer.** Each module decodes the fields its lines read from the snapshot value (`NotCurrentHeader`, `IdentityView`, `ImportsView`, `CodeStatus`, `LintStatus`, `ConfigView`, `DetailView`, ...), as `views.rs` does; the daemon is 032-19's `Daemon` view. `views.rs` and `decode.rs` are unchanged. Enums are checked at the decode (the remote's `"dormant"`, lane, pin state, `since`, the coverage checks and causes, `withoutCoverage`, a rule's `by`, the CPU wait's cause, `closureMethod`'s one value); `tests/detail_decode.rs` holds the negative cases.
 - **Collation is injected.** `foldedText` sorts command lines by `localeCompare`, so `detail_lines` and `hidden_parts` take a `&dyn Collate` (any `Fn(&JsString, &JsString) -> Ordering`). `squeal-text` keeps no ICU dependency; row 032-22 passes `squeal_code::Collation::from_env`. The golden records the signs Node gave (`collation`), as `status-text` records the zone's offsets; code-unit order fails the `notes folded` case (`b tool` before `B tool`).
 - **A time out of range is an error.** The lines that print `toISOString` return `InvalidTime`, as TypeScript throws `RangeError`; four golden cases hold the throw.
-- **`lease_wait_of`** ports `summaryFacts`' `LEASE_WAIT` here, over code units. `squeal-states/src/remote.rs` holds a private copy over `&str` for its not-run reasons; `squeal-states` depends on `squeal-text`, so a later row can call this one and drop it.
+- **`lease_wait_of`** ports `summaryFacts`' `LEASE_WAIT` here, over code units. `squeal-states/src/remote.rs` calls it for its not-run reasons; row 032-22 dropped its private copy.
 - **`own`**, this runtime's version (`squealVersion()`), is an argument of `ignored_config_lines`, read by the caller.
 - **`testFileId`** (`project\0path`) keys `runtimeFilesLines`' groups, so two references whose fields differ but whose ids collide through a NUL fold into one, as in TypeScript (a golden case).
 

@@ -23,7 +23,7 @@ Why not the C library: `localtime_r` reads `TZ` itself, so a `TZ` ICU rejects (a
 
 ## `iso.rs`
 
-`iso_string(ms)` is `new Date(ms).toISOString()`: UTC, six-digit years with a sign outside 0 to 9999, and `InvalidTime` ("RangeError: Invalid time value") where JavaScript throws (row 032-19). `squeal-sections` still has its own `iso.rs`; Wave 3c moves it onto this one.
+`iso_string(ms)` is `new Date(ms).toISOString()`: UTC, six-digit years with a sign outside 0 to 9999, and `InvalidTime` ("RangeError: Invalid time value") where JavaScript throws (row 032-19). `squeal-sections` calls it too; row 032-22 removed its own `iso.rs`.
 
 ## Proof
 
