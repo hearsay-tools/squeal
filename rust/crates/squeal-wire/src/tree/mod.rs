@@ -63,15 +63,17 @@ pub struct Tree<'a> {
     pub timeout: Duration,
 }
 
+const LIST: &[&str] = &[
+    "ls-files",
+    "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+];
+
 impl Tree<'_> {
     fn list(&self, specs: Option<&[String]>) -> io::Result<Vec<u8>> {
-        let mut args = vec![
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ];
+        let mut args = LIST.to_vec();
         if let Some(specs) = specs {
             if specs.is_empty() {
                 return Ok(Vec::new());
@@ -103,13 +105,13 @@ impl Tree<'_> {
     /// NUL-delimited cached and non-ignored untracked names. Unlike the JS
     /// tree request, native reconciliation must keep non-Unicode names too.
     pub fn raw_paths(&self) -> io::Result<Vec<u8>> {
-        self.list(None)
+        self.observe(LIST, &[])
     }
 
     /// One status supplies HEAD (including unborn), conflicts, ignored paths
     /// and nested checkouts. Never open an optional index lock or count commits.
     pub fn raw_status(&self) -> io::Result<Vec<u8>> {
-        self.run(
+        self.observe(
             &[
                 "status",
                 "--porcelain=v2",
@@ -123,6 +125,15 @@ impl Tree<'_> {
             ],
             &[],
         )
+    }
+
+    /// Raw NUL-separated paths absent from the cached + untracked listing.
+    /// `--no-index` is safe only after that membership check. Exit 1 is empty.
+    pub fn raw_ignored(&self, input: &[u8]) -> io::Result<Vec<u8>> {
+        if input.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.observe(&["check-ignore", "--no-index", "-z", "--stdin"], input)
     }
 
     pub fn object_format(&self) -> io::Result<squeal_keys::files::ObjectFormat> {

@@ -6,14 +6,14 @@
 use super::Tree;
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
+use std::os::unix::{ffi::OsStrExt, process::CommandExt};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 impl Tree<'_> {
     pub(super) fn run(&self, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
         let output = self
-            .command(args, input)
+            .command(args, input, usize::MAX)
             .map_err(|e| self.error(args[0], e))?;
         if output.status.success() || (args[0] == "config" && output.status.code() == Some(1)) {
             return Ok(output.stdout);
@@ -28,6 +28,28 @@ impl Tree<'_> {
         ))
     }
 
+    // Git can exit successfully after skipping unreadable directories or
+    // ignore files. Such an answer cannot certify engine membership.
+    pub(super) fn observe(&self, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
+        let output = self
+            .command(args, input, 128 * 1024 * 1024)
+            .map_err(|e| self.error(args[0], e))?;
+        let empty = args[0] == "check-ignore"
+            && output.status.code() == Some(1)
+            && output.stdout.is_empty();
+        if output.stderr.is_empty() && (output.status.success() || empty) {
+            return Ok(output.stdout);
+        }
+        Err(self.error(
+            args[0],
+            io::Error::other(format!(
+                "{}: {:?}",
+                output.status,
+                std::ffi::OsStr::from_bytes(&output.stderr)
+            )),
+        ))
+    }
+
     fn error(&self, verb: &str, e: io::Error) -> io::Error {
         io::Error::new(
             e.kind(),
@@ -35,7 +57,7 @@ impl Tree<'_> {
         )
     }
 
-    fn command(&self, args: &[&str], input: &[u8]) -> io::Result<Output> {
+    fn command(&self, args: &[&str], input: &[u8], max: usize) -> io::Result<Output> {
         if !self.root.is_absolute() || !self.git.is_absolute() || !self.temp_dir.is_absolute() {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
@@ -66,7 +88,7 @@ impl Tree<'_> {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let result = collect(&mut child, input, start, self.timeout);
+        let result = collect(&mut child, input, start, self.timeout, max);
         if result.is_err() {
             // SAFETY: this is our private group. collect never reaps its leader
             // on error, so the PID cannot have been reused for another child.
@@ -104,6 +126,7 @@ fn collect(
     mut input: &[u8],
     start: Instant,
     timeout: Duration,
+    max: usize,
 ) -> io::Result<Output> {
     let mut stdin = child.stdin.take().filter(|_| !input.is_empty());
     let mut stdout = child.stdout.take();
@@ -164,6 +187,12 @@ fn collect(
         }
         if pipes[1].revents != 0 {
             receive(&mut stdout, &mut out, usize::MAX)?;
+            if out.len() > max {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    "git output limit exceeded",
+                ));
+            }
         }
         if pipes[2].revents != 0 {
             receive(&mut stderr, &mut err, 8192)?;
