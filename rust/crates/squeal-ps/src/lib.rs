@@ -18,6 +18,7 @@ mod darwin_parse;
 mod date;
 mod file_key;
 mod js;
+pub mod model;
 mod proc;
 mod proc_parse;
 mod root;

@@ -504,8 +504,11 @@ version = "0.0.0"
 dependencies = [
  "fancy-regex",
  "libc",
+ "rusqlite",
  "squeal-json",
  "squeal-keys",
+ "squeal-policy",
+ "squeal-store",
  "squeal-zone",
 ]
 

@@ -15,6 +15,14 @@ fancy-regex = { version = "0.21.0", default-features = false, features = ["perf"
 squeal-json = { path = "../squeal-json" }
 # JavaScript's `\s` and `String.prototype.trim` (`squeal_keys::js`).
 squeal-keys = { path = "../squeal-keys" }
+# The settled policy a daemon's settings come from, `keying_deferred` for its exits, and V8's
+# `JSON.parse` messages (`json_parse_error`).
+squeal-policy = { path = "../squeal-policy" }
+# A store row's values as SQLite stores them; the connection is `squeal-store`'s `read_only`.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# Read-only access to a daemon's store and the layout of a worktree (`worktreeIdFor`,
+# `resolveCommonDir`): the one reader of the stores (spec 032 D8).
+squeal-store = { path = "../squeal-store" }
 # The local zone `ps lstart` is read in, as Node resolves `TZ`: the one home of it (review Wave
 # 3 B3, N1).
 squeal-zone = { path = "../squeal-zone" }
