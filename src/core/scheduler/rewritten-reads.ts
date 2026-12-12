@@ -1,4 +1,4 @@
-import { runGit, splitNul } from "../fs/git.js";
+import { fitsPathspecs, runGit, splitNul } from "../fs/git.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { ObservedInputs } from "../types/runner.js";
 
@@ -16,6 +16,10 @@ import type { ObservedInputs } from "../types/runner.js";
 /**
  * The `rewritten` paths of each of `observed` that git tracks in `root`,
  * by position. One `git ls-files` for all of them; none when no file has any.
+ * Row 018-108: past `fitsPathspecs` the paths stay off the command line
+ * (172,820 of them, 18.8 MB, failed with `spawn E2BIG`); git then lists its
+ * whole index and the asked paths are kept by exact match, as
+ * `--literal-pathspecs` keeps a path with glob characters to itself.
  */
 export async function trackedRewrites(
   root: AbsolutePath,
@@ -23,13 +27,13 @@ export async function trackedRewrites(
 ): Promise<RelativePath[][]> {
   const asked = [...new Set(observed.flatMap((o) => o.rewritten ?? []))];
   if (asked.length === 0) return observed.map(() => []);
+  const pathspecs = fitsPathspecs(asked) ? ["--", ...asked] : [];
   const out = await runGit(root, [
     "--literal-pathspecs",
     "ls-files",
     "-z",
     "--cached",
-    "--",
-    ...asked,
+    ...pathspecs,
   ]);
   const tracked = new Set(splitNul(out));
   return observed.map((o) => (o.rewritten ?? []).filter((path) => tracked.has(path)));

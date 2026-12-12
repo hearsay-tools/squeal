@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { LS_TREE_TIMEOUT_MS, lsTreeArgs } from "../commit/tree.js";
 import { compare } from "../fs/compare.js";
-import { runGit, splitNul } from "../fs/git.js";
+import { fitsPathspecs, runGit, splitNul } from "../fs/git.js";
 import {
   ABSENT_LISTING,
   GIT_ENTRY,
@@ -158,13 +158,17 @@ export async function inputsOfReadsHere(
  * `ListingsBelow` over the files git does not ignore below `directories`,
  * as the daemon's keys list files (`WorktreeKeys.bootstrap`): tracked and
  * untracked, a deleted one not. No git call when `directories` is empty.
+ * Past `fitsPathspecs`, git lists every file, the directories off its
+ * command line (row 018-108).
  */
 export async function listingsBelowHere(
   root: AbsolutePath,
   directories: readonly RelativePath[],
 ): Promise<ListingsBelow> {
   if (directories.length === 0) return (directory) => [listingPath(directory)];
-  const specs = ["--", ...new Set(directories.map((d) => (d === "" ? "." : d)))];
+  const asked = [...new Set(directories.map((d) => (d === "" ? "." : d)))];
+  // Row 018-108: past one command line, every file, of which `below` keeps those below a directory.
+  const specs = fitsPathspecs(asked) ? ["--", ...asked] : [];
   const [listed, deleted] = await Promise.all([
     runGit(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", ...specs]),
     runGit(root, ["ls-files", "-z", "--deleted", ...specs]),
