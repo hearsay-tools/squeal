@@ -240,28 +240,11 @@ fn read_refined(s: &Snapshot<'_>, wt: &str) -> Result<Option<i64>, StoreError> {
         .and_then(|x| (x.fract() == 0.0 && x.is_finite()).then_some(x as i64)))
 }
 
-/// JavaScript's `Number(text)` for the decimal and empty forms a stored count takes; `None` for
-/// `NaN`.
+/// `Number(text)` (`squeal_keys::js_number`, the workspace's one converter, review wave-3 N1);
+/// `None` for `NaN`.
 pub(crate) fn js_number(text: &str) -> Option<f64> {
-    let trimmed = text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-    if trimmed.is_empty() {
-        return Some(0.0);
-    }
-    if let Some(hex) = trimmed
-        .strip_prefix("0x")
-        .or_else(|| trimmed.strip_prefix("0X"))
-    {
-        return i64::from_str_radix(hex, 16).ok().map(|n| n as f64);
-    }
-    if trimmed.contains(['_', 'x', 'X']) || trimmed.ends_with(['f', 'd', 'F', 'D']) {
-        return None;
-    }
-    match trimmed {
-        "Infinity" | "+Infinity" => Some(f64::INFINITY),
-        "-Infinity" => Some(f64::NEG_INFINITY),
-        _ if trimmed.contains("inf") || trimmed.contains("nan") || trimmed.contains("NaN") => None,
-        _ => trimmed.parse::<f64>().ok(),
-    }
+    let n = squeal_keys::js_number::string_to_number(text);
+    (!n.is_nan()).then_some(n)
 }
 
 /// The workspaces an install wait still misses, and its command.

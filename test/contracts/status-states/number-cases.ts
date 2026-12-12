@@ -43,7 +43,22 @@ function stopWait(scratch: Scratch): Built {
   return { repo, store, daemon: LIVE };
 }
 
+/**
+ * Review wave-3 N1 (row 032-20): `readRefined` reads the refined revision
+ * with `Number(raw)`. JavaScript's whitespace leaves out U+0085, so
+ * `"\u00851"` is `NaN`: no refined revision, the runner part applied.
+ * Rust's `char::is_whitespace` trims U+0085 and read revision 1.
+ */
+function refinedNumber(raw: string): (scratch: Scratch) => Built {
+  return (scratch) => {
+    const built = stopWait(scratch);
+    built.store.meta.set(`refined.${built.repo.mainId}`, raw);
+    return built;
+  };
+}
+
 export const NUMBER_CASES: readonly Case[] = [
   { name: "numbers-fractional-quiet", build: fractionalQuiet },
   { name: "numbers-stop-wait", build: stopWait },
+  { name: "numbers-refined-next-line", build: refinedNumber("\u00851") },
 ];
