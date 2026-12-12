@@ -103,4 +103,8 @@ if (typeof plan === "string") {
   console.error(plan);
   process.exit(1);
 }
+if (plan.full && !plan.shards.length || (plan.to.commit === null ? !plan.full : !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(plan.to.commit))) {
+  console.error("inconsistent plan target or shard count");
+  process.exit(1);
+}
 console.log(`${plan.shards.length} ${plan.to.commit ?? "-"}`);

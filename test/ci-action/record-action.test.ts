@@ -212,6 +212,13 @@ describe("the record action", () => {
       broken((p) => ({ format: p.format, to: p.to, shards: [] })),
       notPlan,
     ],
+    ["full with no shards", broken((p) => ({ ...p, shards: [] })), "inconsistent plan"],
+    [
+      "missing a selected target",
+      (j) => planFile(j, { ...plan(3, null), full: false }),
+      "inconsistent plan",
+    ],
+    ["using a placeholder target", (j) => planArtifact(j, 3, "-"), "inconsistent plan"],
     ["missing full", broken(({ full: _, ...p }) => p), notPlan],
     ["holding shards of {}", broken((p) => ({ ...p, shards: Array(8).fill({}) })), notPlan],
     [
@@ -279,7 +286,7 @@ describe("the record action", () => {
 
   it("rejects any shard of a valid plan with no shards", () => {
     const j = job();
-    planArtifact(j, 0, j.head);
+    planFile(j, { ...plan(0, j.head), full: false });
     const run = record(j, { command: "echo ran", shard: "1" });
     expect(run).toMatchObject({ code: 2, stdout: "", calls: [], uploads: [] });
     expect(run.stderr).toContain("has 0 shards");

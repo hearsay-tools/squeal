@@ -34,7 +34,7 @@ squeal_record_select() {
   fi
   # `<shard count> <commit or ->`, or why the plan does not read.
   if ! squeal_record_read=$(node "$squeal_record_here/dist/select-plan.cjs" "$squeal_record_file" 2>&1); then
-    squeal_ci_warn "The record action has no readable plan from squeal select in this run attempt ($(printf '%s\n' "$squeal_record_read" | head -n 1)): $squeal_record_unfiltered"
+    squeal_ci_warn "The record action has no readable plan from squeal select in this run attempt ($(squeal_ci_line "$squeal_record_read")): $squeal_record_unfiltered"
     return
   fi
   squeal_record_count=${squeal_record_read%% *}
