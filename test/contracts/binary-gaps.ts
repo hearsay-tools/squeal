@@ -13,6 +13,25 @@ export type Binary = "rust" | "typescript";
 /** By binary, a contract test's id (`cli/<case>`) to its gap. */
 export type BinaryGaps = Readonly<Record<Binary, Readonly<Record<string, Gap>>>>;
 
+/** `status`, `status --full` and `status --notes` on one recipe, each a gap of `stdout`. */
+function textForms(id: string, spec: string): Record<string, Gap> {
+  const gap: Gap = { spec, fails: ["stdout"] };
+  return Object.fromEntries(["text", "full", "notes"].map((form) => [`cli/status-${form}-${id}`, gap]));
+}
+
+/**
+ * Row 032-22: in a Codex shell without `PLUGIN_ROOT` and in a Pi or OpenCode
+ * session, status text names the CLI by the running bundle's path (and Pi's
+ * and OpenCode's Node). The test runs TypeScript from source, a wrapper runs
+ * the committed bundle, and the Rust binary names itself.
+ */
+const COMMAND_PATH_GAPS: Readonly<Record<string, Gap>> = Object.fromEntries(
+  ["codex-bundle", "pi", "opencode-session"].map((id) => [
+    `cli/status-text-${id}`,
+    { spec: "the command path is decided at cutover (spec 032 D12 Wave 11)", fails: ["stdout"] },
+  ]),
+);
+
 export const BINARY_GAPS: BinaryGaps = {
   rust: {
     // TypeScript migrates an older code.sqlite in place and answers; Rust writes no store before
@@ -21,8 +40,6 @@ export const BINARY_GAPS: BinaryGaps = {
       spec: "032 D8 (until cutover, wave 12)",
       fails: ["exit code", "stdout"],
     },
-    // The no-daemon notice of text `code` runs `git status`; Slice 1 spawns nothing (wave 3).
-    "cli/code-dead-daemon-hashes": { spec: "032 D10 (notice, wave 3)", fails: ["stdout"] },
     // TypeScript's status migrates an older code.sqlite or lint.sqlite and gives its block; Rust
     // reads without migrating: no code block, and the lint block's unreadable line.
     "cli/status-json-code-store-older": {
@@ -39,6 +56,11 @@ export const BINARY_GAPS: BinaryGaps = {
       spec: "032 D10 (pinned-Node probe, wave 5)",
       fails: ["stdout"],
     },
+    // Row 032-22: text `status` reads the same snapshot, so its forms share the gaps above.
+    ...textForms("code-store-older", "032 D8 (until cutover, wave 12)"),
+    ...textForms("lint-store-older", "032 D8 (until cutover, wave 12)"),
+    ...textForms("shared-node-differs", "032 D10 (pinned-Node probe, wave 5)"),
+    ...COMMAND_PATH_GAPS,
     // Rows 018-108, 018-109 and 018-110 for spec 032 D13: `ci` answers in TypeScript only.
     "cli/ci-export-withheld-shard": {
       spec: "ci commands not in Rust yet (spec 032 rust-parity row)",
@@ -49,8 +71,8 @@ export const BINARY_GAPS: BinaryGaps = {
       fails: ["exit code", "stdout"],
     },
   },
-  // The reference: the bundle meets every contract it is built from.
-  typescript: {},
+  // The reference: the bundle meets every contract it is built from, but names its own path.
+  typescript: { ...COMMAND_PATH_GAPS },
 };
 
 /**

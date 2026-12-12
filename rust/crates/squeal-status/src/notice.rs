@@ -1,0 +1,342 @@
+//! The no-daemon notice (`noDaemonNotice`, `statusLead` and `staleness` in
+//! `src/cli/status-stale.ts`, spec 026 D2.4): with no daemon validating the worktree, one line
+//! naming what changed since the last pass saw it: the commit at `HEAD`, and files whose stat
+//! differs from the daemon's cache (`file_hashes`) or that `git status` lists and the cache does
+//! not hold. `squeal status` leads its text with it and `squeal code` its report.
+
+use std::io::Read;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use squeal_json::{JsString, Value};
+use squeal_keys::js::{compare_utf16, stat_ms};
+use squeal_presence::read_git_head;
+use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir, worktree_id_for};
+use squeal_store::repos::{latest_revision, worktree, worktree_liveness};
+use squeal_store::{Snapshot, StoreError, StoreKind, Stored};
+use squeal_text::words::{PATHS_NAMED, list_paths, plural};
+use squeal_text::zone::utc_time_text;
+
+use crate::timing;
+
+/// `STALE_GIT_TIMEOUT_MS`: past it, no notice; unknown is not stale.
+pub const STALE_GIT_TIMEOUT: Duration = Duration::from_millis(1_000);
+
+/// `REPOSITORY_VARIABLES`: what would point git at another repository than the worktree.
+const REPOSITORY_VARIABLES: [&str; 5] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+];
+
+/// `noDaemonNotice(cwd, now, command)`: the notice, or `None` when a daemon validates, nothing
+/// changed, or the store gives no answer (one read, retried while busy, as `withStatusStore`
+/// with `CLI_READ_RETRY_MS`).
+pub fn no_daemon_notice(cwd: &Path, now: f64, command: &JsString) -> Option<JsString> {
+    let root = find_worktree_root(cwd)?;
+    let common = resolve_common_dir(&root).ok().flatten()?;
+    let paths = StorePaths::of(&common);
+    timing::read(&paths.store, StoreKind::Main, |s| {
+        staleness(s, &root, now, command)
+    })
+    .ok()
+    .flatten()
+}
+
+/// `statusLead(result, cwd, now, command)`: the notice and a line break while the snapshot is
+/// available and its daemon is not alive, else empty.
+pub fn status_lead(
+    result: &squeal_json::Object,
+    cwd: &Path,
+    now: f64,
+    command: &JsString,
+) -> JsString {
+    let available = result.get("available").and_then(Value::as_bool) == Some(true);
+    let alive = result
+        .get("daemon")
+        .and_then(|d| d.get("state"))
+        .and_then(Value::as_str)
+        == Some("alive");
+    if !available || alive {
+        return JsString::new();
+    }
+    match no_daemon_notice(cwd, now, command) {
+        Some(notice) => squeal_text::js![notice, "\n"],
+        None => JsString::new(),
+    }
+}
+
+/// A `file_hashes` row's stat (`FileHashRecord`).
+struct Cached {
+    path: String,
+    mtime_ms: f64,
+    ctime_ms: f64,
+    size: f64,
+    inode: f64,
+}
+
+/// `staleness(context, now, command)`. A `HEAD` that cannot be read is what TypeScript throws
+/// inside the read, which `withStatusStore` makes unavailable: no notice.
+fn staleness(
+    s: &Snapshot<'_>,
+    root: &Path,
+    now: f64,
+    command: &JsString,
+) -> Result<Option<JsString>, StoreError> {
+    let Ok(id) = worktree_id_for(root) else {
+        return Ok(None);
+    };
+    if worktree_liveness(worktree(s, &id)?.as_ref(), now).is_alive() {
+        return Ok(None);
+    }
+    let cached = file_hashes(s, &id)?;
+    if cached.is_empty() {
+        return Ok(None);
+    }
+    let Some(listed) = git_status_paths(root) else {
+        return Ok(None);
+    };
+    let latest = latest_revision(s, &id)?;
+    let commit = squeal_states::header::revision_commit(s, &id, latest.as_ref())?;
+    // Revision 0 (row 026-w2-r3): the `HEAD` the start scan saw.
+    let was = match (&commit, &latest) {
+        (Some(commit), _) => commit
+            .get("head")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        (None, Some(latest)) => latest.head.clone(),
+        (None, None) => last_scanned_head(s, &id)?,
+    };
+    let Ok(head) = read_git_head(root) else {
+        return Ok(None);
+    };
+    let changed = changed_paths(root, &cached, &listed);
+    let mut what: Vec<JsString> = Vec::new();
+    if let (Some(was), Some(head)) = (&was, &head)
+        && head != was
+    {
+        let short: String = head.chars().take(7).collect();
+        what.push(format!("the commit now at HEAD ({short})").into());
+    }
+    if !changed.is_empty() {
+        let named: Vec<JsString> = changed.iter().map(JsString::from).collect();
+        #[allow(clippy::cast_precision_loss)]
+        let count = changed.len() as f64;
+        what.push(squeal_text::js![
+            "changes on disk to ",
+            plural(count, "file"),
+            " (",
+            list_paths(&named, PATHS_NAMED),
+            ")"
+        ]);
+    }
+    if what.is_empty() {
+        return Ok(None);
+    }
+    let revision = match &latest {
+        None => "0".to_owned(),
+        #[allow(clippy::cast_precision_loss)]
+        Some(r) => format!("{} ({})", r.number, utc_time_text(r.created_at as f64)),
+    };
+    Ok(Some(squeal_text::js![
+        "No daemon is running for this worktree, so these results are as of revision ",
+        revision,
+        ", before ",
+        squeal_text::js::join(&what, " and "),
+        "; the next hook or `",
+        command,
+        " start` brings them up to date."
+    ]))
+}
+
+/// `store.fileHashes.list(id)`, the stat of each, by path.
+fn file_hashes(s: &Snapshot<'_>, id: &str) -> Result<Vec<Cached>, StoreError> {
+    let columns = ["path", "mtime_ms", "ctime_ms", "size", "inode"];
+    let rows = s.select(
+        "file_hashes",
+        &columns,
+        "WHERE worktree_id = ?1 ORDER BY path",
+        [id],
+    )?;
+    let real = |v: Option<&Stored>| match v {
+        Some(Stored::Real(x)) => *x,
+        #[allow(clippy::cast_precision_loss)]
+        Some(Stored::Integer(n)) => *n as f64,
+        _ => f64::NAN,
+    };
+    Ok(rows
+        .iter()
+        .map(|row| Cached {
+            path: row
+                .get("path")
+                .and_then(Stored::as_text)
+                .unwrap_or_default()
+                .to_owned(),
+            mtime_ms: real(row.get("mtime_ms")),
+            ctime_ms: real(row.get("ctime_ms")),
+            size: real(row.get("size")),
+            inode: real(row.get("inode")),
+        })
+        .collect())
+}
+
+/// `lastScannedHead`: the `HEAD` the last finished start scan saw; `None` when none is
+/// recorded, its start time is not a finite number, or `HEAD` was unborn then.
+fn last_scanned_head(s: &Snapshot<'_>, id: &str) -> Result<Option<String>, StoreError> {
+    let marker = s
+        .meta(&format!("daemon-bootstrapped:{id}"))?
+        .unwrap_or_default();
+    let mut parts = marker.split(' ');
+    let started = parts.next().unwrap_or("");
+    let finite =
+        !started.is_empty() && squeal_keys::js_number::string_to_number(started).is_finite();
+    Ok(parts
+        .next()
+        .filter(|head| finite && !head.is_empty())
+        .map(str::to_owned))
+}
+
+/// `changedPaths`: each cached path whose stat moved, then each listed path the cache does not
+/// hold that is on disk, in JavaScript's sort order (UTF-16 code units).
+fn changed_paths(root: &Path, cached: &[Cached], listed: &[String]) -> Vec<String> {
+    let mut changed: Vec<String> = cached
+        .iter()
+        .filter(|c| !seen(Some(c), root, &c.path))
+        .map(|c| c.path.clone())
+        .collect();
+    changed.extend(
+        listed
+            .iter()
+            .filter(|path| !cached.iter().any(|c| &c.path == *path) && !seen(None, root, path))
+            .cloned(),
+    );
+    changed.sort_by(|a, b| compare_utf16(a, b));
+    changed
+}
+
+/// `seen(record, root, path)`: the cache holds `path` as it is on disk; a file gone is seen when
+/// the cache has none.
+fn seen(record: Option<&Cached>, root: &Path, path: &str) -> bool {
+    let Ok(stat) = std::fs::symlink_metadata(root.join(path)) else {
+        return record.is_none();
+    };
+    let Some(r) = record else {
+        return false;
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let (size, inode) = (stat.size() as f64, stat.ino() as f64);
+    r.mtime_ms == stat_ms(stat.mtime(), stat.mtime_nsec())
+        && r.ctime_ms == stat_ms(stat.ctime(), stat.ctime_nsec())
+        && r.size == size
+        && r.inode == inode
+}
+
+/// `gitStatusPaths(root)`: the paths `git status` lists, untracked ones included; `None` when
+/// git fails or is not done within [`STALE_GIT_TIMEOUT`] (then killed, as `spawnSync`'s
+/// `timeout` kills it). No path goes to git: its argv is fixed.
+fn git_status_paths(root: &Path) -> Option<Vec<String>> {
+    let mut command = Command::new("git");
+    command
+        .args([
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=all",
+        ])
+        .current_dir(root)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for name in REPOSITORY_VARIABLES {
+        command.env_remove(name);
+    }
+    let output = run_bounded(command, STALE_GIT_TIMEOUT)?;
+    Some(parse_porcelain(&String::from_utf8_lossy(&output)))
+}
+
+/// Runs `command` and gives its stdout when it exits 0 within `bound`; past it, kills it.
+fn run_bounded(mut command: Command, bound: Duration) -> Option<Vec<u8>> {
+    let started = Instant::now();
+    let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        bytes
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if started.elapsed() < bound => thread::sleep(Duration::from_millis(2)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let bytes = reader.join().ok()?;
+    status
+        .filter(std::process::ExitStatus::success)
+        .map(|_| bytes)
+}
+
+/// `splitNul` and the path of each `-z` porcelain entry; a rename or copy is followed by its
+/// source field, which is not a path on disk.
+fn parse_porcelain(output: &str) -> Vec<String> {
+    let mut fields: Vec<&str> = output.split('\0').collect();
+    if fields.last() == Some(&"") {
+        fields.pop();
+    }
+    let mut paths = Vec::new();
+    let mut i = 0;
+    while i < fields.len() {
+        let field = fields[i];
+        // `field.slice(3)`: the first three units are the ASCII status and a space.
+        paths.push(field.get(3..).unwrap_or("").to_owned());
+        if field.starts_with('R') || field.starts_with('C') {
+            i += 1;
+        }
+        i += 1;
+    }
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_porcelain, run_bounded};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn reads_each_entry_and_skips_a_rename_source() {
+        let out = " M src/a.ts\0R  new.ts\0old.ts\0?? b c.ts\0C  copy.ts\0from.ts\0";
+        assert_eq!(
+            parse_porcelain(out),
+            ["src/a.ts", "new.ts", "b c.ts", "copy.ts"]
+        );
+        assert_eq!(parse_porcelain(""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_late_command_is_killed_at_the_bound() {
+        let mut command = Command::new("sleep");
+        command.arg("5").stdout(Stdio::piped());
+        let started = Instant::now();
+        assert_eq!(run_bounded(command, Duration::from_millis(100)), None);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let mut ok = Command::new("printf");
+        ok.arg("x").stdout(Stdio::piped());
+        assert_eq!(run_bounded(ok, Duration::from_secs(5)), Some(b"x".to_vec()));
+        let mut failed = Command::new("false");
+        failed.stdout(Stdio::piped());
+        assert_eq!(run_bounded(failed, Duration::from_secs(5)), None);
+    }
+}

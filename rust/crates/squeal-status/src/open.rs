@@ -154,7 +154,7 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
         return with_config_problems(outside(request.cwd), root.as_deref(), request.version);
     };
     let paths = StorePaths::of(&common);
-    let read = squeal_store::read(&paths.store, StoreKind::Main, |s| {
+    let read = crate::timing::read(&paths.store, StoreKind::Main, |s| {
         snapshot(s, &owned.reads(&root, &common))
     });
     let failed = match read {
@@ -175,6 +175,7 @@ pub struct ReadsOwned<'a> {
     pub policies: &'a crate::policy::Policies,
     pub fingerprint: &'a squeal_states::FingerprintRules,
     pub version: &'a str,
+    pub imports: crate::ImportsDetail,
 }
 
 impl ReadsOwned<'_> {
@@ -189,6 +190,7 @@ impl ReadsOwned<'_> {
             policies: self.policies,
             fingerprint: self.fingerprint,
             version: self.version,
+            imports: self.imports,
         }
     }
 }

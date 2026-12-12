@@ -19,6 +19,8 @@ squeal-policy = { path = "../squeal-policy" }
 squeal-store = { path = "../squeal-store" }
 # Slice 1b: pathless `squeal status --json`, assembled (row 032-08).
 squeal-status = { path = "../squeal-status" }
+# Row 032-22: the slow status call's record names the real clock's ISO time (`toISOString`).
+squeal-zone = { path = "../squeal-zone" }
 
 [build-dependencies]
 # Reads the repository's `package.json` version at build time (spec 032 D1).

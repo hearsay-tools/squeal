@@ -20,11 +20,13 @@ import { spawnMarkFor, stopMarkFor } from "../../../src/core/presence/marks.js";
 import { META_STORE_RECOVERED } from "../../../src/core/store/open.js";
 import { lockFileFor } from "../../../src/core/store/paths.js";
 import type { AbsolutePath, RevisionNumber } from "../../../src/core/types/common.js";
+import { publishPromotions } from "../../../src/core/scheduler/promotions-row.js";
 import { codeState, fn, fnCheck, putFile } from "../../code/delivery/helpers.js";
 import { fakeRepo, seedStore } from "../../status/helpers.js";
 import { keys, NOW, SLOW_POLICY, seed } from "../../status/slow-tier-seed.js";
 import { adopt, bundle, here, imported } from "../status-sections/imports-fixture.js";
 import { FAILURE_CASES } from "../status-states/failure-cases.js";
+import { idOf } from "../status-states/outstanding-cases.js";
 import { Scratch } from "../status-states/fixture.js";
 import { WORKTREE } from "../store/fixture.js";
 import { codeStore } from "./code-recipes.js";
@@ -296,4 +298,48 @@ export function unreadableHeadRecipe(): string {
   store.close();
   chmodSync(join(repo.commonDir, "HEAD"), 0);
   return repo.main;
+}
+
+/**
+ * Row 032-22 (review wave 3, the daylight-saving request): two promoted
+ * files, each in a batch of its own whose estimated end is 02:30 in
+ * Warsaw, once before the 2026-10-25 fall-back change (00:30 UTC) and once
+ * after it (01:30 UTC). Their groups read alike in Warsaw, one line, and
+ * apart in UTC, two.
+ */
+export function fallBackRecipe(): string {
+  const { repo, store } = seed();
+  keys(store, repo, { "src/b.test.ts": "queued", "src/c.test.ts": "queued" });
+  const batch = (path: string, end: number) => ({
+    files: [idOf(path)],
+    until: NOW + 60_000,
+    batch: { files: [idOf(path)], estimatedEnd: end },
+  });
+  publishPromotions(
+    store,
+    repo.mainId,
+    [
+      batch("src/b.test.ts", Date.UTC(2026, 9, 25, 0, 30)),
+      batch("src/c.test.ts", Date.UTC(2026, 9, 25, 1, 30)),
+    ],
+    NOW - 500,
+  );
+  store.close();
+  return repo.main;
+}
+
+/**
+ * Row 032-22: the Antigravity plugin's manifest and config under a home of
+ * the case's own, `HOME` for both sides; `enabled` false disables it.
+ */
+export function antigravityHome(enabled: boolean): string {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "squeal-home-")));
+  const plugin = join(home, ".gemini", "config", "plugins", "squeal");
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ version: "0.1.0" }));
+  writeFileSync(
+    join(home, ".gemini", "config", "config.json"),
+    JSON.stringify({ plugins: { squeal: { enabled } } }),
+  );
+  return home;
 }

@@ -1,6 +1,6 @@
 //! The `squeal` binary (spec 032 D1). Slice 1 (D10) adds commands: `squeal --version`, pathless
-//! `squeal code [--json] [--changed | --told]` and pathless `squeal status --json`, as TypeScript
-//! answers them (`src/cli/main.ts`).
+//! `squeal code [--json] [--changed | --told]` and pathless `squeal status [--full] [--notes]
+//! [--json]` (rows 032-08, 032-22), as TypeScript answers them (`src/cli/main.ts`).
 
 mod code;
 mod status;
@@ -8,7 +8,7 @@ mod status;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// The repository's `package.json` version, read by `build.rs`.
 const VERSION: &str = env!("SQUEAL_VERSION");
@@ -23,9 +23,12 @@ pub struct Io<'a> {
     pub env: &'a dyn Fn(&str) -> Option<String>,
     /// The clock, epoch milliseconds: `SQUEAL_TEST_NOW_MS` when pinned (spec 032 D7).
     pub now: f64,
+    /// When the binary started: a slow status call's timing counts from it.
+    pub origin: Instant,
 }
 
 fn main() -> ExitCode {
+    let origin = Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
     let mut io = Io {
@@ -34,6 +37,7 @@ fn main() -> ExitCode {
         cwd: std::env::current_dir().unwrap_or_default(),
         env: &env,
         now: clock(&env),
+        origin,
     };
     ExitCode::from(run(&args, &mut io))
 }
@@ -66,11 +70,14 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "code" if !own_args(rest).iter().any(|a| a == "--help" || a == "-h") => {
             code::code(rest, io)
         }
-        "status" => status::status(rest, io),
+        "status" => {
+            let origin = io.origin;
+            status::status(rest, io, origin)
+        }
         _ => {
             let _ = writeln!(
                 io.stderr,
-                "squeal: this build answers only --version, pathless code and status --json (spec 032 D10)"
+                "squeal: this build answers only --version, pathless code and pathless status (spec 032 D10)"
             );
             2
         }
@@ -97,6 +104,7 @@ mod tests {
             cwd: std::env::temp_dir(),
             env: &env,
             now: 0.0,
+            origin: std::time::Instant::now(),
         };
         let code = run(&args, &mut io);
         (

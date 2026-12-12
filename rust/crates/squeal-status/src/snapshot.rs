@@ -9,7 +9,7 @@ use squeal_presence::host::{HostProbes, host_load};
 use squeal_presence::{RevisionCommit, System, daemon_view, live_daemon_version, status_identity};
 use squeal_sections::code::code_status;
 use squeal_sections::daemon_notes::{daemon_notes, listing_failed};
-use squeal_sections::imports::{imports_of, squeal_mismatch_of};
+use squeal_sections::imports::{imports_of, read_imports, squeal_mismatch_of};
 use squeal_sections::inputs::{DaemonState, HeaderFacts};
 use squeal_sections::keys::test_file_keys;
 use squeal_sections::lint::{LintInputs, lint_status_of};
@@ -46,6 +46,16 @@ pub struct Reads<'a> {
     pub fingerprint: &'a FingerprintRules,
     /// This binary's version (`squealVersion()`), for `ignoredConfig`.
     pub version: &'a str,
+    pub imports: ImportsDetail,
+}
+
+/// `ImportsDetail` (row 018-84): how much of the imports a read reads. `Newest`, the default
+/// text's, gives `newestImport` (which `--json` leaves out); `All`, `--full`'s, every import
+/// with a file here as `imports`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportsDetail {
+    Newest,
+    All,
 }
 
 /// The snapshot of the worktree at `reads.root`, or what TypeScript throws while building it.
@@ -122,11 +132,25 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
     copy(&states, &mut o, "knownFailures");
     copy(&states, &mut o, "knownFailureCounts");
     copy(&states, &mut o, "inherited");
-    // `importsOf(..., "newest")`: its `newestImport` is the default text's alone (`statusSnapshotJson`).
+    // `importsOf(..., detail)`: `newestImport` is the default text's alone (`statusSnapshotJson`
+    // leaves it out); `--full` reads every import as `imports`.
     let shared_ref = policy.shared_ref();
-    let imports = imports_of(s, &wt, &keys, shared_ref.is_some())?;
+    let imports = match reads.imports {
+        ImportsDetail::Newest => {
+            let of = imports_of(s, &wt, &keys, shared_ref.is_some())?;
+            splice(&mut o, of.fragment);
+            of.imports
+        }
+        ImportsDetail::All => {
+            let all = read_imports(s, &wt, &keys, false)?;
+            if !all.is_empty() {
+                o.insert("imports", Value::Array(all.clone()));
+            }
+            all
+        }
+    };
     if let Some(shared) = shared_ref {
-        o.insert("shared", shared_of(s, &wt, shared, &imports.imports)?);
+        o.insert("shared", shared_of(s, &wt, shared, &imports)?);
     }
     copy(&states, &mut o, "breakdown");
     o.insert("closureMethod", CLOSURE_METHOD);

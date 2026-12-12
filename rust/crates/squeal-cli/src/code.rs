@@ -1,9 +1,10 @@
 //! `squeal code` without paths (spec 032 D10, Slice 1a), as `codeCommand` in `src/cli/code.ts`
 //! answers it: exit 0 with a report, 1 when the stores cannot answer, 2 on a usage error.
 //!
-//! Not in this build: paths (`code <path>`), the gate (`--base`), `--help`, and the one-line
-//! notice text `code` prints with no live daemon when the stat cache holds files, which needs
-//! `git status` (Wave 3); the report prints without it.
+//! With no live daemon, the text report leads with the no-daemon notice
+//! (`squeal_status::notice`, row 032-22), as `status` does.
+//!
+//! Not in this build: paths (`code <path>`), the gate (`--base`) and `--help`.
 
 use std::path::Path;
 
@@ -22,7 +23,8 @@ const OPTIONS: [&str; 3] = ["--json", "--changed", "--told"];
 
 /// What a read of the stores gives.
 enum Answer {
-    Report(Box<CodeReport>),
+    /// The report, and whether a daemon validates the worktree (`live !== null`).
+    Report(Box<CodeReport>, bool),
     /// Why the code store gave no answer.
     None(&'static str),
     /// `StatusUnavailable`: the main store gave none.
@@ -71,8 +73,17 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
         shell: &shell,
         collation: &collation,
     };
-    let answer = read(&io.cwd.clone(), io.now, &options);
-    print(answer, json, &collation, io)
+    let cwd = io.cwd.clone();
+    let answer = read(&cwd, io.now, &options);
+    // Spec 026 D2.4: with no daemon, edits on disk the stores do not hold yet are named first.
+    let notice = match &answer {
+        Answer::Report(_, false) if !json => {
+            let command = squeal_status::harness::status_command(io.env, &exe());
+            squeal_status::notice::no_daemon_notice(&cwd, io.now, &command)
+        }
+        _ => None,
+    };
+    print(answer, json, &collation, notice, io)
 }
 
 fn unsupported(io: &mut Io<'_>, what: &str) -> u8 {
@@ -159,24 +170,30 @@ fn answer(
         }
         Err(_) => return Ok(Answer::None("The code store cannot be read.")),
     };
-    // Whether a daemon validates: without one, TypeScript's text leads with the notice of what
-    // changed on disk since (`noDaemonNotice`), which runs `git status`, so Wave 3 adds it.
+    // Whether a daemon validates: without one, the text leads with the no-daemon notice.
     let record = worktree(main, &id)?;
-    let _live = daemon_liveness(record.as_ref().and_then(|w| w.daemon.as_ref()), now, None);
-    Ok(Answer::Report(Box::new(report)))
+    let live = daemon_liveness(record.as_ref().and_then(|w| w.daemon.as_ref()), now, None);
+    Ok(Answer::Report(Box::new(report), live.is_alive()))
 }
 
 /// `print`: the report, or why there is none.
-fn print(answer: Answer, json: bool, collation: &Collation, io: &mut Io<'_>) -> u8 {
+fn print(
+    answer: Answer,
+    json: bool,
+    collation: &Collation,
+    notice: Option<squeal_json::JsString>,
+    io: &mut Io<'_>,
+) -> u8 {
     let (text, code) = match answer {
-        Answer::Report(report) => {
+        Answer::Report(report, _) => {
             let text = if json {
                 format!(
                     "{}\n",
                     squeal_json::to_string_pretty(&squeal_code::report_json(&report))
                 )
             } else {
-                squeal_code::format_code_report(&report, &|a, b| collation.compare(a, b))
+                let lead = notice.map_or(String::new(), |n| format!("{}\n", n.to_string_lossy()));
+                lead + &squeal_code::format_code_report(&report, &|a, b| collation.compare(a, b))
             };
             (text, 0)
         }
@@ -197,4 +214,9 @@ fn print(answer: Answer, json: bool, collation: &Collation, io: &mut Io<'_>) -> 
     };
     let _ = io.stdout.write_all(text.as_bytes());
     code
+}
+
+/// This binary, which the notice names where TypeScript names its bundle.
+fn exe() -> std::path::PathBuf {
+    std::env::current_exe().unwrap_or_default()
 }

@@ -8,22 +8,28 @@
 //! claimant, the collation, the clock and the shell's session. `NOTES.md` records the decisions
 //! and the gaps.
 
+pub mod harness;
 mod json;
+pub mod notice;
 pub mod open;
 mod policy;
 mod snapshot;
+pub mod text;
+mod text_view;
+pub mod timing;
 mod unknown;
 
 use std::path::Path;
 
 use squeal_code::Collation;
-use squeal_json::{JsString, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_keys::volatile::{TempRoots, VtPattern};
 use squeal_states::FingerprintRules;
 use squeal_store::repos::wait_consumer;
 
 pub use json::status_snapshot_json;
 pub use policy::Policies;
+pub use snapshot::ImportsDetail;
 
 /// What `status --json` reads beside the stores.
 pub struct Request<'a> {
@@ -50,8 +56,14 @@ pub enum Thrown {
 }
 
 /// `statusSnapshotJson(readStatus(cwd, ...))` and whether it is available (the exit code: 0
-/// available, 1 not).
-pub fn status_json(request: &Request<'_>) -> (Value, bool) {
+/// available, 1 not). `imports`: `importsDetail(full, false)`, which only `--full` moves.
+pub fn status_json(request: &Request<'_>, imports: ImportsDetail) -> (Value, bool) {
+    let (result, available) = read(request, imports);
+    (Value::Object(status_snapshot_json(&result)), available)
+}
+
+/// `readStatus(cwd, { now, busyRetryMs: CLI_READ_RETRY_MS, shell, imports })`.
+fn read(request: &Request<'_>, imports: ImportsDetail) -> (Object, bool) {
     let shell = wait_consumer(|name| (request.env)(name));
     let collation = Collation::from_env(|name| (request.env)(name));
     let policies = Policies::default();
@@ -64,10 +76,101 @@ pub fn status_json(request: &Request<'_>) -> (Value, bool) {
         policies: &policies,
         fingerprint: &fingerprint,
         version: request.version,
+        imports,
     };
     let result = open::read_status(request, &owned);
     let available = result.get("available").and_then(Value::as_bool) == Some(true);
-    (Value::Object(status_snapshot_json(&result)), available)
+    (result, available)
+}
+
+/// What text `status` takes beside [`Request`].
+pub struct TextRequest<'a> {
+    /// `--full`, or `--notes`, which implies it.
+    pub full: bool,
+    /// `--notes`.
+    pub all_notes: bool,
+    /// This binary, which status text names where TypeScript names its bundle
+    /// ([`harness::status_command`]).
+    pub exe: &'a Path,
+}
+
+/// Text `squeal status` (`status` in `src/cli/main.ts` without `--json`): the no-daemon notice,
+/// `formatStatus`, then the harness line; and whether the snapshot is available.
+pub fn status_text(
+    request: &Request<'_>,
+    t: &TextRequest<'_>,
+) -> Result<(String, bool), text::FormatError> {
+    let imports = if t.full {
+        ImportsDetail::All
+    } else {
+        ImportsDetail::Newest
+    };
+    let (result, available) = read(request, imports);
+    let harness = harness::harness_line(request.cwd, request.env, t.exe);
+    let command = harness::status_command(request.env, t.exe);
+    let base = if available {
+        let root = result
+            .get("worktreeRoot")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        base_of(root, request.cwd)
+    } else {
+        JsString::new()
+    };
+    let lead = notice::status_lead(&result, request.cwd, request.now, &command);
+    let collation = Collation::from_env(|name| (request.env)(name));
+    let collate =
+        |a: &JsString, b: &JsString| collation.compare(&a.to_string_lossy(), &b.to_string_lossy());
+    let own = JsString::from(request.version);
+    let options = text::FormatOptions {
+        now: request.now,
+        command: &command,
+        full: t.full,
+        all_notes: t.all_notes,
+        base: Some(&base),
+        locked: false,
+        own: &own,
+        zone: &squeal_text::zone::Local,
+        collate: &collate,
+    };
+    let body = text::format_status(&result, &options)?;
+    let mut out = squeal_text::js![lead, body].to_string_lossy().into_owned();
+    out.push_str(harness.as_deref().unwrap_or(""));
+    Ok((out, available))
+}
+
+/// `baseOf(root, cwd)` (`src/cli/named-selection.ts`): the directory `status` ran in, relative
+/// to the worktree root, as `/`-separated text: `""` at the root, the relative path inside it,
+/// else `cwd` itself. Its real path is tried after it.
+pub fn base_of(root: &str, cwd: &Path) -> JsString {
+    let real = std::fs::canonicalize(cwd).ok();
+    for base in [Some(cwd.to_path_buf()), real].into_iter().flatten() {
+        let rel = relative(root, &base.to_string_lossy());
+        if rel.is_empty() {
+            return JsString::new();
+        }
+        if rel != ".." && !rel.starts_with("../") {
+            return rel.as_str().into();
+        }
+    }
+    cwd.to_string_lossy().as_ref().into()
+}
+
+/// Node's `path.posix.relative(from, to)` for two absolute paths.
+fn relative(from: &str, to: &str) -> String {
+    let from = harness::normalize(from);
+    let to = harness::normalize(to);
+    let parts = |p: &str| -> Vec<String> {
+        p.split('/')
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let (from, to) = (parts(&from), parts(&to));
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut out: Vec<String> = vec!["..".to_owned(); from.len() - common];
+    out.extend(to[common..].iter().cloned());
+    out.join("/")
 }
 
 /// The fingerprint rules TypeScript's process reads: its temp roots (`os.tmpdir()` without

@@ -22,6 +22,9 @@ squeal-sections = { path = "../squeal-sections" }
 # The header and the states sections, and the policy facts (rows 032-13, 032-15).
 squeal-states = { path = "../squeal-states" }
 squeal-store = { path = "../squeal-store" }
+# The text renderers, their views and the local zone (rows 032-17, 032-19, 032-21), which text
+# `status` orders (row 032-22).
+squeal-text = { path = "../squeal-text" }
 
 [lints]
 workspace = true

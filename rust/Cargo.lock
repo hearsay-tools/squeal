@@ -450,6 +450,7 @@ dependencies = [
  "squeal-policy",
  "squeal-status",
  "squeal-store",
+ "squeal-zone",
 ]
 
 [[package]]
@@ -551,6 +552,7 @@ dependencies = [
  "squeal-sections",
  "squeal-states",
  "squeal-store",
+ "squeal-text",
 ]
 
 [[package]]
