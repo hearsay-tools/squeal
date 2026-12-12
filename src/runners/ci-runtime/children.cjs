@@ -19,9 +19,10 @@
 // An env whose `SQUEAL_CI_RECORD` is another value (a test that runs
 // `squeal ci record` itself) keeps it, and the hook cannot follow that
 // child: its writes never reach this run's evidence, and it can write any
-// test's input. So this process withholds every path (`evidence.withhold`),
+// test's input. So this process withholds every path (`evidence.withholdAll`),
 // which leaves this command's whole part out of the export (spec 018 D9;
-// review `018-23-0.1.424.md` B2 and its re-review). A `SHARE_ENV` Worker
+// review `018-23-0.1.424.md` B2 and its re-review), with why and the test
+// file it runs when it knows it, which `ci record` names (row 018-110). A `SHARE_ENV` Worker
 // shares this process's env, so the same holds when that env has another
 // value. A call Node would reject passes through untouched, so Node's own
 // validation runs.
@@ -85,6 +86,24 @@ const OBSERVE = "SQUEAL_OBSERVE";
 const REQUIRE = /(^|\s)(-r|--require)(=|\s|$)/;
 /** Vitest's own name for a test worker's state on `globalThis`. */
 const WORKER_STATE = "__vitest_worker__";
+/** node:test's test file, set in its process by `node-test-ci.cjs` and carried to its children. */
+const NODE_TEST_FILE = "SQUEAL_CI_NODE_TEST_FILE";
+
+/**
+ * The test file this process runs now, as it knows it (row 018-110): the
+ * node:test file whose process this is or started it, else the file its
+ * Vitest worker runs (`filepath`); `null` when it knows none.
+ */
+function testFileNow() {
+  try {
+    const nodeTest = recordingValue(NODE_TEST_FILE);
+    if (typeof nodeTest === "string" && nodeTest !== "") return nodeTest;
+    const filepath = globalThis[WORKER_STATE]?.filepath;
+    return typeof filepath === "string" && filepath !== "" ? filepath : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Whether this process is a Vitest CLI process of the recording (`vitest-ci.cjs`). */
 let inVitest = false;
@@ -160,7 +179,7 @@ function takeArguments(evidence, command, args, cwd) {
 
 /**
  * Puts the hook and this process's `SQUEAL_CI_RECORD`, `nested` below a
- * Vitest run, into the env of every child and Worker; withholds every path (`evidence.withhold`) for one the
+ * Vitest run, into the env of every child and Worker; withholds every path (`evidence.withholdAll`) for one the
  * hook cannot follow.
  */
 function wrapChildren(replace, evidence) {
@@ -178,7 +197,8 @@ function wrapChildren(replace, evidence) {
   /** The settings for a child with `env`: nested below a Vitest run, and never un-nested. */
   const settingsFor = (env) =>
     inVitest || globalThis[WORKER_STATE] != null || env[VARIABLE] === nested ? nested : settings;
-  const withhold = () => evidence.withhold(null);
+  /** Every path withheld, with why (`evidence.withholdAll`) and the test file running now. */
+  const withhold = (cause) => evidence.withholdAll(cause, testFileNow());
   /**
    * `env` with the hook and its settings, as a copy: what Node reads of it,
    * its prototype's keys too for a spawn (`inherited`), its own for a
@@ -188,7 +208,7 @@ function wrapChildren(replace, evidence) {
   const carried = (env, inherited, require = false) => {
     const own = env[VARIABLE];
     if (foreign(env)) {
-      withhold();
+      withhold("foreign");
       return env;
     }
     const want = settingsFor(env);
@@ -312,7 +332,7 @@ function wrapChildren(replace, evidence) {
     const argv = Array.isArray(own) ? own : process.execArgv;
     const readsOptions = argv === own || optionsRequire(argv);
     if (readsOptions && REQUIRE.test(process.env.NODE_OPTIONS ?? "")) {
-      withhold();
+      withhold("unhooked");
       return options;
     }
     if (!shareRecording() || !readsOptions) return options;
@@ -336,7 +356,7 @@ function wrapChildren(replace, evidence) {
           const from = env ?? process.env;
           const env_ = carried(from, false, optionsRequire(argv));
           if (env_ !== from) next = [withOwn(options, "env", env_), ...rest.slice(1)];
-        } else if (env === workerThreads.SHARE_ENV && foreign(process.env)) withhold();
+        } else if (env === workerThreads.SHARE_ENV && foreign(process.env)) withhold("foreign");
         else if (env === workerThreads.SHARE_ENV) next = [shared(options), ...rest.slice(1)];
       } catch {
         next = rest;

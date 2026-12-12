@@ -11,6 +11,7 @@ import {
   type RecordingCost,
   writePart,
 } from "../core/ci/parts.js";
+import { withheldLine } from "../core/ci/withheld.js";
 import { squealVersion } from "../core/daemon/version.js";
 import { readHead } from "../core/daemon-loop/head.js";
 import { KEY_FORMAT_VERSION } from "../core/keys/key-format.js";
@@ -121,7 +122,9 @@ export async function writeParts(
   const parts = `${bodies.length} part${bodies.length === 1 ? "" : "s"}`;
   const wrote = `wrote ${parts} with ${files} test file${files === 1 ? "" : "s"} to ${out}${untrusted}`;
   const summary = costOf(bodies.map((body) => ({ header: { cost }, testFiles: body.testFiles })));
-  const lines = [wrote, ...bodies.flatMap(coverageLine)];
+  // Row 018-110: a part withheld whole says so, with the test files that caused it.
+  const withheld = recorded.withheld === undefined ? [] : [withheldLine(recorded.withheld)];
+  const lines = [wrote, ...withheld, ...bodies.flatMap(coverageLine)];
   if (summary !== null) lines.push(costText(summary));
   return lines.join("\nsqueal ci record: ");
 }

@@ -123,6 +123,7 @@ describe("FileReuse.evidence: one input certification for both readers (row 020-
     expect(await certifier("/no-root", keys, parts)(REF, INPUTS)).toEqual({
       uncertified: ["test/a.test.ts", "data/x.txt"],
       endpoints: [],
+      withheld: false,
     });
   });
 

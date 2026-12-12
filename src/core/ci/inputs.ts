@@ -18,6 +18,7 @@ import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { FileHash } from "../types/keys.js";
 import { type Certify, isSignature, NO_END } from "./certify.js";
 import { ownMap, ownValue } from "./own-map.js";
+import { type Withheld, withheldOf } from "./withheld.js";
 
 /*
  * Spec 018 D8 and D9 (2026-11-09, review of 0.1.421 second round B1, "one
@@ -191,6 +192,10 @@ interface EvidenceLine {
   readonly e?: Record<string, unknown>;
   readonly w?: readonly unknown[];
   readonly t?: readonly unknown[];
+  /** On a withheld run's line (`t` holds `""`): why (`WithholdCause`). */
+  readonly c?: unknown;
+  /** On a withheld run's line: the test file the process ran, relative; `null` unknown. */
+  readonly f?: unknown;
   /** The time on its thread's clock at this line (`clock.cjs`), in ms. */
   readonly o?: unknown;
 }
@@ -233,6 +238,8 @@ export interface Recorded {
   readonly evidence: InputEvidence;
   readonly hooks: HooksTime;
   readonly touched: TouchedPaths;
+  /** Row 018-110: with `touched` `"all"`, why; absent otherwise. */
+  readonly withheld?: Withheld;
 }
 
 /**
@@ -270,10 +277,12 @@ export function readRecorded(dir: AbsolutePath, certify: Certify = NO_END): Reco
   const touched: TouchedPaths = trees.has("")
     ? "all"
     : [...new Set([...cancelled, ...written, ...trees])].sort(compare);
+  const withheld = touched === "all" ? withheldOf(lines) : undefined;
   return {
     evidence: ownMap(kept.sort(([a], [b]) => compare(a, b))),
     hooks,
     touched,
+    ...(withheld === undefined ? {} : { withheld }),
   };
 }
 

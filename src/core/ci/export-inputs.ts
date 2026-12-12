@@ -24,6 +24,11 @@ export interface Certification {
   readonly uncertified: readonly RelativePath[];
   /** With none uncertified: the inputs certified by the endpoint rule alone (D33). */
   readonly endpoints: readonly RelativePath[];
+  /**
+   * Row 018-110: with inputs uncertified, whether the part holding the file
+   * was withheld whole (`touched: "all"`, row 018-23), which certifies none.
+   */
+  readonly withheld: boolean;
 }
 
 /** The certification of `paths`, `ref`'s closure here, by its shard's part. */
@@ -36,9 +41,13 @@ export function certifier(
   const here = hereOf(root, (path) => keys.cache.hashOf(path));
   return async (ref, paths) => {
     const holder = reuse.owner(ref);
-    if (holder === null || "reason" in holder) return { uncertified: [...paths], endpoints: [] };
+    if (holder === null || "reason" in holder) {
+      return { uncertified: [...paths], endpoints: [], withheld: false };
+    }
     const { refused, endpoints } = await reuse.certify(holder, paths, here);
-    return { uncertified: refused?.uncertified ?? [], endpoints };
+    const uncertified = refused?.uncertified ?? [];
+    const withheld = uncertified.length > 0 && holder.part.touched === "all";
+    return { uncertified, endpoints, withheld };
   };
 }
 

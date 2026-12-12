@@ -84,6 +84,11 @@ export interface CiExportCounts {
   readonly unkeyed: number;
   /** Files left out: an input's content here is not what their shard read, or the shard holds no evidence of it. */
   readonly uncertified: number;
+  /**
+   * Files left out, not in `uncertified`: their shard's part was withheld
+   * whole (`touched: "all"`), so it certifies no input (row 018-110).
+   */
+  readonly withheld: number;
   /** Files left out: two of their checks share a name, and the part has not their locations to name them as the daemon does. */
   readonly ambiguous: number;
   /**
@@ -217,6 +222,7 @@ async function exportWith(
   const parted = await keyPartsOf(input, keys, environments, closures);
   const certify = certifier(input.root, keys, parts);
   const uncertified: UncertifiedFile[] = [];
+  let withheld = 0;
   const onEnds = new Set<string>();
   const provenance: Provenance = {
     worktreeId,
@@ -233,11 +239,10 @@ async function exportWith(
     const keyParts = parted(ref);
     if (key === null || closure === undefined || keyParts === null) continue;
     const { paths, complete, method } = closure;
-    const { uncertified: inputs, endpoints: ends } = await certify(ref, paths);
-    if (inputs.length > 0) {
-      uncertified.push({ testFile: ref, inputs });
-      continue;
-    }
+    const { uncertified: inputs, endpoints: ends, withheld: whole } = await certify(ref, paths);
+    if (whole) withheld += 1;
+    else if (inputs.length > 0) uncertified.push({ testFile: ref, inputs });
+    if (inputs.length > 0) continue;
     if (ends.length > 0) onEnds.add(testFileId(ref));
     const describe = describeFailure;
     const records = recordsForFile({ ref, key, report, previousChecks: [], provenance, describe });
@@ -255,8 +260,10 @@ async function exportWith(
       testFiles,
       results: bundle.results.length,
       failed: files.length - passed.length,
-      unkeyed: kept.length - testFiles - uncertified.length - inspected - absolute.length,
+      unkeyed:
+        kept.length - testFiles - uncertified.length - withheld - inspected - absolute.length,
       uncertified: uncertified.length,
+      withheld,
       ambiguous: passed.length - named.length,
       inspector: named.length - kept.length - unwatched + inspected,
       unwatched,

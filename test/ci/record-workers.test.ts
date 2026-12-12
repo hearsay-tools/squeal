@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { passesRecorded, RUNNERS, type Runner, SLOW } from "./record-hidden-kit.js";
+import {
+  passesRecorded,
+  RUNNERS,
+  type Runner,
+  recordedPassing,
+  SLOW,
+} from "./record-hidden-kit.js";
 
 /*
  * Row 018-107, review 0.1.803 B4 and B5 (spec 018 D8, D9): Workers of a
@@ -232,9 +238,13 @@ describe("a recorded test's Workers (review 0.1.803 B4, B5)", () => {
     "%s: a SHARE_ENV Worker's preload from the shared NODE_OPTIONS sees no hook write, and the run is withheld (review 0.1.803-r2 B5)",
     SLOW,
     async (runner) => {
-      const part = await passesRecorded(runner, SHARED_FILES);
+      const { part, stderr } = await recordedPassing(runner, SHARED_FILES);
       expect(part?.touched).toBe("all");
       expect(part?.evidence).not.toHaveProperty(["opts.txt"]);
+      // Row 018-110: `ci record` says why, naming the test file that started the Worker.
+      expect(stderr).toContain(
+        "squeal ci record: children.test.mjs started a Worker whose NODE_OPTIONS runs a --require ahead of Squeal's hooks, which this recording cannot follow, so ci export can use no test file of this command; run children.test.mjs outside the recorded command\n",
+      );
     },
   );
 });

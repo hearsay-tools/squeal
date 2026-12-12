@@ -12,6 +12,7 @@ import type { NamedPart } from "../core/ci/export-check.js";
 import { ownValue } from "../core/ci/own-map.js";
 import { readPartsIn } from "../core/ci/parts.js";
 import type { SelectPlan } from "../core/ci/select-types.js";
+import { WITHHELD_REASON } from "../core/ci/withheld.js";
 import { coverageOn, coverageProvider } from "../core/code/coverage/runtime.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { squealVersion } from "../core/daemon/version.js";
@@ -407,6 +408,7 @@ function leftOut(counts: CiExportCounts): string {
     counts.uncertified > 0
       ? `${files(counts.uncertified)} whose inputs here are not what their shard read`
       : null,
+    counts.withheld > 0 ? `${files(counts.withheld)} ${WITHHELD_REASON}` : null,
     counts.ambiguous > 0 ? `${files(counts.ambiguous)} with two checks of one name` : null,
     counts.inspector > 0
       ? `${files(counts.inspector)} that loaded node:inspector beside a coverage provider`

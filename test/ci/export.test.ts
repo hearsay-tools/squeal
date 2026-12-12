@@ -78,6 +78,7 @@ describe("squeal ci export (spec 018 D9)", () => {
       failed: 0,
       unkeyed: 0,
       uncertified: 0,
+      withheld: 0,
       ambiguous: 0,
       inspector: 0,
       unwatched: 0,

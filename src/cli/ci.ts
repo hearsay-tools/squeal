@@ -319,8 +319,12 @@ function finishAll(
     notes.push("no node --test process left a part: nothing recorded");
   // No hook recorded: nothing is known untouched.
   const none: Recorded = { evidence: {}, hooks: { ms: 0, threads: 0 }, touched: "all" };
-  const { evidence, hooks, touched } = vitest ?? nodeTest?.evidence ?? none;
-  return { bodies, notes, recorded: { evidence, hooks, touched } };
+  return { bodies, notes, recorded: recordedOf(vitest ?? nodeTest?.evidence ?? none) };
+}
+
+/** `Recorded`'s own fields of `from`, a recording's finish (row 018-110: `withheld` when there). */
+function recordedOf({ evidence, hooks, touched, withheld }: Recorded): Recorded {
+  return { evidence, hooks, touched, ...(withheld === undefined ? {} : { withheld }) };
 }
 
 function errorText(error: unknown): string {

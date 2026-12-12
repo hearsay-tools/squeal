@@ -90,6 +90,14 @@ export async function passesRecorded(
   runner: Runner,
   files: Record<string, string>,
 ): Promise<Part | undefined> {
+  return (await recordedPassing(runner, files)).part;
+}
+
+/** `passesRecorded`'s part, and what `ci record` said. */
+export async function recordedPassing(
+  runner: Runner,
+  files: Record<string, string>,
+): Promise<{ part: Part | undefined; stderr: string }> {
   const env = jobEnv();
   const root = project({ ...files, ...RUNNERS[runner].files }, "all");
   const [program, ...args] = RUNNERS[runner].command();
@@ -100,7 +108,7 @@ export async function passesRecorded(
   expect(recorded.code, recorded.stderr).toBe(0);
   const part = recorded.parts.find((p) => p.testFiles.length > 0);
   expect(part?.testFiles.map((f) => [f.path, f.outcome])).toEqual([["children.test.mjs", "pass"]]);
-  return part;
+  return { part, stderr: recorded.stderr };
 }
 
 /** Everything the part says it observed for its one test file. */

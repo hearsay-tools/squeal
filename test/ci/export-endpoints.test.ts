@@ -26,8 +26,8 @@ async function exportOf(part: Partial<Part>, edit?: (root: string) => void): Pro
 
 function counts(result: CiExport) {
   if ("refused" in result) throw new Error(result.refused.text);
-  const { testFiles, uncertified, endpoints } = result.counts;
-  return { testFiles, uncertified, endpoints };
+  const { testFiles, uncertified, withheld, endpoints } = result.counts;
+  return { testFiles, uncertified, endpoints, ...(withheld === 0 ? {} : { withheld }) };
 }
 
 describe("ci export certifies inputs nothing touched (spec 018 D33)", () => {
@@ -51,7 +51,9 @@ describe("ci export certifies inputs nothing touched (spec 018 D33)", () => {
   it("leaves out a file whose unread input a hooked process touched, or that changed and stayed changed", async () => {
     const left = { testFiles: 0, uncertified: 2, endpoints: 0 };
     expect(counts(await exportOf({ stable: {}, touched: [UNREAD] }))).toEqual(left);
-    expect(counts(await exportOf({ stable: {}, touched: "all" }))).toEqual(left);
+    // Row 018-110: a part withheld whole counts its files under that reason, not as uncertified.
+    const whole = { testFiles: 0, uncertified: 0, withheld: 2, endpoints: 0 };
+    expect(counts(await exportOf({ stable: {}, touched: "all" }))).toEqual(whole);
     expect(counts(await exportOf({ stable: {}, unstable: [UNREAD], touched: [] }))).toEqual(left);
   });
 

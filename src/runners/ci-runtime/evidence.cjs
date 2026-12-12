@@ -40,7 +40,8 @@
 // `s:<dev>:<ino>:<size>:<mtimeMs>:<ctimeMs>@<time>`) and `{"w":[path],"t":[path]}`
 // appended to `<out>/<pid>-<thread>-<time>.ndjson`: `e` evidence, `w` paths
 // written, `t` paths written with everything below them (`""` the root: every
-// path, a withheld run). Paths are relative to the root with `/`; a listing
+// path, a withheld run, whose line also holds `c`, why, and `f`, the test
+// file when known, row 018-110). Paths are relative to the root with `/`; a listing
 // path ends in `/` (`./` the root's). Each line also holds `o`, the time
 // this thread's clock (`clock.cjs`) had at that line, in milliseconds; a line
 // with `o` alone goes out when the clock moved `DUE_MS` without a line, and
@@ -346,13 +347,14 @@ function outputOf(settings, original) {
       pending.set(rel, value);
       schedule();
     },
-    written: (exact, trees) => {
+    /** `why`: the cause and test file of a withheld run (`withholdAll`), on the same line. */
+    written: (exact, trees, why = {}) => {
       if (exact.length === 0 && trees.length === 0) return;
       for (const rel of [...exact, ...trees]) given.delete(rel);
       for (const rel of exact) gone.add(rel);
       for (const rel of trees) goneTrees.add(rel);
       flushEvidence();
-      append({ w: exact, t: trees });
+      append({ w: exact, t: trees, ...why });
     },
     gone: (rel) => {
       if (gone.has(rel) || goneTrees.has("")) return true;
@@ -496,8 +498,24 @@ function createEvidence(settings) {
       rel = file === null ? null : paths.scoped(file);
     } catch {}
     try {
-      if (rel === null || rel === "") out.written([], [""]);
+      if (rel === null || rel === "") withholdAll("unknown", null);
       else out.written([rel], []);
+    } catch {}
+  };
+  /**
+   * Every path withheld (row 018-23), and why (row 018-110): `cause`
+   * `"foreign"`, a child or Worker whose env names another recording;
+   * `"unhooked"`, a Worker that starts without the hooks; `"unknown"`.
+   * `testFile`: the test file this process was running, when it knows it;
+   * the line holds it relative to the root, `null` when unknown or outside.
+   */
+  const withholdAll = (cause, testFile) => {
+    let rel = null;
+    try {
+      rel = typeof testFile === "string" ? paths.scoped(testFile) : null;
+    } catch {}
+    try {
+      out.written([], [""], { c: cause, f: rel === "" ? null : rel });
     } catch {}
   };
   /** A path created, with all below it. */
@@ -526,6 +544,7 @@ function createEvidence(settings) {
     opened: timed(opened),
     through: timed(through),
     withhold: timed(withhold),
+    withholdAll: timed(withholdAll),
     flush: out.flush,
     toPath: paths.toPath,
   };
