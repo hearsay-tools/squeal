@@ -121,6 +121,8 @@ pub struct WorktreeEngine {
     config: Config,
     hosts: Vec<Session>,
     watch: Watch,
+    deferred: Option<squeal_watch::Batch>,
+    reconciling: bool,
     listing: Listing,
     ledger: Ledger,
     keying: Keying,
@@ -185,6 +187,8 @@ impl WorktreeEngine {
             config,
             hosts: vec![],
             watch,
+            deferred: None,
+            reconciling: true,
             listing,
             ledger,
             keying,
@@ -218,6 +222,7 @@ impl WorktreeEngine {
         &self.ledger
     }
     pub fn reconcile(&mut self) {
+        self.reconciling = true;
         self.watch.request_reconcile();
     }
     pub fn set_idle(&mut self, idle: bool) {
@@ -236,6 +241,9 @@ impl WorktreeEngine {
     pub fn status(&self) -> Status {
         let ready = self.problem.is_none()
             && self.pass.is_none()
+            && self.deferred.is_none()
+            && !self.reconciling
+            && !self.restart
             && self.state == State::Ready
             && !self.held()
             && self.hosts.iter().all(|h| h.lost().is_none());

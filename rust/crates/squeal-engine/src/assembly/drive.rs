@@ -63,13 +63,18 @@ impl WorktreeEngine {
         let more = self.drain(event)?;
         self.poll_run()?;
         let soon = now.saturating_add(5);
+        // Continue servicing the native feed during a slow write, but do not
+        // observe another pass against the same uncommitted ledger.
+        if self.deferred.is_none() {
+            self.deferred = self.watch.drain(now);
+            if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
+                self.reconciling = false;
+            }
+        }
         if self.pending().is_some() {
             return Ok(soon);
         }
-        if more {
-            return Ok(now);
-        }
-        let batch = self.watch.drain(now);
+        let batch = self.deferred.take();
         let wake = self.watch.next_wake();
         if let Some(batch) = batch {
             self.stage(batch, at)?;
@@ -81,9 +86,15 @@ impl WorktreeEngine {
             if f.bar_all || f.tier.files.iter().all(|id| self.affected.contains(id)) {
                 f.cancel(&mut self.hosts, now, self.reg.close_timeout, false)?;
             }
+            if more {
+                return Ok(now);
+            }
             return Ok(soon
                 .min(wake)
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX)));
+        }
+        if more {
+            return Ok(now);
         }
         if self.held() {
             return Ok(wake);

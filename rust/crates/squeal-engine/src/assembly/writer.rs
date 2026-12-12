@@ -49,8 +49,13 @@ impl WorktreeEngine {
         }
         if let Some(next) = self.publishing.take() {
             self.publish(next)?;
-            self.state = State::Ready;
-            self.problem = None;
+            // The host can be lost while this inventory was on the writer queue.
+            if self.restart {
+                self.state = State::Dirty;
+            } else {
+                self.state = State::Ready;
+                self.problem = None;
+            }
             return Ok(());
         }
         self.accept_results()
