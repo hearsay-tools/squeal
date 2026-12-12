@@ -163,10 +163,17 @@ pub fn repository_id(common_dir: &Path) -> RepositoryId {
 
 /// `mkdirSync(dir, { recursive: true })` would not throw: `dir` is a directory (through links),
 /// or it is missing and its parent is creatable, with the nearest existing ancestor a directory
-/// this process can write and search.
+/// this process can write and search. A dangling link is not missing: `mkdir` finds it
+/// (`EEXIST`) and Node's stat of it then fails, so it throws (review wave-2c-r2 N3).
 fn creatable_dir(dir: &Path) -> bool {
     match std::fs::metadata(dir) {
         Ok(stat) => stat.is_dir(),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && std::fs::symlink_metadata(dir).is_ok() =>
+        {
+            false
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => match dir.parent() {
             Some(parent) if parent.as_os_str().is_empty() => false,
             Some(parent) => {

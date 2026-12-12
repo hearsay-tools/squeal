@@ -536,6 +536,16 @@ fn repository_id_answers_where_typescript_would_throw_without_writing() {
     let file = root.0.join("file.git");
     fs::write(&file, "").unwrap();
     assert_eq!(repository_id(&file), RepositoryId::Throws);
+    // Review wave-2c-r2 N3: a dangling link as the common dir, or as its `squeal` directory, is
+    // no directory `mkdirSync` can make: thrown, not a new id.
+    let linked = root.0.join("linked.git");
+    std::os::unix::fs::symlink(root.0.join("missing"), &linked).unwrap();
+    assert_eq!(repository_id(&linked), RepositoryId::Throws);
+    let linked_squeal = root.0.join("linked-squeal.git");
+    fs::create_dir(&linked_squeal).unwrap();
+    std::os::unix::fs::symlink(root.0.join("missing-squeal"), linked_squeal.join("squeal"))
+        .unwrap();
+    assert_eq!(repository_id(&linked_squeal), RepositoryId::Throws);
     if !modes_bind() {
         return;
     }

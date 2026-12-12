@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { harnessGone, pidNamespace } from "../../../src/core/delivery/harness-process.js";
@@ -262,6 +262,14 @@ describe.skipIf(BIN === undefined)(
       mkdirSync(join(openUnderLocked, "repo.git", "squeal"), { recursive: true });
       chmodSync(openUnderLocked, 0o500);
 
+      // Review wave-2c-r2 N3: a dangling link as the common dir, or as its `squeal` directory:
+      // `mkdirSync` throws, so no section (Rust read them as a directory it could make).
+      const danglingCommon = join(root, "dangling.git");
+      symlinkSync(join(root, "missing"), danglingCommon);
+      const danglingSqueal = join(root, "dangling-squeal.git");
+      mkdirSync(danglingSqueal);
+      symlinkSync(join(root, "missing-squeal"), join(danglingSqueal, "squeal"));
+
       const asks: [string | null, number][] = [
         [withId, 1],
         [withId, 2],
@@ -271,6 +279,8 @@ describe.skipIf(BIN === undefined)(
         [join(lockedParent, "repo.git"), 1],
         [lockedEmpty, 1],
         [join(openUnderLocked, "repo.git"), 1],
+        [danglingCommon, 1],
+        [danglingSqueal, 1],
       ];
       const queries = asks.map(([commonDir, permits]) => ({
         op: "slowSlotPermits",
@@ -295,10 +305,12 @@ describe.skipIf(BIN === undefined)(
       }
       // `user` reads the base for every worktree; the default reads the repository's, and gives
       // no section where `repositoryId` throws (as root no mode refuses, so the held permit shows).
-      const repository = MODES_BIND ? "[1,1,0,null,null,null,null,0]" : "[1,1,0,null,1,0,0,0]";
+      const repository = MODES_BIND
+        ? "[1,1,0,null,null,null,null,0,null,null]"
+        : "[1,1,0,null,1,0,0,0,null,null]";
       expect(kinds).toEqual([
         repository,
-        "[1,1,1,1,1,1,1,1]",
+        "[1,1,1,1,1,1,1,1,1,1]",
         repository,
         repository,
         repository,
