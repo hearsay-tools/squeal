@@ -192,7 +192,7 @@ fn producing<'r>(
             && r.recorded_at as f64 == recorded_at
             && r.key == *key
             && r.outcome == state.outcome
-            && rules.same(rules.of(r).as_deref(), state.fingerprint.as_deref())
+            && rules.same(rules.of(r).as_ref(), state.fingerprint.as_deref())
             && r.commit == state.commit
             && r.worktree_id == from
             && (*origin != Origin::Own || Some(r.revision) == state.observed_at)
