@@ -107,3 +107,9 @@ The proposed `retry-untriggered-group` row is now [gh-359](../proposed/gh-359.md
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
+
+### Wave 159: remote promoted tiers (C4, C15; `tasks/wave-159.md`)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 011-499 Size promoted tiers at the remote grant (#375) | planned (approved by the human, 2026-12-12) | Pick and start fully remote batches without local admission. Budget half the timeout. | A narrower remote determines chunk boundaries and estimated end. Shared cases for 032-43 prove it. |
