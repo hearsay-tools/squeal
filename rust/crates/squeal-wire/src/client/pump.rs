@@ -2,8 +2,9 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
 use std::sync::mpsc::{Receiver, Sender};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::{ClientError, End, Event, Message, Method, Reply, unix};
@@ -24,7 +25,10 @@ pub(super) struct Pending {
 pub(super) type Outbound = (String, Option<Pending>);
 
 pub(super) struct Host {
-    child: Child,
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    stdout: Option<ChildStdout>,
+    stderr: Option<ChildStderr>,
     wake: UnixStream,
     events: Sender<Event>,
     pending: HashMap<i64, Pending>,
@@ -40,17 +44,21 @@ impl Host {
         wake: UnixStream,
         events: Sender<Event>,
     ) -> io::Result<Self> {
+        let mut child = command.spawn().map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!(
+                    "launch {:?} in {:?}: {error}",
+                    command.get_program(),
+                    command.get_current_dir()
+                ),
+            )
+        })?;
         let host = Self {
-            child: command.spawn().map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!(
-                        "launch {:?} in {:?}: {error}",
-                        command.get_program(),
-                        command.get_current_dir()
-                    ),
-                )
-            })?,
+            stdin: child.stdin.take(),
+            stdout: child.stdout.take(),
+            stderr: child.stderr.take(),
+            child: Some(child),
             wake,
             events,
             pending: HashMap::new(),
@@ -59,9 +67,9 @@ impl Host {
             closing: false,
             status: None,
         };
-        unix::nonblocking(host.child.stdin.as_ref().unwrap())?;
-        unix::nonblocking(host.child.stdout.as_ref().unwrap())?;
-        unix::nonblocking(host.child.stderr.as_ref().unwrap())?;
+        unix::nonblocking(host.stdin.as_ref().unwrap())?;
+        unix::nonblocking(host.stdout.as_ref().unwrap())?;
+        unix::nonblocking(host.stderr.as_ref().unwrap())?;
         Ok(host)
     }
 
@@ -104,7 +112,7 @@ impl Host {
                 writes.push_back(line);
             }
             if self.status.is_none() {
-                self.status = self.child.try_wait()?;
+                self.status = self.child.as_mut().unwrap().try_wait()?;
             }
             self.stderr()?;
             let mut wait = DRAIN;
@@ -120,13 +128,13 @@ impl Host {
             }
             self.stdout()?;
             if let Some(status) = self.status {
-                if self.child.stdout.is_none() && self.child.stderr.is_none() {
+                if self.stdout.is_none() && self.stderr.is_none() {
                     return self.exited(status);
                 }
-            } else if let (Some(stdin), Some(line)) = (&mut self.child.stdin, writes.front()) {
+            } else if let (Some(stdin), Some(line)) = (&mut self.stdin, writes.front()) {
                 match stdin.write(&line.as_bytes()[offset..]) {
                     Ok(0) => {
-                        self.child.stdin.take();
+                        self.stdin.take();
                     }
                     Ok(n) => {
                         offset += n;
@@ -136,7 +144,7 @@ impl Host {
                         }
                     }
                     Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
-                        self.child.stdin.take();
+                        self.stdin.take();
                     }
                     Err(e) if transient(&e) => (),
                     Err(e) => return Err(e.into()),
@@ -145,7 +153,7 @@ impl Host {
             // Exit need not mean EOF (an inherited fd), or vice versa. Give final
             // replies and diagnostics a short window, not the next call's budget.
             if self.status.is_some()
-                || (!self.closing && (self.child.stdout.is_none() || self.child.stdin.is_none()))
+                || (!self.closing && (self.stdout.is_none() || self.stdin.is_none()))
             {
                 let until = drain.get_or_insert_with(|| Instant::now() + DRAIN);
                 let left = until.saturating_duration_since(Instant::now());
@@ -160,13 +168,8 @@ impl Host {
             if self.closing {
                 wait = wait.min(Duration::from_millis(10));
             }
-            let fds = [
-                self.wake.as_raw_fd(),
-                fd(&self.child.stdout),
-                fd(&self.child.stderr),
-            ];
-            let write =
-                (!writes.is_empty() && self.status.is_none()).then(|| fd(&self.child.stdin));
+            let fds = [self.wake.as_raw_fd(), fd(&self.stdout), fd(&self.stderr)];
+            let write = (!writes.is_empty() && self.status.is_none()).then(|| fd(&self.stdin));
             unix::poll(&fds, write, wait)?;
         }
     }
@@ -181,10 +184,10 @@ impl Host {
 
     fn stderr(&mut self) -> io::Result<()> {
         let mut bytes = [0; 16384];
-        if let Some(stderr) = &mut self.child.stderr {
+        if let Some(stderr) = &mut self.stderr {
             match read(stderr, &mut bytes)? {
                 Some(0) => {
-                    self.child.stderr.take();
+                    self.stderr.take();
                 }
                 Some(n) => {
                     self.tail.extend_from_slice(&bytes[..n]);
@@ -198,12 +201,12 @@ impl Host {
 
     fn stdout(&mut self) -> Result<(), ClientError> {
         let mut bytes = [0; 16384];
-        let Some(stdout) = &mut self.child.stdout else {
+        let Some(stdout) = &mut self.stdout else {
             return Ok(());
         };
         if let Some(n) = read(stdout, &mut bytes)? {
             if n == 0 {
-                self.child.stdout.take();
+                self.stdout.take();
             }
             // A malformed line loses the host, never earlier replies that
             // happened to share the same read. Leave reassembly to LineReader.
@@ -232,7 +235,7 @@ impl Host {
                 }
                 if p.method == Method::Close && result.is_ok() {
                     self.closing = true;
-                    self.child.stdin.take();
+                    self.stdin.take();
                 }
                 let _ = p.send.send(result.map_err(ClientError::Rejected));
                 self.pending.remove(&id);
@@ -247,16 +250,33 @@ impl Drop for Host {
     fn drop(&mut self) {
         if self.status.is_none() {
             // SIGKILL, never the CLI collector's unbounded SIGTERM wait.
-            let _ = self.child.kill();
-            let bound = Instant::now() + DRAIN;
-            while let Ok(None) = self.child.try_wait() {
-                if Instant::now() >= bound {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
+            let mut child = self.child.take().unwrap();
+            let _ = child.kill();
+            if let Err(error) = reap(child, DRAIN) {
+                eprintln!("runner host: cannot start reaper: {error}");
             }
         }
     }
+}
+
+// A child in kernel I/O can outlive even SIGKILL. Only hand off the child,
+// never its pipes or the engine's channels.
+fn reap(
+    mut child: Child,
+    budget: Duration,
+) -> io::Result<Option<JoinHandle<io::Result<ExitStatus>>>> {
+    let bound = Instant::now() + budget;
+    while Instant::now() < bound {
+        match child.try_wait() {
+            Ok(Some(_)) => return Ok(None),
+            Ok(None) => thread::sleep(Duration::from_millis(5)),
+            Err(_) => break,
+        }
+    }
+    thread::Builder::new()
+        .name("runner-reaper".into())
+        .spawn(move || child.wait())
+        .map(Some)
 }
 
 fn fd(pipe: &Option<impl AsRawFd>) -> i32 {
@@ -273,4 +293,19 @@ fn read(pipe: &mut impl Read, bytes: &mut [u8]) -> io::Result<Option<usize>> {
         Err(e) if transient(&e) => Ok(None),
         other => other.map(Some),
     }
+}
+
+#[test]
+fn a_late_exit_is_reaped_without_waiting_for_it_here() {
+    use std::process::Stdio;
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "read release; exit 42"])
+        .env_clear()
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut release = child.stdin.take().unwrap();
+    let waiter = reap(child, Duration::ZERO).unwrap().expect("still running");
+    release.write_all(b"exit\n").unwrap();
+    assert_eq!(waiter.join().unwrap().unwrap().code(), Some(42));
 }

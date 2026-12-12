@@ -23,6 +23,7 @@ all three pipes. Each turn services bounded chunks, even under continuous
 output. After exit it allows at most 200 ms to drain inherited pipes. Close
 has one deadline for the reply, then the same budget for exit. On loss or
 drop the pump kills the direct child and polls for reaping for up to 200 ms.
+A child that has still not exited goes to a background waiter without its pipes.
 Neither the caller's final reply guard nor drop waits more than one extra
 second for the pump. The client does not own detached test process groups.
 
