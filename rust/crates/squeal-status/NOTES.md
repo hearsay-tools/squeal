@@ -136,6 +136,20 @@ The phases are measured around `squeal_store::read`, which does not expose its o
 
 `toISOString` of a time out of range throws in TypeScript (`RangeError: Invalid time value`), uncaught: exit 1 with the stack on stderr. Rust prints `squeal status: RangeError: Invalid time value` and exits 1. A snapshot field of a type TypeScript's types exclude fails the decode (`snapshot not of its type: <path>`), exit 1; TypeScript has no such failure.
 
+## JavaScript strings at the boundaries (review wave-3c B2)
+
+Text status keeps every value a `JsString` from the snapshot to stdout, which is written as UTF-8 with each lone surrogate as U+FFFD, as Node writes it. The renderers' collation compares code units through `squeal-code`'s `Collation::compare_utf16` (added there, `src/collate.rs`): Node's ICU sorts a lone surrogate as an unassigned code point (after U+D7FF, before U+E000), where ICU4X's own UTF-16 entry and a lossy conversion both read it as U+FFFD. The Antigravity manifest's `version` is any nonempty `JsString`, as `typeof version === "string"`. Each boundary of this row, audited:
+
+| Boundary | Reads |
+|---|---|
+| The collation the renderers sort by | code units (fixed: `status-{full,text,notes}-lone-surrogate-notes`) |
+| The Antigravity manifest's `version` | `JsString` (fixed: `status-text-antigravity-lone-surrogate-version`) |
+| `worktreeRoot` for `baseOf` | `JsString`, `posix_relative` over code units |
+| The Pi manifest's `name`, `daemon.state` | compared with ASCII (`squeal-pi`, `alive`): a lone surrogate never equals either, in both |
+| The commit's `head` for the notice | built by `squeal-states`' `revision_commit` from text; its `head-move` reader converts lossily, outside this row (reported to the coordinator) |
+| Files, `git status`'s output, argv, the environment, paths | bytes decoded as UTF-8 with U+FFFD, as Node decodes them |
+| stdout and the CLI log | UTF-8, lone surrogates as U+FFFD, as Node encodes them |
+
 ## Parity cases (`status-text-cases.ts`)
 
 - Every pathless `status --json` case's recipe but the two timed ones (`hold`, whose check reads stdout as JSON), in each of `status`, `status --full`, `status --notes`: 102 cases.
@@ -143,6 +157,8 @@ The phases are measured around `squeal_store::read`, which does not expose its o
 - Harness shells: Codex unregistered, registered and outside a worktree with `PLUGIN_ROOT`, and Codex without it; Pi; OpenCode with a session, with `OPENCODE=1` alone, and outside a set-up repository; Antigravity with no plugin, disabled and enabled (a home of the case's own); a registered Claude Code session.
 - `fall-back-warsaw` (`--json` and the three text forms) and `fall-back-utc`: two promoted files, each in a batch whose end is 02:30 in Warsaw, at 00:30 UTC (summer time) and 01:30 UTC (winter time) on 2026-10-25. Warsaw prints 02:30:00 twice, UTC 00:30:00 and 01:30:00. A zone read at "now" (summer time on the 9th) would print 02:30:00 and 03:30:00. The two never share a line in a store: a published batch's position is its own (`publishedBatches`), and the position is in the group id; `squeal-states`' `standing_groups.rs` test keeps the merge case with hand-made standings.
 - `status-json-full-shared`: `status --json --full`, which prints `imports`.
+- `lone-surrogate-notes` in each form: two notes stopping `\ud800z` and `\ufffda`, which Node sorts in that order; and `antigravity-lone-surrogate-version`: a manifest `{"version":"\ud800","disabled":true}` and no config, a disabled plugin (review wave-3c B2). Back on the lossy collation and `as_str`, `status-full-lone-surrogate-notes` differs at byte 1399 and the Antigravity case at byte 1066.
+- `dead-daemon-git-overflow`: git's output past 1 MiB, no notice (review wave-3c B3, "The no-daemon notice").
 
 ## Known gaps added
 

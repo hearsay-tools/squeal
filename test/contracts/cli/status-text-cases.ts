@@ -7,6 +7,7 @@ import {
   emptyRecipe,
   fallBackRecipe,
   gitOverflowRecipe,
+  loneSurrogateNotesRecipe,
   outsideRecipe,
 } from "./status-recipes.js";
 
@@ -43,14 +44,16 @@ function fromJson(cases: readonly CliCase[]): CliCase[] {
 }
 
 /** An Antigravity home made once, when a run first reads the case's environment. */
-function antigravityEnv(enabled: boolean): Readonly<Record<string, string>> {
-  let home: string | undefined;
+function antigravityEnv(
+  ...home: Parameters<typeof antigravityHome>
+): Readonly<Record<string, string>> {
+  let made: string | undefined;
   return {
     ANTIGRAVITY_CONVERSATION_ID: "c-1",
     PLUGIN_ROOT,
     get HOME() {
-      home ??= antigravityHome(enabled);
-      return home;
+      made ??= antigravityHome(...home);
+      return made;
     },
   };
 }
@@ -73,6 +76,8 @@ export const statusTextCases = (json: readonly CliCase[]): CliCase[] => [
   ...fromJson(json),
   // Spec 026 D2.4: no daemon, a file the stat cache holds gone, and files git lists untracked.
   ...each("dead-daemon-hashes", deadDaemonRecipe(true)),
+  // Review wave-3c B2: stopped commands sorted as JavaScript strings.
+  ...each("lone-surrogate-notes", loneSurrogateNotesRecipe),
   // Review wave-3c B3: git's output past 1 MiB is no answer, so no notice.
   one("dead-daemon-git-overflow", gitOverflowRecipe),
   // Spec 002 D6: a Codex session no consumer registered, the command `PLUGIN_ROOT`'s CLI.
@@ -93,6 +98,10 @@ export const statusTextCases = (json: readonly CliCase[]): CliCase[] => [
   }),
   one("antigravity-disabled", emptyRecipe, { env: antigravityEnv(false) }),
   one("antigravity-enabled", emptyRecipe, { env: antigravityEnv(true) }),
+  // Review wave-3c B2: a manifest version of one lone surrogate is a nonempty string.
+  one("antigravity-lone-surrogate-version", emptyRecipe, {
+    env: antigravityEnv(null, { version: "\ud800", disabled: true }),
+  }),
   one("claude-code-registered", sessionsRecipe, { env: { CLAUDE_CODE_SESSION_ID: ONE } }),
   // Review wave 3: each batch's end in the local zone, 02:30:00 twice in Warsaw
   // (`status-<form>-fall-back-warsaw`, from the `--json` case), 00:30:00 and 01:30:00 in UTC.

@@ -334,18 +334,44 @@ export function fallBackRecipe(): string {
 
 /**
  * Row 032-22: the Antigravity plugin's manifest and config under a home of
- * the case's own, `HOME` for both sides; `enabled` false disables it.
+ * the case's own, `HOME` for both sides; `enabled` false disables it, `null`
+ * writes no config, so the manifest's `disabled` decides. `version` is the
+ * manifest's (review wave-3c B2: a lone surrogate is a nonempty string).
  */
-export function antigravityHome(enabled: boolean): string {
+export function antigravityHome(
+  enabled: boolean | null,
+  manifest: Readonly<Record<string, unknown>> = { version: "0.1.0" },
+): string {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "squeal-home-")));
   const plugin = join(home, ".gemini", "config", "plugins", "squeal");
   mkdirSync(plugin, { recursive: true });
-  writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ version: "0.1.0" }));
-  writeFileSync(
-    join(home, ".gemini", "config", "config.json"),
-    JSON.stringify({ plugins: { squeal: { enabled } } }),
-  );
+  writeFileSync(join(plugin, "plugin.json"), JSON.stringify(manifest));
+  if (enabled !== null) {
+    writeFileSync(
+      join(home, ".gemini", "config", "config.json"),
+      JSON.stringify({ plugins: { squeal: { enabled } } }),
+    );
+  }
   return home;
+}
+
+/**
+ * Review wave-3c B2: two notes whose stopped commands sort differently as
+ * JavaScript strings than with each lone surrogate read as U+FFFD: `\ud800z`
+ * before `\ufffda`, as Node's ICU collates them.
+ */
+export function loneSurrogateNotesRecipe(): string {
+  const { repo, store } = seed();
+  const stopped = (command: string) => ({ what: "after tier", commands: [command] });
+  store.meta.set(
+    `notes.${repo.mainId}`,
+    JSON.stringify([
+      { at: NOW - 2_000, revision: 2, text: "stopped", stopped: stopped("\ud800z") },
+      { at: NOW - 1_000, revision: 2, text: "stopped", stopped: stopped("\ufffda") },
+    ]),
+  );
+  store.close();
+  return repo.main;
 }
 
 /**

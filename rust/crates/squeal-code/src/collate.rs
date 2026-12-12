@@ -31,7 +31,59 @@ impl Collation {
     pub fn compare(&self, a: &str, b: &str) -> Ordering {
         self.collator.compare(a, b)
     }
+
+    /// `a.localeCompare(b)`'s sign for JavaScript strings, as UTF-16 code units, lone surrogates
+    /// included (review wave-3c B2).
+    ///
+    /// Node's ICU collates a lone surrogate as an unassigned code point of its own value: after
+    /// U+D7FF, before the private use area U+E000 to U+F8FF, which collates the same way, and
+    /// long before U+FFFD. ICU4X's own UTF-16 entry reads it as U+FFFD instead, so this one
+    /// renames the lone surrogates the two strings hold, in their order, onto the first
+    /// private-use code points, and moves each private-use character up by as many. The order
+    /// is Node's but for a string holding one of the last private-use code points before
+    /// U+F900 (as many as the distinct lone surrogates) beside a lone surrogate, which stays
+    /// at U+F8FF.
+    pub fn compare_utf16(&self, a: &[u16], b: &[u16]) -> Ordering {
+        let lone = |units: &[u16]| -> Vec<u16> {
+            char::decode_utf16(units.iter().copied())
+                .filter_map(|c| c.err().map(|e| e.unpaired_surrogate()))
+                .collect()
+        };
+        let mut lone_units = lone(a);
+        lone_units.extend(lone(b));
+        if lone_units.is_empty() {
+            let text = |units: &[u16]| String::from_utf16_lossy(units);
+            return self.collator.compare(&text(a), &text(b));
+        }
+        lone_units.sort_unstable();
+        lone_units.dedup();
+        let shift = u32::try_from(lone_units.len()).expect("at most 2,048 lone surrogates");
+        let text = |units: &[u16]| -> String {
+            char::decode_utf16(units.iter().copied())
+                .map(|c| match c {
+                    Ok(c) if (PRIVATE_USE..=LAST_PRIVATE_USE).contains(&u32::from(c)) => {
+                        char::from_u32((u32::from(c) + shift).min(LAST_PRIVATE_USE))
+                            .expect("a private-use code point")
+                    }
+                    Ok(c) => c,
+                    Err(e) => {
+                        let rank = lone_units
+                            .binary_search(&e.unpaired_surrogate())
+                            .expect("listed");
+                        let rank = u32::try_from(rank).expect("below 2,048");
+                        char::from_u32(PRIVATE_USE + rank).expect("a private-use code point")
+                    }
+                })
+                .collect()
+        };
+        self.collator.compare(&text(a), &text(b))
+    }
 }
+
+/// The private use area of the Basic Multilingual Plane, which collates as unassigned code
+/// points do, right after the surrogates.
+const PRIVATE_USE: u32 = 0xE000;
+const LAST_PRIVATE_USE: u32 = 0xF8FF;
 
 /// The default locale as ICU finds it on a POSIX system: the first of `LC_ALL`, `LC_MESSAGES`
 /// and `LANG` that is set, even when it is empty, its encoding and modifier dropped
@@ -96,6 +148,49 @@ mod tests {
             locale(&[("LC_MESSAGES", "cs_CZ.UTF-8"), ("LANG", "C")]),
             "cs-CZ"
         );
+    }
+
+    #[test]
+    fn sorts_lone_surrogates_as_node_does() {
+        // Node 26.13's `localeCompare` order of these strings (review wave-3c B2); the two
+        // spellings of U+10000 tie.
+        let node: [&[u16]; 24] = [
+            &[97],
+            &[97, 0xD800],
+            &[98],
+            &[120, 0xD800, 121],
+            &[120, 0xDBFF, 97],
+            &[120, 0xE001],
+            &[0xD800, 0xDC00],
+            &[0xD800, 0xDC00],
+            &[0xF900],
+            &[0xD7FF],
+            &[0xD7FF, 98],
+            &[0xD800],
+            &[0xD800, 97],
+            &[0xD800, 98],
+            &[0xD800, 122],
+            &[0xD800, 0xE000],
+            &[0xD801, 97],
+            &[0xDC00],
+            &[0xDC00, 0xD800],
+            &[0xE000],
+            &[0xE000, 0xD800],
+            &[0xF8FF],
+            &[0xFFFD],
+            &[0xFFFD, 97],
+        ];
+        let c = Collation::new("en-US");
+        for (i, a) in node.iter().enumerate() {
+            for (j, b) in node.iter().enumerate() {
+                let want = if a == b { Ordering::Equal } else { i.cmp(&j) };
+                assert_eq!(c.compare_utf16(a, b), want, "{a:x?} against {b:x?}");
+            }
+        }
+        // The review's repro: ICU4X's own UTF-16 entry reads a lone surrogate as U+FFFD.
+        let (z, a) = ([0xD800, 122], [0xFFFD, 97]);
+        assert_eq!(c.compare_utf16(&z, &a), Ordering::Less);
+        assert_eq!(c.collator.compare_utf16(&z, &a), Ordering::Greater);
     }
 
     #[test]

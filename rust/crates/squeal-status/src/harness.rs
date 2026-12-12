@@ -214,7 +214,9 @@ fn antigravity_plugin(env: Env<'_>) -> Option<bool> {
     let home = env("HOME").unwrap_or_default();
     let dir = join(&home, ".gemini/config/plugins/squeal");
     let manifest = read_json(Path::new(&join(&dir, "plugin.json")))?;
-    let version = manifest.get("version").and_then(Value::as_str)?;
+    // `typeof version === "string"`: any JavaScript string, lone surrogates included
+    // (review wave-3c B2).
+    let version = manifest.get("version").and_then(Value::as_js_str)?;
     if version.is_empty() {
         return None;
     }

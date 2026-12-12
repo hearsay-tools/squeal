@@ -121,8 +121,11 @@ pub fn status_text(
     };
     let lead = notice::status_lead(&result, request.cwd, request.now, &command);
     let collation = Collation::from_env(|name| (request.env)(name));
-    let collate =
-        |a: &JsString, b: &JsString| collation.compare(&a.to_string_lossy(), &b.to_string_lossy());
+    // The strings as JavaScript holds them, lone surrogates included (review wave-3c B2).
+    let collate = |a: &JsString, b: &JsString| {
+        let units = |s: &JsString| s.units().collect::<Vec<u16>>();
+        collation.compare_utf16(&units(a), &units(b))
+    };
     let own = JsString::from(request.version);
     let options = text::FormatOptions {
         now: request.now,
