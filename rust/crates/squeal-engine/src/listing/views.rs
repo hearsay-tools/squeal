@@ -101,6 +101,12 @@ impl Listing {
     /// Recursive glob: self plus every directory holding a ledger file.
     /// The argument is the bare directory, "" for the worktree root.
     pub fn below(&self, ledger: &Ledger, dir: &str) -> io::Result<Vec<String>> {
+        if ledger.head().is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "membership not reconciled yet",
+            ));
+        }
         if !dir.is_empty() {
             validate(dir.as_bytes())?;
         }

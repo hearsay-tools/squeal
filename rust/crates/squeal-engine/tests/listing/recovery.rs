@@ -76,6 +76,7 @@ fn stale_restart_rows_rechecked_and_out_of_order_ack_rejected() -> io::Result<()
     let mut e = repo.start(restored)?;
     e.listing.name(&mut e.ledger, "d/")?;
     assert_eq!(e.hash("d/a"), Content::Unknown);
+    assert!(e.listing.below(&e.ledger, "d").is_err());
     let stale = e.stage(&full(), 0)?;
     assert_eq!(stale.revision().changes().len(), 2);
     repo.write("d/c", "c");
