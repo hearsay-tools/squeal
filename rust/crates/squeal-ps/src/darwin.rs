@@ -1,0 +1,256 @@
+//! `createDarwinSource({ run, os, now })` (`src/core/ps/darwin.ts`): the macOS source, from
+//! `ps`, `vm_stat`, `sysctl` and the `node:os` reads. Each process table is one `ps`; a
+//! process's arguments and RSS are those of the last one, so no read spawns per process. It
+//! reads no marks, fds, locks or listening sockets.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
+
+use crate::darwin_os::DarwinOs;
+use crate::darwin_parse::{CLOCK_TICKS, cpu_time, ps_fields, swap_usage, ticks_of, used_memory};
+use crate::date::{Zone, local_time_ms};
+use crate::js::{basename, math_round, max_zero};
+use crate::run::CommandRunner;
+use crate::table::key;
+use crate::types::{
+    HostReading, LockEntry, MemoryKind, ProcessMemory, ProcessRow, PsPlatform, TableError,
+    UnixListener,
+};
+use crate::{ProcessTable, PsSource};
+
+/// `env -u LC_ALL LC_TIME=C ps ...`: `lstart` prints `%c` as `Tue Oct 21 10:23:45 2026` in any
+/// locale; `uid=` keeps another user's daemons apart.
+const PS: [&str; 7] = [
+    "-u",
+    "LC_ALL",
+    "LC_TIME=C",
+    "ps",
+    "-axww",
+    "-o",
+    "pid=,ppid=,pgid=,uid=,nice=,time=,rss=,lstart=,command=",
+];
+
+/// One row of a `ps` read with what `cmdline` and `memory` give of it.
+#[derive(Debug, Clone)]
+struct PsLine {
+    row: ProcessRow,
+    args: Option<Vec<String>>,
+    rss_bytes: f64,
+}
+
+/// The macOS source.
+pub struct DarwinSource {
+    run: CommandRunner,
+    os: Box<dyn DarwinOs>,
+    zone: Box<dyn Zone>,
+    /// Read once, so a process's start ticks are the same in every read.
+    boot: Option<f64>,
+    /// The last table read, by pid in `ps` order (a later line of a pid replaces it in place).
+    last: RefCell<Vec<PsLine>>,
+}
+
+impl DarwinSource {
+    /// `createDarwinSource({ run, os, now })`, with the zone `lstart` is printed in.
+    pub fn new(
+        run: impl Fn(&str, &[&str]) -> Option<String> + 'static,
+        os: impl DarwinOs + 'static,
+        now: f64,
+        zone: impl Zone + 'static,
+    ) -> Self {
+        let boot = now - os.uptime() * 1000.0;
+        Self {
+            run: Box::new(run),
+            os: Box::new(os),
+            zone: Box::new(zone),
+            // To the second, as `kern.boottime` and `lstart` count.
+            boot: boot.is_finite().then(|| (boot / 1000.0).floor() * 1000.0),
+            last: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The machine's source: `ps` through [`crate::run_command`], libuv's reads, the clock now
+    /// and the local zone.
+    #[cfg(target_os = "macos")]
+    pub fn host() -> Self {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(f64::NAN, |d| d.as_millis() as f64);
+        Self::new(crate::run_command, crate::MacOs, now, crate::LocalZone)
+    }
+
+    /// `#read()`: rows in `ps` order; a line that does not parse is left out.
+    fn read(&self) -> Result<Vec<PsLine>, TableError> {
+        let output = (self.run)("env", &PS).ok_or(TableError)?;
+        let mut lines: Vec<PsLine> = Vec::new();
+        let mut index = HashMap::new();
+        for text in output.split('\n') {
+            let Some(line) = self.line(text) else {
+                continue;
+            };
+            match index.get(&key(line.row.pid)) {
+                Some(&at) => lines[at] = line,
+                None => {
+                    index.insert(key(line.row.pid), lines.len());
+                    lines.push(line);
+                }
+            }
+        }
+        Ok(lines)
+    }
+
+    fn line(&self, text: &str) -> Option<PsLine> {
+        let f = ps_fields(text)?;
+        let cpu_ticks = ticks_of(f.time);
+        let start = self.local_time(f.year, f.month, f.day, f.hms);
+        let (cpu_ticks, start) = (cpu_ticks?, start?);
+        // `command` joins the arguments with spaces: one that holds a space reads as two.
+        let args: Option<Vec<String>> =
+            (!f.command.is_empty()).then(|| f.command.split(' ').map(str::to_owned).collect());
+        let first = args
+            .as_ref()
+            .and_then(|a| a.first())
+            .map_or("", String::as_str);
+        Some(PsLine {
+            row: ProcessRow {
+                pid: f.pid,
+                ppid: f.ppid,
+                comm: basename(first).into(),
+                state: None,
+                start_ticks: math_round(
+                    ((start - self.boot.unwrap_or(0.0)) * CLOCK_TICKS) / 1000.0,
+                ),
+                cpu_ticks,
+                // `time=` is the process's own; `-S`, which adds the children's, would hide it.
+                child_ticks: None,
+                nice: f.nice,
+                uid: Some(f.uid),
+            },
+            args,
+            rss_bytes: f.rss * 1024.0,
+        })
+    }
+
+    /// `localTime(year, month, day, time)`: `None` for no such month or day.
+    fn local_time(&self, year: f64, month: f64, day: f64, hms: [f64; 3]) -> Option<f64> {
+        if month < 0.0 {
+            return None;
+        }
+        let (epoch, local_day, local_month) = local_time_ms(
+            self.zone.as_ref(),
+            [year, month, day, hms[0], hms[1], hms[2]],
+        );
+        (local_day == day && local_month == month).then_some(epoch)
+    }
+
+    fn last_line<T>(&self, pid: f64, read: impl FnOnce(&PsLine) -> T) -> Option<T> {
+        self.last
+            .borrow()
+            .iter()
+            .find(|l| same_key(l.row.pid, pid))
+            .map(read)
+    }
+}
+
+/// `SameValueZero`, as a `Map` compares keys.
+fn same_key(a: f64, b: f64) -> bool {
+    a == b || (a.is_nan() && b.is_nan())
+}
+
+impl PsSource for DarwinSource {
+    fn platform(&self) -> PsPlatform {
+        PsPlatform::Darwin
+    }
+
+    fn memory_kind(&self) -> MemoryKind {
+        MemoryKind::Rss
+    }
+
+    fn reads_marks(&self) -> bool {
+        false
+    }
+
+    fn clock_ticks(&self) -> f64 {
+        CLOCK_TICKS
+    }
+
+    fn boot_time(&self) -> Option<f64> {
+        self.boot
+    }
+
+    fn process_table(
+        &self,
+        pids: Option<&[f64]>,
+        since: Option<&ProcessTable>,
+    ) -> Result<ProcessTable, TableError> {
+        if pids.is_some_and(<[f64]>::is_empty) && since.is_none() {
+            return Ok(ProcessTable::new());
+        }
+        let lines = self.read()?;
+        let table = lines
+            .iter()
+            .filter(|line| {
+                let pid = line.row.pid;
+                pids.is_none_or(|p| p.iter().any(|&w| same_key(w, pid)))
+                    || since.is_some_and(|since| !since.contains(pid))
+            })
+            .map(|line| line.row.clone())
+            .collect();
+        *self.last.borrow_mut() = lines;
+        Ok(table)
+    }
+
+    fn cmdline(&self, pid: f64) -> Option<Vec<String>> {
+        self.last_line(pid, |line| line.args.clone()).flatten()
+    }
+
+    fn mark_of(&self, _pid: f64) -> Option<String> {
+        None
+    }
+
+    fn memory(&self, pid: f64) -> Option<ProcessMemory> {
+        self.last_line(pid, |line| ProcessMemory {
+            bytes: line.rss_bytes,
+            swap_bytes: None,
+        })
+    }
+
+    fn fds(&self, _pid: f64) -> Option<Vec<String>> {
+        None
+    }
+
+    fn locks(&self) -> Option<Vec<LockEntry>> {
+        None
+    }
+
+    fn file_key(&self, _path: &Path) -> Option<String> {
+        None
+    }
+
+    fn unix_listeners(&self) -> Option<Vec<UnixListener>> {
+        None
+    }
+
+    fn pid_namespace(&self) -> Option<String> {
+        None
+    }
+
+    fn host(&self) -> HostReading {
+        let load = self.os.loadavg();
+        let mem_total = self.os.totalmem();
+        let used = used_memory((self.run)("vm_stat", &[]).as_deref());
+        let swap = swap_usage((self.run)("sysctl", &["-n", "vm.swapusage"]).as_deref());
+        HostReading {
+            load: (load.len() == 3 && load.iter().all(|x| x.is_finite()))
+                .then(|| [load[0], load[1], load[2]]),
+            cpu_pressure: None,
+            memory_pressure: None,
+            mem_total: Some(mem_total),
+            mem_available: used.map(|used| max_zero(mem_total - used)),
+            swap_total: swap.map(|s| s.0),
+            swap_used: swap.map(|s| s.1),
+            cpu_time: cpu_time(&self.os.cpus()),
+            cpus: self.os.available_parallelism(),
+        }
+    }
+}

@@ -13,9 +13,8 @@ use crate::probes::proc_stat;
 /// `pidNamespace()`: the link `/proc/self/ns/pid` names, `pid:[4026531836]`; `None` without
 /// `/proc`.
 pub fn pid_namespace() -> Option<String> {
-    let link = std::fs::read_link("/proc/self/ns/pid").ok()?;
     // Node decodes the link as UTF-8; invalid bytes become U+FFFD.
-    Some(link.to_string_lossy().into_owned())
+    squeal_ps::ProcRoot::host().pid_namespace()
 }
 
 /// The fields of `/proc/<pid>/stat` `harnessGone` reads (`ProcStat`).

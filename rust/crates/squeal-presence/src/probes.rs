@@ -2,7 +2,6 @@
 //! reachable, and whether the daemon lock is free. Behind [`Probes`] so tests and the golden
 //! cases supply them; [`System`] asks the machine.
 
-use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
@@ -85,10 +84,10 @@ impl Probes for System {
     }
 }
 
-/// `/proc/<pid>/stat`'s bytes, `pid` as JavaScript writes the number: the one `/proc` reader of
-/// `lifeOf` and `readProcStat`.
+/// `/proc/<pid>/stat`'s bytes, `pid` as JavaScript writes the number: `lifeOf` and
+/// `readProcStat` read it through `squeal-ps`'s `/proc` reader at the root `/` (row 032-18).
 pub(crate) fn proc_stat(pid: &str) -> std::io::Result<Vec<u8>> {
-    fs::read(format!("/proc/{pid}/stat"))
+    squeal_ps::ProcRoot::host().bytes(&format!("{pid}/stat"))
 }
 
 /// `acquireDaemonLock` then `release`: no busy timeout, exclusive locking mode, `BEGIN

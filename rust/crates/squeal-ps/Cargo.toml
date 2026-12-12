@@ -1,0 +1,25 @@
+[package]
+name = "squeal-ps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Runtime dependencies, one line each (docs/styleguide.md):
+[dependencies]
+# TypeScript's regular expressions over `/proc` files and command outputs, spelled for Rust with
+# lookarounds for JavaScript's `$`, `^` and `\b`; already locked (`squeal-keys`, `volatile.rs`).
+fancy-regex = { version = "0.21.0", default-features = false, features = ["perf", "std", "unicode"] }
+# `JsString` for text that may hold a lone surrogate (a stat line's state field).
+squeal-json = { path = "../squeal-json" }
+# JavaScript's `\s` and `String.prototype.trim` (`squeal_keys::js`).
+squeal-keys = { path = "../squeal-keys" }
+
+[target.'cfg(unix)'.dependencies]
+# `localtime_r` for `ps`'s local `lstart`, and on macOS the host reads Node takes from libuv
+# (`getloadavg`, `sysctlbyname`, `host_processor_info`); already locked.
+libc = "0.2.191"
+
+[lints]
+workspace = true

@@ -493,8 +493,19 @@ dependencies = [
  "rusqlite",
  "squeal-json",
  "squeal-keys",
+ "squeal-ps",
  "squeal-states",
  "squeal-store",
+]
+
+[[package]]
+name = "squeal-ps"
+version = "0.0.0"
+dependencies = [
+ "fancy-regex",
+ "libc",
+ "squeal-json",
+ "squeal-keys",
 ]
 
 [[package]]
