@@ -5,14 +5,20 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# Share the CLI build-time package version, independent of the peer.
+build = "../squeal-cli/build.rs"
 
 [dependencies]
 # Match JSON.stringify's ordering, number spelling and lone-surrogate escapes (032 D9).
 squeal-json = { path = "../squeal-json" }
 # Share git blob hashes and JavaScript path ordering with the key engine (032-29).
 squeal-keys = { path = "../squeal-keys" }
-# Nonblocking git pipes and process-group shutdown on a deadline (032 D14).
+# Nonblocking git and host pipes, poll and bounded process-group shutdown (032 D14).
 libc = "0.2.191"
+
+[build-dependencies]
+# Same package.json reader as squeal-cli.
+squeal-json = { path = "../squeal-json" }
 
 [lints]
 workspace = true

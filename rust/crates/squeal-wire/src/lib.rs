@@ -2,6 +2,9 @@
 //! [`LineReader`] reads raw stdout chunks; [`encode_line`] writes one complete frame.
 //! Correlate a [`Message::Reply`] by id before reading its value as [`HostStarted`].
 
+mod client;
+pub use client::{BUNDLE_VERSION, Call, Cancel, Client, ClientError, Launch};
+
 mod frame;
 mod message;
 mod start;

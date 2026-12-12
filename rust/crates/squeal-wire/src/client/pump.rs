@@ -1,0 +1,251 @@
+use std::collections::{HashMap, VecDeque};
+use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::process::{Child, Command, ExitStatus};
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::{Duration, Instant};
+
+use super::{ClientError, End, Event, Message, Method, Reply, unix};
+use crate::LineReader;
+
+const DRAIN: Duration = Duration::from_millis(200);
+const TAIL: usize = 8_000;
+
+pub(super) struct Pending {
+    pub id: i64,
+    pub method: Method,
+    pub deadline: Instant,
+    pub send: Sender<Reply>,
+}
+
+pub(super) type Outbound = (String, Option<Pending>);
+
+pub(super) struct Host {
+    child: Child,
+    wake: UnixStream,
+    events: Sender<Event>,
+    pending: HashMap<i64, Pending>,
+    lines: LineReader,
+    tail: Vec<u8>,
+    closing: bool,
+    status: Option<ExitStatus>,
+}
+
+impl Host {
+    pub fn spawn(
+        mut command: Command,
+        wake: UnixStream,
+        events: Sender<Event>,
+    ) -> io::Result<Self> {
+        let host = Self {
+            child: command.spawn()?,
+            wake,
+            events,
+            pending: HashMap::new(),
+            lines: LineReader::default(),
+            tail: vec![],
+            closing: false,
+            status: None,
+        };
+        unix::nonblocking(host.child.stdin.as_ref().unwrap())?;
+        unix::nonblocking(host.child.stdout.as_ref().unwrap())?;
+        unix::nonblocking(host.child.stderr.as_ref().unwrap())?;
+        Ok(host)
+    }
+
+    pub fn run(mut self, input: Receiver<Outbound>, end: End) {
+        let reason = match self.drive(&input) {
+            Ok(()) => ClientError::Closed,
+            Err(ClientError::Invalid(reason)) => self.lost(reason, false),
+            Err(e) => e,
+        };
+        // Publish the one terminal reason before dropping ANY unresolved sender,
+        // including requests still in the queue racing an exit.
+        let _ = end.set(reason);
+        self.pending.clear();
+        drop(input);
+    }
+
+    fn lost(&self, reason: impl Into<squeal_json::JsString>, timed_out: bool) -> ClientError {
+        ClientError::Lost {
+            reason: reason.into(),
+            timed_out,
+            stderr: String::from_utf8_lossy(&self.tail).trim().to_owned(),
+        }
+    }
+
+    fn drive(&mut self, input: &Receiver<Outbound>) -> Result<(), ClientError> {
+        let mut writes = VecDeque::new();
+        let mut offset = 0;
+        let mut drain = None;
+        loop {
+            // Bound every turn, even if a pipe or producer never goes quiet.
+            if read(&mut self.wake, &mut [0; 1024])? == Some(0) {
+                return Ok(());
+            }
+            for (line, call) in input.try_iter().take(1024) {
+                if let Some(call) = call {
+                    self.pending.insert(call.id, call);
+                }
+                writes.push_back(line);
+            }
+            if self.status.is_none() {
+                self.status = self.child.try_wait()?;
+            }
+            self.stderr()?;
+            let mut wait = DRAIN;
+            if let Some(first) = self.pending.values().min_by_key(|p| p.deadline) {
+                let left = first.deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(self.lost(
+                        format!("{} #{} timed out", first.method.as_str(), first.id),
+                        true,
+                    ));
+                }
+                wait = wait.min(left);
+            }
+            self.stdout()?;
+            if let Some(status) = self.status {
+                if self.child.stdout.is_none() && self.child.stderr.is_none() {
+                    return self.exited(status);
+                }
+            } else if let (Some(stdin), Some(line)) = (&mut self.child.stdin, writes.front()) {
+                match stdin.write(&line.as_bytes()[offset..]) {
+                    Ok(0) => {
+                        self.child.stdin.take();
+                    }
+                    Ok(n) => {
+                        offset += n;
+                        if offset == line.len() {
+                            offset = 0;
+                            writes.pop_front();
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                        self.child.stdin.take();
+                    }
+                    Err(e) if transient(&e) => (),
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            // Exit need not mean EOF (an inherited fd), or vice versa. Give final
+            // replies and diagnostics a short window, not the next call's budget.
+            if self.status.is_some()
+                || (!self.closing && (self.child.stdout.is_none() || self.child.stdin.is_none()))
+            {
+                let until = drain.get_or_insert_with(|| Instant::now() + DRAIN);
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return match self.status {
+                        Some(status) => self.exited(status),
+                        None => Err(self.lost("closed its pipe", false)),
+                    };
+                }
+                wait = wait.min(left).min(Duration::from_millis(10));
+            }
+            let fds = [
+                self.wake.as_raw_fd(),
+                fd(&self.child.stdout),
+                fd(&self.child.stderr),
+            ];
+            let write =
+                (!writes.is_empty() && self.status.is_none()).then(|| fd(&self.child.stdin));
+            unix::poll(&fds, write, wait)?;
+        }
+    }
+
+    fn exited(&self, status: ExitStatus) -> Result<(), ClientError> {
+        if self.closing && status.success() {
+            Ok(())
+        } else {
+            Err(self.lost(format!("exited ({status})"), false))
+        }
+    }
+
+    fn stderr(&mut self) -> io::Result<()> {
+        let mut bytes = [0; 16384];
+        if let Some(stderr) = &mut self.child.stderr {
+            match read(stderr, &mut bytes)? {
+                Some(0) => {
+                    self.child.stderr.take();
+                }
+                Some(n) => {
+                    self.tail.extend_from_slice(&bytes[..n]);
+                    self.tail.drain(..self.tail.len().saturating_sub(TAIL));
+                }
+                None => (),
+            }
+        }
+        Ok(())
+    }
+
+    fn stdout(&mut self) -> Result<(), ClientError> {
+        let mut bytes = [0; 16384];
+        let Some(stdout) = &mut self.child.stdout else {
+            return Ok(());
+        };
+        if let Some(n) = read(stdout, &mut bytes)? {
+            if n == 0 {
+                self.child.stdout.take();
+            }
+            for message in self.lines.push(&bytes[..n])? {
+                match message {
+                    Message::Event(event) => {
+                        let _ = self.events.send(event);
+                    }
+                    Message::Reply { id, result } => {
+                        let Some(p) = self.pending.get(&id) else {
+                            continue;
+                        };
+                        if let Err(e) = &result
+                            && e.ends
+                        {
+                            return Err(self.lost(e.message.clone(), false));
+                        }
+                        if p.method == Method::Close && result.is_ok() {
+                            self.closing = true;
+                            self.child.stdin.take();
+                        }
+                        let _ = p.send.send(result.map_err(ClientError::Rejected));
+                        self.pending.remove(&id);
+                    }
+                    _ => return Err(self.lost("unexpected daemon frame", false)),
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        if self.status.is_none() {
+            // SIGKILL, never the CLI collector's unbounded SIGTERM wait.
+            let _ = self.child.kill();
+            let bound = Instant::now() + DRAIN;
+            while let Ok(None) = self.child.try_wait() {
+                if Instant::now() >= bound {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+fn fd(pipe: &Option<impl AsRawFd>) -> i32 {
+    pipe.as_ref().map_or(-1, AsRawFd::as_raw_fd)
+}
+fn transient(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
+}
+fn read(pipe: &mut impl Read, bytes: &mut [u8]) -> io::Result<Option<usize>> {
+    match pipe.read(bytes) {
+        Err(e) if transient(&e) => Ok(None),
+        other => other.map(Some),
+    }
+}

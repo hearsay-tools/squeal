@@ -11,6 +11,7 @@ on:
     paths:
       - "rust/**"
       - "src/**"
+      - "plugins/claude-code/dist/**"
       - "test/**"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -22,6 +23,7 @@ on:
     paths:
       - "rust/**"
       - "src/**"
+      - "plugins/claude-code/dist/**"
       - "test/**"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -82,3 +84,6 @@ jobs:
         run: cargo build --locked -p squeal-presence --example host-probes
       - name: Host probes against TypeScript
         run: SQUEAL_HOST_PROBES_BIN=$GITHUB_WORKSPACE/rust/target/debug/examples/host-probes pnpm exec vitest run test/contracts/host-probes/
+      - name: Rust client against the committed Node runner host
+        working-directory: rust
+        run: SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-wire --test bundle -- --ignored
