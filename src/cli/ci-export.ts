@@ -398,7 +398,7 @@ function uncertifiedLines(files: readonly UncertifiedFile[]): string[] {
 }
 
 /** Row 018-110: the first few files left out because their shard's part was withheld whole. */
-function withheldLines(left: readonly TestFileRef[]): string[] {
+export function withheldLines(left: readonly TestFileRef[]): string[] {
   const named = left
     .slice(0, NAMED_FILES)
     .map((file) => `left out ${nameOf(file)}: ${WITHHELD_FILE}`);

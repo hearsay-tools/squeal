@@ -1,5 +1,6 @@
 import { check, state } from "../../status/helpers.js";
 import { FAST, NOW, SLOW_A, seed } from "../../status/slow-tier-seed.js";
+import { CI_CASES } from "./ci-cases.js";
 import {
   codeRecipe,
   coverageRecipe,
@@ -215,6 +216,7 @@ export const CASES: readonly CliCase[] = [
     nowMs: NOW,
     recipe: codeRecipe,
   },
+  ...CI_CASES,
 ];
 
 /** The case's contract test id in `BINARY_GAPS`. */

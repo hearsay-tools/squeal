@@ -39,6 +39,15 @@ export const BINARY_GAPS: BinaryGaps = {
       spec: "032 D10 (pinned-Node probe, wave 5)",
       fails: ["stdout"],
     },
+    // Rows 018-108, 018-109 and 018-110 for spec 032 D13: `ci` answers in TypeScript only.
+    "cli/ci-export-withheld-shard": {
+      spec: "ci commands not in Rust yet (spec 032 rust-parity row)",
+      fails: ["exit code", "stdout"],
+    },
+    "cli/ci-export-withheld-all": {
+      spec: "ci commands not in Rust yet (spec 032 rust-parity row)",
+      fails: ["exit code", "stdout"],
+    },
   },
   // The reference: the bundle meets every contract it is built from.
   typescript: {},
