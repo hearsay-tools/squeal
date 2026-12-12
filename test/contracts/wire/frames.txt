@@ -1,0 +1,36 @@
+squeal-runner-host {"id":1,"m":"start","a":[{"protocol":1,"version":"0.1.801","runner":"node-test","options":{"childEnv":{"SQUEAL_LANE":"unit"},"maxWorkers":2,"process":{"project":{"name":"unit","argv":[],"env":{},"include":["test/*.mjs"]},"tempDir":"/tmp/unit","coverage":true}},"policy":{"observe":true,"exclude":["dist/**"],"excludeProjects":[],"coverage":true,"coverageChildren":false,"tierSize":2}}]}
+squeal-runner-host {"id":2,"m":"invalidate","a":[[{"path":"src/a.js","kind":"change"}]]}
+squeal-runner-host {"id":3,"m":"recheck","a":[]}
+squeal-runner-host {"id":4,"m":"affected","a":[["src/a.js"]]}
+squeal-runner-host {"id":5,"m":"closure","a":[{"project":"unit","path":"test/🐷.mjs"}]}
+squeal-runner-host {"id":6,"m":"enumerate","a":[{"project":"unit","path":"test/🐷.mjs"}]}
+squeal-runner-host {"id":7,"m":"testFiles","a":[]}
+squeal-runner-host {"id":8,"m":"globalSetups","a":[]}
+squeal-runner-host {"id":9,"m":"environment","a":[]}
+squeal-runner-host {"id":10,"m":"run","a":[[{"project":"unit","path":"test/🐷.mjs"}],{"runId":"r1","logDir":"/tmp/r1","timeoutMs":null,"beforeForce":true,"alive":2500}]}
+squeal-runner-host {"id":11,"m":"cancel","a":[10,"signal","edit"]}
+squeal-runner-host {"id":12,"m":"close","a":[]}
+squeal-runner-host {"id":13,"m":"tree","a":[[{"path":"src/a.js","blob":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","mode":"x"}],{"worktreeId":"0123456789abcdef","sole":true}]}
+squeal-runner-host {"id":14,"m":"write","a":[{"files":[{"path":"src/a.js","blob":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","mode":"x","size":0}],"gzip":"H4sIAAAAAAAAAwMAAAAAAAAAAAA=","removed":["old"]}]}
+squeal-runner-host {"id":15,"m":"blobs","a":[["src/a.js"]]}
+squeal-runner-host {"id":16,"m":"install","a":[]}
+squeal-runner-host {"id":17,"m":"setup","a":["scripts/setup.sh"]}
+squeal-runner-host {"id":18,"m":"coreEnvironment","a":[["LANG","CI"]]}
+squeal-runner-host {"id":19,"m":"admit","a":[{"want":2,"least":1,"token":"r1","kind":"checkpoint"}]}
+squeal-runner-host {"id":20,"m":"markDirty","a":[]}
+squeal-runner-host {"id":21,"m":"sweepDirty","a":[]}
+squeal-runner-host {"id":22,"m":"envPath","a":[]}
+squeal-runner-host {"m":"policy","a":[{"observe":false,"exclude":["dist/**"],"excludeProjects":[],"coverage":true,"coverageChildren":false,"tierSize":2}]}
+squeal-runner-host {"m":"forced","a":[10]}
+squeal-runner-host {"id":1,"r":{"protocol":1,"version":"0.1.801","host":{"pid":123,"nodeVersion":"v22.19.0","platform":"linux","arch":"arm64"},"adapter":{"name":"node:test","adapterVersion":"1","focuses":false,"members":["recheck"]},"values":{"omittedTestFiles":0,"widths":null},"rootStat":{"dev":42,"ino":90210}}}
+squeal-runner-host {"id":10,"r":{"end":"completed","durationMs":0.0000015,"completedFiles":[{"project":"unit","path":"test/🐷.mjs"}],"results":[],"fileErrors":[],"failure":null}}
+squeal-runner-host {"id":14,"r":null}
+squeal-runner-host {"id":5,"e":{"message":"load \ud800: missing"}}
+squeal-runner-host {"id":13,"e":{"message":"tree taken","ends":true}}
+squeal-runner-host {"ev":"note","text":"a\nb 🐷 \u0001squeal-runner-host \udfff","topic":"setup"}
+squeal-runner-host {"ev":"optimizer","projects":["unit"]}
+squeal-runner-host {"ev":"values","values":{"omittedTestFiles":2,"widths":{"z":1,"a":2}}}
+squeal-runner-host {"ev":"fileEnded","run":10,"testFile":{"project":"unit","path":"test/🐷.mjs"}}
+squeal-runner-host {"ev":"beforeForce","run":10,"env":{"2":2,"10":10,"Z":"z","A":"\ud800"}}
+squeal-runner-host {"ev":"coverage","run":{"runId":"r1","sources":[{"path":"src/a.js","code":"x","map":null}],"tables":[[["/w/src/a.js",0]]],"files":[{"testFile":{"project":"unit","path":"test/🐷.mjs"},"payload":"/tmp/p.json","table":0}]}}
+squeal-runner-host {"ev":"alive","run":10}
