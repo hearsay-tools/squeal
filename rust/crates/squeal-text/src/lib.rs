@@ -11,6 +11,7 @@
 pub mod js;
 
 pub mod check;
+pub mod daemon;
 pub mod decode;
 pub mod group;
 pub mod retry;
