@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -114,5 +115,56 @@ describe("inputsOfReads: tracked files the run rewrote (row 023-47)", () => {
       { closure: new Set(), observed: { paths: [], directories: [] } },
     ]);
     expect(inputs).toEqual([[], []]);
+  });
+});
+
+/*
+ * Row 018-108: `ci export` on a part set whose rewritten paths do not fit
+ * one command line (172,820 paths, 18.8 MB, failed with `spawn E2BIG`).
+ * Past `fitsPathspecs` git lists every file off the command line; the
+ * answer is the one a few paths get.
+ */
+describe("more paths than one command line holds (row 018-108)", () => {
+  /** 2.4 MB of paths below `data/`, none of them a file. */
+  const many = Array.from({ length: 24_000 }, (_, i) => `data/${"n".repeat(90)}-${i}.txt`);
+
+  it("keys the same tracked rewritten files from 2 MB of paths as from a few", async () => {
+    const root = repo();
+    writeFile(root, "data/[x].txt", "glob\n");
+    execFileSync("git", ["add", "data/[x].txt"], { cwd: root });
+    const few = ["data/x.txt", "data/*.txt", "data/[x].txt", "fixtures/tracked/a.txt"];
+    const read = (rewritten: readonly string[]) =>
+      inputsOfReadsHere(root, [
+        { closure: new Set(), observed: { paths: [], directories: [], rewritten } },
+        {
+          closure: new Set(["data/x.txt"]),
+          observed: { paths: [], directories: [], rewritten: few },
+        },
+      ]);
+    expect(many.join("\0").length).toBeGreaterThan(2 * 1024 * 1024);
+
+    const small = await read(few);
+    const large = await read([...many.slice(0, 12_000), ...few, ...many.slice(12_000)]);
+
+    // `data/*.txt` and `[x]` are no glob: each path matches only itself
+    const sorted = (inputs: readonly (readonly string[])[]) => inputs.map((i) => [...i].sort());
+    // `data/*.txt` and `[x]` are no glob: each path matches only itself
+    expect(sorted(small)).toEqual([
+      ["data/[x].txt", "data/x.txt", "fixtures/tracked/a.txt"],
+      ["data/[x].txt", "fixtures/tracked/a.txt"],
+    ]);
+    expect(sorted(large)).toEqual(sorted(small));
+  });
+
+  it("lists the same directories below 2 MB of recursive listings as below a few", async () => {
+    const root = repo();
+    writeFile(root, "fixtures/untracked/c.txt", "c\n");
+    rmSync(join(root, "fixtures/deleted/b.txt"));
+    const few = await listingsBelowHere(root, ["fixtures", "data"]);
+    const large = await listingsBelowHere(root, [...many, "fixtures", "data"]);
+    for (const directory of ["fixtures", "data", "fixtures/tracked", ""]) {
+      expect(large(directory)).toEqual(few(directory));
+    }
+    expect(large("fixtures")).toEqual(["fixtures/", "fixtures/tracked/", "fixtures/untracked/"]);
   });
 });
