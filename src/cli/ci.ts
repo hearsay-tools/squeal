@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { type Certify, certifyAtEnd, testSettledMs } from "../core/ci/certify.js";
+import { type Certify, type Instant, instant } from "../core/ci/certify.js";
 import { type NotStarted, runCommand } from "../core/ci/command.js";
+import { certifyEnd, type EndStep } from "../core/ci/end-step.js";
 import {
   type Endpoints,
   type EndpointsBefore,
@@ -59,6 +60,8 @@ export interface CiDeps {
   readonly mapWorker?: MapWorker;
   /** The endpoint hashes' limit and reads (row 018-61); default `HASHING_LIMIT` and the disk. */
   readonly endpoints?: EndpointsOptions;
+  /** The clocks the end step compares (row 018-107, `instant`); default the system's. */
+  readonly now?: () => Instant;
 }
 
 /**
@@ -136,15 +139,17 @@ async function record(
   try {
     // Row 018-61: past its limit, an end gives up and the command starts (D20.2).
     const before = await hashing(() => endpointsBefore(root, started.objectFormat, options));
+    const from = clockOf(deps)();
     const exit = exitOf(await runCommand(args.command, cwd, started.env), say);
     // Spec 018 D30: the second hashes, once the command's processes exited.
     const endpoints =
       typeof before === "string" ? before : await hashing(() => endpointsAfter(before));
     const commandEnd = performance.now();
     try {
-      const certify = certifyOf(started, endpoints, env);
+      const end = { endpoints, options, from, env, now: clockOf(deps) };
+      const { certify, notes: endNotes } = await certifyEnd(endStep(started, end));
       const { bodies, notes, recorded } = finishAll(started, shardLabel(args), certify);
-      for (const note of notes) say(note);
+      for (const note of [...endNotes, ...notes]) say(note);
       if (bodies.length > 0) {
         if (typeof endpoints === "string") say(`no endpoint hashes: ${endpoints}`);
         const out = resolve(cwd, args.out ?? DEFAULT_PARTS_DIR);
@@ -183,23 +188,15 @@ async function hashing<T extends EndpointsBefore | Endpoints>(
   }
 }
 
-/**
- * Row 018-107: the hooked file reads certified against each file after the
- * command, from the second endpoint hashes where they read it, else in this
- * process (`certify.ts`).
- */
-function certifyOf(
-  started: Started,
-  endpoints: Endpoints | string,
-  env: NodeJS.ProcessEnv,
-): Certify {
-  const settledMs = testSettledMs(env);
-  return certifyAtEnd({
-    root: started.root,
-    format: started.objectFormat,
-    ends: typeof endpoints === "string" ? null : endpoints.ends,
-    ...(settledMs === undefined ? {} : { settledMs }),
-  });
+/** The clocks the end step compares (`CiDeps.now`). */
+const clockOf = (deps: CiDeps): (() => Instant) => deps.now ?? instant;
+
+/** The end step's input (`certifyEnd`): every recording's signed paths. */
+function endStep(started: Started, end: Omit<EndStep, "root" | "format" | "signed">): EndStep {
+  const signed = [started.vitest, started.nodeTest].flatMap(
+    (recording) => recording?.signed() ?? [],
+  );
+  return { ...end, root: started.root, format: started.objectFormat, signed: [...new Set(signed)] };
 }
 
 interface Started {

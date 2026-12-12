@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Certify } from "../../core/ci/certify.js";
-import { type Recorded, readRecorded } from "../../core/ci/inputs.js";
+import { type Recorded, readRecorded, signedPaths } from "../../core/ci/inputs.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { ObjectFormat } from "../../core/hash/blob.js";
-import type { AbsolutePath } from "../../core/types/common.js";
+import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { NodeTestProject } from "../../core/types/policy.js";
 import { recorderOption } from "../observe/runtime.js";
 import { withGiven } from "../process/ci-given.js";
@@ -137,6 +137,8 @@ export interface NodeTestRecording {
     readonly notes: string[];
     readonly evidence?: Recorded;
   };
+  /** After the command exited: with `alone`, the paths its hooked reads took signatures of. */
+  signed(): RelativePath[];
   /** Removes the private directory. */
   close(): void;
 }
@@ -172,6 +174,7 @@ export function startNodeTestRecording(
       mkdirSync(evidence);
       return aloneEnv(options, addition, temp, evidence);
     },
+    signed: () => (evidence === null ? [] : signedPaths(evidence)),
     finish: (certify) => {
       const read = evidence === null ? undefined : readRecorded(evidence, certify);
       const { runs, notes } = readNodeTestRuns({ graph, events }, { paths: options.paths });

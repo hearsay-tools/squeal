@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Certify } from "../../core/ci/certify.js";
-import { type Recorded, readRecorded } from "../../core/ci/inputs.js";
+import { type Recorded, readRecorded, signedPaths } from "../../core/ci/inputs.js";
 import { ownMap } from "../../core/ci/own-map.js";
 import type {
   PartCoverage,
@@ -17,7 +17,7 @@ import type {
 import type { MapWorker } from "../../core/code/coverage/mapper.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { ObjectFormat } from "../../core/hash/blob.js";
-import type { AbsolutePath } from "../../core/types/common.js";
+import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import { takeRecorded } from "../observe/read.js";
 import {
   OBSERVE_VARIABLE,
@@ -142,6 +142,8 @@ export interface VitestRecording {
     readonly runs: RecordedRun[];
     readonly notes: string[];
   };
+  /** After the command exited: the paths its hooked reads took signatures of (`signedPaths`). */
+  signed(): RelativePath[];
   /** Removes the private directory. */
   close(): void;
 }
@@ -205,6 +207,7 @@ export function startRecording(options: RecordingOptions): VitestRecording | str
   return {
     // Row 018-107: the command's processes see what they would unrecorded, once the hooks loaded.
     env: withGiven(options.env, env),
+    signed: () => signedPaths(evidence),
     finish: (certify) => {
       const recorded = recorder === null ? null : takeRecorded(observed);
       const { runs, notes } = readRawRuns(raw);

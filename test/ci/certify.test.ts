@@ -13,16 +13,17 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   certifyAtEnd,
+  clockStepped,
   hashFileSigned,
   NO_END,
-  readEnd,
   SETTLED_MS,
   signatureOf,
   testSettledMs,
 } from "../../src/core/ci/certify.js";
-import { readRecorded } from "../../src/core/ci/inputs.js";
+import { readRecorded, signedPaths } from "../../src/core/ci/inputs.js";
 import { blobHash } from "../../src/core/hash/blob.js";
 import type { AbsolutePath } from "../../src/core/types/common.js";
+import { endNow } from "./end-now.js";
 
 /*
  * Row 018-107 (review 0.1.803 B3, the human's option (ii), 2026-12-11): a
@@ -60,7 +61,7 @@ function changedAgo(dir: string, path: string, ms: number): number {
 describe("certifyAtEnd", () => {
   it("certifies a read of a settled file unchanged at the end as its end hash", () => {
     const dir = root({ "a.txt": "a" });
-    const certify = certifyAtEnd({ root: dir, format: "sha1" });
+    const certify = certifyAtEnd({ end: endNow(dir) });
     expect(certify("a.txt", readAt(dir, "a.txt", changedAgo(dir, "a.txt", SETTLED_MS + 1)))).toBe(
       blob("a"),
     );
@@ -69,7 +70,7 @@ describe("certifyAtEnd", () => {
   it("cancels a read within SETTLED_MS of the file's last change, at the default of 2 s", () => {
     expect(SETTLED_MS).toBe(2000);
     const dir = root({ "a.txt": "a" });
-    const certify = certifyAtEnd({ root: dir, format: "sha1" });
+    const certify = certifyAtEnd({ end: endNow(dir) });
     expect(
       certify("a.txt", readAt(dir, "a.txt", changedAgo(dir, "a.txt", SETTLED_MS - 1))),
     ).toBeUndefined();
@@ -101,28 +102,51 @@ describe("certifyAtEnd", () => {
     symlinkSync("e.txt", join(dir, "d.txt"));
     rmSync(join(dir, "e.txt"));
     writeFileSync(join(dir, "e.txt"), "e");
-    const certify = certifyAtEnd({ root: dir, format: "sha1" });
+    const certify = certifyAtEnd({ end: endNow(dir) });
     for (const [path, value] of Object.entries(reads)) {
       expect(certify(path, value), path).toBeUndefined();
     }
   });
 
-  it("takes the end from the second endpoint hashes where they read the path, and reads the rest", () => {
+  it("takes each path's end from its end read, and cancels a path with none (review 0.1.803-r2 B6)", () => {
     const dir = root({ "a.txt": "a", "b.txt": "b" });
     const a = readAt(dir, "a.txt", changedAgo(dir, "a.txt", SETTLED_MS + 1));
     const b = readAt(dir, "b.txt", changedAgo(dir, "b.txt", SETTLED_MS + 1));
     const signature = a.slice(2, a.lastIndexOf("@"));
     const ends = new Map([["a.txt", { hash: "f".repeat(40), signature }]]);
-    const certify = certifyAtEnd({ root: dir, format: "sha1", ends });
+    // It reads nothing itself: `b.txt`, as it is on disk, has no end read.
+    const certify = certifyAtEnd({ end: (path) => ends.get(path) });
     expect(certify("a.txt", a)).toBe("f".repeat(40));
-    expect(certify("b.txt", b)).toBe(blob("b"));
+    expect(certify("b.txt", b)).toBeUndefined();
     const other = new Map([["a.txt", { hash: blob("a"), signature: `${signature}0` }]]);
-    expect(certifyAtEnd({ root: dir, format: "sha1", ends: other })("a.txt", a)).toBeUndefined();
+    expect(certifyAtEnd({ end: (path) => other.get(path) })("a.txt", a)).toBeUndefined();
+  });
+
+  it("cancels every read when the wall clock moved apart from elapsed time, and a read outside the run (review 0.1.803-r2 N3)", () => {
+    const dir = root({ "a.txt": "a" });
+    const time = changedAgo(dir, "a.txt", SETTLED_MS + 1);
+    const read = readAt(dir, "a.txt", time);
+    const from = { wall: time - 10_000, mono: 1_000 };
+    const run = (wall: number, mono: number) => ({ from, to: { wall, mono } });
+    const certify = (within: ReturnType<typeof run>) =>
+      certifyAtEnd({ end: endNow(dir), run: within })("a.txt", read);
+    // 20 s on both clocks; then the wall clock set 2 s and a little on, or back.
+    expect(certify(run(time + 10_000, 21_000))).toBe(blob("a"));
+    expect(clockStepped(from, { wall: time + 10_000 + SETTLED_MS, mono: 21_000 })).toBe(false);
+    expect(certify(run(time + 10_000 + SETTLED_MS + 1, 21_000))).toBeUndefined();
+    expect(certify(run(time + 10_000 - SETTLED_MS - 1, 21_000))).toBeUndefined();
+    // A read stamped before the command started, or after its end step.
+    expect(
+      certify({ from: { wall: time + 1, mono: 0 }, to: { wall: time + 20_001, mono: 20_000 } }),
+    ).toBeUndefined();
+    expect(
+      certify({ from: { wall: time - 20_001, mono: 0 }, to: { wall: time - 1, mono: 20_000 } }),
+    ).toBeUndefined();
   });
 
   it("passes a hash or an absence through, and cancels a value it cannot parse", () => {
     const dir = root({});
-    const certify = certifyAtEnd({ root: dir, format: "sha1" });
+    const certify = certifyAtEnd({ end: endNow(dir) });
     expect(certify("a.txt", blob("a"))).toBe(blob("a"));
     expect(certify("a.txt", null)).toBeNull();
     expect(certify("a.txt", "s:garbage")).toBeUndefined();
@@ -141,17 +165,10 @@ describe("certifyAtEnd", () => {
 });
 
 describe("the end reads", () => {
-  it("read a regular file's hash and signature through one descriptor, and nothing else", async () => {
+  it("read a regular file's hash and signature through one descriptor, and only hashFile's hash for any other path", async () => {
     const dir = root({ "a.txt": "a" });
     symlinkSync("a.txt", join(dir, "link"));
     const signature = signatureOf(lstatSync(join(dir, "a.txt")));
-    expect(readEnd(join(dir, "a.txt") as AbsolutePath, "sha1")).toEqual({
-      hash: blob("a"),
-      signature,
-    });
-    expect(readEnd(join(dir, "link") as AbsolutePath, "sha1")).toBeNull();
-    expect(readEnd(join(dir, "none") as AbsolutePath, "sha1")).toBeNull();
-    expect(readEnd(dir, "sha1")).toBeNull();
     expect(await hashFileSigned(join(dir, "a.txt") as AbsolutePath, "sha1")).toEqual({
       hash: blob("a"),
       signature,
@@ -196,15 +213,14 @@ describe("readRecorded with certification", () => {
     // signature, which is what the settled rule stands for.
     await new Promise((resolve) => setTimeout(resolve, 50));
     writeFileSync(join(dir, "d.txt"), "D");
-    const recorded = readRecorded(
-      evidence as AbsolutePath,
-      certifyAtEnd({ root: dir, format: "sha1" }),
-    );
+    const recorded = readRecorded(evidence as AbsolutePath, certifyAtEnd({ end: endNow(dir) }));
     expect(recorded.evidence).toEqual({ "a.txt": blob("a") });
     expect(recorded.touched).toEqual(["b.txt", "c.txt", "d.txt"]);
     // With no end, every signature cancels; the descriptor's hashes alone stay.
     const none = readRecorded(evidence as AbsolutePath);
     expect(none.evidence).toEqual({});
     expect(none.touched).toEqual(["a.txt", "b.txt", "c.txt", "d.txt"]);
+    // The paths `ci record` reads at the end: those with a signature.
+    expect(signedPaths(evidence as AbsolutePath)).toEqual(["a.txt", "b.txt", "c.txt", "d.txt"]);
   });
 });

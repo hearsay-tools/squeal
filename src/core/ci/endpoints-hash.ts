@@ -16,7 +16,12 @@ import { committedInputs, hereOf } from "./inputs.js";
  * child and back.
  */
 
-/** What one end hashes: before the command, `HEAD`'s tree; after it, the same paths of the same commit. */
+/**
+ * What one end hashes: before the command, `HEAD`'s tree; after it, the
+ * same paths of the same commit. Or (row 018-107, review 0.1.803-r2 B6)
+ * the end reads of the files the command's hooked reads took signatures
+ * of (`reads`), each with its signature, wherever they are.
+ */
 export type EndWork =
   | { readonly root: AbsolutePath; readonly format: ObjectFormat; readonly commit: null }
   | {
@@ -24,10 +29,16 @@ export type EndWork =
       readonly format: ObjectFormat;
       readonly commit: string;
       readonly paths: readonly RelativePath[];
+    }
+  | {
+      readonly root: AbsolutePath;
+      readonly format: ObjectFormat;
+      readonly reads: readonly RelativePath[];
     };
 
 /** The hashes one end took, by `paths`' index; before the command, also the commit's own. */
 export interface EndHashes {
+  /** The commit the paths are of; `""` for `reads`. */
   readonly commit: string;
   readonly paths: readonly RelativePath[];
   /** Each path's hash at the commit (`atCommit`); only before the command. */
@@ -67,6 +78,7 @@ export async function hashEnd(
   read: ReadFile | { readonly signed: ReadSigned },
   clock: Clock,
 ): Promise<EndHashes | string> {
+  if ("reads" in work) return readEnds(work, read, clock);
   const { root, format } = work;
   const head = await gitHead(root);
   const signatures = new Map<RelativePath, string | null>();
@@ -91,6 +103,36 @@ export async function hashEnd(
   const hashes = await hashAll(root, paths, file, clock);
   if (typeof read === "function") return { commit, paths, hashes };
   return { commit, paths, hashes, signatures: paths.map((path) => signatures.get(path) ?? null) };
+}
+
+/** `work.reads`, each with its signature; a plain reader (a test's) gives none. */
+async function readEnds(
+  work: {
+    readonly root: AbsolutePath;
+    readonly format: ObjectFormat;
+    readonly reads: readonly RelativePath[];
+  },
+  read: ReadFile | { readonly signed: ReadSigned },
+  clock: Clock,
+): Promise<EndHashes> {
+  const { root, format, reads } = work;
+  const signed: ReadSigned =
+    typeof read === "function"
+      ? async (path, as) => ({ hash: await read(path, as), signature: null })
+      : read.signed;
+  clock.begin(reads.length);
+  const ends = await mapConcurrent(reads, async (path) => {
+    if (clock.over) return { hash: null, signature: null };
+    const end = await signed(join(root, path) as AbsolutePath, format);
+    clock.hashed(1);
+    return end;
+  });
+  return {
+    commit: "",
+    paths: reads,
+    hashes: ends.map((end) => end.hash),
+    signatures: ends.map((end) => end.signature),
+  };
 }
 
 async function hashAll(

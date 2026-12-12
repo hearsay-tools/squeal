@@ -139,10 +139,46 @@ export async function endpointsAfter(before: EndpointsBefore): Promise<Endpoints
   };
 }
 
+/**
+ * Row 018-107 (review 0.1.803-r2 B6): the end reads of `paths`, each a
+ * file's hash with its signature (`EndRead`), taken as one end is: in a
+ * child of `options.relaunch`, killed past the same limit. Why none when
+ * it gives up or fails: a read the operating system never ends holds that
+ * child, never `ci record`'s process.
+ */
+export async function endReads(
+  root: AbsolutePath,
+  format: ObjectFormat,
+  paths: readonly RelativePath[],
+  options: EndpointsOptions = {},
+): Promise<ReadonlyMap<RelativePath, EndRead> | string> {
+  if (paths.length === 0) return new Map();
+  const end = await endOf({ root, format, reads: paths }, options);
+  if (typeof end === "string") return end;
+  return new Map(
+    paths.map((path, index) => [
+      path,
+      { hash: end.hashes[index] ?? null, signature: end.signatures?.[index] ?? null },
+    ]),
+  );
+}
+
+/** The start of each reason an end gives when it passed its limit or failed (`gaveUp`). */
+export const GAVE_UP = "hashing the checkout ";
+
+/**
+ * Whether an end's reason says it gave up: past its limit, or failed. Any
+ * read then may never end, so `ci record` starts no further read of the
+ * checkout (review 0.1.803-r2 B6).
+ */
+export function gaveUp(reason: string): boolean {
+  return reason.startsWith(GAVE_UP);
+}
+
 /** One end under its limit, in a child of `options.relaunch` or in this process. */
 function endOf(work: EndWork, options: EndpointsOptions): Promise<EndHashes | string> {
   const { relaunch } = options;
-  // An injected reader takes no signatures: the hooked reads are then read again at the end.
+  // An injected reader (a test's) takes no signatures, so no hooked read of a file certifies.
   const read = options.hashFile ?? { signed: hashFileSigned };
   return limited(options.limit ?? HASHING_LIMIT, (clock, stop) =>
     relaunch === undefined ? hashEnd(work, read, clock) : hashInChild(relaunch, work, clock, stop),
@@ -192,7 +228,7 @@ function limited<T>(
       clock.over = true;
       const seconds = (allowed() / 1000).toFixed(1);
       const progress = begun === 0 ? "before it listed the paths" : `${done} of ${total} paths`;
-      resolve(`hashing the checkout passed its limit of ${seconds} s (${progress})`);
+      resolve(`${GAVE_UP}passed its limit of ${seconds} s (${progress})`);
       stop.abort();
     };
     timer = setTimeout(check, limit.floorMs);

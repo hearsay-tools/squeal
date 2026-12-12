@@ -15,7 +15,7 @@ import {
 import { inputsOfReads, type ListingsBelow, type ObservedRead } from "../scheduler/observed.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { FileHash } from "../types/keys.js";
-import { type Certify, NO_END } from "./certify.js";
+import { type Certify, isSignature, NO_END } from "./certify.js";
 import { ownMap, ownValue } from "./own-map.js";
 
 /*
@@ -263,6 +263,21 @@ export function readRecorded(dir: AbsolutePath, certify: Certify = NO_END): Reco
     hooks,
     touched,
   };
+}
+
+/**
+ * Row 018-107 (review 0.1.803-r2 B6): the paths in `dir`'s evidence a
+ * hooked read gave a signature of, sorted: the files `ci record` reads at
+ * the end to certify them (`certify.ts`).
+ */
+export function signedPaths(dir: AbsolutePath): RelativePath[] {
+  const paths = new Set<RelativePath>();
+  for (const line of evidenceLines(dir).lines) {
+    for (const [path, read] of Object.entries(line.e ?? {})) {
+      if (typeof read === "string" && isSignature(read)) paths.add(path);
+    }
+  }
+  return [...paths].sort(compare);
 }
 
 /** Every line in `dir`'s files, and per file the latest time its clock wrote, summed. */

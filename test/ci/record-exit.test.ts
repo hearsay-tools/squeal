@@ -1,16 +1,9 @@
-import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Part, readPart } from "../../src/core/ci/parts.js";
-import {
-  nodeTestCommand,
-  project,
-  reporterPair,
-  temp,
-} from "../runners/node-test/ci-record-kit.js";
+import { project, temp } from "../runners/node-test/ci-record-kit.js";
+import { CLI, ENTRY, run, running, SLOW, STALL, until } from "./record-exit-kit.js";
 
 /*
  * Row 018-67 (review 0.1.585 S1, spec 018 D30, D20.2): past the endpoint
@@ -21,75 +14,12 @@ import {
  * Each run is a real process; `ciCommand`'s return alone would not show it.
  */
 
-const SLOW = { timeout: 120_000 } as const;
-const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
-const STALL = pathToFileURL(resolve(import.meta.dirname, "stall-read.mjs")).href;
-const ENTRY = resolve(import.meta.dirname, "record-exit-entry.ts");
-const CLI = resolve(import.meta.dirname, "../../src/cli/index.ts");
-
 const FILES = {
   "stall.txt": "a file whose read never ends\n",
   "test/one.test.mjs":
     'import { test } from "node:test";\ntest("fails", () => { throw new Error("x"); });\n',
   "squeal.config.json": `${JSON.stringify({ nodeTest: [{ name: "unit", include: ["test/*.test.mjs"] }] })}\n`,
 };
-
-interface Ran {
-  readonly code: number | null;
-  readonly signal: NodeJS.Signals | null;
-  readonly ms: number;
-  readonly stderr: string;
-  readonly parts: Part[];
-}
-
-/**
- * `script ci record --out <dir> -- <command>` in `root`, killed after
- * `killMs`; `started` sees the process once it runs.
- */
-function run(
-  script: string,
-  root: string,
-  env: NodeJS.ProcessEnv,
-  killMs: number,
-  started: (child: ReturnType<typeof spawn>) => void = () => {},
-): Promise<Ran> {
-  const out = join(temp(), "parts");
-  const command = nodeTestCommand(process.execPath, [...reporterPair(), "test/one.test.mjs"]);
-  // The entry takes `ciCommand`'s arguments; the CLI takes the command's name first.
-  const ci = script === ENTRY ? [] : ["ci"];
-  const args = ["--import", TSX, script, ...ci, "record", "--out", out, "--", ...command];
-  const begin = performance.now();
-  const child = spawn(process.execPath, args, {
-    cwd: root,
-    env,
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  let stderr = "";
-  child.stderr.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString("utf8");
-  });
-  const kill = setTimeout(() => child.kill("SIGKILL"), killMs);
-  started(child);
-  return new Promise((done) => {
-    child.once("exit", (code, signal) => {
-      clearTimeout(kill);
-      const ms = performance.now() - begin;
-      const names = (() => {
-        try {
-          return readdirSync(out).sort();
-        } catch {
-          return [];
-        }
-      })();
-      const parts = names.map((name) => {
-        const part = readPart(join(out, name));
-        if (typeof part === "string") throw new Error(part);
-        return part;
-      });
-      done({ code, signal, ms, stderr, parts });
-    });
-  });
-}
 
 describe("ci record's process past the endpoint hashing's limit", () => {
   it(
@@ -164,28 +94,6 @@ function stalledGit(): { env: NodeJS.ProcessEnv; pidFile: string } {
   );
   chmodSync(git, 0o755);
   return { env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ""}` }, pidFile };
-}
-
-/** Whether `pid` still runs; a zombie, ended and not yet reaped, does not. */
-function running(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
-  } catch {
-    return true;
-  }
-}
-
-async function until(check: () => boolean, ms: number): Promise<boolean> {
-  for (const end = performance.now() + ms; performance.now() < end; ) {
-    if (check()) return true;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  return check();
 }
 
 const stalledPid = (pidFile: string) => Number(readFileSync(pidFile, "utf8"));

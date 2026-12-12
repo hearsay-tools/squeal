@@ -9,6 +9,7 @@ import { readEvidence } from "../../../src/core/ci/inputs.js";
 import type { AbsolutePath } from "../../../src/core/types/common.js";
 import { OBSERVE_VARIABLE, observeRecorder } from "../../../src/runners/observe/runtime.js";
 import { CI_RECORD_VARIABLE, ciHook } from "../../../src/runners/vitest/ci-record.js";
+import { endNow } from "../../ci/end-now.js";
 
 /*
  * Spec 018 D9: a script run as `squeal ci record` runs a process of the
@@ -72,7 +73,7 @@ export function run(
  * `certify.test.ts` holds the settled rule.
  */
 export const atEnd = (root: string): Certify =>
-  certifyAtEnd({ root: root as AbsolutePath, format: "sha1", settledMs: -Infinity });
+  certifyAtEnd({ end: endNow(root), settledMs: -Infinity });
 
 /** Git's blob id of `text`. */
 export const blob = (text: string) =>
