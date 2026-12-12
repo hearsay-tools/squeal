@@ -8,14 +8,14 @@
 # authentication, so only this job needs `contents: write`) and has no
 # outputs: whether anything was published is in the CLI's own log. A
 # refusal, a missing export or a crash warns and never fails the job; a
-# `keep` that is not a number does (D20.2). For other policies, use
+# `keep` outside the CLI syntax does (D20.2). For other policies, use
 # `hearsay-tools/squeal/ci@v0` and the CLI.
 name: Squeal publish
-description: Publishes this run's Squeal export as refs/squeal/<sha> on a push to the default branch or a merge group. Never fails the job.
+description: Publishes this run's Squeal export as refs/squeal/<sha> on a push to the default branch or a merge group. Invalid keep fails the step.
 author: Hearsay
 inputs:
   keep:
-    description: How many of the newest default-branch commits keep their refs/squeal refs (squeal ci publish --keep).
+    description: How many of the newest default-branch commits keep their refs/squeal refs (squeal ci publish --keep, positive integer without leading zeros).
     required: false
     default: "100"
 runs:

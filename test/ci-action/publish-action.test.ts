@@ -186,7 +186,7 @@ describe("publish@v0 run (D48)", () => {
     }
   });
 
-  it("keeps the CLI's refusal a warning, fails a usage error, and fails a keep that is not a number before anything", () => {
+  it("keeps the CLI's refusal a warning and fails a usage error", () => {
     const { dir, head } = repository();
     const push = { name: "push", ref: "refs/heads/main", sha: head, defaultBranch: "main" };
     const artifacts = { "squeal-results-1": { [EXPORT]: "gz" } };
@@ -205,15 +205,12 @@ describe("publish@v0 run (D48)", () => {
 
     const usage = publish({ event: push, workspace: dir, artifacts, env: { STUB_EXIT: "2" } });
     expect(usage.code).toBe(2);
+  });
 
-    const keep = publish({
-      event: { name: "pull_request" },
-      workspace: dir,
-      inputs: { keep: "ten" },
-      artifacts,
-    });
-    expect(keep).toMatchObject({ code: 2, downloads: [], calls: [] });
-    expect(keep.stderr).toContain('keep must be a whole number, not "ten"');
+  it.each(["ten", "0", "01", "-1", ""])("rejects keep=%j before any download", (keep) => {
+    const run = publish({ event: { name: "pull_request" }, inputs: { keep } });
+    expect(run).toMatchObject({ code: 2, downloads: [], calls: [] });
+    expect(run.stderr).toContain("keep must be a positive integer without leading zeros");
   });
 
   it("warns and publishes nothing when Squeal cannot run here", () => {

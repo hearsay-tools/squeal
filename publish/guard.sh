@@ -6,7 +6,7 @@
 # $GITHUB_OUTPUT `publish` (true or false), and when true `dir`, a fresh
 # directory under $RUNNER_TEMP, and `artifact`, the one export it may take:
 # `squeal-results-<run attempt>` (D45, D47). A refusal warns that nothing
-# was published and exits 0; a `keep` that is not a number is a mistake in
+# was published and exits 0; a `keep` outside the CLI syntax is a mistake in
 # the CI file and exits 2 (D20.2).
 # Inputs, through the environment (D45): SQUEAL_KEEP, SQUEAL_DEFAULT_BRANCH,
 # SQUEAL_EVENT_SHA, and GitHub's GITHUB_EVENT_NAME, GITHUB_REF,
@@ -30,8 +30,8 @@ squeal_publish_refuse() {
 }
 
 case ${SQUEAL_KEEP-} in
-  '' | *[!0-9]*)
-    printf '::error title=Squeal::Squeal publish: keep must be a whole number, not "%s".\n' "$(squeal_ci_escape "${SQUEAL_KEEP-}")" >&2
+  '' | 0* | *[!0-9]*)
+    printf '::error title=Squeal::Squeal publish: keep must be a positive integer without leading zeros, not "%s".\n' "$(squeal_ci_escape "${SQUEAL_KEEP-}")" >&2
     exit 2
     ;;
 esac
