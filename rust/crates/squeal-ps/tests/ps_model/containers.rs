@@ -9,7 +9,8 @@ use squeal_ps::model::containers::{
     PsContainer, SignalRefusal, container_block, list_managed_containers, pid_alive,
 };
 
-use crate::common::{num, number, obj, opt};
+use super::read;
+use crate::common::{num, number_at, obj, opt};
 
 /// The case's `signals`: pids that answer, that refuse with `EPERM`, and with another code.
 pub struct Signals {
@@ -24,14 +25,15 @@ fn pids(v: &Value, at: &str) -> Vec<f64> {
     v.as_array()
         .unwrap_or_else(|| panic!("{at}: not a list: {v:?}"))
         .iter()
-        .map(number)
+        .enumerate()
+        .map(|(i, n)| number_at(n, &format!("{at}[{i}]")))
         .collect()
 }
 
 impl Signals {
     pub fn of(v: &Value, at: &str) -> Self {
         let list = |key: &str| {
-            let item = v.get(key).unwrap_or_else(|| panic!("{at}.{key}: missing"));
+            let item = read::field(v, key, at);
             pids(item, &format!("{at}.{key}"))
         };
         Self {
@@ -87,13 +89,14 @@ fn container_json(c: &PsContainer) -> Value {
 
 /// A `PsContainer` of the golden's input, every field checked.
 fn container_of(v: &Value, at: &str) -> PsContainer {
+    read::object(v, at);
     let id = match v.get("id") {
         Some(Value::String(s)) => s.clone(),
         other => panic!("{at}.id: not text: {other:?}"),
     };
     let pid = match v.get("pid") {
         Some(Value::Null) => None,
-        Some(n) => Some(number(n)),
+        Some(n) => Some(number_at(n, &format!("{at}.pid"))),
         None => panic!("{at}.pid: missing"),
     };
     let owner_alive = match v.get("ownerAlive") {
@@ -118,12 +121,13 @@ fn container_of(v: &Value, at: &str) -> PsContainer {
 }
 
 fn containers_case(input: &Value) -> Value {
+    read::object(input, "input");
     let stdout = match input.get("stdout") {
         Some(Value::Null) => None,
         Some(Value::String(s)) => Some(s.as_str().expect("input.stdout: well-formed").to_owned()),
         other => panic!("input.stdout: not text or null: {other:?}"),
     };
-    let signals = Signals::of(&input["signals"], "input.signals");
+    let signals = Signals::of(read::field(input, "signals", "input"), "input.signals");
     let mut args: Vec<Value> = Vec::new();
     let mut run = |given: &[String]| {
         args.push(Value::Array(given.iter().map(Value::from).collect()));
@@ -144,7 +148,7 @@ fn containers_case(input: &Value) -> Value {
 
 /// The output of a `containers` or `containerBlock` case.
 pub fn case(kind: &str, line: &Value) -> Value {
-    let input = &line["input"];
+    let input = read::field(line, "input", "line");
     match kind {
         "containers" => containers_case(input),
         "containerBlock" => {

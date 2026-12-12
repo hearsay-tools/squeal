@@ -6,6 +6,8 @@
 pub mod checkouts;
 pub mod containers;
 pub mod json;
+pub mod mutate;
+pub mod read;
 pub mod store;
 
 use std::fs;
@@ -132,7 +134,8 @@ fn optional_at(v: &Value, key: &str, at: &str) -> Option<String> {
 /// The case's places (filled), its uid `"self"` this run's.
 pub fn places(v: &Value, uid: f64) -> PsPlaces {
     let at = "input.places";
-    assert_eq!(v["uid"], "self", "{at}.uid");
+    let given = read::field(v, "uid", at);
+    assert!(*given == "self", "{at}.uid: not \"self\": {given:?}");
     PsPlaces {
         uid,
         home: text_at(v, "home", at),

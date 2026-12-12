@@ -12,7 +12,7 @@ use squeal_ps::model::checkouts::marker::{LeaseHost, ProcStat};
 use squeal_ps::model::checkouts::{CheckoutReads, PsCheckout, PsFlag, read_checkouts};
 
 use super::containers::Signals;
-use super::{fill, placeheld, places};
+use super::{fill, placeheld, places, read};
 use crate::common::{TempDir, num, obj, opt, write_entries};
 
 fn flag_json(f: &PsFlag) -> Value {
@@ -56,9 +56,10 @@ pub fn case(kind: &str, line: &Value) -> Value {
         use std::os::unix::fs::MetadataExt;
         f64::from(fs::metadata(&base).unwrap().uid())
     };
-    let input = fill(&line["input"], &base, uid);
-    write_entries(&base, &input["tree"]);
-    let places = places(&input["places"], uid);
+    let input = fill(read::field(line, "input", "line"), &base, uid);
+    read::list(read::field(&input, "tree", "input"), "input.tree");
+    write_entries(&base, read::field(&input, "tree", "input"));
+    let places = places(read::field(&input, "places", "input"), uid);
     let repo = match input.get("repo") {
         Some(Value::Bool(b)) => *b,
         other => panic!("input.repo: not a boolean: {other:?}"),
@@ -72,7 +73,7 @@ pub fn case(kind: &str, line: &Value) -> Value {
         ),
         other => panic!("input.xdgCacheHome: not text or null: {other:?}"),
     };
-    let signals = Signals::of(&input["signals"], "input.signals");
+    let signals = Signals::of(read::field(&input, "signals", "input"), "input.signals");
     let send = |pid: i32| signals.send(pid);
     let no_stat = |pid: f64| -> Result<Option<ProcStat>, ()> {
         panic!("a stat read of {pid}: no lease names this namespace")

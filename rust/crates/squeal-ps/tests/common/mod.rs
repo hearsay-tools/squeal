@@ -157,6 +157,11 @@ pub fn write_entries(root: &Path, entries: &Value) {
 /// A number as the golden writes it: plain, or `{"$number": "NaN" | "Infinity" | "-Infinity" |
 /// "-0"}`. Anything else fails.
 pub fn number(v: &Value) -> f64 {
+    number_at(v, "a number")
+}
+
+/// [`number`], a failure naming `at`, the value's path (review wave-3b B1).
+pub fn number_at(v: &Value, at: &str) -> f64 {
     match v {
         Value::Int(n) => *n as f64,
         Value::Real(x) => *x,
@@ -165,9 +170,9 @@ pub fn number(v: &Value) -> f64 {
             Some("Infinity") => f64::INFINITY,
             Some("-Infinity") => f64::NEG_INFINITY,
             Some("-0") => -0.0,
-            other => panic!("not a tagged number: {other:?}"),
+            other => panic!("{at}: not a tagged number: {other:?}"),
         },
-        other => panic!("not a number: {other:?}"),
+        other => panic!("{at}: not a number: {other:?}"),
     }
 }
 

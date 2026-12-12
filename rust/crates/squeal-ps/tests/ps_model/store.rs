@@ -67,12 +67,11 @@ pub fn make_store(path: &Path, rows: &Value, at: &str) {
     }
     for (i, line) in rows.iter().enumerate() {
         let at = format!("{at}[{i}]");
-        let table = line["table"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{at}.table: not text"));
-        let Value::Object(row) = &line["row"] else {
-            panic!("{at}.row: not an object")
-        };
+        let table = &super::read::text(
+            super::read::field(line, "table", &at),
+            &format!("{at}.table"),
+        );
+        let row = super::read::object(super::read::field(line, "row", &at), &format!("{at}.row"));
         let columns: Vec<String> = row
             .iter()
             .map(|(c, _)| format!("\"{}\"", c.as_str().unwrap()))

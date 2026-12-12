@@ -14,7 +14,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
-use common::{TempDir, number, remove_tree, write_entries};
+use common::{TempDir, number_at, remove_tree, write_entries};
+use ps_model::read::{self, field, texts};
 use ps_model::{
     WithoutChildTicks, WithoutLocks, WithoutMarks, differs, fill, golden, json, placeheld, places,
 };
@@ -60,29 +61,16 @@ fn own_uid(path: &Path) -> f64 {
     f64::from(fs::metadata(path).unwrap().uid())
 }
 
-fn strings(v: &Value, at: &str) -> Vec<String> {
-    v.as_array()
-        .unwrap_or_else(|| panic!("{at}: not a list: {v:?}"))
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            s.as_str()
-                .unwrap_or_else(|| panic!("{at}[{i}]: not text: {s:?}"))
-                .to_owned()
-        })
-        .collect()
-}
-
+/// `/proc/locks` lines, `None` for `null` (the file is missing).
 fn nullable_lines(v: &Value, at: &str) -> Option<Vec<String>> {
-    (!v.is_null()).then(|| strings(v, at))
+    (!v.is_null()).then(|| texts(v, at))
 }
 
-fn pid_list(v: &Value, at: &str) -> Vec<f64> {
-    v.as_array()
-        .unwrap_or_else(|| panic!("{at}: not a list: {v:?}"))
-        .iter()
-        .map(number)
-        .collect()
+/// A tree of `tree.ts` entries at `parent.key`, checked to be a list before it is written.
+fn write_tree(root: &Path, parent: &Value, key: &str, at: &str) {
+    let tree = field(parent, key, at);
+    read::list(tree, &format!("{at}.{key}"));
+    write_entries(root, tree);
 }
 
 /// `{key:<path>}` as `file_key` names the file, `{ino:<path>}` as its inode (`resolve`).
@@ -130,25 +118,26 @@ fn host_case(line: &Value) -> Value {
     let dir = TempDir::new("model");
     let base = dir.path().to_owned();
     let uid = own_uid(&base);
-    let input = fill(&line["input"], &base, uid);
-    let roots = strings(&line["input"]["roots"], "input.roots");
+    let input = fill(field(line, "input", "line"), &base, uid);
+    let input = &input;
+    let roots = texts(field(input, "roots", "input"), "input.roots");
     // The stores first: closing one removes its `-shm`, which the tree may hold.
-    let Value::Object(stores) = &input["stores"] else {
-        panic!("input.stores: not an object")
-    };
+    let stores = read::object(field(input, "stores", "input"), "input.stores");
     for (path, rows) in stores.iter() {
         let path = path.to_string_lossy();
         ps_model::store::make_store(&base.join(&*path), rows, &format!("input.stores.{path}"));
     }
-    write_entries(&base, &input["tree"]);
-    let Value::Object(mtimes) = &input["mtimes"] else {
-        panic!("input.mtimes: not an object")
-    };
+    write_tree(&base, input, "tree", "input");
+    let mtimes = read::object(field(input, "mtimes", "input"), "input.mtimes");
     for (path, ms) in mtimes.iter() {
-        set_mtime(&base.join(&*path.to_string_lossy()), number(ms));
+        let path = path.to_string_lossy();
+        set_mtime(
+            &base.join(&*path),
+            number_at(ms, &format!("input.mtimes.{path}")),
+        );
     }
-    let now = number(&input["now"]);
-    let places = places(&input["places"], uid);
+    let now = read::number_field(input, "now", "input");
+    let places = places(field(input, "places", "input"), uid);
     let ss: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let ss_run = Rc::clone(&ss);
     let proc = ProcSource::new(&base)
@@ -156,24 +145,22 @@ fn host_case(line: &Value) -> Value {
         .with_runner(move |command, _args| {
             (command == "ss").then(|| ss_run.borrow().clone()).flatten()
         });
-    if let Some(text) = common::output_text(&input, "ss", "input.ss") {
+    if let Some(text) = common::output_text(input, "ss", "input.ss") {
         *ss.borrow_mut() = Some(resolve(&text, &base, &proc));
     }
-    let locks = nullable_lines(&input["locks"], "input.locks");
+    let locks = nullable_lines(field(input, "locks", "input"), "input.locks");
     write_locks(&base, locks.as_deref(), &proc);
-    let without = match &input["withoutLocks"] {
-        Value::Bool(b) => *b,
-        other => panic!("input.withoutLocks: not a boolean: {other:?}"),
-    };
+    let without = read::boolean(field(input, "withoutLocks", "input"), "input.withoutLocks");
     let source: Box<dyn PsSource> = if without {
         Box::new(WithoutLocks(proc))
     } else {
         Box::new(proc)
     };
-    let source: Box<dyn PsSource> = match &input["withoutMarks"] {
-        Value::Bool(true) => Box::new(WithoutMarks(source)),
-        Value::Bool(false) => source,
-        other => panic!("input.withoutMarks: not a boolean: {other:?}"),
+    let without_marks = read::boolean(field(input, "withoutMarks", "input"), "input.withoutMarks");
+    let source: Box<dyn PsSource> = if without_marks {
+        Box::new(WithoutMarks(source))
+    } else {
+        source
     };
     let source = source.as_ref();
 
@@ -213,7 +200,8 @@ fn host_case(line: &Value) -> Value {
         ),
         ("text", Value::from(&render_locks(&all, LOCKS_CWD))),
     ]);
-    if let Some(again) = input.get("locksAgain") {
+    // Absent: the second reading is the first (`HostBuilt.locksAgain`).
+    if let Some(again) = read::optional(input, "locksAgain", "input") {
         let again = nullable_lines(again, "input.locksAgain");
         // `/proc/locks` keys come from the real source even when the case's source has none.
         let keys = ProcSource::new(&base);
@@ -254,25 +242,28 @@ fn host_case(line: &Value) -> Value {
 }
 
 fn measure_case(line: &Value) -> Value {
-    let input = &line["input"];
+    let input = field(line, "input", "line");
     let dir = TempDir::new("measure");
     let root = dir.path().to_owned();
-    let pids = pid_list(&input["pids"], "input.pids");
+    let pids = read::numbers(field(input, "pids", "input"), "input.pids");
     let proc = ProcSource::new(&root)
         .with_cpus(|| MEASURE_CPUS)
         .with_runner(|_, _| None);
-    let source: Box<dyn PsSource> = match &input["childTicks"] {
-        Value::Bool(true) => Box::new(proc),
-        Value::Bool(false) => Box::new(WithoutChildTicks(proc)),
-        other => panic!("input.childTicks: not a boolean: {other:?}"),
-    };
+    let source: Box<dyn PsSource> =
+        if read::boolean(field(input, "childTicks", "input"), "input.childTicks") {
+            Box::new(proc)
+        } else {
+            Box::new(WithoutChildTicks(proc))
+        };
     let source = source.as_ref();
-    let at = |s: &str| number(&input[s]["atMs"]);
-    let (first_at, second_at) = (at("first"), at("second"));
-    write_entries(&root, &input["first"]["tree"]);
+    let first_in = field(input, "first", "input");
+    let second_in = field(input, "second", "input");
+    let first_at = read::number_field(first_in, "atMs", "input.first");
+    let second_at = read::number_field(second_in, "atMs", "input.second");
+    write_tree(&root, first_in, "tree", "input.first");
     let first = take_sample(source, None, None, &mut || first_at).unwrap();
     remove_tree(&root.join("proc"));
-    write_entries(&root, &input["second"]["tree"]);
+    write_tree(&root, second_in, "tree", "input.second");
     let tree = below(&first.table, &pids);
     let mut read: Vec<f64> = Vec::new();
     for pid in pids.iter().chain(&tree) {
@@ -311,7 +302,7 @@ fn measure_case(line: &Value) -> Value {
 
 fn settings_case(line: &Value) -> Value {
     let dir = TempDir::new("settings");
-    match &line["input"]["config"] {
+    match field(field(line, "input", "line"), "config", "input") {
         Value::Null => {}
         Value::String(text) => fs::write(
             dir.path().join("squeal.config.json"),
@@ -335,11 +326,10 @@ fn settings_case(line: &Value) -> Value {
 }
 
 fn command_lines(v: &Value) -> Vec<Vec<String>> {
-    v.as_array()
-        .expect("input: a list")
+    read::list(v, "input")
         .iter()
         .enumerate()
-        .map(|(i, args)| strings(args, &format!("input[{i}]")))
+        .map(|(i, args)| texts(args, &format!("input[{i}]")))
         .collect()
 }
 
@@ -352,11 +342,11 @@ fn store_processes(v: &Value) -> Vec<Option<squeal_ps::model::store_processes::P
 }
 
 fn data_case(kind: &str, line: &Value, all: &[Value]) -> Value {
-    let input = &line["input"];
+    let input = field(line, "input", "line");
     let list = |items: Vec<Value>| Value::Array(items);
     match kind {
         "parseMark" => list(
-            strings(input, "input")
+            texts(input, "input")
                 .iter()
                 .map(|m| json::mark(&parse_mark(m)))
                 .collect(),
@@ -381,12 +371,12 @@ fn data_case(kind: &str, line: &Value, all: &[Value]) -> Value {
                 .collect(),
         ),
         "storeProcessLines" => {
-            assert!(input.is_null(), "input: not null");
+            assert!(input.is_null(), "input: not null: {input:?}");
             let of = all
                 .iter()
-                .find(|l| l["kind"] == "storeProcessOf")
+                .find(|l| l.get("kind").is_some_and(|k| *k == "storeProcessOf"))
                 .expect("a storeProcessOf line");
-            let stores: Vec<_> = store_processes(&of["input"])
+            let stores: Vec<_> = store_processes(field(of, "input", "line"))
                 .into_iter()
                 .flatten()
                 .collect();
@@ -400,8 +390,8 @@ fn data_case(kind: &str, line: &Value, all: &[Value]) -> Value {
             let dir = TempDir::new("antigravity");
             let base = dir.path().to_owned();
             let input = fill(input, &base, own_uid(&base));
-            write_entries(&base, &input["tree"]);
-            let found = strings(&input["scripts"], "input.scripts")
+            write_tree(&base, &input, "tree", "input");
+            let found = texts(field(&input, "scripts", "input"), "input.scripts")
                 .iter()
                 .map(|s| {
                     antigravity_installed(s).map_or(Value::Null, |(manifest, version)| {
@@ -423,9 +413,9 @@ fn every_case_is_typescripts() {
     let lines = golden();
     let mut failures = Vec::new();
     for line in &lines {
-        let kind = line["kind"].as_str().expect("a kind");
-        let name = line["name"].as_str().expect("a name");
-        let actual = match kind {
+        let kind = &read::text(field(line, "kind", "line"), "line.kind");
+        let name = &read::text(field(line, "name", "line"), "line.name");
+        let actual = match kind.as_str() {
             "host" => host_case(line),
             "measure" => measure_case(line),
             "settings" => settings_case(line),
@@ -433,10 +423,145 @@ fn every_case_is_typescripts() {
             k if k.starts_with("checkout") => ps_model::checkouts::case(k, line),
             _ => data_case(kind, line, &lines),
         };
-        if let Some(d) = differs(&actual, &line["output"], "output") {
+        if let Some(d) = differs(&actual, field(line, "output", "line"), "output") {
             failures.push(format!("{kind} {name}: {d}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(lines.len() >= 33, "the golden's case count");
+}
+
+/// Review wave-3b B1: a case whose input misses a required field, or holds a type its contract
+/// does not allow, fails naming that field; it never replays as the stored output.
+#[test]
+fn malformed_input_fails_with_its_path() {
+    use ps_model::mutate::{Field, T, accepted};
+    // A tagged number is an object, but `{}` is no tagged number.
+    const NUM: &[T] = &[T::Num];
+    let req = |path, allowed| Field {
+        path,
+        allowed,
+        required: true,
+    };
+    let opt = |path, allowed| Field {
+        path,
+        allowed,
+        required: false,
+    };
+    let lines = golden();
+    let case = |kind: &str, name: &str| -> &Value {
+        lines
+            .iter()
+            .find(|l| *field(l, "kind", "line") == kind && *field(l, "name", "line") == name)
+            .unwrap_or_else(|| panic!("no {kind} case {name}"))
+    };
+    let host: Vec<Field> = vec![
+        req(&["input"], &[T::Obj]),
+        req(&["input", "now"], &[T::Num]),
+        req(&["input", "roots"], &[T::List]),
+        req(&["input", "tree"], &[T::List]),
+        req(&["input", "stores"], &[T::Obj]),
+        req(&["input", "mtimes"], &[T::Obj]),
+        req(&["input", "locks"], &[T::List, T::Null]),
+        opt(&["input", "locksAgain"], &[T::List, T::Null]),
+        req(&["input", "ss"], &[T::Text, T::Null]),
+        req(&["input", "withoutLocks"], &[T::Bool]),
+        req(&["input", "withoutMarks"], &[T::Bool]),
+        req(&["input", "places"], &[T::Obj]),
+        req(&["input", "places", "uid"], &[]),
+        req(&["input", "places", "home"], &[T::Text]),
+        req(&["input", "places", "userConfig"], &[T::Text]),
+        req(&["input", "places", "runtimeDir"], &[T::Text, T::Null]),
+        req(&["input", "places", "tempDir"], &[T::Text]),
+        req(&["input", "places", "commonDir"], &[T::Text, T::Null]),
+        opt(&["input", "places", "checkoutsRoot"], &[T::Text]),
+        opt(&["input", "places", "remoteMachines"], &[T::Text]),
+    ];
+    let measure: Vec<Field> = vec![
+        req(&["input"], &[T::Obj]),
+        req(&["input", "pids"], &[T::List]),
+        req(&["input", "childTicks"], &[T::Bool]),
+        req(&["input", "first"], &[T::Obj]),
+        req(&["input", "first", "atMs"], NUM),
+        req(&["input", "first", "tree"], &[T::List]),
+        req(&["input", "second"], &[T::Obj]),
+        req(&["input", "second", "atMs"], NUM),
+        req(&["input", "second", "tree"], &[T::List]),
+    ];
+    let mut failures = Vec::new();
+    let mut check = |kind: &str, name: &str, fields: &[Field], run: &dyn Fn(&Value) -> Value| {
+        for a in accepted(case(kind, name), fields, run) {
+            failures.push(format!("{kind} {name}: {a}"));
+        }
+    };
+    check("host", "first-locks-reading-lost", &host, &host_case);
+    check("host", "daemons-tests-and-pool", &host, &host_case);
+    check(
+        "measure",
+        "cpu-moves-between-samples",
+        &measure,
+        &measure_case,
+    );
+    check(
+        "settings",
+        "no-config",
+        &[
+            req(&["input"], &[T::Obj]),
+            req(&["input", "config"], &[T::Text, T::Null]),
+        ],
+        &settings_case,
+    );
+    let all = &lines;
+    let data = |kind: &'static str| move |l: &Value| data_case(kind, l, all);
+    for kind in ["parseMark", "hostOf", "storeProcessOf"] {
+        check(kind, kind, &[req(&["input"], &[T::List])], &data(kind));
+    }
+    check(
+        "storeProcessLines",
+        "storeProcessLines",
+        &[req(&["input"], &[T::Null])],
+        &data("storeProcessLines"),
+    );
+    check(
+        "antigravityInstalled",
+        "antigravityInstalled",
+        &[
+            req(&["input"], &[T::Obj]),
+            req(&["input", "tree"], &[T::List]),
+            req(&["input", "scripts"], &[T::List]),
+        ],
+        &data("antigravityInstalled"),
+    );
+    let signals = [
+        req(&["input", "signals"], &[T::Obj]),
+        req(&["input", "signals", "live"], &[T::List]),
+        req(&["input", "signals", "eperm"], &[T::List]),
+        req(&["input", "signals", "other"], &[T::List]),
+    ];
+    let mut containers = vec![
+        req(&["input"], &[T::Obj]),
+        req(&["input", "stdout"], &[T::Text, T::Null]),
+    ];
+    containers.extend(signals.iter().map(|f| req(f.path, f.allowed)));
+    check("containers", "present", &containers, &|l| {
+        ps_model::containers::case("containers", l)
+    });
+    check(
+        "containerBlock",
+        "some",
+        &[req(&["input"], &[T::List])],
+        &|l| ps_model::containers::case("containerBlock", l),
+    );
+    let mut checkouts = vec![
+        req(&["input"], &[T::Obj]),
+        req(&["input", "tree"], &[T::List]),
+        req(&["input", "places"], &[T::Obj]),
+        req(&["input", "repo"], &[T::Bool]),
+        req(&["input", "xdgCacheHome"], &[T::Text, T::Null]),
+    ];
+    checkouts.extend(signals.iter().map(|f| req(f.path, f.allowed)));
+    check("checkouts", "all-checkouts", &checkouts, &|l| {
+        ps_model::checkouts::case("checkouts", l)
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
