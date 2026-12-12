@@ -353,3 +353,52 @@ pub fn store_locks(l: &squeal_ps::model::locks::PsLocks) -> Value {
         ),
     ])
 }
+
+fn held_model(h: &squeal_ps::model::held_commands::HeldCommandModel) -> Value {
+    obj([
+        ("root", opt_text(h.root.as_ref())),
+        ("worktreeId", opt_text(h.worktree_id.as_ref())),
+        ("commonDir", opt_text(h.common_dir.as_ref())),
+        ("command", text(&h.command)),
+        ("placement", opt_text(h.placement.as_ref())),
+        ("remoteMachineId", opt_text(h.remote_machine_id.as_ref())),
+        ("wrapperPid", opt(h.wrapper_pid)),
+        ("childPid", opt(h.child_pid)),
+        ("until", opt(h.until)),
+        ("permitIndex", opt(h.permit_index)),
+        ("pids", pids(&h.pids)),
+    ])
+}
+
+pub fn held_models(held: &[squeal_ps::model::held_commands::HeldCommandModel]) -> Value {
+    list(held, held_model)
+}
+
+pub fn held_reading(r: &squeal_ps::model::held_commands::HeldReading) -> Value {
+    obj([
+        ("held", held_models(&r.held)),
+        ("unknown", unknown(&r.unknown)),
+    ])
+}
+
+pub fn held_shape(s: &squeal_ps::model::held_commands::PsHeldCommand) -> Value {
+    obj([
+        ("root", opt_text(s.root.as_ref())),
+        ("worktreeId", opt_text(s.worktree_id.as_ref())),
+        ("command", text(&s.command)),
+        ("placement", opt_text(s.placement.as_ref())),
+        ("remoteMachineId", opt_text(s.remote_machine_id.as_ref())),
+        ("pid", opt(s.pid)),
+        ("wrapperPid", opt(s.wrapper_pid)),
+        ("cpuPct", opt(s.cpu_pct)),
+        ("privateBytes", opt(s.private_bytes)),
+        ("swapBytes", opt(s.swap_bytes)),
+        ("permitIndex", opt(s.permit_index)),
+        ("until", opt(s.until)),
+        ("remainingMs", opt(s.remaining_ms)),
+    ])
+}
+
+pub fn pid_set(s: &squeal_ps::model::pids::PidSet) -> Value {
+    obj([("$set", pids(&s.to_vec()))])
+}

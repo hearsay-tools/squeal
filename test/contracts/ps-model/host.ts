@@ -11,9 +11,21 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { worktreeIdFor } from "../../../src/core/fs/git-layout.js";
 import { discover, lockedAgain, phaseOn } from "../../../src/core/ps/discover.js";
+import {
+  heldPids,
+  heldShape,
+  measuredPids,
+  readHeldCommands,
+  withPermits,
+} from "../../../src/core/ps/held-commands.js";
 import { readPool } from "../../../src/core/ps/host.js";
 import { readLocks, renderLocks } from "../../../src/core/ps/locks.js";
-import type { DaemonWork, ProcessOwner, PsPlaces } from "../../../src/core/ps/model.js";
+import type {
+  DaemonWork,
+  ProcessCost,
+  ProcessOwner,
+  PsPlaces,
+} from "../../../src/core/ps/model.js";
 import { createProcSource } from "../../../src/core/ps/proc.js";
 import { attribute } from "../../../src/core/ps/processes.js";
 import type { PsSource } from "../../../src/core/ps/source.js";
@@ -54,6 +66,21 @@ export interface HostBuilt {
 export interface HostCase {
   readonly name: string;
   readonly build: (base: string, places: PsPlaces) => HostBuilt;
+}
+
+/** A held command's process costs (`heldShape`): an even pid has one, an odd pid none. */
+export function costOf(pid: number): ProcessCost | undefined {
+  if (pid % 2 !== 0) return undefined;
+  return {
+    cpuPct: pid % 4 === 0 ? null : pid / 100,
+    cpuMs: pid,
+    privateBytes: pid * 1_000,
+    swapBytes: pid % 8 === 0 ? null : pid,
+    reapedBy: null,
+    reaperUnknown: pid % 3 === 0,
+    left: false,
+    childCpuUnread: false,
+  };
 }
 
 /** Where `squeal ps --locks` ran, as `renderLocks` names it. */
@@ -192,6 +219,7 @@ export function hostLine(c: HostCase): object {
       return { pid: d.row.pid, token: own?.token ?? null, tiers: own?.tiers ?? [] };
     });
     const attribution = attribute(source, table, owners);
+    const heldRead = readHeldCommands(source, all, table, discovery.daemons, built.now);
     const readLocksAll = readLocks(source, all, false);
     const storeLocks = {
       all: readLocksAll,
@@ -201,6 +229,14 @@ export function hostLine(c: HostCase): object {
     if (built.locksAgain !== undefined) writeLocksFile(base, built.locksAgain, proc);
     const second = source.locks();
     const again = lockedAgain(source, discovery, [locks, second]);
+    const permits = withPermits(heldRead.held, source, all, [locks, second]);
+    const held = {
+      reading: heldRead,
+      withPermits: permits,
+      heldPids: heldPids(permits),
+      measuredPids: measuredPids(permits),
+      shapes: permits.map((h) => heldShape(h, costOf, built.now)),
+    };
     const daemonPids = new Set(again.daemons.map((d) => d.row.pid));
     const pool = readPool(source, all, daemonPids, [locks, second], source.host().cpus);
     const input = {
@@ -215,7 +251,16 @@ export function hostLine(c: HostCase): object {
       withoutLocks: built.withoutLocks === true,
       roots: built.roots,
     };
-    const output = { discovery, work, phases, attribution, lockedAgain: again, pool, storeLocks };
+    const output = {
+      discovery,
+      work,
+      phases,
+      attribution,
+      lockedAgain: again,
+      pool,
+      storeLocks,
+      held,
+    };
     const line = stringify({ kind: "host", name: c.name, input, output });
     return settled(JSON.parse(placeheld(line, base, built.roots)) as HostLine);
   } finally {

@@ -19,9 +19,12 @@ use ps_model::{WithoutChildTicks, WithoutLocks, differs, fill, golden, json, pla
 use squeal_json::Value;
 use squeal_policy::{keying_deferred, load_policy};
 use squeal_ps::model::discover::{discover, locked_again};
+use squeal_ps::model::held_commands::{
+    held_pids, held_shape, measured_pids, read_held_commands, with_permits,
+};
 use squeal_ps::model::host::{cpu_share, host_totals, memory_share, read_pool};
 use squeal_ps::model::locks::{read_locks, render_locks};
-use squeal_ps::model::measure::{below, measure, sum_costs, take_sample};
+use squeal_ps::model::measure::{ProcessCost, below, measure, sum_costs, take_sample};
 use squeal_ps::model::pids::PidSet;
 use squeal_ps::model::processes::{attribute, host_of, parse_mark};
 use squeal_ps::model::settings::settings_of;
@@ -35,6 +38,20 @@ const HOST_CPUS: f64 = 8.0;
 const MEASURE_CPUS: f64 = 4.0;
 /// Where `squeal ps --locks` ran (`LOCKS_CWD` in `host.ts`).
 const LOCKS_CWD: &str = "/work/elsewhere";
+
+/// `costOf` of `host.ts`: an even pid has a cost, an odd pid none.
+fn cost_of(pid: f64) -> Option<ProcessCost> {
+    (pid % 2.0 == 0.0).then(|| ProcessCost {
+        cpu_pct: (pid % 4.0 != 0.0).then_some(pid / 100.0),
+        cpu_ms: pid,
+        private_bytes: Some(pid * 1_000.0),
+        swap_bytes: (pid % 8.0 != 0.0).then_some(pid),
+        reaped_by: None,
+        reaper_unknown: pid % 3.0 == 0.0,
+        left: false,
+        child_cpu_unread: false,
+    })
+}
 
 fn own_uid(path: &Path) -> f64 {
     use std::os::unix::fs::MetadataExt;
@@ -179,6 +196,7 @@ fn host_case(line: &Value) -> Value {
         })
         .collect();
     let attribution = attribute(source, &table, &owners);
+    let held_read = read_held_commands(source, &places, &table, &discovery.daemons, now);
     let all = read_locks(source, &places, false).unwrap();
     let store_locks = common::obj([
         ("all", json::store_locks(&all)),
@@ -196,8 +214,24 @@ fn host_case(line: &Value) -> Value {
     }
     let second = source.locks();
     let again = locked_again(source, &discovery, first.as_deref(), second.as_deref());
-    let daemons: PidSet = again.daemons.iter().map(|d| d.row.pid).collect();
     let readings: [Option<Vec<LockEntry>>; 2] = [first, second];
+    let permits = with_permits(&held_read.held, source, &places, &readings);
+    let held = common::obj([
+        ("reading", json::held_reading(&held_read)),
+        ("withPermits", json::held_models(&permits)),
+        ("heldPids", json::pid_set(&held_pids(&permits))),
+        ("measuredPids", json::pid_list(&measured_pids(&permits))),
+        (
+            "shapes",
+            Value::Array(
+                permits
+                    .iter()
+                    .map(|h| json::held_shape(&held_shape(h, &cost_of, now)))
+                    .collect(),
+            ),
+        ),
+    ]);
+    let daemons: PidSet = again.daemons.iter().map(|d| d.row.pid).collect();
     let pool = read_pool(source, &places, &daemons, &readings, source.host().cpus);
     let output = common::obj([
         ("discovery", json::discovery(&discovery, uid)),
@@ -207,6 +241,7 @@ fn host_case(line: &Value) -> Value {
         ("lockedAgain", json::discovery(&again, uid)),
         ("pool", json::pool(&pool)),
         ("storeLocks", store_locks),
+        ("held", held),
     ]);
     placeheld(&output, &base, uid, &roots)
 }
@@ -378,5 +413,5 @@ fn every_case_is_typescripts() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(lines.len() >= 32, "the golden's case count");
+    assert!(lines.len() >= 33, "the golden's case count");
 }

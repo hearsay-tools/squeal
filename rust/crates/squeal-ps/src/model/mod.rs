@@ -5,6 +5,7 @@
 //! home, runtime directory), the clocks and the command runner.
 
 pub mod checkouts;
+pub mod command_holds;
 pub mod containers;
 pub mod discover;
 pub mod held_commands;
