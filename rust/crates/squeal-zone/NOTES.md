@@ -21,6 +21,10 @@ Node 26.13 on this host shows each branch (`/etc/localtime` is Europe/Warsaw): `
 
 Why not the C library: `localtime_r` reads `TZ` itself, so a `TZ` ICU rejects (a POSIX rule) cannot be read "as if unset" without changing the process environment; and glibc reads `right/` files with leap seconds and has no `posix/` or `right/` directory on Ubuntu. Why no crate (`jiff`, `chrono-tz`): their resolution is not ICU's, which is the whole point here; the reader is about 400 lines.
 
+## `iso.rs`
+
+`iso_string(ms)` is `new Date(ms).toISOString()`: UTC, six-digit years with a sign outside 0 to 9999, and `InvalidTime` ("RangeError: Invalid time value") where JavaScript throws (row 032-19). `squeal-sections` still has its own `iso.rs`; Wave 3c moves it onto this one.
+
 ## Proof
 
 `tests/node.rs` starts this test binary and `node` as child processes under 30 `TZ` values and unset, and compares 18 instants (offsets) and 12 local field sets (`new Date(...)`, with `getDate`, `getMonth`). The values: the review's two POSIX rules, `CET-1CEST`, `:Europe/Warsaw`, `:`, `EST5EDT`, `posix/Europe/Warsaw`, `right/Europe/Warsaw`, `/usr/share/zoneinfo/Asia/Kolkata`, `UTC0`, `Foo5`, `GMT+5`, `IST`, `PST`, `Asia/Calcutta`; the six named zones of row 032-17; New York, Sydney, Lord Howe (half-hour daylight time), Chatham (+12:45), Kiritimati (+14), São Paulo (no daylight time since 2019), Troll (a two-hour change), `Etc/GMT+12`, `Etc/GMT-14`. All agree with Node 26.13. The instants include both 2026 changes of Warsaw, St. John's and New York, 1900, 2040 and 2100 (footer rules) and the range's ends; the field sets include each gap and overlap.

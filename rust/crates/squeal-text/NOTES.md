@@ -104,11 +104,11 @@ Not ported, because no status line calls them: the store and process reads (`rea
 - No read: every field `WorkSnapshot` decodes is already in the Rust snapshot (`squeal-states`, `squeal-status`). Row 032-22 decodes the snapshot value once into `WorkSnapshot` and passes `Local`, `now`, the command, `--full` (`OutstandingOptions::all`, `focused_lines`' `full`), `base` (`baseOf(root, cwd)`, from the CLI's cwd) and `locked` (a wait's).
 - `formatStatus` itself calls `unlistedText` (`remote-status.ts`, row 032-21's) with `noResultsText(command)`.
 
-# Detail lines (row 032-21)
+## Detail lines (row 032-21)
 
 `detail/` renders the detail and configuration lines of text `status`, equal to TypeScript on `test/contracts/status-detail/` (215 cases; its README lists each kind). Row 032-19's work lines and row 032-22's `formatStatus` order them.
 
-## Scope: each export `formatStatus` calls, and what it calls
+### Scope: each export `formatStatus` calls, and what it calls
 
 | TypeScript | Rust (`detail::`) |
 | --- | --- |
@@ -127,7 +127,7 @@ Not ported, because no status line calls them: the store and process reads (`rea
 
 Not ported: the store and file reads beside them (`remoteOf`, `containersOf`, `codeStatusOf`, `lintStatusOf`, `ignoredConfigOf`, `configProblemsOf`, `sharedOf`, `squealMismatchOf`, `statusIdentity`, `readRevisionCommit`, `unknownTestFilesOf`, `runtimeFilesStatus`): `squeal-status` and `squeal-sections` already read those snapshot fields. The daemon texts `daemonLine` calls (`ageText`, `stoppingText`, `shortText`, `untilStartText`, `holdAcrossEditsText`, `lateHeartbeatDetail`, `startStoppedText`, `deathText`, `DEATH_CAUSE`, `stopOf`) are row 032-19's `daemon.rs`.
 
-## Decisions
+### Decisions
 
 - **Views per renderer.** Each module decodes the fields its lines read from the snapshot value (`NotCurrentHeader`, `IdentityView`, `ImportsView`, `CodeStatus`, `LintStatus`, `ConfigView`, `DetailView`, ...), as `views.rs` does; the daemon is 032-19's `Daemon` view. `views.rs` and `decode.rs` are unchanged. Enums are checked at the decode (the remote's `"dormant"`, lane, pin state, `since`, the coverage checks and causes, `withoutCoverage`, a rule's `by`, the CPU wait's cause, `closureMethod`'s one value); `tests/detail_decode.rs` holds the negative cases.
 - **Collation is injected.** `foldedText` sorts command lines by `localeCompare`, so `detail_lines` and `hidden_parts` take a `&dyn Collate` (any `Fn(&JsString, &JsString) -> Ordering`). `squeal-text` keeps no ICU dependency; row 032-22 passes `squeal_code::Collation::from_env`. The golden records the signs Node gave (`collation`), as `status-text` records the zone's offsets; code-unit order fails the `notes folded` case (`b tool` before `B tool`).
@@ -136,7 +136,7 @@ Not ported: the store and file reads beside them (`remoteOf`, `containersOf`, `c
 - **`own`**, this runtime's version (`squealVersion()`), is an argument of `ignored_config_lines`, read by the caller.
 - **`testFileId`** (`project\0path`) keys `runtimeFilesLines`' groups, so two references whose fields differ but whose ids collide through a NUL fold into one, as in TypeScript (a golden case).
 
-## Branches and their golden cases
+### Branches and their golden cases
 
 Every branch below has a case in `detail.jsonl`, by name, except where noted.
 
