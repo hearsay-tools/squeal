@@ -1,0 +1,18 @@
+[package]
+name = "squeal-zone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No dependencies: ICU's `TZ` resolution, a TZif reader and POSIX rules are small and must
+# follow ICU and glibc exactly where they differ from a general library (review Wave 3 B3).
+[dependencies]
+
+[dev-dependencies]
+# `String(n)` for the instants the Node comparison passes to `node`.
+squeal-json = { path = "../squeal-json" }
+
+[lints]
+workspace = true

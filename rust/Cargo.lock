@@ -506,6 +506,7 @@ dependencies = [
  "libc",
  "squeal-json",
  "squeal-keys",
+ "squeal-zone",
 ]
 
 [[package]]
@@ -562,9 +563,16 @@ dependencies = [
 name = "squeal-text"
 version = "0.0.0"
 dependencies = [
- "libc",
  "squeal-json",
  "squeal-keys",
+ "squeal-zone",
+]
+
+[[package]]
+name = "squeal-zone"
+version = "0.0.0"
+dependencies = [
+ "squeal-json",
 ]
 
 [[package]]
