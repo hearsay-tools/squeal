@@ -3,8 +3,8 @@ import { join } from "node:path";
 import type { PsPlaces } from "../../../src/core/ps/model.js";
 import { smallHost } from "./cases-window.js";
 import { put } from "./common.js";
-import { HOME_CACHE } from "./host-parts.js";
 import type { Built, SnapshotCase } from "./host.js";
+import { HOME_CACHE } from "./host-parts.js";
 
 /*
  * Row 032-23: what the snapshot adds after its window (`snapshot.ts`): the
