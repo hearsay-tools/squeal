@@ -21,7 +21,11 @@ impl Identity {
         let version = host.node_version.as_str().ok_or_else(invalid)?;
         let platform = host.platform.as_str().ok_or_else(invalid)?;
         let arch = host.arch.as_str().ok_or_else(invalid)?;
-        if !version.starts_with('v') || version.len() < 2 || platform.is_empty() || arch.is_empty()
+        if !version
+            .strip_prefix('v')
+            .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()))
+            || platform.is_empty()
+            || arch.is_empty()
         {
             return Err(invalid());
         }
@@ -59,9 +63,7 @@ impl Identity {
             env,
         }
     }
-}
 
-impl Identity {
     pub(super) fn check(&self, runner: &str) -> io::Result<()> {
         let native = matches!(runner, "pytest" | "process");
         if native != (self.version == "native")

@@ -132,6 +132,15 @@ impl Inputs<'_> {
         let mut inputs = BTreeSet::from_iter(shared.iter().copied());
         let mut segments = vec![];
         let mut listings = vec![];
+        for (name, hash) in &project.environment.descriptor.files {
+            if name.ends_with('/') {
+                listings.push((
+                    directory(self.ledger, name)?,
+                    hash.clone()
+                        .ok_or_else(|| invalid("missing environment listing"))?,
+                ));
+            }
+        }
         for name in &file.paths {
             let hash = self.hash(name)?;
             segments.push(encode_segment(name, hash.as_deref()));
@@ -198,17 +207,30 @@ pub(super) fn build(
         root: read.env.root(),
     };
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
-    for (
-        name,
-        Project {
+    let mut checked = BTreeSet::new();
+    for (name, project_plan) in plan.projects {
+        let source = DiskInstall::new(inputs.root)?;
+        // 52 drops old members at scope boundaries. That is not proof of
+        // absence for a path still named by a closure. Check once per id.
+        for p in project_plan
+            .inputs()
+            .filter(|p| *p != ".git" && !p.ends_with('/'))
+        {
+            let id = inputs.id(p)?;
+            if ledger.hash(id) == Content::Absent
+                && checked.insert(id)
+                && source.modified(p)?.is_some()
+                && source.patch_directory_id(p)?.is_none()
+            {
+                return Err(invalid(format!("unproved absence of {p}")));
+            }
+        }
+        let Project {
             source: host,
             runner,
             files,
             locks,
-        },
-    ) in plan.projects
-    {
-        let source = DiskInstall::new(inputs.root)?;
+        } = project_plan;
         let deps = installed_dependencies(&source, host.root.as_deref().unwrap_or(""))?;
         let note = deps.note.clone();
         let patches = deps.patches.clone();

@@ -1,7 +1,7 @@
 use super::*;
 use squeal_engine::revision::{Batch, Candidate, FileStat, Source, Trigger};
 use squeal_keys::packages::{PackageImport, RunnerPackages};
-use std::{ffi::OsStr, fs, io, os::unix::ffi::OsStrExt};
+use std::io;
 
 // The validity corpus supplies synthetic file ids, not git blobs. Feed just
 // those ids through the actual ledger after registration. Installs use disk.
@@ -174,8 +174,10 @@ fn npm_unknown_is_whole_empty_is_scoped_and_completion_rereads_disk() {
         k.get(&t.ledger, &file("b")).unwrap().dependencies
     );
 }
+#[cfg(target_os = "linux")] // APFS rejects non-UTF-8 names.
 #[test]
 fn a_late_disk_error_in_of_rejects_the_whole_attempt() {
+    use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt};
     let mut t = npm();
     let bad = t
         .env

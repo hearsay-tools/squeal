@@ -208,20 +208,24 @@ impl<'a> Plan<'a> {
         Ok(Self { projects, policy })
     }
     pub fn inputs(&self) -> impl Iterator<Item = &str> {
-        self.projects.values().flat_map(|p| {
-            p.runner
-                .files
-                .iter()
-                .chain(&p.locks)
-                .map(String::as_str)
-                .chain(import_names(&p.source.imports))
-                .chain(p.files.iter().flat_map(|f| {
-                    f.paths
-                        .iter()
-                        .chain(f.runtime.keys())
-                        .map(String::as_str)
-                        .chain(import_names(&f.closure.imports))
-                }))
-        })
+        self.projects.values().flat_map(Project::inputs)
+    }
+}
+
+impl Project<'_> {
+    pub fn inputs(&self) -> impl Iterator<Item = &str> {
+        self.runner
+            .files
+            .iter()
+            .chain(&self.locks)
+            .map(String::as_str)
+            .chain(import_names(&self.source.imports))
+            .chain(self.files.iter().flat_map(|f| {
+                f.paths
+                    .iter()
+                    .chain(f.runtime.keys())
+                    .map(String::as_str)
+                    .chain(import_names(&f.closure.imports))
+            }))
     }
 }

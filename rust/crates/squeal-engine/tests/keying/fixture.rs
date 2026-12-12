@@ -20,6 +20,7 @@ pub fn file(path: &str) -> TestFileRef {
 const BUDGET: Duration = Duration::from_secs(5);
 
 pub struct Fixture {
+    pub identity: Identity,
     pub env: WorktreeEnv,
     pub policy: Object,
     pub ledger: Ledger,
@@ -86,6 +87,7 @@ impl Fixture {
             roots: None,
         };
         Self {
+            identity: Identity::host(&started()).unwrap(),
             env,
             policy: LoadedPolicy::defaults().policy,
             ledger,
@@ -143,7 +145,7 @@ impl Fixture {
             &Observation {
                 env: &self.env,
                 policy: &self.policy,
-                identity: &Identity::host(&started()).unwrap(),
+                identity: &self.identity,
                 environments: &self.environments,
                 closures: &self.closures,
                 git_timeout: BUDGET,

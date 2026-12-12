@@ -185,6 +185,7 @@ fn a_failed_or_incomplete_observation_retires_selection_but_not_diff_evidence() 
     assert!(before.get(&t.ledger, &file("a")).is_some());
 }
 
+#[cfg(target_os = "linux")] // APFS rejects non-UTF-8 names.
 #[test]
 fn unrepresentable_directory_names_never_become_empty_listings() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
@@ -205,4 +206,38 @@ fn unrepresentable_directory_names_never_become_empty_listings() {
     assert!(before.impact(&t.ledger, &pass).is_err());
     t.accept(pass);
     assert!(t.refresh().is_err());
+}
+
+#[test]
+fn a_scope_removal_is_not_physical_absence_of_an_exact_input() {
+    let mut t = Fixture::new();
+    t.add("a", &["src/input"]);
+    t.write("src/input", "source");
+    t.pass();
+    t.index();
+    std::fs::rename(t.env.root().join("src"), t.env.root().join("moved")).unwrap();
+    std::os::unix::fs::symlink("moved", t.env.root().join("src")).unwrap();
+    t.pass();
+    assert_eq!(t.ledger.hash(t.id("src/input")), Content::Absent);
+    assert!(
+        t.refresh().is_err(),
+        "a directory link leaves scope but the input exists"
+    );
+}
+
+#[test]
+fn native_project_keys_are_distinct_from_host_keys_and_reject_a_js_runner() {
+    let mut t = Fixture::new();
+    t.add("a", &[]);
+    t.pass();
+    let js = t.index();
+    t.identity = Identity::native();
+    assert!(t.refresh().is_err());
+    t.environments[0].runner.runner_name = "pytest".into();
+    let native = t.index();
+    assert_ne!(t.key(&native, "a"), t.key(&js, "a"));
+    assert_eq!(
+        native.projects["app"].environment.descriptor.node_version,
+        "native"
+    );
 }

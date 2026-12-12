@@ -1,0 +1,85 @@
+# Content keys and impact (032-51)
+
+## 54: one worktree, one live observation
+
+Use one `Keying::default()` with one `Ledger` and `Listing` for the whole
+registration. The keyer owns `set_extras`, which **replaces** the set. Do not
+swap tables or roots, register another set behind its back or pass a different
+worktree's ids. No store, process environment, clock, parser or runner call
+lives here. `tests/keying/fixture.rs` is the synchronous driver.
+
+1. Start watch and reconcile as in `listing/NOTES.md`. Read the settled
+   `squeal_policy::LoadedPolicy` per worktree. A host failure or a partial
+   discovery is not an empty project. Use a single live identity per observation:
+   `Identity::host(session.started())?` for JS or `Identity::native()` for
+   native pytest/process. Do not combine machines or host identities. Supply
+   **all** listed closures (not just one tier) and their environments. When
+   the host cannot prove discovery complete, withhold keys and surface why.
+2. Call `keying.refresh(&mut ledger, &mut listing, &Observation { env: &env,
+   policy: &loaded.policy, identity: &identity, environments: &environments,
+   closures: &closures, git_timeout })?`. `Ok(None)` means run a full listing
+   pass, persist it, accept it and repeat. Reexpand recursive reads. Process
+   intervening changes even during registration. Re-fetch observations after
+   host invalidation. Do not spin without a new ack. Errors retire selection:
+   reconcile/restart, never substitute a stale key. `keying.invalidate()` also
+   retires it immediately on host or observation loss. Every refresh or learn
+   retires the previous index, including on failure.
+3. `Ok(Some(index))` is one result. `index.projects[project]` includes the
+   environment record for the writer, install fingerprint, patches, note,
+   roots and verified ordered imports. `index.get(&ledger, &file)` returns
+   snapshot evidence for comparisons, **not** a currentness check. Compare
+   the full `.key`, including for an environment-only refresh or a periodic
+   install check. `.view` is optional walk proof, not another key. `.inputs`
+   has file ids for 53, including absent files and lock candidates, never
+   directory markers. `.listings` has directory ids (`None` is root) and
+   names hashes. `.unmade` bars accepting a missing created-by-run input.
+   Use `index.selection(&ledger, &file)` for `Outcomes::start` just before
+   submitting. It requires the exact acknowledged epoch.
+4. **Before each accept**, compute `index.impact(&ledger, &pass)?` on the
+   prior snapshot, even at `pass.revision().number() == None`. On successful
+   ack, retain a barrier on each running file in `.listing_readers` until that
+   flight ends, even on a revert. Also bar lost or superseded observations.
+   `.affected` includes those readers, affected files, touches and conservative
+   membership/config/install hits. It is not discovery. Send `.invalidations`
+   to `Session::invalidate`, honor relists and recreated projects, refresh
+   the host's discovery/environment/closures and diff full keys. A raw name
+   that cannot be sent to JS requires conservative restart. Do not send old
+   replies through as new observations. Host requests can race a pass: discard
+   stale replies even if the resulting digest would be equal.
+5. At completion reconcile **in full**, process impact and ack, and rekey,
+   including policy, environment and install. Pass `index.current(&ledger,
+   file)` to `Outcomes::finish` only when no intervening barrier applies;
+   otherwise `None`. Never project a lost or unsupported observation as a
+   pass. `tests/keying/accept.rs` exercises the listing bridge. Use
+   `keying.learn(&mut ledger, &report)?` on validated local reports to grow
+   observed and startup inputs. Rekey again before scheduling the next run;
+   newly named inputs do not retrospectively certify the old selection.
+   Seed learned paths in the same report shape. Wave 6 owns durable merges.
+
+## Bounds and limits
+
+- One additional bounded `Tree::raw_paths()` per attempt only for nonempty
+  declared input rules. Exact ignored observations do not leak into that
+  scope. Changed membership or registration requires another full ack. Git
+  membership and the filesystem are not one atomic snapshot. As with 52,
+  process missed-event recovery and periodic reconciliation. Disk calls are
+  synchronous, not deadlines on a stalled filesystem.
+- Fresh `DiskInstall` per project and attempt, shared by that project's lazy
+  scans. No output before `drop(keys); source.finish()?`. Registration mirrors
+  the potential lock paths in `squeal_keys::packages`; only that crate picks
+  and encodes the install. Remaining `node_modules` changes may not be git
+  members: re-read installs periodically and at completion even without hints.
+- Fresh local observations only. No alternate keys, tentative saved walks,
+  remote core overrides, policy reload, native execution or shared-store lookup.
+  Raw/nonrepresentable evidence, stale imports, unsupported inputs or runtime
+  conflicts can reject the entire attempt. Observed direct/module paths and
+  rewrites are retained conservatively, without TS scratch-directory pruning.
+  Recursive globs and observed listings expand, but a **report** claiming a
+  recursive or rewritten read cannot yet certify a result (53). A newly
+  created runtime file can require a second stable run. `.git` is keyed by
+  kind, not its text; observations of its contents are unsupported.
+- Ordinary Cargo tests replay all 14 installed `corpusKey` vectors using
+  physical install trees and the corpus's synthetic source hashes. From
+  `rust/`, `SQUEAL_NODE=$(command -v node) ~/.cargo/bin/cargo test --locked
+  -j 2 -p squeal-engine --test keying -- --include-ignored` adds a live
+  bundled node:test discovery, import verification, edit and invalidation.

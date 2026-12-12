@@ -131,3 +131,72 @@ mod accept;
 mod contracts;
 #[path = "keying/impact.rs"]
 mod impact;
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn bundled_session_rekeys_after_host_invalidation() {
+    use squeal_wire::{HostRunner, Launch, runner::Session};
+    use std::{path::PathBuf, time::Duration};
+    let mut t = Fixture::new();
+    t.write("helper.mjs", "export default 1;");
+    t.write(
+        "a.test.mjs",
+        "import test from 'node:test'; import x from './helper.mjs'; test('x',()=>x);",
+    );
+    let node = PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap());
+    let options = object! {"childEnv"=>object!{},"process"=>object!{"project"=>object!{
+        "name"=>"app", "node"=>node.to_str().unwrap(), "argv"=>array![], "env"=>object!{}, "include"=>array!["a.test.mjs"]
+    }}};
+    let policy = object! {"observe"=>true,"exclude"=>array![],"excludeProjects"=>array![],"coverage"=>false,"coverageChildren"=>false};
+    let launch = Launch {
+        program: node,
+        cwd: t.env.root().into(),
+        temp: t.env.temp().into(),
+        env: t.env.vars().clone().into_iter().collect(),
+        cli: concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../plugins/claude-code/dist/cli/squeal.mjs"
+        )
+        .into(),
+    };
+    let wait = Duration::from_secs(15);
+    let mut session = Session::start(launch, HostRunner::NodeTest, options, policy, wait).unwrap();
+    t.identity = Identity::host(session.started()).unwrap();
+    let a = file("a.test.mjs");
+    assert_eq!(
+        session.test_files(wait).unwrap().wait().unwrap(),
+        std::slice::from_ref(&a)
+    );
+    t.environments = session.environment(wait).unwrap().wait().unwrap();
+    t.closures = vec![session.closure(&a, wait).unwrap().wait().unwrap()];
+    t.pass();
+    let before = t.index();
+    assert_eq!(
+        before.projects["app"].environment.descriptor.node_version,
+        session.started().host.node_version.as_str().unwrap()
+    );
+    let f = before.get(&t.ledger, &a).unwrap();
+    assert!(f.inputs.contains(&t.id("helper.mjs")));
+    assert!(
+        f.imports
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|row| row.static_paths.contains(&t.id("helper.mjs")))
+    );
+    t.write("helper.mjs", "export default 2;");
+    let pass = t.stage();
+    let impact = before.impact(&t.ledger, &pass).unwrap();
+    t.accept(pass);
+    assert!(t.refresh().is_err(), "reused the stale import walk");
+    session
+        .invalidate(&impact.invalidations, wait)
+        .unwrap()
+        .wait()
+        .unwrap();
+    t.environments = session.environment(wait).unwrap().wait().unwrap();
+    t.closures = vec![session.closure(&a, wait).unwrap().wait().unwrap()];
+    let after = t.index();
+    assert_ne!(t.key(&before, &a.path), t.key(&after, &a.path));
+    session.close(wait).unwrap();
+}
