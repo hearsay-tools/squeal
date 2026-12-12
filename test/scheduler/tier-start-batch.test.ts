@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Candidate } from "../../src/core/scheduler/tier-plan.js";
 import { startNext } from "../../src/core/scheduler/tier-start.js";
 import { executeTier, type TierFile } from "../../src/core/scheduler/tiers.js";
@@ -100,5 +100,41 @@ describe("what a batch's tier counts toward (row 011-268, from batch-select)", (
     });
     expect(paths(startNext(context, ledger, listPlan([turn])))).toEqual(["b1", "b2"]);
     expect(ledger.queue.batchTurn()).toBe(false);
+  });
+});
+
+describe("promoted routes (011-499)", () => {
+  it("a mixed batch still acquires a local lease", () => {
+    const { context, ledger, files, calls } = setup(2);
+    const traits = {
+      ...context.runner.traits,
+      lane: () => "fast",
+      promotedRunsRemotely: (ref: { path: string }) => ref.path !== "local",
+    };
+    const routed = { ...context, runner: { ...context.runner, traits } };
+    const result = startNext(routed, ledger, listPlan([batch(files("remote", "local"))]));
+    expect(calls.takes).toEqual([2]);
+    expect("tier" in result && result.tier.lease?.grant).toBe(2);
+  });
+
+  it("a reload between admission and execution takes a checkpoint grant before local work", async () => {
+    const { context, ledger, files, calls, runs } = setup(1);
+    if (!context.capacity) throw new Error("no pool");
+    const take = vi.spyOn(context.capacity, "take");
+    let remote = true;
+    const traits = {
+      ...context.runner.traits,
+      lane: () => "fast",
+      promotedRunsRemotely: () => remote,
+    };
+    const routed = { ...context, runner: { ...context.runner, traits } };
+    const result = startNext(routed, ledger, listPlan([batch(files("w1", "w2"))]));
+    if (!("tier" in result)) throw new Error("no tier");
+    expect(take).not.toHaveBeenCalled();
+    remote = false;
+    await executeTier(routed, result.tier);
+    expect(take).toHaveBeenCalledWith(2, "fast", 1, "checkpoint");
+    expect(runs).toEqual([1]);
+    expect(calls.released).toBe(1);
   });
 });

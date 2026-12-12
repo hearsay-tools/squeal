@@ -101,13 +101,41 @@ export interface Pick {
   readonly sizing: Sizing;
 }
 
+/** The first file sets the width. A mixed batch needs a local grant instead. */
+function pickWall(view: QueueView, shape: Shape, files: readonly TierFile[]) {
+  function at(sizing: Sizing) {
+    const wall = new BacklogWall(sizing === shape ? shape.budget : sizing.budgetAt(sizing.offer));
+    const take = (file: TierFile["file"]) =>
+      wall.take(file.durationMs, view.tierWidth(file.ref, sizing.offer), view.tierPart(file.ref));
+    return { sizing, take };
+  }
+  let current: ReturnType<typeof at> | undefined;
+  function take(file: TierFile["file"], slot: number | null): boolean {
+    current ??= at(shape.remoteAt(file.ref) ?? shape);
+    if (slot !== null) return true;
+    if (!current.take(file)) return false;
+    if (
+      shape.batch === null ||
+      current.sizing === shape ||
+      files.length === 0 ||
+      view.runsRemotely?.(file.ref, true)
+    )
+      return true;
+    // Replay the prefix once at the local offer. If it would not fit, keep
+    // the remote prefix and leave the local file for the next tier.
+    const local = at(shape);
+    if (!files.every((picked) => local.take(picked.file)) || !local.take(file)) return false;
+    current = local;
+    return true;
+  }
+  return { take, sizing: () => current?.sizing ?? shape };
+}
+
 /** A pass's pick loop: the files of one lane in queue order, asked lazily up to the tier's size. */
 export function pickFiles(view: QueueView, asks: PlanAsks, p: Pass, shape: Shape): Pick {
   const { batch, backlog, turn } = shape;
   const files: TierFile[] = [];
-  let sizing: Sizing = shape;
-  let { offer } = shape;
-  let wall = backlog && !shape.asEdit ? new BacklogWall(shape.budget) : null;
+  const wall = backlog && !shape.asEdit ? pickWall(view, shape, files) : null;
   let { size } = shape;
   let turnTier = false;
   let batchRank: number | null = null;
@@ -161,24 +189,13 @@ export function pickFiles(view: QueueView, asks: PlanAsks, p: Pass, shape: Shape
     if (files.length === 0 && (backlog || (turn && !view.isFirstGroup(ref)))) {
       turnTier = !backlog;
       slot = view.backlogSlot(ref);
-      // Row 021-46: the lane's first file decides where its backlog tier is sized.
-      const remote = shape.remoteAt(ref);
-      if (remote !== null && wall !== null) {
-        sizing = remote;
-        offer = remote.offer;
-        wall = new BacklogWall(remote.budgetAt(offer));
-      }
     } else if (slot !== null && !joinsSlot(files, file, (r) => view.tierPart(r))) break;
     if (!backlog && slot === null) {
       const joined = joinSpan(span, file.durationMs, view.cut.cutPastEstimate(file));
       if (joined === null) continue;
       span = joined;
     }
-    if (
-      slot === null &&
-      wall !== null &&
-      !wall.take(file.durationMs, view.tierWidth(ref, offer), view.tierPart(ref))
-    ) {
+    if (wall !== null && !wall.take(file, slot)) {
       trimmed = true;
       break;
     }
@@ -213,7 +230,7 @@ export function pickFiles(view: QueueView, asks: PlanAsks, p: Pass, shape: Shape
     tookBacklog,
     lane,
     focusWaits: focusWaits.size,
-    sizing,
+    sizing: wall?.sizing() ?? shape,
   };
 }
 
