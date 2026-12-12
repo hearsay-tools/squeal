@@ -63,11 +63,17 @@ describe("a remote backlog tier is picked at the remote's last grant (row 021-46
     expect(here.files).toHaveLength(1);
   });
 
-  it("a batch's tier is not sized there: it is a named wait's, outside the remote rule", () => {
-    const batch: Table = { rows: rows(10, 20_000).map((r) => ({ ...r, batch: 1 })), offer: 4 };
+  it("a batch keeps half the deadline at its remote grant, independent of the local offer", () => {
+    const batch: Table = {
+      rows: rows(10, 20_000).map((r) => ({ ...r, batch: 1 })),
+      offer: 4,
+      timeoutMs: 120_000,
+    };
     const local = first(batch);
-    const remote = first(batch, { runs: () => true, grant: 9 });
-    expect(remote.width?.offer).toBe(local.width?.offer);
-    expect(remote.files.length).toBe(local.files.length);
+    expect(local.files).toHaveLength(9);
+    const remote = first(batch, { runs: () => true, grant: 2 });
+    expect(remote.width?.offer).toBe(2);
+    expect(remote.files).toHaveLength(5);
+    expect(remote.estimateMs).toBe(60_000);
   });
 });

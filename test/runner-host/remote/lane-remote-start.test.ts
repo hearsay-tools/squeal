@@ -34,6 +34,7 @@ describe("the remote lane's traits (row 021-46)", () => {
     const s = await setup({ alwaysLocal: ["test/kept.test.ts"] });
     const kept = { project: "", path: "test/kept.test.ts" };
     expect(s.lane.traits.backgroundRunsRemotely(REF)).toBe(true);
+    expect(s.lane.traits.promotedRunsRemotely(REF)).toBe(false);
     // `alwaysLocal` routes it here, so its tier takes local permits.
     expect(s.lane.traits.backgroundRunsRemotely(kept)).toBe(false);
     expect(s.lane.traits.tierWidth(REF, 5)).toBe(5);
@@ -42,8 +43,26 @@ describe("the remote lane's traits (row 021-46)", () => {
     expect(s.lane.traits.backgroundRunsRemotely(REF)).toBe(false);
   });
 
-  it("answers false for a lane that sends no background tier there", async () => {
-    const s = await setup({ lanes: ["edit"] });
+  it("routes promoted batches as edits and learns their checkpoint grant (011-499)", async () => {
+    const s = await setup({
+      lanes: ["edit"],
+      alwaysLocal: ["test/local.test.ts"],
+      admission: {
+        admit: (ask) => {
+          expect(ask.kind).toBe("checkpoint");
+          return { grant: 1 };
+        },
+        claim: () => UNGRANTED,
+        close: () => {},
+      },
+    });
+    expect(s.lane.traits.promotedRunsRemotely(REF)).toBe(true);
+    expect(s.lane.traits.promotedRunsRemotely({ ...REF, path: "test/local.test.ts" })).toBe(false);
+    const permits = awayPermits();
+    await s.lane.run([REF], options({ lane: "vitest", permits }));
+    expect(permits.calls).toEqual(["away"]);
+    expect(s.remoteRuns).toHaveLength(1);
+    expect(s.lane.traits.remoteGrant(REF)).toBe(1);
     expect(s.lane.traits.backgroundRunsRemotely(REF)).toBe(false);
   });
 

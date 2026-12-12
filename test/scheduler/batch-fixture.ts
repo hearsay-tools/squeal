@@ -78,7 +78,7 @@ export interface BatchSetup {
  * while a named wait selects P. Then X's tier ends and P's batch tier
  * starts, held in flight. 24 slots let it take all of P at the grant
  * (6,050 file-seconds over 24 workers is about 461 s, under the run's
- * 600 s deadline).
+ * 600 s selection budget).
  */
 export async function heldBatch({
   waitMs = 600_000,
@@ -90,6 +90,7 @@ export async function heldBatch({
   const side = catchUpSide(repo, repo.main, {
     files: files(backlog),
     hostSlots,
+    timeoutMs: 1_200_000, // 600 s selection budget, including the wide-batch cases.
     policy: RUN_MISSING,
     ...(clock === undefined ? {} : { clock }),
   });

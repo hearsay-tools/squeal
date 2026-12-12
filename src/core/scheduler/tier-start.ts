@@ -7,7 +7,7 @@ import { startFocusedTier } from "./focused.js";
 import type { Ledger } from "./ledger.js";
 import { type Candidate, type Idle, isIdle, type TierPlan } from "./tier-plan.js";
 import { estimateMs } from "./tier-width.js";
-import { startTier, type Tier, type TierFile } from "./tiers.js";
+import { runsRemotely, startTier, type Tier, type TierFile } from "./tiers.js";
 
 /** What the caller of `startNext` adds around each start. */
 export interface StartOptions {
@@ -143,19 +143,16 @@ function take(context: SchedulerContext, ask: Candidate["width"]) {
 
 /**
  * Row 021-46 (spec 021 D18 as amended 2026-12-07, reversing row 021-21's
- * local grant first): a background tier of the runner's own lane whose
- * every file goes to the remote (`RunnerTraits.backgroundRunsRemotely`)
- * takes no local permit to start; the remote machine admits it. One file
- * that stays here, a batch's tier, a tier beside one, or a slow or group
+ * local grant first): a tier of the runner's own lane whose every file
+ * goes to the remote takes no local permit to start; the remote machine admits it.
+ * One file that stays here, a tier beside a batch, or a slow or group
  * lane's takes its local grant as before.
  */
 function startsRemote(context: SchedulerContext, candidate: Candidate): boolean {
-  if (candidate.width === null || candidate.promoted || candidate.beside) return false;
+  if (candidate.width === null || candidate.beside) return false;
   if (candidate.kind !== "backlog" && candidate.kind !== "turn") return false;
-  const { traits } = context.runner;
-  return candidate.files.every(
-    ({ file }) =>
-      traits.lane(file.ref) === candidate.lane && traits.backgroundRunsRemotely(file.ref),
+  return candidate.files.every(({ file }) =>
+    runsRemotely(context, file.ref, candidate.lane, candidate.promoted),
   );
 }
 

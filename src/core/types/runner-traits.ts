@@ -82,11 +82,13 @@ export interface RunnerTraits {
    * Default `false`: the tier takes its local grant.
    */
   readonly backgroundRunsRemotely: (testFile: TestFileRef) => boolean;
+  /** A named batch follows edit routing, independently of background routing (011-499). */
+  readonly promotedRunsRemotely: (testFile: TestFileRef) => boolean;
   /**
    * Row 021-46: the workers the remote machine last granted a run of the
    * lane holding `testFile` (`admitRun`), which sizes its next backlog tier
    * in place of this machine's offer. Default `null`: none yet, the tier
-   * is sized at its full width.
+   * uses one worker for a batch, its full width for background work.
    */
   readonly remoteGrant: (testFile: TestFileRef) => number | null;
 }
@@ -124,6 +126,7 @@ export function declareTraits(stated: TraitStatement = {}): RunnerTraits {
     focuses: (testFile) => focuses?.(testFile) ?? false,
     lane: (testFile) => lane?.(testFile) ?? "",
     backgroundRunsRemotely: (testFile) => backgroundRunsRemotely?.(testFile) ?? false,
+    promotedRunsRemotely: (testFile) => stated.promotedRunsRemotely?.(testFile) ?? false,
     remoteGrant: (testFile) => {
       const grant = remoteGrant?.(testFile) ?? null;
       return grant === null || !(grant >= 1) ? null : Math.floor(grant);
@@ -150,6 +153,7 @@ export function liveTraits(current: () => RunnerTraits): RunnerTraits {
     focuses: (testFile) => current().focuses(testFile),
     lane: (testFile) => current().lane(testFile),
     backgroundRunsRemotely: (testFile) => current().backgroundRunsRemotely(testFile),
+    promotedRunsRemotely: (testFile) => current().promotedRunsRemotely(testFile),
     remoteGrant: (testFile) => current().remoteGrant(testFile),
   };
 }
