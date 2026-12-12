@@ -6,3 +6,4 @@ pub mod listing;
 pub mod outcomes;
 pub mod paths;
 pub mod revision;
+pub mod assembly;
