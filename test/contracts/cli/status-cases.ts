@@ -1,0 +1,66 @@
+import { NOW, SLOW_POLICY } from "../../status/slow-tier-seed.js";
+import type { CliCase } from "./cases.js";
+import { ONE, sessionsRecipe } from "./code-sessions.js";
+import { codeVersionRecipe, noStoreRecipe } from "./code-stores.js";
+import {
+  codeLintRecipe,
+  configRecipe,
+  deadMarksRecipe,
+  emptyRecipe,
+  failuresRecipe,
+  heldLockRecipe,
+  lintOlderRecipe,
+  localeRecipe,
+  noStoreConfigRecipe,
+  outsideRecipe,
+  recoveredRecipe,
+  sharedRecipe,
+  storeVersionRecipe,
+  unreadableHeadRecipe,
+  unregisteredRecipe,
+} from "./status-recipes.js";
+
+/*
+ * Row 032-08: pathless `status --json` in each worktree state the brief
+ * lists (spec 032 D7, D10 1b). The seeded slow-tier worktree is
+ * `status-json` in `cases.ts`.
+ */
+
+const argv = ["status", "--json"];
+const at = (id: string, recipe: () => string, more: Partial<CliCase> = {}): CliCase => ({
+  id: `status-json-${id}`,
+  argv,
+  nowMs: NOW,
+  recipe,
+  ...more,
+});
+
+export const STATUS_CASES: readonly CliCase[] = [
+  at("empty", emptyRecipe),
+  at("unregistered", unregisteredRecipe),
+  at("outside", outsideRecipe),
+  at("no-store", noStoreRecipe),
+  // `ignoredConfig` names this runtime's version: TypeScript reads it in a process of its own.
+  at("no-store-config-problems", noStoreConfigRecipe, { ownProcess: true }),
+  at("newer-store", storeVersionRecipe(2)),
+  at("older-store", storeVersionRecipe(0)),
+  at("held-lock", heldLockRecipe),
+  // The heartbeat is past its grace: presence asks the lock, which this process holds.
+  at("held-lock-late-heartbeat", heldLockRecipe, { nowMs: NOW + 60_000 }),
+  at("dead-marks", deadMarksRecipe),
+  at("failures", failuresRecipe),
+  at("recovered", recoveredRecipe),
+  at("code-lint", codeLintRecipe),
+  at("config-problems", configRecipe({ ...SLOW_POLICY, runner: { timeoutMs: "soon" } })),
+  at("unknown-key", configRecipe({ ...SLOW_POLICY, nope: true }), { ownProcess: true }),
+  at("locale-pl", localeRecipe, { locale: { LC_ALL: "pl_PL.UTF-8" } }),
+  at("locale-en", localeRecipe, { locale: { LC_ALL: "en_US.UTF-8" } }),
+  at("claude-code", sessionsRecipe, { env: { CLAUDE_CODE_SESSION_ID: ONE } }),
+  // Spec 032 D8: TypeScript migrates an older code or lint store and reads it; Rust writes none.
+  at("code-store-older", codeVersionRecipe(null)),
+  at("lint-store-older", lintOlderRecipe),
+  at("unreadable-head", unreadableHeadRecipe),
+  at("shared", sharedRecipe(false)),
+  // Spec 032 D10: TypeScript reads the pinned Node (`pinnedNode`, which may start Node binaries).
+  at("shared-node-differs", sharedRecipe(true)),
+];

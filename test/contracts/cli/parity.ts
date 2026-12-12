@@ -25,9 +25,11 @@ export function caseEnv(c: CliCase): NodeJS.ProcessEnv {
   return { ...env, ...c.env, ...c.locale, SQUEAL_TEST_NOW_MS: String(c.nowMs) };
 }
 
-/** TypeScript's run: in process, or in a process of its own for a case with `locale`. */
+/** TypeScript's run: in process, or in a process of its own for a case with `locale` or `ownProcess`. */
 export function runTypeScript(c: CliCase, cwd: string, timeoutMs: number): Promise<Ran> | Ran {
-  return c.locale === undefined ? runInProcess(c, cwd) : runTypeScriptProcess(c, cwd, timeoutMs);
+  return c.locale === undefined && c.ownProcess !== true
+    ? runInProcess(c, cwd)
+    : runTypeScriptProcess(c, cwd, timeoutMs);
 }
 
 /** tsx's loader by URL: the case's directory has no `node_modules`. */

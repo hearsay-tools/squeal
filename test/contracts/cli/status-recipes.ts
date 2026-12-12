@@ -1,0 +1,250 @@
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { acquireDaemonLock, type DaemonLock } from "../../../src/core/daemon/lock.js";
+import {
+  isLintStoreOpenFailure,
+  lintStorePath,
+  openLintStore,
+} from "../../../src/core/lint/store/open.js";
+import { spawnMarkFor, stopMarkFor } from "../../../src/core/presence/marks.js";
+import { META_STORE_RECOVERED } from "../../../src/core/store/open.js";
+import { lockFileFor } from "../../../src/core/store/paths.js";
+import type { AbsolutePath } from "../../../src/core/types/common.js";
+import { codeState, fn, fnCheck, putFile } from "../../code/delivery/helpers.js";
+import { fakeRepo, seedStore } from "../../status/helpers.js";
+import { keys, NOW, SLOW_POLICY, seed } from "../../status/slow-tier-seed.js";
+import { adopt, bundle, here, imported } from "../status-sections/imports-fixture.js";
+import { FAILURE_CASES } from "../status-states/failure-cases.js";
+import { Scratch } from "../status-states/fixture.js";
+import { WORKTREE } from "../store/fixture.js";
+import { codeStore } from "./code-recipes.js";
+
+/*
+ * Row 032-08: the worktree states pathless `status --json` is compared in
+ * (spec 032 D7, D10 1b). Each recipe builds its stores with today's
+ * fixtures and returns the directory the command runs in.
+ */
+
+/** A directory inside no git worktree. */
+export function outsideRecipe(): string {
+  return realpathSync(mkdtempSync(join(tmpdir(), "squeal-outside-")));
+}
+
+/** No `store.sqlite`, and a config the loader reports a problem in. */
+export function noStoreConfigRecipe(): string {
+  const { repo, store } = seed({ nope: true, runner: { timeoutMs: "soon" } });
+  store.close();
+  rmSync(join(repo.commonDir, "squeal"), { recursive: true, force: true });
+  return repo.main;
+}
+
+/** A registered worktree with a live daemon and nothing else: no revision, no key. */
+export function emptyRecipe(): string {
+  const repo = fakeRepo();
+  const store = seedStore(repo);
+  store.worktrees.upsert({
+    id: repo.mainId,
+    root: repo.main,
+    commonDir: repo.commonDir,
+    isMain: true,
+    registeredAt: 1,
+    daemon: {
+      socketPath: "/run/squeal.sock",
+      startedAt: NOW - 60_000,
+      heartbeatAt: NOW - 1_000,
+      heartbeatIntervalMs: 5_000,
+      squealVersion: "0.0.0",
+    },
+  });
+  store.close();
+  return repo.main;
+}
+
+/** A store in which this worktree has no row. */
+export function unregisteredRecipe(): string {
+  const repo = fakeRepo();
+  seedStore(repo).close();
+  return repo.main;
+}
+
+/** `store.sqlite` at `user_version` `version`. */
+export function storeVersionRecipe(version: number): () => string {
+  return () => {
+    const { repo, store } = seed();
+    store.close();
+    const db = new DatabaseSync(join(repo.commonDir, "squeal", "store.sqlite"));
+    db.exec(`PRAGMA user_version = ${version}`);
+    db.close();
+    return repo.main;
+  };
+}
+
+/** Locks the parity test's process holds while both sides run; never released. */
+const HELD: DaemonLock[] = [];
+
+/** The daemon lock of the main worktree held by this process, as a running daemon holds it. */
+function holdLock(commonDir: string, worktreeId: string): void {
+  const lock = acquireDaemonLock(lockFileFor(commonDir as AbsolutePath, worktreeId));
+  if (lock === null) throw new Error("the daemon lock is taken");
+  HELD.push(lock);
+}
+
+/** A live daemon whose lock this process holds; the heartbeat as the clock reads it. */
+export function heldLockRecipe(): string {
+  const { repo, store } = seed();
+  store.close();
+  holdLock(repo.commonDir, repo.mainId);
+  return repo.main;
+}
+
+/** No daemon: a stop mark and a spawn mark beside a lock nobody holds, and an exit note. */
+export function deadMarksRecipe(): string {
+  const { repo, store } = seed(SLOW_POLICY, { alive: false });
+  store.close();
+  const lockFile = lockFileFor(repo.commonDir as AbsolutePath, repo.mainId);
+  const lock = acquireDaemonLock(lockFile);
+  lock?.release();
+  const mark = (path: string, text: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    utimesSync(path, (NOW - 5_000) / 1000, (NOW - 5_000) / 1000);
+  };
+  mark(stopMarkFor(lockFile), JSON.stringify({ at: NOW - 30_000, by: "squeal stop" }));
+  mark(spawnMarkFor(lockFile), JSON.stringify({ at: NOW - 20_000 }));
+  return repo.main;
+}
+
+/** Row 032-13's failures with stack frames, inherited and unknown ones, retries and a flaky mark. */
+export function failuresRecipe(): string {
+  const built = FAILURE_CASES[0]?.build(new Scratch());
+  if (built === undefined) throw new Error("no failures case");
+  built.store.close();
+  return built.repo.main;
+}
+
+/** A store a daemon recovered from corruption (spec 001 D12). */
+export function recoveredRecipe(): string {
+  const { repo, store } = seed();
+  store.meta.set(
+    META_STORE_RECOVERED,
+    JSON.stringify({ at: NOW - 3_600_000, movedTo: "/x/store.sqlite.corrupt", found: "daemon" }),
+  );
+  store.close();
+  return repo.main;
+}
+
+/** Complexity and lint on: a code store with a function over the threshold, a lint failure. */
+export function codeLintRecipe(): string {
+  const { repo, store } = seed({
+    ...SLOW_POLICY,
+    complexity: { enabled: true },
+    lint: { enabled: true },
+  });
+  store.close();
+  const id = repo.mainId;
+  const code = codeStore(repo);
+  putFile(code, id, "src/a.ts", [fn("hot", 25, 3)]);
+  code.states.upsertMany([codeState(id, fnCheck("hot", "src/a.ts"), 25, { revision: 2 })]);
+  code.close();
+  const lint = openLintStore(repo.commonDir as AbsolutePath, { lint: { enabled: true } } as never);
+  if (isLintStoreOpenFailure(lint)) throw new Error(JSON.stringify(lint));
+  lint.states.upsertMany([
+    {
+      worktreeId: id,
+      check: { kind: "lint", path: "src/a.ts", tool: "eslint" },
+      outcome: "fail",
+      judged: { key: "key-a", outcome: "fail", fingerprint: null, blob: "blob-a", revision: 2 },
+      stale: false,
+      reason: null,
+      changedAt: 2,
+    },
+  ]);
+  lint.close();
+  return repo.main;
+}
+
+/** A config the loader reports problems in, and one with a key it does not know. */
+export function configRecipe(config: object): () => string {
+  return () => {
+    const { repo, store } = seed(config);
+    store.close();
+    return repo.main;
+  };
+}
+
+/** Test files no result covers, whose names sort apart by locale (`ś` and `ss`). */
+export function localeRecipe(): string {
+  const { repo, store } = seed();
+  keys(store, repo, { "test/ś.test.ts": null, "test/ss.test.ts": null, "test/Z.test.ts": null });
+  store.close();
+  return repo.main;
+}
+
+/** Lint on, its store an empty file (`user_version` 0), which TypeScript migrates in place. */
+export function lintOlderRecipe(): string {
+  const { repo, store } = seed({ ...SLOW_POLICY, lint: { enabled: true } });
+  store.close();
+  const path = lintStorePath(repo.commonDir as AbsolutePath);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "");
+  return repo.main;
+}
+
+/**
+ * `shared.ref` set and imports with files here (row 032-14's imports
+ * fixtures): with `nodeDiffers`, the newest import was recorded on another
+ * Node, so TypeScript reads the project's pinned Node (`sharedOf`'s `pin`).
+ * The fixtures write the contract's fixed worktree id; the rows are moved
+ * to this worktree's id afterwards.
+ */
+export function sharedRecipe(nodeDiffers: boolean): () => string {
+  return () => {
+    const { repo, store } = seed({ ...SLOW_POLICY, shared: { ref: "refs/squeal" } });
+    here(store);
+    if (nodeDiffers) {
+      imported(store, bundle({ ci: { nodeVersion: "v26.13.0" } }), "imp", 5);
+      const ci = { nodeVersion: "v22.19.0", platform: "darwin" };
+      imported(store, bundle({ ci, ciHash: "env-ci-2" }), "imp2", 6);
+    } else {
+      imported(store, bundle({ ci: { nodeVersion: "v26.13.0" } }), "imp", 5);
+      imported(store, bundle({ ciHash: "env-ci-2" }), "imp2", 6);
+    }
+    adopt(store);
+    store.close();
+    rehome(join(repo.commonDir, "squeal", "store.sqlite"), WORKTREE, repo.mainId);
+    return repo.main;
+  };
+}
+
+/** Every `worktree_id` column's `from` set to `to`. */
+function rehome(path: string, from: string, to: string): void {
+  const db = new DatabaseSync(path);
+  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all() as {
+    name: string;
+  }[];
+  for (const { name } of tables) {
+    const columns = db.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[];
+    if (columns.some((c) => c.name === "worktree_id")) {
+      db.prepare(`UPDATE "${name}" SET worktree_id = ? WHERE worktree_id = ?`).run(to, from);
+    }
+  }
+  db.close();
+}
+
+/** `HEAD` in the git dir cannot be read: TypeScript's `readGitHead` throws. */
+export function unreadableHeadRecipe(): string {
+  const { repo, store } = seed();
+  store.close();
+  chmodSync(join(repo.commonDir, "HEAD"), 0);
+  return repo.main;
+}

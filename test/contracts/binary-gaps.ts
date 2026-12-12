@@ -23,6 +23,29 @@ export const BINARY_GAPS: BinaryGaps = {
     },
     // The no-daemon notice of text `code` runs `git status`; Slice 1 spawns nothing (wave 3).
     "cli/code-dead-daemon-hashes": { spec: "032 D10 (notice, wave 3)", fails: ["stdout"] },
+    // TypeScript's status migrates an older code.sqlite or lint.sqlite and gives its block; Rust
+    // reads without migrating: no code block, and the lint block's unreadable line.
+    "cli/status-json-code-store-older": {
+      spec: "032 D8 (until cutover, wave 12)",
+      fails: ["stdout"],
+    },
+    "cli/status-json-lint-store-older": {
+      spec: "032 D8 (until cutover, wave 12)",
+      fails: ["stdout"],
+    },
+    // `sharedOf` reads the project's pinned Node when the newest import's Node differs
+    // (`pinnedNode`, which may start Node binaries); Slice 1 spawns nothing: Rust leaves `node` out.
+    "cli/status-json-shared-node-differs": {
+      spec: "032 D10 (pinned-Node probe, wave 5)",
+      fails: ["stdout"],
+    },
+    // A file `status` cannot read throws in TypeScript, which prints Node's error with its path
+    // (`EACCES: permission denied, open '<path>'`); presence's `io::Error` carries no path, so
+    // Rust prints the same reason and exit code with its own text (squeal-status NOTES).
+    "cli/status-json-unreadable-head": {
+      spec: "032 D10 (a thrown error's text, row 032-08 NOTES)",
+      fails: ["stdout"],
+    },
   },
   // The reference: the bundle meets every contract it is built from.
   typescript: {},

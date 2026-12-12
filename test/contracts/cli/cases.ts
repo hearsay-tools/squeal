@@ -1,6 +1,3 @@
-import { mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { check, state } from "../../status/helpers.js";
 import { FAST, NOW, SLOW_A, seed } from "../../status/slow-tier-seed.js";
 import {
@@ -18,6 +15,8 @@ import {
   deadDaemonRecipe,
   noStoreRecipe,
 } from "./code-stores.js";
+import { STATUS_CASES } from "./status-cases.js";
+import { outsideRecipe } from "./status-recipes.js";
 
 /*
  * Spec 032 D7: the parity cases. A case is a store recipe built with
@@ -48,6 +47,14 @@ export interface CliCase {
    * reads them once when Node starts. Without it, both inherit this process's.
    */
   readonly locale?: Readonly<Partial<Record<LocaleVariable, string>>>;
+  /**
+   * TypeScript runs in a process of its own (`ts-main.ts`): for a case whose
+   * output names this runtime's version (`ignoredConfig`), which TypeScript
+   * in the test process reads as the fixed test version
+   * (`test/fixed-version.ts`) and a process of its own reads from
+   * `package.json`, as the binary does.
+   */
+  readonly ownProcess?: boolean;
 }
 
 /**
@@ -93,11 +100,6 @@ function statusRecipe(): string {
   return repo.main;
 }
 
-/** A directory inside no git worktree. */
-function outsideRecipe(): string {
-  return realpathSync(mkdtempSync(join(tmpdir(), "squeal-outside-")));
-}
-
 /** `code` and `code --json` on one recipe, as `code-<id>` and `code-<id>-json`. */
 function both(id: string, recipe: () => string, more: Partial<CliCase> = {}): CliCase[] {
   const argv = more.argv ?? [];
@@ -109,6 +111,7 @@ function both(id: string, recipe: () => string, more: Partial<CliCase> = {}): Cl
 
 export const CASES: readonly CliCase[] = [
   { id: "status-json", argv: ["status", "--json"], nowMs: NOW, recipe: statusRecipe },
+  ...STATUS_CASES,
   { id: "code-json", argv: ["code", "--json"], nowMs: NOW, recipe: codeRecipe },
   { id: "code", argv: ["code"], nowMs: NOW, recipe: codeRecipe },
   ...both("files", filesRecipe),
