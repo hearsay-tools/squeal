@@ -8,3 +8,7 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Read the shared promoted-tier contract with the workspace's JSON parser.
+squeal-json = { path = "../squeal-json" }
