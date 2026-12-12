@@ -2,6 +2,7 @@
 mod config;
 mod drive;
 mod learn;
+mod logs;
 mod plan;
 mod run;
 mod scan;
@@ -235,6 +236,11 @@ impl WorktreeEngine {
         for host in self.hosts {
             host.close(self.reg.close_timeout)
                 .map_err(io::Error::other)?;
+        }
+        if self.outcomes.pending().is_none()
+            && let Some(f) = self.flight
+        {
+            f.logs.cleanup()?;
         }
         Ok(())
     }

@@ -9,6 +9,7 @@ use squeal_wire::{Cancel, ClientError, Event, runner::Pending};
 
 pub(super) struct Flight {
     pub tier: Tier,
+    pub logs: logs::RunLogs,
     sequence: u64,
     part: usize,
     call: Option<Pending<Value>>,
@@ -133,19 +134,25 @@ impl WorktreeEngine {
             Allocation::Local(n) => n,
             _ => files.len(),
         };
+        let workers = i64::try_from(workers).map_err(io::Error::other)?;
+        let logs = logs::RunLogs::create(self.reg.env.temp())?;
         let options = object! {
             "runId" => run.clone(),
-            "logDir" => text(self.reg.env.temp())?,
+            "logDir" => text(&logs.path)?,
             "timeoutMs" => timeout.map_or(Value::Null, |ms| Value::from(ms as i64)),
-            "workers" => i64::try_from(workers).map_err(io::Error::other)?,
+            "workers" => workers,
             "beforeForce" => true
         };
         let budget = Duration::from_millis(timeout.unwrap_or(3_600_000))
             .saturating_add(self.reg.close_timeout);
-        self.outcomes.start(seq, run, &self.ledger, selected)?;
+        if let Err(e) = self.outcomes.start(seq, run, &self.ledger, selected) {
+            logs.cleanup()?;
+            return Err(e);
+        }
         let call = self.hosts[part].run(&files, options, budget);
         self.flight = Some(Flight {
             tier,
+            logs,
             sequence: seq,
             part,
             call: None,
@@ -271,6 +278,11 @@ impl WorktreeEngine {
                 Some((id, report))
             });
         self.scheduler.finish(f.tier.id, end, reports);
-        self.outcomes.ack(batch.seq)
+        self.outcomes.ack(batch.seq)?;
+        // Cleanup failure cannot roll back an already committed result.
+        if let Err(e) = f.logs.cleanup() {
+            self.last_loss = Some(format!("run log cleanup: {e}"));
+        }
+        Ok(())
     }
 }
