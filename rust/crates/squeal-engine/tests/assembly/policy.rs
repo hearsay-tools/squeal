@@ -178,3 +178,32 @@ fn overload_defers_group_until_budget_then_unused_bound_fires() {
     });
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn group_offer_honors_per_file_worker_minimum() {
+    use squeal_scheduler::{Allocation, Grant};
+    let t = Scratch::new("capacity");
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"checks":[{"name":"later","runner":"nodeTest","at":"edit","limits":{"maxWorkers":3}}]}"#);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.status().ready
+    });
+    e.step_with(
+        0,
+        1000,
+        |ask| {
+            assert_eq!(ask.least, 3);
+            Some(Grant::local(2))
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert!(e.active_tier().is_none());
+    e.step_with(0, 1000, |_| Some(Grant::local(3)), |_| {})
+        .unwrap();
+    assert_eq!(e.active_tier().unwrap().allocation, Allocation::Local(3));
+    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}

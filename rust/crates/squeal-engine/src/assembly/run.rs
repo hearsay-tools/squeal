@@ -15,7 +15,8 @@ pub(super) struct Flight {
     cancel: Option<Pending<bool>>,
     stop_at: Option<u64>,
     timed_out: bool,
-    report: Option<Value>,
+    not_started: bool,
+    pub report: Option<Value>,
     pub learned: Option<Value>,
     pub barred: HashSet<FileId>,
     pub bar_all: bool,
@@ -61,8 +62,13 @@ impl Flight {
         self.cancel = None;
         self.report = None;
     }
+    pub fn without_report(&self) -> bool {
+        !self.active() && self.report.is_none()
+    }
     fn completion(&self) -> Completion<'_> {
-        if self.timed_out {
+        if self.not_started {
+            Completion::NotStarted
+        } else if self.timed_out {
             Completion::TimedOut(self.report.as_ref())
         } else if self.report.is_none() {
             Completion::Lost
@@ -140,6 +146,7 @@ impl WorktreeEngine {
             cancel: None,
             stop_at: None,
             timed_out: false,
+            not_started: call.is_err(),
             report: None,
             learned: None,
             barred: HashSet::new(),
@@ -213,61 +220,6 @@ impl WorktreeEngine {
         } else if f.tier.deadline.is_some_and(|d| d <= self.now) {
             f.cancel(&mut self.hosts, self.now, self.reg.close_timeout, true)?;
         }
-        Ok(())
-    }
-    pub(super) fn learn(&mut self) -> io::Result<()> {
-        let Some(f) = &mut self.flight else {
-            return Ok(());
-        };
-        let Some(v) = &f.report else { return Ok(()) };
-        if f.learned.is_some()
-            || v.get("observed").is_none() && v.get("environmentObserved").is_none()
-        {
-            return Ok(());
-        }
-        if [
-            "remote",
-            "fileRemotes",
-            "executedCore",
-            "fileCores",
-            "remoteRuntimeUnmade",
-        ]
-        .iter()
-        .any(|field| v.get(field).is_some())
-        {
-            return Ok(());
-        }
-        let mut evidence = squeal_json::Object::new();
-        for field in ["observed", "environmentObserved"] {
-            if let Some(rows) = v.get(field) {
-                let selected = f
-                    .tier
-                    .files
-                    .iter()
-                    .map(|&id| self.inventory.file(&self.ledger, id))
-                    .collect::<HashSet<_>>();
-                for row in rows
-                    .as_array()
-                    .ok_or_else(|| io::Error::other("bad runtime observations"))?
-                {
-                    let valid = if field == "observed" {
-                        TestFileRef::from_json(&row["testFile"])
-                            .is_some_and(|file| selected.contains(&file))
-                    } else {
-                        selected
-                            .iter()
-                            .any(|file| Some(file.project.as_str()) == row["project"].as_str())
-                    };
-                    if !valid {
-                        return Err(io::Error::other("runtime observation outside selection"));
-                    }
-                }
-                evidence.insert(field, rows.clone());
-            }
-        }
-        let learned = Value::Object(evidence);
-        self.keying.learn(&mut self.ledger, &learned)?;
-        f.learned = Some(learned);
         Ok(())
     }
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {

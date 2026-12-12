@@ -83,9 +83,16 @@ fn host_death_is_visible_and_cannot_settle_selected_work() {
         e.status().last_loss.is_some()
     });
     assert!(!e.status().ready);
+    // Host loss must yield a batch even if no replacement can be started.
+    t.write("squeal.config.json", "not JSON");
     let mut batch = None;
     until(|| {
         batch = pump(&mut e, 1_001);
+        assert!(
+            !e.status()
+                .problem
+                .is_some_and(|s| s.contains("squeal.config.json"))
+        );
         batch.is_some()
     });
     let batch = batch.unwrap();

@@ -161,6 +161,7 @@ impl Config {
                 .transpose()?
                 .unwrap_or(int(&runner["tierSize"])?);
             let mut policy = Group::slow(moment, parallel);
+            policy.workers_per_file = limits.get("maxWorkers").map(int).transpose()?.unwrap_or(1);
             policy.after_fast = g.after.iter().any(|name| *name == "tests");
             for name in &g.after {
                 if *name != "tests" {

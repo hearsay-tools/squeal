@@ -1,6 +1,7 @@
 //! Drive one worktree on its own loop. No transaction or shared dispatcher here.
 mod config;
 mod drive;
+mod learn;
 mod plan;
 mod run;
 mod scan;
