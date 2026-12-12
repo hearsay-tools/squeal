@@ -367,8 +367,9 @@ mod tests {
         let how = match &collected {
             Err(e) => format!("not started: {e} ({:?})", e.kind()),
             Ok(c) => format!(
-                "{:?}, timed out {}, past the limit {}, {} bytes of stdout, stderr {:?}",
+                "{:?}, sent SIGTERM {}, timed out {}, past the limit {}, {} bytes of stdout, stderr {:?}",
                 c.ended,
+                c.terminated,
                 c.timed_out,
                 c.overflowed,
                 c.stdout.len(),
@@ -406,7 +407,10 @@ mod tests {
     #[test]
     fn output_past_one_mib_over_both_streams_is_no_answer() {
         // `spawnSync`'s default `maxBuffer` counts stdout and stderr together (review wave-3c
-        // B3): 1,048,576 bytes are an answer, one more is `ENOBUFS`.
+        // B3): 1,048,576 bytes are an answer; one more is `ENOBUFS` and `SIGTERM`, and no answer
+        // while git still runs. A git that exits 0 before the `SIGTERM` lands answers in Node and
+        // here alike (`status === 0`), so the stubs past the limit keep running: Node 26 gives
+        // `status: null` on them every time.
         let fill = |n: usize| format!("head -c {n} /dev/zero | tr '\\0' x");
         let entry = r"printf '?? a\0'";
         let at = paths(
@@ -417,16 +421,28 @@ mod tests {
         assert_eq!(at.listed, Some(vec!["a".to_owned()]), "{}", at.how);
         let past = paths(
             "past-limit",
-            &format!("{entry}; {} >&2", fill(1024 * 1024 - 4)),
+            &format!("{entry}; {} >&2; sleep 5", fill(1024 * 1024 - 4)),
             Duration::from_secs(5),
         );
         assert_eq!(past.listed, None, "{}", past.how);
+        assert!(
+            past.took < Duration::from_secs(2),
+            "{:?}, {}",
+            past.took,
+            past.how
+        );
         let stdout = paths(
             "past-limit-stdout",
-            &format!("{entry}; {}", fill(1024 * 1024)),
+            &format!("{entry}; {}; sleep 5", fill(1024 * 1024)),
             Duration::from_secs(5),
         );
         assert_eq!(stdout.listed, None, "{}", stdout.how);
+        assert!(
+            stdout.took < Duration::from_secs(2),
+            "{:?}, {}",
+            stdout.took,
+            stdout.how
+        );
     }
 
     #[test]
@@ -437,6 +453,24 @@ mod tests {
             Duration::from_millis(200),
         );
         assert_eq!(ran.listed, None, "{}", ran.how);
+        assert!(
+            ran.took < Duration::from_secs(2),
+            "{:?}, {}",
+            ran.took,
+            ran.how
+        );
+    }
+
+    #[test]
+    fn a_git_that_exits_0_on_the_deadlines_sigterm_answers() {
+        // Review wave-3c-r2 B3: `spawnSync` sends `SIGTERM` at its `timeout` and waits; a git
+        // that exits 0 on it gives `status: 0` and what it wrote, so the notice names it.
+        let ran = paths(
+            "sigterm-exit-0",
+            r"trap 'exit 0' TERM; printf '?? new.ts\0'; while :; do sleep 0.05; done",
+            Duration::from_millis(200),
+        );
+        assert_eq!(ran.listed, Some(vec!["new.ts".to_owned()]), "{}", ran.how);
         assert!(
             ran.took < Duration::from_secs(2),
             "{:?}, {}",

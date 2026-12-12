@@ -569,3 +569,30 @@ export function noStoreConfigOf(config: object): () => string {
     return repo.main;
   };
 }
+
+/**
+ * Review wave-3c-r2 B3: `deadDaemonRecipe(true)` with `new.ts` in the root,
+ * for a `git` that lists it and exits 0 only on the deadline's `SIGTERM`
+ * (`sigtermGitPath`).
+ */
+export function deadDaemonNewFileRecipe(): string {
+  const root = deadDaemonRecipe(true)();
+  writeFileSync(join(root, "new.ts"), "");
+  return root;
+}
+
+/**
+ * A `PATH` whose first `git` writes `?? new.ts`, keeps running and exits 0
+ * on `SIGTERM`: `spawnSync` and the notice's collector send it at their 1 s
+ * `timeout`, and `status` 0 answers with what it wrote.
+ */
+export function sigtermGitPath(): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "squeal-git-sigterm-")));
+  const git = join(dir, "git");
+  writeFileSync(
+    git,
+    "#!/bin/sh\ntrap 'exit 0' TERM\nprintf '?? new.ts\\0'\nwhile :; do sleep 0.05; done\n",
+  );
+  chmodSync(git, 0o755);
+  return `${dir}:${process.env.PATH ?? ""}`;
+}

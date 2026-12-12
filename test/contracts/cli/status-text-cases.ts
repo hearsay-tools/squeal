@@ -4,11 +4,13 @@ import { ONE, sessionsRecipe, TWO } from "./code-sessions.js";
 import { deadDaemonRecipe } from "./code-stores.js";
 import {
   antigravityHome,
+  deadDaemonNewFileRecipe,
   emptyRecipe,
   fallBackRecipe,
   gitOverflowRecipe,
   loneSurrogateNotesRecipe,
   outsideRecipe,
+  sigtermGitPath,
 } from "./status-recipes.js";
 
 /*
@@ -58,6 +60,17 @@ function antigravityEnv(
   };
 }
 
+/** A `PATH` with a `git` that exits 0 on `SIGTERM`, made once, when a run first reads it. */
+function sigtermGitEnv(): Readonly<Record<string, string>> {
+  let path: string | undefined;
+  return {
+    get PATH() {
+      path ??= sigtermGitPath();
+      return path;
+    },
+  };
+}
+
 /** A text case in each form. */
 const each = (id: string, recipe: () => string, more: Partial<CliCase> = {}): CliCase[] =>
   FORMS.map(([form, argv]) => ({ id: `status-${form}-${id}`, argv, nowMs: NOW, recipe, ...more }));
@@ -78,6 +91,11 @@ export const statusTextCases = (json: readonly CliCase[]): CliCase[] => [
   ...each("dead-daemon-hashes", deadDaemonRecipe(true)),
   // Review wave-3c B2: stopped commands sorted as JavaScript strings.
   ...each("lone-surrogate-notes", loneSurrogateNotesRecipe),
+  // Review wave-3c-r2 B3: git exits 0 on the deadline's SIGTERM, so its listing counts.
+  one("dead-daemon-git-sigterm-exit-0", deadDaemonNewFileRecipe, {
+    env: sigtermGitEnv(),
+    ownProcess: true,
+  }),
   // Review wave-3c B3: git's output past 1 MiB is no answer, so no notice.
   one("dead-daemon-git-overflow", gitOverflowRecipe),
   // Spec 002 D6: a Codex session no consumer registered, the command `PLUGIN_ROOT`'s CLI.
