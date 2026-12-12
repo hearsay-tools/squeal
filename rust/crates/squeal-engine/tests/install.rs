@@ -1,9 +1,12 @@
 use squeal_engine::install::DiskInstall;
-use squeal_keys::packages::{InstallSource, RunnerPackages, installed_dependencies};
+use squeal_keys::packages::{
+    EntryKind, InstallSource, PackageImport, RunnerPackages, installed_dependencies,
+};
 use std::{
     fs, io,
     os::unix::fs::symlink,
     path::{Path, PathBuf},
+    time::{Duration, UNIX_EPOCH},
 };
 
 const NPM: &str = "node_modules/.package-lock.json";
@@ -32,6 +35,13 @@ impl Tree {
         symlink(target, file).unwrap();
     }
 
+    fn at(&self, name: &str, seconds: u64) {
+        fs::File::open(self.0.join(name))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+            .unwrap();
+    }
+
     fn observe(&self) -> DiskInstall {
         DiskInstall::new(&self.0).unwrap()
     }
@@ -48,7 +58,13 @@ fn reject_dangling_and_live_escapes_and_cycles() {
     let t = Tree::new("escape");
     t.write(NPM, EMPTY);
     let path = "patches/nested/loop";
-    for target in ["../../../other", "loop", "..", "../.."] {
+    for target in [
+        "../../../other",
+        "missing/../../../../other",
+        "loop",
+        "..",
+        "../..",
+    ] {
         t.link(path, target);
         let disk = t.observe();
         let Err(error) = installed_dependencies(&disk, "") else {
@@ -103,4 +119,185 @@ fn patch_aliases_hash_logical_names_from_wave_four() -> io::Result<()> {
     );
     drop(keys);
     disk.finish()
+}
+
+fn segment(t: &Tree, name: &str) -> io::Result<(String, String)> {
+    let disk = t.observe();
+    let deps = installed_dependencies(&disk, "app/src")?;
+    assert_eq!(deps.note, None);
+    let mut keys = deps.dependency_keys(Some(&RunnerPackages::default()));
+    let imports = RunnerPackages {
+        imports: vec![PackageImport {
+            from: "app/src".into(),
+            name: name.into(),
+            manifest: false,
+        }],
+        ..Default::default()
+    };
+    let segment = keys.of(Some(&imports));
+    let whole = keys.installed.clone();
+    drop(keys);
+    disk.finish()?;
+    Ok((whole, segment))
+}
+
+#[test]
+fn workspace_links_are_not_a_second_census_and_mtime_is_lstat() -> io::Result<()> {
+    let t = Tree::new("workspace");
+    t.write("packages/w/node_modules/p/index.js", "1");
+    t.link("node_modules/w", "../packages/w");
+    t.write(
+        NPM,
+        r#"{"packages":{
+        "node_modules/w":{"link":true,"resolved":"packages/w"},
+        "packages/w":{"name":"w"},
+        "packages/w/node_modules/p":{"version":"1"}
+    }}"#,
+    );
+    t.at("packages/w", 1);
+    let disk = t.observe();
+    assert!(
+        disk.entries("node_modules")?
+            .contains(&("w".into(), EntryKind::Link))
+    );
+    assert_eq!(disk.read_link("node_modules/w")?, "../packages/w");
+    assert_eq!(disk.modified("packages/w")?, Some(1000.0));
+    assert_ne!(disk.modified("node_modules/w")?, Some(1000.0));
+    assert_eq!(installed_dependencies(&disk, "")?.note, None);
+    disk.finish()
+}
+
+#[test]
+fn npm_reinstall_refreshes_scans_and_newer_folders_fall_back_to_manifests() -> io::Result<()> {
+    let t = Tree::new("npm");
+    let code = "node_modules/p/index.js";
+    let manifest = "node_modules/p/package.json";
+    let lock = r#"{"packages":{"node_modules/p":{"version":"1"}}}"#;
+    t.write(code, "1");
+    t.write(manifest, "{}");
+    t.write(NPM, lock);
+    t.at("node_modules/p", 100);
+    t.at(NPM, 100);
+    let first = segment(&t, "p")?;
+    assert_eq!(
+        first.0,
+        "d42ab05e6b1cb11327447c6c8e470727e3aeef5dc0d8d0b355186ef6ab17e99d"
+    );
+    assert!(!first.1.is_empty() && !first.1.starts_with("whole:"));
+    t.write(NPM, lock);
+    assert_eq!(first, segment(&t, "p")?);
+    t.write(code, "require('node:child_process')");
+    assert_eq!(segment(&t, "p")?.1, format!("whole:{}", first.0));
+    t.write(code, "1");
+    t.write(NPM, &lock.replace('1', "2"));
+    let second = segment(&t, "p")?;
+    assert_ne!(second.0, first.0);
+    assert_ne!(second.1, first.1);
+    t.at(NPM, 99);
+    let stale = || -> io::Result<String> {
+        let disk = t.observe();
+        let fingerprint = {
+            let deps = installed_dependencies(&disk, "")?;
+            assert!(
+                deps.note
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .contains("newer than it: node_modules/p")
+            );
+            deps.fingerprint
+        };
+        disk.finish()?;
+        Ok(fingerprint)
+    };
+    let old = stale()?;
+    t.write(manifest, r#"{"name":"p","version":"3"}"#);
+    assert_ne!(old, stale()?);
+    Ok(())
+}
+
+#[test]
+fn pnpm_real_link_reinstall_changes_snapshot_identity_and_scan() -> io::Result<()> {
+    let t = Tree::new("pnpm");
+    let lock = "node_modules/.pnpm/lock.yaml";
+    let text = "lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      bad-�:
+        version: 1
+packages:
+  bad-�@1:
+    resolution: {integrity: sha512-bad}
+snapshots:
+  bad-�@1: {}
+";
+    let file = "node_modules/.pnpm/bad-�@1/node_modules/bad-�/index.js";
+    t.write(
+        "node_modules/.modules.yaml",
+        r#"{"nodeLinker":"isolated","virtualStoreDir":".pnpm"}"#,
+    );
+    t.write(file, "1");
+    t.link("node_modules/bad-�", ".pnpm/bad-�@1/node_modules/bad-�");
+    t.write(lock, text);
+    let first = segment(&t, "bad-�")?;
+    // Same present-name pin as 032-09 repair B2, now through a real link.
+    assert_eq!(
+        first.1,
+        "0919ed30279032fc53e77638636eb9808cf8a3f4f36878d320f52698c3b1cf08"
+    );
+    t.write(lock, text);
+    assert_eq!(segment(&t, "bad-�")?, first);
+    t.write(lock, &text.replace("sha512-bad", "sha512-other"));
+    let second = segment(&t, "bad-�")?;
+    assert_ne!(first.0, second.0);
+    assert_ne!(first.1, second.1);
+    t.write(file, "require('worker_threads')");
+    assert_eq!(segment(&t, "bad-�")?.1, format!("whole:{}", second.0));
+    Ok(())
+}
+
+#[test]
+fn suppressed_manifest_escape_only_invalidates_one_observation() -> io::Result<()> {
+    let t = Tree::new("manifest");
+    let other = Tree::new("independent");
+    let manifest = "node_modules/q/package.json";
+    t.write(NPM, EMPTY);
+    t.link(manifest, other.0.join("hidden"));
+    other.write("hidden", "{}");
+    let disk = t.observe();
+    assert!(installed_dependencies(&disk, "")?.note.is_some());
+    let clean = other.observe();
+    assert_eq!(installed_dependencies(&clean, "")?.fingerprint, "none");
+    clean.finish()?;
+    fs::remove_file(t.0.join(manifest))?;
+    t.write(manifest, "{}");
+    assert!(disk.read(manifest)?.is_some());
+    assert!(disk.finish().unwrap_err().to_string().contains(manifest));
+    let retry = t.observe();
+    assert!(installed_dependencies(&retry, "")?.note.is_some());
+    retry.finish()
+}
+
+#[test]
+fn parent_links_are_checked_before_a_missing_leaf() -> io::Result<()> {
+    let t = Tree::new("parents");
+    t.link("app/alias", "../jump");
+    t.link("jump", "../outside");
+    let disk = t.observe();
+    for err in [
+        disk.entries("app/alias/path").unwrap_err(),
+        disk.read("app/alias/path").unwrap_err(),
+        disk.modified("app/alias/path").unwrap_err(),
+        disk.read_link("app/alias/path").unwrap_err(),
+    ] {
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    }
+    assert!(
+        disk.finish()
+            .unwrap_err()
+            .to_string()
+            .contains("list app/alias/path")
+    );
+    Ok(())
 }

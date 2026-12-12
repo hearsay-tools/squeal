@@ -1,5 +1,6 @@
 //! Resolve one component at a time under a pinned worktree. No open follows
 //! a symlink, including after a rename between a stat and an open.
+use super::changed;
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat, open, openat, readlinkat, statat};
 use rustix::io::Errno;
 use std::{
@@ -93,7 +94,7 @@ impl Root {
             let kind = FileType::from_raw_mode(stat.st_mode);
             if kind == FileType::Symlink && (follow || !pending.is_empty()) {
                 hops = hops.checked_sub(1).ok_or(Errno::LOOP)?;
-                let link = readlinkat(parent, &name, Vec::new())?;
+                let link = readlinkat(parent, &name, Vec::new()).map_err(|e| changed(e.into()))?;
                 let target = Path::new(OsStr::from_bytes(link.as_bytes()));
                 let relative = if target.is_absolute() {
                     dirs.clear();
@@ -105,7 +106,9 @@ impl Root {
             } else if pending.is_empty() {
                 return action(parent, &name, stat);
             } else if kind == FileType::Directory {
-                dirs.push(openat(parent, &name, DIRECTORY, Mode::empty())?);
+                let dir = openat(parent, &name, DIRECTORY, Mode::empty())
+                    .map_err(|e| changed(e.into()))?;
+                dirs.push(dir);
             } else {
                 return Err(absent(dirs.len(), &pending, Errno::NOTDIR));
             }

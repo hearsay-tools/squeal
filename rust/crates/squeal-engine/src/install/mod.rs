@@ -1,4 +1,6 @@
 //! A fresh disk observation for one project's install and its lazy scans.
+#[cfg(test)]
+mod faults;
 mod root;
 
 use root::{DIRECTORY, READ, Root};
@@ -21,13 +23,19 @@ use std::{
 pub struct DiskInstall {
     root: Root,
     failure: OnceCell<io::Error>,
+    #[cfg(test)]
+    fault: Option<(&'static str, rustix::io::Errno)>,
 }
 
 impl DiskInstall {
     pub fn new(root: &Path) -> io::Result<Self> {
         Ok(Self {
-            root: Root::new(root)?,
+            root: Root::new(root).map_err(|e| {
+                io::Error::new(e.kind(), format!("install root {}: {e}", root.display()))
+            })?,
             failure: OnceCell::new(),
+            #[cfg(test)]
+            fault: None,
         })
     }
 
@@ -47,39 +55,55 @@ impl DiskInstall {
     }
 }
 
+fn is_absent(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
+// Absence *after* observing a file or directory is not optional absence.
+fn changed(e: io::Error) -> io::Error {
+    if is_absent(&e) {
+        io::Error::new(io::ErrorKind::WouldBlock, e)
+    } else {
+        e
+    }
+}
+
 fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
-            Ok(None)
-        }
+        Err(e) if is_absent(&e) => Ok(None),
         other => other.map(Some),
     }
 }
 
 impl InstallSource for DiskInstall {
     fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
-        self.observe("read", path, optional(self.root.at(path, true, read_file)))
+        let result = self.root.at(path, true, |dir, name, stat| {
+            read_file(dir, name, stat).map_err(changed)
+        });
+        self.observe("read", path, optional(result))
             .map(Option::flatten)
     }
 
     fn entries(&self, path: &str) -> io::Result<Vec<(String, EntryKind)>> {
-        let result = self.root.at(path, true, list);
+        let result = self.root.at(path, true, |dir, name, stat| {
+            #[cfg(test)]
+            if let Some((at, cause)) = self.fault
+                && at == path
+            {
+                return Err(cause.into());
+            }
+            if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+                return Err(io::ErrorKind::NotADirectory.into());
+            }
+            list(dir, name).map_err(changed)
+        });
         // Unlike an empty directory, absence tells lazy package scans to
         // choose the opaque fallback. It is normal for optional scopes.
         match result {
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-                ) =>
-            {
-                Err(e)
-            }
+            Err(e) if is_absent(&e) => Err(e),
             result => self.observe("list", path, result),
         }
     }
@@ -115,7 +139,7 @@ impl InstallSource for DiskInstall {
     }
 }
 
-fn list(parent: &OwnedFd, name: &OsStr, _: Stat) -> io::Result<Vec<(String, EntryKind)>> {
+fn list(parent: &OwnedFd, name: &OsStr) -> io::Result<Vec<(String, EntryKind)>> {
     let fd = openat(parent, name, DIRECTORY, Mode::empty())?;
     let mut entries = Vec::new();
     for item in Dir::read_from(&fd)? {
