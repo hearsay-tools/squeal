@@ -170,3 +170,31 @@ fn collect(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn large_attribute_input_cannot_deadlock_with_output_or_a_stuck_reader() {
+        let tmp = std::env::temp_dir();
+        let tree = Tree {
+            root: &tmp,
+            git: Path::new("/bin/sh"),
+            env: &[],
+            temp_dir: &tmp,
+            timeout: Duration::from_secs(5),
+        };
+        let input = b"src/file.ts\0".repeat(32_768);
+        assert_eq!(tree.run(&["-c", "exec /bin/cat"], &input).unwrap(), input);
+        let short = Tree {
+            timeout: Duration::from_millis(150),
+            ..tree
+        };
+        let err = short
+            .run(&["-c", "exec /bin/sleep 15"], &input)
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::TimedOut, "{err}");
+    }
+}
