@@ -9,10 +9,12 @@ use crate::snapshot::installed::NodeVersion;
 use std::io::Write;
 use std::path::Path;
 
+use squeal_presence::host::{HostEnv, user_config_path, xdg_path};
+
 use crate::PsSource;
 use crate::model::checkouts::CheckoutReads;
 use crate::model::locks::{read_locks, render_locks};
-use crate::model::path::{is_absolute, join, normalize};
+use crate::model::path::{join, normalize};
 use crate::model::types::PsPlaces;
 use crate::snapshot::json::{locks_json, snapshot_json};
 use crate::snapshot::window::{ContainerLister, SAMPLE_MS, SnapshotOptions, take_snapshot};
@@ -85,7 +87,13 @@ pub fn ps_command(args: &[String], io: &mut PsIo<'_>, options: PsCommandOptions<
         );
         return 2;
     }
-    let places = places_of(io.env, common_dir, &options);
+    let places = places_of(
+        io.env,
+        common_dir,
+        options.uid,
+        options.temp_dir,
+        options.home_dir,
+    );
     if parsed.locks {
         return locks_command(&parsed, io, platform, source, &places, &cwd);
     }
@@ -185,19 +193,21 @@ fn common_dir_of(cwd: &str) -> Option<String> {
 fn places_of(
     env: &dyn Fn(&str) -> Option<String>,
     common_dir: Option<String>,
-    options: &PsCommandOptions<'_>,
+    uid: f64,
+    temp_dir: &str,
+    home_dir: &dyn Fn() -> String,
 ) -> PsPlaces {
-    let set = |name: &str| env(name).filter(|v| !v.is_empty());
-    let home = set("HOME").unwrap_or_else(|| (options.home_dir)());
-    let absolute = |name: &str| set(name).filter(|v| is_absolute(v));
-    // `userConfigPath(env)` and `machinesPath(env)`.
-    let config = absolute("XDG_CONFIG_HOME").unwrap_or_else(|| join(&[&home, ".config"]));
-    let state = absolute("XDG_STATE_HOME").unwrap_or_else(|| join(&[&home, ".local", "state"]));
+    let host = HostEnv::from_env(env, home_dir);
+    let user_config = user_config_path(&host).to_string_lossy().into_owned();
+    let home = host.home.unwrap_or_default();
+    let state = xdg_path(env("XDG_STATE_HOME").as_deref())
+        .map(str::to_owned)
+        .unwrap_or_else(|| join(&[&home, ".local", "state"]));
     PsPlaces {
-        uid: options.uid,
-        user_config: join(&[&config, "squeal", "config.json"]),
-        runtime_dir: absolute("XDG_RUNTIME_DIR"),
-        temp_dir: options.temp_dir.to_owned(),
+        uid,
+        user_config,
+        runtime_dir: xdg_path(host.xdg_runtime_dir.as_deref()).map(str::to_owned),
+        temp_dir: temp_dir.to_owned(),
         common_dir,
         checkouts_root: None,
         remote_machines: Some(join(&[&state, "squeal", "remote-machines.json"])),
@@ -211,5 +221,43 @@ fn resolve(cwd: &str) -> String {
     match normal.strip_suffix('/') {
         Some(rest) if !rest.is_empty() => rest.to_owned(),
         _ => normal,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::reads::pool_dirs;
+
+    #[test]
+    fn ps_looks_in_the_fallback_pool_and_any_distinct_runtime_pool() {
+        let env = |key: &str| match key {
+            "HOME" => Some("/caller".into()),
+            "XDG_CONFIG_HOME" => Some("/settings".into()),
+            "XDG_RUNTIME_DIR" => Some("/run/./caller".into()),
+            _ => None,
+        };
+        let places = places_of(&env, None, 42.0, "/temp", &|| panic!("HOME is set"));
+        assert_eq!(places.user_config, "/settings/squeal/config.json");
+        assert_eq!(
+            pool_dirs(&places),
+            ["/temp/squeal-42", "/run/caller/squeal"]
+        );
+        for value in [None, Some(""), Some("relative")] {
+            let env = |key: &str| match key {
+                "XDG_CONFIG_HOME" | "XDG_RUNTIME_DIR" | "XDG_STATE_HOME" => {
+                    value.map(str::to_owned)
+                }
+                _ => None,
+            };
+            let places = places_of(&env, None, 42.0, "/temp", &|| "/fallback".into());
+            assert_eq!(places.user_config, "/fallback/.config/squeal/config.json");
+            assert_eq!(
+                places.remote_machines.as_deref(),
+                Some("/fallback/.local/state/squeal/remote-machines.json")
+            );
+            assert_eq!(places.runtime_dir, None);
+            assert_eq!(pool_dirs(&places), ["/temp/squeal-42"]);
+        }
     }
 }
