@@ -74,3 +74,130 @@ fn failures_lead_their_group_and_busy_lanes_do_not_block_other_runners() {
     assert_eq!(s.step(1, |_| unreachable!()), Step::Idle(None));
     assert_eq!(s.queued().count(), 2);
 }
+
+fn done(s: &mut Scheduler, tier: &Tier) {
+    assert!(s.finish(
+        tier.id,
+        End::Completed,
+        tier.files.iter().map(|&id| (id, Report::Accepted))
+    ));
+}
+
+#[test]
+fn promoted_order_survives_deadline_and_a_backlog_turn_separates_batches() {
+    let mut s = Scheduler::new(Policy::new(2, 20, None));
+    for i in 0..6 {
+        let mut w = work(i);
+        w.duration_ms = Some(10 + i as u64);
+        s.enqueue(0, w, Origin::Backlog);
+    }
+    s.promote(0, &[work(0).id, work(1).id, work(2).id], 5);
+    s.promote(1, &[work(1).id, work(3).id], 6);
+    let t = start(&mut s, 10);
+    assert_eq!(t.kind, Kind::Batch);
+    assert_eq!(t.files, [work(2).id, work(1).id, work(0).id]);
+    assert_eq!(t.estimated_end, 29.0);
+    done(&mut s, &t);
+    let turn = start(&mut s, 30);
+    assert_eq!(turn.kind, Kind::Turn);
+    assert_eq!(turn.files, [work(4).id, work(5).id]);
+    done(&mut s, &turn);
+    assert_eq!(start(&mut s, 40).files, [work(3).id]);
+}
+
+#[test]
+fn batch_too_narrow_falls_back_to_unleased_edit_and_keeps_the_tail() {
+    let mut s = Scheduler::new(Policy::new(2, 20, Some(10_000)));
+    let ids: Vec<_> = (0..5).map(|i| work(i).id).collect();
+    s.promote(0, &ids, 10);
+    for i in 0..5 {
+        s.enqueue(1, work(i), Origin::Backlog);
+    }
+    let Step::Start(t) = s.step(2, |_| Some(Grant::local(1))) else {
+        panic!()
+    };
+    assert_eq!(t.allocation, Allocation::Unleased);
+    assert_eq!(t.files, ids[..2]);
+    s.finish(t.id, End::NotStarted, []);
+    let Step::Start(t) = s.step(3, |_| None) else {
+        panic!()
+    };
+    assert_eq!(t.files, ids[..2]);
+    done(&mut s, &t);
+    assert_eq!(start(&mut s, 10).files, ids[2..]);
+}
+
+#[test]
+fn busy_non_cancelling_runner_refills_slots_beside_one_edit() {
+    let mut s = Scheduler::new(Policy::new(2, 20, None));
+    for i in 0..5 {
+        s.enqueue(
+            0,
+            Work {
+                slot: Some(1),
+                ..work(i)
+            },
+            Origin::Backlog,
+        );
+    }
+    let first = start(&mut s, 0);
+    assert_eq!(first.files.len(), 1);
+    assert_eq!(start(&mut s, 0).files.len(), 1);
+    assert_eq!(s.step(0, |_| unreachable!()), Step::Idle(None));
+    s.enqueue(
+        1,
+        Work {
+            slot: Some(1),
+            ..work(5)
+        },
+        Origin::Edit,
+    );
+    let edit = start(&mut s, 1);
+    assert_eq!(edit.files, [work(5).id]);
+    done(&mut s, &first);
+    assert_eq!(start(&mut s, 2).files, [work(2).id]);
+}
+
+#[test]
+fn backlog_gets_a_turn_after_four_edits_but_does_not_block_on_refusal() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    s.enqueue(0, work(0), Origin::Backlog);
+    for i in 1..7 {
+        s.enqueue(0, work(i), Origin::Edit);
+    }
+    for _ in 0..4 {
+        let t = start(&mut s, 0);
+        assert_eq!(t.kind, Kind::Edit);
+        done(&mut s, &t);
+    }
+    let Step::Start(t) = s.step(0, |_| None) else {
+        panic!()
+    };
+    assert_eq!(t.kind, Kind::Edit);
+    done(&mut s, &t);
+    let turn = start(&mut s, 0);
+    assert_eq!(turn.kind, Kind::Turn);
+    assert_eq!(turn.files, [work(0).id]);
+}
+
+#[test]
+fn a_wholly_remote_backlog_uses_no_local_offer_and_sizes_at_the_remote_width() {
+    let mut s = Scheduler::new(Policy::new(2, 10, Some(10_000)));
+    for i in 0..4 {
+        s.enqueue(
+            0,
+            Work {
+                placement: Placement::Remote(Some(1)),
+                duration_ms: Some(2_000),
+                ..work(i)
+            },
+            Origin::Backlog,
+        );
+    }
+    let Step::Start(t) = s.step(0, |_| unreachable!()) else {
+        panic!()
+    };
+    assert_eq!(t.allocation, Allocation::Remote(Some(1)));
+    assert_eq!(t.files.len(), 2);
+    assert_eq!(t.estimated_end, 4000.0);
+}

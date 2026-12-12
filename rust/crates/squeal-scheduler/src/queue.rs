@@ -55,6 +55,28 @@ impl Wake {
 }
 
 impl Scheduler {
+    /// Named waits take open files in request order. Unseen files can join
+    /// up to (but not at) `until`. Open members survive that boundary.
+    pub fn promote(&mut self, now: u64, files: &[FileId], until: u64) {
+        if until <= now {
+            return;
+        }
+        let rank = self.sequence();
+        for &id in files {
+            match self.files.get_mut(&id) {
+                Some(e) if matches!(e.phase, Phase::Queued | Phase::Running(_)) => {
+                    e.batch.get_or_insert(rank);
+                }
+                Some(e) if e.phase == Phase::Settled => (),
+                _ => {
+                    if self.waits.get(&id).is_none_or(|&(_, end)| end <= now) {
+                        self.waits.insert(id, (rank, until));
+                    }
+                }
+            }
+        }
+    }
+
     /// A HEAD move releases even the delayed runner part of that revision.
     /// A named wait uses None: release current waits but do not set a watermark.
     pub fn release_catch_up(&mut self, through: Option<u64>) {
@@ -70,6 +92,7 @@ impl Scheduler {
     /// Use for unlisted, deleted or unkeyable files. A late run cannot recreate one.
     pub fn forget(&mut self, id: FileId) {
         self.files.remove(&id);
+        self.waits.remove(&id);
     }
 
     /// Seed a trusted result or consume a store hit. A forced request cannot be met by a hit.
@@ -85,6 +108,7 @@ impl Scheduler {
             return false;
         }
         let id = work.id;
+        self.waits.remove(&id);
         self.files
             .insert(id, Entry::new(work, 0, Origin::Backlog, Phase::Settled));
         true
@@ -123,6 +147,16 @@ impl Scheduler {
             origin = Origin::CatchUp;
         }
         let mut entry = Entry::new(work, seq, origin, Phase::Queued);
+        entry.batch = self
+            .files
+            .get(&entry.work.id)
+            .and_then(|e| e.batch)
+            .or_else(|| {
+                self.waits
+                    .remove(&entry.work.id)
+                    .filter(|&(_, end)| now < end)
+                    .map(|(rank, _)| rank)
+            });
         entry.cap = cap;
         entry.discards = discards;
         self.files.insert(entry.work.id, entry);
@@ -138,6 +172,8 @@ impl Entry {
             phase,
             cap: usize::MAX,
             discards: 0,
+            batch: None,
+            cut: false,
         }
     }
 }

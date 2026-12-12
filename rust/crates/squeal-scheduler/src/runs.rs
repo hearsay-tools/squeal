@@ -6,6 +6,7 @@ pub enum Cancel {
     Superseded,
     Backlog,
     Timeout,
+    Yield,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,10 +49,12 @@ impl Scheduler {
                 if let Some(deadline) = f.tier.deadline {
                     wake.at(deadline);
                 }
-                self.preempt(f)
+                self.preempt(f, now, wake)
             };
             if let Some(reason) = reason {
-                if f.tier.kind == Kind::Backlog && reason != Cancel::Timeout {
+                if f.tier.kind == Kind::Backlog
+                    && matches!(reason, Cancel::Backlog | Cancel::Superseded)
+                {
                     self.quiet.cancelled(now, f.tier.lane);
                 }
                 self.flights.get_mut(&run).unwrap().cancelled = Some(reason);
@@ -61,12 +64,12 @@ impl Scheduler {
         None
     }
 
-    fn preempt(&self, f: &Flight) -> Option<Cancel> {
+    fn preempt(&self, f: &Flight, now: u64, wake: &mut Wake) -> Option<Cancel> {
         let tier = &f.tier;
         if f.slot || tier.kind == Kind::Slow || f.ended.len() == tier.files.len() {
             return None;
         }
-        let mut left = tier.files.iter().filter(|id| !f.ended.contains(id));
+        let left = tier.files.iter().filter(|id| !f.ended.contains(id));
         let replaced = |id: &FileId| {
             self.files
                 .get(id)
@@ -79,8 +82,30 @@ impl Scheduler {
             self.pending()
                 .any(|e| e.work.lane == tier.lane && e.origin == Origin::Edit)
         };
-        if tier.kind == Kind::Backlog && (left.any(replaced) || edits()) {
+        if tier.kind == Kind::Backlog && (left.clone().any(replaced) || edits()) {
             return Some(Cancel::Backlog);
+        }
+        if tier.kind == Kind::Turn {
+            return None;
+        }
+        let mut rank = u64::MAX;
+        for e in left.filter_map(|id| self.files.get(id)) {
+            if e.cut || e.work.slot.is_some() {
+                return None;
+            }
+            rank = rank.min(e.batch.unwrap_or(u64::MAX));
+        }
+        let waiting = self.pending().any(|e| {
+            e.work.lane == tier.lane
+                && (e.batch.is_some_and(|b| b < rank)
+                    || (tier.kind != Kind::Batch && e.origin == Origin::Edit && e.seq > f.seq))
+        });
+        if waiting {
+            let end = tier.estimated_end;
+            if end - now as f64 > 30_000.0 || now as f64 >= end + 30_000.0 {
+                return Some(Cancel::Yield);
+            }
+            wake.at((end + 30_000.0).ceil() as u64);
         }
         None
     }
@@ -141,6 +166,11 @@ impl Scheduler {
                 }
                 _ => Phase::Unknown,
             };
+            if entry.phase != Phase::Queued {
+                entry.batch = None;
+            } else if f.cancelled == Some(Cancel::Yield) {
+                entry.cut = true;
+            }
         }
         true
     }

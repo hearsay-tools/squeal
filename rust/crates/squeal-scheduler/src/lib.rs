@@ -182,11 +182,14 @@ struct Entry {
     phase: Phase,
     cap: usize,
     discards: u8,
+    batch: Option<u64>,
+    cut: bool,
 }
 
 struct Flight {
     tier: Tier,
     slot: bool,
+    seq: u64,
     cancelled: Option<Cancel>,
     ended: BTreeSet<FileId>,
 }
@@ -197,6 +200,8 @@ pub struct Scheduler {
     files: BTreeMap<FileId, Entry>,
     flights: BTreeMap<RunId, Flight>,
     recent_tiers: usize,
+    batch_turn: bool,
+    waits: BTreeMap<FileId, (u64, u64)>,
     quiet: queue::Quiet,
 }
 
@@ -208,6 +213,8 @@ impl Scheduler {
             files: BTreeMap::new(),
             flights: BTreeMap::new(),
             recent_tiers: 0,
+            batch_turn: false,
+            waits: BTreeMap::new(),
             quiet: queue::Quiet::default(),
         }
     }

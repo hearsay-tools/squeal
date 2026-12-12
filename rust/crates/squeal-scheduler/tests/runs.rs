@@ -147,3 +147,23 @@ fn commit_releases_late_catch_up_but_not_next_revision_or_independent_cancel_tim
     assert_eq!(step(&mut s, 239_999), Step::Idle(Some(240_000)));
     assert_eq!(start(&mut s, 240_000).files, [work(2).id]);
 }
+
+#[test]
+fn a_later_batch_does_not_cut_a_running_promotion_but_an_overrun_yields_once() {
+    let mut s = Scheduler::new(Policy::new(1, 1, None));
+    s.enqueue(0, work(0), Origin::Backlog);
+    let first = start(&mut s, 0);
+    s.enqueue(1, work(1), Origin::Backlog);
+    s.promote(1, &[work(0).id, work(1).id], 100);
+    assert_eq!(step(&mut s, 1), Step::Idle(None));
+    complete(&mut s, &first);
+    let second = start(&mut s, 1);
+    complete(&mut s, &second);
+    s.enqueue(2, work(2), Origin::Edit);
+    let third = start(&mut s, 2);
+    s.enqueue(3, work(3), Origin::Edit);
+    assert_eq!(step(&mut s, 30_001), Step::Idle(Some(30_002)));
+    assert_eq!(step(&mut s, 30_002), Step::Cancel(third.id, Cancel::Yield));
+    s.finish(third.id, End::Cancelled, []);
+    assert_eq!(start(&mut s, 30_002).files, [work(3).id]);
+}
