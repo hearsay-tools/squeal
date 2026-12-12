@@ -29,6 +29,16 @@ pub struct ReadOptions {
     pub busy_timeout: Duration,
 }
 
+impl ReadOptions {
+    /// One attempt under the default busy timeout: how TypeScript opens the optional code and
+    /// lint stores (`DEFAULT_BUSY_TIMEOUT_MS`, `codeSource`, `openForReading`), giving up on a
+    /// store still locked after it.
+    pub const ONCE: ReadOptions = ReadOptions {
+        retry: Duration::ZERO,
+        busy_timeout: BUSY_TIMEOUT,
+    };
+}
+
 impl Default for ReadOptions {
     fn default() -> Self {
         Self {

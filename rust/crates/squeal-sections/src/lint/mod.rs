@@ -20,7 +20,7 @@ use squeal_code::Collation;
 use squeal_code::since::{SinceScope, code_since};
 use squeal_json::{Object, Value};
 use squeal_store::repos::ShellSession;
-use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError, StoreKind};
+use squeal_store::{ReadOptions, SCHEMA_VERSION, Snapshot, StoreError, StoreKind};
 
 /// What `lintStatusOf` reads beyond the main store.
 pub struct LintInputs<'a> {
@@ -50,7 +50,9 @@ pub fn lint_status_of(main: &Snapshot<'_>, inputs: &LintInputs<'_>) -> Result<Ob
         Some(SinceScope::Oldest) => Value::from("oldest"),
         None => Value::Null,
     };
-    let read = squeal_store::read(inputs.store, StoreKind::Lint, |lint| {
+    // One attempt, as `openForReading` opens it: a store locked past the busy timeout leaves the
+    // section out (review wave 2d B2).
+    let read = squeal_store::read_with(inputs.store, StoreKind::Lint, ReadOptions::ONCE, |lint| {
         status::read(
             lint,
             inputs,

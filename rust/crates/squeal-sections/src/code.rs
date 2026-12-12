@@ -10,7 +10,7 @@ use squeal_code::store::{CodeFile, CodeState, Measure, Outcome};
 use squeal_code::told::{read_uncountable, uncountable_files};
 use squeal_json::{JsString, Object, Value};
 use squeal_store::repos::ShellSession;
-use squeal_store::{Snapshot, StoreError, StoreKind};
+use squeal_store::{ReadOptions, Snapshot, StoreError, StoreKind};
 
 use crate::inputs::CodePolicy;
 
@@ -51,7 +51,9 @@ pub fn code_status(
         .map(|(_, key)| Value::from(key))
         .collect()
     };
-    let read = match squeal_store::read(path, StoreKind::Code, |code| {
+    // One attempt, as `codeSource` opens it: a store locked past the busy timeout leaves the
+    // section out (review wave 2d B2).
+    let read = match squeal_store::read_with(path, StoreKind::Code, ReadOptions::ONCE, |code| {
         block(main, worktree_id, code, policy, coverage_on, shell)
     }) {
         Ok(Some(block)) => Read::Block(block),

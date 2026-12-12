@@ -6,7 +6,6 @@
 //! `git status` (Wave 3); the report prints without it.
 
 use std::path::Path;
-use std::time::Duration;
 
 use squeal_code::{CodeReads, CodeReport, Collation, ReportOptions, read_code_report};
 use squeal_json::Value;
@@ -141,11 +140,7 @@ fn answer(
     }
     // TypeScript opens the code store with its busy timeout and no retry; any failure inside is
     // "cannot be read" (`withCode`).
-    let once = ReadOptions {
-        retry: Duration::ZERO,
-        busy_timeout: Duration::from_millis(1_000),
-    };
-    let report = squeal_store::read_with(&paths.code, StoreKind::Code, once, |code| {
+    let report = squeal_store::read_with(&paths.code, StoreKind::Code, ReadOptions::ONCE, |code| {
         read_code_report(
             main,
             &CodeReads::new(code),
