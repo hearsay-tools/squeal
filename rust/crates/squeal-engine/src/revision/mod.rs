@@ -2,9 +2,11 @@
 //! the writer commits the revision and stat updates together.
 
 mod batch;
+mod disk;
 mod observe;
 
 pub use batch::{Batch, Candidate, Change, HeadState, Staged, Trigger, Update};
+pub use disk::Disk;
 pub use observe::{FileStat, Record, Source};
 
 use crate::paths::{PathId, PathTable};

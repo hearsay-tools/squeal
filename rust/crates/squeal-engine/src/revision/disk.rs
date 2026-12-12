@@ -1,0 +1,214 @@
+//! Descriptor-relative reads. Follow *directory* links inside the worktree,
+//! never the leaf. Re-resolve the parents at each stat and read.
+
+use super::{FileStat, Source};
+use crate::paths::validate;
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, readlinkat, statat};
+use rustix::io::Errno;
+use squeal_keys::{
+    files::{BlobHasher, ObjectFormat, blob_hash},
+    js::stat_ms,
+};
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io::{self, Read},
+    os::{fd::OwnedFd, unix::ffi::OsStrExt},
+    path::{Component, Path},
+};
+
+const READ: OFlags = OFlags::RDONLY
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::NOFOLLOW);
+const DIRECTORY: OFlags = READ.union(OFlags::DIRECTORY);
+
+pub struct Disk<'a, C> {
+    root: &'a Path,
+    fd: OwnedFd,
+    format: ObjectFormat,
+    clock: C,
+}
+
+impl<'a, C: FnMut() -> i64> Disk<'a, C> {
+    /// `root` is the absolute worktree root from registration, not a cwd.
+    pub fn new(root: &'a Path, format: ObjectFormat, clock: C) -> io::Result<Self> {
+        if !root.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected absolute worktree root",
+            ));
+        }
+        let fd = open(root, DIRECTORY, Mode::empty())?;
+        Ok(Self {
+            root,
+            fd,
+            format,
+            clock,
+        })
+    }
+
+    fn at<T>(
+        &self,
+        name: &[u8],
+        read: impl FnOnce(&OwnedFd, &OsStr) -> io::Result<Option<T>>,
+    ) -> io::Result<Option<T>> {
+        validate(name)?;
+        let path = Path::new(OsStr::from_bytes(name));
+        let mut dirs = Vec::new();
+        let result = self
+            .walk(path.parent().unwrap(), &mut dirs, &mut 40)
+            .and_then(|()| read(dirs.last().unwrap_or(&self.fd), path.file_name().unwrap()));
+        match result {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                Ok(None)
+            }
+            other => other,
+        }
+    }
+
+    /// `..` in a link pops a pinned descriptor, not a filesystem parent that
+    /// may have been swapped out. Even a dangling escape must fail the batch.
+    fn walk(&self, path: &Path, dirs: &mut Vec<OwnedFd>, links: &mut u8) -> io::Result<()> {
+        let escape = || {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "parent link escapes worktree",
+            )
+        };
+        let relative = if path.is_absolute() {
+            dirs.clear();
+            path.strip_prefix(self.root).map_err(|_| escape())?
+        } else {
+            path
+        };
+        for part in relative.components() {
+            let name = match part {
+                Component::CurDir => continue,
+                Component::ParentDir => {
+                    dirs.pop().ok_or_else(escape)?;
+                    continue;
+                }
+                Component::Normal(name) => name,
+                _ => return Err(escape()),
+            };
+            let parent = dirs.last().unwrap_or(&self.fd);
+            match openat(parent, name, DIRECTORY, Mode::empty()) {
+                Ok(dir) => dirs.push(dir),
+                Err(Errno::NOTDIR | Errno::LOOP) => {
+                    let target = match readlinkat(parent, name, Vec::new()) {
+                        Ok(link) => link,
+                        Err(Errno::INVAL) => return Err(io::ErrorKind::NotADirectory.into()),
+                        Err(e) => return Err(e.into()),
+                    };
+                    *links = links.checked_sub(1).ok_or(Errno::LOOP)?;
+                    self.walk(Path::new(OsStr::from_bytes(target.as_bytes())), dirs, links)?;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<C: FnMut() -> i64> Source for Disk<'_, C> {
+    fn now(&mut self) -> i64 {
+        (self.clock)()
+    }
+
+    fn stat(&mut self, path: &[u8]) -> io::Result<Option<FileStat>> {
+        self.at(path, |dir, name| {
+            let s = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+            if !matches!(
+                FileType::from_raw_mode(s.st_mode),
+                FileType::RegularFile | FileType::Symlink
+            ) {
+                return Ok(None);
+            }
+            // Nanoseconds are unsigned on Linux and signed on macOS.
+            fn nanos(n: impl TryInto<i64>) -> io::Result<i64> {
+                n.try_into()
+                    .map_err(|_| io::Error::other("invalid stat nanoseconds"))
+            }
+            Ok(Some(FileStat {
+                mtime_ms: stat_ms(s.st_mtime, nanos(s.st_mtime_nsec)?),
+                ctime_ms: stat_ms(s.st_ctime, nanos(s.st_ctime_nsec)?),
+                size: s
+                    .st_size
+                    .try_into()
+                    .map_err(|_| io::Error::other("negative file size"))?,
+                inode: s.st_ino,
+            }))
+        })
+    }
+
+    fn hash(&mut self, path: &[u8]) -> io::Result<Option<String>> {
+        self.at(path, |dir, name| {
+            // A symlink can turn back into a file between openat and readlinkat.
+            for attempt in 0..2 {
+                let fd = match openat(dir, name, READ, Mode::empty()) {
+                    Ok(fd) => fd,
+                    Err(Errno::LOOP) => match readlinkat(dir, name, Vec::new()) {
+                        Ok(target) => return Ok(Some(blob_hash(target.as_bytes(), self.format))),
+                        Err(Errno::INVAL) if attempt == 0 => continue,
+                        Err(e) => return Err(e.into()),
+                    },
+                    Err(e) => return Err(e.into()),
+                };
+                let file = File::from(fd);
+                let stat = file.metadata()?;
+                if !stat.is_file() {
+                    return Ok(None);
+                }
+                return hash_reader(file, stat.len(), self.format).map(Some);
+            }
+            unreachable!("only the first open can retry")
+        })
+    }
+}
+
+/// The extra byte detects growth without following an appending writer.
+fn hash_reader(input: impl Read, size: u64, format: ObjectFormat) -> io::Result<String> {
+    let mut blob = BlobHasher::new(size, format);
+    let mut bounded = input.take(size.checked_add(1).ok_or(io::ErrorKind::FileTooLarge)?);
+    let mut buf = [0; 64 * 1024];
+    loop {
+        let n = bounded.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        blob.update(&buf[..n]);
+    }
+    blob.finish()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "size changed while hashing"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_one_byte_past_observed_length_and_reject_both_size_races() {
+        let format = ObjectFormat::Sha256;
+        let mut growing = b"abcdef".as_slice();
+        let error = hash_reader(&mut growing, 2, format).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(growing, b"def");
+        let error = hash_reader(b"a".as_slice(), 2, format).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            hash_reader(io::empty(), 0, format).unwrap(),
+            blob_hash(&[], format)
+        );
+        let bytes = [0x80; 65539];
+        assert_eq!(
+            hash_reader(bytes.as_slice(), bytes.len() as u64, format).unwrap(),
+            blob_hash(&bytes, format)
+        );
+    }
+}
