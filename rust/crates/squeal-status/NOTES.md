@@ -15,7 +15,7 @@ Pathless `squeal status --json` (spec 032 D10, Slice 1b; text `status` is row 03
 
 | Input | Source |
 |---|---|
-| Policy facts | `PolicyFacts::of(root, &policy.loaded)` on first view, once per root per read, for every root a section asks (the worktree's, and a slow-slot holder's). |
+| Policy facts | `PolicyFacts::of(root, &policy.loaded)` on first view, once per root per read (the worktree and any live slow-slot holder). `LoadedPolicy::of` and the explicit `crap.enabled` and `coverage.untested` flags use the same `read_config` result. |
 | Daemon view | `squeal_presence::daemon_view` with `System` probes, inside the read. A busy retry runs it, and its lock probe, again. |
 | Code and lint stores | One attempt each under the 1,000 ms busy timeout (`ReadOptions::ONCE`), as `codeSource` and `openForReading` open them (`DEFAULT_BUSY_TIMEOUT_MS`). A store locked past it leaves its section out; the main store keeps its 5 s retry, and an optional store's failure never retries the main read (review wave 2d B2). |
 | Identity | `status_identity(root, latest revision, header.commit, view)`; `header.commit` is read back from the header's JSON. |

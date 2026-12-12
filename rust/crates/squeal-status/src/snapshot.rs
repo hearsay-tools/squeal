@@ -197,7 +197,7 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
         Path::new(&w.common_dir).to_path_buf()
     });
     let paths = StorePaths::of(&common);
-    let code = policy.code(at_path);
+    let code = policy.code();
     splice(
         &mut o,
         code_status(s, &wt, Some(&paths.code), &code, reads.shell),

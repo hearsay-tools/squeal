@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use squeal_json::{JsString, Value};
-use squeal_policy::{ConfigFile, LoadedPolicy, load_policy, read_config};
+use squeal_policy::{ConfigFile, LoadedPolicy, read_config};
 use squeal_sections::inputs::{CodePolicy, RuntimeFileRule, RuntimePolicy};
 use squeal_states::{PolicyFacts, PolicyView};
 
@@ -15,6 +15,9 @@ use squeal_states::{PolicyFacts, PolicyView};
 /// not compile, where TypeScript throws).
 pub struct RootPolicy {
     pub loaded: LoadedPolicy,
+    // Both default to true, but `setWithoutCoverage` needs explicit true in the file.
+    file_sets_crap: bool,
+    file_sets_untested: bool,
     facts: OnceCell<Result<Rc<PolicyFacts>, JsString>>,
 }
 
@@ -34,10 +37,7 @@ impl Policies {
         if let Some(policy) = self.roots.borrow().get(root) {
             return Rc::clone(policy);
         }
-        let policy = Rc::new(RootPolicy {
-            loaded: load_policy(root),
-            facts: OnceCell::new(),
-        });
+        let policy = Rc::new(RootPolicy::of(&read_config(root)));
         self.roots
             .borrow_mut()
             .insert(root.to_owned(), Rc::clone(&policy));
@@ -68,6 +68,19 @@ impl Policies {
 }
 
 impl RootPolicy {
+    fn of(file: &ConfigFile) -> Self {
+        let file_sets = |section: &str, key: &str| {
+            matches!(file, ConfigFile::Object(object)
+                if object.get(section).and_then(|s| s.get(key)).and_then(Value::as_bool) == Some(true))
+        };
+        Self {
+            loaded: LoadedPolicy::of(file),
+            file_sets_crap: file_sets("crap", "enabled"),
+            file_sets_untested: file_sets("coverage", "untested"),
+            facts: OnceCell::new(),
+        }
+    }
+
     /// The settled policy's value at `path`, `Null` when absent.
     pub fn at(&self, path: &[&str]) -> &Value {
         let mut value = self.loaded.policy.get(path[0]).unwrap_or(&Value::Null);
@@ -130,19 +143,9 @@ impl RootPolicy {
 
     /// The keys the `code` block reads, and what `<root>/squeal.config.json` itself sets
     /// (`setWithoutCoverage` parses the file, not the policy).
-    pub fn code(&self, root: &Path) -> CodePolicy {
+    pub fn code(&self) -> CodePolicy {
         let mut not_read = self.strings(&["vitest", "exclude"]);
         not_read.extend(self.strings(&["vitest", "excludeProjects"]));
-        let file = match read_config(root) {
-            ConfigFile::Object(object) => Value::Object(object),
-            _ => Value::Null,
-        };
-        let file_sets = |section: &str, key: &str| {
-            file.get(section)
-                .and_then(|s| s.get(key))
-                .and_then(Value::as_bool)
-                == Some(true)
-        };
         CodePolicy {
             complexity_enabled: self.flag(&["complexity", "enabled"]),
             threshold: self.at(&["complexity", "threshold"]).clone(),
@@ -151,8 +154,8 @@ impl RootPolicy {
             coverage_untested: self.flag(&["coverage", "untested"]),
             crap_threshold: self.at(&["crap", "threshold"]).clone(),
             not_read,
-            file_sets_crap: file_sets("crap", "enabled"),
-            file_sets_untested: file_sets("coverage", "untested"),
+            file_sets_crap: self.file_sets_crap,
+            file_sets_untested: self.file_sets_untested,
         }
     }
 }
@@ -160,6 +163,41 @@ impl RootPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_flags_and_facts_see_one_file_until_the_next_read() {
+        let root =
+            std::env::temp_dir().join(format!("squeal-status-policy-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join(squeal_policy::POLICY_FILE);
+        let at = root.to_str().unwrap();
+        std::fs::write(
+            &path,
+            r#"{"crap":{"enabled":true},"slow":{"maxParallel":4}}"#,
+        )
+        .unwrap();
+        let first = Policies::default();
+        let policy = first.of(&root);
+        std::fs::write(
+            &path,
+            r#"{"coverage":{"untested":true},"slow":{"maxParallel":2}}"#,
+        )
+        .unwrap();
+        let code = policy.code();
+        assert!(code.crap_enabled && code.coverage_untested);
+        assert!(code.file_sets_crap && !code.file_sets_untested);
+        assert_eq!(first.view(at).unwrap().slow_max_parallel(), 4.0);
+
+        let next = Policies::default();
+        assert_eq!(next.view(at).unwrap().slow_max_parallel(), 2.0);
+        std::fs::remove_file(&path).unwrap();
+        let code = next.of(at).code();
+        assert!(!code.file_sets_crap && code.file_sets_untested);
+        let defaults = Policies::default().of(at).code();
+        assert!(defaults.crap_enabled && defaults.coverage_untested);
+        assert!(!defaults.file_sets_crap && !defaults.file_sets_untested);
+        std::fs::remove_dir(&root).unwrap();
+    }
 
     #[test]
     fn current_and_peer_policies_die_with_the_read() {
