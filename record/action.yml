@@ -10,8 +10,9 @@
 # - a number i, the matrix shard of `hearsay-tools/squeal/select@v0` (D45):
 #   shard i of that run's plan, Vitest only (D39); parts
 #   `squeal-selected-<attempt>-<i>`, never export's input. A plan that is
-#   lost, unreadable or for another commit runs the command unfiltered,
-#   with a warning;
+#   lost, does not read as `squeal ci record --select` reads it
+#   (dist/select-plan.cjs) or is for another commit runs the command
+#   unfiltered, with a warning;
 # - i/N: labels a command that splits itself (D39), with no plan; parts
 #   `squeal-parts-<attempt>-<i>`.
 # Inputs reach the scripts as environment variables, never as expressions in

@@ -1,0 +1,2 @@
+# The plan reader is committed: the action runs from git, with no install (build.mjs).
+!dist/
