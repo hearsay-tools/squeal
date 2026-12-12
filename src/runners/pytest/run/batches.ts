@@ -1,9 +1,11 @@
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
+import { toAbsolute } from "../../../core/fs/paths.js";
 import type { AbsolutePath } from "../../../core/types/common.js";
 import type { TestFileRef } from "../../../core/types/keys.js";
 import type { RunEnd, RunReport } from "../../../core/types/runner.js";
 import type { ProcessExit } from "../../process/group.js";
+import { splitTier } from "../../process/split.js";
 import { runLogJson } from "../../run-summary.js";
 import type { ImportEvent, SpawnedEvent, WrittenEvent } from "./events.js";
 import type { BatchFile, BatchReport } from "./report.js";
@@ -32,26 +34,23 @@ export interface Batch {
   edges: readonly (ImportEvent | SpawnedEvent | WrittenEvent)[];
 }
 
-/** The tier in batches of `size`, in the order given; a file `alone` names gets one of its own. */
+/**
+ * The tier in batches of `size`, in the order given, a file `alone` names
+ * in one of its own, and each batch's paths within one command line
+ * (`splitTier`, row 018-111).
+ */
 export function split(
   files: readonly TestFileRef[],
   size: number,
+  pathOf: (testFile: TestFileRef) => string,
   alone?: (testFile: TestFileRef) => boolean,
 ): TestFileRef[][] {
-  const batches: TestFileRef[][] = [];
-  let open: TestFileRef[] = [];
-  for (const file of files) {
-    if (alone?.(file) === true) batches.push([file]);
-    else {
-      open.push(file);
-      if (open.length === Math.max(1, size)) {
-        batches.push(open);
-        open = [];
-      }
-    }
-  }
-  if (open.length > 0) batches.push(open);
-  return batches;
+  return splitTier(files, size, pathOf, alone);
+}
+
+/** A test file's argument on pytest's command line: its path from `cwd`, with `/`. */
+export function pytestPath(root: AbsolutePath, cwd: string, testFile: TestFileRef): string {
+  return relative(cwd, toAbsolute(root, testFile.path)).split(sep).join("/");
 }
 
 /**

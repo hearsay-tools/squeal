@@ -20,6 +20,7 @@ import {
   treeEntries,
   treePaths,
   treePathsFor,
+  treePathspecs,
   writesFor,
 } from "../../../src/core/runner-host/remote/tree.js";
 import { createTreeHost } from "../../../src/core/runner-host/remote/tree-host.js";
@@ -252,5 +253,49 @@ describe("fast clean-index treeEntries and narrow treePathsFor", () => {
     expect((remoteA.mode & 0o111) !== 0).toBe(true);
     expect(remoteLink.isSymbolicLink()).toBe(false);
     expect(remoteLink.isFile()).toBe(true);
+  });
+});
+
+// Row 018-111: `treePathsFor` capped its pathspecs at 256 paths but not at their bytes.
+describe("treePathsFor past one command line's bytes (row 018-111)", () => {
+  it("passes pathspecs up to the byte bound and lists the whole tree past it", () => {
+    // `:(literal)` and 245 bytes, plus a separator: 256 counted, 64 of them 16 KiB.
+    const paths = (count: number, last = 245) =>
+      Array.from({ length: count }, (_, i) =>
+        i === count - 1
+          ? `${"x".repeat(last - 5)}${String(i).padStart(5, "0")}`
+          : `${"y".repeat(240)}${String(i).padStart(5, "0")}`,
+      );
+    expect(treePathspecs(paths(64))?.length).toBe(64);
+    expect(treePathspecs(paths(64, 246))).toBeNull();
+    expect(treePathspecs(Array.from({ length: 256 }, (_, i) => `f${i}`))?.length).toBe(256);
+    expect(treePathspecs(Array.from({ length: 257 }, (_, i) => `f${i}`))).toBeNull();
+    expect(treePathspecs(["a", "a", "../out", "/abs"])).toEqual([":(literal)a"]);
+  });
+
+  it("answers each asked path alike with a few paths and past the byte bound", async () => {
+    const dir = root({
+      ".gitignore": ".env\n",
+      ".env": "SECRET=1\n",
+      "src/clean.ts": "export const c = 1;\n",
+      "src/[id].ts": "export const id = 1;\n",
+      "src/zażółć.ts": "export const z = 1;\n",
+    }) as AbsolutePath;
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-q", "-m", "init");
+    writeFileSync(join(dir, "src/new.ts"), "export const n = 1;\n");
+    const asked = ["src/clean.ts", "src/new.ts", "src/[id].ts", "src/zażółć.ts", ".env", "nope.ts"];
+    const padding = Array.from({ length: 100 }, (_, i) => `m/${"w".repeat(200)}${i}.ts`);
+    expect(treePathspecs([...asked, ...padding])).toBeNull();
+    const answer = async (paths: string[]) => {
+      const tree = await treePathsFor(dir, paths);
+      return asked.filter((path) => tree.has(path));
+    };
+    const few = await answer(asked);
+    expect(few).toEqual(["src/clean.ts", "src/new.ts", "src/[id].ts", "src/zażółć.ts"]);
+    expect(await answer([...asked, ...padding])).toEqual(few);
   });
 });
