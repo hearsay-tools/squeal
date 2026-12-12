@@ -5,11 +5,12 @@
 //! not hold. `squeal status` leads its text with it and `squeal code` its report.
 
 use std::ffi::OsStr;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::Duration;
 
-use squeal_exec::{Call, Env, Policy, output_text};
+use squeal_exec::{Call, Collected, Env, Policy, collect};
 use squeal_json::{JsString, Value};
 use squeal_keys::js::{compare_utf16, stat_ms};
 use squeal_presence::read_git_head;
@@ -255,6 +256,13 @@ fn git_status_paths(root: &Path) -> Option<Vec<String>> {
 
 /// [`git_status_paths`] with the program and the deadline given, for the tests.
 fn git_status_paths_with(root: &Path, git: &OsStr, timeout: Duration) -> Option<Vec<String>> {
+    let policy = Policy::spawn_sync(timeout);
+    git_answer(&collect_git(root, git, &policy), &policy)
+}
+
+/// Runs `git status` with its fixed argv in `root`, the repository variables removed and
+/// `GIT_OPTIONAL_LOCKS=0`; `Err` when it cannot be started.
+fn collect_git(root: &Path, git: &OsStr, policy: &Policy) -> io::Result<Collected> {
     let args = GIT_STATUS_ARGS.map(OsStr::new);
     let call = Call {
         program: git,
@@ -265,8 +273,14 @@ fn git_status_paths_with(root: &Path, git: &OsStr, timeout: Duration) -> Option<
             remove: &REPOSITORY_VARIABLES,
         },
     };
-    let output = output_text(&call, &Policy::spawn_sync(timeout))?;
-    Some(parse_porcelain(&output))
+    collect(&call, policy)
+}
+
+/// The paths of what [`collect_git`] read, when `policy`'s Node call answers (`status === 0`
+/// for `spawnSync`), its stdout decoded as `utf8` decodes it.
+fn git_answer(collected: &io::Result<Collected>, policy: &Policy) -> Option<Vec<String>> {
+    let stdout = collected.as_ref().ok()?.output(policy.node)?;
+    Some(parse_porcelain(&String::from_utf8_lossy(stdout)))
 }
 
 /// `splitNul` and the path of each `-z` porcelain entry; a rename or copy is followed by its
@@ -292,10 +306,12 @@ fn parse_porcelain(output: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{git_status_paths_with, parse_porcelain};
+    use super::{collect_git, git_answer, git_status_paths_with, parse_porcelain};
+    use squeal_exec::Policy;
     use std::ffi::OsStr;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
+    use std::sync::{PoisonError, RwLock};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -308,6 +324,14 @@ mod tests {
         assert_eq!(parse_porcelain(""), Vec::<String>::new());
     }
 
+    /// Writing a stub against starting a command (review wave-3c-r2 N2). A child forked by
+    /// another test thread while a stub is still open for writing holds that descriptor until
+    /// it execs, and executing the stub then fails with `ETXTBSY` ("Text file busy"): no answer.
+    /// A stub is written under the write lock; every command these tests start runs under the
+    /// read lock, so no fork in this process overlaps a write and the commands still run side by
+    /// side. Any test here that starts a command takes the read lock.
+    static FORKS: RwLock<()> = RwLock::new(());
+
     /// A directory of its own holding an executable `git` stub with `body` after `#!/bin/sh`.
     fn stub(name: &str, body: &str) -> (PathBuf, PathBuf) {
         let dir = std::env::temp_dir().join(format!(
@@ -317,36 +341,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let git = dir.join("git");
+        let _no_fork = FORKS.write().unwrap_or_else(PoisonError::into_inner);
         std::fs::write(&git, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
         (dir, git)
     }
 
-    fn paths(name: &str, body: &str, timeout: Duration) -> (Option<Vec<String>>, Duration) {
+    /// What git's stub answered, how long the call took, and how it ended, for the failure
+    /// message (review wave-3c-r2 N2): the start error, or the exit, deadline and limit.
+    struct Ran {
+        listed: Option<Vec<String>>,
+        took: Duration,
+        how: String,
+    }
+
+    fn paths(name: &str, body: &str, timeout: Duration) -> Ran {
         let (dir, git) = stub(name, body);
+        let policy = Policy::spawn_sync(timeout);
+        let forks = FORKS.read().unwrap_or_else(PoisonError::into_inner);
         let started = Instant::now();
-        let listed = git_status_paths_with(&dir, git.as_os_str(), timeout);
+        let collected = collect_git(&dir, git.as_os_str(), &policy);
         let took = started.elapsed();
+        drop(forks);
+        let listed = git_answer(&collected, &policy);
+        let how = match &collected {
+            Err(e) => format!("not started: {e} ({:?})", e.kind()),
+            Ok(c) => format!(
+                "{:?}, timed out {}, past the limit {}, {} bytes of stdout, stderr {:?}",
+                c.ended,
+                c.timed_out,
+                c.overflowed,
+                c.stdout.len(),
+                String::from_utf8_lossy(&c.stderr[..c.stderr.len().min(200)])
+            ),
+        };
         std::fs::remove_dir_all(&dir).unwrap();
-        (listed, took)
+        Ran { listed, took, how }
     }
 
     #[test]
     fn git_gets_the_fixed_argv_in_the_root_with_optional_locks_off() {
-        let (listed, _) = paths(
+        let ran = paths(
             "argv",
             r#"printf ' M %s\0' "$*" "lock=$GIT_OPTIONAL_LOCKS" "dir=${GIT_DIR-unset}" "$(basename "$PWD")""#,
             Duration::from_secs(5),
         );
         let dir = format!("squeal-status-notice-argv-{}", std::process::id());
         assert_eq!(
-            listed.unwrap(),
-            [
-                "status --porcelain=v1 -z --untracked-files=all --ignore-submodules=all",
-                "lock=0",
-                "dir=unset",
-                &dir,
-            ]
+            ran.listed.as_deref(),
+            Some(
+                &[
+                    "status --porcelain=v1 -z --untracked-files=all --ignore-submodules=all",
+                    "lock=0",
+                    "dir=unset",
+                    &dir,
+                ]
+                .map(str::to_owned)[..]
+            ),
+            "{}",
+            ran.how
         );
     }
 
@@ -356,62 +409,72 @@ mod tests {
         // B3): 1,048,576 bytes are an answer, one more is `ENOBUFS`.
         let fill = |n: usize| format!("head -c {n} /dev/zero | tr '\\0' x");
         let entry = r"printf '?? a\0'";
-        let (at, _) = paths(
+        let at = paths(
             "at-limit",
             &format!("{entry}; {} >&2", fill(1024 * 1024 - 5)),
             Duration::from_secs(5),
         );
-        assert_eq!(at.unwrap(), ["a"]);
-        let (past, _) = paths(
+        assert_eq!(at.listed, Some(vec!["a".to_owned()]), "{}", at.how);
+        let past = paths(
             "past-limit",
             &format!("{entry}; {} >&2", fill(1024 * 1024 - 4)),
             Duration::from_secs(5),
         );
-        assert_eq!(past, None);
-        let (stdout, _) = paths(
+        assert_eq!(past.listed, None, "{}", past.how);
+        let stdout = paths(
             "past-limit-stdout",
             &format!("{entry}; {}", fill(1024 * 1024)),
             Duration::from_secs(5),
         );
-        assert_eq!(stdout, None);
+        assert_eq!(stdout.listed, None, "{}", stdout.how);
     }
 
     #[test]
     fn a_late_git_is_no_answer_at_the_deadline() {
-        let (listed, took) = paths(
+        let ran = paths(
             "late",
             r"printf '?? a\0'; sleep 5",
             Duration::from_millis(200),
         );
-        assert_eq!(listed, None);
-        assert!(took < Duration::from_secs(2), "{took:?}");
+        assert_eq!(ran.listed, None, "{}", ran.how);
+        assert!(
+            ran.took < Duration::from_secs(2),
+            "{:?}, {}",
+            ran.took,
+            ran.how
+        );
     }
 
     #[test]
     fn a_grandchild_holding_stdout_does_not_hold_the_deadline() {
         // Git exited 0; a child it left holds stdout open past the deadline: `spawnSync`'s
         // `status` is 0 and its stdout what was read by then.
-        let (listed, took) = paths(
+        let ran = paths(
             "grandchild",
             r"sleep 3 & printf '?? a\0'",
             Duration::from_millis(200),
         );
-        assert_eq!(listed.unwrap(), ["a"]);
-        assert!(took < Duration::from_secs(2), "{took:?}");
+        assert_eq!(ran.listed, Some(vec!["a".to_owned()]), "{}", ran.how);
+        assert!(
+            ran.took < Duration::from_secs(2),
+            "{:?}, {}",
+            ran.took,
+            ran.how
+        );
     }
 
     #[test]
     fn a_git_that_cannot_start_or_fails_is_no_answer() {
         let missing = OsStr::new("/nonexistent/git");
-        assert_eq!(
-            git_status_paths_with(&std::env::temp_dir(), missing, Duration::from_secs(1)),
-            None
-        );
-        let (failed, _) = paths(
+        let forks = FORKS.read().unwrap_or_else(PoisonError::into_inner);
+        let listed = git_status_paths_with(&std::env::temp_dir(), missing, Duration::from_secs(1));
+        drop(forks);
+        assert_eq!(listed, None);
+        let failed = paths(
             "failed",
             r"printf '?? a\0'; exit 128",
             Duration::from_secs(5),
         );
-        assert_eq!(failed, None);
+        assert_eq!(failed.listed, None, "{}", failed.how);
     }
 }
