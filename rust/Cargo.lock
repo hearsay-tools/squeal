@@ -589,6 +589,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-wire"
+version = "0.0.0"
+dependencies = [
+ "squeal-json",
+]
+
+[[package]]
 name = "squeal-zone"
 version = "0.0.0"
 dependencies = [
