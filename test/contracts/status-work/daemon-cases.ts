@@ -13,7 +13,11 @@ import {
   stoppingState,
   stoppingText,
 } from "../../../src/core/status/stopping.js";
-import type { DaemonLiveness, DaemonShort, DaemonStopping } from "../../../src/core/types/status.js";
+import type {
+  DaemonLiveness,
+  DaemonShort,
+  DaemonStopping,
+} from "../../../src/core/types/status.js";
 import type { Kinds, TextCase } from "../status-text/case.js";
 
 /*
@@ -98,8 +102,12 @@ export function daemonCases(): TextCase[] {
     c("startStoppedText", "a time", { since: T }),
     c("startStoppedText", "an invalid time", { since: -1e16 }),
     c("deathText", "between runs", { died: { runs: [] } }),
-    c("deathText", "one run", { died: { runs: [{ id: "r-1", revision: 4, testFiles: files(1) }] } }),
-    c("deathText", "five files", { died: { runs: [{ id: "r-1", revision: 4, testFiles: files(5) }] } }),
+    c("deathText", "one run", {
+      died: { runs: [{ id: "r-1", revision: 4, testFiles: files(1) }] },
+    }),
+    c("deathText", "five files", {
+      died: { runs: [{ id: "r-1", revision: 4, testFiles: files(5) }] },
+    }),
     c("deathText", "two runs, seven files", {
       died: {
         runs: [
@@ -108,7 +116,9 @@ export function daemonCases(): TextCase[] {
         ],
       },
     }),
-    c("deathText", "a run of no files", { died: { runs: [{ id: "r", revision: 1, testFiles: [] }] } }),
+    c("deathText", "a run of no files", {
+      died: { runs: [{ id: "r", revision: 1, testFiles: [] }] },
+    }),
     c("constant", "DEATH_CAUSE", { name: "DEATH_CAUSE" }),
     c("stoppingState", "stopping", { stopping }),
     c("stoppingState", "handing over, overdue, with an age", {
@@ -119,7 +129,11 @@ export function daemonCases(): TextCase[] {
     c("stoppingNext", "stopping", { stopping, command: "squeal" }),
     c("stoppingNext", "handing over", { stopping: handing, command: "squeal" }),
     c("stoppingNext", "overdue", { stopping: { ...handing, overdue: true }, command: "squeal" }),
-    c("stoppingText", "handing over with an age", { stopping: handing, command: "squeal", age: "5 s" }),
+    c("stoppingText", "handing over with an age", {
+      stopping: handing,
+      command: "squeal",
+      age: "5 s",
+    }),
     c("stoppingText", "stopping", { stopping, command: "squeal" }),
     c("shortText", "a short handoff", {
       short: { of: "0.1.700", version: "0.1.700", claimed: "0.1.701", since: T },

@@ -50,7 +50,11 @@ export const STEP_KINDS: Kinds = {
   nextStep: (i) => nextStep(i.standing as Standing, { named: i.named as boolean }),
   stepText: (i) => stepText(i.step as Step, i.paths as string[], i.command as string),
   reasonWords: (i) =>
-    reasonWords(nextStep(i.standing as Standing, { named: false }), i.paths as string[], i.command as string),
+    reasonWords(
+      nextStep(i.standing as Standing, { named: false }),
+      i.paths as string[],
+      i.command as string,
+    ),
   stepCommand: (i) => stepCommand(i.step as Step, i.paths as string[], i.command as string),
   fill: (i) => fill(i.text as string, i.cmd as string | null, i.command as string, i.it as string),
   fromBase: (i) => fromBase(i.base as string | undefined, i.path as string),
@@ -88,14 +92,20 @@ export function stepCases(): TextCase[] {
     "retry with all and a note": { kind: "retry", note: " ({it} may time out again)", all: 1 },
     "retry with all": { kind: "retry", all: 40 },
     "retry again": { kind: "retry", again: true },
-    command: { kind: "command", args: "run --all --wait", text: "{command} waits for {its} run of {it}" },
+    command: {
+      kind: "command",
+      args: "run --all --wait",
+      text: "{command} waits for {its} run of {it}",
+    },
     "command said": { kind: "command", args: "run --slow", text: "", said: true },
     shell: { kind: "shell", command: "pnpm install", text: "{command} installs them" },
     none: { kind: "none", text: "`{squeal} status --json` lists {its} state" },
     "none, empty": { kind: "none", text: "" },
   };
   const stepRows = Object.entries(steps).flatMap(([name, step]) =>
-    [0, 1, 3, 4].map((n) => c("stepText", `${name}, ${n} paths`, { step, paths: paths(n), command: sq })),
+    [0, 1, 3, 4].map((n) =>
+      c("stepText", `${name}, ${n} paths`, { step, paths: paths(n), command: sq }),
+    ),
   );
   const oddPaths = ["a b.test.ts", "x$&y.test.ts", "{it}.test.ts", "q'$`.test.ts"];
   return [
@@ -115,13 +125,21 @@ export function stepCases(): TextCase[] {
       c("stepCommand", name, { step, paths: paths(2), command: "npx squeal" }),
     ),
     c("stepCommand", "retry, four paths", { step: steps.retry, paths: paths(4), command: sq }),
-    c("stepCommand", "retry, odd paths", { step: steps["retry again"], paths: oddPaths.slice(1, 2), command: sq }),
+    c("stepCommand", "retry, odd paths", {
+      step: steps["retry again"],
+      paths: oddPaths.slice(1, 2),
+      command: sq,
+    }),
     c("reasonWords", "stale, one path with a dollar", {
       standing: { kind: "stale", verdict: "fail", lookupOnly: false },
       paths: ["a$&b.test.ts"],
       command: sq,
     }),
-    c("reasonWords", "no-daemon, no path", { standing: { kind: "no-daemon", since: null, revision: 3 }, paths: [], command: sq }),
+    c("reasonWords", "no-daemon, no path", {
+      standing: { kind: "no-daemon", since: null, revision: 3 },
+      paths: [],
+      command: sq,
+    }),
     ...(
       [
         ["no command", "do {command} for {it}", null, "it"],
@@ -133,7 +151,12 @@ export function stepCases(): TextCase[] {
         ["lone surrogates", "\ud800{its}\udc00", "\udfff", "them"],
       ] as const
     ).map(([name, text, cmd, it]) => c("fill", name, { text, cmd, command: sq, it })),
-    c("fill", "a CLI name with patterns", { text: "{squeal} {squeal}", cmd: null, command: "$`-$'", it: "it" }),
+    c("fill", "a CLI name with patterns", {
+      text: "{squeal} {squeal}",
+      cmd: null,
+      command: "$`-$'",
+      it: "it",
+    }),
     ...(
       [
         ["no base", undefined, "src/a.test.ts"],
@@ -171,18 +194,29 @@ export function stepCases(): TextCase[] {
     ].map((lane) => c("laneText", JSON.stringify(lane), { lane })),
     c("runText", "one file", { lane: "vitest", since: T }, WARSAW),
     c("runText", "no time", { lane: "slow:vitest", since: null, files: 1 }),
-    c("runText", "four files, one ended", { lane: "vitest", since: T2, files: 4, ended: 1 }, WARSAW),
-    c("runText", "two files, none counted", { lane: "group:e2e:vitest", since: T, files: 2 }, WARSAW),
+    c(
+      "runText",
+      "four files, one ended",
+      { lane: "vitest", since: T2, files: 4, ended: 1 },
+      WARSAW,
+    ),
+    c(
+      "runText",
+      "two files, none counted",
+      { lane: "group:e2e:vitest", since: T, files: 2 },
+      WARSAW,
+    ),
     c("runText", "NaN files", { lane: "vitest", since: null, files: Number.NaN }),
     c("runText", "zero files", { lane: "vitest", since: null, files: 0, ended: 0 }),
     c("waitedRunText", "a tier", { run: { lane: "vitest", since: T, files: 4, ended: 2 } }, WARSAW),
     c("waitedRunText", "one file", { run: { lane: "vitest", since: T2, files: 1 } }, WARSAW),
-    ...Object.entries(LAST_YIELDS).map(([name, last]) => c("keptYieldText", name, { last }, WARSAW)),
+    ...Object.entries(LAST_YIELDS).map(([name, last]) =>
+      c("keptYieldText", name, { last }, WARSAW),
+    ),
     c("noKeptYieldText", "after the change", { since: T2 }, WARSAW),
     ...Object.entries(OVERRUNS).map(([name, o]) => c("overrunText", name, { overrun: o }, WARSAW)),
-    ...Object.entries(BATCHES).map(([name, batch]) =>
-      c("batchText", name, batch === undefined ? {} : { batch }, WARSAW),
-    ),
+    c("batchText", "none", {}, WARSAW),
+    ...Object.entries(BATCHES).map(([name, batch]) => c("batchText", name, { batch }, WARSAW)),
     ...(
       [
         ["half a second", 499],
@@ -201,11 +235,23 @@ export function stepCases(): TextCase[] {
         ["down, nothing read", { state: "down", since: null }, false],
         ["down, locked", { state: "down", since: null }, true],
         ["down, starting", { state: "down", since: T, startingSince: T2 }, false],
-        ["down, a hook's spawn mark", { state: "down", since: T, startingSince: T2, startMark: "spawn" }, false],
+        [
+          "down, a hook's spawn mark",
+          { state: "down", since: T, startingSince: T2, startMark: "spawn" },
+          false,
+        ],
         ["down, locked with a start mark", { state: "down", since: T, startMark: "start" }, true],
-        ["a start stopped, with a time", { state: "down", since: T, startingSince: T2, startStopped: true }, false],
+        [
+          "a start stopped, with a time",
+          { state: "down", since: T, startingSince: T2, startStopped: true },
+          false,
+        ],
         ["a start stopped, no time", { state: "down", since: null, startStopped: true }, true],
-        ["a start stopped at an invalid time", { state: "down", since: null, startingSince: 1e16, startStopped: true }, false],
+        [
+          "a start stopped at an invalid time",
+          { state: "down", since: null, startingSince: 1e16, startStopped: true },
+          false,
+        ],
       ] as const
     ).map(([name, daemon, locked]) => c("startText", name, { daemon, locked })),
   ];

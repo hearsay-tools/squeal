@@ -14,6 +14,13 @@ import { T } from "./daemon-cases.js";
 
 export const T2 = T + 3_600_000;
 
+/** `record[key]`, which must be there: a case names only fixtures that exist. */
+export function at<V>(record: Readonly<Record<string, V>>, key: string): V {
+  const value = record[key];
+  if (value === undefined) throw new Error(`no fixture ${key}`);
+  return value;
+}
+
 const file = (n: number) => `test/t${n}.test.ts`;
 
 export const SLOTS: Record<string, SlowSlotHolders> = {
@@ -21,7 +28,16 @@ export const SLOTS: Record<string, SlowSlotHolders> = {
   "one live, own": {
     permits: 1,
     holders: [
-      { kind: "live", permits: 1, pid: 4242, worktreeId: "w-1", root: "/wt/a", self: true, since: T, heldMs: 61_000 },
+      {
+        kind: "live",
+        permits: 1,
+        pid: 4242,
+        worktreeId: "w-1",
+        root: "/wt/a",
+        self: true,
+        since: T,
+        heldMs: 61_000,
+      },
     ],
   },
   "one live elsewhere, running two of five": {
@@ -43,13 +59,30 @@ export const SLOTS: Record<string, SlowSlotHolders> = {
   "one live of another repository, pending only": {
     permits: 1,
     holders: [
-      { kind: "live", permits: 1, pid: 8, worktreeId: "w-9", root: null, since: T, heldMs: 500, pending: 1 },
+      {
+        kind: "live",
+        permits: 1,
+        pid: 8,
+        worktreeId: "w-9",
+        root: null,
+        since: T,
+        heldMs: 500,
+        pending: 1,
+      },
     ],
   },
   "one stale": {
     permits: 1,
     holders: [
-      { kind: "stale", permits: 1, pid: 9, worktreeId: "w-3", root: "/wt/c", since: T, heldMs: 7_260_000 },
+      {
+        kind: "stale",
+        permits: 1,
+        pid: 9,
+        worktreeId: "w-3",
+        root: "/wt/c",
+        since: T,
+        heldMs: 7_260_000,
+      },
     ],
   },
   "one missing": { permits: 1, holders: [{ kind: "missing", permits: 1 }] },
@@ -75,14 +108,42 @@ export const SLOTS: Record<string, SlowSlotHolders> = {
   "two holders of one permit, running one, pending NaN": {
     permits: 1,
     holders: [
-      { kind: "live", permits: 1, pid: 1, worktreeId: "w-1", root: "/wt/a", since: T, heldMs: 1_000, running: ["a.test.ts"], pending: Number.NaN },
-      { kind: "stale", permits: 1, pid: 2, worktreeId: "w-2", root: null, self: true, since: T, heldMs: 0 },
+      {
+        kind: "live",
+        permits: 1,
+        pid: 1,
+        worktreeId: "w-1",
+        root: "/wt/a",
+        since: T,
+        heldMs: 1_000,
+        running: ["a.test.ts"],
+        pending: Number.NaN,
+      },
+      {
+        kind: "stale",
+        permits: 1,
+        pid: 2,
+        worktreeId: "w-2",
+        root: null,
+        self: true,
+        since: T,
+        heldMs: 0,
+      },
     ],
   },
   "held since before the fall-back change": {
     permits: 2,
     holders: [
-      { kind: "live", permits: 1, pid: 3, worktreeId: "w-1", root: "/wt/a", since: T, heldMs: T2 + 60_000 - T, running: [] },
+      {
+        kind: "live",
+        permits: 1,
+        pid: 3,
+        worktreeId: "w-1",
+        root: "/wt/a",
+        since: T,
+        heldMs: T2 + 60_000 - T,
+        running: [],
+      },
     ],
   },
 };
@@ -100,8 +161,20 @@ export const HOLDS: Record<string, StatusHold> = {
   "merge, three paths": merge(["a", "b", "c"], 3),
   "merge, five of seven paths": merge(["a", "b", "c", "d", "e"], 7),
   "merge, a count below the paths": merge(["a", "b"], 1),
-  "command with a pid": { cause: "command", since: T, command: "npm run gate", pid: 4242, until: T2 },
-  "command without a pid": { cause: "command", since: T, command: "make 'x'", pid: null, until: T2 },
+  "command with a pid": {
+    cause: "command",
+    since: T,
+    command: "npm run gate",
+    pid: 4242,
+    until: T2,
+  },
+  "command without a pid": {
+    cause: "command",
+    since: T,
+    command: "make 'x'",
+    pid: null,
+    until: T2,
+  },
   "command expired, placed locally": {
     cause: "command",
     since: T,
@@ -152,7 +225,11 @@ export const LAST_YIELDS: Record<string, LastYield> = {
     runEndedAt: null,
     to: "edit",
   }),
-  "overrun rule, to the runner part": lastYield({ rule: "overrun", to: "runner", runStartedAt: T2 }),
+  "overrun rule, to the runner part": lastYield({
+    rule: "overrun",
+    to: "runner",
+    runStartedAt: T2,
+  }),
   "a remainder rounding to -0": lastYield({ remainderMs: -400, runEndedAt: T - 5_000 }),
 };
 
@@ -189,12 +266,10 @@ export const OVERRUNS: Record<string, FileOverrun> = {
   "NaN usual": overrun({ usualMs: Number.NaN }),
 };
 
-export const BATCHES: Record<string, BatchPlace | undefined> = {
-  none: undefined,
+export const BATCHES: Record<string, BatchPlace> = {
   "the only batch, not started": { position: 1, of: 1, files: 55, estimatedEnd: null },
   "the only batch, running": { position: 1, of: 1, files: 1, estimatedEnd: T2 },
   "batch 1 of 3, not started": { position: 1, of: 3, files: 55, estimatedEnd: null },
   "batch 2 of 3": { position: 2, of: 3, files: 4, estimatedEnd: null },
   "batch 2 of 3, running": { position: 2, of: 3, files: 1, estimatedEnd: T },
 };
-

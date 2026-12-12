@@ -6,7 +6,7 @@ import type { OutstandingGroup, OutstandingStanding } from "../../../src/core/ty
 import type { StatusSnapshot } from "../../../src/core/types/status.js";
 import type { Kinds, TextCase } from "../status-text/case.js";
 import { T } from "./daemon-cases.js";
-import { HOLDS, T2 } from "./fixtures.js";
+import { at, HOLDS, T2 } from "./fixtures.js";
 import { STANDINGS } from "./standing-cases.js";
 
 /*
@@ -84,14 +84,20 @@ const CASES: Record<string, Case> = {
   },
   "no daemon, alive": { snapshot: { daemon: alive, outstanding: [group(noDaemon)] } },
   "no daemon, stopped until start": {
-    snapshot: { daemon: { ...down, stopped: true, untilStart: true }, outstanding: [group(noDaemon)] },
+    snapshot: {
+      daemon: { ...down, stopped: true, untilStart: true },
+      outstanding: [group(noDaemon)],
+    },
   },
   "no daemon, stopped until an edit": {
     snapshot: { daemon: { ...down, stopped: true }, outstanding: [group(noDaemon)] },
     command: "npx squeal",
   },
   "no daemon, a late heartbeat": {
-    snapshot: { daemon: { ...down, heartbeatLate: { ageMs: 14_000 } }, outstanding: [group(noDaemon)] },
+    snapshot: {
+      daemon: { ...down, heartbeatLate: { ageMs: 14_000 } },
+      outstanding: [group(noDaemon)],
+    },
   },
   "no daemon, a late heartbeat, no time": {
     snapshot: {
@@ -100,7 +106,10 @@ const CASES: Record<string, Case> = {
     },
   },
   "no daemon, a late heartbeat while locked": {
-    snapshot: { daemon: { ...down, heartbeatLate: { ageMs: 14_000 } }, outstanding: [group(noDaemon)] },
+    snapshot: {
+      daemon: { ...down, heartbeatLate: { ageMs: 14_000 } },
+      outstanding: [group(noDaemon)],
+    },
     options: { locked: true },
   },
   "no daemon, died": {
@@ -120,10 +129,16 @@ const CASES: Record<string, Case> = {
     },
   },
   "no daemon, a start stopped": {
-    snapshot: { daemon: { ...down, startStopped: true, startingSince: T2 }, outstanding: [group(noDaemon)] },
+    snapshot: {
+      daemon: { ...down, startStopped: true, startingSince: T2 },
+      outstanding: [group(noDaemon)],
+    },
   },
   "no daemon, a hook's spawn mark": {
-    snapshot: { daemon: { ...down, startingSince: T2, startMark: "spawn" }, outstanding: [group(noDaemon)] },
+    snapshot: {
+      daemon: { ...down, startingSince: T2, startMark: "spawn" },
+      outstanding: [group(noDaemon)],
+    },
   },
   "no daemon, locked": {
     snapshot: { daemon: down, outstanding: [group(noDaemon)] },
@@ -146,13 +161,22 @@ const CASES: Record<string, Case> = {
     },
   },
   "retry running, no wait read": {
-    snapshot: { daemon: alive, outstanding: [group(retry({ runningSince: T2, noResult: true }), 2)] },
+    snapshot: {
+      daemon: alive,
+      outstanding: [group(retry({ runningSince: T2, noResult: true }), 2)],
+    },
   },
   "retry queued elsewhere": {
-    snapshot: { daemon: alive, outstanding: [group(retry({ elsewhere: true, reason: "environment" }), 4)] },
+    snapshot: {
+      daemon: alive,
+      outstanding: [group(retry({ elsewhere: true, reason: "environment" }), 4)],
+    },
   },
   "retry held behind a tier": {
-    snapshot: { daemon: alive, outstanding: [group(retry({ waits: { kind: "tier", since: T } }), 1)] },
+    snapshot: {
+      daemon: alive,
+      outstanding: [group(retry({ waits: { kind: "tier", since: T } }), 1)],
+    },
   },
   "retry held by a group": {
     snapshot: {
@@ -171,7 +195,11 @@ const CASES: Record<string, Case> = {
     snapshot: { daemon: alive, outstanding: [group(retry({ reason: "environment" }), 1)] },
   },
   "retry, load, not known": {
-    snapshot: { daemon: alive, outstanding: [group(retry(), 2)], pendingRetries: pendingRetries(null, []) },
+    snapshot: {
+      daemon: alive,
+      outstanding: [group(retry(), 2)],
+      pendingRetries: pendingRetries(null, []),
+    },
   },
   "retry, load allows": {
     snapshot: {
@@ -194,7 +222,11 @@ const CASES: Record<string, Case> = {
     },
   },
   "retry, load gate closed, none met yet": {
-    snapshot: { daemon: alive, outstanding: [group(retry(), 2)], pendingRetries: pendingRetries(8, []) },
+    snapshot: {
+      daemon: alive,
+      outstanding: [group(retry(), 2)],
+      pendingRetries: pendingRetries(8, []),
+    },
   },
   "retry, load gate closed, a retry with no result is not split": {
     snapshot: {
@@ -207,12 +239,12 @@ const CASES: Record<string, Case> = {
     snapshot: {
       daemon: alive,
       outstanding: [
-        group(STANDINGS["stale, failed, lookup-only"], 1),
-        group(STANDINGS["never-run, lookup-only"], 4),
-        group(STANDINGS["no-install, a command"], 2),
-        group(STANDINGS["no-result"], 1),
-        group(STANDINGS["no-result, another reason"], 1),
-        group(STANDINGS["unlisted, one runner, a run and a remainder"], 3),
+        group(at(STANDINGS, "stale, failed, lookup-only"), 1),
+        group(at(STANDINGS, "never-run, lookup-only"), 4),
+        group(at(STANDINGS, "no-install, a command"), 2),
+        group(at(STANDINGS, "no-result"), 1),
+        group(at(STANDINGS, "no-result, another reason"), 1),
+        group(at(STANDINGS, "unlisted, one runner, a run and a remainder"), 3),
       ],
     },
     options: { base: "test" },
@@ -221,29 +253,29 @@ const CASES: Record<string, Case> = {
     snapshot: {
       daemon: alive,
       outstanding: [
-        group(STANDINGS["setup-failed"], 1),
-        group(STANDINGS["runner, remote refused"], 2),
-        group(STANDINGS["runner, no reason recorded"], 1),
-        group(STANDINGS["timed-out, busy"], 5),
-        group(STANDINGS["running, a group lane"], 1),
-        group(STANDINGS["running, a tier that named"], 3),
-        group(STANDINGS["queued behind a tier that turn"], 2),
-        group(STANDINGS["queued, quiet after an edit"], 1),
-        group(STANDINGS["slow, in the e2e group at manual"], 2),
-        group(STANDINGS["slow, the slot held"], 1),
-        group({ kind: "on-hold", hold: HOLDS["merge, one path"] }, 1),
-        group(STANDINGS["remote-unbound"], 1),
-        group(STANDINGS["claim, a bound"], 1),
-        group(STANDINGS.asked, 1),
-        group(STANDINGS["no-install, no command"]),
-        group(STANDINGS["running, overrun"], 1),
+        group(at(STANDINGS, "setup-failed"), 1),
+        group(at(STANDINGS, "runner, remote refused"), 2),
+        group(at(STANDINGS, "runner, no reason recorded"), 1),
+        group(at(STANDINGS, "timed-out, busy"), 5),
+        group(at(STANDINGS, "running, a group lane"), 1),
+        group(at(STANDINGS, "running, a tier that named"), 3),
+        group(at(STANDINGS, "queued behind a tier that turn"), 2),
+        group(at(STANDINGS, "queued, quiet after an edit"), 1),
+        group(at(STANDINGS, "slow, in the e2e group at manual"), 2),
+        group(at(STANDINGS, "slow, the slot held"), 1),
+        group({ kind: "on-hold", hold: at(HOLDS, "merge, one path") }, 1),
+        group(at(STANDINGS, "remote-unbound"), 1),
+        group(at(STANDINGS, "claim, a bound"), 1),
+        group(at(STANDINGS, "asked"), 1),
+        group(at(STANDINGS, "no-install, no command")),
+        group(at(STANDINGS, "running, overrun"), 1),
       ],
     },
     options: { all: true, base: "/abs" },
   },
 };
 
-const counted = CASES["standings, every word form"];
+const counted = at(CASES, "standings, every word form");
 CASES["seven groups, counted past six"] = {
   snapshot: { ...counted.snapshot },
   options: { base: "" },
@@ -262,7 +294,15 @@ for (const [name, ms] of [
   CASES[`a checkpoint started ${name} ago`] = {
     snapshot: {
       daemon: alive,
-      checkpoint: { id: "c", kind: name === "a minute" ? "baseline" : "run-all", revision: 4, startedAt: NOW - ms, done: 3, total: name === "an hour" ? 1 : 40, owed: false },
+      checkpoint: {
+        id: "c",
+        kind: name === "a minute" ? "baseline" : "run-all",
+        revision: 4,
+        startedAt: NOW - ms,
+        done: 3,
+        total: name === "an hour" ? 1 : 40,
+        owed: false,
+      },
       outstanding: [group({ kind: "checkpoint" })],
     },
   };

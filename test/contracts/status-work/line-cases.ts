@@ -7,7 +7,7 @@ import { slowSlotLines } from "../../../src/core/status/slot-holders.js";
 import { atText } from "../../../src/core/status/test-frame.js";
 import type { SourceLocation, TestFileFrame } from "../../../src/core/types/common.js";
 import type { StatusHold } from "../../../src/core/types/standing.js";
-import type { StatusFocused, StatusSnapshot } from "../../../src/core/types/status.js";
+import type { StatusSnapshot } from "../../../src/core/types/status.js";
 import type { Kinds, TextCase } from "../status-text/case.js";
 import { T } from "./daemon-cases.js";
 import { HOLDS, SLOTS, T2 } from "./fixtures.js";
@@ -56,7 +56,7 @@ const fail = (fullName: string, over: In = {}) => ({
   ...over,
 });
 
-const focused = (over: Partial<StatusFocused> & In = {}): In => ({
+const focused = (over: In = {}): In => ({
   testFile: ref("test/a.test.ts"),
   key: "k-1",
   revision: 4,
@@ -79,7 +79,9 @@ const focused = (over: Partial<StatusFocused> & In = {}): In => ({
 
 const FOCUSED: Record<string, In[]> = {
   "none applies": [focused({ applies: false })],
-  "running, its own run queued": [focused({ endedAt: null, durationMs: null, end: null, phase: "queued" })],
+  "running, its own run queued": [
+    focused({ endedAt: null, durationMs: null, end: null, phase: "queued" }),
+  ],
   "completed, no match, nothing collected": [focused({ matched: 0, collected: null, checks: [] })],
   "completed, no match, one collected": [focused({ matched: 0, collected: 1, checks: [] })],
   "completed, two of two FAIL": [focused({})],
@@ -123,7 +125,12 @@ const FULL_CHECKS: In[] = [
     location: null,
   },
   { ...fail("skipped"), outcome: "skip", summary: null, location: null },
-  { ...fail("passed"), outcome: "pass", summary: "x", location: { path: "\ud800.ts", line: 1, column: 0 } },
+  {
+    ...fail("passed"),
+    outcome: "pass",
+    summary: "x",
+    location: { path: "\ud800.ts", line: 1, column: 0 },
+  },
 ];
 
 const phases = (over: In): In => ({
@@ -189,12 +196,28 @@ export function lineCases(): TextCase[] {
         ["a late feed", { daemon: { ...alive, late: { since: T } } }],
         [
           "both, two runners",
-          { daemon: { ...alive, late: { since: T2 } }, runnerPartPending: true, listingRunners: ["Vitest", "pytest"] },
+          {
+            daemon: { ...alive, late: { since: T2 } },
+            runnerPartPending: true,
+            listingRunners: ["Vitest", "pytest"],
+          },
         ],
-        ["both, no runner known", { daemon: { ...alive, late: { since: T } }, runnerPartPending: true }],
-        ["a down daemon is never late", { daemon: { state: "down", since: T }, runnerPartPending: true, listingRunners: ["a", "b", "c"] }],
+        [
+          "both, no runner known",
+          { daemon: { ...alive, late: { since: T } }, runnerPartPending: true },
+        ],
+        [
+          "a down daemon is never late",
+          {
+            daemon: { state: "down", since: T },
+            runnerPartPending: true,
+            listingRunners: ["a", "b", "c"],
+          },
+        ],
       ] as const
-    ).map(([name, over]) => c("delaysLines", name, { snapshot: { ...base, ...over }, command: sq })),
+    ).map(([name, over]) =>
+      c("delaysLines", name, { snapshot: { ...base, ...over }, command: sq }),
+    ),
     c("noResultsText", "squeal", { command: sq }),
     c("noResultsText", "a longer command", { command: "npx squeal" }),
     c("atText", "no frame", { location: { path: "src/a.ts", line: 12, column: 5 } }),
@@ -216,7 +239,9 @@ export function lineCases(): TextCase[] {
             snapshot: {
               ...base,
               focused: entries,
-              pendingTestFiles: phases({ running: { files: [ref("test/b.test.ts", "web")], omitted: 0 } }),
+              pendingTestFiles: phases({
+                running: { files: [ref("test/b.test.ts", "web")], omitted: 0 },
+              }),
             },
             full,
           },

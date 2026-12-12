@@ -1,7 +1,7 @@
 import type { PoolWait, Standing } from "../../../src/core/types/standing.js";
 import type { TextCase } from "../status-text/case.js";
 import { T } from "./daemon-cases.js";
-import { BATCHES, HOLDS, LAST_YIELDS, OVERRUNS, SLOTS, T2 } from "./fixtures.js";
+import { at, BATCHES, HOLDS, LAST_YIELDS, OVERRUNS, SLOTS, T2 } from "./fixtures.js";
 
 /*
  * Row 032-19: one standing per branch of `nextStep`'s table, each run named
@@ -53,9 +53,21 @@ export const STANDINGS: Record<string, Standing> = {
     load: { oneMinute: 12.345, cpus: 8 },
     notCurrent: 3,
   },
-  "timed-out, at the CPU count": { kind: "timed-out", reason: "t", load: { oneMinute: 1, cpus: 1 } },
-  "timed-out, below the CPU count": { kind: "timed-out", reason: "t", load: { oneMinute: 7.99, cpus: 8 } },
-  "timed-out, load not known": { kind: "timed-out", reason: "t", load: { oneMinute: null, cpus: 8 } },
+  "timed-out, at the CPU count": {
+    kind: "timed-out",
+    reason: "t",
+    load: { oneMinute: 1, cpus: 1 },
+  },
+  "timed-out, below the CPU count": {
+    kind: "timed-out",
+    reason: "t",
+    load: { oneMinute: 7.99, cpus: 8 },
+  },
+  "timed-out, load not known": {
+    kind: "timed-out",
+    reason: "t",
+    load: { oneMinute: null, cpus: 8 },
+  },
   "no-result": { kind: "no-result", reason: "no result: the runner reported none" },
   "no-result, another reason": { kind: "no-result", reason: "its run crashed", notCurrent: 2 },
   "setup-failed": { kind: "setup-failed" },
@@ -136,7 +148,7 @@ export const STANDINGS: Record<string, Standing> = {
     since: T,
     files: 4,
     ended: 1,
-    batch: BATCHES["batch 2 of 3, running"],
+    batch: at(BATCHES, "batch 2 of 3, running"),
     yieldsSince: T2,
   },
   "running, a kept yield": {
@@ -144,15 +156,15 @@ export const STANDINGS: Record<string, Standing> = {
     lane: "vitest",
     since: T,
     files: 3,
-    lastYield: LAST_YIELDS["one file, ended"],
+    lastYield: at(LAST_YIELDS, "one file, ended"),
     yieldsSince: T2,
   },
   "running, overrun": {
     kind: "running",
     lane: "vitest",
     since: T,
-    overrun: OVERRUNS["600x a 0.4 s usual"],
-    lastYield: LAST_YIELDS["overrun rule, to the runner part"],
+    overrun: at(OVERRUNS, "600x a 0.4 s usual"),
+    lastYield: at(LAST_YIELDS, "overrun rule, to the runner part"),
   },
   "running, slow, setup without a file": {
     kind: "running",
@@ -195,7 +207,7 @@ export const STANDINGS: Record<string, Standing> = {
     lane: "vitest",
     behind: null,
     promoted: true,
-    batch: BATCHES["batch 2 of 3"],
+    batch: at(BATCHES, "batch 2 of 3"),
   },
   "queued, quiet after an edit": { kind: "queued", lane: "vitest", behind: null, quietUntil: T2 },
   "queued, quiet before catch-up": {
@@ -215,14 +227,14 @@ export const STANDINGS: Record<string, Standing> = {
     behind: T2,
     files: 4,
     promoted: true,
-    batch: BATCHES["batch 1 of 3, not started"],
+    batch: at(BATCHES, "batch 1 of 3, not started"),
   },
   "queued behind a tier of unknown size": { kind: "queued", lane: "vitest", behind: T },
   "queued, a kept yield": {
     kind: "queued",
     lane: "vitest",
     behind: null,
-    lastYield: LAST_YIELDS["four files, still stopping, to an edit"],
+    lastYield: at(LAST_YIELDS, "four files, still stopping, to an edit"),
   },
   asked: { kind: "asked" },
   "claim, no bound": { kind: "claim", worktree: "/wt/b", until: null },
@@ -231,11 +243,11 @@ export const STANDINGS: Record<string, Standing> = {
   "slow, when the agent pauses, the slot held": {
     kind: "slow",
     pausesOnly: true,
-    slot: SLOTS["one live elsewhere, running two of five"],
+    slot: at(SLOTS, "one live elsewhere, running two of five"),
   },
-  "slow, the slot held": { kind: "slow", slot: SLOTS["several permits, mixed"] },
-  "on-hold, merge": { kind: "on-hold", hold: HOLDS["merge, five of seven paths"] },
-  "on-hold, command": { kind: "on-hold", hold: HOLDS["command with a pid"] },
+  "slow, the slot held": { kind: "slow", slot: at(SLOTS, "several permits, mixed") },
+  "on-hold, merge": { kind: "on-hold", hold: at(HOLDS, "merge, five of seven paths") },
+  "on-hold, command": { kind: "on-hold", hold: at(HOLDS, "command with a pid") },
   "remote-unbound": { kind: "remote-unbound", reason: "the stack waits for a lease" },
   checkpoint: { kind: "checkpoint" },
 };
