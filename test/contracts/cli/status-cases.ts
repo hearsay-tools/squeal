@@ -71,7 +71,19 @@ export const STATUS_CASES: readonly CliCase[] = [
       inFlight: true,
     }),
   ),
+  // Review wave 2d round 2: V8 quotes half the emoji, a lone surrogate `JSON.stringify` escapes.
+  at(
+    "malformed-run-surrogate",
+    damagedStoreRecipe("UPDATE runs SET test_files = '💥' WHERE id = 'r'", { inFlight: true }),
+  ),
   at("missing-runs-table", damagedStoreRecipe("DROP TABLE runs")),
+  // A prepare error: SQLite's message alone, without the SQL and offset.
+  at(
+    "renamed-runs-column",
+    damagedStoreRecipe("ALTER TABLE runs RENAME COLUMN worktree_id TO hidden_worktree_id", {
+      inFlight: true,
+    }),
+  ),
   at("unknown-trigger", damagedStoreRecipe("UPDATE revisions SET trigger = 'bogus'")),
   // Review wave 2d B2, timing: an optional store locked past its busy timeout is left out.
   at("lint-store-locked", codeLintRecipe, { hold: holdOptionalStore("lint") }),
