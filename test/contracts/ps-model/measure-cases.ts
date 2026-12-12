@@ -19,7 +19,7 @@ import { readTree } from "./tree.js";
  * reads the tables with no children's times, as macOS gives (D10).
  */
 
-interface MeasureCase {
+export interface MeasureCase {
   readonly name: string;
   readonly pids: readonly number[];
   readonly first: {
@@ -65,7 +65,7 @@ const noMemory = (process: FixtureProcess): FixtureProcess => {
 };
 const cpu = (busy: number, idle: number): string => `cpu  ${busy} 0 0 ${idle} 0 0 0 0 0 0`;
 
-const MEASURE_CASES: readonly MeasureCase[] = [
+export const MEASURE_CASES: readonly MeasureCase[] = [
   {
     // 100 lives through; 101 grows; 102 ends and 100 waited for it; 103 is born under 101;
     // 104's pid is taken by another process; 105 turns zombie; 200 is a row born in the window;
@@ -229,7 +229,7 @@ function writeSample(base: string, s: MeasureCase["first"]): ReturnType<typeof r
   return readTree(base);
 }
 
-function measureLine(c: MeasureCase): object {
+export function measureLine(c: MeasureCase): object {
   const base = mkdtempSync(join(tmpdir(), "squeal-ps-model-"));
   try {
     const proc = createProcSource({ root: base, run: () => null, availableParallelism: () => 4 });
