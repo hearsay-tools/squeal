@@ -331,11 +331,15 @@ describe("CI shards by duration (row 010-35)", () => {
       ),
     );
     expect(unrecorded.sort()).toEqual([
+      "test/ci-action/fallback-usage.test.ts",
       "test/runners/vitest/ci-inspector-watch.test.ts",
       "test/runners/vitest/observe-fidelity.test.ts",
     ]);
     const { texts } = importGraph(unrecorded, ROOT);
-    const naming = [...texts].filter(([, text]) => /\bdocs\//.test(text)).map(([path]) => path);
+    // A path under docs/ as a test names one (`../docs/x`, `"docs/x"`), not a glob argument.
+    const naming = [...texts]
+      .filter(([, text]) => /\.\.\/docs\/|["'`]docs\/[a-z]/.test(text))
+      .map(([path]) => path);
     expect(naming).toEqual([]);
   });
 
