@@ -23,12 +23,15 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<Reading<
     let listed: HashSet<_> = packages
         .unwrap_or(&empty)
         .iter()
-        .map(|(key, _)| key.to_string_lossy())
+        .map(|(key, _)| key.clone())
         .collect();
-    let mut roots = vec!["node_modules".to_owned()];
-    for path in &listed {
-        if inside(path) && !installed(path) {
-            roots.push(format!("{path}/node_modules"));
+    let mut roots = vec![JsString::from("node_modules")];
+    for key in &listed {
+        let path = key.to_string_lossy();
+        if inside(&path) && !installed(&path) {
+            let mut modules = key.clone();
+            modules.push_str("/node_modules");
+            roots.push(modules);
         }
     }
     let folders = folders(install, roots, false)?;
@@ -39,8 +42,8 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<Reading<
         let mut stale = Stale::default();
         let mut unseen = listed;
         for folder in &folders {
-            let time = install.mtime(&folder.path)?;
-            if !unseen.remove(folder.path.as_str()) {
+            let time = install.mtime(&folder.path.to_string_lossy())?;
+            if !unseen.remove(&folder.path) {
                 stale.unlisted.push(folder.path.clone());
             } else if time > lock_time {
                 stale.newer.push(folder.path.clone());
@@ -48,8 +51,10 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<Reading<
         }
         stale.missing = unseen
             .into_iter()
-            .filter(|path| inside(path) && installed(path))
-            .map(|path| path.into_owned())
+            .filter(|key| {
+                let path = key.to_string_lossy();
+                inside(&path) && installed(&path)
+            })
             .collect();
         stale.reason()
     };

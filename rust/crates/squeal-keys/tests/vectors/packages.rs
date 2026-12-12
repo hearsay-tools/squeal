@@ -44,7 +44,10 @@ fn npm_nested_install_links_cycles_and_binary_patches() {
     let fallback = "2250cceb117ca078ab5f9757b86750c7b4d5121615cd76392d861a71c36bdf78";
     assert_eq!(malformed.fingerprint, fallback);
     assert_eq!(
-        malformed.note.as_deref(),
+        malformed
+            .note
+            .as_ref()
+            .and_then(squeal_json::JsString::as_str),
         Some(
             "app/node_modules/.package-lock.json does not describe the installed packages (not valid JSON); dependencies are keyed by their package.json files until npm rewrites it"
         )
@@ -97,6 +100,8 @@ fn npm_nested_install_links_cycles_and_binary_patches() {
         stale
             .note
             .unwrap()
+            .as_str()
+            .unwrap()
             .contains("newer than it: node_modules/t")
     );
 }
@@ -146,6 +151,8 @@ snapshots:
             .note
             .as_ref()
             .unwrap()
+            .as_str()
+            .unwrap()
             .contains("missing: app/node_modules/@s/A")
     );
     assert_eq!(missing.dependency_keys(Some(&env)).of(Some(&test)), "");
@@ -186,9 +193,29 @@ snapshots:
         "cc5f6fb8f7acea5e5baf2e3abf3411a5cb632dd09de9c937f094d5fca2309975"
     );
     assert_eq!(
-        stale.note.as_deref(),
+        stale.note.as_ref().and_then(squeal_json::JsString::as_str),
         Some(
             "node_modules/.pnpm/lock.yaml does not describe the installed packages (not listed in it: app/node_modules/unlisted; newer than it: app/node_modules/lib; installed though skipped: app/node_modules/opt); dependencies are keyed by their package.json files until pnpm rewrites it"
         )
+    );
+}
+
+#[test]
+fn escaped_npm_location_does_not_match_a_replacement_character_directory() {
+    // Node's readdir returns U+FFFD, not JSON.parse's lone high surrogate.
+    let mut tree = Tree::default();
+    tree.file("node_modules/\u{fffd}/index.js", "");
+    tree.file(
+        "node_modules/.package-lock.json",
+        r#"{"packages":{"node_modules/\ud800":{}}}"#,
+    );
+    let read = installed_dependencies(&tree, "").unwrap();
+    assert_eq!(
+        read.fingerprint,
+        "48ea9400c6ca4f31a5d79a4cc22da1dec59a3ea18124e6b141f84df2d7aae415"
+    );
+    assert_eq!(
+        squeal_json::to_string(&read.note.into()),
+        r#""node_modules/.package-lock.json does not describe the installed packages (not listed in it: node_modules/�; missing: node_modules/\ud800); dependencies are keyed by their package.json files until npm rewrites it""#
     );
 }

@@ -2,38 +2,44 @@
 //! sorts the final list by path and pnpm visits sorted roots depth first.
 use super::{EntryKind, Install, entries};
 use crate::digest::sha256_text;
-use crate::js::{compare_utf16, sort_utf16};
-use squeal_json::{Value, array, parse, to_string};
+use crate::js::compare_utf16;
+use squeal_json::{JsString, Value, array, parse, to_string};
 use std::io;
 
 #[derive(Default)]
 pub(super) struct Stale {
-    pub unlisted: Vec<String>,
-    pub newer: Vec<String>,
-    pub missing: Vec<String>,
-    pub skipped: Vec<String>,
+    pub unlisted: Vec<JsString>,
+    pub newer: Vec<JsString>,
+    pub missing: Vec<JsString>,
+    pub skipped: Vec<JsString>,
 }
 
 impl Stale {
-    pub fn reason(self) -> Option<String> {
-        let mut reasons = vec![];
+    pub fn reason(self) -> Option<JsString> {
+        let mut reasons = JsString::new();
         for (label, mut paths) in [
             ("not listed in it", self.unlisted),
             ("newer than it", self.newer),
             ("missing", self.missing),
             ("installed though skipped", self.skipped),
         ] {
-            sort_utf16(&mut paths);
+            paths.sort();
             if let Some((first, rest)) = paths.split_first() {
                 let more = if rest.is_empty() {
                     String::new()
                 } else {
                     format!(" and {} more", rest.len())
                 };
-                reasons.push(format!("{label}: {first}{more}"));
+                if !reasons.is_empty() {
+                    reasons.push_str("; ");
+                }
+                reasons.push_str(label);
+                reasons.push_str(": ");
+                reasons.push_js(first);
+                reasons.push_str(&more);
             }
         }
-        (!reasons.is_empty()).then(|| reasons.join("; "))
+        (!reasons.is_empty()).then_some(reasons)
     }
 }
 
@@ -71,38 +77,46 @@ pub(super) fn names(
 }
 
 pub(super) struct Folder {
-    pub path: String,
+    pub path: JsString,
     link: bool,
 }
 
 pub(super) fn folders(
     install: &Install,
-    roots: Vec<String>,
+    roots: Vec<JsString>,
     pnpm: bool,
 ) -> io::Result<Vec<Folder>> {
     let mut folders = vec![];
     for root in roots {
-        let mut stack = vec![];
-        let children = |modules: &str| -> io::Result<Vec<Folder>> {
-            Ok(names(install, modules, pnpm)?
+        // A JSON workspace root may contain an unpaired surrogate. Encode
+        // only at the source boundary, not in the path that enters JSON.
+        let children = |modules: &JsString| -> io::Result<Vec<Folder>> {
+            Ok(names(install, &modules.to_string_lossy(), pnpm)?
                 .into_iter()
                 .rev()
-                .map(|(name, kind)| Folder {
-                    path: format!("{modules}/{name}"),
-                    link: kind == EntryKind::Link,
+                .map(|(name, kind)| {
+                    let mut path = modules.clone();
+                    path.push_str("/");
+                    path.push_str(&name);
+                    Folder {
+                        path,
+                        link: kind == EntryKind::Link,
+                    }
                 })
                 .collect())
         };
-        stack.extend(children(&root)?);
+        let mut stack = children(&root)?;
         while let Some(folder) = stack.pop() {
             if !folder.link {
-                stack.extend(children(&format!("{}/node_modules", folder.path))?);
+                let mut nested = folder.path.clone();
+                nested.push_str("/node_modules");
+                stack.extend(children(&nested)?);
             }
             folders.push(folder);
         }
     }
     if !pnpm {
-        folders.sort_by(|a, b| compare_utf16(&a.path, &b.path));
+        folders.sort_by(|a, b| a.path.cmp(&b.path));
     }
     Ok(folders)
 }
@@ -114,7 +128,7 @@ pub(super) fn fingerprint(
 ) -> io::Result<String> {
     let mut rows = vec![];
     for Folder { path, link } in folders {
-        let full = install.path(&path);
+        let full = install.path(&path.to_string_lossy());
         rows.push(if link {
             array![path, "link", install.source.read_link(&full)?]
         } else {

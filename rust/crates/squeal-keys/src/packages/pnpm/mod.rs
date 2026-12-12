@@ -11,7 +11,7 @@ use crate::digest::sha256_text;
 use crate::js::sorted_unique;
 use graph::{child, name_of};
 use lock::{Edges, Lock};
-use squeal_json::{Value, parse};
+use squeal_json::{JsString, Value, parse};
 use std::collections::{HashMap, HashSet};
 use std::io;
 
@@ -150,7 +150,7 @@ impl<'a> Pnpm<'a> {
         })
     }
 
-    fn roots(&self) -> Vec<String> {
+    fn roots(&self) -> Vec<JsString> {
         let mut roots = vec!["node_modules".into(), format!("{STORE}/node_modules")];
         roots.extend(self.lock.importers.keys().map(|name| modules(name)));
         for (name, kind) in self
@@ -164,9 +164,12 @@ impl<'a> Pnpm<'a> {
             }
         }
         sorted_unique(roots)
+            .into_iter()
+            .map(JsString::from)
+            .collect()
     }
 
-    fn stale(&self) -> io::Result<Option<String>> {
+    fn stale(&self) -> io::Result<Option<JsString>> {
         let mut stale = Stale::default();
         let lock_time = self.install.mtime(PNPM)?;
         let modified = |path: &str| self.install.source.modified(&self.install.path(path));
@@ -177,8 +180,8 @@ impl<'a> Pnpm<'a> {
             let dir = format!("{STORE}/{folder}/node_modules");
             let path = format!("{dir}/{}", name_of(id));
             match modified(&path)? {
-                None => stale.missing.push(path),
-                Some(t) if t > lock_time => stale.newer.push(path),
+                None => stale.missing.push(path.into()),
+                Some(t) if t > lock_time => stale.newer.push(path.into()),
                 _ => (),
             }
             for (name, reference) in &self.lock.snapshots[id] {
@@ -230,9 +233,9 @@ impl<'a> Pnpm<'a> {
         for name in &present {
             let path = format!("{dir}/{name}");
             if !links.contains_key(name) {
-                stale.unlisted.push(path);
+                stale.unlisted.push(path.into());
             } else if self.install.mtime(&path)? > lock_time {
-                stale.newer.push(path);
+                stale.newer.push(path.into());
             }
         }
         for (name, id) in links {

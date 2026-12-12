@@ -12,6 +12,7 @@ use crate::js::sort_utf16;
 use segments::Graph;
 pub use segments::{DependencyKeys, PackageImport, RunnerPackages};
 use sha2::{Digest, Sha256};
+use squeal_json::JsString;
 use std::io;
 
 const NPM: &str = "node_modules/.package-lock.json";
@@ -53,7 +54,7 @@ pub trait InstallSource {
 pub struct InstalledDependencies<'a> {
     pub fingerprint: String,
     pub patches: String,
-    pub note: Option<String>,
+    pub note: Option<JsString>,
     graph: Option<Box<dyn Graph + 'a>>,
 }
 
@@ -87,7 +88,9 @@ impl Install<'_> {
 }
 
 fn under(dir: &str, path: &str) -> String {
-    if dir.is_empty() {
+    if path.is_empty() {
+        dir.to_owned()
+    } else if dir.is_empty() {
         path.to_owned()
     } else {
         format!("{dir}/{path}")
@@ -105,7 +108,7 @@ enum Reading<'a> {
     Normalized(String, Option<Box<dyn Graph + 'a>>),
     Stale {
         manager: &'static str,
-        reason: String,
+        reason: JsString,
         folders: String,
     },
 }
@@ -149,12 +152,12 @@ pub fn installed_dependencies<'a>(
                 } => {
                     hash.update(format!("stale\0{folders}"));
                     let lock = install.path(path);
-                    (
-                        Some(format!(
-                            "{lock} does not describe the installed packages ({reason}); dependencies are keyed by their package.json files until {manager} rewrites it"
-                        )),
-                        None,
-                    )
+                    let mut note = JsString::from(format!(
+                        "{lock} does not describe the installed packages ("
+                    ));
+                    note.push_js(&reason);
+                    note.push_str(&format!("); dependencies are keyed by their package.json files until {manager} rewrites it"));
+                    (Some(note), None)
                 }
             };
             let mut patch_hash = Sha256::new();
@@ -200,14 +203,7 @@ fn add_patches(
     let mut files = vec![];
     let mut stack = vec![String::new()];
     while let Some(at) = stack.pop() {
-        for (name, kind) in entries(
-            source,
-            &if at.is_empty() {
-                dir.to_owned()
-            } else {
-                under(dir, &at)
-            },
-        )? {
+        for (name, kind) in entries(source, &under(dir, &at))? {
             let path = under(&at, &name);
             if kind == EntryKind::Directory {
                 stack.push(path);
