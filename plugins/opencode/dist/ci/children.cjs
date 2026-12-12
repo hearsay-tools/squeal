@@ -19,9 +19,11 @@
 // An env whose `SQUEAL_CI_RECORD` is another value (a test that runs
 // `squeal ci record` itself) keeps it, and the hook cannot follow that
 // child: its writes never reach this run's evidence, and it can write any
-// test's input. So this process withholds every path (`evidence.withhold`),
+// test's input. So this process withholds every path (`evidence.withholdAll`),
 // which leaves this command's whole part out of the export (spec 018 D9;
-// review `018-23-0.1.424.md` B2 and its re-review). A `SHARE_ENV` Worker
+// review `018-23-0.1.424.md` B2 and its re-review), with why and the test
+// file it runs under when it knows it, which `ci record` names (row 018-110;
+// `attribution.cjs`, which puts nothing in a child's env). A `SHARE_ENV` Worker
 // shares this process's env, so the same holds when that env has another
 // value. A call Node would reject passes through untouched, so Node's own
 // validation runs.
@@ -85,6 +87,14 @@ const OBSERVE = "SQUEAL_OBSERVE";
 const REQUIRE = /(^|\s)(-r|--require)(=|\s|$)/;
 /** Vitest's own name for a test worker's state on `globalThis`. */
 const WORKER_STATE = "__vitest_worker__";
+/** node:test's test file, set in its process by `node-test-ci.cjs` and carried to its children. */
+const NODE_TEST_FILE = "SQUEAL_CI_NODE_TEST_FILE";
+
+/** The file this thread's Vitest test worker runs now; `undefined` outside one. */
+function workerFile() {
+  const filepath = globalThis[WORKER_STATE]?.filepath;
+  return typeof filepath === "string" && filepath !== "" ? filepath : undefined;
+}
 
 /** Whether this process is a Vitest CLI process of the recording (`vitest-ci.cjs`). */
 let inVitest = false;
@@ -160,10 +170,10 @@ function takeArguments(evidence, command, args, cwd) {
 
 /**
  * Puts the hook and this process's `SQUEAL_CI_RECORD`, `nested` below a
- * Vitest run, into the env of every child and Worker; withholds every path (`evidence.withhold`) for one the
+ * Vitest run, into the env of every child and Worker; withholds every path (`evidence.withholdAll`) for one the
  * hook cannot follow.
  */
-function wrapChildren(replace, evidence) {
+function wrapChildren(replace, evidence, attribution) {
   const settings = recordingValue(VARIABLE);
   if (typeof settings !== "string") return;
   const nested = nestedOf(settings);
@@ -178,7 +188,33 @@ function wrapChildren(replace, evidence) {
   /** The settings for a child with `env`: nested below a Vitest run, and never un-nested. */
   const settingsFor = (env) =>
     inVitest || globalThis[WORKER_STATE] != null || env[VARIABLE] === nested ? nested : settings;
-  const withhold = () => evidence.withhold(null);
+  /**
+   * The test file this process runs under, as far as it knows (row 018-110;
+   * review 0.1.805 B1, S1): node:test's file, which this recording set for
+   * its test file's process and children; else the outermost file a test
+   * worker above it recorded for this recording (`attribution.cjs`); else
+   * the file its own Vitest worker runs; `null` when it knows none. Only
+   * the line `ci record` prints reads it.
+   */
+  const testFileNow = () => {
+    try {
+      const nodeTest = recordingValue(NODE_TEST_FILE);
+      if (typeof nodeTest === "string" && nodeTest !== "") return nodeTest;
+      return attribution.above() ?? workerFile() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  /** The test file a test worker thread, or a Worker one started, runs now; `undefined` none. */
+  const fileHere = () => {
+    try {
+      return workerFile() ?? attribution.thread();
+    } catch {
+      return undefined;
+    }
+  };
+  /** Every path withheld, with why (`evidence.withholdAll`) and the test file running now. */
+  const withhold = (cause) => evidence.withholdAll(cause, testFileNow());
   /**
    * `env` with the hook and its settings, as a copy: what Node reads of it,
    * its prototype's keys too for a spawn (`inherited`), its own for a
@@ -188,7 +224,7 @@ function wrapChildren(replace, evidence) {
   const carried = (env, inherited, require = false) => {
     const own = env[VARIABLE];
     if (foreign(env)) {
-      withhold();
+      withhold("foreign");
       return env;
     }
     const want = settingsFor(env);
@@ -237,7 +273,14 @@ function wrapChildren(replace, evidence) {
         } catch {}
         // `args[0]` is the command again; a shell's `-c` string names no file.
         takeArguments(evidence, options?.file, options?.args?.slice(1), options?.cwd);
-        return fn.call(this, options);
+        // Row 018-110 (review 0.1.805-r2 B2): the child is recorded by its own pid, with the
+        // file of the thread that started it, `null` for none, so no other thread stands in.
+        const started = attribution.starting(fileHere() ?? null);
+        try {
+          return fn.call(this, options);
+        } finally {
+          started(this.pid);
+        }
       },
   );
 
@@ -279,7 +322,14 @@ function wrapChildren(replace, evidence) {
           } catch {
             call = args;
           }
-          return fn.apply(this, call);
+          // Row 018-110: while this thread waits, the child and all below it run under its test
+          // file, `null` for none; a child of this process names it only as its one sync spawn.
+          const done = attribution.spawning(fileHere() ?? null);
+          try {
+            return fn.apply(this, call);
+          } finally {
+            done();
+          }
         },
     );
   }
@@ -312,7 +362,7 @@ function wrapChildren(replace, evidence) {
     const argv = Array.isArray(own) ? own : process.execArgv;
     const readsOptions = argv === own || optionsRequire(argv);
     if (readsOptions && REQUIRE.test(process.env.NODE_OPTIONS ?? "")) {
-      withhold();
+      withhold("unhooked");
       return options;
     }
     if (!shareRecording() || !readsOptions) return options;
@@ -336,12 +386,14 @@ function wrapChildren(replace, evidence) {
           const from = env ?? process.env;
           const env_ = carried(from, false, optionsRequire(argv));
           if (env_ !== from) next = [withOwn(options, "env", env_), ...rest.slice(1)];
-        } else if (env === workerThreads.SHARE_ENV && foreign(process.env)) withhold();
+        } else if (env === workerThreads.SHARE_ENV && foreign(process.env)) withhold("foreign");
         else if (env === workerThreads.SHARE_ENV) next = [shared(options), ...rest.slice(1)];
       } catch {
         next = rest;
       }
+      const file = fileHere();
       super(filename, ...next);
+      if (file !== undefined) attribution.started(this.threadId, file);
     }
   };
   Object.defineProperty(workerThreads.Worker, "name", { value: "Worker" });

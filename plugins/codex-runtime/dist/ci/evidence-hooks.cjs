@@ -17,6 +17,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const module_ = require("node:module");
 const workerThreads = require("node:worker_threads");
+const { createAttribution } = require("./attribution.cjs");
 const { wrapChildren } = require("./children.cjs");
 const { opensToWrite, wrapDescriptors } = require("./descriptors.cjs");
 const { createEvidence } = require("./evidence.cjs");
@@ -258,7 +259,7 @@ function installEvidence(settings) {
     const evidence = createEvidence(settings);
     wrapFs(evidence);
     wrapDescriptors(evidence, replace);
-    wrapChildren(replace, evidence);
+    wrapChildren(replace, evidence, createAttribution(settings.out));
     module_.syncBuiltinESMExports();
     wrapModules(evidence);
     wrapProcess(evidence);
