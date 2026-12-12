@@ -47,7 +47,10 @@ function stopWait(scratch: Scratch): Built {
  * Review wave-3 N1 (row 032-20): `readRefined` reads the refined revision
  * with `Number(raw)`. JavaScript's whitespace leaves out U+0085, so
  * `"\u00851"` is `NaN`: no refined revision, the runner part applied.
- * Rust's `char::is_whitespace` trims U+0085 and read revision 1.
+ * Rust's `char::is_whitespace` trims U+0085 and read revision 1. Review
+ * wave-3b N1: an integral number past 64 bits stays the number JavaScript
+ * reads (`1e20`; `0x10000000000000000` is 18446744073709552000), where a
+ * cast to a 64-bit integer saturated it.
  */
 function refinedNumber(raw: string): (scratch: Scratch) => Built {
   return (scratch) => {
@@ -61,4 +64,6 @@ export const NUMBER_CASES: readonly Case[] = [
   { name: "numbers-fractional-quiet", build: fractionalQuiet },
   { name: "numbers-stop-wait", build: stopWait },
   { name: "numbers-refined-next-line", build: refinedNumber("\u00851") },
+  { name: "numbers-refined-past-64-bits", build: refinedNumber("1e20") },
+  { name: "numbers-refined-hex-past-64-bits", build: refinedNumber("0x10000000000000000") },
 ];
