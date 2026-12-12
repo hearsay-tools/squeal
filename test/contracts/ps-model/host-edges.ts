@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { worktreeMetaKey } from "../../../src/core/types/store.js";
@@ -181,6 +181,10 @@ const noTables: HostCase = {
     const db = new DatabaseSync(beta.storePath);
     db.exec("PRAGMA user_version = 99");
     db.close();
+    // The header's SQLite version (offset 96) is the writer's: one value, whatever Node's SQLite.
+    const header = readFileSync(beta.storePath);
+    header.writeUInt32BE(3_045_001, 96);
+    writeFileSync(beta.storePath, header);
     return { now: NOW, roots: ["alpha", "beta"], places: { commonDir: beta.commonDir }, locks: [] };
   },
 };
