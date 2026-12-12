@@ -87,6 +87,6 @@ fn decode(s: &Snapshot<'_>, row: &crate::Row) -> Result<Revision, StoreError> {
         dirty: integer(s, row, "dirty")? != 0,
         trigger: Trigger::of(&trigger)
             .ok_or_else(|| bad("trigger", format!("has unexpected value {trigger}")))?,
-        changes: squeal_json::parse(&changes).map_err(|e| bad("changes", e.to_string()))?,
+        changes: s.json("changes", &changes)?,
     })
 }

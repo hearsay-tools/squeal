@@ -89,7 +89,7 @@ impl Cols<'_, '_, '_> {
     /// `json`: TEXT parsed as JSON.
     pub fn json(&self, column: &str) -> Result<Value, StoreError> {
         let text = self.text(column)?;
-        squeal_json::parse(&text).map_err(|e| bad(self.s, column, e.to_string()))
+        self.s.json(column, &text)
     }
 
     /// `location`: `null` without a path.

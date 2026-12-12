@@ -153,7 +153,7 @@ impl<'s, 'c> Here<'s, 'c> {
             .get("closure_paths")
             .and_then(|v| v.as_text())
             .ok_or_else(|| bad("not text"))?;
-        let parsed = squeal_json::parse(text).map_err(|e| bad(&e.to_string()))?;
+        let parsed = self.s.json("closure_paths", text)?;
         let paths: Vec<JsString> = parsed
             .as_array()
             .ok_or_else(|| bad("not an array"))?

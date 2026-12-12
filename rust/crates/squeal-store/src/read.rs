@@ -175,6 +175,16 @@ impl Snapshot<'_> {
         }
     }
 
+    /// `JSON.parse` of `column`'s `text` (`codec.ts`'s `json`); a refusal is a
+    /// [`StoreError::Json`] that keeps the text.
+    pub fn json(&self, column: &str, text: &str) -> Result<squeal_json::Value, StoreError> {
+        squeal_json::parse(text).map_err(|_| StoreError::Json {
+            store: self.store.clone(),
+            column: column.to_owned(),
+            text: text.to_owned(),
+        })
+    }
+
     pub fn has_table(&self, table: &str) -> Result<bool, StoreError> {
         self.conn
             .query_row(

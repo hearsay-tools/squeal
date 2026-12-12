@@ -66,7 +66,7 @@ fn is_missing(code: i32) -> bool {
 
 /// `String(error)` of the error `readFileSync` throws: `Error: <CODE>: <libuv message>,
 /// <syscall>`, with `'<path>'` after `open`, whose error names the path.
-fn node_error(error: &io::Error, syscall: &str, path: &Path) -> String {
+pub fn node_error(error: &io::Error, syscall: &str, path: &Path) -> String {
     let (code, message) = error
         .raw_os_error()
         .and_then(libc_errno::uv_name)

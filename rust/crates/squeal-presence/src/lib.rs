@@ -28,7 +28,7 @@ use squeal_store::{Snapshot, StoreError};
 
 pub use decide::Presence;
 pub use facts::PresenceFacts;
-pub use git_head::read_git_head;
+pub use git_head::{FsCall, read_git_head};
 pub use identity::{RevisionCommit, StatusIdentity, status_identity};
 pub use js::string_to_number;
 pub use marks::{DaemonStart, lock_file_for};

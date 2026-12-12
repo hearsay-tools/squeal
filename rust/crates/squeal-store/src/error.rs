@@ -21,6 +21,13 @@ pub enum StoreError {
         column: String,
         reason: String,
     },
+    /// A JSON column whose text `JSON.parse` refuses (`codec.ts`'s `json`), with the text, so a
+    /// caller can word the `SyntaxError` TypeScript throws.
+    Json {
+        store: PathBuf,
+        column: String,
+        text: String,
+    },
     /// Any other SQLite error.
     Sqlite {
         store: PathBuf,
@@ -37,6 +44,7 @@ impl StoreError {
             | StoreError::Busy { store, .. }
             | StoreError::MissingTable { store, .. }
             | StoreError::Decode { store, .. }
+            | StoreError::Json { store, .. }
             | StoreError::Sqlite { store, .. } => store,
         }
     }
@@ -71,6 +79,9 @@ impl fmt::Display for StoreError {
                     "store {}: {column} does not decode: {reason}",
                     store.display()
                 )
+            }
+            StoreError::Json { store, column, .. } => {
+                write!(f, "store {}: {column} is not JSON", store.display())
             }
             StoreError::Sqlite { store, source } => {
                 write!(f, "store {} unreadable: {source}", store.display())

@@ -3,9 +3,11 @@
 //! as a loose ref in the git dir, then in the common dir, then in `packed-refs`, following up to
 //! five symbolic refs. Never the index.
 
+use std::error::Error;
+use std::fmt;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use squeal_keys::js::{is_js_whitespace, js_trim};
 
@@ -16,8 +18,37 @@ use crate::paths::node_join;
 /// Symbolic refs followed before giving up; git itself stops at 5.
 const MAX_REF_DEPTH: usize = 5;
 
+/// A file read that failed, with what Node's error names beside the errno: the syscall and the
+/// path. It rides inside the `io::Error` [`read_git_head`] returns, of the same kind, so status
+/// can word the error as `readFileSync` throws it (review wave 2d B1).
+#[derive(Debug)]
+pub struct FsCall {
+    pub syscall: &'static str,
+    pub path: PathBuf,
+    pub source: io::Error,
+}
+
+impl fmt::Display for FsCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} {}: {}",
+            self.syscall,
+            self.path.display(),
+            self.source
+        )
+    }
+}
+
+impl Error for FsCall {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
 /// The commit `HEAD` names; `None` for an unborn `HEAD` or when nothing can be read. A file that
-/// exists but cannot be read is an error, as TypeScript throws.
+/// exists but cannot be read is an error, as TypeScript throws; a ref file's carries an
+/// [`FsCall`].
 pub fn read_git_head(root: &Path) -> io::Result<Option<String>> {
     let Some(git_dir) = git_dir_of(root)? else {
         return Ok(None);
@@ -79,7 +110,14 @@ fn read(path: &Path) -> io::Result<Option<String>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(js_trim(&String::from_utf8_lossy(&bytes)).to_owned())),
         Err(e) if is_missing(&e) => Ok(None),
-        Err(e) => Err(e),
+        Err(source) => Err(io::Error::new(
+            source.kind(),
+            FsCall {
+                syscall: "open",
+                path: path.to_owned(),
+                source,
+            },
+        )),
     }
 }
 

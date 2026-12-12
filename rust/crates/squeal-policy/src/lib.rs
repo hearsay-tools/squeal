@@ -34,11 +34,12 @@ mod v8_json;
 
 use squeal_json::{JsString, Object};
 
-pub use file::{ConfigFile, POLICY_FILE, read_config};
+pub use file::{ConfigFile, POLICY_FILE, node_error, read_config};
 pub use glob_match::InputMatcher;
 pub use groups::{ResolvedGroup, SLOW_GROUP, TESTS_GROUP};
 pub use policy::{ComplexityPolicy, CoveragePolicy, Policy};
 pub use runners::Kind;
+pub use v8_json::parse_error as json_parse_error;
 
 /// What `loadPolicy(root)` returns (`LoadedPolicy` in `src/core/types/policy.ts`).
 #[derive(Debug, Clone, PartialEq)]

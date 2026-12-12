@@ -181,8 +181,7 @@ pub fn in_flight(
             let Some(Stored::Text(files)) = row.get("test_files") else {
                 return Err(decode("test_files", "is not text"));
             };
-            let test_files =
-                squeal_json::parse(files).map_err(|_| decode("test_files", "is not JSON"))?;
+            let test_files = s.json("test_files", files)?;
             Ok(InFlightRun {
                 id: id.clone(),
                 revision: *revision,

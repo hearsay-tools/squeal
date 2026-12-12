@@ -9,7 +9,7 @@
 use squeal_json::JsString;
 
 /// The message `JSON.parse(text)` throws, or `None` when the text is JSON.
-pub(crate) fn parse_error(text: &[u16]) -> Option<JsString> {
+pub fn parse_error(text: &[u16]) -> Option<JsString> {
     Scanner { s: text, at: 0 }.json().err()
 }
 

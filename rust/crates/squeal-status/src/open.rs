@@ -77,13 +77,48 @@ pub fn unavailable_of(error: &StoreError, paths: &StorePaths) -> Unavailable {
             "store-unreadable",
             format!("store at {} is corrupt", paths.store.display()),
         ),
-        error => thrown(&error.to_string()),
+        error => thrown(&js_text(error)),
     }
 }
 
 /// `store unreadable: ${String(error)}`: what `readOnce` catches.
 fn thrown(text: &str) -> Unavailable {
     Unavailable::of("store-unreadable", format!("store unreadable: {text}"))
+}
+
+/// `String(error)` of what TypeScript throws where the read met `error` (review wave 2d B1;
+/// `NOTES.md`, "Thrown errors"): `JSON.parse`'s `SyntaxError`, `codec.ts`'s `TypeError`, and
+/// `node:sqlite`'s `Error` with SQLite's message.
+fn js_text(error: &StoreError) -> String {
+    match error {
+        StoreError::Json { text, .. } => {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let message = squeal_policy::json_parse_error(&units).unwrap_or_default();
+            format!("SyntaxError: {message}")
+        }
+        StoreError::Decode { column, reason, .. } => {
+            format!("TypeError: squeal store: {column} {reason}")
+        }
+        StoreError::MissingTable { table, .. } => format!("Error: no such table: {table}"),
+        // rusqlite shows a failure by SQLite's own message (`sqlite3_errmsg`), as `node:sqlite`
+        // does.
+        StoreError::Sqlite { source, .. } => format!("Error: {source}"),
+        other => format!("Error: {other}"),
+    }
+}
+
+/// `String(error)` of the error Node's `fs` throws: `Error: <CODE>: <message>, <syscall>`, with
+/// the path after `open`. The call and path ride in a [`squeal_presence::FsCall`]; an error
+/// without one (`worktreeIdFor`'s `realpathSync`, only when the root goes away mid-command) is
+/// worded without them.
+fn fs_text(error: &std::io::Error) -> String {
+    match error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<squeal_presence::FsCall>())
+    {
+        Some(call) => squeal_policy::node_error(&call.source, call.syscall, &call.path),
+        None => squeal_policy::node_error(error, "lstat", Path::new("")),
+    }
 }
 
 /// SQLITE_CORRUPT or SQLITE_NOTADB (`isCorruption`).
@@ -112,7 +147,7 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
     });
     let failed = match read {
         Ok(Ok(snapshot)) => return snapshot,
-        Ok(Err(Thrown::Io(error))) => thrown(&format!("Error: {error}")),
+        Ok(Err(Thrown::Io(error))) => thrown(&fs_text(&error)),
         Ok(Err(Thrown::Policy(error))) => thrown(&format!("Error: {error}")),
         Err(error) => unavailable_of(&error, &paths),
     };
@@ -169,5 +204,64 @@ pub fn insert_ignored(o: &mut Object, loaded: &LoadedPolicy, daemon: Option<&str
     if !rules.is_empty() {
         let rules = rules.iter().map(|rule| rule.to_value()).collect();
         o.insert("ignoredConfig", Value::Array(rules));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::path::PathBuf;
+
+    use squeal_presence::FsCall;
+
+    use super::*;
+
+    fn store() -> PathBuf {
+        PathBuf::from("/r/.git/squeal/store.sqlite")
+    }
+
+    #[test]
+    fn words_a_store_error_as_typescript_throws_it() {
+        let json = StoreError::Json {
+            store: store(),
+            column: "test_files".into(),
+            text: "not JSON".into(),
+        };
+        assert_eq!(
+            js_text(&json),
+            r#"SyntaxError: Unexpected token 'o', "not JSON" is not valid JSON"#
+        );
+        let decode = StoreError::Decode {
+            store: store(),
+            column: "trigger".into(),
+            reason: "has unexpected value bogus".into(),
+        };
+        assert_eq!(
+            js_text(&decode),
+            "TypeError: squeal store: trigger has unexpected value bogus"
+        );
+        let table = StoreError::MissingTable {
+            store: store(),
+            table: "runs".into(),
+        };
+        assert_eq!(js_text(&table), "Error: no such table: runs");
+    }
+
+    #[test]
+    fn words_a_file_error_with_its_call_and_path() {
+        let call = FsCall {
+            syscall: "open",
+            path: PathBuf::from("/r/.git/HEAD"),
+            source: io::Error::from_raw_os_error(13),
+        };
+        let error = io::Error::new(io::ErrorKind::PermissionDenied, call);
+        assert_eq!(
+            fs_text(&error),
+            "Error: EACCES: permission denied, open '/r/.git/HEAD'"
+        );
+        assert_eq!(
+            fs_text(&io::Error::from_raw_os_error(13)),
+            "Error: EACCES: permission denied, lstat"
+        );
     }
 }
