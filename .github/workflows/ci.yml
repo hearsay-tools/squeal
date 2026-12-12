@@ -74,6 +74,7 @@ env:
     --exclude test/cli/ci-export.test.ts
     --exclude test/cli/ci-record-endpoints.test.ts
     --exclude test/cli/ci-record-limit.test.ts
+    --exclude test/cli/ci-record-withheld.test.ts
     --exclude test/cli/ci-record.test.ts
     --exclude test/cli/code-gate-parts-cases.test.ts
     --exclude test/cli/code-gate-parts-environment.test.ts
@@ -151,6 +152,7 @@ env:
     test/cli/ci-export.test.ts
     test/cli/ci-record-endpoints.test.ts
     test/cli/ci-record-limit.test.ts
+    test/cli/ci-record-withheld.test.ts
     test/cli/ci-record.test.ts
     test/cli/code-gate-parts-cases.test.ts
     test/cli/code-gate-parts-environment.test.ts
@@ -357,10 +359,31 @@ jobs:
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
         run: squeal ci record --shard 6/6 --out "$RUNNER_TEMP/squeal-parts" -- pnpm exec vitest run test/harness/opencode-dispose.test.ts
+      # A recorded file that starts a process under another `squeal ci record` makes its shard's
+      # part `touched: "all"`, and `squeal ci export` then uses none of that shard's files (D8;
+      # CI 49023201042 lost shard 5 to `test/cli/ci-record-withheld.test.ts`, added after the list
+      # below was made). Such a file belongs in `UNRECORDED` and `--exclude`; this step fails the
+      # shard so a candidate shows it before main, and `squeal ci record`'s output above names the
+      # file.
+      - name: No recorded part withheld whole
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: |
+          node -e '
+            const { readdirSync, readFileSync } = require("node:fs");
+            const { join } = require("node:path");
+            const dir = process.argv[1];
+            const whole = readdirSync(dir)
+              .filter((name) => /^squeal-part-.*\.json$/.test(name))
+              .filter((name) => JSON.parse(readFileSync(join(dir, name), "utf8")).touched === "all");
+            if (whole.length > 0) {
+              console.log(`::error::${whole.join(", ")}: withheld whole. A test file started a process under another squeal ci record; the Test step above names it. Add it to UNRECORDED and to the exclusions in SHARD_ARGS in .github/workflows/ci.yml.`);
+              process.exit(1);
+            }
+          ' "$RUNNER_TEMP/squeal-parts"
       # Row 018-103: the files in `UNRECORDED` run unrecorded, after the shard's files, and are in
       # no shard's recorded list (`--exclude`). `scripts/ci-shard.mjs` splits them across the six
       # shards by duration, apart from the recorded files: each runs in one shard. Two kinds:
-      # - 68 files that start a recording of their own: Squeal's tests of `ci record`, `ci export`,
+      # - 69 files that start a recording of their own: Squeal's tests of `ci record`, `ci export`,
       #   the gate's `--parts` and the CI hooks start a child or Worker whose env names another
       #   recording. The outer hook cannot follow that child, so it withholds every path (spec 018
       #   D8, row 018-23): one such file anywhere in a shard's command left the shard's part
@@ -507,7 +530,11 @@ jobs:
     # read-only, so `squeal-publish` holds the write token without installing anything.
     name: Squeal results (export)
     needs: [node22, node24, node26]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/cand/'))
+    # Explicit results, not the implicit `success()`: on a `cand/**` push `proof` is skipped, and
+    # `success()` reads a skipped job anywhere up the `needs` chain as not passed, so this job and
+    # `squeal-publish` were skipped on every candidate and no candidate was published (CI
+    # 49024116559).
+    if: ${{ !cancelled() && needs.node22.result == 'success' && needs.node24.result == 'success' && needs.node26.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/cand/')) }}
     continue-on-error: true
     runs-on: ubuntu-latest
     steps:
@@ -544,7 +571,7 @@ jobs:
     # off main's first-parent line. Cannot fail the run either.
     name: Squeal results (publish)
     needs: squeal-export
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/cand/'))
+    if: ${{ !cancelled() && needs.squeal-export.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/cand/')) }}
     continue-on-error: true
     runs-on: ubuntu-latest
     permissions:
