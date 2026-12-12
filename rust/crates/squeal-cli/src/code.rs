@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use squeal_code::{CodeReads, CodeReport, Collation, ReportOptions, read_code_report};
-use squeal_json::Value;
+use squeal_json::{JsString, Value};
 use squeal_status::open;
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir, worktree_id_for};
 use squeal_store::repos::{daemon_liveness, wait_consumer, worktree};
@@ -28,7 +28,8 @@ enum Answer {
     /// `StatusUnavailable`: the main store gave none.
     Unavailable {
         reason: &'static str,
-        message: String,
+        /// JavaScript text, as `open::Unavailable` keeps it.
+        message: JsString,
     },
 }
 
@@ -85,7 +86,7 @@ fn unsupported(io: &mut Io<'_>, what: &str) -> u8 {
 fn unavailable(reason: &'static str, detail: String) -> Answer {
     Answer::Unavailable {
         reason,
-        message: format!("status unavailable, {detail}"),
+        message: format!("status unavailable, {detail}").into(),
     }
 }
 
@@ -191,7 +192,8 @@ fn print(answer: Answer, json: bool, collation: &Collation, io: &mut Io<'_>) -> 
             };
             (format!("{}\n", squeal_json::to_string_pretty(&value)), 1)
         }
-        Answer::Unavailable { message, .. } => (format!("{message}\n"), 1),
+        // A text sink writes a lone surrogate as U+FFFD, as Node's stdout does.
+        Answer::Unavailable { message, .. } => (format!("{}\n", message.to_string_lossy()), 1),
     };
     let _ = io.stdout.write_all(text.as_bytes());
     code

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_policy::status::{config_problems, ignored_config};
 use squeal_policy::{LoadedPolicy, load_policy};
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir};
@@ -17,14 +17,16 @@ use crate::{Request, Thrown};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unavailable {
     pub reason: &'static str,
-    pub message: String,
+    /// JavaScript text: a thrown error's message may hold a lone surrogate (V8 quotes one code
+    /// unit of a JSON token), which `JSON.stringify` writes as an escape.
+    pub message: JsString,
 }
 
 impl Unavailable {
-    fn of(reason: &'static str, detail: String) -> Self {
+    fn of(reason: &'static str, detail: impl Into<JsString>) -> Self {
         Self {
             reason,
-            message: format!("status unavailable, {detail}"),
+            message: concat("status unavailable, ", &detail.into()),
         }
     }
 
@@ -34,7 +36,7 @@ impl Unavailable {
         o.insert("schemaVersion", 1i64);
         o.insert("available", false);
         o.insert("reason", self.reason);
-        o.insert("message", self.message.as_str());
+        o.insert("message", self.message.clone());
         o
     }
 }
@@ -82,28 +84,38 @@ pub fn unavailable_of(error: &StoreError, paths: &StorePaths) -> Unavailable {
 }
 
 /// `store unreadable: ${String(error)}`: what `readOnce` catches.
-fn thrown(text: &str) -> Unavailable {
-    Unavailable::of("store-unreadable", format!("store unreadable: {text}"))
+fn thrown(text: &JsString) -> Unavailable {
+    Unavailable::of("store-unreadable", concat("store unreadable: ", text))
+}
+
+/// `prefix + rest`, as a template literal joins them: no code unit of `rest` is replaced.
+fn concat(prefix: &str, rest: &JsString) -> JsString {
+    let mut out = JsString::from(prefix);
+    out.push_js(rest);
+    out
 }
 
 /// `String(error)` of what TypeScript throws where the read met `error` (review wave 2d B1;
 /// `NOTES.md`, "Thrown errors"): `JSON.parse`'s `SyntaxError`, `codec.ts`'s `TypeError`, and
-/// `node:sqlite`'s `Error` with SQLite's message.
-fn js_text(error: &StoreError) -> String {
+/// `node:sqlite`'s `Error` with SQLite's message. The V8 message stays a [`JsString`].
+fn js_text(error: &StoreError) -> JsString {
     match error {
         StoreError::Json { text, .. } => {
             let units: Vec<u16> = text.encode_utf16().collect();
             let message = squeal_policy::json_parse_error(&units).unwrap_or_default();
-            format!("SyntaxError: {message}")
+            concat("SyntaxError: ", &message)
         }
         StoreError::Decode { column, reason, .. } => {
-            format!("TypeError: squeal store: {column} {reason}")
+            format!("TypeError: squeal store: {column} {reason}").into()
         }
-        StoreError::MissingTable { table, .. } => format!("Error: no such table: {table}"),
-        // rusqlite shows a failure by SQLite's own message (`sqlite3_errmsg`), as `node:sqlite`
-        // does.
-        StoreError::Sqlite { source, .. } => format!("Error: {source}"),
-        other => format!("Error: {other}"),
+        StoreError::MissingTable { table, .. } => format!("Error: no such table: {table}").into(),
+        // `sqlite3_errmsg`, as `node:sqlite` throws it: never rusqlite's display, which adds the
+        // SQL and offset to a prepare error.
+        StoreError::Sqlite { source, .. } => match error.sqlite_message() {
+            Some(message) => format!("Error: {message}").into(),
+            None => format!("Error: {source}").into(),
+        },
+        other => format!("Error: {other}").into(),
     }
 }
 
@@ -111,13 +123,13 @@ fn js_text(error: &StoreError) -> String {
 /// the path after `open`. The call and path ride in a [`squeal_presence::FsCall`]; an error
 /// without one (`worktreeIdFor`'s `realpathSync`, only when the root goes away mid-command) is
 /// worded without them.
-fn fs_text(error: &std::io::Error) -> String {
+fn fs_text(error: &std::io::Error) -> JsString {
     match error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<squeal_presence::FsCall>())
     {
-        Some(call) => squeal_policy::node_error(&call.source, call.syscall, &call.path),
-        None => squeal_policy::node_error(error, "lstat", Path::new("")),
+        Some(call) => squeal_policy::node_error(&call.source, call.syscall, &call.path).into(),
+        None => squeal_policy::node_error(error, "lstat", Path::new("")).into(),
     }
 }
 
@@ -148,7 +160,7 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
     let failed = match read {
         Ok(Ok(snapshot)) => return snapshot,
         Ok(Err(Thrown::Io(error))) => thrown(&fs_text(&error)),
-        Ok(Err(Thrown::Policy(error))) => thrown(&format!("Error: {error}")),
+        Ok(Err(Thrown::Policy(error))) => thrown(&concat("Error: ", &error)),
         Err(error) => unavailable_of(&error, &paths),
     };
     with_config_problems(failed, Some(&root), request.version)
@@ -231,6 +243,16 @@ mod tests {
             js_text(&json),
             r#"SyntaxError: Unexpected token 'o', "not JSON" is not valid JSON"#
         );
+        // V8 quotes one code unit of the token: half of the emoji, a lone surrogate.
+        let emoji = StoreError::Json {
+            store: store(),
+            column: "test_files".into(),
+            text: "\u{1f4a5}".into(),
+        };
+        let mut want: Vec<u16> = "SyntaxError: Unexpected token '".encode_utf16().collect();
+        want.push(0xd83d);
+        want.extend("', \"\u{1f4a5}\" is not valid JSON".encode_utf16());
+        assert_eq!(js_text(&emoji), JsString::from_utf16(want));
         let decode = StoreError::Decode {
             store: store(),
             column: "trigger".into(),
