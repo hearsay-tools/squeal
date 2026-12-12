@@ -42,6 +42,10 @@ pub struct Request<'a> {
     pub wall_ms: f64,
     /// One environment variable, `None` when unset.
     pub env: &'a dyn Fn(&str) -> Option<String>,
+    /// The caller's home fallback when HOME is unset or empty.
+    pub home_dir: &'a dyn Fn() -> String,
+    /// The caller's real uid, for slot paths and private-directory checks.
+    pub uid: u32,
     /// This binary's version (`squealVersion()`).
     pub version: &'a str,
 }

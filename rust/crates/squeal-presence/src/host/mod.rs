@@ -12,13 +12,14 @@ use std::cell::OnceCell;
 
 use squeal_json::Value;
 
+pub use crate::sys::{home_dir, uid};
 pub use load::host_load;
 pub use permits::{SLOW_GROUP, held_permits, read_record};
 pub use process::{ProcStat, harness_gone, pid_namespace, pid_runs, read_proc_stat};
 pub use root::ProcRoot;
 pub use slot::{
-    GroupSlotScope, HostEnv, RepositoryId, SlotDir, group_slot_scope, repository_id, slow_slot_dir,
-    slow_slot_dir_of, user_config_path,
+    GroupSlotScope, HostEnv, RepositoryId, SlotDir, group_slot_scope, repository_id,
+    runtime_slot_dir, slow_slot_dir, slow_slot_dir_of, user_config_path, xdg_path,
 };
 
 /// The host's load (`LoadNow`, `HostLoad`): the one-minute average, `None` where the platform has
@@ -78,7 +79,7 @@ impl HostProbes {
         Self::with_env(common_dir, HostEnv::of_process(), crate::sys::uid())
     }
 
-    /// The probes with the environment and uid given, for tests.
+    /// The probes with the worktree caller's environment and uid.
     pub fn with_env(common_dir: Option<&str>, env: HostEnv, uid: u32) -> Self {
         Self {
             common_dir: common_dir.map(str::to_owned),

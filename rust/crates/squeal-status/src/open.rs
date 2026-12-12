@@ -7,6 +7,7 @@ use std::path::Path;
 use squeal_json::{JsString, Object, Value};
 use squeal_policy::LoadedPolicy;
 use squeal_policy::status::{config_problems, ignored_config};
+use squeal_presence::host::HostEnv;
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir};
 use squeal_store::{SCHEMA_VERSION, StoreError, StoreKind};
 
@@ -154,8 +155,9 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
         return with_config_problems(outside(request.cwd), root.as_deref(), owned);
     };
     let paths = StorePaths::of(&common);
+    let host_env = HostEnv::from_env(request.env, request.home_dir);
     let read = crate::timing::read(&paths.store, StoreKind::Main, |s| {
-        snapshot(s, &owned.reads(&root, &common))
+        snapshot(s, &owned.reads(&root, &common, &host_env, request.uid))
     });
     let failed = match read {
         Ok(Ok(snapshot)) => return snapshot,
@@ -179,10 +181,18 @@ pub struct ReadsOwned<'a> {
 }
 
 impl ReadsOwned<'_> {
-    fn reads<'b>(&'b self, root: &'b Path, common_dir: &'b Path) -> Reads<'b> {
+    fn reads<'b>(
+        &'b self,
+        root: &'b Path,
+        common_dir: &'b Path,
+        host_env: &'b HostEnv,
+        uid: u32,
+    ) -> Reads<'b> {
         Reads {
             root,
             common_dir,
+            host_env,
+            uid,
             now: self.now,
             wall_ms: self.wall_ms,
             shell: self.shell,

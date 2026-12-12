@@ -1,6 +1,6 @@
 //! The crate's calls into libc, each with plain integer arguments or an out-parameter it owns:
-//! `kill(pid, 0)`, the real uid, `access(W_OK | X_OK)`, and the load average where
-//! `/proc/loadavg` does not give it.
+//! `kill(pid, 0)`, the real uid and password database home, `access(W_OK | X_OK)`, and the load
+//! average where `/proc/loadavg` does not give it.
 
 /// `process.kill(pid, 0)` succeeds, or the process exists and refused it (`EPERM`). The one
 /// `kill(pid, 0)` path: `markedPid` off Linux and `pidRuns` everywhere.
@@ -30,6 +30,40 @@ pub fn uid() -> u32 {
 #[cfg(not(unix))]
 pub fn uid() -> u32 {
     0
+}
+
+/// `os.homedir()` where `HOME` is unset or empty: libuv's `uv_os_homedir` then reads the
+/// password database; `""` when it has no entry.
+#[allow(unsafe_code)] // `getpwuid_r` into buffers this function owns.
+#[cfg(unix)]
+pub fn home_dir() -> String {
+    let mut buffer = vec![0_u8; 4096];
+    // SAFETY: `passwd` is plain old data; zeroed is a valid value, and the call only writes it.
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: every pointer is to memory owned here and valid for the call; `buffer`'s length
+    // is the one passed.
+    let failed = unsafe {
+        libc::getpwuid_r(
+            uid(),
+            &mut entry,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            &mut found,
+        )
+    };
+    if failed != 0 || found.is_null() || entry.pw_dir.is_null() {
+        return String::new();
+    }
+    // SAFETY: `pw_dir` points into `buffer`, a NUL-terminated string `getpwuid_r` wrote.
+    let dir = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) };
+    dir.to_string_lossy().into_owned()
+}
+
+/// No password database off Unix.
+#[cfg(not(unix))]
+pub fn home_dir() -> String {
+    String::new()
 }
 
 /// `sysinfo`'s one-minute load, `loads[0] / 65536`, libuv's fallback after `/proc/loadavg`.

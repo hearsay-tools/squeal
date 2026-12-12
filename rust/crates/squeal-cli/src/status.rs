@@ -45,6 +45,8 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
         now: io.now,
         wall_ms: wall_ms(),
         env: io.env,
+        home_dir: &squeal_presence::host::home_dir,
+        uid: squeal_presence::host::uid(),
         version: VERSION,
     };
     if has("--json") {

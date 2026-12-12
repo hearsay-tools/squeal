@@ -19,14 +19,23 @@ pub struct HostEnv {
 }
 
 impl HostEnv {
-    /// This process's environment; a value that is not UTF-8 is decoded as Node decodes it.
-    pub fn of_process() -> Self {
-        let var = |name| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
-        HostEnv {
-            xdg_runtime_dir: var("XDG_RUNTIME_DIR"),
-            xdg_config_home: var("XDG_CONFIG_HOME"),
-            home: var("HOME"),
+    /// Capture one caller's environment. Resolve an unset or empty HOME at the boundary,
+    /// never from the process that later probes the slot.
+    pub fn from_env(env: &dyn Fn(&str) -> Option<String>, home_dir: &dyn Fn() -> String) -> Self {
+        let home = env("HOME")
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(home_dir);
+        Self {
+            xdg_runtime_dir: env("XDG_RUNTIME_DIR"),
+            xdg_config_home: env("XDG_CONFIG_HOME"),
+            home: Some(home),
         }
+    }
+
+    /// Process boundary for the standalone host-probe example.
+    pub fn of_process() -> Self {
+        let var = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+        Self::from_env(&var, &crate::sys::home_dir)
     }
 }
 
@@ -38,22 +47,19 @@ pub enum GroupSlotScope {
 }
 
 /// A set value: non-empty and absolute (`isAbsolute`), as the XDG specification asks.
-fn absolute(value: Option<&str>) -> Option<&str> {
+pub fn xdg_path(value: Option<&str>) -> Option<&str> {
     value.filter(|v| v.starts_with('/'))
 }
 
 /// `userConfigPath(env)`: `$XDG_CONFIG_HOME/squeal/config.json`, else under `$HOME/.config`, else
-/// under `os.homedir()`'s.
+/// under the caller's supplied home fallback.
 pub fn user_config_path(env: &HostEnv) -> PathBuf {
-    let base = match absolute(env.xdg_config_home.as_deref()) {
+    let base = match xdg_path(env.xdg_config_home.as_deref()) {
         Some(xdg) => PathBuf::from(xdg),
-        None => {
-            let home = match env.home.as_deref().filter(|h| !h.is_empty()) {
-                Some(home) => PathBuf::from(home),
-                None => std::env::home_dir().unwrap_or_default(),
-            };
-            node_join(&home, &[".config"])
-        }
+        None => node_join(
+            Path::new(env.home.as_deref().unwrap_or_default()),
+            &[".config"],
+        ),
     };
     node_join(&base, &["squeal", "config.json"])
 }
@@ -74,13 +80,16 @@ pub fn group_slot_scope(env: &HostEnv) -> GroupSlotScope {
     }
 }
 
+/// The runtime pool, when the caller supplied an absolute runtime directory.
+pub fn runtime_slot_dir(runtime: Option<&str>) -> Option<PathBuf> {
+    xdg_path(runtime).map(|dir| node_join(Path::new(dir), &["squeal"]))
+}
+
 /// `slowSlotDir(env)`: `squeal` in `XDG_RUNTIME_DIR` when it is absolute, else `/tmp/squeal-<uid>`
 /// (`userTmpDir`).
 pub fn slow_slot_dir(env: &HostEnv, uid: u32) -> PathBuf {
-    match absolute(env.xdg_runtime_dir.as_deref()) {
-        Some(xdg) => node_join(Path::new(xdg), &["squeal"]),
-        None => PathBuf::from(format!("/tmp/squeal-{uid}")),
-    }
+    runtime_slot_dir(env.xdg_runtime_dir.as_deref())
+        .unwrap_or_else(|| PathBuf::from(format!("/tmp/squeal-{uid}")))
 }
 
 /// Where the slow group's permits of the worktree whose common dir is `common_dir` are.
@@ -183,5 +192,36 @@ fn creatable_dir(dir: &Path) -> bool {
             None => false,
         },
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unusable_xdg_values_use_the_supplied_home_and_uid() {
+        for value in [None, Some(""), Some("relative")] {
+            for home in [None, Some(""), Some("/caller")] {
+                let env = HostEnv::from_env(
+                    &|key| match key {
+                        "HOME" => home.map(str::to_owned),
+                        "XDG_CONFIG_HOME" | "XDG_RUNTIME_DIR" => value.map(str::to_owned),
+                        _ => None,
+                    },
+                    &|| "/fallback".to_owned(),
+                );
+                let expected = if home == Some("/caller") {
+                    "/caller"
+                } else {
+                    "/fallback"
+                };
+                assert_eq!(
+                    user_config_path(&env),
+                    Path::new(expected).join(".config/squeal/config.json")
+                );
+                assert_eq!(slow_slot_dir(&env, 123), Path::new("/tmp/squeal-123"));
+            }
+        }
     }
 }

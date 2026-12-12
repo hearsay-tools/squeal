@@ -19,7 +19,7 @@ Pathless `squeal status --json` (spec 032 D10, Slice 1b; text `status` is row 03
 | Daemon view | `squeal_presence::daemon_view` with `System` probes, inside the read. A busy retry runs it, and its lock probe, again. |
 | Code and lint stores | One attempt each under the 1,000 ms busy timeout (`ReadOptions::ONCE`), as `codeSource` and `openForReading` open them (`DEFAULT_BUSY_TIMEOUT_MS`). A store locked past it leaves its section out; the main store keeps its 5 s retry, and an optional store's failure never retries the main read (review wave 2d B2). |
 | Identity | `status_identity(root, latest revision, header.commit, view)`; `header.commit` is read back from the header's JSON. |
-| Host probes | `HostProbes::new(row.commonDir)`, `None` without a row. The host load is `host_load`, read at most once by `states_sections`' `OnceCell`, only when a section asks. |
+| Host probes | `HostProbes::with_env` takes the row's `commonDir` (`None` without a row), `HostEnv` from `Request.env` and `Request.home_dir`, and `Request.uid`. The host load is `host_load`, read at most once by `states_sections`' `OnceCell`, only when a section asks. |
 | Slow slot | `states_sections` keeps `None` (no section) apart from `Some([])`. |
 | Claimant | `squeal_states::claimant_of`, re-exported by agreement (coordinator, 2026-12-12). |
 | Collation | `Collation::from_env` on the command's environment. |

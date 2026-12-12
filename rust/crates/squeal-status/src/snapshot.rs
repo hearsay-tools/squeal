@@ -5,7 +5,7 @@ use std::path::Path;
 
 use squeal_code::Collation;
 use squeal_json::{Object, Value};
-use squeal_presence::host::{HostProbes, host_load};
+use squeal_presence::host::{HostEnv, HostProbes, host_load};
 use squeal_presence::{RevisionCommit, System, daemon_view, live_daemon_version, status_identity};
 use squeal_sections::code::code_status;
 use squeal_sections::daemon_notes::{daemon_notes, listing_failed};
@@ -36,6 +36,8 @@ pub struct Reads<'a> {
     pub root: &'a Path,
     /// `resolveCommonDir(root)`, which holds the store.
     pub common_dir: &'a Path,
+    pub host_env: &'a HostEnv,
+    pub uid: u32,
     /// The read's clock (`now()`, `SQUEAL_TEST_NOW_MS` when pinned).
     pub now: f64,
     /// The real clock, which the lint block's CPU wait reads (`Date.now()` in `readCpuWait`).
@@ -80,7 +82,11 @@ pub fn snapshot(s: &Snapshot<'_>, reads: &Reads<'_>) -> Result<Result<Object, Th
         .as_ref()
         .map_or(root.as_ref(), |w| w.root.as_str())
         .to_owned();
-    let probes = HostProbes::new(row.as_ref().map(|w| w.common_dir.as_str()));
+    let probes = HostProbes::with_env(
+        row.as_ref().map(|w| w.common_dir.as_str()),
+        reads.host_env.clone(),
+        reads.uid,
+    );
     let policy_of = |r: &str| reads.policies.view(r);
     #[allow(clippy::cast_possible_truncation)]
     let inputs = Inputs {

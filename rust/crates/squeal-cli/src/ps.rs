@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use squeal_code::Collation;
 use squeal_json::JsString;
+use squeal_presence::host::{home_dir, uid};
 use squeal_ps::command::{PsCommandOptions, PsIo, ps_command};
 use squeal_ps::model::checkouts::CheckoutReads;
 use squeal_ps::model::checkouts::marker::{LeaseHost, ProcStat};
@@ -36,7 +37,6 @@ pub fn ps(args: &[String], io: &mut Io<'_>) -> u8 {
     let started = Instant::now();
     let mono = move || started.elapsed().as_secs_f64() * 1000.0;
     let wait = |ms: f64| std::thread::sleep(Duration::from_secs_f64(ms.max(0.0) / 1000.0));
-    let home_dir = home_dir;
     let namespace = squeal_presence::host::pid_namespace();
     let stat = |pid: f64| -> Result<Option<ProcStat>, ()> {
         let stat =
@@ -120,13 +120,6 @@ fn platform() -> &'static str {
     }
 }
 
-/// `process.getuid()`.
-#[allow(unsafe_code)] // One libc call without arguments.
-fn uid() -> u32 {
-    // SAFETY: `getuid` takes nothing, always succeeds and touches no memory.
-    unsafe { libc::getuid() }
-}
-
 /// Signal 0, as `process.kill(pid, 0)` sends it: `ESRCH` no process, `EPERM` one that refused.
 #[allow(unsafe_code)] // One libc call with plain integer arguments.
 fn signal(pid: i32) -> Result<(), SignalRefusal> {
@@ -139,33 +132,6 @@ fn signal(pid: i32) -> Result<(), SignalRefusal> {
         Some(libc::EPERM) => Err(SignalRefusal::NotPermitted),
         _ => Err(SignalRefusal::Other),
     }
-}
-
-/// `os.homedir()` where `HOME` is unset or empty: libuv's `uv_os_homedir` then reads the
-/// password database; `""` when it has no entry.
-#[allow(unsafe_code)] // `getpwuid_r` into buffers this function owns.
-fn home_dir() -> String {
-    let mut buffer = vec![0_u8; 4096];
-    // SAFETY: `passwd` is plain old data; zeroed is a valid value, and the call only writes it.
-    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut found: *mut libc::passwd = std::ptr::null_mut();
-    // SAFETY: every pointer is to memory owned here and valid for the call; `buffer`'s length
-    // is the one passed.
-    let failed = unsafe {
-        libc::getpwuid_r(
-            libc::getuid(),
-            &mut entry,
-            buffer.as_mut_ptr().cast(),
-            buffer.len(),
-            &mut found,
-        )
-    };
-    if failed != 0 || found.is_null() || entry.pw_dir.is_null() {
-        return String::new();
-    }
-    // SAFETY: `pw_dir` points into `buffer`, a NUL-terminated string `getpwuid_r` wrote.
-    let dir = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) };
-    dir.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
