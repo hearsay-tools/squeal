@@ -26,7 +26,8 @@ env:
   # last release's tree), a released commit's bundles (the daemon hand-over files skip without it),
   # an old commit's plugin or sources. `test/ci-shard.test.ts` walks the test files' imports and
   # fails when a reader is not pinned here (review 0.1.629, B1).
-  # 010-16: the dispose race runs alone, after its shard's files.
+  # 010-16: the dispose race runs alone, after its shard's files. Row 018-103: so do Squeal's two
+  # recorder tests that `squeal ci record` still changes (see the Node 22 job's last test step).
   SHARD_ARGS: >-
     --pin test/keys/validity/compare.test.ts:1
     --pin test/keys/validity/adapters.test.ts:1
@@ -44,6 +45,8 @@ env:
     --pin test/e2e/codex-migration.test.ts:1
     --pin test/e2e/run-triggers-control.test.ts:1
     --exclude test/harness/opencode-dispose.test.ts
+    --exclude test/runners/vitest/ci-inspector-watch.test.ts
+    --exclude test/runners/vitest/observe-fidelity.test.ts
 
 # Spec 010 D3: a newer push cancels a superseded run of the same candidate or pull request. A main
 # run is never cancelled and never waits: its group is its own, so the version job checks every
@@ -208,6 +211,21 @@ jobs:
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
         run: squeal ci record --shard 6/6 --out "$RUNNER_TEMP/squeal-parts" -- pnpm exec vitest run test/harness/opencode-dispose.test.ts
+      # Row 018-103: two tests of Squeal's own recorders start Vitest with them and check which
+      # recorder or inspector watch each process it starts carries. Under an outer `squeal ci
+      # record` its own hooks reach those processes too, as D8 wants of every Node child, so the
+      # tests find a watch or a recorder they did not add (research ci-record-child-hooks, G3; on
+      # 0.1.803 the third G3 file, `unobserved`, passes recorded). They run unrecorded, after the
+      # shard's files, and are in no shard's list (`--exclude`). No part holds them, so `squeal ci
+      # export` leaves them out: it exports only the files its parts hold, so nothing unrecorded is
+      # certified. `ci select` runs them as missing from the export (D37). The export guard of
+      # `proof` (D41) does not hold their reads; that is sound while they read nothing under
+      # `ci.proof.ignore`, since every other path must be equal for a proof: their imports and
+      # fixtures are under src/ and test/, and test/ci-shard.test.ts checks their text names no
+      # `docs/` path.
+      - name: Test Squeal's recorder tests unrecorded
+        if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
+        run: pnpm exec vitest run test/runners/vitest/ci-inspector-watch.test.ts test/runners/vitest/observe-fidelity.test.ts
       # Row 018-103: the parts for `squeal-export` (cand/** and main pushes); kept on every run, so
       # a pull request's parts can be exported by hand (`squeal ci export --parts`).
       - name: Keep the recorded results
@@ -443,6 +461,10 @@ jobs:
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 3 && steps.test.outcome != 'skipped' }}
         run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
+      # Row 018-103: the two recorder tests the Node 22 shards run unrecorded, here as there.
+      - name: Test Squeal's recorder tests
+        if: ${{ !cancelled() && matrix.shard == 3 && steps.test.outcome != 'skipped' }}
+        run: pnpm exec vitest run test/runners/vitest/ci-inspector-watch.test.ts test/runners/vitest/observe-fidelity.test.ts
 
   version:
     # 001-76: Claude Code updates an installed plugin only when its manifest's version changes,
