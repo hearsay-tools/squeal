@@ -19,4 +19,5 @@ pub mod retry_views;
 pub mod slow;
 pub mod views;
 pub mod words;
+pub mod work;
 pub mod zone;
