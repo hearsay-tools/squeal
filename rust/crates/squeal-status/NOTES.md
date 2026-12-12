@@ -1,6 +1,6 @@
 # squeal-status: notes (row 032-08, 2026-12-12)
 
-Pathless `squeal status --json` (spec 032 D10, Slice 1b), byte-identical to TypeScript's `status` in `src/cli/main.ts` on the parity cases of `test/contracts/cli/status-cases.ts` and `cases.ts` (`status-json`). It assembles the sections the crates of Waves 2b and 2c proved one by one.
+Pathless `squeal status --json` (spec 032 D10, Slice 1b; text `status` is row 032-22's, at the end), byte-identical to TypeScript's `status` in `src/cli/main.ts` on the parity cases of `test/contracts/cli/status-cases.ts` and `cases.ts` (`status-json`). It assembles the sections the crates of Waves 2b and 2c proved one by one.
 
 ## Where things are
 
@@ -81,7 +81,7 @@ Release binary (`cargo build --locked --release -p squeal-cli`) and the committe
 - A policy facts error is recorded when a section asks for that root, and the read then gives `store-unreadable` with the error. It never falls back to default facts. Rust computes a root's facts when it loads the policy; TypeScript compiles a glob only when it matches, so a broken slow glob may throw in Rust where TypeScript, never matching, would not.
 - `unknownTestFiles` reads the worktree's states a second time: `states_sections` keeps its own read. Both reads are in the same transaction, so the two see the same rows.
 - `NotableState.summary` takes `KnownState.summary`, a `String`; a lone surrogate in a stored summary is not kept there.
-- Every other `status` form (text, paths, `--wait`, `--at`, `--full`, `--notes`, `--check`, `--help`) exits 2 with "only pathless status --json is in this build".
+- Every other `status` form (paths, `--wait`, `--at`, `--check`, `--help`) exits 2 with "not in this build" (row 032-22 added text, `--full` and `--notes`).
 
 # Text `status` (row 032-22, 2026-12-12)
 
@@ -150,3 +150,19 @@ The phases are measured around `squeal_store::read`, which does not expose its o
 - `cli/status-text-codex-bundle`, `-pi`, `-opencode-session`, for both binaries: the command path.
 
 Removed: `cli/code-dead-daemon-hashes`.
+
+## Smoke run (2026-12-12, this repository's live store, read-only)
+
+Release binary (`cargo build --locked --release -p squeal-cli`) against the committed bundle 0.1.805 (`node plugins/claude-code/dist/cli/squeal.mjs status`), started back to back with one `SQUEAL_TEST_NOW_MS`, the harness variables unset. `store.sqlite` 1.5 GB, `code.sqlite` 606 MB. Host load 2.6 to 3.8 on 16 CPUs.
+
+- This worktree, a daemon running, 5 runs of each form: `status` 5 of 5 byte-identical (1,110 bytes), `--full` 5 of 5 (10,718 bytes), `--notes` 4 of 5 (10,718 bytes); in the fifth, the daemon line's heartbeat age differed, a heartbeat landing between the two reads. With that clock field masked, 15 of 15 identical. Exit 0 on both sides each time.
+- The main checkout, no daemon (the notice path, `git status` on the whole repository): 3 of 3 byte-identical (1,307 bytes), each led by the notice.
+- Time and peak RSS, each run alone (`/usr/bin/time`, 3 runs): `status` Rust 0.31 to 0.32 s at 39.5 MB, TypeScript 0.31 to 0.32 s at 127 to 130 MB; `status --full` Rust 0.32 s at 39.5 MB, TypeScript 0.33 to 0.35 s at 127 to 133 MB; no daemon, with the notice: Rust 0.36 to 0.37 s at 32.1 MB, TypeScript 0.55 to 0.57 s at 163 MB.
+- Nothing from the store was copied into the repository; the captured outputs were deleted after the comparison.
+
+## Release binary size
+
+| | bytes | stripped |
+|---|---|---|
+| row 032-08 (`status --json`) | 9,986,672 | 8,260,080 |
+| this row | 11,270,040 | 9,235,320 |
