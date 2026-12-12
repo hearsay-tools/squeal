@@ -4,7 +4,9 @@ mod drive;
 mod plan;
 mod run;
 mod scan;
+mod status;
 mod writer;
+pub use status::{FileStatus, Status};
 
 use crate::{
     keying::{Identity, Index, Keying, Observation},
@@ -83,28 +85,6 @@ pub enum Write<'a> {
     Results(&'a ResultBatch),
 }
 
-#[derive(Debug)]
-pub struct Status {
-    pub revision: i64,
-    pub ready: bool,
-    pub problem: Option<String>,
-    pub last_loss: Option<String>,
-    pub running: bool,
-    pub files: Vec<FileStatus>,
-    pub hosts: Vec<i64>,
-    pub events: u64,
-    pub idle_due: bool,
-}
-#[derive(Debug)]
-pub struct FileStatus {
-    pub file: TestFileRef,
-    pub key: String,
-    /// Evidence at this key, not necessarily passing evidence.
-    pub current: bool,
-    pub known: Option<Known>,
-    pub phase: Option<Phase>,
-}
-
 #[derive(PartialEq, Eq)]
 enum State {
     Dirty,
@@ -142,6 +122,8 @@ pub struct WorktreeEngine {
     reschedule: HashSet<FileId>,
     now: u64,
     idle_since: Option<u64>,
+    unused_since: Option<u64>,
+    load_per_cpu: f64,
     last_loss: Option<String>,
     problem: Option<String>,
     retry_at: u64,
@@ -208,6 +190,8 @@ impl WorktreeEngine {
             reschedule: HashSet::new(),
             now,
             idle_since: None,
+            unused_since: None,
+            load_per_cpu: 0.,
             last_loss: None,
             problem: None,
             retry_at: 0,
@@ -224,58 +208,6 @@ impl WorktreeEngine {
     pub fn reconcile(&mut self) {
         self.reconciling = true;
         self.watch.request_reconcile();
-    }
-    pub fn set_idle(&mut self, idle: bool) {
-        self.scheduler.set_idle(idle);
-        if idle {
-            self.idle_since.get_or_insert(self.now);
-        } else {
-            self.idle_since = None;
-        }
-    }
-    fn idle_deadline(&self) -> Option<u64> {
-        let since = self.idle_since?;
-        let (idle, _) = squeal_policy::worktree_exits(&self.config.loaded.policy);
-        Some(since.saturating_add((idle * 60_000.).ceil() as u64))
-    }
-    pub fn status(&self) -> Status {
-        let ready = self.problem.is_none()
-            && self.pass.is_none()
-            && self.deferred.is_none()
-            && !self.reconciling
-            && !self.restart
-            && self.state == State::Ready
-            && !self.held()
-            && self.hosts.iter().all(|h| h.lost().is_none());
-        let mut files = vec![];
-        for (id, file) in self.inventory.files(&self.ledger) {
-            let key = self.inventory.key(&self.ledger, &file).to_owned();
-            let known = self.outcomes.known(&self.ledger, &file).cloned();
-            let phase = self.scheduler.state(id).map(|(_, phase)| phase);
-            let current = ready
-                && phase == Some(Phase::Settled)
-                && known.as_ref().is_some_and(|k| plan::trusted(k, &key));
-            files.push(FileStatus {
-                file,
-                key,
-                current,
-                known,
-                phase,
-            });
-        }
-        Status {
-            revision: self.ledger.number(),
-            ready,
-            problem: self.problem.clone(),
-            last_loss: self.last_loss.clone(),
-            running: self.flight.is_some(),
-            files,
-            hosts: self.hosts.iter().map(|h| h.started().host.pid).collect(),
-            events: self.events,
-            idle_due: self.idle_deadline().is_some_and(|d| d <= self.now)
-                && self.flight.is_none()
-                && self.pending().is_none(),
-        }
     }
     fn held(&self) -> bool {
         !self

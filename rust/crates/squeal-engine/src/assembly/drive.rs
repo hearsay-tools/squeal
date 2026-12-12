@@ -76,7 +76,9 @@ impl WorktreeEngine {
         }
         let batch = self.deferred.take();
         let wake = self.watch.next_wake();
-        if let Some(batch) = batch {
+        if let Some(mut batch) = batch {
+            // A narrow hint cannot replace the full discovery fence.
+            batch.reconcile |= self.state == State::Fence;
             self.stage(batch, at)?;
             return Ok(now);
         }
@@ -167,6 +169,7 @@ impl WorktreeEngine {
             self.scheduler.set_idle(self.idle_since.is_some());
             self.scheduler.note_revision(self.now);
             self.config = next;
+            self.set_load_per_cpu(self.load_per_cpu)?;
             self.restart = true;
         }
         if self.restart {

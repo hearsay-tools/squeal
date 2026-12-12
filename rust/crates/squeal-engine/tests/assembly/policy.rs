@@ -155,3 +155,26 @@ fn two_projects_share_one_worktree_but_not_test_keys_or_ownership() {
     assert!(e.status().files.iter().all(|f| f.current));
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn overload_defers_group_until_budget_then_unused_bound_fires() {
+    let t = Scratch::new("load");
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"checks":[{"name":"later","runner":"nodeTest","at":"edit","limits":{"deferUnderLoad":{"maxDeferMs":55,"maxLoadPerCpu":2}}}]}"#);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    e.set_load_per_cpu(3.0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.status().ready
+    });
+    pump(&mut e, 0);
+    assert_eq!(e.step(54, 1054).unwrap(), 55);
+    assert!(!e.status().running);
+    assert_eq!(result(&mut e, 55).files[0].decision, Decision::Accepted);
+    e.set_unused(true);
+    until(|| {
+        pump(&mut e, 1_800_055);
+        e.status().idle_due
+    });
+    e.shutdown().unwrap();
+}
