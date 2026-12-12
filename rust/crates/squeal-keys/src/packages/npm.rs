@@ -1,7 +1,7 @@
 //! npm's hidden lockfile: trust every folder or fall back to all of them.
 use super::folders::{Stale, fingerprint, folders};
 use super::scans::Scans;
-use super::segments::{Graph, Ids, PackageImport};
+use super::segments::{Graph, Ids, PackageImport, absent};
 use super::{Install, NPM, Reading, ancestors, under};
 use squeal_json::{JsString, Object, Value, parse, quote_js, to_string};
 use std::collections::{HashMap, HashSet};
@@ -123,12 +123,6 @@ struct Npm<'a> {
     closures: HashMap<JsString, Ids>,
 }
 
-fn absent(from: &str, name: &JsString) -> JsString {
-    let mut marker = JsString::from(format!("absent:{from}>"));
-    marker.push_js(name);
-    marker
-}
-
 fn identity(location: &JsString, entry: &Value) -> JsString {
     let mut id = location.clone();
     id.push_str("@");
@@ -213,9 +207,8 @@ impl Graph for Npm<'_> {
         let mut found = Ids::new();
         for entry in imports {
             let local = self.install.local(&entry.from);
-            let name = JsString::from(&entry.name);
-            let Some(location) = local.and_then(|from| self.resolve(from, &name)) else {
-                found.insert(absent(local.unwrap_or(&entry.from), &name));
+            let Some(location) = local.and_then(|from| self.resolve(from, &entry.name)) else {
+                found.insert(absent(local.unwrap_or(&entry.from), &entry.name));
                 continue;
             };
             if entry.manifest

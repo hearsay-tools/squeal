@@ -43,8 +43,13 @@ pub enum EntryKind {
 pub trait InstallSource {
     /// `None` for absent or not a file. Follows links, like `readIfFile`.
     fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>>;
-    /// Immediate names with dirent kinds, not following links.
+    /// Follow `dir` itself, but report immediate dirent kinds without
+    /// following links on the entries (including npm workspace links).
     fn entries(&self, dir: &str) -> io::Result<Vec<(String, EntryKind)>>;
+    /// Identity of a directory after following links (e.g. canonical path),
+    /// the same for every alias. `None` for missing or not a directory.
+    /// As for `read` and `entries`, reject cycles and worktree escapes.
+    fn patch_directory_id(&self, path: &str) -> io::Result<Option<String>>;
     /// `lstat` mtime in milliseconds (`crate::js::stat_ms`), None if missing.
     fn modified(&self, path: &str) -> io::Result<Option<f64>>;
     fn read_link(&self, path: &str) -> io::Result<String>;
@@ -201,12 +206,31 @@ fn add_patches(
     patches: &mut Sha256,
 ) -> io::Result<()> {
     let mut files = vec![];
-    let mut stack = vec![String::new()];
-    while let Some(at) = stack.pop() {
-        for (name, kind) in entries(source, &under(dir, &at))? {
+    // Node's recursive readdir follows directory links under patches.
+    // Keep the logical spelling for reads and hashing. Only a repeated
+    // ancestor is a cycle: two sibling aliases both contribute their files.
+    let mut stack = vec![(String::new(), 0)];
+    let mut ancestors = vec![];
+    while let Some((at, depth)) = stack.pop() {
+        let full = under(dir, &at);
+        let Some(id) = source.patch_directory_id(&full)? else {
+            if !at.is_empty() {
+                files.push(at); // A file link or a dangling link, read below.
+            }
+            continue;
+        };
+        ancestors.truncate(depth);
+        if ancestors.contains(&id) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("cycle in patch directories at {full}"),
+            ));
+        }
+        ancestors.push(id);
+        for (name, kind) in entries(source, &full)? {
             let path = under(&at, &name);
-            if kind == EntryKind::Directory {
-                stack.push(path);
+            if matches!(kind, EntryKind::Directory | EntryKind::Link) {
+                stack.push((path, depth + 1));
             } else {
                 files.push(path);
             }

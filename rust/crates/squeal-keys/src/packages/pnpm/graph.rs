@@ -3,7 +3,7 @@
 use super::{Pnpm, STORE};
 use crate::js::sort_utf16;
 use crate::packages::ancestors;
-use crate::packages::segments::{Graph, Ids, PackageImport};
+use crate::packages::segments::{Graph, Ids, PackageImport, absent};
 use squeal_json::JsString;
 use std::collections::HashSet;
 
@@ -72,19 +72,26 @@ fn marker(id: &str) -> bool {
 }
 
 impl Pnpm<'_> {
-    fn resolve(&self, from: &str, name: &str) -> Vec<String> {
+    fn resolve(&self, from: &str, name: &JsString) -> Vec<String> {
         let prefix = format!("{STORE}/");
-        if let Some(path) = from.strip_prefix(&prefix) {
+        let snapshot = if let Some(path) = from.strip_prefix(&prefix) {
             let folder = path.split('/').next().unwrap_or_default();
             let Some(id) = self.snapshot_of.get(folder) else {
                 return vec![format!("unknown:{folder}")];
             };
-            if name_of(id) == name {
-                return vec![id.clone()];
-            }
-            return self.walk(Some(id), "", name);
+            Some(id.as_str())
+        } else {
+            None
+        };
+        // A lone half cannot match a UTF-8 lockfile key, even U+FFFD.
+        let Some(name) = name.as_str() else {
+            return vec![];
+        };
+        match snapshot {
+            Some(id) if name_of(id) == name => vec![id.to_owned()],
+            Some(id) => self.walk(Some(id), "", name),
+            None => self.walk(None, from, name),
         }
-        self.walk(None, from, name)
     }
 
     fn walk(&self, snapshot: Option<&str>, from: &str, name: &str) -> Vec<String> {
@@ -214,9 +221,7 @@ impl Graph for Pnpm<'_> {
                 .map(|from| self.resolve(from, &entry.name))
                 .unwrap_or_default();
             if targets.is_empty() {
-                found.insert(
-                    format!("absent:{}>{}", local.unwrap_or(&entry.from), entry.name).into(),
-                );
+                found.insert(absent(local.unwrap_or(&entry.from), &entry.name));
             }
             for id in targets {
                 if marker(&id) {

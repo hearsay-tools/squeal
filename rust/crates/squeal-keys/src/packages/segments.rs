@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 pub struct PackageImport {
     /// Directory of the importing file, relative to the worktree.
     pub from: String,
-    pub name: String,
+    /// An import specifier can contain unpaired UTF-16 code units.
+    pub name: JsString,
     pub manifest: bool,
 }
 
@@ -31,6 +32,12 @@ impl RunnerPackages {
 
 // JsString orders identities by UTF-16 code unit, including npm JSON escapes.
 pub(super) type Ids = BTreeSet<JsString>;
+
+pub(super) fn absent(from: &str, name: &JsString) -> JsString {
+    let mut marker = JsString::from(format!("absent:{from}>"));
+    marker.push_js(name);
+    marker
+}
 
 pub(super) trait Graph {
     fn identities(&mut self, imports: &[PackageImport]) -> Ids;

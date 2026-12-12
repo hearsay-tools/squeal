@@ -8,14 +8,14 @@ use squeal_keys::check_key::check_key;
 use squeal_keys::environment::{KEY_FORMAT_VERSION, environment_hash};
 use squeal_keys::packages::{PackageImport, RunnerPackages, installed_dependencies};
 
-fn imports(value: &Value) -> Vec<PackageImport> {
+pub(super) fn imports(value: &Value) -> Vec<PackageImport> {
     value
         .as_array()
         .expect("array of imports")
         .iter()
         .map(|entry| PackageImport {
             from: text(entry, "from").to_owned(),
-            name: text(entry, "name").to_owned(),
+            name: entry["name"].as_js_str().expect("package name").clone(),
             manifest: entry
                 .get("manifest")
                 .is_some_and(|v| v.as_bool().expect("manifest flag")),

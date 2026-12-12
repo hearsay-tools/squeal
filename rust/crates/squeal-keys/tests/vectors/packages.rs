@@ -1,3 +1,5 @@
+mod repair;
+
 use super::tree::Tree;
 use squeal_keys::packages::{PackageImport, RunnerPackages, installed_dependencies};
 

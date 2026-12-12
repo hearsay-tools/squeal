@@ -81,6 +81,10 @@ fn runtime(name: &str) -> bool {
     {
         return false;
     }
+    // The documentation name rule ends in (?:[.-].*)?$ without dotAll.
+    if lower.contains(['\n', '\r', '\u{2028}', '\u{2029}']) {
+        return true;
+    }
     !matches!(
         lower.split(['.', '-']).next(),
         Some(
