@@ -52,14 +52,7 @@ pub fn code_status(
         .collect()
     };
     let read = match squeal_store::read(path, StoreKind::Code, |code| {
-        block(
-            main,
-            worktree_id,
-            &CodeReads::new(code),
-            policy,
-            coverage_on,
-            shell,
-        )
+        block(main, worktree_id, code, policy, coverage_on, shell)
     }) {
         Ok(Some(block)) => Read::Block(block),
         Ok(None) => Read::Unreadable,
@@ -95,11 +88,12 @@ pub fn code_status(
 fn block(
     main: &Snapshot<'_>,
     worktree_id: &str,
-    code: &CodeReads<'_, '_>,
+    store: &Snapshot<'_>,
     policy: &CodePolicy,
     coverage_on: bool,
     shell: &ShellSession,
 ) -> Result<Option<Object>, StoreError> {
+    let code = &CodeReads::new(store);
     let states = code.states(worktree_id)?;
     let count = |measure: Measure, outcome: Outcome| {
         let n = states
@@ -112,7 +106,7 @@ fn block(
     let Ok(since) = code_since(main, worktree_id, shell) else {
         return Ok(None);
     };
-    let (done, total, uncountable) = counting(code, worktree_id)?;
+    let (done, total, uncountable) = counting(code, store, worktree_id)?;
     let went = match &since {
         None => 0,
         Some(since) => went_over(code, worktree_id, &states, since)?,
@@ -147,22 +141,52 @@ fn block(
 }
 
 /// `countingOf`: the included files counted, to count, and that could not be counted.
-fn counting(code: &CodeReads<'_, '_>, worktree_id: &str) -> Result<(i64, i64, i64), StoreError> {
+fn counting(
+    code: &CodeReads<'_, '_>,
+    store: &Snapshot<'_>,
+    worktree_id: &str,
+) -> Result<(i64, i64, i64), StoreError> {
     let files: Vec<CodeFile> = code
         .files(worktree_id)?
         .into_iter()
         .filter(|f| !f.too_big)
         .collect();
     let spent = uncountable_files(code, &read_uncountable(code, worktree_id)?, &files)?;
-    let mut pending = 0_i64;
-    for file in &files {
-        if !spent.contains_key(&file.path) && code.count(file)?.is_none() {
-            pending += 1;
-        }
-    }
+    let pending = uncounted(store, worktree_id)?
+        .iter()
+        .filter(|path| !spent.contains_key(*path))
+        .count();
     let n = |v: usize| i64::try_from(v).unwrap_or(i64::MAX);
     let total = n(files.len()) - n(spent.len());
-    Ok((total - pending, total, n(spent.len())))
+    Ok((total - n(pending), total, n(spent.len())))
+}
+
+/// `files.uncounted(worktreeId)`'s paths (`src/core/code/store/counts.ts`): the files not too big
+/// whose blob has no count, by one query as TypeScript's, through `counts_keys` when the store
+/// has it. Decoding every file's count instead took most of `status`'s time on a large store.
+fn uncounted(store: &Snapshot<'_>, worktree_id: &str) -> Result<Vec<String>, StoreError> {
+    let conn = store.connection();
+    let keyed = conn
+        .prepare(
+            "SELECT 1 AS found FROM sqlite_master WHERE type = 'index' AND name = 'counts_keys'",
+        )
+        .and_then(|mut s| s.exists([]))
+        .map_err(|e| store.error(e))?;
+    let counts = if keyed {
+        "counts c INDEXED BY counts_keys"
+    } else {
+        "counts c"
+    };
+    let sql = format!(
+        "SELECT f.path AS path FROM files f WHERE f.worktree_id = ?1 AND f.too_big = 0 AND NOT EXISTS (
+           SELECT 1 FROM {counts} WHERE c.blob = f.blob AND c.language = f.language
+             AND c.counter_version = f.counter_version)"
+    );
+    let mut statement = conn.prepare(&sql).map_err(|e| store.error(e))?;
+    let rows = statement
+        .query_map([worktree_id], |row| row.get::<_, String>("path"))
+        .map_err(|e| store.error(e))?;
+    rows.collect::<Result<_, _>>().map_err(|e| store.error(e))
 }
 
 /// `wentOverSince(code, worktreeId, since).length`: the failing complexity states whose last
