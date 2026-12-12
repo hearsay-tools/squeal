@@ -215,8 +215,9 @@ function removeFile(base: string, path: string): void {
 
 /**
  * A selected runtime whose Node floor, 99.0.0, no Node meets, and a seed of
- * 0.1.400 whose floor every Node meets: TypeScript reads
- * `process.versions.node`, refuses the runtime and takes the seed.
+ * 0.1.400 whose floor every Node meets: TypeScript compares the floors with
+ * the running Node's version, refuses the runtime and takes the seed, on any
+ * Node.
  */
 function codexNodeFloor(base: string, places: PsPlaces): Built {
   const h = new Host(base, places);
