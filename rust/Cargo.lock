@@ -528,7 +528,6 @@ dependencies = [
 name = "squeal-sections"
 version = "0.0.0"
 dependencies = [
- "fancy-regex",
  "rusqlite",
  "squeal-code",
  "squeal-json",
@@ -541,7 +540,6 @@ dependencies = [
 name = "squeal-states"
 version = "0.0.0"
 dependencies = [
- "fancy-regex",
  "rusqlite",
  "squeal-code",
  "squeal-json",
@@ -573,6 +571,7 @@ dependencies = [
 name = "squeal-store"
 version = "0.0.0"
 dependencies = [
+ "fancy-regex",
  "miniz_oxide",
  "rusqlite",
  "squeal-json",
