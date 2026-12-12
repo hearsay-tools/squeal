@@ -225,6 +225,10 @@ fn every_golden_line_is_reproduced() {
     for line in lines {
         let case = squeal_json::parse(line).unwrap();
         let kind = case["kind"].as_str().unwrap().to_owned();
+        // `squeal-states`' `standing_groups.rs` replays these through `group_id_in`.
+        if kind == "groupId" {
+            continue;
+        }
         let name = case["name"].to_owned();
         let input = revive(case["input"].clone());
         let zone = zone_of(&case);

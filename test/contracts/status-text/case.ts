@@ -40,9 +40,12 @@ export function offsetAt(at: number): { t: number; offset: number } | null {
   return { t, offset: days * 86_400_000 + ms + d.getMilliseconds() - t };
 }
 
-/** Every number under a key `since` or `at` in `value`: the instants a case's text may format. */
+/** The keys whose numbers a case's text may format as a clock. */
+const INSTANT_KEYS = new Set(["since", "at", "estimatedEnd", "yieldsAt"]);
+
+/** Every number under an `INSTANT_KEYS` key in `value`: the instants a case's text may format. */
 export function instantsOf(value: unknown, key = ""): number[] {
-  if (typeof value === "number") return key === "since" || key === "at" ? [value] : [];
+  if (typeof value === "number") return INSTANT_KEYS.has(key) ? [value] : [];
   if (Array.isArray(value)) return value.flatMap((v) => instantsOf(v));
   if (value !== null && typeof value === "object") {
     return Object.entries(value).flatMap(([k, v]) => instantsOf(v, k));

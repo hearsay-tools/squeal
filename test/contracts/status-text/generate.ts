@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { instantsOf, type Kinds, offsetAt, stringify, type TextCase } from "./case.js";
+import { GROUP_ID_KINDS, groupIdCases } from "./group-id-cases.js";
 import { RETRY_KINDS, retryCases } from "./retry-cases.js";
 import { TIER_KINDS, tierCases } from "./tier-cases.js";
 import { WORD_KINDS, wordCases } from "./words-cases.js";
@@ -12,7 +13,8 @@ import { WORD_KINDS, wordCases } from "./words-cases.js";
  * with `process.env.TZ` set to `zone.tz`; `zone.offsets` holds the offset
  * Node used, in milliseconds, at each instant of the input (`[t, offset]`,
  * `t` the date's time value). `squeal-text`'s `tests/golden.rs` must give
- * the same.
+ * the same, but for `groupId`, which `squeal-states`' `standing_groups.rs`
+ * replays.
  *
  * Node applies a `TZ` change only on the main thread, so the drift test
  * (`status-text.test.ts`) runs this file in a child process. After a
@@ -21,7 +23,7 @@ import { WORD_KINDS, wordCases } from "./words-cases.js";
 
 export const GOLDEN = fileURLToPath(new URL("text.jsonl", import.meta.url));
 
-const KINDS: Kinds = { ...WORD_KINDS, ...TIER_KINDS, ...RETRY_KINDS };
+const KINDS: Kinds = { ...WORD_KINDS, ...TIER_KINDS, ...RETRY_KINDS, ...GROUP_ID_KINDS };
 
 /** Runs `run` with `TZ` set to `tz`, then restores it. */
 function inZone<T>(tz: string | undefined, run: () => T): T {
@@ -67,7 +69,7 @@ function caseLine(c: TextCase): string {
 
 export function generate(): string {
   assertZonesApply();
-  const cases = [...wordCases(), ...tierCases(), ...retryCases()];
+  const cases = [...wordCases(), ...tierCases(), ...retryCases(), ...groupIdCases()];
   const seen = new Set<string>();
   for (const c of cases) {
     const id = `${c.kind}/${c.name}`;
