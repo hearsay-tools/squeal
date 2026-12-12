@@ -26,7 +26,7 @@ fn cap_counts_utf16_units() {
 fn an_emoji_cut_by_the_cap_keeps_its_lone_half() {
     let error = CheckError {
         name: "Error".into(),
-        message: format!("{}\u{1F600}abcd", "x".repeat(296)),
+        message: format!("{}\u{1F600}abcd", "x".repeat(296)).into(),
         location: None,
         diff: None,
         code: None,
@@ -101,8 +101,39 @@ fn each_node_s_pattern_gives_that_node_s_failure() {
 fn diff_lines_after_a_legend() {
     let diff = "- Expected\r\n+ Received\n\n  {\n-   \"a\":   1,\n+   \"a\": 2,\n  }";
     assert_eq!(
-        diff_text(diff, VtPattern::Node24_21).unwrap(),
+        diff_text(&diff.into(), VtPattern::Node24_21).unwrap(),
         "diff (- Expected, + Received): - \"a\": 1, | + \"a\": 2,"
     );
-    assert_eq!(diff_text("  same\n", VtPattern::Node22), None);
+    assert_eq!(diff_text(&"  same\n".into(), VtPattern::Node22), None);
+}
+
+#[test]
+fn a_lone_half_and_replacement_are_distinct_until_text_binding() {
+    for unit in [0xd800, 0xfffd] {
+        let message = JsString::from_utf16(vec![unit]);
+        let raw = squeal_json::object! {"name" => "Error", "message" => &message};
+        let error = CheckError::from(&raw);
+        let result = describe_failure(
+            &TempRoots::new(&["/tmp"]),
+            VtPattern::Node24_21,
+            &[error],
+            None,
+        );
+        assert_eq!(result.summary, message);
+        assert_eq!(result.fingerprint.units().nth(7), Some(unit));
+    }
+}
+
+#[test]
+fn astral_literals_cannot_alias_mapped_halves() {
+    let roots = TempRoots::new(&["/\u{10000}", "/tmp"]);
+    let raw = squeal_json::parse(
+        r#"{"name":"Error","message":"/𐀀/x/\ud800 /\ud800/y/𐀀 \u001b[38:2:1:2:3mB"}"#,
+    )
+    .unwrap();
+    let result = describe_runner_failure(&roots, &[raw], None);
+    assert_eq!(
+        squeal_json::quote_js(&result.fingerprint),
+        r#""Error: <tmp>/\ud800 /\ud800/y/𐀀 B @ ?""#
+    );
 }

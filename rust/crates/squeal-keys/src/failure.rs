@@ -4,7 +4,7 @@
 
 use crate::digest::sha256_text;
 use crate::js::{collapse_js_whitespace, is_js_whitespace, js_trim};
-use crate::volatile::{TempRoots, VtPattern, strip_vt_control};
+use crate::volatile::{TempRoots, VtPattern, pattern_text, restore, stripped_view};
 use squeal_json::{JsString, Value, array, to_string};
 
 /// Longest summary, in UTF-16 code units.
@@ -14,41 +14,8 @@ const LINE_MIN_CHARS: usize = 120;
 /// Changed lines of a diff a summary keeps.
 const DIFF_LINES: usize = 8;
 
-/// A source location.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourceLocation {
-    pub path: String,
-    pub line: i64,
-    pub column: i64,
-}
-
-/// Where a file-level error happened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Phase {
-    Load,
-    AfterTests,
-    Setup,
-}
-
-/// One link of an error's cause chain.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cause {
-    pub message: String,
-    pub code: Option<String>,
-}
-
-/// The fields of a `CheckError` the fingerprint and summary read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CheckError {
-    pub name: String,
-    pub message: String,
-    pub location: Option<SourceLocation>,
-    pub diff: Option<String>,
-    pub code: Option<String>,
-    pub causes: Vec<Cause>,
-    pub phase: Option<Phase>,
-    pub recorder: Option<String>,
-}
+mod projection;
+pub use projection::{Cause, CheckError, Phase, SourceLocation};
 
 /// A failure's fingerprint and its concise summary.
 ///
@@ -58,8 +25,19 @@ pub struct CheckError {
 /// as SQLite TEXT. The fingerprint is never cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Described {
-    pub fingerprint: String,
+    pub fingerprint: JsString,
     pub summary: JsString,
+}
+
+/// A new runner result (spec 032 D14). Always apply Node 26's VT rules, regardless
+/// of the host's version. Pass the same ordered `errors` to [`failure_text`].
+pub fn describe_runner_failure(
+    roots: &TempRoots,
+    errors: &[Value],
+    fallback: Option<&SourceLocation>,
+) -> Described {
+    let projected: Vec<_> = errors.iter().map(CheckError::from).collect();
+    describe_failure(roots, VtPattern::Node24_21, &projected, fallback)
 }
 
 /// Fingerprint and summary of a failed check: the first non-empty line of the
@@ -74,7 +52,7 @@ pub fn describe_failure(
 ) -> Described {
     let Some(first) = errors.first() else {
         return Described {
-            fingerprint: format!("fail @ {}", place(fallback)),
+            fingerprint: joined(&"fail @ ".into(), &place(fallback)),
             summary: "failed without an error message".into(),
         };
     };
@@ -85,38 +63,32 @@ pub fn describe_failure(
         Phase::AfterTests => "error after its tests ran: ",
         Phase::Setup => "setup failed: ",
     };
-    let opening = if line.is_empty() {
-        first.name.as_str()
-    } else {
-        line.as_str()
-    };
-    let mut summary = with_causes(
-        &format!("{prefix}{}", with_code(opening, first.code.as_deref())).into(),
-        &first.causes,
-    );
+    let opening = if line.is_empty() { &first.name } else { &line };
+    let text = joined(&prefix.into(), &with_code(opening, first.code.as_ref()));
+    let mut summary = with_causes(&text, &first.causes);
     match errors.len() - 1 {
         0 => {}
         1 => summary.push_str(" (1 more error)"),
         n => summary.push_str(&format!(" ({n} more errors)")),
     }
-    let recorder = errors.iter().find_map(|e| e.recorder.as_deref());
-    let diff = first.diff.as_deref().and_then(|d| diff_text(d, vt));
+    let recorder = errors.iter().find_map(|e| e.recorder.as_ref());
+    let diff = first.diff.as_ref().and_then(|d| diff_text(d, vt));
+    let mut fingerprint = first.name.clone();
+    fingerprint.push_str(": ");
+    fingerprint.push_js(&roots.normalize(&line));
+    fingerprint.push_str(" @ ");
+    fingerprint.push_js(&place(location));
     Described {
-        fingerprint: format!(
-            "{}: {} @ {}",
-            first.name,
-            roots.normalize(&line),
-            place(location)
-        ),
-        summary: with_recorder(&with_diff(&summary, diff.as_deref()), recorder),
+        fingerprint,
+        summary: with_recorder(&with_diff(&summary, diff.as_ref()), recorder),
     }
 }
 
-fn place(location: Option<&SourceLocation>) -> String {
-    location.map_or_else(
-        || "?".to_owned(),
-        |l| format!("{}:{}:{}", l.path, l.line, l.column),
-    )
+fn place(location: Option<&SourceLocation>) -> JsString {
+    let Some(l) = location else { return "?".into() };
+    let mut place = l.path.clone();
+    place.push_str(&format!(":{}:{}", l.line, l.column));
+    place
 }
 
 /// Lines as `split(/\r?\n/)` gives them.
@@ -124,12 +96,10 @@ fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
-fn first_line(text: &str, vt: VtPattern) -> String {
-    let stripped = strip_vt_control(text, vt);
-    let line = lines(&stripped)
-        .find(|l| !js_trim(l).is_empty())
-        .unwrap_or("");
-    collapse_js_whitespace(line)
+fn first_line(text: &JsString, vt: VtPattern) -> JsString {
+    let view = stripped_view(text, vt);
+    let line = lines(&view).find(|l| !js_trim(l).is_empty()).unwrap_or("");
+    restore(collapse_js_whitespace(line))
 }
 
 /// `text` cut to at most `max` UTF-16 code units, ending in `...` when cut (`cap`). A cut
@@ -158,46 +128,53 @@ fn joined(head: &JsString, tail: &JsString) -> JsString {
 }
 
 /// `text (CODE)`, unless the text already names the code.
-pub fn with_code(text: &str, code: Option<&str>) -> String {
-    match code {
-        Some(code) if !text.contains(code) => format!("{text} ({code})"),
-        _ => text.to_owned(),
+pub fn with_code(text: &JsString, code: Option<&JsString>) -> JsString {
+    let mut out = text.clone();
+    if let Some(code) = code
+        && !pattern_text(text).contains(pattern_text(code).as_ref())
+    {
+        out.push_str(" (");
+        out.push_js(code);
+        out.push_str(")");
     }
+    out
 }
 
 /// One link of a cause chain as Squeal prints it.
-pub fn cause_text(cause: &Cause) -> String {
+pub fn cause_text(cause: &Cause) -> JsString {
     let message = if cause.message.is_empty() {
-        cause.code.as_deref().unwrap_or("")
+        cause.code.as_ref().unwrap_or(&cause.message)
     } else {
-        cause.message.as_str()
+        &cause.message
     };
-    with_code(message, cause.code.as_deref())
+    with_code(message, cause.code.as_ref())
 }
 
 fn with_causes(text: &JsString, causes: &[Cause]) -> JsString {
     if causes.is_empty() {
         return text.clone();
     }
-    let chain: String = causes
-        .iter()
-        .map(|c| format!("; cause: {}", cause_text(c)))
-        .collect();
+    let mut chain = JsString::new();
+    for cause in causes {
+        chain.push_str("; cause: ");
+        chain.push_js(&cause_text(cause));
+    }
     let shown = cap(
-        &chain.into(),
+        &chain,
         SUMMARY_MAX_CHARS - text.len_utf16().min(LINE_MIN_CHARS),
     );
     joined(&cap(text, SUMMARY_MAX_CHARS - shown.len_utf16()), &shown)
 }
 
-fn with_recorder(summary: &JsString, recorder: Option<&str>) -> JsString {
+fn with_recorder(summary: &JsString, recorder: Option<&JsString>) -> JsString {
     let Some(recorder) = recorder else {
         return summary.clone();
     };
-    let note = cap(
-        &format!("; ran under Squeal's recorder in NODE_OPTIONS: {recorder}").into(),
-        SUMMARY_MAX_CHARS / 2,
+    let note = joined(
+        &"; ran under Squeal's recorder in NODE_OPTIONS: ".into(),
+        recorder,
     );
+    let note = cap(&note, SUMMARY_MAX_CHARS / 2);
     joined(&cap(summary, SUMMARY_MAX_CHARS - note.len_utf16()), &note)
 }
 
@@ -210,9 +187,9 @@ fn legend_line(line: &str, sign: char) -> bool {
 }
 
 /// A diff's legend and first changed lines on one line; `None` with no changed line.
-fn diff_text(diff: &str, vt: VtPattern) -> Option<String> {
-    let stripped = strip_vt_control(diff, vt);
-    let all: Vec<&str> = lines(&stripped).collect();
+fn diff_text(diff: &JsString, vt: VtPattern) -> Option<JsString> {
+    let view = stripped_view(diff, vt);
+    let all: Vec<&str> = lines(&view).collect();
     let legend: Vec<&str> = all.iter().take(2).map(|l| js_trim(l)).collect();
     let labelled = legend_line(legend.first().copied().unwrap_or(""), '-')
         && legend_line(legend.get(1).copied().unwrap_or(""), '+');
@@ -231,15 +208,15 @@ fn diff_text(diff: &str, vt: VtPattern) -> Option<String> {
     } else {
         String::new()
     };
-    Some(format!("diff{label}: {}", changed.join(" | ")))
+    Some(restore(format!("diff{label}: {}", changed.join(" | "))))
 }
 
-fn with_diff(summary: &JsString, diff: Option<&str>) -> JsString {
+fn with_diff(summary: &JsString, diff: Option<&JsString>) -> JsString {
     let Some(diff) = diff else {
         return cap(summary, SUMMARY_MAX_CHARS);
     };
     let room = SUMMARY_MAX_CHARS - 2;
-    let shown = cap(&diff.into(), room - summary.len_utf16().min(LINE_MIN_CHARS));
+    let shown = cap(diff, room - summary.len_utf16().min(LINE_MIN_CHARS));
     let mut out = cap(summary, room - shown.len_utf16());
     out.push_str("; ");
     out.push_js(&shown);

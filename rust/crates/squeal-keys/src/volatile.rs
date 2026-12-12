@@ -8,8 +8,12 @@
 //! is a one-sided lookaround; `\s` is [`JS_SPACE`]. `fancy-regex` gives the
 //! lookarounds, with JavaScript's leftmost-first backtracking order.
 
+mod units;
+
 use fancy_regex::{Captures, Regex};
+use squeal_json::JsString;
 use std::sync::LazyLock;
+pub(crate) use units::{pattern_text, restore};
 
 /// JavaScript's `\s` as the inside of a character class (`js::is_js_whitespace`).
 const JS_SPACE: &str = r"\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
@@ -114,12 +118,17 @@ static VT_NODE_24_21: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// `text` without terminal control sequences, as `vt`'s Node strips them.
-pub fn strip_vt_control(text: &str, vt: VtPattern) -> String {
+pub fn strip_vt_control(text: &JsString, vt: VtPattern) -> JsString {
+    restore(stripped_view(text, vt))
+}
+
+/// Still in pattern units for the subsequent split, trim and whitespace rules.
+pub(crate) fn stripped_view(text: &JsString, vt: VtPattern) -> String {
     let pattern = match vt {
         VtPattern::Node22 => &VT_NODE_22,
         VtPattern::Node24_21 => &VT_NODE_24_21,
     };
-    pattern.replace_all(text, "").into_owned()
+    pattern.replace_all(&pattern_text(text), "").into_owned()
 }
 
 /// The temp roots a failure's paths are masked below, and the pattern that finds them.
@@ -135,12 +144,12 @@ impl TempRoots {
     pub fn new<S: AsRef<str>>(roots: &[S]) -> Self {
         let mut unique: Vec<String> = Vec::new();
         for root in roots {
-            let root = root.as_ref();
-            if !root.is_empty() && !unique.iter().any(|r| r == root) {
-                unique.push(root.to_owned());
+            let root = units::encode(root.as_ref().encode_utf16());
+            if !root.is_empty() && !unique.contains(&root) {
+                unique.push(root);
             }
         }
-        unique.sort_by_key(|r| std::cmp::Reverse(r.encode_utf16().count()));
+        unique.sort_by_key(|r| std::cmp::Reverse(r.chars().count()));
         let spelled: Vec<String> = unique
             .iter()
             .map(|r| fancy_regex::escape(r).into())
@@ -190,7 +199,29 @@ impl TempRoots {
     }
 
     /// The fingerprint's normalized line (`normalize`): every rule in order.
-    pub fn normalize(&self, line: &str) -> String {
+    pub fn normalize(&self, line: &JsString) -> JsString {
+        restore(self.normalize_view(&pattern_text(line)))
+    }
+
+    /// `renormalizeFingerprint`: normalize only the name and message, until stable.
+    /// A masked scratch path can expose another such prefix on each pass.
+    pub fn renormalize_fingerprint(&self, fingerprint: &JsString) -> JsString {
+        let view = pattern_text(fingerprint);
+        let Some(at) = view.rfind(" @ ") else {
+            return fingerprint.clone();
+        };
+        let mut text = view[..at].to_owned();
+        loop {
+            let next = self.normalize_view(&text);
+            if next == text {
+                text.push_str(&view[at..]);
+                return restore(text);
+            }
+            text = next;
+        }
+    }
+
+    fn normalize_view(&self, line: &str) -> String {
         let mut text = line.to_owned();
         for (rule, replacement) in BEFORE_TEMP.iter() {
             text = rule.replace_all(&text, *replacement).into_owned();
@@ -232,32 +263,35 @@ mod tests {
             ("src/tmp/a.js", "src/tmp/a.js"),
         ];
         for (line, normalized) in cases {
-            assert_eq!(roots.normalize(line), normalized, "{line}");
+            assert_eq!(roots.normalize(&line.into()), normalized, "{line}");
         }
     }
 
     #[test]
     fn ports_only_after_a_host_or_the_word() {
         let roots = TempRoots::new(&["/tmp"]);
-        assert_eq!(roots.normalize("src/a.ts:12:5"), "src/a.ts:12:5");
+        assert_eq!(roots.normalize(&"src/a.ts:12:5".into()), "src/a.ts:12:5");
         assert_eq!(
-            roots.normalize("http://api.local:8080/x"),
+            roots.normalize(&"http://api.local:8080/x".into()),
             "http://api.local:<port>/x"
         );
         assert_eq!(
-            roots.normalize("[::1]:3000 PORT\u{FEFF}80"),
+            roots.normalize(&"[::1]:3000 PORT\u{FEFF}80".into()),
             "[::1]:<port> PORT\u{FEFF}<port>"
         );
-        assert_eq!(roots.normalize("10.0.0.1:22:1"), "10.0.0.1:22:1");
+        assert_eq!(roots.normalize(&"10.0.0.1:22:1".into()), "10.0.0.1:22:1");
     }
 
     #[test]
     fn ascii_word_boundaries_as_javascript_reads_them() {
         let roots = TempRoots::new(&["/tmp"]);
         // `é` is no word character in JavaScript's `\b`, so the hex after it is masked.
-        assert_eq!(roots.normalize("é0123456789abcdef0"), "é<hex>");
-        assert_eq!(roots.normalize("took 15\u{85}ms"), "took 15\u{85}ms");
-        assert_eq!(roots.normalize("took 1.5\u{3000}ms"), "took <n>ms");
+        assert_eq!(roots.normalize(&"é0123456789abcdef0".into()), "é<hex>");
+        assert_eq!(
+            roots.normalize(&"took 15\u{85}ms".into()),
+            "took 15\u{85}ms"
+        );
+        assert_eq!(roots.normalize(&"took 1.5\u{3000}ms".into()), "took <n>ms");
     }
 
     /// `stripVTControlCharacters` of each input: the first column on Node 22.19 and 24.15, the
@@ -279,12 +313,12 @@ mod tests {
         ];
         for (text, node22, node24_21) in cases {
             assert_eq!(
-                strip_vt_control(text, VtPattern::Node22),
+                strip_vt_control(&text.into(), VtPattern::Node22),
                 node22,
                 "{text:?}"
             );
             assert_eq!(
-                strip_vt_control(text, VtPattern::Node24_21),
+                strip_vt_control(&text.into(), VtPattern::Node24_21),
                 node24_21,
                 "{text:?}"
             );

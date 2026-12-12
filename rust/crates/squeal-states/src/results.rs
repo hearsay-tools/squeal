@@ -1,8 +1,8 @@
 //! Stored results as status reads them (`ResultsRepository.listForCheck`, `byKey`), and how a
 //! result's fingerprint is compared with a state's (`fingerprintOf`, `sameFingerprint`).
 
-use squeal_json::Value;
-use squeal_keys::failure::{Cause, CheckError, Phase, SourceLocation, describe_failure};
+use squeal_json::{JsString, Value};
+use squeal_keys::failure::{CheckError, SourceLocation, describe_failure};
 use squeal_keys::volatile::{TempRoots, VtPattern};
 use squeal_store::{Snapshot, StoreError};
 
@@ -18,40 +18,28 @@ pub struct FingerprintRules {
 }
 
 impl FingerprintRules {
-    /// `renormalizeFingerprint`: the text before the last ` @ ` normalized until it stays.
-    fn renormalize(&self, fingerprint: &str) -> String {
-        let Some(at) = fingerprint.rfind(" @ ") else {
-            return fingerprint.to_owned();
-        };
-        let mut text = fingerprint[..at].to_owned();
-        loop {
-            let next = self.roots.normalize(&text);
-            if next == text {
-                break;
-            }
-            text = next;
-        }
-        format!("{text}{}", &fingerprint[at..])
-    }
-
     /// `sameFingerprint`.
-    pub fn same(&self, a: Option<&str>, b: Option<&str>) -> bool {
+    pub fn same(&self, a: Option<&JsString>, b: Option<&str>) -> bool {
         match (a, b) {
             (None, None) => true,
-            (Some(a), Some(b)) => a == b || self.renormalize(a) == self.renormalize(b),
+            (Some(a), Some(b)) => {
+                a == b
+                    || self.roots.renormalize_fingerprint(a)
+                        == self.roots.renormalize_fingerprint(&b.into())
+            }
             _ => false,
         }
     }
 
     /// `fingerprintOf`: a failure's stored fingerprint, else the one its errors describe.
-    pub fn of(&self, result: &ResultRow) -> Option<String> {
+    pub fn of(&self, result: &ResultRow) -> Option<JsString> {
         if result.outcome != Outcome::Fail {
             return None;
         }
         if let Some(fingerprint) = &result.fingerprint {
-            return Some(fingerprint.clone());
+            return Some(fingerprint.into());
         }
-        let errors: Vec<CheckError> = result.errors.iter().map(check_error).collect();
+        let errors: Vec<CheckError> = result.errors.iter().map(CheckError::from).collect();
         let fallback = result.location.as_ref().map(source_location);
         Some(describe_failure(&self.roots, self.vt, &errors, fallback.as_ref()).fingerprint)
     }
@@ -127,49 +115,61 @@ pub fn results_by_key(s: &Snapshot<'_>, key: &str) -> Result<Vec<ResultRow>, Sto
 
 fn source_location(l: &Location) -> SourceLocation {
     SourceLocation {
-        path: l.path.clone(),
+        path: (&l.path).into(),
         line: l.line,
         column: l.column,
     }
 }
 
-/// A stored `CheckError`, as `describeFailure` reads it.
-fn check_error(value: &Value) -> CheckError {
-    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
-    let optional = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
-    let causes = value
-        .get("causes")
-        .and_then(Value::as_array)
-        .map_or_else(Vec::new, |causes| {
-            causes
-                .iter()
-                .map(|c| Cause {
-                    message: text(c, "message"),
-                    code: c.get("code").and_then(Value::as_str).map(str::to_owned),
-                })
-                .collect()
-        });
-    let phase = value
-        .get("phase")
-        .and_then(Value::as_str)
-        .and_then(|p| match p {
-            "load" => Some(Phase::Load),
-            "after-tests" => Some(Phase::AfterTests),
-            "setup" => Some(Phase::Setup),
-            _ => None,
-        });
-    CheckError {
-        name: text(value, "name"),
-        message: text(value, "message"),
-        location: value
-            .get("location")
-            .and_then(Location::from_json)
-            .as_ref()
-            .map(source_location),
-        diff: optional("diff"),
-        code: optional("code"),
-        causes,
-        phase,
-        recorder: optional("recorder"),
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Kind;
+
+    #[test]
+    fn rederive_only_missing_fingerprints_and_compare_before_text_encoding() {
+        let rules = FingerprintRules {
+            roots: TempRoots::new(&["/tmp"]),
+            vt: VtPattern::Node24_21,
+        };
+        let error = squeal_json::parse(
+            r#"{"name":"Error","message":"\ud800 9ms","location":{"path":"\udc00","line":3,"column":2}}"#,
+        ).unwrap();
+        let mut row = ResultRow {
+            check: CheckId {
+                kind: Kind::File,
+                project: String::new(),
+                test_path: "a.ts".into(),
+                full_name: None,
+            },
+            key: "test".into(),
+            outcome: Outcome::Fail,
+            location: Some(Location {
+                path: "fallback".into(),
+                line: 1,
+                column: 1,
+            }),
+            fingerprint: None,
+            errors: vec![error],
+            worktree_id: "a".into(),
+            revision: 1,
+            commit: None,
+            run_id: "test".into(),
+            recorded_at: 1,
+        };
+        let fresh = rules.of(&row).unwrap();
+        assert_eq!(
+            squeal_json::quote_js(&fresh),
+            r#""Error: \ud800 <n>ms @ \udc00:3:2""#
+        );
+        assert!(!rules.same(Some(&fresh), Some("Error: � <n>ms @ �:3:2")));
+        row.fingerprint = Some("Error: /tmp/run/test.ts @ 9ms:1:1".into());
+        assert_eq!(rules.of(&row).unwrap(), "Error: /tmp/run/test.ts @ 9ms:1:1");
+        assert!(rules.same(
+            rules.of(&row).as_ref(),
+            Some("Error: <tmp>/test.ts @ 9ms:1:1")
+        ));
+        row.outcome = Outcome::Pass;
+        assert_eq!(rules.of(&row), None);
     }
 }
