@@ -148,6 +148,16 @@ impl WorktreeEngine {
     }
 
     pub(super) fn publish(&mut self, next: Inventory) -> io::Result<()> {
+        // The first complete inventory is also a replacement for the restart seed.
+        for (project, path) in self.seeded.drain(..) {
+            let file = TestFileRef::new(
+                project,
+                str::from_utf8(self.ledger.paths().require(path)?).map_err(io::Error::other)?,
+            );
+            if next.id(&self.ledger, &file).is_none() {
+                self.outcomes.forget(&self.ledger, &file)?;
+            }
+        }
         for (id, file) in self.inventory.files(&self.ledger) {
             if !next.entries.contains_key(&id) {
                 self.scheduler.forget(id);

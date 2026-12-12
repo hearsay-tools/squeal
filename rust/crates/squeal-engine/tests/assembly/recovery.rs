@@ -95,3 +95,75 @@ fn host_death_is_visible_and_cannot_settle_selected_work() {
     assert!(e.status().last_loss.is_some());
     e.shutdown().unwrap();
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn unrepresentable_name_retires_host_not_the_raw_revision() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let t = Scratch::new("bytes");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    let pid = e.status().hosts[0];
+    let name = b"extra-\xff";
+    fs::write(t.0.join("repo").join(OsStr::from_bytes(name)), "raw").unwrap();
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        assert!(e.status().problem.is_none(), "{:?}", e.status());
+        e.status().ready
+    });
+    assert!(e.status().revision > 0);
+    assert!(e.ledger().paths().lookup(name).is_some());
+    assert_ne!(pid, e.status().hosts[0]);
+    assert!(e.status().last_loss.is_some());
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn foreign_or_delisted_seed_is_not_a_hit() {
+    let t = Scratch::new("missing");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    let file = e.status().files.pop().unwrap();
+    let known = (file.file, file.known.unwrap());
+    e.shutdown().unwrap();
+    let other = Scratch::new("other");
+    assert!(
+        WorktreeEngine::start(
+            other.reg(),
+            Seed {
+                known: vec![known.clone()],
+                ..Default::default()
+            },
+            0
+        )
+        .is_err()
+    );
+    let path = t.0.join("repo/a.test.mjs");
+    let bytes = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let mut e = WorktreeEngine::start(
+        t.reg(),
+        Seed {
+            known: vec![known],
+            ..Default::default()
+        },
+        0,
+    )
+    .unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.status().ready
+    });
+    assert!(e.status().files.is_empty());
+    fs::write(&path, bytes).unwrap();
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        e.status().ready
+    });
+    assert!(e.status().files[0].known.is_none());
+    e.shutdown().unwrap();
+}

@@ -100,7 +100,19 @@ impl WorktreeEngine {
             .index
             .as_ref()
             .map(|i| i.impact(&self.ledger, &pass))
-            .transpose()?;
+            .transpose();
+        let impact = match impact {
+            // Do not lose the byte-named revision or keep a partially invalidated
+            // JS graph. A whole-host barrier subsumes every individual reader.
+            Err(e)
+                if e.get_ref()
+                    .is_some_and(|err| err.is::<std::str::Utf8Error>()) =>
+            {
+                self.loss(format!("JS invalidation requires a host restart: {e}"));
+                None
+            }
+            other => other?,
+        };
         Ok(PendingPass {
             pass,
             impact,

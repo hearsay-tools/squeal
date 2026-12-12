@@ -107,6 +107,7 @@ pub struct WorktreeEngine {
     ledger: Ledger,
     keying: Keying,
     outcomes: Outcomes,
+    seeded: Vec<(String, PathId)>,
     scheduler: Scheduler,
     inventory: Inventory,
     state: State,
@@ -151,8 +152,12 @@ impl WorktreeEngine {
         ]);
         let mut outcomes = Outcomes::new(&worktree, roots);
         let mut ledger = Ledger::restore(seed.revision, seed.rows)?;
+        let mut seeded = Vec::new();
         for (file, known) in seed.known {
-            ledger.intern(file.path.as_bytes())?;
+            if known.run.worktree != worktree {
+                return Err(io::Error::other(format!("foreign seed for {file:?}")));
+            }
+            seeded.push((file.project.clone(), ledger.intern(file.path.as_bytes())?));
             outcomes.seed(&ledger, &file, known)?;
         }
         let mut keying = Keying::default();
@@ -175,6 +180,7 @@ impl WorktreeEngine {
             ledger,
             keying,
             outcomes,
+            seeded,
             scheduler,
             inventory: Inventory::default(),
             state: State::Dirty,
