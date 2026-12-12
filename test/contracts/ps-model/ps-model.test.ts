@@ -19,8 +19,8 @@ const kindAndName = (line: string | undefined) => {
 describe.skipIf(process.getuid?.() === 0)(
   "golden ps model cases (spec 032 Wave 3b, row 032-20)",
   () => {
-    it("ps-model.jsonl is what the TypeScript stages give now", () => {
-      const generated = generatePsModel();
+    it("ps-model.jsonl is what the TypeScript stages give now", async () => {
+      const generated = await generatePsModel();
       const stored = readFileSync(PS_MODEL_FILE, "utf8");
       if (stored !== psModelText(generated)) {
         const lines = stored.split("\n");
