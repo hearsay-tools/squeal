@@ -170,7 +170,7 @@ An entry reads `line kind (function): case per arm`, arms in order (`if`: then, 
 - 44 default-arg (`discover`): daemons-tests-and-pool
 - 46 if (`discover`): first-locks-reading-lost · daemons-tests-and-pool
 - 53 if (`discover`): daemons-tests-and-pool · daemons-tests-and-pool
-- 55 if (`discover`): — · daemons-tests-and-pool. Not taken: needs a process another user owns, which a fixture can make only as root; Rust compares `row.uid` with `places.uid` as TypeScript does.
+- 55 if (`discover`): daemons-of-another-user · daemons-tests-and-pool. `places.uid` is injected: that case reads the busy host with the run's uid plus one (`"other"` in the line), the fixture unchanged (review wave-3b N2).
 - 55 binary-expr (`discover`): daemons-tests-and-pool · daemons-tests-and-pool
 - 57 cond-expr (`discover`): marks-of-no-daemon · daemons-tests-and-pool
 - 58 cond-expr (`discover`): daemons-tests-and-pool · daemons-tests-and-pool
@@ -460,6 +460,8 @@ An entry reads `line kind (function): case per arm`, arms in order (`if`: then, 
 
 ## `daemon/lease-process.ts`
 
+`pidNamespace()` reads `/proc/self/ns/pid`; while a checkouts case runs, `host-proc.ts` serves the case's `pidNamespace` instead, and any other read of the host's `/proc` fails generation (review wave-3b B5).
+
 - 32 if (`leaseProcessAlive`): checkouts · checkouts
 - 32 binary-expr (`leaseProcessAlive`): checkouts · checkouts
 - 48 cond-expr (`leaseProcessAlive`): checkouts · checkouts
@@ -554,9 +556,11 @@ An entry reads `line kind (function): case per arm`, arms in order (`if`: then, 
 - 32 binary-expr (`cacheHome`): checkouts · checkouts · checkouts
 - 33 cond-expr (`cacheHome`): checkouts · —. Not taken: `HOME` unset or empty falls to `os.homedir()`, the real home, which the golden must not read; Rust takes it injected.
 - 33 binary-expr (`cacheHome`): checkouts · checkouts
-- 34 cond-expr (`cacheHome`): — · checkouts. Not taken: macOS; Rust's is `cfg(target_os = "macos")`, compile-checked only.
+- 34 cond-expr (`cacheHome`): — · checkouts. Not taken in TypeScript: the golden is generated on Linux. The home's cache is written `home/$CACHE` in the line, `.cache` on Linux and `Library/Caches` on macOS for the generator and the Rust replay alike, so CI's macOS job runs Rust's `cfg(target_os = "macos")` arm over the same cases (review wave-3b B4).
 
 ## `checkout/sweep.ts`
+
+`readdirSync` gives names in byte order (libuv's `scandir`), and `listCheckouts`' stable `localeCompare` sort keeps it among folders that collate equal: `canonically-equivalent-folders` and `ignorable-variation-folders` pin it, the replay comparing by each case's recorded `collation` (review wave-3b B3). A file system that folds canonically equivalent names (macOS's) skips the first.
 
 - 48 cond-expr (`listCheckouts`): checkouts · checkouts
 - 118 if (`entriesOf`): checkouts · checkouts
