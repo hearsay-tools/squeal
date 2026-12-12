@@ -180,4 +180,66 @@ const heldLost: HostCase = {
   build: (base, places) => ({ ...held.build(base, places), locksAgain: null }),
 };
 
-export const heldLines = (): object[] => [held, heldLost].map(hostLine);
+/**
+ * Lone surrogates (review wave-3b B2): JavaScript strings carry them through a stored hold's
+ * command and remote machine id, an exec mark's command and worktree id, and the daemon token,
+ * where `JSON.stringify` wrote each as an ASCII `\u` escape. Node never encodes them to UTF-8 on
+ * this path, so the model must keep them as they are, not drop the entry or the token.
+ */
+const heldLone: HostCase = {
+  name: "held-commands-lone-surrogates",
+  build: (base) => {
+    writeBase(base);
+    const alpha = makeRepo(base, "alpha");
+    writeProcess(base, daemonProcess({ pid: 800, root: alpha.root, lockPath: alpha.lockPath }));
+    const [w1, c1, w2] = [proc(1300, 1049), proc(1301, 1300), proc(1310, 1049)];
+    for (const p of [w1, c1, w2, proc(1320, 1049), proc(1330, 1049)]) writeProcess(base, p);
+    const holds = {
+      v: 1,
+      entries: [
+        entry("lone-command", { wrapper: harness(w1), child: harness(c1), command: "make \ud800" }),
+        entry("lone-machine", {
+          wrapper: harness(w2),
+          placement: "remote",
+          remoteMachineId: "m\udc00",
+        }),
+      ],
+    };
+    writeStore(alpha, daemonRecord(alpha, { token: "tok-\ud800" }), (store) => {
+      store.meta.set(commandHoldMetaKey(alpha.id), JSON.stringify(holds));
+    });
+    const user = `tmp/squeal-${process.getuid?.() ?? 1000}`;
+    const exec = (pid: number, more: Record<string, unknown>) => ({
+      id: `exec-${pid}`,
+      want: 1,
+      grant: 1,
+      since: NOW - 5_000,
+      kind: "exec",
+      pid,
+      permitIndex: 2,
+      worktreeId: alpha.id,
+      command: `run ${pid}`,
+      ...more,
+    });
+    const mark = (name: string, value: object) => {
+      const path = `${user}/${name}`;
+      put(base, path, JSON.stringify(value));
+      return [path, NOW - 1_000] as const;
+    };
+    const mtimes = Object.fromEntries([
+      mark("pool.mark.c1", exec(1320, { command: "run \udfff" })),
+      mark("pool.mark.c2", exec(1330, { worktreeId: "\ud800" })),
+    ]);
+    const locks = [lockLine(1, 800, key(base, alpha.lockPath))];
+    return {
+      now: NOW,
+      roots: ["alpha"],
+      places: { commonDir: alpha.commonDir },
+      mtimes,
+      locks,
+      locksAgain: locks,
+    };
+  },
+};
+
+export const heldLines = (): object[] => [held, heldLost, heldLone].map(hostLine);
