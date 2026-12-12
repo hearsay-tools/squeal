@@ -439,6 +439,7 @@ describe("the import tables' prune, two at once (row 018-85)", () => {
         rekeying: {
           worktreeId: "not-registered",
           blobs: null,
+          gitEntry: null,
           closure: () => undefined,
         },
       },

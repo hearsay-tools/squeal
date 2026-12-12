@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { encodeSegment, keyFromSegments } from "../../src/core/keys/check-key.js";
 import {
@@ -7,6 +9,8 @@ import {
 import { KEY_FORMAT_VERSION } from "../../src/core/keys/key-format.js";
 import {
   addMissingEntries,
+  GIT_ENTRY,
+  gitKindHash,
   listedDirectory,
   namesHash,
   observedMetaKey,
@@ -18,7 +22,7 @@ import { importResults } from "../../src/core/store/transfer-import.js";
 import { rekeyingHere } from "../../src/core/store/transfer-lists.js";
 import { importRekeys, REKEYED_IMPORTS } from "../../src/core/store/transfer-rekeys.js";
 import type { Store } from "../../src/core/types/store.js";
-import { fakeCommonDir, open } from "./helpers.js";
+import { fakeCommonDir, open, tempDir } from "./helpers.js";
 
 /*
  * Spec 018 D11, the proof: an exported file re-keys only when its exported
@@ -68,8 +72,11 @@ function keyAt(
   paths: readonly string[],
   parts: KeyParts,
   blobs: ReadonlyMap<string, string> = BLOBS,
+  gitEntry: string | null = null,
 ): string {
-  const segments = paths.map((p) => encodeSegment(p, hashAt(p, blobs)));
+  const segments = paths.map((p) =>
+    encodeSegment(p, p === GIT_ENTRY ? gitEntry : hashAt(p, blobs)),
+  );
   return keyFromSegments(environment, REF, segments, parts.dependencies, parts.runtime);
 }
 
@@ -162,14 +169,23 @@ function imported(
   store: Store,
   b: ResultsBundle,
   blobs: ReadonlyMap<string, string> | null = BLOBS,
+  root: string = tempDir(),
 ) {
   return importResults(store, b, {
     importId: "imp",
     fileHash: "h",
     now: 10,
     // Row 018-79: `squeal import` with no daemon keys over the stored list (`storedClosure`).
-    rekeying: rekeyingHere(store, HERE, blobs, []),
+    rekeying: rekeyingHere(store, HERE, root, blobs, []),
   });
+}
+
+/** A worktree root whose `.git` is a `file` (a linked worktree) or a `directory` (a checkout). */
+function rootWithGitEntry(kind: "file" | "directory"): string {
+  const root = tempDir();
+  if (kind === "file") writeFileSync(join(root, ".git"), "gitdir: elsewhere\n");
+  else mkdirSync(join(root, ".git"));
+  return root;
 }
 
 /** The local key: this worktree's list (the export's, which the import stored, plus its union). */
@@ -320,11 +336,67 @@ describe("each worktree's re-key rows (row 018-79)", () => {
         importId: `imp-${i}`,
         fileHash: `h-${i}`,
         now: 10 + i,
-        rekeying: rekeyingHere(store, HERE, BLOBS, []),
+        rekeying: rekeyingHere(store, HERE, tempDir(), BLOBS, []),
       });
     }
     expect(new Set(importRekeys(store, HERE).map((r) => r.importId))).toEqual(
       new Set(Array.from({ length: REKEYED_IMPORTS }, (_, i) => `imp-${i + 1}`)),
     );
+  });
+});
+
+/*
+ * Row 018-75 (gh-261): `.git` is in no commit's blobs; a daemon keys it by
+ * the worktree's kind (a file in a linked worktree, a directory in a
+ * checkout). The re-key encodes `.git` as this worktree does, and the proof
+ * accepts an exported key that reproduces with `.git` as a file, a
+ * directory or absent.
+ */
+describe("a .git closure entry re-keys by this worktree's kind (row 018-75)", () => {
+  const GIT_LIST = [GIT_ENTRY, "src/a.ts", TEST];
+  /** The union's list: the export's `.git` and `src/a.ts`, the observed `src/b.ts`, the file. */
+  const GIT_LOCAL_LIST = [GIT_ENTRY, "src/a.ts", "src/b.ts", TEST];
+
+  for (const kind of ["file", "directory"] as const) {
+    it(`re-keys an export whose .git is a ${kind} into a worktree whose .git is a file`, () => {
+      const store = here();
+      const exported = keyAt("env-ci", GIT_LIST, PARTS, BLOBS, gitKindHash(kind));
+      expect(
+        imported(
+          store,
+          bundle(exported, PARTS, { list: GIT_LIST }),
+          BLOBS,
+          rootWithGitEntry("file"),
+        ),
+      ).toMatchObject({ results: 1, rekeyed: 1 });
+      const local = keyAt("env-here", GIT_LOCAL_LIST, PARTS, BLOBS, gitKindHash("file"));
+      expect(store.results.byKey(local, 0)).toHaveLength(1);
+      expect(store.results.byKey(exported, 0)).toEqual([]);
+    });
+  }
+
+  it("re-keys an export whose .git is absent into a checkout whose .git is a directory", () => {
+    const store = here();
+    const exported = keyAt("env-ci", GIT_LIST, PARTS);
+    expect(
+      imported(
+        store,
+        bundle(exported, PARTS, { list: GIT_LIST }),
+        BLOBS,
+        rootWithGitEntry("directory"),
+      ),
+    ).toMatchObject({ results: 1, rekeyed: 1 });
+    const local = keyAt("env-here", GIT_LOCAL_LIST, PARTS, BLOBS, gitKindHash("directory"));
+    expect(store.results.byKey(local, 0)).toHaveLength(1);
+  });
+
+  it("keeps the exported key whose .git reproduces under no kind", () => {
+    const store = here();
+    const exported = keyAt("env-ci", GIT_LIST, PARTS, BLOBS, "0".repeat(40));
+    expect(
+      imported(store, bundle(exported, PARTS, { list: GIT_LIST }), BLOBS, rootWithGitEntry("file")),
+    ).toMatchObject({ rekeyed: 0 });
+    expect(store.results.byKey(exported, 0)).toHaveLength(1);
+    expect(importRekeys(store, HERE, "imp")).toMatchObject([{ refused: "unproven" }]);
   });
 });

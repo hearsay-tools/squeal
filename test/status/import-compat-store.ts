@@ -124,7 +124,7 @@ export function importAs(
     importId,
     fileHash: "h",
     now,
-    rekeying: { worktreeId, blobs: BLOBS, closure: () => list },
+    rekeying: { worktreeId, blobs: BLOBS, gitEntry: null, closure: () => list },
   });
 }
 

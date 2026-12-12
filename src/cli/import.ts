@@ -182,7 +182,7 @@ async function importHere(
 ): Promise<ImportOutcome> {
   const blobs = await exportCommitBlobs(root, bundle.header.commit);
   // Row 018-79: no daemon's lists here, so the stored ones with this worktree's declared inputs.
-  const rekeying = rekeyingHere(store, worktreeId, blobs, readPolicy(root).inputs);
+  const rekeying = rekeyingHere(store, worktreeId, root, blobs, readPolicy(root).inputs);
   const retried = retriedSlice(options.boundMs);
   let sliceFrom = Date.now();
   try {

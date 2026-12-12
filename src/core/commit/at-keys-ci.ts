@@ -1,3 +1,4 @@
+import { gitEntryHash } from "../keys/observed.js";
 import { testFileId } from "../keys/reverse-index.js";
 import { onFirstParentLine, upstreamOf } from "../shared/choose.js";
 import { fetchExport } from "../shared/fetch.js";
@@ -7,7 +8,7 @@ import { DEFAULT_SHARED_REF, EXPORT_NAME, refOf } from "../shared/refs.js";
 import { sourceLabel } from "../store/imports.js";
 import { decodeBundle, type ExportedResult, type ResultsBundle } from "../store/transfer-bundle.js";
 import { importRefusal } from "../store/transfer-import.js";
-import { commitSegments, keyOver, NO_PARTS, proven } from "../store/transfer-rekey.js";
+import { commitSegments, gitEntryAt, keyOver, NO_PARTS, proven } from "../store/transfer-rekey.js";
 import type { CheckId } from "../types/check.js";
 import type { AbsolutePath, RelativePath } from "../types/common.js";
 import type { CheckKey, FileHash, TestFileRef } from "../types/keys.js";
@@ -175,7 +176,13 @@ async function settle(
     if (!proven(file, environment, at) || !sameObserved(input.main, bundle, file)) continue;
     const held = (results.get(id) ?? []).filter((r) => r.key === file.key);
     if (held.length === 0) continue;
-    const key = keyOver(here, file, file.closure.paths, at, file.keyParts ?? NO_PARTS);
+    const key = keyOver(
+      here,
+      file,
+      file.closure.paths,
+      gitEntryAt(at, gitEntryHash(input.root)),
+      file.keyParts ?? NO_PARTS,
+    );
     out.set(id, { key, stored: held.map((r) => recordOf(r, key, bundle)) });
   }
   return out;

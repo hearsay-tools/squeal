@@ -175,6 +175,7 @@ class Reader implements SharedReader {
     this.#first = o.firstPassAfter ?? null;
     this.#rekey = new RekeyHere({
       worktreeId: o.worktreeId,
+      root: o.root,
       store: o.store,
       policy: o.policy,
       ...(o.closure === undefined ? {} : { closure: o.closure }),

@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { exportCommand } from "../../src/cli/export.js";
 import { importCommand } from "../../src/cli/import.js";
 import type { CliIo } from "../../src/cli/main.js";
-import { addMissingEntries, observedMetaKey } from "../../src/core/keys/observed.js";
+import { addMissingEntries, GIT_ENTRY, observedMetaKey } from "../../src/core/keys/observed.js";
 import { readStatus } from "../../src/core/status/snapshot.js";
 import { git } from "../hash/git-repo.js";
 import { claimRepo, fileName, type Side, side } from "../scheduler/claims-fixture.js";
@@ -156,5 +156,31 @@ describe("squeal import re-keys a CI export (018 D10, D11)", SLOW, () => {
     const out = await imported(dev, file);
     expect(out).not.toContain("Re-keyed");
     expect(dev.passing()).toBe(0);
+  });
+
+  /*
+   * Row 018-75 (gh-261): `.git` is in no commit's blobs; the checkout's
+   * daemon keys it as a directory, the linked worktree's as a file. The
+   * export's key proves under any kind, and the re-key lands at the kind
+   * this worktree's daemon computes, so the file is current.
+   */
+  it("imports a file whose list holds .git current into a linked worktree", async () => {
+    const { main, other } = claimRepo(COUNT);
+    const ci = vitest(side(main, { count: COUNT, policy: LOOKUP_ONLY }), CI);
+    ci.store.transaction(() =>
+      addMissingEntries(ci.store, observedMetaKey(""), { [fileName(0)]: [GIT_ENTRY] }),
+    );
+    await ci.scheduler.start();
+    await ci.scheduler.requestFullSuite();
+    await ci.quiet();
+    expect(await exportCommand(["--out", "results.json.gz"], io(main))).toBe(0);
+    const dev = vitest(side(other, { count: COUNT, policy: LOOKUP_ONLY }), HERE);
+    await dev.scheduler.start();
+    await dev.quiet();
+    expect(dev.runner.runs).toEqual([]);
+    const out = await imported(dev, join(main, "results.json.gz"));
+    expect(out).toContain(`Re-keyed ${COUNT} of ${COUNT} test files`);
+    expect(dev.passing()).toBe(COUNT);
+    expect(dev.runner.runs).toEqual([]);
   });
 });

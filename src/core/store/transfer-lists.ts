@@ -1,12 +1,13 @@
 import { assembleClosure, createDeclaredInputs, isClosurePath } from "../keys/closure.js";
 import { observedModulesMetaKey } from "../keys/modules.js";
 import {
+  gitEntryHash,
   isObservedToolArtifact,
   observedDirectMetaKey,
   observedMetaKey,
   readSharedEntries,
 } from "../keys/observed.js";
-import type { ProjectName, RelativePath, WorktreeId } from "../types/common.js";
+import type { AbsolutePath, ProjectName, RelativePath, WorktreeId } from "../types/common.js";
 import type { FileHash, TestFileRef } from "../types/keys.js";
 import type { PolicyInputs } from "../types/policy.js";
 import type { Store } from "../types/store.js";
@@ -48,13 +49,21 @@ export function sharedEntries(
 export function rekeyingHere(
   store: Store,
   worktreeId: WorktreeId,
+  root: AbsolutePath,
   blobs: ReadonlyMap<RelativePath, FileHash> | null,
   inputs: PolicyInputs,
   closure?: Rekeying["closure"],
 ): Rekeying {
-  if (closure !== undefined) return { worktreeId, blobs, closure: withObserved(store, closure) };
+  const gitEntry = gitEntryHash(root);
+  if (closure !== undefined)
+    return { worktreeId, blobs, gitEntry, closure: withObserved(store, closure) };
   const declared = createDeclaredInputs(inputs, blobs?.keys() ?? []);
-  return { worktreeId, blobs, closure: storedClosure(store, (path) => declared.for(path)) };
+  return {
+    worktreeId,
+    blobs,
+    gitEntry,
+    closure: storedClosure(store, (path) => declared.for(path)),
+  };
 }
 
 /**
