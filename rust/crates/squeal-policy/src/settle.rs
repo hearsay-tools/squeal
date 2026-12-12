@@ -1,7 +1,6 @@
 //! What the policy needs once the whole file is merged (`settle` in `src/core/daemon/policy.ts`):
 //! Jest names unique across runners (spec 028 D1), each project's container declared (027 D4),
-//! the check groups' projects, lint tools and `after` (`policy-checks-settle.ts`, 019 D1), and
-//! the daemon's exit bounds (`withExits`, 026 D2.2).
+//! and the check groups' projects, lint tools and `after` (`policy-checks-settle.ts`, 019 D1).
 
 use std::collections::{HashMap, HashSet};
 
@@ -264,29 +263,4 @@ fn cycle_of(i: usize, groups: &[Value], by_name: &HashMap<&JsString, usize>) -> 
         }
     }
     None
-}
-
-/// `withExits`: the default in place of an unset exit bound, and `daemon.set` when the file
-/// sets either.
-pub(crate) fn with_exits(policy: &mut Object) {
-    let Some(daemon) = policy.get("daemon").and_then(Value::as_object) else {
-        return;
-    };
-    let mut daemon = daemon.clone();
-    let mut set = Object::new();
-    let mut any = false;
-    for (key, default) in [("idleExitMinutes", 60), ("unusedExitMinutes", 30)] {
-        let given = daemon
-            .get(key)
-            .is_some_and(|v| !matches!(v, Value::Real(x) if x.is_nan()));
-        if !given {
-            daemon.insert(key, Value::Int(default));
-        }
-        set.insert(key, given);
-        any |= given;
-    }
-    if any {
-        daemon.insert("set", set);
-    }
-    policy.insert("daemon", daemon);
 }

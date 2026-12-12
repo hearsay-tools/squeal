@@ -1,6 +1,6 @@
 //! `DEFAULT_POLICY` (`src/core/types/policy.ts`), in its key order, which is the order the
 //! policy's JSON keeps. The loader starts from `UNSET_EXITS`, the defaults with both daemon exits
-//! unset; `settle::with_exits` puts back the defaults the file does not set.
+//! unset; `exits::with_exits` puts back the defaults the file does not set.
 
 use squeal_json::{Object, Value, array, object};
 

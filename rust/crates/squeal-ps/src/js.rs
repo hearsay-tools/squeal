@@ -58,17 +58,6 @@ pub fn lt(a: f64, b: f64) -> bool {
     a < b
 }
 
-/// `Math.min(a, b)`: `NaN` when either is, and `-0` below `+0`.
-pub fn js_min(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        return f64::NAN;
-    }
-    if a == b {
-        return if a.is_sign_negative() { a } else { b };
-    }
-    if a < b { a } else { b }
-}
-
 /// `Math.max(0, x)`: `NaN` stays `NaN`, `-0` gives `0`.
 pub fn max_zero(x: f64) -> f64 {
     if x.is_nan() || x > 0.0 { x } else { 0.0 }

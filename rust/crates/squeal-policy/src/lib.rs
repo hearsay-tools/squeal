@@ -14,6 +14,7 @@ mod checks;
 mod containers;
 mod defaults;
 mod deferred;
+mod exits;
 pub mod facts;
 mod file;
 mod glob;
@@ -36,6 +37,7 @@ mod v8_json;
 use squeal_json::{JsString, Object};
 
 pub use deferred::keying_deferred;
+pub use exits::worktree_exits;
 pub use file::{ConfigFile, POLICY_FILE, node_error, read_config};
 pub use glob_match::InputMatcher;
 pub use groups::{ResolvedGroup, SLOW_GROUP, TESTS_GROUP};
@@ -65,7 +67,7 @@ impl LoadedPolicy {
         settle::jest_names(&mut policy, &mut problems);
         settle::containers(&mut policy, &mut problems);
         settle::checks(&mut policy, &mut problems);
-        settle::with_exits(&mut policy);
+        exits::with_exits(&mut policy);
         Self {
             policy,
             problems,
