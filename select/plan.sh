@@ -39,52 +39,27 @@ GITHUB_OUTPUT=$squeal_select_outputs "$squeal_select_cli" "$@"
 squeal_select_code=$?
 [ "$squeal_select_code" -eq 0 ] || exit "$squeal_select_code"
 
-# D38's keys, each once, in a shape the matrix and its guard can read.
-squeal_select_seen= squeal_select_lines=
-while IFS= read -r squeal_select_line || [ -n "$squeal_select_line" ]; do
-  squeal_select_key=${squeal_select_line%%=*}
-  squeal_select_value=${squeal_select_line#*=}
-  case $squeal_select_key in
-    full | selected_count | shard_count | matrix | export_commits) ;;
-    *) squeal_select_fail "squeal ci select wrote an unexpected output: $squeal_select_line" ;;
-  esac
-  case " $squeal_select_seen " in
-    *" $squeal_select_key "*) squeal_select_fail "squeal ci select wrote $squeal_select_key twice" ;;
-  esac
-  squeal_select_seen="$squeal_select_seen $squeal_select_key"
-  squeal_select_lines="$squeal_select_lines$squeal_select_line
-"
-  eval "squeal_select_got_$squeal_select_key=\$squeal_select_value"
-done <"$squeal_select_outputs"
-for squeal_select_key in full selected_count shard_count matrix export_commits; do
-  case " $squeal_select_seen " in
-    *" $squeal_select_key "*) ;;
-    *) squeal_select_fail "squeal ci select wrote no $squeal_select_key output; the plan is unknown, not empty" ;;
-  esac
-done
-case $squeal_select_got_full in
-  true | false) ;;
-  *) squeal_select_fail "squeal ci select wrote full=$squeal_select_got_full" ;;
-esac
-for squeal_select_key in selected_count shard_count; do
-  eval "squeal_select_value=\$squeal_select_got_$squeal_select_key"
-  case $squeal_select_value in
-    '' | *[!0-9]*) squeal_select_fail "squeal ci select wrote $squeal_select_key=$squeal_select_value" ;;
-  esac
-done
-case $squeal_select_got_matrix in
-  '{"shard":['*']}') ;;
-  *) squeal_select_fail "squeal ci select wrote matrix=$squeal_select_got_matrix" ;;
-esac
-if [ "$squeal_select_got_shard_count" -eq 0 ]; then
-  [ "$squeal_select_got_full" = false ] && [ "$squeal_select_got_matrix" = '{"shard":[]}' ] ||
-    squeal_select_fail "squeal ci select planned no shard for full=$squeal_select_got_full, matrix=$squeal_select_got_matrix"
-elif [ "$squeal_select_got_matrix" = '{"shard":[]}' ]; then
-  squeal_select_fail "squeal ci select wrote an empty matrix for $squeal_select_got_shard_count shard(s)"
-fi
+# Check the small D38 output file before exposing it to the matrix job.
+# Use awk, not node: D42 still returns a plan on a runner without Node.
+awk -F= '
+  NF != 2 || seen[$1]++ { exit 1 }
+  $1 == "full"           && $2 ~ /^(true|false)$/ { full = $2; next }
+  $1 == "selected_count" && $2 ~ /^[0-9]+$/       { selected = $2; next }
+  $1 == "shard_count"    && $2 ~ /^[0-9]+$/       { count = $2; next }
+  $1 == "matrix"         { matrix = $2; next }
+  $1 == "export_commits" { next }
+  { exit 1 }
+  END {
+    if (NR != 5 || count > length(matrix)) exit 1
+    if (count == 0 && (full != "false" || selected != 0)) exit 1
+    expected = "{\"shard\":["
+    for (i = 1; i <= count; i++) expected = expected (i == 1 ? "" : ",") i
+    if (matrix != expected "]}") exit 1
+  }
+' "$squeal_select_outputs" || squeal_select_fail "missing or inconsistent ci select outputs; the plan is unknown, not empty"
 [ -s "$squeal_select_plan" ] || squeal_select_fail "squeal ci select wrote no plan to $squeal_select_plan"
 
 {
-  printf '%s' "$squeal_select_lines"
-  printf 'plan=%s\n' "$squeal_select_plan"
+  cat "$squeal_select_outputs" &&
+    printf 'plan=%s\n' "$squeal_select_plan"
 } >>"$GITHUB_OUTPUT" || squeal_select_fail "cannot append to $GITHUB_OUTPUT"

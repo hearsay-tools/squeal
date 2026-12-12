@@ -275,6 +275,8 @@ Run `squeal code --base origin/main` locally to reproduce the same verdict (`--j
 
 ## Results from CI
 
+For Vitest on GitHub Actions, start with the [four ready-made actions](#results-from-ci-with-squeals-actions). The CLI recipes below also cover other runners and custom workflows.
+
 Your CI already runs your tests. With Squeal's GitHub Action, the test step records each test file's result, and a job after the tests publishes those results on a git ref of your repository. A developer's Squeal fetches the results of the `main` commit their branch starts from, so a test file that passed in CI at the same content does not run again locally. Supports Vitest and `node:test`.
 
 Set it up once:
@@ -632,15 +634,13 @@ jobs:
 
 Every Squeal release moves `v0` while CI action inputs and commands stay compatible (breaking changes start `v1`). To pin an exact commit instead, write `uses: hearsay-tools/squeal/ci@<commit> # v0` (Renovate `helpers:pinGitHubActionDigests` and Dependabot via plain `v<version>` tags keep pins current). Commit pins written before the 2026-11-17 history rewrite must be updated to the tag's new commit.
 
-### Fewer steps: the select, record, export and publish actions
-
-The recipes above write the artifact and output handling by hand. Four actions do it for you; see [Results from CI with Squeal's actions](#results-from-ci-with-squeals-actions). The commands above stay for other runners, several recorded jobs and other policies.
-
 ## Results from CI with Squeal's actions
 
-Four actions in Squeal's repository move the plan, the parts and the export between your jobs: `hearsay-tools/squeal/select@v0`, `record@v0`, `export@v0` and `publish@v0`. Each sets up the `squeal` of the same commit itself; you keep checkout, Node, your install, the matrix, permissions and your test command. They need GitHub-hosted Linux runners. The artifacts they hand on are named by the run attempt and kept one day, so a re-run reads only its own; re-run all jobs, not only the failed ones, when a run needs them again.
+These two workflows share results through Git. Start with the full run on your default branch to give pull requests a baseline. Pin Node (22.19 or newer) in `.node-version` and set `"shared": { "ref": "refs/squeal" }` in `squeal.config.json` as in [Results from CI](#results-from-ci). Without a baseline, pull requests run the full suite.
 
-Pull requests run only the affected Vitest files:
+Each action includes setup. Keep your own checkout, dependencies and test command. Use Linux runners on GitHub.com and one pipeline per workflow run. Artifacts last one day and belong to one run attempt. To recreate them, re-run all jobs together.
+
+**Pull requests:** plan once, then run the affected Vitest files across up to four shards.
 
 ```yaml
 name: Pull request tests
@@ -707,7 +707,7 @@ jobs:
 - `shard` in `record` is the matrix's shard number, and is for Vitest only. If the plan cannot be read, the shard warns and runs your whole command. Other runners keep the `squeal ci select --format args` lines above.
 - `command` is Bash from your workflow, run once with `pipefail`; its exit code is the step's. Never put pull request text (titles, branch names) in it.
 
-`main` runs everything and publishes the results:
+**Default branch:** run everything and publish the results. Replace `main` if your default branch has another name.
 
 ```yaml
 name: Tests

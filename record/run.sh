@@ -35,7 +35,8 @@ console.log(plan.shards.length + " " + (to.commit === null ? "-" : to.commit));'
 squeal_record_select() {
   squeal_record_file=$2/plan.json
   squeal_record_unfiltered="the command runs unfiltered, and its results stay out of squeal export."
-  if ! squeal_record_read=$(node -e "$squeal_record_plan_js" "$squeal_record_file" 2>/dev/null); then
+  if [ "${SQUEAL_RECORD_DOWNLOAD-}" != success ] ||
+    ! squeal_record_read=$(node -e "$squeal_record_plan_js" "$squeal_record_file" 2>/dev/null); then
     squeal_ci_warn "The record action has no readable plan from squeal select in this run attempt: $squeal_record_unfiltered"
     return
   fi
