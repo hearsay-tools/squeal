@@ -208,7 +208,11 @@ describe("publish@v0 run (D48)", () => {
   });
 
   it.each(["ten", "0", "01", "-1", ""])("rejects keep=%j before any download", (keep) => {
-    const run = publish({ event: { name: "pull_request" }, inputs: { keep } });
+    const run = publish({
+      workspace: repository().dir,
+      event: { name: "pull_request" },
+      inputs: { keep },
+    });
     expect(run).toMatchObject({ code: 2, downloads: [], calls: [] });
     expect(run.stderr).toContain("keep must be a positive integer without leading zeros");
   });
