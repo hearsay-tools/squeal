@@ -3552,7 +3552,7 @@ import { fileURLToPath } from "node:url";
 var UNKNOWN_VERSION = "0.0.0-unknown";
 var PACKAGE_NAME = "squeal";
 function squealVersion() {
-  if (true) return "0.1.805";
+  if (true) return "0.1.806";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module) {
@@ -14081,8 +14081,8 @@ function loadRetryText(loadPerCpu, words, fresh2) {
   return `; ${when}\`${words.command} retry ${shellWord(words.path)} --reason load\` runs it once more when the one-minute load average is below the CPU count`;
 }
 
-// src/core/fs/git-names.ts
-var PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
+// src/core/fs/command-line.ts
+var COMMAND_LINE_PATH_BYTES = 16 * 1024;
 
 // src/core/daemon/outlived.ts
 import { execFile } from "node:child_process";

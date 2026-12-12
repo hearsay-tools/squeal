@@ -5312,6 +5312,9 @@ function declareTraits(stated = {}) {
 }
 var NO_TRAITS = declareTraits();
 
+// src/core/fs/command-line.ts
+var COMMAND_LINE_PATH_BYTES = 16 * 1024;
+
 // src/runners/jest/run/wrapper-config.ts
 var INLINE_PROJECT_RULE = String.raw`
 const inlineName = (entry) => {

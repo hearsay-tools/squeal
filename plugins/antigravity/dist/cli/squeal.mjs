@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.805";
+  if (true) return "0.1.806";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -830,9 +830,9 @@ function removeCommandHold(store, worktreeId, token2) {
 }
 function clearLocalCommandHolds(store, worktreeId, ended2) {
   return store.transaction(() => {
-    const split5 = splitLocalCommandHolds(readCommandHolds(store, worktreeId), ended2);
-    if (split5.cleared.length > 0) writeCommandHolds(store, worktreeId, split5.kept);
-    return split5;
+    const split4 = splitLocalCommandHolds(readCommandHolds(store, worktreeId), ended2);
+    if (split4.cleared.length > 0) writeCommandHolds(store, worktreeId, split4.kept);
+    return split4;
   });
 }
 function splitLocalCommandHolds(entries3, ended2) {
@@ -13212,12 +13212,29 @@ var init_link_target = __esm({
   }
 });
 
+// src/core/fs/command-line.ts
+function commandLineBytes(arg) {
+  return Buffer.byteLength(arg) + 1;
+}
+function fitsCommandLine(args2) {
+  let bytes2 = 0;
+  for (const arg of args2) {
+    bytes2 += commandLineBytes(arg);
+    if (bytes2 > COMMAND_LINE_PATH_BYTES) return false;
+  }
+  return true;
+}
+var COMMAND_LINE_PATH_BYTES;
+var init_command_line = __esm({
+  "src/core/fs/command-line.ts"() {
+    "use strict";
+    COMMAND_LINE_PATH_BYTES = 16 * 1024;
+  }
+});
+
 // src/core/fs/git-names.ts
 function fitsPathspecs(paths) {
-  if (paths.length > PATHSPEC_LIMIT.paths) return false;
-  let bytes2 = 0;
-  for (const path of paths) bytes2 += Buffer.byteLength(path) + 1;
-  return bytes2 <= PATHSPEC_LIMIT.bytes;
+  return paths.length <= PATHSPEC_LIMIT.paths && fitsCommandLine(paths);
 }
 function byteName(path) {
   if (ASCII.test(path)) return path;
@@ -13247,7 +13264,8 @@ var PATHSPEC_LIMIT, ASCII;
 var init_git_names = __esm({
   "src/core/fs/git-names.ts"() {
     "use strict";
-    PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 };
+    init_command_line();
+    PATHSPEC_LIMIT = { paths: 100, bytes: COMMAND_LINE_PATH_BYTES };
     ASCII = /^[\x00-\x7f]*$/;
   }
 });
@@ -14544,26 +14562,32 @@ function filesBelow(cache2, extra, listings) {
 }
 async function listingMoves(root, before5, listings, extra) {
   if (listings.size === 0) return [];
-  const directories = ["--", ...[...listings].map((listing) => listedDirectory(listing) || ".")];
-  const files7 = async (args2) => splitNul(
-    await runGit(root, ["--literal-pathspecs", "ls-files", "-z", ...args2, ...directories])
+  const asked = listingDirectories(listings);
+  const specs = listingPathspecs(asked);
+  const keys = new Set(asked.flatMap((directory) => byteName(directory) ?? []));
+  const names9 = async (args2) => byteNames(
+    await runGitBytes(root, ["--literal-pathspecs", "ls-files", "-z", ...args2, ...specs])
   );
   const [cached, others, deleted] = await Promise.all([
-    files7(["--stage"]),
-    files7(["--others", "--exclude-standard"]),
-    files7(["--deleted"])
+    names9(["--stage"]),
+    names9(["--others", "--exclude-standard"]),
+    names9(["--deleted"])
   ]);
   const gone6 = new Set(deleted);
+  const pathOf3 = (entry4) => entry4.slice(entry4.indexOf("	") + 1);
+  const inside2 = new Set(namesBelow(cached.map(pathOf3), keys));
   const now = /* @__PURE__ */ new Set();
   const links = [];
   for (const entry4 of cached) {
-    const path = entry4.slice(entry4.indexOf("	") + 1);
-    if (entry4.startsWith(GITLINK) || gone6.has(path)) continue;
+    const name3 = pathOf3(entry4);
+    if (!inside2.has(name3) || entry4.startsWith(GITLINK) || gone6.has(name3)) continue;
+    const path = decodedName(name3);
     now.add(path);
     if (entry4.startsWith(SYMLINK)) links.push(path);
   }
-  for (const path of others) {
-    if (path.endsWith("/")) continue;
+  for (const name3 of namesBelow(others, keys)) {
+    if (name3.endsWith("/")) continue;
+    const path = decodedName(name3);
     now.add(path);
     links.push(path);
   }
@@ -14578,6 +14602,12 @@ async function listingMoves(root, before5, listings, extra) {
     for (const listing of ancestorListings(path)) if (listings.has(listing)) moved4.add(listing);
   }
   return [...moved4];
+}
+function listingDirectories(listings) {
+  return [...new Set([...listings].map((listing) => listedDirectory(listing) || "."))];
+}
+function listingPathspecs(directories) {
+  return fitsPathspecs(directories) ? ["--", ...directories] : [];
 }
 function changedDuring(revisions, listings) {
   if (revisions === void 0) return [];
@@ -14602,6 +14632,7 @@ var init_listings = __esm({
   "src/core/run-evidence/listings.ts"() {
     "use strict";
     init_git();
+    init_git_names();
     init_observed();
     init_editor_scratch();
     init_linked_files();
@@ -27885,9 +27916,9 @@ function mergeFunctions(entries3) {
     }
   }
   const functions = [];
-  for (const { hits, split: split5, fn } of spans2.values()) {
+  for (const { hits, split: split4, fn } of spans2.values()) {
     const [startLine, startColumn, endLine, endColumn] = fn;
-    const kept6 = split5 ? [...hits] : [hits.has(1) ? 1 : 0];
+    const kept6 = split4 ? [...hits] : [hits.has(1) ? 1 : 0];
     for (const hit of kept6) functions.push([startLine, startColumn, endLine, endColumn, hit]);
   }
   return functions.sort(byFunction);
@@ -32750,6 +32781,37 @@ var init_pool2 = __esm({
   }
 });
 
+// src/runners/process/split.ts
+function splitTier(files7, size, argOf, alone) {
+  const batches2 = [];
+  let open9 = [];
+  let bytes2 = 0;
+  const close = () => {
+    if (open9.length > 0) batches2.push(open9);
+    open9 = [];
+    bytes2 = 0;
+  };
+  for (const file of files7) {
+    if (alone?.(file) === true) {
+      batches2.push([file]);
+      continue;
+    }
+    const cost = commandLineBytes(argOf(file));
+    if (bytes2 + cost > COMMAND_LINE_PATH_BYTES) close();
+    open9.push(file);
+    bytes2 += cost;
+    if (open9.length >= Math.max(1, size)) close();
+  }
+  close();
+  return batches2;
+}
+var init_split = __esm({
+  "src/runners/process/split.ts"() {
+    "use strict";
+    init_command_line();
+  }
+});
+
 // src/runners/run-summary.ts
 function runSummary(report4) {
   const { end: end2, failure: failure2, durationMs: durationMs2, fileDurations, completedFiles, fileErrors: fileErrors3, startedProjects: startedProjects2 } = report4;
@@ -33559,7 +33621,12 @@ function makeBatches(options, wrapper, cacheDir, reporter) {
     "--"
   ];
   const size = options.batchSize ?? project.batchSize ?? DEFAULT_BATCH_SIZE;
-  return coverageGroups(options.files, coverage?.covered).flatMap(({ files: files7, covered }) => split(files7, size, options.alone).map((f) => ({ f, covered }))).map(({ f: files7, covered }, index) => ({
+  return coverageGroups(options.files, coverage?.covered).flatMap(
+    ({ files: files7, covered }) => splitTier(files7, size, (f) => toAbsolute(root, f.path), options.alone).map((f) => ({
+      f,
+      covered
+    }))
+  ).map(({ f: files7, covered }, index) => ({
     index,
     files: files7,
     args: [...common(covered), ...files7.map((f) => toAbsolute(root, f.path))],
@@ -33600,22 +33667,6 @@ function warmPoolOf(options) {
   if (Object.values(project.env).some((value) => SLOT_TEMPLATE.test(value))) return void 0;
   return options.warmPool;
 }
-function split(files7, size, alone) {
-  const batches2 = [];
-  let open9 = [];
-  for (const file of files7) {
-    if (alone?.(file) === true) batches2.push([file]);
-    else {
-      open9.push(file);
-      if (open9.length === Math.max(1, size)) {
-        batches2.push(open9);
-        open9 = [];
-      }
-    }
-  }
-  if (open9.length > 0) batches2.push(open9);
-  return batches2;
-}
 function defaultCacheDir(root, project) {
   const id = createHash25("sha256").update(`${root}\0${project.name}`).digest("hex").slice(0, 16);
   return join53(tmpdir3(), "squeal-jest", id);
@@ -33640,6 +33691,7 @@ var init_run = __esm({
     init_runtime();
     init_group();
     init_pool2();
+    init_split();
     init_run_summary();
     init_coverage2();
     init_resolve();
@@ -33828,22 +33880,12 @@ var init_basetemp = __esm({
 
 // src/runners/pytest/run/batches.ts
 import { readFileSync as readFileSync34, realpathSync as realpathSync10, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join56 } from "node:path";
-function split2(files7, size, alone) {
-  const batches2 = [];
-  let open9 = [];
-  for (const file of files7) {
-    if (alone?.(file) === true) batches2.push([file]);
-    else {
-      open9.push(file);
-      if (open9.length === Math.max(1, size)) {
-        batches2.push(open9);
-        open9 = [];
-      }
-    }
-  }
-  if (open9.length > 0) batches2.push(open9);
-  return batches2;
+import { join as join56, relative as relative7, sep as sep8 } from "node:path";
+function split(files7, size, pathOf3, alone) {
+  return splitTier(files7, size, pathOf3, alone);
+}
+function pytestPath(root, cwd, testFile) {
+  return relative7(cwd, toAbsolute(root, testFile.path)).split(sep8).join("/");
 }
 function ending2(batches2, done, expired3, tier) {
   const unfinished3 = batches2.filter((b) => b.files.some((f) => !done.has(f.testFile)));
@@ -33899,6 +33941,8 @@ function writeRunLog(logDir, log) {
 var init_batches = __esm({
   "src/runners/pytest/run/batches.ts"() {
     "use strict";
+    init_paths2();
+    init_split();
     init_run_summary();
   }
 });
@@ -35085,7 +35129,7 @@ var init_inputs = __esm({
 });
 
 // src/runners/pytest/run/observed.ts
-import { dirname as dirname27, sep as sep8 } from "node:path";
+import { dirname as dirname27, sep as sep9 } from "node:path";
 function observeBatch(edges, files7, paths) {
   const children = /* @__PURE__ */ new Map();
   const spawned = /* @__PURE__ */ new Map();
@@ -35109,7 +35153,7 @@ function observeBatch(edges, files7, paths) {
       continue;
     }
     imports2.push(edge);
-    if (edge.to.endsWith(`${sep8}conftest.py`)) conftests.add(edge.to);
+    if (edge.to.endsWith(`${sep9}conftest.py`)) conftests.add(edge.to);
     const from = edge.from ?? edge.ctx;
     if (from === null) session2.add(edge.to);
     else add4(children, from, edge.to);
@@ -35131,7 +35175,7 @@ function observeBatch(edges, files7, paths) {
   const closures = files7.map(({ testFile, real: real4 }) => {
     const dir2 = dirname27(real4);
     const own2 = [...conftests].filter(
-      (c) => dir2 === dirname27(c) || dir2.startsWith(`${dirname27(c)}${sep8}`)
+      (c) => dir2 === dirname27(c) || dir2.startsWith(`${dirname27(c)}${sep9}`)
     );
     const loaded = reach2([real4, ...own2]);
     const made = written2.get(real4) ?? /* @__PURE__ */ new Set();
@@ -35158,7 +35202,7 @@ var init_observed3 = __esm({
 });
 
 // src/runners/pytest/run/report.ts
-import { join as join58, sep as sep9 } from "node:path";
+import { join as join58, sep as sep10 } from "node:path";
 function readBatch(events, files7, rootdir, paths, basetemp = null) {
   const scrub = (text5, name3) => basetemp === null ? text5 : scrubBasetemp(text5, basetemp, name3);
   const collected = events.find((e) => e.type === "collected");
@@ -35276,7 +35320,7 @@ function skipReason(longrepr) {
   return longrepr ?? "skipped";
 }
 function under2(file, dir2) {
-  return file.startsWith(dir2.endsWith(sep9) ? dir2 : `${dir2}${sep9}`);
+  return file.startsWith(dir2.endsWith(sep10) ? dir2 : `${dir2}${sep10}`);
 }
 var init_report2 = __esm({
   "src/runners/pytest/run/report.ts"() {
@@ -35290,7 +35334,7 @@ var init_report2 = __esm({
 import { createHash as createHash26 } from "node:crypto";
 import { existsSync as existsSync23, mkdirSync as mkdirSync11, writeFileSync as writeFileSync9 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { delimiter as delimiter7, join as join59, relative as relative7, sep as sep10 } from "node:path";
+import { delimiter as delimiter7, join as join59 } from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 async function runPytest(options) {
   const started2 = performance.now();
@@ -35320,9 +35364,11 @@ async function runPytest(options) {
   );
   const rootdir = realOr(environment.config?.rootdir ?? cwd);
   const basetemp = runBasetemp(cacheDir);
-  const batches2 = split2(
+  const pathOf3 = (testFile) => pytestPath(options.root, cwd, testFile);
+  const batches2 = split(
     options.files,
     options.batchSize ?? DEFAULT_BATCH_SIZE2,
+    pathOf3,
     options.alone
   ).map((files7, index) => ({
     index,
@@ -35332,11 +35378,7 @@ async function runPytest(options) {
       return texts2 === null ? { testFile, real: real4 } : { testFile, real: real4, texts: texts2 };
     }),
     // After `args`, so it wins over the project's own `--basetemp` (task 007-37).
-    args: [
-      ...args2,
-      `--basetemp=${basetemp.dir(index)}`,
-      ...files7.map((f) => relative7(cwd, toAbsolute(options.root, f.path)).split(sep10).join("/"))
-    ],
+    args: [...args2, `--basetemp=${basetemp.dir(index)}`, ...files7.map(pathOf3)],
     exit: null,
     signalled: false,
     read: null,
@@ -36235,7 +36277,7 @@ function tarOf(files7) {
 }
 function header(path, size) {
   const block3 = Buffer.alloc(BLOCK);
-  const [prefix, name3] = split3(path);
+  const [prefix, name3] = split2(path);
   block3.write(name3, 0, 100, "utf8");
   octal(block3, 100, 8, 420);
   octal(block3, 108, 8, 0);
@@ -36251,7 +36293,7 @@ function header(path, size) {
   block3.write(`${sum2.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
   return block3;
 }
-function split3(path) {
+function split2(path) {
   if (Buffer.byteLength(path) <= 100) return ["", path];
   for (let at2 = path.indexOf("/"); at2 > 0; at2 = path.indexOf("/", at2 + 1)) {
     const prefix = path.slice(0, at2);
@@ -36703,23 +36745,19 @@ async function treePaths(root) {
   const paths = new Set(stdout.split("\0").filter((path) => path !== "" && insideRoot2(path)));
   return [...paths].sort();
 }
-async function treePathsFor(root, paths) {
+function treePathspecs(paths) {
   const valid = [...new Set(paths)].filter((path) => insideRoot2(path));
-  if (valid.length === 0) return /* @__PURE__ */ new Set();
-  if (valid.length > NARROW_LIMIT) return new Set(await treePaths(root));
+  if (valid.length > NARROW_LIMIT) return null;
+  const specs = valid.map((path) => `:(literal)${path}`);
+  return fitsCommandLine(specs) ? specs : null;
+}
+async function treePathsFor(root, paths) {
+  const specs = treePathspecs(paths);
+  if (specs === null) return new Set(await treePaths(root));
+  if (specs.length === 0) return /* @__PURE__ */ new Set();
   const { stdout } = await run3(
     "git",
-    [
-      "-C",
-      root,
-      "ls-files",
-      "-z",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
-      ...valid.map((path) => `:(literal)${path}`)
-    ],
+    ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...specs],
     { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }
   );
   return new Set(stdout.split("\0").filter((path) => path !== "" && insideRoot2(path)));
@@ -36875,6 +36913,7 @@ var run3, WRITE_BYTES, NARROW_LIMIT, STAT_CONCURRENCY, AUTOCRLF_ON2, CONVERTING_
 var init_tree = __esm({
   "src/core/runner-host/remote/tree.ts"() {
     "use strict";
+    init_command_line();
     init_git();
     init_git_index();
     init_stat_cache();
@@ -77063,7 +77102,7 @@ function createLintKeyer(basis, blobOf4) {
   let paths = null;
   let segments3 = [];
   const around = /* @__PURE__ */ new Map();
-  const split5 = (at2) => {
+  const split4 = (at2) => {
     let parts3 = around.get(at2);
     if (parts3 === void 0) {
       parts3 = [segments3.slice(0, at2).join(""), segments3.slice(at2).join("")];
@@ -77083,7 +77122,7 @@ function createLintKeyer(basis, blobOf4) {
     }
     const at2 = sortedIndex(paths, path);
     const own2 = paths[at2] === path ? "" : encodeSegment(path, blobOf4(path));
-    const [before5, after3] = split5(at2);
+    const [before5, after3] = split4(at2);
     const dependencies = inputs2.wholeProgram ? `program:${segment2}` : "";
     return keyFromSegments(environment, { project, path }, [before5, own2, after3], dependencies);
   };
@@ -97387,15 +97426,15 @@ function createRunPlacement(ports) {
     await there.refresh();
     const wait = there.beforeSplit(run10);
     if (wait !== null) await wait;
-    const split5 = route.split(testFiles3);
-    if (split5.there.length === 0) return localHost.direct(testFiles3, run10);
-    if (split5.here.length === 0) return remoteTier(split5.there, run10);
-    const own2 = await localHost.run(split5.here, run10, "repository");
+    const split4 = route.split(testFiles3);
+    if (split4.there.length === 0) return localHost.direct(testFiles3, run10);
+    if (split4.here.length === 0) return remoteTier(split4.there, run10);
+    const own2 = await localHost.run(split4.here, run10, "repository");
     if (run10.stop?.aborted === true) return own2;
-    if (own2.startupFailure !== void 0) return deferredTo2(own2, split5.there);
+    if (own2.startupFailure !== void 0) return deferredTo2(own2, split4.there);
     return merge3([
       { adapter: { name: "here" }, report: own2 },
-      { adapter: { name: `remote ${target}` }, report: await remoteTier(split5.there, run10) }
+      { adapter: { name: `remote ${target}` }, report: await remoteTier(split4.there, run10) }
     ]);
   };
   return { run: run9 };
@@ -98849,12 +98888,12 @@ function withRemoteLane(options) {
     tally2.parts.push(part2);
     return part2.report.startupFailure !== void 0;
   };
-  const setupFailed = (host, tally2, files7, { split: split5, syncable }, paths) => {
+  const setupFailed = (host, tally2, files7, { split: split4, syncable }, paths) => {
     if (syncable.length > 0) {
       options.log(`remote ${target}: tree differs at ${shown2(syncable)}; the next run sends it`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
-    const unproved = split5 === null ? [] : files7.filter((file) => !split5.proven.includes(file));
+    const unproved = split4 === null ? [] : files7.filter((file) => !split4.proven.includes(file));
     const joined3 = joinParts(tally2.parts, `remote ${target}`);
     proven2(host, paths);
     const listed17 = new Set(joined3.report.startupFailure?.testFiles.map(testFileId));
@@ -98863,22 +98902,22 @@ function withRemoteLane(options) {
     if (joined3.coverage.length > 0) coverageOf3.set(report5, joined3.coverage);
     return report5;
   };
-  const next = (tally2, files7, { ran, split: split5, syncable, remoteOnly, observed: observed3 }, counted4, inputs2) => {
-    if (split5 === null) return { again: [], spent: true };
-    const spent = ran || syncable.length > 0 || split5.unsyncable.length === 0;
+  const next = (tally2, files7, { ran, split: split4, syncable, remoteOnly, observed: observed3 }, counted4, inputs2) => {
+    if (split4 === null) return { again: [], spent: true };
+    const spent = ran || syncable.length > 0 || split4.unsyncable.length === 0;
     const limit = !again2("differs", counted4 + (spent ? 1 : 0));
-    const retried2 = ran ? split5.retry : files7.filter((file) => !split5.unsyncable.includes(file));
+    const retried2 = ran ? split4.retry : files7.filter((file) => !split4.unsyncable.includes(file));
     const persisted = limit ? syncable.filter((path) => tally2.resent.has(path)) : [];
     const staying = taintedBy(files7, inputs2, observed3, persisted);
     const stays2 = [
-      ...split5.syncableToo.filter((f) => !split5.onlyThere.includes(f) && staying.includes(f)),
+      ...split4.syncableToo.filter((f) => !split4.onlyThere.includes(f) && staying.includes(f)),
       ...limit ? retried2.filter((file) => staying.includes(file)) : []
     ];
     tally2.stayedFiles.push(...stays2);
     if (limit) tally2.deferredFiles.push(...retried2.filter((file) => !staying.includes(file)));
-    tally2.ignoredFiles.push(...split5.unsyncable.filter((file) => !stays2.includes(file)));
-    for (const file of split5.onlyThere) tally2.remoteOnlyFiles.add(testFileId(file));
-    for (const path of split5.ignored) tally2.ignored.add(path);
+    tally2.ignoredFiles.push(...split4.unsyncable.filter((file) => !stays2.includes(file)));
+    for (const file of split4.onlyThere) tally2.remoteOnlyFiles.add(testFileId(file));
+    for (const path of split4.ignored) tally2.ignored.add(path);
     for (const path of remoteOnly) tally2.remoteOnly.add(path);
     if (syncable.length > 0) {
       if (limit) tally2.stayed = persisted;
@@ -98887,9 +98926,9 @@ function withRemoteLane(options) {
       options.log(`remote ${target}: tree differs at ${shown2(syncable)}; ${then2}`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
-    if (split5.unsyncable.length > 0) {
+    if (split4.unsyncable.length > 0) {
       options.log(
-        `remote ${target}: ${unsyncableReason(split5.ignored, tally2.remoteOnly)}; refused ${split5.unsyncable.map((f) => f.path).join(", ")}`
+        `remote ${target}: ${unsyncableReason(split4.ignored, tally2.remoteOnly)}; refused ${split4.unsyncable.map((f) => f.path).join(", ")}`
       );
     }
     return { again: limit ? [] : retried2, spent };
@@ -99007,10 +99046,10 @@ function withRemoteLane(options) {
       const part3 = provenPart(report5, reply.coverage, []);
       return { ran, split: null, syncable: [], remoteOnly: [], part: part3 };
     }
-    const { syncable, remoteOnly, split: split5 } = await splitBy(files7, inputs2, reply, differ, observed3);
-    const unproved = files7.filter((file) => !split5.proven.includes(file));
-    const part2 = ran && split5.proven.length > 0 ? provenPart(report5, reply.coverage, unproved) : null;
-    return { ran, split: split5, syncable, remoteOnly, part: part2, observed: observed3 };
+    const { syncable, remoteOnly, split: split4 } = await splitBy(files7, inputs2, reply, differ, observed3);
+    const unproved = files7.filter((file) => !split4.proven.includes(file));
+    const part2 = ran && split4.proven.length > 0 ? provenPart(report5, reply.coverage, unproved) : null;
+    return { ran, split: split4, syncable, remoteOnly, part: part2, observed: observed3 };
   };
   const differing = async (reply, expected, sent) => {
     const proof2 = reply.proof ?? {};
@@ -108415,19 +108454,19 @@ function parseCheck(name3) {
   if (match2 === null) return null;
   const project = match2[1] ?? "";
   const rest2 = match2[2] ?? "";
-  const split5 = rest2.indexOf(" > ");
-  if (split5 === -1 && rest2.endsWith(GLOBAL_SETUP)) {
+  const split4 = rest2.indexOf(" > ");
+  if (split4 === -1 && rest2.endsWith(GLOBAL_SETUP)) {
     return { kind: "setup", project, testPath: rest2.slice(0, -GLOBAL_SETUP.length).trimEnd() };
   }
-  if (split5 === -1) {
+  if (split4 === -1) {
     const testPath = rest2.endsWith(FILE_LEVEL) ? rest2.slice(0, -FILE_LEVEL.length) : rest2;
     return { kind: "file", project, testPath };
   }
   return {
     kind: "test",
     project,
-    testPath: rest2.slice(0, split5),
-    fullName: rest2.slice(split5 + 3)
+    testPath: rest2.slice(0, split4),
+    fullName: rest2.slice(split4 + 3)
   };
 }
 
@@ -108538,7 +108577,7 @@ var JEST = {
   coverage: ({ projects: projects2 }) => ({ jest: projects2 }),
   excluded: () => null,
   context: (policy, root, cwd) => ({ jest: jestHere(root, cwd, policy.jest) }),
-  command: (words, context2, split5) => jestCommand(words, context2.jest ?? [], split5),
+  command: (words, context2, split4) => jestCommand(words, context2.jest ?? [], split4),
   resolves: () => true,
   files: (command, listing) => command.runner === "jest" ? jestFiles(command, listing) : null,
   // The daemon reads `jest[].slow` from the policy itself, as `pytest[].slow` (004 D1).
@@ -108579,7 +108618,7 @@ function discovers(dir2, config) {
   const found4 = realPath(candidates2[0]);
   return found4 !== null && found4 === realPath(config);
 }
-function jestCommand(words, here2, split5) {
+function jestCommand(words, here2, split4) {
   if (here2.length !== 1) return null;
   const at2 = here2[0];
   if (Object.keys(at2.project.env).length > 0) return null;
@@ -108588,7 +108627,7 @@ function jestCommand(words, here2, split5) {
     const { scripts } = at2;
     if (!Object.hasOwn(scripts, "test")) return null;
     if (Object.hasOwn(scripts, "pretest") || Object.hasOwn(scripts, "posttest")) return null;
-    const script2 = split5(scripts.test);
+    const script2 = split4(scripts.test);
     const command = script2 === null ? null : direct(script2, at2);
     return command?.paths === null ? command : null;
   }
@@ -108813,7 +108852,7 @@ var VITEST = {
   context: (_policy, root, cwd) => ({
     scripts: cwd === root ? rootScripts(root) : {}
   }),
-  command: (words, context2, split5) => context2.atRoot === false ? null : vitestCommand(words) ?? npmCommand(words, context2, split5),
+  command: (words, context2, split4) => context2.atRoot === false ? null : vitestCommand(words) ?? npmCommand(words, context2, split4),
   // 004 D7: a file `vitest.exclude` drops is one a bare Vitest command still runs; read live, so
   // an exclusion added since the last listing counts too (review 004 wave-12 B2).
   resolves: (live) => live.vitest.exclude.length === 0,
@@ -108849,13 +108888,13 @@ function vitestCommand(words) {
   }
   return { runner: "vitest", filters };
 }
-function npmCommand(words, { scripts }, split5) {
+function npmCommand(words, { scripts }, split4) {
   if (words[0] !== "npm") return null;
   const name3 = words.length === 2 && words[1] === "test" ? "test" : words.length === 3 && words[1] === "run" ? words[2] : void 0;
   if (name3 === void 0) return null;
   if (!Object.hasOwn(scripts, name3)) return null;
   if (Object.hasOwn(scripts, `pre${name3}`) || Object.hasOwn(scripts, `post${name3}`)) return null;
-  const script2 = split5(scripts[name3]);
+  const script2 = split4(scripts[name3]);
   return script2 === null ? null : vitestCommand(script2);
 }
 function vitestFiles(command, listing) {
@@ -126729,8 +126768,8 @@ function manifestFor(args2, cwd) {
     read8 = `it does not read (${error instanceof Error ? error.message : String(error)})`;
   }
   if (typeof read8 === "string") {
-    const split5 = args2.shard === null ? "" : `, split by hash for shard ${args2.shard.index}/${args2.shard.count}`;
-    return { plan: null, warning: `--select ${args2.select}: ${read8}; every spec runs${split5}` };
+    const split4 = args2.shard === null ? "" : `, split by hash for shard ${args2.shard.index}/${args2.shard.count}`;
+    return { plan: null, warning: `--select ${args2.select}: ${read8}; every spec runs${split4}` };
   }
   const mismatch = shardMismatch(read8, args2.shard);
   return mismatch === null ? { plan: read8 } : { error: mismatch };
@@ -129414,9 +129453,9 @@ async function inLoaderOrder(runs2, context2) {
     }
     const declared = new Set((run9.pick.byInputs ?? []).map(testFileId));
     const kept6 = (ref3) => early.tests.includes(ref3.path) || declared.has(testFileId(ref3));
-    const split5 = splitEarly(files7, early.functions, { loads: inputs2.loads, kept: kept6 });
-    const skipped3 = split5.overBudget.length === 0 ? {} : { overBudget: split5.overBudget };
-    ordered.push({ ...run9, files: split5.run, ...skipped3 });
+    const split4 = splitEarly(files7, early.functions, { loads: inputs2.loads, kept: kept6 });
+    const skipped3 = split4.overBudget.length === 0 ? {} : { overBudget: split4.overBudget };
+    ordered.push({ ...run9, files: split4.run, ...skipped3 });
   }
   return ordered;
 }
@@ -130422,8 +130461,8 @@ async function select(runners2, {
     );
     for (const ref3 of byInputs) add4(ref3);
     const all2 = [...chosen.values()].sort(byPath2);
-    const split5 = tally2?.split(kind, listed17, all2, new Set(tests2));
-    let [run9, leftOut3] = [split5?.run ?? all2, split5?.leftOut ?? []];
+    const split4 = tally2?.split(kind, listed17, all2, new Set(tests2));
+    let [run9, leftOut3] = [split4?.run ?? all2, split4?.leftOut ?? []];
     if (narrow2 !== null) {
       const cut = await narrow2(kind, adapter, listed17, run9);
       [run9, leftOut3] = [cut.run, [...leftOut3, ...cut.leftOut]];
@@ -132824,7 +132863,7 @@ init_text();
 // src/cli/code-gate-args.ts
 var CODE_GATE_USAGE = "squeal code --base <ref> [<path>...] [--test <file>...] [--group <name>...] [--parts <dir|file>...] [--timeout <seconds>] [--exceptions <file>] [--narrow] [--rerun-stored-failures] [--json]";
 var DEFAULT_BUDGET_SECONDS = 600;
-function split4(arg) {
+function split3(arg) {
   const eq = arg.indexOf("=");
   return arg.startsWith("--") && eq > 0 ? [arg.slice(0, eq), arg.slice(eq + 1)] : [arg, void 0];
 }
@@ -132884,7 +132923,7 @@ function parseGateArgs(args2) {
   };
   for (let i3 = 0; i3 < args2.length; i3++) {
     const arg = args2[i3];
-    const [flag3, inline] = split4(arg);
+    const [flag3, inline] = split3(arg);
     const valued2 = VALUED5[flag3];
     const take2 = valued2 === void 0 ? LISTED2[flag3] : (values2, into) => valued2(values2[0] ?? "", into);
     if (flag3 === "--changed" || flag3 === "--told") {
@@ -150786,8 +150825,8 @@ function estimateSide(work, width, factor) {
   );
   const longest2 = Math.max(0, ...all2.map((s) => s ?? 0));
   const { measured: measured3 } = work;
-  const split5 = byGroup2(runs2, measured3, width, factor);
-  if (split5 !== null) return { files: files7, width: wide, known: known3, ...limits2, ...split5 };
+  const split4 = byGroup2(runs2, measured3, width, factor);
+  if (split4 !== null) return { files: files7, width: wide, known: known3, ...limits2, ...split4 };
   if (measured3 !== null && measured3.done >= MEASURED_LEAST && measured3.ms > 0) {
     const rated = Math.ceil(files7 * measured3.ms / 1e3 / measured3.done);
     const seconds8 = Math.max(rated, Math.ceil(longest2 * (factor ?? 1)));
@@ -160533,9 +160572,9 @@ var COVERAGE = {
   noRecord: "no record",
   unknown: "unknown"
 };
-function coverageText(split5) {
-  const total = Object.values(split5).reduce((s, v) => s + v, 0);
-  const parts3 = Object.entries(split5).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+function coverageText(split4) {
+  const total = Object.values(split4).reduce((s, v) => s + v, 0);
+  const parts3 = Object.entries(split4).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   if (parts3.length === 1 && parts3[0]?.[0] === "unknown") return "called: unknown";
   return parts3.map(([k, v]) => `${COVERAGE[k]} ${pct2(share3(v, total))}`).join(", ") || "none";
 }
