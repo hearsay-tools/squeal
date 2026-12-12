@@ -103,3 +103,52 @@ Not ported, because no status line calls them: the store and process reads (`rea
 
 - No read: every field `WorkSnapshot` decodes is already in the Rust snapshot (`squeal-states`, `squeal-status`). Row 032-22 decodes the snapshot value once into `WorkSnapshot` and passes `Local`, `now`, the command, `--full` (`OutstandingOptions::all`, `focused_lines`' `full`), `base` (`baseOf(root, cwd)`, from the CLI's cwd) and `locked` (a wait's).
 - `formatStatus` itself calls `unlistedText` (`remote-status.ts`, row 032-21's) with `noResultsText(command)`.
+
+# Detail lines (row 032-21)
+
+`detail/` renders the detail and configuration lines of text `status`, equal to TypeScript on `test/contracts/status-detail/` (215 cases; its README lists each kind). Row 032-19's work lines and row 032-22's `formatStatus` order them.
+
+## Scope: each export `formatStatus` calls, and what it calls
+
+| TypeScript | Rust (`detail::`) |
+| --- | --- |
+| `countedText`, `failureCountText`, `splitByValidity`, `knownFailureCounts`, `earlierFailuresLines`, `notCurrentText`, `partsSuffix` (`checks.ts`), with `countChecks`, `checkPartsText`, `filesText`, `testsText`, `splitPending`, `partsText`, `dormantListed` | `checks::*` |
+| `statusRevisionText`, `worktreeLine`, `shortCommit` (`identity.ts`), `revisionText` (`state/revision-commit.ts`) | `identity::*` |
+| `fullSuiteText` (`state/header.ts`) | `full_suite::full_suite_text` |
+| `remoteLines`, `unlistedText`, `leaseWaitUnlisted`, `DORMANT_*` (`remote-status.ts`), `summaryFacts`' `LEASE_WAIT`; `containerLines` (`container-status.ts`) | `remote::*` |
+| `commitLines`, `commitHiddenParts` (`commit-lines.ts`) | `commit::*` |
+| `importLines`, `importDefaultLines` (`import-lines.ts`) | `imports::*` |
+| `nodeMismatchLines` (`node-mismatch.ts`), `squealMismatchLines` (`squeal-mismatch.ts`) | `shared::*` |
+| `codeStatusLines`, `coverageStatusLines` (`code-status.ts`) | `code::*` |
+| `lintStatusPart` (`lint-status.ts`) with `lintStatusLines`, `lintingWords`, `cpuWaitWords`, `lintOffLine`, `lintFailedLine`, `firstLine` (`lint/surface/format.ts`) | `lint::*` |
+| `ignoredConfigLines` (`ignored-config.ts`), `configProblemsLine` (`config-problems.ts`) with `describeProblems`, `unknownKey` (`daemon/config-file.ts`) | `config::*` |
+| `detailLines`, `hiddenParts` (`status-detail.ts`) with `inheritedLine`, `daemonLine`, `notesLines`, `foldedText` | `block::*` |
+| `unknownFilesLines`, `unknownFileText` (`unknown-files.ts`), `runtimeFilesLines` (`runtime-files.ts`) | `unknown_files::*`, `runtime::*` |
+
+Not ported: the store and file reads beside them (`remoteOf`, `containersOf`, `codeStatusOf`, `lintStatusOf`, `ignoredConfigOf`, `configProblemsOf`, `sharedOf`, `squealMismatchOf`, `statusIdentity`, `readRevisionCommit`, `unknownTestFilesOf`, `runtimeFilesStatus`): `squeal-status` and `squeal-sections` already read those snapshot fields. The daemon texts `daemonLine` calls (`ageText`, `stoppingText`, `shortText`, `untilStartText`, `holdAcrossEditsText`, `lateHeartbeatDetail`, `startStoppedText`, `deathText`, `DEATH_CAUSE`, `stopOf`) are row 032-19's `daemon.rs`.
+
+## Decisions
+
+- **Views per renderer.** Each module decodes the fields its lines read from the snapshot value (`NotCurrentHeader`, `IdentityView`, `ImportsView`, `CodeStatus`, `LintStatus`, `ConfigView`, `DetailView`, ...), as `views.rs` does; the daemon is 032-19's `Daemon` view. `views.rs` and `decode.rs` are unchanged. Enums are checked at the decode (the remote's `"dormant"`, lane, pin state, `since`, the coverage checks and causes, `withoutCoverage`, a rule's `by`, the CPU wait's cause, `closureMethod`'s one value); `tests/detail_decode.rs` holds the negative cases.
+- **Collation is injected.** `foldedText` sorts command lines by `localeCompare`, so `detail_lines` and `hidden_parts` take a `&dyn Collate` (any `Fn(&JsString, &JsString) -> Ordering`). `squeal-text` keeps no ICU dependency; row 032-22 passes `squeal_code::Collation::from_env`. The golden records the signs Node gave (`collation`), as `status-text` records the zone's offsets; code-unit order fails the `notes folded` case (`b tool` before `B tool`).
+- **A time out of range is an error.** The lines that print `toISOString` return `InvalidTime`, as TypeScript throws `RangeError`; four golden cases hold the throw.
+- **`lease_wait_of`** ports `summaryFacts`' `LEASE_WAIT` here, over code units. `squeal-states/src/remote.rs` holds a private copy over `&str` for its not-run reasons; `squeal-states` depends on `squeal-text`, so a later row can call this one and drop it.
+- **`own`**, this runtime's version (`squealVersion()`), is an argument of `ignored_config_lines`, read by the caller.
+- **`testFileId`** (`project\0path`) keys `runtimeFilesLines`' groups, so two references whose fields differ but whose ids collide through a NUL fold into one, as in TypeScript (a golden case).
+
+## Branches and their golden cases
+
+Every branch below has a case in `detail.jsonl`, by name, except where noted.
+
+- `checks.ts`: `partsSuffix` zero, no file level, a word; `checkPartsText` each part and none; `failureCountText` none, each kind; `earlierFailuresLines` none, pending, stale, `NaN`; `notCurrentText` no counts; not listed: starting, dormant, a lease; listed: none, all current, one, not live (down, no daemon, a late feed), an install, the runner part, dormant with and without a lease; not current by files and tests, with and without phases, on request, tests all current.
+- `identity.ts`: `revisionText` no commit, no head, clean, dirty; `statusRevisionText` no commit, a commit, dirty, not known, moved with and without a head; `dirtyText` known with `dirtyObservedAt` set, missing, `null`; moved alive, down, heartbeat late; not known alive, down, late; `shortCommit` none, cut, short, a cut pair.
+- `state/header.ts` `fullSuiteText`: at the revision, never, since, a lane after a full one and after none.
+- `remote-status.ts`, `container-status.ts`: `remoteLines` none, a line, idle released; `unlistedText` the fallback, a listing failure, dormant without a remote, dormant, a lease wait (with the pattern's edges), not dormant; `containerLines` none, a line.
+- `commit-lines.ts`: none, not full, full with none kept, one more; `notDeterminedText` deleted, no paths, one and several paths, more without unanswered, unanswered with and without more, unanswered that `through` does not hold, an empty unanswered list. `andText` of none is reached only by an empty unanswered list, which `silent.length > 0` excludes.
+- `import-lines.ts`: `importLines` none, every reason, the environment with and without differences, missing inputs and an empty list; `importDefaultLines` none, no environment difference, `imports[0]`, `newestImport` (alone, behind `imports`, behind an empty list), none named, Node named by the shared line (alone and after a project), only Node, Node without a shared node, a shared node without the import's.
+- `node-mismatch.ts`: none, no node, each pin state, pinned equal and not, no `wanted`; `squeal-mismatch.ts` none, default, full.
+- `code-status.ts`: off, none counted (and uncountable), a first count (and uncountable), over with each `since`, counting, unknown, a fractional threshold; coverage off, keys without coverage (one, two, empty), no check, each check set (one of each, two, three, a repeated one), every wait and cause, one of each, an empty `notRead`.
+- `lint/surface/format.ts`: off with tools, unreadable, counted with every part, no `since`, a first lint not started, CPU waits (ceiling with and without busy, share, queue), linting with stale, not linted below zero and `NaN`, `firstLine` trimming JavaScript whitespace and one full stop. `lintingWords`' `?? { done: 0, total: 0 }` is not reachable: not `counted` needs `linting`.
+- `ignored-config.ts`, `config-problems.ts`: none, one, several (grouped by version and daemon), past five keys, daemon rules with and without `addedIn` and `cost`; problems none, one, several, named apart in part and all. `unknownLine`'s `first?.` is not reachable: a group holds a rule.
+- `unknown-files.ts`, `runtime-files.ts`: none, all listed, more; ran with samples, no reason, a cut reason, a project; runtime none, applied with no readers, pending with readers and conflicts, one reader named, projects sorted and blank ones left out.
+- `status-detail.ts`: the base; inheritance with sources (root and id, a commit and none), imported without inheritance; test files without checks; notes folded (exits of one text, stopped processes by kind and command), `--notes`, a single stopped note kept; every daemon line (alive, two hours, a short handoff, stopping with and without a successor, overdue, until start, until an edit, a stop under a current start, heartbeat late with and without `since`, never ran, starting, start stopped, died during runs and between); invalid times (a note, a folded note, an exit group's first, a down daemon); `Math.min` of `-0` and `+0`; `hiddenParts` the base, every part, one worktree of two sources, several worktrees, an invalid time. `stamped`'s `first === undefined` is not reachable (two or more notes).
