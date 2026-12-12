@@ -563,6 +563,7 @@ dependencies = [
  "squeal-json",
  "squeal-keys",
  "squeal-policy",
+ "squeal-scheduler",
  "squeal-store",
  "squeal-watch",
  "squeal-wire",
