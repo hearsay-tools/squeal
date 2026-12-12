@@ -351,3 +351,25 @@ fn test_path(check: &CheckId) -> &JsString {
         | CheckId::Setup { test_path, .. } => test_path,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{capitalize_first, list_text};
+    use squeal_json::JsString;
+
+    #[test]
+    fn lists_with_and_before_the_last() {
+        let parts = |p: &[&str]| p.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(list_text(&parts(&[])), "");
+        assert_eq!(list_text(&parts(&["a"])), "a");
+        assert_eq!(list_text(&parts(&["a", "b"])), "a and b");
+        assert_eq!(list_text(&parts(&["a", "b", "c"])), "a, b and c");
+    }
+
+    #[test]
+    fn capitalizes_the_first_unit() {
+        assert_eq!(capitalize_first(&"status x".into()), "Status x");
+        assert_eq!(capitalize_first(&JsString::new()), "");
+        assert_eq!(capitalize_first(&"É".into()), "É");
+    }
+}

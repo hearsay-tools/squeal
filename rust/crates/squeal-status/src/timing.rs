@@ -241,3 +241,54 @@ fn fields(t: &CallTiming) -> [(&'static str, Value); 9] {
         ("total", Value::Real(t.total)),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CallTiming, timing_text, write_record};
+    use std::path::Path;
+
+    const T: CallTiming = CallTiming {
+        start: 4210.0,
+        store_open: 12.0,
+        busy_retries: 0.0,
+        busy_attempts: 0,
+        sync_settle: 2100.0,
+        reads: 30.0,
+        read_count: 3,
+        render: 8.0,
+        total: 6360.0,
+    };
+
+    #[test]
+    fn words_the_phases_as_call_timing_text() {
+        assert_eq!(
+            timing_text(&T),
+            "start 4210 ms, store open 12 ms, busy retries 0 ms (0), sync settle 2100 ms, reads 30 ms (3), render 8 ms"
+        );
+    }
+
+    #[test]
+    fn under_json_the_record_is_one_line_on_stderr() {
+        let mut err = Vec::new();
+        let args = vec!["--json".to_owned()];
+        write_record(
+            &T,
+            &args,
+            Path::new("/nowhere"),
+            Some(0),
+            "2026-12-12T00:00:00.000Z",
+            &mut err,
+        );
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "{\"slowStatusCall\":{\"at\":\"2026-12-12T00:00:00.000Z\",\"args\":[\"--json\"],\"exit\":0,\"start\":4210,\"storeOpen\":12,\"busyRetries\":0,\"busyAttempts\":0,\"syncSettle\":2100,\"reads\":30,\"readCount\":3,\"render\":8,\"total\":6360}}\n"
+        );
+    }
+
+    #[test]
+    fn text_outside_a_worktree_writes_nothing() {
+        let mut err = Vec::new();
+        write_record(&T, &[], Path::new("/nowhere"), None, "t", &mut err);
+        assert!(err.is_empty());
+    }
+}

@@ -3,15 +3,14 @@ import type { CliCase } from "./cases.js";
 import { ONE, sessionsRecipe } from "./code-sessions.js";
 import { codeVersionRecipe, noStoreRecipe } from "./code-stores.js";
 import { holdOptionalStore } from "./status-holds.js";
-import { statusTextCases } from "./status-text-cases.js";
 import {
   codeLintRecipe,
   configRecipe,
   damagedStoreRecipe,
   deadMarksRecipe,
   emptyRecipe,
-  fallBackRecipe,
   failuresRecipe,
+  fallBackRecipe,
   heldLockRecipe,
   lintOlderRecipe,
   localeRecipe,
@@ -24,6 +23,7 @@ import {
   unreadableHeadRecipe,
   unregisteredRecipe,
 } from "./status-recipes.js";
+import { statusTextCases } from "./status-text-cases.js";
 
 /*
  * Row 032-08: pathless `status --json` in each worktree state the brief
@@ -93,8 +93,8 @@ const JSON_CASES: readonly CliCase[] = [
   at("shared", sharedRecipe(false)),
   // Spec 032 D10: TypeScript reads the pinned Node (`pinnedNode`, which may start Node binaries).
   at("shared-node-differs", sharedRecipe(true)),
-  // Row 032-22 (review wave 3): two batches ending at 02:30 in Warsaw across the fall-back
-  // change group as one; TypeScript reads `TZ` at its start, so it runs in a process of its own.
+  // Row 032-22 (review wave 3): two batches ending at 02:30 in Warsaw, either side of the
+  // fall-back change; TypeScript reads `TZ` at its start, so it runs in a process of its own.
   at("fall-back-warsaw", fallBackRecipe, { env: { TZ: "Europe/Warsaw" }, ownProcess: true }),
   // `--full` reads every import (`importsDetail("all")`), which `--json` prints as `imports`.
   { ...at("full-shared", sharedRecipe(false)), argv: ["status", "--json", "--full"] },

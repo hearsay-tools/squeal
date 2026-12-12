@@ -192,3 +192,36 @@ fn fingerprint_rules(env: &dyn Fn(&str) -> Option<String>) -> FingerprintRules {
         vt: VtPattern::Node24_21,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{base_of, relative};
+    use std::path::Path;
+
+    #[test]
+    fn relative_is_node_path_posix_relative() {
+        assert_eq!(relative("/r", "/r"), "");
+        assert_eq!(relative("/r", "/r/a/b"), "a/b");
+        assert_eq!(relative("/r/", "/r/a/./b/"), "a/b");
+        assert_eq!(relative("/r/x", "/r/y"), "../y");
+        assert_eq!(relative("/r/x", "/r"), "..");
+    }
+
+    #[test]
+    fn base_of_is_the_cwd_inside_the_root_else_the_cwd() {
+        // Paths that do not exist: the real path is not tried.
+        assert_eq!(base_of("/nowhere/r", Path::new("/nowhere/r")), "");
+        assert_eq!(
+            base_of("/nowhere/r", Path::new("/nowhere/r/src/a")),
+            "src/a"
+        );
+        assert_eq!(
+            base_of("/nowhere/r", Path::new("/nowhere/rx")),
+            "/nowhere/rx"
+        );
+        assert_eq!(
+            base_of("/nowhere/r/s", Path::new("/nowhere/r")),
+            "/nowhere/r"
+        );
+    }
+}

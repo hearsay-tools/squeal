@@ -17,17 +17,17 @@ import {
   openLintStore,
 } from "../../../src/core/lint/store/open.js";
 import { spawnMarkFor, stopMarkFor } from "../../../src/core/presence/marks.js";
+import { publishPromotions } from "../../../src/core/scheduler/promotions-row.js";
 import { META_STORE_RECOVERED } from "../../../src/core/store/open.js";
 import { lockFileFor } from "../../../src/core/store/paths.js";
 import type { AbsolutePath, RevisionNumber } from "../../../src/core/types/common.js";
-import { publishPromotions } from "../../../src/core/scheduler/promotions-row.js";
 import { codeState, fn, fnCheck, putFile } from "../../code/delivery/helpers.js";
 import { fakeRepo, seedStore } from "../../status/helpers.js";
 import { keys, NOW, SLOW_POLICY, seed } from "../../status/slow-tier-seed.js";
 import { adopt, bundle, here, imported } from "../status-sections/imports-fixture.js";
 import { FAILURE_CASES } from "../status-states/failure-cases.js";
-import { idOf } from "../status-states/outstanding-cases.js";
 import { Scratch } from "../status-states/fixture.js";
+import { idOf } from "../status-states/outstanding-cases.js";
 import { WORKTREE } from "../store/fixture.js";
 import { codeStore } from "./code-recipes.js";
 
@@ -303,9 +303,12 @@ export function unreadableHeadRecipe(): string {
 /**
  * Row 032-22 (review wave 3, the daylight-saving request): two promoted
  * files, each in a batch of its own whose estimated end is 02:30 in
- * Warsaw, once before the 2026-10-25 fall-back change (00:30 UTC) and once
- * after it (01:30 UTC). Their groups read alike in Warsaw, one line, and
- * apart in UTC, two.
+ * Warsaw, once before the 2026-10-25 fall-back change (00:30 UTC, summer
+ * time) and once after it (01:30 UTC, winter time). Each line names its
+ * batch's end in the local zone: 02:30:00 twice in Warsaw, 00:30:00 and
+ * 01:30:00 in UTC. The two never share a line: a published batch's
+ * position is its own (`publishedBatches`), and the position is part of
+ * the group (`groupId`).
  */
 export function fallBackRecipe(): string {
   const { repo, store } = seed();

@@ -82,3 +82,71 @@ Release binary (`cargo build --locked --release -p squeal-cli`) and the committe
 - `unknownTestFiles` reads the worktree's states a second time: `states_sections` keeps its own read. Both reads are in the same transaction, so the two see the same rows.
 - `NotableState.summary` takes `KnownState.summary`, a `String`; a lone surrogate in a stored summary is not kept there.
 - Every other `status` form (text, paths, `--wait`, `--at`, `--full`, `--notes`, `--check`, `--help`) exits 2 with "only pathless status --json is in this build".
+
+# Text `status` (row 032-22, 2026-12-12)
+
+Pathless `squeal status`, `squeal status --full` and `squeal status --notes` (and `--json` with either), byte-identical to TypeScript's `status` in `src/cli/main.ts` on the parity cases of `test/contracts/cli/status-text-cases.ts`. The renderers are `squeal-text`'s (rows 032-17, 032-19, 032-21); this row decodes the snapshot once, orders them as `formatStatus` does, and wires the reads text adds.
+
+## Where things are
+
+- `text.rs`: `formatStatus` and `formatUnavailable`, with the lines `formatStatus` builds itself (`knownFailuresLine` and each failure's lines, `affected` and `freshText`, `owedLine`, `excludedLine`, `listText`, `More:`).
+- `text_view.rs`: `TextView`, the snapshot decoded once into `squeal-text`'s views (`WorkSnapshot`, `IdentityView`, `NotCurrentHeader`, `FullSuiteHeader`, `UnlistedView`, `ImportsView`, `SharedStatus`, `TierHeader`, `DetailView`, `CodeStatus`, `LintStatus`, `ConfigView`) and the fields `formatStatus` reads itself (`KnownFailure`, the breakdown, `counts`, `fileLevelCounts`, `slowPending`, `checkpoint.owed`, `vitestExcluded*`, `testFilesWithoutChecks.pending`).
+- `notice.rs`: `noDaemonNotice`, `statusLead` and `staleness` (`src/cli/status-stale.ts`). `squeal code`'s text report leads with the same notice, which closes the gap `cli/code-dead-daemon-hashes`.
+- `harness.rs`: `statusCommand` and the four harness lines (`src/cli/{codex,pi,opencode,antigravity}/status.ts`), with `usesSquealAt`, `antigravityPlugin`, `piInstallCommand` and Node's `path.posix.join`/`normalize`.
+- `timing.rs`: `call-timing.ts` and `timedStatus`'s record.
+- `lib.rs`: `status_text`, `status_json` (now taking `ImportsDetail`), `baseOf` and `path.posix.relative`.
+- `snapshot.rs`: `ImportsDetail`. `Newest` (the default) splices `importsOf`'s `newestImport`, which `statusSnapshotJson` leaves out, so `--json`'s bytes are unchanged; `All` (`--full`, `--notes`) reads every import into `imports`, before `shared`, as TypeScript's spread places it.
+
+## How each input is wired
+
+| Input | Source |
+|---|---|
+| Zone | `squeal_text::zone::Local` (`squeal-zone`'s `TZ` resolution). |
+| Clock | `SQUEAL_TEST_NOW_MS` when pinned, as `--json` reads it (`Io.now`). |
+| Command | `harness::status_command(env, current_exe)`. |
+| `--full`, `--notes` | `--notes` implies `--full`; `full` is `OutstandingOptions.all`, `focusedLines`' `full`, `squealMismatchLines`' and `commitLines`' `full`. |
+| `base` | `baseOf(worktreeRoot, cwd)` when available, else `""`; the cwd and then its real path, as `baseOf` tries them. |
+| `locked` | `false`: only a wait sets it. |
+| Collation | `squeal_code::Collation::from_env`, comparing the texts' UTF-8 (a lone surrogate compares as U+FFFD, which no snapshot text reaches in the cases). |
+| Own version | the binary's `package.json` version (`ignored_config_lines`' `own`). |
+
+## The no-daemon notice
+
+Read only when the snapshot is available and its daemon is not alive, in a read of its own (`withStatusStore` with the 5 s retry), as TypeScript's:
+- no notice while the worktree's row says a daemon is alive (`worktreeLiveness`), with an empty `file_hashes`, or when git fails or is late;
+- `git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=all` in the worktree root, with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_OBJECT_DIRECTORY` removed and `GIT_OPTIONAL_LOCKS=0`; stdin is `/dev/null` and no path goes to git (its argv is fixed). Past 1 s the child is killed, as `spawnSync`'s `timeout` kills it, and there is no notice (`run_bounded`, unit-tested with `sleep 5`);
+- each cached path whose `lstat` differs (Node's `mtimeMs`/`ctimeMs` through `squeal_keys::js::stat_ms`, size, inode), then each listed path the cache does not hold that is on disk, sorted by UTF-16 code units;
+- the `HEAD` the last pass saw: `readRevisionCommit`'s head (`squeal_states::header::revision_commit`, made public for this by agreement), else the latest revision's, else the start scan's (`daemon-bootstrapped:<id>`); `HEAD` from `squeal_presence::read_git_head`. A `HEAD` that cannot be read is what TypeScript throws inside the read: no notice.
+
+## Harness lines and the command
+
+`statusCommand` reads `CODEX_SESSION_ID`, `PI_SESSION_ID`, `OPENCODE_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID` in that order. Codex and Antigravity name the launcher in `PLUGIN_DATA` when it exists, else `node --disable-warning=ExperimentalWarning <PLUGIN_ROOT>/dist/cli/squeal.mjs`: both sides print the same. Without either, and in a Pi or OpenCode session, TypeScript names its own bundle (and Pi's and OpenCode's `process.execPath`); Rust names itself, shell-quoted. Those cases are KNOWN gaps for both binaries (the test runs TypeScript from source, the wrapper runs the committed bundle): "the command path is decided at cutover (spec 032 D12 Wave 11)".
+
+Each line re-reads the store's consumers (`withStatusStore` with no options: one 1 s busy timeout, retried for 1 s). The line is said when no consumer of the session is registered, or when the store answers `no-store` (outside a worktree included); any other unavailable read says nothing. Pi's install command reads `package.json` three directories above the binary, as `piInstallCommand` reads it above the bundle. Antigravity reads `HOME`'s `.gemini/config/plugins/squeal/plugin.json` and `.gemini/config/config.json`.
+
+## The slow-call record (`timedStatus`)
+
+A call slower than 5,000 ms (`SLOW_CALL_MS`) writes one record; a faster one writes nothing:
+- text: one line appended to `<common dir>/squeal/logs/cli-<worktree id>.log`, `<ISO time> slow status call: <total> ms (start .. ms, store open .. ms, busy retries .. ms (n), sync settle .. ms, reads .. ms (n), render .. ms), exit <code|thrown>: squeal status <args>`, only when the store directory exists (it creates `logs/`);
+- `--json`: one line on stderr, `{"slowStatusCall":{"at","args","exit",...phases}}`.
+
+The phases are measured around `squeal_store::read`, which does not expose its own: `storeOpen` is from the read's call to the first run of its body, `busyRetries` from that run to the last one's start (`busyAttempts` re-runs), `reads` the last body. The origin is the `Instant` the binary takes at its start, not the process's exec. The ISO time is the real clock, as `new Date()` is.
+
+## Thrown errors
+
+`toISOString` of a time out of range throws in TypeScript (`RangeError: Invalid time value`), uncaught: exit 1 with the stack on stderr. Rust prints `squeal status: RangeError: Invalid time value` and exits 1. A snapshot field of a type TypeScript's types exclude fails the decode (`snapshot not of its type: <path>`), exit 1; TypeScript has no such failure.
+
+## Parity cases (`status-text-cases.ts`)
+
+- Every pathless `status --json` case's recipe but the two timed ones (`hold`, whose check reads stdout as JSON), in each of `status`, `status --full`, `status --notes`: 102 cases.
+- `dead-daemon-hashes` in each form: no daemon, a cached file gone, files git lists untracked.
+- Harness shells: Codex unregistered, registered and outside a worktree with `PLUGIN_ROOT`, and Codex without it; Pi; OpenCode with a session, with `OPENCODE=1` alone, and outside a set-up repository; Antigravity with no plugin, disabled and enabled (a home of the case's own); a registered Claude Code session.
+- `fall-back-warsaw` (`--json` and the three text forms) and `fall-back-utc`: two promoted files, each in a batch whose end is 02:30 in Warsaw, at 00:30 UTC (summer time) and 01:30 UTC (winter time) on 2026-10-25. Warsaw prints 02:30:00 twice, UTC 00:30:00 and 01:30:00. A zone read at "now" (summer time on the 9th) would print 02:30:00 and 03:30:00. The two never share a line in a store: a published batch's position is its own (`publishedBatches`), and the position is in the group id; `squeal-states`' `standing_groups.rs` test keeps the merge case with hand-made standings.
+- `status-json-full-shared`: `status --json --full`, which prints `imports`.
+
+## Known gaps added
+
+- `cli/status-{text,full,notes}-code-store-older`, `-lint-store-older` (032 D8, until cutover) and `-shared-node-differs` (032 D10, pinned-Node probe): the `--json` cases' gaps, read by text.
+- `cli/status-text-codex-bundle`, `-pi`, `-opencode-session`, for both binaries: the command path.
+
+Removed: `cli/code-dead-daemon-hashes`.

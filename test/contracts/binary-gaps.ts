@@ -16,7 +16,9 @@ export type BinaryGaps = Readonly<Record<Binary, Readonly<Record<string, Gap>>>>
 /** `status`, `status --full` and `status --notes` on one recipe, each a gap of `stdout`. */
 function textForms(id: string, spec: string): Record<string, Gap> {
   const gap: Gap = { spec, fails: ["stdout"] };
-  return Object.fromEntries(["text", "full", "notes"].map((form) => [`cli/status-${form}-${id}`, gap]));
+  return Object.fromEntries(
+    ["text", "full", "notes"].map((form) => [`cli/status-${form}-${id}`, gap]),
+  );
 }
 
 /**

@@ -86,7 +86,7 @@ export const statusTextCases = (json: readonly CliCase[]): CliCase[] => [
   one("antigravity-disabled", emptyRecipe, { env: antigravityEnv(false) }),
   one("antigravity-enabled", emptyRecipe, { env: antigravityEnv(true) }),
   one("claude-code-registered", sessionsRecipe, { env: { CLAUDE_CODE_SESSION_ID: ONE } }),
-  // Review wave 3: in Warsaw the two batches read as one line (`status-<form>-fall-back-warsaw`,
-  // from the `--json` case); in UTC as two.
+  // Review wave 3: each batch's end in the local zone, 02:30:00 twice in Warsaw
+  // (`status-<form>-fall-back-warsaw`, from the `--json` case), 00:30:00 and 01:30:00 in UTC.
   one("fall-back-utc", fallBackRecipe, { env: { TZ: "UTC" }, ownProcess: true }),
 ];
