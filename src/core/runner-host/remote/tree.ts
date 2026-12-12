@@ -1,10 +1,8 @@
-import { execFile } from "node:child_process";
 import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { fitsCommandLine } from "../../fs/command-line.js";
 import { runGit, runGitBytes, splitNul } from "../../fs/git.js";
-import { byteName, byteNames } from "../../fs/git-names.js";
+import { byteName, byteNames, textName } from "../../fs/git-names.js";
 import { readObjectFormat } from "../../hash/git-index.js";
 import { RACY_WINDOW_MS } from "../../hash/stat-cache.js";
 import type { AbsolutePath } from "../../types/common.js";
@@ -17,8 +15,6 @@ import { insideRoot, packFiles, type TreeEntry, type TreeWrite, treeBlob } from 
  * git-ignored `.env`). Git's own listing decides, so the remote holds what
  * a clone with the worktree's edits would.
  */
-
-const run = promisify(execFile);
 
 /** What one `write` message carries at most, in bytes before base64. */
 export const WRITE_BYTES = 8 * 1024 * 1024;
@@ -49,14 +45,25 @@ interface DiskStat {
   readonly mode: number;
 }
 
-/** The paths of `root`'s tree: tracked, and untracked but not ignored, each once, sorted. */
+/**
+ * The paths of `root`'s tree: tracked, and untracked but not ignored, each
+ * once, sorted. A name no UTF-8 reads is left out (`textName`, review
+ * 0.1.806 B1): decoded, it named another file, an ignored one among them,
+ * whose bytes the tree then sent.
+ */
 export async function treePaths(root: AbsolutePath): Promise<string[]> {
-  const { stdout } = await run(
-    "git",
-    ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { maxBuffer: 256 * 1024 * 1024, encoding: "utf8" },
-  );
-  const paths = new Set(stdout.split("\0").filter((path) => path !== "" && insideRoot(path)));
+  const out = await runGitBytes(root, [
+    "ls-files",
+    "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+  ]);
+  const paths = new Set<string>();
+  for (const name of byteNames(out)) {
+    const path = textName(name);
+    if (path !== null && insideRoot(path)) paths.add(path);
+  }
   return [...paths].sort();
 }
 
@@ -166,7 +173,7 @@ function sameDiskStat(a: DiskStat, b: DiskStat): boolean {
 async function cleanIndexEntries(root: AbsolutePath): Promise<Map<string, CleanIndexCandidate>> {
   const [autocrlf, staged, status] = await Promise.all([
     runGit(root, ["config", "--get", "core.autocrlf"], { okCodes: [0, 1] }),
-    runGit(root, ["ls-files", "--stage", "-v", "-z"]),
+    runGitBytes(root, ["ls-files", "--stage", "-v", "-z"]),
     runGit(root, [
       "status",
       "--porcelain=v1",
@@ -180,13 +187,14 @@ async function cleanIndexEntries(root: AbsolutePath): Promise<Map<string, CleanI
 
   const listed = new Set(splitNul(status).map((line) => line.slice(3)));
   const clean = new Map<string, CleanIndexCandidate>();
-  for (const line of splitNul(staged)) {
+  // Each entry by its bytes: a name no UTF-8 reads never lends its blob to another path (B1).
+  for (const line of byteNames(staged)) {
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
     const [tag, mode, oid, stage] = line.slice(0, tab).split(" ");
-    const path = line.slice(tab + 1);
-    if (tag !== "H" || stage !== "0" || oid === undefined || !insideRoot(path) || listed.has(path))
-      continue;
+    const path = textName(line.slice(tab + 1));
+    if (path === null || tag !== "H" || stage !== "0" || oid === undefined) continue;
+    if (!insideRoot(path) || listed.has(path)) continue;
     if (mode === "100644" || mode === "100755") clean.set(path, { oid, isLink: false });
     else if (mode === "120000") clean.set(path, { oid, isLink: true });
   }

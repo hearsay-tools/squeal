@@ -55,6 +55,16 @@ export function decodedName(name: string): string {
 }
 
 /**
+ * A name of `byteNames` as text when UTF-8 reads its bytes exactly; `null`
+ * for a name no UTF-8 reads, which no string path can name without naming
+ * another file (review 0.1.806 B1: `bad-<ff>.txt` decoded is `bad-\uFFFD.txt`).
+ */
+export function textName(name: string): string | null {
+  const text = decodedName(name);
+  return byteName(text) === name ? text : null;
+}
+
+/**
  * The names of `names` that are one of `directories` or lie below one,
  * each a `byteName`, `.` for every name: git's literal pathspec match,
  * by bytes. One look per `/` of each name.
