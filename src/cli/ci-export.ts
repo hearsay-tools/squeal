@@ -31,6 +31,7 @@ import { isStoreOpenFailure, openStore } from "../core/store/open.js";
 import { AbsolutePathError } from "../core/store/transfer.js";
 import { encodeBundle } from "../core/store/transfer-bundle.js";
 import type { AbsolutePath } from "../core/types/common.js";
+import type { TestFileRef } from "../core/types/keys.js";
 import type { NodeTestProject, Policy } from "../core/types/policy.js";
 import type { RunnerAdapter } from "../core/types/runner.js";
 import { createNodeTestAdapter } from "../runners/node-test/adapter.js";
@@ -237,6 +238,7 @@ function partsOrExit(
 function write(exported: Exported, file: AbsolutePath, io: CliIo, carry: boolean): number {
   for (const line of [
     ...uncertifiedLines(exported.uncertified),
+    ...withheldLines(exported.withheld),
     ...absoluteLines(exported.absolute),
     ...exported.nodeTestLines,
   ]) {
@@ -392,6 +394,15 @@ function uncertifiedLines(files: readonly UncertifiedFile[]): string[] {
     const more = inputs.length > NAMED_FILES ? ` and ${inputs.length - NAMED_FILES} more` : "";
     return `left out ${name}: its shard recorded other content, or none, for ${shown}${more}`;
   });
+}
+
+/** Row 018-110: the first few files left out because their shard's part was withheld whole. */
+function withheldLines(left: readonly TestFileRef[]): string[] {
+  const named = left
+    .slice(0, NAMED_FILES)
+    .map((file) => `left out ${nameOf(file)}: its shard withheld all its evidence`);
+  const more = left.length - named.length;
+  return more > 0 ? [...named, `left out ${files(more)} more for the same reason`] : named;
 }
 
 /** Why the export holds no file. */

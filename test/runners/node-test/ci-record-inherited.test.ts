@@ -218,8 +218,11 @@ describe("squeal ci record below a stale node:test marker (row 018-60)", () => {
       );
       const said = exported.said;
       expect(exported.code, said).toBe(1);
-      expect(said).toContain("left out unit:node/starts-record.test.mjs");
-      expect(said).toContain("left out vt/plain.test.ts");
+      // Row 018-110: each file is named under the reason its part gives.
+      expect(said).toContain(
+        "left out unit:node/starts-record.test.mjs: its shard withheld all its evidence\n",
+      );
+      expect(said).toContain("left out vt/plain.test.ts: its shard withheld all its evidence\n");
       expect(said).toContain("no test file to export");
     },
   );

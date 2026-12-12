@@ -95,6 +95,12 @@ describe("ci record and ci export name a part withheld whole (row 018-110)", () 
       expect(exportSaid).toContain(
         "squeal ci export: no test file to export; left out: 2 test files whose shard withheld all its evidence (a test there started a process its recording could not follow; ci record's log names it); wrote nothing\n",
       );
+      expect(exportSaid).toContain(
+        "squeal ci export: left out a.test.ts: its shard withheld all its evidence\n",
+      );
+      expect(exportSaid).toContain(
+        "squeal ci export: left out b.test.ts: its shard withheld all its evidence\n",
+      );
       expect(exportSaid).not.toContain("not what their shard read");
       expect(exportSaid).not.toContain("recorded other content, or none");
     },

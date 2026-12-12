@@ -75,6 +75,7 @@ export function emptyExport(header: ExportHeader): Exported {
     },
     counts: zero,
     uncertified: [],
+    withheld: [],
     absolute: [],
     nodeTestLines: [],
     job: { environments: [], observedStartup: [] },

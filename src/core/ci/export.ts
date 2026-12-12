@@ -136,6 +136,8 @@ export type CiExport =
       readonly bundle: ResultsBundle;
       readonly counts: CiExportCounts;
       readonly uncertified: readonly UncertifiedFile[];
+      /** Row 018-110: the files left out because their shard's part was withheld whole. */
+      readonly withheld: readonly TestFileRef[];
       /** The files left out for an absolute path, with the first such path of each. */
       readonly absolute: readonly AbsoluteFile[];
       /** Why node:test files were left out or a node:test part holds none, one line each (D26). */
@@ -222,7 +224,7 @@ async function exportWith(
   const parted = await keyPartsOf(input, keys, environments, closures);
   const certify = certifier(input.root, keys, parts);
   const uncertified: UncertifiedFile[] = [];
-  let withheld = 0;
+  const withheld: TestFileRef[] = [];
   const onEnds = new Set<string>();
   const provenance: Provenance = {
     worktreeId,
@@ -240,7 +242,7 @@ async function exportWith(
     if (key === null || closure === undefined || keyParts === null) continue;
     const { paths, complete, method } = closure;
     const { uncertified: inputs, endpoints: ends, withheld: whole } = await certify(ref, paths);
-    if (whole) withheld += 1;
+    if (whole) withheld.push(ref);
     else if (inputs.length > 0) uncertified.push({ testFile: ref, inputs });
     if (inputs.length > 0) continue;
     if (ends.length > 0) onEnds.add(testFileId(ref));
@@ -261,9 +263,14 @@ async function exportWith(
       results: bundle.results.length,
       failed: files.length - passed.length,
       unkeyed:
-        kept.length - testFiles - uncertified.length - withheld - inspected - absolute.length,
+        kept.length -
+        testFiles -
+        uncertified.length -
+        withheld.length -
+        inspected -
+        absolute.length,
       uncertified: uncertified.length,
-      withheld,
+      withheld: withheld.length,
       ambiguous: passed.length - named.length,
       inspector: named.length - kept.length - unwatched + inspected,
       unwatched,
@@ -272,6 +279,7 @@ async function exportWith(
       endpoints: bundle.testFiles.filter((f) => onEnds.has(testFileId(f))).length,
     },
     uncertified,
+    withheld,
     absolute,
     nodeTestLines: assignment.lines,
     job,
