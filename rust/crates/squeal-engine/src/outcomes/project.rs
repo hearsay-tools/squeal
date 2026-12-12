@@ -56,8 +56,10 @@ impl Evidence<'_> {
                 location(r)?,
             );
             if outcome == Outcome::Fail {
+                let location = state.location.clone();
                 let text = state.describe(roots, errors)?;
-                out.failures.insert(state.check.clone(), text);
+                out.failures
+                    .insert(state.check.clone(), Failure { text, location });
             }
             out.states.push(state);
         }
@@ -95,6 +97,10 @@ impl Evidence<'_> {
         }
         let mut file = State::new(Check::File, Outcome::Fail, duration, None);
         let text = file.describe(roots, &errors)?;
+        let failure = Failure {
+            text,
+            location: file.location.clone(),
+        };
         for s in previous {
             if s.check != Check::File && !ran.contains(&s.check) {
                 out.states.push(State {
@@ -102,10 +108,10 @@ impl Evidence<'_> {
                     duration_ms: Some(0.),
                     ..file.clone()
                 });
-                out.failures.insert(s.check.clone(), text.clone());
+                out.failures.insert(s.check.clone(), failure.clone());
             }
         }
-        out.failures.insert(Check::File, text);
+        out.failures.insert(Check::File, failure);
         out.states.push(file);
         Some(())
     }

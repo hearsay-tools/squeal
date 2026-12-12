@@ -47,6 +47,11 @@ fn ordered_errors_keep_utf16_units_and_use_node26_ansi_rules() {
         "errors",
         array![error.clone()],
     );
+    let result = with(
+        result,
+        "location",
+        object! {"path"=>"test.js", "line"=>9,"column"=>10},
+    );
     let out = t.run(1, &with(pass(), "results", array![result]));
     let state = &out.states[0];
     assert_eq!(
@@ -58,7 +63,8 @@ fn ordered_errors_keep_utf16_units_and_use_node26_ansi_rules() {
         parse(r#""Error: \ud800 @ a:1:2""#).unwrap().as_js_str()
     );
     assert_eq!(state.location.as_ref().unwrap().column, 2);
-    let text = &out.failures[&state.check];
+    assert_eq!(out.result_location(state).unwrap().column, 10);
+    let text = &out.failures[&state.check].text;
     assert_eq!(
         **text,
         failure_text(state.summary.as_ref(), &[error]).unwrap()
@@ -98,12 +104,18 @@ fn file_errors_expand_before_tests_but_preserve_a_real_result_afterward_and_reti
     assert_eq!(kinds(&load), [Kind::PassToFail, Kind::PassToFail]);
     assert!(
         load.failures[&Check::File]
+            .text
             .errors
             .contains(r#""phase":"load""#)
     );
     let after = t.run(3, &broken);
     assert_eq!(after.states[0].outcome, Outcome::Pass);
-    assert!(after.failures[&Check::File].errors.contains("after-tests"));
+    assert!(
+        after.failures[&Check::File]
+            .text
+            .errors
+            .contains("after-tests")
+    );
     let other = with(pass()["results"][0]["check"].clone(), "fullName", "renamed");
     let result = with(pass()["results"][0].clone(), "check", other);
     let fixed = t.run(4, &with(pass(), "results", array![result]));

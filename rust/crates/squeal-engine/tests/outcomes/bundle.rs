@@ -52,6 +52,7 @@ fn node_report_through_the_barrier() {
     assert_eq!(file.transitions[0].kind, Kind::FirstSeenFail, "{report}");
     assert!(
         file.failures[&file.states[0].check]
+            .text
             .errors
             .contains("broken")
     );

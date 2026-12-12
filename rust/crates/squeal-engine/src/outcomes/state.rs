@@ -113,6 +113,13 @@ pub struct ResultBatch {
 }
 
 #[derive(Debug, Clone)]
+pub struct Failure {
+    pub text: Arc<FailureText>,
+    /// Original result location, before applying the first error's frame.
+    pub location: Option<SourceLocation>,
+}
+
+#[derive(Debug, Clone)]
 pub struct FileOutcome {
     pub file: TestFileRef,
     pub(super) path: PathId,
@@ -122,12 +129,20 @@ pub struct FileOutcome {
     pub remote: Option<String>,
     pub states: Vec<State>,
     /// Ordered error JSON and its id. Never retained by Known.
-    pub failures: HashMap<Check, Arc<FailureText>>,
+    pub failures: HashMap<Check, Failure>,
     pub retired: Vec<Check>,
     pub transitions: Vec<Transition>,
 }
 
 impl FileOutcome {
+    /// `results` keeps the reporter location, `known_states` uses `state.location`.
+    pub fn result_location<'a>(&'a self, state: &'a State) -> Option<&'a SourceLocation> {
+        match self.failures.get(&state.check) {
+            Some(failure) => failure.location.as_ref(),
+            None => state.location.as_ref(),
+        }
+    }
+
     pub(super) fn new(s: &Selection, path: PathId) -> Self {
         Self {
             file: s.file.clone(),

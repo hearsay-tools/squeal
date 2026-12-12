@@ -1,0 +1,97 @@
+# Accepting a run (032-53)
+
+## 032-54: engine calls
+
+Use one `outcomes::Outcomes::new(worktree_id, TempRoots::new(&roots))` per
+registration. Supply that worktree's temp path, real spelling and `/tmp`.
+Keep it with one `revision::Ledger`, path table and disk source. Path ids
+and scheduler run numbers are local. Never replace just the ledger.
+
+1. Intern test paths. Before starting any runs, `seed(&ledger, &file, known)`
+   restores the last acknowledged `Known` for that file. Keep its original
+   `Provenance` and fingerprints. This is a trusted **worktree snapshot**,
+   not a route to import arbitrary hits from another worktree. `known` reads
+   the last acknowledged observation. It is not necessarily current: require
+   a nonempty `Some(key)` matching today's complete key and respect pending
+   work and holds. `forget(&ledger, &file)` invalidates a delisted file,
+   including any in-flight result.
+2. Before submitting a tier, call `start(tier.id.0, run_id, &ledger, files)`.
+   Use the same `run_id` string as `Session::run`. The scheduler number must
+   increase on **start**, not completion. Never use a host call id as the
+   sequence. Each `Selection::new(TestFileRef, key, inputs)` takes the full
+   content key and `Vec<PathId>` of all its file inputs, including the test,
+   setup, declared, runtime and known absent paths. Not directory markers.
+   Start rejects missing test bytes, unknown ids and duplicate selections.
+   Do not submit incomplete keys or focused selections.
+3. Correlate each wire handle with that sequence. Drain events. Supply the
+   terminal report unmodified, not a file-ended event or cancellation ack:
+
+   ```rust
+   let batch = outcomes.finish(
+       tier.id.0, Completion::Report(&report), &ledger, &mut disk, now_ms,
+       |file| current_key(file).map(Current::local),
+   )?;
+   ```
+
+   `current_key` must revalidate the whole key including non-file facts
+   (environment, install, policy, listings) and ownership of the selection.
+   Return `None` for a gone, superseded or unproved selection. A different
+   or missing key gives `Stale`. Feed growth in `observed` and
+   `environmentObserved` back to keying for another run. A new read outside
+   the selected inputs, a rewrite, a directory observation without a listing
+   barrier or runner withholding gives `Unstable`, never a current result.
+   The engine here checks every selected input's `moved_at` against the
+   selection epoch and stages one additional disk pass over the union of
+   inputs. It does **not** apply this stage. Reconcile before retry. A disk
+   error leaves the flight intact. Retry boundedly or finish it as `Lost`.
+4. `Completion::Cancelled(Option<&Value>)` and `TimedOut(Option<&Value>)`
+   still take the final partial report when available. `completedFiles`
+   certifies whole files, even in a composite crash. A listed file also
+   needs actual results, a file error or an explicit module skip. No partial
+   check list from `focused` counts. Use `Lost` for a lost host without a
+   report, `TimedOut(None)` for its timeout and `NotStarted` for admission
+   failure. Finish every flight once, including failed submissions.
+5. Only `Decision::Accepted` maps to scheduler `Report::Accepted`. It
+   includes failures and skips. `Unstable` maps to `Report::Unstable`.
+   Omit `Cancelled` and `TimedOut` files so the scheduler can requeue or
+   split. Use `Report::Unknown` for other terminal misses. A superseded
+   file is no longer running this sequence and scheduler `finish` ignores
+   it. Map `End::TimedOut`, `Cancelled`, `Lost`, `Completed` directly,
+   `Crashed` and `Invalid` to scheduler loss. Only a **pre-submit** failure
+   uses scheduler `End::NotStarted` for immediate rollback. A runner's
+   `notRun` or `startupFailure` also gives outcomes `NotStarted`: handle the
+   reported block, not a tight admission retry. No global setup synthesis.
+
+## Wave 6: one atomic batch
+
+`finish` returns `io::Result<&ResultBatch>`. Until `ack(seq)`, `pending()`
+retains the batch for retry, `known` is unchanged and no other start, finish
+or forget can commit past it. On rollback resubmit that batch, not the run.
+On ambiguous commit restore a fresh snapshot. Serialize ledger and result
+writes in engine order and expose transitions only after success.
+
+- `run` names the worktree, actual run id and selected revision, commit and
+  dirty bit. `at` is the recorded-at epoch ms. `revision` is the revision at
+  completion, used for transitions. They differ on unrelated edits.
+- `files` are in selection order. For `Accepted` only, replace the file's
+  results at `key` with `states`, using `result_location(state)` for the
+  result and `state.location` for known state. Failure text by check is
+  `failures[&state.check].text`, including id and ordered errors JSON. Do
+  not convert UTF-16 to TEXT before computing these. File errors add the
+  load or after-tests phase before projection, as `scheduler/records.ts` does.
+- Write nonempty `states`, `retired` checks and `transitions` together.
+  Unknown states have **no result key**. An empty states vector means no
+  replacement, not a deletion. A missing file with no known checks has only
+  a decision. A module skip without known or fallback tests records a file
+  skip, never a lone pass. No delivery, peer healing, shared-store lookup,
+  timeout splitting or retry counters live here.
+- Remote execution is not provided here. Require independent input proof
+  before using `Selection::on_remote(machine)` with matching report identity
+  and `Current::verified_remote(key, machine)`. `fileRemotes` takes precedence
+  over `remote`. A machine name alone, a core override or an unmade runtime
+  input cannot certify this key. No alternate-key storage.
+
+From `rust/`: `SQUEAL_NODE=$(command -v node) cargo test --locked -j 2
+-p squeal-engine --test outcomes -- --include-ignored` includes a real
+node:test failure from the checked-in host. The ordinary tests use scratch
+files, the real ledger and ordered reports with deterministic times.
