@@ -45,7 +45,7 @@ The host has 8 CPUs, never the machine's. The source is `createProcSource` over 
 
 ### Placeholders
 
-As in `../ps-model/host.ts`: the host directory is `$FIXTURE`, this user's uid in the temp dir's user directory (`tmp/squeal-$UID`) is `$UID`, and the worktree id of a root under the host is `$ID(<root>)` (of a root that is gone, the hash of its path). The trees, `second.removed`, each table's rows, and the keys of `stores` and `mtimes` sort by text once the ids are placeholders, so the file does not hang on the run's temp directory.
+As in `../ps-model/host.ts`: the host directory is `$FIXTURE`, this user's uid in the temp dir's user directory (`tmp/squeal-$UID`) is `$UID`, and the worktree id of a root under the host is `$ID(<root>)` (of a root that is gone, the hash of its path). The home's cache folder is `home/$CACHE`, as in `../ps-model/`: `.cache`, or `Library/Caches` on macOS (`cacheHome`, `location.ts`); the tree drops the folders between `home` and it, so `checkouts-home-cache` (`XDG_CACHE_HOME` unset) is one line that replays on both (review wave-3c B1). The Rust replay expands it to its platform's folder before it builds the host and writes it back in the output. The trees, `second.removed`, each table's rows, and the keys of `stores` and `mtimes` sort by text once the ids are placeholders, so the file does not hang on the run's temp directory.
 
 ### The clock
 

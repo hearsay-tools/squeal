@@ -50,14 +50,14 @@ fn checkout_json(c: &PsCheckout) -> Value {
 }
 
 /// The home's cache folder on this platform (`cacheHome`, `location.ts`).
-const HOME_CACHE: &str = if cfg!(target_os = "macos") {
+pub const HOME_CACHE: &str = if cfg!(target_os = "macos") {
     "Library/Caches"
 } else {
     ".cache"
 };
 
 /// `value` with `home/$CACHE` as this platform's home cache folder, or back.
-fn home_cache(value: &Value, from: &str, to: &str) -> Value {
+pub fn home_cache(value: &Value, from: &str, to: &str) -> Value {
     let text =
         squeal_json::to_string(value).replace(&format!("home/{from}"), &format!("home/{to}"));
     squeal_json::parse(&text).expect("a JSON value")

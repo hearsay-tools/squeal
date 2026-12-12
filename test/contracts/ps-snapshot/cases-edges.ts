@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { PsPlaces } from "../../../src/core/ps/model.js";
 import { smallHost } from "./cases-window.js";
 import { put } from "./common.js";
+import { HOME_CACHE } from "./host-parts.js";
 import type { Built, SnapshotCase } from "./host.js";
 
 /*
@@ -72,7 +73,7 @@ export const EDGE_CASES: readonly SnapshotCase[] = [
     name: "checkouts-home-cache",
     argv: ["--json"],
     build: (base, places) => ({
-      ...withCheckouts(base, places, join(base, "home/.cache/squeal/checkouts")),
+      ...withCheckouts(base, places, join(base, "home", HOME_CACHE, "squeal/checkouts")),
       xdgCacheHome: null,
     }),
   },

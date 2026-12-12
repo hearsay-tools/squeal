@@ -18,10 +18,22 @@ export const TABLE_MESSAGE = "the process table cannot be read: ps failed, is mi
 
 const SQLITE_HEADER = Buffer.from("SQLite format 3\0").toString("hex");
 
-/** `text` with the host, the uid and the worktree ids written as placeholders (`../ps-model/host.ts`). */
+/**
+ * The home's cache folder on this platform (`cacheHome`, `location.ts`),
+ * written `home/$CACHE` in the line as `../ps-model/checkouts-cases.ts`
+ * writes it, so one line replays on Linux and macOS (review wave-3c B1).
+ */
+export const HOME_CACHE = process.platform === "darwin" ? join("Library", "Caches") : ".cache";
+
+/**
+ * `text` with the host, the uid and the worktree ids written as placeholders
+ * (`../ps-model/host.ts`), and the home's cache folder as `home/$CACHE`.
+ */
 export function placeheld(text: string, base: string, roots: readonly string[]): string {
   const uid = process.getuid?.() ?? 1000;
-  let out = text.replaceAll(base, "$FIXTURE");
+  let out = text
+    .replaceAll(join(base, "home", HOME_CACHE), "$FIXTURE/home/$CACHE")
+    .replaceAll(base, "$FIXTURE");
   for (const at of ["$FIXTURE/", '"', "{key:"])
     out = out.replaceAll(`${at}tmp/squeal-${uid}`, `${at}tmp/squeal-$UID`);
   for (const root of roots) out = out.replaceAll(idOf(join(base, root)), `$ID(${root})`);
@@ -164,14 +176,30 @@ function sortRows(stores: StoreRows): StoreRows {
  * once the ids are placeholders (`../ps-model/host.ts`).
  */
 export function settled(line: Line): Line {
-  line.input.tree.sort(byPath);
-  line.input.second.tree.sort(byPath);
+  line.input.tree = portableTree(line.input.tree).sort(byPath);
+  line.input.second.tree = portableTree(line.input.second.tree).sort(byPath);
   line.input.second.removed.sort(byText);
   line.input.stores = sortRows(line.input.stores);
   line.input.second.stores = sortRows(line.input.second.stores);
   line.input.mtimes = byKey(line.input.mtimes);
   line.input.second.mtimes = byKey(line.input.second.mtimes);
   return line;
+}
+
+/**
+ * The tree with the home's cache folder written `home/$CACHE`, without the
+ * folders between `home` and it (macOS's `home/Library`): the same line on
+ * every platform (`portableTree`, `../ps-model/checkouts-cases.ts`).
+ */
+function portableTree<E extends { path: string }>(tree: readonly E[]): E[] {
+  const cache = `home/${HOME_CACHE}`;
+  return tree
+    .filter((e) => !(e.path.startsWith("home/") && cache.startsWith(`${e.path}/`)))
+    .map((e) =>
+      e.path === cache || e.path.startsWith(`${cache}/`)
+        ? { ...e, path: `home/$CACHE${e.path.slice(cache.length)}` }
+        : e,
+    );
 }
 
 /** The databases recorded as rows; their `-shm`, `-wal` and `-journal` stay tree files (`../ps-model/host.ts`). */

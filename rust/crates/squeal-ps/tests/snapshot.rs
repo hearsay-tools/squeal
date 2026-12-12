@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use common::{TempDir, num, number_at};
+use ps_model::checkouts::{HOME_CACHE, home_cache};
 use ps_model::read::{self, field, texts};
 use ps_model::{WithoutLocks, WithoutMarks, differs, fill};
 use ps_snapshot::{TableFails, golden, host};
@@ -55,10 +56,12 @@ fn roots_of(line: &Value) -> Vec<String> {
     roots
 }
 
-/// `placeheld` of `host.ts` over one output text.
+/// `placeheld` of `host-parts.ts` over one output text, the home's cache folder first.
 fn placeheld(text: &str, base: &Path, uid: f64, roots: &[String]) -> String {
     let base = base.to_str().unwrap();
-    let mut out = text.replace(base, "$FIXTURE");
+    let mut out = text
+        .replace(&format!("{base}/home/{HOME_CACHE}"), "$FIXTURE/home/$CACHE")
+        .replace(base, "$FIXTURE");
     for at in ["$FIXTURE/", "\"", "{key:"] {
         out = out.replace(
             &format!("{at}tmp/squeal-{uid}"),
@@ -285,7 +288,13 @@ pub(crate) fn check(line: &Value) -> Option<String> {
     let dir = TempDir::new("snapshot");
     let base: PathBuf = dir.path().to_owned();
     let uid = own_uid(&base);
-    let input = fill(field(line, "input", "line"), &base, uid);
+    // `home/$CACHE` is this platform's home cache folder, as in the ps-model golden (review
+    // wave-3c B1): `.cache`, or `Library/Caches` on macOS.
+    let input = home_cache(
+        &fill(field(line, "input", "line"), &base, uid),
+        "$CACHE",
+        HOME_CACHE,
+    );
     let ran = run_case(&base, &input, uid);
     let roots = roots_of(line);
     let expected = field(line, "output", "line");
