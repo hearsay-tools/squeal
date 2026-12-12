@@ -52,13 +52,13 @@ describe("splitTier (row 018-111)", () => {
 
   it("gives a file whose path alone is past the bound a batch of its own", () => {
     const long = ref(`t/${"l".repeat(COMMAND_LINE_PATH_BYTES)}.py`);
-    const [a, b] = files(2, 30);
-    expect(splitTier([a!, long, b!], 10, asIs)).toEqual([[a], [long], [b]]);
+    const [a, b] = files(2, 30) as [TestFileRef, TestFileRef];
+    expect(splitTier([a, long, b], 10, asIs)).toEqual([[a], [long], [b]]);
   });
 
   it("keeps a file `alone` names in its own batch, beside the open one", () => {
-    const [a, b, c] = files(3, 30);
-    expect(splitTier([a!, b!, c!], 10, asIs, (f) => f === b)).toEqual([[b], [a, c]]);
+    const [a, b, c] = files(3, 30) as [TestFileRef, TestFileRef, TestFileRef];
+    expect(splitTier([a, b, c], 10, asIs, (f) => f === b)).toEqual([[b], [a, c]]);
   });
 
   it("counts the argument the runner passes, not the stored path", () => {
