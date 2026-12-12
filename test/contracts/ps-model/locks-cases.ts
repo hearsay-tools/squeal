@@ -53,6 +53,8 @@ function writers(base: string): void {
   hook(902, ["node", "-e", "  "]);
   // A cut inside a surrogate pair leaves its high half.
   hook(903, [NODE, `a${"\u{1F600}".repeat(100)}`]);
+  // An empty command line.
+  hook(904, []);
 }
 
 const held: HostCase = {
@@ -89,6 +91,7 @@ const held: HostCase = {
         `19: POSIX  ADVISORY  WRITE 950 00:99:{ino:${betaShm}} 0 EOF`,
         `20: POSIX  ADVISORY  WRITE 950 00:98:{ino:${betaShm}} 120 EOF`,
         `21: POSIX  ADVISORY  WRITE 902 01:02:3 120 EOF`,
+        `22: POSIX  ADVISORY  WRITE 904 {key:${alphaShm}} 100 EOF`,
       ],
       locksAgain: lockFiles,
     };

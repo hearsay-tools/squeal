@@ -142,6 +142,8 @@ const held: HostCase = {
       mark("pool.mark.e3b0c44298fc1c14", exec(1603)),
       mark("pool.mark.a7", "{"),
       mark("pool.mark.a8", "[]"),
+      mark("pool.mark.a8n", "null"),
+      mark("pool.mark.a8s", "7"),
       mark("pool.mark.a9", { ...exec(1604), kind: "slot" }),
       mark("pool.mark.b1", exec(1605, { permitIndex: undefined })),
       mark("pool.mark.b2", exec(1400, { permitIndex: 5, command: "later" })),

@@ -14,7 +14,7 @@ import {
 } from "../../ps/fixture-stores.js";
 import { type HostCase, put } from "./host.js";
 import { oneDaemon } from "./host-cases.js";
-import { ALPHA_TOKEN, BETA_TOKEN, file, key, NOW, run, writeBase } from "./host-common.js";
+import { ALPHA_TOKEN, BETA_TOKEN, file, key, NOW, rel, run, writeBase } from "./host-common.js";
 
 /*
  * Row 032-20: host cases for the branches the others leave: a daemon's lock
@@ -194,6 +194,8 @@ const blindPermits: HostCase = {
     // With no runtime dir, sockets are only the temp dir's; whose it is, nobody's locks tell.
     const sock = `${user}/squeal-${alpha.id}.sock`;
     put(base, sock);
+    // A store's -shm whose lock no key can find: its holders are unknown.
+    put(base, `${rel(base, alpha.storePath)}-shm`);
     return {
       now: NOW,
       roots: ["alpha"],
