@@ -15,10 +15,13 @@ fancy-regex = { version = "0.21.0", default-features = false, features = ["perf"
 squeal-json = { path = "../squeal-json" }
 # JavaScript's `\s` and `String.prototype.trim` (`squeal_keys::js`).
 squeal-keys = { path = "../squeal-keys" }
+# The local zone `ps lstart` is read in, as Node resolves `TZ`: the one home of it (review Wave
+# 3 B3, N1).
+squeal-zone = { path = "../squeal-zone" }
 
-[target.'cfg(unix)'.dependencies]
-# `localtime_r` for `ps`'s local `lstart`, and on macOS the host reads Node takes from libuv
-# (`getloadavg`, `sysctlbyname`, `host_processor_info`); already locked.
+[target.'cfg(target_os = "macos")'.dependencies]
+# On macOS the host reads Node takes from libuv (`getloadavg`, `sysctlbyname`,
+# `host_processor_info`); already locked.
 libc = "0.2.191"
 
 [lints]

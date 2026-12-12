@@ -12,11 +12,9 @@ publish.workspace = true
 squeal-json = { path = "../squeal-json" }
 # JavaScript's whitespace for `trim` and `trimEnd` in `parseCheck`: the one port of it.
 squeal-keys = { path = "../squeal-keys" }
-
-[target.'cfg(unix)'.dependencies]
-# `localtime_r` and `tzset`: the local zone's offset from the same `TZ` and `/etc/localtime`
-# Node reads (row 032-17); already locked.
-libc = "0.2.191"
+# The zone the clock texts read in, and `TimeClip`: the one home of both, shared with
+# `squeal-ps` (review Wave 3 B3, N1).
+squeal-zone = { path = "../squeal-zone" }
 
 [lints]
 workspace = true
