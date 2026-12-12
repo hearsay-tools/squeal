@@ -56,5 +56,4 @@ Per-kind notes:
 - The worktree's common dir: the code block needs it to find `code.sqlite`. `commonDir` returning `null` is a case here; resolving it is 032-08's.
 - Older code and lint stores: TypeScript migrates them and gives a block; Rust gives no code block and the lint block's unreadable message (`rustOutput`). Status from Rust differs there until a daemon migrates the store.
 - The lint block reads `Date.now()` for CPU waits (`readCpuWait`). Rust takes `now_ms` as input; the test passes the real clock, and the cases sit far on either side of the freshness window so any real moment gives the same output.
-- `imports.header` is missing from the store contract's row dump (`ENCODED` in `test/contracts/store/row-dump.ts`). `imports-fixture.ts` adds it at run time; the lasting fix is one line in `row-dump.ts`, which this row does not own.
-- `squeal-code` keeps its coverage summary reader (`read_summary` in `coverage.rs`) private, so `code.rs` reads `coverage:<worktree>` itself. Exporting it from `squeal-code` would remove the copy.
+- Done in row 032-08: `imports.header` is in the store contract's row dump (`ENCODED` in `test/contracts/store/row-dump.ts`), and `code.rs` reads coverage through `squeal-code`'s public `read_summary`.
