@@ -22,7 +22,8 @@
 // test's input. So this process withholds every path (`evidence.withholdAll`),
 // which leaves this command's whole part out of the export (spec 018 D9;
 // review `018-23-0.1.424.md` B2 and its re-review), with why and the test
-// file it runs when it knows it, which `ci record` names (row 018-110). A `SHARE_ENV` Worker
+// file it runs under when it knows it, which `ci record` names (row 018-110;
+// `attribution.cjs`, which puts nothing in a child's env). A `SHARE_ENV` Worker
 // shares this process's env, so the same holds when that env has another
 // value. A call Node would reject passes through untouched, so Node's own
 // validation runs.
@@ -88,38 +89,11 @@ const REQUIRE = /(^|\s)(-r|--require)(=|\s|$)/;
 const WORKER_STATE = "__vitest_worker__";
 /** node:test's test file, set in its process by `node-test-ci.cjs` and carried to its children. */
 const NODE_TEST_FILE = "SQUEAL_CI_NODE_TEST_FILE";
-/**
- * Row 018-110: the Vitest test file a test worker's children carry, as
- * node:test's carry theirs, so a process a test starts (a nested `squeal ci
- * record`) can name it when it withholds. Set at each spawn from a test
- * worker that carries none; a nested run keeps the outermost.
- */
-const TEST_FILE = "SQUEAL_CI_TEST_FILE";
 
 /** The file this thread's Vitest test worker runs now; `undefined` outside one. */
 function workerFile() {
   const filepath = globalThis[WORKER_STATE]?.filepath;
   return typeof filepath === "string" && filepath !== "" ? filepath : undefined;
-}
-
-/** A variable the recording set here, when it is a non-empty string. */
-function carriedValue(name) {
-  const value = recordingValue(name);
-  return typeof value === "string" && value !== "" ? value : undefined;
-}
-
-/**
- * The test file this process runs now, as it knows it (row 018-110): the
- * node:test file whose process this is or started it, else the Vitest test
- * file a test worker above it carried, else the one its own Vitest worker
- * runs; `null` when it knows none.
- */
-function testFileNow() {
-  try {
-    return carriedValue(NODE_TEST_FILE) ?? carriedValue(TEST_FILE) ?? workerFile() ?? null;
-  } catch {
-    return null;
-  }
 }
 
 /** Whether this process is a Vitest CLI process of the recording (`vitest-ci.cjs`). */
@@ -199,7 +173,7 @@ function takeArguments(evidence, command, args, cwd) {
  * Vitest run, into the env of every child and Worker; withholds every path (`evidence.withholdAll`) for one the
  * hook cannot follow.
  */
-function wrapChildren(replace, evidence) {
+function wrapChildren(replace, evidence, attribution) {
   const settings = recordingValue(VARIABLE);
   if (typeof settings !== "string") return;
   const nested = nestedOf(settings);
@@ -214,6 +188,31 @@ function wrapChildren(replace, evidence) {
   /** The settings for a child with `env`: nested below a Vitest run, and never un-nested. */
   const settingsFor = (env) =>
     inVitest || globalThis[WORKER_STATE] != null || env[VARIABLE] === nested ? nested : settings;
+  /**
+   * The test file this process runs under, as far as it knows (row 018-110;
+   * review 0.1.805 B1, S1): node:test's file, which this recording set for
+   * its test file's process and children; else the outermost file a test
+   * worker above it recorded for this recording (`attribution.cjs`); else
+   * the file its own Vitest worker runs; `null` when it knows none. Only
+   * the line `ci record` prints reads it.
+   */
+  const testFileNow = () => {
+    try {
+      const nodeTest = recordingValue(NODE_TEST_FILE);
+      if (typeof nodeTest === "string" && nodeTest !== "") return nodeTest;
+      return attribution.above() ?? workerFile() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  /** The test file a test worker thread, or a Worker one started, runs now; `undefined` none. */
+  const fileHere = () => {
+    try {
+      return workerFile() ?? attribution.thread();
+    } catch {
+      return undefined;
+    }
+  };
   /** Every path withheld, with why (`evidence.withholdAll`) and the test file running now. */
   const withhold = (cause) => evidence.withholdAll(cause, testFileNow());
   /**
@@ -234,12 +233,7 @@ function wrapChildren(replace, evidence) {
       ({ file, url }) => !options.includes(file) && !options.includes(url),
     );
     const lacking = carriedNames().filter((name) => env[name] === undefined);
-    // Row 018-110: a test worker's children carry its test file, unless one above it set it.
-    const file = carriedValue(TEST_FILE) === undefined ? workerFile() : undefined;
-    const naming = file !== undefined && env[TEST_FILE] !== file ? [[TEST_FILE, file]] : [];
-    if (missing.length === 0 && lacking.length === 0 && own === want && naming.length === 0) {
-      return env;
-    }
+    if (missing.length === 0 && lacking.length === 0 && own === want) return env;
     const read = [];
     if (inherited) for (const key in env) read.push([key, env[key]]);
     else read.push(...Object.entries(env));
@@ -248,18 +242,11 @@ function wrapChildren(replace, evidence) {
       .map(({ file, url }) => (byRequire ? `--require ${quote(file)}` : `--import ${quote(url)}`))
       .join(" ");
     const preload = options.trim() === "" ? added : `${added} ${options}`;
-    const given = givenOf(env, [
-      "NODE_OPTIONS",
-      OBSERVE,
-      VARIABLE,
-      ...lacking,
-      ...naming.map(([name]) => name),
-    ]);
+    const given = givenOf(env, ["NODE_OPTIONS", OBSERVE, VARIABLE, ...lacking]);
     return ownMap([
       ...read,
       [VARIABLE, want],
       ...lacking.map((name) => [name, recordingValue(name)]),
-      ...naming,
       ...(missing.length > 0 ? [["NODE_OPTIONS", preload]] : []),
       [GIVEN, given],
     ]);
@@ -286,7 +273,10 @@ function wrapChildren(replace, evidence) {
         } catch {}
         // `args[0]` is the command again; a shell's `-c` string names no file.
         takeArguments(evidence, options?.file, options?.args?.slice(1), options?.cwd);
-        return fn.call(this, options);
+        const file = fileHere();
+        const result = fn.call(this, options);
+        if (file !== undefined) attribution.spawned(this.pid, file);
+        return result;
       },
   );
 
@@ -328,7 +318,14 @@ function wrapChildren(replace, evidence) {
           } catch {
             call = args;
           }
-          return fn.apply(this, call);
+          // Row 018-110: while this thread waits, the child and all below it run under its test file.
+          const file = fileHere();
+          const done = file === undefined ? null : attribution.spawning(file);
+          try {
+            return fn.apply(this, call);
+          } finally {
+            done?.();
+          }
         },
     );
   }
@@ -390,7 +387,9 @@ function wrapChildren(replace, evidence) {
       } catch {
         next = rest;
       }
+      const file = fileHere();
       super(filename, ...next);
+      if (file !== undefined) attribution.started(this.threadId, file);
     }
   };
   Object.defineProperty(workerThreads.Worker, "name", { value: "Worker" });

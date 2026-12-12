@@ -65,6 +65,11 @@ export const CHECKS = {
     const r = spawnSync(node, ["-e", "process.stdout.write(require('node:child_process').execFileSync(process.execPath, ['child.mjs']))"], { encoding: "utf8" });
     return [{ ...JSON.parse(r.stdout), stderr: r.stderr }, { o: null, a: [], keys: mine(), stderr: "" }];
   },
+  // Review 0.1.805 B1: a program outside Node runs no hook, so no test file may ride in its env.
+  "a shell sees no test-file variable, with an env of its own and inherited": () => {
+    const sh = (env) => spawnSync("sh", ["-c", 'printf "%s" "\${SQUEAL_CI_TEST_FILE-unset}"'], { encoding: "utf8", ...(env ? { env } : {}) }).stdout;
+    return [[sh({ PATH }), sh()], ["unset", "unset"]];
+  },
   "a child with an env of its own sees that env": () => [child({ PATH }), NO],
   "a child sees the NODE_OPTIONS the test gave": () => [
     child({ PATH, NODE_OPTIONS: "--no-warnings" }),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withheldLine, withheldOf } from "../../src/core/ci/withheld.js";
+import { shownName, withheldLine, withheldOf } from "../../src/core/ci/withheld.js";
 
 /*
  * Row 018-110 (spec 018 D8): the cause and test files of a whole-run
@@ -55,11 +55,26 @@ describe("withheldLine", () => {
     );
   });
 
-  it("names a process of no known test file beside the known ones", () => {
+  it("names a process tied to no known test file beside the known ones, and says to move it", () => {
     const line = withheldLine({ causes: ["foreign"], files: ["a.test.ts"], unknownFile: true });
     expect(line).toBe(
-      `a.test.ts and a process of no known test file started a process under another squeal ci record, ${tail}; run a.test.ts, and the test that starts the other, outside the recorded command`,
+      `a.test.ts and a process tied to no known test file started a process under another squeal ci record, ${tail}; run a.test.ts outside the recorded command, and move the other process or setup step out of it`,
     );
+  });
+
+  it("assumes no test when no file is known (review 0.1.805 S2)", () => {
+    const line = withheldLine({ causes: ["unknown"], files: [], unknownFile: true });
+    expect(line).toBe(
+      "a process tied to no known test file (such as a setup step) started a process this recording cannot follow, so ci export can use no test file of this command; move that process or setup step out of the recorded command",
+    );
+  });
+
+  it("shows each name through shownName, the raw names kept", () => {
+    const withheld = { causes: ["foreign" as const], files: ["a\nb.test.ts"], unknownFile: false };
+    const line = withheldLine(withheld);
+    expect(line).not.toContain("\n");
+    expect(line).toContain('"a\\nb.test.ts" started');
+    expect(withheld.files).toEqual(["a\nb.test.ts"]);
   });
 
   it("says only that it started a process it cannot follow when the causes differ", () => {
@@ -71,5 +86,31 @@ describe("withheldLine", () => {
     expect(line).toBe(
       "a.test.ts started a process this recording cannot follow, so ci export can use no test file of this command; run a.test.ts outside the recorded command",
     );
+  });
+});
+
+describe("shownName (review 0.1.805 S3)", () => {
+  it("keeps an ordinary name, spaces and non-ASCII letters too", () => {
+    for (const name of ["a.test.ts", "dir/ünï cöde.test.ts", 'q"uote\\back.test.ts']) {
+      expect(shownName(name)).toBe(name);
+    }
+  });
+
+  it("quotes a name with a control character and escapes each", () => {
+    expect(shownName("a\nb.test.ts")).toBe('"a\\nb.test.ts"');
+    expect(shownName("a\rb.test.ts")).toBe('"a\\rb.test.ts"');
+    expect(shownName("a\u001b[31mb.test.ts")).toBe('"a\\u001b[31mb.test.ts"');
+    expect(shownName("a\u009bb\u007fc\u2028d.ts")).toBe('"a\\u009bb\\u007fc\\u2028d.ts"');
+    expect(shownName('a\t"b.ts')).toBe('"a\\t\\"b.ts"');
+  });
+
+  it("gives one line, whatever the name holds", () => {
+    for (let code = 0; code < 0xa0; code += 1) {
+      const shown = shownName(`a${String.fromCharCode(code)}b`);
+      const breaks = [...shown].filter((c) =>
+        [0x0a, 0x0d, 0x1b, 0x9b].includes(c.codePointAt(0) ?? 0),
+      );
+      expect(breaks, String(code)).toEqual([]);
+    }
   });
 });

@@ -220,9 +220,11 @@ describe("squeal ci record below a stale node:test marker (row 018-60)", () => {
       expect(exported.code, said).toBe(1);
       // Row 018-110: each file is named under the reason its part gives.
       expect(said).toContain(
-        "left out unit:node/starts-record.test.mjs: its shard withheld all its evidence\n",
+        "left out unit:node/starts-record.test.mjs: its recorded command started a process its recording could not follow\n",
       );
-      expect(said).toContain("left out vt/plain.test.ts: its shard withheld all its evidence\n");
+      expect(said).toContain(
+        "left out vt/plain.test.ts: its recorded command started a process its recording could not follow\n",
+      );
       expect(said).toContain("no test file to export");
     },
   );

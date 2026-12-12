@@ -12,7 +12,7 @@ import type { NamedPart } from "../core/ci/export-check.js";
 import { ownValue } from "../core/ci/own-map.js";
 import { readPartsIn } from "../core/ci/parts.js";
 import type { SelectPlan } from "../core/ci/select-types.js";
-import { WITHHELD_REASON } from "../core/ci/withheld.js";
+import { shownName, WITHHELD_FILE, WITHHELD_REASON } from "../core/ci/withheld.js";
 import { coverageOn, coverageProvider } from "../core/code/coverage/runtime.js";
 import { readPolicy } from "../core/daemon/policy.js";
 import { squealVersion } from "../core/daemon/version.js";
@@ -380,8 +380,9 @@ function endsText({ endpoints }: CiExportCounts): string {
   return `\n${endpoints} of them ${verb} on inputs that nothing in their shard's command read, listed or wrote, certified by equal hashes at the command's start and end.`;
 }
 
+/** A test file as the export's lines show it (`shownName`: control characters escaped). */
 const nameOf = (testFile: { readonly project: string; readonly path: string }): string =>
-  `${testFile.project === "" ? "" : `${testFile.project}:`}${testFile.path}`;
+  shownName(`${testFile.project === "" ? "" : `${testFile.project}:`}${testFile.path}`);
 
 /** Files named in the lines `uncertifiedLines` gives; the count says the rest. */
 const NAMED_FILES = 3;
@@ -400,7 +401,7 @@ function uncertifiedLines(files: readonly UncertifiedFile[]): string[] {
 function withheldLines(left: readonly TestFileRef[]): string[] {
   const named = left
     .slice(0, NAMED_FILES)
-    .map((file) => `left out ${nameOf(file)}: its shard withheld all its evidence`);
+    .map((file) => `left out ${nameOf(file)}: ${WITHHELD_FILE}`);
   const more = left.length - named.length;
   return more > 0 ? [...named, `left out ${files(more)} more for the same reason`] : named;
 }

@@ -1,4 +1,6 @@
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ci, cloneOf, committed, recordVitest, scratch, VITEST } from "../ci/fixture.js";
 import { project, record, reporterPair } from "../runners/node-test/ci-record-kit.js";
@@ -10,9 +12,10 @@ import { project, record, reporterPair } from "../runners/node-test/ci-record-ki
  * test file when the withholding process knows it, and `ci export` counts
  * the part's files under that reason. The fixture is the research probe's
  * (`research/probes/ci-export-uncertified/`): `a.test.ts` alone, then with
- * `b.test.ts`, whose child names another recording. A test worker's
- * children carry its test file, so a process below the test names it too,
- * the outermost through a nested run.
+ * `b.test.ts`, whose child names another recording. A test worker records
+ * its file for the processes below it in the recording's own directory,
+ * never in their environment (review 0.1.805 B1), so a shell sees no new
+ * variable, and an outer or ambient value is never read (S1).
  */
 
 const SLOW = { timeout: 180_000 } as const;
@@ -61,6 +64,56 @@ const SETUP = {
   "setup.ts": `import { execFileSync } from "node:child_process";\nexport default () => {\n  execFileSync(process.execPath, ["-e", "0"], { env: ${FOREIGN} });\n};\n`,
 };
 
+/** The Squeal CLI from source, for a test that runs `squeal ci record` itself. */
+const CLI = join(resolve(import.meta.dirname, "../.."), "src/cli/index.ts");
+
+/**
+ * A test that runs a separate `squeal ci record` around `inner/`'s Vitest
+ * run, whose test starts a process under yet another recording, and keeps
+ * what that recording said in `inner.log`.
+ */
+const SEPARATE = {
+  "outer.test.ts": `import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { expect, test } from "vitest";
+test("records inner", () => {
+  const run = spawnSync(process.execPath, ["--import", "tsx", ${JSON.stringify(CLI)}, "ci", "record", "--out", "inner-parts", "--", process.execPath, ${JSON.stringify(VITEST)}, "run", "--root", "inner"], { encoding: "utf8" });
+  writeFileSync("inner.log", run.stderr);
+  expect(run.status, run.stderr).toBe(0);
+}, 120_000);
+`,
+  "inner/package.json": JSON.stringify({ name: "inner", private: true, type: "module" }),
+  "inner/vitest.config.ts": `import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["*.test.ts"] } });\n`,
+  "inner/b.test.ts": B_TEST,
+};
+
+/**
+ * Review 0.1.805 B1: what a shell child sees, with an env of its own and
+ * with the test's, plainly and recorded alike: no variable names this test
+ * file. The test also starts a process under another recording, so a
+ * record for it exists while the shells run.
+ */
+const SHELL_TEST = `import { execFileSync } from "node:child_process";
+import { expect, test } from "vitest";
+const shell = (env) => execFileSync("sh", ["-c", 'printf "%s|" "\${SQUEAL_CI_TEST_FILE-unset}"; env'], { encoding: "utf8", ...(env ? { env } : {}) });
+const KNOWN = ["SQUEAL_CI_GIVEN", "SQUEAL_CI_RECORD", "SQUEAL_OBSERVE", "SQUEAL_TEST_SETTLED_MS"];
+test("shells see no test file", () => {
+  execFileSync(process.execPath, ["-e", "0"], { env: ${FOREIGN} });
+  // An inherited env also holds what the test's own env holds, as the CI job gave it.
+  const cases = [[shell({ PATH: process.env.PATH }), KNOWN], [shell(), [...KNOWN, ...Object.keys(process.env)]]];
+  for (const [seen, known] of cases) {
+    expect(seen.startsWith("unset|")).toBe(true);
+    const lines = seen.slice("unset|".length).split("\\n");
+    // The recording's own variables, all there before row 018-110; SQUEAL_OBSERVE, the
+    // daemon recorder's settings, names the test file since wave 12d, outside this row.
+    const names = lines.map((line) => line.split("=")[0]).filter((name) => name.startsWith("SQUEAL_"));
+    expect(names.filter((name) => !known.includes(name))).toEqual([]);
+    const naming = lines.filter((line) => line.includes("s.test.ts") && !line.startsWith("SQUEAL_OBSERVE="));
+    expect(naming).toEqual([]);
+  }
+});
+`;
+
 /** A test file of odd name that starts a Vitest run of its own, below it, whose test starts B_TEST's child. */
 const ODD = "ünï cöde.test.ts";
 const NESTED = {
@@ -70,15 +123,23 @@ const NESTED = {
   "inner/b.test.ts": B_TEST,
 };
 
+const STARTED =
+  "started a process under another squeal ci record, which this recording cannot follow, so ci export can use no test file of this command";
 const LINE = (who: string, run: string) =>
-  `squeal ci record: ${who} started a process under another squeal ci record, which this recording cannot follow, so ci export can use no test file of this command; run ${run} outside the recorded command\n`;
+  `squeal ci record: ${who} ${STARTED}; run ${run} outside the recorded command\n`;
+/** Review 0.1.805 S2: no test file is known, and none is assumed. */
+const UNTIED = `squeal ci record: a process tied to no known test file (such as a setup step) ${STARTED}; move that process or setup step out of the recorded command\n`;
+const EXPORT_LEFT = (n: string) =>
+  `squeal ci export: no test file to export; left out: ${n} whose recorded command started a process its recording could not follow (see ci record's log for details); wrote nothing\n`;
+const EXPORT_FILE = (name: string) =>
+  `squeal ci export: left out ${name}: its recorded command started a process its recording could not follow\n`;
 
 /** `files` recorded under `ci record`, as CI does: what it said, and the parts directory. */
-async function recorded(name: string, files: Record<string, string>) {
+async function recorded(name: string, files: Record<string, string>, env: NodeJS.ProcessEnv = {}) {
   const dir = scratch(name);
   const root = committed(dir, { ...FILES, ...files });
   const out = join(dir, "parts");
-  const { code, said } = await recordVitest(root, out);
+  const { code, said } = await recordVitest(root, out, [], env);
   expect(code, said).toBe(0);
   return { root, out, said };
 }
@@ -97,27 +158,24 @@ describe("ci record and ci export name a part withheld whole (row 018-110)", () 
     const { code, said: exportSaid } = await exported(root, out);
     expect(code, exportSaid).toBe(0);
     expect(exportSaid).toContain("Exported 1 test file, 2 results, to ");
-    expect(exportSaid).not.toContain("withheld all its evidence");
+    expect(exportSaid).not.toContain("could not follow");
   });
 
   it(
     "names b.test.ts, whose child names another recording, and the export gives the reason for both files",
     SLOW,
     async () => {
-      const { root, out, said } = await recorded("withheld-child", { "b.test.ts": B_TEST });
+      // Review 0.1.805 S1: a value the CI job's env holds is no record of this recording.
+      const stale = { SQUEAL_CI_TEST_FILE: "old.test.ts" };
+      const { root, out, said } = await recorded("withheld-child", { "b.test.ts": B_TEST }, stale);
       expect(said).toContain(LINE("b.test.ts", "b.test.ts"));
+      expect(said).not.toContain("old.test.ts");
       expect(said.match(/cannot follow/g)).toHaveLength(1);
       const { code, said: exportSaid } = await exported(root, out);
       expect(code).toBe(1);
-      expect(exportSaid).toContain(
-        "squeal ci export: no test file to export; left out: 2 test files whose shard withheld all its evidence (a test there started a process its recording could not follow; ci record's log names it); wrote nothing\n",
-      );
-      expect(exportSaid).toContain(
-        "squeal ci export: left out a.test.ts: its shard withheld all its evidence\n",
-      );
-      expect(exportSaid).toContain(
-        "squeal ci export: left out b.test.ts: its shard withheld all its evidence\n",
-      );
+      expect(exportSaid).toContain(EXPORT_LEFT("2 test files"));
+      expect(exportSaid).toContain(EXPORT_FILE("a.test.ts"));
+      expect(exportSaid).toContain(EXPORT_FILE("b.test.ts"));
       expect(exportSaid).not.toContain("not what their shard read");
       expect(exportSaid).not.toContain("recorded other content, or none");
     },
@@ -142,9 +200,49 @@ describe("ci record and ci export name a part withheld whole (row 018-110)", () 
     },
   );
 
-  it("says the test file is unknown when no test worker starts it", SLOW, async () => {
-    const { said } = await recorded("withheld-setup", SETUP);
-    expect(said).toContain(LINE("a process of no known test file", "the test that starts it"));
+  it(
+    "names the outer and the inner test file of a separate ci record a test starts",
+    SLOW,
+    async () => {
+      const { root, said } = await recorded("withheld-separate", SEPARATE);
+      expect(said).toContain(LINE("outer.test.ts", "outer.test.ts"));
+      expect(said).not.toContain("inner/b.test.ts");
+      const inner = readFileSync(join(root, "inner.log"), "utf8");
+      expect(inner).toContain(LINE("inner/b.test.ts", "inner/b.test.ts"));
+      expect(inner).not.toContain("outer.test.ts");
+    },
+  );
+
+  it(
+    "puts no test file in a shell's env, own or inherited, plainly or recorded",
+    SLOW,
+    async () => {
+      const { root, said } = await recorded("withheld-shell", { "s.test.ts": SHELL_TEST });
+      expect(said).toContain(LINE("s.test.ts", "s.test.ts"));
+      const plain = spawnSync(process.execPath, [VITEST, "run", "s.test.ts"], {
+        cwd: root,
+        encoding: "utf8",
+      });
+      expect(plain.status, `${plain.stdout}${plain.stderr}`).toBe(0);
+    },
+  );
+
+  it("escapes control characters in a test file's name, on one line", SLOW, async () => {
+    const name = "n\nr\re\u001b[31m.test.ts";
+    const { said } = await recorded("withheld-control", { [name]: B_TEST });
+    const shown = '"n\\nr\\re\\u001b[31m.test.ts"';
+    expect(said).toContain(LINE(shown, shown));
+    expect(said).not.toContain("\u001b");
+  });
+
+  it("ties a setup step's process to no test, and the export claims none", SLOW, async () => {
+    const { root, out, said } = await recorded("withheld-setup", SETUP);
+    expect(said).toContain(UNTIED);
+    const { code, said: exportSaid } = await exported(root, out);
+    expect(code).toBe(1);
+    expect(exportSaid).toContain(EXPORT_LEFT("1 test file"));
+    expect(exportSaid).toContain(EXPORT_FILE("a.test.ts"));
+    expect(exportSaid).not.toMatch(/a test (there )?started/);
   });
 });
 

@@ -11,7 +11,17 @@
 const fs = require("node:fs");
 
 const { O_APPEND, O_CREAT, O_TRUNC, O_WRONLY } = fs.constants;
-const { closeSync, existsSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } = fs;
+const {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+  writeSync,
+} = fs;
 
 /** `text` written to `file` opened with `flags`, all of it. */
 function put(file, text, flags, mode = 0o666) {
@@ -24,7 +34,26 @@ function put(file, text, flags, mode = 0o666) {
   }
 }
 
+/** `file`'s text, read whole through one descriptor (row 018-110: `/proc` and the hooks' own records). */
+function get(file) {
+  const fd = openSync(file, fs.constants.O_RDONLY);
+  try {
+    const chunks = [];
+    for (;;) {
+      const chunk = Buffer.allocUnsafe(4096);
+      const n = readSync(fd, chunk, 0, chunk.length, null);
+      if (n === 0) break;
+      chunks.push(chunk.subarray(0, n));
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 module.exports = Object.freeze({
+  readFileSync: get,
+  readdirSync,
   appendFileSync: (file, text) => put(file, text, O_WRONLY | O_CREAT | O_APPEND),
   writeFileSync: (file, text, options) =>
     put(file, text, O_WRONLY | O_CREAT | O_TRUNC, options?.mode ?? 0o666),

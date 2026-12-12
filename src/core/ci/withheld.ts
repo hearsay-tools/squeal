@@ -58,6 +58,29 @@ export function withheldOf(lines: readonly WithholdLine[]): Withheld | undefined
 /** Test files `withheldLine` names; the count says the rest. */
 const NAMED = 3;
 
+/** Whether `code` is a control character: C0, DEL, C1, or a Unicode line or paragraph separator. */
+const control = (code: number): boolean =>
+  code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029;
+
+/**
+ * A file name as Squeal's output shows it (review 0.1.805 S3): as it is,
+ * unless it holds a control character (a newline, a carriage return, a
+ * terminal escape), which would break the line or steer the terminal; then
+ * quoted as a JSON string, each such character escaped. Rendering only: the
+ * evidence and every comparison keep the raw name.
+ */
+export function shownName(name: string): string {
+  const codes = [...name].map((c) => c.codePointAt(0) ?? 0);
+  if (!codes.some(control)) return name;
+  // JSON escapes C0, quotes and backslashes; DEL, C1 and the separators are escaped here.
+  return [...JSON.stringify(name)]
+    .map((c) => {
+      const code = c.codePointAt(0) ?? 0;
+      return control(code) ? `\\u${code.toString(16).padStart(4, "0")}` : c;
+    })
+    .join("");
+}
+
 /** `names` as a list: `a`, `a and b`, `a, b and c`. */
 const listed = (names: readonly string[]): string =>
   names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -72,26 +95,42 @@ function startedText(causes: readonly WithholdCause[]): string {
   return "started a process this recording cannot follow";
 }
 
+/** A process that withheld and was tied to no test file it knew (review 0.1.805 S2: no test is assumed). */
+const UNTIED = "a process tied to no known test file (such as a setup step)";
+
 /**
  * `ci record`'s line when its part is withheld whole: who started what,
- * that `ci export` can use no test file of the command, and what to do.
+ * that `ci export` can use no test file of the command, and what to do:
+ * run the named test files outside the recorded command, and move a
+ * process tied to no test file, or the setup step that runs it, out of it.
  */
 export function withheldLine({ causes, files, unknownFile }: Withheld): string {
-  const shown = files.slice(0, NAMED);
+  const shown = files.slice(0, NAMED).map(shownName);
   const rest = files.length - shown.length;
   const named = [...shown, ...(rest > 0 ? [`${rest} more`] : [])];
-  const unknown = "a process of no known test file";
-  const who = listed(unknownFile ? [...named, unknown] : named);
-  const them = files.length === 1 ? (files[0] as string) : "those tests";
+  const who = listed(
+    unknownFile
+      ? [...named, files.length === 0 ? UNTIED : "a process tied to no known test file"]
+      : named,
+  );
+  const them = files.length === 1 ? (shown[0] as string) : "those tests";
   const what =
     files.length === 0
-      ? "the test that starts it"
+      ? "move that process or setup step out of the recorded command"
       : unknownFile
-        ? `${them}, and the test that starts the other,`
-        : them;
-  return `${who} ${startedText(causes)}, so ci export can use no test file of this command; run ${what} outside the recorded command`;
+        ? `run ${them} outside the recorded command, and move the other process or setup step out of it`
+        : `run ${them} outside the recorded command`;
+  return `${who} ${startedText(causes)}, so ci export can use no test file of this command; ${what}`;
 }
 
-/** `ci export`'s reason for the files of a part withheld whole. */
+/**
+ * `ci export`'s reason for the files of a part withheld whole: true from the
+ * part alone (`touched: "all"`), which names no process or test (review
+ * 0.1.805 S2).
+ */
 export const WITHHELD_REASON =
-  "whose shard withheld all its evidence (a test there started a process its recording could not follow; ci record's log names it)";
+  "whose recorded command started a process its recording could not follow (see ci record's log for details)";
+
+/** `ci export`'s line for one such file. */
+export const WITHHELD_FILE =
+  "its recorded command started a process its recording could not follow";

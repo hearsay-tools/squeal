@@ -305,7 +305,10 @@ export function signedPaths(dir: AbsolutePath): RelativePath[] {
 function evidenceLines(dir: AbsolutePath): { lines: EvidenceLine[]; hooks: HooksTime } {
   let names: string[];
   try {
-    names = readdirSync(dir).sort(compare);
+    // Row 018-110: `attribution.cjs` keeps its records beside the evidence, as `.json`.
+    names = readdirSync(dir)
+      .filter((name) => name.endsWith(".ndjson"))
+      .sort(compare);
   } catch {
     return { lines: [], hooks: { ms: 0, threads: 0 } };
   }
