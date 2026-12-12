@@ -1,36 +1,9 @@
 //! Node's `path` (POSIX) over text, as the model joins and splits the paths it reads: `join`
 //! normalizes (`.` and `..` resolved, repeated `/` folded), as `path.join` does.
 
-/// `path.normalize`.
-pub fn normalize(path: &str) -> String {
-    if path.is_empty() {
-        return ".".to_owned();
-    }
-    let absolute = path.starts_with('/');
-    let trailing = path.ends_with('/');
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if parts.last().is_some_and(|p| *p != "..") {
-                    parts.pop();
-                } else if !absolute {
-                    parts.push("..");
-                }
-            }
-            other => parts.push(other),
-        }
-    }
-    let mut out = parts.join("/");
-    if out.is_empty() && !absolute {
-        out.push('.');
-    }
-    if trailing && !out.is_empty() {
-        out.push('/');
-    }
-    if absolute { format!("/{out}") } else { out }
-}
+/// `path.normalize`: Node's `path.posix.normalize`, shared with `squeal-status` (review
+/// wave-3c N1).
+pub use squeal_text::posix::normalize;
 
 /// `path.join(...parts)`: the non-empty parts joined with `/`, normalized; `.` for none.
 pub fn join(parts: &[&str]) -> String {
