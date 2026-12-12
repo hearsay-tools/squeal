@@ -46,30 +46,31 @@ pub fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
 }
 
-/// `path.dirname`.
-pub fn dirname(path: &str) -> String {
-    if path.is_empty() {
-        return ".".to_owned();
+/// `path.posix.dirname`: up to the last `/` before the last name, as Node cuts it (`/a//b` gives
+/// `/a/`, `//a` gives `//`); `.` without one, `/` for the root.
+pub fn dirname(path: &str) -> &str {
+    let bytes = path.as_bytes();
+    if bytes.is_empty() {
+        return ".";
     }
-    let absolute = path.starts_with('/');
-    let trimmed = path.trim_end_matches('/');
-    if trimmed.is_empty() {
-        return "/".to_owned();
-    }
-    match trimmed.rfind('/') {
-        None => ".".to_owned(),
-        Some(at) => {
-            let head = trimmed[..at].trim_end_matches('/');
-            if head.is_empty() {
-                if absolute {
-                    "/".to_owned()
-                } else {
-                    ".".to_owned()
-                }
-            } else {
-                head.to_owned()
+    let has_root = bytes[0] == b'/';
+    let mut matched_slash = true;
+    let mut end = None;
+    for i in (1..bytes.len()).rev() {
+        if bytes[i] == b'/' {
+            if !matched_slash {
+                end = Some(i);
+                break;
             }
+        } else {
+            matched_slash = false;
         }
+    }
+    match end {
+        None if has_root => "/",
+        None => ".",
+        Some(1) if has_root => "//",
+        Some(end) => &path[..end],
     }
 }
 
@@ -91,7 +92,12 @@ mod tests {
         assert_eq!(dirname("/a"), "/");
         assert_eq!(dirname("/"), "/");
         assert_eq!(dirname("a"), ".");
-        assert_eq!(dirname("/a//b//"), "/a");
+        // Node's own answers (`node -e 'path.posix.dirname(...)'`).
+        assert_eq!(dirname("/a//b//"), "/a/");
         assert_eq!(dirname(""), ".");
+        assert_eq!(dirname("a/b/"), "a");
+        assert_eq!(dirname("//a"), "//");
+        assert_eq!(dirname("/a//b"), "/a/");
+        assert_eq!(dirname("a//"), ".");
     }
 }

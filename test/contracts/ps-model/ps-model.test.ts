@@ -46,6 +46,9 @@ describe.skipIf(process.getuid?.() === 0)(
           .map((line) => (JSON.parse(line) as { kind: string }).kind),
       );
       expect([...kinds].sort()).toEqual([
+        "checkouts",
+        "containerBlock",
+        "containers",
         "host",
         "hostOf",
         "measure",
