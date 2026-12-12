@@ -20,6 +20,7 @@ use squeal_json::Value;
 use squeal_policy::{keying_deferred, load_policy};
 use squeal_ps::model::discover::{discover, locked_again};
 use squeal_ps::model::host::{cpu_share, host_totals, memory_share, read_pool};
+use squeal_ps::model::locks::{read_locks, render_locks};
 use squeal_ps::model::measure::{below, measure, sum_costs, take_sample};
 use squeal_ps::model::pids::PidSet;
 use squeal_ps::model::processes::{attribute, host_of, parse_mark};
@@ -32,6 +33,8 @@ use squeal_ps::{LockEntry, ProcSource, PsSource};
 /// The host's CPUs in a host case (`CPUS` in `host.ts`) and a measure case.
 const HOST_CPUS: f64 = 8.0;
 const MEASURE_CPUS: f64 = 4.0;
+/// Where `squeal ps --locks` ran (`LOCKS_CWD` in `host.ts`).
+const LOCKS_CWD: &str = "/work/elsewhere";
 
 fn own_uid(path: &Path) -> f64 {
     use std::os::unix::fs::MetadataExt;
@@ -110,7 +113,7 @@ fn host_case(line: &Value) -> Value {
     let uid = own_uid(&base);
     let input = fill(&line["input"], &base, uid);
     let roots = strings(&line["input"]["roots"], "input.roots");
-    write_entries(&base, &input["tree"]);
+    // The stores first: closing one removes its `-shm`, which the tree may hold.
     let Value::Object(stores) = &input["stores"] else {
         panic!("input.stores: not an object")
     };
@@ -118,6 +121,7 @@ fn host_case(line: &Value) -> Value {
         let path = path.to_string_lossy();
         ps_model::store::make_store(&base.join(&*path), rows, &format!("input.stores.{path}"));
     }
+    write_entries(&base, &input["tree"]);
     let Value::Object(mtimes) = &input["mtimes"] else {
         panic!("input.mtimes: not an object")
     };
@@ -175,6 +179,15 @@ fn host_case(line: &Value) -> Value {
         })
         .collect();
     let attribution = attribute(source, &table, &owners);
+    let all = read_locks(source, &places, false).unwrap();
+    let store_locks = common::obj([
+        ("all", json::store_locks(&all)),
+        (
+            "repo",
+            json::store_locks(&read_locks(source, &places, true).unwrap()),
+        ),
+        ("text", Value::from(&render_locks(&all, LOCKS_CWD))),
+    ]);
     if let Some(again) = input.get("locksAgain") {
         let again = nullable_lines(again, "input.locksAgain");
         // `/proc/locks` keys come from the real source even when the case's source has none.
@@ -193,6 +206,7 @@ fn host_case(line: &Value) -> Value {
         ("attribution", json::attribution(&attribution)),
         ("lockedAgain", json::discovery(&again, uid)),
         ("pool", json::pool(&pool)),
+        ("storeLocks", store_locks),
     ]);
     placeheld(&output, &base, uid, &roots)
 }
@@ -364,5 +378,5 @@ fn every_case_is_typescripts() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(lines.len() >= 29, "the golden's case count");
+    assert!(lines.len() >= 32, "the golden's case count");
 }

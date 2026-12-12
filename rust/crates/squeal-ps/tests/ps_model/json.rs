@@ -317,3 +317,39 @@ pub fn mark(m: &Mark) -> Value {
 pub fn pid_list(items: &[f64]) -> Value {
     pids(items)
 }
+
+fn locked_file(f: &squeal_ps::model::locks::PsLockedFile) -> Value {
+    obj([
+        ("path", text(&f.path)),
+        ("exists", Value::Bool(f.exists)),
+        (
+            "holders",
+            f.holders.as_ref().map_or(Value::Null, |h| {
+                list(h, |h| {
+                    obj([
+                        ("pid", num(h.pid)),
+                        ("command", Value::from(&h.command)),
+                        ("waiting", Value::Bool(h.waiting)),
+                    ])
+                })
+            }),
+        ),
+    ])
+}
+
+pub fn store_locks(l: &squeal_ps::model::locks::PsLocks) -> Value {
+    obj([
+        ("version", num(l.version)),
+        (
+            "repositories",
+            list(&l.repositories, |r| {
+                obj([
+                    ("commonDir", text(&r.common_dir)),
+                    ("current", Value::Bool(r.current)),
+                    ("store", locked_file(&r.store)),
+                    ("codeStore", locked_file(&r.code_store)),
+                ])
+            }),
+        ),
+    ])
+}

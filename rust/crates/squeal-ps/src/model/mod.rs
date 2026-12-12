@@ -9,6 +9,7 @@ pub mod containers;
 pub mod discover;
 pub mod held_commands;
 pub mod host;
+pub mod lock_holders;
 pub mod locks;
 pub mod measure;
 pub mod path;

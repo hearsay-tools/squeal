@@ -1,8 +1,18 @@
-import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { worktreeIdFor } from "../../../src/core/fs/git-layout.js";
 import { discover, lockedAgain, phaseOn } from "../../../src/core/ps/discover.js";
 import { readPool } from "../../../src/core/ps/host.js";
+import { readLocks, renderLocks } from "../../../src/core/ps/locks.js";
 import type { DaemonWork, ProcessOwner, PsPlaces } from "../../../src/core/ps/model.js";
 import { createProcSource } from "../../../src/core/ps/proc.js";
 import { attribute } from "../../../src/core/ps/processes.js";
@@ -45,6 +55,9 @@ export interface HostCase {
   readonly name: string;
   readonly build: (base: string, places: PsPlaces) => HostBuilt;
 }
+
+/** Where `squeal ps --locks` ran, as `renderLocks` names it. */
+export const LOCKS_CWD = "/work/elsewhere";
 
 /** The host's CPUs, never the machine's. */
 export const CPUS = 8;
@@ -104,10 +117,18 @@ function storesOf(base: string, entries: readonly Entry[]): Record<string, unkno
       !(e.hex ?? Buffer.from(e.text ?? "").toString("hex")).startsWith(SQLITE_HEADER)
     )
       continue;
-    stores[e.path] = dumpRows("store.sqlite", join(base, e.path), new Set()).map((line) => {
-      const { table, row } = JSON.parse(line) as { table: string; row: unknown };
-      return { table, row };
-    });
+    // A copy: opening the store would leave its `-shm` and `-wal` beside it for the stages.
+    const scratch = mkdtempSync(join(tmpdir(), "squeal-ps-dump-"));
+    try {
+      const copy = join(scratch, "store.sqlite");
+      copyFileSync(join(base, e.path), copy);
+      stores[e.path] = dumpRows("store.sqlite", copy, new Set()).map((line) => {
+        const { table, row } = JSON.parse(line) as { table: string; row: unknown };
+        return { table, row };
+      });
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   }
   return stores;
 }
@@ -171,6 +192,12 @@ export function hostLine(c: HostCase): object {
       return { pid: d.row.pid, token: own?.token ?? null, tiers: own?.tiers ?? [] };
     });
     const attribution = attribute(source, table, owners);
+    const readLocksAll = readLocks(source, all, false);
+    const storeLocks = {
+      all: readLocksAll,
+      repo: readLocks(source, all, true),
+      text: renderLocks(readLocksAll, LOCKS_CWD),
+    };
     if (built.locksAgain !== undefined) writeLocksFile(base, built.locksAgain, proc);
     const second = source.locks();
     const again = lockedAgain(source, discovery, [locks, second]);
@@ -188,7 +215,7 @@ export function hostLine(c: HostCase): object {
       withoutLocks: built.withoutLocks === true,
       roots: built.roots,
     };
-    const output = { discovery, work, phases, attribution, lockedAgain: again, pool };
+    const output = { discovery, work, phases, attribution, lockedAgain: again, pool, storeLocks };
     const line = stringify({ kind: "host", name: c.name, input, output });
     return settled(JSON.parse(placeheld(line, base, built.roots)) as HostLine);
   } finally {
