@@ -14,6 +14,7 @@ mod error;
 mod kind;
 pub mod layout;
 mod read;
+pub mod read_only;
 pub mod repos;
 mod value;
 
