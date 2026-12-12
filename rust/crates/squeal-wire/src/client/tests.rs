@@ -1,9 +1,9 @@
 //! A scripted peer, so even the Node-free Rust matrix covers pipe and process loss.
+mod session;
+
 use super::*;
 use crate::MARKER;
-use squeal_json::{object, parse};
-use squeal_keys::failure::{SourceLocation, describe_runner_failure, failure_text};
-use squeal_keys::volatile::TempRoots;
+use squeal_json::object;
 use std::process::Stdio;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -58,90 +58,6 @@ fn untrusted_host_identity_until_both_versions_match() {
             matches!(connect(protocol, version, "read -r line"), Err(ClientError::Invalid(reason)) if reason.contains("refused Squeal"))
         );
     }
-}
-
-#[test]
-fn cancel_and_forced_ack_are_correlated_with_the_open_run() {
-    let mut client = peer(
-        r#"
-        recv '{"m":"policy","a":[{"tierSize":2}]}'
-        recv '{"id":2,"m":"run","a":[]}'
-        send '{"ev":"beforeForce","run":2,"env":{"test":"yes"}}'
-        recv '{"m":"forced","a":[2]}'
-        recv '{"id":3,"m":"cancel","a":[2,"signal","edit"]}'
-        recv '{"id":4,"m":"cancel","a":[2,"stop"]}'
-        send '{"id":4,"r":true}'
-        send '{"id":4,"r":false}'
-        send '{"id":99,"r":false}'
-        send '{"id":3,"r":true}'
-        send '{"ev":"fileEnded","run":2,"testFile":{"path":"first"}}'
-        send '{"id":2,"r":{"end":"cancelled"}}'
-        recv '{"id":5,"m":"testFiles","a":[]}'
-        send '{"id":5,"e":{"message":"not now"}}'
-        recv '{"id":6,"m":"close","a":[]}'
-        send '{"id":6,"r":true}'
-    "#,
-    );
-    client
-        .notice(Notice::Policy(object! {"tierSize" => 2}))
-        .unwrap();
-    let run = client.request(Method::Run, vec![], WAIT).unwrap();
-    let id = run.id();
-    assert_eq!(
-        client.events().recv_timeout(WAIT).unwrap(),
-        Event::BeforeForce {
-            run: id,
-            env: object! {"test" => "yes"}
-        }
-    );
-    client.notice(Notice::Forced(id)).unwrap();
-    let cancelled = client
-        .cancel(id, Cancel::Signal, Some("edit".into()), WAIT)
-        .unwrap();
-    let stopped = client.cancel(id, Cancel::Stop, None, WAIT).unwrap();
-    assert_eq!(stopped.wait(), Ok(Value::Bool(true)));
-    assert_eq!(cancelled.wait(), Ok(Value::Bool(true)));
-    assert_eq!(run.wait().unwrap()["end"], "cancelled");
-    assert_eq!(
-        client.events().recv_timeout(WAIT).unwrap(),
-        Event::FileEnded {
-            run: id,
-            test_file: object! {"path" => "first"}
-        }
-    );
-    assert!(
-        matches!(client.request(Method::TestFiles, vec![], WAIT).unwrap().wait(), Err(ClientError::Rejected(e)) if e.message == "not now")
-    );
-    client.close(WAIT).unwrap();
-}
-
-#[test]
-fn runner_replies_keep_lone_surrogate_distinct_from_replacement() {
-    let roots = TempRoots::new(&["/tmp"]);
-    let mut fingerprints = vec![];
-    let vectors = include_str!("../../../../../test/contracts/runner-errors/frames.jsonl");
-    for line in vectors.lines().take(2) {
-        let vector = parse(line).unwrap();
-        let frame = vector["frame"].as_str().unwrap().replace('\'', "'\\''");
-        let mut client = peer(&format!(
-            "recv '{{\"id\":2,\"m\":\"run\",\"a\":[]}}'\nprintf '%s' '{frame}'"
-        ));
-        let report = client
-            .request(Method::Run, vec![], WAIT)
-            .unwrap()
-            .wait()
-            .unwrap();
-        let result = &report["results"][0];
-        let errors = result["errors"].as_array().unwrap();
-        let location = SourceLocation::from_json(&result["location"]);
-        let fresh = describe_runner_failure(&roots, errors, location.as_ref());
-        assert_eq!(vector["summary"], Value::from(&fresh.summary));
-        assert_eq!(vector["fingerprint"], Value::from(&fresh.fingerprint));
-        let stored = failure_text(Some(&fresh.summary), errors).unwrap();
-        assert_eq!(vector["id"], stored.id.as_str());
-        fingerprints.push(fresh.fingerprint);
-    }
-    assert_ne!(fingerprints[0], fingerprints[1]);
 }
 
 #[test]

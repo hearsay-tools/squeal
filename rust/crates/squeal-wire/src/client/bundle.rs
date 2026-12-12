@@ -5,10 +5,12 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::{
-    BUNDLE_VERSION, Cancel, Client, ClientError, Event, HostRunner, HostStart, Launch, Method,
-    Notice, RUNNER_HOST_PROTOCOL,
+    BUNDLE_VERSION, Cancel, Client, ClientError, Event, HostRunner, HostStart, Launch,
+    RUNNER_HOST_PROTOCOL,
 };
-use squeal_json::{array, object};
+use crate::runner::{Change, InvalidatedPath, Session};
+use squeal_json::{Value, array, object};
+use squeal_store::repos::TestFileRef;
 
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -45,6 +47,27 @@ fn scratch(name: &str) -> (Scratch, Launch) {
         .into(),
     };
     (scratch, launch)
+}
+
+fn policy(tier_size: i64) -> Value {
+    object! {
+        "observe" => true, "coverage" => false, "coverageChildren" => false,
+        "exclude" => array![], "excludeProjects" => array![], "tierSize" => tier_size,
+    }
+}
+
+fn session(launch: Launch) -> Session {
+    let program = &launch.program;
+    let options = object! {
+        "childEnv" => object!{},
+        "process" => object! {
+            "project" => object! {
+                "name" => "unit", "node" => program.to_str().unwrap(), "argv" => array![],
+                "env" => object!{}, "include" => array!["*.test.mjs"],
+            },
+        },
+    };
+    Session::start(launch, HostRunner::NodeTest, options, policy(1), WAIT).unwrap()
 }
 
 #[test]
@@ -96,43 +119,19 @@ fn bundled_node_test() {
     )
     .unwrap();
     let expected = Command::new(program).arg("--version").output().unwrap();
-    let options = object! {
-        "childEnv" => object!{},
-        "process" => object! {
-            "project" => object! {
-                "name" => "unit", "node" => program.to_str().unwrap(), "argv" => array![],
-                "env" => object!{}, "include" => array!["*.test.mjs"],
-            },
-        },
-    };
-    let policy = object! {"observe" => true, "coverage" => false, "coverageChildren" => false, "exclude" => array![], "excludeProjects" => array![], "tierSize" => 1};
-    let mut client =
-        Client::start(launch, HostRunner::NodeTest, options, policy.clone(), WAIT).unwrap();
+    let mut client = session(launch);
     assert_eq!(client.started().version, BUNDLE_VERSION);
     assert_eq!(
         client.started().host.node_version,
         std::str::from_utf8(&expected.stdout).unwrap().trim()
     );
     assert_eq!(client.started().adapter.name, "node-test");
-    let files = client
-        .request(Method::TestFiles, vec![], WAIT)
-        .unwrap()
-        .wait()
-        .unwrap();
-    let file = object! {"project" => "unit", "path" => "a.test.mjs"};
-    assert_eq!(
-        files,
-        array![file],
-        "{:?}",
-        client.events().try_iter().collect::<Vec<_>>()
-    );
-    client.notice(Notice::Policy(policy)).unwrap();
+    let files = client.test_files(WAIT).unwrap().wait().unwrap();
+    assert_eq!(files, [TestFileRef::new("unit", "a.test.mjs")]);
     let args = object! {"runId" => "r1", "logDir" => project.0.join("logs").to_str().unwrap(), "timeoutMs" => 10000};
-    let run = client
-        .request(Method::Run, vec![files.clone(), args], WAIT)
-        .unwrap();
+    let run = client.run(&files, args, WAIT).unwrap();
     let report = run.wait().unwrap();
-    let events: Vec<_> = client.events().try_iter().collect();
+    let events: Vec<_> = std::iter::from_fn(|| client.try_event()).collect();
     assert_eq!(report["end"], "completed", "{report} {events:?}");
     assert!(
         report["results"]
@@ -152,19 +151,106 @@ fn bundled_node_test() {
         "runId" => "r2", "logDir" => project.0.join("stop").to_str().unwrap(),
         "timeoutMs" => 10000, "alive" => 20, "childEnv" => object! {"WAIT_FOR_STOP" => "1"},
     };
-    let run = client
-        .request(Method::Run, vec![files, args], WAIT)
-        .unwrap();
-    assert_eq!(
-        client.events().recv_timeout(WAIT).unwrap(),
-        Event::Alive(run.id())
-    );
+    let mut run = client.run(&files, args, WAIT).unwrap();
+    assert!(run.try_take().is_none());
+    assert_eq!(client.event_timeout(WAIT).unwrap(), Event::Alive(run.id()));
     let cancel = client
         .cancel(run.id(), Cancel::Stop, Some("stop".into()), WAIT)
         .unwrap();
-    assert_eq!(cancel.wait().unwrap().as_bool(), Some(true));
+    assert!(cancel.wait().unwrap());
     let partial = run.wait().unwrap();
     assert_eq!(partial["end"], "completed", "{partial}");
     assert_eq!(partial["completedFiles"], array![]);
     client.close(WAIT).unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE: run in Rust parity"]
+fn discovery_and_invalidation_before_host_loss() {
+    let (project, launch) = scratch("graph");
+    fs::write(project.0.join("helper.mjs"), "export default 42;").unwrap();
+    fs::write(
+        project.0.join("a.test.mjs"),
+        r#"
+        import test from 'node:test';
+        import helper from './helper.mjs';
+        test('example', () => helper);
+    "#,
+    )
+    .unwrap();
+    let mut client = session(launch);
+    assert!(client.recheck(WAIT).unwrap().is_none());
+    assert!(client.global_setups(WAIT).unwrap().is_none());
+    let files = client.test_files(WAIT).unwrap().wait().unwrap();
+    assert_eq!(files, [TestFileRef::new("unit", "a.test.mjs")]);
+    let environments = client.environment(WAIT).unwrap().wait().unwrap();
+    let environment = &environments[0];
+    assert_eq!(environment.runner.project, "unit");
+    assert_eq!(
+        environment.runner.runner_version,
+        client.started().host.node_version.as_str().unwrap()
+    );
+    assert!(environment.observed_loads);
+    assert!(environment.packages.is_some());
+    let closure = client.closure(&files[0], WAIT).unwrap().wait().unwrap();
+    assert_eq!(closure.test_file, files[0]);
+    assert!(closure.paths.contains(&"helper.mjs".into()));
+    assert!(closure.packages.is_some());
+    assert!(
+        closure
+            .imports
+            .unwrap()
+            .iter()
+            .any(|entry| entry.static_paths.contains(&"helper.mjs".into()))
+    );
+    assert!(
+        !client
+            .enumerate(&files[0], WAIT)
+            .unwrap()
+            .wait()
+            .unwrap()
+            .is_empty()
+    );
+    client.policy(policy(2)).unwrap();
+    fs::write(project.0.join("dep.mjs"), "export default 42;").unwrap();
+    fs::write(
+        project.0.join("helper.mjs"),
+        "export {default} from './dep.mjs';",
+    )
+    .unwrap();
+    let changes = [
+        InvalidatedPath {
+            path: "dep.mjs".into(),
+            kind: Change::Add,
+        },
+        InvalidatedPath {
+            path: "helper.mjs".into(),
+            kind: Change::Change,
+        },
+    ];
+    let invalidated = client.invalidate(&changes, WAIT).unwrap().wait().unwrap();
+    assert!(invalidated.recreated_projects.is_empty());
+    let affected = client
+        .affected(&["helper.mjs".into()], WAIT)
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert_eq!(affected.direct, files);
+    let closure = client.closure(&files[0], WAIT).unwrap().wait().unwrap();
+    assert!(closure.paths.contains(&"dep.mjs".into()));
+    // Lose this real host at submission without starting any test process.
+    let loss = client
+        .test_files(Duration::ZERO)
+        .unwrap()
+        .wait()
+        .unwrap_err();
+    assert!(matches!(
+        loss,
+        ClientError::Lost {
+            timed_out: true,
+            ..
+        }
+    ));
+    assert_eq!(client.lost(), Some(&loss));
+    assert_eq!(client.environment(WAIT).err(), Some(loss));
 }

@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -30,7 +30,7 @@ pub(super) struct Host {
     stdout: Option<ChildStdout>,
     stderr: Option<ChildStderr>,
     wake: UnixStream,
-    events: Sender<Event>,
+    events: SyncSender<Event>,
     pending: HashMap<i64, Pending>,
     lines: LineReader,
     tail: Vec<u8>,
@@ -42,7 +42,7 @@ impl Host {
     pub fn spawn(
         mut command: Command,
         wake: UnixStream,
-        events: Sender<Event>,
+        events: SyncSender<Event>,
     ) -> io::Result<Self> {
         let mut child = command.spawn().map_err(|error| {
             io::Error::new(
@@ -222,7 +222,11 @@ impl Host {
     fn receive(&mut self, message: Message) -> Result<(), ClientError> {
         match message {
             Message::Event(event) => {
-                let _ = self.events.send(event);
+                // Never block the pump (including cancellation and deadlines)
+                // behind a slow consumer. Disconnection means Client dropped.
+                if let Err(TrySendError::Full(_)) = self.events.try_send(event) {
+                    return Err(self.lost("runner event queue full", false));
+                }
             }
             Message::Reply { id, result } => {
                 let Some(p) = self.pending.get(&id) else {

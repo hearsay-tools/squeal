@@ -1,0 +1,189 @@
+//! Runner-side key inputs. No hashing or inference of missing evidence here.
+use crate::{WireError, WireError::Invalid, text};
+use squeal_json::Value;
+use squeal_keys::environment::RunnerEnvironment;
+use squeal_keys::packages::{PackageImport, RunnerPackages};
+use squeal_store::repos::TestFileRef;
+
+#[derive(Debug)]
+pub struct Environment {
+    pub runner: RunnerEnvironment,
+    pub root: Option<String>,
+    pub observed_loads: bool,
+    pub packages: Option<RunnerPackages>,
+    pub imports: Option<Vec<FileImports>>,
+    pub roots: Option<Vec<String>>,
+}
+
+#[derive(Debug)]
+pub struct Closure {
+    pub test_file: TestFileRef,
+    pub paths: Vec<String>,
+    pub packages: Option<RunnerPackages>,
+    pub imports: Option<Vec<FileImports>>,
+    pub globs: Option<Vec<ModuleGlobs>>,
+}
+
+#[derive(Debug)]
+pub struct FileImports {
+    pub path: String,
+    pub sha1: String,
+    pub static_paths: Vec<String>,
+    pub dynamic: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct ModuleGlobs {
+    pub path: String,
+    pub directories: Vec<String>,
+    pub recursive: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct Affected {
+    pub direct: Vec<TestFileRef>,
+    pub transitive: Vec<TestFileRef>,
+}
+
+#[derive(Debug)]
+pub struct Invalidation {
+    pub recreated_projects: Vec<String>,
+    pub relist: Option<bool>,
+}
+
+fn string(v: &Value, field: &'static str) -> Result<String, WireError> {
+    v.as_str().map(str::to_owned).ok_or(Invalid(field))
+}
+
+fn list<T>(
+    v: &Value,
+    field: &'static str,
+    item: impl Fn(&Value) -> Result<T, WireError>,
+) -> Result<Vec<T>, WireError> {
+    v.as_array()
+        .ok_or(Invalid(field))?
+        .iter()
+        .map(item)
+        .collect()
+}
+
+fn strings(v: &Value, field: &'static str) -> Result<Vec<String>, WireError> {
+    list(v, field, |s| string(s, field))
+}
+
+fn flag(v: &Value, field: &'static str) -> Result<bool, WireError> {
+    match v.get(field) {
+        None => Ok(false),
+        Some(value) => value.as_bool().ok_or(Invalid(field)),
+    }
+}
+
+fn package_import(v: &Value) -> Result<PackageImport, WireError> {
+    Ok(PackageImport {
+        from: string(&v["from"], "package.from")?,
+        name: text(&v["name"], "package.name")?,
+        manifest: flag(v, "manifest")?,
+    })
+}
+
+fn packages(v: &Value) -> Result<Option<RunnerPackages>, WireError> {
+    let Some(p) = v.get("packages") else {
+        return Ok(None);
+    };
+    Ok(Some(RunnerPackages {
+        imports: list(&p["imports"], "packages.imports", package_import)?,
+        builtins: strings(&p["builtins"], "packages.builtins")?,
+        runner: p
+            .get("runner")
+            .map(|r| list(r, "packages.runner", package_import))
+            .transpose()?
+            .unwrap_or_default(),
+    }))
+}
+
+fn imports(v: &Value) -> Result<Vec<FileImports>, WireError> {
+    list(v, "imports", |item| {
+        Ok(FileImports {
+            path: string(&item["path"], "imports.path")?,
+            sha1: string(&item["sha1"], "imports.sha1")?,
+            static_paths: strings(&item["static"], "imports.static")?,
+            dynamic: strings(&item["dynamic"], "imports.dynamic")?,
+        })
+    })
+}
+
+fn globs(v: &Value) -> Result<Vec<ModuleGlobs>, WireError> {
+    list(v, "globs", |item| {
+        Ok(ModuleGlobs {
+            path: string(&item["path"], "globs.path")?,
+            directories: strings(&item["directories"], "globs.directories")?,
+            recursive: strings(&item["recursive"], "globs.recursive")?,
+        })
+    })
+}
+
+pub(super) fn environments(v: Value) -> Result<Vec<Environment>, WireError> {
+    list(&v, "environment", |item| {
+        // A remote-key override needs a different core. Never treat it as local.
+        if item.get("core").is_some() {
+            return Err(Invalid("core override on local host"));
+        }
+        Ok(Environment {
+            runner: RunnerEnvironment {
+                project: string(&item["project"], "environment.project")?,
+                runner_name: string(&item["runnerName"], "runnerName")?,
+                runner_version: string(&item["runnerVersion"], "runnerVersion")?,
+                adapter_version: string(&item["adapterVersion"], "adapterVersion")?,
+                resolved_config: string(&item["resolvedConfig"], "resolvedConfig")?,
+                files: strings(&item["files"], "environment.files")?,
+            },
+            root: item
+                .get("root")
+                .map(|r| string(r, "environment.root"))
+                .transpose()?,
+            observed_loads: flag(item, "observedLoads")?,
+            roots: item
+                .get("roots")
+                .map(|r| strings(r, "environment.roots"))
+                .transpose()?,
+            packages: packages(item)?,
+            imports: item.get("imports").map(imports).transpose()?,
+        })
+    })
+}
+
+pub(super) fn closure(v: Value, requested: TestFileRef) -> Result<Closure, WireError> {
+    if TestFileRef::from_json(&v["testFile"]).as_ref() != Some(&requested) {
+        return Err(Invalid("closure.testFile"));
+    }
+    Ok(Closure {
+        test_file: requested,
+        paths: strings(&v["paths"], "closure.paths")?,
+        packages: packages(&v)?,
+        imports: v.get("imports").map(imports).transpose()?,
+        globs: v.get("globs").map(globs).transpose()?,
+    })
+}
+
+pub(super) fn files(v: &Value) -> Result<Vec<TestFileRef>, WireError> {
+    list(v, "test files", |file| {
+        TestFileRef::from_json(file).ok_or(Invalid("test file"))
+    })
+}
+
+pub(super) fn affected(v: Value) -> Result<Affected, WireError> {
+    Ok(Affected {
+        direct: files(&v["direct"])?,
+        transitive: files(&v["transitive"])?,
+    })
+}
+
+pub(super) fn invalidation(v: Value) -> Result<Invalidation, WireError> {
+    Ok(Invalidation {
+        recreated_projects: strings(&v["recreatedProjects"], "recreatedProjects")?,
+        relist: v
+            .get("relist")
+            .map(|r| r.as_bool().ok_or(Invalid("relist")))
+            .transpose()?,
+    })
+}

@@ -80,6 +80,36 @@ impl Call {
         self.id
     }
 
+    pub fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    fn timeout(&self) -> ClientError {
+        self.end
+            .get_or_init(|| ClientError::Lost {
+                reason: format!("no reply for #{}", self.id).into(),
+                timed_out: true,
+                stderr: String::new(),
+            })
+            .clone()
+    }
+
+    fn disconnected(&self) -> ClientError {
+        self.end.get().cloned().unwrap_or(ClientError::Closed)
+    }
+
+    // Same last-resort guard as wait, even for an engine that only polls.
+    pub(crate) fn try_take(&self) -> Option<Reply> {
+        match self.reply.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(self.disconnected())),
+            Err(mpsc::TryRecvError::Empty) if self.deadline.elapsed() >= Duration::from_secs(1) => {
+                Some(Err(self.timeout()))
+            }
+            Err(mpsc::TryRecvError::Empty) => None,
+        }
+    }
+
     /// The deadline runs from submission, not from this wait. A run with a
     /// beforeForce hook needs an event consumer sending Notice::Forced too.
     pub fn wait(self) -> Reply {
@@ -91,17 +121,8 @@ impl Call {
             .recv_timeout(left.saturating_add(Duration::from_secs(1)))
         {
             Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(self.end.get().cloned().unwrap_or(ClientError::Closed))
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(self
-                .end
-                .get_or_init(|| ClientError::Lost {
-                    reason: format!("no reply for #{}", self.id).into(),
-                    timed_out: true,
-                    stderr: String::new(),
-                })
-                .clone()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(self.disconnected()),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(self.timeout()),
         }
     }
 }

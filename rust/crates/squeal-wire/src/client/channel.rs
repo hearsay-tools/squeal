@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use super::{Call, ClientError, End, Event, Message, Method, Value, encode_line, pump};
 
+pub(super) const EVENT_CAPACITY: usize = 1024;
+
 pub(super) struct Channel {
     next: i64,
     queue: mpsc::Sender<pump::Outbound>,
@@ -19,7 +21,7 @@ pub(super) struct Channel {
 impl Channel {
     pub fn open(command: Command) -> Result<(Self, mpsc::Receiver<Event>), ClientError> {
         let (queue, input) = mpsc::channel();
-        let (events, output) = mpsc::channel();
+        let (events, output) = mpsc::sync_channel(EVENT_CAPACITY);
         let (finished, done) = mpsc::channel();
         let (wake, reader) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;

@@ -31,3 +31,63 @@ From `rust/`, `cargo test --locked -p squeal-wire` exercises the scripted
 peer without Node. `SQUEAL_NODE=$(command -v node) cargo test --locked
 -p squeal-wire --lib client::bundle -- --ignored` exercises the checked-in
 CLI on a scratch project. The Rust parity workflow runs it on Node 22.19.
+
+## Engine round trip (032-50)
+
+`src/client/bundle.rs` is the executable example on the committed CLI.
+Use `squeal_wire::runner::Session` with `squeal_store::repos::TestFileRef`.
+No store opens here. One session serves one local host. The engine owns
+config resolution, the clock for scheduling, run evidence and restart.
+
+1. `Session::start(launch, HostRunner::NodeTest, options, policy, budget)`
+   validates the same handshake as `Client::start`. `options` is ordered
+   `{"childEnv":{},"process":{"project":project}}` for the bare node:test
+   adapter. Supply the resolved entry (name, node, argv, env, include, etc.),
+   not a config file or a guessed executable. `launch.program` starts the
+   host; the project's `node` runs tests and can differ. `policy` is the
+   wire HostPolicy (observe, exclude, excludeProjects, coverage,
+   coverageChildren, optional tierSize and inputs). Send `policy(new)`
+   on change before the next request. Read only `started().host` for D14.
+2. Requests take a final `Duration` and return `Result<Pending<T>, ClientError>`.
+   Keep the handle. `id()` is per session, `deadline()` is monotonic.
+   `try_take()` returns `None` until ready. Retire on the first `Some`,
+   whether success or failure. `wait()` consumes the handle. Dropping it
+   does not cancel the request. Start and close are bounded synchronous
+   operations. Run them off a shared dispatcher.
+3. For 51, `test_files(budget)` lists refs. `environment(budget)` returns
+   one `Environment` per project. Give `.runner` to the keys crate;
+   `.root`, `.packages`, `.observed_loads`, `.imports` and `.roots` carry
+   the additional observations. `closure(&file, budget)` checks the returned
+   identity and gives `.paths`, `.packages`, `.imports` and `.globs`.
+   Missing packages mean unknown, not empty. Keep import order, and check
+   each `FileImports.sha1` against the bytes read before trusting its edges.
+   Package names are `JsString`. Fields required as Rust strings by keys
+   and file refs reject lone surrogates instead of replacing them. Remote
+   core overrides are unsupported. `enumerate` and `global_setups` return
+   ordered records, not projections. `global_setups` and `recheck` return
+   `Ok(None)` when not advertised.
+4. On edits `invalidate(&changes, budget)` sends path and kind (`NamedTouch`
+   adds `named:true`). Handle `recreated_projects` and optional `relist`
+   before relying on old observations. `affected(&paths, budget)` returns
+   direct and transitive refs. The host can serialize these calls behind
+   a run. Submit without waiting in the edit loop.
+5. For 53/54, `run(&files, options, budget)` takes ordered WireRunOptions:
+   `runId` string, absolute `logDir`, `timeoutMs` number or null, then any
+   optional fields such as `workers`, `childEnv`, `beforeForce:true`. Even
+   with null, supply a finite transport budget. There is no renewable idle
+   timer here. Poll pending handles and drain `try_event()` in bounded steps
+   even without edits. `event_timeout(duration)` waits for an event only.
+   Drain again after a reply before using `values()`. At most 1,024 events
+   queue. Overflow loses the host rather than blocking or skipping events.
+   No event history is kept after delivery. Call `forced(run)` after the
+   `BeforeForce` hook. `cancel(id, Cancel::Signal | Cancel::Stop, reason,
+   budget)` returns whether the host found the run, not a result. Use the
+   pending run's numeric id, not `runId`. Keep polling the run itself.
+6. The report checks the required top-level shape and stays an ordered
+   `Value`, including UTF-16 errors, `observed` and provenance. The engine
+   validates each result and stability, not the wire. Even `completed` may
+   have **no** completed files. `ClientError::Lost { timed_out, .. }` is
+   not a report. Retire this host and all unproved work. Check `lost()`
+   even while idle. `Rejected` is a method error. `Invalid` includes bad
+   evidence, never an empty discovery or pass. `close(budget)` consumes
+   the session. See the exit bounds above.
