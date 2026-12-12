@@ -14,6 +14,7 @@ use squeal_json::{JsString, Value};
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir, worktree_id_for};
 use squeal_store::repos::consumers;
 use squeal_store::{BUSY_TIMEOUT, ReadOptions, StoreError, StoreKind};
+use squeal_text::posix::normalize;
 use squeal_text::words::shell_word;
 
 use crate::timing;
@@ -300,8 +301,7 @@ fn absolute_in(base: &Path, path: &str) -> PathBuf {
     }
 }
 
-/// Node's `path.posix.join(a, b)`: joined with `/`, then normalized (`.` and `..` resolved,
-/// repeated slashes folded, a trailing slash kept).
+/// Node's `path.posix.join(a, b)`: joined with `/`, then [`normalize`]d.
 pub fn join(a: &str, b: &str) -> String {
     let joined = match (a.is_empty(), b.is_empty()) {
         (true, true) => return ".".to_owned(),
@@ -312,49 +312,16 @@ pub fn join(a: &str, b: &str) -> String {
     normalize(&joined)
 }
 
-/// Node's `path.posix.normalize`.
-pub fn normalize(path: &str) -> String {
-    if path.is_empty() {
-        return ".".to_owned();
-    }
-    let absolute = path.starts_with('/');
-    let trailing = path.ends_with('/');
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if parts.last().is_some_and(|p| *p != "..") {
-                    parts.pop();
-                } else if !absolute {
-                    parts.push("..");
-                }
-            }
-            other => parts.push(other),
-        }
-    }
-    let mut out = parts.join("/");
-    if out.is_empty() && !absolute {
-        out.push('.');
-    }
-    if trailing && !out.is_empty() {
-        out.push('/');
-    }
-    if absolute { format!("/{out}") } else { out }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{join, normalize};
+    use super::join;
 
     #[test]
-    fn joins_and_normalizes_as_node_path_posix() {
+    fn joins_as_node_path_posix() {
         assert_eq!(join("/p/", "dist/cli/squeal.mjs"), "/p/dist/cli/squeal.mjs");
         assert_eq!(join("/p/x/..", "bin/squeal"), "/p/bin/squeal");
         assert_eq!(join("", ".gemini"), ".gemini");
-        assert_eq!(normalize("a//b/./c/"), "a/b/c/");
-        assert_eq!(normalize("/.."), "/");
-        assert_eq!(normalize("../a/.."), "..");
-        assert_eq!(normalize("a/.."), ".");
+        assert_eq!(join("", ""), ".");
+        assert_eq!(join("a/", ""), "a/");
     }
 }

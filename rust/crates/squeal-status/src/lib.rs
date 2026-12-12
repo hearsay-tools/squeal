@@ -26,6 +26,7 @@ use squeal_json::{JsString, Object, Value};
 use squeal_keys::volatile::{TempRoots, VtPattern};
 use squeal_states::FingerprintRules;
 use squeal_store::repos::wait_consumer;
+use squeal_text::work::next_step_text::posix_relative;
 
 pub use json::status_snapshot_json;
 pub use policy::Policies;
@@ -111,9 +112,10 @@ pub fn status_text(
     let base = if available {
         let root = result
             .get("worktreeRoot")
-            .and_then(Value::as_str)
+            .and_then(Value::as_js_str)
+            .cloned()
             .unwrap_or_default();
-        base_of(root, request.cwd)
+        base_of(&root, request.cwd)
     } else {
         JsString::new()
     };
@@ -142,35 +144,19 @@ pub fn status_text(
 /// `baseOf(root, cwd)` (`src/cli/named-selection.ts`): the directory `status` ran in, relative
 /// to the worktree root, as `/`-separated text: `""` at the root, the relative path inside it,
 /// else `cwd` itself. Its real path is tried after it.
-pub fn base_of(root: &str, cwd: &Path) -> JsString {
+pub fn base_of(root: &JsString, cwd: &Path) -> JsString {
     let real = std::fs::canonicalize(cwd).ok();
     for base in [Some(cwd.to_path_buf()), real].into_iter().flatten() {
-        let rel = relative(root, &base.to_string_lossy());
+        let rel = posix_relative(root, &JsString::from(base.to_string_lossy().as_ref()));
         if rel.is_empty() {
             return JsString::new();
         }
-        if rel != ".." && !rel.starts_with("../") {
-            return rel.as_str().into();
+        let up = rel.slice(0, 3);
+        if rel != ".." && up != "../" {
+            return rel;
         }
     }
     cwd.to_string_lossy().as_ref().into()
-}
-
-/// Node's `path.posix.relative(from, to)` for two absolute paths.
-fn relative(from: &str, to: &str) -> String {
-    let from = harness::normalize(from);
-    let to = harness::normalize(to);
-    let parts = |p: &str| -> Vec<String> {
-        p.split('/')
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect()
-    };
-    let (from, to) = (parts(&from), parts(&to));
-    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
-    let mut out: Vec<String> = vec!["..".to_owned(); from.len() - common];
-    out.extend(to[common..].iter().cloned());
-    out.join("/")
 }
 
 /// The fingerprint rules TypeScript's process reads: its temp roots (`os.tmpdir()` without
@@ -195,33 +181,22 @@ fn fingerprint_rules(env: &dyn Fn(&str) -> Option<String>) -> FingerprintRules {
 
 #[cfg(test)]
 mod tests {
-    use super::{base_of, relative};
+    use super::base_of;
+    use squeal_json::JsString;
     use std::path::Path;
 
-    #[test]
-    fn relative_is_node_path_posix_relative() {
-        assert_eq!(relative("/r", "/r"), "");
-        assert_eq!(relative("/r", "/r/a/b"), "a/b");
-        assert_eq!(relative("/r/", "/r/a/./b/"), "a/b");
-        assert_eq!(relative("/r/x", "/r/y"), "../y");
-        assert_eq!(relative("/r/x", "/r"), "..");
+    fn base(root: &str, cwd: &str) -> JsString {
+        base_of(&root.into(), Path::new(cwd))
     }
 
     #[test]
     fn base_of_is_the_cwd_inside_the_root_else_the_cwd() {
         // Paths that do not exist: the real path is not tried.
-        assert_eq!(base_of("/nowhere/r", Path::new("/nowhere/r")), "");
-        assert_eq!(
-            base_of("/nowhere/r", Path::new("/nowhere/r/src/a")),
-            "src/a"
-        );
-        assert_eq!(
-            base_of("/nowhere/r", Path::new("/nowhere/rx")),
-            "/nowhere/rx"
-        );
-        assert_eq!(
-            base_of("/nowhere/r/s", Path::new("/nowhere/r")),
-            "/nowhere/r"
-        );
+        assert_eq!(base("/nowhere/r", "/nowhere/r"), "");
+        assert_eq!(base("/nowhere/r/", "/nowhere/r/./src/a/"), "src/a");
+        assert_eq!(base("/nowhere/r", "/nowhere/rx"), "/nowhere/rx");
+        assert_eq!(base("/nowhere/r/s", "/nowhere/r"), "/nowhere/r");
+        assert_eq!(base("/nowhere/r/s", "/nowhere/r/t"), "/nowhere/r/t");
+        assert_eq!(base("/nowhere/r", "/nowhere/r/..a"), "..a");
     }
 }

@@ -15,6 +15,7 @@ pub mod daemon;
 pub mod decode;
 pub mod detail;
 pub mod group;
+pub mod posix;
 pub mod retry;
 pub mod retry_views;
 pub mod slow;
