@@ -710,7 +710,7 @@ A list of paths Squeal passes a child process on one command line stays within 1
 
 - A git query lists without pathspecs and keeps a name when its bytes equal an asked path's or lie below an asked directory's (`ci export`'s rewritten reads and the gate's `--parts`, row 018-108; the `squeal code` keeper's listing moves, row 018-111). The answer does not depend on how many paths were asked.
 - A runner's tier closes a batch at `batchSize` files or before its test file arguments pass the bound (Jest and pytest); a file whose argument alone is past it runs alone. A split tier reports as any tier of several batches does.
-- The remote runner host's `treePathsFor` lists the whole tree past 256 paths or past the bound of its pathspecs, as it already did past 256 paths; what crosses the runner-host protocol is unchanged.
+- The remote runner host's `treePathsFor` lists the whole tree past 256 paths or past the bound of its pathspecs, as it already did past 256 paths. Its membership matches git's names by their bytes in both branches, so a tracked name that is not valid UTF-8 never makes another path, such as an ignored one, part of the tree (review 0.1.806 B1); the first full sync leaves such names out. The runner-host messages are unchanged.
 
 Shared cases: `test/contracts/path-bounds/` (spec 032 D13).
 
