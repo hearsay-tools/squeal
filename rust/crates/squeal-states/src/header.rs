@@ -174,8 +174,10 @@ pub fn read_header(
 }
 
 /// `readRevisionCommit`: the commit beside the latest revision; `None` while nothing is recorded
-/// and before a first commit.
-fn revision_commit(
+/// and before a first commit. Public for `squeal-status`'s no-daemon notice (`staleness` in
+/// `src/cli/status-stale.ts`), which `squeal status` and `squeal code` print (row 032-22, agreed
+/// with the coordinator 2026-12-12).
+pub fn revision_commit(
     s: &Snapshot<'_>,
     wt: &str,
     latest: Option<&squeal_store::repos::Revision>,
