@@ -113,12 +113,15 @@ fn exists(path: &str) -> bool {
     fs::metadata(path).is_ok()
 }
 
-/// `codexRuntimeVersion(plugins, marketplace)`: the runtime a new Codex session can use. `node`
-/// is the Node version `checkRoot` compares with each runtime's floor; `None` meets every floor.
+/// `process.versions.node`, which `checkRoot` compares with a runtime's Node floor: read only
+/// when a floor is compared; `None` (no Node found) meets every floor.
+pub type NodeVersion<'a> = &'a dyn Fn() -> Option<String>;
+
+/// `codexRuntimeVersion(plugins, marketplace)`: the runtime a new Codex session can use.
 pub fn codex_runtime_version(
     plugins: &str,
     marketplace: &str,
-    node: Option<&str>,
+    node: NodeVersion<'_>,
 ) -> Option<String> {
     let installed = codex_newest(plugins, marketplace)?;
     let root = join(&[plugins, "cache", marketplace, "squeal", &installed]);
@@ -142,7 +145,7 @@ pub fn codex_runtime_version(
 
 /// `runtimeReadiness(...).current`, when ready: `current.json`'s version whose root passes
 /// `checkRoot`.
-fn current_state(data: &str, node: Option<&str>) -> Option<String> {
+fn current_state(data: &str, node: NodeVersion<'_>) -> Option<String> {
     let text = read_text(&join(&[data, "runtime", "current.json"])).ok()?;
     let value = squeal_json::parse(&text).ok()?;
     let o = value.as_object()?;
@@ -158,7 +161,7 @@ fn is_one(value: Option<&Value>) -> bool {
 }
 
 /// `checkRoot(root, expected, node).version`: `None` where it throws.
-fn check_root(root: &str, expected: Option<&str>, node: Option<&str>) -> Option<String> {
+fn check_root(root: &str, expected: Option<&str>, node: NodeVersion<'_>) -> Option<String> {
     let text = read_text(&join(&[root, RUNTIME_MANIFEST])).ok()?;
     let (version, floor) = parse_manifest(&text)?;
     let plugin = squeal_json::parse(&read_text(&join(&[root, PLUGIN_MANIFEST])).ok()?).ok()?;
@@ -170,7 +173,7 @@ fn check_root(root: &str, expected: Option<&str>, node: Option<&str>) -> Option<
     if named.as_str() != Some(version.as_str()) || expected.is_some_and(|e| e != version) {
         return None;
     }
-    if node.is_some_and(|node| !meets_floor(node, &floor)) {
+    if node().is_some_and(|node| !meets_floor(&node, &floor)) {
         return None;
     }
     let regular = |entry: &str| {

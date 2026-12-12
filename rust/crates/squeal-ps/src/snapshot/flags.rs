@@ -5,6 +5,7 @@
 //! `flags_life.rs` holds the exit rules, `flags_duplicates.rs` `duplicate`, `flags_files.rs` and
 //! `flags_processes.rs` the files and processes.
 
+use crate::snapshot::installed::NodeVersion;
 use std::cell::RefCell;
 use std::fs;
 
@@ -44,8 +45,8 @@ pub(super) struct FlagContext<'m, 'a> {
     ticks: f64,
     named: RefCell<Vec<PsUnknown>>,
     phase: PhaseOf<'m>,
-    /// The Node version a Codex runtime's floor is compared with; `None` meets every floor.
-    pub node: Option<&'m str>,
+    /// The Node version a Codex runtime's floor is compared with, read when one is.
+    pub node: NodeVersion<'m>,
 }
 
 impl FlagContext<'_, '_> {
@@ -79,7 +80,7 @@ pub(super) fn pid_text(pid: f64) -> String {
 
 /// `flag(model)`. `Err` holds the message of what TypeScript throws (a file time `toISOString`
 /// cannot hold), which ends the snapshot.
-pub fn flag(model: &PsModel<'_>, node: Option<&str>) -> Result<FlagFindings, String> {
+pub fn flag(model: &PsModel<'_>, node: NodeVersion<'_>) -> Result<FlagFindings, String> {
     let c = FlagContext {
         model,
         boot: model.source.boot_time(),

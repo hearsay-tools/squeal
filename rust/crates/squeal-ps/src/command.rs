@@ -5,6 +5,7 @@
 //! The text form of the snapshot (`render.ts`) is not in this build: `squeal ps` without
 //! `--json` and without `--locks` exits 2 after the checks TypeScript makes first.
 
+use crate::snapshot::installed::NodeVersion;
 use std::io::Write;
 use std::path::Path;
 
@@ -47,8 +48,8 @@ pub struct PsCommandOptions<'a> {
     pub containers: Option<ContainerLister<'a>>,
     /// What `readCheckouts` reads of its process (`XDG_CACHE_HOME` from `process.env`).
     pub checkouts: &'a CheckoutReads<'a>,
-    /// The Node version a Codex runtime's floor is compared with; `None` meets every floor.
-    pub node: Option<&'a str>,
+    /// The Node version a Codex runtime's floor is compared with, read when one is.
+    pub node: NodeVersion<'a>,
 }
 
 struct PsArgs {

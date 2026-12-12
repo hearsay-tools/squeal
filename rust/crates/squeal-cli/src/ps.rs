@@ -67,6 +67,9 @@ pub fn ps(args: &[String], io: &mut Io<'_>) -> u8 {
         };
         list_managed_containers(&mut run, &|pid| pid_alive(pid, &signal))
     });
+    // The Node a Codex hook runs, as `process.versions.node` names the one TypeScript ran on.
+    let node_version = std::cell::OnceCell::new();
+    let node = || node_version.get_or_init(node_on_path).clone();
     let cwd = io.cwd.to_string_lossy().into_owned();
     let now = io.now;
     let clock = move || now;
@@ -87,12 +90,26 @@ pub fn ps(args: &[String], io: &mut Io<'_>) -> u8 {
         home_dir: &home_dir,
         containers: Some(containers),
         checkouts: &checkouts,
-        // Not a Node process: every Codex runtime's Node floor is met (row 032-23's NOTES).
-        node: None,
+        node: &node,
     };
     let code = ps_command(args, &mut ps_io, options);
     let _ = io.stdout.flush();
     code
+}
+
+/// How long `node --version` may take.
+const NODE_MS: Duration = Duration::from_millis(3_000);
+
+/// `node --version` of the `node` on `PATH`, without its `v`; `None` when there is none, it
+/// fails, or it prints no version (then every runtime's Node floor counts as met).
+fn node_on_path() -> Option<String> {
+    let out = run_bounded("node", &["--version"], NODE_MS, 4096)?;
+    let version = out.trim().strip_prefix('v')?;
+    let plain = !version.is_empty()
+        && version
+            .split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    plain.then(|| version.to_owned())
 }
 
 /// `process.platform`: Rust's `macos` and `windows` are Node's `darwin` and `win32`.
@@ -164,6 +181,14 @@ mod tests {
             std::env::consts::OS
         };
         assert_eq!(platform(), expected);
+    }
+
+    #[test]
+    fn node_on_path_is_a_plain_version_or_none() {
+        // The host may have no `node`; when it has one, the version is plain digits.
+        if let Some(v) = super::node_on_path() {
+            assert!(v.split('.').count() >= 2, "{v}");
+        }
     }
 
     #[test]

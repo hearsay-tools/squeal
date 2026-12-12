@@ -13,6 +13,7 @@ use crate::model::pids::{PidMap, PidSet, sort_numeric};
 use crate::model::processes::attribute;
 use crate::model::types::{Attribution, ProcessOwner, PsPlaces, PsUnknown};
 use crate::model::work::{DaemonWork, read_work};
+use crate::snapshot::installed::NodeVersion;
 use crate::types::TableError;
 use crate::{ProcessTable, PsSource};
 
@@ -44,8 +45,8 @@ pub struct SnapshotOptions<'a> {
     pub containers: Option<ContainerLister<'a>>,
     /// What `readCheckouts` reads of its process.
     pub checkouts: &'a CheckoutReads<'a>,
-    /// The Node version a Codex runtime's floor is compared with; `None` meets every floor.
-    pub node: Option<&'a str>,
+    /// The Node version a Codex runtime's floor is compared with, read when one is.
+    pub node: NodeVersion<'a>,
 }
 
 /// `takeSnapshot`. `Err` holds the message of what TypeScript throws.
