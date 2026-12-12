@@ -21,7 +21,16 @@ import { startGroup } from "../../process/group.js";
 import { runProcessPool } from "../../process/pool.js";
 import type { PytestEnvironment } from "../environment/index.js";
 import { runBasetemp } from "./basetemp.js";
-import { type Batch, ending, names, readOr, realOr, split, writeRunLog } from "./batches.js";
+import {
+  type Batch,
+  ending,
+  names,
+  pytestPath,
+  readOr,
+  realOr,
+  split,
+  writeRunLog,
+} from "./batches.js";
 import { keptDirs, runBytecode } from "./bytecode.js";
 import { inheritedArgs, pytestArgs, refusalNote, refusedFlags } from "./command.js";
 import {
@@ -124,9 +133,11 @@ export async function runPytest(options: PytestRunOptions): Promise<PytestRun> {
   const rootdir = realOr(environment.config?.rootdir ?? cwd);
 
   const basetemp = runBasetemp(cacheDir);
+  const pathOf = (testFile: TestFileRef) => pytestPath(options.root, cwd, testFile);
   const batches: Batch[] = split(
     options.files,
     options.batchSize ?? DEFAULT_BATCH_SIZE,
+    pathOf,
     options.alone,
   ).map((files, index) => ({
     index,
@@ -136,11 +147,7 @@ export async function runPytest(options: PytestRunOptions): Promise<PytestRun> {
       return texts === null ? { testFile, real } : { testFile, real, texts };
     }),
     // After `args`, so it wins over the project's own `--basetemp` (task 007-37).
-    args: [
-      ...args,
-      `--basetemp=${basetemp.dir(index)}`,
-      ...files.map((f) => relative(cwd, toAbsolute(options.root, f.path)).split(sep).join("/")),
-    ],
+    args: [...args, `--basetemp=${basetemp.dir(index)}`, ...files.map(pathOf)],
     exit: null,
     signalled: false,
     read: null,

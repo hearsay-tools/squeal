@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { fitsCommandLine } from "../../fs/command-line.js";
 import { runGit, splitNul } from "../../fs/git.js";
 import { readObjectFormat } from "../../hash/git-index.js";
 import { RACY_WINDOW_MS } from "../../hash/stat-cache.js";
@@ -21,7 +22,11 @@ const run = promisify(execFile);
 /** What one `write` message carries at most, in bytes before base64. */
 export const WRITE_BYTES = 8 * 1024 * 1024;
 
-/** Above this many changed paths, `treePathsFor` lists the whole tree instead of passing argv pathspecs. */
+/**
+ * Above this many changed paths, or past `COMMAND_LINE_PATH_BYTES` of their
+ * pathspecs (row 018-111), `treePathsFor` lists the whole tree instead of
+ * passing argv pathspecs.
+ */
 const NARROW_LIMIT = 256;
 
 const STAT_CONCURRENCY = 64;
@@ -55,29 +60,33 @@ export async function treePaths(root: AbsolutePath): Promise<string[]> {
 }
 
 /**
- * Subset of `paths` that belong to `root`'s tree (tracked, or untracked and
- * not ignored). Avoids listing the whole repository on small invalidations.
+ * The pathspecs `treePathsFor` passes git for `paths`, each literal; `null`
+ * when they are more than `NARROW_LIMIT` or past `COMMAND_LINE_PATH_BYTES`
+ * (row 018-111), and git lists the whole tree instead.
+ */
+export function treePathspecs(paths: readonly string[]): string[] | null {
+  const valid = [...new Set(paths)].filter((path) => insideRoot(path));
+  if (valid.length > NARROW_LIMIT) return null;
+  const specs = valid.map((path) => `:(literal)${path}`);
+  return fitsCommandLine(specs) ? specs : null;
+}
+
+/**
+ * Of `paths`, those that belong to `root`'s tree (tracked, or untracked and
+ * not ignored), with the files below one that is a directory. Avoids listing
+ * the whole repository on small invalidations; past `treePathspecs`, the
+ * whole tree, a superset that answers each of `paths` alike.
  */
 export async function treePathsFor(
   root: AbsolutePath,
   paths: readonly string[],
 ): Promise<Set<string>> {
-  const valid = [...new Set(paths)].filter((path) => insideRoot(path));
-  if (valid.length === 0) return new Set();
-  if (valid.length > NARROW_LIMIT) return new Set(await treePaths(root));
+  const specs = treePathspecs(paths);
+  if (specs === null) return new Set(await treePaths(root));
+  if (specs.length === 0) return new Set();
   const { stdout } = await run(
     "git",
-    [
-      "-C",
-      root,
-      "ls-files",
-      "-z",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
-      ...valid.map((path) => `:(literal)${path}`),
-    ],
+    ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...specs],
     { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" },
   );
   return new Set(stdout.split("\0").filter((path) => path !== "" && insideRoot(path)));

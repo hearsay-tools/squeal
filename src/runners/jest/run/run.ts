@@ -20,6 +20,7 @@ import { logGoneReport, makeLogDir, markLogDir } from "../../log-dir.js";
 import { observeEnv, unobservedEnv } from "../../observe/runtime.js";
 import { startGroup } from "../../process/group.js";
 import { runProcessPool } from "../../process/pool.js";
+import { splitTier } from "../../process/split.js";
 import { runLogJson } from "../../run-summary.js";
 import {
   batchCoverageDir,
@@ -337,7 +338,12 @@ function makeBatches(
   ];
   const size = options.batchSize ?? project.batchSize ?? DEFAULT_BATCH_SIZE;
   return coverageGroups(options.files, coverage?.covered)
-    .flatMap(({ files, covered }) => split(files, size, options.alone).map((f) => ({ f, covered })))
+    .flatMap(({ files, covered }) =>
+      splitTier(files, size, (f) => toAbsolute(root, f.path), options.alone).map((f) => ({
+        f,
+        covered,
+      })),
+    )
     .map(({ f: files, covered }, index) => ({
       index,
       files,
@@ -394,28 +400,6 @@ function warmPoolOf(options: JestRunOptions): JestWarmPool | undefined {
   if (project.args.length > 0 || project.slots !== undefined) return undefined;
   if (Object.values(project.env).some((value) => SLOT_TEMPLATE.test(value))) return undefined;
   return options.warmPool;
-}
-
-/** The tier in batches of `size`, in the order given; a file `alone` names gets one of its own. */
-export function split(
-  files: readonly TestFileRef[],
-  size: number,
-  alone?: (testFile: TestFileRef) => boolean,
-): TestFileRef[][] {
-  const batches: TestFileRef[][] = [];
-  let open: TestFileRef[] = [];
-  for (const file of files) {
-    if (alone?.(file) === true) batches.push([file]);
-    else {
-      open.push(file);
-      if (open.length === Math.max(1, size)) {
-        batches.push(open);
-        open = [];
-      }
-    }
-  }
-  if (open.length > 0) batches.push(open);
-  return batches;
 }
 
 /** Where the wrapper and Jest's transform cache go: outside the worktree, one folder per worktree and project. */

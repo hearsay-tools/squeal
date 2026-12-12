@@ -10,21 +10,20 @@
  * holds (a lone surrogate) names no file.
  */
 
+import { COMMAND_LINE_PATH_BYTES, fitsCommandLine } from "./command-line.js";
+
 /**
- * Most paths, and most of their bytes, a caller passes git on one command
- * line as pathspecs. Git matches each index entry against each pathspec:
- * on Squeal's tree (32,882 files) one full `ls-files` took 10 ms, 100
- * pathspecs 25 ms, and 164,410 pathspecs, in batches under 200 KB, 14.9 s.
- * A command line holds about 2 MB on Linux and 32 KiB on Windows.
+ * Most paths a caller passes git on one command line as pathspecs, and
+ * most of their bytes (`COMMAND_LINE_PATH_BYTES`, row 018-111). Git matches
+ * each index entry against each pathspec: on Squeal's tree (32,882 files)
+ * one full `ls-files` took 10 ms, 100 pathspecs 25 ms, and 164,410
+ * pathspecs, in batches under 200 KB, 14.9 s.
  */
-const PATHSPEC_LIMIT = { paths: 100, bytes: 16 * 1024 } as const;
+const PATHSPEC_LIMIT = { paths: 100, bytes: COMMAND_LINE_PATH_BYTES } as const;
 
 /** Whether `paths` fit one git command line as pathspecs (`PATHSPEC_LIMIT`). */
 export function fitsPathspecs(paths: readonly string[]): boolean {
-  if (paths.length > PATHSPEC_LIMIT.paths) return false;
-  let bytes = 0;
-  for (const path of paths) bytes += Buffer.byteLength(path) + 1;
-  return bytes <= PATHSPEC_LIMIT.bytes;
+  return paths.length <= PATHSPEC_LIMIT.paths && fitsCommandLine(paths);
 }
 
 /** A string of ASCII only: its bytes are its characters, in UTF-8 and one per byte alike. */
