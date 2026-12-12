@@ -26,7 +26,8 @@ env:
   # last release's tree), a released commit's bundles (the daemon hand-over files skip without it),
   # an old commit's plugin or sources. `test/ci-shard.test.ts` walks the test files' imports and
   # fails when a reader is not pinned here (review 0.1.629, B1).
-  # 010-16: the dispose race runs alone, after its shard's files.
+  # 010-16: the dispose race runs alone, after its shard's files. Row 018-103: so do the files in
+  # `UNRECORDED` (see the Node 22 job's last test step).
   SHARD_ARGS: >-
     --pin test/keys/validity/compare.test.ts:1
     --pin test/keys/validity/adapters.test.ts:1
@@ -44,6 +45,154 @@ env:
     --pin test/e2e/codex-migration.test.ts:1
     --pin test/e2e/run-triggers-control.test.ts:1
     --exclude test/harness/opencode-dispose.test.ts
+    --exclude test/ci-action/fallback-usage.test.ts
+    --exclude test/ci-action/record-squeal-fails.test.ts
+    --exclude test/ci/export-absolute.test.ts
+    --exclude test/ci/export-carry-vitest.test.ts
+    --exclude test/ci/export-container-parity.test.ts
+    --exclude test/ci/export-evidence.test.ts
+    --exclude test/ci/export-formats.test.ts
+    --exclude test/ci/export-loaded.test.ts
+    --exclude test/ci/export-multi-project.test.ts
+    --exclude test/ci/export-node-test-parity.test.ts
+    --exclude test/ci/export-object-names.test.ts
+    --exclude test/ci/export-patterns.test.ts
+    --exclude test/ci/export-rewritten-many.test.ts
+    --exclude test/ci/export-shard-label.test.ts
+    --exclude test/ci/export-snapshot.test.ts
+    --exclude test/ci/export-unread-clone.test.ts
+    --exclude test/ci/export-unread.test.ts
+    --exclude test/ci/export-wrapper.test.ts
+    --exclude test/ci/export.test.ts
+    --exclude test/ci/glob-import.test.ts
+    --exclude test/ci/record-exit-reads.test.ts
+    --exclude test/ci/record-exit.test.ts
+    --exclude test/ci/record-hidden.test.ts
+    --exclude test/ci/record-workers.test.ts
+    --exclude test/ci/resolution-import.test.ts
+    --exclude test/cli/ci-export-children.test.ts
+    --exclude test/cli/ci-export.test.ts
+    --exclude test/cli/ci-record-endpoints.test.ts
+    --exclude test/cli/ci-record-limit.test.ts
+    --exclude test/cli/ci-record.test.ts
+    --exclude test/cli/code-gate-parts-cases.test.ts
+    --exclude test/cli/code-gate-parts-environment.test.ts
+    --exclude test/cli/code-gate-parts-link.test.ts
+    --exclude test/cli/code-gate-parts-unstarted.test.ts
+    --exclude test/cli/code-gate-parts.test.ts
+    --exclude test/daemon/recorded-serving.test.ts
+    --exclude test/runners/node-test/ci-record-allowlist.test.ts
+    --exclude test/runners/node-test/ci-record-endpoints.test.ts
+    --exclude test/runners/node-test/ci-record-entries.test.ts
+    --exclude test/runners/node-test/ci-record-inherited.test.ts
+    --exclude test/runners/node-test/ci-record-manifest.test.ts
+    --exclude test/runners/node-test/ci-record-nested.test.ts
+    --exclude test/runners/node-test/ci-record-node-options.test.ts
+    --exclude test/runners/node-test/ci-record-refused.test.ts
+    --exclude test/runners/node-test/ci-record-reporter-faults.test.ts
+    --exclude test/runners/node-test/ci-record-stdout.test.ts
+    --exclude test/runners/node-test/ci-record.test.ts
+    --exclude test/runners/vitest/ci-evidence-arguments.test.ts
+    --exclude test/runners/vitest/ci-evidence-children.test.ts
+    --exclude test/runners/vitest/ci-evidence-clock.test.ts
+    --exclude test/runners/vitest/ci-evidence-descriptors.test.ts
+    --exclude test/runners/vitest/ci-evidence-held.test.ts
+    --exclude test/runners/vitest/ci-evidence-replaced.test.ts
+    --exclude test/runners/vitest/ci-evidence-source.test.ts
+    --exclude test/runners/vitest/ci-evidence-threads.test.ts
+    --exclude test/runners/vitest/ci-evidence-writes.test.ts
+    --exclude test/runners/vitest/ci-evidence.test.ts
+    --exclude test/runners/vitest/ci-inspector-watch.test.ts
+    --exclude test/runners/vitest/ci-map-client-clock.test.ts
+    --exclude test/runners/vitest/ci-own-writes.test.ts
+    --exclude test/runners/vitest/ci-record-coverage-drops.test.ts
+    --exclude test/runners/vitest/ci-record-coverage-v8.test.ts
+    --exclude test/runners/vitest/ci-record-coverage-yield.test.ts
+    --exclude test/runners/vitest/ci-record-coverage.test.ts
+    --exclude test/runners/vitest/ci-record-inspector.test.ts
+    --exclude test/runners/vitest/ci-record-nested.test.ts
+    --exclude test/runners/vitest/ci-record-select-plan.test.ts
+    --exclude test/runners/vitest/ci-record-select.test.ts
+    --exclude test/runners/vitest/ci-record-vitest4.test.ts
+    --exclude test/runners/vitest/ci-record.test.ts
+    --exclude test/runners/vitest/observe-fidelity.test.ts
+  # Row 018-103: the test files the Node 22 shards run unrecorded, after their files, and the
+  # nightly beside them; each is also an `--exclude` above. `scripts/ci-shard.mjs --shard i/n --`
+  # splits them across the shards by `ci/test-timings.json`, as it splits the recorded files, so a
+  # file added here lands in one shard. Why each runs unrecorded: the Node 22 job's step
+  # `Test unrecorded what recording changes`.
+  UNRECORDED: >-
+    test/ci-action/fallback-usage.test.ts
+    test/ci-action/record-squeal-fails.test.ts
+    test/ci/export-absolute.test.ts
+    test/ci/export-carry-vitest.test.ts
+    test/ci/export-container-parity.test.ts
+    test/ci/export-evidence.test.ts
+    test/ci/export-formats.test.ts
+    test/ci/export-loaded.test.ts
+    test/ci/export-multi-project.test.ts
+    test/ci/export-node-test-parity.test.ts
+    test/ci/export-object-names.test.ts
+    test/ci/export-patterns.test.ts
+    test/ci/export-rewritten-many.test.ts
+    test/ci/export-shard-label.test.ts
+    test/ci/export-snapshot.test.ts
+    test/ci/export-unread-clone.test.ts
+    test/ci/export-unread.test.ts
+    test/ci/export-wrapper.test.ts
+    test/ci/export.test.ts
+    test/ci/glob-import.test.ts
+    test/ci/record-exit-reads.test.ts
+    test/ci/record-exit.test.ts
+    test/ci/record-hidden.test.ts
+    test/ci/record-workers.test.ts
+    test/ci/resolution-import.test.ts
+    test/cli/ci-export-children.test.ts
+    test/cli/ci-export.test.ts
+    test/cli/ci-record-endpoints.test.ts
+    test/cli/ci-record-limit.test.ts
+    test/cli/ci-record.test.ts
+    test/cli/code-gate-parts-cases.test.ts
+    test/cli/code-gate-parts-environment.test.ts
+    test/cli/code-gate-parts-link.test.ts
+    test/cli/code-gate-parts-unstarted.test.ts
+    test/cli/code-gate-parts.test.ts
+    test/daemon/recorded-serving.test.ts
+    test/runners/node-test/ci-record-allowlist.test.ts
+    test/runners/node-test/ci-record-endpoints.test.ts
+    test/runners/node-test/ci-record-entries.test.ts
+    test/runners/node-test/ci-record-inherited.test.ts
+    test/runners/node-test/ci-record-manifest.test.ts
+    test/runners/node-test/ci-record-nested.test.ts
+    test/runners/node-test/ci-record-node-options.test.ts
+    test/runners/node-test/ci-record-refused.test.ts
+    test/runners/node-test/ci-record-reporter-faults.test.ts
+    test/runners/node-test/ci-record-stdout.test.ts
+    test/runners/node-test/ci-record.test.ts
+    test/runners/vitest/ci-evidence-arguments.test.ts
+    test/runners/vitest/ci-evidence-children.test.ts
+    test/runners/vitest/ci-evidence-clock.test.ts
+    test/runners/vitest/ci-evidence-descriptors.test.ts
+    test/runners/vitest/ci-evidence-held.test.ts
+    test/runners/vitest/ci-evidence-replaced.test.ts
+    test/runners/vitest/ci-evidence-source.test.ts
+    test/runners/vitest/ci-evidence-threads.test.ts
+    test/runners/vitest/ci-evidence-writes.test.ts
+    test/runners/vitest/ci-evidence.test.ts
+    test/runners/vitest/ci-inspector-watch.test.ts
+    test/runners/vitest/ci-map-client-clock.test.ts
+    test/runners/vitest/ci-own-writes.test.ts
+    test/runners/vitest/ci-record-coverage-drops.test.ts
+    test/runners/vitest/ci-record-coverage-v8.test.ts
+    test/runners/vitest/ci-record-coverage-yield.test.ts
+    test/runners/vitest/ci-record-coverage.test.ts
+    test/runners/vitest/ci-record-inspector.test.ts
+    test/runners/vitest/ci-record-nested.test.ts
+    test/runners/vitest/ci-record-select-plan.test.ts
+    test/runners/vitest/ci-record-select.test.ts
+    test/runners/vitest/ci-record-vitest4.test.ts
+    test/runners/vitest/ci-record.test.ts
+    test/runners/vitest/observe-fidelity.test.ts
 
 # Spec 010 D3: a newer push cancels a superseded run of the same candidate or pull request. A main
 # run is never cancelled and never waits: its group is its own, so the version job checks every
@@ -53,11 +202,96 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  proof:
+    # Spec 018 D41, D43 (rows 018-95, 018-103): a main push whose tree equals, outside
+    # `ci.proof.ignore` in squeal.config.json, the tree of a candidate whose full CI passed and
+    # whose results `squeal-publish` published as `refs/squeal/<sha>` skips its tests: the three
+    # test jobs below wait for this one and run unless it proved the push. The candidates are the
+    # newest `cand/**` push runs of this workflow whose overall conclusion is success and in which
+    # every test job (the six Node 22 shards, Node 24, Node 26) passed; a candidate push always
+    # runs every test job, since this job runs only on main pushes, so a proof never rests on
+    # another proof. A proof skips the six Node 22 shards, Node 26 and Node 24's test step; lint,
+    # typecheck, Node 24's build and bundle checks, the version job and `CI result` always run.
+    # `cand/**` pushes, pull requests and dispatched runs skip this job and run every test.
+    # The guard (D41): `squeal ci proof` never ignores squeal.config.json, a path `inputs` names
+    # (the board files `test/policy/board-layout.test.ts` reads), or a path the candidate's export
+    # says a test read: each test file's import closure, observed reads and listed directories.
+    # A proof counts only with that export guard (`guardCoverage` `inputs+export`); a candidate
+    # with no published results is not compared.
+    name: Proof of an earlier full run
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # `gh run list`: which candidates' full runs passed, newest first.
+      actions: read
+    outputs:
+      proven: ${{ steps.proof.outputs.proven }}
+      matched_commit: ${{ steps.proof.outputs.matched_commit }}
+      matched_run: ${{ steps.proof.outputs.matched_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      # The action of this commit, so the squeal that proves is the one this commit ships. It never
+      # fails the job: when Squeal cannot run, `squeal ci proof` proves nothing (D42).
+      - uses: ./ci
+      - name: Prove against the newest passing candidates
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Up to ten candidates, each fetched by its commit with its results ref, so `ci proof`
+        # reads the export from `refs/squeal/<sha>`. One that has no ref or cannot be fetched (a
+        # branch pushed over since) is left out. With none, the tests run.
+        run: |
+          candidates=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --status success --limit 100 --json databaseId,headSha,headBranch --jq '.[] | select(.headBranch | startswith("cand/")) | "\(.databaseId):\(.headSha)"') || candidates=
+          published=$(git ls-remote origin 'refs/squeal/*') || published=
+          seen=
+          runs=
+          set --
+          for candidate in $candidates; do
+            run=${candidate%%:*}
+            commit=${candidate#*:}
+            case " $seen " in *" $commit "*) continue ;; esac
+            case $published in *"refs/squeal/$commit"*) ;; *) continue ;; esac
+            # The run passed as a whole, and each test job in it passed: six Node 22 shards, Node 24, Node 26.
+            passed=$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion,jobs --jq '[.jobs[] | select(.conclusion == "success") | .name] as $ok | .conclusion == "success" and ([$ok[] | select(test("^Node 22 \\([1-6]/6\\)$"))] | unique | length) == 6 and ([$ok[] | select(startswith("Node 24 ") or startswith("Node 26 "))] | unique | length) == 2') || passed=false
+            [ "$passed" = true ] || continue
+            seen="$seen $commit"
+            git fetch --no-tags --depth=1 origin "$commit" "+refs/squeal/$commit:refs/squeal/$commit" || continue
+            runs="$runs $commit:$run"
+            set -- "$@" --against "$commit"
+            [ $# -lt 20 ] || break
+          done
+          if [ $# -eq 0 ]; then
+            echo "No candidate with published results passed its full run recently; the tests run."
+            printf 'proven=false\nmatched_commit=\nmatched_run=\ndiff_count=0\n' >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          squeal ci proof "$@" --json >"$RUNNER_TEMP/proof.json" || true
+          # Proven only with the export guard; a candidate whose export did not read is guarded by
+          # `inputs` alone, and its proof does not count. No report (Squeal could not run): not proven.
+          jq -r '"Proof: proven=\(.proven), guard \(.guardCoverage), matched \(.matchedCommit // "none"), closest \(.comparedCommit // "none"), \(.diffCount) differing paths", (.treeDiffPaths[:20][] | "  \(.)"), (.warnings[] | "warning: \(.)")' "$RUNNER_TEMP/proof.json" || true
+          matched=$(jq -r 'if .proven == true and .guardCoverage == "inputs+export" then .matchedCommit else "" end' "$RUNNER_TEMP/proof.json" 2>/dev/null) || matched=
+          diff_count=$(jq -r '.diffCount // 0' "$RUNNER_TEMP/proof.json" 2>/dev/null) || diff_count=0
+          # The run that stands for this commit, for `CI result` and the release (process.md 6a).
+          matched_run=
+          for pair in $runs; do
+            [ -n "$matched" ] && [ "${pair%%:*}" = "$matched" ] && matched_run=${pair#*:}
+          done
+          proven=false
+          [ -n "$matched_run" ] && proven=true
+          printf 'proven=%s\nmatched_commit=%s\nmatched_run=%s\ndiff_count=%s\n' "$proven" "${matched_run:+$matched}" "$matched_run" "${diff_count:-0}" >>"$GITHUB_OUTPUT"
+
   node22:
     # Spec 010 D4, D5: the full suite on the engines floor, each shard read on its own. Row 010-35:
     # six shards of about equal measured duration instead of Vitest's three of equal file count.
+    # Row 018-95: skipped when `proof` proved the push; `!cancelled()`, so a pull request, a
+    # candidate or a proof job that failed still runs it.
     name: Node 22 (${{ matrix.shard }}/6)
-    if: github.event_name != 'schedule'
+    needs: proof
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -100,16 +334,68 @@ jobs:
           key: ${{ runner.os }}-squeal-e2e-node-22-${{ hashFiles('pnpm-lock.yaml', 'test/e2e/install.ts', 'test/fixtures/e2e/node-test/packages/*/package.json') }}
       - name: Fill the e2e fixture installs
         run: node --import tsx --input-type=module -e 'await (await import("./test/e2e/install.ts")).fillInstalls()'
+      # Spec 018 D39, D43 (row 018-103): the `ci` action of this commit, so the squeal that records
+      # is the one this commit ships; shard 1's `Bundles match the build` holds its bundles to the
+      # build. When Squeal cannot run, `squeal ci record` runs the command unrecorded (D42).
+      - name: Squeal from this commit
+        uses: ./ci
+      # `squeal ci record --shard i/6` labels the parts with this job's own split (row 018-98) and
+      # exits with the command's code. Every shard leaves a part because no shard is empty:
+      # `scripts/ci-shard.mjs` gives an empty shard, the lightest, the next measured file, and
+      # `test/ci-shard.test.ts` checks the six shards each hold files. Were one empty, Vitest would
+      # not run there, `squeal ci export` would refuse the set for the missing shard, and nothing
+      # would be published (the tests of later pushes run). `--passWithNoTests` cannot stand in:
+      # the export refuses parts whose Vitest config differs from its own.
       - name: Test
         id: test
-        run: node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/6 $SHARD_ARGS
+        run: squeal ci record --shard ${{ matrix.shard }}/6 --out "$RUNNER_TEMP/squeal-parts" -- node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/6 $SHARD_ARGS
       # 010-16: this file's race must fit OpenCode's rebuild of a disposed instance inside the
       # plugin's 2,000 ms idle deadline, which a shard sharing 4 vCPUs with
       # `scheduler/backlog-tiers` misses on every attempt. It runs alone, after its shard's files,
-      # and reads as its own step even when they failed.
+      # and reads as its own step even when they failed. Row 018-103: recorded under shard 6 too;
+      # its file is in no shard's list (`--exclude`), so the two parts are disjoint.
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 6 && steps.test.outcome != 'skipped' }}
-        run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
+        run: squeal ci record --shard 6/6 --out "$RUNNER_TEMP/squeal-parts" -- pnpm exec vitest run test/harness/opencode-dispose.test.ts
+      # Row 018-103: the files in `UNRECORDED` run unrecorded, after the shard's files, and are in
+      # no shard's recorded list (`--exclude`). `scripts/ci-shard.mjs` splits them across the six
+      # shards by duration, apart from the recorded files: each runs in one shard. Two kinds:
+      # - 68 files that start a recording of their own: Squeal's tests of `ci record`, `ci export`,
+      #   the gate's `--parts` and the CI hooks start a child or Worker whose env names another
+      #   recording. The outer hook cannot follow that child, so it withholds every path (spec 018
+      #   D8, row 018-23): one such file anywhere in a shard's command left the shard's part
+      #   `touched: "all"` with no evidence, and `squeal ci export` certified none of its files
+      #   (CI 48922438488, research ci-export-uncertified). Each was measured: recorded alone, its
+      #   part is withheld whole; the other 86 files a grep for recordings finds keep their evidence.
+      # - three whose outcome `squeal ci record` changes. `ci-inspector-watch` and
+      #   `observe-fidelity` start Vitest with Squeal's recorders and check which recorder or
+      #   inspector watch each process it starts carries. Under an outer `ci record` its hooks
+      #   reach those processes too, as D8 wants of every Node child, so the tests find one they did
+      #   not add (research ci-record-child-hooks, G3). `fallback-usage` starts about 60 `sh`
+      #   processes that each run `node -e` within one 5 s test; each such `node` loads the hooks,
+      #   which made the test take 2 to 2.6 times as long (CI 48920317253: the file 10.0 s against
+      #   3.8 s unrecorded in CI 48799607158; its test timed out).
+      # No part holds them, so `squeal ci export` leaves them out: it exports only the files its
+      # parts hold, so nothing unrecorded is certified. `ci select` runs them as missing from the
+      # export (D37). The export guard of `proof` (D41) does not hold their reads; that is sound
+      # while they read nothing under `ci.proof.ignore`, since every other path must be equal for a
+      # proof: test/ci-shard.test.ts checks that no file in `UNRECORDED`, nor a helper it imports,
+      # names a `docs/` path.
+      - name: Test unrecorded what recording changes
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/6 -- $UNRECORDED
+      # Row 018-103: the parts for `squeal-export` (cand/** and main pushes); kept on every run, so
+      # a pull request's parts can be exported by hand (`squeal ci export --parts`).
+      - name: Keep the recorded results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: squeal-parts-${{ matrix.shard }}
+          path: ${{ runner.temp }}/squeal-parts/
+          if-no-files-found: warn
+          # A re-run of a failed shard uploads its parts again.
+          overwrite: true
+          retention-days: 7
       - name: Build
         if: matrix.shard == 1
         run: pnpm run build
@@ -130,7 +416,10 @@ jobs:
     # result can depend on the Node version. Some run pytest beside node:test (`idle-pass`), so
     # the job installs uv and both Pythons as the full suite does.
     name: Node 24 (lint, typecheck, version-sensitive)
-    if: github.event_name != 'schedule'
+    # Row 018-95 (row 018-100): runs on every push, proven or not, so lint, typecheck and the
+    # build and bundle checks always run; only its test step is skipped when `proof` proved the push.
+    needs: proof
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -159,6 +448,8 @@ jobs:
         # Spec 010 D13: the repository's script, so CI and a local check run one compiler.
         run: pnpm run typecheck
       - name: Test the version-sensitive files
+        # Row 018-95: skipped on a proven main push, as the Node 22 shards and Node 26.
+        if: ${{ needs.proof.outputs.proven != 'true' }}
         # Each entry is a path substring Vitest filters on; `test/version-sensitive.test.ts` keeps it whole.
         run: pnpm exec vitest run $(grep -Ev '^[[:space:]]*(#|$)' test/version-sensitive.txt)
       - name: Build
@@ -174,7 +465,9 @@ jobs:
     # files as on Node 24, without the lint, typecheck and build that job already runs; the full
     # suite runs on Node 26 in the nightly.
     name: Node 26 (version-sensitive)
-    if: github.event_name != 'schedule'
+    # Row 018-95: skipped, as the Node 22 shards, when `proof` proved the push.
+    needs: proof
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.proof.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -201,6 +494,87 @@ jobs:
         run: node --import tsx --input-type=module -e 'await (await import("./test/e2e/install.ts")).fillInstalls()'
       - name: Test the version-sensitive files
         run: pnpm exec vitest run $(grep -Ev '^[[:space:]]*(#|$)' test/version-sensitive.txt)
+
+  squeal-export:
+    # Spec 018 D9, D13, D43 (row 018-103): the six Node 22 shards' recorded parts as one export,
+    # on `cand/**` and main pushes only: never a pull request, whose results no later push may
+    # trust. Only after every test job passed, so the export is a full-suite pass, the evidence
+    # `proof` compares against (D41); a push whose tests `proof` skipped skips this job and
+    # publishes nothing, so a proof never rests on another proof. Not a required check, and it
+    # cannot fail the run (`continue-on-error`): a refusal or a crash of `squeal ci export` is a
+    # warning that says why (D42), and `proof` then has no export for this commit. It installs
+    # the packages on the shards' Node, as export reads Vitest's environment from the checkout;
+    # read-only, so `squeal-publish` holds the write token without installing anything.
+    name: Squeal results (export)
+    needs: [node22, node24, node26]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/cand/'))
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: squeal-parts-*
+          path: ${{ runner.temp }}/squeal-parts
+          merge-multiple: true
+      # Refuses, and writes nothing, unless each of the six shards left its parts, all of this
+      # commit, with no test file in two (D9, D39).
+      - name: Export
+        run: squeal ci export --parts "$RUNNER_TEMP/squeal-parts" --out "$RUNNER_TEMP/squeal-results/squeal-results.json.gz"
+      - name: Keep the export
+        uses: actions/upload-artifact@v4
+        with:
+          name: squeal-results
+          path: ${{ runner.temp }}/squeal-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  squeal-publish:
+    # Spec 018 D13 (row 018-103): `refs/squeal/<sha>` for the export above. No install and no
+    # test code run here: the token reaches only the publish step, as a git credential helper.
+    # `fetch-depth: 0`: publish places refs on main's first-parent line. `--keep 100` keeps the
+    # newest 100 main commits' refs; a candidate's ref goes a day after its results once it is
+    # off main's first-parent line. Cannot fail the run either.
+    name: Squeal results (publish)
+    needs: squeal-export
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/cand/'))
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: ./ci
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: squeal-results
+          path: ${{ runner.temp }}/squeal-results
+      - name: Publish
+        env:
+          SQUEAL_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$SQUEAL_TOKEN"; }; f'
+        run: |
+          if [ ! -f "$RUNNER_TEMP/squeal-results/squeal-results.json.gz" ]; then
+            echo "::warning title=Squeal results::No export to publish (the export job says why): no refs/squeal/$GITHUB_SHA, so proof will not compare against this commit."
+            exit 0
+          fi
+          squeal ci publish "$RUNNER_TEMP/squeal-results/squeal-results.json.gz" --keep 100
 
   nightly:
     # Spec 010 D7: the whole suite on main's head once a night, on the Node versions the push
@@ -245,6 +619,11 @@ jobs:
       - name: Test the dispose race alone
         if: ${{ !cancelled() && matrix.shard == 3 && steps.test.outcome != 'skipped' }}
         run: pnpm exec vitest run test/harness/opencode-dispose.test.ts
+      # Row 018-103: the files the Node 22 shards run unrecorded (`UNRECORDED`), split across the
+      # three shards as there across six.
+      - name: Test the files the Node 22 shards run unrecorded
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/3 -- $UNRECORDED
 
   version:
     # 001-76: Claude Code updates an installed plugin only when its manifest's version changes,
@@ -269,3 +648,40 @@ jobs:
         # The script needs no package: pnpm 12 would install every one before `run` (017-11), and
         # passes a `--` on to the script.
         run: pnpm --config.verify-deps-before-run=false run check:version "$BASE" HEAD
+
+  result:
+    # Row 018-95: one check that reads the same whether the tests ran or `proof` skipped them. It
+    # fails when a job it reads failed or was cancelled, when Node 24 (lint, typecheck, build) did
+    # not pass, or when a test job was skipped without a proof. On a proven push it names the
+    # candidate run and commit whose passing full run stands for this commit, in the step summary
+    # and as a notice `gh run view <run id>` prints: a release reads it there (docs/process.md 6a).
+    name: CI result
+    needs: [proof, node22, node24, node26]
+    if: ${{ always() && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the test jobs
+        env:
+          TESTS: ${{ needs.node22.result }} ${{ needs.node26.result }}
+          NODE24: ${{ needs.node24.result }}
+          PROVEN: ${{ needs.proof.outputs.proven }}
+          MATCHED: ${{ needs.proof.outputs.matched_commit }}
+          MATCHED_RUN: ${{ needs.proof.outputs.matched_run }}
+        run: |
+          case " $TESTS $NODE24 " in
+            *" failure "* | *" cancelled "*) echo "::error::A job failed or was cancelled: Node 22, Node 26: $TESTS; Node 24: $NODE24"; exit 1 ;;
+          esac
+          if [ "$NODE24" != success ]; then
+            echo "::error::Node 24 (lint, typecheck, build) did not pass: $NODE24"
+            exit 1
+          fi
+          if [ "$PROVEN" = true ]; then
+            proof="Proven: outside ci.proof.ignore and every path the candidate's tests read (its published export), commit $GITHUB_SHA has the tree of candidate commit $MATCHED, whose full CI run $MATCHED_RUN passed ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$MATCHED_RUN). The Node 22 shards, Node 26 and Node 24's tests did not run again; lint, typecheck and the build checks ran."
+            echo "::notice title=CI proof::$proof"
+            echo "$proof" >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case " $TESTS " in
+            *" skipped "*) echo "::error::A test job was skipped without a proof: $TESTS"; exit 1 ;;
+          esac
+          echo "The tests ran and passed: Node 22, Node 26: $TESTS; Node 24: $NODE24" | tee -a "$GITHUB_STEP_SUMMARY"

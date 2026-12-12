@@ -24,9 +24,9 @@ const FIXTURE = {
   "vitest.config.ts":
     'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/*.test.ts"], maxWorkers: 1 } });\n',
   "squeal.config.json": JSON.stringify({
-    inputs: { "test/declared.test.ts": ["docs/unused.md"] },
+    inputs: { "test/declared.test.ts": ["notes/unused.md"] },
   }),
-  "docs/unused.md": "declared tracked input\n",
+  "notes/unused.md": "declared tracked input\n",
   "src/lazy.ts": 'export const value = "lazy";\n',
   "test/control.test.ts":
     'import { expect, it } from "vitest";\nit("control", () => expect(1).toBe(1));\n',
@@ -74,7 +74,7 @@ describe("ci export of unread declared and lazy closure inputs in a fresh clone 
       expect(part.header.dirty).toBe(false);
       expect(part.header.commit).toMatch(/^[0-9a-f]{40}$/);
       // Neither unread input has read-time evidence; only the endpoint rule (D33) can certify them.
-      expect(Object.hasOwn(part.evidence, "docs/unused.md")).toBe(false);
+      expect(Object.hasOwn(part.evidence, "notes/unused.md")).toBe(false);
       expect(Object.hasOwn(part.evidence, "src/lazy.ts")).toBe(false);
 
       // Clean fresh clone: all three passing files export with commit provenance and reproducible keys.
@@ -97,13 +97,13 @@ describe("ci export of unread declared and lazy closure inputs in a fresh clone 
         "test/lazy.test.ts",
       ]);
       const byPath = new Map(bundle.testFiles.map((file) => [file.path, file]));
-      expect(byPath.get("test/declared.test.ts")?.closure?.paths).toContain("docs/unused.md");
+      expect(byPath.get("test/declared.test.ts")?.closure?.paths).toContain("notes/unused.md");
       expect(byPath.get("test/lazy.test.ts")?.closure?.paths).toContain("src/lazy.ts");
       expect(await keysMatchCommit(exportRoot, bundle)).toEqual([true, true, true]);
 
       // Fresh clone with changed unread inputs: both unread files are left out; only control exports.
       const changedRoot = cloneOf(origin, "changed-export");
-      writeFileSync(join(changedRoot, "docs/unused.md"), "changed declared input\n");
+      writeFileSync(join(changedRoot, "notes/unused.md"), "changed declared input\n");
       writeFileSync(join(changedRoot, "src/lazy.ts"), 'export const value = "changed";\n');
       const changedBundlePath = join(base, "changed.json.gz");
       const changed = await ci(
