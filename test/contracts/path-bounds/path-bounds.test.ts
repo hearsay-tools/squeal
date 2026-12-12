@@ -47,6 +47,25 @@ describe.skipIf(process.platform === "win32")("golden path-bounds cases (spec 03
     );
   });
 
+  it("answers tree membership alike on both sides of both caps, never the ignored path (review 0.1.806 B1)", () => {
+    const members = PATH_BOUNDS_CASES.filter((c) => c.kind === "tree-members").map((c) => ({
+      name: c.name,
+      ...(c.output as { wholeTree: boolean; members: string[] }),
+    }));
+    expect(members.map((m) => [m.name, m.wholeTree])).toEqual([
+      ["few", false],
+      ["16 KiB exactly", false],
+      ["16 KiB and 1 byte", true],
+      ["257 paths", true],
+    ]);
+    for (const m of members) {
+      expect({ name: m.name, members: m.members }).toEqual({
+        name: m.name,
+        members: ["src/zażółć.ts", "new-ż.ts", "日本/テスト.ts"],
+      });
+    }
+  });
+
   it("puts the bound cases exactly at it and one byte past it", () => {
     const at = (kind: string, name: string) => {
       const found = PATH_BOUNDS_CASES.find((c) => c.kind === kind && c.name === name);
@@ -63,6 +82,8 @@ describe.skipIf(process.platform === "win32")("golden path-bounds cases (spec 03
       expect(bytes(pytest.files)).toBe(total);
       const tree = at("tree-paths", name).input as { paths: string[] };
       expect(bytes(tree.paths, ":(literal)")).toBe(total);
+      const members = at("tree-members", name).input as { paths: string[] };
+      expect(bytes(members.paths, ":(literal)")).toBe(total);
     }
     const one = (kind: string, name: string) =>
       (at(kind, name).output as { batches: unknown[] }).batches.length;
