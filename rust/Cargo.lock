@@ -704,6 +704,7 @@ dependencies = [
  "libc",
  "squeal-json",
  "squeal-keys",
+ "squeal-store",
 ]
 
 [[package]]
