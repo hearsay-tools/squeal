@@ -1,6 +1,7 @@
 //! Observe git scope and reconcile one native batch. Publish only after ack.
 mod git;
 mod inspect;
+mod views;
 
 use crate::{
     paths::{PathId, validate},
@@ -34,11 +35,14 @@ pub struct Listing {
     extras: BTreeSet<PathId>,
     rules: Rules,
     full: bool,
+    views: views::Views,
 }
 
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
 pub struct Pass {
     revision: Staged,
+    moved: Vec<String>,
+    views: views::Views,
     rules: Rules,
 }
 
@@ -55,6 +59,7 @@ impl Listing {
             extras: BTreeSet::new(),
             rules: Rules::default(),
             full: true,
+            views: views::Views::new(),
         })
     }
 
@@ -175,9 +180,15 @@ impl Listing {
         };
         let mut source = Disk::new(&self.repo.root, self.repo.format, || created_at)?;
         let revision = ledger.stage(&mut source, batch)?;
+        let (views, moved) = self.observe_views(ledger, &revision)?;
         // Also rearm after backend loss when the rule set is unchanged.
         watch.update(spec)?;
-        Ok(Pass { revision, rules })
+        Ok(Pass {
+            revision,
+            rules,
+            views,
+            moved,
+        })
     }
 
     /// True for a git member. Carry removed descendants too, even if the
@@ -216,6 +227,7 @@ impl Listing {
     pub fn accept(&mut self, ledger: &mut Ledger, pass: Pass) -> io::Result<()> {
         ledger.accept(pass.revision)?;
         self.rules = pass.rules;
+        self.views = pass.views;
         self.full = false;
         Ok(())
     }

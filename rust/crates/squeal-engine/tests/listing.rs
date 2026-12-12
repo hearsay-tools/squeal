@@ -127,3 +127,6 @@ fn directory_hint_replaces_previous_descendants() -> io::Result<()> {
     assert_eq!(e.hash("new/b"), Content::Absent);
     Ok(())
 }
+
+#[path = "listing/views.rs"]
+mod views;
