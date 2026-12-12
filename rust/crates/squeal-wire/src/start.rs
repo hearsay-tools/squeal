@@ -1,0 +1,191 @@
+//! The start handshake. Policy and adapter options are ordered JSON, including the
+//! runner-specific project. No local environment or version is read here.
+use squeal_json::{JsString, Object, Value, object};
+
+use crate::{
+    HostRunner, Member, Message, Method, WireError, WireError::Invalid, integer, record, text,
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostStart {
+    pub protocol: i64,
+    pub version: JsString,
+    pub runner: HostRunner,
+    pub options: Value,
+    pub policy: Value,
+}
+
+impl HostStart {
+    pub fn request(self, id: i64) -> Message {
+        Message::Request {
+            id,
+            method: Method::Start,
+            args: vec![object! {
+                "protocol" => self.protocol, "version" => self.version,
+                "runner" => self.runner.as_str(),
+                "options" => self.options, "policy" => self.policy,
+            }],
+        }
+    }
+}
+
+impl TryFrom<&Value> for HostStart {
+    type Error = WireError;
+
+    fn try_from(v: &Value) -> Result<Self, WireError> {
+        Ok(Self {
+            protocol: integer(&v["protocol"], "start.protocol")?,
+            version: text(&v["version"], "start.version")?,
+            runner: HostRunner::try_from(v["runner"].as_str().ok_or(Invalid("start.runner"))?)?,
+            options: record(&v["options"], "start.options")?,
+            policy: record(&v["policy"], "start.policy")?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostStarted {
+    pub protocol: i64,
+    pub version: JsString,
+    pub host: Host,
+    pub adapter: Adapter,
+    pub values: HostValues,
+    pub root_stat: Option<RootStat>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Host {
+    pub pid: i64,
+    pub node_version: JsString,
+    pub platform: JsString,
+    pub arch: JsString,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Adapter {
+    pub name: JsString,
+    pub adapter_version: JsString,
+    pub focuses: bool,
+    pub members: Vec<Member>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostValues {
+    pub omitted_test_files: i64,
+    pub widths: Value,
+}
+
+/// Node stat numbers may be larger than MAX_SAFE_INTEGER.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RootStat {
+    pub dev: f64,
+    pub ino: f64,
+}
+
+impl TryFrom<&Value> for HostValues {
+    type Error = WireError;
+
+    fn try_from(v: &Value) -> Result<Self, WireError> {
+        Ok(Self {
+            omitted_test_files: integer(&v["omittedTestFiles"], "values.omittedTestFiles")?,
+            widths: v.get("widths").ok_or(Invalid("values.widths"))?.clone(),
+        })
+    }
+}
+
+impl From<HostValues> for Value {
+    fn from(v: HostValues) -> Self {
+        object! {"omittedTestFiles" => v.omitted_test_files, "widths" => v.widths}
+    }
+}
+
+fn stat_number(v: &Value) -> Result<f64, WireError> {
+    match v {
+        Value::Int(n) => Ok(*n as f64),
+        Value::Real(n) if n.is_finite() => Ok(*n),
+        _ => Err(Invalid("rootStat")),
+    }
+}
+
+impl TryFrom<&Value> for HostStarted {
+    type Error = WireError;
+
+    fn try_from(v: &Value) -> Result<Self, WireError> {
+        let host = &v["host"];
+        let adapter = &v["adapter"];
+        let mut members = Vec::new();
+        for member in adapter["members"]
+            .as_array()
+            .ok_or(Invalid("adapter.members"))?
+        {
+            members.push(Member::try_from(
+                member.as_str().ok_or(Invalid("adapter.member"))?,
+            )?);
+        }
+        Ok(Self {
+            protocol: integer(&v["protocol"], "started.protocol")?,
+            version: text(&v["version"], "started.version")?,
+            host: Host {
+                pid: integer(&host["pid"], "host.pid")?,
+                node_version: text(&host["nodeVersion"], "host.nodeVersion")?,
+                platform: text(&host["platform"], "host.platform")?,
+                arch: text(&host["arch"], "host.arch")?,
+            },
+            adapter: Adapter {
+                name: text(&adapter["name"], "adapter.name")?,
+                adapter_version: text(&adapter["adapterVersion"], "adapter.adapterVersion")?,
+                focuses: adapter["focuses"]
+                    .as_bool()
+                    .ok_or(Invalid("adapter.focuses"))?,
+                members,
+            },
+            values: HostValues::try_from(&v["values"])?,
+            root_stat: match v.get("rootStat") {
+                None => None,
+                Some(root) => Some(RootStat {
+                    dev: stat_number(&root["dev"])?,
+                    ino: stat_number(&root["ino"])?,
+                }),
+            },
+        })
+    }
+}
+
+impl From<HostStarted> for Value {
+    fn from(v: HostStarted) -> Self {
+        let mut out = Object::new();
+        out.insert("protocol", v.protocol);
+        out.insert("version", v.version);
+        out.insert(
+            "host",
+            object! {
+                "pid" => v.host.pid, "nodeVersion" => v.host.node_version,
+                "platform" => v.host.platform, "arch" => v.host.arch,
+            },
+        );
+        out.insert(
+            "adapter",
+            object! {
+                "name" => v.adapter.name, "adapterVersion" => v.adapter.adapter_version,
+                "focuses" => v.adapter.focuses,
+                "members" => v.adapter.members.into_iter().map(Member::as_str).collect::<Vec<_>>(),
+            },
+        );
+        out.insert("values", v.values);
+        if let Some(root) = v.root_stat {
+            out.insert(
+                "rootStat",
+                object! {"dev" => stat_value(root.dev), "ino" => stat_value(root.ino)},
+            );
+        }
+        out.into()
+    }
+}
+
+fn stat_value(n: f64) -> Value {
+    if n.fract() == 0.0 && n.abs() <= squeal_json::MAX_SAFE_INTEGER as f64 {
+        Value::Int(n as i64)
+    } else {
+        Value::Real(n)
+    }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "squeal-wire"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Match JSON.stringify's ordering, number spelling and lone-surrogate escapes (032 D9).
+squeal-json = { path = "../squeal-json" }
+
+[lints]
+workspace = true
