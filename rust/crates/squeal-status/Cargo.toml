@@ -28,5 +28,9 @@ squeal-store = { path = "../squeal-store" }
 # `status` orders (row 032-22).
 squeal-text = { path = "../squeal-text" }
 
+[dev-dependencies]
+# A second connection writes and resets the scratch WAL while the notice waits for git.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+
 [lints]
 workspace = true

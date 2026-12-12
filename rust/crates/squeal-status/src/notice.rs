@@ -47,14 +47,24 @@ const REPOSITORY_VARIABLES: [&str; 5] = [
 /// changed, or the store gives no answer (one read, retried while busy, as `withStatusStore`
 /// with `CLI_READ_RETRY_MS`).
 pub fn no_daemon_notice(cwd: &Path, now: f64, command: &JsString) -> Option<JsString> {
+    no_daemon_notice_with(cwd, now, command, git_status_paths)
+}
+
+fn no_daemon_notice_with(
+    cwd: &Path,
+    now: f64,
+    command: &JsString,
+    git: impl FnOnce(&Path) -> Option<Vec<String>>,
+) -> Option<JsString> {
     let root = find_worktree_root(cwd)?;
     let common = resolve_common_dir(&root).ok().flatten()?;
     let paths = StorePaths::of(&common);
-    timing::read(&paths.store, StoreKind::Main, |s| {
-        staleness(s, &root, now, command)
-    })
-    .ok()
-    .flatten()
+    let id = worktree_id_for(&root).ok()?;
+    let baseline =
+        timing::read(&paths.store, StoreKind::Main, |s| baseline(s, &id, now)).ok()??;
+    // The collector may wait indefinitely after SIGTERM. Never pin the WAL across it.
+    let listed = git(&root)?;
+    staleness(&root, &baseline, &listed, command)
 }
 
 /// `statusLead(result, cwd, now, command)`: the notice and a line break while the snapshot is
@@ -89,44 +99,50 @@ struct Cached {
     inode: f64,
 }
 
-/// `staleness(context, now, command)`. A `HEAD` that cannot be read is what TypeScript throws
-/// inside the read, which `withStatusStore` makes unavailable: no notice.
-fn staleness(
-    s: &Snapshot<'_>,
-    root: &Path,
-    now: f64,
-    command: &JsString,
-) -> Result<Option<JsString>, StoreError> {
-    let Ok(id) = worktree_id_for(root) else {
-        return Ok(None);
-    };
-    if worktree_liveness(worktree(s, &id)?.as_ref(), now).is_alive() {
+/// Facts from one read attempt, without retaining the revision's change list.
+struct Baseline {
+    cached: Vec<Cached>,
+    head: Option<String>,
+    revision: Option<(i64, i64)>, // number, created_at
+}
+
+fn baseline(s: &Snapshot<'_>, id: &str, now: f64) -> Result<Option<Baseline>, StoreError> {
+    if worktree_liveness(worktree(s, id)?.as_ref(), now).is_alive() {
         return Ok(None);
     }
-    let cached = file_hashes(s, &id)?;
+    let cached = file_hashes(s, id)?;
     if cached.is_empty() {
         return Ok(None);
     }
-    let Some(listed) = git_status_paths(root) else {
-        return Ok(None);
-    };
-    let latest = latest_revision(s, &id)?;
-    let commit = squeal_states::header::revision_commit(s, &id, latest.as_ref())?;
+    let latest = latest_revision(s, id)?;
+    let commit = squeal_states::header::revision_commit(s, id, latest.as_ref())?;
     // Revision 0 (row 026-w2-r3): the `HEAD` the start scan saw.
-    let was = match (&commit, &latest) {
+    let head = match (&commit, &latest) {
         (Some(commit), _) => commit
             .get("head")
             .and_then(Value::as_str)
             .map(str::to_owned),
         (None, Some(latest)) => latest.head.clone(),
-        (None, None) => last_scanned_head(s, &id)?,
+        (None, None) => last_scanned_head(s, id)?,
     };
-    let Ok(head) = read_git_head(root) else {
-        return Ok(None);
-    };
-    let changed = changed_paths(root, &cached, &listed);
+    Ok(Some(Baseline {
+        cached,
+        head,
+        revision: latest.map(|r| (r.number, r.created_at)),
+    }))
+}
+
+/// `staleness`: compare the saved baseline with the worktree after git returns.
+fn staleness(
+    root: &Path,
+    baseline: &Baseline,
+    listed: &[String],
+    command: &JsString,
+) -> Option<JsString> {
+    let head = read_git_head(root).ok()?;
+    let changed = changed_paths(root, &baseline.cached, listed);
     let mut what: Vec<JsString> = Vec::new();
-    if let (Some(was), Some(head)) = (&was, &head)
+    if let (Some(was), Some(head)) = (&baseline.head, &head)
         && head != was
     {
         let short: String = head.chars().take(7).collect();
@@ -145,14 +161,14 @@ fn staleness(
         ]);
     }
     if what.is_empty() {
-        return Ok(None);
+        return None;
     }
-    let revision = match &latest {
+    let revision = match baseline.revision {
         None => "0".to_owned(),
         #[allow(clippy::cast_precision_loss)]
-        Some(r) => format!("{} ({})", r.number, utc_time_text(r.created_at as f64)),
+        Some((number, created_at)) => format!("{number} ({})", utc_time_text(created_at as f64)),
     };
-    Ok(Some(squeal_text::js![
+    Some(squeal_text::js![
         "No daemon is running for this worktree, so these results are as of revision ",
         revision,
         ", before ",
@@ -160,7 +176,7 @@ fn staleness(
         "; the next hook or `",
         command,
         " start` brings them up to date."
-    ]))
+    ])
 }
 
 /// `store.fileHashes.list(id)`, the stat of each, by path.
@@ -303,6 +319,9 @@ fn parse_porcelain(output: &str) -> Vec<String> {
     }
     paths
 }
+
+#[cfg(test)]
+mod wal;
 
 #[cfg(test)]
 mod tests {
