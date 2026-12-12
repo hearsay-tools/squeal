@@ -167,3 +167,74 @@ fn ps_locks_json_parses() {
     assert_eq!(keys(&locks), ["version", "repositories"]);
     assert_eq!(kind(&locks["repositories"]), "array");
 }
+
+/// One managed container's `docker ps` row, as `ps_args`' format prints it.
+const ROW: &str =
+    "printf '0123456789abcdef\\tsqueal-fixture\\trunning\\twt-1\\tnode22\\tsha256:aa\\t1\\n'";
+
+/// `squeal ps --json` with a fixture `docker` (the shell `script`) first on `PATH`: the names of
+/// the containers it lists and how long the command took. `execFile` runs `docker` through
+/// `PATH`, so this is the production runner and its bounds.
+fn ps_with_docker(case: &str, script: &str) -> (Vec<String>, std::time::Duration) {
+    let dir = std::env::temp_dir().join(format!("squeal-ps-docker-{case}-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let docker = dir.join("docker");
+    fs::write(&docker, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&docker, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![dir.clone()];
+    paths.extend(std::env::split_paths(&path));
+    let started = std::time::Instant::now();
+    let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
+        .args(["ps", "--json"])
+        .current_dir(&dir)
+        .env("PATH", std::env::join_paths(paths).unwrap())
+        .output()
+        .unwrap();
+    let elapsed = started.elapsed();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(matches!(output.status.code(), Some(0 | 1)), "{case}: exit");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let snapshot = squeal_json::parse(text.trim_end()).expect("JSON");
+    let Value::Array(containers) = &snapshot["containers"] else {
+        panic!("{case}: containers is no list");
+    };
+    let names = containers
+        .iter()
+        .map(|c| match &c["name"] {
+            Value::String(name) => name.to_string(),
+            _ => panic!("{case}: a container without a name"),
+        })
+        .collect();
+    (names, elapsed)
+}
+
+/// Review wave-3c B3: `execFile`'s default `maxBuffer` (1 MiB) bounds stderr as it bounds
+/// stdout; past it `dockerPs` gets `ERR_CHILD_PROCESS_STDIO_MAXBUFFER` and lists nothing.
+#[test]
+fn docker_output_past_execfiles_buffer_lists_no_containers() {
+    let fixture = vec!["squeal-fixture".to_owned()];
+    let quiet = format!("head -c 1048576 /dev/zero >&2\n{ROW}");
+    assert_eq!(
+        ps_with_docker("stderr-at", &quiet).0,
+        fixture,
+        "1 MiB of stderr is allowed"
+    );
+    let loud = format!("head -c 1048577 /dev/zero >&2\n{ROW}");
+    assert_eq!(ps_with_docker("stderr-over", &loud).0, Vec::<String>::new());
+    let long = format!("{ROW}\nhead -c 1048577 /dev/zero | tr '\\0' '\\n'");
+    assert_eq!(ps_with_docker("stdout-over", &long).0, Vec::<String>::new());
+}
+
+/// Review wave-3c B3: `PS_MS` (3 s) holds when `docker` exits but leaves a child holding its
+/// stdout: `execFile` answers at the deadline with what it read.
+#[test]
+fn a_docker_child_holding_stdout_does_not_hold_the_command() {
+    let held = format!("{ROW}\nsleep 20 &");
+    let (names, elapsed) = ps_with_docker("held", &held);
+    assert_eq!(names, ["squeal-fixture"]);
+    assert!(
+        elapsed < std::time::Duration::from_secs(12),
+        "took {elapsed:?}"
+    );
+}

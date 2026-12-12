@@ -144,14 +144,15 @@ The snapshot and `psCommand` are at parity on `test/contracts/ps-snapshot/ps-sna
 - `snapshot/installed.rs`: what the older flag compares with.
   - `claudeLoaded`, `codexNewest`.
   - `codexRuntimeVersion`, with `runtimeReadiness`'s current and seed runtimes (`checkRoot`, the canonical `runtime.json`, the required inventory, `meetsFloor`).
-- `run.rs`: `run_bounded(command, args, timeout, max_buffer)`, shared by `run_command` and `docker ps`.
+- `run.rs`: `run_command` (`execFileSync`, stderr ignored, 2 s, 16 MiB) and `exec_file` (`execFile`, 1 MiB on each stream), both through `squeal-exec`'s one collector (its NOTES have the Node semantics each policy keeps).
 - `squeal-cli/src/ps.rs`: the production reads (next section).
 
 ### What production wires (`squeal-cli/src/ps.rs`)
 
 - **The source**: `host_source()` (`/proc` at `/`, macOS `ps`). On other platforms there is none, and the command exits 3 as `sourceFor` does.
 - **Signal 0**: `libc::kill(pid, 0)`. `ESRCH` means gone, `EPERM` alive, any other error unknown (`SignalRefusal`).
-- **`docker ps`**: `run_bounded("docker", .., 3 s, 1 MiB)`, which is `PS_MS` and `execFile`'s default `maxBuffer`. A container's owner is alive by signal 0.
+- **`docker ps`**: `exec_file("docker", .., 3 s)`, which is `PS_MS` and `execFile`'s default 1 MiB `maxBuffer` on stdout and on stderr: more stderr than that fails the listing (no containers), as `ERR_CHILD_PROCESS_STDIO_MAXBUFFER` does. At 3 s the command is killed and the reading stops even if a grandchild still holds the pipe. `squeal-cli/tests/ps.rs` runs a fixture `docker` on `PATH` for each bound. A container's owner is alive by signal 0.
+- **`node --version`**: `exec_file("node", ..., 3 s)`, with no TypeScript caller (TypeScript reads `process.versions.node`).
 - **`readProcStat` and the PID namespace**: `squeal_presence::host::{read_proc_stat, pid_namespace}`, mapped into `LeaseHost` in `squeal-cli`. Nothing moved: `squeal-ps` cannot depend on `squeal-presence`, and its goldens are untouched.
 - **Collation**: `squeal_code::Collation::from_env` over the command's environment, the default locale `localeCompare` uses.
 - **The environment**:

@@ -610,7 +610,7 @@ Each branch of `src/cli/ps.ts`, the snapshot and flag files (`snapshot.ts`, `sna
 - 183 binary-expr (`placesOf`): locks-json · locks-json · locks-json
 - 184 binary-expr (`placesOf`): locks-json · NONE — none: an injected default (`??` of `process.*`, `Date.now`, `sleep`, `homedir`, `/tmp`): every case injects it; Rust takes it as a parameter and `squeal-cli/src/ps.rs` wires it
 - 194 binary-expr (`containerLister`): no-snapshot · no-snapshot
-- 194 cond-expr (`containerLister`): NONE · no-snapshot — none: the real Docker lister without injected options: production only (`squeal-cli/src/ps.rs`, `run_bounded`)
+- 194 cond-expr (`containerLister`): NONE · no-snapshot — none: the real Docker lister without injected options: production only (`squeal-cli/src/ps.rs`, `exec_file`; its bounds are `squeal-cli/tests/ps.rs`'s fixture `docker` cases)
 - 195 cond-expr (`containerLister`): no-snapshot · containers-listed
 
 ### `daemon/codex-runtime-version.ts`

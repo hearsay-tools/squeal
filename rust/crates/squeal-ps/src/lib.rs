@@ -37,7 +37,7 @@ pub use date::LocalZone;
 pub use date::{Zone, local_time_ms};
 pub use proc::ProcSource;
 pub use root::ProcRoot;
-pub use run::{CommandRunner, run_bounded, run_command};
+pub use run::{CommandRunner, exec_file, run_command};
 pub use table::ProcessTable;
 pub use types::{
     Access, CpuTimes, HostReading, LockEntry, LockRange, MemoryKind, MemoryPressure, ProcessMemory,

@@ -8,6 +8,9 @@ publish.workspace = true
 
 # Runtime dependencies, one line each (docs/styleguide.md):
 [dependencies]
+# The one bounded command collector: `runCommand`'s `execFileSync` and `dockerPs`'s `execFile`,
+# with Node's deadlines and `maxBuffer` on every stream (review wave-3c B3).
+squeal-exec = { path = "../squeal-exec" }
 # TypeScript's regular expressions over `/proc` files and command outputs, spelled for Rust with
 # lookarounds for JavaScript's `$`, `^` and `\b`; already locked (`squeal-keys`, `volatile.rs`).
 fancy-regex = { version = "0.21.0", default-features = false, features = ["perf", "std", "unicode"] }

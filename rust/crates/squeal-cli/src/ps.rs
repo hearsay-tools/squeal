@@ -6,7 +6,8 @@
 //!   `process.platform` spells it;
 //! - `performance.now` (a monotonic clock) and the wait (a sleep);
 //! - the temp directory `/tmp`, `process.getuid()` and `os.homedir()`;
-//! - Docker's `docker ps` with its 3 s bound, and signal 0 for a container's owner;
+//! - Docker's `docker ps` with its 3 s bound and `execFile`'s 1 MiB `maxBuffer` on stdout and
+//!   stderr (`squeal_exec`), and signal 0 for a container's owner;
 //! - what `readCheckouts` reads: `XDG_CACHE_HOME`, `readProcStat` and the PID namespace (from
 //!   `squeal-presence`, which `squeal-ps` cannot depend on), signal 0 and ICU's collation.
 //!
@@ -22,14 +23,12 @@ use squeal_ps::model::checkouts::CheckoutReads;
 use squeal_ps::model::checkouts::marker::{LeaseHost, ProcStat};
 use squeal_ps::model::containers::{SignalRefusal, list_managed_containers, pid_alive};
 use squeal_ps::snapshot::ContainerLister;
-use squeal_ps::{PsSource, host_source, run_bounded};
+use squeal_ps::{PsSource, exec_file, host_source};
 
 use crate::Io;
 
 /// `PS_MS`: how long `docker ps` may take before `squeal ps` goes on without it.
 const DOCKER_MS: Duration = Duration::from_millis(3_000);
-/// `execFile`'s default `maxBuffer`.
-const DOCKER_MAX_BUFFER: u64 = 1024 * 1024;
 
 /// `squeal ps <args>`.
 pub fn ps(args: &[String], io: &mut Io<'_>) -> u8 {
@@ -63,7 +62,7 @@ pub fn ps(args: &[String], io: &mut Io<'_>) -> u8 {
     let containers: ContainerLister<'_> = Box::new(|| {
         let mut run = |args: &[String]| {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            run_bounded("docker", &args, DOCKER_MS, DOCKER_MAX_BUFFER)
+            exec_file("docker", &args, DOCKER_MS)
         };
         list_managed_containers(&mut run, &|pid| pid_alive(pid, &signal))
     });
@@ -103,7 +102,7 @@ const NODE_MS: Duration = Duration::from_millis(3_000);
 /// `node --version` of the `node` on `PATH`, without its `v`; `None` when there is none, it
 /// fails, or it prints no version (then every runtime's Node floor counts as met).
 fn node_on_path() -> Option<String> {
-    let out = run_bounded("node", &["--version"], NODE_MS, 4096)?;
+    let out = exec_file("node", &["--version"], NODE_MS)?;
     let version = out.trim().strip_prefix('v')?;
     let plain = !version.is_empty()
         && version
