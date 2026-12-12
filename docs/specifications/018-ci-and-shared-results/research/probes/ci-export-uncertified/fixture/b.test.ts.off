@@ -1,0 +1,10 @@
+// Renamed to b.test.ts by run.sh's second case: a test that starts a child
+// whose environment names another recording, as Squeal's own `ci record` tests do.
+import { execFileSync } from "node:child_process";
+import { expect, test } from "vitest";
+test("b", () => {
+  const out = execFileSync(process.execPath, ["-e", "process.stdout.write('ok')"], {
+    env: { ...process.env, SQUEAL_CI_RECORD: JSON.stringify({ another: "recording" }) },
+  });
+  expect(String(out)).toBe("ok");
+});

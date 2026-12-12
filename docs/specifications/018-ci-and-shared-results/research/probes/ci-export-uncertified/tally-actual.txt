@@ -1,0 +1,19 @@
+files certified by the instrumented certifier: 2695
+holder: { found: 2695 }
+part touched: { '0': 1, all: 2694 }
+part evidence size: { '0': 2694, '1860': 1 }
+files by reasons: { unrecorded: 2694, certified: 1 }
+uncertified inputs by reason: { unrecorded: 1325595 }
+most common uncertified inputs: [
+  [ 'src/core/fs/json.ts', 2258 ],
+  [ 'src/core/fs/compare.ts', 2255 ],
+  [ 'src/core/fs/errors.ts', 2172 ],
+  [ 'src/core/types/store.ts', 2158 ],
+  [ 'src/core/types/state.ts', 2140 ],
+  [ 'src/core/store/repos/results.ts', 2136 ],
+  [ 'src/core/store/codec.ts', 2135 ],
+  [ 'src/core/store/listing-views.ts', 2135 ],
+  [ 'src/core/store/loaded-modules.ts', 2135 ],
+  [ 'src/core/store/prune-checkpoint.ts', 2135 ]
+]
+test/checkout/location.test.ts: {"file":"test/checkout/location.test.ts","part":"squeal-part-553474c8-237d-4c19-ba3d-19112cb37940.json","touched":"all","evidenceSize":0,"n":5,"certified":0,"endpoints":0,"differ":[["src/core/checkout/location.ts","unrecorded"],["src/core/fs/errors.ts","unrecorded"],["src/core/fs/git-layout.ts","unrecorded"],["test/checkout/__snapshots__/location.test.ts.snap","unrecorded"],["test/checkout/location.test.ts","unrecorded"]],"locEvidence":"absent","locHere":"f1232b8385b5d74edd047fed9b0ee580638e01d4"}

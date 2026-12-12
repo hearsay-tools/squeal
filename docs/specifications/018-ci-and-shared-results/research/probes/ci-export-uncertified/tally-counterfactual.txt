@@ -1,0 +1,19 @@
+files certified by the instrumented certifier: 2695
+holder: { found: 2695 }
+part touched: { '0': 2695 }
+part evidence size: { '0': 2694, '1860': 1 }
+files by reasons: { unrecorded: 2694, certified: 1 }
+uncertified inputs by reason: { unrecorded: 23957 }
+most common uncertified inputs: [
+  [ 'test/package.json', 354 ],
+  [ 'test/deno.json', 352 ],
+  [ 'test/deno.jsonc', 352 ],
+  [ 'test/fixtures/deno.json', 352 ],
+  [ 'test/fixtures/deno.jsonc', 352 ],
+  [ 'test/fixtures/lerna.json', 352 ],
+  [ 'test/fixtures/package.json', 352 ],
+  [ 'test/fixtures/pnpm-workspace.yaml', 352 ],
+  [ 'test/lerna.json', 352 ],
+  [ 'test/pnpm-workspace.yaml', 352 ]
+]
+test/checkout/location.test.ts: {"file":"test/checkout/location.test.ts","part":"squeal-part-553474c8-237d-4c19-ba3d-19112cb37940.json","touched":0,"evidenceSize":0,"n":5,"certified":4,"endpoints":0,"differ":[["test/checkout/__snapshots__/location.test.ts.snap","unrecorded"]],"locEvidence":"absent","locHere":"f1232b8385b5d74edd047fed9b0ee580638e01d4"}

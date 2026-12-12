@@ -1,0 +1,33 @@
+diff --git a/src/core/ci/export-inputs.ts b/src/core/ci/export-inputs.ts
+index d36c99dff1..0689a195f5 100644
+--- a/src/core/ci/export-inputs.ts
++++ b/src/core/ci/export-inputs.ts
+@@ -4,6 +4,8 @@ import type { TestFileRef } from "../types/keys.js";
+ import type { NamedPart } from "./export-check.js";
+ import { atCommit, hereOf } from "./inputs.js";
+ import { FileReuse } from "./reuse.js";
++import { inputsHere } from "./reuse-endpoints.js";
++import { appendFileSync } from "node:fs";
+ import type { AtCommit } from "./reuse-endpoints.js";
+ 
+ /*
+@@ -36,8 +38,18 @@ export function certifier(
+   const here = hereOf(root, (path) => keys.cache.hashOf(path));
+   return async (ref, paths) => {
+     const holder = reuse.owner(ref);
+-    if (holder === null || "reason" in holder) return { uncertified: [...paths], endpoints: [] };
++    const out = process.env.PROBE_OUT;
++    if (holder === null || "reason" in holder) {
++      if (out) appendFileSync(out, JSON.stringify({ file: ref.path, holder: holder === null ? "missing" : holder.reason, detail: holder?.detail, n: paths.length }) + "\n");
++      return { uncertified: [...paths], endpoints: [] };
++    }
+     const { refused, endpoints } = await reuse.certify(holder, paths, here);
++    if (out) {
++      const tree = holder.part.header.commit === null ? null : await treeAt(root, holder.part.header.commit);
++      const { differ } = await inputsHere(holder.part, paths, here, tree);
++      const loc = paths.includes("src/core/checkout/location.ts" as RelativePath) ? { locEvidence: Object.hasOwn(holder.part.evidence, "src/core/checkout/location.ts") ? holder.part.evidence["src/core/checkout/location.ts" as RelativePath] : "absent", locHere: await here("src/core/checkout/location.ts" as RelativePath) } : {};
++      appendFileSync(out, JSON.stringify({ file: ref.path, part: holder.name, touched: holder.part.touched === "all" ? "all" : (holder.part.touched?.length ?? null), evidenceSize: Object.keys(holder.part.evidence).length, n: paths.length, certified: paths.length - differ.length, endpoints: endpoints.length, differ: differ.map((d) => [d.path, d.why]), ...loc }) + "\n");
++    }
+     return { uncertified: refused?.uncertified ?? [], endpoints };
+   };
+ }
