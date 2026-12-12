@@ -19,6 +19,10 @@ squeal-policy = { path = "../squeal-policy" }
 squeal-json = { path = "../squeal-json" }
 # Git membership and the verified Node runner session (032 D14).
 squeal-wire = { path = "../squeal-wire" }
+# Native hint batches, atomic save holds and subscription updates.
+squeal-watch = { path = "../squeal-watch" }
+# Explicit worktree environment for bounded git observations.
+squeal-worktree = { path = "../squeal-worktree" }
 
 [lints]
 workspace = true
