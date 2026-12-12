@@ -22,7 +22,6 @@ mod js;
 pub mod model;
 mod proc;
 mod proc_parse;
-mod root;
 mod run;
 pub mod snapshot;
 mod table;
@@ -36,8 +35,8 @@ pub use darwin_os::{CpuMs, DarwinOs};
 pub use date::LocalZone;
 pub use date::{Zone, local_time_ms};
 pub use proc::ProcSource;
-pub use root::ProcRoot;
 pub use run::{CommandRunner, exec_file, run_command};
+pub use squeal_presence::host::ProcRoot;
 pub use table::ProcessTable;
 pub use types::{
     Access, CpuTimes, HostReading, LockEntry, LockRange, MemoryKind, MemoryPressure, ProcessMemory,

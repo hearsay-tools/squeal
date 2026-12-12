@@ -15,8 +15,8 @@ use std::time::Duration;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use squeal_json::{JsString, MAX_SAFE_INTEGER, Object, Value};
-use squeal_states::HeldPermit;
 
+use super::HeldPermit;
 use crate::paths::node_join;
 
 /// The default `slow` group, whose files keep their names from before groups.

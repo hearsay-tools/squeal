@@ -85,9 +85,9 @@ impl Probes for System {
 }
 
 /// `/proc/<pid>/stat`'s bytes, `pid` as JavaScript writes the number: `lifeOf` and
-/// `readProcStat` read it through `squeal-ps`'s `/proc` reader at the root `/` (row 032-18).
+/// `readProcStat` read it through the shared `ProcRoot` at `/`.
 pub(crate) fn proc_stat(pid: &str) -> std::io::Result<Vec<u8>> {
-    squeal_ps::ProcRoot::host().bytes(&format!("{pid}/stat"))
+    crate::host::ProcRoot::host().bytes(&format!("{pid}/stat"))
 }
 
 /// `acquireDaemonLock` then `release`: no busy timeout, exclusive locking mode, `BEGIN

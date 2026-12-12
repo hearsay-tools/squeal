@@ -1,7 +1,7 @@
 //! `hostLoad` (`src/core/retry/load.ts`): Node's `os.loadavg()[0]` and
 //! `os.availableParallelism()`, as libuv reads them.
 
-use squeal_states::HostLoad;
+use super::HostLoad;
 
 /// `hostLoad()`: the one-minute load average (`null` on Windows only; `0` where the platform's
 /// reader fails, as Node's zeroed array) and the CPUs this process may run on.
@@ -13,11 +13,10 @@ pub fn host_load() -> HostLoad {
 }
 
 /// `uv_loadavg` on Linux: the first of three numbers in `/proc/loadavg`, else `sysinfo`'s
-/// `loads[0] / 65536`, else 0. The file is read through `squeal_ps::ProcRoot`, the one place
-/// that names `/proc`.
+/// `loads[0] / 65536`, else 0.
 #[cfg(target_os = "linux")]
 fn one_minute() -> Option<f64> {
-    let from_proc = squeal_ps::ProcRoot::host()
+    let from_proc = super::ProcRoot::host()
         .bytes("loadavg")
         .ok()
         .and_then(|bytes| {

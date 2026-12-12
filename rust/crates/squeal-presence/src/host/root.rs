@@ -1,5 +1,4 @@
-//! The `/proc` directory one source reads, under the root it was given: the one place this
-//! crate, and `squeal-presence` through it, names `/proc`.
+//! The `/proc` reader shared by presence and `squeal-ps`, rooted at `/` or a fixture tree.
 
 use std::fs;
 use std::io;

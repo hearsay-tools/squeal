@@ -7,6 +7,7 @@
 use std::rc::Rc;
 
 use squeal_json::{JsString, Value};
+pub use squeal_presence::host::{HarnessProcess, HeldPermit, HostLoad, Probes};
 
 use crate::model::{TestFileRef, number};
 use crate::results::FingerprintRules;
@@ -34,14 +35,6 @@ impl DaemonView {
     pub fn late(&self) -> bool {
         self.0.get("late").is_some_and(|v| !v.is_null())
     }
-}
-
-/// The host's load (`LoadNow`, `HostLoad`): the one-minute average, `None` where the platform has
-/// none, and the CPUs.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HostLoad {
-    pub one_minute: Option<f64>,
-    pub cpus: i64,
 }
 
 /// A configured or default group as `groupView(policy).groups` resolves it (`ResolvedGroup`),
@@ -112,37 +105,6 @@ pub trait PolicyView {
     fn slow_trigger(&self) -> &str;
     /// `kindOfProject(policy, project)`: `vitest`, `node-test`, `pytest` or `jest`.
     fn runner_kind(&self, project: &str) -> &str;
-}
-
-/// A recorded harness process (`HarnessProcess`), as a command hold names it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HarnessProcess {
-    pub pid: i64,
-    /// The rest of the record, as stored.
-    pub record: Value,
-}
-
-/// A permit of a slot that is held, as `heldPermits` reads it (`HeldPermit`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct HeldPermit {
-    /// `{ kind: "holder", pid, worktreeId, since, ... }`, `{ kind: "missing" }` or
-    /// `{ kind: "unreadable" }`.
-    pub record: Value,
-    /// The permit's lock could not be tried (`unknown: true`).
-    pub unknown: bool,
-}
-
-/// What the states sections read outside the store: process liveness and slot permits.
-pub trait Probes {
-    /// `harnessGone(process, pidNamespace())`: the process is surely gone.
-    fn harness_gone(&self, process: &HarnessProcess) -> bool;
-    /// `pidRuns(pid)`: `kill(pid, 0)` succeeds or is refused.
-    fn pid_runs(&self, pid: i64) -> bool;
-    /// `heldPermits({ dir, permits, group })`; `None` when it throws.
-    fn held_permits(&self, dir: &str, permits: f64, group: &str) -> Option<Vec<HeldPermit>>;
-    /// The slow group's permits as `slowSlotOf` reads them (its directory from the user's
-    /// `capacity.groupSlotScope` and `XDG_RUNTIME_DIR`); `None` when reading them throws.
-    fn slow_slot_permits(&self, permits: f64) -> Option<Vec<HeldPermit>>;
 }
 
 /// Everything the states sections take besides the store.

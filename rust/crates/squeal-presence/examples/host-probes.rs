@@ -9,8 +9,9 @@
 use std::io::Read;
 
 use squeal_json::{Object, Value};
-use squeal_presence::host::{HostProbes, host_load, pid_namespace, read_record};
-use squeal_states::{HarnessProcess, HeldPermit, Probes};
+use squeal_presence::host::{
+    HarnessProcess, HeldPermit, HostProbes, Probes, host_load, pid_namespace, read_record,
+};
 
 fn main() {
     let mut input = String::new();

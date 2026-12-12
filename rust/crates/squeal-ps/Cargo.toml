@@ -26,6 +26,8 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 # Read-only access to a daemon's store and the layout of a worktree (`worktreeIdFor`,
 # `resolveCommonDir`): the one reader of the stores (spec 032 D8).
 squeal-store = { path = "../squeal-store" }
+# The shared `/proc` reader, rooted at the host or a fixture tree.
+squeal-presence = { path = "../squeal-presence" }
 # `shellWord` for the command a dead checkout's flag gives (`squeal_text::words::shell_word`),
 # and `path.posix.normalize` (`squeal_text::posix::normalize`).
 squeal-text = { path = "../squeal-text" }

@@ -5,7 +5,7 @@ The `ps` host source: `src/core/ps/source.ts` (`PsSource`), `proc.ts` (`createPr
 ## Where things are
 
 - `lib.rs`: the `PsSource` trait, `ticks_to_ms`, `host_source()` (Linux `/proc` at `/`, macOS `ps`). `types.rs`: the values. `table.rs`: `ProcessTable`, TypeScript's `Map` (insertion order, a pid set again keeps its place, keys compared as `SameValueZero`).
-- `root.rs`: `ProcRoot`, the one `/proc` reader, under a root. `squeal-presence` reads `/proc/<pid>/stat` (`lifeOf`, `readProcStat`) and `/proc/self/ns/pid` (`pidNamespace`) through `ProcRoot::host()`; its golden and host tests pass unchanged.
+- `squeal-presence/src/host/root.rs`: `ProcRoot`, the one `/proc` reader, under a root. `squeal-presence` reads `/proc/<pid>/stat` (`lifeOf`, `readProcStat`) and `/proc/self/ns/pid` (`pidNamespace`) through `ProcRoot::host()`; its golden and host tests pass unchanged.
 - `proc.rs`: `ProcSource` (`new(root)`, `with_cpus`, `with_runner`), `file_key` and glibc's `major`/`minor` split. `proc_parse.rs`: the stat line, `kilobytes`, `pressure`, `cpuTime`, `btime`, `/proc/locks` and `ss -xle` lines.
 - `darwin.rs`: `DarwinSource` (`new(run, os, now, zone)`, `host()` on macOS). `darwin_parse.rs`: `ROW`, `ticksOf`, `usedMemory`, `swapUsage`, `cpuTime`. `darwin_os.rs`: `DarwinOs` and `MacOs`, libuv's reads (`getloadavg`, `hw.memsize`, `host_processor_info`, `kern.boottime`).
 - `date.rs`: re-exports `squeal-zone`'s `Zone`, `Local` (as `LocalZone`) and `local_time_ms`, `new Date(y, m, d, h, mi, s)` with `getDate()`/`getMonth()`. `squeal-zone` is the one home of the local zone, shared with `squeal-text`; it resolves `TZ` as ICU does for Node (review wave-3 B3, N1; its NOTES).

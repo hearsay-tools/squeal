@@ -13,10 +13,9 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use squeal_json::Value;
 use squeal_presence::host::{
-    HostEnv, HostProbes, RepositoryId, SlotDir, held_permits, pid_namespace, read_proc_stat,
-    read_record, repository_id, slow_slot_dir_of,
+    HarnessProcess, HeldPermit, HostEnv, HostProbes, Probes, ProcRoot, RepositoryId, SlotDir,
+    held_permits, pid_namespace, read_proc_stat, read_record, repository_id, slow_slot_dir_of,
 };
-use squeal_states::{HarnessProcess, Probes};
 
 /// A private directory (mode 0700) under the system's temporary directory, removed on drop.
 struct TempDir(PathBuf);
@@ -42,6 +41,17 @@ impl Drop for TempDir {
         let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn proc_root_reads_the_fixture_namespace_and_load_file() {
+    let tmp = TempDir::new("proc");
+    let root = ProcRoot::new(&tmp.0);
+    fs::create_dir_all(tmp.0.join("proc/self/ns")).unwrap();
+    std::os::unix::fs::symlink("pid:[fixture]", tmp.0.join("proc/self/ns/pid")).unwrap();
+    fs::write(tmp.0.join("proc/loadavg"), "1.25 2.50 3.75 1/100 42\n").unwrap();
+    assert_eq!(root.pid_namespace().as_deref(), Some("pid:[fixture]"));
+    assert_eq!(root.bytes("loadavg").unwrap(), b"1.25 2.50 3.75 1/100 42\n");
 }
 
 /// This process's uid: the owner of a directory it makes.
@@ -137,7 +147,7 @@ fn listing(dir: &Path) -> Vec<(String, u64)> {
     names
 }
 
-fn record(held: &[squeal_states::HeldPermit]) -> Vec<(String, bool)> {
+fn record(held: &[HeldPermit]) -> Vec<(String, bool)> {
     held.iter()
         .map(|p| (squeal_json::to_string(&p.record), p.unknown))
         .collect()

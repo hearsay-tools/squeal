@@ -5,8 +5,8 @@
 use std::io;
 
 use squeal_json::Value;
-use squeal_states::HarnessProcess;
 
+use super::{HarnessProcess, ProcRoot};
 use crate::js::string_to_number;
 use crate::probes::proc_stat;
 
@@ -14,7 +14,7 @@ use crate::probes::proc_stat;
 /// `/proc`.
 pub fn pid_namespace() -> Option<String> {
     // Node decodes the link as UTF-8; invalid bytes become U+FFFD.
-    squeal_ps::ProcRoot::host().pid_namespace()
+    ProcRoot::host().pid_namespace()
 }
 
 /// The fields of `/proc/<pid>/stat` `harnessGone` reads (`ProcStat`).

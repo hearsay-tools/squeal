@@ -12,11 +12,6 @@ publish.workspace = true
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 squeal-json = { path = "../squeal-json" }
 squeal-keys = { path = "../squeal-keys" }
-# The trait the host probes implement and the host load type (`squeal_states::Probes`,
-# `HostLoad`): the states sections read them, and this crate already reads the processes.
-squeal-states = { path = "../squeal-states" }
-# The one `/proc` reader (row 032-18): `/proc/<pid>/stat` and `/proc/self/ns/pid` at the root `/`.
-squeal-ps = { path = "../squeal-ps" }
 squeal-store = { path = "../squeal-store" }
 
 [target.'cfg(unix)'.dependencies]

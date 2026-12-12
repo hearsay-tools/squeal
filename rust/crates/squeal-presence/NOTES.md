@@ -9,7 +9,7 @@ Daemon presence and git identity for pathless `status --json`, at parity with `d
 - `view.rs`: `status_view` and the JSON, its properties in the order TypeScript's spreads add them.
 - `marks.rs`: lock and mark paths, the start mark's process (`markedPid`), `startOf`, stop marks. `stored.rs`: the `meta` parsers, the start token, `readDaemonNotes`' exit note, `runs.inFlight`.
 - `probes.rs`: the `Probes` trait (`linux`, `life`, `reaches`, `lock_free`), `System`, and `proc_stat`, the one `/proc/<pid>/stat` reader. `sys.rs`: the crate's libc calls, `kill(pid, 0)` (the one path, on every Unix), `getuid`, and the load where `/proc/loadavg` does not give it.
-- `host/` (row 032-16): the host facts `status` reads outside the store. `load.rs` (`hostLoad`), `process.rs` (`pidNamespace`, `readProcStat`, `harnessGone`, `pidRuns`), `permits.rs` (`heldPermits`, `permitFree`, `readRecord`), `slot.rs` (`slowSlotDir`, the user config's `capacity.groupSlotScope`, `slowSlotDirOf`), and `HostProbes`, the real `squeal_states::Probes`. Proven against TypeScript on live states by `test/contracts/host-probes/` and the `host-probes` example; `tests/host.rs` drives real processes and permit locks.
+- `host/` (row 032-16): the host facts `status` reads outside the store. `load.rs` (`hostLoad`), `process.rs` (`pidNamespace`, `readProcStat`, `harnessGone`, `pidRuns`), `permits.rs` (`heldPermits`, `permitFree`, `readRecord`), `slot.rs` (`slowSlotDir`, the user config's `capacity.groupSlotScope`, `slowSlotDirOf`), and `HostProbes`, the real `host::Probes`. Proven against TypeScript on live states by `test/contracts/host-probes/` and the `host-probes` example; `tests/host.rs` drives real processes and permit locks.
 - `git_head.rs`, `identity.rs`: `readGitHead` and `statusIdentity`. `js.rs`: `Number(string)` and `ToInt32(x) & mask`.
 
 ## Rules kept on purpose
@@ -51,7 +51,7 @@ Daemon presence and git identity for pathless `status --json`, at parity with `d
 - Integers from SQLite pass only within ±(2^53 - 1), checked as a range before any arithmetic (`i64::MIN` has no absolute value; review wave-2c N1). Past it Node's `sqlite` throws, so a holder row is `unreadable` and a `holding` row gives no files.
 - SQLite TEXT with a NUL byte (review wave-2c N2): Rust keeps it whole, as Node 26.13 reads it (the development Node, which the daemon runs; the coordinator's decision, 2026-12-12). Node 22.19 and 24.15 cut it at the NUL; 24.22.1 and 26.13 keep it whole (measured). On an older Node a record holding a NUL differs; `test/contracts/host-probes` shows the cut form on 22.19.
 - `availableParallelism` is Rust's `available_parallelism`: the affinity mask and a cgroup quota on Linux, the online CPUs on macOS. libuv also scales a quota by `cpu.weight`; under a quota with a weight other than 100 the two may differ. The load reads `/proc/loadavg`, then `sysinfo`, as libuv; `getloadavg` elsewhere; 0 where all fail, as Node's zeroed array.
-- `squeal_states::Probes` needed no other method. `slow_slot_permits` has no worktree argument, so `HostProbes` is made per worktree with its row's common dir.
+- `host::Probes` needed no other method. `slow_slot_permits` has no worktree argument, so `HostProbes` is made per worktree with its row's common dir.
 
 ## Not covered by the golden
 

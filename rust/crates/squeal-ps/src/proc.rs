@@ -9,13 +9,12 @@ use crate::js::{number_text, string_to_number};
 use crate::proc_parse::{
     ListenerLine, boot_time, cpu_time, kilobytes, listener_line, lock_line, pressure, stat_row,
 };
-use crate::root::ProcRoot;
 use crate::run::{CommandRunner, run_command};
 use crate::types::{
     HostReading, LockEntry, MemoryKind, MemoryPressure, ProcessMemory, PsPlatform, TableError,
     UnixListener,
 };
-use crate::{ProcessTable, PsSource};
+use crate::{ProcRoot, ProcessTable, PsSource};
 
 /// `TICKS_PER_SECOND` (`src/core/daemon/terminate.ts`).
 const TICKS_PER_SECOND: f64 = 100.0;
