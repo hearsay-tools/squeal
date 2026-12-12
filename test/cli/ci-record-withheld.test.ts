@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ci, cloneOf, committed, recordVitest, scratch } from "../ci/fixture.js";
+import { ci, cloneOf, committed, recordVitest, scratch, VITEST } from "../ci/fixture.js";
 import { project, record, reporterPair } from "../runners/node-test/ci-record-kit.js";
 
 /*
@@ -10,7 +10,9 @@ import { project, record, reporterPair } from "../runners/node-test/ci-record-ki
  * test file when the withholding process knows it, and `ci export` counts
  * the part's files under that reason. The fixture is the research probe's
  * (`research/probes/ci-export-uncertified/`): `a.test.ts` alone, then with
- * `b.test.ts`, whose child names another recording.
+ * `b.test.ts`, whose child names another recording. A test worker's
+ * children carry its test file, so a process below the test names it too,
+ * the outermost through a nested run.
  */
 
 const SLOW = { timeout: 180_000 } as const;
@@ -52,6 +54,21 @@ test("inner", () => {
   execFileSync(process.execPath, ["-e", inner]);
 });
 `;
+
+/** The Vitest CLI process, no test worker, starts the process under another recording. */
+const SETUP = {
+  "vitest.config.ts": `import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["*.test.ts"], globalSetup: ["./setup.ts"] } });\n`,
+  "setup.ts": `import { execFileSync } from "node:child_process";\nexport default () => {\n  execFileSync(process.execPath, ["-e", "0"], { env: ${FOREIGN} });\n};\n`,
+};
+
+/** A test file of odd name that starts a Vitest run of its own, below it, whose test starts B_TEST's child. */
+const ODD = "ünï cöde.test.ts";
+const NESTED = {
+  [ODD]: `import { execFileSync } from "node:child_process";\nimport { test } from "vitest";\ntest("nested", () => {\n  execFileSync(process.execPath, [${JSON.stringify(VITEST)}, "run", "--root", "inner"], { stdio: "ignore" });\n});\n`,
+  "inner/package.json": JSON.stringify({ name: "inner", private: true, type: "module" }),
+  "inner/vitest.config.ts": `import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["*.test.ts"] } });\n`,
+  "inner/b.test.ts": B_TEST,
+};
 
 const LINE = (who: string, run: string) =>
   `squeal ci record: ${who} started a process under another squeal ci record, which this recording cannot follow, so ci export can use no test file of this command; run ${run} outside the recorded command\n`;
@@ -111,14 +128,24 @@ describe("ci record and ci export name a part withheld whole (row 018-110)", () 
     expect(said).toContain(LINE("w.test.ts", "w.test.ts"));
   });
 
+  it("names the test file whose child's child names another recording", SLOW, async () => {
+    const { said } = await recorded("withheld-inner", { "i.test.ts": INNER_TEST });
+    expect(said).toContain(LINE("i.test.ts", "i.test.ts"));
+  });
+
   it(
-    "says the test file is unknown when the process that starts it runs no test",
+    "names the outermost test file, of any name, through a Vitest run a test starts",
     SLOW,
     async () => {
-      const { said } = await recorded("withheld-inner", { "i.test.ts": INNER_TEST });
-      expect(said).toContain(LINE("a process of no known test file", "the test that starts it"));
+      const { said } = await recorded("withheld-nested", NESTED);
+      expect(said).toContain(LINE(ODD, ODD));
     },
   );
+
+  it("says the test file is unknown when no test worker starts it", SLOW, async () => {
+    const { said } = await recorded("withheld-setup", SETUP);
+    expect(said).toContain(LINE("a process of no known test file", "the test that starts it"));
+  });
 });
 
 describe("node:test: a test file whose child names another recording (row 018-110)", () => {

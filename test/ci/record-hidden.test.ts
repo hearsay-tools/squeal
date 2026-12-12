@@ -60,6 +60,11 @@ export const CHECKS = {
     [null, []],
   ],
   "a child inherits the test's env": () => [child(), { o: null, a: [], keys: mine(), stderr: "" }],
+  // Row 018-110: a test worker's children carry its test file, hidden as the rest of the recording.
+  "a grandchild inherits the test's env": () => {
+    const r = spawnSync(node, ["-e", "process.stdout.write(require('node:child_process').execFileSync(process.execPath, ['child.mjs']))"], { encoding: "utf8" });
+    return [{ ...JSON.parse(r.stdout), stderr: r.stderr }, { o: null, a: [], keys: mine(), stderr: "" }];
+  },
   "a child with an env of its own sees that env": () => [child({ PATH }), NO],
   "a child sees the NODE_OPTIONS the test gave": () => [
     child({ PATH, NODE_OPTIONS: "--no-warnings" }),

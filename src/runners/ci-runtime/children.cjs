@@ -88,18 +88,35 @@ const REQUIRE = /(^|\s)(-r|--require)(=|\s|$)/;
 const WORKER_STATE = "__vitest_worker__";
 /** node:test's test file, set in its process by `node-test-ci.cjs` and carried to its children. */
 const NODE_TEST_FILE = "SQUEAL_CI_NODE_TEST_FILE";
+/**
+ * Row 018-110: the Vitest test file a test worker's children carry, as
+ * node:test's carry theirs, so a process a test starts (a nested `squeal ci
+ * record`) can name it when it withholds. Set at each spawn from a test
+ * worker that carries none; a nested run keeps the outermost.
+ */
+const TEST_FILE = "SQUEAL_CI_TEST_FILE";
+
+/** The file this thread's Vitest test worker runs now; `undefined` outside one. */
+function workerFile() {
+  const filepath = globalThis[WORKER_STATE]?.filepath;
+  return typeof filepath === "string" && filepath !== "" ? filepath : undefined;
+}
+
+/** A variable the recording set here, when it is a non-empty string. */
+function carriedValue(name) {
+  const value = recordingValue(name);
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
 
 /**
  * The test file this process runs now, as it knows it (row 018-110): the
- * node:test file whose process this is or started it, else the file its
- * Vitest worker runs (`filepath`); `null` when it knows none.
+ * node:test file whose process this is or started it, else the Vitest test
+ * file a test worker above it carried, else the one its own Vitest worker
+ * runs; `null` when it knows none.
  */
 function testFileNow() {
   try {
-    const nodeTest = recordingValue(NODE_TEST_FILE);
-    if (typeof nodeTest === "string" && nodeTest !== "") return nodeTest;
-    const filepath = globalThis[WORKER_STATE]?.filepath;
-    return typeof filepath === "string" && filepath !== "" ? filepath : null;
+    return carriedValue(NODE_TEST_FILE) ?? carriedValue(TEST_FILE) ?? workerFile() ?? null;
   } catch {
     return null;
   }
@@ -217,7 +234,12 @@ function wrapChildren(replace, evidence) {
       ({ file, url }) => !options.includes(file) && !options.includes(url),
     );
     const lacking = carriedNames().filter((name) => env[name] === undefined);
-    if (missing.length === 0 && lacking.length === 0 && own === want) return env;
+    // Row 018-110: a test worker's children carry its test file, unless one above it set it.
+    const file = carriedValue(TEST_FILE) === undefined ? workerFile() : undefined;
+    const naming = file !== undefined && env[TEST_FILE] !== file ? [[TEST_FILE, file]] : [];
+    if (missing.length === 0 && lacking.length === 0 && own === want && naming.length === 0) {
+      return env;
+    }
     const read = [];
     if (inherited) for (const key in env) read.push([key, env[key]]);
     else read.push(...Object.entries(env));
@@ -226,11 +248,18 @@ function wrapChildren(replace, evidence) {
       .map(({ file, url }) => (byRequire ? `--require ${quote(file)}` : `--import ${quote(url)}`))
       .join(" ");
     const preload = options.trim() === "" ? added : `${added} ${options}`;
-    const given = givenOf(env, ["NODE_OPTIONS", OBSERVE, VARIABLE, ...lacking]);
+    const given = givenOf(env, [
+      "NODE_OPTIONS",
+      OBSERVE,
+      VARIABLE,
+      ...lacking,
+      ...naming.map(([name]) => name),
+    ]);
     return ownMap([
       ...read,
       [VARIABLE, want],
       ...lacking.map((name) => [name, recordingValue(name)]),
+      ...naming,
       ...(missing.length > 0 ? [["NODE_OPTIONS", preload]] : []),
       [GIVEN, given],
     ]);
