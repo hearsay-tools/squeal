@@ -632,6 +632,142 @@ jobs:
 
 Every Squeal release moves `v0` while CI action inputs and commands stay compatible (breaking changes start `v1`). To pin an exact commit instead, write `uses: hearsay-tools/squeal/ci@<commit> # v0` (Renovate `helpers:pinGitHubActionDigests` and Dependabot via plain `v<version>` tags keep pins current). Commit pins written before the 2026-11-17 history rewrite must be updated to the tag's new commit.
 
+### Fewer steps: the select, record, export and publish actions
+
+The recipes above write the artifact and output handling by hand. Four actions do it for you; see [Results from CI with Squeal's actions](#results-from-ci-with-squeals-actions). The commands above stay for other runners, several recorded jobs and other policies.
+
+## Results from CI with Squeal's actions
+
+Four actions in Squeal's repository move the plan, the parts and the export between your jobs: `hearsay-tools/squeal/select@v0`, `record@v0`, `export@v0` and `publish@v0`. Each sets up the `squeal` of the same commit itself; you keep checkout, Node, your install, the matrix, permissions and your test command. They need GitHub-hosted Linux runners. The artifacts they hand on are named by the run attempt and kept one day, so a re-run reads only its own; re-run all jobs, not only the failed ones, when a run needs them again.
+
+Pull requests run only the affected Vitest files:
+
+```yaml
+name: Pull request tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      shard_count: ${{ steps.select.outputs.shard_count }}
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - id: select
+        uses: hearsay-tools/squeal/select@v0
+        with:
+          target-seconds: "300"
+          max-shards: "4"
+
+  vitest:
+    needs: plan
+    if: needs.plan.outputs.shard_count != '0'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - uses: hearsay-tools/squeal/record@v0
+        with:
+          shard: ${{ matrix.shard }}
+          command: npx vitest run
+
+  tests:
+    needs: [plan, vitest]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "plan: $PLAN, vitest: $VITEST ($SHARDS shards)"
+          [ "$PLAN" = success ] || exit 1
+          [ "$VITEST" = success ] || { [ "$VITEST" = skipped ] && [ "$SHARDS" = 0 ]; }
+        env:
+          PLAN: ${{ needs.plan.result }}
+          VITEST: ${{ needs.vitest.result }}
+          SHARDS: ${{ needs.plan.outputs.shard_count }}
+```
+
+- `select` plans once and uploads the plan; its outputs are `matrix`, `shard_count`, `full`, `selected_count` and `export_commits`, as `squeal ci select --github-output` writes them. Each shard's `record` downloads that plan and reads the shard count from it, so every shard splits the same files even when a newer export appears during the run.
+- **Guard on `shard_count`, nothing else.** Only `shard_count` `0` means nothing to run. A full plan (no export yet, or a lockfile changed) can name no file and still ask for four shards; a missing output is not an empty plan, and the matrix then fails rather than skips. Make branch protection require `tests`: it passes when every shard passed or the shards were skipped on a plan with `0` shards.
+- `shard` in `record` is the matrix's shard number, and is for Vitest only. If the plan cannot be read, the shard warns and runs your whole command. Other runners keep the `squeal ci select --format args` lines above.
+- `command` is Bash from your workflow, run once with `pipefail`; its exit code is the step's. Never put pull request text (titles, branch names) in it.
+
+`main` runs everything and publishes the results:
+
+```yaml
+name: Tests
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - uses: hearsay-tools/squeal/record@v0
+        with:
+          command: npx vitest run
+
+  squeal-export:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - uses: hearsay-tools/squeal/export@v0
+
+  squeal-publish:
+    needs: squeal-export
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: hearsay-tools/squeal/publish@v0
+        with:
+          keep: "100"
+```
+
+- `record` without `shard` records the whole command. To split a full run your own way, pass `shard: i/N` (for example `${{ matrix.shard }}/3`) to a command that already runs shard `i` of `N`; `squeal ci export` then needs every shard. To record several different jobs, use the setup in [Results from CI](#results-from-ci).
+- `squeal-export` runs only after the tests passed, in a checkout of the same commit with your dependencies, and has no write permission. It uploads the export only when `squeal ci export` wrote one.
+- `squeal-publish` is the only job with `contents: write`, and installs nothing. It publishes only on a push to the default branch or a `merge_group` run, from the checkout's own credentials; the action takes no token. `fetch-depth: 0` lets it delete old refs (`keep`, default 100), as in the setup above.
+- `publish` has no output that says it published. A pull request, a missing export or a refusal leaves a warning and a passing step.
+- For a merge queue, add `merge_group:` to `on:`.
+
 ## Project docs
 
 - [Product vision](docs/vision.md)
