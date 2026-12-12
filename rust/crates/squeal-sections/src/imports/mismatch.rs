@@ -3,12 +3,10 @@
 //! format, while the record holds.
 
 use squeal_json::{Object, Value};
+pub use squeal_keys::environment::KEY_FORMAT_VERSION;
 use squeal_store::{Snapshot, StoreError};
 
 use super::js::number_of;
-
-/// `KEY_FORMAT_VERSION` (`src/core/keys/key-format.ts`).
-pub const KEY_FORMAT_VERSION: i64 = 21;
 
 /// The snapshot's `shared.squeal` part: `{ squeal }` while this Squeal's format is the refusing
 /// daemon's and CI's differs; empty otherwise.
