@@ -597,6 +597,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-worktree"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "squeal-json",
+ "squeal-keys",
+]
+
+[[package]]
 name = "squeal-zone"
 version = "0.0.0"
 dependencies = [
