@@ -17,6 +17,7 @@ Pathless `squeal status --json` (spec 032 D10, Slice 1b), byte-identical to Type
 |---|---|
 | Policy facts | `PolicyFacts::of(root, load_policy(root))`, once per root per read, for every root a section asks (the worktree's, and a slow-slot holder's). |
 | Daemon view | `squeal_presence::daemon_view` with `System` probes, inside the read. A busy retry runs it, and its lock probe, again. |
+| Code and lint stores | One attempt each under the 1,000 ms busy timeout (`ReadOptions::ONCE`), as `codeSource` and `openForReading` open them (`DEFAULT_BUSY_TIMEOUT_MS`). A store locked past it leaves its section out; the main store keeps its 5 s retry, and an optional store's failure never retries the main read (review wave 2d B2). |
 | Identity | `status_identity(root, latest revision, header.commit, view)`; `header.commit` is read back from the header's JSON. |
 | Host probes | `HostProbes::new(row.commonDir)`, `None` without a row. The host load is `host_load`, read at most once by `states_sections`' `OnceCell`, only when a section asks. |
 | Slow slot | `states_sections` keeps `None` (no section) apart from `Some([])`. |
@@ -30,13 +31,23 @@ Pathless `squeal status --json` (spec 032 D10, Slice 1b), byte-identical to Type
 ## Unavailable results and thrown errors
 
 - Outside a worktree, no store, a newer store (`store-newer`), an older one, a corrupt one, a busy one: TypeScript's JSON, exit 1. Each has a parity case except a corrupt and a busy store; `squeal code` maps all of them through the same `open::unavailable_of`.
-- What TypeScript throws inside the read becomes `store-unreadable` with `store unreadable: ${String(error)}`, exit 1, as `readOnce` catches it. Rust prints the same reason and exit code. The text is `Error: ` and Rust's error: an `io::Error` from presence carries no path, so it cannot print Node's `EACCES: permission denied, open '<path>'`. A decode error, such as a run whose `test_files` is not JSON, prints `squeal-store`'s message, not V8's. A policy whose facts cannot be computed prints the facts error. Gap `cli/status-json-unreadable-head`.
+- What TypeScript throws inside the read becomes `store-unreadable` with `store unreadable: ${String(error)}`, exit 1, as `readOnce` catches it. Rust words each class it can meet there as `String(error)` does (`open::js_text`, `open::fs_text`; review wave 2d B1):
+
+| Class | TypeScript throws | Rust maps | Case |
+|---|---|---|---|
+| A JSON column that does not parse (`codec.ts`'s `json`) | `SyntaxError: <V8 message>` | `StoreError::Json` keeps the column's text; `squeal_policy::json_parse_error` (V8's scanner, `v8_json.rs`) words it. Raised by `Snapshot::json` in the main store's reads: `runs.test_files` (states, presence), `revisions.changes`, `test_files.closure_paths` (imports). | `malformed-run` |
+| SQLite errors (`node:sqlite`) | `Error: <sqlite3_errmsg>` | `StoreError::Sqlite` as `Error: ` and rusqlite's display, which is SQLite's own message. A missing versioned table that `Snapshot::select` refuses before SQLite sees the query, `StoreError::MissingTable`, is `Error: no such table: <table>`, as SQLite's prepare words it. Corrupt and busy stores keep their own reasons, above. | `missing-runs-table` |
+| A column of a value the codec refuses (`codec.ts`'s `str`, `num`, `oneOf`) | `TypeError: squeal store: <column> <reason>` | `StoreError::Decode` as the same line with its column and reason. The reasons of `oneOf` (`has unexpected value <v>`) and `str` (`is not text`) are the codec's words. STRICT tables keep a wrong storage class out, so only a NULL where the reader wants a value, or a text outside a union, reaches it. | `unknown-trigger` |
+| A file that exists and cannot be read (`readGitHead`'s `readFileSync`) | `Error: <CODE>: <libuv message>, open '<path>'` | presence's HEAD reader wraps the error in an `FsCall` (syscall and path), worded by `squeal_policy::node_error` with its errno table. | `unreadable-head` |
+| `worktreeIdFor`'s `realpathSync` | `Error: <CODE>: <message>, lstat '<path>'` | Reached only when the root goes away between finding it and reading it. Rust has no failing path there and prints `Error: <CODE>: <message>, lstat`. | none: a race |
+| A policy whose facts cannot be computed | the glob compiler's error | `Error: ` and the facts error. The loader leaves out every glob that does not compile, so this is not reached from a config file. | none |
+
+The rendering was checked on Node 26.13 and 22.19 (the parity cases, both binaries).
 
 ## Known gaps (`test/contracts/binary-gaps.ts`, rust)
 
 - `cli/status-json-code-store-older`, `cli/status-json-lint-store-older`: TypeScript migrates an older `code.sqlite` or `lint.sqlite` and gives its block; Rust gives no code block and the lint block's unreadable line (spec 032 D8, until cutover).
 - `cli/status-json-shared-node-differs`: with `shared.ref` set and the newest import on another Node, `sharedOf` reads `pinnedNode(root)`, which may start Node binaries (spec 032 D10, Wave 5). Rust prints `shared` with `ref` and the mismatch fields, without `node`. `cli/status-json-shared` (same Node) passes.
-- `cli/status-json-unreadable-head`: a thrown error's text, above.
 - The `git status` notice does not reach `status --json` (it is the text's `statusLead`), so no case lists it.
 
 ## Parity harness changes
@@ -44,6 +55,8 @@ Pathless `squeal status --json` (spec 032 D10, Slice 1b), byte-identical to Type
 - `CliCase.ownProcess`: TypeScript runs in a process of its own (`ts-main.ts`). In the test process `squealVersion()` is the fixed test version (`test/fixed-version.ts`, 0.1.590); a process of its own reads `package.json`, as the binary does. The cases that print `ignoredConfig` set it.
 - `status-json-shared*` build their stores with row 032-14's imports fixtures, which write the contract's fixed worktree id; the recipe then moves every `worktree_id` row to the case's id (`rehome`).
 - `status-json-held-lock*` keep the daemon lock held by the parity test's process for its lifetime.
+- `CliCase.hold` (timing): a lock taken before each side's run and released after it. `status-holds.ts` holds `lint.sqlite` or `code.sqlite` exclusively from a process of its own, since the binary's run blocks the test's event loop, and drops it 3 s after taking it: 2 s past the busy timeout, 2 s short of the 5 s retry. `status-json-lint-store-locked` and `status-json-code-store-locked` use it; each side's run returns after about 1 s without the section. Put back to the 5 s retry on lint, the lint case fails (lint is read once the lock goes).
+- `damagedStoreRecipe(sql)`: the seeded store after one SQL statement, for the thrown-error cases.
 
 ## Smoke run (2026-12-12, this repository's live store, a daemon running)
 
