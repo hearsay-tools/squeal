@@ -8,9 +8,30 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::{PoisonError, RwLock};
 
 use squeal_json::Value;
+
+/// A stub is written under the write lock, and every process these tests start is started
+/// under the read lock. A child forked while a stub is still open for writing holds it until the
+/// child execs, and running the stub then fails with `ETXTBSY` (the 032-22 worker's N2
+/// diagnosis). `spawn` returns once the child has exec'd, so the read lock covers the window.
+/// The `squeal` binary, not this test, runs the `docker` stub, so the lock covers the spawn of
+/// `squeal`.
+static FORKS: RwLock<()> = RwLock::new(());
+
+/// `command` started under the read lock of [`FORKS`].
+fn start(command: &mut Command) -> Child {
+    let _forks = FORKS.read().unwrap_or_else(PoisonError::into_inner);
+    command.spawn().unwrap()
+}
+
+/// [`start`], its output collected as `Command::output` collects it.
+fn run(command: &mut Command) -> Output {
+    let child = start(command.stdout(Stdio::piped()).stderr(Stdio::piped()));
+    child.wait_with_output().unwrap()
+}
 
 const KEYS: [&str; 17] = [
     "v",
@@ -49,14 +70,14 @@ impl StoreProcess {
         let _ = fs::remove_file(&node);
         std::os::unix::fs::symlink("/bin/sh", &node).unwrap();
         // `; :` keeps the shell alive, so its own command line stays the one read.
-        let child = Command::new(&node)
-            .args(["-c", "sleep 120; :"])
-            .arg(dir.join("squeal.mjs"))
-            .args(["store-process"])
-            .arg(dir.join("repo/.git"))
-            .args(["--store", "code"])
-            .spawn()
-            .unwrap();
+        let child = start(
+            Command::new(&node)
+                .args(["-c", "sleep 120; :"])
+                .arg(dir.join("squeal.mjs"))
+                .args(["store-process"])
+                .arg(dir.join("repo/.git"))
+                .args(["--store", "code"]),
+        );
         Self { dir, child }
     }
 }
@@ -101,11 +122,9 @@ fn number(v: &Value) -> f64 {
 #[test]
 fn ps_json_reads_the_host_and_finds_this_tests_process() {
     let store = StoreProcess::start();
-    let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
+    let output = run(Command::new(env!("CARGO_BIN_EXE_squeal"))
         .args(["ps", "--json"])
-        .current_dir(&store.dir)
-        .output()
-        .unwrap();
+        .current_dir(&store.dir));
     // 0 without a flag, 1 with any: either is an answer; the host decides which.
     let code = output.status.code();
     assert!(matches!(code, Some(0 | 1)), "exit {code:?}");
@@ -156,11 +175,9 @@ fn ps_json_reads_the_host_and_finds_this_tests_process() {
 #[cfg(target_os = "linux")]
 #[test]
 fn ps_locks_json_parses() {
-    let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
+    let output = run(Command::new(env!("CARGO_BIN_EXE_squeal"))
         .args(["ps", "--locks", "--json"])
-        .current_dir(std::env::temp_dir())
-        .output()
-        .unwrap();
+        .current_dir(std::env::temp_dir()));
     assert_eq!(output.status.code(), Some(0));
     let text = String::from_utf8(output.stdout).unwrap();
     let locks = squeal_json::parse(text.trim_end()).expect("JSON");
@@ -172,26 +189,43 @@ fn ps_locks_json_parses() {
 const ROW: &str =
     "printf '0123456789abcdef\\tsqueal-fixture\\trunning\\twt-1\\tnode22\\tsha256:aa\\t1\\n'";
 
-/// `squeal ps --json` with a fixture `docker` (the shell `script`) first on `PATH`: the names of
-/// the containers it lists and how long the command took. `execFile` runs `docker` through
-/// `PATH`, so this is the production runner and its bounds.
-fn ps_with_docker(case: &str, script: &str) -> (Vec<String>, std::time::Duration) {
+/// What `squeal ps --json` gave with a fixture `docker` first on `PATH`.
+struct Ps {
+    /// The names of the containers it listed.
+    names: Vec<String>,
+    /// How long the command took.
+    elapsed: std::time::Duration,
+    /// Whether the stub ran: its first line writes a marker. A `docker` that could not start
+    /// reads as no containers, so a test expecting none checks this first.
+    ran: bool,
+}
+
+/// `squeal ps --json` with a fixture `docker` (the shell `script`, with file mode `mode`) first
+/// on `PATH`, or alone on it when `alone`. `execFile` runs `docker` through `PATH`, so this is
+/// the production runner and its bounds.
+fn ps_with_stub(case: &str, script: &str, mode: u32, alone: bool) -> Ps {
     let dir = std::env::temp_dir().join(format!("squeal-ps-docker-{case}-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let docker = dir.join("docker");
-    fs::write(&docker, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&docker, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let marker = dir.join("docker.ran");
+    {
+        let _writing = FORKS.write().unwrap_or_else(PoisonError::into_inner);
+        let body = format!("#!/bin/sh\n: > '{}'\n{script}\n", marker.display());
+        fs::write(&docker, body).unwrap();
+        fs::set_permissions(&docker, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+    }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut paths = vec![dir.clone()];
-    paths.extend(std::env::split_paths(&path));
+    if !alone {
+        paths.extend(std::env::split_paths(&path));
+    }
     let started = std::time::Instant::now();
-    let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
+    let output = run(Command::new(env!("CARGO_BIN_EXE_squeal"))
         .args(["ps", "--json"])
         .current_dir(&dir)
-        .env("PATH", std::env::join_paths(paths).unwrap())
-        .output()
-        .unwrap();
+        .env("PATH", std::env::join_paths(paths).unwrap()));
     let elapsed = started.elapsed();
+    let ran = marker.exists();
     let _ = fs::remove_dir_all(&dir);
     assert!(matches!(output.status.code(), Some(0 | 1)), "{case}: exit");
     let text = String::from_utf8(output.stdout).unwrap();
@@ -206,7 +240,28 @@ fn ps_with_docker(case: &str, script: &str) -> (Vec<String>, std::time::Duration
             _ => panic!("{case}: a container without a name"),
         })
         .collect();
-    (names, elapsed)
+    Ps {
+        names,
+        elapsed,
+        ran,
+    }
+}
+
+/// [`ps_with_stub`] of an executable stub, which must have run.
+fn ps_with_docker(case: &str, script: &str) -> Ps {
+    let ps = ps_with_stub(case, script, 0o755, false);
+    assert!(ps.ran, "{case}: the fixture docker never ran");
+    ps
+}
+
+/// A stub that cannot start lists no containers too: the marker is what tells the two apart.
+/// The stub is alone on `PATH`: `execvp` passes over a file it may not run and would run a
+/// `docker` later on the host's `PATH`.
+#[test]
+fn the_marker_tells_a_docker_that_never_ran() {
+    let ps = ps_with_stub("not-executable", ROW, 0o644, true);
+    assert_eq!(ps.names, Vec::<String>::new());
+    assert!(!ps.ran, "a stub without the execute bit cannot run");
 }
 
 /// Review wave-3c B3: `execFile`'s default `maxBuffer` (1 MiB) bounds stderr as it bounds
@@ -216,14 +271,20 @@ fn docker_output_past_execfiles_buffer_lists_no_containers() {
     let fixture = vec!["squeal-fixture".to_owned()];
     let quiet = format!("head -c 1048576 /dev/zero >&2\n{ROW}");
     assert_eq!(
-        ps_with_docker("stderr-at", &quiet).0,
+        ps_with_docker("stderr-at", &quiet).names,
         fixture,
         "1 MiB of stderr is allowed"
     );
     let loud = format!("head -c 1048577 /dev/zero >&2\n{ROW}");
-    assert_eq!(ps_with_docker("stderr-over", &loud).0, Vec::<String>::new());
+    assert_eq!(
+        ps_with_docker("stderr-over", &loud).names,
+        Vec::<String>::new()
+    );
     let long = format!("{ROW}\nhead -c 1048577 /dev/zero | tr '\\0' '\\n'");
-    assert_eq!(ps_with_docker("stdout-over", &long).0, Vec::<String>::new());
+    assert_eq!(
+        ps_with_docker("stdout-over", &long).names,
+        Vec::<String>::new()
+    );
 }
 
 /// Review wave-3c B3: `PS_MS` (3 s) holds when `docker` exits but leaves a child holding its
@@ -231,7 +292,7 @@ fn docker_output_past_execfiles_buffer_lists_no_containers() {
 #[test]
 fn a_docker_child_holding_stdout_does_not_hold_the_command() {
     let held = format!("{ROW}\nsleep 20 &");
-    let (names, elapsed) = ps_with_docker("held", &held);
+    let Ps { names, elapsed, .. } = ps_with_docker("held", &held);
     assert_eq!(names, ["squeal-fixture"]);
     assert!(
         elapsed < std::time::Duration::from_secs(12),
@@ -247,7 +308,7 @@ fn an_incomplete_utf8_end_of_dockers_stderr_counts_against_the_buffer() {
     let tail =
         format!("head -c 1048575 /dev/zero | tr '\\0' a >&2\nprintf '\\342\\202' >&2\n{ROW}");
     assert_eq!(
-        ps_with_docker("stderr-utf8-end", &tail).0,
+        ps_with_docker("stderr-utf8-end", &tail).names,
         Vec::<String>::new()
     );
 }
@@ -257,7 +318,7 @@ fn an_incomplete_utf8_end_of_dockers_stderr_counts_against_the_buffer() {
 #[test]
 fn a_docker_that_exits_0_on_sigterm_at_the_deadline_is_listed() {
     let script = format!("trap 'exit 0' TERM\n{ROW}\nwhile :; do sleep 0.1; done");
-    let (names, elapsed) = ps_with_docker("term-0", &script);
+    let Ps { names, elapsed, .. } = ps_with_docker("term-0", &script);
     assert_eq!(names, ["squeal-fixture"]);
     assert!(
         elapsed < std::time::Duration::from_secs(12),
