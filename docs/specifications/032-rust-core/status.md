@@ -1,6 +1,6 @@
 # 032 Rust core: status
 
-Stage: approved (2026-12-11); Wave 0 landed in 0.1.801, Wave 1 landed at `9da5512561`, Wave 2 (Slice 1a, `code`) landed at `7b34ed0967`, Wave 2b (Slice 1b sections) landed at `885db3355a`, Wave 2c (policy facts, host probes) landed at `1037038956`, Wave 2d (row 032-08, the assembly) landed at `ade4ff3ae8`: Slice 1 (`code` and `status --json`) done; Wave 3 (rows 032-17, 032-18: text helpers, local zone, `ps` host source) landed at `32f42c3818`; Wave 3b (rows 032-19 to 032-21: the status section renderers, the `ps` model) landed at `43526b44bb`; Wave 3c (rows 032-22, 032-23: text `status`, `ps --json`) landed at `284fd93ed2`: spec D12's Wave 3 done; Wave 4 next, with a new coordinator
+Stage: approved (2026-12-11); Wave 0 landed in 0.1.801, Wave 1 landed at `9da5512561`, Wave 2 (Slice 1a, `code`) landed at `7b34ed0967`, Wave 2b (Slice 1b sections) landed at `885db3355a`, Wave 2c (policy facts, host probes) landed at `1037038956`, Wave 2d (row 032-08, the assembly) landed at `ade4ff3ae8`: Slice 1 (`code` and `status --json`) done; Wave 3 (rows 032-17, 032-18: text helpers, local zone, `ps` host source) landed at `32f42c3818`; Wave 3b (rows 032-19 to 032-21: the status section renderers, the `ps` model) landed at `43526b44bb`; Wave 3c (rows 032-22, 032-23: text `status`, `ps --json`) landed at `284fd93ed2`: spec D12's Wave 3 done; Wave 4 in progress, coordinator `4ff61713`
 Started: 2026-12-11
 
 ## Decisions so far
@@ -49,8 +49,11 @@ Later on 2026-12-11, `ee5e5c6c` (progress): row 018-107, approved by the human a
 
 None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `acd4db1a` (025-54 to 025-57, 025-63 released; a speed bench of 025-63 runs, and a revert of 025-63 if it shows a slowdown counts as a fix, named to this coordinator first). Triage row `ci-record-child-hooks` is research only; a later change there is a correctness fix and goes to the human as one.
 
+## Phase 2: Waves 4 to 6
+
+- 2026-12-12, the human (task `4ff61713`): D14 settles question 1 and Wave 1 B4. Preserve JavaScript keys from the verified host, re-key native checks once at cutover, use Node 26 ANSI stripping and accept one possible changed-failure notice. D3 corrects the count of existing methods; no protocol change.
+- 2026-12-12, the human: targeted `quality/2026-12.md` rows 032-30 to 032-38 plus slices 1 and 4. Defer 032-39, 032-40 and the other slices. No drops. Defer process 6b model evals for this phase. All child tasks on Codex `gpt-6.3-astra` high. Stop after Wave 6 and the boat.dev RAM and lock smoke, before Wave 7 or shipping.
+
 ## Open questions
 
-Spec 032, "Open questions" 1, 4 and 5 (environment hash for non-Node runners before Wave 5; musl before Wave 11; a SQLite floor for TypeScript).
-
-From the Wave 1 review (B4): TypeScript's failure fingerprint strips terminal colours with the running Node's pattern, which changed between Node 24.15 and 24.21, so a failure message holding a colon-form colour code fingerprints differently on Node 22 and Node 26. After cutover the Rust daemon computes fingerprints; whether it picks the pattern by the Node that produced the stored failure or uses one pattern and accepts one false "changed failure" for such messages goes to the human before the daemon wave.
+Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).

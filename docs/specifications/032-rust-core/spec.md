@@ -12,12 +12,12 @@ Squeal's daemon costs too much memory per worktree, its daemons wait on each oth
 2. Every frozen surface (D3) has an executable contract: a file generated from TypeScript, checked by Vitest for drift and by `cargo test` for equality. A change on either side that breaks equality fails CI.
 3. Any black-box test that spawns the CLI can be pointed at the Rust binary through `SQUEAL_BIN`, with a per-binary gap list in spec 016's `KNOWN` / `UNEXPECTED PASS` pattern.
 4. Slice 1: the Rust binary answers `squeal --version`, pathless `squeal code [--json]` and pathless `squeal status --json` with stdout and exit code byte-identical to TypeScript on fixture stores, and reads the live stores of running TypeScript daemons safely.
-5. Later waves (D12) reach a hard cutover where the Rust project daemon serves every worktree of a clone on the existing stores, with no result re-run because of the switch.
+5. Later waves (D12) reach a hard cutover where the Rust project daemon serves every worktree of a clone on the existing stores, preserving JavaScript results. Native pytest and process checks re-key once (D14).
 
 ## Non-goals
 
 - Shipping any Rust binary to users before the cutover wave. Until then `rust/` is development only.
-- Any Rust write to `store.sqlite`, `code.sqlite` or `lint.sqlite` before cutover.
+- Any Rust write to live `store.sqlite`, `code.sqlite` or `lint.sqlite` before cutover. Exercise writers only on isolated development stores.
 - Rewriting Vitest, Jest, node:test or ESLint integration. They stay in the Node runner host (ADR 0006, decision 2).
 - Changing TypeScript behaviour to suit Rust, beyond the test hooks of D6 and D7.
 
@@ -62,7 +62,7 @@ Frozen from Wave 0's landing until cutover:
 1. **Store schemas**: every table, column, index and trigger of `store.sqlite`, `code.sqlite`, `lint.sqlite`, the `user_version` (1), the pragmas, and the lazy tables (`research/frozen-store-and-keys.md` 1).
 2. **Stored encodings**: deflated import walks and closure paths, walk hashes, walk views (`VIEW_ENCODING`), coverage records (`COVERAGE_RECORD_VERSION`), environment descriptors, failure-text ids, complexity counts (`COUNTER_VERSION`), the meta families that feed keys.
 3. **Keys**: `KEY_FORMAT_VERSION` (21) and every input of the environment hash, check key, dependency segment, runtime identity, file and listing hash, lint key and fingerprint, code body hash, worktree id and clone id (`research/frozen-store-and-keys.md` 2).
-4. **Runner-host wire protocol**: the marker framing, the 20 methods, 2 notices and 7 events and their payloads (`research/wire-and-cli-contracts.md` 1).
+4. **Runner-host wire protocol**: the marker framing, the 22 methods, 2 notices and 7 events and their payloads (`research/wire-and-cli-contracts.md` 1).
 
 "Frozen" means contract-gated, not forbidden. TypeScript maintenance work may still need an additive change (row 025-58 adds a table and raises `VIEW_ENCODING` today). Such a change lands with its contract files regenerated in the same commit, which CI enforces, and with a `rust-parity` row on this spec's board naming the Rust follow-up. A breaking change (a removed or renamed column, a `user_version` raise, a `KEY_FORMAT_VERSION` raise, a changed protocol message) needs the human's approval first. The CLI JSON shapes of `status`, `code`, `ps` and `impact` are not frozen: the parity tests of D7 compare against TypeScript's own output, so a TypeScript change shows up as a failing case that becomes a `KNOWN` gap with a row.
 
@@ -137,7 +137,7 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 | 2 | Slice 1a: `code` at parity, the `Rust parity` workflow (landed 2026-12-11); Wave 2b: Slice 1b, `status --json` at parity in five rows (four section groups proven by golden contracts, then the assembly) (amended 2026-12-11: about 12,000 to 15,000 lines of TypeScript) | D7, D10 |
 | 3 | Text `status`; `ps --json` behind a `/proc` root | |
 | 4 | Runner-host wire types (`squeal-wire`) with golden frames from TypeScript; a Rust client that starts today's Node host | the host must be the exact bundle version it names |
-| 5 | Watcher (inotify, FSEvents), revisions, keying and scheduling in a `WorktreeEngine` with explicit environment and temp directory | where `nodeVersion`, `platform` and `arch` of the environment hash come from (open question 1) |
+| 5 | Watcher (inotify, FSEvents), revisions, keying and scheduling in a `WorktreeEngine` with explicit environment and temp directory | D14: verified host identity or native identity |
 | 6 | Project daemon per clone: one socket, engines per worktree, one prioritized writer per store with idle `shrink_memory`, jemalloc with background threads and idle purge, detach through `systemd-run --user --scope` with `setsid` fallback | `research/toolchain-and-platform.md` 3, 4 |
 | 7 | Hooks in the binary for Claude Code, Codex and Antigravity; Pi and OpenCode shims on the clone socket | |
 | 8 | pytest and the process and container hosts in Rust | |
@@ -150,6 +150,13 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 
 TypeScript rows already in flight on 2026-12-11 (running, in review, landing, or dispatched to a worker; listed in `status.md`) land as planned. After that, and from Wave 0's landing at the latest, `src/` takes bug, provenance and crash fixes only. A TypeScript behaviour fix adds a regression case that both implementations must pass (a contract file or a parity case) and a `rust-parity` row on this board. New features are specified for Rust. The rule is in `docs/process.md`, "TypeScript maintenance mode" (the human approved it, 2026-12-11).
 
+### D14. Daemon boundaries (2026-12-12)
+
+- For JS projects take `nodeVersion`, `platform` and `arch` from the exact-version `HostStarted.host`, not the caller's PATH or the daemon. Use the existing environment encoding. For native pytest and process hosts use a stable non-Node identity in the version slot and Node platform and architecture names (`linux`/`darwin`, `x64`/`arm64`). This is one intentional cache miss at cutover, an exception to ADR 0006's no-rerun goal, not a global key-format change.
+- Use Node 26's `VtPattern::Node24_21` when computing a new failure fingerprint, independent of the producing runtime. Keep stored fingerprints. A colon-form ANSI failure recorded under the old rule can announce a change once. Preserve UTF-16 through error projection. Retain both patterns in contract tests.
+- Wave 4: `squeal-wire` uses D9 ordered JSON in compact marker lines. The current `HostMethod` union has 22 members, not 20 as counted in the survey. Keep protocol 1 and verify the protocol and exact bundle version at start. Bound child shutdown, separate stdout frames from diagnostics and use only the supplied worktree cwd, environment, executable and temp directory. Send git path lists on stdin or within explicit count and byte bounds. Never reuse the CLI's unbounded signal wait for the daemon.
+- Before reuse in engines, own policy per root per read, share states and keys within one snapshot attempt only, and release SQLite reads before external waits. Keep host probes independent of reporting crates. Read slot directories from the worktree environment. Give stored outage decoding and worktree exit bounds one owner each (`quality/2026-12.md`).
+
 ## Testing
 
 - Wave 0: the contract files regenerate identically (`test/contracts/**/*.test.ts`), and a deliberate edit of one key input fails the Vitest drift test; the `Rust` job runs green on all three runners on the scaffold; a push touching only `rust/` starts no TypeScript run; with `SQUEAL_BIN` pointing at the TypeScript bundle, the parity harness passes against itself.
@@ -159,7 +166,7 @@ TypeScript rows already in flight on 2026-12-11 (running, in review, landing, or
 
 ## Open questions
 
-1. **Environment hash under Rust** (owner: human, before Wave 5). The hash includes Node's `process.version`, `platform` and `arch`. For JavaScript runners the Node runner host can report them, so their keys stay. For pytest and process hosts that move to Rust there is no Node: either keep a recorded Node version for them (keys stay, the field means little), or re-key them once at cutover (every pytest result in a clone re-runs once). Recommendation: the runner host reports its own values for JavaScript runners; Rust maps platform and arch to Node's names; pytest and process checks re-key once at cutover.
+1. Settled 2026-12-12 (the human): D14. Preserve JS keys, re-key native pytest and process checks once.
 2. Settled 2026-12-11 (the human): Slice 1 is D10; `ps --json` in Wave 3; `impact` in Wave 9.
 3. Settled 2026-12-11 (the human): the freeze is contract-gated as D3 says.
 4. **Linux binaries static on musl** (owner: human, before Wave 11). Recommendation: musl, so one binary runs on every distribution and in Alpine; glibc built here needs 2.34 or later, which excludes RHEL 8, Debian 11 and Amazon Linux 2.
