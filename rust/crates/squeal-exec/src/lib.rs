@@ -6,14 +6,16 @@
 //!
 //! What the three Node calls do, measured on Node 26 (`NOTES.md`):
 //!
-//! | | `maxBuffer` counts | past it | deadline, child alive | deadline, child gone but a grandchild holds stdout |
-//! |---|---|---|---|---|
-//! | `execFile` (`encoding: "utf8"`) | each stream, as decoded UTF-8 bytes | error | `SIGTERM`, error | no error: the output read so far |
-//! | `execFileSync` | stdout and stderr together, raw bytes | throws | `SIGTERM`, throws | throws (`ETIMEDOUT`) |
-//! | `spawnSync` | stdout and stderr together, raw bytes | `ENOBUFS`, `status: null` | `SIGTERM`, `status: null` | `status` of the exit, `ETIMEDOUT` |
+//! | | `maxBuffer` counts | past it | deadline: `SIGTERM` to a running child, then its exit |
+//! |---|---|---|---|
+//! | `execFile` (`encoding: "utf8"`) | each stream, as decoded UTF-8 bytes (an incomplete sequence at the end is one U+FFFD) | error | no error on exit 0: the output read by the deadline; else error |
+//! | `execFileSync` | stdout and stderr together, raw bytes | throws | throws (`ETIMEDOUT`) |
+//! | `spawnSync` | stdout and stderr together, raw bytes | `ENOBUFS`, `status` of the exit | `ETIMEDOUT`, `status` of the exit |
 //!
-//! At the deadline or past the limit the collector stops reading at once: a grandchild that
-//! inherited a pipe never holds the caller past its bound.
+//! At the deadline or past the limit the collector closes its pipe ends at once, so a
+//! grandchild that inherited a pipe never holds the caller and a later write by the child fails.
+//! A child already gone keeps its exit; a running one gets `SIGTERM`, and its exit is waited
+//! for without bound, as Node waits: a child that ignores `SIGTERM` holds both (`NOTES.md`).
 
 mod collect;
 mod utf8;
@@ -44,7 +46,7 @@ pub const NODE_MAX_BUFFER: u64 = 1024 * 1024;
 #[derive(Debug, Clone, Copy)]
 pub struct Policy {
     pub node: Node,
-    /// `timeout`: past it the command is sent `SIGTERM` and reading stops.
+    /// `timeout`: past it reading stops and a running command is sent `SIGTERM`.
     pub timeout: Duration,
     /// `maxBuffer`, counted as [`Node`] counts it.
     pub max_buffer: u64,
@@ -123,15 +125,13 @@ impl<'a> Call<'a> {
     }
 }
 
-/// How the command ended, as far as the collector waited for it.
+/// How the command ended: the collector always waits for its exit, as Node does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
-    /// It exited with this code before the collector stopped.
+    /// It exited with this code, on its own or after the collector's `SIGTERM`.
     Exited(i32),
-    /// A signal it was not sent by the collector ended it.
+    /// A signal ended it (the collector's `SIGTERM`, or any other).
     Signalled,
-    /// The collector sent it `SIGTERM` (the deadline, or output past the limit) while it ran.
-    Killed,
 }
 
 /// What [`collect`] read: every byte of stdout and stderr up to where it stopped reading.
@@ -144,6 +144,9 @@ pub struct Collected {
     pub timed_out: bool,
     /// A stream went past `maxBuffer`.
     pub overflowed: bool,
+    /// The collector sent `SIGTERM`: the child still ran when the deadline passed or the
+    /// output went past the limit.
+    pub terminated: bool,
 }
 
 impl Collected {
@@ -151,11 +154,12 @@ impl Collected {
     pub fn output(&self, node: Node) -> Option<&[u8]> {
         let exited_zero = self.ended == Ended::Exited(0);
         let ok = match node {
+            // `error` is `null` on exit 0, even after the timeout's `SIGTERM`.
             Node::ExecFile => exited_zero && !self.overflowed,
+            // Any `error` (`ENOBUFS`, `ETIMEDOUT`) throws.
             Node::ExecFileSync => exited_zero && !self.overflowed && !self.timed_out,
-            // After `ENOBUFS` Node's `status` is the exit only when its exit callback ran before
-            // the read that went over, a race inside Node; every measured run gave `null`.
-            Node::SpawnSyncStatus => exited_zero && !self.overflowed,
+            // `status === 0` alone: an exit 0 after `ENOBUFS` or `ETIMEDOUT` answers.
+            Node::SpawnSyncStatus => exited_zero,
         };
         ok.then_some(self.stdout.as_slice())
     }

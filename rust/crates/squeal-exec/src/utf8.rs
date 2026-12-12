@@ -1,7 +1,8 @@
 //! How `execFile` counts a stream against `maxBuffer` with `encoding: "utf8"`: the
 //! `Buffer.byteLength` of each string its `StringDecoder` gives, so an invalid byte counts as the
 //! three bytes of U+FFFD, and an incomplete sequence at the end of what has arrived counts when
-//! it completes or turns out invalid.
+//! it completes or turns out invalid, or, at the stream's end, as the one U+FFFD the decoder's
+//! `end()` flushes (review wave-3c r2 B3).
 
 /// The decoded length of a growing stream, carried from one chunk to the next.
 #[derive(Debug, Default)]
@@ -45,6 +46,19 @@ impl DecodedLen {
     }
 }
 
+impl DecodedLen {
+    /// [`DecodedLen::update`] at the stream's end: an incomplete sequence left over is one
+    /// U+FFFD, as `StringDecoder.end()` gives it.
+    pub fn finish(&mut self, all: &[u8]) -> u64 {
+        self.update(all);
+        if self.done < all.len() {
+            self.len += REPLACEMENT_LEN;
+            self.done = all.len();
+        }
+        self.len
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::DecodedLen;
@@ -61,5 +75,15 @@ mod tests {
         let mut m = DecodedLen::default();
         assert_eq!(m.update(b"\xe2"), 0);
         assert_eq!(m.update(b"\xe2a"), 4);
+    }
+
+    #[test]
+    fn an_incomplete_sequence_at_the_end_is_one_replacement() {
+        let mut n = DecodedLen::default();
+        assert_eq!(n.update(b"a\xe2\x82"), 1);
+        assert_eq!(n.finish(b"a\xe2\x82"), 4);
+        let mut whole = DecodedLen::default();
+        assert_eq!(whole.finish(b"a\xe2\x82\xac"), 4);
+        assert_eq!(DecodedLen::default().finish(b""), 0);
     }
 }

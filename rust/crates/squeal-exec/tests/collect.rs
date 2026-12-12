@@ -104,8 +104,8 @@ fn a_command_still_running_at_the_deadline_is_killed() {
     let started = Instant::now();
     let got = collect(&call, &Policy::exec_file(Duration::from_millis(200))).unwrap();
     assert!(started.elapsed() < Duration::from_millis(1_500));
-    assert_eq!(got.ended, Ended::Killed);
-    assert!(got.timed_out);
+    assert_eq!(got.ended, Ended::Signalled);
+    assert!(got.timed_out && got.terminated);
     for node in [Node::ExecFile, Node::ExecFileSync, Node::SpawnSyncStatus] {
         assert_eq!(got.output(node), None);
     }
@@ -161,4 +161,101 @@ fn argv_and_environment_pass_exactly_without_a_shell() {
         output_text(&call, &Policy::exec_file(LONG)).as_deref(),
         Some("this|none")
     );
+}
+
+/// `sh` that writes `good`, then runs until `SIGTERM`, which it answers with `on_term`.
+fn until_term(on_term: &str) -> String {
+    format!("trap '{on_term}' TERM; printf good; while :; do sleep 0.05; done")
+}
+
+#[test]
+fn an_incomplete_sequence_at_the_end_counts_as_the_replacement_node_flushes() {
+    // Review wave-3c r2 B3.1. Node's decoder flushes `E2 82` at the end as one U+FFFD (3 bytes):
+    // 1,048,575 `a` and it make 1,048,578 decoded bytes, past the limit.
+    let stderr = |a: u32| {
+        format!("head -c {a} /dev/zero | tr '\\0' a >&2; printf '\\342\\202' >&2; printf good")
+    };
+    assert_eq!(run(&stderr(1_048_575), Policy::exec_file(LONG)), None);
+    assert_eq!(run(&stderr(1_048_574), Policy::exec_file(LONG)), None);
+    assert_eq!(
+        run(&stderr(1_048_573), Policy::exec_file(LONG)).as_deref(),
+        Some("good")
+    );
+    // stdout's end is flushed the same way.
+    let stdout = "head -c 1048574 /dev/zero | tr '\\0' a; printf '\\342\\202'";
+    assert_eq!(run(stdout, Policy::exec_file(LONG)).map(|s| s.len()), None);
+}
+
+#[test]
+fn a_child_that_exits_0_on_sigterm_keeps_its_status_and_output() {
+    // Review wave-3c r2 B3.2. Node 26 at a 200 ms timeout: execFile calls back with no error
+    // and "good"; spawnSync gives status 0 (with ETIMEDOUT) and "good"; execFileSync throws.
+    let short = Duration::from_millis(200);
+    let script = until_term("exit 0");
+    for (policy, expected) in [
+        (Policy::exec_file(short), Some("good")),
+        (Policy::spawn_sync(short), Some("good")),
+        (Policy::exec_file_sync_stdout(short, 1024), None),
+    ] {
+        let started = Instant::now();
+        assert_eq!(
+            run(&script, policy).as_deref(),
+            expected,
+            "{:?}",
+            policy.node
+        );
+        let took = started.elapsed();
+        assert!(
+            took < Duration::from_millis(1_500),
+            "{:?} took {took:?}",
+            policy.node
+        );
+    }
+    // Another exit code after SIGTERM fails every call (execFile: `killed`, code 3).
+    let three = until_term("exit 3");
+    assert_eq!(run(&three, Policy::exec_file(short)), None);
+    assert_eq!(run(&three, Policy::spawn_sync(short)), None);
+}
+
+#[test]
+fn the_exit_after_sigterm_is_waited_for() {
+    // Node waits for the exit however long it takes (1,206 ms for an exit 1 s after the
+    // signal); here 400 ms after it.
+    let short = Duration::from_millis(200);
+    let script = until_term("sleep 0.4; exit 0");
+    for policy in [Policy::exec_file(short), Policy::spawn_sync(short)] {
+        let started = Instant::now();
+        assert_eq!(
+            run(&script, policy).as_deref(),
+            Some("good"),
+            "{:?}",
+            policy.node
+        );
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(550),
+            "{:?} took {took:?}",
+            policy.node
+        );
+    }
+}
+
+#[test]
+fn output_after_sigterm_is_not_read_and_its_write_fails() {
+    // Node closes its pipe ends before the signal: the handler's write fails (EPIPE, or
+    // SIGPIPE for `sh`), so neither call answers.
+    let short = Duration::from_millis(200);
+    let script = until_term("printf late; exit 0");
+    assert_eq!(run(&script, Policy::exec_file(short)), None);
+    assert_eq!(run(&script, Policy::spawn_sync(short)), None);
+}
+
+#[test]
+fn spawn_sync_past_the_buffer_keeps_an_exit_0_on_sigterm() {
+    // Node 26: spawnSync gives status 0 with ENOBUFS, which `status === 0` accepts; execFile
+    // errs with ERR_CHILD_PROCESS_STDIO_MAXBUFFER.
+    let script = "trap 'exit 0' TERM; head -c 2000000 /dev/zero >&2; printf good; \
+                  while :; do sleep 0.05; done";
+    assert_eq!(run(script, Policy::spawn_sync(LONG)).as_deref(), Some(""));
+    assert_eq!(run(script, Policy::exec_file(LONG)), None);
 }

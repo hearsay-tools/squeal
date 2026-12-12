@@ -21,13 +21,43 @@ One bounded command collector, `collect(call, policy)`, for every subprocess the
 | `\377\377` to stdout, limit 4 / 6 | error / no error: counted as decoded text, 6 bytes | — | limit 2: `status: 0` (raw bytes) |
 | `sleep 5`, 100 ms timeout | `killed: true`, `SIGTERM` | | |
 
+### After `SIGTERM` (review wave-3c r2 B3; Node 26.13.0, 2026-12-12, 200 ms timeout)
+
+The child writes `good`, then runs until `SIGTERM` (`term0.js`: `process.on("SIGTERM", ...)`).
+
+| Case | `execFile` (`utf8`) | `spawnSync` |
+|---|---|---|
+| 1. exits 0 on `SIGTERM` | `error: null`, `"good"`, 209 ms | `status: 0`, `ETIMEDOUT`, `"good"`, 206 ms |
+| 2. exits 0 one second after `SIGTERM` | `error: null`, `"good"`, 1,206 ms | `status: 0`, `ETIMEDOUT`, `"good"`, 1,205 ms |
+| 3. exits 0 on `SIGTERM`, a grandchild (`sleep 3 &`) holding stdout | `error: null`, `"good"`, 207 ms | `status: 0`, `ETIMEDOUT`, `"good"`, 205 ms |
+| 4. writes `late` on `SIGTERM`, then exits 0 | the write fails (`EPIPE`), exit 1: error `code: 1`, `killed: true`, `"good"` | `status: 1`, `ETIMEDOUT`, `"good"` |
+| 5. 2,000,000 bytes to stderr, exits 0 on `SIGTERM` (no timeout) | `ERR_CHILD_PROCESS_STDIO_MAXBUFFER` | `status: 0`, `ENOBUFS`, `""` |
+
+So Node closes its pipe ends at the deadline (or past the limit), sends `SIGTERM` to a child still running, and waits for its exit without bound; the answer is that exit. The collector does the same:
+
+- the pipes close first, so a later write fails and a grandchild holding one cannot hold the caller (case 3);
+- a child that already exited keeps its exit and gets no signal;
+- a running child gets `SIGTERM`, and `child.wait()` waits for it (case 2);
+- `Collected::output` reads the real exit: `execFile` answers on exit 0 unless past the limit, `execFileSync` never answers after a timeout or `ENOBUFS`, `spawnSync` answers on `status === 0` alone, `ENOBUFS` included (case 5).
+
+**A child that ignores `SIGTERM` hangs both implementations**: Node's `execFile` and `spawnSync` wait for its exit forever, and so does the collector. That is TypeScript's behaviour today, kept for parity (the coordinator's decision, option A, 2026-12-12); a later fix in both is the coordinator's note, not an exception here.
+
+### Incomplete UTF-8 at the end (review wave-3c r2 B3)
+
+`execFile`'s decoder flushes an incomplete sequence at the stream's end as one U+FFFD, and that flush counts against `maxBuffer`. Measured on Node 26.13.0, stderr of `a` bytes then raw `E2 82`:
+
+| `a` bytes | decoded stderr | `execFile` |
+|---|---|---|
+| 1,048,573 | 1,048,576 bytes | no error |
+| 1,048,574 | 1,048,577 bytes | `ERR_CHILD_PROCESS_STDIO_MAXBUFFER` |
+| 1,048,575 | 1,048,578 bytes | `ERR_CHILD_PROCESS_STDIO_MAXBUFFER` |
+
+`DecodedLen::finish` counts it at the stream's end. A stream cut at the deadline is not flushed: Node destroys it, which emits no `end`.
+
 So:
 
-- **Limits.** `execFile` counts each stream on its own as the UTF-8 length of the text its `StringDecoder` gave (`utf8.rs`). `execFileSync` and `spawnSync` count stdout and stderr together, raw. Past the limit every call fails.
-- **The deadline.** At the deadline a running child gets `SIGTERM`. Reading stops at once, even when a grandchild holds an inherited pipe. Its readers stay blocked on their own threads, which end with the pipe. When the child itself exited before the deadline:
-  - `execFile` answers with what was read by then;
-  - `spawnSync`'s `status` is that exit;
-  - `execFileSync` throws.
-- **The child after the kill.** It is reaped on a thread of its own. The caller does not wait for a child that ignores `SIGTERM`, as `execFile` does not. `spawnSync` would wait; no output depends on it.
+- **Limits.** `execFile` counts each stream on its own as the UTF-8 length of the text its `StringDecoder` gave (`utf8.rs`). `execFileSync` and `spawnSync` count stdout and stderr together, raw. Past the limit `execFile` and `execFileSync` fail; `spawnSync` sets `ENOBUFS` and its `status` is the child's real exit (case 5).
+- **The deadline.** At the deadline the collector closes its pipe ends; a running child gets `SIGTERM`, and its exit is waited for ("After `SIGTERM`" above). A grandchild holding an inherited pipe never holds the caller.
+- **Reading.** One thread reads both pipes with `poll(2)`, a chunk of at most 64 KiB at a time, and counts each chunk as it arrives, as Node counts each `data` event. Counting after a whole drain let a fast child finish past the limit unseen.
 - **The command line.** No shell: the program is found as `execvp` finds it, and the argv is passed as given. The environment is this process's, with variables set and removed (`{ ...process.env, X }` with `delete`), or an exact set. Stdin is `/dev/null`; Node's is an unused pipe (`execFile`, `spawnSync`) or ignored (`runCommand`), the same to a command that never reads it.
-- **A race in Node.** After `ENOBUFS`, `spawnSync`'s `status` is the exit when Node's exit callback ran before the read that went over. That is a race inside Node. Every measured run gave `null`, and the collector reads it as `null`.
+- **A race in Node.** Past `maxBuffer`, `spawnSync`'s `status` is the child's real exit: an exit before the read that went over, or the one after `SIGTERM`. A child still writing gets `EPIPE` or `SIGPIPE` and no `status` of 0; one that already exited, or exits 0 on `SIGTERM` (case 5), keeps 0. The collector reads the exit the same way.
