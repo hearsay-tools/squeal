@@ -37,8 +37,8 @@ Spec `specifications/018-ci-and-shared-results/spec.md` (stage: second slice bui
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 018-112 select | running (7c139cf2) | D45, `select/` | One plan and five outputs; full fallback is not empty. |
-| 018-113 record | running (5de1aa0f) | D46, `record/` | Vitest shards consume that plan; failure exits unchanged; full and selected parts stay separate. |
-| 018-114 export | running (53451532) | D47, `export/` | Only full parts reach export; only a fresh result uploads. |
-| 018-115 publish | running (df9821c1) | D48, `publish/` | Only trusted events publish, without running a project's tests or install. |
-| 018-116 action recipes | running (9fd85c6e) | D45-D48, README and tested handoff | Working selection and full publication recipes show the required guard and least permissions. |
+| 018-112 select | review (7c139cf2) | D45, `select/` | One plan and five outputs; full fallback is not empty. |
+| 018-113 record | review (5de1aa0f) | D46, `record/` | Vitest shards consume that plan; failure exits unchanged; full and selected parts stay separate. |
+| 018-114 export | review (53451532) | D47, `export/` | Only full parts reach export; only a fresh result uploads. |
+| 018-115 publish | review (df9821c1) | D48, `publish/` | Only trusted events publish, without running a project's tests or install. |
+| 018-116 action recipes | review (9fd85c6e) | D45-D48, README and tested handoff | Working selection and full publication recipes show the required guard and least permissions. |

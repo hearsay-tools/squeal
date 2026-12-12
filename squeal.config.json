@@ -31,6 +31,17 @@
     "test/policy/repository-inputs.test.ts": ["squeal.config.json", "**/.gitignore"],
     "test/policy/board-layout.test.ts": ["docs/board.md", "docs/board/**"],
     "test/ci-action/**/*.test.ts": ["ci/**"],
+    "test/ci-action/select-action.test.ts": ["select/**"],
+    "test/ci-action/record-action.test.ts": ["record/**"],
+    "test/ci-action/export-action.test.ts": ["export/**"],
+    "test/ci-action/publish-action.test.ts": ["publish/**"],
+    "test/ci-action/action-recipes.test.ts": [
+      "select/**",
+      "record/**",
+      "export/**",
+      "publish/**",
+      "README.md"
+    ],
     "test/runners/vitest/**/*.test.ts": ["test/fixtures/vitest/**"],
     "test/lint/provider/**/*.test.ts": ["src/core/lint/**", "test/fixtures/lint/**"],
     "test/lint/integration/**/*.test.ts": ["src/core/lint/**", "test/fixtures/lint/**"],

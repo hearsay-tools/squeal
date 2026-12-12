@@ -21,3 +21,7 @@ Create `publish/action.yml` and helpers in `publish/`, `test/ci-action/publish-a
 ## 018-116
 
 Own `README.md` and `test/ci-action/action-recipes.test.ts` only. Add concise, tested, copyable examples for both paths, linking from Results from CI without breaking existing recipe tests. Explicitly show selected Vitest with D38 guard, full recording with no shard, then export and trusted publish with only the latter job write-enabled. Test the handoff contract across job boundaries. Keep existing CLI recipes. No repo workflow changes.
+
+## 018-116 integration: combined handoff test
+
+Use `/worker`. Repair the failing `action-recipes.test.ts` artifact-name assertion on the combined tree: record and publish build names in scripts, not the YAML. Exercise the actual handoff (select to record, full record to export to publish, stub CLI and artifacts) instead of checking strings. Remove the skip. The four test files built parallel copies of the same step runner. Consolidate them into one small test helper where it reduces code, using `checkout.ts`, `recipes-kit.ts` and `workflow-yaml.ts`. Preserve behavioral coverage and rejection tests. Own only the five new test files and any needed new helper under `test/ci-action/`. No changes to product scripts, config, README or other files. Confirm the actions work as written or report a concrete break. No real publishing, nested real recording, build, full suite or push. Verify per the common rules above. Commit.
