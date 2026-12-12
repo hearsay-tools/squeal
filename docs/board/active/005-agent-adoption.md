@@ -48,6 +48,6 @@ Spec: `specifications/005-agent-adoption/spec.md`, approved 2026-10-09 by the hu
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 005-163 find supported configurations before ruling them out | running | 005 D6 runtime skills, no fixed adapter change | A missing check leads to installed help, policy, config problems and cookbook. A manual group is not promised on edit. |
-| 005-164 distinguish rejected checks from a missing key | running | 019 D6, 032 D13, read-only `checks` | A rejected group's problem is visible alongside effective checks, including when none were accepted. CLI contract for 032-56. |
-| 005-165 release documentation drift check | running | Read the published site's machine index of examples, CLI and settings on release. No network in the suite. | Report missing and stale names and rejected snippets with locations. Broken input fails the check separately from a release. |
+| 005-163 find supported configurations before ruling them out | review | 005 D6 runtime skills, no fixed adapter change | A missing check leads to installed help, policy, config problems and cookbook. A manual group is not promised on edit. |
+| 005-164 distinguish rejected checks from a missing key | review | 019 D6, 032 D13, read-only `checks` | A rejected group's problem is visible alongside effective checks, including when none were accepted. CLI contract for 032-56. |
+| 005-165 release documentation drift check | review | Read the published site's machine index of examples, CLI and settings on release. No network in the suite. | Report missing and stale names and rejected snippets with locations. Broken input fails the check separately from a release. |
