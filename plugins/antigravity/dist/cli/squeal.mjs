@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.807";
+  if (true) return "0.1.808";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -178,8 +178,8 @@ function shellWord(word2) {
   return SAFE_WORD.test(word2) ? word2 : `'${word2.replaceAll("'", `'\\''`)}'`;
 }
 function listPaths(paths, max = PATHS_NAMED) {
-  const shown3 = paths.slice(0, max).join(", ");
-  return paths.length > max ? `${shown3} and ${paths.length - max} more` : shown3;
+  const shown4 = paths.slice(0, max).join(", ");
+  return paths.length > max ? `${shown4} and ${paths.length - max} more` : shown4;
 }
 function pathsReason(lead, paths, verb, task) {
   if (paths.length <= PATHS_NAMED) {
@@ -301,9 +301,9 @@ function slowWaitText(command, open9) {
 function slowAffectedText(slow, command) {
   const n = slow?.testFiles ?? 0;
   if (slow === void 0 || n === 0) return "";
-  const shown3 = (slow.files ?? []).map(testFileText);
-  const rest2 = n - shown3.length;
-  const named5 = shown3.length === 0 ? "" : rest2 > 0 ? ` ${shown3.join(", ")} and ${rest2} more` : ` ${listed(shown3)}`;
+  const shown4 = (slow.files ?? []).map(testFileText);
+  const rest2 = n - shown4.length;
+  const named5 = shown4.length === 0 ? "" : rest2 > 0 ? ` ${shown4.join(", ")} and ${rest2} more` : ` ${listed(shown4)}`;
   return `; among them ${plural(n, "slow test file")}${named5 === "" ? "" : `,${named5}`}: ${slowWaitText(command, n)}`;
 }
 function listed(names9) {
@@ -7759,8 +7759,8 @@ function withCode(text5, code) {
 function withCauses(text5, causes) {
   if (causes.length === 0) return text5;
   const chain = causes.map((c) => `; cause: ${causeText(c)}`).join("");
-  const shown3 = cap(chain, SUMMARY_MAX_CHARS - Math.min(text5.length, LINE_MIN_CHARS));
-  return `${cap(text5, SUMMARY_MAX_CHARS - shown3.length)}${shown3}`;
+  const shown4 = cap(chain, SUMMARY_MAX_CHARS - Math.min(text5.length, LINE_MIN_CHARS));
+  return `${cap(text5, SUMMARY_MAX_CHARS - shown4.length)}${shown4}`;
 }
 function diffText(diff) {
   const lines = stripVTControlCharacters2(diff).split(/\r?\n/);
@@ -16020,39 +16020,39 @@ function procRow(pid) {
 }
 function psLines(text5) {
   return text5.split("\n").flatMap((line) => {
-    const [, pid, ppid, pgrp, state, month, day2, time, year, shown3] = PS_LINE.exec(line) ?? [];
+    const [, pid, ppid, pgrp, state, month, day2, time, year, shown4] = PS_LINE.exec(line) ?? [];
     if (state === void 0 || state.startsWith("Z")) return [];
     const start2 = Date.parse(`${month} ${day2} ${year} ${time}`) / 1e3;
     if (!Number.isInteger(start2)) return [];
     const row2 = { pid: Number(pid), ppid: Number(ppid), pgrp: Number(pgrp), session: null, start: start2 };
-    return [{ row: row2, shown: shown3 ?? "" }];
+    return [{ row: row2, shown: shown4 ?? "" }];
   });
 }
-function shownValue(shown3, name3) {
+function shownValue(shown4, name3) {
   const needle = ` ${name3}=`;
-  const at2 = shown3.indexOf(needle);
-  if (at2 < 0 || shown3.includes(needle, at2 + 1)) return null;
-  const end2 = shown3.indexOf(" ", at2 + needle.length);
-  return shown3.slice(at2 + needle.length, end2 < 0 ? void 0 : end2);
+  const at2 = shown4.indexOf(needle);
+  if (at2 < 0 || shown4.includes(needle, at2 + 1)) return null;
+  const end2 = shown4.indexOf(" ", at2 + needle.length);
+  return shown4.slice(at2 + needle.length, end2 < 0 ? void 0 : end2);
 }
 function psTable(calls) {
-  let shown3 = /* @__PURE__ */ new Map();
+  let shown4 = /* @__PURE__ */ new Map();
   async function list3() {
     let lines;
     try {
       lines = psLines(await calls.listing());
     } catch (error) {
-      shown3 = /* @__PURE__ */ new Map();
+      shown4 = /* @__PURE__ */ new Map();
       throw error;
     }
-    shown3 = new Map(lines.map((line) => [line.row.pid, line.shown]));
+    shown4 = new Map(lines.map((line) => [line.row.pid, line.shown]));
     return lines.map(({ row: row2 }) => row2);
   }
   return {
     mark: (msAgo = 0) => Math.floor((Date.now() - msAgo) / 1e3) - 1,
     list: list3,
     variable: async (pid, name3) => {
-      const line = shown3.get(pid);
+      const line = shown4.get(pid);
       return line === void 0 ? null : shownValue(line, name3);
     },
     running: async (found4) => (await list3()).filter(
@@ -24554,12 +24554,12 @@ var init_lane_reads = __esm({
 
 // src/core/state/slot-now.ts
 function slotNow(activity, group) {
-  const { slotAt, ...shown3 } = activity;
-  const published = shown3.slot;
-  if (shown3.for !== "slot" || slotAt === void 0) return shown3;
-  if (published !== "held" && published !== "turn") return shown3;
+  const { slotAt, ...shown4 } = activity;
+  const published = shown4.slot;
+  if (shown4.for !== "slot" || slotAt === void 0) return shown4;
+  if (published !== "held" && published !== "turn") return shown4;
   const now = permitsNow(slotAt.dir, slotAt.permits, group, published);
-  return { ...shown3, slot: now };
+  return { ...shown4, slot: now };
 }
 function permitsNow(dir2, permits, group, published) {
   let held4;
@@ -24829,9 +24829,9 @@ function headerPart(states, keys, policy, isSlow, openFiles2, onRequest = /* @__
 function headerPartOf(states, keys, policy, isSlow, openFiles2, onRequest = /* @__PURE__ */ new Set()) {
   const view = policy === null ? null : slowPolicyView(policy);
   const slow = isSlow ?? view?.isSlow;
-  const shown3 = policy !== null && groupTextsShown(policy);
+  const shown4 = policy !== null && groupTextsShown(policy);
   const slowLane = view === null ? void 0 : laneCounts(states, keys, view.isSlow);
-  const owned = slowLane !== void 0 && (slowLane.testFiles > 0 || keys.length === 0 || !shown3);
+  const owned = slowLane !== void 0 && (slowLane.testFiles > 0 || keys.length === 0 || !shown4);
   return {
     policy,
     onRequest,
@@ -24842,7 +24842,7 @@ function headerPartOf(states, keys, policy, isSlow, openFiles2, onRequest = /* @
     listed: keys.length > 0,
     ...slow === void 0 ? {} : { slowPending: countSlowPending(states, keys, slow) },
     ...owned ? { slowLane } : {},
-    ...policy !== null && shown3 ? {
+    ...policy !== null && shown4 ? {
       groups: {
         lanes: groupLaneCounts(states, keys, policy),
         lanePending: countSlowPending(states, keys, inGroupLane(policy)),
@@ -29305,9 +29305,9 @@ function reasonsOf({ meta }, worktreeId) {
     else if (readCursor2(meta, scope3) !== null) lints = true;
     failed7 ??= meta.get(failedKey(scope3));
   }
-  const shown3 = offs.filter((r) => !isNotInstalled(r));
-  const [off, ...others] = lints ? [] : [...shown3, ...offs.filter(isNotInstalled)];
-  const toolsOff = lints ? shown3 : others.filter((r) => !isNotInstalled(r));
+  const shown4 = offs.filter((r) => !isNotInstalled(r));
+  const [off, ...others] = lints ? [] : [...shown4, ...offs.filter(isNotInstalled)];
+  const toolsOff = lints ? shown4 : others.filter((r) => !isNotInstalled(r));
   return {
     ...off === void 0 ? {} : { off },
     ...toolsOff.length === 0 ? {} : { toolsOff },
@@ -31612,11 +31612,11 @@ function describeDifferences(a, b) {
   for (const [part2, word2] of PLAIN) {
     const [x, y] = [String(a[part2]), String(b[part2])];
     if (x === y) continue;
-    const shown3 = part2 === "project" ? [JSON.stringify(x), JSON.stringify(y)] : [x, y];
+    const shown4 = part2 === "project" ? [JSON.stringify(x), JSON.stringify(y)] : [x, y];
     differences2.push({
       part: part2,
       values: [x, y],
-      text: `${word2} ${shown3[0]} in the export, ${shown3[1]} here`
+      text: `${word2} ${shown4[0]} in the export, ${shown4[1]} here`
     });
   }
   if (a.installedDependencies !== b.installedDependencies) {
@@ -31695,8 +31695,8 @@ function differingNames(a, b) {
   return [...names9].filter((n) => !a.has(n) || !b.has(n) || a.get(n) !== b.get(n)).sort(compare);
 }
 function listed6(names9) {
-  const shown3 = names9.slice(0, SHOWN).join(", ");
-  return names9.length > SHOWN ? `${shown3} and ${names9.length - SHOWN} more` : shown3;
+  const shown4 = names9.slice(0, SHOWN).join(", ");
+  return names9.length > SHOWN ? `${shown4} and ${names9.length - SHOWN} more` : shown4;
 }
 var WHOLE_CONFIG, CI_SERVICE_VARIABLES, PLAIN, SHOWN, CI_FIELDS, NODE_TEST_CI_FIELDS, ONLY_REJECTED, ONLY_ALLOWED;
 var init_environment_descriptor = __esm({
@@ -37450,15 +37450,15 @@ ${output}`}`
     throw new RemoteRefusal(setupRefusal(path, target.destination, done));
 }
 function invalidateLine(paths, writes) {
-  const shown3 = paths.slice(0, 10).map((p) => `${p.kind} ${p.path}`);
-  if (paths.length > 10) shown3.push(`${paths.length - 10} more`);
+  const shown4 = paths.slice(0, 10).map((p) => `${p.kind} ${p.path}`);
+  if (paths.length > 10) shown4.push(`${paths.length - 10} more`);
   const files7 = writes.reduce((sum2, write5) => sum2 + write5.files.length, 0);
   const bytes2 = writes.reduce(
     (sum2, write5) => sum2 + write5.files.reduce((n, file) => n + file.size, 0),
     0
   );
   const s = (n) => n === 1 ? "" : "s";
-  return `invalidate of ${paths.length} path${s(paths.length)} (${shown3.join(", ")}), ${files7} file${s(files7)} written (${mib(bytes2)})`;
+  return `invalidate of ${paths.length} path${s(paths.length)} (${shown4.join(", ")}), ${files7} file${s(files7)} written (${mib(bytes2)})`;
 }
 function mib(bytes2) {
   return `${(bytes2 / 1048576).toFixed(1)} MiB`;
@@ -37546,10 +37546,10 @@ async function currentFullBundleKey(root, signal4) {
       maxBuffer: 64 * 1024 * 1024,
       ...signal4 === void 0 ? {} : { signal: signal4 }
     });
-    const shown3 = stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "").map((line) => line.split(" "));
-    const head2 = shown3.find(([, name3]) => name3 === "HEAD")?.[0];
+    const shown4 = stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "").map((line) => line.split(" "));
+    const head2 = shown4.find(([, name3]) => name3 === "HEAD")?.[0];
     if (head2 === void 0 || !/^[0-9a-f]{40,64}$/.test(head2)) return null;
-    const tags = shown3.filter(([object2, name3]) => object2 !== void 0 && name3?.startsWith("refs/tags/") === true).map(([object2, name3]) => `tag ${object2} ${name3}`).sort();
+    const tags = shown4.filter(([object2, name3]) => object2 !== void 0 && name3?.startsWith("refs/tags/") === true).map(([object2, name3]) => `tag ${object2} ${name3}`).sort();
     const text5 = [`head ${head2}`, ...tags].join("\n");
     return createHash31("sha256").update(text5).digest("hex").slice(0, 24);
   } catch {
@@ -37948,11 +37948,11 @@ function gitStateOf(text5) {
   const ref3 = lines.slice(0, dot).find((line) => line !== "") ?? "";
   const end2 = lines.indexOf(".", dot + 1);
   if (end2 < 0) return null;
-  const shown3 = lines.slice(dot + 1, end2).map((line) => line.split(" "));
+  const shown4 = lines.slice(dot + 1, end2).map((line) => line.split(" "));
   const index = lines.slice(end2 + 1).find((line) => line !== "") ?? "";
-  const head2 = shown3.find(([, name3]) => name3 === "HEAD")?.[0];
+  const head2 = shown4.find(([, name3]) => name3 === "HEAD")?.[0];
   if (head2 === void 0 || !/^[0-9a-f]{40,64}$/.test(head2)) return null;
-  const tags = shown3.filter(([object2, name3]) => object2 !== void 0 && name3?.startsWith("refs/tags/") === true).map(([object2, name3]) => `tag ${object2} ${name3}`).sort();
+  const tags = shown4.filter(([object2, name3]) => object2 !== void 0 && name3?.startsWith("refs/tags/") === true).map(([object2, name3]) => `tag ${object2} ${name3}`).sort();
   const refs2 = [`head ${head2}`, ...ref3 === "" ? [] : [`ref ${ref3}`], ...tags].join("\n");
   return { head: head2, key: `${refs2}
 index ${index}`, refs: refs2 };
@@ -97067,11 +97067,11 @@ async function probeDisk(target, places, deadlineMs = DISK_PROBE_MS) {
   }
   return { medianMs: medianOf(samples), samplesMs: samples };
 }
-function shown(ms2) {
+function shown2(ms2) {
   return ms2 >= 10 ? String(Math.round(ms2)) : String(Math.round(ms2 * 10) / 10);
 }
 function degradedText(medianMs, maxWriteMs) {
-  return `degraded disk: ${shown(medianMs)} ms/sync, limit ${shown(maxWriteMs)} ms`;
+  return `degraded disk: ${shown2(medianMs)} ms/sync, limit ${shown2(maxWriteMs)} ms`;
 }
 async function judgeDisk(check3, probe2) {
   if (!check3.enabled) return { kind: "skipped" };
@@ -98382,10 +98382,10 @@ function repositoryRoute(needsRepository2, named5, remoteHasRepository = () => f
       if (found4.length === 0) return found4;
       for (const file of found4) failed7.set(testFileId(file), file);
       const paths = [...failed7.values()].map((file) => file.path).sort();
-      const shown3 = paths.length > 5 ? [...paths.slice(0, 5), `${paths.length - 5} more`] : paths;
+      const shown4 = paths.length > 5 ? [...paths.slice(0, 5), `${paths.length - 5} more`] : paths;
       const hint = remoteHasRepository() ? "" : "; add each to remote.needsRepository in squeal.config.json";
       named5(
-        `test files that failed on the remote as not a Git repository run here: ${shown3.join(", ")}${hint}`
+        `test files that failed on the remote as not a Git repository run here: ${shown4.join(", ")}${hint}`
       );
       return found4;
     }
@@ -98550,21 +98550,21 @@ function taintedBy(files7, inputs2, observed3, paths) {
   if (paths.length === 0) return [];
   return splitProof(files7, inputs2, observed3, { syncable: paths, unsyncable: [] }).retry;
 }
-function shown2(paths) {
+function shown3(paths) {
   return paths.slice(0, 5).join(", ");
 }
 function ignoredReason(paths) {
-  return `git-ignored input ${shown2(paths)} exists locally and is not synced to remote`;
+  return `git-ignored input ${shown3(paths)} exists locally and is not synced to remote`;
 }
 function ignoredHereStatus(count4, paths) {
-  return `ran ${count4} files here whose git-ignored inputs are not synced to remote: ${shown2(paths)}`;
+  return `ran ${count4} files here whose git-ignored inputs are not synced to remote: ${shown3(paths)}`;
 }
 function ignoredRefusedStatus(count4, paths, then2, notRun) {
-  const refused = `refused ${count4} files whose git-ignored inputs are not synced to remote: ${shown2(paths)}; ${then2}`;
+  const refused = `refused ${count4} files whose git-ignored inputs are not synced to remote: ${shown3(paths)}; ${then2}`;
   return notRun ? `${refused}; to run them: delete those outputs, list the test files in remote.alwaysLocal, set remote.ignoredInputs to "here", or set whenLost to "local"` : refused;
 }
 function remoteOnlyReason(paths) {
-  return `input ${shown2(paths)} exists only on the remote, where no sync wrote it, so a resend cannot remove it; declare it in runtimeFiles when it is runtime state, or list its test files in remote.alwaysLocal`;
+  return `input ${shown3(paths)} exists only on the remote, where no sync wrote it, so a resend cannot remove it; declare it in runtimeFiles when it is runtime state, or list its test files in remote.alwaysLocal`;
 }
 function unsyncableReason(paths, remoteOnly) {
   const only2 = paths.filter((path) => remoteOnly.has(path));
@@ -98575,10 +98575,10 @@ function unsyncableReason(paths, remoteOnly) {
   ].join("; ");
 }
 function stayedReason(paths) {
-  return `its tree stayed different at ${shown2(paths)}`;
+  return `its tree stayed different at ${shown3(paths)}`;
 }
 function stayedStatus(paths) {
-  return `refused a run whose tree stayed different at ${shown2(paths)} after one resend; something on the remote rewrites them: list the test files that read them in remote.alwaysLocal`;
+  return `refused a run whose tree stayed different at ${shown3(paths)} after one resend; something on the remote rewrites them: list the test files that read them in remote.alwaysLocal`;
 }
 function provenPart(report4, coverage, unproved) {
   return {
@@ -98903,7 +98903,7 @@ function withRemoteLane(options) {
   };
   const setupFailed = (host, tally2, files7, { split: split4, syncable }, paths) => {
     if (syncable.length > 0) {
-      options.log(`remote ${target}: tree differs at ${shown2(syncable)}; the next run sends it`);
+      options.log(`remote ${target}: tree differs at ${shown3(syncable)}; the next run sends it`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
     const unproved = split4 === null ? [] : files7.filter((file) => !split4.proven.includes(file));
@@ -98936,7 +98936,7 @@ function withRemoteLane(options) {
       if (limit) tally2.stayed = persisted;
       else for (const path of syncable) tally2.resent.add(path);
       const then2 = limit ? "the next run sends it" : "sending again";
-      options.log(`remote ${target}: tree differs at ${shown2(syncable)}; ${then2}`);
+      options.log(`remote ${target}: tree differs at ${shown3(syncable)}; ${then2}`);
       queue(syncable.map((path) => ({ path, kind: "change" })));
     }
     if (split4.unsyncable.length > 0) {
@@ -99071,7 +99071,7 @@ function withRemoteLane(options) {
     const edited = new Set(editedHere(moved4, sent, proof2));
     if (edited.size > 0) {
       options.log(
-        `remote ${target}: ${shown2([...edited])} changed here during the run; the proof leaves it to the scheduler`
+        `remote ${target}: ${shown3([...edited])} changed here during the run; the proof leaves it to the scheduler`
       );
     }
     const raw = moved4.filter((path) => !edited.has(path));
@@ -107209,9 +107209,9 @@ function readKeyedHolds(store, worktree, daemon, now, namespace2 = pidNamespace(
   return [...merge5, ...commands2];
 }
 function unmergedPathsText(hold) {
-  const shown3 = hold.paths.slice(0, HOLD_PATHS_SHOWN).join(", ");
+  const shown4 = hold.paths.slice(0, HOLD_PATHS_SHOWN).join(", ");
   const more2 = hold.pathCount - Math.min(hold.paths.length, HOLD_PATHS_SHOWN);
-  return more2 > 0 ? `${shown3} and ${more2} more` : shown3;
+  return more2 > 0 ? `${shown4} and ${more2} more` : shown4;
 }
 function listedText(hold) {
   return `git lists ${plural(hold.pathCount, "unmerged path")} (${unmergedPathsText(hold)})`;
@@ -107658,9 +107658,9 @@ function deathText(died) {
 }
 var DEATH_CAUSE = "A SIGKILL, or a test that signals its own process group (`kill(0, ...)`), ends a daemon this way.";
 function files(refs2) {
-  const shown3 = refs2.slice(0, DIED_FILES_SHOWN).map((ref3) => testFileLabel(ref3.project, ref3.path));
-  const more2 = refs2.length - shown3.length;
-  return `${shown3.join(", ")}${more2 > 0 ? ` and ${more2} more` : ""}`;
+  const shown4 = refs2.slice(0, DIED_FILES_SHOWN).map((ref3) => testFileLabel(ref3.project, ref3.path));
+  const more2 = refs2.length - shown4.length;
+  return `${shown4.join(", ")}${more2 > 0 ? ` and ${more2} more` : ""}`;
 }
 
 // src/core/status/status-detail.ts
@@ -107905,8 +107905,8 @@ function missingText(i3) {
 }
 function listed2(named5) {
   const more2 = named5.length - DEFAULT_SHOWN;
-  const shown3 = named5.slice(0, DEFAULT_SHOWN).join("; ");
-  return ` (${shown3}${more2 > 0 ? `; ${more2} more in squeal status --full` : ""})`;
+  const shown4 = named5.slice(0, DEFAULT_SHOWN).join("; ");
+  return ` (${shown4}${more2 > 0 ? `; ${more2} more in squeal status --full` : ""})`;
 }
 function isNode(difference, node2) {
   const text5 = `Node ${node2.exported} in the export, ${node2.here} here`;
@@ -109778,14 +109778,14 @@ function focusedLines(s, full = false) {
   const applying = (s.focused ?? []).filter((entry4) => entry4.applies);
   if (applying.length === 0) return [];
   const running4 = new Set((s.pendingTestFiles?.running.files ?? []).map(testFileId));
-  const shown3 = applying.slice(-FOCUSED_SHOWN).reverse();
-  const lines = shown3.flatMap((entry4) => {
+  const shown4 = applying.slice(-FOCUSED_SHOWN).reverse();
+  const lines = shown4.flatMap((entry4) => {
     const phase = entry4.phase !== void 0 ? entry4.phase : running4.has(testFileId(entry4.testFile)) ? "running" : "queued";
     const own2 = phase ?? "not queued";
     const head2 = `Focused (not counted): ${testFileText(entry4.testFile)} at revision ${entry4.revision}: ${focusedOutcomeText(entry4)}; its own run is ${own2}.`;
     return full ? [head2, ...focusedCheckLines(entry4.checks, entry4.more, "  ")] : [head2];
   });
-  const more2 = applying.length - shown3.length;
+  const more2 = applying.length - shown4.length;
   return more2 > 0 ? [...lines, `  and ${more2} more`] : lines;
 }
 function focusedCheckIds(store, worktreeId) {
@@ -109986,7 +109986,7 @@ function detailOf(store, s) {
   };
 }
 function heldBy2(states, paths) {
-  const shown3 = [];
+  const shown4 = [];
   const seen2 = /* @__PURE__ */ new Set();
   const empty3 = [];
   for (const asked of paths) {
@@ -109995,23 +109995,23 @@ function heldBy2(states, paths) {
     for (const s of held4) {
       if (seen2.has(lintCheckName(s.check))) continue;
       seen2.add(lintCheckName(s.check));
-      shown3.push(s);
+      shown4.push(s);
     }
   }
-  return { shown: shown3, empty: empty3 };
+  return { shown: shown4, empty: empty3 };
 }
 function lintDetails(source2, worktreeId, paths) {
   const read8 = withLint(
     source2,
     ({ store }) => store.read(() => {
       const states = store.states.list(worktreeId);
-      const { shown: shown3, empty: empty3 } = paths === void 0 ? { shown: states.filter((s) => s.outcome === "fail").sort(newestFirst), empty: [] } : heldBy2(states, paths);
+      const { shown: shown4, empty: empty3 } = paths === void 0 ? { shown: states.filter((s) => s.outcome === "fail").sort(newestFirst), empty: [] } : heldBy2(states, paths);
       const { pending, stale: stale3, unknown: unknown3 } = countsOf3(states);
       const linting = progressOf(store, worktreeId, states);
       const keyed = anyKeyed(store.meta, worktreeId);
       return {
         v: 1,
-        files: shown3.map((s) => detailOf(store, s)),
+        files: shown4.map((s) => detailOf(store, s)),
         notLinted: keyed ? empty3 : [],
         waiting: keyed ? [] : empty3,
         pending,
@@ -110685,15 +110685,15 @@ var SPAWNED_TEXT = "a hook started a daemon that does not serve yet: it is start
 function outstandingLines(s, now, command, options = {}) {
   const groups2 = splitByGate(groupsOf(s), s, now);
   if (groups2.length === 0) return [];
-  const shown3 = options.all === true ? groups2 : groups2.slice(0, OUTSTANDING_GROUPS_SHOWN);
-  const rest2 = groups2.slice(shown3.length);
+  const shown4 = options.all === true ? groups2 : groups2.slice(0, OUTSTANDING_GROUPS_SHOWN);
+  const rest2 = groups2.slice(shown4.length);
   const files7 = rest2.reduce((sum2, g2) => sum2 + g2.files.length, 0);
   const more2 = rest2.length === 0 ? [] : [
     `  and ${plural(files7, "test file")} in ${plural(rest2.length, "more group")} (\`${command} status --full\` lists every group)`
   ];
   return [
     "Outstanding:",
-    ...shown3.map((g2) => `  ${groupLine(g2, s, now, command, options)}`),
+    ...shown4.map((g2) => `  ${groupLine(g2, s, now, command, options)}`),
     ...more2
   ];
 }
@@ -110739,9 +110739,9 @@ function wordsOf(kind, reason3) {
   }
 }
 function shownText(files7) {
-  const shown3 = files7.slice(0, OUTSTANDING_FILES_SHOWN).map(testFileText).join(", ");
+  const shown4 = files7.slice(0, OUTSTANDING_FILES_SHOWN).map(testFileText).join(", ");
   const more2 = files7.length - OUTSTANDING_FILES_SHOWN;
-  return more2 > 0 ? `${shown3} and ${more2} more` : shown3;
+  return more2 > 0 ? `${shown4} and ${more2} more` : shown4;
 }
 function daemonText2(standing4, s, command, locked4) {
   if (s.daemon.stopping !== void 0) {
@@ -110902,10 +110902,10 @@ function phaseLines(s) {
     ...phaseLine("Queued", queued, QUEUED_FILES_SHOWN, marks2)
   ];
 }
-function phaseLine(label3, phase, shown3, marks2) {
+function phaseLine(label3, phase, shown4, marks2) {
   const total = phase.files.length + phase.omitted;
   if (total === 0) return [];
-  const names9 = phase.files.slice(0, shown3).map((ref3) => `${testFileText(ref3)}${marks2.get(testFileId(ref3)) ?? ""}`);
+  const names9 = phase.files.slice(0, shown4).map((ref3) => `${testFileText(ref3)}${marks2.get(testFileId(ref3)) ?? ""}`);
   const more2 = total - names9.length;
   const rest2 = more2 > 0 ? ` and ${more2} more` : "";
   return [`${label3}: ${plural(total, "test file")}: ${names9.join(", ")}${rest2}`];
@@ -111460,11 +111460,11 @@ function runLog(why2) {
   }
   const { lines: kept6, total, limit } = log.console;
   if (total === 0) return [...lines, "", `Console of ${file} in ${source2}: none`];
-  const shown3 = total > kept6.length ? `first ${limit} of ${total} lines` : plural(total, "line");
+  const shown4 = total > kept6.length ? `first ${limit} of ${total} lines` : plural(total, "line");
   return [
     ...lines,
     "",
-    `Console of ${file} in ${source2} (${shown3}):`,
+    `Console of ${file} in ${source2} (${shown4}):`,
     ...kept6.map((l) => `  ${l}`)
   ];
 }
@@ -113202,8 +113202,8 @@ init_state2();
 init_derive();
 init_producers();
 init_state();
-function replacement(store, knownState2, key5, all2, shown3) {
-  if (shown3 !== null || knownState2?.validity !== "current" || key5 === null) return void 0;
+function replacement(store, knownState2, key5, all2, shown4) {
+  if (shown4 !== null || knownState2?.validity !== "current" || key5 === null) return void 0;
   const atKey2 = all2.find((r) => r.key === key5);
   if (atKey2 === void 0) return void 0;
   const { runId, worktreeId, recordedAt: recordedAt2 } = atKey2.provenance;
@@ -113347,9 +113347,9 @@ function report({ store, root, commonDir }, check3, includeLogs, session2, kept6
   const key5 = currentKey(store, worktreeId, check3);
   const heldFailure2 = heldFor(store, worktreeId, key5, all2);
   const since = observedSince(store, worktreeId, knownState2?.observedAt ?? null);
-  const shown3 = shownResult(worktreeId, knownState2, key5, all2, heldFailure2, since);
-  const replacedAtKey = replacement(store, knownState2, key5, all2, shown3);
-  const frame = shown3?.outcome === "fail" ? testFileFrame(check3, shown3.errors) : null;
+  const shown4 = shownResult(worktreeId, knownState2, key5, all2, heldFailure2, since);
+  const replacedAtKey = replacement(store, knownState2, key5, all2, shown4);
+  const frame = shown4?.outcome === "fail" ? testFileFrame(check3, shown4.errors) : null;
   const flaky = readFlakyNotes(store).get(checkIdentity(check3));
   const first2 = readRerunFirstFailures(store).get(checkIdentity(check3));
   const rerunFirstFailure = first2 !== void 0 && first2.key === key5 ? { ...first2, logDir: store.runs.get(first2.runId)?.logDir ?? null } : void 0;
@@ -113380,7 +113380,7 @@ function report({ store, root, commonDir }, check3, includeLogs, session2, kept6
     history: store.transitions.history(worktreeId, check3),
     results: results3,
     durations: durationsOf(all2),
-    ...shown3 === null ? unshownLog(store, worktreeId, knownState2, key5, replacedAtKey, logOf) : { runLog: logOf(shown3.provenance, logDirOf(shown3)) },
+    ...shown4 === null ? unshownLog(store, worktreeId, knownState2, key5, replacedAtKey, logOf) : { runLog: logOf(shown4.provenance, logDirOf(shown4)) },
     ...unknownRun === void 0 ? {} : { unknownRun },
     ...replacedAtKey === void 0 ? {} : { replacedAtKey },
     ...heldFailure2 === void 0 ? {} : { heldFailure: heldFailure2 },
@@ -113583,6 +113583,45 @@ function notCovered(coverage) {
   return `Squeal does not cover ${what} or any other test suite: run those yourself.`;
 }
 
+// src/cli/checks-config.ts
+var NO_CONFIG_PROBLEMS = { unusable: null, rejected: [] };
+var CHECKS_PROBLEM = /^(?:unknown key )?"checks(?:"|\[)/;
+function checksConfig(loaded) {
+  if (loaded.unparsed === true) return { unusable: loaded.problems[0] ?? null, rejected: [] };
+  return { unusable: null, rejected: loaded.problems.filter((p) => CHECKS_PROBLEM.test(p)) };
+}
+function introLine(config, accepted) {
+  if (config.unusable !== null) {
+    return "Squeal cannot use squeal.config.json, so these are the default checks.";
+  }
+  if (accepted > 0) return "The checks Squeal runs in this repository (squeal.config.json):";
+  return config.rejected.length === 0 ? "squeal.config.json declares no checks; these are the default checks." : "Squeal accepted no check in squeal.config.json, so these are the default checks.";
+}
+function problemsBlock(config, command) {
+  const check3 = `\`${command} setup --check\``;
+  if (config.unusable !== null) {
+    return [
+      `squeal.config.json: ${shown(config.unusable)}`,
+      `Fix the file; ${check3} shows whether Squeal can use it.`,
+      ""
+    ].join("\n");
+  }
+  if (config.rejected.length === 0) return null;
+  return [
+    "Rejected in squeal.config.json, so Squeal does not run them:",
+    ...config.rejected.map((problem) => `  ${shown(problem)}`),
+    `Fix each in squeal.config.json; ${check3} shows what is still rejected.`,
+    ""
+  ].join("\n");
+}
+function shown(problem) {
+  if (problem.startsWith("not valid JSON")) return "not valid JSON";
+  const got = problem.indexOf(", got ");
+  if (got === -1) return problem;
+  const group = /; group "[A-Za-z0-9][A-Za-z0-9_-]*" is left out$/.exec(problem);
+  return problem.slice(0, got) + (group?.[0] ?? "");
+}
+
 // src/cli/checks-text.ts
 init_runtime2();
 init_check_groups();
@@ -113601,19 +113640,21 @@ function runnerName2(key5) {
   }
   return key5;
 }
-function checksText(policy, groups2, store, command, notCovered2, facts = {}) {
+function checksText(policy, groups2, store, command, notCovered2, facts = {}, config = NO_CONFIG_PROBLEMS) {
   const unlisted4 = unlistedOwners(groups2, policy, facts.containers?.unlistedProjects ?? []);
   const blocks = groups2.flatMap((group) => {
     const owned = unlisted4.get(group.name) ?? [];
-    const shown3 = group.index !== null || owned.length > 0 || defaultShown(group, policy, store);
-    return shown3 ? [groupBlock(group, policy, store, command, facts, owned)] : [];
+    const shown4 = group.index !== null || owned.length > 0 || defaultShown(group, policy, store);
+    return shown4 ? [groupBlock(group, policy, store, command, facts, owned)] : [];
   });
   const lint2 = defaultLintBlock(policy, command, facts);
   if (lint2 !== null) blocks.push(lint2);
   const containers = facts.containers === void 0 ? null : containersLine(facts.containers, command);
   if (containers !== null) blocks.push(`${containers}
 `);
-  const intro = policy.checks.length === 0 ? "squeal.config.json has no checks key; these are the default checks." : "The checks Squeal runs in this repository (squeal.config.json):";
+  const problems = problemsBlock(config, command);
+  if (problems !== null) blocks.unshift(problems);
+  const intro = introLine(config, policy.checks.length);
   const fact = gateFact(policy, command);
   const tail2 = fact === null ? notCovered2 : `${fact}
 
@@ -114788,7 +114829,8 @@ Usage: squeal checks
   }
   const root = worktreeRoot(void 0, io);
   if (root === null) return 1;
-  const policy = readPolicy(root);
+  const loaded = loadPolicy(root);
+  const { policy } = loaded;
   const view = groupView(policy);
   const read8 = withStatusStore(
     root,
@@ -114803,7 +114845,9 @@ Usage: squeal checks
   const left = notCovered(runnerCoverage(policy, root));
   const env = io.env ?? process.env;
   const facts = machineFacts(policy, root, env, store === null ? null : found4?.listed ?? null);
-  io.stdout(checksText(policy, view.groups, store, statusCommand(env), left, facts));
+  const command = statusCommand(env);
+  const config = checksConfig(loaded);
+  io.stdout(checksText(policy, view.groups, store, command, left, facts, config));
   return 0;
 }
 function machineFacts(policy, root, env, listed17) {
@@ -115026,13 +115070,13 @@ function startedText(causes) {
 }
 var UNTIED = "a process tied to no known test file (such as a setup step)";
 function withheldLine({ causes, files: files7, unknownFile }) {
-  const shown3 = files7.slice(0, NAMED).map(shownName);
-  const rest2 = files7.length - shown3.length;
-  const named5 = [...shown3, ...rest2 > 0 ? [`${rest2} more`] : []];
+  const shown4 = files7.slice(0, NAMED).map(shownName);
+  const rest2 = files7.length - shown4.length;
+  const named5 = [...shown4, ...rest2 > 0 ? [`${rest2} more`] : []];
   const who = listed7(
     unknownFile ? [...named5, files7.length === 0 ? UNTIED : "a process tied to no known test file"] : named5
   );
-  const them = files7.length === 1 ? shown3[0] : "those tests";
+  const them = files7.length === 1 ? shown4[0] : "those tests";
   const what = files7.length === 0 ? "move that process or setup step out of the recorded command" : unknownFile ? `run ${them} outside the recorded command, and move the other process or setup step out of it` : `run ${them} outside the recorded command`;
   return `${who} ${startedText(causes)}, so ci export can use no test file of this command; ${what}`;
 }
@@ -119420,9 +119464,9 @@ function discoveryText(unlisted4, paths) {
   const time = unlisted4.forMs === void 0 ? [] : [`${Math.round(unlisted4.forMs / 1e3)} s`];
   const progress2 = unlisted4.progress === void 0 ? [] : [progressText(unlisted4.progress)];
   const both = [...time, ...progress2];
-  const shown3 = both.length === 0 ? "" : ` (${both.join("; ")})`;
+  const shown4 = both.length === 0 ? "" : ` (${both.join("; ")})`;
   const step2 = unlisted4.forMs === void 0 ? "" : "; wait again with the same command";
-  return `${names9} ${is} pending discovery: the daemon has not yet listed revision ${unlisted4.revision}${adds}${shown3}${step2}`;
+  return `${names9} ${is} pending discovery: the daemon has not yet listed revision ${unlisted4.revision}${adds}${shown4}${step2}`;
 }
 function addsText(target, added, named5) {
   if (added.length === 0) return "";
@@ -119456,10 +119500,10 @@ function fileEndText(end2) {
   if (end2.unreportedCount === 0) {
     return `${ended2} (every file of the tier reported ended as of ${asOf})`;
   }
-  const shown3 = end2.unreported.map(testFileText).join(", ");
+  const shown4 = end2.unreported.map(testFileText).join(", ");
   const rest2 = end2.unreportedCount - end2.unreported.length;
   const more2 = rest2 > 0 ? ` and ${rest2} more` : "";
-  return `${ended2} and ${plural(end2.unreportedCount, "file")} not reported ended as of ${asOf} (${shown3}${more2})`;
+  return `${ended2} and ${plural(end2.unreportedCount, "file")} not reported ended as of ${asOf} (${shown4}${more2})`;
 }
 function withFileEnd(next, end2) {
   if (end2 === void 0) return next;
@@ -119998,23 +120042,23 @@ function standingOf(f) {
 }
 function groupLine2({ files: files7, next, words }, command, base) {
   const paths = files7.map((f) => fromBase(base, f.path));
-  const shown3 = files7.slice(0, CLASS_FILES_SHOWN).map(testFileText).join(", ");
+  const shown4 = files7.slice(0, CLASS_FILES_SHOWN).map(testFileText).join(", ");
   const more2 = files7.length > CLASS_FILES_SHOWN ? ` and ${files7.length - CLASS_FILES_SHOWN} more` : "";
-  if (next === null) return `${files7.length} ${words}: ${shown3}${more2}`;
+  if (next === null) return `${files7.length} ${words}: ${shown4}${more2}`;
   const step2 = stepText(next.step, paths, command);
-  return `${files7.length} ${reasonWords(next, paths, command)}: ${shown3}${more2}${step2 === "" ? "" : `; ${step2}`}`;
+  return `${files7.length} ${reasonWords(next, paths, command)}: ${shown4}${more2}${step2 === "" ? "" : `; ${step2}`}`;
 }
 var REASON_GROUPS_SHOWN = 5;
 function reasonGroups(files7, command, base) {
   const pending = files7.filter((f) => f.state === "pending");
   const counted4 = pending.length > 0 ? pending : files7.filter((f) => f.state !== "current");
   const all2 = groupsOf2(counted4);
-  const shown3 = all2.slice(0, REASON_GROUPS_SHOWN).map((g2) => groupShort(g2, command, base));
+  const shown4 = all2.slice(0, REASON_GROUPS_SHOWN).map((g2) => groupShort(g2, command, base));
   const rest2 = all2.slice(REASON_GROUPS_SHOWN);
-  if (rest2.length === 0) return shown3.join(", ");
+  if (rest2.length === 0) return shown4.join(", ");
   const more2 = rest2.reduce((sum2, { files: of }) => sum2 + of.length, 0);
   const others = rest2.length === 1 ? "1 other reason" : `${rest2.length} other reasons`;
-  return [...shown3, `and ${more2} more for ${others}`].join(", ");
+  return [...shown4, `and ${more2} more for ${others}`].join(", ");
 }
 function groupShort({ files: files7, next, words }, command, base) {
   if (next === null) return `${files7.length} ${words}`;
@@ -120058,10 +120102,10 @@ function unmatchedText2(selection) {
 }
 function startsText(starts) {
   if (starts === void 0 || starts.length === 0) return "";
-  const shown3 = starts.slice(0, 5).join(", ");
+  const shown4 = starts.slice(0, 5).join(", ");
   const more2 = starts.length > 5 ? ` and ${starts.length - 5} more` : "";
   const count4 = plural(starts.length, "listed test file");
-  return `; it is not a file or folder; ${count4} start${starts.length === 1 ? "s" : ""} with it: ${shown3}${more2}; name them`;
+  return `; it is not a file or folder; ${count4} start${starts.length === 1 ? "s" : ""} with it: ${shown4}${more2}; name them`;
 }
 function failureBlock(f) {
   return [
@@ -120256,11 +120300,11 @@ function unseenLines(unseen, base) {
 function readerLines(edit, base) {
   const others = (edit.readers ?? []).filter((f) => f.path !== edit.path);
   if (others.length === 0) return [];
-  const shown3 = others.slice(0, READERS_SHOWN).map((f) => fromBase(base, f.path));
+  const shown4 = others.slice(0, READERS_SHOWN).map((f) => fromBase(base, f.path));
   const more2 = others.length > READERS_SHOWN ? ` and ${others.length - READERS_SHOWN} more` : "";
   const n = others.length;
   const what = edit.uncertain === true ? `no recorded test file reads it, so ${n === 1 ? "the selected test file" : `the ${n} selected test files`} may: ${n === 1 ? "its result" : "their results"} from before the edit ${n === 1 ? "is" : "are"} not current` : `read by ${plural(n, "test file")}, whose ${n === 1 ? "result" : "results"} from before the edit ${n === 1 ? "is" : "are"} not current`;
-  return [`    ${what}: ${shown3.join(", ")}${more2}`];
+  return [`    ${what}: ${shown4.join(", ")}${more2}`];
 }
 function unseenVerdictText(unseen, base) {
   const first2 = unseen[0];
@@ -120329,13 +120373,13 @@ function waitAsked(ends) {
 function askedLines(ends, command, base) {
   const queued = (ends ?? []).filter((e) => e.answer === "queued");
   const busy2 = (ends ?? []).filter((e) => e.answer === "busy");
-  const shown3 = (of) => of.map((e) => fromBase(base, e.testFile.path));
+  const shown4 = (of) => of.map((e) => fromBase(base, e.testFile.path));
   const lines = [];
-  if (queued.length > 0) lines.push(`Run asked: ${queuedText(queued, shown3(queued), command)}`);
+  if (queued.length > 0) lines.push(`Run asked: ${queuedText(queued, shown4(queued), command)}`);
   const joined3 = (ends ?? []).filter((e) => e.answer === "joined" && e.held !== void 0);
-  if (joined3.length > 0) lines.push(heldLine2(joined3, shown3(joined3)));
+  if (joined3.length > 0) lines.push(heldLine2(joined3, shown4(joined3)));
   if (busy2.length > 0) {
-    const paths = shown3(busy2);
+    const paths = shown4(busy2);
     const them = busy2.length === 1 ? "it" : "them";
     lines.push(
       `Run not asked: ${paths.join(", ")}: the store stayed busy; \`${command} retry ${paths.map(shellWord).join(" ")}\` asks ${them}.`
@@ -120726,13 +120770,13 @@ var LEFT_FOR = {
 function leftGroupText(group, command, base) {
   const n = group.files.length;
   const narrow2 = n <= SHOWN2;
-  const shown3 = group.files.slice(0, SHOWN2).map(testFileText).join(", ");
+  const shown4 = group.files.slice(0, SHOWN2).map(testFileText).join(", ");
   const more2 = narrow2 ? "" : ` and ${n - SHOWN2} more`;
   const them = n === 1 ? "it" : "them";
   const paths = narrow2 ? leftPathsText(group.files, base) : "";
   const run8 = `\`${command} run ${group.name} ${paths}--wait 60000\``;
   const other = LEFT_FOR[group.at];
-  const what = `${plural(n, `${group.name} test file`)} ${n === 1 ? "waits" : "wait"} for ${other === null ? "" : `${other} or `}\`${command} run ${group.name}\`, which this wait does not hold for: ${shown3}${more2}`;
+  const what = `${plural(n, `${group.name} test file`)} ${n === 1 ? "waits" : "wait"} for ${other === null ? "" : `${other} or `}\`${command} run ${group.name}\`, which this wait does not hold for: ${shown4}${more2}`;
   const results3 = n === 1 ? "its result" : "their results";
   const does = narrow2 || other === null ? `runs ${them} now and waits for ${results3}` : `waits for ${results3}`;
   return group.stopRequires ? `${what}; this repository requires ${them} before you finish: ${run8} runs and waits for ${them}` : `${what}; this repository does not require ${them} before you finish; ${run8} ${does}`;
@@ -122408,35 +122452,35 @@ init_listing_facts();
 init_remote_status();
 init_text();
 init_runner_kinds();
-function notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: given3, env }, keys) {
+function notKeyed(store, { root, worktreeId, rel: rel2, shown: shown4, given: given3, env }, keys) {
   const setup2 = store.knownStates.list(worktreeId).some((s) => s.check.kind === "setup" && s.outcome === "fail" && s.check.testPath === rel2);
   if (setup2) {
     return {
-      text: `Not retried: ${shown3} is a global setup, which has no inputs to retry at; its FAIL clears when a run of its project starts, as the next edit or squeal run --all does.`
+      text: `Not retried: ${shown4} is a global setup, which has no inputs to retry at; its FAIL clears when a run of its project starts, as the next edit or squeal run --all does.`
     };
   }
   const why2 = rel2 === null ? null : unkeyedPath(store, worktreeId, root, rel2, keys);
   if (why2?.kind === "missing") {
-    return { text: `Not retried: ${shown3} does not exist in this worktree.` };
+    return { text: `Not retried: ${shown4} does not exist in this worktree.` };
   }
   const outage = rel2 === null || why2 === null || why2.kind === "unlisted-name" ? null : listingOutage(store, worktreeId, keys, [rel2]);
   if (outage !== null) {
     return {
       unlisted: true,
-      text: `Not listed yet: ${shown3} has no key because ${outageText(outage)}, so it has nothing to retry; ${recoveryText("squeal", shellWord(given3), false, outage)}.`
+      text: `Not listed yet: ${shown4} has no key because ${outageText(outage)}, so it has nothing to retry; ${recoveryText("squeal", shellWord(given3), false, outage)}.`
     };
   }
   if (why2?.kind === "unlisted") {
     return {
       unlisted: true,
-      text: `Not listed yet: ${shown3} has no key because ${why2.clause}, so it has nothing to retry; a new test file is queued once its revision is listed, without a retry. squeal status --wait 60000 ${shellWord(given3)} waits for that listing and its result.`
+      text: `Not listed yet: ${shown4} has no key because ${why2.clause}, so it has nothing to retry; a new test file is queued once its revision is listed, without a retry. squeal status --wait 60000 ${shellWord(given3)} waits for that listing and its result.`
     };
   }
   const container = why2?.kind === "other" && rel2 !== null ? blockedContainerForPath(root, rel2, readPolicy(root), env) : null;
   if (container !== null) {
-    return { text: `Not retried: ${shown3} ${blockedContainerNote(container)}.` };
+    return { text: `Not retried: ${shown4} ${blockedContainerNote(container)}.` };
   }
-  return { text: `Not retried: ${shown3} is not a test file Squeal has keyed in this worktree.` };
+  return { text: `Not retried: ${shown4} is not a test file Squeal has keyed in this worktree.` };
 }
 function unkeyedPath(store, worktreeId, root, rel2, keys, policy = readPolicy(root)) {
   const stat11 = statSync34(join116(root, rel2), { throwIfNoEntry: false });
@@ -122786,12 +122830,12 @@ function selectNamedFiles(store, worktreeId, root, cwd, paths, readers, stored4 
     const folder = folderPath(root, cwd, path);
     if (folder !== null) {
       const under6 = rows.filter((row2) => selects3([folder], row2.testFile.path));
-      const shown3 = folder === "" ? "." : folder;
+      const shown4 = folder === "" ? "." : folder;
       if (under6.length === 0) {
-        unmatched2.push({ resolved: shown3, given: path, base: baseOf(root, cwd), folder: true });
+        unmatched2.push({ resolved: shown4, given: path, base: baseOf(root, cwd), folder: true });
       }
       for (const row2 of under6) selected2.set(testFileId(row2.testFile), row2.testFile);
-      named5.push({ path: shown3, kind: "directory", selects: under6.length });
+      named5.push({ path: shown4, kind: "directory", selects: under6.length });
       continue;
     }
     const rel2 = worktreePath(root, cwd, path);
@@ -123568,11 +123612,11 @@ function notMovedUpLines(wait) {
   const left = notMovedUp(wait);
   const { promotion } = wait;
   if (promotion === void 0 || left.length === 0) return [];
-  const shown3 = left.slice(0, SHOWN3).map(testFileText).join(", ");
+  const shown4 = left.slice(0, SHOWN3).map(testFileText).join(", ");
   const more2 = left.length > SHOWN3 ? ` and ${left.length - SHOWN3} more` : "";
   const direct2 = promotion.direct === 0 ? "" : ` and ${plural(promotion.direct, "direct importer")} of the named source paths`;
   return [
-    `Not moved up (${left.length}): the change selects ${plural(promotion.selected, "test file")}, over the limit of ${promotion.limit}; Squeal moved up the named test files${direct2} and runs these in queue order: ${shown3}${more2}`
+    `Not moved up (${left.length}): the change selects ${plural(promotion.selected, "test file")}, over the limit of ${promotion.limit}; Squeal moved up the named test files${direct2} and runs these in queue order: ${shown4}${more2}`
   ];
 }
 function promotionPayload(wait) {
@@ -125012,18 +125056,18 @@ function pauseText(wait, command) {
 }
 function slowPauseText(wait, files7, command) {
   const n = files7.length;
-  const shown3 = files7.slice(0, NAMED_FILES_SHOWN).map(testFileText).join(", ");
+  const shown4 = files7.slice(0, NAMED_FILES_SHOWN).map(testFileText).join(", ");
   const more2 = n > NAMED_FILES_SHOWN ? ` and ${n - NAMED_FILES_SHOWN} more` : "";
   const them = n === 1 ? "it" : "them";
-  const what = `${plural(n, "slow test file")} ${n === 1 ? "waits" : "wait"} for a pause or \`${command} run --slow\`, which this wait does not hold for: ${shown3}${more2}`;
+  const what = `${plural(n, "slow test file")} ${n === 1 ? "waits" : "wait"} for a pause or \`${command} run --slow\`, which this wait does not hold for: ${shown4}${more2}`;
   return wait.result.slowTier?.stopWaitMs === void 0 ? `${what}; this repository does not require ${them} before you finish; ${slowWaitText(command, n)}` : `${what}; this repository requires ${them} before you finish: \`${command} run --slow --wait 60000\` runs and waits for ${them}`;
 }
 function selectedLine(wait) {
   if (wait.outcome === "unmatched") return null;
   const files7 = wait.selection.files.map((f) => f.path);
-  const shown3 = files7.slice(0, NAMED_FILES_SHOWN).join(", ");
+  const shown4 = files7.slice(0, NAMED_FILES_SHOWN).join(", ");
   const more2 = files7.length > NAMED_FILES_SHOWN ? ` and ${files7.length - NAMED_FILES_SHOWN} more` : "";
-  return `Selected: ${shown3}${more2}`;
+  return `Selected: ${shown4}${more2}`;
 }
 function namedText(wait, now, command = "squeal", options = {}) {
   const selected2 = selectedLine(wait);
@@ -125774,9 +125818,9 @@ var NAMED_FILES = 3;
 function uncertifiedLines(files7) {
   return files7.slice(0, NAMED_FILES).map(({ testFile, inputs: inputs2 }) => {
     const name3 = nameOf2(testFile);
-    const shown3 = inputs2.slice(0, NAMED_FILES).join(", ");
+    const shown4 = inputs2.slice(0, NAMED_FILES).join(", ");
     const more2 = inputs2.length > NAMED_FILES ? ` and ${inputs2.length - NAMED_FILES} more` : "";
-    return `left out ${name3}: its shard recorded other content, or none, for ${shown3}${more2}`;
+    return `left out ${name3}: its shard recorded other content, or none, for ${shown4}${more2}`;
   });
 }
 function withheldLines(left) {
@@ -131581,9 +131625,9 @@ function holderOf3(database) {
   return describeHolders(refusedLockHolders(database));
 }
 function names5(files7) {
-  const shown3 = files7.map((f) => f.ref.path).sort(compare).slice(0, NAMED4);
-  const more2 = files7.length - shown3.length;
-  return more2 > 0 ? `${shown3.join(", ")} and ${more2} more` : shown3.join(", ");
+  const shown4 = files7.map((f) => f.ref.path).sort(compare).slice(0, NAMED4);
+  const more2 = files7.length - shown4.length;
+  return more2 > 0 ? `${shown4.join(", ")} and ${more2} more` : shown4.join(", ");
 }
 function seconds4(ms2) {
   return Number((ms2 / 1e3).toFixed(1));
@@ -133628,9 +133672,9 @@ function unusedLine({ entry: entry4, why: why2 }) {
 }
 function runLines(run8, budgetSeconds) {
   const failed7 = run8.failed.map(({ path, tests: tests2 }) => {
-    const shown3 = tests2.slice(0, NAMED_TESTS2).join("; ");
+    const shown4 = tests2.slice(0, NAMED_TESTS2).join("; ");
     const more2 = tests2.length > NAMED_TESTS2 ? ` and ${tests2.length - NAMED_TESTS2} more` : "";
-    return `  ${path}: failed: ${shown3}${more2}`;
+    return `  ${path}: failed: ${shown4}${more2}`;
   });
   const notStarted2 = new Set(run8.notStarted ?? []);
   const late = run8.notFinished.filter((path) => !notStarted2.has(path)).map((path) => `  ${path}: did not finish in the ${budgetSeconds} s budget`);
@@ -139089,7 +139133,7 @@ function storeFaults(context2) {
   };
 }
 function watched(seen2, call3) {
-  const shown3 = (error) => {
+  const shown4 = (error) => {
     seen2(error);
     throw error;
   };
@@ -139098,9 +139142,9 @@ function watched(seen2, call3) {
     try {
       result = call3(...args2);
     } catch (error) {
-      return shown3(error);
+      return shown4(error);
     }
-    return result instanceof Promise ? result.catch(shown3) : result;
+    return result instanceof Promise ? result.catch(shown4) : result;
   };
 }
 
@@ -139907,7 +139951,7 @@ var holdToldRow = defineRow({
       const told2 = change4.now.map(({ id, hold }) => ({ id, ended: endedOf(hold) }));
       return told2.length === 0 ? CLEAR : told2;
     },
-    part: (change4, shown3) => ({ holds: holdChanges(change4, shown3) })
+    part: (change4, shown4) => ({ holds: holdChanges(change4, shown4) })
   }
 });
 function heldNow(store, worktreeId, at2) {
@@ -151215,12 +151259,12 @@ function proofCommand(path, commit) {
 }
 function newFileLines(files7, commit, full) {
   const fresh2 = files7.filter(isNew);
-  const shown3 = full ? fresh2 : fresh2.slice(0, GROUP_SHOWN);
+  const shown4 = full ? fresh2 : fresh2.slice(0, GROUP_SHOWN);
   const at2 = short(commit);
-  const lines = shown3.map(
+  const lines = shown4.map(
     (f) => `${f.ref.path} is new since ${at2}: \`${proofCommand(f.ref.path, commit)}\` shows whether it fails on the code at ${at2}.`
   );
-  const left = fresh2.length - shown3.length;
+  const left = fresh2.length - shown4.length;
   if (left > 0)
     lines.push(
       `${left} more test file${left === 1 ? " is" : "s are"} new since ${at2}; \`squeal proof <file> --base ${at2}\` does the same for each.`
@@ -152400,7 +152444,7 @@ function fileOf6(ref3, green, red, control2, conditioned, stopped2, redErrors) {
     controlFile?.end ?? null,
     redErrors
   );
-  const shown3 = decides || greenFile.from !== null ? greenFile : null;
+  const shown4 = decides || greenFile.from !== null ? greenFile : null;
   const why2 = notRunWhy(redFile.end);
   return {
     ref: ref3,
@@ -152408,8 +152452,8 @@ function fileOf6(ref3, green, red, control2, conditioned, stopped2, redErrors) {
     reason: reason3,
     evidence: redEvidence(redFile.end, redErrors),
     red: redFile,
-    green: shown3,
-    greenNotRun: shown3 === null ? why2 : null,
+    green: shown4,
+    greenNotRun: shown4 === null ? why2 : null,
     control: controlFile,
     controlNotRun: conditioned && controlFile === null ? why2 : null
   };
@@ -156586,8 +156630,8 @@ function lockedAgain(source2, discovery, [first2, second]) {
   if (first2 === null && second === null) return discovery;
   if (both && discovery.daemons.every((d) => d.holdsLock !== false)) return discovery;
   const daemons = discovery.daemons.map((d) => {
-    const shown3 = d.holdsLock === true || second !== null && holds5(source2, d.row.pid, d.lockPath, second) === true;
-    const held4 = shown3 ? true : both && d.holdsLock === false ? false : null;
+    const shown4 = d.holdsLock === true || second !== null && holds5(source2, d.row.pid, d.lockPath, second) === true;
+    const held4 = shown4 ? true : both && d.holdsLock === false ? false : null;
     return held4 === d.holdsLock ? d : { ...d, holdsLock: held4 };
   });
   const sockets = discovery.sockets.map(
@@ -160136,8 +160180,8 @@ function firingInputs(model, n) {
 // src/core/reach/named.ts
 var named4 = (paths) => (path) => paths.some((p) => p === "" || path === p || path.startsWith(`${p}/`));
 function page(items, offset2, limit) {
-  const shown3 = items.slice(offset2, offset2 + limit);
-  return [shown3, Math.max(0, items.length - offset2 - shown3.length)];
+  const shown4 = items.slice(offset2, offset2 + limit);
+  return [shown4, Math.max(0, items.length - offset2 - shown4.length)];
 }
 var NAMED_CUTS = 3;
 var NAMED_RANK = { edges: 5, nodes: 5, inputs: 3 };
@@ -160164,8 +160208,8 @@ function namedFact(model, fact, options) {
       coverage: pairCoverage(test.file.coverage, fact.path, bits2)
     };
   }).sort((a, b) => (b.seconds ?? 0) - (a.seconds ?? 0) || compare(a.path, b.path));
-  const [shown3, moreTests] = page(tests2, options.offset, options.limit);
-  return { ...fact, cuts: pathCuts(model, fact.path, options.window), tests: shown3, moreTests };
+  const [shown4, moreTests] = page(tests2, options.offset, options.limit);
+  return { ...fact, cuts: pathCuts(model, fact.path, options.window), tests: shown4, moreTests };
 }
 function pathCuts(model, path, window2) {
   const own2 = (model.editsOf.get(path) ?? []).flatMap((e) => model.kept[e] ?? []);
@@ -160637,11 +160681,11 @@ function bucketLines(bucket) {
 }
 function bucketsPart(report4) {
   if (report4.window === null) return [];
-  const shown3 = report4.buckets.filter((b) => b.editSeconds > 0);
-  if (shown3.length === 0) return [];
+  const shown4 = report4.buckets.filter((b) => b.editSeconds > 0);
+  if (shown4.length === 0) return [];
   return [
     "Routes, by the window's re-run seconds through each (a re-run with several routes counts under each; alone: through no other):",
-    ...shown3.flatMap(bucketLines)
+    ...shown4.flatMap(bucketLines)
   ];
 }
 function cutName(cut) {
@@ -161559,11 +161603,11 @@ ${USAGE11}`);
     for (const path of parsed5.paths) {
       const rel2 = inWorktree(root, cwd, path);
       const row2 = rel2 === null ? void 0 : keys.find((k) => k.testFile.path === rel2);
-      const shown3 = rel2 ?? path;
-      const where3 = { root, worktreeId, shown: shown3, write: write5 };
+      const shown4 = rel2 ?? path;
+      const where3 = { root, worktreeId, shown: shown4, write: write5 };
       const answer4 = row2 === void 0 || row2.key === null ? {
         ok: false,
-        ...notKeyed(store, { root, worktreeId, rel: rel2, shown: shown3, given: path, env }, keys)
+        ...notKeyed(store, { root, worktreeId, rel: rel2, shown: shown4, given: path, env }, keys)
       } : parsed5.kind === "cancel" ? await cancelLine(store, row2, where3) : await askLine(store, row2, where3, parsed5.reason, sessionOf(io), load);
       if (answer4.unlisted === true) unlisted4++;
       else if (!answer4.ok) refused++;
@@ -161602,13 +161646,13 @@ function parse15(args2) {
 function inWorktree(root, cwd, path) {
   return toRelative(root, isAbsolute43(path) ? path : resolve65(cwd, path));
 }
-function busyLine(not, shown3, { busyMs }) {
+function busyLine(not, shown4, { busyMs }) {
   return refuse2(
-    `${not}: ${shown3}: store busy, waited ${busyMs} ms: another process holds the store's lock; run the command again for this file once it is released.`
+    `${not}: ${shown4}: store busy, waited ${busyMs} ms: another process holds the store's lock; run the command again for this file once it is released.`
   );
 }
 async function askLine(store, row2, where3, reason3, asker, load) {
-  const { worktreeId, shown: shown3, write: write5 } = where3;
+  const { worktreeId, shown: shown4, write: write5 } = where3;
   const key5 = row2.key;
   const unbound = unboundNotRun(readRemoteFacts(store, worktreeId));
   const states = store.knownStates.list(worktreeId);
@@ -161620,7 +161664,7 @@ async function askLine(store, row2, where3, reason3, asker, load) {
   }
   if (reason3 === null) {
     return refuse2(
-      `Not retried: ${shown3} has a known failure at its inputs; a retry of it needs --reason load or --reason environment, the cause outside the code.`
+      `Not retried: ${shown4} has a known failure at its inputs; a retry of it needs --reason load or --reason environment, the cause outside the code.`
     );
   }
   const others = pendingOf(store, row2).filter((r) => r.session !== asker);
@@ -161634,8 +161678,8 @@ async function askLine(store, row2, where3, reason3, asker, load) {
       worktreeId
     })
   );
-  if (isBusyAnswer(answer4)) return busyLine("Not retried", shown3, answer4);
-  if (answer4.kind === "spent") return refuse2(spentLine(shown3, answer4.record));
+  if (isBusyAnswer(answer4)) return busyLine("Not retried", shown4, answer4);
+  if (answer4.kind === "spent") return refuse2(spentLine(shown4, answer4.record));
   const when = reason3 === "environment" ? IN_TURN_TEXT : loadRetryWhenText(load);
   const gated = reason3 === "load" && !loadAllows(load);
   const wait = gated ? null : retryWaitOf(row2.testFile, queueReads(store, worktreeId, states));
@@ -161644,17 +161688,17 @@ async function askLine(store, row2, where3, reason3, asker, load) {
   if (unbound !== null) {
     return {
       ok: true,
-      text: `Retry queued (reason: ${reason3}): ${shown3} is not started: ${unbound}.${joins} Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending.`
+      text: `Retry queued (reason: ${reason3}): ${shown4} is not started: ${unbound}.${joins} Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending.`
     };
   }
   return {
     ok: true,
-    text: `Retry queued (reason: ${reason3}): ${shown3} ${when}${start2}.${joins} Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending. ` + retryWaitText(shown3)
+    text: `Retry queued (reason: ${reason3}): ${shown4} ${when}${start2}.${joins} Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending. ` + retryWaitText(shown4)
   };
 }
 async function noResultLine(input) {
   const { store, row: row2, own: own2, states, where: where3, reason: reason3, asker, unbound } = input;
-  const { worktreeId, shown: shown3, write: write5 } = where3;
+  const { worktreeId, shown: shown4, write: write5 } = where3;
   const key5 = row2.key;
   const kept6 = reason3 ?? "environment";
   const ask2 = {
@@ -161669,45 +161713,45 @@ async function noResultLine(input) {
   if (pending)
     return {
       ok: true,
-      text: `${shown3} has a run queued or running at its inputs already, so nothing more is queued. ${waitText4(shown3)}`
+      text: `${shown4} has a run queued or running at its inputs already, so nothing more is queued. ${waitText4(shown4)}`
     };
   if (own2.length > 0 && own2.every((s) => s.validity === "current")) {
-    return refuse2(`Not retried: ${shown3} has no known failure in this worktree.`);
+    return refuse2(`Not retried: ${shown4} has no known failure in this worktree.`);
   }
   const answer4 = await write5(() => askNoResultRun(store, ask2));
-  if (isBusyAnswer(answer4)) return busyLine("Not queued", shown3, answer4);
+  if (isBusyAnswer(answer4)) return busyLine("Not queued", shown4, answer4);
   const unknown3 = unknownOf4(store, row2, own2, where3, states);
   const held4 = fileOutage(store, worktreeId, unknown3.notRun);
   if (answer4.kind === "joined") {
     return {
       ok: true,
-      text: unbound !== null ? `${shown3} has a run asked at its inputs already, not started: ${unbound}.` : held4 === null ? `${shown3} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText4(shown3)}` : `${shown3} has a run asked at its inputs already, not started: ${heldRunText(held4)} ${waitText4(shown3)}`
+      text: unbound !== null ? `${shown4} has a run asked at its inputs already, not started: ${unbound}.` : held4 === null ? `${shown4} has a run asked at its inputs already, pending, so nothing more is queued. ${waitText4(shown4)}` : `${shown4} has a run asked at its inputs already, not started: ${heldRunText(held4)} ${waitText4(shown4)}`
     };
   }
   const state = noResultText(own2, unknown3.reason);
   if (held4 !== null) {
     return {
       ok: true,
-      text: `Run queued: ${shown3} has no result at its inputs (${state}), not started: ${heldRunText(held4)} ${waitText4(shown3)}`
+      text: `Run queued: ${shown4} has no result at its inputs (${state}), not started: ${heldRunText(held4)} ${waitText4(shown4)}`
     };
   }
   if (unbound !== null) {
     return {
       ok: true,
-      text: `Run queued: ${shown3} has no result at its inputs, not started: ${unbound}; that is its one run at these inputs, and it spends no retry of this session.`
+      text: `Run queued: ${shown4} has no result at its inputs, not started: ${unbound}; that is its one run at these inputs, and it spends no retry of this session.`
     };
   }
   const whatever = reason3 === null ? "" : ", whatever the reason";
   return {
     ok: true,
-    text: `Run queued: ${shown3} has no result at its inputs (${state}). It runs once in its turn at its normal priority${whatever}; that is its one run at these inputs, and it spends no retry of this session. ${waitText4(shown3)}`
+    text: `Run queued: ${shown4} has no result at its inputs (${state}). It runs once in its turn at its normal priority${whatever}; that is its one run at these inputs, and it spends no retry of this session. ${waitText4(shown4)}`
   };
 }
-function waitText4(shown3) {
-  return `squeal status --wait 60000 ${shown3} waits for its result and moves it ahead in the queue.`;
+function waitText4(shown4) {
+  return `squeal status --wait 60000 ${shown4} waits for its result and moves it ahead in the queue.`;
 }
-function retryWaitText(shown3) {
-  return `squeal status --wait 60000 ${shown3} waits for its result; the wait leaves the retry at its normal priority.`;
+function retryWaitText(shown4) {
+  return `squeal status --wait 60000 ${shown4} waits for its result; the wait leaves the retry at its normal priority.`;
 }
 function noResultText(own2, why2) {
   if (own2.length > 0 && own2.every((s) => s.validity !== "unknown")) {
@@ -161719,18 +161763,18 @@ function noResultText(own2, why2) {
 function unknownOf4(store, row2, own2, { root, worktreeId }, states) {
   return unknownReasons(store, worktreeId, states, root, Date.now()).of(row2, own2);
 }
-function spentLine(shown3, record2) {
+function spentLine(shown4, record2) {
   const how2 = record2.end === null ? "it is still pending" : `${outcomeText(record2.end.outcome)}`;
-  return `Not retried: ${shown3} was already retried in this session at its current inputs (${record2.reason}; ${how2}). The failure stands.`;
+  return `Not retried: ${shown4} was already retried in this session at its current inputs (${record2.reason}; ${how2}). The failure stands.`;
 }
-async function cancelLine(store, row2, { worktreeId, shown: shown3, write: write5 }) {
+async function cancelLine(store, row2, { worktreeId, shown: shown4, write: write5 }) {
   const withdrawn = await write5(
     () => cancelRetries(store, row2.testFile, row2.key, worktreeId, Date.now())
   );
-  if (isBusyAnswer(withdrawn)) return busyLine("Not withdrawn", shown3, withdrawn);
-  if (withdrawn.length === 0) return refuse2(`No pending retry of ${shown3} at its current inputs.`);
+  if (isBusyAnswer(withdrawn)) return busyLine("Not withdrawn", shown4, withdrawn);
+  if (withdrawn.length === 0) return refuse2(`No pending retry of ${shown4} at its current inputs.`);
   const count4 = withdrawn.length === 1 ? "1 request" : `${withdrawn.length} requests`;
-  return { ok: true, text: `Retry withdrawn: ${shown3} (${count4}).` };
+  return { ok: true, text: `Retry withdrawn: ${shown4} (${count4}).` };
 }
 function pendingOf(store, row2) {
   return retriesAt(readRetries(store), row2.testFile, row2.key).filter(
@@ -163847,9 +163891,9 @@ var SHOWN_CONFIGS = 3;
 function lintLines2(lint2) {
   if (lint2 === void 0) return [];
   const found4 = lint2.detected.map((d) => {
-    const shown3 = d.configFiles.slice(0, SHOWN_CONFIGS);
-    const more2 = d.configFiles.length - shown3.length;
-    const configs = shown3.length === 0 ? "" : `, config ${shown3.join(", ")}${more2 === 0 ? "" : `, and ${more2} more`}`;
+    const shown4 = d.configFiles.slice(0, SHOWN_CONFIGS);
+    const more2 = d.configFiles.length - shown4.length;
+    const configs = shown4.length === 0 ? "" : `, config ${shown4.join(", ")}${more2 === 0 ? "" : `, and ${more2} more`}`;
     const installed4 = configs === "" ? "installed (no config)" : "installed";
     return `${d.tool} ${d.installed ? installed4 : "not installed"}${configs}`;
   });
