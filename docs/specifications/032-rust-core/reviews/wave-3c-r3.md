@@ -101,3 +101,27 @@ No separate nits.
 Keep the single collector, its explicit Node policies, UTF-8 EOF accounting and caller-specific termination order. Keep the write/spawn locks and marker assertions. The public counterexamples and their old-collector failures close B3; ARM CI and source inspection close N2.
 
 Repair N3's fixture before claiming green Rust CI. Carry the accepted B2 decision into `status.md` at landing. Preserve the documented later fix for SIGTERM-ignoring children in both languages. Existing future-wave gaps and prior accepted exceptions remain as recorded; this review adds no product-scope expansion.
+
+## Round 3 addendum: N3
+
+Candidate: `cand/032w3c`, `2f64e8a9423d50dad07e25fbd3d4ab018c4b1c7f`.
+Verdict: **PASS holds on this SHA. N3 is fixed**, with no new findings. This follow-up covers only `2f64e8a942`, the test/NOTES repair after the original review was added as `9cc2c239bb`; earlier findings and the accepted B2 exception are not re-opened.
+
+`git fetch origin && git checkout --detach origin/cand/032w3c` selected that exact commit on a clean tree. The addendum is written on a new review branch from that detached head. Read the complete repair diff and the exact-head CI logs below.
+
+The negative control still proves that its nonexecutable stub neither runs nor falls through to another Docker. `source_dirs()` adds only the directories holding macOS's `env`, `ps`, `vm_stat` and `sysctl`; Linux adds none. Before starting `squeal`, it asserts with `symlink_metadata` that no added directory contains a `docker` entry, including a symlink. The first directory contains only this fixture's `docker`, written with mode `0o644`. Thus the expanded PATH restores the process source's commands without supplying another Docker candidate.
+
+The assertions remain intact: the control requires `names == []` and `ran == false`; every executable Docker case still requires `ran == true`. The shared helper continues to require exit 0 or 1, valid JSON and a containers array. An unavailable process snapshot cannot satisfy the control. The only other assertion change adds the exit code and stderr to failure diagnostics. The write/spawn lock is unchanged. No production source changed.
+
+| Exact-head CI | Result |
+| --- | --- |
+| [Rust 48997068878](https://github.com/hearsay-tools/squeal/actions/runs/48997068878) | Pass, attempt 1; each platform passes `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` |
+| [Ubuntu x64 job 150704696384](https://github.com/hearsay-tools/squeal/actions/runs/48997068878/job/150704696384) | 271 tests passed, zero failed, one ignored; `the_marker_tells_a_docker_that_never_ran` passes |
+| [Ubuntu ARM job 150704696682](https://github.com/hearsay-tools/squeal/actions/runs/48997068878/job/150704696682) | 271 passed, zero failed, one ignored; the control and git argv test pass |
+| [macOS job 150704696698](https://github.com/hearsay-tools/squeal/actions/runs/48997068878/job/150704696698) | 269 passed, zero failed, one ignored; all six ps integration tests pass, including the formerly failing control; golden replays complete successfully |
+| [Rust parity 48997068819](https://github.com/hearsay-tools/squeal/actions/runs/48997068819) | Pass, attempt 1; four CLI files, 258 tests passed; host probes: one file, four tests passed |
+| [Private material 48997068840](https://github.com/hearsay-tools/squeal/actions/runs/48997068840) | Pass, attempt 1 |
+
+Every run above reports head `2f64e8a9423d50dad07e25fbd3d4ab018c4b1c7f`. No check is pending. The N3 CI regression recorded in the original review is resolved. `squeal status --wait 60000 rust/crates/squeal-cli/tests/ps.rs` reports no test closure for that Rust file; the exact-head Cargo CI supplies its validation. No broader local checks were repeated for this test-only follow-up.
+
+**TypeScript evidence:** no TypeScript CI run exists at this SHA. `ci.yml` intentionally excludes Rust-only pushes; the delta since `e731bc83f7` is this Rust test, NOTES and the review document. Per the coordinator's explicit follow-up, no workflow dispatch was requested. The applicable prior [TypeScript CI 48995142762](https://github.com/hearsay-tools/squeal/actions/runs/48995142762) passes on `e731bc83f7`, attempt 1, including all six Node 22 shards and Node 24/26 jobs. This is prior-commit evidence, not an exact-head TypeScript pass. There is no new TypeScript failure or rerun to report; main's push CI will run the full TypeScript suite at landing. No local full suite was run.
