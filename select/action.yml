@@ -1,0 +1,73 @@
+# Squeal's planning action (spec 018 D45, row 018-112). One job runs it once
+# per workflow run: it asks `squeal ci select` which test files the changes
+# since the shared results need, writes D38's five outputs verbatim and
+# uploads the plan as the artifact `squeal-select-<attempt>`, which every
+# shard of `hearsay-tools/squeal/record@v0` reads (D46). Shards never re-plan.
+# It uses the `ci/` of the same commit: setup, then `ci/bin/squeal`, whose
+# fallback still writes a full plan when Squeal cannot run (D42).
+# Only an explicit `shard_count` of `0` may skip the test matrix: a full plan
+# with no named files still has at least one shard, and missing outputs
+# fail this step instead of reading as an empty plan.
+name: Squeal select
+description: Plans the test shards a change needs with squeal ci select and uploads the plan for squeal/record.
+author: Hearsay
+inputs:
+  runner:
+    description: The runner to plan for, as squeal ci select --runner.
+    required: false
+    default: vitest
+  base:
+    description: The commit or ref to compare with, as squeal ci select --base. Empty uses the CLI's default.
+    required: false
+    default: ""
+  shards:
+    description: A fixed number of shards, as squeal ci select --shards. Not with target-seconds.
+    required: false
+    default: ""
+  target-seconds:
+    description: Seconds of tests per shard, as squeal ci select --target-seconds.
+    required: false
+    default: ""
+  max-shards:
+    description: The most shards target-seconds may plan, as squeal ci select --max-shards.
+    required: false
+    default: ""
+outputs:
+  matrix:
+    description: 'The shard matrix, {"shard":[1,...,k]}; {"shard":[]} only when shard_count is 0.'
+    value: ${{ steps.plan.outputs.matrix }}
+  shard_count:
+    description: The number of shards. Only an explicit 0 skips the test jobs.
+    value: ${{ steps.plan.outputs.shard_count }}
+  full:
+    description: true when the whole suite runs, also with no named files.
+    value: ${{ steps.plan.outputs.full }}
+  selected_count:
+    description: The number of selected test files; 0 with full=true still runs everything.
+    value: ${{ steps.plan.outputs.selected_count }}
+  export_commits:
+    description: The commits of the exports the plan read, comma-separated.
+    value: ${{ steps.plan.outputs.export_commits }}
+runs:
+  using: composite
+  steps:
+    - name: Set up Squeal
+      shell: bash
+      run: sh "$GITHUB_ACTION_PATH/../ci/setup.sh" || true
+    - name: Plan test shards
+      id: plan
+      shell: bash
+      env:
+        SQUEAL_SELECT_RUNNER: ${{ inputs.runner }}
+        SQUEAL_SELECT_BASE: ${{ inputs.base }}
+        SQUEAL_SELECT_SHARDS: ${{ inputs.shards }}
+        SQUEAL_SELECT_TARGET_SECONDS: ${{ inputs.target-seconds }}
+        SQUEAL_SELECT_MAX_SHARDS: ${{ inputs.max-shards }}
+      run: sh "$GITHUB_ACTION_PATH/plan.sh"
+    - name: Upload the plan
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: squeal-select-${{ github.run_attempt }}
+        path: ${{ steps.plan.outputs.plan }}
+        retention-days: 1
+        if-no-files-found: error
