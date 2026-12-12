@@ -50,10 +50,10 @@ use squeal_json::{Object, Value};
 use squeal_store::repos::worktree;
 use squeal_store::{Snapshot, StoreError};
 
+pub use claims::claimant_of;
 pub use input::{
     DaemonView, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView, Probes, SlowFacts,
 };
-pub use claims::claimant_of;
 pub use policy_facts::PolicyFacts;
 pub use results::FingerprintRules;
 
