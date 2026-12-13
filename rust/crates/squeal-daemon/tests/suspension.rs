@@ -103,3 +103,7 @@ fn launch_invalidates_before_even_a_failed_spawn() {
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
     assert!(!path.exists());
 }
+
+#[cfg(feature = "daemon-allocator")]
+#[path = "suspension/private.rs"]
+mod private;

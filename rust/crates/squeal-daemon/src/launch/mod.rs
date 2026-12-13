@@ -6,6 +6,8 @@ mod witness;
 pub use crate::socket::{Lifecycle, Pong as Ping};
 pub use guard::ServerGuard;
 pub use spawn::{Launch, Mode};
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use witness::Witness;
 
 use crate::{VERSION, scratch::Scratch};
 use std::fs::File;

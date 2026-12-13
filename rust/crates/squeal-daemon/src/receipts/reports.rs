@@ -193,3 +193,10 @@ impl<E, P> Slot<E, P> {
         })
     }
 }
+
+#[cfg(feature = "daemon-allocator")]
+impl<E> Report<E> {
+    pub(super) fn held(&self, id: &ReportId) -> bool {
+        self.id == *id && matches!(self.phase, Phase::Held(_))
+    }
+}

@@ -56,3 +56,73 @@ fn remove(scratch: &Scratch, expected: Option<&File>) -> io::Result<()> {
 pub(super) fn invalidate(scratch: &Scratch) -> io::Result<()> {
     remove(scratch, None)
 }
+
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use suspension::Witness;
+
+#[cfg(feature = "daemon-allocator")]
+mod suspension {
+    use super::*;
+    use crate::launch::guard::{ServerGuard, exclusive};
+    use std::io::Write;
+
+    /// The open descriptor prevents inode reuse. The file contents only
+    /// distinguish our namespace from foreign files. They confer no authority.
+    pub(crate) struct Witness {
+        scratch: Scratch,
+        file: Option<File>,
+        incarnation: String,
+    }
+
+    impl ServerGuard {
+        pub(crate) fn suspend(self, scratch: &Scratch) -> io::Result<Witness> {
+            check(same(
+                &self.file.metadata()?,
+                &scratch.lifetime_lock()?.symlink_metadata()?,
+            ))?;
+            let path = scratch.socket()?.with_extension("suspended");
+            let mut file = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(&path)?;
+            let stat = file.metadata()?;
+            check(stat.mode() & 0o7777 == 0o600 && stat.nlink() == 1)?;
+            file.write_all(signature(scratch).as_bytes())?;
+            Ok(Witness {
+                scratch: scratch.clone(),
+                file: Some(file),
+                incarnation: self.incarnation,
+            })
+        }
+    }
+
+    impl Witness {
+        // Cleanup is also nonblocking. Never spend an old capability on a
+        // successor's sentinel, even when both were created in the same ms.
+        fn take(&mut self) -> io::Result<File> {
+            let retained = self.file.take().expect("single witness consumption");
+            let lifetime = exclusive(&self.scratch.lifetime_lock()?)?;
+            remove(&self.scratch, Some(&retained))?;
+            Ok(lifetime)
+        }
+
+        pub(crate) fn resume(mut self) -> io::Result<ServerGuard> {
+            Ok(ServerGuard {
+                file: self.take()?,
+                incarnation: std::mem::take(&mut self.incarnation),
+            })
+        }
+    }
+
+    impl Drop for Witness {
+        fn drop(&mut self) {
+            if self.file.is_some() {
+                // Lost output. A competing holder invalidates it instead. On
+                // unsafe layout leave cleanup to a later verified owner.
+                let _ = self.take();
+            }
+        }
+    }
+}

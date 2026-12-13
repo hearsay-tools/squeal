@@ -1,5 +1,10 @@
 //! One short submission gate per engine registration. Never hand a raw writer to
 //! a hook. See NOTES.md for lifecycle ordering and the limits of this fence.
+#[cfg(feature = "daemon-allocator")]
+mod private;
+#[cfg(feature = "daemon-allocator")]
+pub use private::{Private, PrivateError, Suspended};
+
 mod reports;
 mod submission;
 mod waits;
@@ -287,9 +292,13 @@ fn bounded(end: Instant) -> Instant {
 
 // Always mint outside the gate. The wire token alone never proves identity.
 fn token(prefix: char) -> Result<String, Error> {
+    Ok(format!("{prefix}{:032x}", entropy()?))
+}
+
+fn entropy() -> Result<u128, Error> {
     let mut bytes = [0; 16];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
         .map_err(|_| Error::Entropy)?;
-    Ok(format!("{prefix}{:032x}", u128::from_be_bytes(bytes)))
+    Ok(u128::from_be_bytes(bytes))
 }

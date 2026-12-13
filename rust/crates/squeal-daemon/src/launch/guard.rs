@@ -24,8 +24,8 @@ pub(super) fn lifetime(scratch: &Scratch) -> io::Result<File> {
 /// The sole authority to bind and serve. Drop only after socket and writers close.
 #[derive(Debug)]
 pub struct ServerGuard {
-    file: File,
-    incarnation: String,
+    pub(super) file: File,
+    pub(super) incarnation: String,
 }
 
 impl ServerGuard {
