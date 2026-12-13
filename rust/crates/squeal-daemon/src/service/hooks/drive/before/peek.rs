@@ -55,12 +55,12 @@ pub(super) fn edit(
         handed: step.handed().then_some(c.generation()),
     };
     let (delta, guard) = request
-        .observe(
+        .observe_with(
             ctx.scratch,
             hook_read::Mode::Fresh(&owner),
-            ctx.presence()?,
+            || ctx.presence().map(|p| (p, ())),
             hook_read::Plan::News(news),
-            |read| {
+            |read, ()| {
                 if read.guard.external().policy() != &policy {
                     return Err(io::Error::other("edit policy changed"));
                 }
@@ -68,7 +68,7 @@ pub(super) fn edit(
                 Ok((read.delta.ok_or(io::ErrorKind::InvalidData)?, read.guard))
             },
         )
-        .map_err(unavailable)?;
+        .map_err(unavailable)??;
     if !delta.missing.is_empty() || delta.forget_rest {
         return Err(Refusal::Unavailable);
     }

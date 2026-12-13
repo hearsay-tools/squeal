@@ -18,8 +18,6 @@ impl Driver<'_> {
         let c = consumer(ctx)?.clone();
         let command = self.step.prepare().command.clone();
         let process = self.step.prepare().process.clone();
-        let presence = ctx.presence()?;
-        let started = presence.started;
         // Inspection may only delay preparation. Never use it to deliver or end.
         let mode = if self.phase == Phase::Precheck && ctx.engine()?.last().is_ok_and(|o| o.running)
         {
@@ -28,16 +26,10 @@ impl Driver<'_> {
             Mode::Fresh(owner)
         };
         #[cfg(test)]
-        let (mode, presence) = if let Some(stopped) = self.probe.history {
-            (
-                Mode::History(ctx.env),
-                context::Presence::down(squeal_presence::Down {
-                    stopped,
-                    ..Default::default()
-                }),
-            )
+        let mode = if self.probe.history.is_some() {
+            Mode::History(ctx.env)
         } else {
-            (mode, presence)
+            mode
         };
         let req = hook_read::Request {
             pin: &c,
@@ -59,14 +51,34 @@ impl Driver<'_> {
         } else {
             Plan::Facts
         };
-        req.observe(ctx.scratch, mode, presence, plan, |cut| {
-            cut.recheck()?;
-            if !ctx.presence().is_ok_and(|p| p.started == started) {
-                return Ok(Err(Refusal::Conflict));
-            }
-            Ok(self.decide(ctx, lease, cut))
-        })
-        .map_err(unavailable)?
+        #[cfg(test)]
+        let history = self.probe.history;
+        req.observe_with(
+            ctx.scratch,
+            mode,
+            || {
+                let presence = ctx.presence()?;
+                let started = presence.started;
+                #[cfg(test)]
+                let presence = match history {
+                    Some(stopped) => context::Presence::down(squeal_presence::Down {
+                        stopped,
+                        ..Default::default()
+                    }),
+                    None => presence,
+                };
+                Ok::<_, Refusal>((presence, (ctx, started)))
+            },
+            plan,
+            |cut, (ctx, started)| {
+                cut.recheck()?;
+                if !ctx.presence().is_ok_and(|p| p.started == started) {
+                    return Ok(Err(Refusal::Conflict));
+                }
+                Ok(self.decide(ctx, lease, cut))
+            },
+        )
+        .map_err(unavailable)??
     }
 }
 

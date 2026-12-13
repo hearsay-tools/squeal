@@ -47,8 +47,14 @@ fn observe<T>(
         endpoint: true,
     };
     let value = req
-        .observe(ctx.scratch, mode, ctx.presence()?, plan, read)
-        .map_err(unavailable)?;
+        .observe_with(
+            ctx.scratch,
+            mode,
+            || ctx.presence().map(|p| (p, ())),
+            plan,
+            |s, ()| read(s),
+        )
+        .map_err(unavailable)??;
     ctx.presence()?;
     Ok(value)
 }

@@ -110,8 +110,6 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
     let lease = reserve(ctx)?;
     let (c, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let owner = owner(ctx)?;
-    let presence = ctx.presence()?;
-    let started = presence.started;
     let request = hook_read::Request {
         pin: c,
         turn: pin.turn(),
@@ -128,18 +126,23 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
         at_revision: None,
         handed: step.handed().then_some(c.generation()),
     });
-    let (delta, guard) = request
-        .observe(
+    let (delta, guard, started) = request
+        .observe_with(
             ctx.scratch,
             hook_read::Mode::Fresh(&owner),
-            presence,
+            || {
+                ctx.presence().map(|p| {
+                    let started = p.started;
+                    (p, started)
+                })
+            },
             plan,
-            |view| {
+            |view, started| {
                 view.recheck()?;
-                Ok((view.delta.expect("news plan"), view.guard))
+                Ok((view.delta.expect("news plan"), view.guard, started))
             },
         )
-        .map_err(unavailable)?;
+        .map_err(unavailable)??;
     // A heartbeat may advance, but the same scanned engine must remain
     // live. Live has no rest marker. Missing sides carry no patch and
     // can only accompany independent spoken news.

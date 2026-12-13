@@ -12,14 +12,22 @@ let req = hook_read::Request {
     pin: &consumer, turn: receipt_pin.turn(), harness, process: prepare.process.as_ref(),
     endpoint, command: &prepare.command, at, end,
 };
-req.observe(&scratch, Mode::Fresh(&owner), presence, Plan::Facts, |step| {
+req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ())), Plan::Facts, |step, ()| {
     let facts = step.facts.as_ref().unwrap(); // guaranteed for Facts and Both
     // Decide from facts.view(...), facts.fast, facts.required(), step.status, etc.
     step.recheck()?;
     Ok(step.guard) // immediate action only, submit without an intervening wait
-})
+}).map_err(unavailable)??
 ```
 
+- **032-173:** For live drivers pass a one-shot provider, not an already
+  sampled `Presence`. Fresh first obtains 111's cut, then calls the provider
+  outside SQL, before external probes. The provider rechecks the same pins.
+  Its result pairs presence with any context the decision needs back (e.g.
+  Fast's mutable driver borrow and start stamp). Map the outer I/O error
+  as before and propagate the inner refusal unchanged. Preserve `at`, `end`
+  and the post-projection checks. No fallback on a lost pin or unready view.
+  `observe` with an explicit value remains for history and fixed fixtures.
 - Use 111 `hook_view::Owner::bind` on the retained handle/settings. Supply
   the actual worktree `context::Presence`, `endpoint` (request route), epoch
   ms `at` for this observation, not entry time, and the trusted display command
@@ -97,3 +105,28 @@ missing is not silence or a pass. No cross-store atomicity.
 `tests/hook_read*` uses real scratch, paired Node hosts and seeded evidence.
 The 101, 102, 105, 110, 111 and 115 bounds still apply. No live stores,
 production side writers, service routing, callback acceptance or launch proof.
+
+## Slow result handoff (032-173)
+
+`tests/service/slow/movement.rs::pending_result_published_before_fresh_keeps_the_same_poll`
+stalls Main until the required JS result is pending. Slow inspects an unready
+owner. Release the writer and wait for ready publication just before Fresh.
+With eager sampling the poll returned `Unavailable` even after that publication
+(26/22). With deferred sampling the same poll takes one hold and offers the
+failure. Both Node orders pass. This requires 168's publication before reply.
+
+**Separate cut still open:** matching CLI, `--test hook_process -- endings::slow::
+--ignored --test-threads=1` passed 4/4 on 22/26. On 26/22 rejected output saw
+zero holds, poisoning the following required case. In separate processes both
+overlaps saw zero holds. Temporary stage-only tracing of `required_group` saw
+stamped Inspect `ready=false`, `required=false`, then `owner.fresh` returned
+`WouldBlock` **before** presence sampling. Traced rejected output instead got
+Fresh, sampled scanned, decided and took the hold. These are not frequency data.
+
+To isolate that earlier refusal, keep the same test's writer stalled through
+`c.send(Action::Poll(token))` instead of releasing at `BEFORE_FRESH`. Release
+immediately after the call. A temporary 26/22 probe got `Busy`, still idle,
+zero holds. `registration/drive.rs` converts Fresh during running to Confirm,
+including during result acknowledgement. `finish_refresh` refuses confirmation
+if still unready. The probe demonstrates this cut, not the precise writer timing
+of the process run. No retry, history fallback or change to owner policy here.

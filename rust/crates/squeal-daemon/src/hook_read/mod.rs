@@ -88,7 +88,13 @@ struct Setup {
     existing: Option<Existing>,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
 impl Request<'_> {
+    /// Explicit historical evidence or fixed fixtures. Live drivers use observe_with.
     /// The callback runs after releasing SQL and finishing side projections.
     /// Call Step::recheck before an effect, then move the guard into the writer.
     pub fn observe<T>(
@@ -99,6 +105,26 @@ impl Request<'_> {
         plan: Plan<'_>,
         decide: impl FnOnce(Step<'_>) -> io::Result<T>,
     ) -> io::Result<T> {
+        self.observe_with(
+            scratch,
+            mode,
+            || Ok((presence, ())),
+            plan,
+            |s, ()| decide(s),
+        )?
+    }
+
+    /// Sample the pinned owner once, after Fresh and before any projection.
+    /// Keep a provider refusal distinct from I/O. Pass its context (e.g. the
+    /// mutable driver borrow and start stamp) back only after releasing SQL.
+    pub(crate) fn observe_with<T, C, E>(
+        &self,
+        scratch: &Scratch,
+        mode: Mode<'_>,
+        sample: impl FnOnce() -> Result<(Presence, C), E>,
+        plan: Plan<'_>,
+        decide: impl FnOnce(Step<'_>, C) -> io::Result<T>,
+    ) -> io::Result<Result<T, E>> {
         let env = mode.environment();
         let news = match &plan {
             Plan::Facts => None,
@@ -174,10 +200,22 @@ impl Request<'_> {
                 delivery,
             })
         };
+        let cut = if let Mode::Fresh(owner) = mode {
+            #[cfg(test)]
+            if let Some(run) = BEFORE_FRESH.take() {
+                run();
+            }
+            Some(owner.fresh(self.end)?)
+        } else {
+            None
+        };
+        let (presence, context) = match sample() {
+            Ok(value) => value,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
         let mut pending = None;
-        let (main, fresh, external) = match mode {
-            Mode::Fresh(owner) => {
-                let cut = owner.fresh(self.end)?;
+        let (main, fresh, external) = match cut {
+            Some(cut) => {
                 let (main, guard, ext) = cut.project_with_external(
                     self.pin,
                     self.at,
@@ -197,7 +235,7 @@ impl Request<'_> {
                 )?;
                 (main, Some(guard), ext)
             }
-            Mode::Pending(_) | Mode::History(_) | Mode::RecordedStop(_) => {
+            None => {
                 if let Mode::Pending(owner) = mode {
                     pending = Some(owner.inspect(self.end)?);
                 }
@@ -246,7 +284,7 @@ impl Request<'_> {
             .transpose()?;
         self.check_time()?;
         let guard = Guard::new(self, mode, fresh, external, main.check);
-        decide(Step {
+        let step = Step {
             facts,
             delta,
             status: main.status,
@@ -259,7 +297,8 @@ impl Request<'_> {
             mode,
             at: self.at,
             pending,
-        })
+        };
+        decide(step, context).map(Ok)
     }
     fn check_time(&self) -> io::Result<()> {
         if Instant::now() >= self.end {

@@ -45,8 +45,14 @@ fn observe<T>(
         end: ctx.deadline,
     };
     let value = request
-        .observe(ctx.scratch, mode, ctx.presence()?, plan, decide)
-        .map_err(unavailable)?;
+        .observe_with(
+            ctx.scratch,
+            mode,
+            || ctx.presence().map(|p| (p, ())),
+            plan,
+            |s, ()| decide(s),
+        )
+        .map_err(unavailable)??;
     ctx.presence()?;
     Ok(value)
 }

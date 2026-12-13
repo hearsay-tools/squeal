@@ -32,16 +32,17 @@ pub(super) fn recovery(c: &Case) {
                 handed: None,
             });
             let (delta, guard) = req
-                .observe(
+                .observe_with(
                     ctx.scratch,
                     Mode::Fresh(&owner),
-                    ctx.presence().unwrap(),
+                    || ctx.presence().map(|p| (p, ())),
                     plan,
-                    |s| {
+                    |s, ()| {
                         s.recheck()?;
                         Ok((s.delta.unwrap(), s.guard))
                     },
                 )
+                .unwrap()
                 .unwrap();
             let prepared = delta.prepared;
             assert_eq!(prepared.vote, first);
@@ -126,5 +127,35 @@ fn clean_registered_head_skips_open_checks_without_claiming_a_run() {
     c.event(|ctx| {
         assert!(!ctx.engine().unwrap().evidence(end()).unwrap().files[0].current);
         assert_eq!(ctx.engine().unwrap().last().unwrap().notifications, 0);
+    });
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn fresh_does_not_override_a_pinned_presence_refusal() {
+    let c = live(Harness::Codex, 0, RED);
+    c.event(|ctx| {
+        let (consumer, pin) = ctx.pins.as_ref().unwrap();
+        let owner = Owner::bind(ctx.scratch, ctx.engine().unwrap(), ctx.settings, &c.id).unwrap();
+        let req = Request {
+            pin: consumer,
+            turn: pin.turn(),
+            harness: c.harness,
+            process: None,
+            at: hooks::now().unwrap(),
+            end: end(),
+            command: &"sq".into(),
+            endpoint: true,
+        };
+        for refusal in [Refusal::Busy, Refusal::Unavailable, Refusal::Conflict] {
+            let result = req.observe_with(
+                ctx.scratch,
+                Mode::Fresh(&owner),
+                || Err(refusal),
+                Plan::Facts,
+                |_, ()| -> std::io::Result<()> { panic!("decided without presence") },
+            );
+            assert_eq!(result.unwrap(), Err(refusal));
+        }
     });
 }

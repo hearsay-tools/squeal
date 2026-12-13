@@ -192,3 +192,42 @@ fn invalid_policy_is_not_observation_movement() {
     ));
     assert_eq!(c.state().0.holds, 0);
 }
+
+// 032-171: the result is in the journal when Slow inspects. Finish its
+// publication before Fresh even starts, not between reply and projection.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn pending_result_published_before_fresh_keeps_the_same_poll() {
+    let c = live(Harness::Codex, 10000, GATE);
+    let token = pending(c.start());
+    c.handoff(hooks::now().unwrap());
+    c.event(|ctx| {
+        let h = ctx.engine().unwrap().clone();
+        assert_eq!(h.request_groups(&["suite"], end()).unwrap(), 1);
+        wait(|| h.temp().join("starts").exists());
+        let release = c.f.stall();
+        fs::write(h.temp().join("go"), "").unwrap();
+        wait(|| {
+            h.last()
+                .is_ok_and(|o| o.pending && o.running && !o.executing)
+        });
+        assert!(!ctx.presence().unwrap().scanned);
+        crate::hook_read::BEFORE_FRESH.set(Some(Box::new(move || {
+            let last = h.last().unwrap();
+            assert!(last.pending && !last.ready);
+            release.send(()).unwrap();
+            wait(|| {
+                h.last()
+                    .is_ok_and(|o| o.ready && !o.running && o.notifications == 1)
+            });
+        })));
+    });
+    let report = held(c.send(Action::Poll(token)).unwrap());
+    assert_eq!(Step::slow_calls(), (1, 0));
+    let (turn, recorded, _) = c.state();
+    assert!(recorded && turn.idle.is_none());
+    assert_eq!(turn.holds, 1);
+    c.vote(report, true);
+    silent(another_stop(&c));
+    silent(another_stop(&c));
+}
