@@ -69,3 +69,17 @@ fn repo() -> tempfile::TempDir {
     git(&root, &["commit", "-qm", "init"]);
     tmp
 }
+
+// A subreaper adopts only descendants of this test binary. Do not run even
+// the handoff fixture's git children concurrently with its waitpid calls.
+static CHILDREN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(target_os = "linux")]
+#[path = "live/children.rs"]
+mod children;
+#[cfg(target_os = "linux")]
+#[path = "live/fixture.rs"]
+mod fixture;
+#[cfg(target_os = "linux")]
+#[path = "live/proof.rs"]
+mod proof;
