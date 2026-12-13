@@ -32,7 +32,8 @@ server projections, **not** JSON fields to accept from a hook client.
    recorded facts and trusted changed imports, then
    `with_tail(harness, command, bit, |max| registration.render(&display, max))`.
    To clear debt use `render_complete` instead. `RenderError::Incomplete`
-   refuses an over-budget head or clipped disclosure (032-124).
+   refuses an over-budget head or clipped disclosure after the bounded
+   alternative below (032-124, 032-177).
    `Registration` takes the worktree id and visible code and lint lines
    from the surface owner. Omit counting and linting progress, but keep
    lint off, unreadable or failed even while linting. Supply
@@ -143,3 +144,57 @@ budget may disclose fewer blocks; a clipped disclosure, head or remedy is
 committing a debtless AtStop view, integration must check the complete
 report fits or risk losing the only failure speech. This renderer does not
 own later shell caps, primer/skill reservation, delivery or acceptance.
+
+## Registration overflow (032-177, D15)
+
+Call `Registration::render_complete(&display, max)` for confirmed or
+conservative fields, or `RecordedRegistration::render_complete(&display,
+max)` for verified recorded fields. Same types and facts as above. `max`
+is remaining UTF-16 room, not bytes or a request to cap after payment.
+For Codex, start from 8,000, not the shared 10,000 (Claude). Deduct later
+skill, primer, separators, policy and other text exactly once. `with_tail`
+reserves the primer and separator from **10,000**; deduct the host difference
+and other text from its closure argument too. Neither `with_tail` nor the
+renderer knows the later adapter inputs. `Incomplete` means **do not pay**.
+The caller still owns first Stop preflight, side admission, final envelope
+and votes. No fallback from proof or time errors, no remedy for lost I/O.
+
+[155](../../../../../docs/specifications/032-rust-core/research/wave-7-registration.md)
+and [169](../../../../../docs/specifications/032-rust-core/research/wave-7-debtless.md)
+measured TS 0.1.811. With the 5,000-unit unrun manual group, TS Claude
+keeps `why` but loses the end of the run command and failure detail. Codex
+still blocks, with count and cut/status pointer but no `why`. Old H refused
+and could lose the action altogether. `tests/header/recorded_limits.rs`
+compares the unchanged TS-compatible preview (`Registration::render`) with
+admission. `tests/header/overflow.rs` also calibrates 169's 9,978-unit
+intact disclosure plus a 53-unit Code line. The over-budget cases now fit
+both 8,000 and 10,000 with the full run command, side warnings, FAIL and
+`why`. These are projection tests, not new process or action comparisons.
+
+Admit the ordinary complete layout first. Only if it fails, drop redundant
+group labels, not groups. Show the name in each exact `run NAME --wait
+60000` action. For an idle manual wait, say “waiting for a request” rather
+than repeating the bare `run NAME` condition. Keep counts, pending paths,
+not-queued distinctions and Stop waits. Preserve active and requested
+wording including alternative commands. Never infer a different mark.
+Allow only a prefix of whole failure blocks, with the original count by
+kind and exact `status` pointer for the remainder. The TS 400-unit reserve
+can itself be smaller than that pointer, so try all blocks first, then
+reserve a full disclosure. Status alone does not replace a group remedy,
+side warning or the first `why`.
+
+TS `collapse.ts`/`format.ts` also cap check names and summaries at 300 and
+shared import lines at 1,000. Even a shell-quoted `why` can then carry half
+an astral pair. Paid rendering retains these fields whole, so overlong
+fields can change the number of blocks shown or force refusal. Preview,
+Stop status, ordinary uncapped fields and test vectors are unchanged. This
+is not byte parity for overflow or permission to change the host action.
+
+For the exact recorded fixture (revision 7, one matching failure, one
+not-run file, `sq`, no sides or primer), the smallest admitted form takes
+516 units plus the name. Names of 7,484 / 9,484 units fit Codex / Claude;
+one more refuses. Other fields change that cut. 65 open groups fit the
+8,000 fixture with ordered commands and disclosed omissions; 500 cannot.
+An 8,000-unit first failure path refuses at 8,000 even if the ellipsized
+TS prefix would fit. A caller that supplies 10,000 then lets Codex cut to
+8,000 still risks loss. These D15 limits need integration review.

@@ -1,4 +1,8 @@
-use super::{J, Value, daemon::capitalize, registration::Scope};
+use super::{
+    J, Value,
+    daemon::capitalize,
+    registration::{Form, Registration, Scope},
+};
 use squeal_text::{
     check::{CheckId, format_check},
     decode::{Decoded, Fields, number, only_true, text, texts},
@@ -26,6 +30,17 @@ pub struct Failure {
     pub changes: Option<Vec<J>>,
 }
 
+impl Form {
+    // TS preview and Stop status are not admission. A paid report may omit
+    // a whole block with disclosure, never split a name or its why argument.
+    fn field(self, value: J, limit: f64) -> J {
+        match self {
+            Form::Status | Form::Preview => cap(&value, limit),
+            Form::Full | Form::Compact => value,
+        }
+    }
+}
+
 impl Failure {
     pub fn decode(v: &Value, what: &str) -> Decoded<Self> {
         let f = Fields::of(v, what)?;
@@ -42,8 +57,8 @@ impl Failure {
         })
     }
 
-    pub(super) fn name(&self) -> J {
-        cap(&format_check(&self.check), 300.)
+    pub(super) fn name(&self, form: Form) -> J {
+        form.field(format_check(&self.check), 300.)
     }
     fn path(&self) -> &J {
         match &self.check {
@@ -55,16 +70,17 @@ impl Failure {
 
     pub(super) fn block(
         &self,
-        here: &J,
-        now: f64,
+        r: &Registration<'_>,
         c: &J,
         advised: bool,
         shared: Option<&[J]>,
         scope: Scope,
+        form: Form,
     ) -> J {
-        let mut lines = vec![js!["FAIL  ", self.name()]];
+        let (here, now) = (r.worktree, r.now);
+        let mut lines = vec![js!["FAIL  ", self.name(form)]];
         if !self.summary.is_empty() {
-            lines.push(cap(&self.summary, 300.))
+            lines.push(form.field(self.summary.clone(), 300.))
         }
         if let Some(loc) = &self.location {
             lines.push(at_text(loc, self.frame.as_ref()))
@@ -138,7 +154,7 @@ impl Failure {
 const CHANGED: &str = "files changed here since this session started";
 
 /// Pick the most frequent list, breaking ties in original block order.
-pub(super) fn shared(fs: &[Failure]) -> (Option<&[J]>, Option<J>) {
+pub(super) fn shared(fs: &[Failure], form: Form) -> (Option<&[J]>, Option<J>) {
     let mut counts = std::collections::HashMap::new();
     for paths in fs.iter().filter_map(|f| f.changes.as_deref()) {
         *counts.entry(paths).or_insert(0) += 1usize;
@@ -167,7 +183,7 @@ pub(super) fn shared(fs: &[Failure]) -> (Option<&[J]>, Option<J>) {
         };
         js![subject, " import ", CHANGED, ": ", list_paths(paths, 3.)]
     });
-    (best, line.map(|l| cap(&l, 1000.)))
+    (best, line.map(|l| form.field(l, 1000.)))
 }
 
 pub(super) fn advice(fs: &[Failure], command: &J) -> Option<J> {

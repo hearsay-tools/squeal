@@ -26,16 +26,54 @@ impl Registration<'_> {
                 .checked_sub(command + g.name.len_utf16() + "` run  --wait 60000`".len())
                 .ok_or(RenderError::Incomplete)?;
         }
-        if let Some(text) = self.report(d, max, scope, Form::Full)?.complete() {
-            return Ok(text);
+        match self.report(d, max, scope, Form::Full) {
+            Err(RenderError::Incomplete) => self.report(d, max, scope, Form::Compact),
+            result => result,
         }
-        if room == max {
-            return Err(RenderError::Incomplete);
-        }
-        self.report(d, max, scope, Form::Compact)?
-            .complete()
-            .ok_or(RenderError::Incomplete)
     }
+}
+
+/// The ordinary 400-unit reserve can be too short even for the status
+/// command. First try all the blocks: they can be shorter than the notice.
+/// If they overflow, retain the prefix that leaves room for disclosure.
+pub(super) fn pack(
+    mut head: J,
+    blocks: impl Iterator<Item = J>,
+    omitted: impl Fn(usize) -> J,
+    end: J,
+    max: usize,
+) -> Result<J, RenderError> {
+    let mut room = max
+        .checked_sub(head.len_utf16() + end.len_utf16())
+        .ok_or(RenderError::Incomplete)?;
+    let mut shown: Vec<J> = vec![];
+    for block in blocks {
+        let size = 2 + block.len_utf16();
+        if size > room {
+            // Counts for the whole list bound those for any suffix. Compute
+            // them once, not once per candidate split of a large failure set.
+            let reserve = 2 + omitted(0).len_utf16();
+            while room < reserve
+                && let Some(last) = shown.pop()
+            {
+                room += 2 + last.len_utf16();
+            }
+            let notice = omitted(shown.len());
+            if 2 + notice.len_utf16() > room {
+                return Err(RenderError::Incomplete);
+            }
+            shown.push(notice);
+            break;
+        }
+        shown.push(block);
+        room -= size;
+    }
+    for line in shown {
+        head.push_str("\n\n");
+        head.push_js(&line);
+    }
+    head.push_js(&end);
+    Ok(head)
 }
 
 impl Header {
@@ -56,13 +94,21 @@ impl Header {
                     || requested_of(g) > 0.
                     || (l.pending > 0. && g.at != Moment::Manual)
                 {
-                    return group_tier_text(
+                    let line = group_tier_text(
                         g,
                         self.tiers.revision,
                         self.tiers.late(),
                         d.command,
                         d.zone,
-                    );
+                    )?;
+                    // Strip only the exact leading label. Do not search the
+                    // text for a name that might occur in paths and commands.
+                    let label = js![g.name, ": "];
+                    return Some(if line.slice(0, label.len_utf16()) == label {
+                        line.slice(label.len_utf16(), line.len_utf16())
+                    } else {
+                        line
+                    });
                 }
                 let mut parts = vec![J::from(plural(l.test_files, "test file"))];
                 if l.current > 0. {

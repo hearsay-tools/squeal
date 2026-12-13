@@ -1,7 +1,6 @@
 mod overflow;
 
 use super::{Display, Failure, Header, J, RenderError, failures};
-
 use crate::news::{Rendered, assemble};
 use squeal_text::{
     check::format_check,
@@ -31,6 +30,7 @@ pub(super) enum Scope {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Form {
     Status,
+    Preview,
     Full,
     Compact,
 }
@@ -74,7 +74,7 @@ impl Registration<'_> {
     }
 
     pub fn render(&self, d: &Display, max: usize) -> Result<J, RenderError> {
-        Ok(self.report(d, max, Scope::Standard, Form::Full)?.text)
+        self.report(d, max, Scope::Standard, Form::Preview)
     }
 
     /// Do not clear registration debt for an overlong head or a clipped disclosure.
@@ -82,16 +82,10 @@ impl Registration<'_> {
         self.complete(d, max, Scope::Standard)
     }
 
-    fn report(
-        &self,
-        d: &Display,
-        max: usize,
-        scope: Scope,
-        form: Form,
-    ) -> Result<Rendered, RenderError> {
+    fn report(&self, d: &Display, max: usize, scope: Scope, form: Form) -> Result<J, RenderError> {
         let c = d.command;
         let out = self.head(d, scope, form)?;
-        let (shared, line) = failures::shared(self.known);
+        let (shared, line) = failures::shared(self.known, form);
         let advised = self.known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
         let mut end = J::new();
         if let Some(l) = line {
@@ -105,32 +99,34 @@ impl Registration<'_> {
                 "\n\nFull output: ",
                 c,
                 " why ",
-                shell_word(&first.name())
+                shell_word(&first.name(form))
             ]);
         }
         let blocks = self
             .known
             .iter()
-            .map(|f| f.block(self.worktree, self.now, c, advised, shared, scope));
-        Ok(assemble(
-            out,
-            blocks,
-            |i| {
-                let checks: Vec<_> = self.known[i..].iter().map(|f| f.check.clone()).collect();
-                let parts = check_parts_text(count_checks(&checks), "that did not load");
-                js![
-                    "Not shown: ",
-                    plural(checks.len() as f64, "more known failure"),
-                    " (",
-                    parts,
-                    "). `",
-                    c,
-                    " status` lists every known failure."
-                ]
-            },
-            end,
-            max,
-        ))
+            .map(|f| f.block(self, c, advised, shared, scope, form));
+        let omitted = |i: usize| {
+            let checks: Vec<_> = self.known[i..].iter().map(|f| f.check.clone()).collect();
+            let parts = check_parts_text(count_checks(&checks), "that did not load");
+            js![
+                "Not shown: ",
+                plural(checks.len() as f64, "more known failure"),
+                " (",
+                parts,
+                "). `",
+                c,
+                " status` lists every known failure."
+            ]
+        };
+        if form == Form::Compact {
+            return overflow::pack(out, blocks, omitted, end, max);
+        }
+        let report: Rendered = assemble(out, blocks, omitted, end, max);
+        if form == Form::Preview {
+            return Ok(report.text);
+        }
+        report.complete().ok_or(RenderError::Incomplete)
     }
 }
 
@@ -159,7 +155,11 @@ fn summary(
         .collect();
     if h.listed || !fs.is_empty() {
         let count = if stop && !current.is_empty() {
-            let names: Vec<_> = current.iter().take(5).map(|f| f.name()).collect();
+            let names: Vec<_> = current
+                .iter()
+                .take(5)
+                .map(|f| f.name(Form::Status))
+                .collect();
             let rest = if current.len() > 5 {
                 js![
                     format!(" and {} more; `", current.len() - 5),

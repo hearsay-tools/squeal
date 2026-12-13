@@ -119,6 +119,10 @@ fn a_closed_manual_group_does_not_spend_the_budget_or_hide_failures() {
     let open = RecordedHeader::decode(&manual(&name, 0)).unwrap();
     assert_ne!(open.group_mark(), h.group_mark());
     let r = report(&open, &known[..1], &worktree);
+    assert!(matches!(
+        r.render_complete(&d, name.len()),
+        Err(RenderError::Incomplete)
+    ));
     let text = r.render_complete(&d, MESSAGE_CAP).unwrap();
     let text = text.as_str().unwrap();
     assert!(text.contains("1 not run at revision 7"));

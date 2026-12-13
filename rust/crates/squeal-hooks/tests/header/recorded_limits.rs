@@ -108,3 +108,84 @@ fn a_later_failure_is_not_part_of_the_registration() {
     ));
     assert!(matches!(r.status(&d), Err(RenderError::Incomplete)));
 }
+
+#[test]
+fn ordinary_fresh_output_matches_ts_but_a_cut_group_command_cannot_pay() {
+    let d = Display {
+        command: &"sq".into(),
+        zone: &UTC,
+    };
+    let known = failures(1);
+    for n in [3, 5000] {
+        let name = "g".repeat(n);
+        let h = Header::decode(
+            &object! {
+                "revision"=>7,"groupTiers"=>array![group("suite",1),group(&name,0)],
+                "testFileCounts"=>object!{"current"=>1,"pending"=>0,"stale"=>0,"unknown"=>1}
+            },
+            true,
+        )
+        .unwrap();
+        let r = Registration {
+            header: &h,
+            known: &known,
+            worktree: &"w".into(),
+            now: 90000.,
+            code: None,
+            lint: None,
+            ignored_config: &[],
+        };
+        let preview = r.render(&d, MESSAGE_CAP).unwrap();
+        let admitted = r.render_complete(&d, MESSAGE_CAP).unwrap();
+        let remedy = format!("`sq run {name} --wait 60000`");
+        assert!(admitted.as_str().unwrap().contains(&remedy));
+        if n == 3 {
+            assert_eq!(preview, admitted);
+        } else {
+            assert_eq!(preview.len_utf16(), MESSAGE_CAP);
+            let cut = preview.as_str().unwrap();
+            assert!(!cut.contains(&remedy));
+            assert!(!cut.contains("FAIL  "));
+            assert!(cut.ends_with("...\n\nFull output: sq why 'x.ts > case0'"));
+        }
+    }
+}
+
+#[test]
+fn an_oversize_first_why_or_side_warning_is_not_replaced_by_status() {
+    let d = Display {
+        command: &"sq".into(),
+        zone: &UTC,
+    };
+    let h = RecordedHeader::decode(&manual("suite", 1)).unwrap();
+    let mut known = failures(1);
+    let worktree = "w".into();
+    let lint = J::from(format!("Lint off: {}", "x".repeat(8000)));
+    let r = RecordedRegistration {
+        lint: Some(&lint),
+        ..report(&h, &known, &worktree)
+    };
+    assert!(matches!(
+        r.render_complete(&d, 8000),
+        Err(RenderError::Incomplete)
+    ));
+    known[0].check = squeal_text::check::CheckId::File {
+        project: "".into(),
+        test_path: "x".repeat(8000).into(),
+    };
+    let r = report(&h, &known, &worktree);
+    assert!(matches!(
+        r.render_complete(&d, 8000),
+        Err(RenderError::Incomplete)
+    ));
+    let text = r.render_complete(&d, MESSAGE_CAP).unwrap();
+    assert!(text.as_str().unwrap().ends_with(&format!(
+        "Full output: sq why '{} (file-level)'",
+        "x".repeat(8000)
+    )));
+    assert!(
+        text.as_str()
+            .unwrap()
+            .contains("Not shown: 1 more known failure (1 test file that did not load)")
+    );
+}
