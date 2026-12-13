@@ -106,6 +106,9 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-13, checkpoint relayed by `152e8132`: finish and land Wave 7 only. Stop for inspection and a separate daemon subtraction pass. Waves 8 and 9 await a new dispatch in smaller landable slices. No release or cutover.
 
+- 2026-12-14, [Wave 7 review](reviews/wave-7.md): FAIL at `043a66938d`. First repair for each Rust gate failure (49174388520): B1, 032-259, test the full recorded tail independently of the delta budget. B2, 032-260, separate launch contention from the Ready wake. The macOS schedule is unknown. N1: corrected the prelude pins and removed the obsolete process case count.
+- S1 remains open before cutover. A real launch can make the Claude waiter exit silently after registration. TypeScript keeps polling. This is not permission to use a private writer, retry or rebind. A new registration alone proves no missed wake. Test a saved idle obligation through launch and Ready with a failure at the original key, without a new prompt. This is a liveness difference, not a D15 wording exception.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).

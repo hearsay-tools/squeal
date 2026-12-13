@@ -14,7 +14,7 @@ for node in "$N22" "$N26"; do
 done
 ```
 
-Linux only, all five cases ignored by default. Cargo builds `squeal-dev`.
+Linux only, cases ignored by default. Cargo builds `squeal-dev`.
 Build the CLI from the same commit: the fixture checks `--version`, not
 source identity. Use the committed matching Claude Code CLI bundle for the
 JS host. No project dependency install, user bus or plugin rebuild. Requires

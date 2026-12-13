@@ -239,11 +239,12 @@ and identity across distinct operations. Never retry a lost response.
   returns the committed stamp and `eligible=false`. Do not repeat Leave
   to check launch. Use a separate Preflight and retain the original mark.
   A wait record alone does not admit an unguarded Slow decision.
-* **Pin limit:** [149's preludes](../socket/NOTES.md#native-admission-032-149)
-  carry neither an engine or history epoch nor a generation or turn. They
-  cannot enforce a caller's earlier observation against replacement before
-  owner selection. The server verifies its own route, consumer and receipt
-  during the operation. Compare stamps before reuse. No cross-call lease.
+* [The original preludes](../socket/NOTES.md#native-admission-032-149)
+  lacked pins. Today `Preflight` selects an engine or requires absence
+  but carries no expected stamp. `Leave` and `RecordWait` specify the
+  target **and** the expected consumer stamp, including generation and
+  turn. The owner checks them under exclusion. Neither operation leases
+  the engine or a history epoch across calls. Compare stamps before reuse.
 * `Admit` requires its exact target and prior. An unavailable engine never
   becomes a history request. [Private](../socket/pair/NOTES.md) verdicts
   stay on the same pair. No private Pending.

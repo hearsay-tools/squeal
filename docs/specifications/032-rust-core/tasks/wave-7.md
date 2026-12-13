@@ -3366,3 +3366,14 @@ vote and cleanup assertions. If production is wrong, send the smallest
 case and proposed files before editing outside this scope. Run focused
 `-p squeal-cli --test hook`, repeat the regression, Clippy and fmt. macOS
 proof on the next candidate. No workflow edits or deadline changes.
+
+## Independent Wave 7 re-review
+
+Use /reviewer. Own only `reviews/wave-7-r2.md`. Read the independent review
+brief above and `reviews/wave-7.md`. Recheck B1 and B2 against the actual
+recorded draft, host cut and receipt, and both launch and Ready schedules.
+Inspect S1 and N1 dispositions. Review the delta since `043a66938d`,
+separating main's changes, and verify exact candidate CI. A local Linux
+pass alone is not evidence for macOS. Report the exact head, base, focused
+checks, remaining gaps, verdict and minimal isolating case for any blocker.
+No change to the original report, retries, pushes or public launch.
