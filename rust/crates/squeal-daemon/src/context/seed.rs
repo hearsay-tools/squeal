@@ -137,8 +137,28 @@ impl Registration {
         lint: Option<&J>,
         max: usize,
     ) -> std::result::Result<J, header::RenderError> {
+        self.with_lines(display, code, lint, |r| r.render(display, max))
+    }
+
+    pub fn render_complete(
+        &self,
+        display: &header::Display<'_>,
+        code: Option<&J>,
+        lint: Option<&J>,
+        max: usize,
+    ) -> std::result::Result<J, header::RenderError> {
+        self.with_lines(display, code, lint, |r| r.render_complete(display, max))
+    }
+
+    fn with_lines<T>(
+        &self,
+        display: &header::Display<'_>,
+        code: Option<&J>,
+        lint: Option<&J>,
+        render: impl FnOnce(header::Registration<'_>) -> T,
+    ) -> T {
         let ignored = ignored_config_lines(&self.config, display.command, &crate::VERSION.into());
-        header::Registration {
+        render(header::Registration {
             header: &self.header,
             known: &self.known,
             worktree: &J::from(&self.key.identity().worktree_id),
@@ -146,8 +166,7 @@ impl Registration {
             code,
             lint,
             ignored_config: &ignored,
-        }
-        .render(display, max)
+        })
     }
 }
 
