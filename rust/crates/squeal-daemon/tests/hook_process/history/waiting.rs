@@ -294,3 +294,11 @@ fn live_lost_output() {
 fn private_lost_output() {
     required(true, Schedule::Disconnect);
 }
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn private_during_issue() {
+    // Start Fast as soon as RecordWait is visible, without waiting for the
+    // private writer to close. A busy lifetime probe must not lose End.
+    required(true, Schedule::SlowFirst);
+}
