@@ -114,3 +114,5 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).
+
+- 2026-12-14, `cand/032w7-r2` at `e917a0348c` on `df328ef86c`: joined 262/263 passed 102 focused library and 10 process tests per Node order. Rust 49180752114 passed both waiter tests on all three runners but failed on immediate private lock acquisitions and ARM's clean-head Fast probe. First repairs at these two fixture boundaries: 264 (one owner for both private transfer and pair tests), 265 (Fast clock). Prior isolation at Wave 6 launch and 158's stale socket used different targets; reuse the existing private vote pattern if descriptor inheritance is confirmed. No claim about the hosted interleavings.

@@ -3446,3 +3446,41 @@ handoff replacement, unready or withdrawn inventory, mixed groups, expired
 call and retirement. Distinguish callback admission from any failure after
 checkout or dispatch. No repeating a submission. Verify the isolated
 barriers, both paired process orders and all four checks on this head.
+
+## 032-264 Immediate private handoff fixtures
+
+Use /worker. Repair 1 for the D lib private lifetime transitions. R2
+`e917a0348c`, Rust 49180752114: x64 and arm hit WouldBlock at
+`src/service/hooks/transfer/tests.rs:126` (malformed_cancelled,
+authenticated_finish); macOS at :170 (lost_writer_ack) and
+`tests/pair/private_slow.rs:29` (inherited_pending). See Wave 6 R3,
+158 and `tests/pair/votes.rs`. Prove whether a concurrent fork can
+retain a private lifetime descriptor until exec at both boundaries.
+Distinguish a real holder. Relay proof and approach before editing;
+report any production problem immediately. Hosted schedule unknown.
+
+Own only transfer test modules and pair private tests plus one shared
+D lib test-only isolation helper if needed. If confirmed, cover the whole
+immediate reacquisition family, not just four names. Prefer sharing
+votes' bounded exact-child pattern with a nonempty selection proof.
+Keep assertions, parallel scheduling, CI discovery, real locks, child
+protocols and deadlines. No blanket serialization, retries, sleeps as
+proof, changes to runtime or CI. Coordinate the helper with 265.
+Run focused allocator lib filters in parallel repeatedly and serially,
+both Node orders, fmt and Clippy. Report limits. No benchmark.
+
+## 032-265 Clean private Fast clock
+
+Use /worker. Repair 1 for private Fast fixture clock. R2 `e917a0348c`
+Rust 49180752114 Ubuntu ARM hit `expected ReadTree` at D
+`tests/service/fast/history.rs:277`. Own only that file. Check whether
+main(true) starts the call before fixture creation, Git commit, seed and
+close. Reproduce deterministically, identify decision, rule out a
+production break. If setup is charged, capture a real first entry after
+preparation, retaining identity and the same original start and deadline
+through the probe and resume. Preserve handoff and real deadline checks;
+prove expired control. Check analogous calls in this file. Coordinate
+with 264 for immediate lock reacquisition. No retries, inflated budgets,
+weakened assertions, runtime changes or CI edits. Report a production gap
+before widening scope. Run focused allocator lib history cases serially
+and in parallel, both Node orders, fmt and Clippy. No benchmark.
