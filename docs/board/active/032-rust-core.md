@@ -126,6 +126,9 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-182 History effect fences | running (`bdb243a1`) | D driver effects | All historical immediate actions compare owner evidence at mutation, never on a later held vote |
 | 032-183 Trusted observer cut | running (`7f73bbdb`) | Arrival and handoff contract challenge | Demonstrate a bounded, authenticated first admission without trusting CLI progress or rebinding reports |
 | 032-184 Trusted launch decision | running (`280a4621`) | D presence preflight at owner | Git outside scoped lifetime, guarded conditional legacy compare on same root, no launch from ambiguity |
+| 032-185 Native registration budget | planned | H shell and header composition | Expose exact room for registration before host capping and prove intact emitted paragraphs |
+| 032-186 Seed before launch | planned | D lifecycle opening and 146 | Registration with no engine uses exact grace or requested-stop evidence inside guarded Open |
+| 032-187 Native target selection | planned | CLI engine and fixture launcher | Verified server continuity, exact engine or explicit inactive route, no fallback on transition or ambiguity |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

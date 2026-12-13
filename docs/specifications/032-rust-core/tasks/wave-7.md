@@ -1989,3 +1989,57 @@ decision for comparison with the later 160 call; no caller-supplied
 truth. Test ordinary and until-start, stale/equal prints, late ownership,
 unsafe path and ambiguous/failed change. No launcher, pair, dispatch or
 prelude changes. Tell coordinator exact active-root and child APIs.
+
+## 032-185 Native registration budget
+
+Slice. Start H `src/shell/output.rs::cap`, own that file, `src/shell/mod.rs`,
+new sibling shell modules and focused shell tests. Expose a pure function
+for D 175 to supply the actual UTF-16 budget to registration rendering
+**before** payment. Inputs: harness, normalized Prepare (event, skill and
+command), stored primer bit. Return precise room for the header before
+primer and skill; use actual H primer and preserve ordinary `with_tail`
+behavior incl shim limits. Codex 8000, Antigravity 10000, Claude no shell
+cut, but shared 10k. Respect startup vs child start vs resume, missing
+prompt and later tool repeat. Share skill-line formatting. Address any
+ambiguity when raw Entry is unavailable rather than guessing greater
+space. Prove ordinary bytes unchanged, astral, exact fit ±1, long skill
+and command, primer present/absent and fallback refusal via actual shell
+render. Compare TS; no D9 or public contract change. Report API and Stop
+limits separately (no skill on block, additional policy text in D). 177
+owns header overflow; no header, protocol or D edits.
+
+## 032-186 Seed before launch
+
+Slice. Start D `src/service/hooks/lifecycle.rs` and `src/lifecycle/client.rs`.
+Replace inactive `Down::default` at tag 11 Open with real 146 History::seed,
+including offline acquisition via a new `open_*` wrapper obtaining the
+original &ServerGuard during the scoped socketpair callback. Own those
+files, exports in `lifecycle/mod.rs`, `socket/lifecycle.rs`, `hook_registration/mod.rs`
+and focused lifecycle/registration tests. Keep existing API callers building.
+Use 160's peer presence or exact root absence under transition exclusion.
+Do not run Git here: 184 preflight is separate. Recheck evidence before
+writes, supply 146 MainGuard in actual seed transaction, no owner locks
+across external work. Preserve live/Kept, no usable store, End, before-ensure
+ordering, no launch from failed evidence. Test until-start, no-stop grace,
+late/changed beats and evidence races with actual private and peer owners;
+check first stamped snapshot, guard and debt, no false proof of launch.
+Do not change CLI yet: relay exact replacement for 108 `Client::open` and
+131 `debt` assertion. Coordinate overlapping module declarations only.
+
+## 032-187 Native target selection
+
+Slice. Start `rust/crates/squeal-cli/src/hook/engine.rs::Existing`. Own
+that file, new engine helpers, focused CLI engine tests, and **only** the
+D `tests/hook_process/command.rs` fixture launcher to pass 151 pair entry
+through via exec without counting a launch. Supply a checked selection
+for 161 using literal `Root`: confirmed absent, pinned Ready + no root,
+or pinned Ready + exact active engine id. No inactive route on Starting,
+retirement, unsafe/malformed socket, timeout, lost service, changed pin or
+ambiguous reply. Initial registration may move from absence to the first
+pinned service, never rebind. Support pinning across separate operations
+(prelude, 113 Open, ensure and admission). Preserve old caller semantics
+until 178 join. No mutations or retry behind lookup. Test absent vs peer,
+linked roots, engine arrival and turnover, unsafe socket, invalid Stats,
+same id different service, private pair and gated inherited launch. Never
+log session or secrets. No provider, invocation, pair, waiting policy or
+service edits. Send CLI plan seam early.
