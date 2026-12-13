@@ -189,7 +189,7 @@ function calledIn(
 }
 
 /** The file `name` is imported from in `file`, or `null`. */
-function importedFrom(file: SourceFile, name: string): string | null {
+export function importedFrom(file: SourceFile, name: string): string | null {
   for (const m of file.text.matchAll(
     /^(?:import|export) \{([^}]*)\} from "(\.{1,2}\/[^"]+)\.js";/gm,
   )) {
@@ -203,7 +203,7 @@ function importedFrom(file: SourceFile, name: string): string | null {
 }
 
 /** The file that defines `name`, following re-exports from `start`; `null` outside `files`. */
-function definingFile(
+export function definingFile(
   start: string,
   name: string,
   files: ReadonlyMap<string, SourceFile>,

@@ -42,7 +42,17 @@ function problems(
   return compare(catalog, discover(files, helps, classes), classes);
 }
 
-const helpWithout = (text: string) => HELPS.map((help) => help.split(text).join(""));
+const helpWithout = (text: string, by = "") => HELPS.map((help) => help.split(text).join(by));
+
+const NOT_OWN_HINT = "add it, or classify it in test/docs/cli-classes.ts NOT_OWN";
+const lacks = (path: string, flag: string, file: string) =>
+  `reference/commands.json: "${path}" lacks flag "${flag}", which ${file} parses for it; ${NOT_OWN_HINT}`;
+const withFlag = (name: string, flag: string): CatalogCommand[] =>
+  withEntry(name, (e) => ({ ...e, flags: [...e.flags, { name: flag, description: "x" }] }));
+const withoutFlag = (catalog: readonly CatalogCommand[], name: string, flag: string) =>
+  catalog.map((e) =>
+    e.name === name ? { ...e, flags: e.flags.filter((f) => f.name !== flag) } : e,
+  );
 
 describe("the command check catches", () => {
   it("nothing in the real inputs", () => {
@@ -178,6 +188,73 @@ describe("the command check catches", () => {
     expect(problems(catalog)).toEqual([
       'reference/commands.json: "hold" forwards the command after `--`; its description must say so',
     ]);
+  });
+});
+
+describe("each subcommand's flags, apart from its siblings' (row 005-172)", () => {
+  it("ci export's --out gone from its help and catalog while its parser keeps it", () => {
+    const helps = helpWithout("--parts <dir|file>... [--out <file>]", "--parts <dir|file>...");
+    expect(problems(withoutFlag(CATALOG, "ci export", "--out"), FILES, helps)).toEqual([
+      lacks("ci export", "--out", "src/cli/ci-export-args.ts"),
+    ]);
+  });
+
+  it("a --json only ci export's parser reads, which ci proof lists", () => {
+    const files = edited("src/cli/ci-export-args.ts", (t) =>
+      t.replace(
+        'arg === "--with-input-hashes")',
+        'arg === "--with-input-hashes" || arg === "--json")',
+      ),
+    );
+    expect(problems(CATALOG, files)).toEqual([
+      lacks("ci export", "--json", "src/cli/ci-export-args.ts"),
+    ]);
+  });
+
+  it("a --json pools prune's inline branch reads, which pools list lists", () => {
+    const files = edited("src/cli/remote.ts", (t) =>
+      t.replace('arg === "--dry-run")', 'arg === "--dry-run" || arg === "--json")'),
+    );
+    expect(problems(CATALOG, files)).toEqual([lacks("pools prune", "--json", "src/cli/remote.ts")]);
+    const notOwn = { "pools prune": { "src/cli/remote.ts": { flags: ["--json"], why: "x" } } };
+    expect(problems(CATALOG, files, HELPS, { ...CLASSES_NOW, notOwn })).toEqual([]);
+    expect(problems(CATALOG, FILES, HELPS, { ...CLASSES_NOW, notOwn })).toEqual([
+      'test/docs/cli-classes.ts: stale NOT_OWN "--json" of src/cli/remote.ts for "pools prune"',
+    ]);
+  });
+
+  it("a listed flag only a sibling's help or parser has", () => {
+    const stale = (path: string, flag: string) =>
+      `reference/commands.json: stale flag "${flag}" of "${path}": neither its help nor its parser has it`;
+    for (const [path, flag] of [
+      ["ci publish", "--against"],
+      ["pools prune", "--json"],
+      // ci export imports export.ts, whose imports read status --json: not this path's parser.
+      ["ci export", "--json"],
+    ] as const) {
+      expect(problems(withFlag(path, flag))).toEqual([stale(path, flag)]);
+    }
+  });
+
+  it("a subcommand whose code it cannot find", () => {
+    const ternary = edited("src/cli/ci.ts", (t) =>
+      t.replace(
+        '  if (sub === "export") return',
+        '  const exporting = sub === "export";\n  if (exporting) return',
+      ),
+    );
+    expect(() => problems(CATALOG, ternary)).toThrow(
+      /src\/cli\/ci\.ts: "ci export" is chosen outside an `if` on sub/,
+    );
+    const listing = edited("src/cli/remote.ts", (t) =>
+      t.replace('  if (sub === "list" &&', '  const listing = sub === "list";\n  if (listing &&'),
+    );
+    expect(() => problems(CATALOG, listing)).toThrow(/"pools list" is chosen outside an `if`/);
+    const files = new Map(FILES);
+    files.delete("src/cli/ci-export.ts");
+    expect(() => problems(CATALOG, files)).toThrow(
+      /"ci export" calls ciExportCommand from src\/cli\/ci-export\.ts, where the check reads no `function ciExportCommand`/,
+    );
   });
 });
 

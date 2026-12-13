@@ -15,7 +15,13 @@ import {
   NOT_OWN,
   type NotOwn,
 } from "./cli-classes.js";
-import { CLASSES, literalProblems, ownProblems, UNIVERSAL } from "./cli-compare-flags.js";
+import {
+  CLASSES,
+  literalProblems,
+  ownProblems,
+  pathProblems,
+  UNIVERSAL,
+} from "./cli-compare-flags.js";
 import {
   closure,
   commandEntries,
@@ -29,6 +35,7 @@ import {
   stringConstants,
   subcommandWords,
 } from "./cli-discovery.js";
+import { type PathScope, pathScopes } from "./cli-scopes.js";
 
 const MAIN = "src/cli/main.ts";
 
@@ -46,6 +53,8 @@ export interface Discovered {
   readonly dispatchers: ReadonlyMap<string, readonly string[]>;
   /** Each registered top-level command's own and parser files (`parserFiles`). */
   readonly parsers: ReadonlyMap<string, readonly string[]>;
+  /** Each subcommand path's serving code (`cli-scopes.ts`, row 005-172). */
+  readonly scopes: ReadonlyMap<string, PathScope>;
 }
 
 /** The classification `compare` reads; the tests swap parts of it. */
@@ -81,6 +90,7 @@ export function discover(
   const main = files.get(MAIN);
   if (main === undefined) throw new Error(`${MAIN} is not among the files read`);
   const paths = new Map<string, string>();
+  const scopes = new Map<string, PathScope>();
   const constants = stringConstants([...files.values()]);
   for (const command of registeredCommands(main.text)) {
     const dispatcher = Object.entries(classes.dispatchers).find(([, d]) => d.command === command);
@@ -89,10 +99,13 @@ export function discover(
       continue;
     }
     const [file, { variable }] = dispatcher;
-    const text = files.get(file)?.text;
-    if (text === undefined) throw new Error(`${CLASSES}: dispatcher ${file} does not exist`);
-    for (const word of subcommandWords(text, variable, constants))
+    const source = files.get(file);
+    if (source === undefined) throw new Error(`${CLASSES}: dispatcher ${file} does not exist`);
+    for (const word of subcommandWords(source.text, variable, constants))
       paths.set(`${command} ${word}`, file);
+    for (const [path, scope] of pathScopes(source, command, variable, constants, files)) {
+      scopes.set(path, scope);
+    }
   }
   const body = functionBody(main.text, "main") ?? "";
   for (const word of subcommandWords(body, "first", constants)) paths.set(word, MAIN);
@@ -119,7 +132,8 @@ export function discover(
     for (const module of modules) for (const path of closure(module, files)) reach.add(path);
     closures.set(command, reach);
   }
-  return { paths, help, literals, closures, dispatchers, parsers: parserFiles(main.text, files) };
+  const parsers = parserFiles(main.text, files);
+  return { paths, help, literals, closures, dispatchers, parsers, scopes };
 }
 
 /** The catalog path an alias or path stands for; `null` for internal paths. */
@@ -177,6 +191,7 @@ export function compare(
   problems.push(...literalProblems(catalog, found, classes));
   problems.push(...dispatchProblems(found, classes));
   problems.push(...ownProblems(catalog, found, classes));
+  problems.push(...pathProblems(catalog, found, classes));
   return problems;
 }
 

@@ -62,7 +62,7 @@ export function literalProblems(
     const head = entry.name.split(" ")[0] ?? "";
     const reach = found.closures.get(head);
     if (reach === undefined) continue;
-    const seen = new Set([...reach].flatMap((file) => found.literals.get(file) ?? []));
+    const seen = seenBy(entry.name, reach, found);
     const help = found.help.get(entry.name)?.flags ?? new Set<string>();
     for (const flag of entry.flags) {
       if (!seen.has(flag.name) && !help.has(flag.name)) {
@@ -102,11 +102,73 @@ export function ownProblems(
     problems.push(...staleNotOwn(command, files, found, classes));
   }
   for (const command of Object.keys(classes.notOwn)) {
-    if (!found.parsers.has(command)) {
+    if (!found.parsers.has(command) && !found.scopes.has(command)) {
       problems.push(`${CLASSES}: NOT_OWN names "${command}", which is not registered`);
     }
   }
   return problems;
+}
+
+/**
+ * The flag literals a listed flag of `path` may live in: a subcommand's
+ * serving code and every CLI file it calls into, with their imports
+ * (row 005-172); otherwise its command's whole closure.
+ */
+function seenBy(path: string, reach: ReadonlySet<string>, found: Discovered): Set<string> {
+  const scope = found.scopes.get(path);
+  const files = scope === undefined ? [...reach] : scope.reach;
+  const literals = files.flatMap((file) => found.literals.get(file) ?? []);
+  return new Set([...(scope?.inline.flags ?? []), ...literals]);
+}
+
+/**
+ * Row 005-172: each literal a public subcommand's serving code or own
+ * files read is that path's flag, not only a sibling's, or is classified
+ * (`FOREIGN` for the file, `NOT_OWN` under the path).
+ */
+export function pathProblems(
+  catalog: readonly CatalogCommand[],
+  found: Discovered,
+  classes: Classes,
+): string[] {
+  const problems: string[] = [];
+  const entries = new Map(catalog.map((entry) => [entry.name, entry]));
+  for (const [path, scope] of found.scopes) {
+    const entry = entries.get(path);
+    if (entry === undefined || Object.hasOwn(classes.internal, path)) continue;
+    const allowed = new Set([...universal(classes), ...entry.flags.map((flag) => flag.name)]);
+    const read: [string, readonly string[]][] = [
+      [scope.inline.file, scope.inline.flags],
+      ...scope.own.map((file): [string, readonly string[]] => [
+        file,
+        found.literals.get(file) ?? [],
+      ]),
+    ];
+    const notOwn = classes.notOwn[path] ?? {};
+    const reported = new Set<string>();
+    for (const [file, flags] of read) {
+      const excused = new Set([...foreignFlags(file, classes), ...(notOwn[file]?.flags ?? [])]);
+      for (const flag of flags) {
+        const line = `${CATALOG_FILE}: "${path}" lacks flag "${flag}", which ${file} parses for it; add it, or classify it in ${CLASSES} NOT_OWN`;
+        if (!allowed.has(flag) && !excused.has(flag) && !reported.has(line)) {
+          reported.add(line);
+          problems.push(line);
+        }
+      }
+    }
+    for (const [file, { flags }] of Object.entries(notOwn)) {
+      const literals = read.filter(([f]) => f === file).flatMap(([, l]) => l);
+      for (const flag of flags.filter((f) => !literals.includes(f))) {
+        problems.push(`${CLASSES}: stale NOT_OWN "${flag}" of ${file} for "${path}"`);
+      }
+    }
+  }
+  return problems;
+}
+
+/** The universal forms and the dash aliases, which every command takes. */
+function universal(classes: Classes): string[] {
+  return [...UNIVERSAL, ...Object.keys(classes.aliases).filter((alias) => alias.startsWith("-"))];
 }
 
 /** The flags of every catalog and internal path under `command`, with the universal forms. */

@@ -23,6 +23,8 @@ Nothing runs a command. The test calls `main` only with `--help`, which `main` a
 | Parser flags | Every quoted flag literal in every `src/cli` file, comments stripped. |
 | Which command a file belongs to | Value-import closure (`import type` skipped) from the module each `COMMANDS` entry names. |
 | A command's own flags | Its entry modules, plus each file defining a `take*`/`parse*` function those modules or `main.ts`'s handler call (`parserFiles`). |
+| A subcommand's own flags (row 005-172) | `test/docs/cli-scopes.ts`. In each `DISPATCHERS` file, the `if` that compares the variable with the word (`sub === "export"`); for `sub !== "record"`, that `if`'s condition and the rest of its function. Then the file's own top-level functions and `const`s that code calls, followed transitively; the module of each imported CLI function the `if` itself calls (`ciExportCommand`'s `ci-export.ts`); and each file defining a `take*`/`parse*` function any of these call (`ci-export-args.ts`). |
+| Where a subcommand's listed flag may live (row 005-172) | The literals of that serving code and of each CLI file defining a function it calls. Not those files' imports: `ci-export.ts` imports `export.ts`, which reaches every status module and its `--json`. |
 
 ## Checks
 
@@ -33,6 +35,7 @@ Nothing runs a command. The test calls `main` only with `--help`, which `main` a
 5. Each flag literal in a CLI file is listed by some command whose closure holds the file, or is an internal path's flag, or is classified `FOREIGN` for that file.
 6. Each literal in a command's own or parser files is that command's flag, or is classified (`FOREIGN`, `NOT_OWN`). A shared parser therefore binds every caller: removing `init --exclude` fails, and so does adding a flag to `takeSetupFlags` (row 005-71's case).
 7. Every classification entry must still match the source; stale entries fail.
+8. Row 005-172 (review B1 of 005-167): checks 4 and 6 per subcommand path. Each literal a public subcommand's serving code or own files read is that path's flag, or is classified (`FOREIGN` for the file, `NOT_OWN` under the path, such as `"pools prune"`). A catalog flag of a subcommand must be in its help or in the literals check 4 reads for that path alone. A sibling's flags no longer cover it: `ci export --out` gone from its help and catalog fails while `ci-export-args.ts` reads it, though `ci select` lists `--out`; so does a `--json` only `ci export`'s parser reads (`ci proof` lists it), a `--json` in `pools prune`'s inline branch (`pools list` lists it), and a listed `ci export --json`, `ci publish --against` or `pools prune --json`. Internal paths (`codex-runtime`, `ci endpoints-child`) keep the command-level check. A path chosen outside an `if` on the dispatcher's variable, or an `if` that calls an imported CLI function whose module the check does not read or does not define as `function <name>`, throws. The command-level checks 4 to 6 still run as before; only check 4's file set narrows for a subcommand.
 
 ## Classification (`test/docs/cli-classes.ts`)
 
@@ -57,7 +60,9 @@ The catalog lists all of these:
 
 ## Residual limits
 
-- Attribution goes by file, not by path. A literal in a file several commands reach passes if any one of them lists it. Check 6 narrows this for entry and `take*`/`parse*` files only. Example: adding `--json` to a status helper module that `why` also reaches is not attributed to `why`.
+- Attribution goes by file, not by path. A literal in a file several commands reach passes if any one of them lists it. Checks 6 and 8 narrow this for entry and `take*`/`parse*` files, and for each subcommand's serving code. Example: adding `--json` to a status helper module that `why` also reaches is not attributed to `why`. Check 5 still unions a command's subcommands for a file outside every subcommand's own files, such as `ci-parts.ts`.
+- Subcommand scopes (row 005-172) are read from text. They follow calls of named functions only: a handler reached through a table (`HANDLERS[sub](rest)`), a method or a parameter adds nothing to the scope. A function imported from outside `src/cli` (`serveEnd` in `src/core`) is not read. Within a handler module only `take*`/`parse*` calls are followed, one hop, as for top-level commands; other helpers it calls count only as places where a listed flag may live when the serving code calls them directly. Shared code serves every path that reaches it: `codex-runtime`'s three actions share one parser after `action !== ...`, so their literals are the union (internal, so not checked per path). A listed flag read only in a module the serving code reaches through another module is reported stale: a false alarm, not a false pass.
+- A dispatcher inside a class or an indented function ends its `sub !== "x"` scope at the first top-level `}`, which can widen the scope.
 - A flag built at run time (`"--" + name`, a table of names without dashes) is not seen as a literal. The discovery case "sees ... every flag the help prints" fails if the help names a flag the code builds that way. A parser-only flag built that way goes unseen.
 - A literal in code that only mentions a flag in a message (for example `"--check"` in setup text) counts as reading it. That is harmless while some reaching command lists it.
 - Subcommands are found only in `DISPATCHERS`. Positional words such as `run <group>` and `remote-tunnel agent37` are not paths.
