@@ -3484,3 +3484,7 @@ with 264 for immediate lock reacquisition. No retries, inflated budgets,
 weakened assertions, runtime changes or CI edits. Report a production gap
 before widening scope. Run focused allocator lib history cases serially
 and in parallel, both Node orders, fmt and Clippy. No benchmark.
+
+265 scope clarification after 264's positive inheritance control: also
+use the shared test-only helper at the two immediate Fast Git handoffs
+in `first_recorded.rs` and `first_dispatch.rs` (entry calls only).
