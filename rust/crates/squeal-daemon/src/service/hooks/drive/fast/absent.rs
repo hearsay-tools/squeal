@@ -30,6 +30,7 @@ fn table<'a>(ctx: &Live<'a>) -> Result<&'a Absent> {
 
 impl Wait {
     fn index(waits: &[Self], ctx: &Live<'_>, harness: Harness, id: &WaitId) -> Result<usize> {
+        let epoch = ctx.engine_fence()?.absence_epoch();
         let now = Instant::now();
         waits
             .iter()
@@ -37,7 +38,7 @@ impl Wait {
                 w.id == *id
                     && w.key == ctx.key
                     && w.harness == harness
-                    && w.epoch == ctx.fence.absence_epoch()
+                    && w.epoch == epoch
                     && now < w.deadline
             })
             .ok_or(Refusal::Conflict)
@@ -98,7 +99,7 @@ pub(super) fn park(
         id: id.clone(),
         key: ctx.key.clone(),
         harness: step.harness(),
-        epoch: ctx.fence.absence_epoch(),
+        epoch: ctx.engine_fence()?.absence_epoch(),
         deadline: step.clock().by(state.machine.deadline()),
         parked: Some(Box::new(step.park_first(state))),
     };

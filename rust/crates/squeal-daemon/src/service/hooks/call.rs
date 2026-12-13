@@ -15,6 +15,10 @@ pub struct Call<'a> {
     pub deadline: Instant,
 }
 impl<'a> Call<'a> {
+    pub(super) fn engine_fence(&self) -> Result<&LiveFence<'a>> {
+        self.engine_source()?;
+        Ok(&self.fence)
+    }
     pub(super) fn engine_source(&self) -> Result<&'a Engine> {
         self.fence.engine.ok_or(Refusal::Unavailable)
     }
