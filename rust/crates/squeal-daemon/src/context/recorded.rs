@@ -6,7 +6,6 @@ use squeal_text::{detail::checks::Validity as DisplayValidity, views::TierHeader
 
 pub(super) struct Capture {
     pub header: Value,
-    pub failures: Vec<Value>,
     pub origins: Vec<Value>,
 }
 
@@ -17,6 +16,8 @@ pub struct Recorded {
     pub known: Vec<header::Failure>,
     /// In failure order. Unknown is not evidence that a result was local.
     pub origins: Vec<Option<Origin>>,
+    pub(super) witness: Option<String>,
+    pub(super) failures: String,
 }
 
 pub(super) fn origins(states: &WorktreeStates) -> Vec<Value> {
@@ -75,6 +76,12 @@ pub(super) fn demote(known: &mut [header::Failure]) {
 }
 
 impl Recorded {
+    /// False for any claim missing its local whole-file witness. No live
+    /// authority even when true: an unseen edit can leave all SQL identical.
+    pub fn witnessed(&self) -> bool {
+        self.witness.is_some()
+    }
+
     pub(super) fn decode(data: &Value, failures: &[Value]) -> Result<Self> {
         let header = &data["recorded"];
         let origins = data["origins"].as_array().ok_or(Error::InvalidQuery)?;
@@ -82,7 +89,19 @@ impl Recorded {
             return Err(Error::InvalidQuery);
         }
         TierHeader::decode(header, "recorded").map_err(invalid)?;
+        let witness = match data.get("witness") {
+            Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_str()
+                    .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .ok_or(Error::InvalidQuery)?
+                    .to_owned(),
+            ),
+            _ => return Err(Error::InvalidQuery),
+        };
         Ok(Self {
+            witness,
+            failures: squeal_keys::digest::sha256_text(&to_string(&data["failures"])),
             header: header.clone(),
             known: decode(failures)?,
             origins: origins.iter().map(origin).collect::<Result<_>>()?,

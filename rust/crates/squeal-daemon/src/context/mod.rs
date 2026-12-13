@@ -1,4 +1,5 @@
 //! Scratch-only header facts. See NOTES.md for acquisition and vote order.
+mod confirmation;
 mod delivery;
 mod edits;
 mod external;
@@ -9,6 +10,7 @@ mod seed;
 mod timing;
 mod warning;
 
+pub use confirmation::Confirmed;
 pub use delivery::{Delivery, Event, Report};
 pub use external::{External, Presence};
 pub use proof::{CheckProof, FileProof, Fresh};
@@ -64,7 +66,9 @@ pub struct Status {
     pub states: WorktreeStates,
     pub keys: Vec<KeyRow>,
     pub on_request: HashSet<String>,
+    phase_override: bool,
     capture: Option<recorded::Capture>,
+    failures: Vec<Value>,
 }
 
 enum Basis<'a> {
@@ -122,6 +126,7 @@ impl External {
         let revision = latest.as_ref().map_or(0, |r| r.number);
         let mut states = states::states::read_worktree_states(s, id).map_err(store)?;
         let mut keys = repos::test_file_keys(s, id).map_err(store)?;
+        let mut phase_override = false;
         if let Basis::Live(proof) = basis {
             if row.is_none()
                 || !self.live.scanned
@@ -130,7 +135,7 @@ impl External {
             {
                 return Err(Error::InvalidQuery);
             }
-            proof.check(tx, id, revision, &mut keys)?;
+            phase_override = proof.check(tx, id, revision, &mut keys)?;
         } else if matches!(basis, Basis::History) {
             proof::historical(&mut states)
         }
@@ -201,7 +206,6 @@ impl External {
             }
             Some(recorded::Capture {
                 header: Value::Object(original),
-                failures,
                 origins,
             })
         } else {
@@ -224,7 +228,9 @@ impl External {
             states,
             keys,
             on_request: h.on_request,
+            phase_override,
             capture,
+            failures,
         })
     }
 

@@ -12,12 +12,14 @@ pub struct Seed {
     at: i64,
     header: Value,
     capture: recorded::Capture,
+    failures: Vec<Value>,
+    policy: [u8; 32],
     rules: Vec<Value>,
 }
 
 /// Only an opened seed has attribution for the consumer's actual registration.
 pub struct Registration {
-    key: Key,
+    pub(super) pin: Pin,
     at: i64,
     pub header: header::Header,
     pub known: Vec<header::Failure>,
@@ -67,6 +69,8 @@ impl External {
                 at: self.at,
                 header: status.raw,
                 capture,
+                failures: status.failures,
+                policy: confirmation::policy(self),
                 rules,
             },
         ))
@@ -92,9 +96,13 @@ impl Seed {
     }
 
     fn record(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
-        let mut failures = self.capture.failures.clone();
+        let mut failures = self.failures.clone();
         paths::annotate(tx, pin, &mut failures)?;
+        let read = crate::test_news::read(tx, pin, self.at, None)?;
+        let witness =
+            confirmation::witness(tx, pin, self.policy, read.registration_digest(pin, false))?;
         let data = object! {
+            "witness"=>witness,
             "v"=>2, "runtime"=>crate::VERSION, "at"=>self.at,
             "recorded"=>self.capture.header.clone(), "origins"=>self.capture.origins.clone(),
             "header"=>self.header.clone(), "failures"=>failures, "ignoredConfig"=>self.rules.clone()
@@ -137,6 +145,16 @@ impl Registration {
         self.recorded.as_ref()
     }
 
+    pub fn at(&self) -> i64 {
+        self.at
+    }
+    pub fn worktree(&self) -> &str {
+        &self.pin.key().identity().worktree_id
+    }
+    pub fn ignored_config(&self, command: &J) -> Vec<J> {
+        ignored_config_lines(&self.config, command, &crate::VERSION.into())
+    }
+
     pub fn render(
         &self,
         display: &header::Display<'_>,
@@ -164,11 +182,11 @@ impl Registration {
         lint: Option<&J>,
         render: impl FnOnce(header::Registration<'_>) -> T,
     ) -> T {
-        let ignored = ignored_config_lines(&self.config, display.command, &crate::VERSION.into());
+        let ignored = self.ignored_config(display.command);
         render(header::Registration {
             header: &self.header,
             known: &self.known,
-            worktree: &J::from(&self.key.identity().worktree_id),
+            worktree: &J::from(self.worktree()),
             now: self.at as f64,
             code,
             lint,
@@ -223,7 +241,7 @@ fn registration(pin: &Pin, row: &Value) -> Result<Registration> {
     };
     recorded::demote(&mut known);
     Ok(Registration {
-        key: pin.key().clone(),
+        pin: pin.clone(),
         at: pin.registered_at(),
         header: header::Header::decode(&data["header"], false).map_err(invalid)?,
         known,

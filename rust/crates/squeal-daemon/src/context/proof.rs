@@ -30,7 +30,7 @@ impl Fresh<'_> {
         id: &str,
         rev: i64,
         keys: &mut [KeyRow],
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if self.worktree != id
             || self.revision != rev
             || self.files.len() != keys.len()
@@ -38,6 +38,7 @@ impl Fresh<'_> {
         {
             return Err(Error::InvalidQuery);
         }
+        let mut phase_override = false;
         let mut files: HashMap<_, _> = self.files.iter().map(|f| (f.file, f)).collect();
         let mut expected = HashMap::new();
         for k in keys {
@@ -48,6 +49,8 @@ impl Fresh<'_> {
             {
                 return Err(Error::InvalidQuery);
             }
+            // A live-only pending phase can be hidden by aggregate counts.
+            phase_override |= k.pending != f.pending;
             k.pending = f.pending;
             for c in f.current {
                 if c.check.test_file() != *f.file
@@ -88,7 +91,7 @@ impl Fresh<'_> {
         if !expected.is_empty() {
             return Err(Error::InvalidQuery);
         }
-        Ok(())
+        Ok(phase_override)
     }
 }
 
