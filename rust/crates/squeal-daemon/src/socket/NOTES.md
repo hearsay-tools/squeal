@@ -329,3 +329,22 @@ No changes to tags 9 through 11.
   `PrivateVerdict` on that same channel matching the exact offered report,
   settings and identity. The codec validates individual frames, not their
   sequence, exclusive lifetime, suspension or settlement.
+
+### First Fast on an inactive peer (032-235)
+
+On the pinned Ready service, use `Client::admit(None, Prior::Missing,
+hook, cancelled)` for an unpinned, unguarded main Stop after the owner has
+checked launch suppression. Active Codex and Antigravity Stops are quiet.
+Active Claude Code Stops still qualify. Only this missing case can return
+`Route::Unbound` with `Pending`. As for registered observations, consume
+`Exchange::poll` or `cancel` on the latest wait. Tag 12 `Operation::Observe`
+rotates the token or echoes exact cancellation. Fast never follows an engine.
+
+Return the same terminal `Route::History(epoch)` and `Answer` whether on
+admission or after polling. Use `generation: Some(opened_generation)` from
+the actual first registration and `report: None`. No vote. The caller checks
+the original admission again on Poll and passes through this generation. It
+cannot prove the opening or identify a substituted generation from a missing
+prior. The owner must fence absence and supply its own committed generation.
+A bare Observe carries neither prior nor event. Do not treat successful frame
+decoding alone as authority. Private admission is separate and never parks.
