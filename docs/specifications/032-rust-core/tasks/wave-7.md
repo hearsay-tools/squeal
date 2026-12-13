@@ -3232,3 +3232,21 @@ checks when no independent engine. No weakening, retries, new production
 hooks, policy, fixture or runtime changes. Report if wider ownership needed,
 or actual effect. Verify serial history group and focused test on both Node
 orders. No change to 239 dispatch, 248 process tests or 244 linked peer work.
+
+## 032-253 Registration producer attribution
+
+Use /researcher. Own only `research/wave-7-producer.md`. 248 saw a real
+failure with original revision and fingerprint but first historical header
+said the producing result is no longer identifiable. Is that true on the
+same inputs? Start D `context/mod.rs:181`, `results/{history,write}.rs`,
+`test_news/proof.rs:141` and `squeal-states/src/failures.rs::producing`.
+Compare TS `recorded.ts`, failure producer/key lifecycle, time, load, retry,
+remote, attribution, frame and no-earlier-pass semantics. Test minimal
+explicitly initialized scratch with actual producer before and after peer
+replacement, not merely a seeded fake. Coordinate 248's setup by reading
+its file (`../5192cdb6-200a-40fe-9292-8f86b1942f67/.../tests/hook_process/history/first.rs`)
+if useful. Decide D15 classification; supply the smallest sound fix and
+tests for any loss, including damage, shared result replacement, JS units
+and inherited evidence. Distinguish genuine absent evidence. No schema,
+producer or runtime changes. No scan per check, broadening current claims
+or generic fallback. Send actionable evidence early.
