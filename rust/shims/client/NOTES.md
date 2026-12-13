@@ -1,0 +1,89 @@
+# Pi and OpenCode clone client (032-92)
+
+Private ESM. No launch, lookup, store, policy, identity discovery or host
+insertion. Use only a trusted, explicitly initialized disposable scratch
+clone. The endpoint and pins come from its owner, **not** from an untrusted
+host event. See [scratch](../../crates/squeal-daemon/src/scratch/NOTES.md),
+[socket](../../crates/squeal-daemon/src/socket/NOTES.md) and
+[hook v1](../../crates/squeal-hooks/NOTES.md) for wire types and limits.
+
+## Calls for the host adapters
+
+```js
+import { createClient } from './index.mjs';
+
+// One retained binding per consumer. Example Pi start on an existing owner.
+const facts = { endpoint, clone, version, server, root, harness: 'pi',
+  session, agent: 'main', process: [harnessPid], command, skill };
+const origin = ['start', 'resume'];
+const opened = await createClient(facts).open(origin, { by, signal });
+// Hand off to ensure/registration separately. An open is not engine readiness.
+// This example assumes it returned opened and registration succeeded.
+if (opened.kind === 'opened') {
+  const client = createClient({ ...facts, registration });
+  const result = await client.prepare(origin, {
+    generation: opened.generation, startedMs, by, signal,
+  });
+  if (result.kind === 'answer') {
+    const accepted = acceptInHost(result.answer); // boolean, not model display
+    if (result.vote) await result.vote(accepted);
+  }
+}
+```
+
+- `endpoint` must be the full canonical socket path, `clone` 16 lowercase
+  hex digits, `version` the **expected** package version, `server` and
+  `registration` distinct kinds of pin (32 lowercase hex digits each),
+  `root` the explicit canonical registered worktree. `harness` is `pi` or
+  `opencode`; give `session` and `agent` even for ping. Use `main` for Pi.
+  `process` is null, `[pid]` or `[pid,startTime,pidNamespace]`. Supply a
+  display `command` and `skill` (path or null, always null for OpenCode)
+  for engine calls. Invalid binding throws `TypeError`. Pass plain data.
+- `open(origin, {by, signal?})` returns `{kind:'opened', generation}` on
+  success. `end('endSession'|'endConsumer', {generation, by, signal?})`
+  returns `{kind:'ended', count}` (0 or 1 target processed, not removals).
+  Use one call per target, sessions then consumers under one deadline.
+  `endConsumer` is OpenCode only. Do not end a whole session on disposal.
+  Both use tag 10 `[root,hook]`, no engine. No off-daemon socketpair here.
+- `prepare(event, {generation, startedMs, by, signal?})` uses tag 9
+  `[root,registration,hook]`. Use v1 origin, event and answer tuples, not
+  raw host objects. `generation` is the known g-token or explicit null to
+  resolve at entry. `startedMs` is the original entry epoch ms. Success:
+  `{kind:'answer', generation, answer, vote}`. Check `kind` even for
+  `['report',null]` (silent Stop). Preserve optional delta fields by arity.
+- `vote` is null unless held. Call `await vote(true|false)` **once** at
+  timely host acceptance or rejection. Only `{kind:'verdict', accepted}`
+  confirms that exact report and vote. Never replay on loss. EOF, timeout,
+  aborted I/O and malformed or stale replies are `{kind:'miss'}`, as is a
+  daemon miss. None proves absence or that a mutation did not land. Valid
+  server refusals give `{kind:'refused', reason}`. Do not retarget a call.
+- `by` is an absolute integer epoch ms for **all** I/O including the vote.
+  Foreground at most 120 s. Supply the actual shorter host budget. A
+  `['wait',ms]` has at most `ms` (1..3540000), at most 2 s per exchange.
+  Pending replies sleep 1..1000 ms outside the connection, then poll using
+  the returned w-token. Wait sockets and timers are unreferenced. Use an
+  independent `AbortController` per wait or instance. Aborting closes that
+  call and invalidates its vote. A known wait gets one best-effort cancel
+  within the original budget. No token before first response; expiry is
+  authoritative. Re-arm and disposal ordering belong to the host.
+
+## Boundaries
+
+Each connect checks canonical sticky root-owned `/tmp`, private 0700 owner
+folder, 0600 single-link socket, then protocol, version, clone, server and
+Ready before writing. Same trust limits as scratch: no defense against
+same-uid replacement or filesystem stalls. Frame limits 512 B / 256 KiB /
+2 MiB (greeting / tagged request / reply), inner 192 KiB / 1 MiB. No clock
+synchronization: the client also checks monotonic elapsed time. The daemon
+must fence generation, registration and effects through submission.
+
+No D15 host parity claim. In particular v1 does not identify a registration
+header within mixed Pi news. The Pi integration must track handed registrations
+with explicit evidence and coordinate suppression with the daemon. Do not
+infer a handed header from a token or strip text. Check the installed Bun
+import allowlist at packaging. No live path, plugin or launcher is exercised.
+
+From the repository root run `node --test rust/shims/client/*.test.mjs` on
+22.19.0 and 26.13.0. `bun test rust/shims/client/*.test.mjs` is an additional
+compatibility check. Tests bind disposable synthetic sockets only. Real daemon,
+receipt persistence and host callback sequencing need the assembled path.

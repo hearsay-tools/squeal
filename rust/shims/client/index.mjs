@@ -77,7 +77,12 @@ export function createClient(input) {
     while (result.kind === "pending" && live(b)) {
       wait = result.wait;
       const remaining = Math.min(b.by - Date.now(), b.end - performance.now());
-      if (remaining <= result.delay) break;
+      if (remaining <= result.delay) {
+        // No poll can fit. Release this continuation within the original
+        // deadline, without starting a second cancel on lost acknowledgement.
+        await send(9, ["cancel", wait], b);
+        return miss;
+      }
       await sleep(result.delay, b);
       result = await send(9, ["poll", wait], b, expected, pin);
     }
