@@ -23,6 +23,7 @@ fn learns_runtime_growth_then_restores_acknowledged_evidence() {
     let ledger = e.ledger();
     let seed = Seed {
         revision: 42,
+        exact: None,
         rows: ledger
             .present()
             .map(|id| {

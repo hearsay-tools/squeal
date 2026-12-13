@@ -29,6 +29,24 @@ impl WorktreeEngine {
         };
         Some((self.token, write))
     }
+    /// Copy alongside the pending inventory. Only use after committing that
+    /// inventory, with the corresponding complete set of file_hashes rows.
+    pub fn inventory_inputs(&self) -> io::Result<ExactInputs> {
+        if self.publishing.is_none() {
+            return Err(io::Error::other("no pending inventory"));
+        }
+        let names = self
+            .keying
+            .exact_inputs()
+            .map(|id| self.ledger.paths().require(id).map(<[u8]>::to_vec))
+            .collect::<io::Result<_>>()?;
+        Ok(ExactInputs {
+            worktree: self.worktree.clone(),
+            revision: self.ledger.number(),
+            names,
+        })
+    }
+
     /// Resolve file ids while serializing the pending inventory; no table-local ids on disk.
     pub fn inventory_files(&self) -> impl Iterator<Item = TestFileRef> + '_ {
         self.publishing

@@ -115,12 +115,40 @@ The writer never waits on the engine within a transaction.
 
 On rollback retry the same token/data via `pending()` without ack or rerun.
 On success `ack(token)?` exactly once. On ambiguity or failed application
-restart from a single trusted snapshot: `Seed { revision, rows, known,
+restart from a single trusted snapshot: `Seed { revision, rows, exact, known,
 observed }` holds raw path/`Record` pairs, `TestFileRef`/`Known` pairs with
 original provenance and fingerprints, and merged `observed`/`environmentObserved`
 in report shape. Local stat and listing trust is rebuilt. Never reuse a
 foreign seed. A result run id includes a registration-local increasing sequence
 independent of planner replacement.
+
+### Exact inputs at restart (032-52, 54, Wave 5 R2 B3)
+
+While `Write::Inventory` is pending, copy `engine.inventory_inputs()?`.
+It returns `ExactInputs { worktree, revision, names }` from the exact file
+set just registered and verified by keying, including optional lock candidates.
+Names are raw relative bytes, **not** ledger ids, directory markers, patch
+prefixes or guesses from project names. Replace membership on commit, never
+union it across scans. On rollback discard the tentative copy or retry the
+same token. Do not query the next registration to reconstruct the old set.
+
+Wave 6 must supply `Seed::exact = Some(inputs)` only with the complete
+`file_hashes` rows from the same trusted worktree snapshot. The engine rejects
+a different worktree or revision. Matching those fields alone is insufficient:
+stat-only updates, new inputs and inventory replacements need not advance the
+revision. The writer must prove commit ordering and association too, including
+a crash between a revision write and inventory replacement. An existing row
+supplies the comparison bytes. A prior exact member **without** a row supplies
+prior absence. Both are `Unknown` until observed and acknowledged again.
+Neither a missing row alone nor a historical result proves prior absence.
+
+No new persistence format ships here. If the writer cannot reconstruct trusted
+membership (legacy, partial or mismatched evidence), pass `None` and retain
+ordinary first-discovery semantics. An ignored re-add while stopped can then
+remain lookup-only. Do not rely on stopped edit admission until that association
+is available. `tests/assembly/ignored_seed.rs` exercises the in-memory writer
+boundary, not durable recovery. It compares a stopped recreation to a live one
+at the same key and revision, and replays unchanged absence without dispatch.
 
 ## Scope and evidence
 
@@ -142,9 +170,10 @@ git and close have finite budgets. Null runner timeout still has a one-hour
 transport limit plus cancellation grace. Synchronous local filesystem work
 has no wall-clock guarantee against a stalled filesystem.
 
-From `rust/` with an absolute Node path and the checked-in bundle:
+From `rust/` with the checked-in bundle and absolute paths `N22` (22.19.0)
+and `N26` (26.13.0), then again with the paths swapped:
 
 ```sh
-SQUEAL_NODE=$(command -v node) ~/.cargo/bin/cargo test --locked -j 2 \
+SQUEAL_NODE="$N22" SQUEAL_PEER_NODE="$N26" ~/.cargo/bin/cargo test --locked -j 2 \
   -p squeal-engine --test assembly -- --include-ignored --test-threads=2
 ```

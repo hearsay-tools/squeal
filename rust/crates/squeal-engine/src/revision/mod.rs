@@ -28,6 +28,17 @@ struct Entry {
     moved_at: u64,
 }
 
+impl Entry {
+    fn restored(record: Option<Record>) -> Self {
+        Self {
+            record,
+            verified: false,
+            racy: false,
+            moved_at: 0,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Ledger {
     paths: PathTable,
@@ -58,18 +69,31 @@ impl Ledger {
         };
         for (path, record) in rows {
             let id = ledger.intern(path.as_ref())?;
-            let entry = Entry {
-                record: Some(record),
-                verified: false,
-                racy: false,
-                moved_at: 0,
-            };
+            let entry = Entry::restored(Some(record));
             if ledger.entries.insert(id, entry).is_some() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     format!("duplicate file_hashes row for {id:?}"),
                 ));
             }
+        }
+        Ok(ledger)
+    }
+
+    // A row proves prior presence. Only prior exact membership AND the
+    // complete matching row set can prove absence. Neither is current yet.
+    pub(crate) fn restore_exact(
+        number: i64,
+        rows: Vec<(Vec<u8>, Record)>,
+        names: Vec<Vec<u8>>,
+    ) -> io::Result<Self> {
+        let mut ledger = Self::restore(number, rows)?;
+        for name in names {
+            let id = ledger.intern(&name)?;
+            ledger
+                .entries
+                .entry(id)
+                .or_insert_with(|| Entry::restored(None));
         }
         Ok(ledger)
     }
@@ -192,7 +216,7 @@ impl Staged {
         let old = cached.and_then(|e| e.record.as_ref());
         let (record, racy) = match observation {
             Observation::Reused => return,
-            Observation::Absent if cached.is_some() && old.is_none() => return,
+            Observation::Absent if cached.is_some_and(|e| e.verified) && old.is_none() => return,
             Observation::Absent => (None, false),
             Observation::Set(record, racy) => (Some(record), racy),
         };

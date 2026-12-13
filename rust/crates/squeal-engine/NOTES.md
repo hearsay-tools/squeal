@@ -32,7 +32,11 @@
   rows)` from a single snapshot, each row `(name, Record { stat, hash })`.
   Pass `present()` and newly listed paths through startup reconciliation.
   Restored bytes are a comparison base only: the store lacks the racy bit,
-  so the first pass hashes again. Absences are not persisted.
+  so the first pass hashes again. `file_hashes` has no absence rows.
+  Assembly can restore prior absence only for exact members of a trusted
+  matching inventory (`src/assembly/NOTES.md`). Prior absence is not current
+  evidence either. The first accepted observation verifies it or records an
+  addition, even when discovery uses `Candidate::seed`.
 
 ### Retry boundary
 

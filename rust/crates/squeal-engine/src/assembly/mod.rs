@@ -73,11 +73,22 @@ impl Registration {
     }
 }
 
+/// Exact file membership from a complete inventory, not inferred from keys.
+/// The writer must also prove this is the inventory matching `Seed::rows`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExactInputs {
+    pub worktree: String,
+    pub revision: i64,
+    pub names: Vec<Vec<u8>>,
+}
+
 /// One trusted snapshot. Observations are merged `observed`/`environmentObserved`.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Seed {
     pub revision: i64,
     pub rows: Vec<(Vec<u8>, Record)>,
+    /// None when prior membership or its association with these rows is unknown.
+    pub exact: Option<ExactInputs>,
     pub known: Vec<(TestFileRef, Known)>,
     pub observed: Option<Value>,
 }
@@ -156,7 +167,14 @@ impl WorktreeEngine {
             "/tmp",
         ]);
         let mut outcomes = Outcomes::new(&worktree, roots);
-        let mut ledger = Ledger::restore(seed.revision, seed.rows)?;
+        let exact = match seed.exact {
+            Some(inputs) if inputs.worktree == worktree && inputs.revision == seed.revision => {
+                inputs.names
+            }
+            Some(_) => return Err(io::Error::other("foreign or stale exact input inventory")),
+            None => Vec::new(),
+        };
+        let mut ledger = Ledger::restore_exact(seed.revision, seed.rows, exact)?;
         let mut seeded = Vec::new();
         for (file, known) in seed.known {
             if known.run.worktree != worktree {

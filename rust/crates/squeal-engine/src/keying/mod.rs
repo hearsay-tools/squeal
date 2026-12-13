@@ -66,6 +66,10 @@ fn directory(ledger: &Ledger, listing: &str) -> io::Result<Directory> {
 }
 
 impl Keying {
+    pub(crate) fn exact_inputs(&self) -> impl Iterator<Item = PathId> + '_ {
+        self.extras.iter().copied()
+    }
+
     /// Retire the last selection on host loss, policy replacement or failed reads.
     pub fn invalidate(&mut self) {
         self.live = Arc::new(());
