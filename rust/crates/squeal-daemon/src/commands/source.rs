@@ -192,7 +192,7 @@ impl Facts {
         &self,
         harness: Harness,
         event: &Event,
-        f: impl FnOnce(before::Plan<'_>) -> Option<T>,
+        f: impl FnOnce(before::Plan<'_>, Resolved<'_>) -> Option<T>,
     ) -> Option<T> {
         let Event::Before { cwd, .. } = event else {
             return None;
@@ -259,14 +259,10 @@ impl Facts {
             pytest: &pytest,
             jest: &jest,
         };
-        f(before::plan(
-            harness,
-            event,
-            policy,
-            Some(Resolved {
-                input: cwd,
-                context: &context,
-            }),
-        ))
+        let source = Resolved {
+            input: cwd,
+            context: &context,
+        };
+        f(before::plan(harness, event, policy, Some(source)), source)
     }
 }

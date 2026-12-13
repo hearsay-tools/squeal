@@ -156,3 +156,9 @@ fn ts_selections_with_real_session_matchers() {
         assert_eq!(src.select(&files, Some(0), end()).is_some(), matches);
     }
 }
+
+#[path = "commands/evidence.rs"]
+mod evidence;
+#[path = "results/fixture.rs"]
+#[allow(dead_code)]
+mod results_fixture;

@@ -1,4 +1,8 @@
 //! Command recognition and proof of current answers (032-106). See NOTES.md for the two fences.
+mod evidence;
+mod store;
+pub use evidence::{Denial, Proposal, Row, View};
+pub use store::Guard;
 mod matcher;
 mod source;
 use matcher::MatchingFacts;
@@ -51,7 +55,7 @@ impl<'a> Source<'a> {
 
     /// Includes Skip, Resume and PeekPassToFail for the pre-tool dispatcher.
     pub fn plan<T>(&self, f: impl FnOnce(Plan<'_>) -> Option<T>) -> Option<T> {
-        self.facts.plan(self.harness, self.event, f)
+        self.facts.plan(self.harness, self.event, |p, _| f(p))
     }
 
     fn configured(&self) -> Vec<&str> {
