@@ -20,13 +20,17 @@ const CAP_MS = 30 * MINUTE;
 
 /** A test that writes its pid to `started`, then waits for `release`. */
 function blockedTest(started: string, release: string): string {
+  // Publish only the complete PID. An empty file reads as PID 0, so kill(0, 0)
+  // would probe the process group instead of the blocked worker.
+  const pending = `${started}.tmp`;
   return [
-    'import { existsSync, writeFileSync } from "node:fs";',
+    'import { existsSync, renameSync, writeFileSync } from "node:fs";',
     'import { setTimeout as sleep } from "node:timers/promises";',
     'import { test } from "vitest";',
     "",
     'test("blocked", async () => {',
-    `  writeFileSync(${JSON.stringify(started)}, String(process.pid));`,
+    `  writeFileSync(${JSON.stringify(pending)}, String(process.pid));`,
+    `  renameSync(${JSON.stringify(pending)}, ${JSON.stringify(started)});`,
     `  while (!existsSync(${JSON.stringify(release)})) await sleep(50);`,
     "}, 600_000);",
     "",
@@ -97,6 +101,7 @@ describe("a commit daemon's cap with a tier that never ends (review wave-22 B2)"
     expect(answer).toMatchObject({ ok: true, type: "run-group" });
     await waitFor(() => existsSync(started), 60_000, "the blocked test's start");
     const pid = Number(readFileSync(started, "utf8"));
+    expect(pid).toBeGreaterThan(0);
     expect(alive(pid)).toBe(true);
 
     clock += CAP_MS;
