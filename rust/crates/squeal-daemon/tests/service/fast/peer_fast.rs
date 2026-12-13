@@ -143,7 +143,8 @@ fn matching_resume_offers_stopped_news_on_the_peer_book() {
 }
 
 fn reject(f: &Fixture, h: &Hook, input: Input, why: Refusal) {
-    let before = f.service.writers[0].stats().submitted;
+    let submissions = || f.service.writers.each_ref().map(|w| w.stats().submitted);
+    let before = submissions();
     let result = f.service.peer_fast(
         &f.settings,
         h,
@@ -153,7 +154,7 @@ fn reject(f: &Fixture, h: &Hook, input: Input, why: Refusal) {
         |_, _| unreachable!(),
     );
     assert_eq!(result.err(), Some(why));
-    assert_eq!(before, f.service.writers[0].stats().submitted);
+    assert_eq!(before, submissions());
 }
 
 #[test]
@@ -180,6 +181,49 @@ fn no_launch_or_stale_preparation_after_a_delay() {
     assert!(turn(&f, &h).unwrap().idle.is_none());
 }
 
+// A successful job drops its captures after COMMIT, outside SQL. Keep
+// accepting submissions, but do not start the next FIFO entry until released.
+fn pause_main(f: &Fixture, h: &Hook) -> mpsc::SyncSender<()> {
+    struct Pause(mpsc::Receiver<()>);
+    impl Drop for Pause {
+        fn drop(&mut self) {
+            // A timeout also disconnects the test's checked send.
+            let _ = self.0.recv_timeout(Duration::from_secs(5));
+        }
+    }
+    let (release, rx) = mpsc::sync_channel(1);
+    let pause = Pause(rx);
+    let id = key(f, h).identity().worktree_id.clone();
+    let job = Job::new(id, Priority::Edit, move |_| {
+        let _keep = &pause;
+        Ok(())
+    });
+    drop(f.service.writers[0].submit(job).unwrap());
+    release
+}
+
+fn arriving_engine(f: &Fixture, h: &Hook) -> (String, mpsc::SyncSender<()>) {
+    // Queue the second pause behind history's retirement fence but before
+    // Journal::start can enqueue the arriving engine's own Main fence.
+    let writer = &f.service.writers[0];
+    thread::scope(|scope| {
+        let retire = pause_main(f, h);
+        let baseline = writer.stats();
+        let start = scope.spawn(|| f.register());
+        wait(|| writer.stats().submitted > baseline.submitted);
+        let release = pause_main(f, h);
+        let queued = writer.stats().submitted;
+        retire.send(()).unwrap();
+        let id = start.join().unwrap();
+        wait(|| writer.stats().submitted > queued);
+        // Only retirement has crossed the writer. The engine cannot submit
+        // its ledger registration until this second fence completes.
+        assert_eq!(writer.stats().fences, baseline.fences + 1);
+        assert_eq!(writer.stats().submitted, queued + 1);
+        (id, release)
+    })
+}
+
 #[test]
 fn retired_epoch_and_arriving_engine_cannot_resume_fast() {
     let mut h = main(false);
@@ -188,6 +232,7 @@ fn retired_epoch_and_arriving_engine_cannot_resume_fast() {
     write(&f, PENDING);
     let state = delayed(&f, &mut h);
     let before = prior(&f, &h);
+    let original_turn = turn(&f, &h);
     let mut stale = h.clone();
     let other = delayed(&f, &mut stale);
     f.service.tick(Instant::now() + Duration::from_secs(120));
@@ -196,9 +241,37 @@ fn retired_epoch_and_arriving_engine_cannot_resume_fast() {
     let mut next = h.clone();
     let fresh = delayed(&f, &mut next);
     reject(&f, &h, Input::Resume(state), Refusal::Conflict);
-    let _engine = f.register();
+
+    let (id, release) = arriving_engine(&f, &h);
     reject(&f, &next, Input::Resume(fresh), Refusal::Conflict);
     assert!(before == prior(&f, &h));
+    assert!(original_turn == turn(&f, &h));
+    let registry = &f.service.registry;
+    let engine = registry
+        .lock()
+        .unwrap()
+        .active(&f.settings.root, &id, end())
+        .unwrap();
+    let Prior::Expected(stamp) = before else {
+        unreachable!()
+    };
+    // A redirect would have enrolled this consumer in the engine's book.
+    let route = receipts::Route {
+        server: f.service.server.clone(),
+        root: f.settings.root.to_str().unwrap().into(),
+        registration: id,
+    };
+    let consumer = Hook {
+        session: h.session,
+        agent: h.agent,
+        harness: h.harness,
+        action: stamp.generation,
+    };
+    assert_eq!(
+        engine.book.resolve(&route, &consumer).err(),
+        Some(receipts::Error::Stale)
+    );
+    release.send(()).unwrap();
 }
 
 fn prompt(f: &Fixture, h: &Hook) {
