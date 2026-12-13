@@ -102,6 +102,15 @@ pub enum Request {
         root: PathBuf,
         registration: String,
     },
+    Hook {
+        root: PathBuf,
+        registration: String,
+        hook: squeal_hooks::Hook,
+    },
+    HookLifecycle {
+        root: PathBuf,
+        hook: squeal_hooks::Hook<squeal_hooks::Lifecycle>,
+    },
     Stats,
     Shutdown,
 }
@@ -222,10 +231,17 @@ pub fn call(
         return Ok(Err(Refusal::Unavailable));
     }
     transport::write(&mut stream, &data, deadline)?;
-    message::reply(
+    let reply = message::reply(
         &current.incarnation,
         read_frame(&mut stream, transport::MAX_REPLY, deadline)?,
-    )
+    )?;
+    if let Ok(value) = &reply {
+        message::Expected::for_request(request)
+            .validate(value)
+            .map_err(|_| invalid())?;
+    }
+    check(deadline)?;
+    Ok(reply)
 }
 
 pub struct Server<'a> {
@@ -250,7 +266,7 @@ impl<'a> Server<'a> {
         let state = Arc::new(AtomicU8::new(Lifecycle::Starting as u8));
         let (stop, wake) = UnixStream::pair()?;
         let (owner, listener) = owner::Owner::bind(scratch, lifetime)?;
-        let desk = desk::Desk::new(state.clone(), scratch.clone_id(), &incarnation, handler);
+        let desk = desk::Desk::new(state.clone(), scratch, &incarnation, handler);
         let thread = thread::Builder::new()
             .name("clone-desk".into())
             .spawn(move || desk.serve(listener, wake))

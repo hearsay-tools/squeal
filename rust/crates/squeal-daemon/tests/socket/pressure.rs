@@ -170,6 +170,15 @@ fn saturated_refreshes_fail_fast_without_taking_the_status_or_shutdown_lanes() {
         }
         let ask = |req: &Request| call(&scratch, &owner, req, soon()).unwrap();
         assert_eq!(ask(&refresh), Err(Refusal::Busy));
+        let root = _tmp.path().canonicalize().unwrap();
+        assert_eq!(ask(&hooks::cancel(&root)), Err(Refusal::Busy));
+        assert_eq!(
+            ask(&Request::HookLifecycle {
+                root,
+                hook: hooks::end()
+            }),
+            Err(Refusal::Busy)
+        );
         assert_eq!(ping(&scratch, soon()).unwrap(), owner);
         assert_eq!(
             ask(&Request::Status {

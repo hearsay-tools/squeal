@@ -1,4 +1,7 @@
+mod response;
 use super::{MAX_WAIT, Refusal, Reply, Request, Settings, VERSION, invalid, selection, transport};
+pub(super) use response::{Expected, reply, response};
+use squeal_hooks::Hook;
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -96,6 +99,8 @@ const RUN: u8 = 5;
 const UNREGISTER: u8 = 6;
 pub(super) const STATS: u8 = 7;
 pub(super) const SHUTDOWN: u8 = 8;
+const HOOK: u8 = 9;
+const HOOK_LIFECYCLE: u8 = 10;
 
 fn utf8(p: &Path) -> io::Result<&str> {
     p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
@@ -187,6 +192,22 @@ impl Request {
             Self::Unregister { root, registration } => {
                 (UNREGISTER, array![utf8(root)?, registration])
             }
+            Self::Hook {
+                root,
+                registration,
+                hook,
+            } => (
+                HOOK,
+                array![
+                    utf8(root)?,
+                    registration,
+                    hook.encode().map_err(|_| invalid())?
+                ],
+            ),
+            Self::HookLifecycle { root, hook } => (
+                HOOK_LIFECYCLE,
+                array![utf8(root)?, hook.encode().map_err(|_| invalid())?],
+            ),
             Self::Stats => (STATS, Value::Null),
             Self::Shutdown => (SHUTDOWN, Value::Null),
         };
@@ -257,6 +278,15 @@ impl Request {
                         promote_ms,
                     }
                 }
+                (HOOK, [root, reg, payload]) => Self::Hook {
+                    root: path(root)?,
+                    registration: registration(reg)?,
+                    hook: Hook::decode(payload).map_err(|_| invalid())?,
+                },
+                (HOOK_LIFECYCLE, [root, payload]) => Self::HookLifecycle {
+                    root: path(root)?,
+                    hook: Hook::decode_lifecycle(payload).map_err(|_| invalid())?,
+                },
                 (UNREGISTER, [root, reg]) => Self::Unregister {
                     root: path(root)?,
                     registration: registration(reg)?,
@@ -265,42 +295,6 @@ impl Request {
             },
         };
         Ok((request, deadline))
-    }
-}
-
-const REFUSALS: [Refusal; 7] = [
-    Refusal::Busy,
-    Refusal::Unavailable,
-    Refusal::Invalid,
-    Refusal::NotRegistered,
-    Refusal::Conflict,
-    Refusal::TooLarge,
-    Refusal::Failed,
-];
-
-pub(super) fn response(inc: &str, reply: Reply) -> Value {
-    match reply {
-        Ok(obj @ Value::Object(_)) => array![1, inc, true, obj],
-        Ok(_) => response(inc, Err(Refusal::Failed)),
-        Err(reason) => array![1, inc, false, reason as i64],
-    }
-}
-
-pub(super) fn reply(token: &str, value: Value) -> io::Result<Reply> {
-    let Value::Array(values) = value else {
-        return Err(invalid());
-    };
-    let [v, inc, ok, data]: [Value; 4] = values.try_into().map_err(|_| invalid())?;
-    if v != 1 || inc != token {
-        return Err(invalid());
-    }
-    match (flag(&ok)?, data) {
-        (true, obj @ Value::Object(_)) => Ok(Ok(obj)),
-        (false, Value::Int(code)) => Ok(Err(*REFUSALS
-            .iter()
-            .find(|r| **r as i64 == code)
-            .ok_or_else(invalid)?)),
-        _ => Err(invalid()),
     }
 }
 

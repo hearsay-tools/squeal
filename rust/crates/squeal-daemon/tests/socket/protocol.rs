@@ -18,7 +18,7 @@ pub(super) fn raw(s: &Scratch) -> UnixStream {
     stream
 }
 
-fn read(s: &mut UnixStream) -> Value {
+pub(super) fn read(s: &mut UnixStream) -> Value {
     let mut header = [0; 4];
     s.read_exact(&mut header).unwrap();
     let size = u32::from_be_bytes(header) as usize;
@@ -52,7 +52,7 @@ pub(super) fn request(
     );
     framed(&data)
 }
-fn closed(s: &mut UnixStream) {
+pub(super) fn closed(s: &mut UnixStream) {
     match s.read(&mut [0]) {
         Ok(0) => {}
         Err(e) if e.kind() == io::ErrorKind::ConnectionReset => {}

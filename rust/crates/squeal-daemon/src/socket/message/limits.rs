@@ -24,3 +24,34 @@ fn selection_names_are_bounded_even_before_framing() {
     assert!(matches!(run(0), Ok((Request::Run { .. }, _))));
     assert!(run(1).is_err());
 }
+
+#[test]
+fn lifecycle_and_engine_actions_cannot_cross_routes() {
+    let token = "ab".repeat(16);
+    let decode = |tag, params| {
+        let body = array![
+            1,
+            VERSION,
+            "clone",
+            &token,
+            now_ms().unwrap() + 5000,
+            params
+        ];
+        Request::decode(tag, &body, "clone", &token)
+    };
+    let end = array![1, "pi", "s", "main", array!["endSession", Value::Null]];
+    let vote = array![
+        1,
+        "pi",
+        "s",
+        "main",
+        array!["verdict", format!("r{token}"), true]
+    ];
+    assert!(decode(10, array!["/root", end.clone()]).is_ok());
+    assert!(decode(9, array!["/root", &token, vote.clone()]).is_ok());
+    assert!(decode(10, array!["/root", vote.clone()]).is_err());
+    assert!(decode(9, array!["/root", &token, end.clone()]).is_err());
+    assert!(decode(9, array!["/root", vote.clone()]).is_err());
+    assert!(decode(9, array!["/root", "BAD", vote]).is_err());
+    assert!(decode(10, array!["/root", &token, end]).is_err());
+}

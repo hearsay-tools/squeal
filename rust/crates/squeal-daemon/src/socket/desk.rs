@@ -1,6 +1,7 @@
 use super::transport::frame;
 use super::{
-    Handler, Lifecycle, Refusal, Request, check, greeting, invalid, message, sys, transport,
+    Handler, Lifecycle, Refusal, Request, Scratch, check, greeting, invalid, message, sys,
+    transport,
 };
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
@@ -45,21 +46,21 @@ impl Peer {
 pub(super) struct Desk {
     handler: Arc<dyn Handler>,
     state: Arc<AtomicU8>,
-    clone_id: String,
+    scratch: Scratch,
     token: String,
 }
 
 impl Desk {
     pub fn new(
         state: Arc<AtomicU8>,
-        clone_id: &str,
+        scratch: &Scratch,
         token: &str,
         handler: Arc<dyn Handler>,
     ) -> Arc<Self> {
         Arc::new(Self {
             handler,
             state,
-            clone_id: clone_id.into(),
+            scratch: scratch.clone(),
             token: token.into(),
         })
     }
@@ -89,7 +90,7 @@ impl Desk {
     ) -> io::Result<()> {
         listener.set_nonblocking(true)?;
         let greetings = [0, 1, 2].map(|s| {
-            frame(&greeting(&self.clone_id, &self.token, s), 512).expect("fixed greeting")
+            frame(&greeting(self.scratch.clone_id(), &self.token, s), 512).expect("fixed greeting")
         });
         let mut peers = VecDeque::<Peer>::new();
         let mut fds = Vec::with_capacity(MAX_PEERS + 2);
@@ -184,15 +185,22 @@ impl Desk {
         let (request, end) = Request::decode(
             tag,
             &transport::parse(&peer.data[5..])?,
-            &self.clone_id,
+            self.scratch.clone_id(),
             &self.token,
         )?;
         drop(peer.data);
+        let expected = message::Expected::for_request(&request);
+        if let Request::Hook { root, .. } | Request::HookLifecycle { root, .. } = &request {
+            self.scratch.validate_root(root)?;
+        }
         check(end)?;
         let reply = if Lifecycle::load(&self.state) != Lifecycle::Ready {
             Err(Refusal::Unavailable)
         } else {
-            self.handler.handle(request, end)
+            self.handler.handle(request, end).and_then(|value| {
+                expected.validate(&value)?;
+                Ok(value)
+            })
         };
         if tag == message::SHUTDOWN && matches!(reply, Ok(squeal_json::Value::Object(_))) {
             self.state.store(Lifecycle::Stopping as u8, SeqCst);
