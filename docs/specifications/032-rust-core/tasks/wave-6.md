@@ -439,3 +439,26 @@ private daemon does not perform hook handoffs or decide whom `start` should
 stop from a stored record. Leave those launcher assertions open on 032-57,
 not a fabricated PASS or a test-only reimplementation. No edits to shared
 vectors or public CLI. Report scope and any real mismatches.
+
+### Smoke collection for 71
+
+Follow `squeal-daemon/src/service/NOTES.md`. Use a minimal tracked source
+archive, pinned toolchain, matching committed bundle and explicit synthetic
+session inputs. Record settings, idle interval, live host counts and PIDs,
+then take the settled readings without waking a host. Check `current` and
+outcomes before quiet. Record writer counter deltas, not an estimate of
+lock time from wall time. Check all three databases after confirmed shutdown.
+Keep both zeroes and missing evidence explicit. Report the sandbox deletion.
+
+## Independent candidate review
+
+Use /reviewer. Own only `reviews/wave-6.md`. Review the whole assigned
+range, not just 70. Trace a result through inventory, peer growth, write,
+ack and restart. Try to make stale evidence current or a retired owner
+act on its successor. Check admission during panic and cancellation,
+inactivity, bounded cleanup, startup races, death, guard lifetime and
+scratch isolation. Check D3, D5, D14, D15 and the live/CI evidence. Read
+`research/wave-6-challenge.md` as questions, not a verdict. Reproduce
+specific concerns with small isolated probes, never live state. Distinguish
+proven breaks from risks, the exact #379 exception, and 032-57 assertions
+that need the later public launcher. Record exact SHA, checks and verdict.
