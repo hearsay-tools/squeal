@@ -1,5 +1,23 @@
 //! One event under the original admission. A historical observation is never
 //! a live handle, even while a peer engine is ready on this clone.
+//!
+//! 032-160 join, `daemon-allocator` only:
+//! - `Service::event` supplies the original engine. Use `engine()?` for the
+//!   pinned handle, `recheck()?` after waits and projection. Never fall back
+//!   from a failed engine operation to a historical decision.
+//! - `HistoryAccess::admit` supplies a peer epoch. Obtain `history.call()?`
+//!   for the driver. Encode against `history.epoch()` inside the callback.
+//! - `Private::<Continuation>::with_call` supplies this same type but no
+//!   peer, token route or engine. Keep the exact private owner for 142.
+//! - On either history path use the childless `env`, endpoint false, and
+//!   `history_presence()?` for the original decision, registration seed or
+//!   an independent edit read with a confirmed ensure outcome. `presence()`
+//!   alone is for a skipped ensure. Neither registration nor a recent beat
+//!   is proof of validation. No Git, nudge, group request or Fresh here.
+//! - For dependent immediate work carry `main_guard()?` into the actual
+//!   writer closure and require `guard.revalidate(tx)?` alongside the turn
+//!   and decision guards. Recheck outside SQL before submission. A refusal
+//!   after a write does not prove rollback. Never replay a lost reply.
 use super::*;
 
 pub struct Call<'a> {
@@ -8,7 +26,7 @@ pub struct Call<'a> {
     pub(super) history: Option<hook_presence::History<'a>>,
     pub env: &'a WorktreeEnv,
     pub owner: &'a Owner,
-    pub(crate) fence: LiveFence<'a>,
+    pub(crate) fence: EventFence<'a>,
     pub(crate) book: &'a Book,
     pub key: Key,
     pub pins: Option<Pins>,
@@ -16,11 +34,13 @@ pub struct Call<'a> {
 }
 impl<'a> Call<'a> {
     pub(super) fn engine_fence(&self) -> Result<&LiveFence<'a>> {
-        self.engine_source()?;
-        Ok(&self.fence)
+        match &self.fence {
+            EventFence::Service(f) if f.engine.is_some() => Ok(f),
+            _ => Err(Refusal::Unavailable),
+        }
     }
     pub(super) fn engine_source(&self) -> Result<&'a Engine> {
-        self.fence.engine.ok_or(Refusal::Unavailable)
+        self.engine_fence()?.engine.ok_or(Refusal::Unavailable)
     }
     pub fn engine(&self) -> Result<&'a Handle> {
         Ok(&self.engine_source()?.handle)
@@ -28,15 +48,19 @@ impl<'a> Call<'a> {
     /// No implicit ensure or edit warning. The owner must provide a confirmed
     /// outcome to History::after when an action depends on it.
     pub fn presence(&self) -> Result<Presence> {
-        self.recheck()?;
+        self.fence.check(self.deadline)?;
         let at = now()?;
         let presence = match &self.history {
             Some(h) => h
                 .after(at, hook_presence::Ensure::Skipped, false)
                 .map_err(unavailable)?,
-            None => self.engine_source()?.presence(self.fence.service, at)?,
+            None => self
+                .engine_source()?
+                .presence(self.engine_fence()?.service, at)?,
         };
-        self.recheck()?;
+        // History::after already reread the presence evidence. Check the
+        // authority and exact turn after that read, not another projection.
+        self.check_pin()?;
         Ok(presence)
     }
     pub fn history_presence(&self) -> Result<&hook_presence::History<'a>> {
@@ -49,10 +73,14 @@ impl<'a> Call<'a> {
         self.history_presence()?.main_guard().map_err(unavailable)
     }
     pub fn recheck(&self) -> Result<()> {
-        self.fence.check(self.deadline)?;
         if let Some(history) = &self.history {
+            self.fence.check(self.deadline)?;
             history.recheck(now()?).map_err(unavailable)?;
         }
+        self.check_pin()
+    }
+    fn check_pin(&self) -> Result<()> {
+        self.fence.check(self.deadline)?;
         if let Some((c, p)) = &self.pins {
             if c.key() != &self.key || p.identity().action != *c.generation() {
                 return Err(Refusal::Conflict);
@@ -74,15 +102,15 @@ impl<'a> Call<'a> {
             return Err(Refusal::Conflict);
         }
         *turn = p.clone();
-        self.fence.expected = Some(p);
+        self.fence.expect_pin(p);
         self.recheck()
     }
     pub fn adopt(&mut self, c: consumers::Pin) -> Result<()> {
-        let (bound, p) = self.fence.bound.take().ok_or(Refusal::Conflict)?;
+        let (bound, p) = self.fence.take_bound().ok_or(Refusal::Conflict)?;
         if bound != c || c.key() != &self.key {
             return Err(Refusal::Conflict);
         }
-        self.fence.expected = Some(p.clone());
+        self.fence.expect_pin(p.clone());
         self.pins = Some((c, p));
         self.recheck()
     }

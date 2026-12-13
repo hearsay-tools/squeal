@@ -51,7 +51,6 @@ fn peer(f: &Fixture, name: &str) -> Settings {
 fn epoch(ctx: &mut History<'_>) -> Reply {
     assert_eq!(ctx.env.root(), ctx.settings.root);
     assert!(matches!(ctx.engine(), Err(Refusal::Unavailable)));
-    ctx.presence()?;
     Ok(object! {"epoch"=>ctx.epoch()})
 }
 
@@ -281,3 +280,9 @@ fn kept_history_requires_the_exact_paired_generation() {
         Err(Refusal::Conflict)
     );
 }
+
+#[path = "history_private.rs"]
+mod private;
+
+#[path = "history_presence.rs"]
+mod presence;

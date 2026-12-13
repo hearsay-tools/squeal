@@ -7,6 +7,7 @@ pub(super) mod drive;
 mod expiry;
 mod fence;
 mod history;
+mod private;
 pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;
 use super::{Service, registry, unavailable};
@@ -23,7 +24,7 @@ use crate::{
     writer,
 };
 pub(super) use drive::drive;
-use fence::LiveFence;
+use fence::{EventFence, LiveFence};
 use squeal_hooks::{Action, Harness, Hook};
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
@@ -133,35 +134,30 @@ impl Binding {
     }
     // Only under Owner exclusion, for a verified current consumer and harness.
     fn bind(&self, pin: &consumers::Pin, harness: Harness) -> Result<receipts::Pin> {
-        self.resolve(pin, harness, true)
+        resolve(&self.book, &self.route, pin, harness, true)
     }
-    fn resolve(
-        &self,
-        pin: &consumers::Pin,
-        harness: Harness,
-        enroll: bool,
-    ) -> Result<receipts::Pin> {
-        let id = pin.key().identity();
-        if id.worktree_id != self.book.worktree() {
-            return Err(Refusal::Conflict);
-        }
-        let who = Hook {
-            harness,
-            session: id.session_id.as_str().into(),
-            agent: id.agent_id.as_str().into(),
-            action: pin.generation().clone(),
-        };
-        self.book
-            .resolve(&self.route, &who)
-            .or_else(|e| {
-                if enroll {
-                    self.book.enroll(who)
-                } else {
-                    Err(e)
-                }
-            })
-            .map_err(refusal)
+}
+
+fn resolve(
+    book: &Book,
+    route: &Route,
+    pin: &consumers::Pin,
+    harness: Harness,
+    enroll: bool,
+) -> Result<receipts::Pin> {
+    let id = pin.key().identity();
+    if id.worktree_id != book.worktree() {
+        return Err(Refusal::Conflict);
     }
+    let who = Hook {
+        harness,
+        session: id.session_id.as_str().into(),
+        agent: id.agent_id.as_str().into(),
+        action: pin.generation().clone(),
+    };
+    book.resolve(route, &who)
+        .or_else(|e| if enroll { book.enroll(who) } else { Err(e) })
+        .map_err(refusal)
 }
 
 /// Resolve the requester, never the token owner. Both admission paths call
@@ -233,7 +229,7 @@ impl Service {
             history: None,
             env: &env,
             owner: &self.lifecycle,
-            fence,
+            fence: EventFence::Service(fence),
             book: &engine.book,
             key,
             pins,

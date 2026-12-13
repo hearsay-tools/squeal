@@ -1,6 +1,6 @@
 //! A transition reservation, not a held lock. Owner serializes durable
 //! reads and binds; the registry excludes engine transitions through seeding.
-use super::*;
+use super::{private::PrivateFence, *};
 use crate::{
     lifecycle::{Fence, Scope},
     waiter_lock,
@@ -183,5 +183,57 @@ impl Fence for LiveFence<'_> {
             self.release();
         }
         Ok(())
+    }
+}
+
+pub(crate) enum EventFence<'a> {
+    Service(LiveFence<'a>),
+    Private(PrivateFence<'a>),
+}
+
+impl EventFence<'_> {
+    pub(super) fn check(&self, end: Instant) -> Result<()> {
+        match self {
+            Self::Service(f) => f.check(end),
+            Self::Private(f) => f.check(end),
+        }
+    }
+    pub(super) fn check_absent(&self) -> Result<()> {
+        match self {
+            Self::Service(f) => f.check_absent(),
+            Self::Private(f) => f.check_absent(),
+        }
+    }
+    pub(super) fn take_bound(&mut self) -> Option<Pins> {
+        match self {
+            Self::Service(f) => f.bound.take(),
+            Self::Private(f) => f.bound.take(),
+        }
+    }
+    pub(super) fn expect_pin(&mut self, p: receipts::Pin) {
+        match self {
+            Self::Service(f) => f.expected = Some(p),
+            Self::Private(f) => f.expected = Some(p),
+        }
+    }
+}
+impl Fence for EventFence<'_> {
+    fn revoke_and_drain(&mut self, scope: Scope<'_>, end: Instant) -> Result<()> {
+        match self {
+            Self::Service(f) => f.revoke_and_drain(scope, end),
+            Self::Private(f) => f.revoke_and_drain(scope, end),
+        }
+    }
+    fn bind(&mut self, pin: &consumers::Pin) -> Result<()> {
+        match self {
+            Self::Service(f) => f.bind(pin),
+            Self::Private(f) => f.bind(pin),
+        }
+    }
+    fn departed(&mut self, pins: &[consumers::Pin]) -> Result<()> {
+        match self {
+            Self::Service(f) => f.departed(pins),
+            Self::Private(f) => f.departed(pins),
+        }
     }
 }

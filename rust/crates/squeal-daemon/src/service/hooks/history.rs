@@ -63,13 +63,8 @@ impl HistoryAccess<'_> {
     ) -> Reply {
         let service = self.0;
         registry::check(end)?;
-        if !matches!(
-            hook.harness,
-            Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
-        ) {
-            return Err(Refusal::Invalid);
-        }
-        hook.encode()?;
+        let key = validate(settings, hook)?;
+        service.validate(settings)?;
         let (epoch, stamp) = match (&hook.action, request) {
             (Action::Prepare(_) | Action::PrepareKept(_), HistoryRequest::Prepare(stamp)) => {
                 (None, stamp)
@@ -80,24 +75,6 @@ impl HistoryAccess<'_> {
             ) => (Some(id), None),
             _ => return Err(Refusal::Invalid),
         };
-        settings.check_size().map_err(|_| Refusal::TooLarge)?;
-        if !settings.bundle.is_absolute()
-            || settings
-                .env
-                .iter()
-                .any(|(k, v)| k.is_empty() || k.to_str().is_none() || v.to_str().is_none())
-        {
-            return Err(Refusal::Invalid);
-        }
-        service.validate(settings)?;
-        let key = Key::new(
-            &squeal_store::layout::worktree_id_of_real_path(
-                settings.root.to_str().ok_or(Refusal::Invalid)?,
-            ),
-            hook.session.as_str().ok_or(Refusal::Invalid)?,
-            hook.agent.as_str().ok_or(Refusal::Invalid)?,
-        )
-        .map_err(|_| Refusal::Invalid)?;
         // Entropy and filesystem work never run under the registry mutex.
         let nonce = if epoch.is_none() {
             mint()?
@@ -112,7 +89,15 @@ impl HistoryAccess<'_> {
         )?;
         let source = Active::History(history.clone());
         let (pins, changes) = service.lifecycle.exclusive(end, || {
-            let pins = bind(service, &history, &key, hook, stamp, end)?;
+            let pins = bind(
+                &service.scratch,
+                &history.book,
+                &history.route,
+                &key,
+                hook,
+                stamp,
+                end,
+            )?;
             Ok((pins, history.changes.load(Ordering::Acquire)))
         })?;
         hook_registration::before_engine(&service.scratch, settings, |env| {
@@ -136,7 +121,7 @@ impl HistoryAccess<'_> {
                 history: Some(presence),
                 env,
                 owner: &service.lifecycle,
-                fence,
+                fence: EventFence::Service(fence),
                 book: &history.book,
                 key,
                 pins,
@@ -154,22 +139,60 @@ impl HistoryAccess<'_> {
     }
 }
 
-fn bind(
-    service: &Service,
-    history: &Binding,
+pub(super) fn validate(settings: &Settings, hook: &Hook) -> Result<Key> {
+    if !matches!(
+        hook.harness,
+        Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
+    ) {
+        return Err(Refusal::Invalid);
+    }
+    hook.encode()?;
+    settings.check_size().map_err(|_| Refusal::TooLarge)?;
+    if [
+        &settings.root,
+        &settings.home,
+        &settings.bundle,
+        &settings.git,
+        &settings.node,
+    ]
+    .iter()
+    .any(|path| !path.is_absolute())
+        || settings
+            .env
+            .iter()
+            .any(|(k, v)| k.is_empty() || k.to_str().is_none() || v.to_str().is_none())
+    {
+        return Err(Refusal::Invalid);
+    }
+    Key::new(
+        &squeal_store::layout::worktree_id_of_real_path(
+            settings.root.to_str().ok_or(Refusal::Invalid)?,
+        ),
+        hook.session.as_str().ok_or(Refusal::Invalid)?,
+        hook.agent.as_str().ok_or(Refusal::Invalid)?,
+    )
+    .map_err(|_| Refusal::Invalid)
+}
+
+pub(super) fn bind(
+    scratch: &Scratch,
+    book: &Book,
+    route: &Route,
     key: &Key,
     hook: &Hook,
     stamp: Option<&TurnStamp>,
     end: Instant,
 ) -> Result<Option<Pins>> {
-    let Some(consumer) = requester(&service.scratch, key, hook, false, end)? else {
+    let Some(consumer) = requester(scratch, key, hook, false, end)? else {
         return if stamp.is_none() {
             Ok(None)
         } else {
             Err(Refusal::Conflict)
         };
     };
-    let pin = history.resolve(
+    let pin = resolve(
+        book,
+        route,
         &consumer,
         hook.harness,
         matches!(hook.action, Action::Prepare(_) | Action::PrepareKept(_)),
@@ -177,7 +200,7 @@ fn bind(
     // Resolve first. A prompt between a previous read and resolution could
     // otherwise attach the old observation to its new, perfectly valid pin.
     if let Some(expected) = stamp {
-        let current = writer::snapshot(&service.scratch, StoreKind::Main, |tx| {
+        let current = writer::snapshot(scratch, StoreKind::Main, |tx| {
             Ok(consumer.harness(tx)? == hook.harness && consumer.turn_stamp(tx)? == *expected)
         })
         .map_err(|_| Refusal::Failed)?;
@@ -185,6 +208,6 @@ fn bind(
             return Err(Refusal::Conflict);
         }
     }
-    history.book.quiescent(&pin).map_err(refusal)?;
+    book.quiescent(&pin).map_err(refusal)?;
     Ok(Some((consumer, pin)))
 }
