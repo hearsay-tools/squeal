@@ -1,4 +1,5 @@
 pub(super) mod cuts;
+mod dispatch;
 use super::*;
 use crate::{
     allocator,
@@ -35,6 +36,7 @@ struct Case {
     hook: Hook,
     original: Original,
     clock: [u8; 64],
+    stamp: crate::socket::native::Stamp,
     a: [u8; 32],
     b: [u8; 32],
     bytes: Vec<u8>,
@@ -167,6 +169,7 @@ impl Case {
             hook,
             original,
             clock,
+            stamp: issued.stamp,
             a: issued.a,
             b: issued.b,
             bytes,
@@ -202,11 +205,14 @@ impl Case {
             Window::new(Instant::now(), by).unwrap(),
         )
         .unwrap();
+        let slot = self
+            .service
+            .reserve_observer(&self.settings, &self.hook, &self.clock, by)?;
         let mut echo = None;
         let run = |ctx: &mut Call<'_>| {
             let response =
                 self.transfers
-                    .open(ctx, &self.hook, &self.clock, self.a, child.opening())?;
+                    .open(ctx, &self.hook, &self.clock, self.a, child.opening(), slot)?;
             echo = Some(response);
             Ok(())
         };
@@ -276,3 +282,16 @@ fn private_issue_to_peer_burns_once_then_finishes_with_exact_inputs() {
 
 #[path = "../observations/restored.rs"]
 mod observations;
+
+// 220 proof probes stop before dispatch. 223 tests supply their own checkout.
+impl Transfers {
+    fn finish(
+        &self,
+        server: &str,
+        nonce: Nonce,
+        material: Option<([u8; 32], &[u8])>,
+    ) -> Result<Finished> {
+        self.redeem(server, nonce, material)
+            .map(|(_, finished)| finished)
+    }
+}

@@ -1,13 +1,10 @@
 //! One per Ready incarnation. Open and Finish run on different calls; neither
 //! holds a receipt, lifecycle reservation or writer across the exchange.
-#![cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-220: remove with tag 13/14 dispatch")
-)]
-
+mod dispatch;
 #[cfg(test)]
 mod tests;
 
+use super::observations::Reservation;
 use super::{
     Call, EventFence, Refusal, Result, Settings, now, refusal, registry, unavailable, writer,
 };
@@ -25,7 +22,9 @@ use squeal_keys::volatile::VtPattern;
 use squeal_store::StoreKind;
 use std::time::Instant;
 
-pub(in crate::service) struct Transfers(Challenges<Retained>);
+pub(in crate::service) struct Transfers(Challenges<(Retained, Reservation)>);
+
+type Finished = (Retained, Authenticated, Instant);
 
 /// No history token exists yet. A peer can yield to the first engine on this
 /// server. An engine, once selected, can never yield to another registration.
@@ -48,13 +47,14 @@ impl Transfers {
     /// The transport has already charged transit to ctx.deadline. Only a
     /// committed Main burn can supply the second commitment. Never retry a
     /// failure here: it can follow a successful burn, even before insertion.
-    pub fn open(
+    fn open(
         &self,
         ctx: &mut Call<'_>,
         hook: &Hook,
         clock: &[u8],
         a: [u8; 32],
         opening: Opening,
+        reservation: Reservation,
     ) -> Result<Echo> {
         let start = Instant::now();
         let (server, engine) = selection(ctx)?;
@@ -63,8 +63,11 @@ impl Transfers {
         }
         let clock = read_clock(clock).ok_or(Refusal::Invalid)?;
         let local = clock.resume(clock.origin_ns).map_err(unavailable)?;
-        let window =
-            Window::new(start, ctx.deadline.min(local.deadline)).ok_or(Refusal::Unavailable)?;
+        let window = Window::new(
+            start,
+            reservation.deadline().min(ctx.deadline).min(local.deadline),
+        )
+        .ok_or(Refusal::Unavailable)?;
         let by = window.deadline();
         let server = server.to_owned();
         let engine = engine.map(str::to_owned);
@@ -110,29 +113,35 @@ impl Transfers {
         })?;
         ctx.recheck()?;
         self.0
-            .retain(state.original.binding(), opening, commitment, window, state)
+            .retain(
+                state.original.binding(),
+                opening,
+                commitment,
+                window,
+                (state, reservation),
+            )
             .ok_or(Refusal::Unavailable)
     }
 
     /// Cancellation before Finish competes for the same nonce. Once taken,
     /// the fresh Slow admission owns the remaining cancellation checks.
-    pub fn cancel(&self, nonce: Nonce) -> bool {
+    fn cancel(&self, nonce: Nonce) -> bool {
         self.0.cancel(nonce)
     }
 
     /// Call even on malformed material with a recognizable nonce. No lookup
     /// of the owner or decoding of P until the challenge has been spent.
-    pub fn finish(
+    fn redeem(
         &self,
         server: &str,
         nonce: Nonce,
         material: Option<([u8; 32], &[u8])>,
-    ) -> Result<(Retained, Authenticated, Instant)> {
+    ) -> Result<(Reservation, Finished)> {
         let Some((secret, bytes)) = material else {
             self.cancel(nonce);
             return Err(Refusal::Invalid);
         };
-        let (state, proof) = self
+        let ((state, reservation), proof) = self
             .0
             .redeem(server, nonce, &secret, bytes)
             .ok_or(Refusal::Conflict)?;
@@ -141,7 +150,7 @@ impl Transfers {
             .authenticate(proof)
             .ok_or(Refusal::Conflict)?;
         let by = state.by;
-        Ok((state, authenticated, by))
+        Ok((reservation, (state, authenticated, by)))
     }
 }
 
