@@ -2,7 +2,7 @@
 use super::*;
 use squeal_json::{array, to_string};
 use squeal_states::model::{Origin, Outcome};
-use squeal_text::{detail::checks::Validity as DisplayValidity, views::TierHeader};
+use squeal_text::detail::checks::Validity as DisplayValidity;
 
 pub(super) struct Capture {
     pub header: Value,
@@ -88,7 +88,7 @@ impl Recorded {
         if origins.len() != failures.len() || header["revision"] != data["header"]["revision"] {
             return Err(Error::InvalidQuery);
         }
-        TierHeader::decode(header, "recorded").map_err(invalid)?;
+        header::RecordedHeader::decode(header).map_err(invalid)?;
         let witness = match data.get("witness") {
             Some(Value::Null) => None,
             Some(v) => Some(
@@ -109,30 +109,9 @@ impl Recorded {
     }
 }
 
-// 164 will provide these directly on RecordedHeader. Do not construct a
-// fresh Header to obtain the marks.
 pub(super) fn marks(raw: &Value, facts: &mut Facts) -> Result<()> {
-    let tiers = TierHeader::decode(raw, "recorded").map_err(invalid)?;
-    facts.slow_tier = tiers.slow_tier.map(|t| {
-        let l = t.lane;
-        to_string(&array![
-            l.test_files,
-            l.current,
-            l.pending,
-            l.not_run,
-            l.current_at,
-            l.current_up_to
-        ])
-        .into()
-    });
-    facts.groups = tiers.group_tiers.map(|groups| {
-        to_string(&Value::Array(
-            groups
-                .iter()
-                .map(|g| array![&g.name, header::group_kind(&g.lane, g.requested)])
-                .collect(),
-        ))
-        .into()
-    });
+    let h = header::RecordedHeader::decode(raw).map_err(invalid)?;
+    facts.slow_tier = h.slow_mark().map(Into::into);
+    facts.groups = h.group_mark().map(Into::into);
     Ok(())
 }

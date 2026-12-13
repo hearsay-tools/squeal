@@ -140,7 +140,7 @@ jobs:
               cargo test --locked -j 2 -p squeal-daemon \
               --features daemon-allocator --lib --test registration --test service --test ledger \
               --test inventory --test results --test journal --test live \
-              --test socket --test commands --test hook_view --test hook_read --test confirmation --test mixed_flight --test published \
+              --test socket --test commands --test hook_view --test hook_read --test confirmation --test mixed_flight --test published --test context_confirm \
               --test hook_presence --test history_presence --test recorded_stop --test hook_process \
               --test report_limit --test stop_facts --test stop_text -- --ignored --test-threads=1
           }
