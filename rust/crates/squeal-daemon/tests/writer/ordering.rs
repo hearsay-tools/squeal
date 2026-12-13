@@ -132,3 +132,35 @@ fn concurrent_producers_fill_independent_queues_close_drains_and_rejects_late_su
         assert!(stats.closed && !stats.active);
     }
 }
+
+#[test]
+fn fence_drains_earlier_clone_work_not_a_later_retry() {
+    let (_tmp, scratch) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    let writer = writers.writer(StoreKind::Main);
+    let clone = writer.clone();
+    let (release_late, gate) = mpsc::channel();
+    let retry = Job::new("A", Priority::Edit, move |tx| {
+        tx.query_row("SELECT key FROM meta WHERE key='earlier'", [], |_| Ok(()))?;
+        gate.recv_timeout(Duration::from_secs(5)).unwrap();
+        Ok(())
+    });
+    let Completion::RolledBack { job, .. } = wait(clone.submit(retry).unwrap()) else {
+        panic!()
+    };
+    let release = stall(&writer);
+    let mut before = clone
+        .submit(insert("A", Priority::Prune, "earlier"))
+        .unwrap();
+    let fence = writers.writer(StoreKind::Main).fence("A").unwrap();
+    // Deliberately submit after the fence. This is why retirement must stop
+    // retries too. The fence does not cover this job, even on the same root.
+    let mut after = clone.submit(job).unwrap();
+    release.send(()).unwrap();
+    committed(fence);
+    assert!(matches!(before.poll(), Some(Completion::Committed(1))));
+    assert!(after.poll().is_none());
+    release_late.send(()).unwrap();
+    committed(after);
+    writers.close().unwrap();
+}

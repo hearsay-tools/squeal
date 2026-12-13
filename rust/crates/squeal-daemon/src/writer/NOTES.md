@@ -1,0 +1,102 @@
+# Scratch writers (032-61)
+
+## Lifetime (69)
+
+Under the clone lifetime guard, call `Writers::open(&scratch)?` **once**.
+Use `writers.writer(StoreKind::Main)` (or `Code`, `Lint`) for a cloneable
+`Writer`. All handles for one database share one queue, thread and write
+connection. No ordering or atomicity across databases. Startup is synchronous.
+It can initialize one file before a later file fails. A failed startup joins
+the threads it already started. Do not serve on partial success.
+
+The only disk open takes a `Scratch` and `StoreKind`. Every open rechecks
+`scratch.database(kind)?`, then uses existing-only SQLite `NOFOLLOW` without
+URI support. Trust [58's private layout](../scratch/NOTES.md), including the
+no-concurrent-replacement rule. Only startup can initialize a zero-byte
+file. Use the complete corresponding section of `test/contracts/store/schema.sql`,
+including lazy objects. Set incremental auto-vacuum before the first page,
+WAL, foreign keys, NORMAL synchronous and 64 MiB journal limit. Compare file
+pragmas, user version and the SHA-256 of sorted schema objects against D5 at
+open and **in** the transaction before applying a job or reading evidence.
+Refuse incompatible or partial files. No migrations or live-store fallback.
+
+Stop producers first. `writers.close()?` stops intake, drains accepted entries,
+closes connections and joins all three threads. It does not need submission
+handles or tickets dropped. Drop drains too, but use `close` to see errors.
+Release the lifetime guard only afterwards. Shutdown bounds are the queue
+capacity, SQLite retry bound and time for each trusted job. No deadline can
+safely detach an active SQLite writer. Local filesystem stalls, hung callbacks
+and process abort are outside this bound.
+
+## Journal (67, 68)
+
+- Capture the one pending token and resolved inputs **before** submission.
+  `Job::new(root, priority, move |tx| apply(tx, &batch))` takes an owned
+  `Fn(&rusqlite::Transaction) -> rusqlite::Result<T> + Send + 'static`.
+  `T: Send + 'static`. Use the same stable worktree string across producers
+  and incarnations. Keep incarnation and token with the ticket. No socket
+  SQL. Trusted internal jobs only: no waits, transaction or connection
+  control, DDL, external effects or mutation of captured inputs. No job
+  waits on a peer or an engine. The delayed and misbehaving callbacks in
+  `tests/writer*` are fault injections.
+- `writer.submit(job)` returns `Ok(Ticket<T>)`, `Err(Rejected::Full(job))`
+  or `Err(Rejected::Closed(job))`. No waiting for capacity, SQLite or a
+  reply. The mutex only protects queue bookkeeping. `CAPACITY` = 64 waiting
+  per database plus one active. Keep a full rejection for bounded later
+  retry. Closed is terminal. Caller bounds payload sizes and held tickets.
+- FIFO per root in acceptance order. Among heads, first `Priority::Edit`
+  (edit results or interactive), `Ledger` (tier, ledger, revision),
+  `Reconcile` (reconciliation or code), then `Prune`. Oldest wins ties.
+  No preemption or splitting. Sustained higher priority can delay a lower
+  priority head. Slice separable work before submitting.
+- Poll `ticket.poll()` while continuing to step. `None` means pending.
+  Consume the first `Some(Completion::...)` once. `Committed(value)` is
+  after COMMIT. Only then acknowledge the exact token and publish committed
+  notifications. `RolledBack { job, error }` means no transaction started
+  or explicit ROLLBACK succeeded, including on an apply panic. Only this
+  completion returns the same closure for resubmission. Never rerun the
+  engine or rebuild its data for a retry. Limit retries and surface permanent
+  errors. A retry is a **new queue entry**. No dependent job in between.
+- `BEGIN IMMEDIATE` retries only SQLITE_BUSY, sleeping 1, 2, 4, 8, 16, 32 ms
+  outside the transaction. Seventh busy returns `WouldBlock`. No internal
+  replay of the closure. SQLite busy timeout is zero. Failed jobs discard
+  the connection. The next job reopens and validates or fails before apply.
+- `Ambiguous(error)` means rollback was not proven or the reply was lost.
+  Never replay. Dropping a ticket does not cancel the accepted write. On
+  ambiguity, abandoned reply or failed ack, retire and reseed as below.
+
+### Retirement barrier
+
+**Quiesce all old producers before fencing**, including timers and holders
+of `Full` rejections or `RolledBack` jobs. `writer.fence(root)` returns
+`Result<Ticket<()>, Rejected<()>>`. Retry a full fence later. Wait for
+`Some(Completion::Committed(()))` on each database used. A fence is an
+edit-priority FIFO entry, not SQL. It covers all **previously accepted**
+entries on that database and root, including active work, dropped tickets,
+cloned handles and repeated `writers.writer(kind)` calls. It does not prove
+success, prevent later submissions or cover a retry accepted after the
+fence. Do not reseed on rejection, timeout or a missing reply.
+
+Then use `writer::snapshot(&scratch, StoreKind::Main, |tx| ...) -> io::Result<T>`
+with one `rusqlite::Result<T>` callback for **all** seed evidence. Synchronous,
+short, read-only, one pinned transaction. Never hold it across waits. An
+error means no seed. Retry the whole read later within the caller's budget.
+
+## Telemetry (69, 71)
+
+`writer.stats()` returns `Stats` per database, no history. `submitted` counts
+accepted entries including fences. `commits` counts confirmed job commits,
+`failures` includes `ambiguous`, `fences` counts completed barriers, `full`
+counts capacity rejections. `depth` and `peak_depth` exclude `active` work.
+`wait` sums queue residence to dispatch including fences. `busy_attempts`
+counts busy BEGINs. `busy` sums their elapsed time including backoff, not
+execution or queue time. Both totals are `Duration`. `closed` means intake
+stopped, not necessarily drained.
+
+After one second empty, attempt `wal_checkpoint(TRUNCATE)` without waiting
+for readers, then `shrink_memory`. `shrinks` counts successful maintenance
+cycles, `checkpoint_busy` counts reader/lock deferrals and `maintenance_errors`
+counts errors. `idle` marks a parked writer after that pass, including if
+no connection remains. A submission resets it. For allocator purge, observe
+all three idle and shrink counters, purge **once** per idle period, not on
+each poll. Neither a checkpoint nor a shrink proves an RSS reduction.
