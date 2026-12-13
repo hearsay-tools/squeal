@@ -115,20 +115,28 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-170 Recorded delta join | review | D Stop news and policy | Typed recorded counts and tiers before admission; guards and exact acknowledgements survive |
 | 032-172 Absence across owners | review | D consumer registration | Bounded scratch witness detects open then end before first Stop admission without a synthetic pin |
 | 032-173 Fresh presence sampling | running (`8d62ac3b`) | D hook_read and live drivers | Sample the pinned presence after refresh and before projection; both overlapping handoffs survive |
-| 032-174 Recorded Stop marks | running (`f94d2836`) | D context delivery | Accepted recorded groups and slow tiers pay actual reported classifications, not manufactured not-run |
+| 032-174 Recorded Stop marks | review | D context delivery | Accepted recorded groups and slow tiers pay actual reported classifications, not manufactured not-run |
 | 032-175 Registration presentation | running (`d66cc608`) | D 118 collect, 163–165 | Paid speech is confirmed at its seed or explicitly historical, preserving debt and votes |
 | 032-176 First Stop sides | running (`24a35966`) | D surfaces and lifecycle plans | Both side lines and exact seed patches can be frozen before irreversible registration |
-| 032-177 Registration overflow | running (`9ecf2a1e`) | H header admission | Fit actionable registration overflow with truthful disclosure and intact command and failure contracts |
-| 032-178 Native invocation join | running (`6bfbc3dd`) | D invocation | Native decisions and exact output votes use 161 without duplicate Prepare or route reselection |
-| 032-179 Native service admission | running (`1667ab1f`) | D service and hooks | Only an exact target, settings and prior reach checked drivers or controls; no fallback or repeated prelude |
-| 032-180 Native prelude actions | running (`eb03543e`) | D event owner | One confirmed record, leave or preflight result on the actual owner before launch or later admission |
-| 032-181 Private admission | running (`79a17ff7`) | D inherited event child | Single native request and exact suspended verdict, authority released across output, no listener |
-| 032-182 History effect fences | running (`bdb243a1`) | D driver effects | All historical immediate actions compare owner evidence at mutation, never on a later held vote |
-| 032-183 Trusted observer cut | running (`7f73bbdb`) | Arrival and handoff contract challenge | Demonstrate a bounded, authenticated first admission without trusting CLI progress or rebinding reports |
+| 032-177 Registration overflow | review | H header admission | Fit actionable registration overflow with truthful disclosure and intact command and failure contracts |
+| 032-178 Native invocation join | review | D invocation | Native decisions and exact output votes use 161 without duplicate Prepare or route reselection |
+| 032-179 Native service admission | review | D service and hooks | Only an exact target, settings and prior reach checked drivers or controls; no fallback or repeated prelude |
+| 032-180 Native prelude actions | review | D event owner | One confirmed record, leave or preflight result on the actual owner before launch or later admission |
+| 032-181 Private admission | review | D inherited event child | Single native request and exact suspended verdict, authority released across output, no listener |
+| 032-182 History effect fences | review | D driver effects | All historical immediate actions compare owner evidence at mutation, never on a later held vote |
 | 032-184 Trusted launch decision | running (`280a4621`) | D presence preflight at owner | Git outside scoped lifetime, guarded conditional legacy compare on same root, no launch from ambiguity |
 | 032-185 Native registration budget | running (`df8e88bb`) | H shell and header composition | Expose exact room for registration before host capping and prove intact emitted paragraphs |
 | 032-186 Seed before launch | running (`2e534ca0`) | D lifecycle opening and 146 | Registration with no engine uses exact grace or requested-stop evidence inside guarded Open |
 | 032-187 Native target selection | running (`089d4d2c`) | CLI engine and fixture launcher | Verified server continuity, exact engine or explicit inactive route, no fallback on transition or ambiguity |
+| 032-188 Fresh through settlement | planned | D registration owner | A result awaiting journal acknowledgement does not convert an ordinary Fresh to a failed confirmation; no weaker comparison or blocked JS host |
+| 032-189 Unbound policy state | planned | H waiting Stop | Export only bounded unfinished policy progress and restore it once into the actual turn, retaining elapsed time, Git stage and spent names |
+| 032-190 Observer time | planned | D private observer | Charge elapsed setup, Git and transit from trusted monotonic evidence on both target platforms, refuse uncertainty |
+| 032-191 Handoff identity | planned | D consumers and settlement | Equal-ms End invalidates old handoff evidence without invalidating the first waiting entry or rotating on Trim |
+| 032-192 One-use observer issue | planned | D scratch Main and settlement | Issue commitments with RecordWait, consume once on proven binding, no progress writes per poll or replay after commit |
+| 032-193 Observer admission challenge | planned | D trusted observer | Only the complete original transcript from a live issuer can finish one admission to the selected service |
+| 032-194 Before without engine | planned | D Before driver | Resume and peek without validating history as current on a peer and committed private calls |
+| 032-195 Idle without engine | planned | D idle driver | End, trim, wake or touch from guarded history without pretending to have an endpoint or carrying a private receipt across polls |
+| 032-196 First Stop admission challenge | planned | Scratch registration, reasons and shell proof | Find the smallest lost action after earlier overflow fixes and identify an admission cut that protects the whole output and side sequence |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

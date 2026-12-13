@@ -2043,3 +2043,180 @@ linked roots, engine arrival and turnover, unsafe socket, invalid Stats,
 same id different service, private pair and gated inherited launch. Never
 log session or secrets. No provider, invocation, pair, waiting policy or
 service edits. Send CLI plan seam early.
+
+## Observers and admission
+
+Read 123, 134, 153, 167, 169, 171 and 183 in `research/wave-7-*.md`
+as relevant. Still D12 Wave 7, no shipping launcher or persistent auxiliary
+service. Paths below relative to D unless otherwise noted. After 173, use
+`observe_with` for live reads; 182 guards historical immediate writes.
+Driver workers exercise `HistoryAccess` and `Private::with_call` directly
+without editing dispatch. New internal modules may add their declaration
+in `src/lib.rs`; gate unused integration-only seams narrowly with a reason
+and identify them for removal. No new dependencies. Keep progress private
+to the observer, never rebind an admitted waiter, claim, report or vote.
+The private process keeps unfinished work without holding lifetime across
+sleep, Git or output. The first Ready service may take authenticated
+unfinished work exactly once; a peer already present keeps it in memory
+without first binding a retiring history receipt. This is separate from
+151's terminal call. A confirmed RecordWait is not a progress credential.
+
+## 032-188 Fresh through settlement
+
+Repair at D `src/registration/drive.rs::control`. Own registration owner
+and tests, focused `tests/service/slow/movement.rs` and helpers. 173 proves
+provider ordering but records another cut: while result journal ack is
+outstanding (`running && pending && !executing`), Fresh becomes Confirm,
+refuses before sampling presence, losing a required hold. Test first with
+173's gated stall, then release **after** owner receives Fresh. Keep the
+single Fresh request alive through this transition under original deadline,
+check renewed evidence, don't wait for busy JS. Distinguish an actual
+flight, result publication, stale/changed input and failed journal. Preserve
+125/136/165 Confirm, exclusivity, 168 publication order and authority
+rechecks. No driver retries, timeout smoothing, downgrades or new waits
+inside SQL. Prove refusal/expiry on lost evidence, no starvation; run
+mixed_flight, published, confirmation, registration, focused Slow driver
+and ignored `hook_process` endings both orders with matching CLI. Tell me
+if another cut remains. No policy, CLI or engine edits without asking.
+
+## 032-189 Unbound policy state
+
+Slice. Own H `src/stop/slow.rs`, submodules, `src/stop/mod.rs` exports and
+focused tests. Start `Slow::poll`. Provide a small typed snapshot of
+**unfinished** pre-endpoint Slow progress for 183's trusted observer and
+checked restoration to the actual local receipt turn; no public wire or
+store change. Export by consuming machine; reject terminal, malformed,
+excess, time reversal, impossible phases and duplicates. Bind original
+start, mode, accepted handoff, time spent, exact wait and asked names.
+Retain 1024 names/256 KiB bounds, no truncation. Git head/failure cache,
+133, 191 nonce and elapsed-clock proof belong to D. Do not copy policy
+logic or alter existing TS-facing clocks. Prove uninterrupted vs moved
+153 cases, skipped name without endpoint, handoff accepted before Git,
+continuous Down/interruption, remaining deadlines, late and invalid
+progress. Give API and precise constraints for D decoder; no claims of
+authentication, live evidence, public launch or exact-once effects.
+
+## 032-190 Observer time
+
+Slice. Own D `src/observer_time.rs`, submodules, declaration and tests.
+Implement the **local** clock proof for 183's trusted observer across
+processes, not a wire protocol. One owner captures monotonic origin and
+wall epoch, charges setup already elapsed from normalized hook start
+(no credit for future), deadline, Git, sleep, handoff and transit. Return
+validated local epoch and Instant anchor/deadline without double charge.
+Linux and macOS: prove comparable monotonic ticks, check boot and time
+namespace where applicable. A verified live child challenge may constrain
+the boot assumption; document exact limits and avoid deployment-specific
+paths. Refuse missing, mismatched, overflow, backwards or expired evidence.
+Use existing dependencies; isolate and justify any unavoidable unsafe as
+D2 requires. Test real child crossing and injected clock edge cases,
+distinguish untested platforms. No edits to Step, hook dates, signatures,
+wire or lifetime, no global clock overrides or waiting in SQL. Relay the
+minimal typed evidence for the 192 binding and later service join.
+
+## 032-191 Handoff identity
+
+Slice. Own D `src/consumers/`, `src/settlement/turn.rs` **End branch only**
+and focused handoff tests. Follow leaving.rs. Every Main End with handoff
+must mint separate private evidence even for identical idle bytes at the
+same millisecond. Capture via `Pin::handoff_stamp(tx)` in same snapshot,
+check original via `stamp.current(tx, &pin)` at subsequent admission and
+effects, expose comparison parts needed for trusted transfer. Preserve on
+Trim and retained guards. Invalidate on no-handoff End, takeover, cleanup
+and replacement, including held and linked paths. Keep 133 unchanged on
+End so a waiting poll awaiting its first handoff remains eligible. No D3
+change. Prove missing/malformed evidence, rollback, equal-ms replacement,
+Trim and active transitions using actual writers and settlement. Document
+any fixture-only raw slot bypasses. 192 adds stamped issue in a separate
+module, no act/apply overlap. I own scratch marker v4 before relying on
+new writer behavior. No driver edits or tag changes.
+
+## 032-192 One-use observer issue
+
+Slice. Own D `src/settlement/observer.rs`, submodules, declaration in
+`settlement/mod.rs`, focused new tests. Follow 183 and existing
+`record_wait_stamped`. Private observer only: commit registration-wide
+RecordWait and **two** distinct secret commitments in one guarded Main
+submission. No key from CLI, no mutation in a read-only check. Reuse
+writer/turn checks, ambiguity and quiescence. Return secrets only on
+confirmed commit. 32 fixed ≤1 KiB scratch `dev.*` slots per clone with
+safe expiry/reap. Store digests, never raw event/env/secrets. Input exact
+fixed binding digest supplied by trusted later join. Provide consume by
+first secret and binding in an immediate tx returning second commitment
+for 193 only on confirmed commit; private terminal consumption must also
+be possible. Reject forged, malformed, mismatched, rollback, stale pin,
+ABA, excess and unavailable state. Test replay, lost acknowledgment,
+concurrent claims, wrong root, deadline and quota. No polling writes, no
+schema, wire, registration, service or actor edits. Tell me where binding
+and cleanup are verified and supply precise API. 191 owns End.
+
+## 032-193 Observer admission challenge
+
+Slice. Own D `src/observer_proof.rs`, submodules, declaration and tests.
+Implement only 183's bounded single-use **in-memory** challenge and
+transcript primitives. Direct trusted owner freezes progress bytes and
+binding plus server (domain-separated length frames, SHA-256); expose
+typed opening digest, echo comparison, fresh nonce, final check. After a
+confirmed 192 consume, pin second commitment and original digest to
+one random challenge, max 32, min(original expiry, one 2s budget), no
+retained full settings or progress if hashes suffice. Atomically take
+before validating finish. Never log material, never restore or retry;
+no locks around input or callbacks. Keep types narrow with checked
+bounds and exact canonical framing, no handwritten signature scheme.
+Realistic gated tests: replay, concurrent finish, swapped transcript,
+changed server, reused nonce, lost/forged opening, expiry, cancellation,
+excess. Document assumptions from 183 and required verification order.
+No socket, handler, clock, DB or CLI edits. Relay digest and primitive
+shapes early; 192 supplies random a,b and commits H(a),H(b).
+
+## 032-194 Before without engine
+
+Slice. Own D `src/service/hooks/drive/before.rs`, `before/`, focused
+`tests/service/before*`. Use 160, 173, 182. Read 123 loss cuts. On true
+peer or private history alone do not request Fresh, launch, execute Git,
+spend a current command denial or promote historical results. Preserve
+per-harness ordinary resume and command miss behavior; edit peek may
+deny exactly observed untold PASS→FAIL without claiming live currency.
+Use `Mode::History`, endpoint false, original policy and guards. Keep
+live behavior, tests, idle/hold/leave semantics, ambiguous loss, positive
+and negative votes. Prove both checked history paths, new versus existing
+failure, no-current command, lost output then next two boundaries,
+expiry and movement. Do not route from native.rs yet, invent presence,
+retry or fork a second policy. Report missing housekeeping, warning or
+status behavior and integration conditions. No shared fixture edits
+without coordination.
+
+## 032-195 Idle without engine
+
+Slice. Own D `src/service/hooks/drive/idle.rs`, `idle/`, focused
+`tests/service/idle*`. Use 160, 173, 182 and 129. Supply one **unbound**
+Claude idle observation on a checked historical Call after registration.
+Return either terminal Reply on this owner or a typed delay with no
+retained receipt/pin (not private Pending); caller owns original entry,
+116 lock, g/133 continuity, sleep and cancellation. Rebuild scope each
+step, only confirmed guarded Trim changes it, reserve and recheck Wake,
+never pay on loss. Timeout TouchSeen only within original limits. Support
+immediate historical End (interrupt, abort, guarded) with correct scope
+and no handoff. No Fresh, nudge, wait, launch, Git, lifetime across host
+output or fallback. Reuse live decision machinery. Test actual peer and
+private owners, idle vs active, keys, refinement, turn loss, movement,
+timeout, rejected and accepted wake. Provide API and any cancellation
+seam needed. No new wire, lookup, grace or dispatch changes.
+
+## 032-196 First Stop admission challenge
+
+Use /researcher. Own `research/wave-7-envelope.md` only. Read 169 and
+177. Challenge the plan to admit a side-inclusive, header-only 177
+registration in Main immediately before committing missing-main Fast,
+then run policy/Stop reasons and host output normally. Give one minimal
+case where this **still** loses an action (real policy or stopped suffix,
+UTF-16, shell wrapping or partial commit), and propose an exact earlier
+cut. Compare staging an unpaid provisional seed vs previewing the whole
+report on unchanged facts. Preserve TS immediate no-debt effects after
+valid admission even on broken pipe, 172 absence, policy order, actual
+side priors and no replacement of the seed. Compare a compact fallback
+when whole unbounded names cannot fit, preserving remedy and action.
+Bound the investigation to concrete options in the existing architecture;
+no SQL around external I/O or pretending cross-store atomicity. Use a
+small disposable scratch or pure formatter probe. No product edits or
+verdict. 1200 words maximum.
