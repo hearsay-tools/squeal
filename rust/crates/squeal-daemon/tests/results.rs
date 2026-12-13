@@ -2,7 +2,10 @@ use rusqlite::Connection;
 use squeal_daemon::results;
 
 fn store() -> Connection {
-    let db = Connection::open_in_memory().unwrap();
+    schema(Connection::open_in_memory().unwrap())
+}
+
+fn schema(db: Connection) -> Connection {
     let schema = include_str!("../../../../test/contracts/store/schema.sql");
     db.execute_batch(
         schema
@@ -236,3 +239,6 @@ fn unmade_key_and_project_runner_from_current_environment_only() {
         r#"[{"project":"old","runner":"jest"},{"project":"p","runner":"node:test"}]"#
     );
 }
+
+#[path = "results/live.rs"]
+mod live;
