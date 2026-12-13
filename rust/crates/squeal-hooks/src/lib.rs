@@ -229,4 +229,5 @@ pub enum Answer {
     Pong,
 }
 
+pub mod news;
 pub mod shell;
