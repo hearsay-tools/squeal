@@ -152,7 +152,7 @@ fn starting_or_replacement_after_stopping_waits_for_ready_without_a_claim() {
 fn reject_wrong_identity_ambiguous_probes_and_late_readiness() {
     let (_dir, s) = fixture();
     let launch = Launch::new(Path::new("/must-not-start"));
-    for mut bad in [
+    for bad in [
         ping(&s, "", Lifecycle::Ready),
         Ping {
             version: "old".into(),
@@ -163,13 +163,7 @@ fn reject_wrong_identity_ambiguous_probes_and_late_readiness() {
             ..ping(&s, "id", Lifecycle::Ready)
         },
     ] {
-        let error = ensure(&s, &launch, deadline(), |_, _| {
-            Ok(std::mem::replace(
-                &mut bad,
-                ping(&s, "unexpected", Lifecycle::Ready),
-            ))
-        })
-        .unwrap_err();
+        let error = ensure(&s, &launch, deadline(), |_, _| Ok(bad.clone())).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
     for kind in [
@@ -220,4 +214,30 @@ fn held_lifetime_without_a_socket_blocks_start_and_releases_on_drop() {
     drop(first);
     let next = ServerGuard::acquire(&s).unwrap();
     assert_ne!(id, next.incarnation());
+}
+
+#[path = "launch/process.rs"]
+mod process;
+
+#[path = "launch/race.rs"]
+mod race;
+
+#[test]
+fn invalid_socket_mode_is_not_absence_even_during_bind() {
+    let (_dir, s) = fixture();
+    let _owner = ServerGuard::acquire(&s).unwrap();
+    let socket = s.socket().unwrap();
+    let _bound = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o700)).unwrap();
+    let err = ensure(
+        &s,
+        &Launch::new(Path::new("/must-not-start")),
+        deadline(),
+        process::probe,
+    )
+    .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert!(socket.exists());
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::remove_file(s.socket().unwrap()).unwrap();
 }

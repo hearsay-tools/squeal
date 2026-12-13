@@ -1,0 +1,82 @@
+# Clone startup (032-66)
+
+## 69: two entry points
+
+* Client: `Scratch::open` first. `Launch::new(&std::env::current_exe()?)`,
+  set `args` to the literal **dedicated inherited-server** subcommand and
+  canonical scratch root (as `OsString`s). Set `runtime_dir` and `bus_address`
+  from the client's `var_os("XDG_RUNTIME_DIR")` and
+  `var_os("DBUS_SESSION_BUS_ADDRESS")` for Linux scope discovery. No shell,
+  relative executable or worktree environment. Child cwd is `/`. Do not send
+  credentials or registration data in argv. Send the environment to the
+  registration endpoint after startup.
+* `ensure(&scratch, &launch, deadline, probe)?` takes a `FnMut(&Scratch,
+  Instant) -> io::Result<launch::Ping>`. Adapt 65's `ping` by moving
+  `version`, `clone_id`, `incarnation` and mapping its three lifecycle variants
+  to `launch::Lifecycle`. Preserve errors. Only `NotFound` and
+  `ConnectionRefused` for the socket itself mean absent. The probe must obey
+  the passed absolute deadline. An invalid mode (including death between bind
+  and chmod), invalid identity, timeout or ambiguous error is **not absence**.
+  Return unavailable. Retry with a fresh validated open if transient. Do not
+  repair an unsafe scratch path, unlink it or force another launch.
+* `Ready.incarnation` identifies the observed server. A new endpoint can
+  replace it after the ping. Fence later requests by incarnation. `launched`
+  is `None` for a join, otherwise the launch method this caller used, **not**
+  proof of the current cgroup of a replacement. `Ready` is service readiness,
+  not engine readiness, a registration acknowledgement or a test verdict.
+* Inherited server: `Scratch::open`, then `ServerGuard::inherit(&scratch)?`
+  before stdin use, threads or child processes. Do not reopen for ownership
+  or fall back to `acquire` on error. For an explicitly foreground invocation
+  only, `ServerGuard::acquire(&scratch)?` takes the lifetime lock nonblocking.
+  Bind 65 with `guard.lifetime_file()`. Keep the guard through **both** socket
+  cleanup and writer close. Never unlock it explicitly. Advertise the same
+  `guard.incarnation()` (fresh 128 random bits as hex) from Starting through
+  Ready to Stopping. Bind privately and set mode 0600 before advertising.
+  The test server starts with socket-safe umask 0177 in a dedicated child,
+  not a process-wide change by launch. That mask also strips directory
+  search bits, so don't use it for directory creation or pass it to hosts.
+
+## Claims and failure bounds
+
+No record, PID or stale address grants a claim. Use 58's permanent files,
+revalidate on every open, no create, truncate, follow or unlink. Trust the
+private filesystem as in `../scratch/NOTES.md`. No step-down or stop here.
+Starting and Stopping are observations to wait through, never commands to
+act against the next endpoint. A caller seeing absence tries the exclusive
+launch lock, probes again for registration, then tries the lifetime lock.
+Both must succeed. Busy callers keep probing without a child. Launch claim
+lasts through the handshake. The locked lifetime file becomes the child's
+private stdin across fork/exec. The server duplicates it CLOEXEC, replaces
+stdin with `/dev/null` and verifies inode and exclusive flock on that same
+open file description. No unlock/relock gap. The launcher drops its copy on
+spawn, not on server exit. Neither launch lock nor caller stdio crosses exec.
+If the launcher dies before adoption, the child still holds the lock. A
+stalled child can therefore keep the clone unavailable, not double-started.
+
+One absolute deadline (caller, capped at 30 s), 10 ms poll, excluding hung
+local filesystem operations. On Linux a separate harmless `/usr/bin/true`
+under `/usr/bin/systemd-run --user --scope --collect -q --` tests availability.
+A failed scope check or absent/inaccessible tool selects `Mode::Setsid`.
+A timed-out check returns an error. On success use a **new** transient scope
+for the actual daemon. Scope launch failures after preflight never retry:
+even exit 1 can be the daemon's own. Both routes use `setsid`; macOS uses
+only that route. `Setsid` alone does not leave the caller's cgroup.
+One reaper thread per direct child, established before spawn, waits for exit
+without holding up the client. A timeout does not signal a possibly serving
+process. A child or a stalled scope check can outlive the wait. If the
+launcher exits first, its children are reparented by the OS.
+
+## Evidence and limits
+
+From `rust/`: `~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon
+--test launch`. On Linux with a working user bus, append
+`-- --include-ignored --test-threads=1 --nocapture`. `process::server` and
+`race::client` are child entry fixtures. The live proofs check sessions,
+Linux cgroups and reaping, literal arguments, crash/restart with four clients
+still alive, loss before adoption (isolated Linux subreaper), and a late
+ready server after timeout. No existing service is signalled. The test
+socket is a stand-in, not 65's wire. No local macOS proof. 032-57's shared
+`test/contracts/start-handoff/cases.json` was absent at `09f6ea8657`.
+`tests/launch.rs` covers those interleavings against the probe seam. No
+TypeScript handoff-record dependency. 69 joins the server, 70 exercises the
+integrated binary. Launcher comparisons wait for Wave 10.

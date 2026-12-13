@@ -18,7 +18,7 @@ pub enum Lifecycle {
     Stopping,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Ping {
     pub version: String,
     pub clone_id: String,
@@ -43,12 +43,12 @@ pub fn ensure(
     mut probe: impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
 ) -> io::Result<Ready> {
     let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
-    let mut child: Option<spawn::Started> = None;
+    let mut child: Option<(spawn::Started, File)> = None;
     loop {
         let mut observed = observe(scratch, deadline, &mut probe)?;
         if observed.is_none()
             && child.is_none()
-            && let Some(_claim) = claim(scratch)?
+            && let Some(claim) = available(guard::exclusive(&scratch.launch_lock()?))?
         {
             // Registration may have finished between the first observation
             // and the claim. A live socket beats any prior stopping ping.
@@ -56,7 +56,9 @@ pub fn ensure(
             if observed.is_none()
                 && let Some(lifetime) = available(guard::exclusive(&scratch.lifetime_lock()?))?
             {
-                child = Some(launch.start(lifetime, deadline)?);
+                // Hold the launch claim through readiness. Only the lifetime
+                // descriptor crosses exec, so even launcher death is safe.
+                child = Some((launch.start(lifetime, deadline)?, claim));
             }
         }
         if let Some(Ping {
@@ -67,20 +69,16 @@ pub fn ensure(
         {
             return Ok(Ready {
                 incarnation,
-                launched: child.map(|c| c.mode),
+                launched: child.map(|(c, _)| c.mode),
             });
         }
         if observed.is_none()
-            && let Some(started) = &child
+            && let Some((started, _)) = &child
         {
             started.check()?;
         }
         thread::sleep(remaining(deadline)?.min(Duration::from_millis(10)));
     }
-}
-
-fn claim(scratch: &Scratch) -> io::Result<Option<File>> {
-    available(guard::exclusive(&scratch.launch_lock()?))
 }
 
 fn available(lock: io::Result<File>) -> io::Result<Option<File>> {
