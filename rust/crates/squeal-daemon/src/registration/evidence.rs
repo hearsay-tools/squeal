@@ -137,24 +137,6 @@ pub struct ResultRow {
 }
 
 impl Handle {
-    /// One dispatch for all open required test groups. Count queued and running files.
-    pub fn request_groups(&self, names: &[&str], deadline: Instant) -> io::Result<usize> {
-        let deadline = deadline.min(Instant::now() + Duration::from_secs(2));
-        if names.is_empty()
-            || names.len() > 1024
-            || names
-                .iter()
-                .try_fold(256 * 1024usize, |n, s| n.checked_sub(s.len()))
-                .is_none()
-        {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let names = names.iter().map(|&name| name.to_owned()).collect();
-        let Response::Queued(count) = self.send(Command::Groups(names), deadline, false)? else {
-            unreachable!()
-        };
-        Ok(count)
-    }
     /// Only after successful end-turn. Do not request a group or change its moment.
     pub fn nudge_pending(&self, deadline: Instant) -> io::Result<()> {
         let deadline = deadline.min(Instant::now() + Duration::from_millis(100));

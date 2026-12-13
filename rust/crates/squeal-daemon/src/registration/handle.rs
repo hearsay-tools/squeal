@@ -87,7 +87,7 @@ pub(super) enum Response {
 pub(super) enum Command {
     Status,
     Inspect,
-    Groups(Vec<String>),
+    Groups(groups::Groups),
     Nudge,
     Evidence,
     Fresh,
@@ -246,6 +246,12 @@ impl Handle {
         let (reply, rx) = mpsc::sync_channel(1);
         #[cfg(test)]
         let fresh = matches!(command, Command::Fresh);
+        #[cfg(test)]
+        let groups = matches!(command, Command::Groups(_));
+        #[cfg(test)]
+        if groups && let Some(before) = BEFORE_GROUPS.take() {
+            before();
+        }
         self.0
             .tx
             .try_send(Call {
@@ -258,6 +264,10 @@ impl Handle {
                 TrySendError::Full(_) => io::ErrorKind::WouldBlock,
                 TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe,
             })?;
+        #[cfg(test)]
+        if groups && let Some(after) = AFTER_GROUPS_SENT.take() {
+            after();
+        }
         #[cfg(test)]
         if fresh && let Some(after) = AFTER_FRESH_SENT.take() {
             after();

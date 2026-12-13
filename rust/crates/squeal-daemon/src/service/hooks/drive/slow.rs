@@ -11,6 +11,7 @@ use crate::{
     context,
     hook_read::{self, Mode, Plan},
     hook_view::Owner,
+    registration::GroupPin,
     service::unavailable,
     settlement::Action as Write,
     stop_facts, stop_text,
@@ -91,7 +92,12 @@ fn run_with_turn(
                 step.cache_head(head)?;
                 ctx.recheck()?;
             }
-            Next::Request { tests, lint, by } => {
+            Next::Request {
+                tests,
+                lint,
+                by,
+                policy,
+            } => {
                 if !machine.fits(stop::MAX_ASKED_NAMES, stop::MAX_ASKED_BYTES) {
                     return Err(Refusal::TooLarge);
                 }
@@ -100,11 +106,19 @@ fn run_with_turn(
                 probe::effect();
                 // No SQL across a request. Check the original nonce once more
                 // after winning cancellation, immediately before dispatch.
-                if accepted.is_none() || handoff(ctx)? != accepted {
+                let Some(stamp) = accepted else {
+                    return Ok(answer(ctx, Answer::Silent));
+                };
+                if handoff(ctx)? != Some(stamp) {
                     return Ok(answer(ctx, Answer::Silent));
                 }
                 let end = clock.by(by).min(ctx.deadline);
-                request(ctx, &tests, &lint, end)?;
+                let pin = GroupPin {
+                    consumer: ctx.pins.as_ref().ok_or(Refusal::Conflict)?.0.clone(),
+                    handoff: stamp,
+                    policy: *policy,
+                };
+                request(ctx, &tests, &lint, end, pin)?;
                 // The next poll observes actual outcomes, not the queue count.
                 break 1;
             }
@@ -136,6 +150,7 @@ enum Next {
         tests: Vec<String>,
         lint: Vec<String>,
         by: u64,
+        policy: Box<squeal_policy::LoadedPolicy>,
     },
     Take(Box<report::Hold>),
 }
@@ -201,6 +216,7 @@ fn decide(
                 tests,
                 lint,
                 by: by_ms,
+                policy: Box::new(s.guard.external().policy().clone()),
             }
         }
         SlowAction::TakeTurn(hold) => {
@@ -244,7 +260,13 @@ fn moved(s: &hook_read::Step<'_>) -> io::Result<bool> {
     Ok(s.movement()?.is_some())
 }
 
-fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> Result<()> {
+fn request(
+    ctx: &Live<'_>,
+    tests: &[String],
+    lint: &[String],
+    end: Instant,
+    pin: GroupPin,
+) -> Result<()> {
     if !lint.is_empty() {
         request_lint_groups(ctx, lint, end);
     }
@@ -253,7 +275,7 @@ fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> R
         #[cfg(test)]
         probe::request();
         ctx.engine()?
-            .request_groups(&names, end)
+            .dispatch_groups(&names, end, Some(pin))
             .map_err(unavailable)?;
     }
     ctx.recheck()

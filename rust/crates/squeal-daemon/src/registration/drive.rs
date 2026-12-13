@@ -15,7 +15,7 @@ struct Driver {
 
 struct Refresh {
     call: Call,
-    // Withdrawal counter at Fresh dispatch during a flight, even if JS
+    // Withdrawal counter at Fresh or terminal Groups dispatch, even if JS
     // finishes during the next step. A Confirm never waits for settlement.
     flight_withdrawals: Option<u64>,
 }
@@ -46,7 +46,7 @@ impl Owner {
             if let Some(call) = input
                 && !self.mail.stopped()
             {
-                driver.control(j.engine_mut(), &self.pool, call);
+                driver.control(j.engine_mut(), self, call);
             }
             if self.mail.stopped() {
                 break;
@@ -131,7 +131,8 @@ impl Driver {
         Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))
     }
 
-    fn control(&mut self, e: &mut WorktreeEngine, pool: &Pool, call: Call) {
+    fn control(&mut self, e: &mut WorktreeEngine, owner: &Owner, call: Call) {
+        let pool = &owner.pool;
         if Instant::now() >= call.deadline {
             let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
             return;
@@ -164,11 +165,21 @@ impl Driver {
                 self.refresh = Some(refresh);
                 return;
             }
-            Command::Groups(names) => {
+            Command::Groups(groups) if groups.settling(e) => {
                 let c = e.control();
-                projection::budget(c.files, c.hosts)
-                    .map_err(|_| io::ErrorKind::FileTooLarge.into())
-                    .and_then(|_| e.request_groups(names))
+                if self.refresh.is_some() || c.problem.is_some() || c.conflict {
+                    Err(io::ErrorKind::WouldBlock.into())
+                } else {
+                    self.refresh = Some(Refresh {
+                        call,
+                        flight_withdrawals: Some(e.status_view().withdrawals()),
+                    });
+                    return;
+                }
+            }
+            Command::Groups(groups) => {
+                groups
+                    .queue(e, pool, &owner.mail, call.deadline)
                     .map(|queued| {
                         self.active(e);
                         Response::Queued(queued)
@@ -266,6 +277,22 @@ impl Driver {
                     return Ok(true);
                 }
             }
+        }
+        if let Command::Groups(groups) = &call.command {
+            // The result ack ended this flight. Never treat a joined file as
+            // proof that the other names are settled. Submit the full set once.
+            if j.refresh_shared()? {
+                self.refuse_comparison();
+                return Ok(true);
+            }
+            let result = groups.queue(j.engine_mut(), pool, mail, call.deadline);
+            let reply = self.refresh.take().unwrap().call.reply;
+            if result.is_ok() {
+                self.active(j.engine_mut());
+                mail.publish(self.counters.observe(j.engine().control(), pool.now()));
+            }
+            let _ = reply.try_send(result.map(Response::Queued));
+            return Ok(true);
         }
         let mut snapshot = self.snapshot(j.engine(), pool, call);
         if let Response::Evidence(Ok(proof)) = &mut snapshot {

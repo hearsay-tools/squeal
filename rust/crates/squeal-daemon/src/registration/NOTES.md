@@ -275,3 +275,22 @@ comparison. Journal failure retires the owner. After ack compare inputs,
 pin the ledger stamp even though now idle, check peers and publish before
 reply. This does not reserve the evidence for a later SQL read or vote.
 The 125 cost, deadlines and observation limits still apply.
+
+### One waiting Stop dispatch through publication (032-262)
+
+Slow calls `handle.dispatch_groups(names, end, Some(pin))` once after winning
+and checking the handoff. Keep the decision's policy, consumer and accepted
+handoff nonce. `request_groups` remains immediate for ordinary callers. An
+executing JS test can still be joined immediately. Only a pinned request
+arriving with `running && !executing` takes 188's exclusive slot. This covers
+pending revision and result writes, discovery without a write, and the
+intermediate ready inventory. Do not retry an error or extend the earlier
+of the caller's deadline and the existing 2 s cap.
+
+After result ack require the same withdrawal count, confirmed inputs and
+peer check. Compare the settled policy and original consumer and handoff in
+a short Main read before queueing. Release SQL and recheck retirement and
+deadline first. Submit all names once: the completed file can now contribute
+zero while another group still needs a run. Counts do not prove completion.
+This comparison does not lease the handoff or freeze disk. The next poll and
+TakeHold still have to prove current evidence and the original turn.

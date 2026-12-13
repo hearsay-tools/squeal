@@ -1,6 +1,7 @@
 //! One independently driven engine per root. See NOTES.md for ownership and retirement.
 mod drive;
 pub mod evidence;
+mod groups;
 mod handle;
 pub mod projection;
 mod temp;
@@ -11,6 +12,7 @@ use crate::{
     socket::Settings,
     writer::Writer,
 };
+pub(crate) use groups::GroupPin;
 use handle::Mailbox;
 pub use handle::{Exit, Handle, Observation, Snapshot};
 use squeal_engine::assembly::Registration;
@@ -210,6 +212,8 @@ fn epoch() -> io::Result<i64> {
 #[cfg(test)]
 thread_local! {
     pub(crate) static AFTER_FRESH_SENT: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    pub(crate) static BEFORE_GROUPS: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    pub(crate) static AFTER_GROUPS_SENT: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
