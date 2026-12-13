@@ -304,3 +304,5 @@ mod oracle;
 mod reasons;
 #[path = "stop_text/recorded.rs"]
 mod recorded;
+#[path = "stop_text/witness.rs"]
+mod witness;

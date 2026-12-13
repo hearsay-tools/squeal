@@ -67,3 +67,66 @@ The latter needs `pnpm install --frozen-lockfile` at the repository root and
 `withLastHold` on the same synthetic inputs. Includes a lone surrogate,
 quoted command, 1,250 ms, a sixth lint failure and both bodies. The header
 and admitted news are inputs, not an independent proof of their producers.
+
+## Recorded Stop (032-152)
+
+`fast`, `slow` and `Decided::finish` keep the call order and signatures above.
+`Mode::RecordedStop(env)` with `Plan::Facts` or `Plan::Both(News { event:
+Event::Stop, .. })` supplies `Facts.recorded`. A match is against recorded
+keys, not a check of the workspace. A same-key retry can leave the file
+pending but its checks matched. Report checks excluding setup, their file-level
+subset and listed files separately. The waited failure join uses untold state
+indices, class and check identity, not display names. Missing observation
+revisions stay unknown. Fresh text still uses the original header and reasons.
+
+### Delivery integration still needed
+
+Only for a recorded Stop delta, pass the paired `r: &stop_facts::Recorded`
+from `facts.recorded.as_ref()` into `delivery/render.rs::delta`. With `s =
+&d.status`, use both substitutions **before** admission:
+
+```rust
+// Same Headline, notice and change inputs as the normal context call.
+let head = stop_text::recorded_header(s)?
+    .context(req.display, d.news(), true, &d.changes, headline, d.notice.as_ref())
+    .map_err(invalid)?;
+// Keep the normal delta rendering. Replace header::known_lines at the end:
+let lines = stop_text::recorded_lines(r, s, req.display)?;
+text = js![text, "\n", js::join(&lines, "\n")];
+```
+
+`recorded_header(&Status) -> Result<header::Header>` uses raw presence before
+consumer start grace, preserves delivery's install evidence and defers counts
+and tiers to `recorded_lines(&Recorded, &Status, &Display) -> Result<Vec<J>>`.
+Do not use the display header to plan marks or effects. For later news after
+takeover use a new paired `Plan::Both` restricted to the decided revision,
+not `Plan::News` or old facts with a new status. Keep the original `Decided`.
+Admitted news is opaque. Never strip its lines or settle discarded news.
+`tests/stop_text/recorded.rs` composes both helpers directly on a scratch
+projection and exercises same-revision substitution and fallback. This does
+not wire the driver, registration, other news or historical seed marks.
+Without integration the ordinary delta can still append `Known failures: 0`.
+
+### Unresolved D15 differences from TS 0.1.811
+
+* With retained validity while down, TS `currentFilesText` says `2 test files
+  are current (run on the files as they are now).` History demotion instead
+  gives zero known failures and can count matches as not run. Neither proves
+  the disk after an unwatched edit. Rust says `Recorded at revision 2;
+  workspace not verified.` and `Listed test files: 2 matched`, with listed
+  and pending tier counts instead of a demoted not-run count.
+* TS `requiredFailuresReason` says `the later group ran at revision 2` for a
+  failure observed at 1. Rust says `Recorded for the later group at revision
+  2: 1 matched failure: [app] a > red0 (failed at revision 1).` Keep policy
+  order, subjects, last hold and quoted commands. A remembered start must not
+  override raw requested-stop evidence in this report.
+* Awaiting installation, TS `fullSuiteReason` denies completion at 2 then
+  names 2 as last completed. Rust explains why it cannot count, preserves
+  that completion and gives the install and checkpoint commands.
+* `tests/stop_text/oracle.rs` pins TS observations and compares the required
+  subjects and remedies. `recorded.rs` covers checkpoint, grace, withdrawal,
+  mixed classes, retries and limits. These are private wording choices, not
+  approval for a parity exception. Show ten names per reason group, five
+  across the recorded tail (300 UTF-16 units per name before observation).
+  Refuse a tail or whole fallback over 10,000 UTF-16 units. The driver still
+  owns combined wire and host limits, rechecks and the exact effects shown.

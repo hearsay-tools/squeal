@@ -2,18 +2,12 @@ use super::*;
 use squeal_daemon::hook_read::{Mode, Plan, Request, Step};
 
 use StoreKind::Main;
-use squeal_daemon::{consumers::Change, results};
-use squeal_engine::{
-    assembly::PendingRun,
-    outcomes::{Completion as Completed, Current, Outcomes, Selection},
-    revision::{Batch, Candidate, Disk, HeadState, Ledger, Trigger},
-};
-use squeal_json::{JsString, Value, array, object};
-use squeal_keys::files::ObjectFormat;
-use squeal_store::repos::TestFileRef;
+use squeal_daemon::consumers::Change;
+use squeal_json::{JsString, object};
+use witness::failures;
 
 impl Rig {
-    fn recorded(&self, stopped: bool, inspect: impl FnOnce(Step<'_>)) {
+    pub(super) fn recorded(&self, stopped: bool, inspect: impl FnOnce(Step<'_>)) {
         let req = Request {
             pin: &self.pin,
             turn: 7,
@@ -29,6 +23,7 @@ impl Rig {
             Mode::RecordedStop(&self.env),
             Presence::down(Down {
                 stopped,
+                since: Some(10),
                 ..Default::default()
             }),
             Plan::Facts,
@@ -52,94 +47,14 @@ fn recorded_wait_does_not_claim_a_current_workspace() {
             .finish(None);
         let text = text.as_str().unwrap();
         assert!(
-            text.contains("Recorded at revision 1; workspace not verified"),
+            text.contains("Recorded at revision 1; workspace not verified")
+                && text.contains("after 1.3 s 1 later test file is still not fully matched to the recorded keys at revision 1: a.")
+                && text.contains("after the earlier group, which has 1 test file pending.")
+                && text.contains("`'/path to/sq' run later --wait`")
+                && !text.contains("current"),
             "{text}"
         );
     });
-}
-
-// Real per-file result witnesses at 1. No engine tracks the later edit.
-fn failures(n: usize) -> Rig {
-    let r = Rig::new();
-    let root = r.env.root();
-    fs::write(
-        root.join("squeal.config.json"),
-        CHECKS.replace(
-            "\"maxHolds\":2",
-            r#""maxHolds":2,"blockOnKnownFailures":true,"requireFullSuite":true"#,
-        ),
-    )
-    .unwrap();
-    let mut disk = Disk::new(root, ObjectFormat::Sha1, || 4_000_000_000_000).unwrap();
-    let mut ledger = Ledger::default();
-    let mut out = Outcomes::new(
-        &r.pin.key().identity().worktree_id,
-        TempRoots::new(&["/tmp"]),
-    );
-    let mut files = vec![];
-    let mut candidates = vec![];
-    let mut results = vec![];
-    let mut completed = vec![];
-    for path in ["a", "b"] {
-        let file = TestFileRef::new("app", path);
-        let input = ledger.intern(path.as_bytes()).unwrap();
-        fs::write(root.join(path), "original").unwrap();
-        candidates.push(Candidate::file(input));
-        completed.push(file.json());
-        files.push(Selection::new(file, "K", vec![input]));
-        for i in 0..n {
-            results.push(object! {
-                "check"=>object!{"kind"=>"test","project"=>"app","testPath"=>path,"fullName"=>format!("red{i}")},
-                "outcome"=>"fail","durationMs"=>1,"location"=>Value::Null,
-                "errors"=>array![object!{"name"=>"Error","message"=>"bad","stack"=>"broken","location"=>Value::Null,"diff"=>Value::Null}]
-            });
-        }
-    }
-    let staged = ledger
-        .stage(
-            &mut disk,
-            Batch {
-                trigger: Trigger::Watch,
-                created_at: 5,
-                head: HeadState {
-                    head: None,
-                    dirty: true,
-                    unmerged: None,
-                },
-                candidates,
-            },
-        )
-        .unwrap();
-    ledger.accept(staged).unwrap();
-    out.start(1, "run", &ledger, files).unwrap();
-    let reply = object! {"end"=>"completed","durationMs"=>1,"failure"=>Value::Null,"completedFiles"=>completed,"fileErrors"=>array![],"results"=>results};
-    let batch = out
-        .finish(1, Completed::Report(&reply), &ledger, &mut disk, 25, |_| {
-            Some(Current::local("K"))
-        })
-        .unwrap();
-    let captured = results::Captured::try_from(PendingRun {
-        batch,
-        started_at: 10,
-        log_dir: root,
-    })
-    .unwrap();
-    write(
-        &r.writers,
-        Main,
-        Job::new("root", Priority::Edit, move |tx| {
-            results::apply(tx, &captured)?;
-            Ok(())
-        }),
-    );
-    r.sql(
-        Main,
-        "INSERT INTO revisions VALUES('@id',2,45,NULL,0,'watch','[]');
-        UPDATE test_file_keys SET pending=NULL;
-        UPDATE meta SET value='2' WHERE key='refined.@id'",
-    );
-    fs::write(root.join("a"), "unwatched").unwrap();
-    r
 }
 
 fn fast(s: &Step<'_>) -> JsString {
@@ -191,7 +106,29 @@ fn recorded_matches_and_a_same_key_retry_do_not_prove_the_files_now() {
         assert!(stop_text::slow(&hold, f, &s.status, s.display, &wrong).is_err());
         let lines =
             stop_text::recorded_lines(f.recorded.as_ref().unwrap(), &s.status, s.display).unwrap();
-        let news = js!["SQUEAL · changes\n", js::join(&lines, "\n")];
+        let header = stop_text::recorded_header(&s.status).unwrap();
+        let title = "SQUEAL · changes".into();
+        let head = header
+            .context(
+                s.display,
+                Default::default(),
+                true,
+                &Default::default(),
+                squeal_hooks::header::Headline {
+                    tests: Some(&title),
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        let news = js![head, "\n", js::join(&lines, "\n")];
+        let content = news.as_str().unwrap();
+        assert_eq!(content.matches("run later --wait 60000").count(), 1);
+        assert!(
+            content.contains("No daemon has validated since 00:00:00"),
+            "{content}"
+        );
+        assert!(!content.contains("Known failures: 0") && !content.contains("not run at revision"));
         assert_eq!(
             decided().finish(Some((2, &news))),
             js![reason, "\n\n", news]
@@ -248,5 +185,86 @@ fn mixed_pending_stale_and_matches_keep_observations_and_only_untold_hold() {
                 && !reason.contains("stopped by request"),
             "{reason}"
         );
+    });
+}
+
+#[test]
+fn a_completed_checkpoint_at_the_decision_revision_does_not_override_an_install_wait() {
+    let r = failures(1);
+    r.sql(
+        Main,
+        "INSERT INTO checkpoints VALUES('old','@id',1,'run-all','[]',1,2,'completed')",
+    );
+    r.recorded(false, |s| {
+        let t = fast(&s);
+        assert!(t.as_str().unwrap().contains("no full-suite checkpoint completed at revision 2; the last one completed at revision 1. `'/path to/sq' run --all` starts one."));
+    });
+    r.sql(
+        Main,
+        "INSERT INTO checkpoints VALUES('all','@id',2,'run-all','[]',2,3,'completed')",
+    );
+    r.recorded(false, |s| {
+        assert!(!fast(&s).as_str().unwrap().contains("stop.requireFullSuite"))
+    });
+    r.sql(Main,r#"INSERT INTO meta VALUES('awaiting-install.@id','["pkg"]'),('install-command.@id','pnpm install --frozen-lockfile')"#);
+    r.recorded(false, |s| {
+        let t = fast(&s);
+        let text = t.as_str().unwrap();
+        assert!(text.contains("while awaiting dependency installation; the last one completed at revision 2. `'/path to/sq' run --all` starts one."),"{text}");
+        assert!(text.contains("Awaiting dependency installation in pkg (`pnpm install --frozen-lockfile`)"));
+        assert!(!text.contains("no full-suite checkpoint completed"));
+    });
+}
+
+#[test]
+fn recorded_reason_and_status_have_separate_bounds_and_do_not_clip_the_fallback() {
+    let r = failures(6);
+    r.recorded(false, |s| {
+        let t = fast(&s);
+        let (reason, fallback) = t.as_str().unwrap().split_once("\n\n").unwrap();
+        assert_eq!(reason.matches("(failed at revision 1)").count(), 10);
+        assert!(reason.contains("12 failures (matched)") && reason.contains(" and 2 more"));
+        assert_eq!(fallback.matches("(failed at revision 1)").count(), 5);
+        assert!(fallback.contains("12 failures (matched)") && fallback.contains(" and 7 more"));
+        let f = s.facts.as_ref().unwrap();
+        let d = Display {
+            command: &"🧪".repeat(5000).into(),
+            zone: &UTC,
+        };
+        assert!(stop_text::recorded_lines(f.recorded.as_ref().unwrap(), &s.status, &d).is_err());
+        assert!(stop_text::fast(&report(f, false), f, &s.status, &d, None).is_err());
+        assert!(stop_text::slow(&waited(f, 0), f, &s.status, &d, &s.untold).is_err());
+    });
+}
+
+#[test]
+fn withdrawn_keys_no_longer_match_but_keep_observation_and_slow_advice() {
+    let r = failures(1);
+    fs::write(r.env.root().join("squeal.config.json"),
+        r#"{"slow":{"include":["**/a","**/b"]},"stop":{"requireSlowSuite":true,"blockOnKnownFailures":true}}"#).unwrap();
+    r.sql(
+        Main,
+        "UPDATE test_file_keys SET key=NULL;
+        UPDATE known_states SET validity='stale'",
+    );
+    r.recorded(false, |s| {
+        let t = fast(&s);
+        let text = t.as_str().unwrap();
+        assert!(!text.contains("stop.blockOnKnownFailures"));
+        assert!(
+            text.contains("stop.requireSlowSuite")
+                && text.contains("`'/path to/sq' run --slow --wait`"),
+            "{text}"
+        );
+        assert!(
+            text.contains("2 failures (stale)")
+                && text.contains("[app] a > red0 (failed at revision 1)")
+        );
+        assert!(
+            text.contains("Slow tier: 2 test files listed; 0 pending.")
+                && text.contains("`'/path to/sq' run --slow --wait 60000`"),
+            "{text}"
+        );
+        assert!(!text.contains("not run at revision") && !text.contains("current"));
     });
 }

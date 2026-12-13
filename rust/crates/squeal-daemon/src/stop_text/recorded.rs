@@ -76,6 +76,7 @@ fn counts(c: &Counts) -> String {
 pub fn recorded_header(s: &Status) -> Result<Header> {
     let mut h = Header::decode(&s.raw, false).map_err(|_| Error::InvalidQuery)?;
     h.installed = s.header.installed;
+    h.counts = None;
     h.tiers.slow_tier = None;
     h.tiers.group_tiers = None;
     Ok(h)

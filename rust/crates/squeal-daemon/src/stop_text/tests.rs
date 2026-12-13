@@ -123,3 +123,31 @@ fn predecessor_counts_do_not_merge_or_reorder() {
         " They have not started: they run after the z, api and a groups, which have 2, 1 and 4 test files pending."
     );
 }
+
+#[test]
+fn a_missing_observation_is_not_dated_by_the_decision_and_cannot_turn_stale_into_matched() {
+    use crate::stop_facts::{Recorded, RecordedClass, RecordedFailure};
+    let mut r = Recorded::default();
+    let name = J::from_utf16(vec![0xd800; 310]);
+    r.failures.push(RecordedFailure {
+        state_index: 0,
+        check: CheckId::File {
+            project: J::new(),
+            test_path: name,
+        },
+        observed_at: None,
+        class: RecordedClass::Stale,
+    });
+    assert!(recorded::known(7, &r).is_err());
+    let name = recorded::subject(&r.failures[0], false);
+    assert_eq!(
+        name,
+        js![
+            J::from_utf16(vec![0xd800; 297]),
+            "... (observation revision unknown)"
+        ]
+    );
+    r.failures[0].class = RecordedClass::Matched;
+    let reason = recorded::known(7, &r).unwrap();
+    assert_eq!(reason.units().filter(|&u| u == 0xd800).count(), 310);
+}
