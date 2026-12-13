@@ -8,6 +8,9 @@ name: Docs drift
 # contract is fetched once, in its own step, so an unreachable or broken site fails apart from
 # drift. The suite never reads the network: the test runs only on the local copy it is given.
 # Locally: SQUEAL_DOCS_CONTRACT=<file> pnpm exec vitest run test/docs/docs-drift.test.ts
+# Row 005-170: the same run fetches the site's https://squeal.hearsay.tools/reference.md and
+# compares its bytes with the released tree's catalog (`reference/README.md`). Locally:
+# SQUEAL_PUBLISHED_REFERENCE=<file> pnpm exec vitest run test/docs/render-published.test.ts
 on:
   release:
     types: [published]
@@ -25,6 +28,7 @@ jobs:
     timeout-minutes: 15
     env:
       CONTRACT_URL: https://squeal.hearsay.tools/docs-contract.json
+      REFERENCE_URL: https://squeal.hearsay.tools/reference.md
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,15 +46,38 @@ jobs:
             --output "$SQUEAL_DOCS_CONTRACT" "$CONTRACT_URL"
           echo "Fetched $CONTRACT_URL: $(wc -c < "$SQUEAL_DOCS_CONTRACT") bytes"
       # 017-11: pnpm at package.json's packageManager version, before setup-node reads its store.
+      # Set up even when the contract's fetch failed, so the reference is still compared.
       - uses: pnpm/action-setup@v6.1.0
+        if: ${{ !cancelled() }}
       - uses: actions/setup-node@v4
+        if: ${{ !cancelled() }}
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        if: ${{ !cancelled() }}
+        run: pnpm install --frozen-lockfile
       - name: Compare the contract with the release
         # A contract that does not parse fails here too, naming each problem, before any comparison.
         # Without the file the contract case would skip: refuse that instead of passing.
         run: |
           test -s "$SQUEAL_DOCS_CONTRACT"
           pnpm exec vitest run test/docs/docs-drift.test.ts
+      - name: Fetch the site's reference
+        # After the contract's result, so neither hides the other; the same bounds as the contract,
+        # and the bytes are compared as fetched.
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          SQUEAL_PUBLISHED_REFERENCE="$RUNNER_TEMP/reference.md"
+          echo "SQUEAL_PUBLISHED_REFERENCE=$SQUEAL_PUBLISHED_REFERENCE" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --location --proto '=https' --max-redirs 3 \
+            --connect-timeout 10 --max-time 30 --max-filesize 1048576 \
+            --user-agent "squeal-docs-drift (GitHub Actions; ${GITHUB_REPOSITORY})" \
+            --output "$SQUEAL_PUBLISHED_REFERENCE" "$REFERENCE_URL"
+          echo "Fetched $REFERENCE_URL: $(wc -c < "$SQUEAL_PUBLISHED_REFERENCE") bytes"
+      - name: Compare the published reference with the release's catalog
+        # Without the file the comparison would skip: refuse that instead of passing.
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          test -s "$SQUEAL_PUBLISHED_REFERENCE"
+          pnpm exec vitest run test/docs/render-published.test.ts test/docs/render-catalog.test.ts
