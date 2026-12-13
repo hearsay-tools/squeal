@@ -1,0 +1,51 @@
+# 032-78: Pi and OpenCode in-process contracts
+
+**Recommendation [inferred]:** Keep callback order, cancellation and host output in JavaScript. Keep the delivery record behind the clone socket. Receiving a report, committing its delivery and showing it to the model are three different events. A reconnect cannot establish which happened.
+
+Source only, [Squeal 0.1.811 at `9bc523f3db`](https://github.com/hearsay-tools/squeal/tree/9bc523f3db53ae93f4ec0e03bbb76fd03455eae7). All findings below are **[read in source code]** at that commit unless tagged otherwise. Paths P and O mean `src/harness/pi/` and `src/harness/opencode/`. Host versions are the local `api.ts` references, not compatibility claims.
+
+## 1. Host callbacks and effects
+
+**Pi 1.0.4.** `plugins/pi/package.json` loads `dist/extension.mjs` (P `entries/extension.ts`). Load, replacement and reload each get fresh run state and a lazy, unreferenced `dist/worker.mjs`. Read `cwd` and `sessionManager.getSessionId()` per event; consumer is `main`. Stale context, worker failure or timeout yields no answer. Foreground calls get 2 s. Messages are displayed custom type `squeal` (P `extension.ts:104-300`, `protocol.ts`, `session.ts`, `run.ts`, `traits.ts`).
+
+| Pi callback | Request and observable result |
+|---|---|
+| `session_start` | Mark ID before awaiting `start(reason)` so duplicate RPC starts do nothing. `startup/resume` clear other consumers of that session, `new/fork` do not, `reload` keeps an existing view. Queue header via `sendMessage` as `nextTurn`, no new turn. |
+| `input` / `before_agent_start` | Input only cancels wake, including during a steer. Run start cancels and resets continuation/end flags. `run → {primer,news}`: set `systemPromptOptions.sections.squeal` from latest non-null primer (8,000 UTF-16 units); return news as `message`. |
+| `tool_call` / `turn_end` | `toolCall(toolName,command?)` only for `edit/write/bash`, string command only for bash. Reason → `{block:true,reason}`. One `boundary(edited,primed?)` per nonempty result batch → one optional `custom_message` entry. Anything outside `read/grep/find/ls` counts as edited. Only successful primer insertion sets `primed`; late registration otherwise includes the primer. |
+| `agent_before_settle` / `agent_settled` | Ask `settle` only for completed, not continued or ended. Report → one entry and `continue:true`; `{report:null}` means already ended. A miss does **not**. Settled calls `endTurn` if still owed (including abort, error or continuation), then arms `wait` only in `tui/rpc`. Text → `sendMessage` as `followUp` with `triggerTurn:true`. |
+| `session_shutdown` | Silence instance, cancel wait first. Except reload, `shutdown` ends the outgoing session (3 s, usable context required). Stop worker even on failure. |
+
+**OpenCode 1.18.35.** `plugins/opencode/package.json` exports `./server` → `dist/plugin.mjs`, default `{id:"squeal",server}` in Bun. One instance per directory. Check directory or worktree for config/store marker; otherwise no hooks. Today's bridge requires PATH Node ≥22.19 (2 s probe; missing: warn via `app.log`, no hooks). Each bridge call starts `dist/hooks/<kind>.mjs` with directory as cwd, worktree and OpenCode PID in JSON. Lookup shares the event's 2 s budget. A bridge miss is silent (O `entries/plugin.ts`, `plugin.ts`, `host.ts`, `hooks.ts`, `protocol.ts`, `bridge*.ts`).
+
+| OpenCode callback | Request and observable result |
+|---|---|
+| `event`: `session.created` / lookup | Cache parent. On resume use `client.session.get` for missing links. Root → `(id,main)`, descendant → `(root,leaf ID)`. Unresolved, cycle or >8 hops: skip, never guess (`sessions.ts`). |
+| `chat.message` | Root message opens turn, cancels wait. Coalesce first `register` per consumer; only first adds header, retry next message unless `registered:true`. Later `prompt` returns text. Prepend held root news, join with blank line, append one synthetic text part with message/session IDs and ID sorting last. Skip insertion for invalid `prt` IDs (`parts.ts`). |
+| `experimental.chat.system.transform` / `shell.env` | Append cached primer (8,000 units). The instance caches primer and `stopWaitMs` across sessions from non-null register/prompt/after fields. Prepend package `bin` to PATH even without identity; when resolved set `OPENCODE_SESSION_ID` and `OPENCODE_AGENT_ID` (root agent `main`). |
+| `tool.execute.before` / `tool.execute.after` | `before(tool)` on **every** tool resumes an idle consumer. Writers: `edit/write/apply_patch`. Only bash sends string command and directory-resolved workdir. Throw `Error(reason)` to deny. For string output, `after(tool,primer?:true)` classifies edits by O `traits.ts`, requests primer when missing and appends held news then delta after blank lines. Late registration here does not populate the plugin's registered map. |
+| `event`: `session.idle` / `session.error` | Child idle ends only that consumer; resume registers again. Root idle consumes one open turn. Budget: `clamp(stopWaitMs,0,1500)+500` ms (unknown: 2 s). `MessageAbortedError` or own continuation/wake → `endTurn`, not Stop. A continuation sends `continued:true` even on abort: wait for pending files only. Otherwise `stop → {report}`; use remaining budget for `session.promptAsync` with plain text. Without accepted continuation, arm `wait` if still current. Wake text gets its own 2 s prompt. |
+| `event`: `session.deleted` / `dispose` | Forget deleted turn and wait. `end` takes whole root sessions or individual consumers for children. Dispose once: stop waits, drain in-flight registrations/idles within 3 s, end only consumers recorded by this instance. `endTurn` returns boolean `ended`; `end` counts requested targets, not proof of removal. |
+
+O `turns.ts:117-329`, `arrivals.ts`: messages and aborts advance a root epoch. If a message or abort overtakes Stop, suppress the continuation. Its text, like a refused prompt, can ride the next root message/tool result once. An echo matching the sent text removes that held copy. During disposal an outstanding Stop can instead store a synthetic `session.prompt(noReply:true)` for resume, reserving 500 ms for cleanup. Require newest message (`messages`, limit 1) to be the turn's or its assistant reply, and no new message/abort across instances (`globalThis` counter updated before awaits). Ignore nonempty all-synthetic `SQUEAL · ` report parts on re-entry.
+
+## 2. Shared calls and what survives a missed reply
+
+- P `worker.ts` and O `bridge.ts` supply environment, harness PID (not bridge PID), traits and quoted Node/CLI command. Skill only for Pi. `registerAndHandOver`: register before daemon start, then hand over header. Config without store still triggers ensure. `turnNews` can re-register. `beforeTool` returns a deny reason; `deliver` returns a delta. `stopTurn(stopHookActive:false)` maps block or news to report; neither has a waiting Stop entry.
+- `waitIdle`: both waits expire at 59 min; early empty, uncancelled answers get up to three re-arms 1 s apart. Background waits unref timers or workers. OpenCode additionally polls PID each second and bounds the background bridge at 60 min.
+- P `host.ts`, `worker.ts`, `handed.ts`: correlate by worker and request ID. Cancel resolves immediately and aborts that wait. Replace the worker on death or two consecutive timeouts. A pending call receiving a held answer votes commit via the worker's shared slot; late answers are abandoned. Subsequent requests wait for prior verdict writes to settle. Even if a header clear stalls, this worker remembers `(worktree,session,agent,registeredAt)` and retries the clear without repeating the header. A new worker can say it again.
+- O `bridge-client.ts`, `bridge.ts`, `bridge-verdict.ts`: stdin includes `ack.by`. Normal stdout is `{answer}`; the plugin acknowledges a timely `held:true` line with SIGUSR2. A failed write or absent signal leaves the report owed. The client clears its deadline at that line and can wait **another 2 s** for exit before killing the group. If the daemon never confirms the clear, the next bridge can repeat the header. Neither adapter waits for model receipt to vote.
+- **[inferred]** Keep registration, owed header, delivery views, denies and pending-file turn state outside shims. No SQLite or dependency graph. Only the worker and bridge import SQLite in these pairs (`plugins/pi/dist/{extension,worker}.mjs`, `plugins/opencode/dist/{plugin,hooks/register}.mjs`). `test/harness/opencode/package.test.ts:89` pins Bun imports to `node:fs`, `node:path`, `node:child_process`, excluding `node:net`. The [private service](../../../../rust/crates/squeal-daemon/src/service/NOTES.md) has no hook answers. A session end is not worktree retirement. Pin server and registration across waits; never replay an ambiguous mutation. Ready is not current.
+
+## 3. Executable examples and limits
+
+`test/harness/` below, `P` = `pi/`, `O` = `opencode/`, names omit `.test.ts`. Read, not run.
+
+| Evidence | Examples |
+|---|---|
+| Order and duplicates | `register-first-harnesses:48`, `registration-owed-harnesses:41,121`, `registration-primer:51`; P `extension:50`, `events:84,192`; O `plugin:134`, `turn:161`, `idle:165,202,223`. Real Pi batch order: `test/integration/pi-events.test.ts:60`. |
+| Concurrent consumers | P `host:115,146` interleaves calls, not sessions. O `turn:181` separates parent/child delivery; `test/harness/opencode-hooks.test.ts:106` exercises a real child. `test/delivery/listing-seed.test.ts:145` interleaves two root views. |
+| Missing answers | P `held:114`, `served-start:79,118`; O `held-answer:153`, `held-clear:108`. `daemon-writes-helpers.ts` stalls socket traffic rather than disconnecting. `rust/crates/squeal-daemon/tests/launch/race.rs:34` restarts after abrupt loss with four clients alive, not hooks. |
+| Teardown | Both `bundle` tests check exit with and without cleanup. P `wake:100,160`; O `rearm:69`, `lifecycle:70,88`, `run-end:60`, `overtaken:65`, `test/harness/opencode-dispose.test.ts:147`. Resume: `test/e2e/opencode.test.ts:326`. |
+
+**Open [inferred]:** These tests do not establish what happens when two root sessions share a clone socket and it drops between report and verdict. Can one host dispose without cancelling the other's wait or acknowledging a replacement's report?
