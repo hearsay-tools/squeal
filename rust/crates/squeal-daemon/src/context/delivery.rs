@@ -66,6 +66,44 @@ impl External {
         report: Report<'_>,
     ) -> Result<Delivery> {
         let status = self.status(tx, pin, fresh)?;
+        self.plan(tx, pin, fresh, display, (event, report), (status, None))
+    }
+
+    /// Only after 143 verified every stored match in this Main snapshot. Use
+    /// the dual projection for the original lanes, never a live proof or seed.
+    pub(crate) fn recorded_stop_delivery(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        display: &Display<'_>,
+        report: Report<'_>,
+    ) -> Result<Delivery> {
+        let since = slot(tx, pin, Slot::Revision)?.as_i64();
+        let mut status = self.project(tx, pin.key(), since, Basis::Registration)?;
+        status
+            .header
+            .with_told_start(&slot(tx, pin, Slot::Liveness)?, self.at);
+        let capture = status.capture.take().ok_or(Error::InvalidQuery)?;
+        let recorded = header::RecordedHeader::decode(&capture.header).map_err(invalid)?;
+        self.plan(
+            tx,
+            pin,
+            None,
+            display,
+            (Event::Stop, report),
+            (status, Some(recorded)),
+        )
+    }
+
+    fn plan(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        fresh: Option<&Fresh<'_>>,
+        display: &Display<'_>,
+        (event, report): (Event, Report<'_>),
+        (status, recorded): (Status, Option<header::RecordedHeader>),
+    ) -> Result<Delivery> {
         let h = &status.header;
         let stop = event == Event::Stop;
         let changes = if event.live() {
@@ -146,18 +184,27 @@ impl External {
             if counts {
                 held.push(pin.read(tx, Slot::CountsOwed)?.clear())
             }
-            let slow_mark = h.slow_mark();
-            slow = slow_mark.is_some()
-                && slot(tx, pin, Slot::SlowTier)?.as_str() != slow_mark.as_deref();
+            // Recorded Stop discloses every lane in its own tail. Do not
+            // announce a changed tier from the demoted context header.
+            let slow_mark = match &recorded {
+                Some(r) => r.slow_mark(),
+                None => {
+                    let mark = h.slow_mark();
+                    slow = mark.is_some()
+                        && slot(tx, pin, Slot::SlowTier)?.as_str() != mark.as_deref();
+                    groups = changed(h, &slot(tx, pin, Slot::Groups)?);
+                    mark
+                }
+            };
             if slow || stop {
                 held.push(match slow_mark {
                     Some(v) => pin.patch(tx, Change::SlowTier(v.into()))?,
                     None => pin.read(tx, Slot::SlowTier)?.clear(),
                 });
             }
-            groups = changed(h, &slot(tx, pin, Slot::Groups)?);
             if !groups.is_empty() || stop {
-                held.push(match h.group_mark() {
+                let mark = recorded.map_or_else(|| h.group_mark(), |r| r.group_mark());
+                held.push(match mark {
                     Some(v) => pin.patch(tx, Change::Groups(v.into()))?,
                     None => pin.read(tx, Slot::Groups)?.clear(),
                 });

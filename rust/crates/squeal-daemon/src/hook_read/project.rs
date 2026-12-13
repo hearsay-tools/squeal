@@ -83,7 +83,8 @@ impl<'a> Prepared<'a> {
             .delivery
             .map(|d| {
                 let (proof, fresh) = pair.unzip();
-                delivery::from_read(tx, d, ext, proof, fresh, since, Some(tests))
+                let recorded = facts.as_ref().and_then(|f| f.recorded.as_ref());
+                delivery::from_read(tx, d, ext, proof, fresh, since, Some((tests, recorded)))
             })
             .transpose()?;
         Ok(Main {

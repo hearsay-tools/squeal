@@ -105,7 +105,7 @@ pub(crate) fn from_read<'a>(
     proof: Option<Proof<'_>>,
     fresh: Option<&Fresh<'_>>,
     since: Option<Registration>,
-    paired: Option<test_news::Read>,
+    paired: Option<(test_news::Read, Option<&Recorded>)>,
 ) -> Result<Draft<'a>> {
     let pin = req.pin;
     if req.edited && req.event != Event::Tool
@@ -138,10 +138,13 @@ pub(crate) fn from_read<'a>(
         }
     };
     scope::paired(proof.as_ref(), fresh)?;
-    let read = match paired {
-        Some(read) => read,
-        None => test_news::read(tx, pin, req.at, proof)?,
+    let (read, recorded) = match paired {
+        Some(pair) => pair,
+        None => (test_news::read(tx, pin, req.at, proof)?, None),
     };
+    if recorded.is_some() && (fresh.is_some() || req.event != Event::Stop) {
+        return Err(Error::InvalidQuery);
+    }
     let snapshot = read.snapshot(req.roots);
     if req.at_revision.is_some_and(|n| n != snapshot.revision) {
         return Err(Error::InvalidQuery);
@@ -165,7 +168,10 @@ pub(crate) fn from_read<'a>(
             side,
             files: &files,
         };
-        let mut context = ext.delivery(tx, pin, fresh, req.display, req.event, report)?;
+        let mut context = match recorded {
+            Some(_) => ext.recorded_stop_delivery(tx, pin, req.display, report)?,
+            None => ext.delivery(tx, pin, fresh, req.display, req.event, report)?,
+        };
         context.status.header.installed = plan.dependencies_installed(read.installed);
         let warning = req
             .edited

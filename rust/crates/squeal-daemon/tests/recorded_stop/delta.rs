@@ -153,9 +153,10 @@ fn changed_group_and_side_only_news_share_the_same_recorded_cut() {
     assert_eq!(retry, text);
     let paid = r.book.verdict(&p, &id, true, 63, end()).unwrap().unwrap();
     assert_eq!((paid.code, paid.lint), (Some(Ok(true)), Some(Ok(true))));
-    // This checks payment timing only. The context planner currently writes
-    // "not run" for this matched file. Do not pin that kind as correct.
-    assert_ne!(group_mark(&r, &c), queued);
+    assert_eq!(
+        group_mark(&r, &c).as_deref(),
+        Some(r#"[["suite","current"]]"#)
+    );
     let p = quiet(&r, &paid.pin, &c);
     quiet(&r, &p, &c);
 }
