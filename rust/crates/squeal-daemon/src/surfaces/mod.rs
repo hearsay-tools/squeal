@@ -1,8 +1,10 @@
 //! Prepared side-store evidence for hook delivery (032-89).
 //! Each read ends before the next store opens. See NOTES.md for the submission fence.
+mod code;
 mod lint;
 mod patch;
 
+pub use code::{Alongside, Code, Complexity, prepare_code, seed_code};
 pub use lint::{Lint, LintCheck, prepare_lint, seed_lint};
 pub use patch::{Patch, Side, cleanup};
 

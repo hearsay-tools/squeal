@@ -1,0 +1,158 @@
+use super::{
+    Code, Complexity, Data, Read, Record, Result, Value, json, parse, plural, set, to_string,
+};
+use std::collections::{HashMap, HashSet};
+
+pub(super) struct Unjudged {
+    pub path: String,
+    pub revision: i64,
+    pub size: Option<i64>,
+}
+
+pub(super) fn kib(bytes: i64) -> String {
+    format!("{} KiB", (bytes as f64 / 1024.).round())
+}
+
+impl Data<'_> {
+    pub fn registration(&self, policy: Complexity, command: &str) -> Result<String> {
+        let counted = json(self.db, &format!("pass:{}", self.wt))?["revision"]
+            .as_i64()
+            .is_some();
+        if !counted {
+            set(self.db, &format!("awaited:{}", self.wt), "1")?;
+        }
+        let spent = json(self.db, &format!("uncountable:{}", self.wt))?;
+        let mut stmt = self.db.prepare(
+            "SELECT f.path,f.blob,c.blob IS NOT NULL FROM files f
+             LEFT JOIN counts c USING(blob,language,counter_version)
+             WHERE f.worktree_id=? AND f.too_big=0",
+        )?;
+        let mut rows = stmt.query([self.wt])?;
+        let (mut done, mut total) = (0, 0);
+        while let Some(row) = rows.next()? {
+            if row.get::<_, bool>(2)? {
+                done += 1;
+            } else {
+                let failed = &spent[row.get::<_, String>(0)?.as_str()];
+                if failed["blob"] == row.get::<_, String>(1)?.as_str()
+                    && failed.get("retryAt") == Some(&Value::Null)
+                {
+                    continue;
+                }
+            }
+            total += 1;
+        }
+        Ok(if counted && done == total {
+            format!(
+                "Complexity: {} over {}; {command} code lists them.",
+                plural(self.count("complexity"), "function"),
+                policy.threshold
+            )
+        } else if total == 0 {
+            "Complexity: counting has not started.".into()
+        } else {
+            format!("Complexity: counting, {done} of {}.", plural(total, "file"))
+        })
+    }
+    pub fn unjudged(&self, read: Read<'_>, big_only: bool) -> Result<Vec<Unjudged>> {
+        if read.since.is_none() {
+            return Ok(vec![]);
+        }
+        let edits = json(self.db, &format!("tooBigEdits:{}", self.wt))?;
+        let big: HashMap<_, _> = edits
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some((p[0].as_str()?, p[1].as_i64()?)))
+            .collect();
+        let failed = if big_only {
+            Value::Null
+        } else {
+            json(self.db, &format!("uncountable:{}", self.wt))?
+        };
+        let mut paths: Vec<_> = big
+            .iter()
+            .filter(|(_, r)| read.own(**r))
+            .map(|(p, _)| *p)
+            .collect();
+        if let Some(entries) = failed.as_object() {
+            paths.extend(entries.iter().filter_map(|(p, f)| {
+                f["editedAt"].as_i64().filter(|&r| read.own(r))?;
+                p.as_str()
+            }));
+        }
+        if paths.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut stmt = self.db.prepare(
+            "SELECT f.path,f.blob,f.too_big,f.size,c.blob IS NOT NULL FROM files f
+             LEFT JOIN counts c USING(blob,language,counter_version)
+             WHERE f.worktree_id=? AND f.path IN (SELECT value FROM json_each(?)) ORDER BY f.path",
+        )?;
+        let mut rows = stmt.query((self.wt, to_string(&Value::from(paths))))?;
+        let mut files = Vec::new();
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(0)?;
+            let entry = &failed[path.as_str()];
+            let (revision, size) = if row.get::<_, bool>(2)? {
+                (big.get(path.as_str()).copied(), Some(row.get(3)?))
+            } else if entry["blob"] == row.get::<_, String>(1)?.as_str()
+                && entry.get("retryAt") == Some(&Value::Null)
+                && !row.get::<_, bool>(4)?
+            {
+                (entry["editedAt"].as_i64(), None)
+            } else {
+                continue;
+            };
+            if let Some(revision) = revision
+                && read.own(revision)
+            {
+                files.push(Unjudged {
+                    path,
+                    revision,
+                    size,
+                });
+            }
+        }
+        Ok(files)
+    }
+    pub fn too_big(
+        &self,
+        read: Read<'_>,
+        policy: Complexity,
+        next: &mut Record,
+        out: &mut Code,
+    ) -> Result<()> {
+        let files = self.unjudged(read, true)?;
+        if files.is_empty() {
+            return Ok(());
+        }
+        let old = next
+            .marks
+            .get("tooBigTold")
+            .and_then(|s| parse(s).ok())
+            .unwrap_or(Value::Null);
+        let mut paths: Vec<_> = old
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        let known: HashSet<_> = paths.iter().cloned().collect();
+        for file in files {
+            if let Some(size) = file.size
+                && !known.contains(&file.path)
+            {
+                out.lines.push(format!(
+                    "{} is {}, over the {} limit (complexity.maxFileBytes); its functions are not counted.",
+                    file.path, kib(size), kib(policy.max_file_bytes)
+                ));
+                paths.push(file.path);
+            }
+        }
+        next.marks
+            .insert("tooBigTold", to_string(&Value::from(paths)));
+        Ok(())
+    }
+}
