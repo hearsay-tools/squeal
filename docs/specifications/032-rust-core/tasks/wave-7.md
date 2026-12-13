@@ -3250,3 +3250,33 @@ tests for any loss, including damage, shared result replacement, JS units
 and inherited evidence. Distinguish genuine absent evidence. No schema,
 producer or runtime changes. No scan per check, broadening current claims
 or generic fallback. Send actionable evidence early.
+
+## 032-254 Bind scratch hook failures to their producer
+
+Repair D15 loss confirmed by 253. Own D `src/context`, narrowly `results`
+read visibility if needed, `squeal-states/src/failures.rs` and supporting
+states reads, matching NOTES and unit tests. Start `context/mod.rs:181`.
+Project from verified `results::history::read` worktree facts (see
+`test_news/proof.rs`) and the exact shared (check, key) result in the
+same snapshot. Reuse **all** producing checks including D14 and origin.
+253 reproduced A's intact local witness after B replaced the shared row:
+recover before only, unknown and no B facts or frame after. Gate frame on
+that same row. No scan per check. Preserve genuine remote, retry, missing
+load. No `noEarlierPass` from absent flips: scratch has no flip writer.
+Keep seed and live confirmation projection identical. Test JS units,
+damage, replacement, inherited and missing evidence, placement and bounds.
+No changed TS status path, schema, new persisted fields, wider freshness
+or generic fallback. 255 owns process tests. Send API and changed expected
+lines early. Read 253's report when available.
+
+## 032-255 Prove real registration attribution
+
+Finish after 248, 251 and 254. Own D `tests/hook_process/history` and
+minimal declaration. Use 253's real linked replacement schedule, check exact
+first historical header before and after B overwrites the same result key.
+Only A with shared proof gets time and revision, still no load or inferred
+flip, no peer frame after. Adjust affected 248 and 251 expected bytes from
+verified evidence, never mask arbitrary text or drop the conservative,
+compact, host-cut, recovery or payment assertions. Share small fixture
+helpers when identical. Run focused process cases serially on matching
+builds both Node orders. No runtime edits.
