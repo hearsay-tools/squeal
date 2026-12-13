@@ -10,5 +10,10 @@ publish.workspace = true
 # Compact D9 payloads preserve JS code units, including lone surrogates.
 squeal-json = { path = "../squeal-json" }
 
+# Frozen worktree identities, fingerprints and JS Number conversion for the shell waiter.
+squeal-keys = { path = "../squeal-keys" }
+# Shared status text formatting for hook headers and news.
+squeal-text = { path = "../squeal-text" }
+
 [lints]
 workspace = true
