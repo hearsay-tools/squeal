@@ -533,6 +533,8 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "squeal-code",
+ "squeal-daemon",
+ "squeal-hooks",
  "squeal-json",
  "squeal-policy",
  "squeal-presence",
@@ -541,6 +543,7 @@ dependencies = [
  "squeal-store",
  "squeal-worktree",
  "squeal-zone",
+ "tempfile",
 ]
 
 [[package]]

@@ -12,6 +12,9 @@ name = "squeal"
 path = "src/main.rs"
 
 [dependencies]
+# Private hook entry uses the scratch transport, not the daemon allocator.
+squeal-daemon = { path = "../squeal-daemon" }
+squeal-hooks = { path = "../squeal-hooks" }
 # Register the calling environment for bounded Node pin resolution (032-49).
 squeal-worktree = { path = "../squeal-worktree" }
 # Spec 032 D10, Slice 1a: pathless `squeal code`, its report, its JSON and the stores it reads.
@@ -39,5 +42,6 @@ squeal-json = { path = "../squeal-json" }
 workspace = true
 
 [dev-dependencies]
+tempfile = "3"
 # The integration test reads `package.json` as `build.rs` does.
 squeal-json = { path = "../squeal-json" }
