@@ -8,7 +8,8 @@ use std::{
     collections::HashMap,
     ffi::OsStr,
     io::{self, Read, Write},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::fs::MetadataExt},
+    path::PathBuf,
     process::{Child, Stdio},
     time::{Duration, Instant},
 };
@@ -17,19 +18,55 @@ const LIMIT: usize = 1024 * 1024;
 const BUDGET: Duration = Duration::from_secs(2);
 const SCRIPT: &str = r#"
 const fs = require('node:fs');
-const [major, minor] = process.versions.node.split('.').map(Number);
-if (process.release.name !== 'node' || major < 22 || major === 22 && minor < 19) process.exit(1);
-const [exe, lookups] = JSON.parse(fs.readFileSync(0,'utf8'));
-if (exe !== fs.realpathSync(process.execPath)) process.exit(1);
+const lookups = JSON.parse(fs.readFileSync(0,'utf8'));
 const result = lookups.map(([s, path]) => path === undefined
     ? s.toLocaleLowerCase() : new RegExp(s, 'i').test(path));
-fs.writeFileSync(1, JSON.stringify(result));
+fs.writeFileSync(1, JSON.stringify([process.release.name, fs.realpathSync(process.execPath),
+    process.versions.node, result]));
 "#;
+
+#[derive(PartialEq)]
+struct Binary {
+    path: PathBuf,
+    identity: (u64, u64, u64, i64, i64),
+}
+impl Binary {
+    fn read(env: &WorktreeEnv) -> Option<Self> {
+        let path = env.session_node()?.canonicalize().ok()?;
+        let m = path.metadata().ok()?;
+        m.is_file().then_some(Self {
+            path,
+            identity: (m.dev(), m.ino(), m.size(), m.ctime(), m.ctime_nsec()),
+        })
+    }
+    fn verify<'a>(&self, response: &'a Value) -> Option<&'a [Value]> {
+        let [name, exe, version, values] = response.as_array()?.as_slice() else {
+            return None;
+        };
+        let mut parts = version.as_str()?.split('.').map(|s| s.parse::<u32>().ok());
+        let pair = (parts.next()??, parts.next()??);
+        parts.next()??;
+        if pair < (22, 19)
+            || parts.next().is_some()
+            || name.as_str()? != "node"
+            || exe.as_str()? != self.path.to_str()?
+        {
+            return None;
+        }
+        Some(values.as_array()?)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct MatchingFacts {
+    binary: Option<Binary>,
     lower: HashMap<String, String>,
     patterns: HashMap<String, HashMap<String, bool>>,
+}
+impl MatchingFacts {
+    pub fn current(&self, env: &WorktreeEnv) -> bool {
+        self.binary.is_none() || Binary::read(env) == self.binary
+    }
 }
 impl Matching for MatchingFacts {
     fn jest(&self, pattern: &str, absolute: &str) -> Option<bool> {
@@ -90,14 +127,14 @@ pub(super) fn gather(
     if entries.is_empty() {
         return Some(facts);
     }
-    let program = env.session_node()?.canonicalize().ok()?;
-    let request = array![program.to_str()?, entries];
+    let binary = Binary::read(env)?;
+    let request = Value::Array(entries);
     let input = to_string(&request);
     if input.len() > LIMIT || Instant::now() >= end {
         return None;
     }
     // Locale is session-local. In particular NODE_OPTIONS must not load project code.
-    let mut cmd = env.command(&program).ok()?;
+    let mut cmd = env.command(&binary.path).ok()?;
     cmd.env_clear();
     for key in [
         "LC_ALL",
@@ -132,8 +169,9 @@ pub(super) fn gather(
         }
     };
     let values = parse(std::str::from_utf8(&output).ok()?).ok()?;
-    let answers = values.as_array()?;
-    let entries = request[1].as_array()?;
+    let answers = binary.verify(&values)?;
+    facts.binary = Some(binary);
+    let entries = request.as_array()?;
     if entries.len() != answers.len() {
         return None;
     }
@@ -149,7 +187,7 @@ pub(super) fn gather(
             facts.lower.insert(s, v.as_str()?.into());
         }
     }
-    (Instant::now() < deadline).then_some(facts)
+    (facts.current(env) && Instant::now() < deadline).then_some(facts)
 }
 
 fn nonblocking(fd: impl AsFd) -> io::Result<()> {

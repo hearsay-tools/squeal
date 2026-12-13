@@ -10,7 +10,7 @@ use squeal_scheduler::Phase;
 use squeal_text::{check::CheckId, views::TestFileRef};
 use std::{path::Path, time::Instant};
 
-/// One row per live file, in listing order. `current` includes closure and known-key verification.
+/// One row per live file, in SQLite project/path order. `current` includes closure and known-key verification.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Row<'a> {
     pub file: &'a TestFileRef,
@@ -28,7 +28,7 @@ pub struct View<'a> {
     pub registration: &'a str,
     pub revision: i64,
     pub policy: &'a Object,
-    pub growth: u64,
+    pub growth: Option<u64>,
     pub fresh: bool,
     pub listed: bool,
     pub complete: bool,
@@ -66,6 +66,11 @@ impl Selection<'_> {
             || self.omitted != view.omitted
             || self.files.len() != view.rows.len()
             || !self.files.iter().eq(view.rows.iter().map(|r| r.file))
+            // Multi-file reasons follow the store's binary TEXT order, not engine ids.
+            || self.files.windows(2).any(|pair| {
+                let [a, b] = [&pair[0], &pair[1]];
+                (a.project.as_str(), a.path.as_str()) > (b.project.as_str(), b.path.as_str())
+            })
             || view
                 .rows
                 .iter()
@@ -113,7 +118,7 @@ impl Proposal<'_> {
             return None;
         }
         let facts = Facts::read(source.env, source.session, source.event)?;
-        if facts != source.facts {
+        if facts != source.facts || !s.matching.current(source.env) {
             return None;
         }
         let engine: Vec<Vec<_>> = s

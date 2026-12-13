@@ -52,7 +52,7 @@ pub struct Guard {
     pin: Pin,
     root: String,
     revision: i64,
-    growth: u64,
+    growth: Option<u64>,
     files: HashMap<TestFileRef, Option<String>>,
     selected: Vec<TestFileRef>,
     snapshot: Snapshot,
@@ -129,7 +129,7 @@ impl Guard {
                 .read(tx, Slot::TestCommandDenied)?
                 .stored()
                 .is_some()
-            || inventory::stamp(tx)? != self.growth
+            || Some(inventory::stamp(tx)?) != self.growth
         {
             return Ok(None);
         }
@@ -156,10 +156,13 @@ impl Guard {
             stamp,
             ..Snapshot::default()
         };
-        let mut states=tx.prepare("SELECT c.kind,c.full_name,s.validity,s.pending_phase,s.origin_kind,s.origin_worktree,s.origin_commit,w.root
-            FROM checks c JOIN known_states s ON s.worktree_id=?1 AND s.check_id=c.id
-            LEFT JOIN worktrees w ON w.id=s.origin_worktree WHERE c.project=?2 AND c.test_path=?3
-            ORDER BY c.kind,c.full_name")?;
+        let mut states = tx.prepare(
+            "SELECT c.kind,c.full_name,s.validity,s.pending_phase,
+                    s.origin_kind,s.origin_worktree,s.origin_commit,w.root
+             FROM checks c CROSS JOIN known_states s ON s.worktree_id=?1 AND s.check_id=c.id
+             LEFT JOIN worktrees w ON w.id=s.origin_worktree WHERE c.project=?2 AND c.test_path=?3
+             ORDER BY c.kind,c.full_name",
+        )?;
         let mut budget = 1024 * 1024usize;
         for (i, k) in history.into_iter().enumerate() {
             let file = &self.selected[i];

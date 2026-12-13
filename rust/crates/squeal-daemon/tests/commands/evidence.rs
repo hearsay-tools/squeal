@@ -131,7 +131,7 @@ fn guarded_current_failure_and_unnumbered_withdrawal() {
         registration: "reg",
         revision: 2,
         policy: &policy.policy,
-        growth: 0,
+        growth: Some(0),
         fresh: true,
         listed: true,
         complete: true,
@@ -167,7 +167,14 @@ fn guarded_current_failure_and_unnumbered_withdrawal() {
             listed: false,
             ..view
         },
-        View { growth: 1, ..view },
+        View {
+            growth: Some(1),
+            ..view
+        },
+        View {
+            growth: None,
+            ..view
+        },
         View {
             revision: 3,
             ..view
@@ -218,6 +225,8 @@ fn guarded_current_failure_and_unnumbered_withdrawal() {
             })
             .is_none()
     );
+    fs::write(&config, contents.replacen('{', r#"{"bogus":true,"#, 1)).unwrap();
+    assert!(prepare!(&view).unwrap().confirm(&view).is_none());
     fs::write(&config, "{}").unwrap();
     assert!(prepare!(&view).unwrap().confirm(&view).is_none());
     fs::write(&config, contents).unwrap();
@@ -232,17 +241,59 @@ fn guarded_current_failure_and_unnumbered_withdrawal() {
     assert!(denial.reason.as_str().unwrap().contains("oops"));
     assert_eq!(denial.revision, 2);
     assert!(denial.resume);
-    write(&writers, wt, move |tx| {
-        assert!(denial.guard.check(tx)?);
-        tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
-        assert!(!denial.guard.check(tx)?);
-        Ok(())
+    // Independent committed writer jobs before the CAS, no revision movement.
+    let guard = denial.guard;
+    write(&writers, wt, |tx| {
+        tx.execute(
+            "INSERT INTO meta SELECT 'dev.ledger.' || id || '.stamp','changed' FROM worktrees",
+            [],
+        )
     });
+    assert!(!writer::snapshot(&scratch, Main, |tx| guard.check(tx)).unwrap());
+    write(&writers, wt, |tx| {
+        tx.execute("DELETE FROM meta WHERE key LIKE 'dev.ledger.%.stamp'", [])
+    });
+    for (mutation, restore) in [
+        (
+            "UPDATE test_file_keys SET pending='queued'",
+            "UPDATE test_file_keys SET pending=NULL",
+        ),
+        (
+            "UPDATE known_states SET validity='stale' WHERE outcome='fail'",
+            "UPDATE known_states SET validity='current'",
+        ),
+        (
+            "UPDATE known_states SET outcome='pass' WHERE outcome='fail'",
+            "UPDATE known_states SET outcome='fail' WHERE check_id IN (SELECT id FROM checks WHERE kind='test')",
+        ),
+        (
+            "INSERT INTO meta VALUES('dev.inventory.growth','1')",
+            "DELETE FROM meta WHERE key='dev.inventory.growth'",
+        ),
+    ] {
+        write(&writers, wt, move |tx| tx.execute(mutation, []));
+        assert!(prepare!(&view).is_none());
+        assert!(!writer::snapshot(&scratch, Main, |tx| guard.check(tx)).unwrap());
+        write(&writers, wt, move |tx| tx.execute(restore, []));
+        assert!(writer::snapshot(&scratch, Main, |tx| guard.check(tx)).unwrap());
+    }
+    write(&writers, wt, |tx| {
+        tx.execute("UPDATE test_file_keys SET key=NULL", [])
+    });
+    assert!(!write(&writers, wt, move |tx| guard.check(tx)));
     assert!(prepare!(&view).is_none());
     writer::snapshot(&scratch, Main, |tx| {
         assert!(pin.read(tx, Slot::TestCommandDenied)?.stored().is_none());
         Ok(())
     })
     .unwrap();
+    write(&writers, wt, |tx| {
+        tx.execute("UPDATE test_file_keys SET key='K'", [])?;
+        tx.execute(
+            "UPDATE meta SET value=hex(zeroblob(524288)) WHERE key LIKE 'dev.results.%'",
+            [],
+        )
+    });
+    assert!(writer::snapshot(&scratch, Main, |tx| selection.prepare(tx, &pin, &view)).is_err());
     writers.close().unwrap();
 }

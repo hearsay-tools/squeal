@@ -104,9 +104,15 @@ impl Facts {
         if !session.is_absolute() || root.canonicalize().ok()?.as_os_str() != root.as_os_str() {
             return None;
         }
-        let Event::Before { cwd, .. } = event else {
+        let Event::Before { cwd, command, .. } = event else {
             return None;
         };
+        if cwd.is_empty()
+            || cwd.len_utf16() > 4096
+            || command.as_ref().is_some_and(|c| c.len_utf16() > 128 * 1024)
+        {
+            return None;
+        }
         let cwd = absolute(session, cwd.as_str()?)?.canonicalize().ok()?;
         if !cwd.is_dir() || !cwd.starts_with(root) {
             return None;
@@ -114,7 +120,11 @@ impl Facts {
         let Value::Object(object) = parse(&text(&root.join(POLICY_FILE))?).ok()? else {
             return None;
         };
-        let policy = Value::Object(LoadedPolicy::of(&ConfigFile::Object(object)).policy);
+        let loaded = LoadedPolicy::of(&ConfigFile::Object(object));
+        if !loaded.problems.is_empty() {
+            return None;
+        }
+        let policy = Value::Object(loaded.policy);
         let package = cwd.join("package.json");
         let manifest = if package.is_file() {
             text(&package).and_then(|text| parse(&text).ok())

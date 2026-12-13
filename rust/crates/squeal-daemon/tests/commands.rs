@@ -162,3 +162,78 @@ mod evidence;
 #[path = "results/fixture.rs"]
 #[allow(dead_code)]
 mod results_fixture;
+
+#[test]
+fn unverified_matcher_and_deadline_do_not_supply_answers() {
+    let (tmp, _scratch) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    let fake = root.join("not-node");
+    fs::write(
+        &fake,
+        "#!/bin/sh\ntouch_arg=started; : > \"$touch_arg\"; printf '[\"i.ts\",\"i\",\"i\"]'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+    let env = env(&root, Some(fake.clone()), "en");
+    let files = [TestFileRef {
+        project: "".into(),
+        path: "I.ts".into(),
+    }];
+    let call = event(".", "vitest run i");
+    let src = Source::read(&env, &root, Harness::ClaudeCode, &call).unwrap();
+    assert!(src.select(&files, Some(0), Instant::now()).is_none());
+    assert!(src.select(&files, None, end()).is_none());
+    assert!(src.select(&files, Some(1), end()).is_none());
+    assert!(
+        src.select(&vec![files[0].clone(); 2049], Some(0), end())
+            .is_none()
+    );
+    let plain = event(".", "vitest run");
+    assert!(
+        Source::read(&env, &root, Harness::ClaudeCode, &plain)
+            .unwrap()
+            .select(&files, Some(0), end())
+            .is_some()
+    );
+    assert!(!root.join("started").exists());
+    assert!(src.select(&files, Some(0), end()).is_none());
+    assert!(root.join("started").exists());
+    fs::write(&fake, "#!/bin/sh\nexec /bin/sleep 10\n").unwrap();
+    let start = Instant::now();
+    assert!(
+        src.select(&files, Some(0), start + Duration::from_millis(100))
+            .is_none()
+    );
+    assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn real_cwd_ambiguous_jest_and_project_scripts_are_not_executed() {
+    let (tmp, _scratch) = fixture();
+    let env = env(tmp.path(), None, "en");
+    let root = env.root();
+    std::os::unix::fs::symlink("web", root.join("link")).unwrap();
+    let recognized = |cwd: &str, command: &str| {
+        let event = event(cwd, command);
+        Source::read(&env, &root.join("svc"), Harness::ClaudeCode, &event)
+            .and_then(|s| s.plan(|p| Some(matches!(p, Plan::Test { .. }))))
+            .unwrap_or(false)
+    };
+    assert!(!recognized(
+        "..",
+        &format!("vitest run {}", "x".repeat(128 * 1024))
+    ));
+    assert!(recognized("../link", "jest src/a.ts"));
+    assert!(recognized("../link", "npm test"));
+    assert!(!recognized("..", "jest src/a.ts"));
+    assert!(!recognized("../..", "vitest run"));
+    fs::write(root.join("web/jest.config.cjs"), "").unwrap();
+    assert!(!recognized("../link", "jest src/a.ts"));
+    fs::write(
+        root.join("package.json"),
+        r#"{"scripts":{"test":"vitest run; touch ran"}}"#,
+    )
+    .unwrap();
+    assert!(!recognized("..", "npm test"));
+    assert!(!root.join("ran").exists());
+}
