@@ -54,7 +54,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-102 Main test snapshot | review | D test news joins | Actual scratch transitions, history, validity, view marks and exact patches |
 | 032-103 Settlement | review | D effects and turn updates | Prove submission, lost replies, turn changes and conditional side effects |
 | 032-104 Lifecycle | review | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
-| 032-105 Context facts | running (`cc1b904d`) | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
+| 032-105 Context facts | review | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
 | 032-106 Command evidence | review | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
 | 032-107 Guarded renewal | review | H, D socket and JS client | Allow only explicit old-to-new generation on a direct shims-only debt renewal |
 | 032-108 Native CLI binding | planned | Private scratch fixture and shell invocation | Process gates, pinning, registration before ensure and end without launch |
