@@ -170,11 +170,16 @@ fn an_unproven_fence_ends_the_service_and_quarantines_even_a_finished_owner() {
     // Leave the quarantine alone. Dispose of the entire private fixture at drop.
 }
 #[test]
-fn unused_retirement_precedes_the_empty_daemon_timeout() {
+fn stalled_start_uses_a_longer_bound_before_the_empty_daemon_timeout() {
     let f = Fixture::new();
     let s = &f.service;
+    let release = f.stall();
     f.register();
     s.tick(Instant::now() + Duration::from_secs(601));
+    assert_eq!(s.stats()["roots"][0]["phase"], "active");
+    s.tick(Instant::now() + Duration::from_secs(1801));
+    assert_eq!(s.stats()["roots"][0]["phase"], "retiring");
+    release.send(()).unwrap();
     f.drain();
     assert!(!s.registry.lock().unwrap().stopping);
     s.tick(Instant::now());
@@ -204,4 +209,75 @@ fn invalid_replacement_cannot_retire_a_working_root() {
         Err(Refusal::Invalid)
     );
     assert_eq!(id, f.register());
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn inactivity_cannot_cancel_a_real_flight_or_its_pending_result() {
+    let mut f = Fixture::new();
+    let s = &f.service;
+    let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
+    let root = &f.settings.root;
+    let policy = format!(
+        r#"{{
+        "baseline":{{"onStart":"lookup-then-run-missing"}},
+        "nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],
+        "coverage":{{"enabled":false}}
+    }}"#
+    );
+    fs::write(root.join("squeal.config.json"), policy).unwrap();
+    fs::write(
+        root.join("gate.test.mjs"),
+        r#"
+        import test from 'node:test';
+        import {tmpdir} from 'node:os';
+        import {existsSync,writeFileSync} from 'node:fs';
+        import {setTimeout} from 'node:timers/promises';
+        test('gate', async () => {
+          writeFileSync(tmpdir()+'/start','');
+          const limit=Date.now()+15000;
+          while (!existsSync(tmpdir()+'/go')) {
+            if (Date.now()>limit) throw Error('gate');
+            await setTimeout(10);
+          }
+        });
+    "#,
+    )
+    .unwrap();
+    repo::git(root, &["add", "."]);
+    fs::create_dir(root.join("node_modules")).unwrap();
+    f.settings.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
+    f.settings.bundle = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../plugins/claude-code/dist/cli/squeal.mjs"
+    )
+    .into();
+    let id = f.register();
+    let dir = s.temp.join(format!("registration-{id}"));
+    wait(|| dir.join("start").is_file());
+    let at = Instant::now();
+    let tick = |secs| s.tick(at + Duration::from_secs(secs));
+    tick(0);
+    assert_eq!(
+        s.stats()["roots"][0]["observation"]["executing"].as_bool(),
+        Some(true)
+    );
+    tick(601);
+    assert_eq!(s.stats()["roots"][0]["phase"], "active");
+    let release = f.stall();
+    fs::write(dir.join("go"), "").unwrap();
+    wait(|| s.stats()["roots"][0]["observation"]["pending"].as_bool() == Some(true));
+    assert_eq!(
+        s.stats()["roots"][0]["observation"]["running"].as_bool(),
+        Some(true)
+    );
+    tick(1300);
+    assert_eq!(s.stats()["roots"][0]["phase"], "active");
+    release.send(()).unwrap();
+    wait(|| s.stats()["roots"][0]["observation"]["quiet"].as_bool() == Some(true));
+    tick(1301);
+    assert_eq!(s.stats()["roots"][0]["phase"], "active");
+    tick(1910);
+    f.drain();
+    assert!(!dir.exists());
 }

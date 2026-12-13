@@ -13,6 +13,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+use supervise::Activity;
 
 pub(super) const ROOTS: usize = 32;
 const UNUSED: Duration = Duration::from_secs(600);
@@ -23,7 +24,7 @@ enum Slot {
     Active {
         settings: Box<Settings>,
         handle: Handle,
-        used: Instant,
+        activity: Activity,
     },
     // Only the reserving caller can finish this transition.
     Retiring(Handle),
@@ -74,13 +75,16 @@ impl Registry {
             .roots
             .get_mut(root.as_os_str())
             .ok_or(Refusal::NotRegistered)?;
-        let Slot::Active { handle, used, .. } = slot else {
+        let Slot::Active {
+            handle, activity, ..
+        } = slot
+        else {
             return Err(Refusal::Busy);
         };
         if id != handle.incarnation() {
             return Err(Refusal::Conflict);
         }
-        *used = Instant::now();
+        activity.touch(Instant::now());
         Ok(handle.clone())
     }
     fn record(&mut self, exit: Exit) {
@@ -135,7 +139,7 @@ impl Service {
                 Some(Slot::Active {
                     settings,
                     handle,
-                    used,
+                    activity,
                 }) => {
                     if expected
                         .as_ref()
@@ -150,7 +154,7 @@ impl Service {
                         {
                             return Err(Refusal::Unavailable);
                         }
-                        *used = Instant::now();
+                        activity.touch(Instant::now());
                         return Ok(object! {"registration"=>handle.incarnation()});
                     }
                     if expected.is_none() {
@@ -205,7 +209,7 @@ impl Service {
             Slot::Active {
                 settings: Box::new(s),
                 handle,
-                used: Instant::now(),
+                activity: Activity::new(),
             },
         );
         check(end)?;
