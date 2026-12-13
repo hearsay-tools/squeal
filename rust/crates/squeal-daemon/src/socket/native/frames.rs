@@ -10,6 +10,7 @@ fn private<'a>(token: &str, request: &'a Request) -> io::Result<(&'a Operation, 
         return Err(invalid());
     };
     if !hex(token)
+        || !op.valid_for(hook)
         || matches!(
             op,
             Operation::Control { .. }

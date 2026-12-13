@@ -196,14 +196,17 @@ impl Operation {
             _ => return Err(invalid()),
         };
         let hook = Hook::decode(payload).map_err(|_| invalid())?;
-        if !matches!(
-            hook.harness,
-            Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
-        ) || !op.accepts(&hook.action)
-        {
+        if !op.valid_for(&hook) {
             return Err(invalid());
         }
         Ok((op, hook))
+    }
+
+    fn valid_for(&self, hook: &Hook) -> bool {
+        matches!(
+            hook.harness,
+            Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
+        ) && self.accepts(&hook.action)
     }
 
     fn accepts(&self, action: &Action) -> bool {

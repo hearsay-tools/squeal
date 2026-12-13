@@ -26,11 +26,11 @@ pub enum Reply {
 impl Reply {
     /// Live service success object. Inherited pairs use `encode_reply` instead.
     pub fn encode(&self, op: &Operation, hook: &Hook) -> Result<Value, Refusal> {
-        Expected::new(op, hook, false).encode(self)
+        Expected::live(op, hook)?.encode(self)
     }
 
     pub fn decode(op: &Operation, hook: &Hook, value: &Value) -> Result<Self, Refusal> {
-        Expected::new(op, hook, false).decode(value)
+        Expected::live(op, hook)?.decode(value)
     }
 }
 
@@ -45,6 +45,7 @@ pub(in crate::socket) struct Expected {
 
 enum Family {
     Context,
+    Kept,
     Before,
     Fast,
     Slow,
@@ -59,7 +60,9 @@ impl Family {
         match answer {
             Answer::Silent => !held,
             Answer::Context(_) => {
-                matches!(self, Self::Context) || matches!(self, Self::Fast) && host == ClaudeCode
+                matches!(self, Self::Context)
+                    || matches!(self, Self::Kept) && !held
+                    || matches!(self, Self::Fast) && host == ClaudeCode
             }
             Answer::Deny(_) => matches!(self, Self::Before),
             Answer::Block(_) => matches!(self, Self::Fast | Self::Slow) && host != Antigravity,
@@ -73,10 +76,21 @@ impl Family {
 }
 
 impl Expected {
+    fn live(op: &Operation, hook: &Hook) -> Result<Self, Refusal> {
+        if !op.valid_for(hook) || matches!(op, Operation::PrivateVerdict) {
+            return Err(Invalid);
+        }
+        Ok(Self::new(op, hook, false))
+    }
+
     pub(in crate::socket) fn new(op: &Operation, hook: &Hook, private: bool) -> Self {
         let mut pin = None;
         let family = match &hook.action {
-            Action::Prepare(p) | Action::PrepareKept(p) | Action::PrepareHanded(p) => {
+            Action::PrepareKept(p) => {
+                pin = p.generation.clone();
+                Family::Kept
+            }
+            Action::Prepare(p) | Action::PrepareHanded(p) => {
                 pin = p.generation.clone();
                 match p.event {
                     Event::Start { .. }
@@ -232,10 +246,12 @@ impl Expected {
                 }
                 // Only an unpaired prompt or tool can replace a still-owed generation.
                 match prior {
-                    Prior::Expected(_) if matches!(self.family, Family::Context) => {
-                        generation.is_some()
+                    Prior::Expected(s) => {
+                        generation.as_ref() == Some(&s.generation)
+                            || matches!(self.family, Family::Context)
+                                && report.is_some()
+                                && matches!(answer, Answer::Context(text) if !text.is_empty())
                     }
-                    Prior::Expected(s) => generation.as_ref() == Some(&s.generation),
                     Prior::Missing => true,
                     Prior::Paired => false,
                 }

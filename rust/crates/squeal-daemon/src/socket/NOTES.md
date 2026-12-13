@@ -266,3 +266,58 @@ compact/reload only), `Miss`, or a refusal. Settings are not trusted evidence of
 validation, or freshness. Row 109 owns live dispatch. Until then the service
 returns `Unavailable`. Keep tag 10 for ordinary lifecycle calls including
 all ends and shim opens. No settings in inner hooks or shim requests.
+
+### Native admission (032-149)
+
+Tag `0x0c` is `Request::Native { settings, op: native::Operation, hook }`.
+Same first six literal settings as tag 11. The last field is one tuple
+below. `H` is the unchanged inner Hook, native harnesses only. Service
+success is `native::Reply::encode(&self, &op, &hook)`; after `call`, use
+`native::Reply::decode(&op, &hook, &value)`. The real service refuses this
+tag with `Unavailable` pending assembly. No changes to tags 9 through 11.
+
+```text
+["preflight",H]                         {"native":["preflight",eligible,stamp|null]}
+["leave",H]                             {"native":["leave",eligible,stamp]}
+["recordWait",H]                        {"native":["recordWait",eligible,stamp]}
+["admit",engine|null,prior,H]           {"native":["admit",route,hookSuccess]}
+["control",history,H]                   {"native":["control",history,hookSuccess]}
+["privateVerdict",H]                    {"native":["privateVerdict","private",hookSuccess]}
+```
+
+* Preludes use unpinned Prepare. Preflight eligibility is a launch hint,
+  never proof of death. Leave requires a real child Stop, RecordWait an
+  unguarded main slow Stop. On success return the **committed** stamp, not
+  a later read. No stamp available: refuse the mutation, don't fabricate
+  success. `stamp = [g,decimalTurn,leave|null]`, canonical u64 string,
+  `leave = [at,nonce]` only for real-child Leave and matching admission.
+  `at` is a nonnegative safe integer. Nonce and engine are 32 lowercase
+  hex digits; generation adds `g`, history epoch adds `h`.
+* `prior` is `"missing"`, `"paired"` (tag 11's exact g in Prepare or
+  PrepareKept), or the stamp itself. Starts require pairing; an interactive
+  prompt or first PreInvocation may also pair. Kept cannot offer a report.
+  Wait and marked child may repeat Expected's g in Prepare. Only an unpinned
+  prompt or tool can return an owed replacement header on a new g with a
+  report. Require verified prior debt and this admission's own replacement.
+  Under exclusion compare the real consumer, harness, turn and applicable
+  leave mark. Recheck the pin and writer and repeat comparisons at mutation.
+  The codec cannot establish any of these facts or transfer a receipt.
+* `route` is the exact requested engine, or a new history binding for an
+  actually absent engine (`null`). Check literal settings, engine absence
+  and owner authority at the service. Keep the **first** hook success,
+  original identity, server pin, route and deadlines. Engine controls use
+  tag 9. History controls require this epoch. Recheck the original event
+  family and pin on poll: the request alone has only a token. Rotate on
+  deferral. No retry on ambiguous loss.
+* Inherited pair only: use a 32-lowercase-hex setup token, no greeting.
+  `native::encode_request(&scratch, token, &request, end)` and
+  `native::encode_reply(token, &request, result)` return **full frames**.
+  `decode_request(&scratch, token, body)` returns `(Request, Instant)`;
+  `decode_reply(token, &request, body)` returns `Result<native::Reply,
+  Refusal>`, both inside `io::Result`. Supply bounded bodies **without**
+  the four length bytes. Preserve the tighter local deadline. No engine,
+  history controls or Pending. An absent-target admission returns route
+  `"private"`. Pair assembly must enforce one operation, then at most one
+  `PrivateVerdict` on that same channel matching the exact offered report,
+  settings and identity. The codec validates individual frames, not their
+  sequence, exclusive lifetime, suspension or settlement.
