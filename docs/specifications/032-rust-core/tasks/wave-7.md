@@ -552,7 +552,7 @@ retained roots. Document fixture and smoke calls; full daemon proof follows.
 
 ## 032-109 Live service and retirement
 
-Start D `src/service/{mod,registry,supervise}.rs`. Own D service and tests and service code, implement HookLifecycle live dispatch through 104/105/113/114 and bind one
+Start D `src/service/{mod,registry,supervise}.rs`. Own D service and service tests, implement HookLifecycle live dispatch through 104/105/113/114 and bind one
 `Authority<settlement::Held, Continuation>` to each engine. Close admission
 before every retirement path, drain and fence **all** submissions before
 reuse, quarantine unproven fences. No registry lock over waits. No temporary
@@ -679,3 +679,19 @@ including offline end. Test races in real processes with barriers and two
 roots, missing prior store, stale holder and untrusted paths. Document the
 exact grace ownership (caller vs driver) and which authority enforces one
 idle continuation. No service, invocation, lifecycle or CLI edits.
+
+### 108 and 109 integration notes
+
+- 113: `lifecycle::open_with(&scratch, &settings, hook, deadline, forget,
+  offline)` returns `io::Result<(Option<socket::Pong>, Result<LifecycleReply,
+  socket::Refusal>)>`. Compare live incarnation with ensure before using
+  success. `Request::HookOpen { settings, hook }` uses settings.root, only
+  native. Existing engine requires identical settings. No-engine open is
+  not engine admission. End via `call`. No replay.
+- 116: `waiter_lock::acquire(&scratch, &key)` before Claude registration
+  grace in Provider::connect, None silent. Keep guard on provider until exit.
+  Charge 10 s grace to original entry, resolve first durable generation
+  before Prepare by short snapshots, no SQL over sleep, never rebind. Drop
+  leaves free. Use `&mut waiter_lock::Offline(&scratch)` as offline fence.
+  `waiter_lock::state(&scratch, &key)` only Free proves Cleanup.free_lock.
+  `waiter_lock::departed(&scratch, pins)` for live end/expiry, not startup.
