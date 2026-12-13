@@ -35,6 +35,9 @@ pub struct Evidence {
 
 impl Evidence {
     /// Settled by this engine. For hook decisions only, not a wire field.
+    pub(crate) fn loaded(&self) -> &squeal_policy::LoadedPolicy {
+        &self.policy
+    }
     pub fn policy(&self) -> &squeal_json::Object {
         &self.policy.policy
     }
@@ -88,6 +91,7 @@ pub struct Run {
 pub struct ResultRow {
     pub check: Check,
     pub outcome: Outcome,
+    pub fingerprint: Option<squeal_json::JsString>,
 }
 
 impl Handle {
@@ -129,6 +133,14 @@ impl Handle {
         };
         result
     }
+    /// Compare only with a prior full reconciliation. Drain one owner step and
+    /// force the shared check, without republishing the guarded inventory.
+    /// Not a disk rescan: hints still in debounce may not yet be observed.
+    pub fn confirm(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
+        Ok(before.fresh
+            && before.registration == self.incarnation()
+            && self.read_evidence(Command::Confirm, deadline)? == *before)
+    }
     /// Use the original handle and deadline. Also recheck the outer service/consumer pins.
     pub fn recheck(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
         Ok(before.fresh
@@ -149,6 +161,7 @@ fn history(k: &Known) -> Run {
             .map(|s| ResultRow {
                 check: s.check.clone(),
                 outcome: s.outcome,
+                fingerprint: s.fingerprint.clone(),
             })
             .collect(),
     }

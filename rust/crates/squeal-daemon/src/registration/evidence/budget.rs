@@ -56,6 +56,9 @@ impl Budget {
             self.charge(s.len())?;
         }
         for state in &k.states {
+            if let Some(fp) = &state.fingerprint {
+                self.charge(fp.as_str().map_or_else(|| fp.len_utf16() * 2, str::len))?;
+            }
             if let Check::Test(name) = &state.check {
                 // JsString stores ill-formed names as UTF-16, never lossy TEXT.
                 self.charge(name.as_str().map_or_else(|| name.len_utf16() * 2, str::len))?;
@@ -87,18 +90,18 @@ fn checks_and_all_projected_run_fields_share_the_admission_budget() {
             duration_ms: None,
             location: None,
             summary: Some("not projected".into()),
-            fingerprint: None,
+            fingerprint: Some("fp".into()),
         }],
     };
-    // 1 + 3 + 3 + 3 + 4 + 2; no diagnostic charge or replacement character.
+    // 1 + 3 + 3 + 3 + 4 + 2 + 2; no diagnostic charge or replacement character.
     let mut budget = Budget {
-        bytes: 16,
+        bytes: 18,
         checks: 1,
     };
     budget.history(&known).unwrap();
     assert_eq!(budget.bytes, 0);
     assert_eq!(history(&known).checks[0].check, known.states[0].check);
-    for (bytes, checks) in [(15, 1), (16, 0)] {
+    for (bytes, checks) in [(17, 1), (18, 0)] {
         assert_eq!(
             Budget { bytes, checks }.history(&known).unwrap_err().kind(),
             FileTooLarge

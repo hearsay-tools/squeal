@@ -178,3 +178,21 @@ request. A ready inventory with no runnable misses returns zero. The count
 includes joined flights, not completion. Do not replay ambiguous submissions.
 `handle.nudge_pending(deadline)?` after successful end-turn (100 ms max)
 wakes the planner only. It does not record a turn or establish idleness.
+
+### Confirming a pinned SQL projection (032-111)
+
+`Handle::evidence(end)` is still mandatory for acquisition. `recheck` is a
+**second full reconciliation**. In the real keyed failure test it returned
+true but rotated `dev.ledger.<wt>.stamp` via inventory `replace_exact` even
+without changes. The first hook projection therefore failed its own 102 SQL
+revalidation (`durable evidence changed`). 106 checks that stamp too. Keep
+both guards intact. After such a read use `handle.confirm(&proof, end)?`
+instead. This requires a prior fresh proof, the same registration, a driver
+step, ready nonquiet state, forced journal peer check and whole evidence
+equality (now including the original result fingerprints). It cannot acquire
+freshness from inspection. A competing refresh or dirty engine can refuse.
+
+This is not another filesystem scan. Edits not yet observed by the driver
+(including debounced notifications and ignored listing changes) can escape
+confirmation until reconciliation. Reacquire from scratch after a wait. Use
+`recheck` where a forced rescan is required and no SQL guard must survive it.

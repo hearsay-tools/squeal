@@ -90,6 +90,7 @@ pub(super) enum Command {
     Groups(Vec<String>),
     Nudge,
     Evidence,
+    Confirm,
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
 }
@@ -168,7 +169,7 @@ impl Handle {
     pub fn temp(&self) -> &Path {
         &self.0.temp
     }
-    fn live(&self) -> io::Result<()> {
+    pub(crate) fn live(&self) -> io::Result<()> {
         if self.0.shared.stopped.load(Ordering::Acquire) {
             Err(io::ErrorKind::BrokenPipe.into())
         } else {

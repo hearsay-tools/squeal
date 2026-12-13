@@ -125,12 +125,20 @@ impl Driver {
         }
         let result = match &call.command {
             Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
-            Command::Refresh(_) | Command::Evidence if self.refresh.is_some() => {
+            Command::Refresh(_) | Command::Evidence | Command::Confirm
+                if self.refresh.is_some() =>
+            {
                 Err(io::ErrorKind::WouldBlock.into())
             }
             Command::Refresh(_) | Command::Evidence => {
                 e.reconcile();
                 self.active(e);
+                self.refresh = Some(call);
+                return;
+            }
+            Command::Confirm => {
+                // The next owner step drains due work before finish_refresh. Never
+                // cause a new inventory (which would rotate the caller's guard).
                 self.refresh = Some(call);
                 return;
             }
@@ -167,10 +175,13 @@ impl Driver {
     fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, call: &Call) -> Response {
         let files = matches!(call.command, Command::Status | Command::Refresh(true));
         let view = e.status_view();
-        if matches!(call.command, Command::Evidence | Command::Inspect) {
+        if matches!(
+            call.command,
+            Command::Evidence | Command::Confirm | Command::Inspect
+        ) {
             return Response::Evidence(evidence::capture(
                 &view,
-                matches!(call.command, Command::Evidence),
+                !matches!(call.command, Command::Inspect),
             ));
         }
         let observation = self.counters.observe(view.control(), pool.now());
@@ -200,6 +211,7 @@ impl Driver {
         }
         let c = j.engine().control();
         if !c.ready || c.quiet {
+            self.refuse_confirmation();
             return Ok(false);
         }
         let mut snapshot = self.snapshot(j.engine(), pool, call);
@@ -215,6 +227,7 @@ impl Driver {
         #[cfg(test)]
         (pool.probe)(faults::Cut::Fresh, j);
         if j.refresh_shared()? {
+            self.refuse_confirmation();
             return Ok(true);
         }
         let c = j.engine().control();
@@ -231,8 +244,19 @@ impl Driver {
                 let _ = call.reply.try_send(Ok(snapshot));
             }
             self.refresh = None;
+        } else {
+            self.refuse_confirmation();
         }
         Ok(false)
+    }
+
+    fn refuse_confirmation(&mut self) {
+        if let Some(call) = self
+            .refresh
+            .take_if(|c| matches!(c.command, Command::Confirm))
+        {
+            let _ = call.reply.try_send(Err(io::ErrorKind::WouldBlock.into()));
+        }
     }
 
     fn idle(&mut self, e: &mut WorktreeEngine, after: Duration) {
