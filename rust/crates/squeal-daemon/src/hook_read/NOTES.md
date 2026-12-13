@@ -130,3 +130,49 @@ zero holds. `registration/drive.rs` converts Fresh during running to Confirm,
 including during result acknowledgement. `finish_refresh` refuses confirmation
 if still unready. The probe demonstrates this cut, not the precise writer timing
 of the process run. No retry, history fallback or change to owner policy here.
+
+## First Stop on a missing main (032-203)
+
+Private scratch seam, not a second decision after registration. Use only under
+204's original absence, owner and submission fences. Keep the same `key`,
+harness, command, process, epoch `at` and absolute `end` through side planning,
+open and rendering. `FirstRequest { key, harness, process, command, at, end }`:
+
+1. `fresh(&owner, sample)` takes Fresh **before** `sample: FnOnce() ->
+   io::Result<Presence>`. Use the original registration. Alternatively, only
+   when already authorized for history, `recorded_stop(&scratch, env, &history,
+   ensured)` uses `History::after` without an edit. Pair History with the same
+   scratch, literal root, time and owner. No Pending or fallback after error.
+2. Both return `io::Result<FirstPlan>`. Use `external()` and `policy()` for
+   preparation. After 202's side comparison, `plan.recheck(now, sample)`
+   consumes the plan. Only live calls the provider again, after disk, policy
+   and engine comparison. Require the same start. The caller still checks
+   server and admission. Submit the owned `FirstStop` immediately.
+3. `FirstStop: lifecycle::Seed<Data = FirstSeed>`. In **one Main job**,
+   `read` guards history and reads the original External before open. Open
+   at Stop. `save` binds its `capture_at_stop` to this plan, pin, harness
+   and time. No ordinary debt. In 204's callback with `s: &FirstStop`:
+
+   ```rust
+   s.decide(tx, opened, data, |mut d| {
+       d.facts.attach_sides(&evidence)?; // 202, no probes here
+       // Decide once and admit the complete reply with these lines.
+       // Return rusqlite::Result<T>; error rolls back the open.
+   })
+   ```
+
+   `FirstDecision` provides `facts`, `policy`, `status`, `external`, `display`,
+   `registration` and `confirmed`. Receipt enrollment starts at turn zero.
+   Fresh compares the uncommitted generation against the same paired proofs
+   as `Cut::project`, plus the pre-open closure and ledger mark. **Only**
+   `registration.confirm(tx, pin, &input)` inside that projection can give
+   `Some(confirmed)`. `None` permits the original recorded wording only
+   (e.g. live phase override), not another seed. Use `registration.at()` for
+   its clock and `registration.recorded()` for original origins. Explicit
+   RecordedStop has no endpoint or live claims, even on a witnessed match.
+
+No SQL around side reads, Git, environment acquisition or presence checks.
+No external waits inside `decide`. Supply any tree evidence independently
+and check the actual resumed view. The final disk-to-submit race remains.
+No side CAS, lifecycle publication, Fast envelope, binding or output here.
+Only publish the returned value after guarded registration succeeds.

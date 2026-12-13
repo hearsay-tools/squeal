@@ -148,3 +148,57 @@ fn replacement_peer_growth_during_disk_check_refuses_before_reply() {
     replacement.retire(end()).unwrap();
     h.retire(end()).unwrap();
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn first_stop_rechecks_an_unobserved_edit_before_submitting_main() {
+    use daemon::{hook_read::FirstRequest, launch::ServerGuard};
+    let repo = Repo::live(RED, true);
+    let _guard = ServerGuard::acquire(&repo.scratch).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let s = gated(&repo);
+    let h = pool.start(s.clone()).unwrap();
+    let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
+    wait(|| {
+        h.last()
+            .is_ok_and(|o| o.ready && !o.running && o.notifications > 0)
+    });
+    let id = squeal_keys::files::worktree_id(repo.root.to_str().unwrap());
+    let key = consumers::Key::new(&id, "first", "main").unwrap();
+    let command = "sq".into();
+    let req = FirstRequest {
+        key: &key,
+        harness: Harness::ClaudeCode,
+        process: None,
+        command: &command,
+        at: 200,
+        end: end(),
+    };
+    let plan = req.fresh(&owner, || Ok(live(&h))).unwrap();
+    let gate = s.home.join("git.block");
+    fs::write(&gate, "").unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait(|| s.home.join("git.started").exists());
+            // The watcher was drained before Git. Only the disk comparison
+            // can catch this edit before the confirmation returns.
+            let file = repo.root.join("x.test.mjs");
+            let mtime = file.metadata().unwrap().modified().unwrap();
+            fs::write(&file, RED.replace("red", "bad")).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_modified(mtime)
+                .unwrap();
+            fs::remove_file(&gate).unwrap();
+        });
+        let error = plan
+            .recheck(201, || panic!("accepted changed cut"))
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    });
+    assert!(repo.read(|tx| key.resolve(tx)).is_none());
+    h.retire(end()).unwrap();
+}

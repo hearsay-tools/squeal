@@ -37,7 +37,8 @@ fn scan(
     let mut meta = tx.prepare(
         "SELECT key,value FROM meta WHERE key IN (
             'refined.'||?1, 'awaiting-install.'||?1, 'install-command.'||?1,
-            'command-hold:'||?1, 'optimizer-off.'||?1, 'head-move.'||?1
+            'command-hold:'||?1, 'optimizer-off.'||?1, 'head-move.'||?1,
+            'dev.ledger.'||?1||'.stamp'
         ) ORDER BY key",
     )?;
     let mut rows = meta.query([wt])?;

@@ -1,4 +1,5 @@
 //! One decision step for a pinned hook driver. No reservation, wait or mutation here.
+mod first;
 mod guard;
 mod presentation;
 mod project;
@@ -14,6 +15,7 @@ use crate::{
     stop_facts::{self, Facts, Policy},
     test_news, writer,
 };
+pub use first::{FirstDecision, FirstPlan, FirstRequest, FirstSeed, FirstStop};
 pub use guard::Guard;
 pub use presentation::Presentation;
 use squeal_hooks::{Generation, Harness, Process, header::Display, news};

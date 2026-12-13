@@ -174,3 +174,6 @@ mod live_reads;
 
 #[path = "hook_read/history.rs"]
 mod history;
+
+#[path = "hook_read/first.rs"]
+mod first;

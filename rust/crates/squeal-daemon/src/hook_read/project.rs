@@ -20,6 +20,50 @@ pub(super) struct Main<'a> {
     pub check: guard::Check,
 }
 
+/// Same decision for an already committed pin and an opening pin. In the
+/// latter case there is no immediate guard to transfer, nor a delivery draft.
+pub(super) struct Decision<'a> {
+    pub pin: &'a Pin,
+    pub turn: u64,
+    pub harness: Harness,
+    pub endpoint: bool,
+    pub recorded: bool,
+    pub roots: &'a news::TempRoots,
+}
+
+impl Decision<'_> {
+    pub fn facts<'a>(
+        &self,
+        tx: &Transaction<'_>,
+        policy: &'a Policy,
+        external: &External,
+        tests: &test_news::Read,
+        status: &Status,
+        engine: Option<&Evidence>,
+    ) -> Result<Facts<'a>> {
+        let read = if self.recorded {
+            stop_facts::recorded
+        } else {
+            stop_facts::read
+        };
+        read(
+            tx,
+            policy,
+            stop_facts::Inputs {
+                pin: self.pin,
+                turn: self.turn,
+                harness: self.harness,
+                endpoint: self.endpoint,
+                external,
+                status,
+                tests,
+                roots: self.roots,
+                engine,
+            },
+        )
+    }
+}
+
 impl<'a> Prepared<'a> {
     pub fn read(
         self,
@@ -34,26 +78,15 @@ impl<'a> Prepared<'a> {
         let facts = self
             .policy
             .map(|policy| {
-                let read = if self.recorded {
-                    stop_facts::recorded
-                } else {
-                    stop_facts::read
-                };
-                read(
-                    tx,
-                    policy,
-                    stop_facts::Inputs {
-                        pin: req.pin,
-                        turn: req.turn,
-                        harness: req.harness,
-                        endpoint: req.endpoint,
-                        external: ext,
-                        status: &status,
-                        tests: &tests,
-                        roots: self.roots,
-                        engine,
-                    },
-                )
+                Decision {
+                    pin: req.pin,
+                    turn: req.turn,
+                    harness: req.harness,
+                    endpoint: req.endpoint,
+                    recorded: self.recorded,
+                    roots: self.roots,
+                }
+                .facts(tx, policy, ext, &tests, &status, engine)
             })
             .transpose()?;
         let mut untold = Vec::new();

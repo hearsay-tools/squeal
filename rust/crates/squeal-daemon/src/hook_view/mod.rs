@@ -1,8 +1,10 @@
 //! One registered worktree, never a lookup by the client's current directory.
 mod command;
 mod durable;
+mod projection;
 mod proofs;
 pub use command::Command;
+pub(crate) use projection::Opening;
 
 use crate::{
     consumers::Pin,
@@ -198,36 +200,10 @@ impl Cut<'_> {
             return Err(io::Error::other("policy or worktree changed"));
         }
         let prepared = before(&external)?;
-        let adapter = proofs::Adapter::new(self.evidence())?;
+        let projection = self.projection()?;
         let (value, guard) = writer::snapshot(self.owner.scratch, StoreKind::Main, |tx| {
-            if Instant::now() >= self.end || !pin.current(tx)? {
-                return Err(Error::InvalidQuery);
-            }
-            let (mark, closures) = durable::load(tx, wt, &self.evidence)?;
-            adapter.with(wt, &closures, |tests, fresh| {
-                let read = test_news::read(tx, pin, at, Some(test_news::Proof { ..tests }))?;
-                let status = external.status(tx, pin, Some(fresh))?;
-                let guard = Guard {
-                    handle: self.owner.handle.clone(),
-                    evidence: self.evidence.clone(),
-                    end: self.end,
-                    worktree: wt.into(),
-                    tests: read.guard().clone(),
-                    mark,
-                };
-                let value = project(
-                    tx,
-                    Inputs {
-                        evidence: self.evidence(),
-                        external: &external,
-                        tests,
-                        fresh,
-                        read,
-                        status,
-                    },
-                    prepared,
-                )?;
-                Ok((value, guard))
+            projection.read(tx, pin, at, &external, |inputs| {
+                project(tx, inputs, prepared)
             })
         })?;
         guard.recheck(self.owner)?;
@@ -248,17 +224,7 @@ impl Guard {
     /// Outside SQL only. The driver pairs this with revalidate in the same
     /// snapshot as the other main guards, not a series of independent reads.
     pub(crate) fn confirm(&self, owner: &Owner<'_>) -> io::Result<()> {
-        if Instant::now() >= self.end {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        self.handle.live()?;
-        let root = owner.env.root();
-        owner.scratch.validate_root(root)?;
-        check_policy(root, self.evidence.loaded())?;
-        if !owner.handle.confirm(&self.evidence, self.end)? {
-            return Err(io::Error::other("engine changed"));
-        }
-        Ok(())
+        projection::confirm(owner, &self.handle, &self.evidence, self.end)
     }
     /// Supply to 103 in the writer, alongside caller-specific slot/turn and side guards.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {

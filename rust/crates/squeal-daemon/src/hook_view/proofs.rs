@@ -15,23 +15,17 @@ pub(super) fn key(f: &File) -> Option<&str> {
     f.keyed.then_some(f.key.as_str())
 }
 
-struct Checks<'a> {
+struct Checks {
     file: model::TestFileRef,
-    tests: Vec<test_news::CheckProof<'a>>,
     ids: Vec<model::CheckId>,
 }
 
-impl<'a> Checks<'a> {
-    fn new(f: &'a File, left: &mut usize) -> io::Result<Self> {
+impl Checks {
+    fn new(f: &File, left: &mut usize) -> io::Result<Self> {
         let file = model::TestFileRef::new(&f.project, &f.path);
-        let mut tests = Vec::new();
         let mut ids = Vec::new();
         if let Some(run) = &f.known {
             for row in &run.checks {
-                tests.push(test_news::CheckProof {
-                    check: &row.check,
-                    outcome: row.outcome,
-                });
                 if f.current {
                     // The status reader uses one owned TEXT identity per check. Bound
                     // repetition of project and path, not just distinct engine names.
@@ -54,9 +48,9 @@ impl<'a> Checks<'a> {
                 }
             }
         }
-        Ok(Self { file, tests, ids })
+        Ok(Self { file, ids })
     }
-    fn tests(&self, f: &'a File) -> test_news::FileProof<'_> {
+    fn tests<'a>(f: &'a File, checks: &'a [test_news::CheckProof<'a>]) -> test_news::FileProof<'a> {
         test_news::FileProof {
             project: &f.project,
             path: &f.path,
@@ -68,11 +62,11 @@ impl<'a> Checks<'a> {
                 run: &k.run.run_id,
                 revision: k.run.revision,
                 key: k.key.as_deref(),
-                checks: &self.tests,
+                checks,
             }),
         }
     }
-    fn current(&self, f: &'a File) -> Result<Vec<context::CheckProof<'_>>> {
+    fn current<'a>(&'a self, f: &'a File) -> Result<Vec<context::CheckProof<'a>>> {
         if !f.current {
             return Ok(Vec::new());
         }
@@ -104,29 +98,47 @@ impl<'a> Checks<'a> {
     }
 }
 
-pub(super) struct Adapter<'a> {
-    e: &'a Evidence,
-    checks: Vec<Checks<'a>>,
+pub(super) struct Adapter {
+    checks: Vec<Checks>,
 }
-impl<'a> Adapter<'a> {
-    pub(super) fn new(e: &'a Evidence) -> io::Result<Self> {
+impl Adapter {
+    pub(super) fn new(e: &Evidence) -> io::Result<Self> {
         let mut left = 1024 * 1024;
         let checks = e
             .files
             .iter()
             .map(|f| Checks::new(f, &mut left))
             .collect::<io::Result<_>>()?;
-        Ok(Self { e, checks })
+        Ok(Self { checks })
     }
     pub(super) fn with<T>(
         &self,
+        e: &Evidence,
         worktree: &str,
         closures: &[Option<Vec<JsString>>],
         project: impl FnOnce(test_news::Proof<'_>, &context::Fresh<'_>) -> Result<T>,
     ) -> Result<T> {
-        let e = self.e;
         let rows = self.checks.iter().zip(&e.files);
-        let tests: Vec<_> = rows.clone().map(|(c, f)| c.tests(f)).collect();
+        let checks: Vec<Vec<_>> = e
+            .files
+            .iter()
+            .map(|f| {
+                f.known
+                    .iter()
+                    .flat_map(|run| &run.checks)
+                    .map(|row| test_news::CheckProof {
+                        check: &row.check,
+                        outcome: row.outcome,
+                    })
+                    .collect()
+            })
+            .collect();
+        let tests: Vec<_> = e
+            .files
+            .iter()
+            .zip(&checks)
+            .map(|(f, c)| Checks::tests(f, c))
+            .collect();
         let current = rows
             .clone()
             .map(|(c, f)| c.current(f))
