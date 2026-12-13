@@ -50,7 +50,9 @@ between validation and a pathname-based SQLite/socket operation. Don't move,
 remount, relink or externally mutate the layout while in use. A path check
 cannot revoke an open descriptor. No guarantee against a stalled filesystem.
 
-The `development-v1` marker now starts with `squeal-dev-v2` (032-142).
-Pre-witness binaries do not invalidate suspended private receipts on taking
-lifetime. They must reject these clones and vice versa. Initialize a new
-disposable clone with the matching binaries. No upgrade or marker rewrite.
+The `development-v1` marker now starts with `squeal-dev-v3` (032-172).
+Version 1 binaries do not invalidate suspended private receipts on taking
+lifetime (032-142). Neither v1 nor v2 writers fence consumer replacements
+for absence checks. Older binaries must reject these clones and vice versa.
+Initialize a new disposable clone with matching binaries. No upgrade or
+marker rewrite.
