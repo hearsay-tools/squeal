@@ -8,6 +8,25 @@ use crate::{
 use rusqlite::{Error, Result, Transaction};
 
 impl Bundle {
+    /// A null Stop delta immediately preceding silent End must not briefly
+    /// take an idle turn: that would retire the parallel waiting Stop's pin.
+    /// Keep the exact idle prior until the guarded End replaces it.
+    pub fn stay_idle_at_stop(mut self, tx: &Transaction<'_>) -> Result<Self> {
+        let prior = self.consumer.read(tx, Slot::Turn)?;
+        let takeover = self.turn.take().ok_or(Error::InvalidQuery)?;
+        if self.contact != Contact::Seen
+            || !self.advance
+            || self.consumer.key().identity().agent_id != "main"
+            || takeover.retained().2 != prior.stored()
+            || self.consumer.turn(tx)?.idle.is_none()
+        {
+            return Err(Error::InvalidQuery);
+        }
+        self.advance = false;
+        self.patches.push(prior.guard());
+        Ok(self)
+    }
+
     /// Charge one required main hold with the prepared Stop news, never
     /// separately. `check` revalidates the original decision in this snapshot.
     pub fn count_at_stop(

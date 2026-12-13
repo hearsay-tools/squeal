@@ -60,6 +60,7 @@ pub fn enter(
     })
 }
 
+#[derive(Clone)]
 pub struct Fast {
     harness: Harness,
     turn: u64,
