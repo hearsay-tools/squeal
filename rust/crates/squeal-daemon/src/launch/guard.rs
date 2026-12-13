@@ -4,6 +4,57 @@ use std::io::{self, Read};
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// Serialize one private dispatch or observer issue, before taking lifetime.
+/// The checked directory is shared by linked roots. This lock confers no
+/// authority and does not exclude launch or protect a suspended output vote.
+///
+/// `cancelled` must not block. The operation must honor cancellation and the
+/// supplied deadline itself, and drain or suspend before returning. Do not
+/// wait for output here. Only admission can fail in the outer result. Never
+/// replay or retarget an operation after it has started.
+pub fn with_private_entry<T>(
+    scratch: &Scratch,
+    deadline: Instant,
+    mut cancelled: impl FnMut() -> bool,
+    operation: impl FnOnce(Instant) -> T,
+) -> io::Result<T> {
+    let by = deadline.min(Instant::now() + Duration::from_secs(2));
+    let mut check = || {
+        if cancelled() {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
+        }
+        if Instant::now() >= by {
+            return Err(io::Error::from(io::ErrorKind::TimedOut));
+        }
+        Ok(())
+    };
+    loop {
+        check()?;
+        // Scratch validates the directory inode and marker on each lookup.
+        // Open only the directory (CLOEXEC), not either permanent lock file.
+        let mut dir = scratch.lifetime_lock()?;
+        dir.pop();
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(dir)?;
+        match file.try_lock() {
+            Ok(()) => {
+                check()?;
+                return Ok(operation(by));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(
+                    by.saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(5)),
+                );
+            }
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
+        }
+    }
+}
 
 pub(super) fn exclusive(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new()

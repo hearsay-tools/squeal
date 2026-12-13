@@ -4,7 +4,7 @@ mod spawn;
 mod witness;
 
 pub use crate::socket::{Lifecycle, Pong as Ping};
-pub use guard::ServerGuard;
+pub use guard::{ServerGuard, with_private_entry};
 pub use spawn::{Launch, Mode};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use witness::Witness;
@@ -110,3 +110,7 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
         .checked_duration_since(Instant::now())
         .ok_or_else(|| io::Error::new(ErrorKind::TimedOut, "clone daemon did not become ready"))
 }
+
+#[cfg(all(test, feature = "daemon-allocator"))]
+#[path = "../../tests/launch/entry.rs"]
+mod entry;
