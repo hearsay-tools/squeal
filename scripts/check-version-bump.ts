@@ -68,7 +68,13 @@ function raiseProblem(what: string, before: string, after: string): string | und
 }
 
 /** Why `head` may not ship its bundles over `base`, or `undefined` when it may. */
-export function versionBumpProblem(base: string, head: string, cwd: string): string | undefined {
+export function versionBumpProblem(
+  base: string,
+  head: string,
+  cwd: string,
+  // Preparation previews only the root raise. The fixed adapter always answers for itself.
+  proposedVersion?: string,
+): string | undefined {
   const problems: string[] = [];
   const changed = changedUnder(cwd, base, head, BUNDLES);
   if (changed.length > 0) {
@@ -76,7 +82,7 @@ export function versionBumpProblem(base: string, head: string, cwd: string): str
     const problem = raiseProblem(
       "package.json version",
       versionAt(cwd, base),
-      versionAt(cwd, head),
+      proposedVersion ?? versionAt(cwd, head),
     );
     if (problem !== undefined) {
       problems.push(
