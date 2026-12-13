@@ -53,15 +53,10 @@ impl Walk {
 impl Project {
     fn capture(ledger: &Ledger, project: &ProjectKey) -> io::Result<Self> {
         let descriptor = &project.environment.descriptor;
-        let files = descriptor
-            .files
-            .iter()
-            .map(|(p, _)| Value::from(p))
-            .collect();
         Ok(Self {
             hash: project.environment.hash.clone(),
             descriptor: to_string(&descriptor.to_json()),
-            files: to_string(&Value::Array(files)),
+            files: to_string(&Value::from(project.walk_files(ledger)?)),
             roots: to_string(&names(
                 ledger,
                 project.roots.as_deref().unwrap_or_default(),

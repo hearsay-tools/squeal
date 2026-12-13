@@ -205,3 +205,31 @@ fn real_run_learned_at_inventory_and_results_restarts_with_the_same_key() {
     assert!(!restarted.status().files[0].current);
     restarted.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn environment_walk_stores_runner_then_new_startup_files_like_typescript() {
+    let f = Fixture::new(
+        r#"{
+        "nodeTest":[{"name":"app","include":["**/*.test.mjs"],"argv":["--import","./startup.mjs"]}],
+        "coverage":{"enabled":false}
+    }"#,
+        "",
+    );
+    let db = f.open();
+    db.execute(
+        "INSERT INTO meta(key,value) VALUES ('observedStartup.app',?)",
+        [r#"["startup.mjs","module.mjs","input.txt"]"#],
+    )
+    .unwrap();
+    publish(&f, f.start(&f.root, "SQUEAL_NODE", "order"));
+    let stored: String = db
+        .query_row(
+            "SELECT files FROM environment_walks WHERE project='app'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    // Pinned from WorktreeKeys.setEnvironments -> recordImportGraph on the D5 schema.
+    assert_eq!(stored, r#"["startup.mjs","input.txt","module.mjs"]"#);
+}

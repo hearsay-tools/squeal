@@ -60,10 +60,15 @@ shared writers use this protocol. It is not a general SQLite change marker.
   than borrowing it. Prune superseded walks only when unheld. No pre-walk
   view, package proof or Vitest cache-only static paths are available. Clear
   obsolete bindings, never infer those proofs from a keyed list.
-- Environment roots and imports default to empty arrays as in TS. For
-  `environment_walks.files` only descriptor order (sorted unique) survives
-  the engine, not TS runner order with startup names appended. This is file
-  membership, not launch order. Do not reconstruct runner order from it.
+- Environment roots and imports default to empty arrays as in TS. Capture
+  `ProjectKey::walk_files(ledger)` before ack for `environment_walks.files`.
+  The order is independent of the D3 descriptor (always sorted unique).
+  Verified with TS `WorktreeKeys.setEnvironments` and `recordImportGraph`
+  on D5 SQLite: runner `["z","m","z"]` remains exactly that without startup.
+  With startup `["\uE000","😀","m","a"]`, the stored sequence is `z`, `m`,
+  `a`, `😀`, `U+E000`. `#withStartup` applies an insertion-order set to the
+  runner list followed by UTF-16 sorted startup names only when nonempty.
+  First write at a project and environment hash still wins.
 - `observed.`, `observedDirect.`, `observedModules.`, `observedStartup.`
   and `globListings.` use TS `keys/shared-paths.ts` shapes and UTF-16 set
   order. Keep engine-learned paths conservatively, including rewrites as
