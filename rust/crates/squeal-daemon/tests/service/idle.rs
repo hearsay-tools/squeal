@@ -156,6 +156,25 @@ fn parked_waiters_do_not_reserve_or_block_foreground() {
         .iter()
         .map(|s| pending(call(s, s.wait()).unwrap()))
         .collect();
+    let foreground = Request::HookLifecycle {
+        root: f.settings.root.clone(),
+        hook: Hook {
+            session: "foreground".into(),
+            agent: "main".into(),
+            harness: Harness::ClaudeCode,
+            action: Lifecycle::Open {
+                origin: Origin::InTurn { primed: false },
+                process: None,
+            },
+        },
+    };
+    let reply = socket::call(scratch, &pong, &foreground, end())
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        LifecycleReply::decode(&reply),
+        Ok(LifecycleReply::Opened(_))
+    ));
     let first = &sessions[0];
     assert!(matches!(call(first, first.wait()), Err(Refusal::Busy)));
     f.service

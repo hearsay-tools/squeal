@@ -149,6 +149,10 @@ fn identical_idle_after_prompt_or_hold_cannot_validate_an_old_wait_or_vote() {
         handoff_ms: Some(100),
         ..Default::default()
     };
+    idle.owed.insert(FILE.into(), Saved::Key(None));
+    s.seed(idle.clone());
+    let next = pending(s.call(Action::Poll(next)).unwrap());
+    assert!(s.idle().unwrap().owed.is_empty()); // null is not K
     idle.owed.insert(FILE.into(), Saved::Legacy);
     s.seed(idle.clone());
     assert!(matches!(
@@ -184,4 +188,92 @@ fn identical_idle_after_prompt_or_hold_cannot_validate_an_old_wait_or_vote() {
     s.vote(id, true);
     let w = s.park();
     s.call(Action::Cancel(w)).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn completion_between_trim_read_and_write_invalidates_the_guard_and_wakes_next_poll() {
+    use crate::{
+        hook_read::{Mode, Plan, Request},
+        hook_view::Owner,
+    };
+    use squeal_hooks::stop::{IdleAction, IdleWait};
+    let l = Live::new();
+    let s = l.session("s", Harness::OpenCode);
+    l.blocked();
+    let mut before = s.end(true);
+    let wait = s.park();
+    before.owed.insert("app\0gone".into(), Saved::Legacy);
+    s.seed(before.clone());
+    // Split a 122 -> 103 trim at submission. The result changes without
+    // changing the saved key, revision, receipt epoch or prior idle bytes.
+    l.f.service
+        .event(
+            &l.f.settings.root,
+            &l.id,
+            &s.hook(s.wait()),
+            end(),
+            |ctx, _| {
+                let owner = Owner::bind(ctx.scratch, ctx.handle, ctx.settings, &l.id).unwrap();
+                let (pin, receipt) = ctx.pins.as_ref().unwrap();
+                let req = Request {
+                    pin,
+                    turn: receipt.turn(),
+                    harness: s.who.harness,
+                    endpoint: true,
+                    process: None,
+                    command: &"sq".into(),
+                    at: hooks::now()?,
+                    end: ctx.deadline,
+                };
+                let (action, guard) = req
+                    .observe(
+                        ctx.scratch,
+                        Mode::Pending(&owner),
+                        ctx.presence()?,
+                        Plan::Facts,
+                        |read| {
+                            read.recheck()?;
+                            let facts = read.facts.unwrap();
+                            assert_eq!(facts.idle.as_ref(), Some(&before));
+                            let mut probe = IdleWait::new(0, 60_000, Some(receipt.turn()));
+                            let IdleAction::Pending {
+                                trim: Some(next), ..
+                            } = probe.poll(
+                                0,
+                                Some(&facts.view(None)),
+                                &before,
+                                &facts.files(),
+                                &facts.entries(),
+                            )
+                            else {
+                                panic!("expected quiet trim")
+                            };
+                            assert!(next.owed.contains_key(&FILE.into()));
+                            Ok((
+                                Write::Trim {
+                                    prior: before.clone(),
+                                    next,
+                                },
+                                read.guard,
+                            ))
+                        },
+                    )
+                    .unwrap();
+                l.release();
+                assert_eq!(
+                    hooks::drive::immediate(ctx, action, move |tx| guard.revalidate(tx)),
+                    Err(Refusal::Conflict)
+                );
+                Ok(Miss)
+            },
+        )
+        .unwrap();
+    assert_eq!(s.idle(), Some(before.clone()));
+    let id = s.wake(Action::Poll(wait));
+    s.vote(id, false);
+    assert_eq!(s.idle(), Some(before));
+    let id = s.wake(s.wait());
+    s.vote(id, true);
+    assert!(s.idle().is_none());
 }
