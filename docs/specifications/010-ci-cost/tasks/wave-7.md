@@ -29,3 +29,17 @@ Use `gh` read-only and `.github/workflows/ci.yml`. Measure recent main/candidate
 ## 010-47 (survey, use /researcher)
 
 Challenge this plan against process 6/6a, real git and release scripts: local clone FIFO using atomic git refs or locked state under the git common dir; owner-bound advance/withdraw/recover, no expiry takeover, exact SHA gates, interop with live old coordinators. Release prep packages and verifies all three assets locally before publication, leaving external writes gated. Probe races in scratch repos. Recommend minimal design and decisive tests in `research/010-47.md` only. No remote writes.
+
+010-42 scope clarification: also owns `test/runner-host/remote/providers/fake-ssh.ts`, suppress unused argument logging for that case only. Default stays on.
+
+## 010-48 (slice, use /worker)
+
+Own `scripts/landing-queue*.ts`, `test/landing-queue*.test.ts`. Implement the D14 clone-local CLI, not a push helper. Use a single atomic durable FIFO shared by linked worktrees (prefer a git private ref, compare-and-swap a validated blob with fresh generation, no replacement objects). Bind to actual Squawk session and unique ticket plus full candidate SHA. Idempotent join; show position, head owner, predecessor and next on handoff. Require matching owner, ticket and SHA for head check and withdrawal. Reject stale recovery: explicitly named ticket/owner/SHA only after operator confirmation, never timeout. Malformed state or ambiguous reads fail closed. Keep CLI small. Prove races with scratch linked worktrees, retries, stale ticket after rejoining and cancellation. No real queue changes. Send interface early.
+
+## 010-49 (slice, use /worker)
+
+Own `scripts/prepare-release*.ts`, `test/prepare-release*.test.ts` and `scripts/package-codex-runtime.ts` for git replacement protection. Reuse packageCodexRuntime. Automate offline preparation and verification of install.sh, runtime and descriptor for one full SHA, matching root version and installer pin. Guard git replacements throughout. Verify again against the expected commit, not mutable manifest claims. Refuse existing outputs and unsafe paths. Print tag, asset names and digests for comparing with publication. No tags, hub changes, network or CI/review claim. Test wrong SHA, stale pin, symlinks, replace refs, partial output and tampering in scratch. Report interface early. 010-45 owns version logic; coordinate reuse through parent.
+
+## 010-50 (repair, use /worker)
+
+Own only `test/ci-shard.test.ts` and evidence. CI 49044213689, 49050313135, 49054429498, 49082121302, 49084844548 timed out at line 284. Probe Vitest list startup under real contention. Separate its bounded setup from comparison and report failure or timeout clearly. Keep real Vitest discovery, exact file equality and all guards, no blanket timeout. Verify under representative load on boat, 22.19 and 26.
