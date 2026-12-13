@@ -16,6 +16,8 @@ use squeal_keys::digest::sha256_hex;
 use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
+#[path = "order.rs"]
+pub(super) mod order;
 #[path = "steps.rs"]
 mod steps;
 
@@ -108,7 +110,7 @@ fn preflight(root: &Path) {
     let guard = ServerGuard::acquire(&scratch).unwrap();
     Writers::open(&scratch).unwrap().close().unwrap();
     drop(guard);
-    register(&scratch, root, "s");
+    let generation = register(&scratch, root, "s");
     let mark = stop_path(&scratch, root);
     let file = tempfile::NamedTempFile::new_in(mark.parent().unwrap()).unwrap();
     fs::write(file.path(), r#"{"at":5,"tree":"old"}"#).unwrap();
@@ -132,8 +134,8 @@ fn preflight(root: &Path) {
         reply,
         Reply::Prelude {
             eligible: true,
-            stamp: Some(_)
-        }
+            stamp: Some(s)
+        } if s.generation == generation
     ));
 }
 
@@ -209,13 +211,8 @@ exec /usr/bin/git "$@"
     fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
     let mut fast = child(&root);
     wait_for(&mut fast, || base.join("entered").exists());
-    assert!(
-        scratch
-            .socket()
-            .unwrap()
-            .with_extension("suspended")
-            .exists()
-    );
+    let suspended = scratch.socket().unwrap().with_extension("suspended");
+    assert!(suspended.try_exists().unwrap());
     let key = Key::new(&id, "s", "main").unwrap();
     let (before, expected) = writer::snapshot(&scratch, StoreKind::Main, |tx| {
         let c = key.resolve(tx)?.unwrap();
@@ -243,6 +240,7 @@ exec /usr/bin/git "$@"
         },
         Event::StopSlow { guarded: false },
     );
+    order::begin();
     let mut checks = 0;
     let cancelled = private::Packet::new(&scratch, TOKEN, &observer)
         .unwrap()
@@ -267,19 +265,21 @@ exec /usr/bin/git "$@"
         Ok(before.read(tx, Slot::StopWait)?.waits(Harness::ClaudeCode))
     })
     .unwrap();
-    fs::write(base.join("released"), "").unwrap();
+    assert!(mark.try_exists().unwrap());
+    assert!(suspended.try_exists().unwrap());
+    order::arm(base.join("released"), mark.clone());
     let slow = dispatch(&scratch, &slow(), end());
     wait_for(&mut fast, || false);
     assert!(matches!(late, Err(crate::socket::Refusal::Unavailable)));
     assert!(expired && !early);
     assert!(!mark.exists(), "Fast did not clear the mark");
     let slow = slow.unwrap();
-    assert!(
-        matches!(slow, Reply::Prelude {eligible: false, stamp: Some(s)} if &s.generation == before.generation())
-    );
+    order::finished();
+    assert!(matches!(slow, Reply::Prelude {eligible: false, stamp: Some(s)} if s == expected));
     writer::snapshot(&scratch, StoreKind::Main, |tx| {
         let c = key.resolve(tx)?.unwrap();
         assert!(c == before);
+        assert!(c.turn_stamp(tx)?.stamp(None) == expected);
         assert!(c.read(tx, Slot::StopWait)?.waits(Harness::ClaudeCode));
         Ok(())
     })

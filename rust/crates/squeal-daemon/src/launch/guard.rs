@@ -40,7 +40,10 @@ pub fn with_private_entry<T>(
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(dir)?;
-        match file.try_lock() {
+        let entry = file.try_lock();
+        #[cfg(all(test, feature = "daemon-allocator"))]
+        super::entry::order::observe(&entry);
+        match entry {
             Ok(()) => {
                 check()?;
                 return Ok(operation(by));
