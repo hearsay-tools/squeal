@@ -26,12 +26,20 @@ impl WorktreeEngine {
         }
         // The published index owns the selection, even while a replacement
         // config is loading. Its successor reads the full union before publish.
-        let invalidate = self.keying.merge_shared(
-            &mut self.ledger,
-            self.inventory.index.as_ref(),
-            observed,
-            globs,
-        )?;
+        let published = self.inventory.index.as_ref();
+        let cold = match self.state {
+            State::Discover | State::Fence | State::Key if published.is_none() => {
+                self.scan.projects(&self.config)
+            }
+            _ => None,
+        };
+        let selected = |name: &str| match published {
+            Some(index) => index.projects.contains_key(name),
+            None => cold.as_ref().is_none_or(|projects| projects.contains(name)),
+        };
+        let invalidate = self
+            .keying
+            .merge_shared(&mut self.ledger, selected, observed, globs)?;
         if invalidate {
             self.reconcile();
         }

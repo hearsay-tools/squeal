@@ -186,9 +186,10 @@ for the union rules.
   inputs or changing the token or evidence. Keep polling. Resolve the write,
   then retry before using readiness or stepping again. On other errors do not
   advance the stamp, dispatch or claim freshness. Recover from trusted data.
-* Validate and retain the whole snapshot. Only growth for a project in the
-  last acknowledged `Index.projects` fences that selection. Count even an
-  unlisted file of that project. Before the first inventory, fence all growth.
+* Validate and retain the whole snapshot. Once published, only growth for
+  a project in the last acknowledged `Index.projects` fences that selection.
+  Count even an unlisted file of that project. Before the first inventory,
+  see [cold discovery](#cold-discovery-032-81).
   A replacement config must key from the full union before publishing. Until
   then its new projects need no extra pass. Historical scheduler slots and
   the config on disk do not identify the selected projects.
@@ -209,6 +210,35 @@ roots use the bundled node:test host and in-memory acks. W and P load
 different modules at runtime. W's reconciled key after P's report matches
 W restarted with both reports, without treating W's prior result as current.
 No database race or stamp implementation is exercised here.
+
+### Cold discovery (032-81)
+
+Before first publication, fence all growth unless the prepared scan proves
+membership. Count **every** accepted environment, including projects with no
+files. For each host still awaiting environments, use only a project name
+that `Scan::poll` enforces on every returned environment. A host without such
+a name (Vitest) keeps the whole scan conservative until its reply. Never use
+a partial file list. `WorktreeEngine::discovered_closures()` counts retained
+closure replies, not projects, freshness or total work across retries.
+
+`tests/peer/admission.rs` measures logical steps, not elapsed time or idle
+polls. One file each in `left` and `right`. Inject a growing `app` startup
+snapshot after each closure, after ack and after the first denied turn, up
+to four distinct additions. Before the fix, the probe exhausted all four
+after `left`: four discarded scans, five `left` completions, no inventory
+or offer until growth paused. The no-growth control discarded zero scans.
+Both eventually submitted and acknowledged once, with three asks and one
+grant. With the fix, the control and growth traces match:
+
+1. `left` closure, then 2. `right` closure. Zero discards.
+3. First inventory submitted (not ready).
+4. Exact token acknowledged in memory (ready).
+5. Lane 0 and 6. lane 1 offered, both denied by the test callback.
+7. Lane 0 offered again and 8. granted. One local tier starts.
+
+This does not identify a cause of the Wave 6 smoke timings, measure the
+writer or guarantee service under relevant growth. The separate 032-74
+case uses real capacity and still checks the published waiter's FIFO place.
 
 ### Exact inputs at restart (032-52, 54, Wave 5 R2 B3)
 

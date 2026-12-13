@@ -24,7 +24,24 @@ enum Call {
     Environment(Pending<Vec<Environment>>),
     Closure(Pending<Closure>),
 }
+fn required_project(options: &Value) -> Option<&str> {
+    options["process"]["project"]["name"].as_str()
+}
+
 impl Scan {
+    /// A valid scan must include exactly the returned environments plus the
+    /// required project of each remaining host. One open-ended host (e.g.
+    /// Vitest) makes absence unprovable until its environment arrives.
+    pub fn projects<'a>(&'a self, config: &'a Config) -> Option<HashSet<&'a str>> {
+        let pending = self.part + usize::from(matches!(self.call, Call::Closure(_)));
+        let mut projects: HashSet<_> = config.hosts[pending..]
+            .iter()
+            .map(|(_, options)| required_project(options))
+            .collect::<Option<_>>()?;
+        projects.extend(self.parts.keys().map(String::as_str));
+        (!projects.is_empty()).then_some(projects)
+    }
+
     /// A complete list, environment and every closure, including unchanged files.
     pub fn poll(
         &mut self,
@@ -62,7 +79,7 @@ impl Scan {
                 let part = slot(self.part)?;
                 let envs = take!(p);
                 let (kind, options) = &config.hosts[self.part];
-                let expected = options["process"]["project"]["name"].as_str();
+                let expected = required_project(options);
                 if envs.is_empty()
                     || envs.iter().any(|e| {
                         e.runner.runner_name != kind.as_str()
@@ -111,5 +128,13 @@ impl Scan {
         }
         self.part += 1;
         Ok(Call::Begin)
+    }
+}
+
+impl WorktreeEngine {
+    /// Number of completed closure calls retained by this scan. Diagnostic
+    /// only: resets on discard or release, not evidence of a complete inventory.
+    pub fn discovered_closures(&self) -> usize {
+        self.scan.closures.len()
     }
 }

@@ -268,7 +268,7 @@ impl Keying {
     pub(crate) fn merge_shared(
         &mut self,
         ledger: &mut Ledger,
-        selection: Option<&super::Index>,
+        selected: impl Fn(&str) -> bool,
         report: Option<&Value>,
         globs: &[GlobListings],
     ) -> io::Result<bool> {
@@ -280,8 +280,7 @@ impl Keying {
         }
         incoming.seed_globs(ledger, globs)?;
         // A later config can select any project. Union every row, but retire
-        // only a selection whose project grew. Before first publish, fence all.
-        let selected = |name: &str| selection.is_none_or(|i| i.projects.contains_key(name));
+        // only a selection whose project grew (including uncertain membership).
         let mut invalidate = false;
         for (project, paths) in incoming.observed.startup {
             let local = selected(&project);

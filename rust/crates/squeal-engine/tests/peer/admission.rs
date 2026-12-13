@@ -29,9 +29,7 @@ fn turn(engine: &mut WorktreeEngine, owner: &mut Admission, now: u64) -> (Vec<La
     (asks, decision.retry_at)
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn unrelated_growth_keeps_the_next_admission() {
+fn split() -> Scratch {
     let t = Scratch::new(false);
     for root in ["w", "p"] {
         for path in ["a.test.mjs", "b.test.mjs"] {
@@ -55,6 +53,13 @@ fn unrelated_growth_keeps_the_next_admission() {
         ),
     )
     .unwrap();
+    t
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn unrelated_growth_keeps_the_next_admission() {
+    let t = split();
     let mut a = t.start("p", "app", Seed::default());
     let mut c = t.start("w", "waiting", Seed::default());
     until(|| ready(&mut a));
@@ -98,4 +103,112 @@ fn unrelated_growth_keeps_the_next_admission() {
     assert_eq!(tier.lane, Lane(0));
     a.shutdown().unwrap();
     c.shutdown().unwrap();
+}
+
+// Count steps that establish progress, not polls waiting on a host reply.
+#[derive(Debug, PartialEq)]
+enum Milestone {
+    Left,
+    Right,
+    Discard,
+    Submit,
+    Ack,
+    Ask(Lane),
+    Grant(Lane),
+}
+
+fn cold(growth: bool) -> Vec<Milestone> {
+    use Milestone::*;
+    use squeal_json::{array, object};
+
+    let t = split();
+    let mut c = t.start("w", "cold", Seed::default());
+    let mut trace = Vec::new();
+    let mut paths = Vec::new();
+    let mut inject = |c: &mut WorktreeEngine| {
+        // Four distinct additions. A restarting scan can exhaust all four
+        // after Left alone. A progressing scan still sees growth after Ask.
+        if growth && paths.len() < 4 {
+            paths.push(format!("input-{}.mjs", paths.len()));
+            let report = object! {"environmentObserved" => array![object! {
+                "project" => "app", "paths" => paths.clone()
+            }]};
+            c.merge_shared(Some(&report), &[]).unwrap();
+        }
+    };
+    until(|| {
+        let before = c.discovered_closures();
+        c.step_with(
+            1,
+            1000,
+            |ask| {
+                trace.push(Ask(ask.lane));
+                None
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert!(c.control().last_loss.is_none(), "{:?}", c.status());
+        if let Some((token, write)) = c.pending() {
+            if matches!(write, Write::Inventory(_)) {
+                trace.push(Submit);
+                assert!(!c.control().ready);
+                c.ack(token).unwrap();
+                trace.push(Ack);
+                assert!(c.control().ready);
+                inject(&mut c);
+            } else {
+                assert!(matches!(write, Write::Revision(_)));
+                c.ack(token).unwrap();
+            }
+        } else {
+            let after = c.discovered_closures();
+            if after > before {
+                // One file per host. Between Left and Right, the second
+                // host's environments are not known from replies yet.
+                trace.push(if after == 1 { Left } else { Right });
+                inject(&mut c);
+            } else if before > after {
+                trace.push(Discard);
+            }
+        }
+        matches!(trace.last(), Some(Ask(_)))
+    });
+    inject(&mut c);
+    assert_eq!(paths.len(), if growth { 4 } else { 0 });
+    c.step_with(
+        26,
+        1000,
+        |ask| {
+            trace.push(Ask(ask.lane));
+            trace.push(Grant(ask.lane));
+            Some(squeal_scheduler::Grant::local(ask.want))
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(c.active_tier().unwrap().lane, Lane(0));
+    c.shutdown().unwrap();
+    trace
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn unrelated_growth_spares_cold_discovery() {
+    use Milestone::*;
+    let baseline = cold(false);
+    assert_eq!(
+        baseline,
+        [
+            Left,
+            Right,
+            Submit,
+            Ack,
+            Ask(Lane(0)),
+            Ask(Lane(1)),
+            Ask(Lane(0)),
+            Grant(Lane(0))
+        ]
+    );
+    assert_eq!(cold(true), baseline);
 }
