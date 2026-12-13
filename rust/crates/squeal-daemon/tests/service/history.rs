@@ -286,3 +286,6 @@ mod private;
 
 #[path = "history_presence.rs"]
 mod presence;
+
+#[path = "native_calls.rs"]
+mod native_calls;

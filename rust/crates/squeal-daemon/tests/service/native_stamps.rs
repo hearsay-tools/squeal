@@ -1,0 +1,207 @@
+//! A private owner commits the comparison evidence before the engine arrives.
+use super::*;
+use socket::native::Stamp;
+use squeal_daemon::{consumers, receipts::Private, scratch::Scratch};
+
+fn prelude(scratch: &Scratch, root: &Path, agent: &str, at: i64) -> Stamp {
+    let private = Private::<()>::open(scratch, root, by()).unwrap();
+    let (generation, turn) = writer::snapshot(scratch, StoreKind::Main, |tx| {
+        let c = key(root, agent).resolve(tx)?.unwrap();
+        assert_eq!(c.harness(tx)?, Harness::ClaudeCode);
+        Ok((c.generation().clone(), c.turn_stamp(tx)?))
+    })
+    .unwrap();
+    let book = private.book();
+    let pin = book
+        .enroll(Hook {
+            harness: Harness::ClaudeCode,
+            session: "s".into(),
+            agent: agent.into(),
+            action: generation,
+        })
+        .unwrap();
+    let (_, stamp) = if agent == "main" {
+        book.record_wait_stamped(&pin, &turn, by(), |_| Ok(true))
+    } else {
+        book.mark_leaving_stamped(&pin, &turn, at, by(), |_| Ok(true))
+    }
+    .unwrap();
+    private.close().unwrap();
+    stamp
+}
+
+#[test]
+fn slow_requires_the_actual_record_but_does_not_repeat_it() {
+    let tmp = repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let d = Daemon::init(&root);
+    open(&d, &root, start("main", "resume"));
+    let c = lookup(&d, &root, "main").unwrap();
+    let before = writer::snapshot(&d.scratch, StoreKind::Main, |tx| {
+        consumers::preflight(tx, c.key(), Some(&c), Harness::ClaudeCode)
+    })
+    .unwrap()
+    .unwrap();
+    let admit = |d: &Daemon, stamp| {
+        let id = register(d, &root);
+        send(
+            d,
+            settings(&root),
+            Operation::Admit {
+                engine: Some(id),
+                prior: Prior::Expected(stamp),
+            },
+            event("main", None, Event::StopSlow { guarded: false }),
+        )
+        .err()
+    };
+    assert_eq!(admit(&d, before.clone()), Some(Refusal::Conflict));
+    let scratch = d.scratch.clone();
+    d.shutdown();
+    let recorded = prelude(&scratch, &root, "main", now());
+    assert!(recorded == before);
+    let d = Daemon::start(&root);
+    assert_eq!(admit(&d, recorded), Some(Refusal::Unavailable));
+    writer::snapshot(&d.scratch, StoreKind::Main, |tx| {
+        assert!(
+            c.read(tx, consumers::Slot::StopWait)?
+                .waits(Harness::ClaudeCode)
+        );
+        Ok(())
+    })
+    .unwrap();
+    d.shutdown();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn only_the_second_same_ms_leave_can_offer_and_neither_call_remarks() {
+    let tmp = repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let peer = std::env::var("SQUEAL_PEER_NODE").unwrap();
+    let config = format!(
+        r#"{{
+        "nodeTest":[{{"name":"app","node":"{peer}","include":["**/*.test.mjs"]}}],
+        "coverage":{{"enabled":false}}
+    }}"#
+    );
+    fs::write(root.join("squeal.config.json"), config).unwrap();
+    fs::write(
+        root.join("x.test.mjs"),
+        "import test from 'node:test';test('red',()=>{throw Error('fail')});",
+    )
+    .unwrap();
+    fs::create_dir(root.join("node_modules")).unwrap();
+    let d = Daemon::init(&root);
+    let mut s = settings(&root);
+    s.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
+    s.env.insert(
+        "PATH".into(),
+        squeal_worktree::path_first(&s.node, None).unwrap(),
+    );
+    let opened = call(
+        &d,
+        Request::HookOpen {
+            settings: s.clone(),
+            hook: start("child", "startup"),
+        },
+    )
+    .unwrap();
+    let LifecycleReply::Opened(g) = LifecycleReply::decode(&opened).unwrap() else {
+        panic!("expected a child")
+    };
+    let scratch = d.scratch.clone();
+    d.shutdown();
+    let at = now();
+    let old = prelude(&scratch, &root, "child", at);
+    let latest = prelude(&scratch, &root, "child", at);
+    assert!(old != latest && old.turn == latest.turn);
+    let d = Daemon::start(&root);
+    let reg = call(
+        &d,
+        Request::Register {
+            settings: s.clone(),
+            replace: None,
+        },
+    )
+    .unwrap();
+    let id = reg["registration"].as_str().unwrap();
+    let r = root.to_str().unwrap();
+    assert_eq!(d.call("refresh", &[r, id])["observation"]["fileCount"], 1);
+    assert_eq!(
+        d.call("request", &[r, id, "5000", "app", "x.test.mjs"])["registration"],
+        id
+    );
+    wait(|| {
+        let status = d.call("status", &[r, id]);
+        let obs = &status["observation"];
+        obs["notifications"].as_i64().is_some_and(|n| n > 0)
+            && obs["running"].as_bool() == Some(false)
+    });
+    let stop = || {
+        event(
+            "child",
+            Some(g.clone()),
+            Event::SubagentStop {
+                active: true,
+                fork: false,
+            },
+        )
+    };
+    let admit = |stamp| {
+        send(
+            &d,
+            s.clone(),
+            Operation::Admit {
+                engine: Some(id.into()),
+                prior: Prior::Expected(stamp),
+            },
+            stop(),
+        )
+    };
+    assert_eq!(admit(old).err(), Some(Refusal::Conflict));
+    let Reply::Hook {
+        reply:
+            HookReply::Answer {
+                report: Some(report),
+                answer: Answer::Context(_),
+                ..
+            },
+        ..
+    } = admit(latest.clone()).unwrap()
+    else {
+        panic!("expected a held child report")
+    };
+    let vote = Hook {
+        action: Action::Verdict {
+            report,
+            accepted: false,
+        },
+        ..stop()
+    };
+    call(
+        &d,
+        Request::Hook {
+            root: root.clone(),
+            registration: id.into(),
+            hook: vote,
+        },
+    )
+    .unwrap();
+    let h = stop();
+    // Silent contact may advance the durable turn. The original nonce, not
+    // just the timestamp or generation, must still name this departure.
+    writer::snapshot(&scratch, StoreKind::Main, |tx| {
+        let c = key(&root, "child").resolve(tx)?.unwrap();
+        assert!(c.generation() == &g);
+        let mut current = consumers::preflight(tx, c.key(), Some(&c), h.harness)?.unwrap();
+        current.leave = latest.leave;
+        assert!(
+            consumers::compare_prior(tx, c.key(), Some(&c), &h, &Prior::Expected(current))?
+                .is_some()
+        );
+        Ok(())
+    })
+    .unwrap();
+    d.shutdown();
+}

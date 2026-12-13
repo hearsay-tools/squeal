@@ -12,18 +12,15 @@ impl Service {
         hook: &Hook,
         end: Instant,
     ) -> Reply {
+        let encode = |route, reply| NativeReply::Hook { route, reply }.encode(op, hook);
         match op {
             Operation::Admit {
                 engine: Some(id),
                 prior,
             } => self.event_encoded(&settings.root, id, Some(settings), hook, end, |ctx| {
                 let reply = ctx.admit_native(hook, prior)?;
-                let encoded = NativeReply::Hook {
-                    route: Target::Engine(id.clone()),
-                    reply,
-                }
-                .encode(op, hook)?;
-                ctx.quiet_pin()?;
+                let encoded = encode(Target::Engine(id.clone()), reply)?;
+                ctx.check_quiescent()?;
                 Ok(encoded)
             }),
             Operation::Admit {
@@ -36,11 +33,7 @@ impl Service {
                 end,
                 |history| {
                     let reply = history.call()?.admit_native(hook, prior)?;
-                    NativeReply::Hook {
-                        route: Target::History(history.epoch().into()),
-                        reply,
-                    }
-                    .encode(op, hook)
+                    encode(Target::History(history.epoch().into()), reply)
                 },
             ),
             Operation::Control { epoch } => HistoryAccess(self).admit(
@@ -50,11 +43,7 @@ impl Service {
                 end,
                 |history| {
                     let reply = drive(history.call()?, hook)?;
-                    NativeReply::Hook {
-                        route: Target::History(history.epoch().into()),
-                        reply,
-                    }
-                    .encode(op, hook)
+                    encode(Target::History(history.epoch().into()), reply)
                 },
             ),
             // Launch eligibility and stamped preludes are separate operations.
@@ -67,7 +56,7 @@ impl Service {
 }
 
 impl Call<'_> {
-    fn quiet_pin(&self) -> Result<()> {
+    fn check_quiescent(&self) -> Result<()> {
         if let Some((_, pin)) = &self.pins {
             self.book.quiescent(pin).map_err(refusal)?;
         }
@@ -90,7 +79,7 @@ impl Call<'_> {
                 rusqlite::Error::QueryReturnedNoRows => Refusal::Conflict,
                 _ => Refusal::Failed,
             })?;
-            self.quiet_pin()?;
+            self.check_quiescent()?;
             self.recheck()?;
             Ok(mark)
         })?;
@@ -119,7 +108,7 @@ impl Call<'_> {
             }
         };
         self.recheck()?;
-        self.quiet_pin()?;
+        self.check_quiescent()?;
         Ok(reply)
     }
 }
