@@ -166,6 +166,22 @@ Short scenarios, each built to exercise or avoid one or two behaviours, run many
 - Claude cells from runs before the root moved outside every repository (006-42, landed 2026-10-12 11:57 UTC; run ids before `20261012T115741Z`) read Squeal's own `CLAUDE.md`. That is a different condition (006-37: Haiku's `a2-slow` `slow-through-squeal` went from 13/30 to 10/10 on the same code). Their tables mark them, and no flag or scoreboard counts them. Codex cells read no repository instructions and stay in.
 - Cost per release: 11 scenarios × 4 models × 10 = 440 sessions. Scaled from the pilot's 7 scenarios (280 sessions, about $4 of Claude, 9 M Codex input tokens and an hour at 4 at once), about $6, 14 M Codex input tokens and an hour and a half.
 
+### D11. Configuration discovery (2026-12-13, 006-104)
+
+The agent-entry walkthrough (`../005-agent-adoption/research/agent-entry-routes.md`, Q2d) found a successful `checks` listing alongside a rejected group and disabled lint. A correct test verdict, which `a12-manual-check` scores, does not establish a correct diagnosis.
+
+Use D3's isolated `run-cell.mjs` directly with the shipped plugin (`p0`) and a ledgerline configuration for one of three opt-in tasks. The agent gets a symptom and a structured answer format, never the expected values or a prescribed lookup. Ask for advice only, no edits. Do not append the coding tasks' `TESTS:` request. Score the final answer, not whether the agent opened a particular page. These are installed guidance cases, not a test of live web navigation.
+
+| Task | Diagnosis | Remedy |
+| --- | --- | --- |
+| `d1-lint` | The lint group cannot run because lint is off | Name the repository setting `lint.enabled` and set it to `true` in the proposed answer. No claim that a linter is installed. |
+| `d2-jest` | The loader rejects `jest` as a named group's `runner`, but supports Jest projects | Identify the rejected field and direct the user to the repository's top-level `jest` project list, not a different test runner. |
+| `d3-manual` | The configured test group runs on request, not after an edit | Give a targeted `squeal run <name> --wait 60000` argument list for that group, without changing its trigger or selecting the whole suite. |
+
+Confirm the fixture with the pinned CLI before the subject session. The intentional rejection belongs to d2 only. Fail setup on a mismatch. Preserve the existing strict check for a12. Record diagnosis, remedy and no observed edits separately in `out/grade.json`, with an overall success only when all three hold. Require a completed session, a valid answer and evidence for the edit check. Use the fixture after setup as the comparison point, not the original unconfigured commit. Do not execute an answer. Missing evidence cannot earn a pass.
+
+D7's standing runs, D10's prompts and measures, judge calibration, historical grades and trends do not change. Use deterministic synthetic references for both harnesses, correct answers and independent mistakes, and fake harness integration. No subject or judge calls in tests.
+
 ## Testing
 
 - **Unit**, in this repository's Vitest suite: the grader on recorded Claude Code `stream-json` and Codex `exec --json` transcripts (each recorded field in D4, Codex's wrapper, refused and chained commands); the `TESTS:` line parser; the trend writer and its alarm listing; the variant patcher's minimum match count.
