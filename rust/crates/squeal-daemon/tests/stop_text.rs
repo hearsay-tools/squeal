@@ -35,8 +35,12 @@ const CHECKS: &str = r#"{"checks":[
   {"name":"earlier","runner":"vitest","tests":["**/b"],"at":"stop"},
   {"name":"later","runner":"vitest","tests":["**/a"],"at":"stop","after":["earlier"]},
   {"name":"last","lint":["oxlint"],"at":"stop"}],"lint":{"enabled":true,"blocking":true},
-  "stop":{"maxHolds":2}}"#;
+  "complexity":{"blocking":true},"stop":{"maxHolds":2}}"#;
 
+const CODE: surfaces::Complexity = surfaces::Complexity {
+    threshold: 20,
+    max_file_bytes: 524288,
+};
 fn end() -> Instant {
     Instant::now() + Duration::from_secs(5)
 }
@@ -123,6 +127,11 @@ impl Rig {
         };
         write(
             &writers,
+            StoreKind::Code,
+            surfaces::seed_code(target.clone(), 1, CODE, COMMAND.into(), vec![]),
+        );
+        write(
+            &writers,
             StoreKind::Lint,
             surfaces::seed_lint(target, 1, COMMAND.into()),
         );
@@ -161,7 +170,7 @@ impl Rig {
             &self.env,
             &ext,
             &Sides {
-                code: None,
+                code: Some(CODE),
                 lint: true,
                 not_measured: vec![],
             },
@@ -214,11 +223,13 @@ fn report<'a>(facts: &'a Facts, news: bool) -> stop::Report<'a> {
         fast.poll(500, &view, &req, &facts.fast),
         FastAction::PrepareNews { .. }
     ));
-    let mut read = stop::FastRead {
+    let read = stop::FastRead {
         news,
+        other_lint_failure: facts.fast.other_lint_failure,
+        complexity_blocking: facts.fast.complexity_blocking,
+        newly_over: facts.fast.newly_over,
         ..Default::default()
     };
-    read.other_lint_failure = facts.fast.other_lint_failure;
     let FastAction::Speak(report) = fast.poll(500, &view, &req, &read) else {
         panic!()
     };
@@ -282,3 +293,8 @@ fn open_groups_use_their_own_order_wait_and_only_one_header() {
         assert!(!text.contains("They have not started") && !text.contains("last hold this turn"));
     });
 }
+
+#[path = "stop_text/oracle.rs"]
+mod oracle;
+#[path = "stop_text/reasons.rs"]
+mod reasons;

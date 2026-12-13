@@ -75,3 +75,51 @@ fn neither_subjects_nor_commands_are_lossy_or_requoted() {
         )
     );
 }
+
+#[test]
+fn waited_failure_names_follow_their_owners_and_preserve_utf16() {
+    let owners = ["slow", "other", "slow"];
+    let required = stop::Required {
+        tests: &["other", "slow"],
+        untold_tests: &owners,
+        ..Default::default()
+    };
+    let view = stop::View {
+        idle: true,
+        handoff_ms: Some(0),
+        revision: 3,
+        ..Default::default()
+    };
+    let mut slow = stop::Slow::begin(squeal_hooks::Harness::Codex, 0, 0, 0., &required).unwrap();
+    let stop::SlowAction::TakeTurn(hold) = slow.poll(0, &view, &required) else {
+        panic!()
+    };
+    let name = J::from_utf16(vec![0xd800]);
+    let checks = [
+        CheckId::Test {
+            project: "project".into(),
+            test_path: "a".into(),
+            full_name: name.clone(),
+        },
+        CheckId::Setup {
+            project: J::new(),
+            test_path: J::new(),
+        },
+        CheckId::File {
+            project: J::new(),
+            test_path: "b".into(),
+        },
+    ];
+    let lines = required::failed(&hold, &owners, &checks, &[], None).unwrap();
+    assert_eq!(lines, [js!["Squeal policy stop.requireSlowSuite is on and the slow tier ran at revision 3: 2 checks fail: [project] a > ",name,", b (file-level)."],
+        "Squeal policy checks puts the other group at stop and the other group ran at revision 3: 1 check fails: (global setup).".into()]);
+    assert!(required::failed(&hold, &owners, &checks[..2], &[], None).is_err());
+}
+
+#[test]
+fn predecessor_counts_do_not_merge_or_reorder() {
+    assert_eq!(
+        required::predecessors(&[("z", 2), ("api", 1), ("a", 4)]),
+        " They have not started: they run after the z, api and a groups, which have 2, 1 and 4 test files pending."
+    );
+}

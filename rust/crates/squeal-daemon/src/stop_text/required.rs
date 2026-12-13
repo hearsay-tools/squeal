@@ -17,7 +17,7 @@ fn subject(f: &LintFile) -> J {
     }
 }
 
-fn predecessors(before: &[(&str, u64)]) -> J {
+pub(super) fn predecessors(before: &[(&str, u64)]) -> J {
     if before.is_empty() {
         return J::new();
     }
@@ -134,7 +134,7 @@ fn open(hold: &Hold, f: &Facts, s: &Status, command: &J) -> Result<Vec<J>> {
     Ok(lines)
 }
 
-fn failed(
+pub(super) fn failed(
     hold: &Hold,
     owners: &[&str],
     checks: &[CheckId],
