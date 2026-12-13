@@ -11,3 +11,14 @@ Spec: `specifications/010-ci-cost/spec.md`. Sections D1 to D12. Step one approve
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 010-32 replay reports its coverage | planned | S1 of `reviews/wave-3.md`: the replay names evaluated against total issues and lists any issue Jev did not answer instead of dropping it. | A test with a partial answer set; the report's coverage line. |
+
+### Wave 7: delivery reliability (D14, tasks/wave-7.md, human 2026-12-13; also 011-304)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 010-42 Agent37 Git state (ci-48808019481) | planned | Locate the cost of the real Git operations in the amend/switch/detach test. | Bound the work without weakening assertions, 20 consecutive checks under contention including Node 22.19. |
+| 010-43 Fresh hook latency (hook-latency-fresh-worktree) | planned | Measure first and steady calls for four harnesses, test only. | Three quiet fresh measurements, preserve cold semantics and 80 ms bound, verify 20 fresh runs or document a product finding. |
+| 010-44 Commit cap | planned | Reproduce the 0.1.795 CI timing failure. | Distinguish product failure from fixture race; preserve cap checks under repeat load. |
+| 010-45 Candidate version | planned | Single candidate preparation and verification command including installer. | Reject drift before push; tested idempotent on a scratch candidate. |
+| 010-46 CI cost and reuse | planned | Candidate and main run measurements. | Reproducible bounded comparison with provenance, timings and waste. |
+| 010-47 Landing and release safety | planned | Early adversarial assessment of queue and release preparation. | Concrete failure cases, proposed ownership and safe recovery. |

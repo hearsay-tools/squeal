@@ -22,7 +22,7 @@ Each job's Test step is 19.6 of its 20.2 minutes. It almost doubled in five days
 
 ## Non-goals
 
-- Fixing flaky tests (board Later, "Load-sensitive tests"). This spec only exposes fewer draws.
+- Fixing flaky tests outside the targeted reliability work in D14.
 - Making slow files faster (`scheduler/backlog-tiers` 244 s, `scheduler/timed-out-tier` 126 s). Each is its own row if wanted.
 - Vitest pool and isolation settings: `isolate: false` saves about 30 s; `threads` conflicts with tests that call `process.chdir` (`ci-test-time.md` 4).
 - A duplicate-SHA gate or `fkirc/skip-duplicate-actions`. D1 removes 266 of the 272 duplicates. The pairs start 1 s apart, so an API gate would have skipped none, and the action needs `actions: write` for third-party code (`ci-run-triggers.md` 3).
@@ -99,6 +99,13 @@ Landing order: the workflow and the labels first, the automation's trigger secon
 ### D13. Repository compiler
 
 Accepted by the human, 2026-11-02: use the pinned tsrs compiler in fast mode for local checks, builds and native CLI test builds (ADR `../../decisions/0005-tsrs-compiler.md`). CI calls `pnpm run typecheck` so local and CI checks cannot choose different compilers. Existing strict settings, declaration and source-map output, input observation, full-suite CI and candidate review rules stand. The delivery options use their existing public types to satisfy the matching TS7.1 compiler. Setup recognizes tsrs build scripts when reading their output directory.
+
+### D14. Delivery reliability (Wave 7, approved 2026-12-13)
+
+- Stabilize repeated timing failures with evidence. Separate slow setup from the behavior under test. Keep the assertions, product budgets and failure visibility. No blanket timeout increases, skips, rerun-until-green or TypeScript behavior changes. Name any product race separately. Compare the candidate and main CI paths by SHA and report skips, repeats and unknowns separately.
+- Prepare a candidate version from the root package, not a coordinator's remembered list. Check the installer pin, version-bearing manifests and generated bundles together before a push. Keep the independently versioned adapter separate. Repeating preparation must not compound a bump. No command here tags, publishes or pushes.
+- Challenge complex work before integration, in parallel with implementation. The early check never substitutes for the independent review of the final candidate. Allow concurrent performance measurements and review. A correctness failure blocks. Resolve reversible details locally within approved scope, preserving hard product, safety and spending boundaries.
+- Serialize landings with a queue, not timing assumptions about peer messages. Keep proof of the exact reviewed and CI-tested head, recheck after movement, fail closed on ambiguity. Preserve the release window and all publication safeguards. Test competition, recovery and release preparation without publishing. This work does not enable D8 to D11.
 
 ## Step two (proposed, not approved)
 
