@@ -36,13 +36,20 @@ pub(super) fn edit(
     if matches!(plan, Plan::Resume) {
         return resume_turn(ctx, lease, allow);
     }
-    let owner = bind(ctx)?;
+    // Choose once at admission. A failed live read never falls back to history.
+    let owner;
+    let mode = if ctx.history.is_some() {
+        hook_read::Mode::History(ctx.env)
+    } else {
+        owner = bind(ctx)?;
+        hook_read::Mode::Fresh(&owner)
+    };
     let (c, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let request = hook_read::Request {
         pin: c,
         turn: pin.turn(),
         harness: h,
-        endpoint: true,
+        endpoint: matches!(mode, hook_read::Mode::Fresh(_)),
         process: p.process.as_ref(),
         command: &p.command,
         at: now()?,
@@ -57,7 +64,7 @@ pub(super) fn edit(
     let (delta, guard) = request
         .observe_with(
             ctx.scratch,
-            hook_read::Mode::Fresh(&owner),
+            mode,
             || ctx.presence().map(|p| (p, ())),
             hook_read::Plan::News(news),
             |read, ()| {

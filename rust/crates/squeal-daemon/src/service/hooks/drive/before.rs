@@ -65,7 +65,10 @@ fn drive_step(
     }
     // The packet has no second, trusted session cwd. Never interpret a relative
     // spelling as relative to the registered root (or the daemon process).
-    if tool == traits.shell_tool
+    // A checked history call cannot prove a command current. Take the
+    // ordinary miss path without even resolving the command or its cwd.
+    if ctx.history.is_none()
+        && tool == traits.shell_tool
         && command.is_some()
         && cwd.as_str().is_some_and(|p| Path::new(p).is_absolute())
         && let Some(source) =

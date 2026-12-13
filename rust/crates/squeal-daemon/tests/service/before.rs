@@ -223,3 +223,6 @@ fn start(s: &Service, settings: &Settings, harness: Harness) -> Generation {
 
 #[path = "before/adapters.rs"]
 mod adapters;
+
+#[path = "before/history.rs"]
+mod history;
