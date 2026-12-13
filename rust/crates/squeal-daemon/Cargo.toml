@@ -1,0 +1,46 @@
+[package]
+name = "squeal-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "../squeal-cli/build.rs"
+
+[features]
+# Build jemalloc only for the daemon executable and its control probe.
+daemon-allocator = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-ctl"]
+
+[dependencies]
+# One engine and explicit worktree environment per registration.
+squeal-engine = { path = "../squeal-engine" }
+squeal-worktree = { path = "../squeal-worktree" }
+# Shared admission and tier priorities.
+squeal-scheduler = { path = "../squeal-scheduler" }
+# Host sessions and clone message encoding.
+squeal-wire = { path = "../squeal-wire" }
+squeal-json = { path = "../squeal-json" }
+# Reuse store kinds, layout, key and record encodings.
+squeal-store = { path = "../squeal-store" }
+squeal-keys = { path = "../squeal-keys" }
+# Scratch writers use the same bundled SQLite and deflate encoding as the reader.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+miniz_oxide = "0.8.9"
+# Compact metadata equality checks.
+sha2 = { version = "0.11.3", default-features = false }
+# No-follow opens, ownership, file locks and session detachment.
+rustix = { version = "1", features = ["fs", "process"] }
+libc = "0.2.191"
+# Return dirty pages even when worker threads park (032 D12).
+tikv-jemallocator = { version = "0.8.0", optional = true }
+tikv-jemalloc-ctl = { version = "0.8.0", optional = true }
+
+[build-dependencies]
+# The CLI's package.json version reader.
+squeal-json = { path = "../squeal-json" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
