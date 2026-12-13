@@ -9,7 +9,7 @@ build = "../squeal-cli/build.rs"
 
 [features]
 # Build jemalloc only for the daemon executable and its control probe.
-daemon-allocator = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-ctl"]
+daemon-allocator = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-ctl", "dep:tikv-jemalloc-sys"]
 
 [dependencies]
 # One engine and explicit worktree environment per registration.
@@ -34,6 +34,8 @@ libc = "0.2.191"
 # Return dirty pages even when worker threads park (032 D12).
 tikv-jemallocator = { version = "0.8.0", optional = true }
 tikv-jemalloc-ctl = { version = "0.8.0", optional = true }
+# The no-argument purge requires null pointers, not ctl::raw::write (even for ()).
+tikv-jemalloc-sys = { version = "0.8.0", optional = true }
 
 [build-dependencies]
 # The CLI's package.json version reader.

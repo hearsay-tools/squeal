@@ -573,6 +573,7 @@ dependencies = [
  "squeal-worktree",
  "tempfile",
  "tikv-jemalloc-ctl",
+ "tikv-jemalloc-sys",
  "tikv-jemallocator",
 ]
 
