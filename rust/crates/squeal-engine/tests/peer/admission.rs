@@ -212,3 +212,46 @@ fn unrelated_growth_spares_cold_discovery() {
     );
     assert_eq!(cold(true), baseline);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn cold_growth_fences_both_sides_of_the_partial_scan() {
+    use squeal_json::{array, object};
+
+    let t = split();
+    let mut c = t.start("w", "mixed", Seed::default());
+    for (project, path) in [("right", "p.mjs"), ("left", "w.mjs")] {
+        until(|| {
+            assert!(!ready(&mut c));
+            c.discovered_closures() == 1
+        });
+        // Both a not-yet-polled host and an already-scanned host matter.
+        // The second snapshot grows only in left, not in app.
+        let mixed = object! {"environmentObserved" => array![
+            object! {"project" => "app", "paths" => array!["other.mjs"]},
+            object! {"project" => project, "paths" => array![path]}
+        ]};
+        assert!(c.merge_shared(Some(&mixed), &[]).unwrap());
+        assert!(!c.merge_shared(Some(&mixed), &[]).unwrap());
+        until(|| {
+            assert!(!ready(&mut c));
+            assert!(c.discovered_closures() <= 1);
+            c.discovered_closures() == 0
+        });
+    }
+    until(|| {
+        step(&mut c);
+        if let Some((token, write)) = c.pending() {
+            if let Write::Inventory(index) = write {
+                for (project, path) in [("right", "p.mjs"), ("left", "w.mjs")] {
+                    let files = index.projects[project].walk_files(c.ledger()).unwrap();
+                    assert!(files.contains(&path.to_owned()));
+                    assert!(!files.contains(&"other.mjs".into()));
+                }
+            }
+            c.ack(token).unwrap();
+        }
+        c.control().ready
+    });
+    c.shutdown().unwrap();
+}

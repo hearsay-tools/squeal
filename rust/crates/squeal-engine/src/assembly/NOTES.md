@@ -230,11 +230,13 @@ or offer until growth paused. The no-growth control discarded zero scans.
 Both eventually submitted and acknowledged once, with three asks and one
 grant. With the fix, the control and growth traces match:
 
-1. `left` closure, then 2. `right` closure. Zero discards.
-3. First inventory submitted (not ready).
-4. Exact token acknowledged in memory (ready).
-5. Lane 0 and 6. lane 1 offered, both denied by the test callback.
-7. Lane 0 offered again and 8. granted. One local tier starts.
+| Step | Event |
+| --- | --- |
+| 1, 2 | `left`, then `right` closure. Zero discards. |
+| 3 | First inventory submitted (not ready). |
+| 4 | Exact token acknowledged in memory (ready). |
+| 5, 6 | Lanes 0 and 1 offered, both denied by the test callback. |
+| 7, 8 | Lane 0 offered again, then granted. One local tier starts. |
 
 This does not identify a cause of the Wave 6 smoke timings, measure the
 writer or guarantee service under relevant growth. The separate 032-74
