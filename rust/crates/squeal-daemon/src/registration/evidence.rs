@@ -123,6 +123,10 @@ impl Handle {
     pub fn evidence(&self, deadline: Instant) -> io::Result<Evidence> {
         self.read_evidence(Command::Evidence, deadline)
     }
+    /// Choose at dispatch, not from an earlier inspection that can race a launch.
+    pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {
+        self.read_evidence(Command::Fresh, deadline)
+    }
     /// Inspect pending work during discovery or a long flight. Never a current claim.
     pub fn hook_status(&self, deadline: Instant) -> io::Result<Evidence> {
         self.read_evidence(Command::Inspect, deadline)
@@ -133,7 +137,7 @@ impl Handle {
         };
         result
     }
-    /// Compare only with a prior full reconciliation. Drain one step, check disk
+    /// Compare only with a prior fresh cut. Drain one step, check disk
     /// even before watch delivery, and force the shared check. An unchanged
     /// inventory is not republished. A changed or busy owner can refuse.
     pub fn confirm(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {

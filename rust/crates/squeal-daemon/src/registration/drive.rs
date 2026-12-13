@@ -118,27 +118,29 @@ impl Driver {
         Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))
     }
 
-    fn control(&mut self, e: &mut WorktreeEngine, pool: &Pool, call: Call) {
+    fn control(&mut self, e: &mut WorktreeEngine, pool: &Pool, mut call: Call) {
         if Instant::now() >= call.deadline {
             let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
             return;
         }
         let result = match &call.command {
             Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
-            Command::Refresh(_) | Command::Evidence | Command::Confirm
+            Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
             }
-            Command::Refresh(_) | Command::Evidence => {
-                e.reconcile();
-                self.active(e);
-                self.refresh = Some(call);
-                return;
-            }
-            Command::Confirm => {
-                // Drain due work first. finish_refresh compares disk without
-                // asking discovery to republish an unchanged inventory.
+            Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm => {
+                // Discovery needs the busy host. For a fresh cut during a
+                // flight, drain due work and require the same disk pass and
+                // final peer fence as confirmation, or refuse.
+                if matches!(call.command, Command::Fresh) && e.control().running {
+                    call.command = Command::Confirm;
+                }
+                if !matches!(call.command, Command::Confirm) {
+                    e.reconcile();
+                    self.active(e);
+                }
                 self.refresh = Some(call);
                 return;
             }
@@ -177,7 +179,7 @@ impl Driver {
         let view = e.status_view();
         if matches!(
             call.command,
-            Command::Evidence | Command::Confirm | Command::Inspect
+            Command::Evidence | Command::Fresh | Command::Confirm | Command::Inspect
         ) {
             return Response::Evidence(evidence::capture(
                 &view,

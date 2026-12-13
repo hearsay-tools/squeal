@@ -126,6 +126,21 @@ impl Owner<'_> {
             end,
         })
     }
+
+    /// Like refresh, but compare the ready publication to disk during a flight
+    /// instead of queuing discovery behind it. Still project and recheck the cut.
+    pub fn fresh(&self, end: Instant) -> io::Result<Cut<'_>> {
+        self.scratch.validate_root(self.env.root())?;
+        let e = self.handle.fresh(end)?;
+        if !e.fresh || e.registration != self.handle.incarnation() || e.growth.is_none() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Cut {
+            owner: self,
+            evidence: Arc::new(e),
+            end,
+        })
+    }
 }
 
 impl Cut<'_> {

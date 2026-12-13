@@ -90,6 +90,7 @@ pub(super) enum Command {
     Groups(Vec<String>),
     Nudge,
     Evidence,
+    Fresh,
     Confirm,
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
