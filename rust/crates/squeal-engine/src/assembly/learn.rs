@@ -2,6 +2,14 @@
 use super::*;
 
 impl WorktreeEngine {
+    /// Capture additions to `observed.<project>` even when no run report is pending.
+    pub fn inventory_expansions(&self) -> io::Result<Vec<(TestFileRef, Vec<String>)>> {
+        if self.publishing.is_none() {
+            return Err(io::Error::other("no pending inventory"));
+        }
+        self.keying.listing_delta(&self.ledger)
+    }
+
     /// Merge a committed observation snapshot between writes, including during a run.
     /// Retry WouldBlock after ack. Growth fences admission and requests a full pass;
     /// replay of a subset leaves even an in-progress discovery untouched.

@@ -15,6 +15,7 @@ pub(super) struct Observed {
     pub startup: HashMap<String, BTreeSet<PathId>>,
     pub files: HashMap<Id, Reads>,
     pub globs: HashMap<Id, Module>,
+    pub expansions: HashMap<Id, Vec<Directory>>,
 }
 
 /// Expanded listing markers for one entry of `globListings.<project>`.
@@ -207,7 +208,9 @@ impl Keying {
         Ok(rows)
     }
 
+    // The inventory ack commits both kinds of listing growth.
     pub(crate) fn ack_globs(&mut self) {
+        self.observed.expansions = HashMap::new();
         for module in self.observed.globs.values_mut() {
             module.pending = Vec::new();
         }

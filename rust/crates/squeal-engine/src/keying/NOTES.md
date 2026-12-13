@@ -127,6 +127,11 @@ are checked u32 slots, not portable even to a restart of the same root.
   `inventory_inputs()` as the closure. They also cover stability or exact
   membership, including shared setup, optional locks and runtime-only paths.
   A shared file independently named in the closure still belongs there.
+* `engine.inventory_expansions()?` resolves newly named descendants of
+  recursive runtime reads to `(TestFileRef, Vec<String>)` rows. Unlike
+  `learned()`, growth can come from seed or peer requests without a flight.
+  Keep these listing markers in `observed.<project>` for that test, **not**
+  in the recursive roots or module globs. Never infer them from a closure.
 * `engine.inventory_globs()? -> Vec<squeal_engine::keying::GlobListings>`
   returns only local growth since seed or last inventory ack. Each row has
   `project: String`, `module: String`, `listings: Vec<String>`. Union the
@@ -147,7 +152,8 @@ Resolve one file at a time and discard temporary strings after encoding.
 Both captures use interned evidence, no filesystem read or retained `Scan`
 for the writer. Retry the same token after proven rollback. Wrong tokens do
 not consume data. Inventory ack releases the compact closure lists and clears
-only pending glob growth. `inventory_globs` outside inventory is an error.
+both pending listing deltas, not the named sets. Both delta accessors
+reject calls outside inventory.
 Treat capture or ack failure as a failed submission, never an empty map or
 list. Restore from trusted committed data on ambiguity.
 

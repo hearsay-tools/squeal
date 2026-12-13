@@ -17,6 +17,7 @@ pub use observed::GlobListings;
 use observed::Observed;
 use plan::Plan;
 use squeal_json::Object;
+use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::{Closure, Environment};
 use squeal_worktree::WorktreeEnv;
 use std::{collections::BTreeSet, io, sync::Arc, time::Duration};
@@ -74,6 +75,22 @@ fn directory(ledger: &Ledger, listing: &str) -> io::Result<Directory> {
 }
 
 impl Keying {
+    /// Newly expanded runtime markers only. Reported directories travel with the report.
+    pub fn listing_delta(&self, ledger: &Ledger) -> io::Result<Vec<(TestFileRef, Vec<String>)>> {
+        self.observed
+            .expansions
+            .iter()
+            .map(|((project, test), dirs)| {
+                let file = TestFileRef::new(project, path(ledger, *test)?);
+                let markers = dirs
+                    .iter()
+                    .map(|&id| marker(ledger, id))
+                    .collect::<io::Result<_>>()?;
+                Ok((file, markers))
+            })
+            .collect()
+    }
+
     pub(crate) fn exact_inputs(&self) -> impl Iterator<Item = PathId> + '_ {
         self.extras.iter().copied()
     }

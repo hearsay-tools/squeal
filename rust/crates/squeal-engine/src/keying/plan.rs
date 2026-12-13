@@ -165,7 +165,8 @@ impl<'a> Plan<'a> {
                 names.insert(normal(name)?);
             }
             let runtime = policy.runtime(file);
-            let held = observed.files.get_mut(&(file.project.clone(), test));
+            let reader = (file.project.clone(), test);
+            let held = observed.files.get_mut(&reader);
             for p in runtime.keys() {
                 let protected = names.contains(p)
                     || project.runner.files.contains(p)
@@ -207,7 +208,15 @@ impl<'a> Plan<'a> {
                         extra.push(normal(name)?);
                     }
                 }
-                reads.directories.expand(ledger, listing, |_| {})?;
+                let mut added = vec![];
+                let expanded = reads
+                    .directories
+                    .expand(ledger, listing, |id| added.push(id));
+                // Keep additions even if expanding a later root failed: they are already named.
+                if !added.is_empty() {
+                    observed.expansions.entry(reader).or_default().extend(added);
+                }
+                expanded?;
                 extra.extend(reads.directories.markers(ledger)?);
             }
             names.extend(extra);

@@ -233,3 +233,6 @@ fn environment_walk_stores_runner_then_new_startup_files_like_typescript() {
     // Pinned from WorktreeKeys.setEnvironments -> recordImportGraph on the D5 schema.
     assert_eq!(stored, r#"["startup.mjs","input.txt","module.mjs"]"#);
 }
+
+#[path = "inventory/recursive.rs"]
+mod recursive;

@@ -73,7 +73,12 @@ shared writers use this protocol. It is not a general SQLite change marker.
   and `globListings.` use TS `keys/shared-paths.ts` shapes and UTF-16 set
   order. Keep engine-learned paths conservatively, including rewrites as
   reads, without TS scratch pruning. `dev.inventory.recursive.` preserves
-  which runtime directory reads to expand again. Module globs are already
+  which runtime directory reads to expand again. At inventory, `Delta::capture`
+  also takes `inventory_expansions()` from keying. Merge the descendants
+  into `observed.` as ordinary markers even when there is no run report.
+  Removing a directory changes its listing hash, not its membership in
+  this set. Only the original recursive requests expand again at restart.
+  Module globs are already
   expanded and independent of runtime observation. Never prune on delist.
   Unlike permissive TS parsing, reject malformed stored evidence rather
   than restore a smaller set or overwrite an unreadable peer row.

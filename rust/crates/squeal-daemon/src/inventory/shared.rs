@@ -71,12 +71,19 @@ pub fn stamp(tx: &Transaction<'_>) -> Result<u64> {
 
 impl Delta {
     pub fn capture(engine: &WorktreeEngine) -> io::Result<Self> {
-        let globs = match engine.pending() {
-            Some((_, Write::Inventory(_))) => engine.inventory_globs()?,
-            Some((_, Write::Results(_))) => Vec::new(),
-            _ => return Err(io::Error::other("no inventory or results pending")),
-        };
-        Self::new(engine.learned(), globs)
+        match engine.pending() {
+            Some((_, Write::Inventory(_))) => {
+                let mut delta = Self::new(engine.learned(), engine.inventory_globs()?)?;
+                for (file, markers) in engine.inventory_expansions()? {
+                    delta
+                        .entry(Reads, &file.project, &file.path)
+                        .extend(markers);
+                }
+                Ok(delta)
+            }
+            Some((_, Write::Results(_))) => Self::new(engine.learned(), Vec::new()),
+            _ => Err(io::Error::other("no inventory or results pending")),
+        }
     }
 
     fn entry(&mut self, family: Family, project: &str, name: &str) -> &mut Vec<String> {
