@@ -42,8 +42,37 @@ impl<E, P> Authority<E, P> {
         deadline: Instant,
         state: P,
     ) -> Result<WaitId, Error> {
+        self.park(pin, kind, bounded(deadline), state)
+    }
+
+    /// Private driver only: allow setup around the slow group budget or a
+    /// terminal Claude timeout touch. Never extend the original entry bound.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn wait_until(
+        &self,
+        pin: &Pin,
+        kind: WaitKind,
+        deadline: Instant,
+        state: P,
+    ) -> Result<WaitId, Error> {
+        let limit = Instant::now() + std::time::Duration::from_secs(3600);
+        if kind == WaitKind::Fast
+            || (kind == WaitKind::Idle
+                && pin.identity().harness != squeal_hooks::Harness::ClaudeCode)
+        {
+            return Err(Error::Stale);
+        }
+        self.park(pin, kind, deadline.min(limit), state)
+    }
+
+    fn park(
+        &self,
+        pin: &Pin,
+        kind: WaitKind,
+        deadline: Instant,
+        state: P,
+    ) -> Result<WaitId, Error> {
         let id = WaitId(token('w')?);
-        let deadline = bounded(deadline);
         self.with_slot(pin, |slot| {
             timely(deadline)?;
             let now = Instant::now();
