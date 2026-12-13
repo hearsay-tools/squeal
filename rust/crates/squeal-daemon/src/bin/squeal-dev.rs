@@ -142,7 +142,9 @@ fn request(op: &str, args: &[String]) -> Result<Request, Refusal> {
             if pairs.len().is_multiple_of(2) && pairs.len() <= 2048 =>
         {
             let files = pairs
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|p| TestFileRef::new(&p[0], &p[1]))
                 .collect();
             Request::Run {

@@ -1,4 +1,5 @@
 //! Development-only clone service. No live-store path or shipping command.
+mod inputs;
 mod output;
 mod registry;
 mod temp;
@@ -7,7 +8,7 @@ use crate::{
     launch::ServerGuard,
     registration::{Handle, Owners},
     scratch::Scratch,
-    socket::{Handler, Lifecycle, Refusal, Reply, Request, Server, Settings},
+    socket::{Handler, Lifecycle, Refusal, Reply, Request, Server},
     writer::{Writer, Writers},
 };
 use registry::{ROOTS, Registry};
@@ -42,29 +43,40 @@ struct Service {
     purge_failures: AtomicI64,
 }
 impl Service {
-    fn validate(&self, s: &Settings) -> Result<(), Refusal> {
-        if !temp::separate(&s.root, &self.temp)
-            || !s.env.contains_key(std::ffi::OsStr::new("PATH"))
-            || !s.bundle.is_file()
-            || !s.git.is_file()
-            || !s.node.is_file()
-        {
-            return Err(Refusal::Invalid);
-        }
-        self.scratch
-            .validate_root(&s.root)
-            .map_err(|_| Refusal::Invalid)?;
-        squeal_worktree::WorktreeEnv::new(
-            s.root.clone(),
-            self.temp.clone(),
-            s.home.clone(),
-            s.git.clone(),
-            Some(s.node.clone()),
-            s.env.clone(),
-        )
-        .map_err(|_| Refusal::Invalid)?;
-        Ok(())
+    fn new(
+        scratch: &Scratch,
+        server: &str,
+        temp: PathBuf,
+        writers: &Writers,
+        controls: allocator::Controls,
+    ) -> io::Result<Self> {
+        let capacity = Capacity::new(SLOTS.try_into().unwrap(), ROOTS.try_into().unwrap());
+        let main = writers.writer(StoreKind::Main);
+        let owners = Owners::new(
+            scratch.clone(),
+            main.clone(),
+            capacity.clone(),
+            temp.clone(),
+            QUIET,
+        )?;
+        Ok(Self {
+            scratch: scratch.clone(),
+            server: server.into(),
+            temp,
+            registry: Mutex::default(),
+            owners,
+            capacity,
+            writers: [
+                main,
+                writers.writer(StoreKind::Code),
+                writers.writer(StoreKind::Lint),
+            ],
+            controls,
+            purges: AtomicI64::new(0),
+            purge_failures: AtomicI64::new(0),
+        })
     }
+
     fn stats(&self) -> Value {
         let [main, code, lint] = self.writers.each_ref().map(|w| output::writer(w.stats()));
         let used = self.capacity.usage();
@@ -187,31 +199,8 @@ pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
     let temp = temp::prepare(&scratch, anchor)?;
     let writers = Writers::open(&scratch)?;
-    let capacity = Capacity::new(SLOTS.try_into().unwrap(), ROOTS.try_into().unwrap());
-    let main = writers.writer(StoreKind::Main);
-    let owners = Owners::new(
-        scratch.clone(),
-        main.clone(),
-        capacity.clone(),
-        temp.clone(),
-        QUIET,
-    )?;
-    let service = desk.0.get_or_init(|| Service {
-        scratch: scratch.clone(),
-        server: server.incarnation().into(),
-        temp,
-        registry: Mutex::default(),
-        owners,
-        capacity,
-        writers: [
-            main,
-            writers.writer(StoreKind::Code),
-            writers.writer(StoreKind::Lint),
-        ],
-        controls,
-        purges: AtomicI64::new(0),
-        purge_failures: AtomicI64::new(0),
-    });
+    let service = Service::new(&scratch, server.incarnation(), temp, &writers, controls)?;
+    let service = desk.0.get_or_init(|| service);
     server.ready();
     let mut last = [0; 3];
     loop {
@@ -238,3 +227,7 @@ pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
     socket.and(closed)?;
     fs::remove_dir(&service.temp)
 }
+
+#[cfg(test)]
+#[path = "../../tests/service/faults.rs"]
+mod faults;
