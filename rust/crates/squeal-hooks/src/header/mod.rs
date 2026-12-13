@@ -7,6 +7,7 @@ mod holds;
 mod late;
 mod lines;
 mod primer;
+mod recorded;
 mod registration;
 mod timing;
 mod warning;
@@ -18,6 +19,7 @@ pub use failures::Failure;
 pub use late::*;
 pub use lines::*;
 pub use primer::*;
+pub use recorded::*;
 pub use registration::*;
 pub use timing::*;
 pub use warning::*;
@@ -67,11 +69,10 @@ impl Header {
     /// A projected StatusHeader. `fresh` means rechecked keys and outcomes, not a recent revision.
     /// Reject a quiet or historical snapshot if it still contains current-result claims.
     pub fn decode(v: &Value, fresh: bool) -> Decoded<Self> {
-        let f = Fields::of(v, "header")?;
-        let tiers = TierHeader::decode(v, "header")?;
-        let counts = f.opt("testFileCounts", ValidityCounts::decode)?;
+        let mut h = Self::fields(v)?;
+        let tiers = &h.tiers;
         if !fresh
-            && (counts.is_some_and(|c| c.current > 0.)
+            && (h.counts.is_some_and(|c| c.current > 0.)
                 || tiers
                     .slow_tier
                     .as_ref()
@@ -86,8 +87,16 @@ impl Header {
                 "current counts require fresh proof".into(),
             ));
         }
+        h.fresh = fresh;
+        Ok(h)
+    }
+
+    fn fields(v: &Value) -> Decoded<Self> {
+        let f = Fields::of(v, "header")?;
+        let tiers = TierHeader::decode(v, "header")?;
+        let counts = f.opt("testFileCounts", ValidityCounts::decode)?;
         Ok(Self {
-            fresh,
+            fresh: false,
             tiers,
             counts,
             daemon: f.opt("daemon", Daemon::decode)?,

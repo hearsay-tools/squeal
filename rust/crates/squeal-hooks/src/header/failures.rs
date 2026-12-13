@@ -1,4 +1,4 @@
-use super::{J, Value, daemon::capitalize};
+use super::{J, Value, daemon::capitalize, registration::Scope};
 use squeal_text::{
     check::{CheckId, format_check},
     decode::{Decoded, Fields, number, only_true, text, texts},
@@ -60,6 +60,7 @@ impl Failure {
         c: &J,
         advised: bool,
         shared: Option<&[J]>,
+        scope: Scope,
     ) -> J {
         let mut lines = vec![js!["FAIL  ", self.name()]];
         if !self.summary.is_empty() {
@@ -68,7 +69,9 @@ impl Failure {
         if let Some(loc) = &self.location {
             lines.push(at_text(loc, self.frame.as_ref()))
         }
-        if self.validity != Validity::Current {
+        if self.validity == Validity::Current && scope == Scope::Recorded {
+            lines.push(js!["observed at revision ", num(self.observed_at)]);
+        } else if self.validity != Validity::Current {
             let validity = match self.validity {
                 Validity::Pending => "pending",
                 Validity::Stale => "stale",

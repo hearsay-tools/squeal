@@ -59,51 +59,80 @@ impl Registration<'_> {
     fn report(&self, d: &Display, max: usize) -> Result<Rendered, RenderError> {
         let c = d.command;
         let out = self.head(d, false)?;
-        let (shared, line) = failures::shared(self.known);
-        let advised = self.known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
-        let mut end = J::new();
-        if let Some(l) = line {
-            end.push_js(&js!["\n\n", l])
-        }
-        if advised && let Some(l) = failures::advice(self.known, c) {
-            end.push_js(&js!["\n\n", l])
-        }
-        if let Some(first) = self.known.first() {
-            end.push_js(&js![
-                "\n\nFull output: ",
-                c,
-                " why ",
-                shell_word(&first.name())
-            ]);
-        }
-        let blocks = self
-            .known
-            .iter()
-            .map(|f| f.block(self.worktree, self.now, c, advised, shared));
-        Ok(assemble(
+        Ok(details(
             out,
-            blocks,
-            |i| {
-                let checks: Vec<_> = self.known[i..].iter().map(|f| f.check.clone()).collect();
-                let parts = check_parts_text(count_checks(&checks), "that did not load");
-                js![
-                    "Not shown: ",
-                    plural(checks.len() as f64, "more known failure"),
-                    " (",
-                    parts,
-                    "). `",
-                    c,
-                    " status` lists every known failure."
-                ]
-            },
-            end,
+            self.known,
+            self.worktree,
+            self.now,
+            c,
             max,
+            Scope::Standard,
         ))
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
+    Standard,
+    Recorded,
+}
+
+pub(super) fn details(
+    out: J,
+    known: &[Failure],
+    worktree: &J,
+    now: f64,
+    c: &J,
+    max: usize,
+    scope: Scope,
+) -> Rendered {
+    let (shared, line) = failures::shared(known);
+    let advised = known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
+    let mut end = J::new();
+    if let Some(l) = line {
+        end.push_js(&js!["\n\n", l])
+    }
+    if advised && let Some(l) = failures::advice(known, c) {
+        end.push_js(&js!["\n\n", l])
+    }
+    if let Some(first) = known.first() {
+        end.push_js(&js![
+            "\n\nFull output: ",
+            c,
+            " why ",
+            shell_word(&first.name())
+        ]);
+    }
+    let blocks = known
+        .iter()
+        .map(|f| f.block(worktree, now, c, advised, shared, scope));
+    assemble(
+        out,
+        blocks,
+        |i| {
+            let checks: Vec<_> = known[i..].iter().map(|f| f.check.clone()).collect();
+            let parts = check_parts_text(count_checks(&checks), "that did not load");
+            js![
+                "Not shown: ",
+                plural(checks.len() as f64, "more known failure"),
+                " (",
+                parts,
+                "). `",
+                c,
+                " status` lists every known failure."
+            ]
+        },
+        end,
+        max,
+    )
+}
+
 pub fn known_lines(h: &Header, fs: &[Failure], c: &J, stop: bool) -> Result<Vec<J>, RenderError> {
     prove(h, fs)?;
+    Ok(summary(h, fs, c, stop, h.current_files(c)))
+}
+
+pub(super) fn summary(h: &Header, fs: &[Failure], c: &J, stop: bool, files: Option<J>) -> Vec<J> {
     let mut lines = vec![];
     let current: Vec<_> = fs
         .iter()
@@ -132,14 +161,14 @@ pub fn known_lines(h: &Header, fs: &[Failure], c: &J, stop: bool) -> Result<Vec<
             failure_count_text(&current.iter().map(|f| f.check.clone()).collect::<Vec<_>>()).into()
         };
         let mut line = js!["Known failures: ", count];
-        if let Some(files) = h.current_files(c) {
+        if let Some(files) = files {
             line.push_js(&js!["; ", files])
         }
         lines.push(line);
     }
     let counts = known_failure_counts(&fs.iter().map(|f| f.validity).collect::<Vec<_>>());
     lines.extend(earlier_failures_lines(counts).into_iter().map(J::from));
-    Ok(lines)
+    lines
 }
 
 fn prove(h: &Header, fs: &[Failure]) -> Result<(), RenderError> {
