@@ -1,4 +1,4 @@
-use super::{Journal, queue::Request};
+use super::{Journal, queue::Request, shared};
 use crate::{
     inventory, ledger, results,
     writer::{Job, Priority},
@@ -34,7 +34,7 @@ impl Journal {
                 Job::new(id.clone(), Priority::Ledger, move |tx| {
                     let cursor = ledger::apply(tx, &pass)?;
                     if revoke {
-                        results::invalidate(tx, &id)?;
+                        results::invalidate(tx, &id, None)?;
                     }
                     Ok(Commit {
                         cursor: Some(cursor),
@@ -51,12 +51,14 @@ impl Journal {
                 .map_err(io::Error::other)?;
                 let inventory = inventory::Inventory::capture(engine, at)?;
                 let delta = inventory::Delta::capture(engine)?;
+                let applied = self.stamp;
                 Job::new(id.clone(), Priority::Reconcile, move |tx| {
                     let removed = inventory.replace(tx)?;
+                    let growth = shared::publish(tx, &id, &delta, Some(applied))?;
                     results::reclassify(tx, &id, &removed)?;
                     Ok(Commit {
                         cursor: Some(ledger::replace_exact(tx, &exact)?),
-                        growth: Some(delta.merge(tx)?),
+                        growth: Some(growth),
                         ..Default::default()
                     })
                 })
@@ -72,10 +74,10 @@ impl Journal {
                 } else {
                     Priority::Ledger
                 };
-                Job::new(id, priority, move |tx| {
+                Job::new(id.clone(), priority, move |tx| {
                     Ok(Commit {
                         notifications: results::apply(tx, &results)?,
-                        growth: Some(delta.merge(tx)?),
+                        growth: Some(shared::publish(tx, &id, &delta, None)?),
                         ..Default::default()
                     })
                 })

@@ -84,6 +84,35 @@ late result writes see no matching key. Witnesses cover observations, not
 validity. Inventory can revalidate a matching witness without another run.
 No cross-root invalidation or inference from a peer's matching key.
 
+## Shared growth before peer catch-up (032-67 repair 2)
+
+In the journal use `shared::publish`, **not** `Delta::merge` alone. In the
+same transaction `merge_projects` returns `Growth` and only the projects
+whose sets grew. On actual growth, walk the compact root/project directory
+(`worktree_environment_hashes`) once. Withdraw every other root's keys
+in those projects and reclassify their file and test states. Key updates
+seek by root and project. State updates visit the affected root's states
+only if a claim was withdrawn. Conservative for all files in that project:
+a new startup input can affect them all. A later result cannot put back a
+key. Inactive peers remain unknown until their next inventory.
+
+Two scratch `meta` stamps (decimal, like `dev.inventory.growth`):
+
+- `dev.inventory.project.<project>`: last actual growth. A delayed inventory
+  still commits the captured membership, exact evidence and additions.
+  After replacing membership, compare its **applied** stamp with the stored
+  project stamps **before advancing them**, even when this same job added
+  evidence. Withdraw affected keys before local reclassification. This also
+  covers a newly listed project with no rows at the earlier peer commit.
+- `dev.inventory.withdrawn.<worktree_id>`: last actual peer withdrawal.
+  Recompute on a delayed full replacement. Read on stamp mismatch alongside
+  the union. Both roots may already know identical inputs. If `merge_shared`
+  requests no work but this root lost keys since its applied stamp, request
+  one reconcile to restore them. Adopting the stamp consumes that signal.
+  This adds no reconcile for an unrelated stamp or repeat report. No refresh
+  of keys from a peer, replay loop or per-owner path cache. Continuous new
+  growth can still defer a fresh reply.
+
 ## Failure and retirement
 
 Capture at `pending()` outside SQL. `Revision` applies the whole stage,
@@ -92,7 +121,7 @@ reclassifies or delists states, binds exact evidence and merges additions
 in one reconciliation job. `Results` applies the terminal batch and merges
 additions in one job (edit priority for an edit tier, ledger otherwise).
 Only adopt a new cursor on a confirmed matching commit. No schema, encoded
-key, TS source or metadata family changes.
+key, TS source or frozen metadata encoding changes.
 
 Registration, each submission including retries, and each fence have separate
 5 s monotonic budgets. Poll retries `Full` on subsequent calls. Only certain
@@ -133,5 +162,8 @@ The listing test seeds one observed marker. A fault test holds an accepted
 batch past retirement and submits it directly to the result writer, an
 ordering the journal fence normally prevents. A TEMP trigger aborts another
 revision after a state update to prove the whole transaction rolls back.
-Process death belongs to 70. No D15
-exception, platform claim beyond the local run or benchmark here.
+`tests/journal/visibility.rs` checks the same reader immediately at peer
+growth, after a delayed result and after a delayed inventory, before ack.
+It also covers rollback, unchanged keys, duplicate learning and an unrelated
+project. Process death belongs to 70. No D15 exception, platform claim
+beyond the local run or benchmark here.

@@ -1,6 +1,7 @@
 //! One disposable owner. On error retire, then start with a fresh registration.
 mod batch;
 mod queue;
+mod shared;
 pub use queue::fence;
 
 use crate::{
@@ -184,11 +185,12 @@ impl Journal {
             if inventory::stamp(tx)? == self.stamp {
                 Ok(None)
             } else {
-                inventory::load(tx).map(Some)
+                let restore = shared::withdrawn_since(tx, self.engine.worktree(), self.stamp)?;
+                Ok(Some((inventory::load(tx)?, restore)))
             }
         })?;
         self.checked = watermark;
-        let Some(shared) = shared else {
+        let Some((shared, restore)) = shared else {
             return Ok(false);
         };
         if shared.stamp < self.stamp {
@@ -197,8 +199,13 @@ impl Journal {
         let changed = self
             .engine
             .merge_shared(shared.observed.as_ref(), &shared.globs)?;
+        // Both roots can independently learn the same paths. An unchanged
+        // in-memory union does not restore withdrawn durable keys.
+        if restore && !changed {
+            self.engine.reconcile();
+        }
         self.stamp = shared.stamp;
-        Ok(changed)
+        Ok(changed || restore)
     }
 
     /// Consume every retry and ticket before fencing. Only Ok proves safe teardown.

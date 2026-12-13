@@ -7,22 +7,32 @@ const SCOPE: &str = "worktree_id=?1 AND check_id IN (SELECT id FROM checks WHERE
 /// Withdraw this root's inventory claims, not its membership or history.
 /// A late result will classify against NULL too. Only inventory replacement
 /// can supply a key again, revalidating matching witnessed states.
-pub(crate) fn invalidate(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
-    tx.execute(
-        "UPDATE test_file_keys SET key=NULL,pending=NULL
-         WHERE worktree_id=? AND (key IS NOT NULL OR pending IS NOT NULL)",
-        [worktree],
-    )?;
+/// Return true only if a key or pending phase was withdrawn.
+pub(crate) fn invalidate(
+    tx: &Transaction<'_>,
+    worktree: &str,
+    project: Option<&str>,
+) -> Result<bool> {
+    let keys = "UPDATE test_file_keys SET key=NULL,pending=NULL
+                WHERE worktree_id=?1 AND (key IS NOT NULL OR pending IS NOT NULL)";
+    let changed = match project {
+        Some(name) => tx.execute(&format!("{keys} AND project=?2"), [worktree, name])?,
+        None => tx.execute(keys, [worktree])?,
+    };
+    if changed == 0 && project.is_some() {
+        return Ok(false);
+    }
     let (stale, _) = classify(Outcome::Pass, None, None, None);
     let (unknown, _) = classify(Outcome::Unknown, None, None, None);
     tx.execute(
         "UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?3 ELSE ?2 END,
          pending_phase=NULL WHERE worktree_id=?1
          AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)
-         AND EXISTS (SELECT 1 FROM checks WHERE id=known_states.check_id AND kind IN ('test','file'))",
-        params![worktree, stale, unknown],
+         AND EXISTS (SELECT 1 FROM checks WHERE id=known_states.check_id AND kind IN ('test','file')
+                     AND (?4 IS NULL OR project=?4))",
+        params![worktree, stale, unknown, project],
     )?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 /// After replacing test_file_keys, before committing that same transaction.

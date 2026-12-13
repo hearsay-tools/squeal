@@ -42,6 +42,11 @@ fn peer_commits_between_capture_and_retry_reconcile_the_union_before_completion(
     assert_eq!(repo.read(inventory::stamp), before + 1);
     assert_eq!(a.sync_shared().unwrap_err().kind(), ErrorKind::WouldBlock);
     assert_eq!(a.engine().pending().unwrap().0, token);
+    before_ack(&repo, &mut a);
+    // Missed B's stamp, even though A itself also added evidence.
+    for j in [&a, &b] {
+        assert!(stored_key(&repo, j).is_none());
+    }
     assert!(commit(&mut a).is_empty());
     // Both commits grew the set. Adopting our own after-stamp would leave A ready.
     assert!(!a.engine().control().ready);
@@ -76,33 +81,6 @@ fn peer_commits_between_capture_and_retry_reconcile_the_union_before_completion(
     ready(&mut restarted);
     assert_eq!(restarted.engine().status().files[0].key, hot.key);
     restarted.retire().unwrap();
-}
-
-#[test]
-#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn settled_owner_checks_peer_growth_before_fresh_reply() {
-    let repo = Repo::live(DYNAMIC, true);
-    let peer = repo.linked();
-    let mut a = repo.start("steady");
-    assert!(settle(&mut a).is_empty());
-    let old = a.engine().status().files.remove(0);
-    assert!(!a.sync_shared().unwrap());
-    let mut b = repo.at(&peer, "later");
-    assert!(settle(&mut b).is_empty());
-    assert!(a.refresh_shared().unwrap());
-    assert!(!a.engine().control().ready);
-    ready(&mut a);
-    assert!(!a.refresh_shared().unwrap());
-    let new = a.engine().status().files.remove(0);
-    assert_ne!(new.key, old.key);
-    assert!(!new.current);
-    assert_eq!(new.known, old.known);
-    a.retire().unwrap();
-    b.retire().unwrap();
-    let mut c = repo.start("after");
-    ready(&mut c);
-    assert_eq!(new.key, c.engine().status().files[0].key);
-    c.retire().unwrap();
 }
 
 #[test]
@@ -205,3 +183,22 @@ fn peer_glob_growth_after_commit_before_ack_matches_recovery() {
     assert_eq!(b.engine().status().files[0].key, hot.key);
     b.retire().unwrap();
 }
+
+fn before_ack(repo: &Repo, j: &mut Journal) {
+    let commits = repo.writer.stats().commits;
+    assert!(matches!(j.poll(9999).unwrap(), Progress::Pending));
+    until(|| repo.writer.stats().commits > commits);
+}
+
+fn stored_key(repo: &Repo, j: &Journal) -> Option<String> {
+    repo.read(|tx| {
+        tx.query_row(
+            "SELECT key FROM test_file_keys WHERE worktree_id=? AND path='x.test.mjs'",
+            [j.engine().worktree()],
+            |r| r.get(0),
+        )
+    })
+}
+
+#[path = "visibility.rs"]
+mod visibility;
