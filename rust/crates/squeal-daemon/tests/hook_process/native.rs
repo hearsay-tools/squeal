@@ -121,9 +121,13 @@ impl Shell {
     fn start(self, pair: &Pair<'_>, source: &str, text: &str) {
         let cwd = pair.roots[0].name();
         let input = if self.host == Antigravity {
-            object! {"conversationId"=>self.session,"hookEventName"=>"SessionStart", "cwd"=>cwd}
+            object! {
+                "conversationId" => self.session,
+                "hookEventName" => "SessionStart",
+                "cwd" => cwd
+            }
         } else {
-            object! {"session_id"=>self.session,"hook_event_name"=>"SessionStart", "cwd"=>cwd, "source"=>source}
+            inputs::session_start(self.session, cwd, source)
         };
         self.check(
             pair,
@@ -138,8 +142,10 @@ impl Shell {
         let cwd = pair.roots[0].name();
         if self.host == Antigravity {
             let first = object! {
-                "conversationId"=>self.session, "hookEventName"=>"PreInvocation",
-                "cwd"=>cwd, "invocationNum"=>0
+                "conversationId" => self.session,
+                "hookEventName" => "PreInvocation",
+                "cwd" => cwd,
+                "invocationNum" => 0
             };
             self.check(
                 pair,
@@ -153,9 +159,7 @@ impl Shell {
                 pair,
                 0,
                 "user-prompt-submit",
-                object! {
-                    "session_id"=>self.session,"hook_event_name"=>"UserPromptSubmit","cwd"=>cwd
-                },
+                inputs::event(self.session, "UserPromptSubmit", cwd),
                 &self.context("UserPromptSubmit", text),
             );
         }
@@ -168,22 +172,30 @@ impl Shell {
                 "post-tool-batch",
                 "PostToolBatch",
                 object! {
-                    "session_id"=>self.session,"hook_event_name"=>"PostToolBatch", "cwd"=>cwd,
-                    "tool_calls"=>array![object!{"tool_name"=>"Edit"}]
+                    "session_id" => self.session,
+                    "hook_event_name" => "PostToolBatch",
+                    "cwd" => cwd,
+                    "tool_calls" => array![object! {"tool_name" => "Edit"}]
                 },
             ),
             Codex => (
                 "post-tool-use",
                 "PostToolUse",
                 object! {
-                    "session_id"=>self.session,"hook_event_name"=>"PostToolUse", "cwd"=>cwd,"tool_name"=>"apply_patch"
+                    "session_id" => self.session,
+                    "hook_event_name" => "PostToolUse",
+                    "cwd" => cwd,
+                    "tool_name" => "apply_patch"
                 },
             ),
             Antigravity => (
                 "pre-invocation",
                 "PreInvocation",
                 object! {
-                    "conversationId"=>self.session,"hookEventName"=>"PreInvocation", "cwd"=>cwd, "invocationNum"=>1
+                    "conversationId" => self.session,
+                    "hookEventName" => "PreInvocation",
+                    "cwd" => cwd,
+                    "invocationNum" => 1
                 },
             ),
             _ => unreachable!(),

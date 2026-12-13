@@ -112,8 +112,7 @@ fn evidence(pair: &Pair<'_>, owner: usize) -> Known {
 fn first_stop(pair: &Pair<'_>, session: &str) -> String {
     let key = pair.key(0, session, "main");
     let marker = registration::mark(pair, &key);
-    let stop =
-        object! {"session_id"=>session,"hook_event_name"=>"Stop","cwd"=>pair.roots[0].name()};
+    let stop = inputs::event(session, "Stop", pair.roots[0].name());
     let out = pair
         .native(0, Codex, "stop", stop.clone(), Capture)
         .finish();

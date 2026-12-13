@@ -72,10 +72,7 @@ fn history(linked: bool, failing: bool, test: impl FnOnce(&Pair<'_>)) {
         seed(pair);
         pair.roots[0].edit(if failing { "good" } else { "broken" }, "unobserved");
         let peer = linked.then(|| {
-            let payload = object! {
-                "session_id"=>"peer", "hook_event_name"=>"SessionStart",
-                "cwd"=>pair.roots[1].name(), "source"=>"startup"
-            };
+            let payload = inputs::session_start("peer", pair.roots[1].name(), "startup");
             let mut call = pair.native(1, Codex, "session-start", payload, Broken);
             pair.launcher.wait(2, &mut call);
             pair.launcher.release();
@@ -182,7 +179,7 @@ fn first(linked: bool, failing: bool) {
         let expected = if failing { block() } else { String::new() };
         for (session, lost) in [("session", false), ("broken-pipe", true)] {
             let key = pair.key(0, session, "main");
-            let stop = object! {"session_id"=>session,"hook_event_name"=>"Stop","cwd"=>pair.roots[0].name()};
+            let stop = inputs::event(session, "Stop", pair.roots[0].name());
             let prior =
                 writer::snapshot(pair.scratch, StoreKind::Main, |tx| key.absence(tx)).unwrap();
             assert!(prior.is_some());
@@ -274,8 +271,13 @@ fn suppression(linked: bool) {
             .unwrap();
         let marker = registration::mark(pair, &key);
         let cwd = pair.roots[0].name();
-        let quiet = object! {"session_id"=>"session","hook_event_name"=>"Stop","cwd"=>cwd,"stop_hook_active"=>true};
-        let child = object! {"session_id"=>"session","hook_event_name"=>"SubagentStop","cwd"=>cwd,"agent_id"=>"child"};
+        let quiet = active_stop(pair);
+        let child = object! {
+            "session_id" => "session",
+            "hook_event_name" => "SubagentStop",
+            "cwd" => cwd,
+            "agent_id" => "child"
+        };
         check(pair, "stop", quiet, "");
         check(pair, "subagent-stop", child, "");
         remaining(pair, i64::from(linked));

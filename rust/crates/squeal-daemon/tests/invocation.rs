@@ -96,9 +96,15 @@ fn no_entry_base_leaves_relative_before_a_recognition_miss() {
     let peer = Arc::new(Peer(Mutex::default(), |_| Reply::Miss));
     let (server, mut provider) = serve(&f, &guard, peer.clone());
     let (input, mut writer) = pipe().unwrap();
-    let body = br#"{"session_id":"s","hook_event_name":"PreToolUse","cwd":".",
-                    "tool_name":"Bash","tool_input":{"command":"node --test"}}"#;
-    writer.write_all(body).unwrap();
+    let body = concat!(
+        r#"{"session_id":"s","#,
+        r#""hook_event_name":"PreToolUse","#,
+        r#""cwd":".","#,
+        "\n                    ",
+        r#""tool_name":"Bash","#,
+        r#""tool_input":{"command":"node --test"}}"#,
+    );
+    writer.write_all(body.as_bytes()).unwrap();
     drop(writer);
     let (_reader, output) = pipe().unwrap();
     let result = run(
@@ -233,7 +239,18 @@ impl Fixture {
         )
     }
 }
-const INPUT: &str = r#"{"session_id":"s","cwd":"/fixture","hook_event_name":"Stop"}"#;
+const INPUT: &str = concat!(
+    r#"{"session_id":"s","#,
+    r#""cwd":"/fixture","#,
+    r#""hook_event_name":"Stop"}"#,
+);
+const CHILD_STOP: &str = concat!(
+    r#"{"session_id":"s","#,
+    r#""agent_id":"child","#,
+    r#""cwd":"/fixture","#,
+    r#""hook_event_name":"SubagentStop"}"#,
+);
+
 struct Route(Location);
 impl Roots for Route {
     fn get(&mut self, _: &JsString) -> Option<Location> {
@@ -302,7 +319,7 @@ fn only_the_pinned_codex_child_votes_for_suppressed_news_after_poll() {
         }
     }
     let mut f = Fixture::new();
-    f.input = r#"{"session_id":"s","agent_id":"child","cwd":"/fixture","hook_event_name":"SubagentStop"}"#;
+    f.input = CHILD_STOP;
     let unheld = Reply::Answer {
         generation: Some(generation()),
         report: None,

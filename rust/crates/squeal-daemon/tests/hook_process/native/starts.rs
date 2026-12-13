@@ -84,8 +84,10 @@ fn linked_child() {
         X.start(pair, "startup", &header(0, true));
         let main = X.paid(pair, true, 0);
         let start = object! {
-            "session_id"=>X.session, "hook_event_name"=>"SubagentStart",
-            "agent_id"=>"child", "cwd"=>pair.roots[1].name()
+            "session_id" => X.session,
+            "hook_event_name" => "SubagentStart",
+            "agent_id" => "child",
+            "cwd" => pair.roots[1].name()
         };
         let starting = format!(
             "SQUEAL · registered at revision 0\nRevision 0: Squeal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\n\n{PRIMER}"
@@ -104,10 +106,7 @@ fn linked_child() {
         assert!(child.pin.generation() != main.pin.generation());
         assert_eq!(child.counts_owed, Some(true.into()));
         // Main also keeps its own root when invoked from the linked worktree.
-        let compact = object! {
-            "session_id"=>X.session,"hook_event_name"=>"SessionStart",
-            "cwd"=>pair.roots[1].name(), "source"=>"compact"
-        };
+        let compact = inputs::session_start(X.session, pair.roots[1].name(), "compact");
         X.check(
             pair,
             1,
@@ -124,8 +123,11 @@ fn linked_child() {
         );
         for expected in [with_counts.as_str(), "", ""] {
             let post = object! {
-                "session_id"=>X.session,"hook_event_name"=>"PostToolUse", "cwd"=>pair.roots[0].name(),
-                "agent_id"=>"child","tool_name"=>"apply_patch"
+                "session_id" => X.session,
+                "hook_event_name" => "PostToolUse",
+                "cwd" => pair.roots[0].name(),
+                "agent_id" => "child",
+                "tool_name" => "apply_patch"
             };
             X.check(
                 pair,

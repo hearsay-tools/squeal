@@ -15,10 +15,7 @@ fn epoch(pair: &Pair<'_>, pin: &Pin) -> u64 {
 // Enter a real turn without spending the failure. A silent refusal while
 // already idle must not pass for an End.
 fn enter(pair: &Pair<'_>, pin: &Pin) -> Paid {
-    let read = object! {
-        "session_id"=>"session", "hook_event_name"=>"PreToolUse", "cwd"=>pair.roots[0].name(),
-        "tool_name"=>"Bash", "tool_input"=>object!{"command"=>"pwd"}
-    };
+    let read = inputs::bash("session", pair.roots[0].name(), "pwd");
     check(pair, "pre-tool-use", read, "");
     assert_eq!(epoch(pair, pin), 1);
     let state = paid(pair, pin, 0);
@@ -32,10 +29,7 @@ fn enter(pair: &Pair<'_>, pin: &Pin) -> Paid {
 fn quiet_keeps_unheard_failure() {
     regression(false, |pair, pin, failure| {
         let before = enter(pair, pin);
-        let quiet = object! {
-            "session_id"=>"session", "hook_event_name"=>"Stop", "cwd"=>pair.roots[0].name(),
-            "stop_hook_active"=>true
-        };
+        let quiet = active_stop(pair);
         check(pair, "stop", quiet, "");
         let ended = paid(pair, pin, 0);
         assert!(ended.stamp == before.stamp && ended.delivered.is_none());
@@ -192,8 +186,11 @@ fn gone(pair: &Pair<'_>, pin: &Pin, main: &Pin, parent: &Paid) {
 
 fn child_stop(pair: &Pair<'_>, active: bool) -> Value {
     object! {
-        "session_id"=>"session", "hook_event_name"=>"SubagentStop", "cwd"=>pair.roots[0].name(),
-        "agent_id"=>"child", "stop_hook_active"=>active
+        "session_id" => "session",
+        "hook_event_name" => "SubagentStop",
+        "cwd" => pair.roots[0].name(),
+        "agent_id" => "child",
+        "stop_hook_active" => active
     }
 }
 
@@ -233,8 +230,10 @@ fn real_child(block: bool) {
         let d = empty_start(pair);
         let main = parent_start(pair);
         let start = object! {
-            "session_id"=>"session", "hook_event_name"=>"SubagentStart",
-            "agent_id"=>"child", "cwd"=>pair.roots[0].name()
+            "session_id" => "session",
+            "hook_event_name" => "SubagentStart",
+            "agent_id" => "child",
+            "cwd" => pair.roots[0].name()
         };
         let out = pair
             .native(0, Codex, "subagent-start", start, Capture)
@@ -290,8 +289,11 @@ fn claude_fork_removes_stale_registration_without_ensure() {
         let main = parent_start(pair);
         let event = |name: &str, kind: &str| {
             object! {
-                "session_id"=>"fork-session", "hook_event_name"=>name, "cwd"=>pair.roots[0].name(),
-                "agent_id"=>"child", "agent_type"=>kind
+                "session_id" => "fork-session",
+                "hook_event_name" => name,
+                "cwd" => pair.roots[0].name(),
+                "agent_id" => "child",
+                "agent_type" => kind
             }
         };
         let start = event("SubagentStart", "worker");

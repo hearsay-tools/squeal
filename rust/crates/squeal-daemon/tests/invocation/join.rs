@@ -160,7 +160,7 @@ fn codex_suppressed_child_news_votes_only_on_the_marked_engine() {
     let mut f = Fixture::new();
     f.options.harness = Harness::Codex;
     f.name = "subagent-stop";
-    f.input = r#"{"session_id":"s","agent_id":"child","cwd":"/fixture","hook_event_name":"SubagentStop"}"#;
+    f.input = CHILD_STOP;
     f.pin = None;
     let (out, seen, bytes) = scripted(
         &f,

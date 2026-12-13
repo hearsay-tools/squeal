@@ -45,7 +45,16 @@ Full output: squeal why '[app] x.test.mjs > linked'")
 }
 
 fn input(pair: &Pair<'_>, name: &str) -> Value {
-    object! {"session_id"=>"session", "hook_event_name"=>name, "cwd"=>pair.roots[0].name()}
+    inputs::event("session", name, pair.roots[0].name())
+}
+
+fn active_stop(pair: &Pair<'_>) -> Value {
+    object! {
+        "session_id" => "session",
+        "hook_event_name" => "Stop",
+        "cwd" => pair.roots[0].name(),
+        "stop_hook_active" => true
+    }
 }
 
 fn context(name: &str, text: &str) -> String {
@@ -63,10 +72,7 @@ fn check(pair: &Pair<'_>, entry: &str, payload: Value, expected: &str) {
 }
 
 fn peer(pair: &mut Pair<'_>, d: &Live) -> Pin {
-    let payload = object! {
-        "session_id"=>"peer", "hook_event_name"=>"SessionStart",
-        "cwd"=>pair.roots[1].name(), "source"=>"startup"
-    };
+    let payload = inputs::session_start("peer", pair.roots[1].name(), "startup");
     lost_live(pair, 1, Codex, "session-start", payload);
     pair.bind(d, 1);
     pair.produced(d, 1, 0, 0);
@@ -211,10 +217,7 @@ fn prompt(pair: &Pair<'_>, pin: &Pin, failure: &str) {
     check(
         pair,
         "pre-tool-use",
-        object! {
-            "session_id"=>"session", "hook_event_name"=>"PreToolUse", "cwd"=>pair.roots[0].name(),
-            "tool_name"=>"Bash", "tool_input"=>object!{"command"=>command}
-        },
+        inputs::bash("session", pair.roots[0].name(), &command),
         "",
     );
     let resumed = paid(pair, pin, 0);
@@ -273,8 +276,11 @@ fn peer_prompt() {
 
 fn edit(pair: &Pair<'_>, pin: &Pin, failure: &str) {
     let payload = object! {
-        "session_id"=>"session", "hook_event_name"=>"PreToolUse", "cwd"=>pair.roots[0].name(),
-        "tool_name"=>"apply_patch", "tool_input"=>object!{}
+        "session_id" => "session",
+        "hook_event_name" => "PreToolUse",
+        "cwd" => pair.roots[0].name(),
+        "tool_name" => "apply_patch",
+        "tool_input" => object! {}
     };
     let before = paid(pair, pin, 0);
     lost_live(pair, 0, Codex, "pre-tool-use", payload.clone());

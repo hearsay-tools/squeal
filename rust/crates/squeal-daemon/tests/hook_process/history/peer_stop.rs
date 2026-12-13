@@ -4,19 +4,12 @@ use squeal_daemon::socket::native::Stamp;
 use squeal_hooks::Event;
 use std::time::{Duration, Instant};
 
-fn active(pair: &Pair<'_>) -> Value {
-    object! {
-        "session_id"=>"session", "hook_event_name"=>"Stop", "cwd"=>pair.roots[0].name(),
-        "stop_hook_active"=>true
-    }
-}
-
 #[test]
 #[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
 fn quiet_ends_without_paying() {
     regression(true, |pair, pin, failure| {
         let before = enter(pair, pin);
-        check(pair, "stop", active(pair), "");
+        check(pair, "stop", active_stop(pair), "");
         ended(pair, pin, &before, false);
         told(pair, pin, Outcome::Pass);
         let prompt = input(pair, "UserPromptSubmit");
@@ -49,10 +42,7 @@ fn ended(pair: &Pair<'_>, pin: &Pin, before: &Paid, handoff: bool) {
 }
 
 fn enter(pair: &Pair<'_>, pin: &Pin) -> Paid {
-    let read = object! {
-        "session_id"=>"session", "hook_event_name"=>"PreToolUse", "cwd"=>pair.roots[0].name(),
-        "tool_name"=>"Bash", "tool_input"=>object!{"command"=>"pwd"}
-    };
+    let read = inputs::bash("session", pair.roots[0].name(), "pwd");
     check(pair, "pre-tool-use", read, "");
     let state = paid(pair, pin, 0);
     assert_eq!(stamp(pair, pin).turn, 1);
@@ -178,8 +168,11 @@ fn child_leave_survives_loss_until_policy_block_then_departs() {
         let (d, main) = register(pair, r#"{"stop":{"blockOnKnownFailures":true},"#);
         let child = |name: &str, active: bool| {
             object! {
-                "session_id"=>"session", "hook_event_name"=>name, "agent_id"=>"child",
-                "cwd"=>pair.roots[0].name(), "stop_hook_active"=>active
+                "session_id" => "session",
+                "hook_event_name" => name,
+                "agent_id" => "child",
+                "cwd" => pair.roots[0].name(),
+                "stop_hook_active" => active
             }
         };
         let start = child("SubagentStart", false);
@@ -279,9 +272,9 @@ mod slow {
     fn handoff(pair: &Pair<'_>, pin: &Pin, schedule: &Schedule) {
         let before = paid(pair, pin, 0);
         assert!(before.idle.is_none() && before.delivered.is_none());
-        let fast = || check(pair, "stop", active(pair), "");
+        let fast = || check(pair, "stop", active_stop(pair), "");
         if *schedule == Schedule::Disconnect {
-            let mut call = pair.native(0, Codex, "stop-slow", active(pair), Disconnect);
+            let mut call = pair.native(0, Codex, "stop-slow", active_stop(pair), Disconnect);
             let by = Instant::now() + Duration::from_secs(3);
             while !slow_state(pair, pin).recorded {
                 call.assert_running();
@@ -309,7 +302,7 @@ suite: 1 test file listed; 0 pending. Scheduled when the agent pauses, and Stop 
         if *schedule == Schedule::Reject {
             votes::reject(pair, pin, Event::StopSlow { guarded: false }, &reason);
         } else {
-            check(pair, "stop-slow", active(pair), &block(&reason));
+            check(pair, "stop-slow", active_stop(pair), &block(&reason));
         }
     }
 
@@ -331,7 +324,7 @@ suite: 1 test file listed; 0 pending. Scheduled when the agent pauses, and Stop 
                 assert!(after.turn.idle.is_none() && after.recorded);
                 assert_eq!((after.turn.holds, after.delivered.is_none()), (1, lost));
                 told(pair, &pin, if lost { Outcome::Pass } else { Outcome::Fail });
-                check(pair, "stop-slow", active(pair), "");
+                check(pair, "stop-slow", active_stop(pair), "");
                 assert!(slow_state(pair, &pin) == after);
                 assert_eq!(stamp(pair, &pin).turn, turn + 1);
                 if lost {

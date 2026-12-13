@@ -24,9 +24,18 @@ Full output: squeal why '[app] x.test.mjs > linked'")
 fn event(pair: &Pair<'_>, h: Harness, name: &str) -> Value {
     let cwd = pair.roots[0].name();
     if h == Antigravity {
-        object! {"cwd"=>cwd, "hookEventName"=>name, "conversationId"=>"session", "invocationNum"=>0}
+        object! {
+            "cwd" => cwd,
+            "hookEventName" => name,
+            "conversationId" => "session",
+            "invocationNum" => 0
+        }
     } else {
-        object! {"cwd"=>cwd, "hook_event_name"=>name, "session_id"=>"session"}
+        object! {
+            "cwd" => cwd,
+            "hook_event_name" => name,
+            "session_id" => "session"
+        }
     }
 }
 
@@ -178,13 +187,28 @@ fn quiet(h: Harness, entry: &str, flag: &str) {
         let cwd = pair.roots[0].name();
         let payload = match flag {
             "active" => {
-                object! {"cwd"=>cwd,"session_id"=>"session","hook_event_name"=>"Stop","stop_hook_active"=>true}
+                object! {
+                    "cwd" => cwd,
+                    "session_id" => "session",
+                    "hook_event_name" => "Stop",
+                    "stop_hook_active" => true
+                }
             }
             "cancelled" => {
-                object! {"cwd"=>cwd,"conversationId"=>"session","hookEventName"=>"Stop","terminationReason"=>"USER_CANCELED"}
+                object! {
+                    "cwd" => cwd,
+                    "conversationId" => "session",
+                    "hookEventName" => "Stop",
+                    "terminationReason" => "USER_CANCELED"
+                }
             }
             "busy" => {
-                object! {"cwd"=>cwd,"conversationId"=>"session","hookEventName"=>"Stop","fullyIdle"=>false}
+                object! {
+                    "cwd" => cwd,
+                    "conversationId" => "session",
+                    "hookEventName" => "Stop",
+                    "fullyIdle" => false
+                }
             }
             _ => event(pair, h, "Interrupt"),
         };

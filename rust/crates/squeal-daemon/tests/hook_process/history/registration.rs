@@ -36,8 +36,10 @@ fn stopped(linked: bool) {
             let stop = mark(pair, &key);
             pair.roots[0].edit("broken", "unobserved");
             let post = object! {
-                "session_id"=>"session", "hook_event_name"=>"PostToolUse", "cwd"=>pair.roots[0].name(),
-                "tool_name"=>"apply_patch"
+                "session_id" => "session",
+                "hook_event_name" => "PostToolUse",
+                "cwd" => pair.roots[0].name(),
+                "tool_name" => "apply_patch"
             };
             lost_live(pair, 0, Codex, "post-tool-use", post.clone());
             let lost = writer::snapshot(pair.scratch, StoreKind::Main, |tx| {

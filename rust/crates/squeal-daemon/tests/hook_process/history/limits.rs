@@ -84,9 +84,13 @@ fn result_with_phase(r: &producer::Root, d: &Live, rev: i64, failures: i64, phas
 fn event(pair: &Pair<'_>, h: Harness, session: &str) -> Value {
     let cwd = pair.roots[0].name();
     if h == Antigravity {
-        object! {"conversationId"=>session,"hookEventName"=>"Stop","cwd"=>cwd}
+        object! {
+            "conversationId" => session,
+            "hookEventName" => "Stop",
+            "cwd" => cwd
+        }
     } else {
-        object! {"session_id"=>session,"hook_event_name"=>"Stop","cwd"=>cwd}
+        inputs::event(session, "Stop", cwd)
     }
 }
 

@@ -54,7 +54,13 @@ fn host(h: Harness, answer: Answer) -> String {
     };
     let mut options = Options::new(h, "sq".into(), |_| None);
     options.skill = Some("/never/on/stop".into());
-    let input = r#"{"cwd":"/repo","session_id":"s","hook_event_name":"Stop","conversationId":"s","hookEventName":"Stop"}"#;
+    let input = concat!(
+        r#"{"cwd":"/repo","#,
+        r#""session_id":"s","#,
+        r#""hook_event_name":"Stop","#,
+        r#""conversationId":"s","#,
+        r#""hookEventName":"Stop"}"#,
+    );
     assert_eq!(shell::run("stop", input, &options, &mut host), 0);
     assert!(host.answer.is_none());
     String::from_utf8(host.out).unwrap()

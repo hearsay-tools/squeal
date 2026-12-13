@@ -18,6 +18,8 @@ mod producer;
 mod endings;
 #[path = "hook_process/history.rs"]
 mod history;
+#[path = "hook_process/inputs.rs"]
+mod inputs;
 #[path = "hook_process/native.rs"]
 mod native;
 #[path = "hook_process/opencode.rs"]
@@ -41,8 +43,10 @@ use squeal_text::daemon::Daemon;
 
 fn start(pair: &Pair<'_>, source: &str) -> Value {
     object! {
-        "cwd"=>pair.roots[0].name(), "hook_event_name"=>"SessionStart",
-        "session_id"=>"session", "source"=>source
+        "cwd" => pair.roots[0].name(),
+        "hook_event_name" => "SessionStart",
+        "session_id" => "session",
+        "source" => source
     }
 }
 
@@ -208,8 +212,10 @@ fn linked_end(scenario: AtEnd) {
             Codex,
             "subagent-start",
             object! {
-                "cwd"=>pair.roots[1].name(), "hook_event_name"=>"SubagentStart",
-                "session_id"=>"session", "agent_id"=>"child"
+                "cwd" => pair.roots[1].name(),
+                "hook_event_name" => "SubagentStart",
+                "session_id" => "session",
+                "agent_id" => "child"
             },
         );
         let child = debt(pair, &pair.key(1, "session", "child"), Codex, true, false);
@@ -223,8 +229,10 @@ fn linked_end(scenario: AtEnd) {
             ClaudeCode,
             "session-start",
             object! {
-                "cwd"=>pair.roots[1].name(), "hook_event_name"=>"SessionStart",
-                "session_id"=>"peer", "source"=>"startup"
+                "cwd" => pair.roots[1].name(),
+                "hook_event_name" => "SessionStart",
+                "session_id" => "peer",
+                "source" => "startup"
             },
         );
         let peer = debt(pair, &pair.key(1, "peer", "main"), ClaudeCode, true, true);
@@ -248,7 +256,9 @@ fn linked_end(scenario: AtEnd) {
         };
         let before = live.as_ref().map(commits);
         let payload = object! {
-            "cwd"=>pair.roots[1].name(), "hook_event_name"=>"SessionEnd", "session_id"=>"session"
+            "cwd" => pair.roots[1].name(),
+            "hook_event_name" => "SessionEnd",
+            "session_id" => "session"
         };
         let end = pair
             .native(1, Codex, "session-end", payload, Capture)

@@ -157,10 +157,7 @@ fn issue(pair: &Pair<'_>, pin: &Pin, slow: &mut command::Call) -> State {
 }
 
 fn launch_peer(pair: &mut Pair<'_>) -> Live {
-    let payload = object! {
-        "session_id"=>"peer", "hook_event_name"=>"SessionStart",
-        "cwd"=>pair.roots[1].name(), "source"=>"startup"
-    };
+    let payload = inputs::session_start("peer", pair.roots[1].name(), "startup");
     let mut call = pair.native(1, Codex, "session-start", payload, Broken);
     pair.launcher.wait(2, &mut call);
     pair.launcher.release();
@@ -221,10 +218,7 @@ fn unrequested(pair: &Pair<'_>, d: &Live) {
 fn arrival(open: bool) {
     fixture::with_clone(|pair| {
         let pin = prepare(pair, open);
-        let event = object! {
-            "session_id"=>"session", "hook_event_name"=>"Stop", "cwd"=>pair.roots[0].name(),
-            "stop_hook_active"=>true
-        };
+        let event = active_stop(pair);
         let before = snapshot(pair, &pin).unwrap();
         assert_eq!(
             (before.record, before.issue, before.delivered),
@@ -265,10 +259,7 @@ fn arrival(open: bool) {
         handoff.issue = None;
         assert!(snapshot(pair, &pin).unwrap() == handoff);
         assert_eq!(pair.stats(&d)["roots"].as_array().unwrap().len(), 1);
-        let other = object! {
-            "session_id"=>"other", "hook_event_name"=>"SessionStart",
-            "cwd"=>pair.roots[0].name(), "source"=>"startup"
-        };
+        let other = inputs::session_start("other", pair.roots[0].name(), "startup");
         lost_live(pair, 0, Codex, "session-start", other);
         pair.bind(&d, 0);
         if open {

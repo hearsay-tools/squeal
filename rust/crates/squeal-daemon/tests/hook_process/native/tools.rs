@@ -24,16 +24,21 @@ impl Shell {
         let root = &pair.roots[0];
         let command = format!("{} --test x.test.mjs", root.node.display());
         if self.host == Antigravity {
-            let args = object! {"CommandLine"=>command, "Cwd"=>root.name()};
+            let args = object! {
+                "CommandLine" => command,
+                "Cwd" => root.name()
+            };
             object! {
-                "conversationId"=>self.session, "hookEventName"=>"PreToolUse", "cwd"=>root.name(),
-                "toolCall"=>object!{"name"=>"run_command", "args"=>args}
+                "conversationId" => self.session,
+                "hookEventName" => "PreToolUse",
+                "cwd" => root.name(),
+                "toolCall" => object! {
+                    "name" => "run_command",
+                    "args" => args
+                }
             }
         } else {
-            object! {
-                "session_id"=>self.session, "hook_event_name"=>"PreToolUse", "cwd"=>root.name(),
-                "tool_name"=>"Bash", "tool_input"=>object!{"command"=>command}
-            }
+            inputs::bash(self.session, root.name(), &command)
         }
     }
 
@@ -73,10 +78,7 @@ fn paid_command() {
             assert_eq!(spent.denied, Some(0));
             // Return to idle without resetting the session's command allowance.
             if host.host == Codex {
-                let interrupt = object! {
-                    "session_id"=>host.session, "hook_event_name"=>"Interrupt",
-                    "cwd"=>pair.roots[0].name()
-                };
+                let interrupt = inputs::event(host.session, "Interrupt", pair.roots[0].name());
                 host.check(pair, 0, "interrupt", interrupt, "");
                 assert_eq!(host.paid(pair, true, 0).denied, Some(0));
             }
@@ -158,8 +160,10 @@ fn uncovered() {
             0,
             "post-tool-batch",
             object! {
-                "session_id"=>C.session,"hook_event_name"=>"PostToolBatch", "cwd"=>root.name(),
-                "tool_calls"=>array![object!{"tool_name"=>"Read"}]
+                "session_id" => C.session,
+                "hook_event_name" => "PostToolBatch",
+                "cwd" => root.name(),
+                "tool_calls" => array![object! {"tool_name" => "Read"}]
             },
             "",
         );
@@ -211,11 +215,23 @@ fn lost_edit_denial() {
         pair.produced(&d, 0, 1, 1);
         for (host, tool) in [(C, "Edit"), (X, "apply_patch"), (A, "write_file")] {
             let input = if host.host == Antigravity {
-                object! {"conversationId"=>host.session,"hookEventName"=>"PreToolUse", "cwd"=>root.name(),
-                "toolCall"=>object!{"name"=>tool, "args"=>object!{}}}
+                object! {
+                    "conversationId" => host.session,
+                    "hookEventName" => "PreToolUse",
+                    "cwd" => root.name(),
+                    "toolCall" => object! {
+                        "name" => tool,
+                        "args" => object! {}
+                    }
+                }
             } else {
-                object! {"session_id"=>host.session,"hook_event_name"=>"PreToolUse", "cwd"=>root.name(),
-                "tool_name"=>tool,"tool_input"=>object!{}}
+                object! {
+                    "session_id" => host.session,
+                    "hook_event_name" => "PreToolUse",
+                    "cwd" => root.name(),
+                    "tool_name" => tool,
+                    "tool_input" => object! {}
+                }
             };
             let before = host.paid(pair, true, 0);
             lost_live(pair, 0, host.host, "pre-tool-use", input.clone());

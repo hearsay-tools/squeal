@@ -261,12 +261,20 @@ fn native_provider_sees_only_a_valid_normalized_before_and_can_choose_silence() 
     let mut provider = Quiet("/entry".into(), 0);
     f.name = "pre-tool-use";
     // Normalizing first would erase the malformed component.
-    f.input = r#"{"session_id":"s","cwd":"bad\u0000/../tool","hook_event_name":"PreToolUse"}"#;
+    f.input = concat!(
+        r#"{"session_id":"s","#,
+        r#""cwd":"bad\u0000/../tool","#,
+        r#""hook_event_name":"PreToolUse"}"#,
+    );
     assert_eq!(
         f.invoke(&mut provider, &writer, &writer).decision,
         Decision::Miss
     );
-    f.input = r#"{"session_id":"s","cwd":"dir/../tool","hook_event_name":"PreToolUse"}"#;
+    f.input = concat!(
+        r#"{"session_id":"s","#,
+        r#""cwd":"dir/../tool","#,
+        r#""hook_event_name":"PreToolUse"}"#,
+    );
     let ok = f.invoke(&mut provider, &writer, &writer);
     assert_eq!((ok.decision, ok.verdict), (Decision::Silent, None));
     // The original fits but the normalized spelling no longer does.

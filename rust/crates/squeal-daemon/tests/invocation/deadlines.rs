@@ -206,12 +206,19 @@ fn dedicated_process_interrupts_a_stalled_pre_tool_provider() {
             command.env("SHORT_BUDGET", "1");
         }
         let mut child = command.spawn().unwrap();
+        let input = concat!(
+            r#"{"conversationId":"s","#,
+            r#""session_id":"s","#,
+            r#""cwd":"/fixture","#,
+            r#""hookEventName":"PreToolUse","#,
+            r#""hook_event_name":"PreToolUse"}"#,
+        );
         child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(br#"{"conversationId":"s","session_id":"s","cwd":"/fixture","hookEventName":"PreToolUse","hook_event_name":"PreToolUse"}"#)
-        .unwrap();
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
         let output = child.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(0));
         assert_eq!(fs::read(dir.path().join("entered")).unwrap(), b"1");

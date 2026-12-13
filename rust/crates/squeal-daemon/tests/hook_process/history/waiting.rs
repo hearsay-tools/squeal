@@ -39,13 +39,6 @@ fn no_required_groups() {
     });
 }
 
-fn active(pair: &Pair<'_>) -> Value {
-    object! {
-        "session_id"=>"session", "hook_event_name"=>"Stop", "cwd"=>pair.roots[0].name(),
-        "stop_hook_active"=>true
-    }
-}
-
 struct State {
     epoch: u64,
     turn: consumers::Turn,
@@ -155,7 +148,7 @@ fn handoff(
         (before.record, before.issues, before.delivered),
         (None, 0, None)
     );
-    let event = active(pair);
+    let event = active_stop(pair);
     let lost = schedule == Schedule::Disconnect;
     let fast = || check(pair, "stop", event.clone(), "");
     let mut record = None;
@@ -231,7 +224,7 @@ fn run(pair: &Pair<'_>, pin: &Pin, private: bool, schedule: Schedule) {
     assert_eq!(after.delivered.is_none(), lost);
     let heard = if lost { Outcome::Pass } else { Outcome::Fail };
     told(pair, pin, heard);
-    check(pair, "stop-slow", active(pair), "");
+    check(pair, "stop-slow", active_stop(pair), "");
     let quiet = state(pair, pin);
     assert!(quiet.turn == after.turn);
     assert_eq!(
