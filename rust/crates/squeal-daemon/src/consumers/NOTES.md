@@ -152,3 +152,37 @@ packing reads the registered key maps. No launcher or timing proof here.
   Missing halves (including pre-change marks) or malformed pairs fail reads,
   not migration. Use disposable fixtures. Assumes trusted scratch, as with
   generation IDs; no protection against intentional database rollback.
+
+## Slow handoff identity (032-191)
+
+- A waiting entry keeps its original consumer, 133 `TurnStamp` and confirmed
+  RecordWait. **Do not require a handoff at entry.** `Action::End` does not
+  advance 133 or the receipt turn. Every End with a handoff writes a fresh
+  private `dev.consumer-handoff:<worktree>` slot in the same Main transaction
+  as the TS `turn:` slot, even for identical idle bytes at the same time.
+  The private value is `generation/nonce:at`, using the same codec as leave
+  marks. Requires the coordinator's matching scratch marker and writers.
+- At the **first accepted** idle handoff, capture `c.handoff_stamp(tx)?` in
+  the decision snapshot. `None` means neither half present. Missing halves,
+  malformed marks and generation or time mismatches are errors. Retain the
+  original `HandoffStamp` (Copy, Eq). For trusted transfer compare `at()`
+  (nonnegative safe i64 ms), `generation()` (`g` plus 32 lowercase hex) and
+  `nonce()` (32 lowercase hex) with a locally read stamp. Never reconstruct
+  from the timestamp, accept a client stamp as authority or replace a lost
+  stamp with the latest one. This is not a secret or proof of elapsed time.
+- Check `stamp.current(tx, &c)?` alongside the original pin, 133, wait record,
+  policy and actual turn at admission, each later observation and in the
+  Main effect guard (including `immediate` for `TakeHold`). A timestamp-only
+  action or a comparison of `Prior::stored()` alone does **not** do this.
+  Driver integration and observer authentication are separate. A `Slot::Turn`
+  patch or retained guard compares both halves automatically at `apply`.
+- Trim, count and retained guards keep the mark. No-handoff End, immediate
+  or accepted held takeover, replacement and removal clear it. A negative
+  vote or rolled-back job keeps the prior pair. No protection against
+  deliberate scratch rollback. No schema, public turn or protocol change.
+- `Change::Turn` is not End. It preserves a retained timestamp and pairs
+  newly introduced or changed timestamps for fixture setup (`tests/consumers/
+  boundaries.rs`, `tests/stop_facts/turn.rs`). `tests/settlement/loss/fast.rs`
+  changes idle files directly to simulate movement. Never use these low-level
+  patches to announce a new End. `tests/settlement/handoff.rs` bypasses slot
+  writes with raw SQL only to inject corruption and restore the fixture.
