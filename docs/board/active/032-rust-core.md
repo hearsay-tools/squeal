@@ -129,17 +129,23 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-186 Seed before launch | review | D lifecycle opening and 146 | Registration with no engine uses exact grace or requested-stop evidence inside guarded Open |
 | 032-187 Native target selection | review | CLI engine and fixture launcher | Verified server continuity, exact engine or explicit inactive route, no fallback on transition or ambiguity |
 | 032-188 Fresh through settlement | running (`3d09fa71`) | D registration owner | A result awaiting journal acknowledgement does not convert an ordinary Fresh to a failed confirmation; no weaker comparison or blocked JS host |
-| 032-189 Unbound policy state | running (`2c4ed993`) | H waiting Stop | Export only bounded unfinished policy progress and restore it once into the actual turn, retaining elapsed time, Git stage and spent names |
+| 032-189 Unbound policy state | review | H waiting Stop | Export only bounded unfinished policy progress and restore it once into the actual turn, retaining elapsed time, Git stage and spent names |
 | 032-190 Observer time | running (`9cdc8e50`) | D private observer | Charge elapsed setup, Git and transit from trusted monotonic evidence on both target platforms, refuse uncertainty |
-| 032-191 Handoff identity | running (`b13c3326`) | D consumers and settlement | Equal-ms End invalidates old handoff evidence without invalidating the first waiting entry or rotating on Trim |
+| 032-191 Handoff identity | review | D consumers and settlement | Equal-ms End invalidates old handoff evidence without invalidating the first waiting entry or rotating on Trim |
 | 032-192 One-use observer issue | running (`3fbc0962`) | D scratch Main and settlement | Issue commitments with RecordWait, consume once on proven binding, no progress writes per poll or replay after commit |
-| 032-193 Observer admission challenge | running (`62b71811`) | D trusted observer | Only the complete original transcript from a live issuer can finish one admission to the selected service |
+| 032-193 Observer admission challenge | review | D trusted observer | Only the complete original transcript from a live issuer can finish one admission to the selected service |
 | 032-194 Before without engine | running (`1eb380c9`) | D Before driver | Resume and peek without validating history as current on a peer and committed private calls |
 | 032-195 Idle without engine | running (`9f583d86`) | D idle driver | End, trim, wake or touch from guarded history without pretending to have an endpoint or carrying a private receipt across polls |
-| 032-196 First Stop admission challenge | running (`d2d20894`) | Scratch registration, reasons and shell proof | Find the smallest lost action after earlier overflow fixes and identify an admission cut that protects the whole output and side sequence |
 | 032-197 Trusted native dispatch | running (`28553afa`) | D service and inherited child | Actual preflight, Leave, RecordWait and admitted operations execute once on the selected owner, never replay on failed route |
 | 032-198 Prompt and tool history | running (`7de71c4c`) | D boundary and renewal | Paid and owed native events use verified history without a fresh claim, launch permission or loss of original debt |
 | 032-199 Native CLI route | running (`684343bb`) | C provider and CLI tests | Nonwaiting native shell events use one checked route through Open, intentional ensure, admission and vote, no double operations |
+| 032-200 Slow handoff cuts | planned | D Slow and Step | Preserve one accepted handoff through every poll and takeover, including equal timestamps; prove expired dispatch under evidence movement |
+| 032-201 Fast envelope | planned | D Stop format and output | Admit only a full host-visible report, including reasons and stopped suffix, before settling paid news |
+| 032-202 First Stop side evidence | planned | D surfaces and Stop facts | Predict policy evidence from frozen Code and Lint plans, with proof against actual post-seed projections |
+| 032-203 First Stop projection | planned | D hook view and read | Transaction-local decision over original uncommitted consumer, checked Fresh or recorded history without external waits |
+| 032-204 First Stop lifecycle | planned | D lifecycle, registration and consumer resolution | Original absence, prospective decision, frozen side seed and partial-commit exclusion before binding |
+| 032-205 Historical Fast | planned | D Fast driver | Reuse policy for registered historical Stops without Git under ownership, invented currency, private wait, re-mark or launch |
+| 032-206 Observer challenge | planned | Unbound progress and lifetime | Test whether the arrival plan survives concurrent Fast and private output; bound or simplify the remaining owner loop |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

@@ -2278,3 +2278,145 @@ on refusal, no retry after ambiguity. Keep existing Wait and Slow on
 Test using focused scripted CLI fixtures; 197 supplies service dispatch
 separately. Do not silently downgrade settings, weaken existing assertions,
 or edit D process probes; relay expected changes. No public launcher.
+
+## First Stop and handoff cuts
+
+Read `research/wave-7-{envelope,debtless,arrival,observer,down}.md` for
+these cuts. 196 shows one unit of overflow loses the remedy. Protect the
+entire reply before opening a missing main, not just registration. Keep
+one seed, no ordinary debt and no second decision after commit. 201–204
+supply independent parts, not service assembly. 205 begins with a real
+registered consumer only. D paths unless stated. Send signatures early.
+Use private, narrow seams and direct fixture tests for pending joins. No
+schema, published transport, TS or shipping changes. Common checks above.
+
+## 032-200 Slow handoff cuts
+
+Repair. Start `src/service/hooks/drive/slow.rs::decide`. Own it, `slow/`,
+the Slow state in `drive/step.rs`, focused `tests/service/slow*` except
+188's journal cut in `movement.rs`. 191 protects every End independently
+of 133. Retain the **first accepted** nonce with Slow, not the last read.
+Require it on later polls, before requesting a group and in TakeHold's
+actual tx. Capture with the observation: if needed own an additive stamp
+in `src/stop_facts/guard.rs` and narrow accessor. No extra RecordWait.
+Preserve tentative 157 movement, Trim, handoff after initial park, and
+cancellation. At f299509d97 service:: 26/22, 177 passed, only
+`expired_handoff_budget_does_not_restart_on_dispatch` failed at slow.rs:163
+(non-silent). Prove why with a deterministic cut (try movement on the
+expired no-handoff observation); fix without delaying legitimate handoffs,
+weakening tests, sleeping, retrying writes or skipping RecordWait. Test
+same-ms replacement including before TakeHold, stale handoff and original
+expiry on both Node orders. Preserve live driver API. No history or wire
+assembly yet; send the extension point for restoring 189.
+
+## 032-201 Fast envelope
+
+Repair. Own D `src/stop_text/`, `src/service/hooks/drive/fast/output.rs`,
+focused Stop text and envelope tests. Start `stop_text::fast`. Factor
+one pure whole-envelope admission: subtract ordered policy reasons,
+separators and stopped notice once; render the exact registration via a
+closure given remaining UTF-16 room only when called for. Check final
+host text, including Codex 8000, Antigravity 10000 and shared registration
+cap, preserve Claude behavior. No primer on Stop. Apply the same guard
+before holding or paying a normal combined Fast delta or spending a count.
+Preserve Pi/OpenCode, child suppression and the actual block vs context
+choice. Refuse rather than clip paid data. Do not lose a policy reason or
+acknowledge omitted news; flag irreducible overflow for D15. Test 196
+cuts through H shell, policy-only, news-only, visible sides, stopped,
+non-BMP, count and held-vote loss. No registration, lifecycle or policy
+changes. 205 owns `fast.rs` and `fast/decide.rs`; request any necessary
+fixture declaration, don't edit another driver's tests.
+
+## 032-202 First Stop side evidence
+
+Slice. Start D `src/stop_facts/side.rs::probe`, `src/surfaces/stop.rs`.
+Own side.rs and `src/surfaces/` plus focused side tests. Expose bounded
+owned decision evidence from 176 `StopSides` plans before Main: what
+would be open, newly over, blocking, required and untold **after these
+seeds**, including the code bound, passes and awaited. Resolve the real
+bound externally and compare inside Main if needed. Reuse 115/89 decision
+logic, not a second heuristic. Render the original command. Provide
+comparison before submission for changed producer evidence, not just the
+destination CAS. No side transaction around Main, no dummy committed pin,
+no temporary write for projection, no paying newer inputs. Show prospective
+vs actual post-registration facts, changes behind caps, stale/failure,
+missing and empty stores. Retain 176 writer order. No edits to
+`lifecycle/sides.rs`, `stop_facts/guard.rs`, `hook_read`, `hook_view`,
+Fast or settlement. Tell 204 how to derive the evidence from `&StopSides`
+and the coordinator how to attach it to `Facts` inside the Main job.
+
+## 032-203 First Stop projection
+
+Slice. Start `src/hook_view/mod.rs::Cut::project_with_external` and
+`src/hook_read/project.rs::Prepared::read`. Own both module trees and
+focused projection tests. Factor the transaction-local main decision for
+an uncommitted newly opened real pin, without requiring read access to a
+committed pin. Prepare owned Send inputs outside SQL: live Fresh cut
+then presence or explicit witnessed RecordedStop, policy, environment,
+command and display. Reuse the same durable closure, test and withdrawal
+checks, recorded proof, revision, known, turn, code bound and view logic.
+Give the eventual registration writer a closure over `Facts`, status,
+original External and display with no filesystem or external waits in SQL.
+Supply final pre-submit recheck and Main guard; no downgrade after failed
+Fresh. Compare against existing readers on a real initialized scratch;
+prove mismatched revision, unobserved edit and rollback. No side planning,
+registration, Fast or policy changes. 202 supplies side evidence separately;
+allow attaching it before decision. Send exact typed seam and where to
+compare the original captured seed, including provenance and time.
+
+## 032-204 First Stop lifecycle
+
+Slice. Own D `src/lifecycle/{open,sides}.rs`, new helper modules, narrow
+`src/consumers/mod.rs` unfinished-generation check and new focused tests.
+Start `Owner::open` and `StopSides::register`. Provide a dedicated guarded
+first registration under exclusion: original 172 absence through drain,
+plan 176, read-only preparation callback on `&StopSides`, then one Main
+job checking original absence, `Mode::AtStop` seed and exact decision
+callback on (tx, real opened pin, seed data, lines). Error rolls back.
+Apply only frozen sides, save lines, bind and return prepared output after
+success. Make a partially committed generation unusable through restart
+(e.g. private scratch marker set at end of first Main job and cleared in
+final lines job; no migration/replay). Check all recovery readers. Prove
+rollback, same-ms ABA, side conflict after Main, crash prefixes, stale or
+malformed marker, normal restoration and EPIPE after success. Preserve
+ordinary opens, no cross-store atomicity claim. Do not wire Fast, edit
+hook_registration or remove existing callers yet. Send API including how
+202 and 203 prepare checks and return the exact reply. 198 owns client
+and mod exports. Flag any other file needed before editing.
+
+## 032-205 Historical Fast
+
+Slice. Own D `src/service/hooks/drive/fast.rs`, `fast/{observe,decide,child}.rs`,
+new history helper and `tests/service/fast*`. 201 owns output. Start
+`drive_step`: use the same H state and decisions for registered Fast
+on a peer or private historical Call. 143/170/174 RecordedStop, endpoint
+false, guarded effects, no current claim or nudge. Confirm ordinary launch
+suppression; quiet needs no ensure. Retain marked child and fork rules,
+policy order, truth of unknowns and full guarded End behavior. For history
+only expose a typed no-effect delay or bounded ReadTree request **before**
+terminal admission, no private Pending. Caller later drops lifetime,
+sleeps or uses 146 Git, compares 133/Leave again and reenters with the
+original clock and cached result. Never transport a receipt/decision or
+trust CLI input; no second Leave. Prove real owner paths, quiet, requested
+stop with pending work, recorded pass/failure, held output refusal and
+next two boundaries. Keep existing Live callers. Do not touch wire,
+dispatch, CLI, missing-main registration or the live absence table.
+Describe conditions for safe reentry and pinning.
+
+## 032-206 Observer challenge
+
+Use /researcher. Own `research/wave-7-contention.md` only. Challenge
+183's plan as implemented so far. 142 invalidates suspended output on
+every private lifetime acquisition. Can a parallel private Slow observer
+reopening to poll every 250 ms repeatedly invalidate legitimate votes,
+or starve Fast launch? Check the smallest realistic case with disposable
+scratch and bounded gates; separate actual from synthetic. Look for a
+simpler alternative to repeated private opens: no-effect read-only hints
+while waiting, verified terminal reobservation and direct first service
+contact, no independent trusted client or progress mutation. Consider
+Trim, same-ms End, stale heartbeat, active engine disappearing between
+polls, time namespace, cancellation and hung output. Recommend one safe
+ownership split for Slow, and whether it applies to Idle and short Fast.
+No weaker movement checks, DB waits, persistent service, polling writes,
+new dependencies, signing scheme or replay. State D15 evidence and gaps,
+not a verdict. 1200 words maximum. Do not modify product code.
