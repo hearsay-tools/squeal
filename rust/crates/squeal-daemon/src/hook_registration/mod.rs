@@ -16,7 +16,7 @@ use squeal_hooks::{Harness, Hook, Lifecycle, LifecycleReply, Process};
 use squeal_keys::volatile::VtPattern;
 use squeal_policy::{Kind, LoadedPolicy};
 use squeal_worktree::WorktreeEnv;
-use std::{io, path::Path, time::Instant};
+use std::{cell::OnceCell, io, path::Path, time::Instant};
 
 /// Supplied by the owner after validating the selected root and registration.
 /// Neither a greeting nor a registration proves that the engine is current.
@@ -61,8 +61,8 @@ pub fn handle(
     Ok(LifecycleReply::Opened(opened.consumer.generation().clone()))
 }
 
-/// For a later eligible repeat pass the exact unpaid pin. At Stop pass the
-/// missing main key. The caller retains the engine/turn pin across this call.
+/// For a later eligible repeat pass the exact unpaid pin. For Stop output
+/// use `at_stop`, not a later read. Keep the engine/turn pin through both.
 #[allow(clippy::too_many_arguments)] // The trusted inputs and original budget are explicit.
 pub fn open(
     owner: &Owner,
@@ -85,40 +85,110 @@ pub fn open(
             return Err(Refusal::Invalid);
         }
     }
-    let external = External::acquire(
-        inputs.scratch,
-        inputs.env,
-        at,
+    let root = inputs.env.root();
+    let seed = Header::acquire(
+        inputs,
+        harness,
         process,
-        inputs.presence,
-        VtPattern::Node24_21,
+        at,
         deadline,
-    )
-    .map_err(|e| match e.kind() {
-        io::ErrorKind::TimedOut => Refusal::Unavailable,
-        io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => Refusal::Invalid,
-        _ => Refusal::Failed,
-    })?;
-    let policy = sides(external.policy())?;
-    let seed = Header { external, harness };
+        matches!(op, Open::AtStop(_)),
+    )?;
+    let policy = sides(seed.external.policy())?;
     Ok(owner
-        .open(inputs.env.root(), op, seed, policy, fence, deadline)?
+        .open(root, op, seed, policy, fence, deadline)?
         .map(|r| r.opened))
+}
+
+/// The Stop answer needs the history actually seeded, not a reconstruction
+/// after another registration or edit. There is no durable text debt here.
+#[allow(clippy::too_many_arguments)] // Same inputs as open, except that only a key is eligible.
+pub fn at_stop(
+    owner: &Owner,
+    fence: &mut impl Fence,
+    key: &Key,
+    harness: Harness,
+    process: Option<&Process>,
+    at: i64,
+    inputs: Inputs<'_>,
+    deadline: Instant,
+) -> Result<Option<(Opened, context::Registration)>, Refusal> {
+    let root = inputs.env.root();
+    let seed = Header::acquire(inputs, harness, process, at, deadline, true)?;
+    let policy = sides(seed.external.policy())?;
+    let Some(result) = owner.open(root, Open::AtStop(key), seed, policy, fence, deadline)? else {
+        return Ok(None);
+    };
+    let captured = result
+        .data
+        .and_then(|data| data.stop.into_inner())
+        .ok_or(Refusal::Failed)?;
+    Ok(Some((result.opened, *captured)))
 }
 
 struct Header {
     external: External,
     harness: Harness,
+    stop: bool,
+}
+impl Header {
+    fn acquire(
+        inputs: Inputs<'_>,
+        harness: Harness,
+        process: Option<&Process>,
+        at: i64,
+        deadline: Instant,
+        stop: bool,
+    ) -> Result<Self, Refusal> {
+        let external = External::acquire(
+            inputs.scratch,
+            inputs.env,
+            at,
+            process,
+            inputs.presence,
+            VtPattern::Node24_21,
+            deadline,
+        )
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::TimedOut => Refusal::Unavailable,
+            io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => Refusal::Invalid,
+            _ => Refusal::Failed,
+        })?;
+        Ok(Self {
+            external,
+            harness,
+            stop,
+        })
+    }
+}
+
+struct Data {
+    seed: context::Seed,
+    stop: OnceCell<Box<context::Registration>>,
 }
 impl Seed for Header {
-    type Data = context::Seed;
+    type Data = Data;
 
-    fn read(&self, tx: &Transaction<'_>, key: &Key) -> Sql<(Facts, Self::Data)> {
-        self.external.read(tx, key, self.harness)
+    fn read(&self, tx: &Transaction<'_>, key: &Key) -> Sql<(Facts, Data)> {
+        let (facts, seed) = self.external.read(tx, key, self.harness)?;
+        Ok((
+            facts,
+            Data {
+                seed,
+                stop: OnceCell::new(),
+            },
+        ))
     }
 
-    fn save(&self, tx: &Transaction<'_>, opened: &Opened, data: &Self::Data) -> Sql<()> {
-        data.save(tx, opened)
+    fn save(&self, tx: &Transaction<'_>, opened: &Opened, data: &Data) -> Sql<()> {
+        if self.stop {
+            let captured = data.seed.capture_at_stop(tx, opened)?;
+            data.stop
+                .set(Box::new(captured))
+                .map_err(|_| rusqlite::Error::InvalidQuery)
+        } else {
+            data.seed.save(tx, opened)
+        }
     }
 }
 

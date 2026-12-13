@@ -285,3 +285,6 @@ fn offline_resume_uses_private_inputs_and_survives_lifetime_change() {
     .unwrap();
     w.close().unwrap();
 }
+
+#[path = "hook_registration/stop.rs"]
+mod stop;
