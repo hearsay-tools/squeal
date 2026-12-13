@@ -790,3 +790,29 @@ both Node versions' TS examples with real Rust reports. Pin remedy spelling,
 order, UTF-16, sixth lint failure, command quoting, no duplicate headers,
 last-hold timing and missing evidence. Document D15 distinctions explicitly.
 No change to the independent delivery budget, 122 adapter or 124 renderers.
+
+## 032-127 Control and continuation owner
+
+Use /worker. Slice at D `service/hooks/drive.rs`. Own this module, the
+placeholder Continuation in `service/hooks.rs`, focused service tests and
+NOTES. Keep 109's `Live` caller. Implement common clock, pinned Poll, Cancel,
+Verdict and guarded submission/abandon helpers for 117–121. Offer a concrete
+adapter for the five drivers as child modules, taking `&mut Live` and typed
+Prepare data, plus a checked-out poll for continuations. Preserve original
+entry and monotonic deadline including setup, handed Pi evidence and
+process. Never keep a reservation between polls, buy a new deadline, allow
+late effects after cancellation or leave a checked-out slot on error. Use
+103 and advance the actual pin; quarantine on ambiguity, never replay. Keep
+child end after accepted exact news, not on rejected display. Validate
+whole reply budget before irreversible effects. Prove real authority and
+writer races, issuance and rotation, rejection and positive vote, old token,
+wrong turn, stalled writer and retired engine. Do not implement individual
+event decisions, fake success or change public grammar. Until driver files
+land use explicit refusal on unwired branches. Send typed interface early.
+A separate minimal `settlement/{bundle,mod}.rs` commit for a trusted
+end-child-after-acceptance flag from Bundle to Settled is in scope. Never
+infer departure from the consumer being a child. Expose bounded state for
+H Fast, Slow and IdleWait, including cached optional clean HEAD, and an
+error-safe path for claim vs cancellation. Scope is live engine; avoid
+mixing offline requests into this authority. Communicate clock and CAS
+interfaces before drivers start. Use /worker and common checks above.

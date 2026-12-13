@@ -58,7 +58,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-106 Command evidence | review | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
 | 032-107 Guarded renewal | review | H, D socket and JS client | Allow only explicit old-to-new generation on a direct shims-only debt renewal |
 | 032-108 Native CLI binding | review | Private scratch fixture and shell invocation | Process gates, pinning, registration before ensure and end without launch |
-| 032-109 Hook service | running (`507036d1`) | D lifecycle, registration and retirement | Live owner binds generations and fences all accepted writes before reuse |
+| 032-109 Hook service | review | D lifecycle, registration and retirement | Live owner binds generations and fences all accepted writes before reuse |
 | 032-110 Delivery assembly | review | D reports and exact held bundles | Seeded registration and ordered news survive missed output, concurrent edits and debt suppression |
 | 032-111 Pinned decision inputs | review | D evidence adapters | Real engine and scratch agree, changed proof refuses current claims |
 | 032-112 Shim renewal | review | Pi and OpenCode callbacks | Only explicit bound renewal replaces the original generation, never on a late reply |
@@ -76,6 +76,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-124 Report budget | running (`252432d3`) | H and D disclosure limits | Real boundary cases preserve speech, commands and exact charges |
 | 032-125 Confirmation | running (`83696906`) | D registration and engine | Unobserved change invalidates a current claim without rotating unchanged guard |
 | 032-126 Stop report text | running (`9da0d4cf`) | D captured fast and slow reasons | Ordered evidence and commands with actual news or status |
+| 032-127 Control and continuation owner | planned | D live receipt control and shared poll clock | Bound polls, votes and cancellation through real authority and writer |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
