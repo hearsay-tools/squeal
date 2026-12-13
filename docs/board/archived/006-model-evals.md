@@ -104,3 +104,9 @@ Moved verbatim from `docs/board.md`; history only. The coordinator appends finis
 | 006-12 claim grades: false pass apart from false fail, every claim read, `command -p`, regrade (wave 2.5) | done (`76a2f08`, seven commits) | From the first baseline, the human 2026-10-11: make the results reliable. | Tests per item; committed results regraded; repository gate green. |
 | 006-14 score expectations per task, with reference sessions (wave 2.5) | done (`f8d0063`, three commits; coordinator follow-up: `run-baseline.mjs` grades expectations at write time, and a guard test on `evals/bin` imports) | Spec D4 rewritten 2026-10-11 after the human found the score pooled raw behaviours over tasks with one direction each (T4's correct own runs counted as faults). Expectations declared per task, reference sessions, trend and regrade. | Reference sessions pass; first baseline regraded under expectations; repository gate green. |
 | 006-13 review of wave 2.5 | done: FAIL (`reviews/wave-2.5.md`): B1 to B5 to wave 2.6 (B3 and B5 design faults in D4, amended by the coordinator); S1 a T2 red-step reference; S2 parser edges | `/reviewer` on gpt-6.1-sol: 006-12, 006-14, and the score's design (right behaviour at the right moment, per task). | `reviews/wave-2.5.md`. |
+
+### Wave 19: configuration discovery (2026-12-13)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 006-104 diagnose missing checks without editing | done (`92201251ef`, `reviews/wave-19.md` PASS) | D11, `tasks/wave-19.md`: three opt-in discovery cases in the isolated cell runner. | Verify pinned fixture states and distinct diagnosis, remedy and edit outcomes on Claude Code and Codex references, without adding baseline sessions. |

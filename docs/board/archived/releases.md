@@ -2,6 +2,8 @@
 
 Moved verbatim from `docs/board.md`; history only. The coordinator appends finished rows here (`docs/board.md`, Layout).
 
+**Repository only** (coordinator `6168deb7`, 2026-12-13): Spec 006 Wave 19, `006-104`, `92201251ef`. Three opt-in configuration discovery tasks for the installed plugin. Review `006-model-evals/reviews/wave-19.md` PASS. Candidate CI `49138296941` passed. No change to standing evals, plugin version or release.
+
 **Released 0.1.811** (coordinator `ef199983`, 2026-12-13): Spec 011 Wave 160, `011-304`. A concurrent `squeal start` joins the hook's successor without stopping it or starting a second lock waiter. Review `011-core/reviews/wave-160.md` PASS. Main and tags `97829ceaff`, full CI 49104696274, main 49106823652, hub `a1442a2`, all three GitHub asset digests verified, Docs drift 49107281101 green. Rust replay: `032-57`.
 
 **Released 0.1.810** (coordinator `6168deb7`, 2026-12-13): Spec 005 Waves 48 and 48.5, `005-166` through `005-173`. Candidate tests compare command paths, flags, settings and fixed defaults against the reference. Four live skills and the website share one catalog. Agent entry routes distinguish diagnosis from setup, ask before trust and remote changes, and describe named waits. Reviews `005-agent-adoption/reviews/wave-48.md` and `wave-48-r2.md` (PASS). `c7ea17bd2f`: full CI 49098192731 (shard 6 timeouts, green on retry at the same commit), main 49103680823, hub `30b7117`, three GitHub assets verified, web `6f7bf47`, Docs drift 49104136342. No runtime change from the reference work.
