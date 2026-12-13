@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.811";
+  if (true) return "0.1.812";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -5815,7 +5815,7 @@ function shapeProblem(entry4, at2) {
 function leftOut(entry4) {
   return typeof entry4.name === "string" && NAME.test(entry4.name) ? `group "${entry4.name}" is left out` : "it is left out";
 }
-var show, must, oneOf2, isNumber, positiveInteger2, atLeastZero, aboveZero, NAME, name2, names, DESCRIPTION_MAX_CHARS, description, tests, lint, object, limits, moment, COMMON, TEST_RULES, LINT_RULES, TEST_ONLY, TEST_GROUP_ONLY;
+var show, must, oneOf2, isNumber, positiveInteger2, atLeastZero, aboveZero, NAME, name2, names, DESCRIPTION_MAX_CHARS, description, tests, lint, object, limits, moment, COMMON, JEST_RUNNER_HINT, runnerRule, jestRunnerRule, TEST_RULES, LINT_RULES, TEST_ONLY, TEST_GROUP_ONLY;
 var init_policy_checks = __esm({
   "src/core/daemon/policy-checks.ts"() {
     "use strict";
@@ -5824,7 +5824,10 @@ var init_policy_checks = __esm({
     init_policy_node_test();
     show = (value) => value === void 0 ? "undefined" : JSON.stringify(value);
     must = (expected, ok) => (value, path) => ok(value) ? null : `"${path}" must be ${expected}, got ${show(value)}`;
-    oneOf2 = (values2) => must(`one of ${values2.map((v) => `"${v}"`).join(", ")}`, (v) => values2.includes(v));
+    oneOf2 = (values2, hint = "") => must(
+      `one of ${values2.map((v) => `"${v}"`).join(", ")}${hint}`,
+      (v) => values2.includes(v)
+    );
     isNumber = (v) => typeof v === "number" && Number.isFinite(v);
     positiveInteger2 = must("a positive integer", (v) => Number.isInteger(v) && v > 0);
     atLeastZero = must("a number >= 0", (v) => isNumber(v) && v >= 0);
@@ -5883,9 +5886,12 @@ var init_policy_checks = __esm({
       quietMs: atLeastZero,
       limits
     };
+    JEST_RUNNER_HINT = 'Jest is supported through the top-level "jest" project list, not "checks[].runner"';
+    runnerRule = oneOf2(CHECK_RUNNERS);
+    jestRunnerRule = oneOf2(CHECK_RUNNERS, `; ${JEST_RUNNER_HINT}`);
     TEST_RULES = object({
       ...COMMON,
-      runner: oneOf2(CHECK_RUNNERS),
+      runner: (value, path) => (value === "jest" ? jestRunnerRule : runnerRule)(value, path),
       project: must("a non-empty string", (v) => typeof v === "string" && v.length > 0),
       tests
     });

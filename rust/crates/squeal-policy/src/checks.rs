@@ -33,10 +33,15 @@ fn must(value: &Value, path: &JsString, expected: &str, ok: bool) -> Option<JsSt
     })
 }
 
-fn one_of(value: &Value, path: &JsString, values: &[&str]) -> Option<JsString> {
+fn one_of(value: &Value, path: &JsString, values: &[&str], hint: &str) -> Option<JsString> {
     let quoted: Vec<String> = values.iter().map(|v| format!("\"{v}\"")).collect();
     let ok = value.as_js_str().is_some_and(|v| among(v, values));
-    must(value, path, &format!("one of {}", quoted.join(", ")), ok)
+    must(
+        value,
+        path,
+        &format!("one of {}{hint}", quoted.join(", ")),
+        ok,
+    )
 }
 
 /// `NAME`: a word, so `squeal run <group>` never reads as a path or a flag.
@@ -54,21 +59,17 @@ fn name(v: &Value, p: &JsString) -> Option<JsString> {
 }
 
 fn moment(v: &Value, p: &JsString) -> Option<JsString> {
-    one_of(v, p, &MOMENTS)
+    one_of(v, p, &MOMENTS, "")
 }
 
 /// Row 005-174 (019 D6, `JEST_RUNNER_HINT`): exactly `"jest"` points to the top-level `jest`
 /// list, before the `, got` that `squeal checks` cuts.
 const JEST_RUNNER_HINT: &str =
-    "Jest is supported through the top-level \"jest\" project list, not \"checks[].runner\"";
+    "; Jest is supported through the top-level \"jest\" project list, not \"checks[].runner\"";
 
 fn runner(v: &Value, p: &JsString) -> Option<JsString> {
-    if v == &"jest" {
-        let quoted: Vec<String> = RUNNERS.iter().map(|r| format!("\"{r}\"")).collect();
-        let expected = format!("one of {}; {JEST_RUNNER_HINT}", quoted.join(", "));
-        return must(v, p, &expected, false);
-    }
-    one_of(v, p, &RUNNERS)
+    let hint = if v == &"jest" { JEST_RUNNER_HINT } else { "" };
+    one_of(v, p, &RUNNERS, hint)
 }
 
 fn description(v: &Value, p: &JsString) -> Option<JsString> {
@@ -98,7 +99,7 @@ fn positive_integer(v: &Value, p: &JsString) -> Option<JsString> {
 }
 
 fn priority(v: &Value, p: &JsString) -> Option<JsString> {
-    one_of(v, p, &["normal", "low"])
+    one_of(v, p, &["normal", "low"], "")
 }
 
 fn project(v: &Value, p: &JsString) -> Option<JsString> {

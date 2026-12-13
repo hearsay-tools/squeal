@@ -21,8 +21,10 @@ const must =
   (expected: string, ok: (value: unknown) => boolean): Rule =>
   (value, path) =>
     ok(value) ? null : `"${path}" must be ${expected}, got ${show(value)}`;
-const oneOf = (values: readonly string[]): Rule =>
-  must(`one of ${values.map((v) => `"${v}"`).join(", ")}`, (v) => values.includes(v as string));
+const oneOf = (values: readonly string[], hint = ""): Rule =>
+  must(`one of ${values.map((v) => `"${v}"`).join(", ")}${hint}`, (v) =>
+    values.includes(v as string),
+  );
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const positiveInteger = must("a positive integer", (v) => Number.isInteger(v) && (v as number) > 0);
 const atLeastZero = must("a number >= 0", (v) => isNumber(v) && v >= 0);
@@ -108,15 +110,10 @@ const COMMON: Readonly<Record<string, Rule>> = {
 export const JEST_RUNNER_HINT =
   'Jest is supported through the top-level "jest" project list, not "checks[].runner"';
 const runnerRule = oneOf(CHECK_RUNNERS);
-const jestRunnerRule = must(
-  `one of ${CHECK_RUNNERS.map((v) => `"${v}"`).join(", ")}; ${JEST_RUNNER_HINT}`,
-  () => false,
-);
-const runner: Rule = (value, path) =>
-  value === "jest" ? jestRunnerRule(value, path) : runnerRule(value, path);
+const jestRunnerRule = oneOf(CHECK_RUNNERS, `; ${JEST_RUNNER_HINT}`);
 const TEST_RULES = object({
   ...COMMON,
-  runner,
+  runner: (value, path) => (value === "jest" ? jestRunnerRule : runnerRule)(value, path),
   project: must("a non-empty string", (v) => typeof v === "string" && v.length > 0),
   tests,
 });

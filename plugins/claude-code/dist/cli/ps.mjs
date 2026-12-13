@@ -2426,7 +2426,10 @@ function entryProblem(entry, at, kept2, fields, required, check) {
 // src/core/daemon/policy-checks.ts
 var show = (value) => value === void 0 ? "undefined" : JSON.stringify(value);
 var must = (expected, ok) => (value, path) => ok(value) ? null : `"${path}" must be ${expected}, got ${show(value)}`;
-var oneOf2 = (values) => must(`one of ${values.map((v) => `"${v}"`).join(", ")}`, (v) => values.includes(v));
+var oneOf2 = (values, hint = "") => must(
+  `one of ${values.map((v) => `"${v}"`).join(", ")}${hint}`,
+  (v) => values.includes(v)
+);
 var isNumber = (v) => typeof v === "number" && Number.isFinite(v);
 var positiveInteger2 = must("a positive integer", (v) => Number.isInteger(v) && v > 0);
 var atLeastZero = must("a number >= 0", (v) => isNumber(v) && v >= 0);
@@ -2485,9 +2488,12 @@ var COMMON = {
   quietMs: atLeastZero,
   limits
 };
+var JEST_RUNNER_HINT = 'Jest is supported through the top-level "jest" project list, not "checks[].runner"';
+var runnerRule = oneOf2(CHECK_RUNNERS);
+var jestRunnerRule = oneOf2(CHECK_RUNNERS, `; ${JEST_RUNNER_HINT}`);
 var TEST_RULES = object({
   ...COMMON,
-  runner: oneOf2(CHECK_RUNNERS),
+  runner: (value, path) => (value === "jest" ? jestRunnerRule : runnerRule)(value, path),
   project: must("a non-empty string", (v) => typeof v === "string" && v.length > 0),
   tests
 });
