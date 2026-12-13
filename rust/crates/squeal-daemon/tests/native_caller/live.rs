@@ -207,3 +207,66 @@ fn wrong_clone_anchor_or_pong_and_pre_cancelled_call_never_dispatch() {
         attempt(f.client(Target::Ready(owner)));
     });
 }
+
+#[test]
+fn a_held_silent_poll_cannot_bypass_the_original_codex_child_generation() {
+    let f = Fixture::new();
+    let hook = Hook {
+        harness: Harness::Codex,
+        agent: "child".into(),
+        ..prepare(Event::SubagentStop {
+            active: true,
+            fork: false,
+        })
+    };
+    let prior = Prior::Expected(Stamp {
+        generation: generation(1),
+        turn: 123,
+        leave: Some(socket::native::Leave {
+            at: 77,
+            nonce: "ef".repeat(16),
+        }),
+    });
+    let admit = f.native(
+        Operation::Admit {
+            engine: Some(id()),
+            prior: prior.clone(),
+        },
+        hook.clone(),
+    );
+    let poll = Request::Hook {
+        root: f.settings.root.clone(),
+        registration: id(),
+        hook: Hook {
+            action: Action::Poll(token(1)),
+            ..hook.clone()
+        },
+    };
+    f.serve(
+        vec![(admit, pending(1)), (poll, held(2, Answer::Silent))],
+        |owner| {
+            let first = f
+                .client(Target::Ready(owner))
+                .admit(Some(id()), prior, hook, &f.cancelled)
+                .unwrap();
+            assert!(matches!(first.poll(&f.cancelled), Err(Error::Invalid)));
+        },
+    );
+}
+
+#[test]
+fn an_unconfirmed_control_is_not_a_vote_and_never_repeats() {
+    let f = Fixture::new();
+    let (action, _) = vote(true);
+    let steps = vec![(f.admit(None), wake()), (f.history(action), H::Miss)];
+    f.serve(steps, |owner| {
+        let first = f
+            .client(Target::Ready(owner))
+            .admit(None, expected(), wait(), &f.cancelled)
+            .unwrap();
+        assert!(matches!(
+            first.verdict(true, &f.cancelled),
+            Err(Error::Invalid)
+        ));
+    });
+}

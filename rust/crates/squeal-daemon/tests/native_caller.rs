@@ -243,3 +243,6 @@ fn vote(accepted: bool) -> (Action, H) {
 
 #[path = "native_caller/live.rs"]
 mod live;
+
+#[path = "native_caller/private.rs"]
+mod private;
