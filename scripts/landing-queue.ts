@@ -6,7 +6,7 @@ export const landingRef = "refs/hsq-local/squeal-landing";
 const usage = `node scripts/landing-queue.ts status | join <sha> | check <ticket> <sha> |
   withdraw <ticket> <sha> | recover <owner> <ticket> <sha> --confirm`;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const oid = /^(?!0+$)(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 type Entry = { owner: string; ticket: string; sha: string };
 
 function run(args: string[], input?: string) {
@@ -31,7 +31,7 @@ function checked(result: ReturnType<typeof run>) {
 
 function readRef() {
   // for-each-ref warns and skips broken refs, and silently skips dangling symrefs.
-  const symbolic = run(["symbolic-ref", "-q", landingRef]);
+  const symbolic = run(["symbolic-ref", "--no-recurse", "-q", landingRef]);
   if (symbolic.status !== 1 || symbolic.stderr)
     throw new Error(`Not a direct ref: ${landingRef} ${symbolic.stderr}`);
   const line = checked(
@@ -59,8 +59,11 @@ function readQueue(hash: string): Entry[] {
   const tickets = new Set<string>();
   const entries = queue.map(({ owner, ticket, sha }: Entry) => {
     if (
+      typeof owner !== "string" ||
       !uuid.test(owner) ||
+      typeof ticket !== "string" ||
       !uuid.test(ticket) ||
+      typeof sha !== "string" ||
       !oid.test(sha) ||
       sha.length !== hash.length ||
       owners.has(owner) ||
@@ -97,19 +100,20 @@ function requireHead(sha: string) {
   }
 }
 
+function joinQueue(queue: Entry[], owner: string, sha: string) {
+  requireHead(sha);
+  const prior = queue.find((entry) => entry.owner === owner);
+  if (prior && prior.sha !== sha)
+    throw new Error("Withdraw the previous ticket before joining with a new SHA");
+  if (prior) return false;
+  queue.push({ owner, ticket: randomUUID(), sha });
+  return true;
+}
+
 function change(queue: Entry[], owner: string, args: string[]) {
   const [action, ...params] = args;
   if (action === "status" && !params.length) return false;
-  if (action === "join" && params.length === 1) {
-    const sha = params[0] ?? "";
-    requireHead(sha);
-    const prior = queue.find((entry) => entry.owner === owner);
-    if (prior && prior.sha !== sha)
-      throw new Error("Withdraw the previous ticket before joining with a new SHA");
-    if (prior) return false;
-    queue.push({ owner, ticket: randomUUID(), sha });
-    return true;
-  }
+  if (action === "join" && params.length === 1) return joinQueue(queue, owner, params[0] ?? "");
   if (action === "recover") {
     if (params.length !== 4 || params.pop() !== "--confirm") throw new Error(usage);
     owner = params.shift() ?? "";
@@ -140,7 +144,10 @@ function main() {
     const hash = readRef();
     const queue = readQueue(hash);
     const previousHead = queue[0];
-    if (change(queue, owner, process.argv.slice(2)) && !save(hash, queue)) continue;
+    const args = process.argv.slice(2);
+    if (change(queue, owner, args) && !save(hash, queue)) continue;
+    // The HEAD read must fall inside the lifetime of the generation we checked.
+    if (args[0] === "check" && readRef() !== hash) continue;
     const index = queue.findIndex((entry) => entry.owner === owner);
     const head = queue[0] ?? null;
     return {
