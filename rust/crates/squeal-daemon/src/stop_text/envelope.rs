@@ -135,9 +135,8 @@ pub fn admit_first(
     )
 }
 
-/// Also guard pre-rendered deltas and exhausted guarded Ends, before a
-/// receipt is offered or a hold spent. Child suppression arrives as None.
-pub(crate) fn fast_answer(harness: Harness, speech: Option<(J, bool)>) -> Result<Answer> {
+/// Strict admission requires the entire decision to fit the host budget.
+fn fast_answer(harness: Harness, speech: Option<(J, bool)>) -> Result<Answer> {
     if let Some((text, _)) = &speech
         && limit(harness).is_some_and(|max| text.len_utf16() > max)
     {

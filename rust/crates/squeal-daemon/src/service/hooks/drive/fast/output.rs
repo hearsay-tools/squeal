@@ -2,31 +2,6 @@ use super::decide::Decision;
 use super::*;
 use squeal_hooks::ReportId;
 
-// Temporary for 032-250 in isolation. Replace with stop_text::host_answer (032-249).
-fn host_answer(harness: Harness, speech: Option<(JsString, bool)>) -> rusqlite::Result<Answer> {
-    use Harness::*;
-    if let Some((text, _)) = &speech
-        && matches!(harness, Codex | Antigravity)
-    {
-        let blank = [u16::from(b'\n'); 2];
-        if text.units().take(2).eq(blank)
-            || text
-                .units()
-                .skip(text.len_utf16().saturating_sub(2))
-                .eq(blank)
-        {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-    }
-    Ok(match (harness, speech) {
-        (OpenCode | Pi, s) => Answer::Report(s.map(|s| s.0)),
-        (_, None) => Answer::Silent,
-        (ClaudeCode, Some((text, false))) => Answer::Context(text),
-        (Antigravity, Some((text, _))) => Answer::Continue(text),
-        (_, Some((text, _))) => Answer::Block(text),
-    })
-}
-
 impl Driver<'_> {
     pub(super) fn reply(
         &self,
@@ -35,7 +10,8 @@ impl Driver<'_> {
         report: Option<ReportId>,
     ) -> Result<Reply> {
         let generation = consumer(ctx)?.generation().clone();
-        let answer = host_answer(self.step.harness(), speech).map_err(|_| Refusal::TooLarge)?;
+        let answer =
+            stop_text::host_answer(self.step.harness(), speech).map_err(|_| Refusal::TooLarge)?;
         Ok(match self.pi {
             Some(registration) => Reply::PiAnswer {
                 generation,
