@@ -118,6 +118,23 @@ impl<P> Authority<Held, P> {
         Ok((next, turn.stamp(None)))
     }
 
+    /// Return the unchanged, checked turn and only the mark produced by
+    /// this committed job. A later read could already name another Stop.
+    pub fn mark_leaving_stamped(
+        &self,
+        pin: &Pin,
+        turn: &TurnStamp,
+        at: i64,
+        by: Instant,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<(Pin, Stamp)> {
+        let prior = turn.clone();
+        let (next, mark) = self.mark_leaving(pin, turn.consumer(), at, by, move |tx| {
+            Ok(prior.current(tx)? && check(tx)?)
+        })?;
+        Ok((next, turn.stamp(Some(mark))))
+    }
+
     /// Real child Stop prelude. Only the committed Main job can identify this
     /// leave. A later snapshot may already show a different mark at `at`.
     pub fn mark_leaving(

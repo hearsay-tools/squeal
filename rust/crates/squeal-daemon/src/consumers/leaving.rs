@@ -17,10 +17,10 @@ pub struct LeaveStamp {
 impl LeaveStamp {
     pub(super) fn native(&self) -> crate::socket::native::Leave {
         // read() verified the entire marker as <generation>/<32 hex digits>.
-        let nonce = str::from_utf8(self.marker.last_chunk::<32>().unwrap()).unwrap();
+        let nonce = &self.marker[self.marker.len() - 32..];
         crate::socket::native::Leave {
             at: self.at,
-            nonce: nonce.into(),
+            nonce: nonce.iter().copied().map(char::from).collect(),
         }
     }
 
