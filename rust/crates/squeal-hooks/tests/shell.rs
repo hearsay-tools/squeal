@@ -132,3 +132,6 @@ fn replay() {
 
 #[path = "shell/controls.rs"]
 mod controls;
+
+#[path = "shell/budget.rs"]
+mod budget;

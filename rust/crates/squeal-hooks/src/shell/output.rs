@@ -1,19 +1,36 @@
 //! Compact host JSON, not the socket envelope. Cut text before quoting, in UTF-16.
 use super::{Answer, Call, Entry, Event, Fault, Harness, JsString, Stream};
+use crate::header::{MESSAGE_CAP, OPENING, PRIMER_CAP};
 use squeal_json::{array, object, to_string};
 use squeal_text::js;
 
 const LF: u16 = b'\n' as u16;
 const BREAK: [u16; 2] = [LF, LF];
 
+pub(super) fn limit(harness: Harness) -> usize {
+    if harness == Harness::Codex {
+        8_000
+    } else {
+        MESSAGE_CAP
+    }
+}
+
+pub(super) fn skill_line(path: &JsString) -> JsString {
+    js![
+        "Squeal's skill for this session, kept across plugin updates: `",
+        path,
+        "`."
+    ]
+}
+
 fn cap(
     text: &JsString,
-    codex: bool,
+    harness: Harness,
     command: &JsString,
     skill: Option<&JsString>,
     start: bool,
 ) -> JsString {
-    let limit: usize = if codex { 8000 } else { 10000 };
+    let limit = limit(harness);
     let units: Vec<_> = text.units().collect();
     // trailingPrimer("\n\n" + text): a primer alone counts for capping, but
     // registeredSkillLine requires the paragraph break in the original text.
@@ -22,13 +39,10 @@ fn cap(
         .rposition(|w| w == BREAK)
         .map_or(0, |p| p + 2);
     let paragraph = &units[last..];
-    let primer = if paragraph.len() <= 1500
+    let primer = if paragraph.len() <= PRIMER_CAP
         && !paragraph.contains(&LF)
-        && paragraph.starts_with(
-            &"Squeal runs this repository's "
-                .encode_utf16()
-                .collect::<Vec<_>>(),
-        ) {
+        && paragraph.starts_with(&OPENING.encode_utf16().collect::<Vec<_>>())
+    {
         paragraph
     } else {
         &[]
@@ -40,12 +54,7 @@ fn cap(
         if !head.is_empty() {
             tail.extend(BREAK);
         }
-        let line = js![
-            "Squeal's skill for this session, kept across plugin updates: `",
-            path,
-            "`."
-        ];
-        tail.extend(line.units());
+        tail.extend(skill_line(path).units());
     }
     if !primer.is_empty() {
         if !tail.is_empty() || !head.is_empty() {
@@ -56,7 +65,11 @@ fn cap(
     let mut out = if head.len() + tail.len() <= limit {
         head.to_vec()
     } else {
-        let who = if codex { "a Codex" } else { "an Antigravity" };
+        let who = if harness == Harness::Codex {
+            "a Codex"
+        } else {
+            "an Antigravity"
+        };
         let cut = js![
             "\nSQUEAL · cut to fit ",
             who,
@@ -99,7 +112,7 @@ pub(super) fn render(
         } else {
             cap(
                 &s,
-                codex,
+                c.harness,
                 c.command,
                 c.skill.filter(|_| context),
                 entry == Entry::Start,

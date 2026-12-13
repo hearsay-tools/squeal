@@ -1,4 +1,5 @@
 //! Native shell hook adapters (032-86). No global process input, I/O or clock.
+mod budget;
 mod decision;
 mod entry;
 mod input;
@@ -6,6 +7,7 @@ mod output;
 mod roots;
 
 use crate::{Action, Answer, Event, Generation, Harness, Hook, MAX_WAIT_MS, Prepare, Process};
+pub use budget::{registration_budget, registration_with_tail};
 pub use decision::{Decisions, Stop, Text, Tool};
 use entry::Entry;
 pub use input::Input;
