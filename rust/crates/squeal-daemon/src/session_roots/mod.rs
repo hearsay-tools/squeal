@@ -1,5 +1,7 @@
 //! Private shell routes. Saved digests select, but never extend, the caller's allowlist.
 mod files;
+mod gate;
+pub use gate::fast_gate;
 mod paths;
 
 use crate::scratch::Scratch;
@@ -59,6 +61,7 @@ impl Binding {
 
     fn check(&self) -> io::Result<()> {
         let root = Path::new(&self.location.root);
+        paths::canonical(root)?;
         self.scratch.validate_root(root)?;
         require(identity(&self.location)? == self.id)
     }
@@ -76,6 +79,7 @@ fn identity(at: &Location) -> io::Result<Id> {
     for path in [
         root.to_owned(),
         root.join(".git"),
+        layout::git_dir_of(root)?.ok_or(io::ErrorKind::InvalidData)?,
         common.to_owned(),
         common.join("squeal-dev/development-v1"),
     ] {

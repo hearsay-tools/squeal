@@ -17,7 +17,13 @@ pub(super) fn canonical(path: &Path) -> io::Result<()> {
 // Walk from the top so a symlink is rejected before probing through it.
 fn directories(path: &Path) -> io::Result<()> {
     for parent in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
-        require(parent.symlink_metadata()?.is_dir())?;
+        match parent.symlink_metadata() {
+            Ok(m) => require(m.is_dir())?,
+            // As in findWorktreeRoot, a missing suffix still selects an existing
+            // ancestor. canonical() separately requires the complete path.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e),
+        }
     }
     Ok(())
 }
@@ -26,7 +32,7 @@ pub(super) fn resolve(entry: &Path, path: &Path) -> io::Result<PathBuf> {
     require(
         !path.as_os_str().is_empty()
             && path.as_os_str().len() <= MAX_PATH
-            && path.to_str().is_some(),
+            && path.to_str().is_some_and(|s| !s.contains('\0')),
     )?;
     let dir = layout::normalize(&entry.join(path));
     require(dir.is_absolute() && dir.as_os_str().len() <= MAX_PATH)?;
