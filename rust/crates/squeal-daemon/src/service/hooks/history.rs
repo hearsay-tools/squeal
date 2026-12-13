@@ -61,18 +61,32 @@ impl HistoryAccess<'_> {
         end: Instant,
         driver: impl FnOnce(&mut History<'_>) -> Reply,
     ) -> Reply {
+        self.admit_with(settings, hook, request, None, end, driver)
+    }
+
+    /// A resumed Prepare must find its original binding, never mint one.
+    /// Keep the typed local result behind the same final admission fence.
+    pub(super) fn admit_with<T>(
+        &self,
+        settings: &Settings,
+        hook: &Hook,
+        request: HistoryRequest<'_>,
+        required_epoch: Option<&str>,
+        end: Instant,
+        driver: impl FnOnce(&mut History<'_>) -> Result<T>,
+    ) -> Result<T> {
         let service = self.0;
         registry::check(end)?;
         let key = validate(settings, hook)?;
         service.validate(settings)?;
         let (epoch, stamp) = match (&hook.action, request) {
             (Action::Prepare(_) | Action::PrepareKept(_), HistoryRequest::Prepare(stamp)) => {
-                (None, stamp)
+                (required_epoch, stamp)
             }
             (
                 Action::Poll(_) | Action::Cancel(_) | Action::Verdict { .. },
                 HistoryRequest::Bound(id),
-            ) => (Some(id), None),
+            ) if required_epoch.is_none() => (Some(id), None),
             _ => return Err(Refusal::Invalid),
         };
         // Entropy and filesystem work never run under the registry mutex.
