@@ -24,6 +24,7 @@ pub struct Imports {
 
 pub struct ProjectKey {
     pub environment: EnvironmentRecord,
+    pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub installed: String,
     pub note: Option<JsString>,
     pub patches: String,
@@ -62,15 +63,30 @@ impl FileKey {
         if self.closure.is_empty() {
             return Err(invalid("inventory already acknowledged"));
         }
-        self.closure
-            .iter()
-            .map(|p| match *p {
-                ClosurePath::File(id) => Ok(path(ledger, id)?.to_owned()),
-                ClosurePath::Listing(dir) => super::marker(ledger, dir),
-                ClosurePath::Git => Ok(".git".into()),
-            })
-            .collect()
+        resolve(ledger, &self.closure)
     }
+}
+
+impl ProjectKey {
+    /// Resolve environment_walks.files before inventory ack, not the sorted D3 descriptor.
+    pub fn walk_files(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
+        let files = self
+            .walk_files
+            .as_deref()
+            .ok_or_else(|| invalid("inventory already acknowledged"))?;
+        resolve(ledger, files)
+    }
+}
+
+fn resolve(ledger: &Ledger, paths: &[ClosurePath]) -> io::Result<Vec<String>> {
+    paths
+        .iter()
+        .map(|p| match *p {
+            ClosurePath::File(id) => Ok(path(ledger, id)?.to_owned()),
+            ClosurePath::Listing(dir) => super::marker(ledger, dir),
+            ClosurePath::Git => Ok(".git".into()),
+        })
+        .collect()
 }
 
 pub struct Impact {
@@ -168,6 +184,9 @@ pub struct Index {
 
 impl Index {
     pub(crate) fn release_closures(&mut self) {
+        for project in self.projects.values_mut() {
+            project.walk_files = None;
+        }
         for (_, key) in &mut self.files {
             key.closure = Box::default();
         }

@@ -4,7 +4,7 @@ use crate::{listing::Listing, paths::validate, revision::Ledger};
 use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
 use squeal_wire::runner::{Closure, Environment, FileImports};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     io,
 };
 
@@ -116,10 +116,25 @@ impl<'a> Plan<'a> {
                 ledger.intern(name.as_bytes())?;
             }
             let mut runner = source.runner.clone();
-            if let Some(startup) = observed.startup.get(&runner.project) {
-                for &id in startup {
-                    runner.files.push(path(ledger, id)?.to_owned());
-                }
+            // WorktreeKeys.#withStartup preserves duplicates only when startup is empty.
+            if let Some(startup) = observed.startup.get(&runner.project)
+                && !startup.is_empty()
+            {
+                let mut extra = startup
+                    .iter()
+                    .map(|&id| path(ledger, id))
+                    .collect::<io::Result<Vec<_>>>()?;
+                sort_utf16(&mut extra);
+                let mut seen = HashSet::new();
+                runner.files = source
+                    .runner
+                    .files
+                    .iter()
+                    .map(String::as_str)
+                    .chain(extra)
+                    .filter(|&p| seen.insert(p))
+                    .map(str::to_owned)
+                    .collect();
             }
             let locks = locks(source.root.as_deref().unwrap_or(""))?;
             if projects

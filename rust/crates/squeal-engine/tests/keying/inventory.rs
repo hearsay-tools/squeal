@@ -45,6 +45,7 @@ fn closure_is_the_view_list_not_the_stability_union() {
         walk::{ViewRead, walk_view},
     };
     let project = &index.projects["app"];
+    assert_eq!(project.walk_files(&t.ledger).unwrap(), ["setup", "env/"]);
     let view = walk_view(
         &project.environment.hash,
         &project.installed,
@@ -154,6 +155,9 @@ fn pending_inventory_retries_without_the_walk_or_the_worktree() {
             token,
             key.closure_paths(engine.ledger()).unwrap(),
             engine.inventory_globs().unwrap(),
+            index.projects[&f.project]
+                .walk_files(engine.ledger())
+                .unwrap(),
         )
     };
     let before = capture(&engine);
@@ -174,4 +178,42 @@ fn pending_inventory_retries_without_the_walk_or_the_worktree() {
     engine.ack(before.0).unwrap();
     assert!(engine.inventory_globs().is_err());
     engine.shutdown().unwrap();
+}
+
+#[test]
+fn environment_walk_order_is_not_descriptor_or_path_id_order() {
+    let mut t = Fixture::new();
+    t.add("test", &[]);
+    t.environments[0].runner.files = ["z", "m", "z"].map(String::from).into();
+    t.pass();
+    let runner = t.index();
+    let paths = |t: &Fixture, index: &squeal_engine::keying::Index| {
+        index.projects["app"].walk_files(&t.ledger).unwrap()
+    };
+    // WorktreeKeys.#withStartup returns the input unchanged without startup.
+    assert_eq!(paths(&t, &runner), ["z", "m", "z"]);
+    let report = object! { "environmentObserved" => array![object! {
+        "project" => "app", "paths" => array!["\u{e000}", "😀", "m", "a"]
+    }]};
+    t.keying.learn(&mut t.ledger, &report).unwrap();
+    let merged = t.index();
+    assert_eq!(
+        squeal_json::to_string(&Value::from(paths(&t, &merged))),
+        "[\"z\",\"m\",\"a\",\"😀\",\"\u{e000}\"]"
+    );
+    // Compare with the exact same membership supplied as sorted runner inputs.
+    let sorted = ["a", "m", "z", "😀", "\u{e000}"];
+    t.environments[0].runner.files = sorted.map(String::from).into();
+    let reordered = t.index();
+    assert_eq!(paths(&t, &reordered), sorted);
+    let env = &merged.projects["app"].environment;
+    let names: Vec<_> = env
+        .descriptor
+        .files
+        .iter()
+        .map(|(p, _)| p.as_str())
+        .collect();
+    assert_eq!(names, sorted);
+    assert_eq!(env.hash, reordered.projects["app"].environment.hash);
+    assert_eq!(t.key(&merged, "test"), t.key(&reordered, "test"));
 }

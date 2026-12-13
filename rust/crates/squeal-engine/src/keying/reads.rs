@@ -40,6 +40,15 @@ impl Inputs<'_> {
             .lookup(p.as_bytes())
             .ok_or_else(|| invalid(format!("missing path id for {p}")))
     }
+    fn walk_path(&self, p: &str) -> io::Result<ClosurePath> {
+        if p.ends_with('/') {
+            Ok(ClosurePath::Listing(directory(self.ledger, p)?))
+        } else if p == ".git" {
+            Ok(ClosurePath::Git)
+        } else {
+            self.id(p).map(ClosurePath::File)
+        }
+    }
     fn hash(&self, p: &str) -> io::Result<Option<String>> {
         if p.ends_with('/') {
             return self
@@ -147,17 +156,15 @@ impl Inputs<'_> {
         for name in &file.paths {
             let hash = self.hash(name)?;
             segments.push(encode_segment(name, hash.as_deref()));
-            closure.push(if name.ends_with('/') {
-                let dir = directory(self.ledger, name)?;
-                listings.push((dir, hash.unwrap()));
-                ClosurePath::Listing(dir)
-            } else if name == ".git" {
-                ClosurePath::Git
-            } else {
-                let id = self.id(name)?;
-                inputs.insert(id);
-                ClosurePath::File(id)
-            });
+            let entry = self.walk_path(name)?;
+            match entry {
+                ClosurePath::Listing(dir) => listings.push((dir, hash.unwrap())),
+                ClosurePath::File(id) => {
+                    inputs.insert(id);
+                }
+                ClosurePath::Git => (),
+            }
+            closure.push(entry);
         }
         let mut paths = file.runtime.keys().cloned().collect::<Vec<_>>();
         sort_utf16(&mut paths);
@@ -268,7 +275,13 @@ pub(super) fn build(
                     .collect::<io::Result<_>>()
             })
             .transpose()?;
+        let walk_files = runner
+            .files
+            .iter()
+            .map(|p| inputs.walk_path(p))
+            .collect::<io::Result<Box<_>>>()?;
         let mut project = ProjectKey {
+            walk_files: Some(walk_files),
             patch_components: BTreeSet::new(),
             patch_subtrees: BTreeSet::new(),
             patch_inodes: BTreeSet::new(),
