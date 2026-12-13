@@ -81,7 +81,7 @@ function commandErrors(at: string, entry: unknown): string[] {
   if (!isObject(entry)) return [`${at}: must be an object`];
   const errors = unknownKeys(at, entry, COMMAND_KEYS);
   const { name, description, example, flags } = entry;
-  if (typeof name !== "string" || !NAME.test(name)) {
+  if (typeof name !== "string" || !NAME.test(name) || name.startsWith("squeal ")) {
     errors.push(
       `${at}: "name" must be a command path such as "ci proof", got ${JSON.stringify(name)}`,
     );
@@ -94,6 +94,7 @@ function commandErrors(at: string, entry: unknown): string[] {
   else if (!(example as string).startsWith("squeal ")) {
     errors.push(`${named}: "example" must start with "squeal "`);
   }
+  if (flags === undefined) return errors;
   if (!Array.isArray(flags)) {
     errors.push(`${named}: "flags" must be an array`);
     return errors;

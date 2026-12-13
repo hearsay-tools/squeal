@@ -2,7 +2,7 @@
   {
     "name": "--help",
     "description": "Prints the usage of every public command; `-h` and `help` work the same. `squeal <command> --help` or `-h` prints only that command's part: a `--help` or `-h` anywhere before `--` is help, and the command itself does not run. Changes nothing.",
-    "example": "squeal status --help",
+    "example": "squeal --help",
     "flags": []
   },
   {

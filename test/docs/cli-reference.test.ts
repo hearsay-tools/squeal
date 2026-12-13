@@ -30,6 +30,19 @@ describe("reference/commands.json", () => {
   });
 });
 
+describe("the catalog's examples", () => {
+  it("each run their own command; a help example prints help and runs nothing", () => {
+    const parsed = parseCatalog(catalogText());
+    if ("errors" in parsed) throw new Error(parsed.errors.join("\n"));
+    for (const { name, example } of parsed.catalog) {
+      const argv = example.slice("squeal ".length).split(" ");
+      expect(argv.slice(0, name.split(" ").length).join(" "), example).toBe(name);
+      // `main` answers `--help` before the command's parser runs.
+      if (argv.includes("--help")) expect(printed(argv).code, example).toBe(0);
+    }
+  });
+});
+
 describe("the discovery the comparison reads", () => {
   const registered = registeredCommands(mainText);
 
