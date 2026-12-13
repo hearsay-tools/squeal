@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +12,7 @@ import {
   releaseTagFor,
   serializeReleaseDescriptor,
 } from "../src/harness/codex/runtime-release/descriptor.js";
+import { checkRuntimePath } from "../src/harness/codex/runtime-release/manifest.js";
 import { RELEASE_REPOSITORY } from "../src/harness/codex/runtime-release/release.js";
 
 /*
@@ -67,17 +69,25 @@ function checkout(cwd: string, commit: string, stage: string): string {
     "--",
     RUNTIME_TREE,
   ]);
+  if (!isUtf8(listing)) throw new Error(`${RUNTIME_TREE} at ${commit} has a non-UTF-8 path`);
   const entries = listing.toString("utf8").split("\0").filter(Boolean);
   if (entries.length === 0) throw new Error(`${commit} has no ${RUNTIME_TREE}`);
   for (const entry of entries) {
-    const [meta = "", path = ""] = entry.split("\t");
+    // Only the first tab separates metadata. Any later tab is part of the name.
+    const tab = entry.indexOf("\t");
+    const path = entry.slice(tab + 1);
+    if (tab < 0 || !path.startsWith(`${RUNTIME_TREE}/`)) {
+      throw new Error(`unexpected ${RUNTIME_TREE} entry at ${commit}: ${entry}`);
+    }
+    checkRuntimePath(path.slice(RUNTIME_TREE.length + 1));
+    const meta = entry.slice(0, tab);
     const [mode, type, object = ""] = meta.split(" ");
     if (type !== "blob" || (mode !== "100644" && mode !== "100755")) {
       throw new Error(`${path} at ${commit} is a ${mode} ${type}, not a regular file`);
     }
     const target = join(stage, path);
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, releaseGit(cwd, ["cat-file", "blob", object]));
+    writeFileSync(target, releaseGit(cwd, ["cat-file", "blob", object]), { flag: "wx" });
     chmodSync(target, mode === "100755" ? 0o755 : 0o644);
   }
   return join(stage, RUNTIME_TREE);
