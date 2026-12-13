@@ -46,3 +46,8 @@ tempfile = "3"
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "squeal-dev"
+path = "src/bin/squeal-dev.rs"
+required-features = ["daemon-allocator"]

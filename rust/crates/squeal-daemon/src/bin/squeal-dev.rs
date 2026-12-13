@@ -1,0 +1,177 @@
+//! Private Wave 6 driver. See service/NOTES.md. Never reads the ambient
+//! worktree session, never discovers a target owner for a mutation.
+use squeal_daemon::{
+    VERSION,
+    launch::{self, Launch, Mode},
+    scratch::Scratch,
+    service,
+    socket::{self, Lifecycle, Pong, Refusal, Reply, Request, Settings},
+};
+use squeal_json::object;
+use squeal_store::repos::TestFileRef;
+use std::{
+    collections::BTreeMap,
+    env,
+    ffi::OsString,
+    io::{self, Read},
+    path::Path,
+    process::ExitCode,
+    time::{Duration, Instant},
+};
+
+squeal_daemon::install_daemon_allocator!();
+
+fn main() -> ExitCode {
+    // Caught owner failures and rejected inputs must not expose session data.
+    std::panic::set_hook(Box::new(|_| eprintln!("development command failed")));
+    let (value, code) = match command() {
+        Ok(data) => (data, ExitCode::SUCCESS),
+        Err(reason) => (object! {"error"=>format!("{reason:?}")}, ExitCode::FAILURE),
+    };
+    println!("{}", squeal_json::to_string(&value));
+    code
+}
+fn command() -> Reply {
+    let args: Vec<String> = env::args_os()
+        .skip(1)
+        .map(|a| a.into_string().map_err(|_| Refusal::Invalid))
+        .collect::<Result<_, _>>()?;
+    let [op, anchor, rest @ ..] = args.as_slice() else {
+        return Err(Refusal::Invalid);
+    };
+    let root = Path::new(anchor);
+    if rest.is_empty() {
+        match op.as_str() {
+            "init" => {
+                let scratch = Scratch::initialize(root).map_err(|_| Refusal::Invalid)?;
+                return Ok(object! {"clone"=>scratch.clone_id()});
+            }
+            "serve" | "serve-inherited" => {
+                service::serve(root, op == "serve-inherited").map_err(|_| Refusal::Failed)?;
+                return Ok(object! {});
+            }
+            _ => (),
+        }
+    }
+    let scratch = Scratch::open(root).map_err(|_| Refusal::Invalid)?;
+    let end = Instant::now() + Duration::from_secs(30);
+    if rest.is_empty() {
+        return match op.as_str() {
+            "ensure" => {
+                let mut launch = Launch::new(&env::current_exe().map_err(|_| Refusal::Failed)?);
+                launch.args = vec!["serve-inherited".into(), anchor.into()];
+                launch.runtime_dir = env::var_os("XDG_RUNTIME_DIR");
+                launch.bus_address = env::var_os("DBUS_SESSION_BUS_ADDRESS");
+                let ready = launch::ensure(&scratch, &launch, end, socket::ping)
+                    .map_err(|_| Refusal::Unavailable)?;
+                let mode = ready.launched.map(|mode| match mode {
+                    Mode::Scope => "scope",
+                    Mode::Setsid => "setsid",
+                });
+                Ok(object! {"server"=>ready.incarnation,"launched"=>mode})
+            }
+            "ping" => {
+                let p = socket::ping(&scratch, end).map_err(|_| Refusal::Unavailable)?;
+                let phase = match p.lifecycle {
+                    Lifecycle::Ready => "ready",
+                    Lifecycle::Starting => "starting",
+                    Lifecycle::Stopping => "stopping",
+                };
+                Ok(
+                    object! {"server"=>p.incarnation,"lifecycle"=>phase,"version"=>p.version,"clone"=>p.clone_id},
+                )
+            }
+            _ => Err(Refusal::Invalid),
+        };
+    }
+    let target = Pong {
+        version: VERSION.into(),
+        clone_id: scratch.clone_id().into(),
+        incarnation: rest[0].clone(),
+        lifecycle: Lifecycle::Ready,
+    };
+    let req = request(op, &rest[1..])?;
+    socket::call(&scratch, &target, &req, end).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidInput => Refusal::Invalid,
+        _ => Refusal::Unavailable,
+    })?
+}
+
+fn request(op: &str, args: &[String]) -> Result<Request, Refusal> {
+    Ok(match (op, args) {
+        ("shutdown", []) => Request::Shutdown,
+        ("stats", []) => Request::Stats,
+        ("register", [root, home, git, node, bundle, old @ ..]) if old.len() <= 1 => {
+            Request::Register {
+                settings: Settings {
+                    root: root.into(),
+                    home: home.into(),
+                    git: git.into(),
+                    node: node.into(),
+                    bundle: bundle.into(),
+                    env: environment()?,
+                },
+                replace: old.first().cloned(),
+            }
+        }
+        ("unregister", [root, id]) => Request::Unregister {
+            root: root.into(),
+            registration: id.clone(),
+        },
+        ("status" | "refresh", [root, id, detail @ ..]) => {
+            let files = match detail {
+                [] => false,
+                [s] if s == "files" => true,
+                _ => return Err(Refusal::Invalid),
+            };
+            if op == "status" {
+                Request::Status {
+                    root: root.into(),
+                    registration: id.clone(),
+                    files,
+                }
+            } else {
+                Request::Refresh {
+                    root: root.into(),
+                    registration: id.clone(),
+                    files,
+                }
+            }
+        }
+        ("request", [root, id, ms, pairs @ ..])
+            if pairs.len().is_multiple_of(2) && pairs.len() <= 2048 =>
+        {
+            let files = pairs
+                .chunks_exact(2)
+                .map(|p| TestFileRef::new(&p[0], &p[1]))
+                .collect();
+            Request::Run {
+                root: root.into(),
+                registration: id.clone(),
+                files,
+                promote_ms: ms.parse().map_err(|_| Refusal::Invalid)?,
+            }
+        }
+        _ => return Err(Refusal::Invalid),
+    })
+}
+
+fn environment() -> Result<BTreeMap<OsString, OsString>, Refusal> {
+    const MAX: usize = 256 * 1024;
+    let mut input = String::new();
+    io::stdin()
+        .take(MAX as u64 + 1)
+        .read_to_string(&mut input)
+        .map_err(|_| Refusal::Invalid)?;
+    if input.len() > MAX {
+        return Err(Refusal::TooLarge);
+    }
+    let mut vars = BTreeMap::new();
+    for entry in input.split_terminator('\0') {
+        let (key, value) = entry.split_once('=').ok_or(Refusal::Invalid)?;
+        if vars.len() >= 2048 || vars.insert(key.into(), value.into()).is_some() {
+            return Err(Refusal::Invalid);
+        }
+    }
+    Ok(vars)
+}

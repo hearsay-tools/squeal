@@ -1,1 +1,240 @@
 //! Development-only clone service. No live-store path or shipping command.
+mod output;
+mod registry;
+mod temp;
+use crate::{
+    allocator,
+    launch::ServerGuard,
+    registration::{Handle, Owners},
+    scratch::Scratch,
+    socket::{Handler, Lifecycle, Refusal, Reply, Request, Server, Settings},
+    writer::{Writer, Writers},
+};
+use registry::{ROOTS, Registry};
+use squeal_json::{Value, object};
+use squeal_scheduler::capacity::Capacity;
+use squeal_store::StoreKind;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicI64, Ordering::Relaxed},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+const SLOTS: usize = 2;
+const QUIET: Duration = Duration::from_secs(3);
+const TICK: Duration = Duration::from_millis(25);
+
+struct Service {
+    scratch: Scratch,
+    server: String,
+    temp: PathBuf,
+    registry: Mutex<Registry>,
+    owners: Owners,
+    capacity: Capacity,
+    writers: [Writer; 3],
+    controls: allocator::Controls,
+    purges: AtomicI64,
+    purge_failures: AtomicI64,
+}
+impl Service {
+    fn validate(&self, s: &Settings) -> Result<(), Refusal> {
+        if !temp::separate(&s.root, &self.temp)
+            || !s.env.contains_key(std::ffi::OsStr::new("PATH"))
+            || !s.bundle.is_file()
+            || !s.git.is_file()
+            || !s.node.is_file()
+        {
+            return Err(Refusal::Invalid);
+        }
+        self.scratch
+            .validate_root(&s.root)
+            .map_err(|_| Refusal::Invalid)?;
+        squeal_worktree::WorktreeEnv::new(
+            s.root.clone(),
+            self.temp.clone(),
+            s.home.clone(),
+            s.git.clone(),
+            Some(s.node.clone()),
+            s.env.clone(),
+        )
+        .map_err(|_| Refusal::Invalid)?;
+        Ok(())
+    }
+    fn stats(&self) -> Value {
+        let [main, code, lint] = self.writers.each_ref().map(|w| output::writer(w.stats()));
+        let used = self.capacity.usage();
+        let c = self.controls;
+        let (roots, failures, cleanup) = self.registry.lock().unwrap().observations();
+        object! {
+            "server"=>&self.server,"pid"=>i64::from(std::process::id()),
+            "allocator"=>object!{"dirtyDecayMs"=>c.dirty_decay_ms as i64,"backgroundThread"=>c.background_thread,
+                "purges"=>self.purges.load(Relaxed),"purgeFailures"=>self.purge_failures.load(Relaxed)},
+            "writers"=>object!{"main"=>main,"code"=>code,"lint"=>lint},
+            "capacity"=>object!{"limit"=>SLOTS as i64,"local"=>used.local as i64,"reserved"=>used.reserved as i64,"unleased"=>used.unleased as i64},
+            "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup,
+        }
+    }
+    fn purge(&self, last: &mut [u64; 3]) {
+        let stats = self.writers.each_ref().map(Writer::stats);
+        let counts = stats.map(|s| s.shrinks);
+        if counts != *last && stats.iter().all(|s| s.idle && s.shrinks > 0) {
+            *last = counts;
+            let counter = if allocator::purge().is_ok() {
+                &self.purges
+            } else {
+                &self.purge_failures
+            };
+            counter.fetch_add(1, Relaxed);
+        }
+    }
+    fn pinned(
+        &self,
+        root: &Path,
+        id: &str,
+        end: Instant,
+        op: impl FnOnce(&Handle) -> Reply,
+    ) -> Reply {
+        let handle = self.registry.lock().unwrap().active(root, id, end)?;
+        let reply = op(&handle);
+        // Recheck after the wait AND projection. Never redirect a request or
+        // return an old snapshot as the successor's observation.
+        self.registry.lock().unwrap().active(root, id, end)?;
+        reply
+    }
+    fn dispatch(&self, req: Request, end: Instant) -> Reply {
+        self.registry.lock().unwrap().accepting(end)?;
+        match req {
+            Request::Shutdown => {
+                let mut r = self.registry.lock().unwrap();
+                r.accepting(end)?;
+                r.stop();
+                Ok(object! {})
+            }
+            Request::Stats => Ok(self.stats()),
+            Request::Register { settings, replace } => self.register(settings, replace, end),
+            Request::Unregister { root, registration } => {
+                self.unregister(&root, &registration, end)
+            }
+            Request::Status {
+                root,
+                registration,
+                files,
+            } => self.pinned(&root, &registration, end, |h| {
+                output::snapshot(
+                    &registration,
+                    false,
+                    h.status(files, end).map_err(unavailable)?,
+                )
+            }),
+            Request::Refresh {
+                root,
+                registration,
+                files,
+            } => self.pinned(&root, &registration, end, |h| {
+                output::snapshot(
+                    &registration,
+                    true,
+                    h.refresh(files, end).map_err(unavailable)?,
+                )
+            }),
+            Request::Run {
+                root,
+                registration,
+                files,
+                promote_ms,
+            } => self.pinned(&root, &registration, end, |h| {
+                h.request(files, promote_ms, end).map_err(unavailable)?;
+                Ok(object! {"registration"=>&registration})
+            }),
+        }
+    }
+}
+fn unavailable(e: io::Error) -> Refusal {
+    match e.kind() {
+        io::ErrorKind::WouldBlock => Refusal::Busy,
+        io::ErrorKind::InvalidInput => Refusal::Invalid,
+        _ => Refusal::Unavailable,
+    }
+}
+
+#[derive(Default)]
+struct Desk(OnceLock<Service>);
+impl Handler for Desk {
+    fn handle(&self, req: Request, end: Instant) -> Reply {
+        self.0.get().ok_or(Refusal::Unavailable)?.dispatch(req, end)
+    }
+}
+
+/// Dedicated foreground or launch child. Acquire exactly one lifetime guard.
+/// Return only after draining all producers, the socket and the three writers.
+pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
+    let scratch = Scratch::open(anchor)?;
+    let guard = if inherited {
+        ServerGuard::inherit(&scratch)?
+    } else {
+        ServerGuard::acquire(&scratch)?
+    };
+    let controls = allocator::controls().map_err(|_| io::Error::other("allocator controls"))?;
+    if controls.dirty_decay_ms != 1000 || controls.background_thread != cfg!(target_os = "linux") {
+        return Err(io::Error::other("allocator settings"));
+    }
+    let desk = Arc::new(Desk::default());
+    let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
+    let temp = temp::prepare(&scratch, anchor)?;
+    let writers = Writers::open(&scratch)?;
+    let capacity = Capacity::new(SLOTS.try_into().unwrap(), ROOTS.try_into().unwrap());
+    let main = writers.writer(StoreKind::Main);
+    let owners = Owners::new(
+        scratch.clone(),
+        main.clone(),
+        capacity.clone(),
+        temp.clone(),
+        QUIET,
+    )?;
+    let service = desk.0.get_or_init(|| Service {
+        scratch: scratch.clone(),
+        server: server.incarnation().into(),
+        temp,
+        registry: Mutex::default(),
+        owners,
+        capacity,
+        writers: [
+            main,
+            writers.writer(StoreKind::Code),
+            writers.writer(StoreKind::Lint),
+        ],
+        controls,
+        purges: AtomicI64::new(0),
+        purge_failures: AtomicI64::new(0),
+    });
+    server.ready();
+    let mut last = [0; 3];
+    loop {
+        if server.finished() || server.lifecycle() == Lifecycle::Stopping {
+            service.registry.lock().unwrap().stop()
+        }
+        service.tick(Instant::now());
+        if service.registry.lock().unwrap().stopping {
+            break;
+        }
+        service.purge(&mut last);
+        thread::sleep(TICK);
+    }
+    server.stopping();
+    while !service.registry.lock().unwrap().drained() {
+        thread::sleep(TICK);
+        service.tick(Instant::now());
+    }
+    let socket = server.close();
+    let closed = writers.close();
+    if service.registry.lock().unwrap().failed {
+        return Err(io::Error::other("quarantined registration"));
+    }
+    socket.and(closed)?;
+    fs::remove_dir(&service.temp)
+}

@@ -1,0 +1,139 @@
+#![cfg(feature = "daemon-allocator")]
+#[path = "service/fixture.rs"]
+mod fixture;
+use fixture::*;
+use std::fs;
+
+#[test]
+fn conditional_registration_rejects_delayed_unregistration_inside_one_lifetime() {
+    let tmp = repo();
+    let other = repo();
+    let path = tmp.path().join("repo").canonicalize().unwrap();
+    let root = path.to_str().unwrap();
+    let d = Daemon::init(&path);
+    let foreign = other.path().join("repo").canonicalize().unwrap();
+    assert_eq!(
+        d.register(foreign.to_str().unwrap(), None, false)["error"],
+        "Invalid"
+    );
+    assert_eq!(
+        d.register(&format!("{root}/."), None, false)["error"],
+        "Invalid"
+    );
+    let a = d.register(root, None, false);
+    let old = a["registration"].as_str().unwrap();
+    assert_eq!(a, d.register(root, None, false));
+    assert_eq!(d.register(root, None, true)["error"], "Conflict");
+    let b = d.register(root, Some(old), true);
+    let current = b["registration"].as_str().unwrap();
+    assert_ne!(old, current);
+    assert_eq!(d.register(root, Some(old), false)["error"], "Conflict");
+    for op in ["unregister", "status", "refresh"] {
+        assert_eq!(d.call(op, &[root, old])["error"], "Conflict");
+    }
+    assert_eq!(
+        d.call("request", &[root, old, "10", "app", "x.test.mjs"])["error"],
+        "Conflict"
+    );
+    assert_eq!(b, d.register(root, None, true));
+    assert_eq!(
+        d.call("unregister", &[root, current])["registration"],
+        current
+    );
+    assert_eq!(
+        d.register(root, Some(current), false)["error"],
+        "NotRegistered"
+    );
+    d.shutdown();
+}
+
+#[test]
+fn crash_leaves_a_valid_stale_socket_but_not_shutdown_authority() {
+    let tmp = repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let d = Daemon::init(&root);
+    let old = d.server.clone();
+    let socket = d.scratch.socket().unwrap();
+    drop(d);
+    assert!(socket.exists());
+    let next = Daemon::start(&root);
+    assert_ne!(old, next.server);
+    assert!(
+        client(&root, "shutdown", &[&old], &[])
+            .get("error")
+            .is_some()
+    );
+    let stats = next.call("stats", &[]);
+    assert_eq!(stats["allocator"]["dirtyDecayMs"], 1000);
+    assert_eq!(
+        stats["allocator"]["backgroundThread"].as_bool(),
+        Some(cfg!(target_os = "linux"))
+    );
+    wait(|| {
+        next.call("stats", &[])["allocator"]["purges"]
+            .as_i64()
+            .unwrap()
+            > 0
+    });
+    next.shutdown();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn requests_refresh_and_idle_are_distinct_per_root() {
+    let tmp = repo();
+    let path = tmp.path().join("repo").canonicalize().unwrap();
+    let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
+    fs::write(path.join("squeal.config.json"),format!(r#"{{"nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],"coverage":{{"enabled":false}}}}"#)).unwrap();
+    fs::write(
+        path.join("x.test.mjs"),
+        "import test from 'node:test'; test('sensitive',()=>{throw Error('sensitive')});",
+    )
+    .unwrap();
+    git(&path, &["add", "."]);
+    git(
+        &path,
+        &[
+            "-c",
+            "user.email=t@example.org",
+            "-c",
+            "user.name=T",
+            "commit",
+            "-qm",
+            "live",
+        ],
+    );
+    git(&path, &["worktree", "add", "-q", "--detach", "../peer"]);
+    let peer = path.parent().unwrap().join("peer");
+    for p in [&path, &peer] {
+        fs::create_dir(p.join("node_modules")).unwrap();
+    }
+    let root = path.to_str().unwrap();
+    let peer = peer.to_str().unwrap();
+    let d = Daemon::init(&path);
+    let a = d.register(root, None, false);
+    let b = d.register(peer, None, true);
+    let id = a["registration"].as_str().unwrap();
+    let second = b["registration"].as_str().unwrap();
+    let snap = d.call("refresh", &[root, id, "files"]);
+    assert_eq!(snap["fresh"].as_bool(), Some(true));
+    assert_eq!(snap["files"][0]["current"].as_bool(), Some(false));
+    assert_eq!(
+        d.call("request", &[root, id, "5000", "app", "x.test.mjs"])["registration"],
+        id
+    );
+    wait(|| d.call("status", &[root, id])["observation"]["notifications"].as_i64() == Some(1));
+    wait(|| d.call("status", &[root, id])["observation"]["quiet"].as_bool() == Some(true));
+    let quiet = d.call("status", &[root, id, "files"]);
+    assert_eq!(quiet["fresh"].as_bool(), Some(false));
+    assert_eq!(quiet["files"][0]["current"].as_bool(), Some(false));
+    assert_eq!(quiet["observation"]["hosts"], 0);
+    let live = d.call("refresh", &[root, id, "files"]);
+    assert_eq!(live["files"][0]["current"].as_bool(), Some(true));
+    assert_eq!(live["files"][0]["known"]["fail"], 1);
+    assert_eq!(
+        d.call("status", &[peer, second])["observation"]["notifications"],
+        0
+    );
+    d.shutdown();
+}
