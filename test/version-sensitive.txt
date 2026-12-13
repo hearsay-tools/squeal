@@ -48,7 +48,7 @@
 #   test/integration/pi-wake.test.ts.
 #
 # Exempt: they name node:test but check nothing node:test does on this Node.
-# They read or write policy, setup, primer, report or eval-record text or a CI part,
+# They read or write CLI flag lists, policy, setup, primer, report or eval-record text or a CI part,
 # drive timers or signals, or check only that the host is asked (no node:test
 # run). Node 22 only.
 #   test/ci-action/readme.test.ts
@@ -79,6 +79,8 @@
 #   test/daemon/observed-timer.test.ts
 #   test/daemon/policy.test.ts
 #   test/daemon/runner-traits-holders.test.ts
+#   test/docs/cli-mutations.test.ts
+#   test/docs/cli-reference.test.ts
 #   test/evals/claim-grades.test.ts
 #   test/evals/grade.test.ts
 #   test/evals/malformed.test.ts
