@@ -1,11 +1,12 @@
 //! Fast Stop and shim settlement. Polls retain policy state, never a lease.
 mod absent;
+mod child;
 mod decide;
 mod observe;
 mod output;
 use super::*;
 use crate::{
-    consumers::{self, Slot},
+    consumers::{self, LeaveStamp, Slot},
     context, delivery,
     hook_read::{self, Mode, Plan},
     hook_registration, hook_view,
@@ -29,28 +30,6 @@ fn unavailable(e: io::Error) -> Refusal {
 
 fn consumer<'a>(ctx: &'a Live<'_>) -> Result<&'a consumers::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.0)
-}
-
-fn leaving(c: &consumers::Pin, tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<Option<i64>> {
-    c.read(tx, Slot::Leaving)?
-        .stored()
-        .map(|v| v["at"].as_i64().ok_or(rusqlite::Error::InvalidQuery))
-        .transpose()
-}
-
-fn mark(ctx: &mut Live<'_>) -> Result<i64> {
-    let c = consumer(ctx)?.clone();
-    if let Some(at) =
-        writer::snapshot(ctx.scratch, StoreKind::Main, |tx| leaving(&c, tx)).map_err(unavailable)?
-    {
-        return Ok(at);
-    }
-    let at = now()?;
-    immediate(ctx, Write::Leaving(Some(at)), move |tx| {
-        Ok(leaving(&c, tx)?.is_none())
-    })?
-    .done()?;
-    Ok(at)
 }
 
 impl Applied {
@@ -103,15 +82,11 @@ fn begin(
     ctx: &mut Live<'_>,
     step: &Step<'_>,
     owner: &hook_view::Owner<'_>,
+    leaving_at: Option<LeaveStamp>,
 ) -> Result<Option<FastState>> {
     let event = &step.prepare().event;
     let registered = ctx.pins.is_some();
     let fork = matches!(event, Event::SubagentStop { fork: true, .. });
-    let leaving_at = if registered && matches!(event, Event::SubagentStop { fork: false, .. }) {
-        Some(mark(ctx)?)
-    } else {
-        None
-    };
     let wait = if fork || !registered && matches!(event, Event::SubagentStop { .. }) {
         0.
     } else {
@@ -177,10 +152,21 @@ struct Driver<'a> {
     probe: Probe,
 }
 
-pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
+pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
+    if ctx.pins.is_some()
+        && step.state_mut().is_none()
+        && matches!(
+            step.prepare().event,
+            Event::SubagentStop { fork: false, .. }
+        )
+    {
+        let stamp = child::mark(ctx)?;
+        return ctx.fast_after_leave(step, stamp);
+    }
     drive_step(
         ctx,
         step,
+        None,
         None,
         #[cfg(test)]
         Probe::default(),
@@ -206,6 +192,7 @@ impl<'a> Step<'a> {
             ctx,
             self,
             None,
+            None,
             Probe {
                 history,
                 before_end,
@@ -218,6 +205,7 @@ fn drive_step(
     ctx: &mut Live<'_>,
     mut step: Step<'_>,
     prior: Option<&squeal_hooks::WaitId>,
+    leave: Option<LeaveStamp>,
     #[cfg(test)] probe: Probe,
 ) -> Result<Reply> {
     let owner = hook_view::Owner::bind(
@@ -230,7 +218,7 @@ fn drive_step(
     let generation = ctx.pins.as_ref().map(|(c, _)| c.generation().clone());
     let mut state = match step.take_fast()? {
         Some(state) => state,
-        None => match begin(ctx, &step, &owner)? {
+        None => match begin(ctx, &step, &owner, leave)? {
             Some(state) => state,
             None => {
                 return Ok(Reply::Answer {
@@ -241,6 +229,15 @@ fn drive_step(
             }
         },
     };
+    if state.machine.mark_leaving() {
+        let stamp = state.leaving_at.ok_or(Refusal::Conflict)?;
+        let c = consumer(ctx)?;
+        if !writer::snapshot(ctx.scratch, StoreKind::Main, |tx| stamp.current(tx, c))
+            .map_err(unavailable)?
+        {
+            return Err(Refusal::Conflict);
+        }
+    }
     if ctx.pins.is_none() {
         if let Some(wait) = observe::grace(ctx, &owner, &step, &mut state.machine)? {
             return absent::park(ctx, step, state, prior, wait.retry_ms);

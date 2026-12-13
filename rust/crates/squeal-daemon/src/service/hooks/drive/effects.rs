@@ -21,12 +21,32 @@ pub(super) fn failure(error: Error) -> Refusal {
     }
 }
 
-pub(super) fn committed(ctx: &mut Live<'_>, result: Settled) -> Result<()> {
+impl Live<'_> {
+    pub(super) fn end_marked_child(&mut self, stamp: crate::consumers::LeaveStamp) -> Result<()> {
+        self.recheck()?;
+        let (c, p) = self.pins.as_ref().ok_or(Refusal::Conflict)?;
+        self.owner.end_marked_child(
+            &self.settings.root,
+            (c, &stamp),
+            p.identity().harness,
+            now()?,
+            &mut self.fence,
+            self.deadline,
+        )?;
+        self.pins = None;
+        self.recheck()
+    }
+}
+
+pub(in crate::service) fn committed(ctx: &mut Live<'_>, result: Settled) -> Result<()> {
     ctx.advance(result.pin)?;
     // A definite side failure cannot undo the accepted main decision. A
     // superseded side mark is an intentional no-op, not a failed ticket.
     if result.end_child {
-        ctx.end_child()?;
+        match result.leave {
+            Some(stamp) => ctx.end_marked_child(stamp)?,
+            None => ctx.end_child()?, // Explicit unmarked legacy bundle only.
+        }
     }
     for ack in [result.code, result.lint].into_iter().flatten() {
         ack.map_err(failure)?;

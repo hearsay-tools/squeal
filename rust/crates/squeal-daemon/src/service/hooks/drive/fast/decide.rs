@@ -54,7 +54,10 @@ impl Driver<'_> {
                     bundle,
                     move |tx| {
                         Ok(cut.guard.revalidate(tx)?
-                            && (mark.is_none() || leaving(&c, tx)? == mark))
+                            && match mark {
+                                Some(stamp) => stamp.current(tx, &c)?,
+                                None => true,
+                            })
                     },
                     reply,
                 )?;
@@ -98,15 +101,17 @@ impl Driver<'_> {
             }
             FastAction::Unregister => {
                 let lease = lease.ok_or(Refusal::Conflict)?;
+                let stamp = self.state.leaving_at.ok_or(Refusal::Conflict)?;
                 if let Some(prepared) = held {
                     // Codex suppresses a departing child's nonblocking text,
                     // not the receipt. The successful empty write still votes.
-                    return self.offer(ctx, lease, prepared.bundle, None);
+                    let bundle = decision.depart(ctx, prepared.bundle, stamp)?;
+                    return self.offer(ctx, lease, bundle, None);
                 }
-                decision.check_child(ctx, self.state.leaving_at)?;
+                decision.check_child(ctx, stamp)?;
                 lease.abandon();
                 let reply = self.reply(ctx, None, None)?;
-                ctx.end_child()?;
+                ctx.end_marked_child(stamp)?;
                 Ok(Next::Done(reply))
             }
             FastAction::End(end) => self.end(ctx, lease.ok_or(Refusal::Conflict)?, decision, end),
@@ -179,13 +184,24 @@ pub(super) struct Decision<'a> {
     pub display: &'a squeal_hooks::header::Display<'a>,
 }
 impl Decision<'_> {
-    fn check_child(&self, ctx: &Live<'_>, at: Option<i64>) -> Result<()> {
+    pub(super) fn depart(
+        &self,
+        ctx: &Live<'_>,
+        bundle: settlement::Bundle,
+        stamp: LeaveStamp,
+    ) -> Result<settlement::Bundle> {
+        writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+            bundle.end_marked_child_after_acceptance(tx, stamp, |tx| self.guard.revalidate(tx))
+        })
+        .map_err(unavailable)
+    }
+
+    fn check_child(&self, ctx: &Live<'_>, stamp: LeaveStamp) -> Result<()> {
         let c = consumer(ctx)?;
-        if at.is_some()
-            && writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-                Ok(self.guard.revalidate(tx)? && leaving(c, tx)? == at)
-            })
-            .map_err(unavailable)?
+        if writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+            Ok(self.guard.revalidate(tx)? && stamp.current(tx, c)?)
+        })
+        .map_err(unavailable)?
         {
             Ok(())
         } else {

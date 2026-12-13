@@ -204,3 +204,20 @@ fn resumed_child_cannot_be_removed_by_late_acceptance() {
     c.vote("child", id, true);
     assert!(c.turn("child").is_none());
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn real_child_marks_anew_even_after_an_unsettled_departure() {
+    let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
+    c.open("child");
+    c.act("child", settlement::Action::Leaving(Some(1)));
+    c.fail();
+    let Reply::Answer {
+        report: Some(id), ..
+    } = c.child(true, false)
+    else {
+        panic!("expected delivery")
+    };
+    assert_ne!(c.turn("child").unwrap().1.unwrap(), 1);
+    c.vote("child", id, false);
+}

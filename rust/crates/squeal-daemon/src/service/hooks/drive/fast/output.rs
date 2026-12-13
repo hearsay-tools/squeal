@@ -48,18 +48,21 @@ impl Driver<'_> {
             .map_err(|_| Refusal::Failed)?;
         let speech = Some((text, !report.reasons.is_empty()));
         let holds = d.facts.view(None).holds;
-        let guard = d.guard;
-        let at = self.state.leaving_at;
+        let stamp = self.state.leaving_at;
         if let Some(prepared) = held {
             let bundle = prepared.bundle;
-            let bundle = if report.count_hold || report.clear_leaving {
+            let bundle = if report.unregister {
+                d.depart(ctx, bundle, stamp.ok_or(Refusal::Conflict)?)?
+            } else if report.count_hold || report.clear_leaving {
                 writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
                     if report.count_hold {
-                        bundle.count_at_stop(tx, holds, |tx| guard.revalidate(tx))
+                        bundle.count_at_stop(tx, holds, |tx| d.guard.revalidate(tx))
                     } else {
-                        bundle.clear_at_stop(tx, at.ok_or(rusqlite::Error::InvalidQuery)?, |tx| {
-                            guard.revalidate(tx)
-                        })
+                        bundle.clear_marked_at_stop(
+                            tx,
+                            stamp.ok_or(rusqlite::Error::InvalidQuery)?,
+                            |tx| d.guard.revalidate(tx),
+                        )
                     }
                 })
                 .map_err(unavailable)?
@@ -73,14 +76,15 @@ impl Driver<'_> {
         if report.count_hold {
             lease
                 .immediate(ctx, Write::CountHold { holds }, move |tx| {
-                    guard.revalidate(tx)
+                    d.guard.revalidate(tx)
                 })?
                 .done()?;
         } else if report.clear_leaving {
+            let stamp = stamp.ok_or(Refusal::Conflict)?;
             let c = consumer(ctx)?.clone();
             lease
                 .immediate(ctx, Write::Leaving(None), move |tx| {
-                    Ok(at.is_some() && leaving(&c, tx)? == at && guard.revalidate(tx)?)
+                    Ok(stamp.current(tx, &c)? && d.guard.revalidate(tx)?)
                 })?
                 .done()?;
         } else {
@@ -93,23 +97,9 @@ impl Driver<'_> {
         &self,
         ctx: &Live<'_>,
         lease: Lease<'_>,
-        mut bundle: settlement::Bundle,
+        bundle: settlement::Bundle,
         speech: Option<(JsString, bool)>,
     ) -> Result<Next> {
-        let c = consumer(ctx)?;
-        if let Some(at) = self.state.leaving_at
-            && speech.as_ref().is_none_or(|s| !s.1)
-        {
-            let prior = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-                if leaving(c, tx)? != Some(at) {
-                    return Err(rusqlite::Error::InvalidQuery);
-                }
-                Ok(c.read(tx, Slot::Leaving)?.guard())
-            })
-            .map_err(unavailable)?;
-            bundle.patches.push(prior);
-            bundle = bundle.end_child_after_acceptance();
-        }
         let reply = self.reply(ctx, speech, None)?;
         Ok(Next::Done(
             lease.offer(ctx, bundle, |id| attach(reply, id))?,

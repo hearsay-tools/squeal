@@ -54,7 +54,7 @@ impl Clock {
 /// a delivery plan, engine projection or reservation across a poll.
 pub(in crate::service) struct FastState {
     pub machine: stop::Fast,
-    pub leaving_at: Option<i64>,
+    pub leaving_at: Option<crate::consumers::LeaveStamp>,
     pub registration: Option<squeal_json::JsString>,
 }
 

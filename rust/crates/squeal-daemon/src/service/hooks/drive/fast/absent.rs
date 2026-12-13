@@ -80,6 +80,7 @@ pub(in crate::service::hooks::drive) fn control(
         ctx,
         step,
         Some(id),
+        None,
         #[cfg(test)]
         Probe::default(),
     )
