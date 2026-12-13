@@ -1,4 +1,7 @@
+mod overflow;
+
 use super::{Display, Failure, Header, J, RenderError, failures};
+
 use crate::news::{Rendered, assemble};
 use squeal_text::{
     check::format_check,
@@ -25,11 +28,19 @@ pub(super) enum Scope {
     Recorded,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    Status,
+    Full,
+    Compact,
+}
+
 impl Registration<'_> {
-    pub(super) fn head(&self, d: &Display, stop: bool, scope: Scope) -> Result<J, RenderError> {
+    pub(super) fn head(&self, d: &Display, scope: Scope, form: Form) -> Result<J, RenderError> {
+        let stop = form == Form::Status;
         let h = self.header;
         let recorded = scope == Scope::Recorded;
-        let parts = h.parts_with_results(d, None, recorded && !self.known.is_empty())?;
+        let parts = h.parts_with_results(d, None, recorded && !self.known.is_empty(), form)?;
         let mut lines = vec![js![
             "SQUEAL · ",
             if stop { "status" } else { "registered" },
@@ -59,28 +70,27 @@ impl Registration<'_> {
     }
 
     pub fn status(&self, d: &Display) -> Result<J, RenderError> {
-        self.head(d, true, Scope::Standard)
+        self.head(d, Scope::Standard, Form::Status)
     }
 
     pub fn render(&self, d: &Display, max: usize) -> Result<J, RenderError> {
-        Ok(self.report(d, max, Scope::Standard)?.text)
+        Ok(self.report(d, max, Scope::Standard, Form::Full)?.text)
     }
 
     /// Do not clear registration debt for an overlong head or a clipped disclosure.
     pub fn render_complete(&self, d: &Display, max: usize) -> Result<J, RenderError> {
-        self.report(d, max, Scope::Standard)?
-            .complete()
-            .ok_or(RenderError::Incomplete)
+        self.complete(d, max, Scope::Standard)
     }
 
-    pub(super) fn report(
+    fn report(
         &self,
         d: &Display,
         max: usize,
         scope: Scope,
+        form: Form,
     ) -> Result<Rendered, RenderError> {
         let c = d.command;
-        let out = self.head(d, false, scope)?;
+        let out = self.head(d, scope, form)?;
         let (shared, line) = failures::shared(self.known);
         let advised = self.known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
         let mut end = J::new();

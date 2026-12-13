@@ -4,6 +4,8 @@ use squeal_text::{decode::list, zone::UTC};
 
 #[path = "header/recorded_limits.rs"]
 mod limits;
+#[path = "header/overflow.rs"]
+mod overflow;
 
 fn report<'a>(
     header: &'a RecordedHeader,
@@ -116,10 +118,14 @@ fn a_closed_manual_group_does_not_spend_the_budget_or_hide_failures() {
     );
     let open = RecordedHeader::decode(&manual(&name, 0)).unwrap();
     assert_ne!(open.group_mark(), h.group_mark());
-    assert!(matches!(
-        report(&open, &known[..1], &worktree).render_complete(&d, MESSAGE_CAP),
-        Err(RenderError::Incomplete)
-    ));
+    let r = report(&open, &known[..1], &worktree);
+    let text = r.render_complete(&d, MESSAGE_CAP).unwrap();
+    let text = text.as_str().unwrap();
+    assert!(text.contains("1 not run at revision 7"));
+    assert_eq!(text.matches(&name).count(), 1);
+    assert!(text.contains(&format!("`squeal run {name} --wait 60000`")));
+    assert!(text.contains("FAIL  x.ts > case0"));
+    assert!(text.ends_with("Full output: squeal why 'x.ts > case0'"));
 }
 
 #[test]

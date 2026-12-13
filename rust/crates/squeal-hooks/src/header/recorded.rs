@@ -1,5 +1,8 @@
 //! The original registration, without proof that the workspace still matches it.
-use super::{Display, Failure, Header, J, Registration, RenderError, Value, registration::Scope};
+use super::{
+    Display, Failure, Header, J, Registration, RenderError, Value,
+    registration::{Form, Scope},
+};
 use squeal_text::{
     decode::{DecodeError, Decoded},
     js,
@@ -128,7 +131,7 @@ impl RecordedRegistration<'_> {
     }
 
     pub fn status(&self, d: &Display) -> Result<J, RenderError> {
-        self.view()?.head(d, true, Scope::Recorded)
+        self.view()?.head(d, Scope::Recorded, Form::Status)
     }
 
     pub fn render(&self, d: &Display, max: usize) -> Result<J, RenderError> {
@@ -137,9 +140,6 @@ impl RecordedRegistration<'_> {
 
     /// A complete omission disclosure may fit in place of detail. Never clip scope or advice.
     pub fn render_complete(&self, d: &Display, max: usize) -> Result<J, RenderError> {
-        self.view()?
-            .report(d, max, Scope::Recorded)?
-            .complete()
-            .ok_or(RenderError::Incomplete)
+        self.view()?.complete(d, max, Scope::Recorded)
     }
 }

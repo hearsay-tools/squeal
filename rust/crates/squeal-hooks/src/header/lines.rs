@@ -1,4 +1,4 @@
-use super::{Display, Header, InvalidTime, J, RenderError};
+use super::{Display, Header, InvalidTime, J, RenderError, registration::Form};
 use squeal_json::{Value, array, to_string};
 use squeal_text::{
     daemon::Daemon,
@@ -231,7 +231,7 @@ impl Header {
 
     /// None selects the full registration/Stop form. News omits unchanged tiers.
     pub fn parts(&self, d: &Display, news: Option<News>) -> Result<Parts, RenderError> {
-        self.parts_with_results(d, news, false)
+        self.parts_with_results(d, news, false, Form::Full)
     }
 
     pub(super) fn parts_with_results(
@@ -239,6 +239,7 @@ impl Header {
         d: &Display,
         news: Option<News>,
         recorded_failures: bool,
+        form: Form,
     ) -> Result<Parts, RenderError> {
         if !self.fresh && news.is_some_and(News::needs_proof) {
             return Err(RenderError::NeedsFreshProof);
@@ -253,12 +254,16 @@ impl Header {
         {
             tiers.extend(slow_tier_text(&self.tiers, d.command, d.zone));
         }
-        tiers.extend(group_tier_lines(
-            &self.tiers,
-            d.command,
-            news.map(|n| n.groups_changed),
-            d.zone,
-        ));
+        if form == Form::Compact {
+            tiers.extend(self.compact_groups(d));
+        } else {
+            tiers.extend(group_tier_lines(
+                &self.tiers,
+                d.command,
+                news.map(|n| n.groups_changed),
+                d.zone,
+            ));
+        }
         if news.is_some_and(|n| n.commit_changed) {
             tiers.extend(self.commit.clone())
         }
