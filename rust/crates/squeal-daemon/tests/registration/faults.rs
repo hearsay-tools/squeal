@@ -19,6 +19,7 @@ use std::{
 
 pub(super) enum Cut {
     BeforePoll,
+    Published,
     Pending,
     Fresh,
     Replied,
@@ -27,6 +28,17 @@ pub(super) type Probe = Box<dyn Fn(Cut, &Journal) + Send + Sync>;
 
 fn install(pool: &mut Owners, f: impl Fn(Cut, &Journal) + Send + Sync + 'static) {
     Arc::get_mut(&mut pool.0).unwrap().probe = Box::new(f);
+}
+
+#[cfg(feature = "daemon-allocator")]
+impl Owners {
+    pub(crate) fn on_publication(&mut self, probe: impl Fn(&Journal) + Send + Sync + 'static) {
+        install(self, move |cut, j| {
+            if matches!(cut, Cut::Published) {
+                probe(j);
+            }
+        });
+    }
 }
 
 // A synchronization point with a deadline on each side so failure cannot

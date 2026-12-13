@@ -86,6 +86,8 @@ impl Owner {
             let now = self.pool.now();
             self.mail
                 .publish(driver.counters.observe(j.engine().control(), now));
+            #[cfg(test)]
+            (self.pool.probe)(faults::Cut::Published, j);
             if driver.throttle(now) {
                 // recv_timeout alone never parks under a continuous stream of input.
                 thread::sleep(Duration::from_millis(1));
