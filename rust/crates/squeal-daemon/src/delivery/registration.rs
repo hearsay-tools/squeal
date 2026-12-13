@@ -39,13 +39,12 @@ pub fn debt(
     }
 }
 
-fn lines(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>) -> Result<(Option<J>, Option<J>)> {
-    let lines = lifecycle::lines(
+fn lines(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>) -> Result<lifecycle::Lines> {
+    lifecycle::lines(
         tx,
         pin,
         display.command.as_str().ok_or(Error::InvalidQuery)?,
-    )?;
-    Ok(visible(&lines))
+    )
 }
 
 fn visible(lines: &lifecycle::Lines) -> (Option<J>, Option<J>) {
@@ -75,18 +74,44 @@ pub fn registration(
     display: &Display<'_>,
 ) -> Result<Prepared> {
     let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
-    let (code, lint) = lines(tx, pin, display)?;
     owed.present(
         pin,
         harness,
         display,
-        (code, lint),
+        &lines(tx, pin, display)?,
         None,
         Budget::Shared(header::MESSAGE_CAP),
     )
 }
 
 impl context::Registration {
+    /// Both owed presentation and a debtless first Stop use the original
+    /// visible lines. Only confirmation of this seed can promote its scope.
+    pub(crate) fn render_visible_complete(
+        &self,
+        display: &Display<'_>,
+        sides: &lifecycle::Lines,
+        confirmed: Option<context::Confirmed<'_>>,
+        max: usize,
+    ) -> Result<J> {
+        let (code, lint) = visible(sides);
+        let (code, lint) = (code.as_ref(), lint.as_ref());
+        let Some(confirmed) = confirmed else {
+            return self.render_recorded_complete(display, code, lint, max);
+        };
+        header::Registration {
+            header: &confirmed.header,
+            known: confirmed.known,
+            worktree: &J::from(self.worktree()),
+            now: self.at() as f64,
+            code,
+            lint,
+            ignored_config: &self.ignored_config(display.command),
+        }
+        .render_complete(display, max)
+        .map_err(invalid)
+    }
+
     /// Pure rendering for an original registration (also usable before a
     /// debtless first Stop commits). Supply only visible, same-seed lines.
     pub fn render_recorded_complete(
@@ -141,27 +166,13 @@ impl context::Owed {
         pin: &Pin,
         harness: Harness,
         display: &Display<'_>,
-        (code, lint): (Option<J>, Option<J>),
+        sides: &lifecycle::Lines,
         confirmed: Option<context::Confirmed<'_>>,
         budget: Budget<'_>,
     ) -> Result<Prepared> {
-        let seed = &self.seed;
         let render = |max| {
-            let (code, lint) = (code.as_ref(), lint.as_ref());
-            let Some(confirmed) = confirmed else {
-                return seed.render_recorded_complete(display, code, lint, max);
-            };
-            header::Registration {
-                header: &confirmed.header,
-                known: confirmed.known,
-                worktree: &J::from(seed.worktree()),
-                now: seed.at() as f64,
-                code,
-                lint,
-                ignored_config: &seed.ignored_config(display.command),
-            }
-            .render_complete(display, max)
-            .map_err(invalid)
+            self.seed
+                .render_visible_complete(display, sides, confirmed, max)
         };
         let text = match budget {
             Budget::Shell(p) => {
@@ -207,7 +218,7 @@ pub fn at_stop(
     {
         return Err(Error::InvalidQuery);
     }
-    let (code, lint) = lines(tx, pin, display)?;
+    let (code, lint) = visible(&lines(tx, pin, display)?);
     if seed.known.is_empty() {
         return Ok(None);
     }
@@ -254,7 +265,7 @@ impl Prepared {
             Some(i) => owed.seed.confirm(tx, pin, i)?,
             None => None,
         };
-        let prepared = owed.present(pin, harness, display, visible(&sides), confirmed, budget)?;
+        let prepared = owed.present(pin, harness, display, &sides, confirmed, budget)?;
         let saved = Admission {
             turn: pin.turn_stamp(tx)?,
             debt: owed.clear,
