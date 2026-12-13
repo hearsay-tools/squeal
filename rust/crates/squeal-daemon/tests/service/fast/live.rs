@@ -225,6 +225,8 @@ impl Case {
 mod child;
 #[path = "envelope.rs"]
 mod envelope;
+#[path = "first_dispatch_delivery.rs"]
+mod first_dispatch_delivery;
 #[path = "races.rs"]
 mod races;
 #[path = "sides.rs"]
