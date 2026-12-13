@@ -53,6 +53,8 @@ Before each landing, read the CI result of main's last landing (`gh run list --b
 
 Code lands in landing turns (`docs/process.md` step 6; human, 2026-12-01). The version in `cand/<version>` is a working label until then and reserves nothing. After the review's PASS, send one `cez message request` to every coordinator `cez message tasks` lists as accepting messages: name the candidate and the version you will take, the next number above main's. A coordinator that holds the turn or asked earlier says so, and you wait for its "landed"; one that does not answer by the deadline has not objected. With the turn: rebase onto main, raise the version as the last commit, wait for candidate CI on that commit, land, compare `origin/main` with your head, then send "landed" to the same coordinators in one progress message. Land no code while another coordinator holds the turn. Give the turn back the same way when your CI run fails or a re-review is needed. Docs commits need no turn *(Squeal)*.
 
+**Public reference (005 D6).** When a wave changes commands, flags, settings or defaults, include the matching `reference/` entries and regenerated skill catalog in the candidate (`reference/README.md`). When the catalog differs from the last release, sync the reviewed tree to `hearsay-tools/web` as described there and verify the site deployment. After publication check the release's `Docs drift` result. Report a failed comparison or inaccessible site explicitly and recheck after repair.
+
 ## 7. Retire
 
 `worker destroy <id>`. On `incomplete` with nothing of the worker left on disk or in `git worktree list`: `git worktree remove --force <path>`, `git branch -D cez/<id8>`, destroy again *(Squeal)*.
