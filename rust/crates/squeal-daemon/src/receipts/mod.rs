@@ -83,11 +83,15 @@ pub struct Authority<E, P> {
 impl<E, P> Authority<E, P> {
     /// Trusted service facts only. Root is the canonical, validated UTF-8 path.
     pub fn new(route: Route, writers: &Writers) -> Self {
+        Self::from_handles(route, StoreKind::ALL.map(|kind| writers.writer(kind)))
+    }
+
+    pub(crate) fn from_handles(route: Route, writers: [Writer; 3]) -> Self {
         Self {
             worktree: layout::worktree_id_of_real_path(&route.root).into(),
             route,
             slots: Mutex::new(Some(Vec::new())),
-            writers: StoreKind::ALL.map(|kind| writers.writer(kind)),
+            writers,
         }
     }
 
@@ -179,6 +183,39 @@ impl<E, P> Authority<E, P> {
         drop(guard);
         drop(old);
         Ok(())
+    }
+
+    /// Lifecycle-only. Compare and revoke the invoking turn in the same decision.
+    /// A concurrent submission can still rotate a turn, so decline guarded
+    /// retirement until it settles. Unguarded departure drains it instead.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn revoke_matching(
+        &self,
+        session: &str,
+        agent: Option<&str>,
+        expected: Option<&Pin>,
+    ) -> Result<bool, Error> {
+        let mut guard = self.slots.lock().unwrap();
+        let slots = guard.as_mut().ok_or(Error::Stale)?;
+        let matches =
+            |s: &Slot<E, P>| s.pin.0.session == session && agent.is_none_or(|a| s.pin.0.agent == a);
+        if let Some(pin) = expected {
+            let slot = slots
+                .iter()
+                .find(|s| matches(s) && Arc::ptr_eq(&s.pin.0, &pin.0))
+                .ok_or(Error::Stale)?;
+            if slot.writing {
+                return Err(Error::Busy);
+            }
+        }
+        let before = slots.len();
+        slots.retain(|s| !matches(s));
+        Ok(slots.len() != before)
+    }
+
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn current(&self, pin: &Pin) -> Result<(), Error> {
+        self.access(pin, |_| Ok(()))
     }
 
     /// Close admission synchronously, before releasing the registry lock.
