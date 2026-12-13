@@ -18,6 +18,7 @@ pub struct Slow {
     harness: Harness,
     last_ms: u64,
     exportable: bool,
+    bound: bool,
     started: u64,
     turn: u64,
     handoff: Option<u64>,
@@ -70,6 +71,7 @@ impl Slow {
             harness,
             last_ms: started,
             exportable: wait_ms.is_finite() && wait_ms >= 0.0,
+            bound: false,
             started,
             turn,
             handoff: None,
@@ -103,7 +105,7 @@ impl Slow {
             return SlowAction::Silent;
         }
         self.last_ms = now;
-        self.exportable &= !view.endpoint;
+        self.bound |= view.endpoint;
         let action = self.step(now, view, required);
         self.done = matches!(action, SlowAction::Silent | SlowAction::TakeTurn(_));
         action

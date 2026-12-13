@@ -280,3 +280,38 @@ fn refinement_spends_nothing_and_mixed_lint_names_share_the_request_window() {
         }
     );
 }
+
+#[test]
+fn a_restored_peer_can_change_local_turn_until_binding_but_never_export_again() {
+    let mut slow = begin(400.);
+    slow.poll(100, &offline(), &open(&["a"]));
+    let peer = resume(slow, 400., 200).rebind_unbound(6, false).unwrap();
+    assert!(peer.clone().into_progress().is_none());
+    let mut live = peer.clone().rebind_unbound(7, true).unwrap();
+    assert!(live.clone().rebind_unbound(8, false).is_none());
+    let view = View {
+        turn: 7,
+        endpoint: true,
+        ..offline()
+    };
+    assert_eq!(
+        live.poll(400, &view, &open(&["a", "b"])),
+        SlowAction::Request {
+            groups: vec!["b"],
+            by_ms: 500
+        }
+    );
+    let mut polled = peer.clone();
+    polled.poll(300, &View { turn: 6, ..view }, &open(&["a"]));
+    assert!(polled.rebind_unbound(7, true).is_none());
+    let mut done = peer;
+    done.poll(
+        500,
+        &View {
+            turn: 6,
+            ..offline()
+        },
+        &open(&["a"]),
+    );
+    assert!(done.rebind_unbound(7, false).is_none());
+}

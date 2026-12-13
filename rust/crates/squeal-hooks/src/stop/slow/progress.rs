@@ -55,10 +55,24 @@ fn valid_names(asked: &[String], wait_ms: f64, required: &Required<'_>) -> bool 
 }
 
 impl Slow {
+    /// A peer can replace an inactive book before the first engine admission.
+    /// Only after checking the original durable turn, registration, handoff and
+    /// policy, supply this observation's local receipt turn. Binding is final,
+    /// even before the first endpoint poll. This never renews transfer rights.
+    pub fn rebind_unbound(mut self, local_turn: u64, bind: bool) -> Option<Self> {
+        if self.done || self.bound {
+            return None;
+        }
+        self.turn = local_turn;
+        self.bound = bind;
+        Some(self)
+    }
+
     /// Freeze only after a checked observation. Before retaining a machine across polls,
     /// check `fits(MAX_ASKED_NAMES, MAX_ASKED_BYTES)` as for a parked continuation.
     pub fn into_progress(self) -> Option<SlowProgress> {
         if self.done
+            || self.bound
             || !self.exportable
             || self.started.checked_add(OUTER_MS).is_none()
             || !self.fits(MAX_ASKED_NAMES, MAX_ASKED_BYTES)
@@ -116,6 +130,7 @@ impl SlowProgress {
         }
         let mut slow = Slow::begin(harness, started, view.turn, wait_ms, required)?;
         slow.exportable = false;
+        slow.bound = view.endpoint;
         slow.last_ms = now;
         let stamp = match self.phase {
             SlowPhase::AwaitHandoff => {
