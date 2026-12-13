@@ -6,7 +6,10 @@ mod peer;
 use squeal_daemon::{
     VERSION,
     scratch::Scratch,
-    socket::pair::{ENTRY, Pair},
+    socket::{
+        self, Refusal, native,
+        pair::{ENTRY, Pair},
+    },
 };
 use squeal_store::StoreKind;
 use std::{
@@ -14,10 +17,7 @@ use std::{
     io::{Read, Write},
     os::{
         fd::OwnedFd,
-        unix::{
-            fs::PermissionsExt,
-            net::{UnixDatagram, UnixStream},
-        },
+        unix::net::{UnixDatagram, UnixStream},
     },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -36,22 +36,13 @@ fn private_entry_never_prints_even_on_bad_arguments() {
     assert!(output.stderr.is_empty());
 }
 
+#[path = "pair/fixture.rs"]
+mod fixture;
+use fixture::Fixture;
+
 fn fixture() -> (tempfile::TempDir, PathBuf, Scratch) {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git init -q"])
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .current_dir(&root)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let scratch = Scratch::initialize(&root).unwrap();
-    (tmp, root, scratch)
+    let f = Fixture::new();
+    (f._dir, f.settings.root, f.scratch)
 }
 
 #[test]
@@ -156,36 +147,20 @@ fn invalid_frame_budget_executable_or_anchor_stops_before_spawn() {
 
 #[test]
 fn valid_private_preflight_is_unavailable_without_a_driver() {
-    use squeal_daemon::socket::{Refusal, Request, Settings, native};
-    use squeal_hooks::{Action, Event, Harness, Hook, Prepare};
-    let (_tmp, root, scratch) = fixture();
+    let f = Fixture::new();
     let by = Instant::now() + Duration::from_secs(2);
-    let request = Request::Native {
-        settings: Settings {
-            root: root.clone(),
-            home: "/tmp".into(),
-            git: "/usr/bin/git".into(),
-            node: "/usr/bin/true".into(),
-            bundle: "/usr/bin/true".into(),
-            env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
-        },
-        op: native::Operation::Preflight,
-        hook: Hook {
-            harness: Harness::ClaudeCode,
-            session: "s".into(),
-            agent: "main".into(),
-            action: Action::Prepare(Box::new(Prepare {
-                generation: None,
-                started_ms: 1,
-                process: None,
-                command: "squeal".into(),
-                skill: None,
-                event: Event::Start { source: None },
-            })),
-        },
-    };
-    let packet = native::encode_request(&scratch, TOKEN, &request, by).unwrap();
-    let (pair, body) = Pair::start(Path::new(DEV), &scratch, &root, TOKEN, &packet, by).unwrap();
+    let request = f.start();
+    let scratch = &f.scratch;
+    let packet = native::encode_request(scratch, TOKEN, &request, by).unwrap();
+    let (pair, body) = Pair::start(
+        Path::new(DEV),
+        scratch,
+        &f.settings.root,
+        TOKEN,
+        &packet,
+        by,
+    )
+    .unwrap();
     assert!(matches!(
         native::decode_reply(TOKEN, &request, &body),
         Ok(Err(Refusal::Unavailable))

@@ -147,6 +147,9 @@ impl Fixture {
 
 #[test]
 fn one_offer_one_same_pair_vote_and_no_other_effects() {
+    if !isolated() {
+        return;
+    }
     use Case::*;
     let f = Fixture::new();
     for case in [
@@ -171,4 +174,94 @@ fn one_offer_one_same_pair_vote_and_no_other_effects() {
     }
     f.exercise("child", Reject);
     f.exercise("child", Accept);
+    terminal_only(&f);
+}
+
+// A fork from another libtest thread can keep the private flock alive
+// between suspension and the next nonblocking acquisition (Wave 6 R3).
+fn isolated() -> bool {
+    const KEY: &str = "SQUEAL_TEST_PRIVATE_VOTES";
+    if let Some(marker) = std::env::var_os(KEY) {
+        std::fs::create_dir(marker).unwrap();
+        return true;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("ran");
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", thread::current().name().unwrap(), "--nocapture"])
+        .env_clear()
+        .env(KEY, &marker)
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("private votes timed out");
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(child.wait().unwrap().success() && marker.is_dir());
+    false
+}
+
+// Even a Fast decision that could park on the service must not leak a
+// token here. A terminal reply without a report needs no second packet.
+fn terminal_only(f: &Fixture) {
+    let (_, request) = f.register("child");
+    let packet = f.packet(&request, end());
+    for pending in [true, false] {
+        let (mut client, mut child) = streams();
+        transport::write(&mut client, &packet, end()).unwrap();
+        serve(&mut child, &f.scratch, TOKEN, end(), |request, by| {
+            private::prepare(
+                &f.scratch,
+                TOKEN,
+                request,
+                by,
+                |scratch, settings, _, _, end| {
+                    Ok(ControlFlow::Continue((
+                        (),
+                        Private::open(scratch, &settings.root, end).unwrap(),
+                    )))
+                },
+                |ctx, _, _, ()| {
+                    let reply = if pending {
+                        Reply::Pending {
+                            wait: squeal_hooks::WaitId(format!("w{TOKEN}")),
+                            retry_ms: 1,
+                        }
+                    } else {
+                        Reply::Answer {
+                            generation: Some(ctx.pins.as_ref().unwrap().0.generation().clone()),
+                            report: None,
+                            answer: Answer::Silent,
+                        }
+                    };
+                    Ok(Native::Hook {
+                        route: Route::Private,
+                        reply,
+                    })
+                },
+            )
+        })
+        .unwrap();
+        drop(ServerGuard::acquire(&f.scratch).unwrap());
+        let bytes = transport::read_body(&mut client, transport::MAX_REPLY, end()).unwrap();
+        let reply = native::decode_reply(TOKEN, &request, &bytes).unwrap();
+        if pending {
+            assert!(matches!(reply, Err(Refusal::Invalid)));
+        } else {
+            assert!(matches!(
+                reply,
+                Ok(Native::Hook {
+                    reply: Reply::Answer { report: None, .. },
+                    ..
+                })
+            ));
+        }
+    }
 }

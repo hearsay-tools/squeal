@@ -7,17 +7,14 @@ use crate::{
     service::hooks::Call,
     settlement::Bundle,
     socket::{
-        self, Settings,
+        self,
         native::{Prior, Reply as Native, Route},
     },
     writer::{Completion, Job, Priority, Writers, snapshot},
 };
-use squeal_hooks::{Action, Answer, Event, Harness, Hook, Origin, Prepare, Reply, ReportId};
+use squeal_hooks::{Action, Answer, Event, Harness, Hook, Origin, Reply, ReportId};
 use squeal_store::{StoreKind, layout};
-use std::{
-    fs, net::Shutdown, ops::ControlFlow, os::unix::fs::PermissionsExt, process::Command, sync::Arc,
-    thread, time::Duration,
-};
+use std::{net::Shutdown, ops::ControlFlow, sync::Arc, thread, time::Duration};
 
 const TOKEN: &str = "abcdabcdabcdabcdabcdabcdabcdabcd";
 fn end() -> Instant {
@@ -29,61 +26,10 @@ fn streams() -> (UnixStream, UnixStream) {
     b.set_nonblocking(true).unwrap();
     (a, b)
 }
-struct Fixture {
-    _dir: tempfile::TempDir,
-    scratch: Scratch,
-    settings: Settings,
-}
+#[path = "fixture.rs"]
+mod fixture;
+use fixture::Fixture;
 impl Fixture {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(
-            Command::new("sh")
-                .args(["-c", "umask 077; exec git init -q"])
-                .env_clear()
-                .env("GIT_NO_REPLACE_OBJECTS", "1")
-                .env("PATH", "/usr/bin:/bin")
-                .current_dir(&root)
-                .status()
-                .unwrap()
-                .success()
-        );
-        let scratch = Scratch::initialize(&root).unwrap();
-        let settings = Settings {
-            root,
-            home: "/tmp".into(),
-            git: "/usr/bin/git".into(),
-            node: "/usr/bin/true".into(),
-            bundle: "/usr/bin/true".into(),
-            env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
-        };
-        Self {
-            _dir: dir,
-            scratch,
-            settings,
-        }
-    }
-    fn start(&self) -> Request {
-        Request::Native {
-            settings: self.settings.clone(),
-            op: Operation::Preflight,
-            hook: Hook {
-                harness: Harness::ClaudeCode,
-                session: "s".into(),
-                agent: "main".into(),
-                action: Action::Prepare(Box::new(Prepare {
-                    generation: None,
-                    started_ms: 1,
-                    process: None,
-                    command: "squeal".into(),
-                    skill: None,
-                    event: Event::Start { source: None },
-                })),
-            },
-        }
-    }
     fn register(&self, agent: &str) -> (consumers::Pin, Request) {
         let _guard = ServerGuard::acquire(&self.scratch).unwrap();
         let writers = Writers::open(&self.scratch).unwrap();
