@@ -1,0 +1,162 @@
+//! Compact host JSON, not the socket envelope. Cut text before quoting, in UTF-16.
+use super::{Answer, Call, Entry, Event, Fault, Harness, JsString, Stream};
+use squeal_json::{array, object, to_string};
+
+const LF: u16 = b'\n' as u16;
+const BREAK: [u16; 2] = [LF, LF];
+
+fn cap(
+    text: &JsString,
+    codex: bool,
+    command: &JsString,
+    skill: Option<&JsString>,
+    start: bool,
+) -> JsString {
+    let limit: usize = if codex { 8000 } else { 10000 };
+    let units: Vec<_> = text.units().collect();
+    // trailingPrimer("\n\n" + text): a primer alone counts for capping, but
+    // registeredSkillLine requires the paragraph break in the original text.
+    let last = units
+        .windows(2)
+        .rposition(|w| w == BREAK)
+        .map_or(0, |p| p + 2);
+    let paragraph = &units[last..];
+    let primer = if paragraph.len() <= 1500
+        && !paragraph.contains(&LF)
+        && paragraph.starts_with(
+            &"Squeal runs this repository's "
+                .encode_utf16()
+                .collect::<Vec<_>>(),
+        ) {
+        paragraph
+    } else {
+        &[]
+    };
+    let head = &units[..units.len() - primer.len()];
+    let head = head.strip_suffix(&BREAK).unwrap_or(head);
+    let mut tail = Vec::new();
+    if let Some(path) = skill.filter(|_| start || (last != 0 && !primer.is_empty())) {
+        if !head.is_empty() {
+            tail.extend(BREAK);
+        }
+        tail.extend(
+            "Squeal's skill for this session, kept across plugin updates: `".encode_utf16(),
+        );
+        tail.extend(path.units());
+        tail.extend("`.".encode_utf16());
+    }
+    if !primer.is_empty() {
+        if !tail.is_empty() || !head.is_empty() {
+            tail.extend(BREAK);
+        }
+        tail.extend(primer);
+    }
+    let mut out = if head.len() + tail.len() <= limit {
+        head.to_vec()
+    } else {
+        let who = if codex { "a Codex" } else { "an Antigravity" };
+        let mut cut: Vec<_> = format!("\nSQUEAL · cut to fit {who} hook; `")
+            .encode_utf16()
+            .collect();
+        cut.extend(command.units());
+        cut.extend(" status` has the rest.".encode_utf16());
+        let reserved = tail.len() + cut.len();
+        // Negative slice(0, room) counts from the end, even for long display commands.
+        let room = limit
+            .checked_sub(reserved)
+            .unwrap_or_else(|| head.len().saturating_sub(reserved - limit));
+        let start = &head[..room.min(head.len())];
+        let line = start
+            .iter()
+            .rposition(|u| *u == LF)
+            .filter(|n| *n > 0)
+            .unwrap_or(start.len());
+        let mut out = start[..line].to_vec();
+        out.extend(cut);
+        out
+    };
+    out.extend(tail);
+    JsString::from_utf16(out)
+}
+
+/// No stream is touched for silence. Reject a mismatched reply before offering any bytes.
+pub(super) fn render(
+    entry: Entry,
+    c: &Call,
+    answer: Answer,
+) -> Result<Option<(Stream, String)>, Fault> {
+    use Answer::*;
+    use Harness::*;
+    let codex = c.harness == Codex;
+    let claude = c.harness == ClaudeCode;
+    let capped = |s: JsString, context: bool| {
+        if claude {
+            s
+        } else {
+            cap(
+                &s,
+                codex,
+                c.command,
+                c.skill.filter(|_| context),
+                entry == Entry::Start,
+            )
+        }
+    };
+    let invalid = Fault("unexpected hook answer");
+    let json = match (c.event, answer) {
+        (_, Silent) => return Ok(None),
+        (Event::Wait { .. }, Wake(s)) if claude => {
+            return Ok(Some((Stream::Err, s.to_string_lossy().into_owned())));
+        }
+        (Event::Before { .. }, Deny(s)) => {
+            let reason = capped(s, false);
+            if c.harness == Antigravity {
+                object! {"decision"=>"deny", "reason"=>reason}
+            } else {
+                object! {"hookSpecificOutput"=>object! {"hookEventName"=>"PreToolUse", "permissionDecision"=>"deny", "permissionDecisionReason"=>reason}}
+            }
+        }
+        (
+            Event::Stop { guarded: false, .. }
+            | Event::StopSlow { guarded: false }
+            | Event::SubagentStop { fork: false, .. },
+            Block(s),
+        ) if claude || codex => {
+            object! {"decision"=>"block", "reason"=>capped(s,false)}
+        }
+        (Event::Stop { guarded: false, .. } | Event::StopSlow { guarded: false }, Continue(s))
+            if c.harness == Antigravity =>
+        {
+            object! {"decision"=>"continue", "reason"=>capped(s,false)}
+        }
+        (_, Context(s)) => {
+            let text = capped(s, true);
+            if c.harness == Antigravity && matches!(entry, Entry::Start | Entry::Invocation) {
+                object! {"injectSteps"=>array![object! {"systemMessage"=>object! {"systemMessage"=>text}}]}
+            } else {
+                let event = if claude
+                    && !matches!(c.event, Event::SubagentStop { fork: true, .. })
+                    && matches!(
+                        entry,
+                        Entry::Start | Entry::Prompt | Entry::Batch | Entry::Stop
+                    ) {
+                    c.input.event_name.clone().ok_or(invalid)?
+                } else if codex {
+                    match entry {
+                        Entry::Start => "SessionStart",
+                        Entry::ChildStart => "SubagentStart",
+                        Entry::Prompt => "UserPromptSubmit",
+                        Entry::Post => "PostToolUse",
+                        _ => return Err(invalid),
+                    }
+                    .into()
+                } else {
+                    return Err(invalid);
+                };
+                object! {"hookSpecificOutput"=>object! {"hookEventName"=>event, "additionalContext"=>text}}
+            }
+        }
+        _ => return Err(invalid),
+    };
+    Ok(Some((Stream::Out, to_string(&json))))
+}

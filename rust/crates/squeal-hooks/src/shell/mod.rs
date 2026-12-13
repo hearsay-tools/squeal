@@ -1,0 +1,210 @@
+//! Native shell hook adapters (032-86). No global process input, I/O or clock.
+mod decision;
+mod entry;
+mod input;
+mod output;
+mod roots;
+
+use crate::{Answer, Event, Harness, MAX_WAIT_MS};
+pub use decision::{Decisions, Stop, Text, Tool};
+use entry::Entry;
+pub use input::Input;
+pub use roots::{Location, Roots};
+use squeal_json::JsString;
+use squeal_keys::js_number::string_to_number;
+
+pub const PRE_TOOL_DEADLINE_MS: u64 = 1500;
+pub const WRITE_BOUND_MS: u32 = 2000;
+
+pub struct Options {
+    /// Already quoted for display. Never executed.
+    pub command: JsString,
+    pub skill: Option<JsString>,
+    pub project_dir: Option<JsString>,
+    pub interactive: bool,
+    pub debug: bool,
+    pub waiter_ms: u32,
+    pub write_ms: u32,
+}
+
+impl Options {
+    pub fn new<'a>(command: JsString, env: impl Fn(&str) -> Option<&'a str>) -> Self {
+        let waiter_ms = env("SQUEAL_WAITER_TIMEOUT_MS")
+            .map(string_to_number)
+            .filter(|n| n.fract() == 0. && *n > 0.)
+            .map_or(MAX_WAIT_MS, |n| n as u32);
+        Self {
+            command,
+            skill: None,
+            project_dir: env("CLAUDE_PROJECT_DIR")
+                .filter(|p| !p.is_empty())
+                .map(Into::into),
+            interactive: env("CLAUDE_CODE_SESSION_ATTENDED") == Some("1")
+                && env("CLAUDE_CODE_ENTRYPOINT") != Some("sdk-cli"),
+            debug: env("SQUEAL_HOOK_DEBUG") == Some("1"),
+            waiter_ms,
+            write_ms: WRITE_BOUND_MS,
+        }
+    }
+}
+
+/// The decision boundary after input guards and root routing. Only the normalized
+/// event, session, agent and explicit display facts belong in the hook exchange.
+pub struct Call<'a> {
+    pub harness: Harness,
+    pub input: &'a Input,
+    pub at: &'a Location,
+    pub event: &'a Event,
+    pub command: &'a JsString,
+    pub skill: Option<&'a JsString>,
+}
+
+/// Fixed diagnostic only. Never include event contents or transport tokens.
+#[derive(Clone, Copy)]
+pub struct Fault(pub &'static str);
+
+pub enum Stream {
+    Out,
+    Err,
+}
+
+/// One invocation. A held report must be bound to the exact owner and preparation.
+/// Do not retry on a missed reply. See NOTES.md for deadline and teardown duties.
+pub trait Port: Roots {
+    type Report;
+    fn end_session(&mut self, input: &Input, roots: &[Location]) -> Result<(), Fault>;
+    fn decide(&mut self, call: &Call) -> (Result<Answer, Fault>, Option<Self::Report>);
+    /// Monotonic since stdin completed; the driver must also interrupt a stalled call.
+    fn elapsed_ms(&self) -> u64;
+    /// With a bound, true only on successful stream completion within that bound.
+    fn write(&mut self, stream: Stream, bytes: &[u8], bound_ms: Option<u32>) -> bool;
+    fn verdict(&mut self, report: Self::Report, accepted: bool);
+    fn close(&mut self);
+    fn sent(&mut self);
+}
+
+/// Dispatch an entry basename, not the event name in stdin. Returns the process exit code.
+pub fn run(h: Harness, name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> u8 {
+    let Some(entry) = Entry::select(h, name) else {
+        return 0;
+    };
+    let Some(mut p) = input::read(h, stdin) else {
+        return 0;
+    };
+    let start = matches!(entry, Entry::Start | Entry::ChildStart);
+    let project = options
+        .project_dir
+        .as_ref()
+        .filter(|_| h == Harness::ClaudeCode && entry == Entry::End);
+    let Some(at) = roots::resolve(port, &p.input, &p.cwd, start)
+        .or_else(|| project.and_then(|dir| port.locate(dir)))
+    else {
+        return 0;
+    };
+    let key = p.input.root_key();
+    if entry == Entry::End {
+        port.forget(&key);
+        let mut roots = vec![at];
+        if let Some(other) = project.and_then(|dir| port.locate(dir))
+            && other.common_dir != roots[0].common_dir
+        {
+            roots.push(other);
+        }
+        if let Err(fault) = port.end_session(&p.input, &roots) {
+            debug(h, name, options, port, fault);
+        }
+        return 0;
+    }
+    let forget = entry == Entry::ChildStop
+        || (h == Harness::ClaudeCode
+            && p.input
+                .event_name
+                .as_ref()
+                .is_some_and(|s| s == "SubagentStop"));
+    let Some(event) = entry.normalize(h, &mut p, options) else {
+        if forget {
+            port.forget(&key);
+        }
+        return 0;
+    };
+    let call = Call {
+        harness: h,
+        input: &p.input,
+        at: &at,
+        event: &event,
+        command: &options.command,
+        skill: options.skill.as_ref(),
+    };
+    let (answer, report) = port.decide(&call);
+    let block = matches!(answer, Ok(Answer::Block(_)));
+    let output = answer.and_then(|a| output::render(entry, &call, a));
+    if h == Harness::Antigravity
+        && entry == Entry::Before
+        && port.elapsed_ms() >= PRE_TOOL_DEADLINE_MS
+    {
+        settle(port, report, false, false);
+        return 0;
+    }
+    let output = match output {
+        Ok(output) => output,
+        Err(fault) => {
+            let in_context = matches!(
+                event,
+                Event::Before { .. }
+                    | Event::PostToolBatch { .. }
+                    | Event::PostToolUse
+                    | Event::PreInvocation { first: false }
+                    | Event::Interrupt
+                    | Event::Stop { guarded: true, .. }
+            );
+            settle(port, report, false, in_context);
+            debug(h, name, options, port, fault);
+            return 0;
+        }
+    };
+    if forget && !block {
+        port.forget(&key);
+    }
+    let mut exit = 0;
+    let success = if let Some((stream, text)) = output {
+        if matches!(stream, Stream::Err) {
+            exit = 2;
+        }
+        text.is_empty()
+            || port.write(
+                stream,
+                text.as_bytes(),
+                report.as_ref().map(|_| options.write_ms),
+            )
+    } else {
+        true
+    };
+    settle(port, report, success, false);
+    exit
+}
+
+fn settle<P: Port>(port: &mut P, report: Option<P::Report>, accepted: bool, context_fault: bool) {
+    if let Some(report) = report {
+        port.verdict(report, accepted);
+        // withContext flushes a failed preparation before releasing its context.
+        if context_fault {
+            port.sent();
+            port.close();
+        } else {
+            port.close();
+            port.sent();
+        }
+    }
+}
+
+fn debug(h: Harness, name: &str, options: &Options, port: &mut impl Port, fault: Fault) {
+    if options.debug {
+        let prefix = match h {
+            Harness::Codex => "codex ",
+            Harness::Antigravity => "antigravity ",
+            _ => "",
+        };
+        let msg = format!("squeal {prefix}{name} hook: {}\n", fault.0);
+        port.write(Stream::Err, msg.as_bytes(), None);
+    }
+}
