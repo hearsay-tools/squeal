@@ -1,0 +1,83 @@
+use super::*;
+use squeal_json::Object;
+use std::collections::HashMap;
+
+fn installed(path: &str) -> bool {
+    [
+        "node_modules/.package-lock.json",
+        "node_modules/.yarn-state.yml",
+        ".pnp.cjs",
+        ".pnp.js",
+        "node_modules/.yarn-integrity",
+        "node_modules/.pnpm/lock.yaml",
+        ".rush/temp/shrinkwrap-deps.json",
+        "bun.lock",
+        "bun.lockb",
+    ]
+    .iter()
+    .any(|name| {
+        path.strip_suffix(name)
+            .is_some_and(|p| p.is_empty() || p.ends_with('/'))
+    })
+}
+
+pub(super) fn range(
+    tx: &Transaction<'_>,
+    id: &str,
+    after: i64,
+    mut visit: impl FnMut(i64, bool, &Value) -> Result<()>,
+) -> Result<()> {
+    let mut q=tx.prepare("SELECT number,trigger,changes FROM revisions WHERE worktree_id=? AND number>? ORDER BY number LIMIT 4097")?;
+    let mut rows = q.query((id, after))?;
+    let mut bytes = 0;
+    let mut count = 0;
+    while let Some(r) = rows.next()? {
+        let text = r.get_ref(2)?.as_str()?;
+        bytes += text.len();
+        count += 1;
+        if bytes > 4 << 20 || count > 4096 {
+            return Err(Error::InvalidQuery);
+        }
+        let changes = parse(text).map_err(invalid)?;
+        for c in changes.as_array().ok_or(Error::InvalidQuery)? {
+            visit(r.get(0)?, r.get_ref(1)?.as_str()? == "start", c)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn header(
+    tx: &Transaction<'_>,
+    id: &str,
+    since: Option<i64>,
+    revision: i64,
+    out: &mut Object,
+) -> Result<()> {
+    let after = since
+        .filter(|&n| n < revision)
+        .map_or(revision - 1, |n| n.max(0));
+    let mut paths = Vec::new();
+    let mut latest = HashMap::new();
+    range(tx, id, after, |_, _, c| {
+        let path = c["path"].as_str().ok_or(Error::InvalidQuery)?;
+        if latest
+            .insert(
+                path.to_owned(),
+                (c["ignored"] == Value::Bool(true), !c["newHash"].is_null()),
+            )
+            .is_none()
+        {
+            paths.push(path.to_owned())
+        }
+        Ok(())
+    })?;
+    if let Some(name) = paths.iter().find(|p| latest[*p].1 && installed(p)) {
+        out.insert("installedLockfile", name)
+    }
+    out.insert(
+        "ignoredPaths",
+        paths.iter().filter(|p| latest[*p].0).collect::<Vec<_>>(),
+    );
+    out.insert("changedPaths", paths);
+    Ok(())
+}

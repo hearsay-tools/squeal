@@ -1,0 +1,225 @@
+//! Scratch-only header facts. See NOTES.md for acquisition and vote order.
+mod external;
+mod paths;
+mod proof;
+mod seed;
+pub use external::{External, Presence};
+pub use proof::{CheckProof, FileProof, Fresh};
+pub use seed::{Owed, Seed, forget, owed};
+
+use crate::consumers::{Facts, Key, Patch, Pin, Slot};
+use rusqlite::{Error, OptionalExtension, Result, Transaction};
+use squeal_hooks::{Harness, header};
+use squeal_json::{JsString as J, Value, object, parse};
+use squeal_states::{
+    self as states, PolicyView,
+    model::{KeyRow, Validity},
+    states::WorktreeStates,
+};
+use squeal_store::{Snapshot, StoreKind, repos};
+use std::{collections::HashSet, rc::Rc};
+
+fn invalid<T>(_: T) -> Error {
+    Error::InvalidQuery
+}
+fn store(e: squeal_store::StoreError) -> Error {
+    match e {
+        squeal_store::StoreError::Sqlite { source, .. } => source,
+        _ => Error::InvalidQuery,
+    }
+}
+fn number(v: &Value) -> Option<f64> {
+    match v {
+        Value::Int(n) => Some(*n as f64),
+        Value::Real(n) => Some(*n),
+        _ => None,
+    }
+}
+fn meta(s: &Snapshot<'_>, prefix: &str, id: &str) -> Result<Value> {
+    Ok(states::reads::meta_json(s, &format!("{prefix}{id}"))
+        .map_err(store)?
+        .unwrap_or(Value::Null))
+}
+fn slot(tx: &Transaction<'_>, pin: &Pin, k: Slot) -> Result<Value> {
+    Ok(pin.read(tx, k)?.stored().cloned().unwrap_or(Value::Null))
+}
+
+/// One pinned projection, with prior-slot comparisons made in this same transaction.
+pub struct Status {
+    pub header: header::Header,
+    pub known: Vec<header::Failure>,
+    pub revision: i64,
+    pub commit: Option<J>,
+    pub hold_ids: Vec<J>,
+    pub raw: Value,
+    pub states: WorktreeStates,
+    pub keys: Vec<KeyRow>,
+    pub on_request: HashSet<String>,
+    failures: Vec<Value>,
+}
+
+impl External {
+    pub fn status(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        fresh: Option<&Fresh<'_>>,
+    ) -> Result<Status> {
+        let since = slot(tx, pin, Slot::Revision)?.as_i64();
+        let mut status = self.project(tx, pin.key(), since, fresh)?;
+        status
+            .header
+            .with_told_start(&slot(tx, pin, Slot::Liveness)?, self.at);
+        Ok(status)
+    }
+
+    fn project(
+        &self,
+        tx: &Transaction<'_>,
+        key: &Key,
+        since: Option<i64>,
+        fresh: Option<&Fresh<'_>>,
+    ) -> Result<Status> {
+        let id = &self.id;
+        if key.identity().worktree_id != *id || external::command_row(tx, id)? != self.commands {
+            return Err(Error::InvalidQuery);
+        }
+        let s = &Snapshot::borrowed(tx, StoreKind::Main);
+        let row = repos::worktree(s, id).map_err(store)?;
+        if row.as_ref().is_some_and(|r| r.root != self.root) {
+            return Err(Error::InvalidQuery);
+        }
+        let latest = repos::latest_revision(s, id).map_err(store)?;
+        let revision = latest.as_ref().map_or(0, |r| r.number);
+        let mut states = states::states::read_worktree_states(s, id).map_err(store)?;
+        let mut keys = repos::test_file_keys(s, id).map_err(store)?;
+        if let Some(proof) = fresh {
+            if row.is_none() || self.live.started.is_none() || self.live.header.stopping().is_some()
+            {
+                return Err(Error::InvalidQuery);
+            }
+            proof.check(tx, id, revision, &mut keys)?;
+        } else {
+            proof::historical(&mut states)
+        }
+        let policy = Rc::new(self.policy.clone());
+        let daemon = states::DaemonView(self.live.header.to_json());
+        let input = states::Inputs {
+            worktree_id: id,
+            worktree: row.as_ref(),
+            latest: latest.as_ref(),
+            root: &self.root,
+            now: self.at,
+            daemon: &daemon,
+            load: &|| unreachable!("header reads no load"),
+            policy: &|root| (root == self.root).then(|| policy.clone() as Rc<dyn PolicyView>),
+            probes: self,
+            fingerprint: &self.rules,
+        };
+        let mut held = HashSet::new();
+        if let Some(start) = self.live.started {
+            for run in states::reads::runs_in_flight(s, id, start).map_err(store)? {
+                held.extend(run.test_files.iter().map(repos::TestFileRef::id));
+            }
+        }
+        let mut h = states::header::read_header(s, &input, &states, &keys, &held, &self.order)
+            .map_err(store)?;
+        let holds = if row.is_some() {
+            states::read_holds(s, id, self.live.started, self.at, self).map_err(store)?
+        } else {
+            vec![]
+        };
+        let hold_ids = self.ids(&holds)?;
+        h.json.insert("holds", holds);
+        h.json.insert("daemon", daemon.0);
+        if let Some(installed) = self.live.installed {
+            h.json.insert("dependenciesInstalled", installed)
+        }
+        paths::header(tx, id, since, revision, &mut h.json)?;
+        let failures: Vec<Value> =
+            states::known_failures(s, id, &states.notable, revision, &self.rules)
+                .map_err(store)?
+                .into_iter()
+                .map(|f| Value::Object(f.json))
+                .collect();
+        if let Some(proof) = fresh
+            && (h.get("runnerPartPending") == Some(&Value::Bool(true)) || !proof.refined)
+        {
+            if proof.refined {
+                return Err(Error::InvalidQuery);
+            }
+            h.json.insert("runnerPartPending", true);
+            h.json
+                .insert("listingRunners", self.policy.listing_runners());
+        }
+        let raw = Value::Object(h.json);
+        let header = header::Header::decode(&raw, fresh.is_some()).map_err(invalid)?;
+        let known = decode(&failures)?;
+        let commit = commit_id(s, id, &raw["commitLine"])?;
+        Ok(Status {
+            header,
+            known,
+            revision,
+            commit,
+            hold_ids,
+            raw,
+            states,
+            keys,
+            on_request: h.on_request,
+            failures,
+        })
+    }
+
+    fn ids(&self, holds: &[Value]) -> Result<Vec<J>> {
+        let mut ids = Vec::new();
+        if holds.first().is_some_and(|h| h["cause"] == "merge") {
+            ids.push("merge".into())
+        }
+        let mut commands: Vec<_> = self.commands["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        commands.sort_by(|a, b| {
+            number(&a["since"])
+                .partial_cmp(&number(&b["since"]))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        for c in commands {
+            let h = holds.get(ids.len()).ok_or(Error::InvalidQuery)?;
+            if h["since"] != c["since"] || h["command"] != c["command"] {
+                return Err(Error::InvalidQuery);
+            }
+            ids.push(squeal_text::js![
+                "command:",
+                c["token"].as_js_str().ok_or(Error::InvalidQuery)?
+            ]);
+        }
+        if ids.len() != holds.len() || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+            return Err(Error::InvalidQuery);
+        }
+        Ok(ids)
+    }
+}
+fn decode(fs: &[Value]) -> Result<Vec<header::Failure>> {
+    fs.iter()
+        .map(|f| header::Failure::decode(f, "registration").map_err(invalid))
+        .collect()
+}
+fn commit_id(s: &Snapshot<'_>, id: &str, line: &Value) -> Result<Option<J>> {
+    let Some(commit) = line["commit"].as_js_str() else {
+        return Ok(None);
+    };
+    let reports = meta(s, "commit-reports:", id)?;
+    let updated = reports["reports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|r| r["commit"] == line["commit"])
+        .is_some_and(|r| r["updated"] == Value::Bool(true) && r.get("failed").is_none());
+    Ok(Some(if updated {
+        squeal_text::js![commit, "+"]
+    } else {
+        commit.clone()
+    }))
+}
