@@ -66,7 +66,8 @@ fn debt(pair: &Pair<'_>, key: &Key, harness: Harness, primer: bool, alive: bool)
             }
             Daemon::Down(h) => {
                 assert!(!alive);
-                assert!(h.starting_since.is_none());
+                assert_eq!(h.starting_since, Some(pin.registered_at() as f64));
+                assert_eq!(h.start_mark, Some(squeal_text::daemon::StartMark::Spawn));
             }
         }
         assert_eq!(

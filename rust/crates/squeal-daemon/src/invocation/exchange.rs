@@ -263,7 +263,9 @@ impl Admission<'_> {
         }
     }
 
-    pub(super) fn legacy(self, binding: Binding) -> Result<Prepared, Fault> {
+    /// Existing engine binding for a legacy event. Consumes this admission,
+    /// with the same clone, deadline and reply checks as default prepare.
+    pub fn legacy(self, binding: Binding) -> Result<Prepared, Fault> {
         if !self.entry.active(self.by)
             || binding.owner.lifecycle != socket::Lifecycle::Ready
             || binding.scratch.clone_id()

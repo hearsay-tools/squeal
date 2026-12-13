@@ -7,8 +7,7 @@ use super::{
 };
 use squeal_daemon::{
     consumers::{self, Key},
-    context::{self, Presence},
-    hook_registration::{self, Inputs},
+    context, hook_registration,
     invocation::{Binding, Entry, Provider},
     lifecycle,
     session_roots::SessionRoots,
@@ -20,7 +19,6 @@ use squeal_hooks::{
     Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
     shell::{Call, Fault, Input, Location},
 };
-use squeal_presence::Down;
 use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 use std::{cell::RefCell, path::Path, sync::atomic::Ordering, time::Instant};
 
@@ -98,31 +96,7 @@ impl<'a> Client<'a> {
             },
         };
         let s = &root.scratch;
-        let opened = lifecycle::open_with(
-            s,
-            &root.settings,
-            hook,
-            by,
-            context::forget,
-            |owner, path, hook, end| {
-                hook_registration::before_engine(s, &root.settings, |env| {
-                    let inputs = Inputs {
-                        scratch: s,
-                        env,
-                        presence: Presence::down(Down::default()),
-                    };
-                    hook_registration::handle(
-                        owner,
-                        &mut waiter_lock::Offline(s),
-                        &path,
-                        &hook,
-                        now_ms().ok_or(Refusal::Failed)?,
-                        Some(inputs),
-                        end,
-                    )
-                })
-            },
-        );
+        let opened = lifecycle::open_seeded(s, &root.settings, None, hook, by);
         // The offline writer and lifetime guard must be gone before ensure.
         // Attempt startup even on error. Never reuse an ambiguous lifecycle reply.
         active(entry, by)?;

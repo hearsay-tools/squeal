@@ -126,7 +126,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-182 History effect fences | review | D driver effects | All historical immediate actions compare owner evidence at mutation, never on a later held vote |
 | 032-184 Trusted launch decision | review | D presence preflight at owner | Git outside scoped lifetime, guarded conditional legacy compare on same root, no launch from ambiguity |
 | 032-185 Native registration budget | review | H shell and header composition | Expose exact room for registration before host capping and prove intact emitted paragraphs |
-| 032-186 Seed before launch | review (collected, join pending) | D lifecycle opening and 146 | Registration with no engine uses exact grace or requested-stop evidence inside guarded Open |
+| 032-186 Seed before launch | review | D lifecycle opening and 146 | Registration with no engine uses exact grace or requested-stop evidence inside guarded Open |
 | 032-187 Native target selection | review | CLI engine and fixture launcher | Verified server continuity, exact engine or explicit inactive route, no fallback on transition or ambiguity |
 | 032-188 Fresh through settlement | planned | D registration owner | A result awaiting journal acknowledgement does not convert an ordinary Fresh to a failed confirmation; no weaker comparison or blocked JS host |
 | 032-189 Unbound policy state | planned | H waiting Stop | Export only bounded unfinished policy progress and restore it once into the actual turn, retaining elapsed time, Git stage and spent names |
