@@ -263,3 +263,5 @@ Brief: `research/README.md`. Topics `adoption-baseline`, `instruction-surfaces`,
 
 - 2026-12-13: the human approved Wave 47 (task 6168deb7), runtime skill discovery (D6), the rejected-check diagnostic repair (019 D6, 032-56) and a release check for documentation drift (D6). No adapter or hook change.
 - 2026-12-13: Wave 47 shipped in 0.1.808 (`45b5cb0836`); installer pin corrected after `reviews/wave-47.md`, `reviews/wave-47-r2.md` PASS. The first release check (49044203375) passed against the public contract from `hearsay-tools/web` `3f75319`. The Rust `checks` port remains `032-56`.
+
+- 2026-12-13: Wave 48, 005 D6, the human approved the candidate coverage gate, generated website and installed references, and a walkthrough from both public entry routes. Tooling only during the 032 rewrite. See `tasks/wave-48.md`.
