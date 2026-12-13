@@ -110,13 +110,13 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-163 Registration evidence | running (`d2c2adc4`) | D context seed | Preserve recorded counts, origins and group marks independent of readiness, bounded exact proof |
 | 032-164 Recorded registration speech | running (`793ddc69`) | H header | Distinguish recorded matches from workspace truth without dropping actions, findings or remedies |
 | 032-165 Confirm published registration | running (`e3aaaff4`) | D hook_view and registration | Confirm same engine cut without refresh, no wait on JS or manufactured proof |
-| 032-166 Silent child vote | running (`aea64b26`) | Native child envelope and invocation | Codex suppressed child report can be settled but other silent answers cannot carry votes |
+| 032-166 Silent child vote | review | Native child envelope and invocation | Codex suppressed child report can be settled but other silent answers cannot carry votes |
 | 032-167 Trusted arrival challenge | running (`f5cfebb9`) | Unbound progress experiment | Demonstrate a minimal owner-only comparison across private and peer lifetimes with no replay |
-| 032-168 Publish before replying | planned | D registration owner | Fresh success cannot outrun its ready observation even if the driver pauses immediately |
-| 032-169 Debtless Stop challenge | planned | First main Stop rendering and side-store cut | Reproduce refused output after irreversible seeding and identify smallest safe pre-admission |
-| 032-170 Recorded delta join | planned | D Stop news and policy | Typed recorded counts and tiers before admission; guards and exact acknowledgements survive |
-| 032-171 Trace surviving Slow loss | planned | Joined 139, 156, 157 | Identify first lost step and ownership under gated JS completion, separate publication race |
-| 032-172 Absence across owners | planned | D consumer registration | Bounded scratch witness detects open then end before first Stop admission without a synthetic pin |
+| 032-168 Publish before replying | running (`20adf337`) | D registration owner | Fresh success cannot outrun its ready observation even if the driver pauses immediately |
+| 032-169 Debtless Stop challenge | running (`8a2944ec`) | First main Stop rendering and side-store cut | Reproduce refused output after irreversible seeding and identify smallest safe pre-admission |
+| 032-170 Recorded delta join | running (`169bf84a`) | D Stop news and policy | Typed recorded counts and tiers before admission; guards and exact acknowledgements survive |
+| 032-171 Trace surviving Slow loss | running (`51828752`) | Joined 139, 156, 157 | Identify first lost step and ownership under gated JS completion, separate publication race |
+| 032-172 Absence across owners | running (`4d8e72e7`) | D consumer registration | Bounded scratch witness detects open then end before first Stop admission without a synthetic pin |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
