@@ -31,12 +31,12 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-72 Terminal settlement and run identity | review | engine flight after 59, quality Q2 and Q12 | A report under conflict reaches stale ack without new dispatch. The writer sees original run facts even on loss. |
 | 032-73 Keyed closure and module glob evidence | review | engine keying after 59, quality Q4 and Q5 | Pending inventory exposes ordered closure paths distinct from stability inputs. Restored module globs still affect importers. |
 | 032-74 Shared input growth | running (`e9bf1d2d`) | engine assembly after 72–73, live peer evidence at refinement | A peer's new observed input revokes readiness and refresh rekeys like restart, without changing an outstanding write. |
-| 032-61 Three independent writers | running (`3497a4f0`) | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
-| 032-62 Revisions and exact restart evidence | running (`bc1e9843`) | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
+| 032-61 Three independent writers | review | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
+| 032-62 Revisions and exact restart evidence | review | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
 | 032-63 Inventory and learned inputs | running (`466894c3`) | `inventory`, after 58 and 73 | Replacement, removal, durable observed sets and environment records round trip across roots. |
 | 032-64 Results and trusted history | running (`0a4ce379`) | `results`, after 58 and 72 | Atomic runs, states, transitions and only accepted keyed results restore provenance without borrowing a peer's state. |
-| 032-65 Socket and client | running (`2ccd300b`) | `socket`, after 58 | Slow or malformed clients cannot block ping. Routing, deadlines, lifecycle, clone and version checks hold. |
-| 032-66 Singleton and launch | running (`e8e6aae3`) | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
+| 032-65 Socket and client | review | `socket`, after 58 | Slow or malformed clients cannot block ping. Routing, deadlines, lifecycle, clone and version checks hold. |
+| 032-66 Singleton and launch | review | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
 | 032-67 Journal and recovery | planned | `journal`, after 61–64 | Exact token ack, rollback, ambiguous commit and restart proven against real engine batches. |
 | 032-68 Independent engine owners | planned | `registration`, after 59, 60 and 67 | Each engine progresses independently through waits, panic, retirement and re-registration. Fresh reads await reconciliation. |
 | 032-69 Clone service | planned | `service` and development binary, after 65, 66 and 68 | One guarded daemon serves registered roots with isolated configuration and lifecycle, idle release and safe drain. |
