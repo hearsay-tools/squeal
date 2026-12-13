@@ -25,6 +25,7 @@ pub struct Owner {
     code: Writer,
     lint: Writer,
     busy: AtomicBool,
+    closed: AtomicBool,
     forget: Forget,
 }
 
@@ -36,6 +37,7 @@ impl Owner {
             code: writers.writer(StoreKind::Code),
             lint: writers.writer(StoreKind::Lint),
             busy: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
             forget,
         }
     }
@@ -51,6 +53,10 @@ impl Owner {
         if self.busy.swap(true, Ordering::Acquire) {
             return Err(Refusal::Busy);
         }
+        if self.closed.load(Ordering::Acquire) {
+            self.busy.store(false, Ordering::Release);
+            return Err(Refusal::Unavailable);
+        }
         let result = work();
         self.busy.store(false, Ordering::Release);
         timely(deadline)?;
@@ -61,6 +67,102 @@ impl Owner {
 fn timely(deadline: Instant) -> Result<(), Refusal> {
     if Instant::now() >= deadline {
         Err(Refusal::Unavailable)
+    } else {
+        Ok(())
+    }
+}
+
+mod open;
+mod sides;
+pub use open::{Open, Registered, Seed};
+pub use sides::{Lines, Sides, lines};
+
+use crate::{
+    consumers::Key,
+    writer::{self, Completion, Job, Rejected},
+};
+use squeal_hooks::{Hook, Lifecycle};
+use squeal_store::layout::worktree_id_of_real_path;
+use std::{path::Path, thread, time::Duration};
+
+/// The session scope spans *all* worktree registrations of this clone.
+pub enum Scope<'a> {
+    One(&'a Key),
+    Session(&'a str),
+}
+
+/// Live registry callbacks under lifecycle exclusion, never inside SQL.
+pub trait Fence {
+    fn revoke_and_drain(&mut self, scope: Scope<'_>, deadline: Instant) -> Result<(), Refusal>;
+    fn bind(&mut self, pin: &Pin) -> Result<(), Refusal>;
+}
+
+/// Only for the lifetime owner with no other pin producers.
+pub struct Offline;
+impl Fence for Offline {
+    fn revoke_and_drain(&mut self, _: Scope<'_>, _: Instant) -> Result<(), Refusal> {
+        Ok(())
+    }
+    fn bind(&mut self, _: &Pin) -> Result<(), Refusal> {
+        Ok(())
+    }
+}
+
+impl Owner {
+    fn worktree(&self, root: &Path) -> Result<String, Refusal> {
+        self.scratch
+            .validate_root(root)
+            .map_err(|_| Refusal::Invalid)?;
+        Ok(worktree_id_of_real_path(
+            root.to_str().ok_or(Refusal::Invalid)?,
+        ))
+    }
+
+    fn resolve(&self, key: &Key) -> Result<Option<Pin>, Refusal> {
+        writer::snapshot(&self.scratch, StoreKind::Main, |tx| key.resolve(tx))
+            .map_err(|_| Refusal::Failed)
+    }
+
+    // Keep exclusion through the completion of every admitted write, even on
+    // client loss. An unproven drain closes admission until owner restart.
+    fn submit<T: Send + 'static>(
+        &self,
+        writer: &Writer,
+        job: Job<T>,
+        end: Instant,
+    ) -> Result<T, Refusal> {
+        timely(end)?;
+        let mut ticket = writer.submit(job).map_err(|e| match e {
+            Rejected::Full(_) => Refusal::Busy,
+            Rejected::Closed(_) => Refusal::Unavailable,
+        })?;
+        loop {
+            match ticket.poll() {
+                Some(Completion::Committed(v)) => return Ok(v),
+                Some(Completion::RolledBack { .. }) => return Err(Refusal::Failed),
+                None if Instant::now() < end => thread::sleep(Duration::from_millis(1)),
+                None | Some(Completion::Ambiguous(_)) => {
+                    self.closed.store(true, Ordering::Release);
+                    return Err(Refusal::Unavailable);
+                }
+            }
+        }
+    }
+}
+
+fn identity(worktree: &str, hook: &Hook<Lifecycle>) -> Result<Key, Refusal> {
+    hook.encode()?;
+    Key::new(
+        worktree,
+        hook.session.as_str().ok_or(Refusal::Invalid)?,
+        hook.agent.as_str().ok_or(Refusal::Invalid)?,
+    )
+    .map_err(|_| Refusal::Invalid)
+}
+
+fn check_root(worktree: &str, key: &Key) -> Result<(), Refusal> {
+    if key.identity().worktree_id != worktree {
+        Err(Refusal::Invalid)
     } else {
         Ok(())
     }
