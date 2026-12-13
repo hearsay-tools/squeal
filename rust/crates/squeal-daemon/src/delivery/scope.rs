@@ -6,14 +6,18 @@ use squeal_hooks::{
 };
 use squeal_store::repos::TestFileRef;
 
-pub(super) fn file(check: &CheckId) -> Result<TestFileRef> {
-    let (project, path) = match check {
+fn parts(check: &CheckId) -> (&J, &J) {
+    match check {
         CheckId::Test {
             project, test_path, ..
         }
         | CheckId::File { project, test_path }
         | CheckId::Setup { project, test_path } => (project, test_path),
-    };
+    }
+}
+
+pub(super) fn file(check: &CheckId) -> Result<TestFileRef> {
+    let (project, path) = parts(check);
     Ok(TestFileRef::new(
         project.as_str().ok_or(Error::InvalidQuery)?,
         path.as_str().ok_or(Error::InvalidQuery)?,
@@ -106,8 +110,8 @@ impl Scope {
                 news::plan(
                     snapshot,
                     Some(&|e| {
-                        // 102 has already rejected ambiguous/non-SQL identities.
-                        let id = file(e.check).expect("validated test identity").id().into();
+                        let (project, path) = parts(e.check);
+                        let id = squeal_text::js![project, "\0", path];
                         idle.waited_for(
                             &stop::Delta {
                                 file: &id,

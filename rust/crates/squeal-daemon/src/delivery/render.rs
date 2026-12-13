@@ -31,8 +31,8 @@ pub fn status(s: &Status, display: &Display<'_>) -> Result<J> {
 fn label(s: &Status) -> Option<J> {
     let line = &s.raw["commitLine"];
     if let Some((id, _)) = line["text"]
-        .as_str()?
-        .strip_prefix("Commit ")
+        .as_str()
+        .and_then(|v| v.strip_prefix("Commit "))
         .and_then(|v| v.split_once(':'))
         && !id.is_empty()
         && !id.contains(char::is_whitespace)
@@ -89,7 +89,7 @@ pub(super) fn delta(
         )
         .map_err(invalid)?;
     if tests {
-        if head.len_utf16() > 0 {
+        if !head.is_empty() {
             ctx.header.push(head.slice(1, head.len_utf16()));
         }
     } else {

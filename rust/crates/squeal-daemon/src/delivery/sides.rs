@@ -14,7 +14,7 @@ pub(super) fn loaders(
     let mut counts = HashMap::new();
     let mut budget = 8usize << 20;
     for f in fresh.files {
-        let Some(paths) = f.closure else {
+        let Some(paths) = f.key.and(f.closure) else {
             return Ok(None);
         };
         let mut seen = HashSet::new();

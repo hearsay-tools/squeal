@@ -6,11 +6,27 @@ mod scope;
 mod sides;
 
 pub use registration::{Debt, at_stop, debt, registration};
+pub use render::status;
 
-use crate::settlement::Bundle;
-use rusqlite::Error;
-use squeal_hooks::PiRegistration;
+use crate::{
+    consumers::{Patch, Pin, Slot},
+    context::{self, Delivery, Event, Existing, External, Fresh, Status},
+    lifecycle,
+    scratch::Scratch,
+    settlement::{Bundle, Contact, Tests},
+    surfaces::{self, Side},
+    test_news::{self, Proof},
+};
+use rusqlite::{Error, Result, Transaction};
+use scope::Scope;
+use squeal_hooks::{
+    Generation, Harness, PiRegistration,
+    header::{Display, Warning},
+    news,
+};
 use squeal_json::JsString as J;
+use squeal_store::repos::Registration;
+use std::{collections::HashMap, io};
 
 fn invalid<T>(_: T) -> Error {
     Error::InvalidQuery
@@ -23,27 +39,6 @@ pub struct Prepared {
     pub vote: bool,
     pub pi: Option<PiRegistration>,
 }
-
-pub use render::status;
-
-use crate::{
-    consumers::{Patch, Pin, Slot},
-    context::{self, Delivery, Event, Existing, External, Fresh, Status},
-    lifecycle,
-    scratch::Scratch,
-    settlement::{Contact, Tests},
-    surfaces::{self, Side},
-    test_news::{self, Proof},
-};
-use rusqlite::{Result, Transaction};
-use scope::Scope;
-use squeal_hooks::{
-    Generation, Harness,
-    header::{Display, Warning},
-    news,
-};
-use squeal_store::repos::Registration;
-use std::{collections::HashMap, io};
 
 pub struct Request<'a> {
     pub pin: &'a Pin,
@@ -100,6 +95,17 @@ pub fn read<'a>(
     let pin = req.pin;
     if req.edited && req.event != Event::Tool
         || req.at_revision.is_some() && req.event != Event::Stop
+    {
+        return Err(Error::InvalidQuery);
+    }
+    if req.edited
+        && fresh.is_some()
+        && req.existing.is_none()
+        && ext
+            .policy()
+            .policy
+            .get("delivery")
+            .is_some_and(|p| p["uncoveredEdits"].as_bool() == Some(true))
     {
         return Err(Error::InvalidQuery);
     }

@@ -251,3 +251,5 @@ mod fresh;
 mod news;
 #[path = "delivery/registration.rs"]
 mod registration;
+#[path = "delivery/warnings.rs"]
+mod warnings;
