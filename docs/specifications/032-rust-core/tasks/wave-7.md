@@ -1478,3 +1478,55 @@ Is there a sound way to use live evidence while retaining the original
 registration and held debt without waiting on active JS? Distinguish exact
 same-seed proof from a new read. No verdict, product changes or full suite.
 Cap 1400 words. Send actionable findings promptly.
+
+## 032-156 Preserve competing Slow wait
+
+Repair 1, Fast writer overlap. 139 live Codex, concurrent Stop and StopSlow,
+matched StopWait, Fast silent handoff, slow socket Busy before or after
+handoff, cancel Conflict, no hold. Sequential control blocks. Start D
+`src/receipts/waits.rs`: poll, first park and defer can fail during the
+short write, destroying Slow even if only Fast End. Prove with a barred
+actual submission. Own D `src/receipts/waits.rs`, receipt tests, minimal
+`service/hooks/drive/step.rs` (148 overlaps; separate commit) and
+`tests/service/driver/control*`. Prefer a Slow-only pending rotation with
+NO projection/action during observed writing; preserve original budget,
+slot, checked-out cancellation and stale detection. No wider Busy exceptions
+or spinning. Cover overlapping checkout, initial parking, cancellation,
+release versus advance, revocation, expired and ambiguous writer, and next
+two boundaries. Do not change semantics for Idle, claim, report or vote.
+157 owns observation races after checkout. Flag other necessary seams
+before editing; do not edit Slow driver or 139 fixtures. Run focused cases
+and document invariant and remaining cut.
+
+## 032-157 Preserve Slow observation
+
+Repair 1, pre-effect observation race. 139 saw live Codex Fast silent
+handoff, release gated JS failure, Slow Unavailable 116 ms later with
+holds zero. Sequential blocks. Prove exact cause(s) using barriers in D
+`tests/service/slow*`. Own these, `src/service/hooks/drive/slow*`, typed
+movement evidence in `src/hook_read/guard.rs` and narrow H `stop/slow.rs`
+clone support if needed. Read 153. Start at Slow `decide` and `s.recheck()`.
+Do not confuse invalid, IO, authority loss, or ambiguous work with moved
+proof. On verified transient movement before action, defer on the original
+machine and clock, no retained stale decision. Only install progress after
+validating the observation, including Pending with changed state. Never
+repeat RecordWait, request, checkout, takeover or news. Prove one hold and
+ordered news or fallback after gated completion, cancellation and moved
+turn reject, original deadlines and no duplicate group requests. 156 owns
+Busy writer race in receipts and step; 139 owns process cases. Flag needed
+shared edits. No weakened guards or sleep-based retries.
+
+## 032-158 Stale socket fixture
+
+Repair 1, ownership fixture. 149 allocator `--test socket -- --include-ignored`
+parallel Node 22/26: 24 pass, `only_the_owner_replaces_stale_sockets_and_cleans_up_its_own`
+line 64 AddrInUse after drop(stale). Reverse serial passes. Start D
+`tests/socket.rs`, see Wave 6 R3. Own this test and a dedicated isolated
+test target only. Prove whether an inherited descriptor before exec can
+produce this failure. If so, isolate listener-lifetime assumptions in a
+single-test process (not timing, serial global lock or retry), retaining
+all assertions under default and allocator builds, CI discovery and
+coverage. Prove protected live listener, stale takeover, replacement and
+cleanup in repeated runs and parallel socket suite both Node orders.
+If product failure, report it before touching any production path. No
+changes under `tests/socket/` (149) or workflow edits. Report CI commands.
