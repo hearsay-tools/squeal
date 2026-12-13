@@ -50,11 +50,13 @@ between validation and a pathname-based SQLite/socket operation. Don't move,
 remount, relink or externally mutate the layout while in use. A path check
 cannot revoke an open descriptor. No guarantee against a stalled filesystem.
 
-The `development-v1` marker now starts with `squeal-dev-v4` (032-191).
+The `development-v1` marker now starts with `squeal-dev-v5` (032-204).
 Version 1 binaries do not invalidate suspended private receipts on taking
 lifetime (032-142). Neither v1 nor v2 writers fence consumer replacements
 for absence checks (032-172). Writers through v3 can replace a handoff
-without changing its timestamp or durable turn. Older binaries must reject
+without changing its timestamp or durable turn (032-191). Through v4, a
+reader could admit a first Stop left unfinished between store commits:
+it does not check `dev.unfinished-stop`. Older binaries must reject
 these clones and vice versa.
 Initialize a new disposable clone with matching binaries. No upgrade or
 marker rewrite.

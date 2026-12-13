@@ -254,8 +254,13 @@ fn an_older_writer_identity_is_not_opened_reused_or_upgraded() {
     let scratch = Scratch::initialize(&root).unwrap();
     let marker = root.join(".git/squeal-dev/development-v1");
     let identity = fs::read_to_string(&marker).unwrap();
-    for version in ["squeal-dev-v1 ", "squeal-dev-v2 ", "squeal-dev-v3 "] {
-        let old = identity.replacen("squeal-dev-v4 ", version, 1);
+    for version in [
+        "squeal-dev-v1 ",
+        "squeal-dev-v2 ",
+        "squeal-dev-v3 ",
+        "squeal-dev-v4 ",
+    ] {
+        let old = identity.replacen("squeal-dev-v5 ", version, 1);
         assert_ne!(old, identity);
         fs::write(&marker, &old).unwrap();
         assert!(Scratch::open(&root).is_err());
