@@ -62,6 +62,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-13, the human (card `3459d036`): `reviews/wave-5-r3.md` closed B2 and B3 at the engine boundary and confirmed B4 and the watcher test. Authorize one repair and independent review for B1 only (`tasks/wave-5-repair-r3.md`). Treat an uncertain patch impact as grounds to discard an in-flight result rather than report a false pass. Durable restart evidence still belongs to Wave 6.
 
+- 2026-12-13, the human (card `afa46cde`): `reviews/wave-5-r4.md` confirmed both R3 repairs but found a false current pass after two acknowledged edits through a hard link to an ignored patch. Authorize one B1 repair and independent re-review (`tasks/wave-5-repair-r4.md`). Match observed aliases by physical file identity for invalidation only. Keep the logical digest unchanged.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).
