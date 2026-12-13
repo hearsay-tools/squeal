@@ -67,7 +67,8 @@ transaction or registry lock over a wait, engine call or side read.
    Types: `Option<test_news::Proof>`, `Option<&context::Fresh>`,
    `Option<squeal_store::repos::Registration>`. `None, None` for the first
    two is an explicit history-only decision, not a retry after a broken read.
-   No history-only waiter. Matching files, keys, phase, current classifications,
+   For historical idle selection see [129](HISTORY_WAKE.md).
+   Matching files, keys, phase, current classifications,
    check identities, outcomes and durable run evidence matter. Not just a
    count, stamp or readiness. Missing bound means **no recorded bound**.
 3. `context::Event::{Tool, Prompt, Stop}` use unrestricted plans. Only Tool

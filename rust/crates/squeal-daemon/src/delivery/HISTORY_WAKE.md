@@ -1,6 +1,6 @@
 # History-only Idle selection (032-129)
 
-This supersedes “No history-only waiter” in [110](NOTES.md) for **selection**
+This extends [110](NOTES.md) for **selection**
 only. No waiter loop or engine-less route is installed. Disposable initialized
 scratch only. Do not query or migrate live stores.
 

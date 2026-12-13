@@ -201,5 +201,15 @@ fn unregister_shutdown_and_supervisor_close_every_writer_to_a_paused_driver() {
     }
 }
 
+#[path = "before.rs"]
+mod before;
+#[path = "boundary.rs"]
+mod boundary;
 #[path = "control.rs"]
 mod control;
+#[path = "fast.rs"]
+mod fast;
+#[path = "idle.rs"]
+mod idle;
+#[path = "slow.rs"]
+mod slow;

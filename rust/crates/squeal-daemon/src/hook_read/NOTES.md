@@ -33,7 +33,8 @@ req.observe(&scratch, Mode::Fresh(&owner), presence, Plan::Facts, |step| {
   `Mode::History(env)` explicitly uses history without engine evidence. Pass
   `owner.environment()` or stay inside 114 `before_engine` with its trusted
   environment. Neither nonfresh mode proves a current failure, required
-  completion or full checkpoint. No history-only idle delivery.
+  completion or full checkpoint.
+  For deliberate historical idle selection only, see [129](../delivery/HISTORY_WAKE.md).
 - `Plan::Facts` gives bare Stop/idle facts, **no delivery draft, report or
   receipt**. It still probes decision sides. `Plan::News(News { event, edited,
   at_revision, handed })` gives only `step.delta` plus common status and guard.
