@@ -72,6 +72,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - Verification: candidate Rust 49090376468, Rust parity 49090376573, Private material 49090376581 and CI 49090403947 passed. The Node 22 shard 6 run timed out at 5 s in `test/code/pass/staged.test.ts:157`; 5/5 passed alone (1,786 ms for that case), then the failed jobs passed on attempt 2. Earlier candidates hit the separate `ci-shard.test.ts:284` timeout. Local: 140 focused Rust tests, 172 engine/wire tests per pairing, 311 Vitest checks per Node. Wave 6 owns persistence, recovery, S1 duration estimates and the boat.dev RAM and lock smoke. Paired launcher benchmarks remain Wave 10.
 
+- 2026-12-13, coordinator `4ff61713`: Wave 6 rows 032-58 to 032-71 (`tasks/wave-6.md`). One development-only daemon in a private scratch namespace per explicitly initialized clone. No write path to the live stores. The three writers use the D5 schemas. Additional restart evidence belongs only to scratch metadata, not to the frozen TS key inputs. Re-registration supplies the environment again, not from disk. Compare initial memory and lock observations on boat.dev, not an unshipped binary through the TS launcher. No Wave 7 dispatch.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).

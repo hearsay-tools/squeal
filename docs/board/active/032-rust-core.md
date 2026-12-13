@@ -4,7 +4,7 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 ## Feature 032: Rust core
 
-Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Coordinator `4ff61713` for Waves 4 to 6. Waves 6 to 12 are the roadmap of spec D12; their rows are written when the wave before them is reviewed. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
+Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Coordinator `4ff61713` for Waves 4 to 6. Waves 7 to 12 are the roadmap of spec D12; their rows are written when the wave before them is reviewed. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
 
 ### Carried to Wave 6 and later (coordinator `4ff61713`, 2026-12-13)
 
@@ -18,6 +18,27 @@ Waves 0 through 5 are on main. See `quality/2026-12.md` and `quality/2026-12-2.m
 - Accepted exceptions: the local time zone under a `TZ` Node rejects (`squeal-zone` NOTES), and `compare_utf16`'s private-use clamp next to a lone surrogate (`squeal-code` NOTES).
 - Known divergences recorded in NOTES: `ps-source`'s `tree.ts` drops a BOM; `ps-model` deep JSON and a lone-surrogate escape in store values. Text `ps` (without `--json` or `--locks`) exits 2 in this build.
 - TypeScript wording bug: `src/core/ps/work.ts` prints "its record, token and last use are has a format this release does not know"; a maintenance fix regenerates six lines of `test/contracts/ps-snapshot/`.
+
+### Wave 6: one development daemon per clone
+
+Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The development entrypoint does not ship.
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-58 Scratch boundary and allocator | planned | `squeal-daemon`, private clone layout, dependencies and jemalloc | Linked roots share private paths, live aliases fail closed, background and explicit purge controls verified. |
+| 032-59 Estimate and quiet engine | planned | `squeal-engine` assembly, Wave 5 S1 and idle release | File and case time are not double counted. Quiet releases hosts, not evidence or scheduled work. Edits and requests wake validation. |
+| 032-60 Shared admission | planned | `squeal-scheduler` clone capacity | Simultaneous offers respect the budget, prefer edits and return slots exactly once even on panic. |
+| 032-61 Three independent writers | planned | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
+| 032-62 Revisions and exact restart evidence | planned | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
+| 032-63 Inventory and learned inputs | planned | `inventory`, after 58 | Replacement, removal, durable observed sets and environment records round trip across roots. |
+| 032-64 Results and trusted history | planned | `results`, after 58 | Atomic runs, states, transitions and only accepted keyed results restore provenance without borrowing a peer's state. |
+| 032-65 Socket and client | planned | `socket`, after 58 | Slow or malformed clients cannot block ping. Routing, deadlines, lifecycle, clone and version checks hold. |
+| 032-66 Singleton and launch | planned | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
+| 032-67 Journal and recovery | planned | `journal`, after 61–64 | Exact token ack, rollback, ambiguous commit and restart proven against real engine batches. |
+| 032-68 Independent engine owners | planned | `registration`, after 59, 60 and 67 | Each engine progresses independently through waits, panic, retirement and re-registration. Fresh reads await reconciliation. |
+| 032-69 Clone service | planned | `service` and development binary, after 65, 66 and 68 | One guarded daemon serves registered roots with isolated configuration and lifecycle, idle release and safe drain. |
+| 032-70 Process proof | planned | daemon live tests and Rust parity, after 69 | Both Node pairings drive actual linked roots through edits, validation, idle, crash and recovery without touching live stores. |
+| 032-71 Initial memory and lock smoke | planned | boat.dev research after integration | Record measured idle PSS including children, writer queue and SQLite contention against the historical wt-3 baseline, with limitations. |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
