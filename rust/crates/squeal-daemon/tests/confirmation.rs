@@ -145,9 +145,12 @@ fn denial(listing: bool) {
             .unwrap();
         assert_eq!(mtime, file.metadata().unwrap().modified().unwrap());
     }
+    // A timeout or a lost registration is not evidence that the drift was seen.
+    let error = guard
+        .recheck(&owner)
+        .expect_err("old denial still authorized");
     assert!(
-        !(guard.recheck(&owner).is_ok() && authorized()),
-        "old denial still authorized"
+        error.kind() == std::io::ErrorKind::WouldBlock || error.to_string() == "engine changed"
     );
     let changed = owner.refresh(end()).unwrap();
     if listing {
@@ -156,5 +159,108 @@ fn denial(listing: bool) {
     assert_ne!(changed.evidence().files[0].key, cut.evidence().files[0].key);
     assert!(changed.evidence().withdrawals > cut.evidence().withdrawals);
     assert!(!authorized());
+    h.retire(end()).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn new_ignored_patch_invalidates_the_environment_without_a_revision() {
+    let repo = Repo::live("import test from 'node:test';test('works',()=>{});", false);
+    fs::write(repo.root.join(".gitignore"), "node_modules/\npatches/\n").unwrap();
+    fs::write(
+        repo.root.join("node_modules/.package-lock.json"),
+        r#"{"lockfileVersion":3,"packages":{}}"#,
+    )
+    .unwrap();
+    let patches = repo.root.join("patches");
+    fs::create_dir(&patches).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let before = h.evidence(end()).unwrap();
+    assert!(h.confirm(&before, end()).unwrap());
+    fs::write(patches.join("new.patch"), "new").unwrap();
+    assert_eq!(
+        h.confirm(&before, end()).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    let after = h.evidence(end()).unwrap();
+    assert_eq!(before.revision, after.revision);
+    assert!(after.withdrawals > before.withdrawals);
+    assert_ne!(before.files[0].key, after.files[0].key);
+    h.retire(end()).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn unchanged_confirmation_checks_git_not_discovery_and_charges_the_original_deadline() {
+    use std::{
+        os::unix::fs::PermissionsExt,
+        time::{Duration, Instant},
+    };
+    let repo = Repo::live("import test from 'node:test';test('works',()=>{});", false);
+    let (pool, _) = single_slot(&repo);
+    let mut s = settings(&repo.root);
+    let script = |name, body| {
+        let path = s.home.join(name);
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    };
+    s.env.insert("REAL_NODE".into(), s.node.into_os_string());
+    s.node = script(
+        "node",
+        r#"#!/bin/sh
+printf n >> "$0.starts"
+exec "$REAL_NODE" "$@"
+"#,
+    );
+    s.git = script(
+        "git",
+        r#"#!/bin/sh
+umask 077
+printf g >> "$0.starts"
+while [ -e "$0.block" ]; do /bin/sleep 0.01; done
+exec /usr/bin/git "$@"
+"#,
+    );
+    let starts = |name| fs::metadata(s.home.join(name)).unwrap().len();
+    let h = pool.start(s.clone()).unwrap();
+    let proof = h.evidence(end()).unwrap();
+    let submissions = repo.writer.stats().submitted;
+    let nodes = starts("node.starts");
+    let git = starts("git.starts");
+    for _ in 0..2 {
+        assert!(h.confirm(&proof, end()).unwrap());
+    }
+    assert!(starts("git.starts") >= git + 4);
+    assert!(nodes > 0);
+    assert_eq!(nodes, starts("node.starts"));
+    assert_eq!(submissions, repo.writer.stats().submitted);
+
+    // Hold git right after the owner drained the watch. A second request
+    // queued behind it must not receive a late proof. Edit while the owner
+    // is still in git: no watch drain can intervene before confirmation.
+    let block = s.home.join("git.block");
+    fs::write(&block, "").unwrap();
+    let git = starts("git.starts");
+    std::thread::scope(|scope| {
+        let comparing = scope.spawn(|| h.confirm(&proof, end()));
+        wait(|| starts("git.starts") > git || comparing.is_finished());
+        assert!(!comparing.is_finished());
+        assert_eq!(
+            h.confirm(&proof, Instant::now() + Duration::from_millis(50))
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::TimedOut
+        );
+        fs::write(repo.root.join("x.test.mjs"), "// changed").unwrap();
+        fs::remove_file(block).unwrap();
+        assert_eq!(
+            comparing.join().unwrap().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    });
+    let after = h.evidence(end()).unwrap();
+    assert_ne!(after.files[0].key, proof.files[0].key);
     h.retire(end()).unwrap();
 }

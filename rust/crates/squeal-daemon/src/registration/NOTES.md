@@ -192,7 +192,42 @@ step, ready nonquiet state, forced journal peer check and whole evidence
 equality (now including the original result fingerprints). It cannot acquire
 freshness from inspection. A competing refresh or dirty engine can refuse.
 
-This is not another filesystem scan. Edits not yet observed by the driver
-(including debounced notifications and ignored listing changes) can escape
-confirmation until reconciliation. Reacquire from scratch after a wait. Use
-`recheck` where a forced rescan is required and no SQL guard must survive it.
+### Disk comparison before the final peer check (032-125)
+
+Before this fix both a same-size edit with restored mtime and an ignored
+listing addition could pass `guard.recheck(&owner)` **and** both SQL checks
+for an already prepared test denial. No API change for 111: recheck outside
+SQL immediately before submission. Still require `guard.revalidate(tx)?`
+and the action-specific guards in the writer. False **or** error refuses the
+claim. Reacquire after waits, never switch to stale history on failure.
+
+For `Command::Confirm` only, after the ordinary owner step and poll,
+`WorktreeEngine::confirm_inputs(at)` compares a ready nonquiet publication
+with a full pass, independent of watch delivery. The same withdrawal test
+as at ack includes unnumbered stat, HEAD and listing changes. On movement
+keep that exact pass for journal submission, not a rescan after a possible
+revert. Environment-only movement also forces withdrawal. Return `WouldBlock`
+without waiting for durable invalidation or rediscovery. On observation error
+request reconciliation and return the error. A stable comparison neither
+submits a pass nor replaces the inventory. Then project, sample growth and
+force the existing peer check as before. No disk work inside a transaction.
+
+Cost **per confirmation**, not per hook (projection and pre-submit recheck
+can each call it): one git status and ls-files, optionally check-ignore on
+stdin, full membership and exact-input stats, normal racy/changed hashing,
+registered listing reads and impact calculation. If unchanged, compare
+settled config, install fingerprints per project and project executables.
+No host discovery, list, closure or test call for the comparison. Two stable
+checks in `tests/confirmation.rs` added no writer submissions or session
+Node starts with no version pin. Config resolution can still probe Node
+for an eligible pin (uncached executable or PATH shim). An ordinary step
+can independently run scheduled work.
+
+A busy refresh, unready, pending or quiet owner can refuse. A synchronous
+scan delays this root's mailbox and runner polls. The original deadline
+covers queue and reply, not cancellation of started work (git up to 5 s per
+child, pin search up to 5 s, no hard filesystem bound). A gated git test
+expires a queued request and catches an edit after the last watch drain.
+Disk is not atomic with the SQL commit: changes after a path's observation
+can still race submission, and unobserved change/revert is not ruled out.
+No new D15 exception or change to D14's replacement-patch limitation.
