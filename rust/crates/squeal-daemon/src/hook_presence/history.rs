@@ -141,6 +141,20 @@ pub struct History<'a> {
 }
 
 impl<'a> History<'a> {
+    /// A disposable Slow scheduling hint, not proof of absence. No owner,
+    /// mutation guard or authority to install the result of a policy poll.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn slow_hint(
+        scratch: &Scratch,
+        root: &Path,
+        at: i64,
+        end: Instant,
+    ) -> io::Result<Presence> {
+        let read = Reading::validated(scratch, root, at, end)?;
+        read.decision()
+            .after(at, Ensure::Skipped, read.down(at)?, None)
+    }
+
     /// After an absent endpoint and exclusive acquisition. Never launch, fork,
     /// or wait for Git with this guard. Keep it through writer shutdown.
     pub fn private(

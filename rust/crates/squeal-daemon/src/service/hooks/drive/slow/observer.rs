@@ -119,6 +119,24 @@ fn external(ctx: &Live<'_>, p: &Prepare, end: Instant) -> Result<context::Extern
 }
 
 impl SlowObserver {
+    /// Discard this view after the read-only poll. Only admit can rebind it.
+    pub(in crate::service) fn hint_inputs(
+        &self,
+        step: &hook_read::Step<'_>,
+    ) -> io::Result<(&Slow, Option<&str>)> {
+        check_policy(step, Some(self.seed.policy))?;
+        let facts = step.facts.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+        if !facts.fast.recorded
+            || (self.accepted.is_some() && self.accepted != facts.guard.handoff())
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok((
+            &self.seed.machine,
+            self.head.as_ref().and_then(|h| h.as_deref()),
+        ))
+    }
+
     fn admit(mut self, ctx: &mut Live<'_>, hook: &Hook, bind: bool) -> Result<Self> {
         ctx.deadline = ctx.deadline.min(self.seed.deadline);
         let p = prepare(hook)?;
