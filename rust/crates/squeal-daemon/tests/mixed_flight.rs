@@ -131,28 +131,38 @@ fn mixed() -> Repo {
     repo
 }
 
-fn run(repo: &Repo, pool: &daemon::registration::Owners) -> daemon::registration::Handle {
+fn start(repo: &Repo) -> daemon::registration::Handle {
+    let (pool, _) = single_slot(repo);
     let h = pool.start(settings(&repo.root)).unwrap();
+    run(&h);
+    h
+}
+
+fn owner<'a>(repo: &'a Repo, h: &'a daemon::registration::Handle) -> Owner<'a> {
+    Owner::bind(&repo.scratch, h, &settings(&repo.root), h.incarnation()).unwrap()
+}
+
+fn run(h: &daemon::registration::Handle) {
     assert_eq!(h.evidence(end()).unwrap().files.len(), 2);
     h.request(vec![TestFileRef::new("app", "red.test.mjs")], 5000, end())
         .unwrap();
     wait(|| h.hook_status(end()).unwrap().files[0].phase == Some(Phase::Settled));
     assert_eq!(h.request_groups(&["suite"], end()).unwrap(), 1);
     wait(|| h.temp().join("starts").exists());
-    h
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn fresh_failure_and_open_group_while_node_is_gated() {
     let repo = mixed();
-    let (pool, _) = single_slot(&repo);
-    let h = run(&repo, &pool);
-    let owner = Owner::bind(&repo.scratch, &h, &settings(&repo.root), h.incarnation()).unwrap();
+    let h = start(&repo);
+    let owner = owner(&repo, &h);
     let pending = owner.inspect(end()).unwrap();
     assert!(pending.ready && !pending.refining && !pending.fresh);
     assert!(!pending.files[0].current);
     let pin = consumer(&repo);
+    assert!(!h.confirm(&pending, end()).unwrap());
+    assert_eq!(h.request_groups(&["suite"], end()).unwrap(), 1);
     let submitted = repo.writer.stats().submitted;
     let cut = owner
         .fresh(Instant::now() + Duration::from_secs(2))
@@ -180,6 +190,7 @@ fn fresh_failure_and_open_group_while_node_is_gated() {
     assert!(h.last().unwrap().executing);
     fs::write(h.temp().join("go"), "").unwrap();
     wait(|| !h.last().unwrap().running);
+    assert_eq!(fs::read(h.temp().join("starts")).unwrap(), b"x");
     assert!(!h.confirm(e, end()).unwrap());
     assert!(guard.recheck(&owner).is_err());
     assert!(!repo.read(|tx| guard.revalidate(tx)));
@@ -187,3 +198,6 @@ fn fresh_failure_and_open_group_while_node_is_gated() {
     assert!(complete.evidence().files.iter().all(|f| f.current));
     h.retire(end()).unwrap();
 }
+
+#[path = "mixed_flight/races.rs"]
+mod races;

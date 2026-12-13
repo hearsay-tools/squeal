@@ -216,6 +216,7 @@ impl Driver {
             self.refuse_confirmation();
             return Ok(false);
         }
+        let running = c.running;
         if matches!(call.command, Command::Confirm) {
             match j.engine_mut().confirm_inputs(epoch()?) {
                 Ok(true) => (),
@@ -235,11 +236,10 @@ impl Driver {
         if let Response::Evidence(Ok(proof)) = &mut snapshot {
             // Never stamp *after* refresh_shared: that could certify a peer write
             // we have not processed. The final forced check covers this sample.
-            proof.growth = Some(crate::writer::snapshot(
-                &pool.scratch,
-                squeal_store::StoreKind::Main,
-                crate::inventory::stamp,
-            )?);
+            let worktree = j.engine().worktree();
+            crate::writer::snapshot(&pool.scratch, squeal_store::StoreKind::Main, |tx| {
+                proof.stamp(tx, worktree, running)
+            })?;
         }
         #[cfg(test)]
         (pool.probe)(faults::Cut::Fresh, j);

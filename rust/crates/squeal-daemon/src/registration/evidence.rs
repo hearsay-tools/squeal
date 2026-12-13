@@ -18,6 +18,9 @@ use std::{
 #[derive(PartialEq)]
 pub struct Evidence {
     policy: std::sync::Arc<squeal_policy::LoadedPolicy>,
+    // A busy owner compares the existing publication rather than replacing
+    // it. Pin its ledger stamp even before the hook takes its SQL guard.
+    flight_ledger: Option<[u8; 32]>,
     /// A stamp covered by the final journal check. Absent for inspection.
     pub growth: Option<u64>,
     pub registration: String,
@@ -34,6 +37,38 @@ pub struct Evidence {
 }
 
 impl Evidence {
+    pub(super) fn stamp(
+        &mut self,
+        tx: &rusqlite::Transaction<'_>,
+        worktree: &str,
+        running: bool,
+    ) -> rusqlite::Result<()> {
+        self.growth = Some(crate::inventory::stamp(tx)?);
+        if running {
+            self.flight_ledger = Some(tx.query_row(
+                "SELECT value FROM meta WHERE key='dev.ledger.'||?||'.stamp'",
+                [worktree],
+                |r| {
+                    let stamp = r.get_ref(0)?.as_str()?;
+                    // 032-62 scratch cursor: 128-bit nonce, colon, HEAD digest.
+                    if stamp.len() != 32 + 1 + 64
+                        || !stamp.split_once(':').is_some_and(|(nonce, head)| {
+                            nonce.len() == 32
+                                && nonce
+                                    .bytes()
+                                    .chain(head.bytes())
+                                    .all(|b| b.is_ascii_hexdigit())
+                        })
+                    {
+                        return Err(rusqlite::Error::InvalidQuery);
+                    }
+                    Ok(squeal_keys::digest::sha256(&[stamp.as_bytes()]))
+                },
+            )?);
+        }
+        Ok(())
+    }
+
     /// Settled by this engine. For hook decisions only, not a wire field.
     pub(crate) fn loaded(&self) -> &squeal_policy::LoadedPolicy {
         &self.policy
@@ -211,6 +246,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
         .collect();
     Ok(Evidence {
         policy: view.policy(),
+        flight_ledger: None,
         growth: None,
         registration: view.incarnation().into(),
         revision: c.revision,

@@ -181,16 +181,17 @@ wakes the planner only. It does not record a turn or establish idleness.
 
 ### Confirming a pinned SQL projection (032-111)
 
-`Handle::evidence(end)` is still mandatory for acquisition. `recheck` is a
-**second full reconciliation**. In the real keyed failure test it returned
-true but rotated `dev.ledger.<wt>.stamp` via inventory `replace_exact` even
-without changes. The first hook projection therefore failed its own 102 SQL
-revalidation (`durable evidence changed`). 106 checks that stamp too. Keep
-both guards intact. After such a read use `handle.confirm(&proof, end)?`
-instead. This requires a prior fresh proof, the same registration, a driver
-step, ready nonquiet state, forced journal peer check and whole evidence
-equality (now including the original result fingerprints). It cannot acquire
-freshness from inspection. A competing refresh or dirty engine can refuse.
+`Handle::evidence(end)` acquires by full reconciliation (see 136 for a
+busy owner). `recheck` is a **second full reconciliation**. In the real keyed
+failure test it returned true but rotated `dev.ledger.<wt>.stamp` via
+inventory `replace_exact` even without changes. The first hook projection
+therefore failed its own 102 SQL revalidation (`durable evidence changed`).
+106 checks that stamp too. Keep both guards intact. After such a read use
+`handle.confirm(&proof, end)?` instead. This requires a prior fresh proof,
+the same registration, a driver step, ready nonquiet state, forced journal
+peer check and whole evidence equality (including the original result
+fingerprints). It cannot acquire freshness from inspection. A competing
+refresh or dirty engine can refuse.
 
 ### Disk comparison before the final peer check (032-125)
 
@@ -231,3 +232,27 @@ expires a queued request and catches an edit after the last watch drain.
 Disk is not atomic with the SQL commit: changes after a path's observation
 can still race submission, and unobserved change/revert is not ruled out.
 No new D15 exception or change to D14's replacement-patch limitation.
+
+### Acquiring during a flight (032-136)
+
+For `hook_read`'s `Mode::Fresh` use `owner.fresh(self.end)?` in place of
+`owner.refresh(self.end)?`. Same `io::Result<Cut<'_>>`, original deadline.
+Keep Pending on inspection. The owner chooses at dispatch, never from a
+prior inspection. Without a flight it still requests full reconciliation.
+With a flight it uses the 125 confirmation path after the normal step and
+poll. No discovery behind the busy host or new inventory on stable inputs.
+Competing refresh, incomplete, quiet, refining or changed state can refuse.
+Never fall back to inspection for current claims.
+
+While running, sample the scratch ledger stamp digest with growth before
+the forced peer check. Whole evidence equality now rejects a stamp rotation
+even between acquisition and the first SQL projection at the same revision.
+Use `cut.project` or `project_with_external` as before. They recheck after
+projection. Keep the outer pins, pre-submit confirmation outside SQL and
+`guard.revalidate(tx)` in the immediate job. Do not spend this guard at a
+held vote. The 125 cost and observation limits apply to acquisition too.
+
+In `tests/mixed_flight.rs` full refresh timed out at two seconds with a
+real gated Node test. The fresh cut lets Stop see a separate current failure
+and the required group still open. The running file is keyed, not current.
+No extra writer submission or second launch. Completion invalidates the cut.
