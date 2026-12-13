@@ -287,3 +287,9 @@ Moved verbatim from `docs/board.md`; history only. The coordinator appends finis
 |---|---|---|---|
 | 005-172 guard subcommand flags independently | done (0.1.810) | 005 D6, `tasks/wave-48.5.md`: 005-167 review B1. | Sibling flags cannot hide parser-only omissions or stale catalog entries for ci and pools. |
 | 005-173 correct command effects and pool example | done (0.1.810) | 005 D6, `tasks/wave-48.5.md`: review B2 and S1; coordinator integration. | Distinguish plain snapshots and named waits, explain retention and direct executable arguments; regenerate skill and website copies. |
+
+### Wave 49: show where Jest projects belong
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 005-174 explain rejected Jest runner | done (0.1.812, worker `1b7706bb`, the human, 2026-12-13) | 019 D6, 032 D13, 006 D11. `tasks/wave-49.md` | A rejected `checks[].runner: "jest"` points to top-level `jest` in checks and setup. TS and Rust agree on the problem. CLI contract for 032-256. |
