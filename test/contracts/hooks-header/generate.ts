@@ -9,6 +9,7 @@ import type { HookDeps } from "../../../src/harness/shared/hook.js";
 import { owedOf } from "../../../src/harness/shared/owed.js";
 import { primer } from "../../../src/harness/shared/primer.js";
 import { registerAtStart } from "../../../src/harness/shared/session.js";
+import { changes } from "./changes.js";
 import { headers } from "./headers.js";
 
 const traits = {
@@ -80,7 +81,7 @@ export async function vectors() {
       });
     }
   }
-  rows.push(...headers());
+  rows.push(...headers(), ...changes());
   return `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
 }
 

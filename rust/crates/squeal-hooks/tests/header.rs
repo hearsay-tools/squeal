@@ -30,6 +30,7 @@ fn production_text_and_marks() {
             "start" => start(&row, command),
             "header" => summary(&row, &d),
             "news" => news(&row, &d),
+            "changes" => changes(&row, &d),
             "fit" => Value::from(fit_uncovered(&texts(&row["paths"], "paths").unwrap())),
             _ => panic!("unknown case"),
         };
@@ -181,4 +182,55 @@ fn quiet_or_withdrawn_evidence_cannot_back_current_counts_or_a_coverage_warning(
     );
     coverage.closures = &[None];
     assert!(read(&coverage).line.is_none());
+}
+fn changes(row: &Value, d: &Display) -> Value {
+    let mut h = Header::decode(&row["header"], true).unwrap();
+    let input = &row["input"];
+    h.with_told_start(&input["prior"], 90000);
+    let ids: Vec<_> = input["now"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|k| k["id"].as_js_str().unwrap().clone())
+        .collect();
+    let changes = h
+        .changes(
+            d,
+            Boundary {
+                stop: input["stop"].as_bool().unwrap_or(true),
+                transitions: input["transitions"].as_bool().unwrap_or(false),
+                rest: match input["rest"]["kind"].as_str() {
+                    Some("quiet") => Rest::Quiet,
+                    Some("overdue") => Rest::Overdue,
+                    _ => Rest::None,
+                },
+                prior_live: &input["prior"],
+                prior_holds: &input["before"],
+                hold_ids: &ids,
+                queued: 2,
+                running: 1,
+            },
+        )
+        .unwrap();
+    let holds = changes.holds.as_ref().map(|m| {
+        Value::Array(
+            m.as_array()
+                .into_iter()
+                .flatten()
+                .map(|k| k["id"].clone())
+                .collect(),
+        )
+    });
+    let text = (holds.is_some() || changes.liveness.is_some()).then(|| {
+        h.context(
+            d,
+            News::default(),
+            false,
+            &changes,
+            Headline::default(),
+            None,
+        )
+        .unwrap()
+    });
+    object! {"forgetRest"=>changes.forget_rest,"mark"=>changes.liveness,"holds"=>holds,"text"=>text}
 }
