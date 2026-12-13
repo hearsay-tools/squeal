@@ -249,7 +249,7 @@ export const METRICS = [
   },
   {
     id: "cell.setupFailed",
-    what: "Cell setup failed: plain Vitest, the full run or the store aging did not succeed, so the cell measured nothing",
+    what: "Cell setup failed: plain Vitest, the full run, store aging or CI setup did not succeed, so the cell measured nothing",
     unit: "",
     gate: true,
     group: "Correctness",
@@ -444,6 +444,7 @@ export function cellValues(cellDir) {
   }
   const steps = rows.filter((r) => r.kind === "step");
   const by = (type) => steps.filter((s) => s.type === type);
+  const imp = cell.phases.upstream?.ci?.import;
   const v = {
     ...hookValues(rows),
     ...writeWaitValues(cell, cellDir),
@@ -455,7 +456,7 @@ export function cellValues(cellDir) {
     "cell.setupFailed": setupFailures(cell.phases),
     ...noticeValues(rows, cell.files),
     ...ffValues(rows),
-    "ff.import.s": cell.phases.upstream?.ci ? cell.phases.upstream.ci.import.ms / 1000 : null,
+    "ff.import.s": imp && !imp.skipped ? imp.ms / 1000 : null,
   };
   return { cell, v };
 }
@@ -467,9 +468,13 @@ function setupFailures(p) {
   if (p.runAll && p.runAll.code !== 0) n++;
   // `age.code` was the code store's numbers in runs before 2026-11-21; only a number is an exit code.
   if (p.age && (p.age.err || (typeof p.age.code === "number" && p.age.code !== 0))) n++;
-  // ff-ci: a CI record (the tests' own exit code), export or import that failed.
+  // Older ff-ci runs attempted all steps. Count each real failure, never a skipped step.
   const ci = p.upstream?.ci;
-  if (ci) n += [ci.record, ci.export, ci.import].filter((x) => x.code !== 0).length;
+  if (ci) {
+    for (const step of [ci.copy, ci.record, ci.export, ci.import]) {
+      if (step && !step.skipped && (step.code !== 0 || step.error)) n++;
+    }
+  }
   return n;
 }
 

@@ -29,9 +29,9 @@ import {
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
+import { ciImport } from "./ci-import.mjs";
 import {
   background,
-  ciImportCommands,
   cpuJiffies,
   daemonPids,
   procStat,
@@ -527,37 +527,6 @@ async function makeUpstream(count, kind) {
     await squeal(up, ["stop"], 60_000);
     result.runAll = { ms: r.ms, code: r.code };
   }
-  if (kind === "ci") result.ci = await ciImport(up);
+  if (kind === "ci") result.ci = await ciImport({ up, main, work, cli: [cliCmd, ...cli], env });
   return result;
-}
-
-/**
- * Spec 018's path for a base branch's results: in the upstream checkout, as CI would, run the
- * tests under `squeal ci record` and write one export with `squeal ci export`; then
- * `squeal import` the export into the shared store from the main worktree, before the
- * fast-forward. Each step's time, exit code and the import's own report are kept. The
- * record runs with CI=true, as in a CI job: Vitest then writes no snapshot, and `ci export`
- * refuses a run that may have written one (2026-11-21: "snapshot update new ... wrote nothing").
- */
-async function ciImport(up) {
-  await timed("cp", ["-a", join(main, "node_modules"), join(up, "node_modules")]);
-  const parts = join(work, "ci-parts");
-  const file = join(work, "ci-export.json.gz");
-  const steps = ciImportCommands([cliCmd, ...cli], {
-    parts,
-    file,
-    vitest: join(up, "node_modules/.bin/vitest"),
-  });
-  const rec = await timed(...steps.record, {
-    env: { ...env, CI: "true" },
-    cwd: up,
-    timeoutMs: 3_600_000,
-  });
-  const exp = await timed(...steps.export, { env, cwd: up, timeoutMs: 600_000 });
-  const imp = await timed(...steps.import, { env, cwd: main, timeoutMs: 600_000 });
-  return {
-    record: { ms: rec.ms, code: rec.code, tail: (rec.stdout + rec.stderr).slice(-400) },
-    export: { ms: exp.ms, code: exp.code, tail: (exp.stdout + exp.stderr).slice(-600) },
-    import: { ms: imp.ms, code: imp.code, out: (imp.stdout + imp.stderr).slice(-1500) },
-  };
 }
