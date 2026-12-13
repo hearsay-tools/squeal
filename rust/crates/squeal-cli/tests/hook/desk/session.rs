@@ -171,3 +171,86 @@ fn compact_uses_the_disposition_of_this_open_not_the_source_or_pin() {
         );
     }
 }
+
+#[test]
+fn suppressed_launch_still_collects_and_votes_on_the_peer_epoch() {
+    let f = Fixture::new();
+    f.schema();
+    let epoch = format!("h{REG}");
+    serve(
+        &f,
+        6,
+        move |n, req, server| match (n, req) {
+            (1 | 4, Request::Stats) => peer(server),
+            (
+                2,
+                Request::Native {
+                    op: Operation::Preflight,
+                    ..
+                },
+            ) => preflight(false),
+            (3, Request::HookOpen { .. }) => LifecycleReply::Opened(generation()).encode().unwrap(),
+            (
+                5,
+                Request::Native {
+                    op:
+                        Operation::Admit {
+                            engine: None,
+                            prior: Prior::Paired,
+                        },
+                    hook,
+                    ..
+                },
+            ) => {
+                assert!(
+                    matches!(hook.action, Action::Prepare(p) if p.generation == Some(generation()))
+                );
+                object! {"native"=>array!["admit", &epoch, held(generation(), Answer::Context("stopped".into()))]}
+            }
+            (
+                6,
+                Request::Native {
+                    op: Operation::Control { epoch: id },
+                    hook,
+                    ..
+                },
+            ) => {
+                assert_eq!(id, epoch);
+                object! {"native"=>array!["control", &epoch, vote(hook.action)]}
+            }
+            _ => panic!("unexpected call {n}"),
+        },
+        || {
+            let out = f.run("codex", "session-start", event(&f.root, "resume"));
+            assert!(out.status.success() && out.stderr.is_empty());
+            assert_eq!(out.stdout,br#"{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"stopped"}}"#);
+        },
+    );
+}
+
+#[test]
+fn active_engine_turnover_ends_the_route_before_admission() {
+    let f = Fixture::new();
+    f.schema();
+    let root = f.root.clone();
+    serve(
+        &f,
+        3,
+        move |n, req, server| match (n, req) {
+            (1, Request::Stats) => stats(server, &root),
+            (
+                2,
+                Request::Native {
+                    op: Operation::Preflight,
+                    ..
+                },
+            ) => preflight(false),
+            (3, Request::Stats) => {
+                let row = stats(server, &root)["roots"][0].clone();
+                object! {"server"=>server, "roots"=>array![with(row,"registration","e".repeat(32))]}
+            }
+            _ => panic!("unexpected call {n}"),
+        },
+        || silent(f.run("codex", "post-tool-use", event(&f.root, ""))),
+    );
+}

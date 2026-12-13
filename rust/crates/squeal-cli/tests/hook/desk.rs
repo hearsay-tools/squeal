@@ -230,3 +230,6 @@ fn waiter_excludes_a_competitor_through_grace_and_pins_the_real_open_through_vot
         waiter_lock::State::Absent
     );
 }
+
+#[path = "desk/endings.rs"]
+mod endings;
