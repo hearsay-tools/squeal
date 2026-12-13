@@ -212,7 +212,7 @@ fn engine_arrival_retires_the_offer_and_never_redirects_admit_or_vote() {
 }
 
 #[test]
-fn missing_is_checked_and_history_never_drives_an_unpaired_prompt() {
+fn missing_noninteractive_prompt_is_silent_on_history_and_engine_only_while_absent() {
     use squeal_daemon::consumers::preflight;
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
@@ -225,10 +225,17 @@ fn missing_is_checked_and_history_never_drives_an_unpaired_prompt() {
             event("main", None, Event::Prompt { interactive: false }),
         )
     };
-    assert_eq!(
-        prompt(None, Prior::Missing).err(),
-        Some(Refusal::Unavailable)
-    );
+    assert!(matches!(
+        prompt(None, Prior::Missing),
+        Ok(Reply::Hook {
+            route: Route::History(_),
+            reply: HookReply::Answer {
+                generation: None,
+                answer: Answer::Silent,
+                report: None
+            },
+        })
+    ));
     assert!(lookup(&d, &root, "main").is_none());
     let id = Some(register(&d, &root));
     assert!(matches!(
