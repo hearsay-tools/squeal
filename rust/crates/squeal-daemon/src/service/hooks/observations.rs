@@ -50,19 +50,11 @@ impl unbound::Progress for Progress {
 }
 
 type Slot = unbound::Checkout<Progress>;
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-240: awaiting Finish dispatch")
-)]
 mod restore;
 pub(in crate::service) use restore::Reservation;
 
 enum Input<'a> {
     Start(&'a Stamp, &'a Local),
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "032-240: awaiting Finish dispatch")
-    )]
     Restore(&'a transfer::Retained, Authenticated),
     Continue(SlowObserver),
 }
