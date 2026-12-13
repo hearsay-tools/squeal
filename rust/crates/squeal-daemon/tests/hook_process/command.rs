@@ -37,16 +37,22 @@ pub fn git(dir: &Path, args: &[&str]) {
     assert_eq!(exit, 0, "git fixture");
 }
 
+pub enum Sink {
+    Capture,
+    Disconnect,
+    Broken,
+}
+
 pub struct Call {
     child: Child,
-    out: File,
+    out: Option<File>,
     err: File,
     deadline: Instant,
 }
 
 pub struct Output {
     pub code: i32,
-    pub out: String,
+    pub out: Option<String>,
     pub err: String,
 }
 
@@ -59,19 +65,33 @@ fn capture(mut f: File) -> String {
 }
 
 impl Call {
-    pub fn spawn(cmd: &mut Command, input: &str, lose_output: bool) -> Self {
-        let mut stdin = tempfile::tempfile().unwrap();
+    pub fn spawn(cmd: &mut Command, input: &str, sink: Sink, home: Option<&Path>) -> Self {
+        let mut stdin = tempfile::tempfile_in("/tmp").unwrap();
         stdin.write_all(input.as_bytes()).unwrap();
         stdin.rewind().unwrap();
-        let out = tempfile::tempfile().unwrap();
-        let err = tempfile::tempfile().unwrap();
-        let stdout = if lose_output {
-            Stdio::piped()
-        } else {
-            out.try_clone().unwrap().into()
+        let mut out = None;
+        let err = tempfile::tempfile_in("/tmp").unwrap();
+        let stdout = match sink {
+            Sink::Capture => {
+                let file = tempfile::tempfile_in("/tmp").unwrap();
+                out = Some(file.try_clone().unwrap());
+                file.into()
+            }
+            Sink::Disconnect => Stdio::piped(),
+            Sink::Broken => {
+                let (reader, writer) = std::io::pipe().unwrap();
+                drop(reader);
+                writer.into()
+            }
         };
+        cmd.env_clear();
+        if let Some(home) = home {
+            cmd.env("HOME", home).env("TMPDIR", home);
+        }
+        if cmd.get_current_dir().is_none() {
+            cmd.current_dir("/"); // version probe from live::linked
+        }
         let child = cmd
-            .env_clear()
             .env("GIT_NO_REPLACE_OBJECTS", "1")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("PATH", "/usr/bin:/bin")
@@ -101,7 +121,7 @@ impl Call {
             if let Some(exit) = self.child.try_wait().unwrap() {
                 return Output {
                     code: exit.code().expect("command signaled"),
-                    out: capture(self.out),
+                    out: self.out.map(capture),
                     err: capture(self.err),
                 };
             }
@@ -115,19 +135,18 @@ impl Call {
 }
 
 pub fn run(cmd: &mut Command, input: &str) -> (i32, String) {
-    let result = Call::spawn(cmd, input, false).finish();
-    (result.code, result.out)
+    let result = Call::spawn(cmd, input, Sink::Capture, None).finish();
+    (result.code, result.out.unwrap())
 }
 
 // The shell passes through the *original* lifetime descriptor and execs the
 // real daemon. No daemon can answer Prepare until the test releases this FIFO.
-const BARRIER: &str = r#"#!/bin/sh
+const BARRIER: &str = r#"#!/bin/bash
 set -eu
-umask 077
 base=${0%/*}
 [ "$1" = serve-inherited ]
 printf '%s\n' "$$" >> "$base/launches"
-read -r go < "$base/gate"
+read -r -t 5 go <> "$base/gate"
 [ "$go" = serve ]
 exec "$base/dev" "$@"
 "#;
