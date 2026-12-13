@@ -136,6 +136,9 @@ fn unrelated_growth_spares_current_and_delayed_inventory() {
     before_ack(&repo, &mut a);
     repo.reader("journal/read.mjs", &[a.engine().worktree(), &old, "pass"]);
     assert!(commit(&mut a).is_empty());
+    // The post-ack union must not cost this unrelated owner its next turn.
+    assert!(a.engine().control().ready);
+    assert!(a.engine().status().files[0].current);
     a.retire().unwrap();
     b.retire().unwrap();
 }
