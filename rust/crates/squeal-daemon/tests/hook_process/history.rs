@@ -5,6 +5,9 @@ use squeal_engine::outcomes::Outcome;
 use squeal_json::{array, to_string};
 use std::fs;
 
+#[path = "history/registration.rs"]
+mod registration;
+
 const HEADER: &str = "SQUEAL · registered at revision 0\nKnown failures: 0; all 1 test file is current (run on the files as they are now).";
 
 fn failure(linked: bool) -> String {
@@ -165,18 +168,22 @@ fn regression(linked: bool, test: fn(&Pair<'_>, &Pin, &str)) {
                 Ok(())
             })
             .unwrap();
+            // The input now passes on disk. Neither owner can assert that from SQL.
+            pair.roots[0].edit("good", "unobserved");
             test(pair, &pin, &failure(linked));
         });
     });
 }
 
-fn told(pair: &Pair<'_>, pin: &Pin, failed: bool) {
+fn told(pair: &Pair<'_>, pin: &Pin, outcome: Outcome) {
     writer::snapshot(pair.scratch, StoreKind::Main, |tx| {
-        let view = pin.view(tx)?;
-        assert_eq!(
-            view.stored().values().any(|e| e.outcome == Outcome::Fail),
-            failed
-        );
+        let id = tx.query_row(
+            "SELECT check_id FROM known_states WHERE worktree_id=? AND outcome='fail'
+             AND validity='current' AND observed_at=1",
+            [&pin.key().identity().worktree_id],
+            |r| r.get(0),
+        )?;
+        assert_eq!(pin.view(tx)?.told(id).unwrap().outcome, outcome);
         Ok(())
     })
     .unwrap();
@@ -219,7 +226,7 @@ fn prompt(pair: &Pair<'_>, pin: &Pin, failure: &str) {
     // ResetPrompt commits first. A broken stdout must not pay the offered delta.
     assert!(lost.stamp != ended.stamp && lost.idle == ended.idle);
     assert_eq!((lost.seen, lost.delivered), (ended.seen, None));
-    told(pair, pin, false);
+    told(pair, pin, Outcome::Pass);
     check(
         pair,
         "user-prompt-submit",
@@ -229,7 +236,7 @@ fn prompt(pair: &Pair<'_>, pin: &Pin, failure: &str) {
     let heard = paid(pair, pin, 1);
     assert!(heard.stamp != lost.stamp && heard.idle.is_none());
     assert_eq!(heard.delivered, Some(heard.seen));
-    told(pair, pin, true);
+    told(pair, pin, Outcome::Fail);
     check(pair, "user-prompt-submit", payload, "");
     let next = paid(pair, pin, 1);
     assert!(next.stamp != heard.stamp);
@@ -246,4 +253,46 @@ fn private_prompt() {
 #[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
 fn peer_prompt() {
     regression(true, prompt);
+}
+
+fn edit(pair: &Pair<'_>, pin: &Pin, failure: &str) {
+    let payload = object! {
+        "session_id"=>"session", "hook_event_name"=>"PreToolUse", "cwd"=>pair.roots[0].name(),
+        "tool_name"=>"apply_patch", "tool_input"=>object!{}
+    };
+    let before = paid(pair, pin, 0);
+    lost_live(pair, 0, Codex, "pre-tool-use", payload.clone());
+    let lost = paid(pair, pin, 0);
+    assert!(lost.stamp == before.stamp && lost.idle == before.idle);
+    assert_eq!((lost.seen, lost.delivered), (before.seen, None));
+    told(pair, pin, Outcome::Pass);
+    let reason = format!(
+        "{failure}\n\nSqueal policy interrupt.onRegression denied this apply_patch call, so the edit was not applied. The same call can be re-issued; this regression does not deny again."
+    );
+    let deny = object! {"hookSpecificOutput"=>object! {
+        "hookEventName"=>"PreToolUse", "permissionDecision"=>"deny", "permissionDecisionReason"=>reason
+    }};
+    check(pair, "pre-tool-use", payload.clone(), &to_string(&deny));
+    let heard = paid(pair, pin, 1);
+    assert!(heard.stamp != lost.stamp && heard.idle.is_none());
+    assert_eq!(heard.delivered, Some(heard.seen));
+    told(pair, pin, Outcome::Fail);
+    for _ in 0..2 {
+        check(pair, "pre-tool-use", payload.clone(), "");
+        let next = paid(pair, pin, 1);
+        assert!(next.seen > heard.seen && next.stamp == heard.stamp);
+        assert_eq!(next.delivered, heard.delivered);
+    }
+}
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn private_edit() {
+    regression(false, edit);
+}
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn peer_edit() {
+    regression(true, edit);
 }
