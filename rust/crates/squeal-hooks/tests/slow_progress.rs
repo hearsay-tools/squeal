@@ -1,3 +1,6 @@
+#[path = "slow_progress/reject.rs"]
+mod reject;
+
 use squeal_hooks::{Harness, stop::*};
 
 fn offline() -> View<'static> {
@@ -31,24 +34,15 @@ fn first_arrival_does_not_repeat_skipped_names_or_restart_the_group_clock() {
             SlowAction::Pending(_)
         ));
         let progress = original.clone().into_progress().unwrap();
-        let mut moved = progress
-            .restore(
-                Harness::Codex,
-                0,
-                400.,
-                400,
-                &View {
-                    turn: 7,
-                    ..offline()
-                },
-                &both,
-            )
-            .unwrap();
         let mut live = View {
+            turn: 7,
             endpoint: true,
             daemon: Daemon::Up,
             ..offline()
         };
+        let mut moved = progress
+            .restore(Harness::Codex, 0, 400., 400, &live, &both)
+            .unwrap();
         let expected = SlowAction::Request {
             groups: vec![next],
             by_ms,
@@ -74,4 +68,215 @@ fn first_arrival_does_not_repeat_skipped_names_or_restart_the_group_clock() {
             ));
         }
     }
+}
+
+fn begin(wait_ms: f64) -> Slow {
+    Slow::begin(Harness::Codex, 0, 0, wait_ms, &open(&[])).unwrap()
+}
+
+fn resume(slow: Slow, wait_ms: f64, now: u64) -> Slow {
+    slow.into_progress()
+        .unwrap()
+        .restore(Harness::Codex, 0, wait_ms, now, &offline(), &open(&[]))
+        .unwrap()
+}
+
+#[test]
+fn continuous_down_and_interrupted_down_keep_distinct_origins() {
+    let r = open(&["a"]);
+    for interrupted in [false, true] {
+        let mut original = begin(20000.);
+        original.poll(100, &offline(), &r);
+        if interrupted {
+            let starting = View {
+                daemon: Daemon::Starting,
+                ..offline()
+            };
+            original.poll(9850, &starting, &r);
+        }
+        let moved = resume(original.clone(), 20000., 10100);
+        for mut machine in [original, moved] {
+            if interrupted {
+                assert_eq!(
+                    machine.poll(10100, &offline(), &r),
+                    SlowAction::Pending(Pending {
+                        by_ms: 20100,
+                        retry_ms: 250
+                    })
+                );
+            }
+            let elapsed = if interrupted { 20000 } else { 10000 };
+            let SlowAction::TakeTurn(hold) = machine.poll(100 + elapsed, &offline(), &r) else {
+                panic!()
+            };
+            assert_eq!(hold.waited_ms, Some(elapsed as f64));
+        }
+    }
+}
+
+#[test]
+fn read_tree_is_already_issued_but_group_time_starts_after_git() {
+    let r = open(&["a"]);
+    let mut dirty = offline();
+    dirty.edits = Edits {
+        since: Some(0),
+        registered_head: Some("A"),
+        ..Edits::default()
+    };
+    let mut original = begin(400.5);
+    assert_eq!(
+        original.poll(100, &dirty, &r),
+        SlowAction::ReadTree { by_ms: 1100 }
+    );
+    assert_eq!(original.accepted_handoff(), Some(100));
+    let progress = original.clone().into_progress().unwrap();
+    assert!(matches!(
+        progress.phase,
+        SlowPhase::ReadTree { handoff_ms: 100 }
+    ));
+    let moved = progress
+        .restore(Harness::Codex, 0, 400.5, 900, &dirty, &r)
+        .unwrap();
+    for mut machine in [original, moved] {
+        dirty.edits.clean_head = Some("A");
+        assert_eq!(machine.clone().poll(900, &dirty, &r), SlowAction::Silent);
+        dirty.edits.clean_head = None;
+        assert_eq!(
+            machine.poll(900, &dirty, &r),
+            SlowAction::Pending(Pending {
+                by_ms: 1301,
+                retry_ms: 250
+            })
+        );
+        assert!(matches!(
+            machine.poll(1301, &dirty, &r),
+            SlowAction::TakeTurn(Hold {
+                waited_ms: Some(400.5),
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn late_arrival_preserves_inner_deadlines_and_rechecks_instead_of_deciding() {
+    let r = open(&["a"]);
+    let mut waiting = begin(400.);
+    let missing = View::default();
+    waiting.poll(100, &missing, &r);
+    let mut almost = resume(waiting.clone(), 400., 2999);
+    assert_eq!(
+        almost.poll(2999, &missing, &r),
+        SlowAction::Pending(Pending {
+            by_ms: 3000,
+            retry_ms: 1
+        })
+    );
+    // The stamp, not the arrival, must fall inside the handoff window.
+    let mut late = resume(waiting, 400., 4000);
+    assert_eq!(late.clone().poll(4000, &missing, &r), SlowAction::Silent);
+    assert_eq!(
+        late.poll(4000, &offline(), &r),
+        SlowAction::Pending(Pending {
+            by_ms: 4400,
+            retry_ms: 250
+        })
+    );
+
+    let mut original = begin(400.);
+    original.poll(100, &offline(), &r);
+    let moved = resume(original.clone(), 400., 600);
+    for mut machine in [original, moved] {
+        assert_eq!(
+            machine.clone().poll(600, &offline(), &open(&[])),
+            SlowAction::Silent
+        );
+        assert!(matches!(
+            machine.poll(600, &offline(), &r),
+            SlowAction::TakeTurn(Hold {
+                waited_ms: Some(400.),
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn sub_ms_and_outer_deadlines_survive_transfer() {
+    let r = open(&["a"]);
+    let mut fractional = begin(0.5);
+    fractional.poll(100, &offline(), &r);
+    let mut moved = resume(fractional, 0.5, 100);
+    let live = View {
+        endpoint: true,
+        ..offline()
+    };
+    assert_eq!(
+        moved.poll(100, &live, &r),
+        SlowAction::Pending(Pending {
+            by_ms: 101,
+            retry_ms: 1
+        })
+    );
+    assert!(matches!(
+        moved.poll(101, &live, &r),
+        SlowAction::TakeTurn(Hold {
+            waited_ms: Some(0.5),
+            ..
+        })
+    ));
+    let mut delayed = begin(5000.);
+    delayed.poll(3_599_900, &offline(), &r);
+    let mut moved = resume(delayed, 5000., 3_599_990);
+    assert_eq!(
+        moved.poll(3_599_990, &live, &open(&["b"])),
+        SlowAction::Request {
+            groups: vec!["b"],
+            by_ms: 3_600_000
+        }
+    );
+    assert_eq!(moved.poll(3_600_000, &live, &r), SlowAction::Silent);
+}
+
+#[test]
+fn refinement_spends_nothing_and_mixed_lint_names_share_the_request_window() {
+    let mut r = Required {
+        tests: &["tests"],
+        lint: &["lint"],
+        refining: true,
+        ..Required::default()
+    };
+    let mut s = Slow::begin(Harness::Antigravity, 5000, 0, 5000., &r).unwrap();
+    let mut v = View {
+        handoff_ms: Some(3000),
+        ..offline()
+    };
+    s.poll(5100, &v, &r);
+    let before = s.clone().into_progress().unwrap();
+    assert!(matches!(&before.phase,SlowPhase::Groups{asked,..} if asked.is_empty()));
+    let mut first = before
+        .restore(Harness::Antigravity, 5000, 5000., 5200, &v, &r)
+        .unwrap();
+    r.open_lint = &["lint"];
+    s.poll(5200, &v, &r);
+    let after = s.into_progress().unwrap();
+    v.endpoint = true;
+    assert_eq!(
+        first.poll(5200, &v, &r),
+        SlowAction::Request {
+            groups: vec!["lint"],
+            by_ms: 7200
+        }
+    );
+    let mut later = after
+        .restore(Harness::Antigravity, 5000, 5000., 5300, &v, &r)
+        .unwrap();
+    r.open_tests = &["tests"];
+    assert_eq!(
+        later.poll(5300, &v, &r),
+        SlowAction::Request {
+            groups: vec!["tests"],
+            by_ms: 7300
+        }
+    );
 }

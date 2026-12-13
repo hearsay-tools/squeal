@@ -5,6 +5,7 @@ use super::{Daemon, Hold, Pending, Required, View, pending};
 use crate::{Harness, MAX_WAIT_MS};
 use std::collections::HashSet;
 
+const OUTER_MS: u64 = 3_600_000;
 const HANDOFF_MS: u64 = 3_000;
 const SLACK_MS: u64 = 2_000;
 const DOWN_MS: u64 = 10_000;
@@ -16,7 +17,7 @@ const POLL_MS: u32 = 250;
 pub struct Slow {
     harness: Harness,
     last_ms: u64,
-    unbound: bool,
+    exportable: bool,
     started: u64,
     turn: u64,
     handoff: Option<u64>,
@@ -43,6 +44,17 @@ pub enum SlowAction<'a> {
     Silent,
 }
 
+fn names_fit<'a>(
+    mut names: impl ExactSizeIterator<Item = &'a String>,
+    groups: usize,
+    bytes: usize,
+) -> bool {
+    names.len() <= groups
+        && names
+            .try_fold(bytes, |left, name| left.checked_sub(name.capacity()))
+            .is_some()
+}
+
 impl Slow {
     /// Call only for an unguarded main StopSlow. On Some, write the harness/version Record
     /// for the pinned registration BEFORE polling, even at max holds or on sequential hosts.
@@ -57,7 +69,7 @@ impl Slow {
         required.enabled().then(|| Self {
             harness,
             last_ms: started,
-            unbound: true,
+            exportable: wait_ms.is_finite() && wait_ms >= 0.0,
             started,
             turn,
             handoff: None,
@@ -71,16 +83,11 @@ impl Slow {
 
     /// Admission check for parking a continuation. Never forget an earlier request.
     pub fn fits(&self, groups: usize, bytes: usize) -> bool {
-        self.asked.len() <= groups
-            && self
-                .asked
-                .iter()
-                .try_fold(bytes, |left, name| left.checked_sub(name.capacity()))
-                .is_some()
+        names_fit(self.asked.iter(), groups, bytes)
     }
 
     pub fn deadline(&self) -> u64 {
-        self.started.saturating_add(3_600_000)
+        self.started.saturating_add(OUTER_MS)
     }
 
     /// Use the writer's live snapshot for a terminal decision. A poll on a stale read may
@@ -96,7 +103,7 @@ impl Slow {
             return SlowAction::Silent;
         }
         self.last_ms = now;
-        self.unbound &= !view.endpoint;
+        self.exportable &= !view.endpoint;
         let action = self.step(now, view, required);
         self.done = matches!(action, SlowAction::Silent | SlowAction::TakeTurn(_));
         action

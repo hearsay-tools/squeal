@@ -1,7 +1,7 @@
 //! One transfer from a trusted pre-endpoint observer, never an ordinary hook input.
-//! D authenticates the event, unchanged policy, elapsed clock, durable turn and handoff
-//! nonce, and owns the Git cache. Consuming these values is not replay protection.
-use super::{HANDOFF_MS, Harness, MAX_WAIT_MS, Required, Slow, View};
+//! The daemon must authenticate the event, unchanged policy, elapsed clock, durable turn
+//! and handoff nonce, and retain the Git cache. Consumption is not replay protection.
+use super::{HANDOFF_MS, Harness, MAX_WAIT_MS, OUTER_MS, Required, Slow, View, names_fit};
 
 pub const MAX_ASKED_NAMES: usize = 1024;
 pub const MAX_ASKED_BYTES: usize = 256 * 1024;
@@ -13,13 +13,14 @@ pub struct SlowProgress {
     pub started_ms: u64,
     /// Last completed policy step, or entry before the first poll. Not the transfer time.
     pub last_ms: u64,
+    /// `to_bits()` of the effective group wait (0..=MAX_WAIT_MS), not rounded ms.
     pub wait_bits: u64,
     pub phase: SlowPhase,
 }
 
 pub enum SlowPhase {
     AwaitHandoff,
-    /// ReadTree already issued. D must finish that probe (including failure) and supply
+    /// ReadTree already issued. The observer must finish the probe (even on failure) and supply
     /// its cached result before the next poll. No group time has been charged yet.
     ReadTree {
         handoff_ms: u64,
@@ -33,13 +34,35 @@ pub enum SlowPhase {
     },
 }
 
+fn malformed(name: &str) -> bool {
+    name.is_empty() || name.contains('\0')
+}
+
+fn valid_names(asked: &[String], wait_ms: f64, required: &Required<'_>) -> bool {
+    // Only tests can be open solely for refinement. With a whole ms available,
+    // the first open lint group would have spent a name.
+    if asked.is_empty() {
+        return wait_ms < 1.0 || !required.tests.is_empty();
+    }
+    wait_ms >= 1.0
+        && names_fit(asked.iter(), MAX_ASKED_NAMES, MAX_ASKED_BYTES)
+        && asked.windows(2).all(|pair| pair[0] < pair[1])
+        && asked.iter().all(|name| {
+            !malformed(name)
+                && (required.tests.contains(&name.as_str())
+                    || required.lint.contains(&name.as_str()))
+        })
+}
+
 impl Slow {
+    /// Freeze only after a checked observation. Before retaining a machine across polls,
+    /// check `fits(MAX_ASKED_NAMES, MAX_ASKED_BYTES)` as for a parked continuation.
     pub fn into_progress(self) -> Option<SlowProgress> {
         if self.done
-            || !self.unbound
-            || !self.wait_ms.is_finite()
-            || self.started.checked_add(3_600_000).is_none()
+            || !self.exportable
+            || self.started.checked_add(OUTER_MS).is_none()
             || !self.fits(MAX_ASKED_NAMES, MAX_ASKED_BYTES)
+            || self.asked.iter().any(|name| malformed(name))
         {
             return None;
         }
@@ -71,7 +94,8 @@ impl Slow {
 impl SlowProgress {
     /// Use the original normalized start, effective wait and verified current time on the
     /// same timeline. `view.turn` is the new local receipt turn, not the durable epoch.
-    /// Inner deadlines may pass in transit: poll immediately with fresh evidence to decide.
+    /// Do not record the wait again. Inner deadlines may pass in transit: poll immediately
+    /// with fresh evidence to decide. Failure must not restart this entry.
     pub fn restore(
         self,
         harness: Harness,
@@ -86,12 +110,12 @@ impl SlowProgress {
             || self.wait_bits != wait_ms.to_bits()
             || !(0.0..=f64::from(MAX_WAIT_MS)).contains(&wait_ms)
             || !(started..=now).contains(&self.last_ms)
-            || now >= started.checked_add(3_600_000)?
+            || now >= started.checked_add(OUTER_MS)?
         {
             return None;
         }
         let mut slow = Slow::begin(harness, started, view.turn, wait_ms, required)?;
-        slow.unbound = false;
+        slow.exportable = false;
         slow.last_ms = now;
         let stamp = match self.phase {
             SlowPhase::AwaitHandoff => {
@@ -109,25 +133,11 @@ impl SlowProgress {
                 if !(started..=self.last_ms).contains(&since_ms)
                     || down_since_ms.is_some_and(|down| !(since_ms..=self.last_ms).contains(&down))
                     || self.last_ms >= slow.group_deadline(since_ms)
-                    || (wait_ms < 1.0 && !asked.is_empty())
-                    || asked.len() > MAX_ASKED_NAMES
-                    || !asked.windows(2).all(|pair| pair[0] < pair[1])
+                    || !valid_names(&asked, wait_ms, required)
                 {
                     return None;
                 }
-                for name in asked {
-                    if name.is_empty()
-                        || name.contains('\0')
-                        || !(required.tests.contains(&name.as_str())
-                            || required.lint.contains(&name.as_str()))
-                    {
-                        return None;
-                    }
-                    slow.asked.insert(name);
-                }
-                if !slow.fits(MAX_ASKED_NAMES, MAX_ASKED_BYTES) {
-                    return None;
-                }
+                slow.asked.extend(asked);
                 handoff_ms
             }
         };
