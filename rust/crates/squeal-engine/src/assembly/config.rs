@@ -24,7 +24,7 @@ fn int(value: &Value) -> io::Result<usize> {
 }
 
 impl Config {
-    pub fn matches(&self, other: &Self) -> bool {
+    pub fn same_settings(&self, other: &Self) -> bool {
         self.loaded == other.loaded
             && self.hosts == other.hosts
             && self.effective.session_node() == other.effective.session_node()

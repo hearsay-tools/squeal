@@ -1,6 +1,7 @@
 //! Drive one worktree on its own loop. No transaction or shared dispatcher here.
 mod config;
 mod drive;
+mod executable;
 mod learn;
 mod logs;
 mod plan;
@@ -102,6 +103,7 @@ pub struct WorktreeEngine {
     worktree: String,
     config: Config,
     hosts: Vec<Session>,
+    project_nodes: Vec<executable::Executable>,
     watch: Watch,
     deferred: Option<squeal_watch::Batch>,
     reconciling: bool,
@@ -176,6 +178,7 @@ impl WorktreeEngine {
             worktree,
             config,
             hosts: vec![],
+            project_nodes: vec![],
             watch,
             deferred: None,
             reconciling: true,

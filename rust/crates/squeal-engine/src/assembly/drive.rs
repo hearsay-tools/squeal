@@ -68,6 +68,7 @@ impl WorktreeEngine {
         }
         let more = self.drain(event)?;
         self.poll_run()?;
+        self.check_project_nodes();
         let soon = now.saturating_add(5);
         // Continue servicing the native feed during a slow write, but do not
         // observe another pass against the same uncommitted ledger.
@@ -165,10 +166,9 @@ impl WorktreeEngine {
     }
     fn prepare(&mut self) -> io::Result<()> {
         let next = Config::read(&self.reg)?;
-        if !self.config.matches(&next) {
-            if let Some(f) = &mut self.flight {
-                f.bar_all = true;
-            }
+        let nodes = next.project_nodes()?;
+        let reload = !self.config.same_settings(&next);
+        if reload {
             self.reschedule
                 .extend(self.scheduler.queued().map(|w| w.id));
             if let Some(f) = &self.flight {
@@ -180,7 +180,10 @@ impl WorktreeEngine {
             self.scheduler.note_revision(self.now);
             self.config = next;
             self.set_load_per_cpu(self.load_per_cpu)?;
-            self.restart = true;
+        }
+        if reload || nodes != self.project_nodes {
+            self.project_nodes = nodes;
+            self.invalidate_hosts();
         }
         if self.restart {
             self.hosts.clear();
@@ -227,6 +230,9 @@ impl WorktreeEngine {
     }
     fn key(&mut self) -> io::Result<()> {
         if let Some(index) = self.refresh()? {
+            if !self.check_project_nodes() {
+                return Ok(());
+            }
             self.publishing = Some(self.inventory.replace(&self.scan, index, &self.ledger)?);
             if self.flight.is_none() {
                 self.scan = Scan::default();
@@ -245,8 +251,8 @@ impl WorktreeEngine {
             return Ok(());
         }
         let config = Config::read(&self.reg)?;
-        if !self.config.matches(&config) {
-            self.state = State::Dirty;
+        if !self.config.same_settings(&config) {
+            self.invalidate_hosts();
             return Ok(());
         }
         let Some(index) = self.refresh()? else {
@@ -266,6 +272,9 @@ impl WorktreeEngine {
         }) {
             self.state = State::Dirty;
             self.restart = true;
+            return Ok(());
+        }
+        if !self.check_project_nodes() {
             return Ok(());
         }
         self.inventory.index = Some(index);

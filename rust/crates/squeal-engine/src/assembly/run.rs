@@ -129,6 +129,11 @@ impl WorktreeEngine {
             );
             files.push(file);
         }
+        // A grant can arrive after selection's last disk observation.
+        if !self.check_project_nodes() {
+            self.scheduler.finish(tier.id, Finish::NotStarted, []);
+            return Ok(());
+        }
         let timeout = self.config.timeout;
         let workers = match tier.allocation {
             Allocation::Local(n) => n,

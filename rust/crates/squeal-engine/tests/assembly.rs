@@ -239,6 +239,8 @@ mod ignored_seed;
 mod lost_root;
 #[path = "assembly/policy.rs"]
 mod policy;
+#[path = "assembly/project_node.rs"]
+mod project_node;
 #[path = "assembly/recovery.rs"]
 mod recovery;
 #[path = "assembly/reverted_inputs.rs"]
