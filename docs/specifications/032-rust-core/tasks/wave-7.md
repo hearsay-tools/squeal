@@ -3395,3 +3395,24 @@ report the first evidence promptly, and identify the smallest correct owner
 and test. No production changes, no CI retry, no raw inputs or credentials.
 Use matching binaries, Linux targeted 26/22 then 22/26, no broad loop.
 Report any inability to isolate after focused probes. No speculation as fact.
+
+## 032-262 One Groups request across terminal publication
+
+Use /worker. Repair 1 for Groups dispatch, not 188's Fresh. D registration
+owner, NOTES and `tests/service/slow/movement` or focused sibling, narrow
+test probes. 261 forced CI 49174388493's silent loss: after Slow validates
+running, wins and rechecks handoff, JS finishes. `Groups` reaches
+`registration/drive.rs::control` during `running && pending && !executing`;
+E `request_groups` refuses before mutation. The spent poll dies.
+
+Test first. Keep **one** owner call through this terminal publication only,
+within original deadline and ownership. Share 188's settlement fences where
+sound. Never wait for executing JS, accept a changed policy or withdrawal,
+queue on a stale inventory, mutate after expiry or hold SQL over waits.
+Keep inspection, retirement and failure responsive, reject real conflicts.
+No Busy catch, driver retry, second submission or change to E readiness.
+Prove exact schedule with stalls: one request, hold and vote, no duplicate
+launch, expiry, withdrawal, changed handoff. Check mixed names including a
+still-needed miss. Run movement and `endings::slow::` serial on both Node
+orders with matching CLI. Stop and report if outside scope or evidence
+requires a different owner. No workflow or process assertion changes.
