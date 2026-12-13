@@ -1,0 +1,74 @@
+# 032-63: inventory in the disposable main store
+
+## Journal boundary (67, 68)
+
+1. Capture `Inventory::capture(&engine, at_ms)?` at `Write::Inventory` and
+   `Delta::capture(&engine)?` at **both** `Inventory` and `Results`. Keep
+   them with that incarnation and token. These are `io::Result`s. Missing
+   inventory, unusable evidence or an unresolved id is not an empty view.
+   No filesystem, host, engine or clock calls inside the transaction.
+2. All store calls take `&rusqlite::Transaction` and return `rusqlite::Result`.
+   For inventory, `let delisted = inventory.replace(tx)?;` installs all this
+   root's keys and environment pointers. Give `Vec<squeal_store::repos::TestFileRef>`
+   to 64 and reclassify **all** known states against the installed rows in the
+   same transaction. Include 62's exact inputs. The current project runner
+   is `environments.descriptor.runnerName` via `worktree_environment_hashes`,
+   not historical run provenance. No result or revision is written here.
+3. `let growth = delta.merge(tx)?;` once in that transaction, or in the
+   result transaction beside 64. On **any** error roll back the whole batch.
+   Retry unchanged only after proven rollback. The payload has no cached
+   store state: each attempt unions with the latest rows. On ambiguity or
+   failed ack, fence and restore. Drop payloads after settlement.
+4. `let shared = inventory::load(tx)?;` in the same snapshot as the rest of
+   recovery. Move `shared.observed` and `shared.globs` into `Seed` or feed
+   both to 74 between writes. Keep `shared.stamp` only once applied. This is
+   the full union, not the projects in the current inventory. A scalar
+   `inventory::stamp(tx)?` checks the same `dev.inventory.growth` counter.
+
+The counter starts at zero and advances once per growing merge, not per
+family, inventory or SQL update. Overflow fails. **Compare `growth.before`
+with the applied stamp.** Only after commit and successful ack, and only if
+those matched, can the owner advance to `growth.after` for its own additions.
+A peer may have committed between capture and merge, even when the merge
+itself changed nothing. On mismatch reload the union and reconcile via 74.
+Check again after seed, at refinement and before claiming fresh in a new
+snapshot. If unable to catch up, report unavailable. The stamp assumes all
+shared writers use this protocol. It is not a general SQLite change marker.
+
+## Evidence and limits
+
+- Use 73's keyed `closure_paths` in order, not stability inputs. Resolve
+  checked local path ids on the issuing ledger, one file at a time. Pending
+  data owns encoded lists, descriptors, compressed imports and additions, not
+  scans. No persistent JSON equality cache. Merge decodes one touched meta
+  family at a time; full load costs the size of the shared evidence. No new
+  waits, queues, retry loops or size policy beyond engine and SQLite limits.
+- TS `keys/runtime-files.ts` tracks unmade `createdByRun` inputs separately
+  from the content key. `scheduler/runtime-moved.ts` rejects a run ending
+  unmade. The Rust engine also bars a hit at inventory (`keying/index.rs`,
+  `assembly/plan.rs`). Keep the file with a NULL key **already then**, like
+  an unkeyed file in `scheduler/ledger.ts`, rather than expose the digest of
+  a prior usable result. Do not change D3 bytes. Pending is NULL: inventory
+  does not prove a queue or running phase. The live reader test checks both
+  initial uncertainty and withdrawal of an earlier key. 64 must not trust it.
+- `test_files` is shared, incomplete, last writer wins. Delisting leaves it
+  intact. For `store/import-edges.ts`, preserve map order, raw DEFLATE of
+  JSON triples and the walk hash over uncompressed JSON. Compressor output
+  need not match zlib bytes to decode. First keyed walk wins. Bind the new
+  list only with a view, imports and matching environment and compressed
+  SHA-256 on reuse. A different encoding or collision costs proof rather
+  than borrowing it. Prune superseded walks only when unheld. No pre-walk
+  view, package proof or Vitest cache-only static paths are available. Clear
+  obsolete bindings, never infer those proofs from a keyed list.
+- Environment roots and imports default to empty arrays as in TS. For
+  `environment_walks.files` only descriptor order (sorted unique) survives
+  the engine, not TS runner order with startup names appended. This is file
+  membership, not launch order. Do not reconstruct runner order from it.
+- `observed.`, `observedDirect.`, `observedModules.`, `observedStartup.`
+  and `globListings.` use TS `keys/shared-paths.ts` shapes and UTF-16 set
+  order. Keep engine-learned paths conservatively, including rewrites as
+  reads, without TS scratch pruning. `dev.inventory.recursive.` preserves
+  which runtime directory reads to expand again. Module globs are already
+  expanded and independent of runtime observation. Never prune on delist.
+  Unlike permissive TS parsing, reject malformed stored evidence rather
+  than restore a smaller set or overwrite an unreadable peer row.

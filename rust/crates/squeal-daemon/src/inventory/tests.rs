@@ -160,3 +160,59 @@ fn marker_moves_on_globs_or_marks_alone_and_not_on_an_empty_inventory() {
         r#"{"m":["./","deep/"]}"#
     );
 }
+mod walks;
+
+#[test]
+fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    let frozen = include_str!("../../../../../test/contracts/store/rows.jsonl");
+    for line in frozen.lines() {
+        let entry = squeal_json::parse(line).unwrap();
+        if entry["table"] == "meta" {
+            let row = &entry["row"];
+            let Some(key) = row["key"]["text"].as_str() else {
+                continue;
+            };
+            if sets::Family::identify(key).is_some() {
+                tx.execute(
+                    "INSERT INTO meta(key,value) VALUES (?,?)",
+                    [key, row["value"]["text"].as_str().unwrap()],
+                )
+                .unwrap();
+            }
+        }
+    }
+    let initial = load(&tx).unwrap();
+    assert_eq!(
+        initial.globs[0].listings,
+        ["src/data/", "src/deep/", "src/deep/z/"]
+    );
+    let observed = &initial.observed.as_ref().unwrap()["observed"][0];
+    assert_eq!(observed["directories"], array!["src"]);
+    assert_eq!(observed["direct"], array!["src/a.ts", "src/b.ts"]);
+    assert_eq!(
+        observed["modules"],
+        array!["@scope/pkg", "node:fs", "vitest"]
+    );
+    let stale = Delta::new(initial.observed.as_ref(), initial.globs).unwrap();
+    tx.commit().unwrap();
+
+    let tx = db.transaction().unwrap();
+    let extra = ["\u{e000}", "😀"].map(|module| GlobListings {
+        project: "".into(),
+        module: module.into(),
+        listings: vec!["./".into()],
+    });
+    Delta::new(None, extra.into()).unwrap().merge(&tx).unwrap();
+    tx.commit().unwrap();
+
+    let tx = db.transaction().unwrap();
+    let change = stale.merge(&tx).unwrap();
+    assert_ne!(initial.stamp, change.before);
+    assert_eq!(change.before, change.after);
+    let merged = load(&tx).unwrap();
+    assert_eq!(merged.observed, initial.observed);
+    let names: Vec<_> = merged.globs.iter().map(|g| g.module.as_str()).collect();
+    assert_eq!(names, ["src/b.ts", "😀", "\u{e000}"]);
+}

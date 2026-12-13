@@ -9,7 +9,7 @@ use squeal_engine::{
     keying::GlobListings,
 };
 use squeal_json::{Value, object};
-use squeal_keys::js::sort_utf16;
+use squeal_keys::js::{compare_utf16, sort_utf16};
 use squeal_store::repos::TestFileRef;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -44,7 +44,11 @@ fn get(tx: &Transaction<'_>, key: &str) -> Result<Option<String>> {
 }
 
 fn put(tx: &Transaction<'_>, key: &str, value: &str) -> Result<()> {
-    tx.execute("INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key,value])?;
+    tx.execute(
+        "INSERT INTO meta(key,value) VALUES (?,?)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [key, value],
+    )?;
     Ok(())
 }
 
@@ -91,8 +95,12 @@ impl Delta {
         let Some(report) = report else { return Ok(out) };
         if let Some(rows) = report.get("environmentObserved") {
             for row in array(rows)? {
+                let items = array(&row["paths"])?;
+                if items.is_empty() {
+                    continue;
+                }
                 let paths = out.entry(Startup, text(&row["project"])?, "");
-                for path in array(&row["paths"])? {
+                for path in items {
                     paths.push(text(path)?.into());
                 }
             }
@@ -111,14 +119,19 @@ impl Delta {
                     let Some(items) = row.get(field) else {
                         continue;
                     };
-                    for item in array(items)? {
+                    let items = array(items)?;
+                    if items.is_empty() {
+                        continue;
+                    }
+                    let paths = out.entry(family, &file.project, &file.path);
+                    for item in items {
                         let path = text(item)?;
                         let value = if matches!(field, "directories" | "recursive") {
                             marker(path)
                         } else {
                             path.into()
                         };
-                        out.entry(family, &file.project, &file.path).push(value);
+                        paths.push(value);
                     }
                 }
             }
@@ -221,7 +234,9 @@ pub fn load(tx: &Transaction<'_>) -> Result<Shared> {
             }
         }
     }
-    globs.sort_by(|a, b| (&a.project, &a.module).cmp(&(&b.project, &b.module)));
+    globs.sort_by(|a, b| {
+        compare_utf16(&a.project, &b.project).then_with(|| compare_utf16(&a.module, &b.module))
+    });
     let mut observed = Vec::new();
     for ((project, path), f) in files {
         if f.recursive.iter().any(|d| !f.directories.contains(d)) {
