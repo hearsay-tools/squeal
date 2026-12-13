@@ -159,24 +159,15 @@ fn antigravity_timeout_drops_a_late_denial_without_a_vote() {
     );
 }
 
+#[path = "desk/waiter.rs"]
+mod waiter;
+
 #[test]
 fn waiter_excludes_a_competitor_through_grace_and_pins_the_real_open_through_vote() {
     let f = Fixture::new();
     f.schema();
     let key = f.key("main");
-    let first = f.spawn("claude-code", "waiter", event(&f.root, ""));
-    let end = Instant::now() + Duration::from_secs(3);
-    loop {
-        assert!(Instant::now() < end);
-        std::thread::sleep(Duration::from_millis(50));
-        if waiter_lock::state(&f.scratch, &key).unwrap() == waiter_lock::State::Held {
-            break;
-        }
-    }
-    silent(f.run("claude-code", "waiter", event(&f.root, "")));
-    // Real offline lifecycle. The companion waiter must neither start a daemon
-    // nor synthesize a consumer of its own.
-    assert!(!f.marker("launched") && f.debt("main").is_none());
+    let first = waiter::park_in_grace(&f);
     silent(f.run("claude-code", "session-start", event(&f.root, "startup")));
     let g = Generation(f.debt("main").unwrap().0);
     fs::remove_file(f.file.with_file_name("launched")).unwrap();
@@ -227,21 +218,13 @@ fn waiter_excludes_a_competitor_through_grace_and_pins_the_real_open_through_vot
             }
         },
         || {
-            let output = first.wait_with_output().unwrap();
+            let output = first.resume();
             assert_eq!(output.status.code(), Some(2));
             assert_eq!(output.stderr, b"wake!");
             assert!(output.stdout.is_empty());
         },
     );
-    assert_eq!(
-        waiter_lock::state(&f.scratch, &f.key("main")).unwrap(),
-        waiter_lock::State::Free
-    );
-    silent(f.run("claude-code", "session-end", event(&f.root, "")));
-    assert_eq!(
-        waiter_lock::state(&f.scratch, &f.key("main")).unwrap(),
-        waiter_lock::State::Absent
-    );
+    waiter::cleanup(&f);
 }
 
 #[path = "desk/endings.rs"]
