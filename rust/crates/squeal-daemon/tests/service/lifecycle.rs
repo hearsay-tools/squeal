@@ -285,3 +285,6 @@ fn crash_after_lost_open_preserves_the_debt_not_the_server_pin() {
     .unwrap();
     next.shutdown();
 }
+
+#[path = "native.rs"]
+mod native;

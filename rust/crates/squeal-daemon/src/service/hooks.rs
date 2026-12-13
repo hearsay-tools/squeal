@@ -11,6 +11,7 @@ mod prelude;
 mod private;
 pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;
+mod native;
 use super::{Service, registry, unavailable};
 use crate::{
     consumers::{self, Key},
@@ -206,7 +207,29 @@ impl Service {
         end: Instant,
         driver: impl FnOnce(&mut Live<'_>, &Hook) -> Result<squeal_hooks::Reply>,
     ) -> Reply {
+        self.event_encoded(root, id, None, hook, end, |ctx| {
+            driver(ctx, hook)?.encode().map_err(Into::into)
+        })
+    }
+
+    // Both tags resolve once. Encode the entire response, including any
+    // native route, before releasing the driver fence.
+    fn event_encoded(
+        &self,
+        root: &Path,
+        id: &str,
+        supplied: Option<&Settings>,
+        hook: &Hook,
+        end: Instant,
+        driver: impl FnOnce(&mut Live<'_>) -> Reply,
+    ) -> Reply {
         let engine = self.registry.lock().unwrap().active(root, id, end)?;
+        if let Some(settings) = supplied {
+            if settings != &engine.settings {
+                return Err(Refusal::Conflict);
+            }
+            self.validate(settings)?;
+        }
         engine.live()?;
         let key = Key::new(
             engine.book.worktree(),
@@ -237,7 +260,7 @@ impl Service {
             deadline: end,
         };
         ctx.recheck()?;
-        let reply = driver(&mut ctx, hook)?.encode()?;
+        let reply = driver(&mut ctx)?;
         ctx.recheck()?;
         Ok(reply)
     }
