@@ -1,0 +1,258 @@
+//! Deterministic cuts inside a real registration. Compiled in --lib only.
+use super::*;
+use crate as daemon;
+use crate::writer::{Job, Priority};
+#[path = "fixture.rs"]
+mod fixture;
+use fixture::*;
+use std::{
+    fs,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+};
+
+pub(super) enum Cut {
+    BeforePoll,
+    Pending,
+    Fresh,
+}
+pub(super) type Probe = Box<dyn Fn(Cut, &Journal) + Send + Sync>;
+
+fn install(pool: &mut Owners, f: impl Fn(Cut, &Journal) + Send + Sync + 'static) {
+    Arc::get_mut(&mut pool.0).unwrap().probe = Box::new(f);
+}
+
+// A synchronization point with a deadline on each side so failure cannot
+// strand a writer or an engine.
+fn gate() -> (impl Fn() + Send + Sync, mpsc::Sender<()>) {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    (
+        move || {
+            gate.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(12))
+                .unwrap()
+        },
+        release,
+    )
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn panic_after_local_submission_holds_capacity_and_temp_until_fifo_fence() {
+    let repo = Repo::live(BLOCK, true);
+    let peer = repo.linked();
+    let (mut pool, capacity) = single_slot(&repo);
+    let (block, release) = gate();
+    let block = Mutex::new(Some(block));
+    let writer = repo.writer.clone();
+    let id = layout::worktree_id_for(&repo.root).unwrap();
+    let submitted = AtomicUsize::new(0);
+    install(&mut pool, move |cut, j| {
+        if j.engine().worktree() != id || j.engine().pending_run().is_none() {
+            return;
+        }
+        match cut {
+            Cut::BeforePoll => {
+                let Some(block) = block.lock().unwrap().take() else {
+                    return;
+                };
+                drop(
+                    writer
+                        .submit(Job::new("gate", Priority::Edit, move |_| {
+                            block();
+                            Ok(())
+                        }))
+                        .unwrap(),
+                );
+                wait(|| writer.stats().active);
+                submitted.store(1, Ordering::SeqCst);
+            }
+            Cut::Pending if submitted.swap(0, Ordering::SeqCst) == 1 => panic!("after submission"),
+            _ => (),
+        }
+    });
+    let a = pool.start(settings(&repo.root)).unwrap();
+    wait(|| a.temp().join("starts").exists());
+    let b = pool.start(settings(&peer)).unwrap();
+    wait(|| b.last().is_ok_and(|o| o.ready));
+    fs::write(a.temp().join("go"), "").unwrap();
+    // Result and fallback fence behind the blocked transaction.
+    wait(|| repo.writer.stats().depth >= 2 && a.last().is_err());
+    let at = b.last().unwrap().at_ms;
+    wait(|| b.last().unwrap().at_ms >= at + 75);
+    assert_eq!(capacity.usage().local, 1);
+    assert!(!b.last().unwrap().running);
+    assert!(!b.temp().join("starts").exists());
+    assert!(a.temp().exists());
+    assert!(a.retire(Instant::now()).is_err());
+    release.send(()).unwrap();
+    assert!(a.retire(end()).unwrap().failed);
+    assert!(!a.temp().exists());
+    wait(|| b.temp().join("starts").exists());
+    fs::write(b.temp().join("go"), "").unwrap();
+    let next = pool.start(settings(&repo.root)).unwrap();
+    let snapshot = next.refresh(true, end()).unwrap();
+    assert_eq!(snapshot.observation.notifications, 0);
+    assert!(snapshot.observation.latest.is_none());
+    let file = &snapshot.detail.unwrap().files[0];
+    assert!(file.current);
+    assert_eq!(
+        file.known.as_ref().unwrap().run.run_id,
+        format!("{}-1", a.incarnation())
+    );
+    assert!(a.status(true, end()).is_err());
+    wait(|| b.last().unwrap().notifications == 1);
+    b.retire(end()).unwrap();
+    next.retire(end()).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn retirement_drops_certain_rollback_before_retry() {
+    let repo = Repo::live(BLOCK, true);
+    let (mut pool, capacity) = single_slot(&repo);
+    let (before, submit) = gate();
+    let (after, stop) = gate();
+    let (signal, rx) = mpsc::channel();
+    let calls = AtomicUsize::new(0);
+    let writer = repo.writer.clone();
+    install(&mut pool, move |cut, j| {
+        if j.engine().pending_run().is_none() {
+            return;
+        }
+        match cut {
+            Cut::BeforePoll if calls.load(Ordering::SeqCst) == 0 => {
+                signal.send(0).unwrap();
+                before();
+            }
+            Cut::Pending => match calls.fetch_add(1, Ordering::SeqCst) {
+                0 => {
+                    wait(|| writer.stats().failures == 1);
+                    journal::fence(&writer, j.engine().worktree()).unwrap();
+                }
+                1 => {
+                    signal.send(1).unwrap();
+                    after();
+                }
+                _ => (),
+            },
+            _ => (),
+        }
+    });
+    let a = pool.start(settings(&repo.root)).unwrap();
+    fs::write(a.temp().join("go"), "").unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), 0);
+    let db = repo.fault_db();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    submit.send(()).unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), 1);
+    db.execute_batch("ROLLBACK").unwrap();
+    let stats = repo.writer.stats();
+    assert_eq!(stats.busy_attempts, 7);
+    assert_eq!(capacity.usage().local, 1);
+    assert_eq!(a.last().unwrap().notifications, 0);
+    assert!(pool.start(settings(&repo.root)).is_err());
+    a.stop();
+    stop.send(()).unwrap();
+    assert!(!a.retire(end()).unwrap().failed);
+    assert_eq!(
+        repo.writer.stats().submitted,
+        stats.submitted + 1,
+        "only the fence"
+    );
+    assert_eq!(capacity.usage(), Default::default());
+    let b = pool.start(settings(&repo.root)).unwrap();
+    wait(|| b.temp().join("starts").exists());
+    assert!(
+        b.status(true, end()).unwrap().detail.unwrap().files[0]
+            .known
+            .is_none()
+    );
+    fs::write(b.temp().join("go"), "").unwrap();
+    wait(|| b.last().unwrap().notifications == 1);
+    let n: i64 = repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)));
+    assert_eq!(n, 1);
+    b.retire(end()).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn peer_growth_after_snapshot_forces_another_reconciliation() {
+    let repo = Repo::live(
+        r#"import test from 'node:test';import path from 'node:path';
+    test('loads',async()=>{const name=path.basename(process.cwd()); await import('./'+name+'.mjs');});"#,
+        false,
+    );
+    let peer = repo.linked();
+    let (mut pool, _) = single_slot(&repo);
+    let (pause, resume) = gate();
+    let (signal, rx) = mpsc::channel();
+    let count = AtomicUsize::new(0);
+    let id = layout::worktree_id_for(&repo.root).unwrap();
+    install(&mut pool, move |cut, j| {
+        if matches!(cut, Cut::Fresh)
+            && j.engine().worktree() == id
+            && count.fetch_add(1, Ordering::SeqCst) == 0
+        {
+            signal.send(()).unwrap();
+            pause();
+        }
+    });
+    let settle = |h: &Handle| {
+        wait(|| h.last().is_ok_and(|o| o.ready));
+        h.request(
+            vec![squeal_store::repos::TestFileRef::new("app", "x.test.mjs")],
+            2000,
+            end(),
+        )
+        .unwrap();
+        wait(|| h.status(true, end()).unwrap().detail.unwrap().files[0].current);
+    };
+    let a = pool.start(settings(&repo.root)).unwrap();
+    settle(&a);
+    let old = a
+        .status(true, end())
+        .unwrap()
+        .detail
+        .unwrap()
+        .files
+        .remove(0);
+    let waiter = a.clone();
+    let reply = thread::spawn(move || waiter.refresh(true, end()));
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    // No engine step or ordinary sync between the peer write and our reply.
+    let b = pool.start(settings(&peer)).unwrap();
+    settle(&b);
+    let compact = a.status(false, end()).unwrap();
+    assert!(compact.detail.is_none());
+    resume.send(()).unwrap();
+    let new = reply
+        .join()
+        .unwrap()
+        .unwrap()
+        .detail
+        .unwrap()
+        .files
+        .remove(0);
+    assert_ne!(old.key, new.key);
+    assert!(!new.current);
+    assert_eq!(old.known, new.known);
+    a.retire(end()).unwrap();
+    b.retire(end()).unwrap();
+    let restarted = pool.start(settings(&repo.root)).unwrap();
+    assert_eq!(
+        restarted
+            .refresh(true, end())
+            .unwrap()
+            .detail
+            .unwrap()
+            .files[0]
+            .key,
+        new.key
+    );
+    restarted.retire(end()).unwrap();
+}

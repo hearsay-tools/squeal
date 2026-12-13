@@ -1,3 +1,4 @@
+use squeal_daemon as daemon;
 #[path = "registration/fixture.rs"]
 mod fixture;
 use fixture::*;
@@ -129,3 +130,6 @@ fn abandoned_cleanup_is_confined_to_one_private_child_and_bounded() {
     assert!(!dir.exists());
     assert!(repo.root.join("tracked").is_file());
 }
+
+#[path = "registration/live.rs"]
+mod live;

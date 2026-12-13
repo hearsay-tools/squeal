@@ -37,6 +37,8 @@ struct Pool {
     temp_parent: PathBuf,
     quiet_after: Duration,
     origin: Instant,
+    #[cfg(test)]
+    probe: faults::Probe,
     // Only the owner accesses the inner cell. Keep a second reference until
     // proof, so even an unwind outside the engine cannot release its charge.
     roots: Mutex<HashMap<String, Arc<Mutex<Admission>>>>,
@@ -57,6 +59,8 @@ impl Owners {
             temp_parent,
             quiet_after,
             origin: Instant::now(),
+            #[cfg(test)]
+            probe: Box::new(|_, _| {}),
             roots: Mutex::default(),
         })))
     }
@@ -184,3 +188,7 @@ fn epoch() -> io::Result<i64> {
         .map_err(io::Error::other)?;
     i64::try_from(at.as_millis()).map_err(io::Error::other)
 }
+
+#[cfg(test)]
+#[path = "../../tests/registration/faults.rs"]
+mod faults;

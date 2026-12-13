@@ -1,8 +1,10 @@
 #[allow(dead_code)]
-#[path = "../journal/fixture.rs"]
-mod journal;
+mod journal {
+    use super::super::daemon as squeal_daemon;
+    include!("../journal/fixture.rs");
+}
+use super::daemon::{registration::Owners, socket::Settings};
 pub use journal::Repo;
-use squeal_daemon::{registration::Owners, socket::Settings};
 use squeal_scheduler::capacity::Capacity;
 use std::{
     path::{Path, PathBuf},
@@ -12,6 +14,7 @@ use std::{
 pub fn end() -> Instant {
     Instant::now() + Duration::from_secs(15)
 }
+#[allow(dead_code)]
 pub fn owners(repo: &Repo) -> Owners {
     Owners::new(
         repo.scratch.clone(),
@@ -55,3 +58,27 @@ pub fn wait(mut done: impl FnMut() -> bool) {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+pub fn single_slot(repo: &Repo) -> (Owners, Capacity) {
+    let capacity = Capacity::new(1.try_into().unwrap(), 2.try_into().unwrap());
+    let owners = Owners::new(
+        repo.scratch.clone(),
+        repo.writer.clone(),
+        capacity.clone(),
+        temp(repo),
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    (owners, capacity)
+}
+
+pub const BLOCK: &str = r#"import test from 'node:test';
+import {existsSync,appendFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {setTimeout} from 'node:timers/promises';
+test('works',async()=>{
+ const dir=tmpdir();appendFileSync(dir+'/starts','x');
+ const end=Date.now()+15000;
+ while(!existsSync(dir+'/go')){if(Date.now()>end)throw Error('test gate');await setTimeout(10)}
+ throw Error('failed');
+});"#;

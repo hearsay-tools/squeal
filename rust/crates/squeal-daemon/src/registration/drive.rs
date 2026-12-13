@@ -41,9 +41,15 @@ impl Owner {
             if self.mail.stopped() {
                 break;
             }
+            #[cfg(test)]
+            (self.pool.probe)(faults::Cut::BeforePoll, j);
             match j.poll(epoch()?)? {
                 Progress::Idle => (),
-                Progress::Pending => wake = wake.min(self.pool.now().saturating_add(5)),
+                Progress::Pending => {
+                    #[cfg(test)]
+                    (self.pool.probe)(faults::Cut::Pending, j);
+                    wake = wake.min(self.pool.now().saturating_add(5));
+                }
                 Progress::Committed(news) => {
                     admission
                         .turn(self.pool.now())
@@ -163,6 +169,8 @@ impl Driver {
             pool,
             matches!(call.command, Command::Refresh(true)),
         );
+        #[cfg(test)]
+        (pool.probe)(faults::Cut::Fresh, j);
         if j.refresh_shared()? {
             return Ok(true);
         }
