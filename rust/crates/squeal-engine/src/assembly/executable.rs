@@ -1,12 +1,23 @@
 //! The node:test adapter remembers its first good project probe for the life
 //! of the host. These observations bound that lifetime; none enter a key.
 use super::*;
-use rustix::fs::{Access, access};
-use std::{ffi::OsStr, fs::Metadata, os::unix::fs::MetadataExt, path::Component};
+use rustix::fs::{Access, Mode, OFlags, access, open};
+use std::{
+    ffi::OsStr,
+    fs::{File, Metadata},
+    io::Read,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    path::Component,
+};
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Executable {
     command: PathBuf,
+    entry: Option<Entry>,
+}
+
+#[derive(PartialEq, Eq)]
+struct Entry {
     link: Option<Stamp>,
     target: Stamp,
 }
@@ -30,7 +41,7 @@ fn stamp(m: &Metadata) -> Stamp {
     }
 }
 
-fn executable(command: PathBuf) -> io::Result<Executable> {
+fn executable(command: &Path) -> io::Result<Entry> {
     let entry = command.symlink_metadata()?;
     let (link, target) = if entry.is_symlink() {
         (Some(stamp(&entry)), command.metadata()?)
@@ -40,12 +51,78 @@ fn executable(command: PathBuf) -> io::Result<Executable> {
     if !target.is_file() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    access(&command, Access::EXEC_OK)?;
-    Ok(Executable {
-        command,
+    access(command, Access::EXEC_OK)?;
+    Ok(Entry {
         link,
         target: stamp(&target),
     })
+}
+
+// A permission check cannot select a winner. In particular exec can fall
+// through an executable script whose interpreter is missing. Keep negative
+// observations too: an earlier command or interpreter can become runnable.
+fn candidate(command: &Path) -> io::Result<Option<Entry>> {
+    match executable(command) {
+        Ok(entry) => Ok(Some(entry)),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound
+                    | io::ErrorKind::NotADirectory
+                    | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+// Read a bounded header only during preparation. Polls and acknowledgements
+// recheck metadata on the captured paths, never opening or spawning Node.
+fn interpreter(command: &Path, target: &Stamp) -> io::Result<Option<PathBuf>> {
+    let fd = open(
+        command,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let file = File::from(fd);
+    if stamp(&file.metadata()?) != *target {
+        return Err(io::Error::other("executable changed while opening"));
+    }
+    let mut header = vec![];
+    file.take(512).read_to_end(&mut header)?;
+    let Some(line) = header.strip_prefix(b"#!") else {
+        return Ok(None);
+    };
+    if header.len() == 512 && !line.contains(&b'\n') {
+        return Err(io::Error::other("truncated interpreter line"));
+    }
+    let name = line
+        .split(|b| *b == b'\n')
+        .next()
+        .unwrap()
+        .split(|c| matches!(c, b' ' | b'\t'))
+        .find(|part| !part.is_empty())
+        .ok_or_else(|| io::Error::other("unsupported interpreter line"))?;
+    Ok(Some(OsStr::from_bytes(name).into()))
+}
+
+fn capture(nodes: &mut Vec<Executable>, cwd: &Path, mut command: PathBuf) -> io::Result<bool> {
+    for _ in 0..=5 {
+        let entry = candidate(&command)?;
+        let next = match &entry {
+            Some(e) => interpreter(&command, &e.target)?,
+            None => None,
+        };
+        let available = entry.is_some();
+        nodes.push(Executable { command, entry });
+        let Some(next) = next else {
+            return Ok(available);
+        };
+        command = cwd.join(next);
+    }
+    Err(io::Error::other("too many script interpreters"))
 }
 
 fn string(v: &Value) -> io::Result<&str> {
@@ -53,7 +130,7 @@ fn string(v: &Value) -> io::Result<&str> {
         .ok_or_else(|| io::Error::other("invalid project executable setting"))
 }
 
-fn resolve(env: &WorktreeEnv, project: &Value) -> io::Result<Executable> {
+fn resolve(env: &WorktreeEnv, project: &Value, nodes: &mut Vec<Executable>) -> io::Result<()> {
     // projectCwd uses path.resolve (lexical); the command itself is passed
     // straight to exec, so keep its `..` and follow links on disk.
     let mut cwd = env.root().to_owned();
@@ -73,7 +150,9 @@ fn resolve(env: &WorktreeEnv, project: &Value) -> io::Result<Executable> {
         .transpose()?
         .unwrap_or("node");
     if node.contains('/') {
-        return executable(cwd.join(node));
+        return capture(nodes, &cwd, cwd.join(node))?
+            .then_some(())
+            .ok_or(io::ErrorKind::NotFound.into());
     }
     // projectEnv overlays the host environment, including an empty PATH.
     let path = match project["env"].get("PATH") {
@@ -84,42 +163,38 @@ fn resolve(env: &WorktreeEnv, project: &Value) -> io::Result<Executable> {
             .and_then(|v| v.to_str())
             .ok_or_else(|| io::Error::other("need an explicit UTF-8 PATH"))?,
     };
-    for dir in std::env::split_paths(path) {
-        match executable(cwd.join(dir).join(node)) {
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::NotFound
-                        | io::ErrorKind::NotADirectory
-                        | io::ErrorKind::PermissionDenied
-                ) =>
-            {
-                continue;
-            }
-            result => return result,
+    let mut available = false;
+    for (i, dir) in std::env::split_paths(path).enumerate() {
+        if i >= 256 {
+            return Err(io::Error::other("too many PATH components"));
         }
+        // Do not short circuit: any later candidate could be the one exec runs.
+        available |= capture(nodes, &cwd, cwd.join(dir).join(node))?;
     }
-    Err(io::ErrorKind::NotFound.into())
+    available
+        .then_some(())
+        .ok_or(io::ErrorKind::NotFound.into())
 }
 
 impl Config {
     pub(super) fn project_nodes(&self) -> io::Result<Vec<Executable>> {
-        self.loaded
+        let mut nodes = Vec::new();
+        for project in self
+            .loaded
             .policy
             .get("nodeTest")
             .unwrap()
             .as_array()
             .unwrap()
-            .iter()
-            .map(|project| {
-                resolve(&self.effective, project).map_err(|e| {
-                    io::Error::other(format!(
-                        "cannot verify Node executable of project {:?}: {e}",
-                        project["name"]
-                    ))
-                })
-            })
-            .collect()
+        {
+            resolve(&self.effective, project, &mut nodes).map_err(|e| {
+                io::Error::other(format!(
+                    "cannot verify Node executable of project {:?}: {e}",
+                    project["name"]
+                ))
+            })?;
+        }
+        Ok(nodes)
     }
 }
 
@@ -127,11 +202,10 @@ impl WorktreeEngine {
     /// A changed or unreadable command invalidates even a probe in progress.
     /// Latch through reverts and slow writes; never mutate a submitted batch.
     pub(super) fn check_project_nodes(&mut self) -> bool {
-        if self.project_nodes.is_empty()
-            || self
-                .config
-                .project_nodes()
-                .is_ok_and(|nodes| nodes == self.project_nodes)
+        if self
+            .project_nodes
+            .iter()
+            .all(|node| candidate(&node.command).is_ok_and(|entry| entry == node.entry))
         {
             return true;
         }

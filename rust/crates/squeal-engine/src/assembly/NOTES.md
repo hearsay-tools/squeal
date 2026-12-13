@@ -14,10 +14,21 @@ There is no store connection, socket, shared capacity manager or runtime here.
   starts the host. A `nodeTest` entry's own `node` (default `node` on that
   PATH) runs tests. It need not equal the host. The handshake supplies host
   identity. The project probe belongs to the host session. A change to the
-  resolved node:test command, link or target metadata invalidates the session
-  and bars an in-flight result. This check also runs at writer ack, without
-  changing the submitted batch. It cannot see a wrapper changing its backend
-  internally or a swap entirely between observations with identical metadata.
+  node:test command search invalidates the session and bars an in-flight
+  result. Preparation records every PATH candidate (including misses), its
+  executable link and target metadata, and direct `#!` interpreter chains.
+  Execute permission is not evidence that exec stopped there. A missing
+  interpreter can send it to a later candidate. Recheck all observations
+  at polls, launch, completion and writer ack, without changing submitted
+  batches. No child or file read per poll beyond metadata/access checks.
+  Only the host's probe supplies the project version and build. A change to
+  even an unused candidate can conservatively cost a new session.
+
+  Fail closed on more than 256 PATH components, unreadable executable
+  headers, a truncated 512-byte shebang line or over five interpreters.
+  This is not a loader emulator: it assumes stable system loaders and
+  credentials. It cannot detect an unchanged wrapper (including `env`)
+  choosing a different backend, or swaps entirely between observations.
   No `chdir`, process environment mutation or inherited engine config.
 * `WorktreeEngine::start(reg, Seed::default(), now)?` reads ordinary policy
   and registers the native feed. Startup can fail. The first step requests a

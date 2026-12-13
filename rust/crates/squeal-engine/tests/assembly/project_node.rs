@@ -83,14 +83,46 @@ fn fixed_host_switch_and_restore() {
     let [a, b] = nodes();
     let t = Scratch::new("switch");
     project(&t, "./tool");
-    let tool = t.0.join("repo/tool");
+    switch_and_restore(&t, t.0.join("repo/tool"), a, b);
+}
+
+fn fallback(t: &Scratch) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    project(t, "node");
+    t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","env":{"PATH":"early:late"},"include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    let repo = t.0.join("repo");
+    for dir in ["early", "late"] {
+        fs::create_dir(repo.join(dir)).unwrap();
+    }
+    t.write("early/node", "#!/definitely/no/such/interpreter\n");
+    fs::set_permissions(repo.join("early/node"), fs::Permissions::from_mode(0o755)).unwrap();
+    repo.join("late/node")
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn missing_interpreter_fallback_switch_and_restore() {
+    let [a, b] = nodes();
+    let t = Scratch::new("fallback");
+    switch_and_restore(&t, fallback(&t), a, b);
+}
+
+fn switch_and_restore(t: &Scratch, tool: PathBuf, a: PathBuf, b: PathBuf) {
     point(&tool, &a);
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    check(&mut e, &t, 0, "v22.19.0", Outcome::Pass);
+    check(&mut e, t, 0, "v22.19.0", Outcome::Pass);
+    let hosts = e.status().hosts;
+    e.reconcile();
+    until(|| {
+        assert!(pump(&mut e, 0).is_none());
+        e.status().ready
+    });
+    assert_eq!(e.status().hosts, hosts);
+    assert!(e.status().files[0].current);
     point(&tool, &b);
     t.write("n.mjs", "export default 2;");
     e.reconcile();
-    check(&mut e, &t, 1, "v26.13.0", Outcome::Pass);
+    check(&mut e, t, 1, "v26.13.0", Outcome::Pass);
     let switched = e.status().files[0].key.clone();
     point(&tool, &a);
     e.reconcile();
@@ -99,12 +131,12 @@ fn fixed_host_switch_and_restore() {
         e.status().ready
     });
     assert!(!e.status().files[0].current, "{:?}", e.status());
-    check(&mut e, &t, 2, "v22.19.0", Outcome::Fail);
+    check(&mut e, t, 2, "v22.19.0", Outcome::Fail);
     let restored = e.status().files[0].key.clone();
     assert_ne!(switched, restored);
     e.shutdown().unwrap();
     let mut fresh = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    check(&mut fresh, &t, 0, "v22.19.0", Outcome::Fail);
+    check(&mut fresh, t, 0, "v22.19.0", Outcome::Fail);
     assert_eq!(fresh.status().files[0].key, restored);
     fresh.shutdown().unwrap();
 }
@@ -232,13 +264,24 @@ fn changed_at_grant_does_not_launch_the_old_selection() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
 fn changed_at_inventory_ack_bars_the_report_even_if_restored_before_next_step() {
-    let [a, b] = nodes();
     let t = Scratch::new("inventory");
     project(&t, "./tool");
     let target = t.0.join("outside");
     point(&t.0.join("repo/tool"), &target);
+    inventory_ack(&t, target);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn fallback_reverted_at_inventory_ack() {
+    let t = Scratch::new("fallback-ack");
+    inventory_ack(&t, fallback(&t));
+}
+
+fn inventory_ack(t: &Scratch, target: PathBuf) {
+    let [a, b] = nodes();
     point(&target, &a);
-    let mut e = block(&t, Seed::default());
+    let mut e = block(t, Seed::default());
     fs::write(t.0.join("tmp/done"), "").unwrap();
     until(|| {
         e.step(1, 1001).unwrap();
@@ -289,5 +332,26 @@ fn missing_at_results_ack_publishes_history_not_current() {
     assert!(!e.status().files[0].current);
     point(&target, &b);
     check(&mut e, &t, 1, "v26.13.0", Outcome::Pass);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn interpreter_appears_before_fallback() {
+    let [a, b] = nodes();
+    let t = Scratch::new("shebang");
+    point(&fallback(&t), &a);
+    let shell = t.0.join("shell");
+    t.write(
+        "early/node",
+        &format!("#!{}\nexec '{}' \"$@\"\n", shell.display(), b.display()),
+    );
+    t.write("n.mjs", "export default 2;");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    check(&mut e, &t, 0, "v22.19.0", Outcome::Fail);
+    point(&shell, Path::new("/bin/sh"));
+    check(&mut e, &t, 1, "v26.13.0", Outcome::Pass);
+    fs::remove_file(shell).unwrap();
+    check(&mut e, &t, 2, "v22.19.0", Outcome::Fail);
     e.shutdown().unwrap();
 }
