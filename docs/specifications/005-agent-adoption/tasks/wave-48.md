@@ -28,3 +28,7 @@ Own `scripts/reference*`, `test/docs/render-*`, `reference/README.md`, `.github/
 ## Site integration and review
 
 Coordinator integrates the tagged catalog into `hearsay-tools/web`, verifies both raw and rendered routes, and retains the existing release contract. Review the exact candidate with /reviewer: prove omission detection, text and scope correctness, actual package inclusion, agent entry routes and release comparison. File only `reviews/wave-48.md`.
+
+## 005-171 Setup and pools guidance alignment
+
+Use /worker. Repair the instruction mismatches in `research/agent-entry-routes.md` findings 2 and 3 and the Agent37 share statement in 7. Start at the setup skill's ask and apply steps. Show the separate Codex trust decision, pass `--no-trust` unless expressly approved even under `--yes`, preserve existing unrelated configuration, point at the new sibling `../squeal/references/catalog.md` for options, keep the 005-163 diagnostics. For pools ask before configuring remote execution (file transfer, provisioning, cost); correct the instance reuse claim. Own only the three live setup SKILL.md and four live policy.md mirrors and focused tests in `test/harness/`. No changes under `plugins/codex/` (frozen) or runtime skill bodies (005-170), no CLI default change. Verify examples and consent wording, pin regressions, test current relevant suites. Catalog arrives on integration. No build, push, full suite or sibling edits.

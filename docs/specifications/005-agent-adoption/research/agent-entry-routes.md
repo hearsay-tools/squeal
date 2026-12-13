@@ -1,18 +1,18 @@
 # Agent entry routes (005-166)
 
-Researcher, 2026-12-13, 09:29 to 10:20 UTC. I walked the public site cold with only the three questions, using `curl` for text retrieval and Claude Code's WebFetch for the ordinary HTML route. I wrote down my answers before reading any implementation. Then I checked them against the Squeal source at tag `squeal--v0.1.809`, the installed skills (Claude Code plugin 0.1.809, Codex runtime 0.1.809) and `hearsay-tools/web` at `3f75319` (`apps/squeal`). The live site matched `3f75319`: `agent-quickstart.md` was byte-identical to `src/lib/agent-quickstart.ts`, and `cookbook.md` differed only in the absolute-link rewrite. Nothing was installed and no downloaded script was run. No agent subject sessions ran, because the brief forbids additional agents. The only isolated trial is one CLI probe (Q2d).
+Researcher, 2026-12-13. I walked the public site cold with only the three questions, using `curl` for text retrieval and Claude Code's WebFetch for the ordinary HTML route. I wrote down my answers before reading any implementation. Then I checked them against the Squeal source at tag `squeal--v0.1.809`, the installed skills (Claude Code plugin 0.1.809, Codex runtime 0.1.809) and `hearsay-tools/web` at `3f75319` (`apps/squeal`). The live site matched `3f75319`: `agent-quickstart.md` was byte-identical to `src/lib/agent-quickstart.ts`, and `cookbook.md` differed only in the absolute-link rewrite. Nothing was installed and no downloaded script was run. No agent subject sessions ran, because the brief forbids additional agents. The only isolated trial is one CLI probe (Q2d).
 
 ## Answers
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | What can an agent find within two clicks of the home page? | All four topics, but only two of them from a link on the home page itself. Lint and the cookbook appear nowhere on the home page. |
+| 1 | What can an agent find within two clicks of the home page? | All four topics, but three of them from a link on the home page itself. Lint and the cookbook appear nowhere on the home page. |
 | 2a | Onboarding in Codex without `squeal` on PATH | Not covered on the site before setup. The hint it gives ("the launcher path from the SQUEAL message") cannot apply, because no message appears in a repository without Squeal. |
 | 2b | Onboarding with only Pi | It works with `--harness none` and the generic CLI steps. The site never says that `squeal` is not on Pi's PATH. |
 | 2c | Which actions need consent? | Installing, a Node switch, Codex hook trust, containers, repository policy and instruction-file edits are covered. Remote pools are not. |
 | 2d | Diagnosing a missing check | Yes: the cookbook, `squeal checks` and `config.problems`. The site's version caveat is stale. |
 | 2e | Verifying one project's tests without claiming more | Yes: a named-path wait, where a directory selects the tests under it, or a group run. There is no project-name selector. |
-| 2f | Dead ends, unsafe advice, mismatches, fetch failures | 9 found. Ranked below. |
+| 2f | Dead ends, unsafe advice, mismatches, fetch failures | Ranked below. |
 
 ## Route walked before any implementation was read
 
