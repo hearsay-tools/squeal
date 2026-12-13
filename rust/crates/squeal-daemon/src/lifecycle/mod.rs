@@ -51,6 +51,12 @@ impl Owner {
         }
     }
 
+    /// An admitted write lost its proof. The live service must drain and exit.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
     /// Also use this admission for restoring durable pins into a new authority.
     /// A competing operation fails fast. No registry lock held during the work.
     pub fn exclusive<T>(
