@@ -121,3 +121,18 @@ pub struct Plan<'a> {
     pub patch: Patch,
     pub still_failing: Vec<&'a CheckId>,
 }
+
+impl Plan<'_> {
+    /// `withDependencies`: feed the header only for a reported Node failure. `installed`
+    /// is the snapshot's installed-lockfile evidence, None while no files are hashed.
+    pub fn dependencies_installed(&self, installed: Option<bool>) -> Option<bool> {
+        installed.filter(|_| {
+            self.entries.iter().any(|entry| {
+                entry.state.is_some_and(|s| {
+                    s.seen.outcome == Outcome::Fail
+                        && matches!(s.evidence.runner.as_deref(), Some("vitest" | "node-test"))
+                })
+            })
+        })
+    }
+}

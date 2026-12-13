@@ -251,5 +251,5 @@ fn ordered_news_effects_and_utf16_match_typescript() {
         );
         count += 1;
     }
-    assert_eq!(count, 17);
+    assert_eq!(count, 22);
 }

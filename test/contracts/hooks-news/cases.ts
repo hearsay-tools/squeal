@@ -124,6 +124,49 @@ const history = [
 const paths = ["src/a", "src/b", "src/c", "src/d"];
 export const cases: Input[] = [
   mixed,
+  { name: "seed without notice", states: [pass("x"), row(file, "skip"), unknown("lost", null)] },
+  {
+    name: "unchanged, skipped or already recovered",
+    states: [pass("x"), row(file, "skip"), fail("same")],
+    view: [told(pass("x")), told(row(file, "fail")), told(fail("same"))],
+  },
+  {
+    name: "own edit preserves JS units",
+    changed: ["a\ud800.ts"],
+    states: [
+      unknown("x", `${moved}a\ud800.ts changed on disk after this run loaded it (task 001-146)`),
+    ],
+    view: [told(row(test("x", "x.ts"), "pass"))],
+  },
+  {
+    name: "repeat flake",
+    states: [
+      fail("xx", { facts: { flaky } }),
+      fail("xy", {
+        facts: {
+          flaky: {
+            key: "k",
+            from: "pass",
+            to: "fail",
+            fromWorktreeId: "wt",
+            toWorktreeId: "wt",
+            at: 2,
+          },
+        },
+      }),
+    ],
+  },
+  {
+    name: "collapse with many still failing",
+    states: [
+      ...seq(9, (i) => pass(`y${i}`)),
+      ...seq(11, (i) => row(test(`z${i}`, `z${i}.ts`), "fail")),
+    ],
+    view: [
+      ...seq(9, (i) => told(fail(`y${i}`))),
+      ...seq(11, (i) => told(row(test(`z${i}`, `z${i}.ts`), "fail"))),
+    ],
+  },
   { ...mixed, name: "peek", peek: true },
   { ...mixed, name: "cap", max: 480, command: "'/a b/squeal'" },
   {

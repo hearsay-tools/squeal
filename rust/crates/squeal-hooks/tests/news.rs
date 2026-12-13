@@ -167,3 +167,112 @@ fn withdrawn_keys_cannot_speak_as_current_even_at_the_same_revision() {
     x.evidence.current_key = None;
     assert_eq!(x.effective_validity(true), Validity::Stale);
 }
+
+#[test]
+fn dependency_warning_needs_hashes_and_a_local_node_runner_failure() {
+    let roots = TempRoots::new(&["/fixture/tmp"]);
+    let mut x = state("x", Fail, Some("A"));
+    let read = |s: &State, installed| {
+        let snapshot = Snapshot {
+            roots: &roots,
+            fresh: true,
+            changes: None,
+            revision: 7,
+            at: 8,
+            view: &[],
+            states: std::slice::from_ref(s),
+            mark: None,
+            high_mark: None,
+        };
+        plan(&snapshot, None).dependencies_installed(installed)
+    };
+    x.evidence.runner = Some("pytest".into());
+    assert_eq!(read(&x, Some(false)), None);
+    x.evidence.runner = Some("node-test".into());
+    assert_eq!(read(&x, None), None);
+    assert_eq!(read(&x, Some(false)), Some(false));
+    x.seen.outcome = Pass;
+    assert_eq!(read(&x, Some(false)), None);
+}
+
+#[test]
+fn a_foreign_key_start_change_or_missing_scan_proves_nothing_about_imports() {
+    use squeal_hooks::news::{Changes, Closure};
+    let roots = TempRoots::new(&["/fixture/tmp"]);
+    let mut x = state("x", Fail, Some("A"));
+    x.evidence.current_key = Some("mine".into());
+    x.evidence.closure = Some(Closure {
+        paths: vec!["src/a".into()],
+        peer_key: Some(Some("other".into())),
+    });
+    let read = |s: &State, changes: &Changes| {
+        let snapshot = Snapshot {
+            roots: &roots,
+            fresh: true,
+            changes: Some(changes),
+            revision: 7,
+            at: 8,
+            view: &[],
+            states: std::slice::from_ref(s),
+            mark: None,
+            high_mark: None,
+        };
+        plan(&snapshot, None).entries.remove(0).facts.touched
+    };
+    let mut changes = Changes::default();
+    changes.changed.insert("src/a".into());
+    assert_eq!(read(&x, &changes), None);
+    x.evidence.current_key = Some("other".into());
+    assert_eq!(read(&x, &changes), Some(vec!["src/a".into()]));
+    changes.unknown.insert("src/a".into());
+    assert_eq!(read(&x, &changes), None);
+    let mut changes = Changes::default();
+    assert_eq!(read(&x, &changes), None);
+    changes.sees_every_change = true;
+    assert_eq!(read(&x, &changes), Some(vec![]));
+}
+
+#[test]
+fn a_newer_run_and_a_different_key_cannot_supply_retry_evidence() {
+    use squeal_hooks::news::{Flaky, PassedRetry, RetryReason};
+    let roots = TempRoots::new(&["/fixture/tmp"]);
+    let mut x = state("x", Pass, None);
+    let view = [View {
+        check: x.check.clone(),
+        seen: Observation::new(Fail),
+        told_at: 3,
+    }];
+    x.evidence.current_key = Some("key".into());
+    x.evidence.flaky = Some(Flaky {
+        key: "key".into(),
+        recovered: true,
+        no_earlier_pass: false,
+    });
+    x.evidence.retry = Some(PassedRetry {
+        key: "key".into(),
+        run: "old".into(),
+        reason: RetryReason::Environment,
+    });
+    x.evidence.current_run = Some("new".into());
+    let read = |s: &State| {
+        let snapshot = Snapshot {
+            roots: &roots,
+            fresh: true,
+            changes: None,
+            revision: 7,
+            at: 8,
+            view: &view,
+            states: std::slice::from_ref(s),
+            mark: None,
+            high_mark: None,
+        };
+        let p = plan(&snapshot, None);
+        let f = &p.entries[0].facts;
+        (f.flaky.is_some(), f.retry)
+    };
+    assert_eq!(read(&x), (true, None));
+    x.evidence.current_run = Some("old".into());
+    assert_eq!(read(&x), (true, Some(RetryReason::Environment)));
+    x.evidence.current_key = Some("next".into());
+    assert_eq!(read(&x), (false, None));
+}

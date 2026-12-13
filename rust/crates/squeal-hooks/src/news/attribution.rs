@@ -192,19 +192,24 @@ pub(super) fn path(c: &CheckId) -> &JsString {
     }
 }
 
+// The reason grammar is ASCII. Use one byte per JS unit to find delimiters, then
+// take names from the original units. Never compare a replacement character to a path.
+fn syntax(s: &JsString) -> String {
+    s.units()
+        .map(|u| match u {
+            0..=127 => u as u8 as char,
+            0x2028 | 0x2029 => '\n',
+            _ => '?',
+        })
+        .collect()
+}
+
 fn timed_out(s: &JsString) -> bool {
-    let prefix: Vec<_> = "timed out in ".encode_utf16().collect();
-    let units: Vec<_> = s.units().collect();
-    units.windows(prefix.len()).enumerate().any(|(i, w)| {
-        if w != prefix {
-            return false;
-        }
-        let after = &units[i + prefix.len()..];
-        let n = after
-            .iter()
-            .take_while(|&&u| (48..=57).contains(&u))
-            .count();
-        n > 0 && after[n..].starts_with(&[109, 115])
+    let text = syntax(s);
+    text.match_indices("timed out in ").any(|(i, prefix)| {
+        let after = &text[i + prefix.len()..];
+        let n = after.bytes().take_while(u8::is_ascii_digit).count();
+        n > 0 && after[n..].starts_with("ms")
     })
 }
 
@@ -228,23 +233,29 @@ impl Changes {
     }
 
     pub(super) fn own_edit(&self, state: &State) -> bool {
-        state.validity == Validity::Pending
-            && state
-                .summary
-                .as_ref()
-                .and_then(JsString::as_str)
-                .and_then(moved_only)
-                .is_some_and(|paths| {
-                    paths
-                        .split(", ")
-                        .all(|p| self.changed.contains(&JsString::from(p)))
-                })
+        if state.validity != Validity::Pending {
+            return false;
+        }
+        let Some(reason) = &state.summary else {
+            return false;
+        };
+        let text = syntax(reason);
+        let Some(span) = moved_only(&text) else {
+            return false;
+        };
+        let mut start = span.start;
+        text[span].split(", ").all(|name| {
+            let end = start + name.len();
+            let path = reason.slice(start, end);
+            start = end + 2;
+            self.changed.contains(&path)
+        })
     }
 }
 
 // Full-line match only. A second cause must not disappear behind an own edit.
-fn moved_only(reason: &str) -> Option<&str> {
-    if reason.contains(['\n', '\r', '\u{2028}', '\u{2029}']) {
+fn moved_only(reason: &str) -> Option<std::ops::Range<usize>> {
+    if reason.contains(['\n', '\r']) {
         return None;
     }
     let text = match reason.split_once(": ") {
@@ -266,12 +277,13 @@ fn moved_only(reason: &str) -> Option<&str> {
         if let Some(names) = text.strip_suffix(suffix)
             && !names.is_empty()
         {
-            return Some(names);
+            let start = reason.len() - text.len();
+            return Some(start..start + names.len());
         }
     }
     let (n, sample) =
         text.split_once(" files changed on disk after this run loaded them (task 001-146): ")?;
     let (shown, all) = sample.rsplit_once("; every path: ")?;
     (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && !shown.is_empty() && !all.is_empty())
-        .then_some(all)
+        .then_some(reason.len() - all.len()..reason.len())
 }
