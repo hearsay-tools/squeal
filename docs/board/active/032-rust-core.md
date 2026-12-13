@@ -154,6 +154,12 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-213 Unbound service waits | running (`b13ad39f`) | D service checkout | Cancellable and bounded event-local progress before binding, without carrying an engine book across retirement |
 | 032-214 Historical Slow and live resumption | running (`2ee643f8`) | D Slow and Step | Decide from guarded recorded facts, retain spent names, take one hold and continue once on verified engine arrival |
 | 032-215 Long private pair | running (`8bd6af5e`) | D inherited event transport | Trusted bounded Slow entry observes cancellation, keeps terminal votes local and does not change ordinary pair bounds |
+| 032-216 First Fast on an engine | planned | D Fast and immediate effects | Guard initial absence across grace and admit the complete actual answer before a debtless registration can commit |
+| 032-217 Private registered Fast | planned | D private dispatch | Registered historical Stops reenter after delays without holding lifetime, repeating Leave or changing owners for votes |
+| 032-218 Carry checked Open | planned | C provider and D tag 11 | Compare original turn or fenced absence, literal inputs and selected engine at real native Opens, including private ownership |
+| 032-219 Direct Slow transfer frames | planned | D scratch transport | Bound both original and progress exchanges on the same Ready service and one clock without exposing authority to the caller |
+| 032-220 Redeem Slow at Ready | planned | D observer and service admission | Only confirmed issue consumption yields a challenge, which retains the exact bounded inputs until one checked finish |
+| 032-221 Challenge the final Slow join | planned | early challenge | Test ordering and necessity of the private to peer to engine plan and name the smallest failing gate |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

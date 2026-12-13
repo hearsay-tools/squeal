@@ -2615,3 +2615,120 @@ transfer, protocol changes and CLI wiring for later. Test initial timeout,
 EOF, cancellation, child death, excess frames, reap and ordinary pair
 isolation with short deterministic gates. Send minimal transport API and
 remaining limits.
+
+## Joining the checked entries
+
+Use /worker and the common checks above unless specified. These are joins,
+not new protocols where existing ones suffice. Prefer replacing the old path
+to leaving parallel production flows. Keep each refusal final. Bring any
+additional shared change here before editing. The coordinator will preserve
+adjacent declarations and unrelated changes at integration. D = daemon,
+C = CLI, H = hooks. Read `research/wave-7-{debtless,envelope}.md` for first
+Stop and `research/wave-7-{observer,contention}.md` for the Slow transfer.
+
+## 032-216 First Fast on an engine
+
+Finish. Start D `service/hooks/drive/fast.rs::register`. Replace this
+post-commit render with 201–204. Own Fast driver except history.rs,
+FastState only in step.rs, focused first Fast tests. Narrow helper in
+`settlement/turn.rs` and re-export if needed for immediate End/CountHold via
+`Action::checked` on opening Main. Capture 172 before grace; carry through
+148 parks and cancellation. Win once. Resolve any needed bounded Git outside
+SQL. `FirstRequest::fresh`, `Owner::first_stop`, `decision_evidence`,
+`plan.recheck`, `seed.decide` on actual pin, `facts.attach_sides`, poll
+with original H machine/clock. Admit exact answer with 201, registration
+news only for known failures, visible sides, no primer, confirmed scope only
+with proof. Encode before commit. No report debt. Preserve guarded End,
+count and nudge; no second decision after opening. Make decision reusable
+with historical FirstPlan later. Prove real overflow rollback, unchanged
+priors, ABA, paid loss followed by two boundaries and new fingerprint, and
+pending grace. Avoid extending the old test-only injection to production.
+No wire or private dispatch. Send historical join API and residual limits.
+
+## 032-217 Private registered Fast
+
+Finish. Own D `service/private.rs`, optional children, remove 205 allowance
+in `service/hooks/drive/fast.rs` only, focused private tests. Dispatch 205
+registered Fast and child stops on private tag 12. Start with `prepare`;
+share validation, terminal encoding and suspension with immediate drivers.
+Carry same hook, settings, Expected stamp, deadline and pause. On delay or
+Git close Private first, then `pause.outside()` and `resume.reenter` under
+new private authority. No Pending, no fresh launch, no second Leave or
+mark, no voting on another owner. Do not retain lifetime over Git, delay
+or output. Do not lock out Slow RecordWait during Fast's 500ms record
+window. 212 provides an outer entry guard separately for preflight and
+Slow issue. Check quiescence. Prove gated reentry after changed g/turn,
+active and fork, paused real child, positive, veto and lost vote, exact
+refusal and no writes on launch-eligible ordinary Stop. No peer dispatch,
+missing main, CLI, wire or pair edits. Give coordinator a shared terminal
+helper usable by 215 and 195.
+
+## 032-218 Carry checked Open
+
+Finish. Start C `hook/provider/native.rs::open` and D `lifecycle/client.rs`.
+Wire 209 through native tag 11, server and private paths. Own those files,
+D Open arms of socket message, lifecycle, Request, service dispatch, focused
+tests and narrow absence codec. Retain the **original** presence or 172
+absence before launch check (a direct validated Main read on a usable
+store is fine). Compare against Preflight, never adopt a race. Require
+original engine id or absence, pin server, literal settings, harness and
+identity. Preserve zero-Main start and kept compact. Use `lifecycle_with`
+and `open_offline_checked`; no unguarded native Open fallback or retry.
+Do not change host tag 10, tag 12 or Fast. 219 adds independent observer
+tags and adjacent declarations; coordinate touched files. No changes to
+production TS or hook_process. Prove engine rotation, consumer replacement,
+absent ABA, private-to-service and stale prior on real calls. Report any
+remaining history epoch limitation. Keep matching fixture clients building;
+no unguarded legacy tag 11 tuple on the production route.
+
+## 032-219 Direct Slow transfer frames
+
+Slice. Start D `socket/message.rs`, `observer_data.rs` join order. Own
+new scratch-only tags 13/14 Open and Finish, their Request, response,
+codec and refusal arms, and focused transport tests. One request per
+connection via existing socket::call. 218 edits only tag 11 in shared files;
+keep changes additive and separate. Supply typed private helpers to send
+to **one** Ready Pong on the same 193 Window. Open carries literal settings,
+original unguarded main Slow Hook, 64 byte clock, a and D. Return Echo.
+Finish carries N, b and bounded P, returns pinned native Hook reply (Engine
+or History), never a CLI credential. Expose recognizable nonce even on
+malformed finish material for 220 to consume before decoding. Lower hex,
+exact lengths, both complete frames <=256KiB. No secret diagnostics, other
+tags, public exposure of internal proof types, raw progress on ordinary
+admission or retry. Service arms refuse until joined. Test pinned fake
+service exchange, wrong target, invalid envelope and exact caps. No edits
+to observer modules, pair or CLI. Send interface and validation order.
+
+## 032-220 Redeem Slow at Ready
+
+Slice. Start D `observer_proof.rs` and `service/hooks/prelude.rs`. Own
+`observer_proof*`, `observer_data/progress.rs` as needed, new
+`service/hooks/transfer.rs`, declaration in `service/hooks.rs` and focused
+lib tests. Join 192/193/207 on the receiving side inside a checked live or
+peer Call. Rebuild Original with local policy, g and durable turn, check
+actual wait, quiescence and priors under exclusion; consume a via guarded
+192. Only a confirmed commit yields an Echo. Retain settings, hook,
+Original, original owner selection and turn once in that bounded challenge,
+not a second map. Return these and Authenticated on one-use finish, before
+fresh re-admission to the original target. No receipt in the map. Reject
+malformed finish by nonce, expiry, server replacement, duplicate, policy
+and turn movement. Test real scratch jobs, refused/ambiguous burn and
+replay, and cancellation. No transport, Service struct, CLI, Slow, writer
+or sender changes. Supply API to coordinator for 219 and 214, including
+what still needs comparison upon finish. Keep current 193/207 tests green.
+
+## 032-221 Challenge the final Slow join
+
+Use /researcher. Own `research/wave-7-transfer-check.md` only. Independent
+early challenge, not candidate review. Read 206 and 212–220 briefs. Focus
+on the *joined* private Slow to peer then engine cut. Try to falsify one
+trusted observer and no missed or duplicated holds using a concrete
+ordering across issue, Fast End, an intervening private vote or launch,
+Ready transfer, first peer Poll, first engine Poll and cancellation. Is
+one of the proposed mechanisms unnecessary? Distinguish stale evidence,
+observational gaps and ordinary ambiguity from a proven D15 break. Name
+the smallest executable gate and exact owner missing it. Inspect the
+actual 192, 193, 200, 207 contracts. Do not repeat 206's isolated Git
+experiment or general survey. Short findings with per-claim evidence and
+reproduction, not new dependencies, a new policy or a verdict. No source
+changes. Send any concrete blocker immediately.
