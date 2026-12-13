@@ -81,15 +81,18 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-130 Stop preflight | review | D trusted stop, launch and edit evidence | Conditional per-root marks and warnings without unauthorized launch |
 | 032-131 Live fixture | review | D process test support | Real CLI, paired clones, daemon, debt and clean shutdown with private shims |
 | 032-132 Hook parity gate | review | Rust parity workflow | Real ignored hook tests and JS shims on both Node pairings |
-| 032-133 Durable turn identity | running (`0feb476e`) | Scratch Main turn stamp | Same-byte retake cannot revive earlier observations across owners |
-| 032-134 History route challenge | running (`f7d3c0d3`) | Private no-engine owner and driver split | Race and handoff contract grounded in actual code paths |
-| 032-135 Required policy under outage | running (`0dfd9754`) | Resolve evidence conflict from 123 | Decision and speech contracts for stored facts without currency |
+| 032-133 Durable turn identity | review | Scratch Main turn stamp | Same-byte retake cannot revive earlier observations across owners |
 | 032-136 Mixed flight proof | running (`bafe3eed`) | D registration and view | Settled proof while an unrelated JS flight is still blocked |
 | 032-137 Kept provenance | running (`d656c7de`) | Lifecycle and paired prepare | Header versus primer choice from committed keep disposition, never guessed |
 | 032-138 Native start through tools | planned | Real CLI and service | All three adapters, debt through payment, edits and denial |
 | 032-139 Native Stop and idle | planned | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
 | 032-140 Pi with service | planned | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |
 | 032-141 OpenCode with service | planned | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
+| 032-142 Suspend private authority | planned | D lifetime and receipt experiment | Output cannot starve launch, old private vote cannot cross any other owner |
+| 032-143 Recorded Stop basis | planned | D verified history decision | 135 matrix, guarded actions without current claims |
+| 032-144 Exact child leave identity | planned | D consumer and child departure | Repeated same-ms mark invalidates old clear and removal |
+| 032-145 Inactive-root history authority | planned | D live registry | No engine on this root, cross-root and engine-arrival fences hold |
+| 032-146 Trusted history presence | planned | D scratch evidence | Separate requested stop, prior registration grace, edit/read and outage |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

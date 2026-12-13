@@ -1228,3 +1228,101 @@ disposal and end. Real failure/recovery, switched cwd and delayed callback.
 Check accepted text exactly once on same binding, no payment after rejected
 output or stale generation. Flag differences from TS wake races explicitly.
 No real OpenCode account.
+
+## Wave 7j: proven history prerequisites
+
+Read 123, 134, 135 `research/wave-7-{down,route,required}.md` and 133 in
+D `src/settlement/NOTES.md`. Test 134's counterexamples before claiming
+safety. Scratch only. No `squeal-dev` command, driver, native client, shim
+or socket edits here. No new dependency. Make each integration helper
+exercisable, no dead-code suppression. Keep live feature gates; verify
+standalone default D and enabled `daemon-allocator` where applicable.
+Use /worker. Announce APIs early, coordinate shared edits first.
+
+## 032-142 Suspend private authority
+
+Slice. Start D `launch/guard.rs`: can blocked output release ownership
+without redirecting the receipt? Own D `src/launch`, `src/receipts`,
+`tests/suspension*` only. Implement 134's suspended-book experiment for
+one private terminal offer. Keep the *same* owned book, pin, report, deadline
+and captured effects. Drain/close all writers before releasing lifetime.
+No writes possible while suspended. Resume at most once only with
+nonblocking exclusive reacquisition, same clone, proven no intervening
+owner and healthy paths. Suggested witness: exclusive 0600 sentinel beside
+validated scratch socket with retained inode, invalidated under lifetime by
+all new holders including foreground, launch before spawn, inherited and
+private. No truncating or unlinking permanent locks or touching foreign
+paths. No mixed-build trust. Test ABA, lost/late vote, crash, failed drain,
+unsafe files, busy, blocked output vs real peer launch, no resource leak.
+No endpoint or new launch behavior. If infeasible send smallest blocker.
+Document conservative loss, races and feature gates. No SQL changes.
+
+## 032-143 Recorded Stop basis
+
+Slice. Follow 135 §Minimal integration. Start D `src/test_news`, retain
+verified recorded facts **before** demotion, not a second query. Own that
+module, D `stop_facts`, `hook_read`, `tests/recorded_stop*`. Add explicit
+Stop-only mode for facts or both with no live proof. Distinguish recorded
+validity from presentation, never set fresh, relabel Pending or let ordinary
+History claim currency. Use recorded checks, file classes, checkpoint,
+no-edit bounds, raw daemon without told grace, verified key and local
+witness. Preserve same-revision guard, held timing and exact untold indices.
+Send API and reporting inputs for a separate text slice. Leave Fresh owner
+method call alone (136). Test 135 matrix in scratch including same-key
+retry, mixed failures, pending, superseded/withdrawn keys, missing witness,
+checkpoint, install and prior-told, both Node orders. Keep inspection
+negative control and prove an old proof cannot authorize a hold. Coordinate
+minimal context accessor if needed; no speech changes in this row.
+
+## 032-144 Exact child leave identity
+
+Slice. Start D `consumers/slots.rs` and `lifecycle/departure.rs`. Own D
+`src/consumers`, `src/lifecycle/departure.rs`, `tests/leave_mark*`. Make
+`Change::Leaving` carry scratch-only ABA protection alongside unchanged TS
+`{at}`. Bind g and exact fresh marker for **every** leave including equal
+bytes. Clear on resume, replacement and departure. Expose bounded typed
+stamp for prelude, positive vote and immediate guards. Compare within the
+original transaction even for held clears. Provide an additional guarded
+child-only end through 109's drain with exact stamp checked in final Main
+job; preserve existing fork/unmarked callers. No turn rotation on leave.
+Test equal-ms, resume while active, held vote vs re-mark, revocation then
+replacement, post-vote stale departure, corrupt stamp, cleanup and rollback.
+Run existing settlement, consumers, lifecycle. 119 owns driver and settlement
+turn/fast.rs: request any necessary API changes, do not edit those.
+
+## 032-145 Inactive-root history authority
+
+Slice. Start D `service/registry.rs` and `service/hooks/fence.rs`. Own D
+`src/service/{registry.rs,registry/,hooks.rs,hooks/fence.rs,hooks/expiry.rs,
+hooks/history*}`, focused tests under `tests/service/history*`, module
+wiring only. Implement 134 §Smallest shared boundary item 2 plus live
+history fence. Preserve all active APIs, no change to driver files.
+Native-only trusted settings, actual absent root only, bounded literal
+identity and private unguessable epoch per history book. No fake Handle,
+engine, registration, Stats row or validation. Same writers, lifecycle
+exclusion and cross-root shutdown, expiry and sweep fences. Drain before
+replacement outside locks, quarantine failure. Expose an internal admission
+callback receiving history owner and fence for later driver binding. 133
+read-and-bind must recheck after resolving pin, reject concurrent writing.
+Test retirement versus paused offers, stale reply after transient engine,
+peer shutdown and linked sweep, bounds/expiry, quarantine and isolation.
+Use enabled service tests both Node orders. Send API early; coordinate any
+changes outside ownership.
+
+## 032-146 Trusted history presence
+
+Slice. Start D `src/hook_presence` with 130. Own that module, D
+`src/hook_registration/environment.rs` and `tests/history_presence*`.
+Expose trusted owner-side presence using actual per-root scratch facts,
+including independent edit warning reread and registration seed. Caller
+must prove lifetime exclusivity with absent endpoint or validated peer
+owner and inactive root. No ambient env or live files (including presence
+markers). Refuse unsupported or ambiguous evidence, never turn timeout,
+retirement, missing fact or peer readiness into a death. Distinguish down,
+fresh stored heartbeat, stopped, active start versus handed grace where
+private evidence exists. Expose scoped temp for bounded preflight and
+clean HEAD Git outside lifetime/locks (114's before_engine stays childless).
+Provide recheck after waits and a safe LegacyChange callback contract.
+Test rowless, peer, stale/fresh, later stop, edit and unreadable races;
+link to 130. State exactly which producers exist versus need wiring.
+No invented private evidence producers, child launch or public start.

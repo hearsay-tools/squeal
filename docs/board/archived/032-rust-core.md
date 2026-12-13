@@ -153,3 +153,5 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 |---|---|---|---|
 | 032-85 Early challenge | done (`0e489556`, challenge recorded in brief) | Independent risk analysis | Minimal adversarial checks before hook assembly, not the final review |
 | 032-123 Down paths | done (research/wave-7-down.md) | No-engine contract challenge | Ordered counterexamples and safe assembly plan |
+| 032-134 History route challenge | done (history route challenge, c9ef558798) | Private no-engine owner and driver split | Race and handoff contract grounded in actual code paths |
+| 032-135 Required policy under outage | done (recorded Stop proof matrix, 55d9be22d5) | Resolve evidence conflict from 123 | Decision and speech contracts for stored facts without currency |
