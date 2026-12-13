@@ -15,6 +15,7 @@ mod commit;
 pub mod counts;
 mod failures;
 mod focused;
+pub use frame::test_file_frame;
 mod frame;
 mod group_lane;
 pub mod header;

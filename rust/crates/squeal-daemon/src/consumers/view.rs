@@ -221,3 +221,14 @@ impl View {
         Ok(true)
     }
 }
+
+impl View {
+    /// Original slot and trusted upper birth bound from this decision read.
+    pub fn mark(&self) -> Option<&Value> {
+        self.mark.as_ref()
+    }
+
+    pub fn high(&self) -> Option<i64> {
+        self.high
+    }
+}
