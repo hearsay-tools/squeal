@@ -247,3 +247,20 @@ fn expired_wait_cannot_open_or_prevent_a_new_wait() {
     fs::write(c.handle().temp().join("go"), "").unwrap();
     assert!(c.turn("main").is_none());
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_parked_child_rejects_an_equal_ms_replacement_mark() {
+    let c = gated();
+    c.open("child");
+    let token = pending(c.child(false, false));
+    let at = c.turn("child").unwrap().1.unwrap();
+    c.act("child", settlement::Action::Leaving(Some(at)));
+    fs::write(c.handle().temp().join("go"), "").unwrap();
+    let mut h = prepare("child", None);
+    h.action = Action::Poll(token);
+    assert_eq!(c.refused(h), Refusal::Conflict);
+    let (turn, mark) = c.turn("child").unwrap();
+    assert!(turn.idle.is_some());
+    assert_eq!(mark, Some(at));
+}

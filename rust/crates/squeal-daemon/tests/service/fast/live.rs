@@ -218,6 +218,8 @@ impl Case {
         self.request(stop("child", Event::SubagentStop { active, fork }))
     }
 }
+#[path = "child.rs"]
+mod child;
 #[path = "races.rs"]
 mod races;
 #[path = "sides.rs"]
