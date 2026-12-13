@@ -83,6 +83,12 @@ pub(super) fn write(stream: &mut UnixStream, mut data: &[u8], end: Instant) -> i
 }
 
 pub(super) fn read_frame(stream: &mut UnixStream, max: usize, end: Instant) -> io::Result<Value> {
+    let result = parse(&read_body(stream, max, end)?)?;
+    check(end)?;
+    Ok(result)
+}
+
+pub(super) fn read_body(stream: &mut UnixStream, max: usize, end: Instant) -> io::Result<Vec<u8>> {
     let mut read = |mut out: &mut [u8]| -> io::Result<()> {
         while !out.is_empty() {
             check(end)?;
@@ -105,7 +111,5 @@ pub(super) fn read_frame(stream: &mut UnixStream, max: usize, end: Instant) -> i
     }
     let mut body = vec![0; len];
     read(&mut body)?;
-    let result = parse(&body)?;
-    check(end)?;
-    Ok(result)
+    Ok(body)
 }

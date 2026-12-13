@@ -19,7 +19,7 @@ fn verify(path: &Path, expected: &Metadata) -> io::Result<()> {
     Ok(())
 }
 
-fn check(scratch: &Scratch, lock: &File) -> io::Result<()> {
+pub(super) fn check(scratch: &Scratch, lock: &File) -> io::Result<()> {
     verify(&scratch.lifetime_lock()?, &lock.metadata()?)?;
     // Same open file description as the lifetime guard. Never unlock it.
     lock.try_lock().map_err(Into::into)

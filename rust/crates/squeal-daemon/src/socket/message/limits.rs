@@ -55,3 +55,19 @@ fn lifecycle_and_engine_actions_cannot_cross_routes() {
     assert!(decode(9, array!["/root", "BAD", vote]).is_err());
     assert!(decode(10, array!["/root", &token, end]).is_err());
 }
+
+#[test]
+fn a_verdict_must_echo_the_exact_report_and_vote() {
+    use squeal_hooks::{Action, Reply, ReportId};
+    let report = ReportId(format!("r{}", "ab".repeat(16)));
+    let expected = Expected::Control(Action::Verdict {
+        report: report.clone(),
+        accepted: false,
+    });
+    let ack = |report, accepted| {
+        expected.validate(&Reply::Verdict { report, accepted }.encode().unwrap())
+    };
+    assert!(ack(report.clone(), false).is_ok());
+    assert!(ack(report, true).is_err());
+    assert!(ack(ReportId(format!("r{}", "cd".repeat(16))), false).is_err());
+}

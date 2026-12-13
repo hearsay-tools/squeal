@@ -1,6 +1,8 @@
 //! Private, development-only clone transport. See NOTES.md for the service boundary.
 
+mod client;
 mod desk;
+mod lifecycle;
 mod message;
 mod owner;
 pub(crate) mod selection;
@@ -8,6 +10,8 @@ mod sys;
 mod transport;
 
 use crate::{VERSION, scratch::Scratch};
+pub use client::{call, ping};
+pub use lifecycle::lifecycle_once;
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -22,7 +26,6 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use transport::read_frame;
 
 /// Maximum budget for a probe or call, including connect and transfer.
 pub const MAX_WAIT: Duration = Duration::from_secs(120);
@@ -161,87 +164,6 @@ fn greeting(clone_id: &str, incarnation: &str, state: u8) -> Value {
             _ => "stopping",
         }
     ]
-}
-
-fn open(scratch: &Scratch, deadline: Instant) -> io::Result<(UnixStream, Pong)> {
-    check(deadline)?;
-    let path = scratch.socket().map_err(io::Error::other)?;
-    check(deadline)?;
-    let mut stream = sys::connect(&path)?;
-    let hello = read_frame(&mut stream, 512, deadline)?;
-    let Some([v, version, id, incarnation, lifecycle]) = hello.as_array().map(Vec::as_slice) else {
-        return Err(invalid());
-    };
-    let token = incarnation.as_str().ok_or_else(invalid)?;
-    if *v != 1
-        || version.as_str() != Some(VERSION)
-        || id.as_str() != Some(scratch.clone_id())
-        || token.len() != 32
-        || !token.bytes().all(|c| c.is_ascii_hexdigit())
-    {
-        return Err(invalid());
-    }
-    let lifecycle = match lifecycle.as_str() {
-        Some("starting") => Lifecycle::Starting,
-        Some("ready") => Lifecycle::Ready,
-        Some("stopping") => Lifecycle::Stopping,
-        _ => return Err(invalid()),
-    };
-    Ok((
-        stream,
-        Pong {
-            version: VERSION.into(),
-            clone_id: scratch.clone_id().into(),
-            incarnation: token.into(),
-            lifecycle,
-        },
-    ))
-}
-
-/// Returns a validated greeting only. Timeout and malformed replies are not absence.
-pub fn ping(scratch: &Scratch, deadline: Instant) -> io::Result<Pong> {
-    open(scratch, deadline).map(|(_, pong)| pong)
-}
-
-/// A validated server refusal is distinct from transport loss (outcome unknown).
-pub fn call(
-    scratch: &Scratch,
-    owner: &Pong,
-    request: &Request,
-    deadline: Instant,
-) -> io::Result<Reply> {
-    check(deadline)?;
-    let data = request
-        .packet(scratch.clone_id(), &owner.incarnation, deadline)
-        .map_err(|e| {
-            if e.kind() == io::ErrorKind::InvalidData {
-                io::ErrorKind::InvalidInput.into()
-            } else {
-                e
-            }
-        })?;
-    let (mut stream, current) = open(scratch, deadline)?;
-    if current.incarnation != owner.incarnation
-        || current.version != owner.version
-        || current.clone_id != owner.clone_id
-    {
-        return Err(invalid());
-    }
-    if current.lifecycle != Lifecycle::Ready {
-        return Ok(Err(Refusal::Unavailable));
-    }
-    transport::write(&mut stream, &data, deadline)?;
-    let reply = message::reply(
-        &current.incarnation,
-        read_frame(&mut stream, transport::MAX_REPLY, deadline)?,
-    )?;
-    if let Ok(value) = &reply {
-        message::Expected::for_request(request)
-            .validate(value)
-            .map_err(|_| invalid())?;
-    }
-    check(deadline)?;
-    Ok(reply)
 }
 
 pub struct Server<'a> {

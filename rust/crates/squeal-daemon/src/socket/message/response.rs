@@ -1,7 +1,8 @@
-use super::Request;
-use squeal_hooks::{Action, Lifecycle, LifecycleReply, Reply as HookReply, WaitId};
-
-use super::{Refusal, Reply, Value, array, flag, invalid, io};
+use super::{Request, flag, invalid};
+use crate::socket::{Refusal, Reply};
+use squeal_hooks::{Action, Generation, Lifecycle, LifecycleReply, Reply as HookReply, WaitId};
+use squeal_json::{Value, array};
+use std::io;
 
 const REFUSALS: [Refusal; 7] = [
     Refusal::Busy,
@@ -52,7 +53,7 @@ impl From<squeal_hooks::Error> for Refusal {
 // A poll doesn't carry the original event. Its answer family is the adapter's check.
 pub(in crate::socket) enum Expected {
     Service,
-    Prepare,
+    Prepare(Option<Generation>),
     Poll(WaitId),
     Control(Action),
     Open,
@@ -63,7 +64,7 @@ impl Expected {
     pub fn for_request(request: &Request) -> Self {
         match request {
             Request::Hook { hook, .. } => match &hook.action {
-                Action::Prepare(_) => Self::Prepare,
+                Action::Prepare(p) => Self::Prepare(p.generation.clone()),
                 Action::Poll(id) => Self::Poll(id.clone()),
                 action => Self::Control(action.clone()),
             },
@@ -86,11 +87,15 @@ impl Expected {
             _ => match HookReply::decode(value)? {
                 HookReply::Miss => true,
                 HookReply::Pending { wait, .. } => match self {
-                    Self::Prepare => true,
+                    Self::Prepare(_) => true,
                     Self::Poll(id) => *id == wait,
                     _ => false,
                 },
-                HookReply::Answer { .. } => matches!(self, Self::Prepare | Self::Poll(_)),
+                HookReply::Answer { generation, .. } => match self {
+                    Self::Prepare(Some(pin)) => generation.as_ref() == Some(pin),
+                    Self::Prepare(None) | Self::Poll(_) => true,
+                    _ => false,
+                },
                 ack => matches!(self, Self::Control(action) if ack.matches_control(action)),
             },
         };

@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-fn fixture() -> (tempfile::TempDir, Scratch, File) {
+fn initialized() -> (tempfile::TempDir, Scratch) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -21,6 +21,11 @@ fn fixture() -> (tempfile::TempDir, Scratch, File) {
             .success()
     );
     let scratch = Scratch::initialize(&root).unwrap();
+    (tmp, scratch)
+}
+
+fn fixture() -> (tempfile::TempDir, Scratch, File) {
+    let (tmp, scratch) = initialized();
     let lock = File::options()
         .read(true)
         .write(true)

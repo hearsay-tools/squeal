@@ -1,5 +1,5 @@
 mod response;
-use super::{MAX_WAIT, Refusal, Reply, Request, Settings, VERSION, invalid, selection, transport};
+use super::{MAX_WAIT, Request, Settings, VERSION, invalid, selection, transport};
 pub(super) use response::{Expected, reply, response};
 use squeal_hooks::Hook;
 use squeal_json::{Value, array};

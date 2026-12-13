@@ -125,3 +125,62 @@ or scheduling. Client rejects late replies. Nonblocking connect/poll use
 Check from `rust/`: `~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon --test socket`.
 The handlers in these scratch tests exercise transport, not real validation,
 launch, writer or engine teardown. The joined proof belongs to 69 and 70.
+
+## Hooks (032-91): 92 and assembly
+
+Use `ping` and `call` as above. On the existing socket, use the same greeting,
+lengths, absolute expiry and reply envelope. For JS, `body` is one **binary**
+byte `0x09` or `0x0a` concatenated with UTF-8 `JSON.stringify` of the array
+below. Prefix the body byte count as u32 BE. No line terminator. `payload` is
+an array, not a quoted string. `success` is the entire `{hook:[...]}` object.
+See [exchange v1](../../../squeal-hooks/NOTES.md) for inner examples and caps
+(192 KiB payload, 1 MiB success). No change to the runner-host protocol.
+
+```text
+09 [1,version,clone,server,expiresEpochMs,[root,registration,payload]]
+0a [1,version,clone,server,expiresEpochMs,[root,payload]]
+   [1,server,true,success]   or   [1,server,false,code]
+```
+
+* `09` is `Request::Hook { root, registration, hook: squeal_hooks::Hook }`.
+  Include the engine registration (32 lowercase hex) even for a poll,
+  cancellation or verdict. `0a` is `Request::HookLifecycle { root, hook:
+  squeal_hooks::Hook<squeal_hooks::Lifecycle> }`. Only open or end. Both
+  routes verify the canonical scratch root in a worker before dispatch.
+  Both share the eight change lanes. No queue. Return `pending` and release
+  the lane. Sleep **outside** the call. Do not refresh the original wait
+  budget. EOF is neither cancellation nor a vote. Never replay on loss.
+* `code` is 0 Busy, 1 Unavailable, 2 Invalid, 3 NotRegistered, 4 Conflict,
+  5 TooLarge, 6 Failed. Malformed requests normally disconnect. An exhausted
+  lane can refuse before parsing. The service currently refuses both tags
+  with Unavailable. For assembly return `Ok(answer.encode()?)` in `Handler`
+  with `squeal_hooks::Reply` or `LifecycleReply`. Both transport ends check
+  the success shape, open vs end, echoed vote and ID, poll continuation ID
+  and explicit prepare generation on answers. `miss` confirms nothing.
+  After `call`, decode the object with the corresponding `::decode(&value)`.
+  Check the original event's answer family in the adapter, including on poll.
+  Only assembly can verify the live engine registration, generation and
+  receipt authority at admission, submission and after projection. No such
+  authority, SQL or business decisions here.
+
+### Private pre-engine operation
+
+Only after proven absence, acquire `let mut guard = ServerGuard::acquire(&scratch)?;`
+from `launch`. Busy lifetime, invalid layout or uncertain probe: no takeover.
+Call `socket::lifecycle_once(&scratch, &mut guard, &root, hook, end, handle)`.
+`hook` is an owned `Hook<Lifecycle>` from `squeal_hooks`. `handle` is
+`FnOnce(PathBuf, Hook<Lifecycle>, Instant) -> Result<LifecycleReply, Refusal>`.
+The outer result is `io::Result<Result<LifecycleReply, Refusal>>`.
+The guard pins the scratch lifetime and supplies a private incarnation.
+One scoped Unix socketpair uses the same framed request and reply without
+an advertised endpoint, greeting, Ready state or generic handler. Recheck
+absence and root before the callback. Do not remove stale sockets here.
+
+The callback runs on the caller's thread. It must honor the deadline and
+perform only the lifecycle operation. Check prior store usability before
+opening writers. Assembly owns opening writers under this guard after the
+recheck, draining and closing them even on errors, then dropping the guard
+**before** any ensure. No detached work. An uncooperative callback can delay
+return, never make a late reply current. No engine launch, receipt or proof
+of freshness. The tests use disposable clones and injected handlers, not
+real delivery or JS clients.
