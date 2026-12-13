@@ -1,7 +1,8 @@
-use super::{Fence, Forget, Owner, Scope, Sides, check_root, identity, sides, timely};
+use super::{Fence, Forget, Lines, Owner, Scope, Sides, check_root, identity, sides, timely};
 use crate::{
-    consumers::{self, Facts, Key, Opened, Pin, Slot},
+    consumers::{self, Absence, Facts, Key, Opened, Pin, Slot},
     socket::Refusal,
+    surfaces::StopSides,
     writer::{self, Job, Priority},
 };
 use rusqlite::{Result as Sql, Transaction};
@@ -117,6 +118,71 @@ impl Mode {
 }
 
 impl Owner {
+    /// Missing nonquiet main only. Keep the original absence from before the
+    /// wait. `prepare` reads the frozen plans and finishes external rechecks
+    /// outside SQL. Its owned seed and decision run together in Main: no I/O,
+    /// waits or external effects. Return the admitted reply, not a recipe to
+    /// re-render it. A failure after Main may leave an unusable generation;
+    /// never replay this operation on an ambiguous or lost reply.
+    #[allow(clippy::too_many_arguments)] // Explicit prior, display and shared budget across stores.
+    pub fn first_stop<S, F, T>(
+        &self,
+        root: &Path,
+        key: &Key,
+        original: &Absence,
+        at: i64,
+        command: &str,
+        policy: Sides,
+        fence: &mut impl Fence,
+        end: Instant,
+        prepare: impl FnOnce(&StopSides<'_>) -> Result<(S, F), Refusal>,
+    ) -> Result<(Opened, T), Refusal>
+    where
+        S: Seed,
+        F: Fn(&Transaction<'_>, &S, &Opened, &S::Data, &Lines) -> Sql<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.exclusive(end, || {
+            check_root(&self.worktree(root)?, key)?;
+            if key.identity().agent_id != "main" {
+                return Err(Refusal::Invalid);
+            }
+            if !writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+                original.current(tx, key)
+            })
+            .map_err(|_| Refusal::Failed)?
+            {
+                return Err(Refusal::Conflict);
+            }
+            timely(end)?;
+            fence.revoke_and_drain(Scope::One(key), end)?;
+            self.worktree(root)?;
+            let plan = self.plan_stop_sides(key, at, policy, end)?;
+            // register checks this exact absence again in the opening job.
+            // A replacement and departure during drain cannot refresh it.
+            if &plan.absence != original {
+                return Err(Refusal::Conflict);
+            }
+            let (seed, decide) = prepare(&plan)?;
+            let key = key.clone();
+            let forget = self.forget;
+            let result = plan.register(command, move |tx, lines| {
+                let Registered { opened, data } = Mode::AtStop
+                    .register(tx, &key, None, &seed, forget)?
+                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+                let data = data.ok_or(rusqlite::Error::InvalidQuery)?;
+                let output = decide(tx, &seed, &opened, &data, lines)?;
+                Ok(Registered {
+                    opened,
+                    data: Some(output),
+                })
+            })?;
+            let output = result.data.ok_or(Refusal::Failed)?;
+            fence.bind(&result.opened.consumer)?;
+            Ok((result.opened, output))
+        })
+    }
+
     /// None: no eligible repeat or missing-main registration at Stop.
     pub fn open<S: Seed>(
         &self,
