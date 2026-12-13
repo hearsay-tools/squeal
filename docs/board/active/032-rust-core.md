@@ -195,8 +195,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-255 Prove real registration attribution | review | D hook_process history | Distinguish the original record from a linked worktree replacement at the host; preserve exact bytes and effects at limits |
 | 032-257 Structure synthetic daemon hook inputs | review | D tests only | Synthetic event builders are readable and do not resemble recorded session logs. All fixture bytes and the private guard stay intact |
 | 032-258 Structure shell fixture fields | review | H shell and C tests and hook NOTES | Named schema fields and explicit synthetic examples avoid log-shaped source lines. Prove 114 vectors and exact control inputs unchanged |
-| 032-259 Recorded Stop limit proof | planned | D recorded_stop, Rust CI 49174388520 Linux | Exact recorded tail, action and payment across 10000 UTF-16 units with host and refusal controls |
-| 032-260 Waiter grace on macOS | planned | C desk waiter, Rust CI 49174388520 macOS | Real opening through grace, exclusion, vote and cleanup survive the CI schedule |
+| 032-259 Recorded Stop limit proof | running (`56e5f465`) | D recorded_stop, Rust CI 49174388520 Linux | Exact recorded tail, action and payment across 10000 UTF-16 units with host and refusal controls |
+| 032-260 Waiter grace on macOS | running (`fc28b9ed`) | C desk waiter, Rust CI 49174388520 macOS | Real opening through grace, exclusion, vote and cleanup survive the CI schedule |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
