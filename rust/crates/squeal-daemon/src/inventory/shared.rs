@@ -1,0 +1,245 @@
+use super::sets::{
+    Entries,
+    Family::{self, *},
+    array, directory, invalid, marker, text,
+};
+use rusqlite::{Error, OptionalExtension, Result, Transaction};
+use squeal_engine::{
+    assembly::{WorktreeEngine, Write},
+    keying::GlobListings,
+};
+use squeal_json::{Value, object};
+use squeal_keys::js::sort_utf16;
+use squeal_store::repos::TestFileRef;
+use std::{
+    collections::{BTreeMap, HashMap},
+    io,
+};
+
+const STAMP: &str = "dev.inventory.growth";
+
+/// Shared inputs, including those from delisted tests and projects absent from this root.
+pub struct Shared {
+    pub stamp: u64,
+    pub observed: Option<Value>,
+    pub globs: Vec<GlobListings>,
+}
+
+/// If `before` differs from the owner's cursor, `after` cannot be adopted without a reload.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Growth {
+    pub before: u64,
+    pub after: u64,
+}
+
+/// Only additions. No previously read store values or mutation on attempted publication.
+#[derive(Default)]
+pub struct Delta {
+    additions: HashMap<(Family, String), Entries>,
+}
+
+fn get(tx: &Transaction<'_>, key: &str) -> Result<Option<String>> {
+    tx.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
+        .optional()
+}
+
+fn put(tx: &Transaction<'_>, key: &str, value: &str) -> Result<()> {
+    tx.execute("INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key,value])?;
+    Ok(())
+}
+
+fn bad(key: &str) -> Error {
+    Error::FromSqlConversionFailure(
+        0,
+        rusqlite::types::Type::Text,
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid inventory meta: {key}"),
+        )
+        .into(),
+    )
+}
+
+/// Read in the transaction whose freshness is being checked, not on another connection.
+pub fn stamp(tx: &Transaction<'_>) -> Result<u64> {
+    get(tx, STAMP)?.map_or(Ok(0), |raw| raw.parse().map_err(|_| bad(STAMP)))
+}
+
+impl Delta {
+    pub fn capture(engine: &WorktreeEngine) -> io::Result<Self> {
+        let globs = match engine.pending() {
+            Some((_, Write::Inventory(_))) => engine.inventory_globs()?,
+            Some((_, Write::Results(_))) => Vec::new(),
+            _ => return Err(io::Error::other("no inventory or results pending")),
+        };
+        Self::new(engine.learned(), globs)
+    }
+
+    fn entry(&mut self, family: Family, project: &str, name: &str) -> &mut Vec<String> {
+        self.additions
+            .entry((family, project.into()))
+            .or_default()
+            .entry(name.into())
+            .or_default()
+    }
+
+    pub(super) fn new(report: Option<&Value>, globs: Vec<GlobListings>) -> io::Result<Self> {
+        let mut out = Self::default();
+        for g in globs {
+            out.entry(Globs, &g.project, &g.module).extend(g.listings);
+        }
+        let Some(report) = report else { return Ok(out) };
+        if let Some(rows) = report.get("environmentObserved") {
+            for row in array(rows)? {
+                let paths = out.entry(Startup, text(&row["project"])?, "");
+                for path in array(&row["paths"])? {
+                    paths.push(text(path)?.into());
+                }
+            }
+        }
+        if let Some(rows) = report.get("observed") {
+            for row in array(rows)? {
+                let file = TestFileRef::from_json(&row["testFile"]).ok_or_else(invalid)?;
+                for (field, family) in [
+                    ("paths", Reads),
+                    ("rewritten", Reads),
+                    ("directories", Reads),
+                    ("recursive", Recursive),
+                    ("direct", Direct),
+                    ("modules", Modules),
+                ] {
+                    let Some(items) = row.get(field) else {
+                        continue;
+                    };
+                    for item in array(items)? {
+                        let path = text(item)?;
+                        let value = if matches!(field, "directories" | "recursive") {
+                            marker(path)
+                        } else {
+                            path.into()
+                        };
+                        out.entry(family, &file.project, &file.path).push(value);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Run once with either batch. Read-modify-write each touched family inside this transaction.
+    pub fn merge(&self, tx: &Transaction<'_>) -> Result<Growth> {
+        let before = stamp(tx)?;
+        let mut after = before;
+        for ((family, project), adds) in &self.additions {
+            let key = family.key(project);
+            let mut entries = get(tx, &key)?
+                .map(|raw| family.decode(&raw).map_err(|_| bad(&key)))
+                .transpose()?
+                .unwrap_or_default();
+            let mut grew = false;
+            for (name, additions) in adds {
+                let paths = entries.entry(name.clone()).or_default();
+                let old = paths.len();
+                paths.extend_from_slice(additions);
+                sort_utf16(paths);
+                paths.dedup();
+                grew |= paths.len() > old;
+            }
+            if grew {
+                after = before.checked_add(1).ok_or_else(|| bad(STAMP))?;
+                put(tx, &key, &family.encode(entries))?;
+            }
+        }
+        if after != before {
+            put(tx, STAMP, &after.to_string())?;
+        }
+        Ok(Growth { before, after })
+    }
+}
+
+#[derive(Default)]
+struct ReadsForFile {
+    paths: Vec<String>,
+    directories: Vec<String>,
+    recursive: Vec<String>,
+    direct: Vec<String>,
+    modules: Vec<String>,
+}
+
+/// Read the full peer union in the same snapshot as its stamp. Malformed evidence is not absence.
+pub fn load(tx: &Transaction<'_>) -> Result<Shared> {
+    let stamp = stamp(tx)?;
+    let mut files = BTreeMap::<_, ReadsForFile>::new();
+    let mut startup = Vec::new();
+    let mut globs = Vec::new();
+    let mut statement = tx.prepare(
+        "SELECT key,value FROM meta WHERE key GLOB 'observed*.*'
+        OR key GLOB 'globListings.*' OR key GLOB 'dev.inventory.recursive.*' ORDER BY key",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let key = row.get_ref(0)?.as_str()?;
+        let Some((family, project)) = Family::identify(key) else {
+            continue;
+        };
+        let entries = family
+            .decode(row.get_ref(1)?.as_str()?)
+            .map_err(|_| bad(key))?;
+        for (name, paths) in entries {
+            if family == Globs {
+                globs.push(GlobListings {
+                    project: project.into(),
+                    module: name,
+                    listings: paths,
+                });
+                continue;
+            }
+            if family == Startup {
+                startup.push(object! {"project"=>project,"paths"=>paths});
+                continue;
+            }
+            let file = files.entry((project.to_owned(), name)).or_default();
+            match family {
+                Direct => file.direct = paths,
+                Modules => file.modules = paths,
+                Recursive => {
+                    file.recursive = paths
+                        .iter()
+                        .map(|p| directory(p).unwrap().to_owned())
+                        .collect()
+                }
+                Reads => {
+                    for path in paths {
+                        if let Some(dir) = directory(&path) {
+                            file.directories.push(dir.into());
+                        } else {
+                            file.paths.push(path);
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+    globs.sort_by(|a, b| (&a.project, &a.module).cmp(&(&b.project, &b.module)));
+    let mut observed = Vec::new();
+    for ((project, path), f) in files {
+        if f.recursive.iter().any(|d| !f.directories.contains(d)) {
+            return Err(bad(&Recursive.key(&project)));
+        }
+        observed.push(object! {
+            "testFile"=>TestFileRef::new(project,path).json(), "paths"=>f.paths,
+            "directories"=>f.directories,"recursive"=>f.recursive,"direct"=>f.direct,"modules"=>f.modules
+        });
+    }
+    let report = (!observed.is_empty() || !startup.is_empty()).then(|| {
+        object! {
+            "observed"=>observed,"environmentObserved"=>startup
+        }
+    });
+    Ok(Shared {
+        stamp,
+        observed: report,
+        globs,
+    })
+}
