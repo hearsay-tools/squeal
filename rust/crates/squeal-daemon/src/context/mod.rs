@@ -168,9 +168,15 @@ impl External {
         };
         let hold_ids = self.ids(&holds)?;
         let mut extra = squeal_json::Object::new();
-        extra.insert("holds", holds);
-        extra.insert("daemon", daemon.0.clone());
-        paths::header(tx, id, since, revision, &mut extra)?;
+        // Only registration needs the same context on two different headers.
+        let fields = if matches!(basis, Basis::Registration) {
+            &mut extra
+        } else {
+            &mut h.json
+        };
+        fields.insert("holds", holds);
+        fields.insert("daemon", daemon.0.clone());
+        paths::header(tx, id, since, revision, fields)?;
         let failures: Vec<Value> =
             states::known_failures(s, id, &states.notable, revision, &self.rules)
                 .map_err(store)?
@@ -178,7 +184,7 @@ impl External {
                 .map(|f| Value::Object(f.json))
                 .collect();
         if let Some(installed) = paths::dependencies(tx, id, &failures)? {
-            extra.insert("dependenciesInstalled", installed)
+            fields.insert("dependenciesInstalled", installed)
         }
         if let Basis::Live(proof) = basis
             && (h.get("runnerPartPending") == Some(&Value::Bool(true)) || !proof.refined)
@@ -203,6 +209,7 @@ impl External {
                 .json;
             for (k, v) in extra.iter() {
                 original.insert(k.clone(), v.clone());
+                h.json.insert(k.clone(), v.clone());
             }
             Some(recorded::Capture {
                 header: Value::Object(original),
@@ -211,9 +218,6 @@ impl External {
         } else {
             None
         };
-        for (k, v) in extra.iter() {
-            h.json.insert(k.clone(), v.clone());
-        }
         let raw = Value::Object(h.json);
         let header =
             header::Header::decode(&raw, matches!(basis, Basis::Live(_))).map_err(invalid)?;

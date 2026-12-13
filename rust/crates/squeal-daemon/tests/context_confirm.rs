@@ -111,6 +111,15 @@ fn compare(change_key: bool) {
         });
         // The states marker moved even though the key is back.
         assert!(!confirm().unwrap().0);
+        // A result race on the restored key must fail the paired readers,
+        // not just return a digest mismatch at the same revision.
+        write(&repo, |tx| {
+            tx.execute(
+                "UPDATE known_states SET outcome='pass' WHERE outcome='fail'",
+                [],
+            )
+        });
+        assert!(confirm().is_err());
         h.retire(end()).unwrap();
         return;
     }
@@ -150,10 +159,12 @@ fn compare(change_key: bool) {
     // Same revision, different closure. Even an unrelated owner with an
     // equal key must not authorize the original publication by substitution.
     write(&repo, |tx| {
+        tx.execute("INSERT INTO test_file_keys SELECT 'peer',project,path,key,revision,pending FROM test_file_keys", [])?;
         tx.execute("UPDATE test_files SET updated_by='peer'", [])
     });
     assert!(!confirm().unwrap().0);
     write(&repo, |tx| {
+        tx.execute("DELETE FROM test_file_keys WHERE worktree_id='peer'", [])?;
         tx.execute(
             "UPDATE test_files SET updated_by=(SELECT id FROM worktrees)",
             [],

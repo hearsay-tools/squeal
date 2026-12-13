@@ -259,3 +259,6 @@ fn external_inputs_require_a_real_scratch_root_time_budget_and_checked_head() {
     assert_eq!(facts.head.unwrap().as_str(), Some("a".repeat(40).as_str()));
     w.close().unwrap();
 }
+
+#[path = "context/recorded.rs"]
+mod recorded;
