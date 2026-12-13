@@ -913,3 +913,166 @@ target in running commands). Validate workflow, shell and discovery without
 rerunning full suites; use a small focused example. Record environment,
 required cwd, CI-only risks and outstanding manual selections. Common checks
 above; no pushes, workflow runs or production edits.
+
+## Wave 7h: live event drivers
+
+All rows use /worker. Common checks above. D only unless stated. Own the
+named module under `src/service/hooks/drive/`, its own subdirectory for
+helpers and NOTES, and `tests/service/<module>.rs` and its own test subdirectory.
+Service test modules are children of `tests/service/driver.rs` like control.rs;
+use `use super::*;` there. Do not edit the parents, other drivers, CLI, wire,
+registration, shims or TS. Report shared API issues early. Test through real
+`Service::event` and drive, not only decision mocks. Use `--features
+daemon-allocator --lib service::` with the narrower driver module filter,
+`--include-ignored --test-threads=1` in both Node orders. No need to repeat
+other drivers' tests. Avoid new `allow` attributes. Refer to
+`research/wave-7-down.md` and the live/absent distinction: implement real live
+operations in these rows. History routing without an engine, early child
+leaving before launch, expiry at retired roots and process proofs are
+separate; keep live decisions reusable. No passing off history as current.
+Read the actual API notes. No detached tasks, transaction over external work,
+replacement on failure, stale current claims or client-side policy. Compare
+both action and the next two eligible boundaries. A miss is not silence.
+
+## 032-117 Before-tool driver
+
+Start `before.rs` at H `before/NOTES`, 106 and 111. Implement all
+harnesses' pre-tool choices with actual reservations, delivery peek (110),
+engine evidence and immediate spend (103). Use 127 Step with pinned Live,
+explicit roots/env and 111 command proof. Do not use ambient cwd. Check
+command recognition before acquiring evidence, regression before denial,
+no superseded receipt. Respect normalized tool names and shell-specific
+resume. Same-harness agent in two worktrees, recovery untouched after peek,
+rejection, lost denial, simultaneous commands, shell miss and key withdrawal
+must prove the right durable and next action. Run both Node orders. Ensure
+no Node starts on a routine tool call or a non-JS match.
+
+## 032-118 Ordinary events
+
+Start `boundary.rs` at 110 and H shell/decision. Wire actual lifecycle
+callbacks, start and collection without reseeding, main and child prompt,
+post-tool, preInvocation, Ping, Pi Run, Boundary, OpenCode Register and After.
+Implement the precise missing, quiet, late, compact, resumed, paired, owed,
+renewed and suppressed cases, including 107. Guard generation CAS under
+lifecycle exclusion, never adopt a successor. Only after clear return a Pi
+cleared flag. Serialize prompt takeover, contact and receipt choices with 103.
+Test real writers, mixed news, two consumers, stale turn, missed prompt header,
+repeated renewal, Pi silent suppression and recovery from lost verdict.
+Use 128 ResetPrompt when paid. A paired prepare must not renew again.
+Do not treat every non-null g as a paired call: shims carry existing g.
+No before, Stop or wait decisions.
+
+## 032-119 Fast Stop
+
+Start `fast.rs` at 94 and 115. Drive fast Stop, SubagentStop and Pi
+Settle once per step. No reservations across polls. Support active and
+quiet rules, stale liveness, grace before news, matching waiting record,
+first registration, hold count, pending flags, child distinctions and fork
+cleanup. Re-read under claim; guarded end, three misses and nudge only after
+success. Include actionable status, reason and command rendering and exact
+held deltas for 110. Prove real scratch Stop races in challenge §3, required
+pending vs current failure, explicit stop vs outage, code and lint, refusal
+and lost output. Use 128 exact nested actions on spoken delta, otherwise
+immediate timing. Mark a registered child leaving first if not premarked.
+No group request or waiter decisions.
+
+## 032-120 Slow Stop
+
+Start `slow.rs` at 94 and 115. Drive waiting entry per step. Record
+immediately even on Antigravity. Retain the original deadline, handoff,
+no-edit probe, version, harness, revision, hold budget and turn, request
+actual test groups through 101 once, supply named lint request seam until
+Wave 9. Take turn and count before speech with conditional 103, then 110
+news only at captured revision. Include exact status and remedy commands.
+Prove same-ms turns, superseding prompt and competing wake, repeated
+failure/recovery and required open with stamped handoff. No new budget on
+poll, no simulated lint success or promotion.
+
+## 032-121 Idle and end-turn driver
+
+Start `idle.rs` at H stop and 115. Implement wait and common end-turn
+operations including interrupt, guarded Stop, Pi endTurn and OpenCode
+continued checkout. Capture pending-only vs undelivered files and key and
+handoff identity, preserve legacy key vs null. Use 103 guarded end, trim,
+seen and wake under one 95 authority; poll without reserving, re-read
+under claim, explicit acceptance only. Never let a superseding prompt,
+slow hold, cancellation or idle ABA consume the wake. Timeout touches once.
+TS identity and retry boundaries in challenge §3. Test real scratch edit
+between trim and observation, births during refinement, rekey, lost and
+rejected wakes, prompt on same ms, registered remainder of grace, eight
+parked waiters and unimpeded foreground. 108 owns pre-pin grace. No socket sleeps or busy polls.
+
+### Shared driver handoff
+
+- Use 122 for common observation. Use 111 fresh acquisition once before decision and its exact confirmation
+  step after projection. A second full refresh can rewrite a ledger stamp
+  and invalidate the guard. No use of mere inspection to make a current
+  claim. Preserve original proof across growth and recheck all outer pins.
+- 110 `delivery::read` borrows the paired proofs in that same transaction,
+  plus 115 `code_seen_up_to(tx, key)` after pin.current. Call `Draft::finish`
+  outside SQL, then check `missing`, `forget_rest` and `guard`. Never retire
+  a view on a partial read. Explicit vote including Pi suppressed debt can
+  have no text. On held receipt use exact prior patches rather than a new
+  plan. On immediate writes use original guard plus necessary policy/turn
+  and adjusted registration checks. Use 114 `sides`, `open` and `at_stop`.
+- 115 `Policy::read` before SQL. In the main snapshot supply paired context
+  status and test_news read for the same pin and turn to stop_facts::read.
+  Probe sides, clean HEAD only on ReadTree, recheck sides, 111 confirmation
+  and outer pins outside SQL. `guard.revalidate(tx, &ext)` in immediate jobs.
+  Use `at_stop` on eligible missing main, no synthetic registration on quiet,
+  child or slow calls. First registration header comes only from that call.
+- 109 service::hooks::drive(ctx: &mut Live, hook: &Hook) -> Result<Reply,
+  Refusal>. Live: scratch, settings, handle, env, owner, fence, book, key,
+  pins: Option<(consumers::Pin, receipts::Pin)>, deadline. ctx.presence(),
+  ctx.recheck(), ctx.adopt after explicit opens only. Update pins after
+  turn changes and check again. Drivers should be callable in focused tests
+  without exposing service state publicly. 111 project_with_external returns
+  (value, guard, ext) after outside prework then same-tx projection.
+- Native missing interactive prompt or first A preInvocation: 108 opens
+  InTurn before ensure, paired Prepare(Some(g)) collects exact registration
+  rather than repeating. Tools ensure first. Preserve registration loss and
+  no-launch semantics. Check 108 NOTES for unavailable paths to address.
+- 126 supplies stop_text::fast(&Report, &Facts, &Status, &Display,
+  Option<&JsString>) -> rusqlite::Result<JsString>; stop_text::slow(&Hold,
+  &Facts, &Status, &Display, &[news::CheckId]) -> rusqlite::Result<Decided>,
+  Decided::finish(self, Option<(i64, &JsString)>) -> JsString (only captured
+  same-revision news, else decided status). Use 122 Step.untold from
+  original paired read, never a new one.
+- 122: `hook_read::Request { pin: &consumers::Pin, turn: u64, harness,
+  process: Option<&Process>, at: i64, end: Instant, command: &JsString,
+  endpoint: bool }.observe(&scratch, Mode::Fresh(&owner) | Pending(&owner)
+  | History(&env), presence, Plan::Facts | News(News {event: context::Event,
+  edited, at_revision, handed}) | Both(News), |step| -> io::Result<T> {
+  step.recheck()?; ... })`. `Step {facts: Option<stop_facts::Facts>, delta:
+  Option<delivery::Delta>, status, untold, guard, policy: Option<&stop_facts::Policy>,
+  display: &header::Display, ...}`. Move step.guard into immediate writer as
+  `move |tx| guard.revalidate(tx)`; never at vote. Per-worktree display helper
+  `hook_read::Presentation::new(&env)?`, `.display(command)`, `.roots`.
+- 109 service/hooks.rs owns Live. Call ctx.advance(p) with the actual receipt
+  Pin returned by committed turn changes, and ctx.adopt(c) only after an
+  explicitly successful open/renewal change. ctx.end_child() needs no held
+  effects outstanding. The service rechecks after reply encoding; drivers
+  must also recheck before mutation. See service/NOTES.md for rules.
+- 127 confirmed D `service/hooks/drive/{before,boundary,fast,slow,idle}.rs`
+  mapped to 117,118,119,120,121. Own only the corresponding stub and its
+  child files. `use super::*; pub(super) fn run(ctx: &mut Live, mut step: Step)
+  -> Result<Reply>`. Fast includes Settle and both child forms. Idle handles
+  guarded Stop, Interrupt and EndTurn. Slow handles guarded StopSlow skip.
+  `step.harness()`, `.prepare()`, `.handed()`, `.clock()` (Copy; started,
+  now, by(epoch_ms)), `.state_mut()` (Fast,Slow,Idle), `.clean_head()`
+  (None untried, Some(None) tried), `.cache_head(Option<String>)?`. First
+  `.pending(ctx,State,retry_ms)` then `.defer(ctx,retry_ms)`. `.win(ctx)?`
+  beats cancellation before intermediate effect, `.finish(ctx)?` terminal,
+  `.claim(ctx)?` before exact read, `reserve(ctx)?` after prior win. Drop
+  abandons. `checked(&reply)?` before immediate effect with output.
+  `immediate(ctx,action,check)` and `lease.immediate(ctx,action,check)` ->
+  Applied::{Done,Moved} (Moved only guarded End). `lease.silent(ctx,bundle,
+  check,reply)` or `lease.offer(ctx,bundle,|report| Reply::...)`. Use
+  Bundle::end_child_after_acceptance only for definitive child departure.
+- 128: `Action::ResetPrompt` rotates pin without activating idle before
+  delivery. Fast with speaking delta must nest count or child clear in its
+  existing held bundle. With 122 Plan::Both, recheck() outside SQL then
+  use a short Main snapshot with `bundle.count_at_stop(tx, holds, check)`
+  or `clear_at_stop(tx, leaving_at, check)`, `check` revalidates original
+  `guard.revalidate(tx)` including Turn and Leaving. No check at vote.
+  See 123 loss table: cases with no delta and slow takeover are immediate.
