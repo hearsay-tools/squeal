@@ -185,6 +185,10 @@ fn every_accessor_revalidates_permanent_files_and_parents() {
         refused();
         mode(path, 0o700);
     }
+    let unknown = dir.join("store.sqlite.bak");
+    fs::write(&unknown, "").unwrap();
+    refused();
+    fs::remove_file(unknown).unwrap();
     let redirect = root.join(".git/commondir");
     fs::write(&redirect, "../elsewhere").unwrap();
     refused();

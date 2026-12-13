@@ -29,6 +29,7 @@ access on live files. The live directory and database names are inspected
 with lstat only, to reject links *back* into scratch even before creation.
 The marker binds the common path's clone id and the device/inode pairs of
 common, scratch and the five permanent files. Sidecars can come and go.
+Only the marker, five permanent files and nine possible sidecars are allowed.
 Keep per-registration temp and other files outside this namespace.
 
 ## Trust boundary

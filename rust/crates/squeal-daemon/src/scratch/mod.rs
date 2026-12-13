@@ -107,14 +107,7 @@ impl Scratch {
         for name in fixed_files() {
             identity.push_str(&binding(private_file(&dir.join(name))?));
         }
-        for kind in StoreKind::ALL {
-            for suffix in SIDECARS {
-                let path = dir.join(format!("{}{suffix}", kind.file_name()));
-                if let Some(stat) = optional(&path)? {
-                    check(regular(&stat) && private(&stat, 0o600), &path)?;
-                }
-            }
-        }
+        validate_entries(&dir)?;
         Ok(Self {
             common,
             id,
@@ -128,6 +121,32 @@ fn fixed_files() -> impl Iterator<Item = &'static str> {
         .into_iter()
         .map(StoreKind::file_name)
         .chain([LAUNCH, LIFETIME])
+}
+
+// Only the marker, the five fixed files and SQLite's transient sidecars.
+// A sidecar may disappear between readdir and stat. Unknown names, including
+// alternate spellings on a case-insensitive filesystem, are not ours to adopt.
+fn validate_entries(dir: &Path) -> io::Result<()> {
+    const MAX: usize = 3 + StoreKind::ALL.len() * (1 + SIDECARS.len());
+    for (index, entry) in fs::read_dir(dir)?.enumerate() {
+        check(index < MAX, dir)?;
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_str().ok_or_else(|| invalid(&entry.path()))?;
+        if name == MARKER || fixed_files().any(|file| file == name) {
+            continue;
+        }
+        let is_sidecar = StoreKind::ALL.into_iter().any(|kind| {
+            name.strip_prefix(kind.file_name())
+                .is_some_and(|suffix| SIDECARS.contains(&suffix))
+        });
+        let path = entry.path();
+        check(is_sidecar, &path)?;
+        if let Some(stat) = optional(&path)? {
+            check(regular(&stat) && private(&stat, 0o600), &path)?;
+        }
+    }
+    Ok(())
 }
 
 // Check the reverse direction too: even a dangling live link could become
