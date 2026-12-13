@@ -1,5 +1,6 @@
 //! Trusted, unbound waiting Stop. No token, owner, result or reservation survives a step.
 //! Caller holds the exact original hook/settings; only 193 may supply frozen progress.
+mod progress;
 use super::*;
 use crate::{
     consumers::{self, TurnStamp},
@@ -142,7 +143,16 @@ type Burn<'a> = Option<&'a mut dyn FnMut() -> Result<(Binding, Issued)>>;
 impl Live<'_> {
     /// Before issue, read eligibility without inspecting holds, results or sides.
     pub(in crate::service) fn slow_seed(&self, hook: &Hook, local: &Local) -> Result<SlowSeed> {
+        Ok(self.slow_inputs(hook, local)?.0)
+    }
+
+    fn slow_inputs(&self, hook: &Hook, local: &Local) -> Result<(SlowSeed, context::External)> {
+        self.history_presence()?;
         let p = prepare(hook)?;
+        let started = u64::try_from(p.started_ms).map_err(|_| Refusal::Invalid)?;
+        if started.min(local.evidence.epoch_ms) != local.evidence.started_ms {
+            return Err(Refusal::Conflict);
+        }
         let clock = Clock::observer(local);
         let ext = external(self, p, self.deadline.min(local.deadline))?;
         let sides = crate::hook_registration::sides(ext.policy())?;
@@ -154,12 +164,13 @@ impl Live<'_> {
             .ok_or(Refusal::Unavailable)?;
         crate::hook_view::check_policy(self.env.root(), ext.policy()).map_err(unavailable)?;
         self.recheck()?;
-        Ok(SlowSeed {
+        let seed = SlowSeed {
             clock,
             deadline: local.deadline,
             policy: digest(ext.policy()),
             machine,
-        })
+        };
+        Ok((seed, ext))
     }
 
     /// Win the unbound checkout before committing to this engine, including a

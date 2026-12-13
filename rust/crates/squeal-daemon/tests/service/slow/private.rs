@@ -1,16 +1,5 @@
 use super::*;
-use crate::{receipts::Private, settlement::observer::Binding};
-
-fn binding() -> Binding {
-    Binding {
-        digest: [1; 32],
-        boot: [2; 16],
-        clock: [3; 32],
-        now_ns: 1,
-        expires_ns: 60_000_000_001,
-        sampled: Instant::now(),
-    }
-}
+use crate::receipts::Private;
 
 fn call<T>(
     scratch: &Scratch,
@@ -35,32 +24,42 @@ fn private_terminal_burn_and_hold_are_one_effect() {
             c.handoff(hooks::now().unwrap());
             c
         };
-        let hook = c.hook();
+        let mut hook = c.hook();
         let settings = c.f.settings.clone();
         let scratch = c.f.service.scratch.clone();
         let _dir = std::mem::replace(&mut c.f._tmp, tempfile::tempdir().unwrap());
         drop(c);
-        let Action::Prepare(p) = &hook.action else {
+        let Action::Prepare(p) = &mut hook.action else {
             unreachable!()
         };
+        p.generation = None;
         let clock = observer_time::Entry::capture()
             .unwrap()
             .start(p.started_ms)
             .unwrap();
-        let (consumer, state, issue) = call(&scratch, &settings, &hook, |ctx| {
-            let seed = ctx.slow_seed(&hook, &clock)?;
+        let (consumer, state, issue, original) = call(&scratch, &settings, &hook, |ctx| {
             let (consumer, pin) = ctx.pins.clone().unwrap();
             let turn = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx))
                 .unwrap();
+            let (seed, original) = ctx.slow_private_seed(&hook, &clock, &turn)?;
             let guard = ctx.main_guard()?;
             let (next, issued) = ctx
                 .book
-                .record_wait_issue(&pin, &turn, binding(), ctx.deadline, move |tx| {
-                    guard.revalidate(tx)
-                })
+                .record_wait_issue(
+                    &pin,
+                    &turn,
+                    original.sample().unwrap(),
+                    ctx.deadline,
+                    move |tx| guard.revalidate(tx),
+                )
                 .unwrap();
             ctx.advance(next)?;
-            Ok((consumer, seed.recorded(issued.stamp.clone()), issued))
+            Ok((
+                consumer,
+                seed.recorded(issued.stamp.clone()),
+                issued,
+                original,
+            ))
         })
         .unwrap();
         let first = call(&scratch, &settings, &hook, |ctx| {
@@ -78,7 +77,7 @@ fn private_terminal_burn_and_hold_are_one_effect() {
                 state,
                 || true,
                 Some(&mut || {
-                    let mut b = binding();
+                    let mut b = original.sample().unwrap();
                     b.digest[0] += u8::from(invalid);
                     Ok((b, issue.take().unwrap()))
                 }),

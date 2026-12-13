@@ -109,7 +109,7 @@ guarded skips. No new public types, wire fields, registration or launch.
   with that **verified** `Option<HandoffStamp>` (None before acceptance).
   This checks time agreement only, not provenance. Supply this state in Step
   with the original deadline, clock and Git cache. `run` then skips `begin`
-  and RecordWait. Admission, history and transport are not implemented here.
+  and RecordWait. See 214 below for admission and history. Transport is separate.
 - The 157 retry also converted an expired no-handoff Silent to Pending when
   Main moved during projection. `expired_without_handoff_is_terminal_even_if_main_moves`
   forces this by changing idle without a stamp. This reproduces the symptom,
@@ -118,3 +118,43 @@ guarded skips. No new public types, wire fields, registration or launch.
   original clock. No extra RecordWait or sleep. `tests/service/slow/handoff.rs`
   also covers the stale boundary, same-ms End before and after acceptance,
   group admission and the real takeover guard. No shipping parity claim.
+
+## Unbound observation (032-214)
+
+These are service-only calls, not dispatch. Keep the original validated
+Settings and unguarded main Prepare. Resolve pins under exclusion, compare
+the entry prior and reserve capacity **before** mutation. One event, not
+one RecordWait per observer. Do not retry refused or ambiguous effects.
+
+1. Peer: `ctx.slow_seed(hook, &local)` then 192 `record_wait_stamped`.
+   Private: `ctx.slow_private_seed(hook, &local, &turn)` also returns the
+   207 Original from that same policy. Use `original.sample()` for
+   `record_wait_issue`. Both require an eligible group, the original 190
+   Local and the caller's Main guard. Advance on confirmed commit, then
+   `seed.recorded(stamp)` with that commit's stamp, not a later read.
+2. `ctx.history_slow(hook, state, win, burn)` takes one RecordedStop step.
+   Pass `None` for a peer. For private, supply `Some(&mut callback)` to
+   resample the binding and surrender Issued once, only on terminal win.
+   `finish_observer` checks both guards and burns with the optional hold
+   in one writer job. Keep the same owner for `SlowStep::Done(reply)` and
+   any terminal vote. Never send a private Pending. After `Delay(state,
+   duration)` or `Tree(probe, by)`, release ownership before waiting or
+   probing. `probe.complete(head)` remembers even failure. Re-select the
+   owner on each step. `state.retention()` gives 213 the machine to bound
+   and other bytes to charge. No evidence guard or decision is retained.
+3. Private to first Ready: consume `state.freeze(&original, local)` once.
+   192 burn and 193/207 authentication belong to the trusted receiver.
+   Under its deadline call `ctx.restore_slow(hook, &original, auth)` with
+   the reverified local Original. Restoration checks a policy and handoff
+   snapshot, not an outcome. Immediately step under that same Call.
+4. First engine: `ctx.resume_slow(hook, state, win)` wins before handoff
+   to the live book. Rebase only the local receipt turn after checking g,
+   durable turn, accepted nonce and policy. The 207 admission limit caps
+   the first Call, not future Polls. Only 127 may continue a live Pending.
+
+D15: TS can speak from stored current rows. RecordedStop instead reports
+matched history, not engine freshness. A deliberate stop excuses open
+work but not an untold failure. `tests/service/slow/history.rs` and its
+children exercise both, including a rejected vote after a charged hold,
+movement, and arrival with a spent name and the original budget. These
+are scratch service tests, not process transport or launcher parity.

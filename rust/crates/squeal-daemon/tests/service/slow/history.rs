@@ -42,8 +42,13 @@ fn record(c: &Case) -> (Hook, SlowObserver) {
         .unwrap()
         .start(p.started_ms)
         .unwrap();
-    let state = history(c, &hook, |ctx| {
-        let seed = ctx.slow_seed(&hook, &clock)?;
+    let state = record_at(c, &hook, &clock);
+    (hook, state)
+}
+
+fn record_at(c: &Case, hook: &Hook, clock: &observer_time::Local) -> SlowObserver {
+    history(c, hook, |ctx| {
+        let seed = ctx.slow_seed(hook, clock)?;
         let (consumer, pin) = ctx.pins.as_ref().unwrap();
         let turn =
             writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx)).unwrap();
@@ -55,8 +60,7 @@ fn record(c: &Case) -> (Hook, SlowObserver) {
         ctx.advance(next)?;
         Ok(seed.recorded(stamp))
     })
-    .unwrap();
-    (hook, state)
+    .unwrap()
 }
 
 fn poll(c: &Case, hook: &Hook, observer: SlowObserver) -> Result<SlowStep, Refusal> {
@@ -75,41 +79,8 @@ fn past_git(c: &Case, hook: &Hook, observer: SlowObserver) -> SlowStep {
     }
 }
 
-#[test]
-#[ignore = "requires paired Node executables"]
-fn outage_spends_name_and_arrival_keeps_the_same_budget() {
-    let mut c = live(Harness::ClaudeCode, 1500, RED);
-    c.handoff(hooks::now().unwrap());
-    let (hook, observer) = start(&c);
-    Step::before_slow_check(|s| {
-        let facts = s.facts.as_ref().unwrap();
-        assert!(!facts.view(None).endpoint && !facts.fresh && facts.recorded.is_some());
-        assert_eq!(facts.required().open_tests, &["suite"]);
-        assert_eq!(facts.view(None).daemon, squeal_hooks::stop::Daemon::Down);
-    });
-    let SlowStep::Delay(observer, delay) = past_git(&c, &hook, observer) else {
-        panic!("expected a local delay")
-    };
-    assert!(delay <= Duration::from_millis(250));
-    c.id = c.f.register();
-    let mut answer = None;
-    c.event(|ctx| {
-        answer = Some(ctx.resume_slow(&hook, observer, || true).unwrap());
-    });
-    let token = pending(answer.unwrap());
-    assert_eq!(Step::slow_calls(), (0, 0));
-    thread::sleep(Duration::from_millis(1500));
-    let Reply::Answer {
-        answer: Answer::Block(text),
-        ..
-    } = c.send(Action::Poll(token)).unwrap()
-    else {
-        panic!("lost original timeout")
-    };
-    assert!(text.as_str().unwrap().contains("after 1.5 s"));
-    assert_eq!(Step::slow_calls(), (0, 0));
-    assert_eq!(c.state().0.holds, 1);
-}
+#[path = "arrival.rs"]
+mod arrival;
 
 fn mark_stopped(c: &Case) {
     let id = squeal_keys::files::worktree_id(c.f.settings.root.to_str().unwrap());
