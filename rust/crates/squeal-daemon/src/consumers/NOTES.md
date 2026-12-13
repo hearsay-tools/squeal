@@ -124,3 +124,31 @@ The unarmed full-copy fallback is not exercised: D validates the exact D5
 schema including both birth triggers. This is not a bounded projection:
 `view` reads explicit entries and implied ids for that worktree, and snapshot
 packing reads the registered key maps. No launcher or timing proof here.
+
+## Child leave identity (032-144)
+
+- Before ensure, use `let stamp = c.mark_leaving(tx, at)?` in the admitted
+  Main job for the exact generation and turn. Return that `LeaveStamp` on
+  commit only. A later `c.leave_stamp(tx)?` by itself cannot identify your
+  write. Keep the original consumer and turn checks. Marking never rotates
+  the turn. A stamp is a fixed-size compare condition, not authority.
+- Include `stamp.current(tx, &c)?` in the decision guard in **that same**
+  transaction: for immediate clear (`Action::Leaving(None)`), or inside
+  `clear_at_stop(tx, stamp.at(), check)` when attaching a held clear. A
+  `Slot::Leaving` prior automatically compares both halves at settlement.
+  For a nonblocking held departure compare `prior.leave_stamp()` with
+  `Some(stamp)` before attaching `prior.guard()` to the bundle. Retain the
+  stamp with that report through acceptance. Do not recover it from `{at}`.
+- Advance the fence to the accepted pin first. With no outstanding news,
+  `owner.end_marked_child(root, (&c, &stamp), harness, at, fence, by)`
+  checks before revocation and again inside the final removing job. A late
+  conflict can leave the receipt revoked but the child registered. Do not
+  rebind it or retry with `end_child`, which remains for unmarked cleanup.
+  The driver and receipt result still need to carry the stamp (032-119).
+- TypeScript keeps `{at}` in `leaving:`. Scratch adds a per-consumer
+  `dev.consumer-leave:` slot with generation, fresh SQLite `randomblob(16)`
+  nonce and epoch milliseconds (nonnegative safe integer). Even equal-ms
+  marks get new identities. Resume, replacement and removal drop both halves.
+  Missing halves (including pre-change marks) or malformed pairs fail reads,
+  not migration. Use disposable fixtures. Assumes trusted scratch, as with
+  generation IDs; no protection against intentional database rollback.

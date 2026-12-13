@@ -259,3 +259,6 @@ fn rollback_restores_both_halves_and_the_original_guard() {
     assert!(r.write(move |tx| consumers::apply(tx, std::slice::from_ref(&patch))));
     assert!(r.read(|tx| c.leave_stamp(tx)).is_none());
 }
+
+#[path = "leave_mark/departure.rs"]
+mod departure;

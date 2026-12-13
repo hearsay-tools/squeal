@@ -1,6 +1,6 @@
 use super::{Fence, Owner, Scope, check_root, identity, sides, timely};
 use crate::{
-    consumers::{self, Cleanup, Key, Pin},
+    consumers::{self, Cleanup, Key, LeaveStamp, Pin},
     socket::Refusal,
     writer::{self, Job, Priority},
 };
@@ -13,6 +13,22 @@ struct Target<'a> {
     session: bool,
     expected: Option<&'a Generation>,
     harness: Harness,
+    leave: Option<LeaveStamp>,
+}
+
+impl<'a> Target<'a> {
+    fn child(pin: &'a Pin, harness: Harness, leave: Option<LeaveStamp>) -> Result<Self, Refusal> {
+        if pin.key().identity().agent_id == "main" {
+            return Err(Refusal::Invalid);
+        }
+        Ok(Self {
+            key: pin.key().clone(),
+            session: false,
+            expected: Some(pin.generation()),
+            harness,
+            leave,
+        })
+    }
 }
 
 impl Owner {
@@ -38,6 +54,7 @@ impl Owner {
                 session,
                 expected,
                 harness: hook.harness,
+                leave: None,
             },
             at,
             fence,
@@ -55,17 +72,24 @@ impl Owner {
         fence: &mut impl Fence,
         end: Instant,
     ) -> Result<(), Refusal> {
-        if pin.key().identity().agent_id == "main" {
-            return Err(Refusal::Invalid);
-        }
+        self.depart(root, Target::child(pin, harness, None)?, at, fence, end)
+            .map(drop)
+    }
+
+    /// Nonblocking child Stop only. Use the original prelude stamp and the
+    /// post-settlement receipt pin in the fence. Never retry as an unmarked end.
+    pub fn end_marked_child(
+        &self,
+        root: &Path,
+        (pin, stamp): (&Pin, &LeaveStamp),
+        harness: Harness,
+        at: i64,
+        fence: &mut impl Fence,
+        end: Instant,
+    ) -> Result<(), Refusal> {
         self.depart(
             root,
-            Target {
-                key: pin.key().clone(),
-                session: false,
-                expected: Some(pin.generation()),
-                harness,
-            },
+            Target::child(pin, harness, Some(*stamp))?,
             at,
             fence,
             end,
@@ -118,6 +142,7 @@ impl Owner {
                 session,
                 expected,
                 harness,
+                leave,
             } = target;
             check_root(&wt, &key)?;
             self.check_harness(&key, session, harness)?;
@@ -125,6 +150,16 @@ impl Owner {
             let prior = self.resolve(&key)?;
             if expected.is_some() && prior.as_ref().map(Pin::generation) != expected.as_ref() {
                 return Err(Refusal::Conflict);
+            }
+            // An already stale Stop must not revoke the resumed child. This
+            // read alone cannot rule out a last write during the drain.
+            if let Some(stamp) = leave {
+                let pin = prior.as_ref().ok_or(Refusal::Conflict)?;
+                if !writer::snapshot(&self.scratch, StoreKind::Main, |tx| stamp.current(tx, pin))
+                    .map_err(|_| Refusal::Failed)?
+                {
+                    return Err(Refusal::Conflict);
+                }
             }
             let scope = if session {
                 Scope::Session(&key.identity().session_id)
@@ -140,6 +175,11 @@ impl Owner {
                     consumers::end_session(tx, &key, expected.as_ref(), at)?
                         .ok_or(rusqlite::Error::InvalidQuery)?
                 } else if let Some(pin) = &prior {
+                    if let Some(stamp) = leave
+                        && !stamp.current(tx, pin)?
+                    {
+                        return Ok(None);
+                    }
                     if !pin.end(tx, at)? {
                         return Err(rusqlite::Error::InvalidQuery);
                     }
@@ -150,9 +190,11 @@ impl Owner {
                 for pin in &removed {
                     sides::forget(tx, pin, forget)?;
                 }
-                Ok(removed)
+                Ok(Some(removed))
             });
-            let removed = self.submit(&self.main, job, end)?;
+            let removed = self
+                .submit(&self.main, job, end)?
+                .ok_or(Refusal::Conflict)?;
             self.cleanup(&removed, end).and(fence.departed(&removed))?;
             Ok(removed)
         })
