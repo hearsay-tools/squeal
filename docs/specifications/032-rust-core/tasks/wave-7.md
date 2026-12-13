@@ -3280,3 +3280,22 @@ verified evidence, never mask arbitrary text or drop the conservative,
 compact, host-cut, recovery or payment assertions. Share small fixture
 helpers when identical. Run focused process cases serially on matching
 builds both Node orders. No runtime edits.
+
+## Independent Wave 7 review
+
+Use /reviewer. Own only `reviews/wave-7.md`. Review the assigned exact
+candidate against its main base. Read D3, D9, D12, D14–15, the Wave 6
+carry, Wave 7 status notes and independent challenges. Start with the
+private CLI and both shims. Trace inputs through immutable owner selection,
+wait, burn, vote and replay refusal to the actual durable effect. Check
+scratch boundaries, malformed data, teardown, deadline, cancellation and
+Git outside locks. Challenge a stale edit and linked-root replacement
+through seed, confirmation, producing row, recorded and paid output. Check
+Stop under lost output, host cuts and first or existing registrations. Test
+Pi and OpenCode acceptance differences, the 1 MiB boundary, advice and
+uncertainty explicitly under D15. Separate an actual lost action from a
+wording difference, and staged scratch limitations from a cutover claim.
+Assess fixture and CI coverage, including both Node orders. Use focused
+reproductions only, no broad runs, live user stores, pushes, retries or
+bundle edits. Give base, head, evidence, unverified paths, verdict and
+smallest regression for each blocker. No launcher or speed claim.
