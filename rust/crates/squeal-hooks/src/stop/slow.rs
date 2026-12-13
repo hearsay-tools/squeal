@@ -1,0 +1,149 @@
+use super::{Daemon, Hold, Pending, Required, View, pending};
+use crate::{Harness, MAX_WAIT_MS};
+use std::collections::HashSet;
+
+const HANDOFF_MS: u64 = 3_000;
+const SLACK_MS: u64 = 2_000;
+const DOWN_MS: u64 = 10_000;
+const REQUEST_MS: u64 = 2_000;
+const POLL_MS: u32 = 250;
+
+/// One waiting entry. Does not retain evidence, an engine handle or a delivery reservation.
+pub struct Slow {
+    started: u64,
+    turn: u64,
+    handoff: Option<u64>,
+    wait_ms: f64,
+    waiting_since: Option<u64>,
+    asked: HashSet<String>,
+    down_since: Option<u64>,
+    done: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SlowAction<'a> {
+    Pending(Pending),
+    ReadTree {
+        by_ms: u64,
+    },
+    /// All groups in parallel, sharing one deadline. No replay on ambiguous outcome.
+    Request {
+        groups: Vec<&'a str>,
+        by_ms: u64,
+    },
+    /// Take this idle turn AND count a hold before preparing any news at this revision.
+    TakeTurn(Hold<'a>),
+    Silent,
+}
+
+impl Slow {
+    /// Call only for an unguarded main StopSlow. On Some, write the harness/version Record
+    /// for the pinned registration BEFORE polling, even at max holds or on sequential hosts.
+    pub fn begin(
+        harness: Harness,
+        started: u64,
+        turn: u64,
+        wait_ms: f64,
+        required: &Required<'_>,
+    ) -> Option<Self> {
+        harness.traits().waiting_stop?;
+        required.enabled().then(|| Self {
+            started,
+            turn,
+            handoff: None,
+            wait_ms: wait_ms.clamp(0.0, f64::from(MAX_WAIT_MS)),
+            waiting_since: None,
+            asked: HashSet::new(),
+            down_since: None,
+            done: false,
+        })
+    }
+
+    pub fn deadline(&self) -> u64 {
+        self.started.saturating_add(3_600_000)
+    }
+
+    /// Use the writer's live snapshot for a terminal decision. A poll on a stale read may
+    /// suggest dispatch, never authorize a takeover. A lost pin cancels instead of polling.
+    pub fn poll<'a>(
+        &mut self,
+        now: u64,
+        view: &View<'_>,
+        required: &Required<'a>,
+    ) -> SlowAction<'a> {
+        let action = self.step(now, view, required);
+        self.done = matches!(action, SlowAction::Silent | SlowAction::TakeTurn(_));
+        action
+    }
+
+    fn step<'a>(&mut self, now: u64, view: &View<'_>, required: &Required<'a>) -> SlowAction<'a> {
+        if self.done
+            || self.turn != view.turn
+            || !required.available(view.holds)
+            || now >= self.deadline()
+        {
+            return SlowAction::Silent;
+        }
+        if let Some(at) = self.handoff {
+            if !view.idle || view.handoff_ms != Some(at) {
+                return SlowAction::Silent;
+            }
+        } else {
+            let by = self.started.saturating_add(HANDOFF_MS);
+            let since = self.started.saturating_sub(SLACK_MS);
+            let stamp = view
+                .handoff_ms
+                .filter(|at| view.idle && (since..=by.min(now)).contains(at));
+            let Some(at) = stamp else {
+                return if now < by {
+                    SlowAction::Pending(pending(now, by, POLL_MS))
+                } else {
+                    SlowAction::Silent
+                };
+            };
+            self.handoff = Some(at);
+            if view.needs_tree() {
+                return SlowAction::ReadTree {
+                    by_ms: now.saturating_add(1_000).min(self.deadline()),
+                };
+            }
+        }
+        if view.unchanged() {
+            return SlowAction::Silent;
+        }
+        // Handoff and Git precede the group budget. Never reset it, including on a rekey.
+        let start = *self.waiting_since.get_or_insert(now);
+        let mut by = start
+            .saturating_add(self.wait_ms.ceil() as u64)
+            .min(self.deadline());
+        if view.daemon == Daemon::Down {
+            let since = *self.down_since.get_or_insert(now);
+            by = by.min(since.saturating_add(DOWN_MS));
+        } else {
+            self.down_since = None;
+        }
+        if view.daemon != Daemon::StoppedByRequest && now < by && required.open() {
+            let request_by = start
+                .saturating_add(self.wait_ms as u64)
+                .min(by)
+                .min(now.saturating_add(REQUEST_MS));
+            if now < request_by {
+                let groups: Vec<_> = required
+                    .requests()
+                    .filter(|&g| !self.asked.contains(g) && self.asked.insert(g.to_owned()))
+                    .collect();
+                if view.endpoint && !groups.is_empty() {
+                    return SlowAction::Request {
+                        groups,
+                        by_ms: request_by,
+                    };
+                }
+            }
+            return SlowAction::Pending(pending(now, by, POLL_MS));
+        }
+        let elapsed = now.saturating_sub(start).min(self.wait_ms.ceil() as u64);
+        required
+            .hold(view, true, Some(elapsed))
+            .map_or(SlowAction::Silent, SlowAction::TakeTurn)
+    }
+}
