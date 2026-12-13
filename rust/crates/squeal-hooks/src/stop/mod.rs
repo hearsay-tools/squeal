@@ -1,9 +1,11 @@
 //! Stop policy (032-94). One fresh snapshot per step, no retained transaction or service lane.
 //! Times are ms on a monotonic timeline anchored at entry epoch (see NOTES.md).
 
+mod fast;
 mod required;
 mod slow;
 
+pub use fast::*;
 pub use required::*;
 pub use slow::*;
 
