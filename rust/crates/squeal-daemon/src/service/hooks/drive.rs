@@ -47,7 +47,10 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
             ctx.book.cancel(pin(ctx)?, id).map_err(refusal)?;
             Ok(reply)
         }
-        Action::Poll(_) | Action::Prepare(_) | Action::PrepareHanded(_) => {
+        Action::Poll(_)
+        | Action::Prepare(_)
+        | Action::PrepareHanded(_)
+        | Action::PrepareKept(_) => {
             let step = Step::take(ctx, hook)?;
             match step.prepare().event {
                 Event::Before { .. } => before::run(ctx, step),

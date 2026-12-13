@@ -1,9 +1,6 @@
 //! Live boundary driver tests. Exercise dispatch and both halves of a host vote.
 use super::*;
-use crate::{
-    consumers::{Key, Slot},
-    service::hooks::drive::Step,
-};
+use crate::consumers::{Key, Slot};
 use squeal_hooks::{Answer, Reply, ReportId, header};
 
 fn event(harness: Harness, agent: &str, g: Option<Generation>, event: Event) -> Hook {
@@ -45,7 +42,12 @@ fn vote(f: &Fixture, id: &str, hook: &Hook, report: ReportId, accepted: bool) {
     );
 }
 
-fn lifecycle(f: &Fixture, harness: Harness, agent: &str, origin: Origin) -> Generation {
+fn disposition(
+    f: &Fixture,
+    harness: Harness,
+    agent: &str,
+    origin: Origin,
+) -> Result<LifecycleReply, Refusal> {
     let hook = Hook {
         harness,
         session: "s".into(),
@@ -55,17 +57,18 @@ fn lifecycle(f: &Fixture, harness: Harness, agent: &str, origin: Origin) -> Gene
             process: None,
         },
     };
-    let v = f
-        .service
-        .dispatch(
-            Request::HookLifecycle {
-                root: f.settings.root.clone(),
-                hook,
-            },
-            end(),
-        )
-        .unwrap();
-    let LifecycleReply::Opened(g) = LifecycleReply::decode(&v).unwrap() else {
+    let v = f.service.dispatch(
+        Request::HookLifecycle {
+            root: f.settings.root.clone(),
+            hook,
+        },
+        end(),
+    )?;
+    Ok(LifecycleReply::decode(&v).unwrap())
+}
+
+fn lifecycle(f: &Fixture, harness: Harness, agent: &str, origin: Origin) -> Generation {
+    let LifecycleReply::Opened(g) = disposition(f, harness, agent, origin).unwrap() else {
         panic!("expected open")
     };
     g
@@ -88,14 +91,14 @@ fn owed(f: &Fixture, agent: &str) -> Option<bool> {
     .unwrap()
 }
 
-// Until 137 carries the lifecycle disposition through Prepare.
-fn paired(f: &Fixture, id: &str, hook: &Hook, kept: bool) -> Result<Reply, Refusal> {
-    let v = f
-        .service
-        .event(&f.settings.root, id, hook, end(), |ctx, h| {
-            Step::take(ctx, h)?.paired(ctx, kept)
-        })?;
-    Ok(Reply::decode(&v).unwrap())
+fn kept(hook: &Hook) -> Hook {
+    let Action::Prepare(p) = &hook.action else {
+        unreachable!()
+    };
+    Hook {
+        action: Action::PrepareKept(p.clone()),
+        ..hook.clone()
+    }
 }
 
 #[test]
@@ -139,7 +142,7 @@ fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
     let id = f.register();
     let source = Some(squeal_json::JsString::from("compact"));
     let open = || {
-        lifecycle(
+        disposition(
             &f,
             Harness::ClaudeCode,
             "main",
@@ -148,7 +151,9 @@ fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
             },
         )
     };
-    let g = open();
+    let LifecycleReply::Opened(g) = open().unwrap() else {
+        panic!("expected fresh open")
+    };
     let hook = event(
         Harness::ClaudeCode,
         "main",
@@ -161,18 +166,18 @@ fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
         report: Some(r),
         answer: Answer::Context(text),
         ..
-    } = paired(&f, &id, &hook, false).unwrap()
+    } = call(&f, &id, hook.clone()).unwrap()
     else {
         panic!("new compact")
     };
     assert!(text.as_str().unwrap().contains(header::OPENING));
     vote(&f, &id, &hook, r, false);
-    assert!(open() == g);
+    assert!(matches!(open(), Ok(LifecycleReply::Kept(same)) if same == g));
     let Reply::Answer {
         report: None,
         answer: Answer::Context(text),
         ..
-    } = paired(&f, &id, &hook, true).unwrap()
+    } = call(&f, &id, kept(&hook)).unwrap()
     else {
         panic!("kept compact")
     };
@@ -202,7 +207,12 @@ fn raced_in_turn_keep_cannot_collect_another_open() {
         Event::Prompt { interactive: true },
     );
     assert!(matches!(
-        paired(&f, &id, &hook, true),
+        disposition(
+            &f,
+            Harness::Codex,
+            "child",
+            Origin::InTurn { primed: false }
+        ),
         Err(Refusal::Conflict)
     ));
     assert_eq!(owed(&f, "child"), Some(true));
@@ -210,7 +220,7 @@ fn raced_in_turn_keep_cannot_collect_another_open() {
         report: Some(r),
         answer: Answer::Context(_),
         ..
-    } = paired(&f, &id, &hook, false).unwrap()
+    } = call(&f, &id, hook.clone()).unwrap()
     else {
         panic!("original open")
     };
@@ -225,7 +235,7 @@ fn pi_reload_keeps_a_lost_registration_for_the_next_run() {
     let h = Harness::Pi;
     let source = Some(squeal_json::JsString::from("reload"));
     let open = || {
-        lifecycle(
+        disposition(
             &f,
             h,
             "main",
@@ -234,7 +244,9 @@ fn pi_reload_keeps_a_lost_registration_for_the_next_run() {
             },
         )
     };
-    let g = open();
+    let LifecycleReply::Opened(g) = open().unwrap() else {
+        panic!("expected fresh open")
+    };
     let hook = event(
         h,
         "main",
@@ -248,18 +260,18 @@ fn pi_reload_keeps_a_lost_registration_for_the_next_run() {
         report: Some(r),
         answer: Answer::Text(Some(_)),
         registration: squeal_hooks::PiRegistration::Included,
-    } = paired(&f, &id, &hook, false).unwrap()
+    } = call(&f, &id, hook.clone()).unwrap()
     else {
         panic!("new reload")
     };
     assert!(generation == g);
     vote(&f, &id, &hook, r, false);
-    assert!(open() == g);
+    assert!(matches!(open(), Ok(LifecycleReply::Kept(same)) if same == g));
     let Reply::Answer {
         generation: Some(kept),
         report: None,
         answer: Answer::Text(None),
-    } = paired(&f, &id, &hook, true).unwrap()
+    } = call(&f, &id, kept(&hook)).unwrap()
     else {
         panic!("kept reload")
     };

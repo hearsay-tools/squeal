@@ -13,14 +13,9 @@ fallback to history here. Registration text itself is always historical.
   collect 110's retained seed and lines. They never renew. Keep is valid only
   for a main compact/reload. It preserves any older debt, returning just the
   shell primer or no Pi text. Never accept a raced InTurn keep.
-- **Integration with 137:** replace the temporary source check in `run`'s
-  Start/SubagentStart arm with `let kept = step.kept(); step.paired(ctx, kept)`.
-  Until then `Opened(g)` cannot distinguish a fresh main compact/reload from
-  a keep. The temporary route preserves the debt in both cases. This can
-  defer a new header until the next eligible event. Do not ship this guess.
-  The tests pass both dispositions directly through `Service::event`.
-  Use `Kept(g)` for the second compact/reload open in `tests/service/boundary.rs`
-  and exercise `PrepareKept` through dispatch when integrating the wire.
+- `Kept(g)` pairs with `PrepareKept` on that exact generation. A fresh
+  `Opened(g)` uses plain `Prepare`, even on compact or reload. The source
+  and outstanding debt cannot distinguish these cases.
 - A known Pi Run/Boundary or OpenCode Prompt/After generation is **not** a
   paired collection. Repeat unpaid text via 114's `Open::Repeat` on the
   original pin and adopt only its own committed replacement. A known prior

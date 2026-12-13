@@ -60,6 +60,7 @@ struct Entry {
     harness: Harness,
     prepare: Box<Prepare>,
     handed: bool,
+    kept: bool,
     clock: Clock,
     deadline: Instant,
     clean_head: Option<Option<String>>,
@@ -115,7 +116,7 @@ pub(in crate::service) struct Step<'a> {
 impl<'a> Step<'a> {
     pub(in crate::service) fn take(ctx: &mut Live<'a>, hook: &Hook) -> Result<Self> {
         let step = match &hook.action {
-            Action::Prepare(p) | Action::PrepareHanded(p) => {
+            Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
                 let anchor = Instant::now();
                 let clock = Clock::new(p.started_ms, now()?, anchor)?;
                 let deadline = clock.limit(hook.harness, &p.event).unwrap_or(ctx.deadline);
@@ -124,6 +125,7 @@ impl<'a> Step<'a> {
                         harness: hook.harness,
                         prepare: p.clone(),
                         handed: matches!(hook.action, Action::PrepareHanded(_)),
+                        kept: matches!(hook.action, Action::PrepareKept(_)),
                         clock,
                         deadline,
                         clean_head: None,
@@ -167,6 +169,9 @@ impl<'a> Step<'a> {
     }
     pub(in crate::service) fn handed(&self) -> bool {
         self.entry.handed
+    }
+    pub(in crate::service) fn kept(&self) -> bool {
+        self.entry.kept
     }
     pub(in crate::service) fn clock(&self) -> Clock {
         self.entry.clock

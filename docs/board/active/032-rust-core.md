@@ -66,8 +66,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-114 Registration adapter | review | D common lifecycle calls | Seed and side policy at offline and live boundaries, no ambient inputs |
 | 032-115 Stop facts | review | D evidence for H Stop policy | Required groups, holds, turns, idle and clean-edit proofs from real scratch |
 | 032-116 Waiter exclusion | review | D Claude lock lifetime | One waiter across startup grace and sweeps, safe end and expiry cleanup |
-| 032-117 Before-tool decisions | running (`a7f4834a`) | D pinned command and regression driver | Real durable denial winner, held peek and guarded resume |
-| 032-118 Ordinary event decisions | running (`5c7dd8b8`) | D start, collection, prompt and tool events | Paid, missing, repeated and handed actual consumer paths |
+| 032-117 Before-tool decisions | review | D pinned command and regression driver | Real durable denial winner, held peek and guarded resume |
+| 032-118 Ordinary event decisions | review | D start, collection, prompt and tool events | Paid, missing, repeated and handed actual consumer paths |
 | 032-119 Fast Stop | running (`9365a6ca`) | D fast Stop and Pi settle | News, handoff and guarded end under contention |
 | 032-120 Slow Stop | running (`7a92257d`) | D waiting entry | Required requests, turn and hold precede delivery |
 | 032-121 Idle decisions | running (`668bdfba`) | D idle wake and end-turn | Cancellable turn-pinned wait with actual rekey and trim |
@@ -83,7 +83,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-132 Hook parity gate | review | Rust parity workflow | Real ignored hook tests and JS shims on both Node pairings |
 | 032-133 Durable turn identity | review | Scratch Main turn stamp | Same-byte retake cannot revive earlier observations across owners |
 | 032-136 Mixed flight proof | running (`bafe3eed`) | D registration and view | Settled proof while an unrelated JS flight is still blocked |
-| 032-137 Kept provenance | running (`d656c7de`) | Lifecycle and paired prepare | Header versus primer choice from committed keep disposition, never guessed |
+| 032-137 Kept provenance | review | Lifecycle and paired prepare | Header versus primer choice from committed keep disposition, never guessed |
 | 032-138 Native start through tools | planned | Real CLI and service | All three adapters, debt through payment, edits and denial |
 | 032-139 Native Stop and idle | planned | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
 | 032-140 Pi with service | planned | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |

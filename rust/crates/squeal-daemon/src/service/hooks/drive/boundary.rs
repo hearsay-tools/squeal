@@ -17,14 +17,8 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
                 Answer::Pong
             },
         ),
-        Event::Start { source } | Event::SubagentStart { source } => {
-            // Temporary until paired Prepare carries the exact Opened.kept.
-            // Preserve a possibly retained view and its outstanding header.
-            let kept = ctx.key.identity().agent_id == "main"
-                && matches!(
-                    source.as_ref().and_then(JsString::as_str),
-                    Some("compact" | "reload")
-                );
+        Event::Start { .. } | Event::SubagentStart { .. } => {
+            let kept = step.kept();
             step.paired(ctx, kept)
         }
         Event::Register => step.paired(ctx, false),

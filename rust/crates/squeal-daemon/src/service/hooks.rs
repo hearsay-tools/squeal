@@ -200,7 +200,9 @@ impl Service {
             })
             .map_err(|_| Refusal::Failed)?;
             let requested = match &hook.action {
-                Action::Prepare(p) | Action::PrepareHanded(p) => p.generation.as_ref(),
+                Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
+                    p.generation.as_ref()
+                }
                 _ => None,
             };
             registry::check(end)?;
