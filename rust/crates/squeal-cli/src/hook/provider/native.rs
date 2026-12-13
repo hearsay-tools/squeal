@@ -21,7 +21,7 @@ enum Plan {
     CheckLaunch,
 }
 
-fn observed(root: &Root, call: &Call) -> Result<Option<Stamp>, Fault> {
+pub(super) fn observed(root: &Root, call: &Call) -> Result<Option<Stamp>, Fault> {
     let key = key(call)?;
     writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
         let local = key.resolve(tx)?;

@@ -1,4 +1,5 @@
 mod native;
+mod slow;
 mod wait;
 
 use super::{
@@ -132,11 +133,10 @@ impl Provider for Client<'_> {
         {
             return Ok(None);
         }
-        // Waiting observers still require an existing engine. Preserve the
-        // waiter's lock and grace across the legacy exchange and vote.
+        // Only Wait still uses the legacy exchange.
         let binding = match call.event {
             Event::Wait { timeout_ms } => self.wait(root, key(call)?, entry, *timeout_ms, by)?,
-            Event::StopSlow { .. } => Some(Existing::default().lookup(root, by)?.ok_or(MISS)?),
+            Event::StopSlow { .. } => return slow::prepare(root, &self.fixture.dev, request),
             _ => return native::prepare(root, &self.fixture.dev, usable, request),
         };
         binding.map(|b| request.legacy(b)).transpose()
