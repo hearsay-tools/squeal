@@ -3201,7 +3201,9 @@ and non-Stop unchanged. Preserve guards, validation, actual wire bound,
 silent cases, refusal on malformed status. Test real held delta vs policy-only
 with same clipped display: rejected vote leaves both unpaid, reoffer then
 quiet on acceptance, immediate policy hold even on lost output. Include
-Slow fallback, no extra re-read. No changes to shell, codec, payment or
+Slow fallback: own `drive/slow/report.rs::block`, `tests/service/slow/live.rs`
+and matching NOTES too. Preserve its pre-commit wire check and committed
+hold even on lost news. No extra reads. No changes to shell, codec, payment or
 policy semantics. Report resulting integration API early.
 
 ## 032-251 Prove host output after admission
