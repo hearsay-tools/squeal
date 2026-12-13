@@ -6,7 +6,7 @@ pub use environment::{before_engine, environment};
 use crate::{
     consumers::{Facts, Key, Opened},
     context::{self, External, Presence},
-    hook_presence::MainGuard,
+    hook_presence::{History, MainGuard},
     lifecycle::{Fence, Open, Owner, Seed, Sides},
     scratch::Scratch,
     socket::Refusal,
@@ -109,7 +109,7 @@ pub(crate) fn open_guarded(
     process: Option<&Process>,
     at: i64,
     inputs: Inputs<'_>,
-    guard: Option<MainGuard>,
+    history: Option<&History<'_>>,
     deadline: Instant,
 ) -> Result<Option<Opened>, Refusal> {
     if let Open::Request(hook) = &op {
@@ -132,8 +132,13 @@ pub(crate) fn open_guarded(
         deadline,
         matches!(op, Open::AtStop(_)),
     )?;
-    seed.guard = guard;
-    seed.register(owner, fence, root, op, deadline)
+    if let Some(history) = history {
+        seed.guard = Some(history.main_guard().map_err(|_| Refusal::Unavailable)?);
+        let mut checked = crate::lifecycle::checked(fence, history);
+        seed.register(owner, &mut checked, root, op, deadline)
+    } else {
+        seed.register(owner, fence, root, op, deadline)
+    }
 }
 
 /// The Stop answer needs the history actually seeded, not a reconstruction

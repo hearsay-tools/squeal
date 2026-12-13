@@ -100,7 +100,6 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
         env: ctx.env,
         presence: ctx.presence()?,
     };
-    let guard = ctx.history.as_ref().map(|_| ctx.main_guard()).transpose()?;
     let opened = hook_registration::open_guarded(
         ctx.owner,
         &mut ctx.fence,
@@ -109,7 +108,7 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
         step.prepare().process.as_ref(),
         now()?,
         inputs,
-        guard,
+        ctx.history.as_ref(),
         ctx.deadline,
     )?
     .ok_or(Refusal::Conflict)?;

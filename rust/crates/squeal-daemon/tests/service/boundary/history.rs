@@ -1,7 +1,7 @@
 use super::*;
 use crate::service::{HistoryAccess, HistoryRequest};
 
-fn peer(f: &Fixture, hook: &Hook, accepted: bool) -> Result<Reply, Refusal> {
+pub(super) fn peer(f: &Fixture, hook: &Hook, accepted: bool) -> Result<Reply, Refusal> {
     let mut epoch = String::new();
     let history = HistoryAccess(&f.service);
     let value = history.admit(
@@ -42,7 +42,7 @@ fn peer(f: &Fixture, hook: &Hook, accepted: bool) -> Result<Reply, Refusal> {
     Ok(answer)
 }
 
-fn main(f: &Fixture) -> Key {
+pub(super) fn main(f: &Fixture) -> Key {
     Key::new(
         &squeal_keys::files::worktree_id(f.settings.root.to_str().unwrap()),
         "s",
@@ -51,24 +51,29 @@ fn main(f: &Fixture) -> Key {
     .unwrap()
 }
 
-fn stop(f: &Fixture) {
+pub(super) fn stop(f: &Fixture) {
     let id = main(f).identity().worktree_id.clone();
-    let mut ticket = f.service.writers[0]
-        .submit(Job::new(id.clone(), Priority::Edit, move |tx| {
+    change(
+        f,
+        Job::new(id.clone(), Priority::Edit, move |tx| {
             tx.execute(
                 "INSERT INTO meta VALUES('daemon-stopped:'||?,?)",
                 [&id, r#"{"at":5,"tree":null,"untilStart":true}"#],
             )
-        }))
-        .unwrap();
+        }),
+    );
+}
+
+fn change(f: &Fixture, job: Job<usize>) {
+    let mut ticket = f.service.writers[0].submit(job).unwrap();
     wait(|| match ticket.poll() {
         None => false,
         Some(writer::Completion::Committed(1)) => true,
-        _ => panic!("expected one stop"),
+        _ => panic!("expected one change"),
     });
 }
 
-fn tool() -> Hook {
+pub(super) fn tool() -> Hook {
     event(
         Harness::ClaudeCode,
         "main",
@@ -77,7 +82,7 @@ fn tool() -> Hook {
     )
 }
 
-fn quiet(reply: Reply) {
+pub(super) fn quiet(reply: Reply) {
     assert!(matches!(
         reply,
         Reply::Answer {
@@ -88,7 +93,7 @@ fn quiet(reply: Reply) {
     ));
 }
 
-fn context(reply: Reply) -> (Generation, String) {
+pub(super) fn context(reply: Reply) -> (Generation, String) {
     let Reply::Answer {
         generation: Some(g),
         report: Some(_),
@@ -104,19 +109,13 @@ fn context(reply: Reply) -> (Generation, String) {
 fn launch_eligibility_cannot_be_used_as_a_skipped_ensure() {
     let f = Fixture::new();
     let prompt = prepare("main", None);
-    quiet(
-        peer(
-            &f,
-            &event(
-                Harness::ClaudeCode,
-                "main",
-                None,
-                Event::Prompt { interactive: false },
-            ),
-            true,
-        )
-        .unwrap(),
+    let unattended = event(
+        Harness::ClaudeCode,
+        "main",
+        None,
+        Event::Prompt { interactive: false },
     );
+    quiet(peer(&f, &unattended, true).unwrap());
     for hook in [&tool(), &prompt] {
         assert!(matches!(peer(&f, hook, false), Err(Refusal::Unavailable)));
     }
@@ -131,7 +130,7 @@ fn launch_eligibility_cannot_be_used_as_a_skipped_ensure() {
         peer(&f, &tool(), false),
         Err(Refusal::Unavailable)
     ));
-    let (renewed, text) = context(peer(&f, &prompt, true).unwrap());
+    let (renewed, text) = context(peer(&f, &unattended, true).unwrap());
     assert!(renewed != original && !text.contains(header::OPENING));
     assert_eq!(owed(&f, "main"), None);
     quiet(peer(&f, &prompt, true).unwrap());
@@ -139,19 +138,101 @@ fn launch_eligibility_cannot_be_used_as_a_skipped_ensure() {
 
 #[test]
 fn stopped_prompt_and_tool_reoffer_original_primer_then_stay_quiet() {
+    for (harness, prompt, tool) in [
+        (
+            Harness::ClaudeCode,
+            Event::Prompt { interactive: true },
+            Event::PostToolBatch { edited: true },
+        ),
+        (
+            Harness::Codex,
+            Event::Prompt { interactive: true },
+            Event::PostToolUse,
+        ),
+        (
+            Harness::Antigravity,
+            Event::PreInvocation { first: true },
+            Event::PreInvocation { first: false },
+        ),
+    ] {
+        let f = Fixture::new();
+        stop(&f);
+        let prompt = event(harness, "main", None, prompt);
+        let tool = event(harness, "main", None, tool);
+        let (first, text) = context(peer(&f, &prompt, false).unwrap());
+        assert!(
+            text.contains(header::OPENING) && text.contains("sq start"),
+            "{text}"
+        );
+        assert_eq!(owed(&f, "main"), Some(true));
+        let (second, text) = context(peer(&f, &tool, true).unwrap());
+        assert!(second != first && text.contains(header::OPENING));
+        assert_eq!(owed(&f, "main"), None);
+        for hook in [&tool, &prompt] {
+            quiet(peer(&f, hook, true).unwrap());
+        }
+    }
+}
+
+#[test]
+fn a_fresh_stored_beat_without_an_engine_cannot_reset_the_paid_turn() {
     let f = Fixture::new();
     stop(&f);
     let prompt = prepare("main", None);
-    let (first, text) = context(peer(&f, &prompt, false).unwrap());
-    assert!(
-        text.contains(header::OPENING) && text.contains("sq start"),
-        "{text}"
+    context(peer(&f, &tool(), true).unwrap());
+    let stamp = || {
+        writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+            main(&f).resolve(tx)?.unwrap().turn_stamp(tx)
+        })
+        .unwrap()
+    };
+    let before = stamp();
+    let root = f.settings.root.to_str().unwrap().to_owned();
+    let socket = f
+        .service
+        .scratch
+        .socket()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let at = hooks::now().unwrap();
+    change(
+        &f,
+        Job::new(
+            main(&f).identity().worktree_id.clone(),
+            Priority::Edit,
+            move |tx| {
+                let id = crate::ledger::register(tx, &root, &format!("{root}/.git"), true, 1)?;
+                tx.execute(
+                    "UPDATE worktrees SET daemon_socket=?, daemon_version='v', daemon_started_at=1,
+            daemon_heartbeat_at=?, daemon_heartbeat_interval_ms=30000 WHERE id=?",
+                    (&socket, at, id),
+                )
+            },
+        ),
     );
-    assert_eq!(owed(&f, "main"), Some(true));
-    let (second, text) = context(peer(&f, &tool(), true).unwrap());
-    assert!(second != first && text.contains(header::OPENING));
-    assert_eq!(owed(&f, "main"), None);
-    for hook in [&tool(), &prompt] {
-        quiet(peer(&f, hook, true).unwrap());
+    for hook in [prompt, tool()] {
+        assert!(matches!(peer(&f, &hook, true), Err(Refusal::Unavailable)));
+        assert!(stamp() == before);
     }
 }
+
+#[test]
+fn unreadable_policy_refuses_renewal_without_discarding_the_saved_debt() {
+    let f = Fixture::new();
+    stop(&f);
+    let g = open(&f.service, &f.settings);
+    fs::create_dir(f.settings.root.join("squeal.config.json")).unwrap();
+    assert_eq!(peer(&f, &tool(), false).err(), Some(Refusal::Failed));
+    writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+        let c = main(&f).resolve(tx)?.unwrap();
+        assert!(c.generation() == &g);
+        assert!(!crate::context::owed(tx, &c)?.unwrap().primer);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[path = "history_races.rs"]
+mod races;

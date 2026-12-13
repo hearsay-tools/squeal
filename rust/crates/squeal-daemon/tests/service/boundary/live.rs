@@ -253,3 +253,6 @@ mod turn;
 
 #[path = "presentation.rs"]
 mod presentation;
+
+#[path = "history_news.rs"]
+mod history_news;
