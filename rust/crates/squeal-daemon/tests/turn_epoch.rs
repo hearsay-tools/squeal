@@ -147,16 +147,27 @@ fn identical_idle_after_prompt_across_owners_rejects_the_original_observation() 
     let p = a.enroll(&c);
     a.act(&p, &c, idle());
     let observation = |tx: &Transaction<'_>| {
-        Ok((
-            c.turn_stamp(tx)?,
-            c.read(tx, consumers::Slot::Turn)?.stored().cloned(),
-        ))
+        let raw: String = tx.query_row(
+            "SELECT value FROM meta WHERE key=?",
+            [format!("turn:{}", c.key().identity().worktree_id)],
+            |r| r.get(0),
+        )?;
+        Ok((c.turn_stamp(tx)?, raw))
     };
     let (stamp, before) = a.read(observation);
+    let lease = a.book.reserve(&p, end()).unwrap();
+    let wake = a.read(|tx| squeal_daemon::settlement::Bundle::new(&c).wake(tx));
+    let lost = a.book.offer(lease, wake).unwrap();
     drop(a);
     let b = Owner::open(dir.path(), "b");
     assert!(b.read(|tx| stamp.current(tx)));
     let q = b.enroll(&c);
+    // Same durable observation, no transfer of the old owner's receipt.
+    assert!(matches!(
+        b.book.verdict(&q, &lost, true, 1, end()),
+        Err(Error::Stale)
+    ));
+    assert!(b.read(|tx| stamp.current(tx)));
     let next = b.act(&q, &c, Action::Prompt);
     b.act(&next, &c, idle());
     drop(b);
@@ -164,7 +175,7 @@ fn identical_idle_after_prompt_across_owners_rejects_the_original_observation() 
     let restored = d.read(|tx| c.key().resolve(tx)).unwrap();
     let new_pin = d.enroll(&restored);
     assert_eq!(p.turn(), new_pin.turn());
-    assert!(d.read(observation).1 == before);
+    assert_eq!(d.read(observation).1, before);
     assert!(!d.read(|tx| stamp.current(tx)));
     let current = d.stamp(&restored);
     let stale = d
@@ -174,7 +185,7 @@ fn identical_idle_after_prompt_across_owners_rejects_the_original_observation() 
         });
     assert!(matches!(stale, Err(Error::Stale)));
     assert!(d.read(|tx| current.current(tx)));
-    assert!(d.read(observation).1 == before);
+    assert_eq!(d.read(observation).1, before);
 }
 
 #[test]
@@ -205,3 +216,6 @@ fn same_ms_replacement_and_departure_invalidate_only_that_generation() {
         Ok(())
     });
 }
+
+#[path = "turn_epoch/rotations.rs"]
+mod rotations;

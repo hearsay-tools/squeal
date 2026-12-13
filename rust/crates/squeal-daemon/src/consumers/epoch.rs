@@ -25,12 +25,10 @@ impl Pin {
     /// Capture in the snapshot used to read the turn. Never initialize on read,
     /// even for older scratch registrations without a stamp.
     pub fn turn_stamp(&self, tx: &Transaction<'_>) -> Result<TurnStamp> {
-        if !self.current(tx)? {
-            return Err(Error::QueryReturnedNoRows);
-        }
+        let epoch = self.current_epoch(tx)?;
         Ok(TurnStamp {
             pin: self.clone(),
-            epoch: self.epoch(tx)?,
+            epoch,
         })
     }
 
@@ -38,12 +36,18 @@ impl Pin {
     /// failure out of the writer job so the turn itself rolls back too.
     pub(crate) fn advance_turn(&self, tx: &Transaction<'_>) -> Result<()> {
         let next = self
-            .turn_stamp(tx)?
-            .epoch
+            .current_epoch(tx)?
             .checked_add(1)
             .ok_or(Error::InvalidQuery)?;
         let value = format!("{}:{next}", self.generation.0);
         slots::write(tx, &self.key, PREFIX, Some(value.into()))
+    }
+
+    fn current_epoch(&self, tx: &Transaction<'_>) -> Result<u64> {
+        if !self.current(tx)? {
+            return Err(Error::QueryReturnedNoRows);
+        }
+        self.epoch(tx)
     }
 
     fn epoch(&self, tx: &Transaction<'_>) -> Result<u64> {

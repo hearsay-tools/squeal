@@ -215,6 +215,9 @@ impl Bundle {
         {
             return Err(rusqlite::Error::QueryReturnedNoRows);
         }
+        if ok && self.advance {
+            self.consumer.advance_turn(tx)?;
+        }
         if ok && let Some(cleanup) = self.cleanup {
             cleanup(tx, &self.consumer)?;
         }

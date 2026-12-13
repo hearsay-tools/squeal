@@ -138,3 +138,28 @@ or external I/O inside SQL. Recheck live authority and budget before reply.
   same-ms replacement, competing consumers and lost output. No service,
   process, host acceptance, live evidence acquisition or wire proof here.
   A crash after output can repeat news. Assembly still owns these boundaries.
+
+## Durable pre-admission observation (032-133)
+
+In one scratch Main snapshot read `let stamp = c.turn_stamp(tx)?` next to
+`c.turn(tx)?` and the other decision facts for the verified `consumers::Pin`.
+Retain that pin and the opaque `consumers::TurnStamp` for **pre-admission**
+only. In the new Main snapshot or writer check for that same consumer, require
+`stamp.current(tx)?` alongside the original guards. False means departure,
+replacement or turn rotation, even when idle bytes and timestamps match.
+Recheck actual turn contents too: End, Trim and hold counts can change them
+without rotating. Never use a matching stamp to transfer a live registration,
+receipt, poll or wait token, or as proof of engine freshness. No history route
+or transport is provided here.
+
+New generations seed their private `dev.consumer-turn:<worktree>` slot with
+`<generation>:0`. Kept generations do not reset it. Departure drops the slot.
+The counter is canonical decimal u64 text, not a JS number. Both immediate
+and held (including silent) rotations increment it in the same Main job as
+the turn effects, using exactly the decision that advances the receipt pin.
+A lost reply can still mean a committed job. Do not retry it. Missing stamps
+(including older scratch registrations), invalid values or mismatched stored
+generations fail stamp reads and rotations. Overflow rolls back rotation.
+No lazy initialization or migration. Use a fresh registration or disposable
+fixture. `tests/turn_epoch*` closes and reopens actual scratch owners; the
+TypeScript turn slot, schema and protocol are unchanged.
