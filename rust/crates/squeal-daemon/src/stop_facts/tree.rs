@@ -5,7 +5,8 @@ use std::{
     io::{self, Read},
     os::unix::process::CommandExt,
     path::Path,
-    process::Stdio,
+    process::{Command, Stdio},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -14,7 +15,7 @@ use std::{
 /// file defeats this proof. HEAD must be read *after* the clean status.
 pub fn clean_head(scratch: &Scratch, env: &WorktreeEnv, deadline: Instant) -> Option<String> {
     let end = deadline.min(Instant::now() + Duration::from_secs(1));
-    let status = git(
+    git(
         scratch,
         env,
         end,
@@ -27,17 +28,14 @@ pub fn clean_head(scratch: &Scratch, env: &WorktreeEnv, deadline: Instant) -> Op
         ],
         0,
     )?;
-    if !status.is_empty() {
-        return None;
-    }
     let head = git(scratch, env, end, &["rev-parse", "--verify", "HEAD"], 65)?;
     let oid = head.strip_suffix(b"\n")?;
     (matches!(oid.len(), 40 | 64) && oid.iter().all(u8::is_ascii_hexdigit))
         .then(|| String::from_utf8(oid.to_vec()).unwrap())
 }
 
-// A pipe with a single bounded nonblocking read: no path list, reader thread
-// or wait for inherited descriptors. Any extra byte invalidates the proof.
+// Do not capture paths or wait on inherited descriptors. Any extra byte
+// invalidates the proof. Establish the reaper before spawning the child.
 fn git(
     scratch: &Scratch,
     env: &WorktreeEnv,
@@ -68,6 +66,23 @@ fn git(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0);
+    if Instant::now() >= end {
+        return None;
+    }
+    let (send, receive) = mpsc::sync_channel(1);
+    thread::Builder::new()
+        .name("stop-git".into())
+        .spawn(move || {
+            let _ = send.send(output(command, end, limit));
+        })
+        .ok()?;
+    let bytes = receive
+        .recv_timeout(end.saturating_duration_since(Instant::now()))
+        .ok()??;
+    (Instant::now() < end).then_some(bytes)
+}
+
+fn output(mut command: Command, end: Instant, limit: usize) -> Option<Vec<u8>> {
     if Instant::now() >= end {
         return None;
     }
@@ -106,10 +121,6 @@ fn git(
         let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
     }
     let _ = child.kill();
-    if !matches!(child.try_wait(), Ok(Some(_))) {
-        thread::spawn(move || {
-            let _ = child.wait();
-        });
-    }
+    let _ = child.wait();
     None
 }

@@ -72,6 +72,32 @@ fn only_clean_status_including_untracked_proves_head() {
     w.close().unwrap();
 }
 
+#[test]
+fn a_stalled_git_child_cannot_extend_the_call() {
+    let (_tmp, s, _guard, w, e) = fixture();
+    let root = e.root().to_path_buf();
+    let git = root.join("stall");
+    fs::write(&git, "#!/bin/sh\numask >child-mask\nexec /bin/sleep 3\n").unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
+    let env = WorktreeEnv::new(
+        root.clone(),
+        root.clone(),
+        root.clone(),
+        git,
+        None,
+        Default::default(),
+    )
+    .unwrap();
+    let start = Instant::now();
+    assert!(stop_facts::clean_head(&s, &env, start + Duration::from_millis(250)).is_none());
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert_eq!(
+        fs::read_to_string(root.join("child-mask")).unwrap().trim(),
+        "0077"
+    );
+    w.close().unwrap();
+}
+
 use rusqlite::{Result, Transaction};
 use squeal_daemon::{
     consumers::{self, Change, Key, Pin},
