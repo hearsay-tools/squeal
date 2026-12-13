@@ -4,7 +4,7 @@ use socket::Settings;
 fn inputs(root: PathBuf) -> Settings {
     Settings {
         root,
-        home: "/home/./fixture".into(),
+        home: "/fixture/./home".into(),
         git: "/tools//git".into(),
         node: "/tools/node".into(),
         bundle: "/bundle/cli".into(),
@@ -36,4 +36,129 @@ fn offline_open_uses_the_same_root_without_a_transferable_server() {
     assert!(matches!(result, Ok((None, Ok(LifecycleReply::Opened(_))))));
     let _guard = acquire(&scratch);
     assert!(!scratch.socket().unwrap().exists());
+}
+
+#[test]
+fn invalid_inputs_never_reach_either_owner() {
+    struct Count(AtomicUsize);
+    impl Handler for Count {
+        fn handle(&self, _: Request, _: Instant) -> socket::Reply {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(Refusal::Unavailable)
+        }
+    }
+    let (tmp, scratch) = fixture();
+    let settings = inputs(tmp.path().canonicalize().unwrap());
+    let (other, _) = fixture();
+    init(&scratch, &settings.root);
+    let shared = |s: &Settings, hook| {
+        lifecycle::open_with(&scratch, s, hook, deadline(), forget, |_, _, _, _| {
+            panic!("invalid offline open")
+        })
+    };
+    let check = || {
+        let mut end = start("startup");
+        end.action = Lifecycle::EndSession { generation: None };
+        assert!(shared(&settings, end).is_err());
+        for harness in [Harness::Pi, Harness::OpenCode] {
+            let mut shim = start("startup");
+            shim.harness = harness;
+            if harness == Harness::OpenCode {
+                shim.action = Lifecycle::Open {
+                    process: None,
+                    origin: Origin::Register,
+                };
+            }
+            assert!(shim.encode().is_ok());
+            assert!(shared(&settings, shim).is_err());
+        }
+        let reject = |s: &Settings| assert!(shared(s, start("startup")).is_err());
+        reject(&inputs(other.path().canonicalize().unwrap()));
+        let mut invalid = settings.clone();
+        invalid.home = "relative".into();
+        reject(&invalid);
+        let mut large = settings.clone();
+        // Fits the raw byte check, but not the common frame after escaping.
+        large.env.insert("X".into(), "\n".repeat(128 * 1024).into());
+        reject(&large);
+        large.env = (0..2049)
+            .map(|i| (i.to_string().into(), "".into()))
+            .collect();
+        reject(&large);
+    };
+    check();
+    let guard = acquire(&scratch);
+    let count = Arc::new(Count(AtomicUsize::new(0)));
+    let server = Server::bind(&scratch, guard.lifetime_file(), count.clone()).unwrap();
+    server.ready();
+    check();
+    assert_eq!(count.0.load(Ordering::SeqCst), 0);
+    let (pin, result) = shared(&settings, start("startup")).unwrap();
+    assert_eq!(pin.unwrap().incarnation, server.incarnation());
+    assert!(matches!(result, Err(Refusal::Unavailable)));
+    assert_eq!(count.0.load(Ordering::SeqCst), 1);
+    server.close().unwrap();
+}
+
+#[test]
+fn live_join_needs_no_engine_and_never_replays_a_lost_reply() {
+    lost_reply(false);
+}
+
+#[test]
+fn native_open_preserves_literal_settings_and_never_replays_a_lost_reply() {
+    lost_reply(true);
+}
+
+fn lost_reply(native: bool) {
+    let (tmp, scratch) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    let guard = ServerGuard::acquire(&scratch).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let (send, release) = mpsc::channel();
+    let settings = native.then(|| inputs(root.clone()));
+    let desk = Arc::new(Desk {
+        expected: settings.clone(),
+        owner: Owner::new(&scratch, &writers, forget),
+        calls: AtomicUsize::new(0),
+        release: Mutex::new(release),
+    });
+    let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone()).unwrap();
+    let call = |source, by| {
+        if let Some(settings) = &settings {
+            let (pin, result) = lifecycle::open_with(
+                &scratch,
+                settings,
+                start(source),
+                by,
+                forget,
+                |_, _, _, _| panic!("never take over"),
+            )?;
+            assert_eq!(pin, Some(socket::ping(&scratch, deadline()).unwrap()));
+            Ok(result)
+        } else {
+            lifecycle::call(&scratch, &root, start(source), by, forget, |_, _, _, _| {
+                panic!("never take over")
+            })
+        }
+    };
+    server.ready();
+    let lost = call("startup", Instant::now() + Duration::from_secs(1));
+    assert!(
+        matches!(lost, Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::UnexpectedEof))
+    );
+    assert_eq!(desk.calls.load(Ordering::SeqCst), 1);
+    send.send(()).unwrap();
+    let pin = writer::snapshot(&scratch, StoreKind::Main, |tx| {
+        let pin = key(&root, "s", "main").resolve(tx)?.unwrap();
+        assert_eq!(pin.read(tx, Slot::RegistrationOwed)?.primer(), Some(true));
+        Ok(pin)
+    })
+    .unwrap();
+    assert!(
+        matches!(call("compact", deadline()), Ok(Ok(LifecycleReply::Opened(g))) if &g == pin.generation())
+    );
+    assert_eq!(desk.calls.load(Ordering::SeqCst), 2);
+    server.close().unwrap();
+    writers.close().unwrap();
 }

@@ -242,3 +242,26 @@ shapes. This does **not** check durable debt. Service assembly must:
 `tests/socket/continuation` checks the JS handoff and real receipt authority
 (including old-pin and cross-session rejection), with synthetic replacement
 and effects. No service CAS, SQL settlement or host acceptance is proved here.
+
+### Native open before ensure (032-113)
+
+Call `lifecycle::open_with(&scratch, &settings, hook, deadline, forget, offline)`
+with the **same** `Settings` as the later engine registration. The result is
+`io::Result<(Option<socket::Pong>, Result<LifecycleReply, socket::Refusal>)>`.
+On `Some(owner)` compare `owner.incarnation` to the server returned by ensure
+before using the reply. Never transfer a reply to a successor. `None` means
+exclusive offline ownership, not a missing greeting. The callback has the
+same signature as `lifecycle::call`: capture the original settings and use
+the validated root. No live pin, receipt or engine exists there. Preserve
+[104's sequence](../lifecycle/NOTES.md): attempt ensure after open, even on
+error. Do not retry on refusal, miss, deadline or ambiguous I/O failure.
+
+Tag `0x0b` is `Request::HookOpen { settings, hook }`. Params are Register's
+`[root,home,git,node,bundle,env]` followed by the unchanged lifecycle payload
+instead of `replace`. Only Claude Code, Codex or Antigravity `Open`. One root,
+validated by scratch. Both the live change lane and guarded socketpair apply
+the same schema and 256 KiB combined frame limit. Replies are `Opened` or
+`Miss`, or a refusal. Settings are not trusted evidence of engine identity,
+validation, or freshness. Row 109 owns live dispatch. Until then the service
+returns `Unavailable`. Keep tag 10 for ordinary lifecycle calls including
+all ends and shim opens. No settings in inner hooks or shim requests.

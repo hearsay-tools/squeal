@@ -38,13 +38,18 @@ fn serve(
 // A real desk and writers, no engines. Stall just the first response after SQL.
 struct Desk {
     owner: Owner,
+    expected: Option<socket::Settings>,
     calls: AtomicUsize,
     release: Mutex<mpsc::Receiver<()>>,
 }
 impl Handler for Desk {
     fn handle(&self, request: Request, end: Instant) -> socket::Reply {
-        let Request::HookLifecycle { root, hook } = request else {
-            return Err(Refusal::Invalid);
+        let (root, hook) = match (&self.expected, request) {
+            (None, Request::HookLifecycle { root, hook }) => (root, hook),
+            (Some(want), Request::HookOpen { settings, hook }) if *want == settings => {
+                (settings.root, hook)
+            }
+            _ => return Err(Refusal::Invalid),
         };
         let result = serve(&self.owner, root, hook, end)?;
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -167,6 +172,7 @@ fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() 
         let writers = Writers::open(&scratch).unwrap();
         let (_send, release) = mpsc::channel();
         let desk = Arc::new(Desk {
+            expected: None,
             owner: Owner::new(&scratch, &writers, forget),
             calls: AtomicUsize::new(0),
             release: Mutex::new(release),
@@ -203,45 +209,6 @@ fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() 
         server.close().unwrap();
         writers.close().unwrap();
     });
-}
-
-#[test]
-fn live_join_needs_no_engine_and_never_replays_a_lost_reply() {
-    let (tmp, scratch) = fixture();
-    let root = tmp.path().canonicalize().unwrap();
-    let guard = ServerGuard::acquire(&scratch).unwrap();
-    let writers = Writers::open(&scratch).unwrap();
-    let (send, release) = mpsc::channel();
-    let desk = Arc::new(Desk {
-        owner: Owner::new(&scratch, &writers, forget),
-        calls: AtomicUsize::new(0),
-        release: Mutex::new(release),
-    });
-    let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone()).unwrap();
-    let call = |source, by| {
-        lifecycle::call(&scratch, &root, start(source), by, forget, |_, _, _, _| {
-            panic!("never take over")
-        })
-    };
-    server.ready();
-    let lost = call("startup", Instant::now() + Duration::from_secs(1));
-    assert!(
-        matches!(lost, Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::UnexpectedEof))
-    );
-    assert_eq!(desk.calls.load(Ordering::SeqCst), 1);
-    send.send(()).unwrap();
-    let pin = writer::snapshot(&scratch, StoreKind::Main, |tx| {
-        let pin = key(&root, "s", "main").resolve(tx)?.unwrap();
-        assert_eq!(pin.read(tx, Slot::RegistrationOwed)?.primer(), Some(true));
-        Ok(pin)
-    })
-    .unwrap();
-    assert!(
-        matches!(call("compact", deadline()), Ok(Ok(LifecycleReply::Opened(g))) if &g == pin.generation())
-    );
-    assert_eq!(desk.calls.load(Ordering::SeqCst), 2);
-    server.close().unwrap();
-    writers.close().unwrap();
 }
 
 #[test]

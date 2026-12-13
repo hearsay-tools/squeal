@@ -258,6 +258,8 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
 mod continuation;
 #[path = "socket/hooks.rs"]
 mod hooks;
+#[path = "socket/open.rs"]
+mod open;
 #[path = "socket/pressure.rs"]
 mod pressure;
 #[path = "socket/protocol.rs"]
