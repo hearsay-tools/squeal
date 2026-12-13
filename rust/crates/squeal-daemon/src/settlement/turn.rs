@@ -12,6 +12,8 @@ use squeal_hooks::{
 use std::time::Instant;
 
 pub enum Action {
+    /// Reset before paid prompt delivery. Hearing remains conditional on handoff.
+    ResetPrompt,
     Prompt,
     Resume,
     Leaving(Option<i64>),
@@ -126,7 +128,11 @@ impl<P> Authority<Held, P> {
         }
         let alongside = matches!(
             action,
-            Action::RecordWait | Action::Prompt | Action::Leaving(_) | Action::CountHold { .. }
+            Action::RecordWait
+                | Action::ResetPrompt
+                | Action::Prompt
+                | Action::Leaving(_)
+                | Action::CountHold { .. }
         );
         let submission = self.writing(pin, lease, alongside, by)?;
         let c = c.clone();
@@ -188,6 +194,10 @@ impl Action {
         let mut write_turn = false;
         let clear = || Ok::<_, rusqlite::Error>(c.read(tx, Slot::Leaving)?.clear());
         match self {
+            Self::ResetPrompt => {
+                write_turn = turn.holds != 0;
+                turn.holds = 0;
+            }
             Self::Prompt => take = Some(Take::Prompt),
             Self::Resume => take = Some(Take::Resume),
             Self::Leaving(Some(at)) => patches.push(c.patch(tx, Change::Leaving(*at))?),
@@ -265,7 +275,7 @@ impl Action {
             return Ok(Err(Error::Stale));
         }
         Ok(Ok(
-            matches!(take, Some(Take::Prompt)) || (take.is_some() && was_idle)
+            matches!(self, Self::ResetPrompt | Self::Prompt) || (take.is_some() && was_idle)
         ))
     }
 }

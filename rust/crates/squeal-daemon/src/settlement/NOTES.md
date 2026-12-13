@@ -57,7 +57,14 @@ False means `Stale`. Check all other decision inputs, including current
 keys and withdrawals, handoff eligibility, policy and hold budget. No waits
 or external I/O inside SQL. Recheck live authority and budget before reply.
 
-- `Action::Prompt` resets holds and rotates on **every** prompt. `Resume`
+- Paid prompt (032-128): use `Action::ResetPrompt` **before** preparing
+  delivery. Check the generation and paid debt in the writer. This resets
+  holds and rotates even at zero, without taking idle or clearing leaving.
+  Advance to the returned pin, reserve again and use `Event::Prompt` (110
+  builds `heard`). A rejected vote leaves just the reset. A null delta uses
+  `silent`; like acceptance it takes idle, rotating again if needed, and
+  clears leaving. Save the actual settled pin. Do not use the combined
+  `Action::Prompt` here: that also activates immediately. `Resume`
   clears leaving and keeps holds. Taking idle rotates too. Use `p.turn()`
   only within this enrollment for `stop::View`. Pin identity is the fence,
   not that number or a stored timestamp. As in 94, TS's repeated idle check

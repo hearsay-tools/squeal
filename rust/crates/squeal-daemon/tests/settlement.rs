@@ -189,3 +189,6 @@ mod delivery;
 mod sides;
 #[path = "settlement/turns.rs"]
 mod turns;
+
+#[path = "settlement/loss.rs"]
+mod loss;
