@@ -168,7 +168,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-228 Direct engine Slow | review | D live Slow admission | Check original durable turn at one registration-wide write, continue the same policy with no duplicate RecordWait |
 | 032-229 Private entry integration | review | D private entry | Serialize each admission with preflight, not the Fast grace, and prove Slow can record before End without invalidating Git |
 | 032-230 Peer Wait observation | review | D history idle and first live binding | Poll under the original cutoff, recompare each turn, cancel before claims and bind once on arrival |
-| 032-231 First Fast on recorded facts | running (`2f32ce2b`) | D Fast first and recorded driver | A checked first private or peer Stop waits outside lifetime, guards absence through final admission and pays only the admitted answer |
+| 032-231 First Fast on recorded facts | review | D Fast first and recorded driver | A checked first private or peer Stop waits outside lifetime, guards absence through final admission and pays only the admitted answer |
 | 032-232 Private Stop process proof | review | D hook_process | Real native Stops with no service prove exact output, payment and no launch, including a real child and a fork |
 | 032-233 Scratch observation messages | review | D internal scratch socket | Deliver the two bounded 219 messages through existing checked clone service infrastructure with one deadline and no fallback |
 | 032-234 Compact first answer | review | H registration packing | Recover the demonstrated fitting actions at the one-unit and long-name boundaries without losing a line, reason, path or remedy |

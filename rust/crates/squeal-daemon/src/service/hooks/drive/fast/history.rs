@@ -7,8 +7,6 @@ use crate::{
     service::hooks::EventFence,
     socket::{Settings, native::Prior},
 };
-use squeal_json::{array, to_string};
-use squeal_keys::digest::sha256;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 type Outcome = Result<ControlFlow<Reply, Pause>>;
@@ -196,18 +194,9 @@ pub(in crate::service) fn run(
     )
     .map_err(unavailable)?;
     let policy = ext.policy();
-    let digest = || {
-        sha256(&[to_string(&array![
-            policy.policy.clone(),
-            &policy.problems,
-            policy.unparsed,
-            &policy.unknown_keys
-        ])
-        .as_bytes()])
-    };
     let state = match progress {
         Some(r) => {
-            if r.state.leaving_at != leave || r.policy != digest() {
+            if r.state.leaving_at != leave || r.policy != digest(policy) {
                 return Err(Refusal::Conflict);
             }
             if let Some(head) = r.head {
@@ -243,7 +232,7 @@ pub(in crate::service) fn run(
         Progress {
             clock: driver.step.clock(),
             end: ctx.deadline,
-            policy: digest(),
+            policy: digest(policy),
             state: driver.state,
             head: driver.step.clean_head().map(|h| h.map(str::to_owned)),
         },
