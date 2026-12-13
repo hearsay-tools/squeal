@@ -41,7 +41,9 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-68 Independent engine owners | review | `registration`, after 59, 60 and 67 | Each engine progresses independently through waits, panic, retirement and re-registration. Fresh reads await reconciliation. |
 | 032-69 Clone service | review | `service` and development binary, after 65, 66 and 68 | One guarded daemon serves registered roots with isolated configuration and lifecycle, idle release and safe drain. |
 | 032-70 Process proof | review | daemon live tests and Rust parity, after 69 | Both Node pairings drive actual linked roots through edits, validation, idle, crash and recovery without touching live stores. |
-| 032-71 Initial memory and lock smoke | planned | boat.dev research after integration | Record measured idle PSS including children, writer queue and SQLite contention against the historical wt-3 baseline, with limitations. |
+| 032-71 Initial memory and lock smoke | running (`c34308e1`) | boat.dev research after integration | Record measured idle PSS including children, writer queue and SQLite contention against the historical wt-3 baseline, with limitations. |
+
+032-71 pending (2026-12-13): `c34308e1` measures `5655d1733d` on boat.dev alongside independent review `51203332`. Three linked 500-file roots, concurrent edits, idle twice, retirement and a two-project case. Compare PSS and writer counters with the historical `wt-3` reference (`47876a34b5`, spec 025 `research/idle-ram-baseline.md`) where available. This is a development daemon smoke, not a paired launcher benchmark (Wave 10).
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
