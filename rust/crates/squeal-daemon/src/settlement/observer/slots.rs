@@ -4,7 +4,7 @@ use super::{Binding, HOUR_NS, TurnStamp, sha256};
 use crate::consumers::Key;
 use rusqlite::{Error, Result, Transaction};
 use squeal_keys::digest::{hex, sha256_hex};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 const LIMIT: usize = 32;
 type Hash = [u8; 32];
@@ -157,6 +157,12 @@ pub(super) struct Vacancy<'a> {
 }
 
 impl Slots {
+    pub(super) fn contains(&self, commitment: &Hash) -> bool {
+        self.0
+            .iter()
+            .any(|s| s.first == *commitment || s.second == *commitment)
+    }
+
     pub(super) fn find(&self, turn: &TurnStamp, b: Binding, first: &Hash) -> Option<&Slot> {
         let id = turn.consumer().key().identity();
         self.0.iter().find(|s| {
@@ -175,11 +181,22 @@ impl Slots {
     pub(super) fn vacancy(&self, tx: &Transaction<'_>, b: Binding) -> Result<Option<Vacancy<'_>>> {
         let mut occupied = [false; LIMIT];
         let mut reap = Vec::new();
+        let mut departed = HashMap::new();
         let boot = sha256(&[&b.boot]);
         for s in &self.0 {
             // Different time namespaces can coexist. Only compare ticks on
             // the same clock, or discard a verified previous boot outright.
-            if s.boot != boot || (s.clock == b.clock && b.now_ns >= s.expires) || s.departed(tx)? {
+            if s.boot != boot || (s.clock == b.clock && b.now_ns >= s.expires) {
+                reap.push(s);
+                continue;
+            }
+            // Several events can share a registration and durable turn.
+            // Resolve that consumer only once in this transaction.
+            let gone = match departed.entry((&s.root, s.session, s.turn)) {
+                Entry::Vacant(e) => *e.insert(s.departed(tx)?),
+                Entry::Occupied(e) => *e.get(),
+            };
+            if gone {
                 reap.push(s);
             } else {
                 occupied[s.index] = true;

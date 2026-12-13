@@ -4,6 +4,12 @@
 //! original prior and policy, and supply their read-only transaction guards
 //! (including any accepted handoff). Recheck before dispatch and effects.
 //! A registration-wide wait record alone never authenticates progress.
+//!
+//! Use the same absolute `by` for the whole exchange. A late commit can
+//! cost a hold or strand a slot. Never retry. On `Ambiguous`, revoke and
+//! drain before re-enrollment. Only issue reaps old slots. A clock in a
+//! different namespace on this boot cannot prove expiry; that slot counts
+//! until verified expiry, turn change, departure or a new boot.
 mod slots;
 
 use super::{Action, Authority, Error, Held, Pin, Result, await_result, matches, turn::Effect};
@@ -147,7 +153,13 @@ impl<P> Authority<Held, P> {
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Pin> {
         let (issued, hold) = terminal;
-        if issued.stamp != turn.stamp(None) {
+        if issued.stamp != turn.stamp(None)
+            || hold.as_ref().is_some_and(|h| {
+                [h.holds, h.revision, h.handoff_ms]
+                    .into_iter()
+                    .any(|n| n > squeal_json::MAX_SAFE_INTEGER as u64)
+            })
+        {
             return Err(Error::Stale);
         }
         let op = Operation::Burn {
@@ -191,9 +203,15 @@ impl<P> Authority<Held, P> {
             let slots = slots::load(tx)?;
             match &op {
                 Operation::Issue { first, second } => {
+                    if slots.contains(first) || slots.contains(second) {
+                        return Ok(Err(Error::Entropy));
+                    }
                     let Some(vacancy) = slots.vacancy(tx, binding)? else {
                         return Ok(Err(Error::Busy));
                     };
+                    if Instant::now() >= by {
+                        return Ok(Err(Error::Expired));
+                    }
                     if let Err(e) = Action::RecordWait.checked(tx, c, harness, |_| Ok(true))? {
                         return Ok(Err(e));
                     }
@@ -208,6 +226,9 @@ impl<P> Authority<Held, P> {
                         || terminal.as_ref().is_some_and(|(b, _)| *b != slot.second)
                     {
                         return Ok(Err(Error::Stale));
+                    }
+                    if Instant::now() >= by {
+                        return Ok(Err(Error::Expired));
                     }
                     let mut advance = false;
                     if let Some((_, Some(hold))) = terminal {
