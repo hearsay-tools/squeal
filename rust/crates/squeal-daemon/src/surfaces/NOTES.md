@@ -100,24 +100,14 @@ stable check ids. Keep prepared effects bounded at admission: displayed
 changes cap at five per side, but view sizes, full Stop evidence, warnings
 and held diffs depend on fixture size. No cross-store atomicity.
 
-## First main Stop (032-176, assembly pending)
+## First main Stop (032-176, 202, 204)
 
-Only for a missing, nonquiet main. In `lifecycle/open.rs` inside the same
-`Owner::exclusive`, after canonical root and eligibility checks, revoke and
-drain, then use this **instead** of the ordinary Main job and `seed_sides`:
-
-```rust
-let plan = self.plan_stop_sides(&key, at, policy, end)?;
-let result = plan.register(command, move |tx, lines| {
-    // Check the original absence, authority and Stop evidence here too.
-    let result = mode.register(tx, &key, None, &seed, forget)?
-        .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-    // Admit the original captured header with lines here, or return Err.
-    Ok(result)
-})?;
-timely(end)?;
-fence.bind(&result.opened.consumer)?;
-```
+Only for a missing, nonquiet main. `Owner::first_stop` in `lifecycle/open.rs`
+checks the original absence, revokes and drains, and checks that same absence
+against the plan. It uses `plan.register` rather than the ordinary Main job
+and `seed_sides`. Inside Main, `Mode::AtStop` opens the actual consumer;
+`decide` admits the original header with its frozen lines and the Stop action
+before commit. Bind the consumer only after the final line record succeeds.
 
 `surfaces::StopSides<'_>` borrows this owner. Do not retain it outside the
 exclusion. The busy flag is a misuse check, not a transferable lease. Pass
@@ -139,7 +129,7 @@ and prior views separately at 16,384 each, with 8 MiB of text per read
 including metadata. These limit copied input, not SQLite aggregate work,
 JSON expansion, RSS or stalls. The two typed lines together must encode in
 64 KiB. Command, identity and runner-name inputs are separately bounded.
-The callback owns the smaller complete UTF-16 output and action limits.
+The callback checks the encoded answer before commit. See [Stop text](../stop_text/NOTES.md) for the separate host limits.
 
 On admission error Main rolls back before either side writes. On commit,
 apply only the frozen records to the new generation, Code then Lint. Guard
@@ -148,8 +138,8 @@ Code `awaited` also checks the old `awaited` and `pass` before writing.
 Later judgments do not enter these seeds. Save the original line record
 in Main last. **No cross-store atomicity**: a mismatch or failure after
 Main can leave an incomplete prefix. Never bind or replay on error. Use
-existing lifecycle quarantine on ambiguous tickets. Restart handling,
-whole-response admission, host output and the driver join are not here.
+existing lifecycle quarantine on ambiguous tickets. The missing final line
+record fences incomplete generations; see [Fast](../service/hooks/drive/fast/NOTES.md).
 `tests/lifecycle/stop_*` use a synthetic admission callback, not a shell.
 
 ### First Stop decision (032-202)

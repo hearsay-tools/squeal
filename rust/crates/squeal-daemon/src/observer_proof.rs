@@ -20,14 +20,6 @@
 //!    owner before admission. Reobserve and win cancellation before dispatch.
 //!    Transcript equality alone proves neither eligibility nor a live result.
 
-#![cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "032-193: remove when private observer dispatch joins"
-    )
-)]
-
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;

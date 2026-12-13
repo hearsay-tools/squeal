@@ -27,8 +27,13 @@ pub mod hook_read;
 pub mod hook_registration;
 pub mod invocation;
 pub mod lifecycle;
+// The socket codec needs only part of the private observer protocol in client builds.
+#[cfg_attr(not(any(test, feature = "daemon-allocator")), allow(dead_code))]
 mod observer_data;
+#[cfg_attr(not(any(test, feature = "daemon-allocator")), allow(dead_code))]
 mod observer_proof;
+#[cfg_attr(not(any(test, feature = "daemon-allocator")), allow(dead_code))]
+mod observer_time;
 pub mod receipts;
 pub mod session_roots;
 pub mod settlement;
@@ -40,6 +45,3 @@ pub mod test_news;
 pub mod delivery;
 pub mod hook_view;
 pub mod waiter_lock;
-
-#[allow(dead_code)] // 032-190: remove when the private Slow observer joins the service.
-mod observer_time;

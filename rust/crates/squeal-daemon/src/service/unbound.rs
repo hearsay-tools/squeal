@@ -2,10 +2,6 @@
 //! This holds observations, not authority. The driver must compare the original g,
 //! durable turn, policy and accepted handoff at each observation and binding.
 //! Keep the server pin. Sleep on the client. Never retry a lost reply.
-#![cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-213: awaiting service dispatch")
-)]
 
 use crate::{
     receipts,
@@ -283,6 +279,7 @@ impl<P> Checkout<P> {
 
     /// No intervening effect, or a *confirmed* intermediate one. Recheck
     /// cancellation and expiry after validation and entropy, under the gate.
+    #[cfg(test)]
     pub(super) fn park(self, progress: P) -> Result<WaitId>
     where
         P: Progress,

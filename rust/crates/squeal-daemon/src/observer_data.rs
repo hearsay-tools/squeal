@@ -25,10 +25,6 @@
 //!    and epoch + anchor.elapsed(). Win cancellation and recheck movement,
 //!    authority and admit_by before admission. Preserve the accepted stamp
 //!    through polls and the guarded effect. Never re-record, restart or rebind.
-#![cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-207: remove with trusted observer dispatch")
-)]
 
 pub(crate) mod clock;
 pub(crate) mod progress;

@@ -156,8 +156,7 @@ See [exchange v1](../../../squeal-hooks/NOTES.md) for inner examples and caps
   budget. EOF is neither cancellation nor a vote. Never replay on loss.
 * `code` is 0 Busy, 1 Unavailable, 2 Invalid, 3 NotRegistered, 4 Conflict,
   5 TooLarge, 6 Failed. Malformed requests normally disconnect. An exhausted
-  lane can refuse before parsing. The service currently refuses both tags
-  with Unavailable. For assembly return `Ok(answer.encode()?)` in `Handler`
+  lane can refuse before parsing. For success return `Ok(answer.encode()?)` in `Handler`
   with `squeal_hooks::Reply` or `LifecycleReply`. Both transport ends check
   the success shape, open vs end, echoed vote and ID, poll continuation ID
   and explicit prepare generation on answers. `miss` confirms nothing.
@@ -290,6 +289,7 @@ No changes to tags 9 through 11.
 ["recordWait",H]                        {"native":["recordWait",eligible,stamp]}
 ["admit",engine|null,prior,H]           {"native":["admit",route,hookSuccess]}
 ["control",history,H]                   {"native":["control",history,hookSuccess]}
+["observe",H]                           {"native":["observe",route,hookSuccess]}
 ["privateVerdict",H]                    {"native":["privateVerdict","private",hookSuccess]}
 ```
 
@@ -310,8 +310,11 @@ No changes to tags 9 through 11.
   Under exclusion compare the real consumer, harness, turn and applicable
   leave mark. Recheck the pin and writer and repeat comparisons at mutation.
   The codec cannot establish any of these facts or transfer a receipt.
-* `route` is the exact requested engine, or a new history binding for an
-  actually absent engine (`null`). Check literal settings, engine absence
+* `route` can be the exact requested engine or a history binding for an
+  absent engine (`null`). For [unbound observations](native/NOTES.md),
+  keep the Ready owner and latest wait ID until binding or cancellation.
+  The private Slow observer uses [tags 13 and 14](message/transfer/NOTES.md)
+  for a single transfer to Ready. Check literal settings, engine absence
   and owner authority at the service. Keep the **first** hook success,
   original identity, server pin, route and deadlines. Engine controls use
   tag 9. History controls require this epoch. Recheck the original event
