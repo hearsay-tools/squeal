@@ -1,5 +1,6 @@
 import { delimiter, isAbsolute, resolve } from "node:path";
 import { ask, deadline, register, sessions, within } from "./session.mjs";
+import { arrived, stored, turns } from "./turns.mjs";
 
 const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -29,6 +30,7 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
       return {};
     const map = sessions(input.client.session, binding);
     const pending = new Set();
+    const turn = turns(input.client.session);
     let disposed = false;
     let primer = null;
     let waitMs = null;
@@ -59,17 +61,32 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
       }
     }
 
+    async function idle(id) {
+      const limit = deadline(Math.min(waitMs ?? 1500, 1500) + 500);
+      const arrivals = turn.count(id);
+      const c = await map.identify(id, limit);
+      if (!c) return;
+      if (c.agent !== "main") await map.end(c, false, limit);
+      else await turn.idle(c, limit, arrivals);
+    }
+
     return {
       async event({ event }) {
         try {
+          const { info, sessionID, error } = event.properties;
+          const abort = event.type === "session.error" && error?.name === "MessageAbortedError";
+          if (abort && sessionID !== undefined) arrived(sessionID);
           if (disposed) return;
-          const { info } = event.properties;
+          if (abort && sessionID !== undefined) turn.aborted(sessionID);
+          if (event.type === "session.idle" && sessionID !== undefined)
+            await track(idle(sessionID));
           if (event.type === "session.created" && info) map.saw(info);
           if (event.type === "session.deleted" && info) {
             map.saw(info);
             const limit = deadline();
             const c = await map.identify(info.id, limit);
             map.forget(info.id);
+            turn.forget(info.id);
             if (c && !disposed) await map.end(c, c.agent === "main", limit);
           }
         } catch {
@@ -79,10 +96,13 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
 
       async "chat.message"({ sessionID }, { message, parts }) {
         try {
+          if (stored(parts)) return;
+          arrived(sessionID);
           if (disposed) return;
           const limit = deadline();
           const c = await map.identify(sessionID, limit);
           if (!c || disposed) return;
+          if (c.agent === "main") turn.message(c.session, message.id, parts);
           let text;
           if (c.registered) {
             text = delta(await ask(c, ["prompt", true], limit));
@@ -99,7 +119,9 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
           }
           if (disposed || c.retired) return;
           const id = partAfter(parts);
-          if (id !== null && text !== null)
+          if (id === null) return;
+          text = turn.join(c, text);
+          if (text !== null)
             parts.push({
               id,
               messageID: message.id,
@@ -147,7 +169,9 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
           const c = await map.identify(sessionID, limit);
           if (!c || disposed) return;
           const text = delta(await ask(c, ["after", tool, primer === null], limit));
-          if (!disposed && !c.retired && text !== null) output.output += `\n\n${text}`;
+          if (disposed || c.retired) return;
+          const joined = turn.join(c, text);
+          if (joined !== null) output.output += `\n\n${joined}`;
         } catch {
           // Never turn a missed boundary into a tool failure.
         }
@@ -172,7 +196,9 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
         if (disposed) return;
         disposed = true;
         const limit = deadline(3000);
-        await within(limit, () => Promise.allSettled([...pending]));
+        const drain = { left: () => limit.left() - 500 };
+        turn.stop(drain);
+        await within(drain, () => Promise.allSettled([...pending]));
         await map.dispose(limit);
       },
     };

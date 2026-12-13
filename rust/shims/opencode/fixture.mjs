@@ -70,3 +70,23 @@ export async function instance({ facts }, overrides = {}) {
     },
   };
 }
+
+export function barrier() {
+  const { promise, resolve } = Promise.withResolvers();
+  return {
+    resolve,
+    async read() {
+      let timer;
+      try {
+        return await Promise.race([
+          promise,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("expected interaction never reached")), 4000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
