@@ -198,6 +198,8 @@ impl Case {
     }
 }
 
+#[path = "control_history.rs"]
+mod history_effects;
 #[path = "polls.rs"]
 mod polls;
 #[path = "control_slow.rs"]

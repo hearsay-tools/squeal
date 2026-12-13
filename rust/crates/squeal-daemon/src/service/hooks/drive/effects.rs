@@ -76,13 +76,36 @@ fn applied(ctx: &mut Live<'_>, outcome: std::result::Result<Pin, Error>) -> Resu
     }
 }
 
+/// Recheck the owner before submission, then compare the SQL part of the
+/// original history observation in the same Main job as the driver's proof.
+/// Never attach this to an offer: a vote pays the view already handed off.
+fn at_mutation(
+    ctx: &Live<'_>,
+    check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+) -> Result<impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static> {
+    let guard = if ctx.history.is_some() {
+        Some(ctx.main_guard()?)
+    } else {
+        ctx.recheck()?;
+        None
+    };
+    Ok(move |tx: &Transaction<'_>| {
+        if let Some(guard) = &guard
+            && !guard.revalidate(tx)?
+        {
+            return Ok(false);
+        }
+        check(tx)
+    })
+}
+
 /// For independent actions only. Win a checked-out poll before mutating.
 pub(in crate::service) fn immediate(
     ctx: &mut Live<'_>,
     action: settlement::Action,
     check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
 ) -> Result<Applied> {
-    ctx.recheck()?;
+    let check = at_mutation(ctx, check)?;
     let (c, p) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let outcome = ctx.book.immediate(p, c, action, ctx.deadline, check);
     applied(ctx, outcome)
@@ -132,7 +155,6 @@ impl<'a> Lease<'a> {
     }
 
     fn take(&mut self, ctx: &Live<'_>) -> Result<Reservation> {
-        ctx.recheck()?;
         let p = pin(ctx)?;
         if !std::ptr::eq(ctx.book, self.book) || p.identity() != self.pin.identity() {
             return Err(Refusal::Conflict);
@@ -147,6 +169,7 @@ impl<'a> Lease<'a> {
         action: settlement::Action,
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Applied> {
+        let check = at_mutation(ctx, check)?;
         let lease = self.take(ctx)?;
         let c = &ctx.pins.as_ref().ok_or(Refusal::Conflict)?.0;
         let outcome = self
@@ -163,6 +186,7 @@ impl<'a> Lease<'a> {
         reply: Reply,
     ) -> Result<Reply> {
         self.validate(&reply, None)?;
+        let check = at_mutation(ctx, check)?;
         let lease = self.take(ctx)?;
         let result = self
             .book
@@ -203,6 +227,7 @@ impl<'a> Lease<'a> {
     ) -> Result<Reply> {
         let reply = build(self.id.clone());
         self.validate(&reply, Some(&self.id))?;
+        ctx.recheck()?;
         let lease = self.take(ctx)?;
         self.book.offer(lease, bundle).map_err(failure)?;
         Ok(reply)
