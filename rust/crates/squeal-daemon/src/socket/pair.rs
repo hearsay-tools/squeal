@@ -8,6 +8,7 @@
 mod child;
 #[cfg(feature = "daemon-allocator")]
 pub use child::inherited;
+pub mod slow;
 
 use super::{Scratch, VERSION, check, invalid, sys, transport};
 use std::io::{self, Read};
@@ -45,6 +46,23 @@ impl Pair {
         by: Instant,
     ) -> io::Result<(Self, Vec<u8>)> {
         let by = by.min(Instant::now() + LIMIT);
+        let mut pair = Self::spawn(dev, scratch, anchor, token, ENTRY, packet, by)?;
+        let io_by = pair.io_by;
+        transport::write(&mut pair.stream, packet, io_by)?;
+        let reply = transport::read_body(&mut pair.stream, transport::MAX_REPLY, io_by)?;
+        check(io_by)?;
+        Ok((pair, reply))
+    }
+
+    fn spawn(
+        dev: &Path,
+        scratch: &Scratch,
+        anchor: &Path,
+        token: &str,
+        entry: &str,
+        packet: &[u8],
+        by: Instant,
+    ) -> io::Result<Self> {
         let io_by = by.checked_sub(REAP).ok_or(io::ErrorKind::TimedOut)?;
         check(io_by)?;
         if !dev.is_absolute() || !valid_token(token) || anchor.as_os_str().len() > 4096 {
@@ -57,7 +75,7 @@ impl Pair {
         peer.set_nonblocking(true)?;
         let mut command = Command::new(dev);
         command
-            .arg(ENTRY)
+            .arg(entry)
             .arg(anchor)
             .args([scratch.clone_id(), token, VERSION]);
         command
@@ -70,16 +88,12 @@ impl Pair {
         check(io_by)?;
         let child = command.spawn()?;
         drop(command); // the parent must not keep the peer alive on early exit
-        let mut pair = Self {
+        Ok(Self {
             stream,
             child,
             by,
             io_by,
-        };
-        transport::write(&mut pair.stream, packet, io_by)?;
-        let reply = transport::read_body(&mut pair.stream, transport::MAX_REPLY, io_by)?;
-        check(io_by)?;
-        Ok((pair, reply))
+        })
     }
 
     /// Only after validating a held reply. No new budget and no new child.
