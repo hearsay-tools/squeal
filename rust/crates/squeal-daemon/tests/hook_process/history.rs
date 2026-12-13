@@ -7,6 +7,8 @@ use std::fs;
 
 #[path = "history/idle.rs"]
 mod idle;
+#[path = "history/peer_stop.rs"]
+mod peer_stop;
 #[path = "history/registration.rs"]
 mod registration;
 #[path = "history/stop.rs"]
