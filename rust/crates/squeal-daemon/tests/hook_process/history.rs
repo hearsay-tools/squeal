@@ -11,6 +11,8 @@ mod arrival;
 mod first;
 #[path = "history/idle.rs"]
 mod idle;
+#[path = "history/limits.rs"]
+mod limits;
 #[path = "history/peer_stop.rs"]
 mod peer_stop;
 #[path = "history/registration.rs"]
