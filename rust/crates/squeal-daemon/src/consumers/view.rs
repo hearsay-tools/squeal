@@ -113,6 +113,11 @@ impl Pin {
     }
 }
 impl View {
+    /// Immutable inputs for held-effect admission, including unlisted passes.
+    pub(crate) fn retained(&self) -> (&Pin, Option<&Value>, usize) {
+        (&self.pin, self.mark.as_ref(), self.implied.capacity())
+    }
+
     pub fn stored(&self) -> &BTreeMap<i64, Entry> {
         &self.entries
     }

@@ -114,6 +114,25 @@ pub struct Patch {
 }
 
 impl Patch {
+    /// Record count and owned text bytes retained by the two snapshots.
+    pub(crate) fn retained(&self) -> (usize, usize) {
+        let mut rows = 0;
+        let mut bytes = 0usize;
+        for record in [&self.prior, &self.next] {
+            rows += record.views.len() + record.marks.len();
+            for ((_, measure), view) in &record.views {
+                bytes = bytes
+                    .saturating_add(measure.capacity())
+                    .saturating_add(view.fingerprint.as_ref().map_or(0, String::capacity))
+                    .saturating_add(view.told.capacity());
+            }
+            for mark in record.marks.values() {
+                bytes = bytes.saturating_add(mark.capacity());
+            }
+        }
+        (rows, bytes)
+    }
+
     pub fn target(&self) -> &Target {
         &self.target
     }

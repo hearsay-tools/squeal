@@ -139,6 +139,16 @@ pub struct Patch {
 }
 
 impl Patch {
+    /// Inspect both sides of a slot CAS without copying either value.
+    pub(crate) fn retained(&self) -> (&Pin, Slot, Option<&Value>, Option<&Value>) {
+        (
+            &self.prior.pin,
+            self.prior.slot,
+            self.prior.stored(),
+            self.next.as_ref(),
+        )
+    }
+
     pub(super) fn belongs_to(&self, pin: &Pin) -> bool {
         self.prior.pin == *pin
     }
