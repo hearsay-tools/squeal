@@ -1,4 +1,6 @@
 //! Pi callbacks across the real clone socket. No client, transport or writer doubles.
+//! TS pi/host.ts votes on worker receipt. Here (032-97), sendMessage can
+//! still throw: a refusal must leave both a header and a wake payable.
 use super::{Live, Pair, Pin, Slot, StoreKind, debt, empty_start, fixture, remaining, writer};
 use squeal_hooks::Harness::Pi;
 use squeal_json::{Value, array, object};
@@ -21,7 +23,8 @@ fn run(output: Value) -> Value {
 fn play(pair: &Pair<'_>, d: &Live, scenario: &str, later: &[&str]) -> Value {
     let input = object! {
         "facts"=>pair.shim_facts(d,0,Pi,"pi","main"),
-        "linked"=>pair.roots[1].name(), "scenario"=>scenario
+        "linked"=>pair.roots[1].name(), "scenario"=>scenario,
+        "release"=>super::layout::home(&pair.roots[0]).join("release").to_str().unwrap()
     };
     let result = pair.js(0, include_str!("pi/host.mjs"), &input);
     let mut phases = vec!["open".to_owned(), "prepare".to_owned()];
@@ -96,43 +99,20 @@ fn startup(pair: &Pair<'_>, d: &Live) -> Pin {
         array![VOID, run(VOID.into()), VOID, run(VOID.into()), VOID]
     );
     let r = &a["replies"];
-    assert_eq!(
-        r[3],
-        array![
-            "answer",
-            g,
-            Value::Null,
-            array!["run", PRIMER, Value::Null],
-            "cleared"
-        ]
-    );
+    assert_eq!(r[3], cleared(g, array!["run", PRIMER, Value::Null]));
     quiet_tail(r, 4, g);
     paid(pair, g)
+}
+
+fn cleared(g: &str, answer: Value) -> Value {
+    array!["answer", g, Value::Null, answer, "cleared"]
 }
 
 // An unavailable owner would also yield undefined callbacks. Require real answers.
 fn quiet_tail(r: &Value, at: usize, g: &str) {
     assert_eq!(r.as_array().unwrap().len(), at + 2);
-    assert_eq!(
-        r[at],
-        array![
-            "answer",
-            g,
-            Value::Null,
-            array!["text", Value::Null],
-            "cleared"
-        ]
-    );
-    assert_eq!(
-        r[at + 1],
-        array![
-            "answer",
-            g,
-            Value::Null,
-            array!["run", PRIMER, Value::Null],
-            "cleared"
-        ]
-    );
+    assert_eq!(r[at], cleared(g, array!["text", Value::Null]));
+    assert_eq!(r[at + 1], cleared(g, array!["run", PRIMER, Value::Null]));
 }
 
 #[test]
@@ -187,17 +167,22 @@ fn stale_shutdown_cannot_end_the_replacement_from_a_linked_cwd() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
         let first = startup(pair, &d);
-        let a = play(pair, &d, "replace", &["open", "prepare", "end"]);
+        let a = play(pair, &d, "replace", &["open", "prepare", "prepare", "end"]);
         let old = opened(&a, 0, true);
         let new = opened(&a, 3, true);
         assert_ne!(first.generation().0, old);
         assert_ne!(old, new);
-        assert_eq!(a["calls"], array![VOID, VOID, VOID, VOID]);
+        assert_eq!(
+            a["calls"],
+            array![VOID, VOID, array![object! {}, VOID], VOID, VOID]
+        );
         assert_eq!(a["attempts"], array![header(), header()]);
         assert_eq!(a["accepted"], array![array![header()], array![header()]]);
         let r = &a["replies"];
-        assert_eq!(r.as_array().unwrap().len(), 7);
-        assert_eq!(r[6], array!["refused", 4]); // Conflict, not successful removal.
+        assert_eq!(r.as_array().unwrap().len(), 8);
+        // Conflict on both stale run and shutdown, not successful silence.
+        assert_eq!(r[6], array!["refused", 4]);
+        assert_eq!(r[7], array!["refused", 4]);
         paid(pair, new);
         let b = play(pair, &d, "end", &["end"]);
         kept(&b, new);
@@ -209,3 +194,6 @@ fn stale_shutdown_cannot_end_the_replacement_from_a_linked_cwd() {
         pair.shutdown(d);
     });
 }
+
+#[path = "pi/news.rs"]
+mod news;
