@@ -5,7 +5,25 @@ pub(super) enum Source<'a> {
     Recorded(&'a squeal_policy::LoadedPolicy),
 }
 
-impl Driver<'_> {
+impl<'a> Driver<'a> {
+    pub(super) fn new(step: Step<'a>, state: FastState, turn: u64) -> Self {
+        let phase = if state.machine.ensure_if_stale() {
+            Phase::Precheck
+        } else {
+            Phase::Decide
+        };
+        Self {
+            state,
+            phase,
+            turn,
+            step,
+            pi: None,
+            debt: None,
+            #[cfg(test)]
+            probe: Probe::default(),
+        }
+    }
+
     pub(super) fn observe(&mut self, ctx: &mut Live<'_>, source: Source<'_>) -> Result<Next> {
         let lease = if self.phase == Phase::Precheck {
             None

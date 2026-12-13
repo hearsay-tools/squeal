@@ -288,23 +288,3 @@ fn drive_step(
         }
     }
 }
-
-impl<'a> Driver<'a> {
-    fn new(step: Step<'a>, state: FastState, turn: u64) -> Self {
-        let phase = if state.machine.ensure_if_stale() {
-            Phase::Precheck
-        } else {
-            Phase::Decide
-        };
-        Self {
-            state,
-            phase,
-            turn,
-            step,
-            pi: None,
-            debt: None,
-            #[cfg(test)]
-            probe: Probe::default(),
-        }
-    }
-}

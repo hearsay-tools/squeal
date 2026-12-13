@@ -17,6 +17,7 @@ pub(in crate::service) struct Resume {
     parked: Parked,
     hook: Hook,
     expected: Prior,
+    scratch: Scratch,
     settings: Settings,
     peer: Option<String>,
     policy: squeal_policy::LoadedPolicy,
@@ -44,14 +45,20 @@ impl Pause {
 
     /// Only after closing the owner, and sleeping delay_ms if applicable.
     /// A failed probe is a cached non-exemption. No HEAD input from a client.
-    pub(in crate::service) fn outside(self, scratch: &Scratch) -> Result<Box<Resume>> {
+    pub(in crate::service) fn outside(self) -> Result<Box<Resume>> {
         let mut resume = self.resume;
         if let Request::ReadTree(by) = self.request {
             let git = Git {
-                scratch,
+                scratch: &resume.scratch,
                 settings: &resume.settings,
             };
-            resume.head = Some(git.clean_head(by).map_err(unavailable)?);
+            resume.head = Some(match git.clean_head(by) {
+                Ok(head) => head,
+                // The Git sub-budget can expire before Fast. Never retry a
+                // timed-out probe or treat a failed cleanup as a dirty tree.
+                Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
+                Err(e) => return Err(unavailable(e)),
+            });
         }
         Ok(resume)
     }
@@ -72,6 +79,11 @@ impl Resume {
         {
             return Err(Refusal::Conflict);
         }
+        // The literal root and clone id can outlive a reinitialized scratch.
+        // Validate the original inode-bound marker, not just the new call's.
+        self.scratch
+            .validate_root(&ctx.settings.root)
+            .map_err(unavailable)?;
         ctx.deadline = ctx.deadline.min(self.end);
         let mut step = Step::resume_first(ctx, self.parked)?;
         if let Some(head) = self.head {
@@ -117,7 +129,10 @@ fn run(
             Ok(consumers::compare_prior(tx, &ctx.key, Some(c), hook, prior))
         })
         .map_err(unavailable)?
-        .map_err(|_| Refusal::Conflict)?;
+        .map_err(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Refusal::Conflict,
+            _ => Refusal::Failed,
+        })?;
         ctx.recheck()?;
         Ok(leave)
     })?;
@@ -172,6 +187,7 @@ fn run(
         resume: Box::new(Resume {
             hook: hook.clone(),
             expected: prior.clone(),
+            scratch: ctx.scratch.clone(),
             settings: ctx.settings.clone(),
             peer: peer(ctx)?.map(str::to_owned),
             policy,
