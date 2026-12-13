@@ -96,6 +96,12 @@ impl Policy {
             .collect()
     }
 
+    /// First Stop can skip a speculative clean-HEAD probe without required groups.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn has_required(&self) -> Result<bool> {
+        Ok(!self.required_tests()?.is_empty() || !self.lint_groups.is_empty())
+    }
+
     /// For an unguarded registered main StopSlow only. Record the wait on Some
     /// before looking at hold counts, result evidence or side-store availability.
     pub fn begin_slow(
@@ -149,6 +155,8 @@ fn begin_slow_is_policy_only_and_respects_first_lint_owner() {
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
         let sides = crate::hook_registration::sides(&loaded).unwrap();
         let policy = Policy::resolve(root, &loaded, &sides).unwrap();
+        #[cfg(feature = "daemon-allocator")]
+        assert_eq!(policy.has_required().unwrap(), enabled);
         let slow = policy.begin_slow(Harness::Codex, 9, 3).unwrap();
         assert_eq!(slow.map(|s| s.deadline()), enabled.then_some(3_600_009));
         assert!(policy.begin_slow(Harness::Pi, 9, 3).unwrap().is_none());
