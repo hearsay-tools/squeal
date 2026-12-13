@@ -77,8 +77,14 @@ impl<E, P> Authority<E, P> {
     /// Return Pending with the new token. Never sleep on the server.
     pub fn defer(&self, poll: Poll<P>) -> Result<WaitId, Error> {
         let next = WaitId(token('w')?);
-        self.with_slot(&poll.pin, |slot| {
+        self.access(&poll.pin, |slot| {
             let index = slot.wait_index(&poll.id)?;
+            // A consumed Poll cannot return state later. End on Busy as
+            // claim does, rather than stranding this kind until expiry.
+            if slot.writing {
+                slot.waits.swap_remove(index);
+                return Err(Error::Busy);
+            }
             let wait = &mut slot.waits[index];
             wait.id = next.clone();
             wait.state = Some(poll.state);
@@ -90,9 +96,12 @@ impl<E, P> Authority<E, P> {
     /// during projection cannot be turned into news. Busy ends this wait too.
     pub fn claim(&self, poll: Poll<P>, report_deadline: Instant) -> Result<Reservation, Error> {
         let id = ReportId(token('r')?);
-        self.with_slot(&poll.pin, |slot| {
+        self.access(&poll.pin, |slot| {
             let index = slot.wait_index(&poll.id)?;
             let wait = slot.waits.swap_remove(index);
+            if slot.writing {
+                return Err(Error::Busy);
+            }
             slot.reserve(id, wait.deadline.min(report_deadline))
         })
     }
@@ -103,7 +112,8 @@ impl<E, P> Authority<E, P> {
     }
 
     pub fn cancel(&self, pin: &Pin, id: &WaitId) -> Result<(), Error> {
-        let _old = self.with_slot(pin, |slot| {
+        // Removing a wait cannot authorize a submission or release the writer.
+        let _old = self.access(pin, |slot| {
             let index = slot.wait_index(id)?;
             Ok(slot.waits.swap_remove(index))
         })?;

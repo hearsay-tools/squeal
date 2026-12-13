@@ -150,6 +150,12 @@ fn retirement_after_code_enqueue_fences_code_and_prevents_lint() {
         .book
         .offer(r.book.reserve(&p, end()).unwrap(), bundle(&r, &c, &t))
         .unwrap();
+    let start = |kind| r.book.wait(&p, kind, end(), ()).unwrap();
+    let idle = start(receipts::WaitKind::Idle);
+    let slow = start(receipts::WaitKind::Slow);
+    let fast = start(receipts::WaitKind::Fast);
+    let claim = r.book.poll(&p, &slow).unwrap();
+    let pending = r.book.poll(&p, &fast).unwrap();
     let release = pause(&r, C);
     let code = r.writers.writer(C);
     let lint = r.writers.writer(L);
@@ -166,6 +172,16 @@ fn retirement_after_code_enqueue_fences_code_and_prevents_lint() {
             r.book.reserve(&p, end()),
             Err(receipts::Error::Busy)
         ));
+        // Writer exclusion must not pin checked-out waits until their timeout.
+        r.book.cancel(&p, &idle).unwrap();
+        assert!(matches!(
+            r.book.claim(claim, end()),
+            Err(receipts::Error::Busy)
+        ));
+        assert!(matches!(r.book.defer(pending), Err(receipts::Error::Busy)));
+        for done in [&slow, &fast] {
+            assert_eq!(r.book.cancel(&p, done), Err(receipts::Error::Stale));
+        }
         let other = r.book.reserve(&peer, end()).unwrap();
         r.book.release(other).unwrap();
         r.book.retire();
