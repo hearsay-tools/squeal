@@ -23,7 +23,9 @@ const db = new DatabaseSync(path, { readOnly: true });
 const conn = new Connection(db);
 conn.read(() => {
   const [key] = createTestFileKeyRepo(conn).list(worktree);
-  const states = createKnownStateRepo(conn).list(worktree).filter((s) => s.check.kind !== "setup");
+  const states = createKnownStateRepo(conn)
+    .list(worktree)
+    .filter((s) => s.check.kind !== "setup");
   assert.equal(key.testFile.path, "x.test.mjs");
   const current = expected === "pass" || expected === "fail";
   const validity = current ? "current" : "stale";
