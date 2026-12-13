@@ -220,6 +220,8 @@ impl Case {
 }
 #[path = "child.rs"]
 mod child;
+#[path = "envelope.rs"]
+mod envelope;
 #[path = "races.rs"]
 mod races;
 #[path = "sides.rs"]
