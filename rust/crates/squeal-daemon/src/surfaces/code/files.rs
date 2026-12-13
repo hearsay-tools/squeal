@@ -1,6 +1,6 @@
 use super::{
     Code, Complexity, Data, Read, Record, RegistrationLine, Result, Value, json, parse, plural,
-    set, to_string,
+    to_string,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -15,13 +15,10 @@ pub(super) fn kib(bytes: i64) -> String {
 }
 
 impl Data<'_> {
-    pub fn registration(&self, policy: Complexity) -> Result<RegistrationLine> {
+    pub fn registration(&self, policy: Complexity) -> Result<(RegistrationLine, bool)> {
         let counted = json(self.db, &format!("pass:{}", self.wt))?["revision"]
             .as_i64()
             .is_some();
-        if !counted {
-            set(self.db, &format!("awaited:{}", self.wt), "1")?;
-        }
         let spent = json(self.db, &format!("uncountable:{}", self.wt))?;
         let mut stmt = self.db.prepare(
             "SELECT f.path,f.blob,c.blob IS NOT NULL FROM files f
@@ -43,7 +40,7 @@ impl Data<'_> {
             }
             total += 1;
         }
-        Ok(if counted && done == total {
+        let line = if counted && done == total {
             RegistrationLine {
                 before: format!(
                     "Complexity: {} over {}; ",
@@ -59,7 +56,8 @@ impl Data<'_> {
                 "Complexity: counting, {done} of {}.",
                 plural(total, "file")
             ))
-        })
+        };
+        Ok((line, !counted))
     }
     pub fn unjudged(&self, read: Read<'_>, big_only: bool) -> Result<Vec<Unjudged>> {
         if read.since.is_none() {

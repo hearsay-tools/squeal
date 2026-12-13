@@ -20,7 +20,7 @@ impl Side {
             Self::Lint => StoreKind::Lint,
         }
     }
-    fn marks(self) -> &'static [&'static str] {
+    pub(super) fn marks(self) -> &'static [&'static str] {
         match self {
             Self::Lint => &["lint-told"],
             Self::Code => &["seeded", "tooBigTold", "sentSummary", "excludeTold"],
@@ -28,7 +28,7 @@ impl Side {
     }
 }
 
-fn key(c: &Consumer, prefix: &str) -> String {
+pub(super) fn key(c: &Consumer, prefix: &str) -> String {
     format!("{prefix}:{}:{}:{}", c.worktree_id, c.session_id, c.agent_id)
 }
 
@@ -49,11 +49,21 @@ fn serial(db: &Connection, t: &Target, replacing: bool) -> Result<Option<i64>> {
     let Some(raw) = meta(db, &key(c, "dev-surface"))? else {
         return Ok(None);
     };
-    let a = parse(&raw).map_err(|_| Error::InvalidQuery)?;
+    decode_serial(&raw, c, (!replacing).then_some(t.generation.0.as_str()))
+}
+
+pub(super) fn replacement_serial(raw: &str, c: &Consumer) -> Result<i64> {
+    decode_serial(raw, c, None)?
+        .and_then(|n| n.checked_add(1))
+        .ok_or(Error::InvalidQuery)
+}
+
+fn decode_serial(raw: &str, c: &Consumer, generation: Option<&str>) -> Result<Option<i64>> {
+    let a = parse(raw).map_err(|_| Error::InvalidQuery)?;
     if a[0] != c.session_id.as_str() || a[1] != c.agent_id.as_str() {
         return Err(Error::InvalidQuery);
     }
-    if !replacing && a[2] != t.generation.0.as_str() {
+    if generation.is_some_and(|g| a[2] != g) {
         return Ok(None);
     }
     Ok(Some(a[3].as_i64().ok_or(Error::InvalidQuery)?))
@@ -271,8 +281,9 @@ fn clear(db: &Connection, c: &Consumer) -> Result<()> {
 
 pub(super) fn seed(db: &Connection, side: Side, t: &Target, next: &Record) -> Result<()> {
     let n = serial(db, t, true)?.unwrap_or(0);
+    let next_serial = n.checked_add(1).ok_or(Error::InvalidQuery)?;
     clear(db, &t.consumer)?;
-    write(db, side, t, &Record::default(), next, n + 1)
+    write(db, side, t, &Record::default(), next, next_serial)
 }
 
 /// Submit for each departed consumer, including swept children. Keep code's

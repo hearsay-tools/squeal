@@ -4,8 +4,8 @@ mod facts;
 mod stop;
 
 use super::{
-    Boundary, Patch, Read, RegistrationLine, Side, Target, json, list, meta,
-    patch::{self, Record, View},
+    Boundary, Patch, Read, RegistrationLine, Seed, Side, Target, json, list, meta,
+    patch::{Record, View},
     plural,
 };
 use crate::{
@@ -128,14 +128,22 @@ pub(crate) fn seed_lint_with<T>(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
         move |db| {
-            let wt = &target.consumer.worktree_id;
-            let f = Facts::read(db, wt, at, None)?;
-            let mut record = failures(db, wt, at)?;
-            record.marks.insert("lint-told", f.mark.encode());
-            patch::seed(db, Side::Lint, &target, &record)?;
-            Ok(finish(f.registration()))
+            let seed = plan(db, &target.consumer.worktree_id, at)?;
+            seed.apply(db, Side::Lint, &target)?;
+            Ok(finish(seed.line))
         },
     )
+}
+
+pub(super) fn plan(db: &Connection, wt: &str, at: i64) -> Result<Seed> {
+    let f = Facts::read(db, wt, at, None)?;
+    let mut record = failures(db, wt, at)?;
+    record.marks.insert("lint-told", f.mark.encode());
+    Ok(Seed {
+        record,
+        line: f.registration(),
+        awaited: false,
+    })
 }
 
 pub fn prepare_lint(scratch: &Scratch, read: Read<'_>) -> io::Result<Lint> {

@@ -7,9 +7,9 @@ mod render;
 mod summary;
 
 use super::{
-    Patch, Read, RegistrationLine, Side, Target, json, list,
-    patch::{self, Record, View},
-    plural, set,
+    Patch, Read, RegistrationLine, Seed, Side, Target, json, list,
+    patch::{Record, View},
+    plural,
 };
 use crate::{
     scratch::Scratch,
@@ -17,6 +17,7 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use squeal_json::{Value, number, parse, to_string};
+use squeal_store::repos::Consumer;
 use std::{collections::HashMap, io};
 
 #[derive(Clone, Copy)]
@@ -96,8 +97,7 @@ struct Data<'a> {
     change: Value,
 }
 impl<'a> Data<'a> {
-    fn load(db: &'a Connection, target: &'a Target) -> Result<Self> {
-        let c = &target.consumer;
+    fn load(db: &'a Connection, c: &'a Consumer) -> Result<Self> {
         let wt = &c.worktree_id;
         let summary = json(db, &format!("coverage:{wt}"))?;
         let covered = summary["v"] == 1
@@ -210,22 +210,37 @@ pub(crate) fn seed_code_with<T>(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
         move |db| {
-            let data = Data::load(db, &target)?;
-            let mut record = Record::default();
-            data.seed(&mut record, at.max(data.recount_at()));
-            patch::seed(db, Side::Code, &target, &record)?;
-            let mut line = data.registration(policy)?;
-            if let Some((last, rest)) = not_measured.split_last() {
-                let names = if rest.is_empty() {
-                    last.clone()
-                } else {
-                    format!("{} or {last}", rest.join(", "))
-                };
-                line.after.as_mut().unwrap_or(&mut line.before).push_str(&format!(" Coverage comes from Vitest, node:test and Jest runs only; functions that only {names} tests run read not measured."));
-            }
-            Ok(finish(line))
+            let seed = plan(db, &target.consumer, at, policy, &not_measured)?;
+            seed.apply(db, Side::Code, &target)?;
+            Ok(finish(seed.line))
         },
     )
+}
+
+pub(super) fn plan(
+    db: &Connection,
+    consumer: &Consumer,
+    at: i64,
+    policy: Complexity,
+    not_measured: &[String],
+) -> Result<Seed> {
+    let data = Data::load(db, consumer)?;
+    let mut record = Record::default();
+    data.seed(&mut record, at.max(data.recount_at()));
+    let (mut line, awaited) = data.registration(policy)?;
+    if let Some((last, rest)) = not_measured.split_last() {
+        let names = if rest.is_empty() {
+            last.clone()
+        } else {
+            format!("{} or {last}", rest.join(", "))
+        };
+        line.after.as_mut().unwrap_or(&mut line.before).push_str(&format!(" Coverage comes from Vitest, node:test and Jest runs only; functions that only {names} tests run read not measured."));
+    }
+    Ok(Seed {
+        record,
+        line,
+        awaited,
+    })
 }
 
 pub fn prepare_code(
@@ -240,7 +255,7 @@ pub fn prepare_code(
     }
     snapshot(scratch, Side::Code.store(), |db| {
         let mut patch = Patch::read(db, Side::Code, read.target)?;
-        let data = Data::load(db, read.target)?;
+        let data = Data::load(db, &read.target.consumer)?;
         let mut out = Code {
             blocking: data.blocking(read, policy)?,
             ..Code::default()

@@ -212,3 +212,6 @@ mod owner;
 
 #[path = "lifecycle/fence.rs"]
 mod fence;
+
+#[path = "lifecycle/stop_sides.rs"]
+mod stop_sides;

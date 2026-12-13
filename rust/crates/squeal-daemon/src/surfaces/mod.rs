@@ -3,6 +3,11 @@
 mod code;
 mod lint;
 mod patch;
+mod stop;
+
+pub(crate) use stop::Guarded;
+use stop::Seed;
+pub use stop::StopSides;
 
 pub(crate) use code::seed_code_with;
 pub use code::{Alongside, Code, Complexity, prepare_code, seed_code};
@@ -12,6 +17,7 @@ pub use patch::{Patch, Side, cleanup};
 
 /// The display command arrives at prepare, not lifecycle open. Never search
 /// for a placeholder in user text (e.g. a lint failure or runner name).
+#[derive(Clone)]
 pub(crate) struct RegistrationLine {
     pub before: String,
     pub after: Option<String>,
