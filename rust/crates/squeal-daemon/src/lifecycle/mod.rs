@@ -4,6 +4,7 @@ mod departure;
 mod open;
 mod sides;
 
+pub(crate) use client::checked;
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use client::open_inactive;
 pub use client::{call, open_seeded, open_with};

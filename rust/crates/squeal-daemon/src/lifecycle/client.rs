@@ -194,6 +194,12 @@ struct Checked<'a, F> {
     history: &'a History<'a>,
 }
 
+/// Recheck the original history before and after the lifecycle drain and
+/// before binding. Also carry its MainGuard into the registration job.
+pub(crate) fn checked<'a>(fence: &'a mut impl Fence, history: &'a History<'a>) -> impl Fence + 'a {
+    Checked { fence, history }
+}
+
 impl<F: Fence> Checked<'_, F> {
     fn recheck(&self) -> Result<(), Refusal> {
         self.history
@@ -237,10 +243,7 @@ pub(crate) fn open_inactive<'a>(
         let guard = history.main_guard().map_err(|_| Refusal::Unavailable)?;
         hook_registration::request(
             owner,
-            &mut Checked {
-                fence,
-                history: &history,
-            },
+            &mut checked(fence, &history),
             hook,
             at,
             hook_registration::Inputs {
