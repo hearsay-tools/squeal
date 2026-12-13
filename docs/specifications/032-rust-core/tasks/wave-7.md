@@ -1135,3 +1135,39 @@ checkpoint bounds. Give minimal seam, exact cases for stored-current fail,
 pass, superseded keys, required side and stale evidence, and counterexamples
 under edits. Include silent/slow paths. Cite actual source and tests; name
 any irreducible conflict under human D15. No production change.
+
+## 032-136 Mixed flight proof
+
+Use /worker. Slice. A full reconcile may wait behind a running JS test;
+Pending demotes everything. In D `registration/drive.rs` start with the
+125 confirmed stable disk pass. Provide a bounded **fresh** cut under an
+active flight for the ready, settled inventory and unrelated proven history,
+without waiting for flight completion, weakening currentness or installing
+new truth. Require complete, nonquiet, nonrefining, same registration,
+policy, disk, environment, exact ledger, withdrawals and final forced peer
+check. Preserve all old guards. Never treat a running file as settled or
+relabel inspection. Fail closed on uncertainty. Own D `src/registration/`,
+`src/hook_view/` (new method only), `tests/mixed_flight*`. No engine edits
+without agreement. 117–121 still use the old API; send the join early.
+Red with a real gated long Node flight, unrelated fail and group wait; prove
+successful cut while still gated, edit, withdrawal, completion and peer
+movement invalidate stale proofs. Both Node orders, confirmation and hook
+view tests. If not defensible, report smallest blocker before broadening.
+
+## 032-137 Kept provenance
+
+Use /worker. Slice. 118 needs the actual `consumers::Opened.kept` across
+Open → paired Prepare. Keep versus new compact/reload differ even with debt;
+InTurn paired keep must refuse a raced successor. Start at D
+`hook_registration::handle`. Add a narrow **private** lifecycle reply and
+paired action distinction (not a new public protocol; preserve existing
+forms, source, pin and limits). Carry through native and Pi adapters.
+Only permit on meaningful origins and exact g; no implication of acceptance,
+no treating caller as proof for mutation. Own H codec/types/notes, D
+hook_registration, invocation, socket validation, CLI hook provider, JS
+client and Pi delivery, corresponding tests. Separate commits. No service
+or live driver edits: send a precise patch seam for 118's paired(kept)
+helper and `service/hooks.rs`/drive after integration. Check exhaustive
+matches and tell me early. Test fresh and kept across unpaid and paid
+compact/reload, raced InTurn, malformed, wrong harness, missing g, reply
+loss and rejected votes. Both Node orders and strict exchange checks.
