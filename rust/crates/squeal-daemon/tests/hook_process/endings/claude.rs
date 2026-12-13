@@ -65,38 +65,43 @@ fn child_block_and_release() {
     });
 }
 
+fn pending_stop(pair: &mut Pair<'_>) -> (gate::Gate, Live, Pin, Value, State) {
+    let gate = gate::Gate::install(pair, r#""stop":{"waitMs":0}"#);
+    let d = empty_start(pair);
+    let pin = register(pair, ClaudeCode);
+    let root = &pair.roots[0];
+    root.edit("broken", "waiter");
+    gate.entered();
+    let running = root.until(&d.server, |v| {
+        v["observation"]["revision"] == 1 && v["files"][0]["phase"] == "running"
+    });
+    let key = running["files"][0]["key"].as_js_str().unwrap();
+    let stop = event(pair, ClaudeCode, "Stop");
+    assert_eq!(
+        stdout(pair.native(0, ClaudeCode, "stop", stop.clone(), Capture)),
+        ""
+    );
+    let before = state(pair, &pin);
+    let idle = before
+        .turn
+        .idle
+        .as_ref()
+        .expect("Stop didn't save pending work");
+    assert_eq!(idle.files, ["app\0x.test.mjs"]);
+    assert_eq!(idle.revision, Some(1));
+    assert_eq!(
+        idle.keys.as_deref().unwrap(),
+        [("app\0x.test.mjs".into(), Some(key.clone()))]
+    );
+    (gate, d, pin, stop, before)
+}
+
 #[test]
 #[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
 fn waiter_rejects_then_wakes_at_the_saved_key() {
     use squeal_daemon::waiter_lock::{self, State as Lock};
     fixture::with_clone(|pair| {
-        let gate = gate::Gate::install(pair, r#""stop":{"waitMs":0}"#);
-        let d = empty_start(pair);
-        let pin = register(pair, ClaudeCode);
-        let root = &pair.roots[0];
-        root.edit("broken", "waiter");
-        gate.entered();
-        let running = root.until(&d.server, |v| {
-            v["observation"]["revision"] == 1 && v["files"][0]["phase"] == "running"
-        });
-        let key = running["files"][0]["key"].as_js_str().unwrap();
-        let stop = event(pair, ClaudeCode, "Stop");
-        assert_eq!(
-            stdout(pair.native(0, ClaudeCode, "stop", stop.clone(), Capture)),
-            ""
-        );
-        let before = state(pair, &pin);
-        let idle = before
-            .turn
-            .idle
-            .as_ref()
-            .expect("Stop didn't save pending work");
-        assert_eq!(idle.files, ["app\0x.test.mjs"]);
-        assert_eq!(idle.revision, Some(1));
-        assert_eq!(
-            idle.keys.as_deref().unwrap(),
-            [("app\0x.test.mjs".into(), Some(key.clone()))]
-        );
+        let (gate, d, pin, stop, before) = pending_stop(pair);
         let waiter = |sink| pair.native(0, ClaudeCode, "waiter", stop.clone(), sink);
         let lock = || waiter_lock::state(pair.scratch, pin.key()).unwrap();
         let lost = waiter(BrokenStderr);
@@ -129,5 +134,31 @@ fn waiter_rejects_then_wakes_at_the_saved_key() {
         );
         assert!(lock() == Lock::Absent);
         pair.shutdown(d);
+    });
+}
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn private_waiter_rejects_then_wakes_without_restarting_the_clone() {
+    fixture::with_clone(|pair| {
+        let (gate, d, pin, stop, before) = pending_stop(pair);
+        gate.release();
+        pair.produced(&d, 0, 1, 1);
+        gate.once();
+        pair.shutdown(d);
+        let launches = pair.launcher.launches();
+        assert!(state(pair, &pin) == before);
+        let waiter = |sink| {
+            pair.native(0, ClaudeCode, "waiter", stop.clone(), sink)
+                .finish()
+        };
+        let lost = waiter(BrokenStderr);
+        assert_eq!((lost.code, lost.out.as_deref()), (2, Some("")));
+        assert!(state(pair, &pin) == before);
+        let wake = waiter(Capture);
+        assert_eq!((wake.code, wake.out.as_deref()), (2, Some("")));
+        assert_eq!(wake.err, crate::history::failure(false));
+        assert!(delivered(pair, &pin, &before).stamp != before.stamp);
+        assert_eq!(pair.launcher.launches(), launches);
     });
 }

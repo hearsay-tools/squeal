@@ -10,7 +10,7 @@ mod registration;
 
 const HEADER: &str = "SQUEAL · registered at revision 0\nKnown failures: 0; all 1 test file is current (run on the files as they are now).";
 
-fn failure(linked: bool) -> String {
+pub(super) fn failure(linked: bool) -> String {
     // TS delivery/closure.ts: the peer published the latest closure at a different key.
     let attribution = if linked {
         ""
