@@ -135,7 +135,9 @@ describe("the setup skill", () => {
   // Row 005-151, from the greenfield trials: a new config file is untracked, and the
   // CLI without a daemon never counts what `inputs` or `coverage.exclude` globs match.
   it("reads a greenfield --check right and shows the untracked config", () => {
-    expect(body).toContain("creating it or editing it in place, keeping every key you did not discuss");
+    expect(body).toContain(
+      "creating it or editing it in place, keeping every key you did not discuss",
+    );
     expect(body).toContain(
       "A new untracked `squeal.config.json` makes `--check` exit 1 only for `squeal.config.json is not tracked by git`",
     );
@@ -278,7 +280,9 @@ describe("the setup skill", () => {
   // Row 005-163's diagnostics stay: installed help before "unsupported", config.problems.
   it("keeps the installed-help and config.problems diagnostics", () => {
     expect(body).toContain("check `squeal --version` and `squeal <command> --help`");
-    expect(body).toContain("Read `squeal setup --check --json` for rejection reasons in `config.problems`");
+    expect(body).toContain(
+      "Read `squeal setup --check --json` for rejection reasons in `config.problems`",
+    );
   });
 
   // Row 005-161, from the 0.1.751 trial: gates for lint-excluded paths, indirect fs reads.
