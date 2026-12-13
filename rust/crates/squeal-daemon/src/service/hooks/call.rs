@@ -48,16 +48,16 @@ impl<'a> Call<'a> {
     /// No implicit ensure or edit warning. The owner must provide a confirmed
     /// outcome to History::after when an action depends on it.
     pub fn presence(&self) -> Result<Presence> {
-        self.fence.check(self.deadline)?;
-        let at = now()?;
-        let presence = match &self.history {
-            Some(h) => h
-                .after(at, hook_presence::Ensure::Skipped, false)
-                .map_err(unavailable)?,
-            None => self
+        let Some(history) = &self.history else {
+            self.recheck()?;
+            return self
                 .engine_source()?
-                .presence(self.engine_fence()?.service, at)?,
+                .presence(self.engine_fence()?.service, now()?);
         };
+        self.fence.check(self.deadline)?;
+        let presence = history
+            .after(now()?, hook_presence::Ensure::Skipped, false)
+            .map_err(unavailable)?;
         // History::after already reread the presence evidence. Check the
         // authority and exact turn after that read, not another projection.
         self.check_pin()?;
