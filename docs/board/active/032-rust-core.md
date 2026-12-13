@@ -197,7 +197,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-258 Structure shell fixture fields | review | H shell and C tests and hook NOTES | Named schema fields and explicit synthetic examples avoid log-shaped source lines. Prove 114 vectors and exact control inputs unchanged |
 | 032-259 Recorded Stop limit proof | review | D recorded_stop, Rust CI 49174388520 Linux | Exact recorded tail, action and payment across 10000 UTF-16 units with host and refusal controls |
 | 032-260 Waiter grace on macOS | review | C desk waiter, Rust CI 49174388520 macOS | Real opening through grace, exclusion, vote and cleanup survive the CI schedule |
-| 032-261 Isolate post-settlement Slow loss | planned | Research, Rust parity 49174388493 | Trace silent required group Stop after Fast handoff, separate the mechanism and demonstrate a focused regression |
+| 032-261 Isolate post-settlement Slow loss | running (`e80307ef`) | Research, Rust parity 49174388493 | Trace silent required group Stop after Fast handoff, separate the mechanism and demonstrate a focused regression |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
