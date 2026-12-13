@@ -1,13 +1,10 @@
 //! One live call. Event adapters may park policy state, never a service lane.
 mod before;
 mod boundary;
+mod effects;
 mod fast;
 mod idle;
 mod slow;
-// The five drivers start independently. Keep the adapter available until wired.
-#[allow(dead_code)]
-mod effects;
-#[allow(dead_code)]
 mod step;
 
 use super::{Book, Live, Result, now, refusal};

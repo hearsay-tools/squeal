@@ -104,8 +104,6 @@ impl Engine {
     }
 }
 
-/// The fields and methods used only by the next driver row are intentional.
-#[allow(dead_code)]
 pub(crate) struct Live<'a> {
     pub scratch: &'a Scratch,
     pub settings: &'a Settings,
@@ -118,7 +116,6 @@ pub(crate) struct Live<'a> {
     pub pins: Option<Pins>,
     pub deadline: Instant,
 }
-#[allow(dead_code)]
 impl Live<'_> {
     pub fn presence(&self) -> Result<Presence> {
         self.recheck()?;

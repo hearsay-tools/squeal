@@ -68,7 +68,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-116 Waiter exclusion | review | D Claude lock lifetime | One waiter across startup grace and sweeps, safe end and expiry cleanup |
 | 032-117 Before-tool decisions | review | D pinned command and regression driver | Real durable denial winner, held peek and guarded resume |
 | 032-118 Ordinary event decisions | review | D start, collection, prompt and tool events | Paid, missing, repeated and handed actual consumer paths |
-| 032-119 Fast Stop | running (`9365a6ca`) | D fast Stop and Pi settle | News, handoff and guarded end under contention |
+| 032-119 Fast Stop | review | D fast Stop and Pi settle | News, handoff and guarded end under contention |
 | 032-120 Slow Stop | review | D waiting entry | Required requests, turn and hold precede delivery |
 | 032-121 Idle decisions | review | D idle wake and end-turn | Cancellable turn-pinned wait with actual rekey and trim |
 | 032-122 Common projection | review | D delivery and Stop read adapter | One observation per step with immediate guards and independent sides |
