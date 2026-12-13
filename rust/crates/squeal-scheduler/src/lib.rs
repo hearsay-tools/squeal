@@ -1,6 +1,7 @@
 //! One worktree's scheduler. All times are caller-supplied monotonic milliseconds.
 //! Drive `Scheduler::step` until idle. Never release a lane on a cancel request.
 
+pub mod capacity;
 mod groups;
 pub use groups::{Group, Moment};
 mod plan;
