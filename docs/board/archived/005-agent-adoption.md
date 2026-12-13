@@ -269,3 +269,21 @@ Moved verbatim from `docs/board.md`; history only. The coordinator appends finis
 | 005-163 find supported configurations before ruling them out | done (0.1.808, `45b5cb0836`, review `wave-47-r2.md` PASS) | 005 D6 runtime skills, no fixed adapter change | A missing check leads to installed help, policy, config problems and cookbook. A manual group is not promised on edit. |
 | 005-164 distinguish rejected checks from a missing key | done (0.1.808, `45b5cb0836`, review `wave-47-r2.md` PASS) | 019 D6, 032 D13, read-only `checks` | A rejected group's problem is visible alongside effective checks, including when none were accepted. CLI contract for 032-56. |
 | 005-165 release documentation drift check | done (0.1.808, `45b5cb0836`, review `wave-47-r2.md` PASS) | Read the published site's machine index of examples, CLI and settings on release. No network in the suite. | Report missing and stale names and rejected snippets with locations. Broken input fails the check separately from a release. |
+
+### Wave 48: public references and agent entry routes (2026-12-13, task 6168deb7)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 005-166 agent entry routes | done (0.1.810) | 005 D3/D6, `research/README.md`: inspect site navigation and the raw Quick Start handoff. | Evidence for both routes, command and safety checks against the release, ranked findings. |
+| 005-167 CLI reference | done (0.1.810) | 005 D6, `tasks/wave-48.md`: public command paths and flags. | Offline registration, help and catalog comparison catches new and stale entries. |
+| 005-168 settings reference | done (0.1.810) | 005 D6, `tasks/wave-48.md`: repository and user settings. | Offline schema and catalog comparison with negative cases, nested fields and default checks. |
+| 005-169 pools reference | done (0.1.810) | 005 D6, `tasks/wave-48.md`: machine pools. | Real loader or validator inventory checked against documented paths with negative cases. |
+| 005-170 reference generation | done (0.1.810) | 005 D6, `tasks/wave-48.md`: one catalog for all live skills and website. | Offline generated-file test, skill links, production comparison and website sync verified. |
+| 005-171 align installed guidance with the handoff | done (0.1.810) | 005 D3/D6, `research/agent-entry-routes.md`: Codex trust, remote consent, shared instance and catalog links. | Setup and policy mirrors and tests agree with the site. No runtime default change. |
+
+### Wave 48.5: repair the candidate (2026-12-13, task 6168deb7)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 005-172 guard subcommand flags independently | done (0.1.810) | 005 D6, `tasks/wave-48.5.md`: 005-167 review B1. | Sibling flags cannot hide parser-only omissions or stale catalog entries for ci and pools. |
+| 005-173 correct command effects and pool example | done (0.1.810) | 005 D6, `tasks/wave-48.5.md`: review B2 and S1; coordinator integration. | Distinguish plain snapshots and named waits, explain retention and direct executable arguments; regenerate skill and website copies. |

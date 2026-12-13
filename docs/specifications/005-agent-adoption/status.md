@@ -266,3 +266,4 @@ Brief: `research/README.md`. Topics `adoption-baseline`, `instruction-surfaces`,
 
 - 2026-12-13: Wave 48, 005 D6, the human approved the candidate coverage gate, generated website and installed references, and a walkthrough from both public entry routes. Tooling only during the 032 rewrite. See `tasks/wave-48.md`.
 - 2026-12-13: 005-166 caught a mismatch between the installed setup skill and the website on trust. Correct the instruction and remote guidance with the catalog pointer (005-171, D6).
+- 2026-12-13: Wave 48 and 48.5 (005-166 to 005-173) shipped in 0.1.810 (`c7ea17bd2f`). First review found sibling flag masking and an inaccurate description of named waits. `reviews/wave-48-r2.md` PASS after per-path checks, example and effects corrections. Web `6f7bf47` served the same catalog; Docs drift 49104136342 passed. See `reference/README.md` for the update path and detection limits.
