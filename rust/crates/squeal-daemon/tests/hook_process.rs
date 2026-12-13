@@ -16,6 +16,8 @@ mod producer;
 
 #[path = "hook_process/endings.rs"]
 mod endings;
+#[path = "hook_process/history.rs"]
+mod history;
 #[path = "hook_process/native.rs"]
 mod native;
 #[path = "hook_process/opencode.rs"]
