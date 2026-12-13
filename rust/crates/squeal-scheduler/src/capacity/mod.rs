@@ -1,0 +1,228 @@
+//! Clone-local admission for independent single-flight engine loops.
+//! See `NOTES.md` for the step, ack and teardown contract.
+
+use super::{Allocation, Ask, Grant, Kind, Tier};
+use std::collections::{BTreeMap, VecDeque};
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex};
+
+const RETRY_MS: u64 = 25;
+const WAIT_INTEREST_MS: u64 = 250;
+
+/// One clone. Cloning the handle shares the same budget and waiter order.
+#[derive(Clone)]
+pub struct Capacity {
+    limit: usize,
+    registrations: usize,
+    state: Arc<Mutex<State>>,
+}
+
+/// Local plus reserved never exceeds the limit. Unleased can exceed it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub local: usize,
+    pub reserved: usize,
+    pub unleased: usize,
+}
+
+#[derive(Default)]
+struct State {
+    sequence: u64,
+    slots: BTreeMap<u64, Usage>,
+    waiting: VecDeque<Waiter>,
+}
+
+struct Waiter {
+    owner: u64,
+    urgent: bool,
+    expires: u64,
+}
+
+impl State {
+    fn usage(&self) -> Usage {
+        let mut total = Usage::default();
+        for slot in self.slots.values() {
+            total.local += slot.local;
+            total.reserved += slot.reserved;
+            total.unleased = total.unleased.saturating_add(slot.unleased);
+        }
+        total
+    }
+
+    fn withdraw(&mut self, owner: u64) {
+        self.waiting.retain(|w| w.owner != owner);
+    }
+
+    // FIFO within each priority. Don't let a stream of small asks starve a
+    // wider head. A waiter stalled outside the scheduler loses only its place.
+    fn first(&mut self, owner: u64, urgent: bool, now: u64) -> bool {
+        self.waiting
+            .retain(|w| w.expires > now && (w.owner != owner || w.urgent == urgent));
+        let expires = now.saturating_add(WAIT_INTEREST_MS);
+        if let Some(w) = self.waiting.iter_mut().find(|w| w.owner == owner) {
+            w.expires = expires;
+        } else {
+            self.waiting.push_back(Waiter {
+                owner,
+                urgent,
+                expires,
+            });
+        }
+        self.waiting
+            .iter()
+            .find(|w| w.urgent)
+            .or_else(|| self.waiting.front())
+            .is_some_and(|w| w.owner == owner)
+    }
+}
+
+impl Capacity {
+    pub fn new(limit: NonZeroUsize, registrations: NonZeroUsize) -> Self {
+        Self {
+            limit: limit.get(),
+            registrations: registrations.get(),
+            state: Arc::default(),
+        }
+    }
+
+    /// One non-cloneable handle per incarnation. Refuse when full or out of ids.
+    pub fn register(&self) -> Option<Admission> {
+        let mut state = self.state.lock().unwrap();
+        if state.slots.len() >= self.registrations {
+            return None;
+        }
+        let owner = state.sequence.checked_add(1)?;
+        state.sequence = owner;
+        state.slots.insert(owner, Usage::default());
+        Some(Admission {
+            pool: self.clone(),
+            owner,
+        })
+    }
+
+    pub fn usage(&self) -> Usage {
+        self.state.lock().unwrap().usage()
+    }
+}
+
+/// Retain through engine shutdown. Drop retires only this incarnation.
+pub struct Admission {
+    pool: Capacity,
+    owner: u64,
+}
+
+impl Drop for Admission {
+    fn drop(&mut self) {
+        let mut state = self.pool.state.lock().unwrap();
+        state.withdraw(self.owner);
+        state.slots.remove(&self.owner);
+    }
+}
+
+impl Admission {
+    /// `now` is absolute monotonic ms, shared across the clone.
+    pub fn turn(&mut self, now: u64) -> Turn<'_> {
+        Turn {
+            admission: self,
+            now,
+            denied: false,
+            unsatisfiable: None,
+            finished: false,
+        }
+    }
+}
+
+/// At most one engine step. The guard owns no lock, even during launch.
+#[must_use = "finish with the engine's active tier after every step"]
+pub struct Turn<'a> {
+    admission: &'a mut Admission,
+    now: u64,
+    denied: bool,
+    unsatisfiable: Option<Ask>,
+    finished: bool,
+}
+
+#[derive(Debug)]
+pub struct Decision {
+    /// Min with the engine wake. None means no extra capacity wake.
+    pub retry_at: Option<u64>,
+    /// First impossible minimum or malformed ask, even if another lane ran.
+    pub unsatisfiable: Option<Ask>,
+}
+
+impl Turn<'_> {
+    /// Pass as the synchronous `step_with` callback. Alternatives in one
+    /// decision share one reservation, the largest grant so far, not their sum.
+    pub fn offer(&mut self, ask: Ask) -> Option<Grant> {
+        let Admission { pool, owner } = &*self.admission;
+        if ask.least == 0 || ask.least > ask.want || ask.least > pool.limit {
+            self.unsatisfiable.get_or_insert(ask);
+            return None;
+        }
+        let mut state = pool.state.lock().unwrap();
+        let slot = state.slots[owner];
+        if slot.local != 0 || slot.unleased != 0 {
+            return None; // A previous flight still owns this engine.
+        }
+        let urgent = matches!(ask.kind, Kind::Edit | Kind::Batch);
+        let mut available = slot.reserved;
+        if available < ask.want && state.first(*owner, urgent, self.now) {
+            let used = state.usage();
+            let free = (pool.limit - used.local - used.reserved).saturating_sub(used.unleased);
+            available += free;
+        }
+        if available < ask.least {
+            self.denied = true;
+            return None;
+        }
+        let workers = available.min(ask.want);
+        state.slots.get_mut(owner).unwrap().reserved = slot.reserved.max(workers);
+        state.withdraw(*owner);
+        Some(Grant {
+            workers,
+            full_width: Some(pool.limit),
+        })
+    }
+
+    /// Reconcile against `active_tier()` after a step (including no launch),
+    /// and on a fresh turn after successful ack. Never infer release from
+    /// cancellation, execution status, a writer submission or a timer.
+    pub fn finish(mut self, active: Option<&Tier>) -> Decision {
+        let mut actual = Usage::default();
+        if let Some(tier) = active {
+            match tier.allocation {
+                Allocation::Local(n) => actual.local = n,
+                Allocation::Unleased => actual.unleased = tier.files.len(),
+                Allocation::Remote(_) => (),
+            }
+        }
+        let Admission { pool, owner } = &*self.admission;
+        let mut state = pool.state.lock().unwrap();
+        let slot = state.slots.get_mut(owner).unwrap();
+        if actual.local > slot.reserved.max(slot.local) {
+            drop(state);
+            panic!("local tier exceeds this registration's offer");
+        }
+        let retry = active.is_none() && self.denied && slot.reserved == 0;
+        *slot = actual;
+        if !retry {
+            state.withdraw(*owner);
+        }
+        self.finished = true;
+        Decision {
+            retry_at: retry.then(|| self.now.saturating_add(RETRY_MS)),
+            unsatisfiable: self.unsatisfiable,
+        }
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            let Admission { pool, owner } = &*self.admission;
+            let mut state = pool.state.lock().unwrap();
+            state.slots.get_mut(owner).unwrap().reserved = 0;
+            state.withdraw(*owner);
+        }
+    }
+}
