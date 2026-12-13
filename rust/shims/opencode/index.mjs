@@ -35,6 +35,13 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
     let primer = null;
     let waitMs = null;
 
+    // Start both clocks before lookup. Disposal closes renewal admission
+    // immediately, even while we are still draining registrations and Stops.
+    function boundary(id) {
+      const epoch = turn.count(id);
+      return { ...deadline(), current: () => !disposed && turn.count(id) === epoch };
+    }
+
     function delta(result) {
       if (!result) return null;
       const [, text, wait, next] = result;
@@ -99,7 +106,7 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
           if (stored(parts)) return;
           arrived(sessionID);
           if (disposed) return;
-          const limit = deadline();
+          const limit = boundary(sessionID);
           const c = await map.identify(sessionID, limit);
           if (!c || disposed) return;
           if (c.agent === "main") turn.message(c.session, message.id, parts);
@@ -165,7 +172,7 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
       async "tool.execute.after"({ sessionID, tool }, output) {
         try {
           if (disposed || typeof output.output !== "string") return;
-          const limit = deadline();
+          const limit = boundary(sessionID);
           const c = await map.identify(sessionID, limit);
           if (!c || disposed) return;
           const text = delta(await ask(c, ["after", tool, primer === null], limit));

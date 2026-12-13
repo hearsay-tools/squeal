@@ -37,10 +37,15 @@ const hooks = await plugin.server({ directory, worktree, client });
   `['prompt',true]`. Tool answers may supply a primer and a pin but don't
   register the instance for prompts. Pass the original `startedMs` and
   absolute `by`, `generation:null` only before learning a pin. Adopt a
-  validated answer generation only if still at the original binding. For
-  `repeat_owed`, 7d must supply explicit validated renewal evidence in the
-  client. Today's client rejects a different generation, never silently
-  retargets. No replay of a lost operation or verdict.
+  validated first generation only while still unpinned. For prompt/after,
+  capture `turn.count(sessionID)` before lookup. The private deadline adds
+  `current()` for this arrival and instance, false from disposal entry.
+  `prepare` gets a synchronous `renew(prior,next)` for those boundaries.
+  Only a live consumer at that prior pin can rotate it. A concurrent open,
+  message, abort or retirement fences the old renewal. Check `renewedFrom`,
+  new generation and receipt against this call's own swap before voting.
+  An accepted swap changes neither `opened` nor `registered`. No rollback
+  or replay on a lost operation or verdict.
 - `session.deleted` uses `endSession` for a root, `endConsumer` for a child.
   Child idle ends only that child. These explicit lifecycle events can use
   a fresh lookup if no pin is known. `dispose` cancels this instance's waits,
@@ -91,6 +96,8 @@ a synthetic `ask` and SDK, not a live bridge, writer or model:
 
 Run `node --test --test-reporter=spec rust/shims/opencode/*.test.mjs` on
 22.19.0 and 26.13.0 and `bun test --timeout 10000 rust/shims/opencode/*.test.mjs`.
-Synthetic SDK and disposable Unix socket only. Still prove actual service
+`renewal.test.mjs` races ordinary and renewed answers, stalled votes, lookup,
+replacement and disposal during drain. Synthetic SDK and disposable Unix
+socket only. Still prove actual service
 binding, writer outcomes, expiry and restart at assembly. Shipping imports,
 Bun packaging, installation and matched launcher measurements remain later.

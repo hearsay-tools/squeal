@@ -99,23 +99,52 @@ export function sessions(host, binding) {
   return { saw, identify, end, dispose, forget: (id) => parents.delete(id) };
 }
 
+// Keep the receipt on the exact call that rotated this pin. A concurrent
+// Prepare can observe that change, but cannot take credit for it.
+function renewal(c, generation, live, current) {
+  const eligible = () => current?.() && !c.registering && live();
+  let renewed;
+  return {
+    renew(prior, next) {
+      if (generation === null || prior !== generation || c.generation !== generation || !eligible())
+        return false;
+      c.generation = next;
+      renewed = next;
+      return true;
+    },
+    matches(result) {
+      if (renewed === undefined)
+        return result.renewedFrom === undefined && c.generation === generation;
+      return (
+        eligible() &&
+        result.renewedFrom === generation &&
+        result.generation === renewed &&
+        c.generation === renewed &&
+        result.registration === null &&
+        !!result.vote
+      );
+    },
+  };
+}
+
 // As in bridge-client's heldAnswer, acceptance is a timely answer at
 // the plugin. A refused prompt or an invalid part id is not a rollback.
 export async function ask(c, event, limit, signal, onAccept) {
-  if (c.retired || limit.left() <= 0) return null;
+  const live = () => !c.retired && !signal?.aborted && limit.left() > 0;
+  const boundary = event[0] === "prompt" || event[0] === "after";
+  if (!live() || (boundary && !limit.current?.())) return null;
   const generation = c.generation;
+  const change = renewal(c, generation, live, limit.current);
   const result = await c.client.prepare(event, {
     startedMs: limit.startedMs,
     by: limit.by,
     generation,
     signal,
+    renew: boundary ? change.renew : undefined,
   });
   if (result.kind !== "answer") return null;
-  // Only the client validates a successor. Never let a delayed reply
-  // overwrite a pin issued to a concurrent call.
-  const same = c.generation === generation || c.generation === result.generation;
-  const accept = same && !c.retired && !signal?.aborted && limit.left() > 0;
-  if (accept && c.generation === generation) c.generation = result.generation;
+  const accept = live() && change.matches(result);
+  if (accept && generation === null) c.generation = result.generation;
   if (accept) onAccept?.(result.answer);
   if (result.vote) await result.vote(accept);
   return accept && !c.retired && c.generation === result.generation ? result.answer : null;
