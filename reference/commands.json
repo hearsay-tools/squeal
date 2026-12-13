@@ -13,7 +13,7 @@
   },
   {
     "name": "status",
-    "description": "The current validation state of this worktree, read from the store with no daemon needed: the verdict, known failures and outstanding work. With paths, the verdict of the test files they select (a test file, a folder's test files, or the test files whose closure reads a file): exit 0, 1 on known failures, 3 without a verdict. Reads only, except that `--check` with `--wait` and `--at` with `--run` run tests.",
+    "description": "Plain `squeal status` reads the worktree’s known failures and outstanding work from the store without a daemon. Name a test file, a directory of tests or a file read by tests for a verdict: exit 0 if all selected files pass, 1 on failure, 3 without a verdict. For a snapshot without requesting a run, omit `--wait` and `--run`.",
     "example": "squeal status --json src/app.ts",
     "flags": [
       {
@@ -30,11 +30,11 @@
       },
       {
         "name": "--wait",
-        "description": "In a hooked session, changes arrive at the next tool call. Use `--wait <ms>` when blocked: waits up to that long until nothing is pending at the current revision or a check changed (with paths: for the selected test files), then prints status and why it returned. With `--at --run`, the time to wait (default 100000; bare: until done); with `--at` alone, joins what is queued and starts nothing."
+        "description": "In a hooked session, changes arrive at the next tool call. Use `--wait <ms>` when blocked. Without paths, waits for quiet or news; even a timeout can exit 0. With paths, waits for a verdict, can promote queued tests and can wake a remote. Naming a stale or unknown test file directly can request one run at its current inputs if none is queued or claimed. A source path or directory does not request that run. With `--at --run`, the time to wait (default 100000; bare: until done); with `--at` alone, joins what is queued and starts nothing."
       },
       {
         "name": "--check",
-        "description": "`--check <text>`, repeatable, needs paths: the checks of the named test files whose name holds the text. Without `--wait` shows their focused outcome; with `--wait` runs them first, alone, and returns their outcome (exit 1 when one failed, else 3)."
+        "description": "`--check <text>`, repeatable, needs paths: the checks of the named test files whose name holds the text. Without `--wait` shows stored results. With `--wait` can request matching checks first (slow and node:test files run whole). A focused failure exits 1; a focused pass exits 3, not a file verdict."
       },
       {
         "name": "--at",
@@ -409,7 +409,7 @@
   },
   {
     "name": "retry",
-    "description": "Re-runs each named test file's failure once when it was caused outside the code; once per file, inputs and session, and the FAIL stays counted until a retry passes. A file with no result at its inputs is queued once at once.",
+    "description": "Re-runs each named test file's failure once when it was caused outside the code; once per file, inputs and session, and the FAIL stays counted until a retry passes. For a file without a result, requests one run at those inputs.",
     "example": "squeal retry test/net.test.ts --reason environment",
     "flags": [
       {
@@ -702,12 +702,12 @@
   },
   {
     "name": "pools prune",
-    "description": "Releases every tracked remote machine whose worktree is gone, so a cloud machine stops costing.",
+    "description": "Can delete remote machines. Releases eligible dedicated machines whose worktree is gone or that have been unused for `deleteUnusedHours`. Shared machines are pruned when unleased and over `keep` or past `keepHours`, not just because a worktree disappeared. Preview first.",
     "example": "squeal pools prune --dry-run",
     "flags": [
       {
         "name": "--dry-run",
-        "description": "Only lists the machines it would release."
+        "description": "Shows what would be released without releasing it."
       }
     ]
   },

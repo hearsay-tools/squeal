@@ -18,7 +18,7 @@ Example: `squeal --version`
 
 ### `squeal status`
 
-The current validation state of this worktree, read from the store with no daemon needed: the verdict, known failures and outstanding work. With paths, the verdict of the test files they select (a test file, a folder's test files, or the test files whose closure reads a file): exit 0, 1 on known failures, 3 without a verdict. Reads only, except that `--check` with `--wait` and `--at` with `--run` run tests.
+Plain `squeal status` reads the worktree’s known failures and outstanding work from the store without a daemon. Name a test file, a directory of tests or a file read by tests for a verdict: exit 0 if all selected files pass, 1 on failure, 3 without a verdict. For a snapshot without requesting a run, omit `--wait` and `--run`.
 
 Example: `squeal status --json src/app.ts`
 
@@ -27,8 +27,8 @@ Example: `squeal status --json src/app.ts`
 | `--full` | Adds the worktree, daemon, inheritance, each file without a result and the notes; with paths, prints the worktree's status first. |
 | `--notes` | Same as `--full`, with every note in full. |
 | `--json` | Prints a versioned machine-readable payload instead of text; with paths, the files and verdicts are in `selection.testFiles`, and `selection.complete` is false while the list may still grow. |
-| `--wait` | In a hooked session, changes arrive at the next tool call. Use `--wait <ms>` when blocked: waits up to that long until nothing is pending at the current revision or a check changed (with paths: for the selected test files), then prints status and why it returned. With `--at --run`, the time to wait (default 100000; bare: until done); with `--at` alone, joins what is queued and starts nothing. |
-| `--check` | `--check <text>`, repeatable, needs paths: the checks of the named test files whose name holds the text. Without `--wait` shows their focused outcome; with `--wait` runs them first, alone, and returns their outcome (exit 1 when one failed, else 3). |
+| `--wait` | In a hooked session, changes arrive at the next tool call. Use `--wait <ms>` when blocked. Without paths, waits for quiet or news; even a timeout can exit 0. With paths, waits for a verdict, can promote queued tests and can wake a remote. Naming a stale or unknown test file directly can request one run at its current inputs if none is queued or claimed. A source path or directory does not request that run. With `--at --run`, the time to wait (default 100000; bare: until done); with `--at` alone, joins what is queued and starts nothing. |
+| `--check` | `--check <text>`, repeatable, needs paths: the checks of the named test files whose name holds the text. Without `--wait` shows stored results. With `--wait` can request matching checks first (slow and node:test files run whole). A focused failure exits 1; a focused pass exits 3, not a file verdict. |
 | `--at` | `--at <commit>`: each test file's stored result at that commit's key beside its state in the working tree; keys in a temporary checkout and runs nothing. Exit 0 when every file is known on both sides, 3 when one is not or still runs, 2 on a usage or setup error, and also 2 on a clean tree at HEAD. |
 | `--run` | With `--at`: queues the selected files without a result, in the commit's own daemon (in a shared worktree at the commit) and in this worktree's daemon, which it starts if none runs. |
 | `--all-missing` | With `--at --run`: queues every test file without a result, not only those the diff from the commit selects. |
@@ -203,7 +203,7 @@ Example: `squeal checks`
 
 ### `squeal retry`
 
-Re-runs each named test file's failure once when it was caused outside the code; once per file, inputs and session, and the FAIL stays counted until a retry passes. A file with no result at its inputs is queued once at once.
+Re-runs each named test file's failure once when it was caused outside the code; once per file, inputs and session, and the FAIL stays counted until a retry passes. For a file without a result, requests one run at those inputs.
 
 Example: `squeal retry test/net.test.ts --reason environment`
 
@@ -375,13 +375,13 @@ Example: `squeal pools sleep --help`
 
 ### `squeal pools prune`
 
-Releases every tracked remote machine whose worktree is gone, so a cloud machine stops costing.
+Can delete remote machines. Releases eligible dedicated machines whose worktree is gone or that have been unused for `deleteUnusedHours`. Shared machines are pruned when unleased and over `keep` or past `keepHours`, not just because a worktree disappeared. Preview first.
 
 Example: `squeal pools prune --dry-run`
 
 | Flag | Meaning |
 | --- | --- |
-| `--dry-run` | Only lists the machines it would release. |
+| `--dry-run` | Shows what would be released without releasing it. |
 
 ### `squeal remove`
 
@@ -587,7 +587,7 @@ Example: `squeal update --help`
 | `pools.<name>.providerConfig.cache` | the pool's cache | Every remote provider: the remote cache directory, over the pool's `cache`. |
 | `pools.<ssh-pool>.providerConfig.target` | the pool's target | The SSH destination, over the pool's `target`. |
 | `pools.<ssh-pool>.providerConfig.args` | none | Extra ssh flags placed before the destination: an array of strings. |
-| `pools.<command-pool>.providerConfig.acquire` | required | Your script that provides a machine, as an argument list such as `["~/bin/lan-up"]`. Its last output line is one JSON object: `v` 1, `id`, `destination`, and optionally `sshArgs`, `node`, `cache`, the capability flags `hasGitRepository`, `sleepOnIdle` and `ephemeralHostKey`, and `state`. |
+| `pools.<command-pool>.providerConfig.acquire` | required | Your script that provides a machine, as an argument list such as `["lan-up"]`. Use an executable on PATH or an absolute path. There is no shell expansion. Its last output line is one JSON object: `v` 1, `id`, `destination`, and optionally `sshArgs`, `node`, `cache`, the capability flags `hasGitRepository`, `sleepOnIdle` and `ephemeralHostKey`, and `state`. |
 | `pools.<command-pool>.providerConfig.wake` | none | The argument list that wakes the machine; the hook gets its id and state, and the worktree, as `SQUEAL_*` environment variables. |
 | `pools.<command-pool>.providerConfig.sleep` | none | The argument list that puts the machine to sleep. |
 | `pools.<command-pool>.providerConfig.release` | none | The argument list that releases the machine for good. |

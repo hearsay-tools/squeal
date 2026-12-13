@@ -136,7 +136,7 @@
   },
   {
     "name": "pools.<command-pool>.providerConfig.acquire",
-    "description": "Your script that provides a machine, as an argument list such as `[\"~/bin/lan-up\"]`. Its last output line is one JSON object: `v` 1, `id`, `destination`, and optionally `sshArgs`, `node`, `cache`, the capability flags `hasGitRepository`, `sleepOnIdle` and `ephemeralHostKey`, and `state`.",
+    "description": "Your script that provides a machine, as an argument list such as `[\"lan-up\"]`. Use an executable on PATH or an absolute path. There is no shell expansion. Its last output line is one JSON object: `v` 1, `id`, `destination`, and optionally `sshArgs`, `node`, `cache`, the capability flags `hasGitRepository`, `sleepOnIdle` and `ephemeralHostKey`, and `state`.",
     "default": "required"
   },
   {

@@ -60,3 +60,4 @@ Spec: `specifications/005-agent-adoption/spec.md`, approved 2026-10-09 by the hu
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 005-172 guard subcommand flags independently | running | 005 D6, `tasks/wave-48.5.md`: 005-167 review B1. | Sibling flags cannot hide parser-only omissions or stale catalog entries for ci and pools. |
+| 005-173 correct command effects and pool example | review | 005 D6, `tasks/wave-48.5.md`: review B2 and S1; coordinator integration. | Distinguish plain snapshots and named waits, explain retention and direct executable arguments; regenerate skill and website copies. |
