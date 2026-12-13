@@ -100,7 +100,7 @@ impl Scratch {
         reject_live_aliases(&common)?;
         let id = layout::clone_id_of(common.to_str().ok_or_else(|| invalid(&common))?);
         let dir = common.join(DIRECTORY);
-        let mut identity = format!("squeal-dev-v3 {id}\n");
+        let mut identity = format!("squeal-dev-v4 {id}\n");
         let binding = |m: Metadata| format!("{}:{}\n", m.dev(), m.ino());
         identity.push_str(&binding(fs::symlink_metadata(&common)?));
         identity.push_str(&binding(private_dir(&dir)?));
