@@ -1,0 +1,71 @@
+# Fast Stop driver (032-119)
+
+`drive` calls `fast::run(&mut Live, Step) -> Result<Reply>` for unguarded
+Stop, both SubagentStop forms and Pi Settle, including resumed polls. Use
+127's ordinary Poll, Cancel and Verdict routes. A `Silent` or `Report(None)`
+with a report id **still requires a verdict**. There is no new wire field.
+
+## Ownership and timing
+
+- `State::Fast(FastState)` and `Step::take_fast()` carry the 94 machine,
+  the original optional Leaving timestamp and only the rendered first-Stop
+  registration failures (at most `header::MESSAGE_CAP`, 10,000 UTF-16 units).
+  No SQL snapshot, delivery, reservation, engine evidence or side projection
+  survives a poll. Step keeps the original prepare, bounded HEAD and clock.
+  The 2 s budget includes setup. Fast wait is capped at 1.5 s, the matching
+  waiting entry has until start + 500 ms. Git only runs on `ReadTree`.
+- `observe` uses 122 Facts before preparing news. An in-flight inspection
+  can delay preparation, never authorize news, completion or a current
+  failure. Re-read under claim with `Both` for an existing nonquiet consumer.
+  Confirm the actual observation, then revalidate its guard in immediate
+  writers or the snapshot adding nested effects. At vote only the original
+  patches count. Refusal is not silence. Never retry a failed Fresh as Pending.
+- Speaking deltas nest main hold count or child Leaving clear. A departing
+  child retains the mark guard through acceptance, even for suppressed Codex
+  output. Fork cleanup and departures without a delta are immediate. For a
+  silent Pi handed clear, `Bundle::split_registration(tx)` moves the original
+  clear and cleanup to the held vote and leaves a guard on immediate contact.
+  A rejected verdict, prompt or new generation cannot silently pay that debt.
+- Null contact commits before deciding again. If an idle main would silently
+  End, `Bundle::stay_idle_at_stop(tx)` preserves that prior until End instead
+  of briefly retaking the parallel Slow poll's turn. A clone of `stop::Fast`
+  only predicts that branch. It never replaces the actual attempts or clock.
+  A blocking null contact may instead rotate our own pin. Re-reserve using
+  the advanced Live pin, not the spent checkout. Any intervening prompt
+  invalidates the old pin. No delta gets prepared twice on End retries.
+- Only `Applied::Moved` retries a guarded End. Third miss blocks with the
+  last decided status, not a claim about the new revision. For that count
+  the old revision cannot match: compare the hold budget and waiting record
+  under the same generation and turn. Only successful End can nudge pending
+  work (best effort, 100 ms cap in Handle). Fast never requests groups.
+
+## Differences and integration limits
+
+- TS `src/harness/shared/stop.ts` waits before `newsText` registers a missing
+  main. Here 122 observation and 127 parking both need a consumer pin. We
+  call 114 `at_stop` **before** the wait and use only that original seed.
+  `failure_after_at_stop_seed_stays_owed_not_a_reconstructed_header` shows
+  the difference: a new failure arriving during that wait gives silence,
+  then held Context, then silence after acceptance. TS would include it in
+  the first header. Cancellation can also leave the registration in place.
+  This is a parity gap, not an accepted prose difference. Correction needs
+  a fenced absent-consumer observation and poll before opening, not a new
+  header reconstructed from a later read. For already registered consumers
+  the post-grace read includes the new failure in this Stop.
+- Live 109 owns liveness and refuses stale observations. No engine launch,
+  fallback to recorded history, or process assurance here. On this base a
+  Fresh cut can still wait behind active JS. Pending lacks current evidence
+  for other lanes. Integrate the mixed-flight proof at 111, not in policy.
+- The JS engine rejects lint-enabled registration. `tests/service/fast`
+  exercises code with live evidence, and explicitly supplies 122 History
+  for seeded lint and the requested-stop versus outage test. These run the
+  same decision and settlement through `Service::event`, not a live lint
+  producer or actual absent-engine routing. Test-only `Step::fast_fixture`
+  also injects real tracked edits just before three guarded writes.
+- Mark a registered child before launch in the outer route. Here `mark`
+  preserves an existing mark or writes one before inspection. Timestamp
+  equality cannot detect a same-ms re-mark. A Resume clearing the mark
+  before acceptance refuses the vote, but a check and lifecycle removal
+  are not atomic here. Integrate a unique stamp at mark, silent contact,
+  nested clear, departure guard and actual child retirement (including
+  post-verdict removal). No cross-store atomicity or launcher proof.
