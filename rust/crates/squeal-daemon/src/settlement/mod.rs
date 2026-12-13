@@ -2,7 +2,7 @@
 //! not a new read. No ticket wait under the receipt gate. See NOTES.md.
 mod bundle;
 mod turn;
-pub use bundle::{Bundle, Contact, Tests};
+pub use bundle::{Bundle, Cleanup, Contact, Tests};
 pub use turn::{Action, idle};
 
 use crate::{
@@ -87,7 +87,7 @@ fn matches(pin: &Pin, root: &str, consumer: &consumers::Pin) -> bool {
 impl<P> Authority<Held, P> {
     /// Reserve before reading. Transfer only the shown effects under that lease.
     pub fn offer(&self, lease: Reservation, bundle: Bundle) -> Result<ReportId> {
-        if let Err(e) = bundle.validate(&lease.pin, self.worktree()) {
+        if let Err(e) = bundle.validate(&lease.pin, self.worktree(), false) {
             self.release(lease)?;
             return Err(e);
         }
@@ -123,7 +123,7 @@ impl<P> Authority<Held, P> {
         by: Instant,
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Settled> {
-        if let Err(e) = bundle.validate(&lease.pin, self.worktree()) {
+        if let Err(e) = bundle.validate(&lease.pin, self.worktree(), true) {
             self.release(lease)?;
             return Err(e);
         }

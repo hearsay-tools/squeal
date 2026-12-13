@@ -21,6 +21,9 @@ pub enum Contact {
     Delivered,
 }
 
+/// Delete auxiliary registration evidence only alongside the matching owed clear.
+pub type Cleanup = fn(&Transaction<'_>, &consumers::Pin) -> rusqlite::Result<()>;
+
 pub struct Bundle {
     pub(super) consumer: consumers::Pin,
     pub tests: Option<Tests>,
@@ -29,6 +32,7 @@ pub struct Bundle {
     pub(super) sides: [Option<surfaces::Patch>; 2],
     pub(super) advance: bool,
     turn: Option<Patch>,
+    cleanup: Option<Cleanup>,
 }
 
 impl Bundle {
@@ -41,8 +45,24 @@ impl Bundle {
             sides: [None, None],
             advance: false,
             turn: None,
+            cleanup: None,
         }
     }
+    pub fn registration(mut self, clear: Patch, cleanup: Cleanup) -> Result<Self> {
+        let (owner, slot, prior, next) = clear.retained();
+        if self.cleanup.is_some()
+            || owner != &self.consumer
+            || slot != Slot::RegistrationOwed
+            || prior.is_none()
+            || next.is_some()
+        {
+            return Err(Error::Stale);
+        }
+        self.patches.push(clear);
+        self.cleanup = Some(cleanup);
+        Ok(self)
+    }
+
     pub fn side(mut self, p: surfaces::Patch) -> Result<Self> {
         let index = match p.side() {
             Side::Code => 0,
@@ -79,9 +99,9 @@ impl Bundle {
         self.turn = Some(self.consumer.patch(tx, Change::Turn(turn))?);
         Ok(self)
     }
-    pub(super) fn validate(&self, pin: &Pin, root: &str) -> Result<()> {
+    pub(super) fn validate(&self, pin: &Pin, root: &str, silent: bool) -> Result<()> {
         let c = &self.consumer;
-        if !matches(pin, root, c) {
+        if !matches(pin, root, c) || (silent && self.contact == Contact::Delivered) {
             return Err(Error::Stale);
         }
         let key = c.key().identity();
@@ -116,10 +136,14 @@ impl Bundle {
         }
         budget.rows(self.patches.capacity(), size_of::<Patch>())?;
         let mut slots = HashSet::new();
+        let mut clears_owed = false;
         for p in self.patches.iter().chain(&self.turn) {
             let (owner, slot, prior, next) = p.retained();
             if owner != c || !slots.insert(slot) {
                 return Err(Error::Stale);
+            }
+            if slot == Slot::RegistrationOwed && prior.is_some() && next.is_none() {
+                clears_owed = true;
             }
             // Turn takeover is paired with in-memory rotation. Denial and
             // waiting records are never delayed until an output receipt.
@@ -133,6 +157,9 @@ impl Bundle {
             for v in [prior, next].into_iter().flatten() {
                 budget.value(v, 0)?;
             }
+        }
+        if clears_owed != self.cleanup.is_some() || (silent && clears_owed) {
+            return Err(Error::Stale);
         }
         for p in self.sides.iter().flatten() {
             if &p.target().consumer != key || &p.target().generation != c.generation() {
@@ -163,6 +190,9 @@ impl Bundle {
                 .touch(tx, at, self.contact == Contact::Delivered)?
         {
             return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        if ok && let Some(cleanup) = self.cleanup {
+            cleanup(tx, &self.consumer)?;
         }
         Ok(ok)
     }

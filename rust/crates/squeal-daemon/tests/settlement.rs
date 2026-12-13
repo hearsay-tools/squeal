@@ -182,3 +182,10 @@ fn rejected_wake_leaves_idle_but_wait_record_can_commit_while_held() {
     assert!(r.book.reserve(&taken, end()).is_ok());
     assert_eq!(r.read(|tx| c.turn(tx)).holds, 1);
 }
+
+#[path = "settlement/delivery.rs"]
+mod delivery;
+#[path = "settlement/sides.rs"]
+mod sides;
+#[path = "settlement/turns.rs"]
+mod turns;
