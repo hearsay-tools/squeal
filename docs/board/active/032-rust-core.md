@@ -75,6 +75,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-123 Down paths | running (`0133d4d8`) | No-engine contract challenge | Ordered counterexamples and safe assembly plan |
 | 032-124 Report budget | running (`252432d3`) | H and D disclosure limits | Real boundary cases preserve speech, commands and exact charges |
 | 032-125 Confirmation | running (`83696906`) | D registration and engine | Unobserved change invalidates a current claim without rotating unchanged guard |
+| 032-126 Stop report text | planned | D captured fast and slow reasons | Ordered evidence and commands with actual news or status |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

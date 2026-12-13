@@ -772,3 +772,21 @@ hook_view, service or ledger edits without agreement. Prove stable no-change
 guards and changed inputs on real scratch both Node orders. Record residual
 filesystem-to-commit race, work per call, pending owner delays and the
 no-extra-Node path. If redesign needed send evidence first, not a bypass.
+
+## 032-126 Fast and slow Stop rendering
+
+Use /worker. Slice. Own D `stop_text`, focused tests and NOTES, isolated
+lib export. Start at H `stop::{Report,Reason,Hold}`, 115 `stop_facts`,
+110 `delivery::status` and TS `src/harness/shared/stop-{text,required,code,lint}.ts`.
+Expose shared pure rendering for 119 and 120, no driver, policy, storage,
+transport or authority calls. Render from the captured facts, ordered
+subjects and explicit command. Include open groups, exact pending-before,
+refinement, required failures and lint, last hold, revision churn, requested
+stop vs outage, code/lint evidence and runner notices. Compose news vs
+status in the correct order. Slow needs to retain its decided text even if
+subsequent delivery at that revision fails. Never infer facts from prose.
+If 115 is missing evidence send a minimal accessor proposal early. Compare
+both Node versions' TS examples with real Rust reports. Pin remedy spelling,
+order, UTF-16, sixth lint failure, command quoting, no duplicate headers,
+last-hold timing and missing evidence. Document D15 distinctions explicitly.
+No change to the independent delivery budget, 122 adapter or 124 renderers.
