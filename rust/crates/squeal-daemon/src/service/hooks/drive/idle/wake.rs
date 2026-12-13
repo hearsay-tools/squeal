@@ -14,6 +14,7 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
         Mode::Fresh(owner)
     };
     let (outcome, prepared) = read(ctx, &prepare, step_handed, clock, machine, mode)?;
+    check_read(&step, &outcome)?;
     match outcome.action {
         IdleAction::Wake(_) => wake(ctx, lease, step.harness(), prepared),
         IdleAction::Pending { wait, .. } => {

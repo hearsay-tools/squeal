@@ -2,7 +2,12 @@
 use super::*;
 use std::ops::ControlFlow::{self, Break, Continue};
 
-impl Live<'_> {
+impl<'a> Live<'a> {
+    pub(in crate::service) fn resume_idle(&mut self, step: Step<'a>) -> Result<Reply> {
+        self.engine()?;
+        run(self, step)
+    }
+
     /// One unbound observation under HistoryAccess or Private::with_call.
     /// Pass the admitted Prepare, original monotonic news cutoff (excluding
     /// Claude's final 2 s), and a nonblocking race against cancellation. Win
@@ -15,6 +20,22 @@ impl Live<'_> {
         hook: &Hook,
         news_by: Instant,
         win: impl FnOnce() -> bool,
+    ) -> Result<ControlFlow<Reply, Duration>> {
+        if !matches!(hook.action, Action::Prepare(_)) {
+            return Err(Refusal::Invalid);
+        }
+        let step = Step::take(self, hook)?;
+        self.history_idle_step(hook, step, news_by, |_| {
+            win().then_some(()).ok_or(Refusal::Conflict)
+        })
+    }
+
+    pub(in crate::service) fn history_idle_step(
+        &mut self,
+        hook: &Hook,
+        mut step: Step<'a>,
+        news_by: Instant,
+        win: impl FnOnce(&Self) -> Result<()>,
     ) -> Result<ControlFlow<Reply, Duration>> {
         self.history_presence()?;
         let Action::Prepare(prepare) = &hook.action else {
@@ -36,14 +57,16 @@ impl Live<'_> {
             return Err(Refusal::Conflict);
         }
         let turn = pin(self)?.turn();
-        let mut step = Step::take(self, hook)?;
         let clock = step.clock();
         let news_by = news_by.min(clock.by(clock.started() + u64::from(timeout_ms)));
         self.deadline = self.deadline.min(news_by + Duration::from_secs(2));
         self.recheck()?;
-        let win = || win().then_some(()).ok_or(Refusal::Conflict);
+        let win = |ctx: &Self| {
+            win(ctx)?;
+            check_policy(ctx, &step)
+        };
         if Instant::now() >= news_by {
-            win()?;
+            win(self)?;
             return timeout(self, step).map(Break);
         }
         self.deadline = self.deadline.min(news_by);
@@ -65,10 +88,11 @@ impl Live<'_> {
         let mut observed = probe(self, &step, timeout_ms, mode)?;
         let mut lease = None;
         if matches!(observed.action, IdleAction::Wake(_)) {
-            win()?;
+            win(self)?;
             let claim = step.claim(self)?;
             let (confirmed, prepared) =
                 wake::read(self, prepare, false, clock, &mut machine, mode)?;
+            check_read(&step, &confirmed)?;
             if matches!(confirmed.action, IdleAction::Wake(_)) {
                 return wake::wake(self, claim, hook.harness, prepared).map(Break);
             }
@@ -78,7 +102,7 @@ impl Live<'_> {
             observed = confirmed;
             lease = Some(claim);
         } else if matches!(observed.action, IdleAction::Pending { trim: Some(_), .. }) {
-            win()?;
+            win(self)?;
         }
         let IdleAction::Pending { wait, trim: change } = observed.action else {
             return Err(Refusal::Conflict);
@@ -94,4 +118,26 @@ impl Live<'_> {
         }
         delay(self, wait.retry_ms)
     }
+}
+
+use crate::service::hooks::peer_idle;
+
+// Only a Claude Wait continued from unbound observation has a pinned digest.
+// Compare quiet steps too, and the actual projection after a claim.
+pub(super) fn check_policy(ctx: &Live<'_>, step: &Step<'_>) -> Result<()> {
+    if let Some(expected) = step.slow_policy()
+        && expected != peer_idle::policy(ctx)?
+    {
+        return Err(Refusal::Conflict);
+    }
+    Ok(())
+}
+
+pub(super) fn check_read(step: &Step<'_>, read: &Observation) -> Result<()> {
+    if let Some(expected) = step.slow_policy()
+        && expected != peer_idle::digest(read.guard.external().policy())
+    {
+        return Err(Refusal::Conflict);
+    }
+    Ok(())
 }

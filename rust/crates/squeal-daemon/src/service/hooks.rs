@@ -19,6 +19,7 @@ pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;
 mod native;
 pub(in crate::service) mod observations;
+pub(in crate::service) mod peer_idle;
 use super::{Service, registry, unavailable};
 use crate::{
     consumers::{self, Key},

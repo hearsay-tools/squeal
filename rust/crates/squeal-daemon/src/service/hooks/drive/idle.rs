@@ -1,5 +1,6 @@
 //! End without a Stop handoff, or drive one cancellable idle observation.
 mod history;
+use history::{check_policy, check_read};
 mod wake;
 use super::*;
 use crate::{
@@ -209,7 +210,7 @@ fn probe(ctx: &Live<'_>, step: &Step<'_>, timeout_ms: u32, mode: Mode<'_>) -> Re
     let clock = step.clock();
     let turn = pin(ctx)?.turn();
     let mut probe = IdleWait::new(clock.started(), timeout_ms, Some(turn));
-    observe(ctx, step.prepare(), mode, Plan::Facts, |read| {
+    let observed = observe(ctx, step.prepare(), mode, Plan::Facts, |read| {
         let facts = read.facts.as_ref().expect("Facts plan");
         let action = poll(&mut probe, clock, facts);
         if matches!(action, IdleAction::Pending { trim: Some(_), .. }) {
@@ -220,7 +221,9 @@ fn probe(ctx: &Live<'_>, step: &Step<'_>, timeout_ms: u32, mode: Mode<'_>) -> Re
             prior: read.facts.unwrap().idle,
             guard: read.guard,
         })
-    })
+    })?;
+    check_read(step, &observed)?;
+    Ok(observed)
 }
 
 fn trim(
@@ -243,6 +246,7 @@ fn trim(
 
 fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply> {
     let mut step = checkout(ctx, step, timeout_ms)?;
+    check_policy(ctx, &step)?;
     let clock = step.clock();
     let turn = pin(ctx)?.turn();
     let by = clock.started() + u64::from(timeout_ms);

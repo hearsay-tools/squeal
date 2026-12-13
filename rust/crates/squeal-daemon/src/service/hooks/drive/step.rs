@@ -1,3 +1,5 @@
+#[path = "idle/clock.rs"]
+mod idle_clock;
 pub(in crate::service) use super::slow::observer::*;
 use super::*;
 use crate::consumers::HandoffStamp;

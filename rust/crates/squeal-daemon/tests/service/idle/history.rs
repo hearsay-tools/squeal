@@ -298,3 +298,6 @@ mod races;
 
 #[path = "selection.rs"]
 mod selection;
+
+#[path = "peer.rs"]
+mod peer;
