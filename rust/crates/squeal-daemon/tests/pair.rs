@@ -55,12 +55,10 @@ fn fixture() -> (tempfile::TempDir, PathBuf, Scratch) {
 }
 
 #[test]
-fn one_private_refusal_without_listener_or_writes() {
+fn malformed_request_is_not_an_operation() {
     let (_tmp, root, scratch) = fixture();
     let by = Instant::now() + Duration::from_secs(2);
-    let (pair, body) = Pair::start(Path::new(DEV), &scratch, &root, TOKEN, OP, by).unwrap();
-    assert_eq!(body, format!(r#"[1,"{TOKEN}",false,1]"#).as_bytes());
-    pair.finish().unwrap();
+    assert!(Pair::start(Path::new(DEV), &scratch, &root, TOKEN, OP, by).is_err());
     assert!(!scratch.socket().unwrap().exists());
     for kind in StoreKind::ALL {
         assert_eq!(scratch.database(kind).unwrap().metadata().unwrap().len(), 0);
@@ -120,7 +118,7 @@ fn an_open_sender_cannot_extend_the_receive_budget() {
 }
 
 #[test]
-fn a_foreign_anchor_or_wrong_descriptor_cannot_reach_the_stub() {
+fn a_foreign_anchor_or_wrong_descriptor_cannot_reach_the_handler() {
     let (_tmp, root, scratch) = fixture();
     let (_other, foreign, _) = fixture();
     let (mut client, peer) = UnixStream::pair().unwrap();
@@ -154,4 +152,47 @@ fn invalid_frame_budget_executable_or_anchor_stops_before_spawn() {
     assert!(Pair::start(Path::new("squeal-dev"), &scratch, &root, TOKEN, OP, by).is_err());
     assert!(!root.join("pid").exists());
     assert!(!foreign.join("pid").exists());
+}
+
+#[test]
+fn valid_private_preflight_is_unavailable_without_a_driver() {
+    use squeal_daemon::socket::{Refusal, Request, Settings, native};
+    use squeal_hooks::{Action, Event, Harness, Hook, Prepare};
+    let (_tmp, root, scratch) = fixture();
+    let by = Instant::now() + Duration::from_secs(2);
+    let request = Request::Native {
+        settings: Settings {
+            root: root.clone(),
+            home: "/tmp".into(),
+            git: "/usr/bin/git".into(),
+            node: "/usr/bin/true".into(),
+            bundle: "/usr/bin/true".into(),
+            env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+        },
+        op: native::Operation::Preflight,
+        hook: Hook {
+            harness: Harness::ClaudeCode,
+            session: "s".into(),
+            agent: "main".into(),
+            action: Action::Prepare(Box::new(Prepare {
+                generation: None,
+                started_ms: 1,
+                process: None,
+                command: "squeal".into(),
+                skill: None,
+                event: Event::Start { source: None },
+            })),
+        },
+    };
+    let packet = native::encode_request(&scratch, TOKEN, &request, by).unwrap();
+    let (pair, body) = Pair::start(Path::new(DEV), &scratch, &root, TOKEN, &packet, by).unwrap();
+    assert!(matches!(
+        native::decode_reply(TOKEN, &request, &body),
+        Ok(Err(Refusal::Unavailable))
+    ));
+    pair.finish().unwrap();
+    assert!(!scratch.socket().unwrap().exists());
+    for kind in StoreKind::ALL {
+        assert_eq!(scratch.database(kind).unwrap().metadata().unwrap().len(), 0);
+    }
 }

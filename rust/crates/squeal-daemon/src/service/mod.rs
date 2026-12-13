@@ -3,6 +3,7 @@ pub(crate) mod hooks;
 pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
 mod output;
+pub(crate) mod private;
 mod registry;
 mod temp;
 use crate::{

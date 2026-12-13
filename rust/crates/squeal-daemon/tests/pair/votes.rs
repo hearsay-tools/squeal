@@ -1,0 +1,174 @@
+use super::*;
+
+struct Peer;
+impl socket::Handler for Peer {
+    fn handle(&self, _: Request, _: Instant) -> socket::Reply {
+        unreachable!()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Case {
+    Accept,
+    Reject,
+    Lost,
+    Partial,
+    Extra,
+    Prepare,
+    Settings,
+    Environment,
+    Session,
+    Agent,
+    Harness,
+    Report,
+    Token,
+    Server,
+    Expired,
+    NoEof,
+}
+
+impl Fixture {
+    fn exercise(&self, agent: &str, case: Case) {
+        use Case::*;
+        let (consumer, request) = self.register(agent);
+        let (mut client, child) = streams();
+        let packet = self.packet(&request, end());
+        transport::write(&mut client, &packet, end()).unwrap();
+        let result = thread::scope(|scope| {
+            let handle = scope.spawn(|| self.child(child));
+            let Native::Hook {
+                reply: Reply::Answer {
+                    report: Some(id), ..
+                },
+                ..
+            } = self.reply(&mut client, &request)
+            else {
+                panic!("expected held report")
+            };
+            assert!(!self.scratch.socket().unwrap().exists());
+            if case == Lost {
+                drop(client);
+                return handle.join().unwrap();
+            }
+            if case == Server {
+                // A whole server lifetime fits between the reply and vote, even
+                // with identical durable state when the verdict is received.
+                let guard = ServerGuard::acquire(&self.scratch).unwrap();
+                let server =
+                    socket::Server::bind(&self.scratch, guard.lifetime_file(), Arc::new(Peer))
+                        .unwrap();
+                server.ready();
+                assert!(socket::ping(&self.scratch, end()).is_ok());
+                server.close().unwrap();
+            }
+            let mut settings = self.settings.clone();
+            let Request::Native { hook: original, .. } = &request else {
+                unreachable!()
+            };
+            let mut hook = original.clone();
+            let mut report = id.clone();
+            match case {
+                Settings => settings.home.push("."),
+                Environment => {
+                    settings.env.insert("X".into(), "extra".into());
+                }
+                Session => hook.session = "other".into(),
+                Agent => hook.agent = "different".into(),
+                Harness => hook.harness = squeal_hooks::Harness::Codex,
+                Report => report = ReportId(format!("r{}", "1".repeat(32))),
+                _ => (),
+            }
+            let accepted = case != Reject;
+            hook.action = Action::Verdict { report, accepted };
+            let vote = Request::Native {
+                settings,
+                op: Operation::PrivateVerdict,
+                hook,
+            };
+            let mut bytes = match case {
+                Prepare => packet,
+                Token => {
+                    native::encode_request(&self.scratch, &"1".repeat(32), &vote, end()).unwrap()
+                }
+                Expired | NoEof => self.packet(&vote, Instant::now() + Duration::from_millis(40)),
+                _ => self.packet(&vote, end()),
+            };
+            if case == Partial {
+                bytes.truncate(4)
+            }
+            if case == Extra {
+                bytes.extend_from_within(..)
+            }
+            if case == Expired {
+                thread::sleep(Duration::from_millis(60));
+            }
+            transport::write(&mut client, &bytes, end()).unwrap();
+            if case != NoEof {
+                client.shutdown(Shutdown::Write).unwrap();
+            }
+            if matches!(case, Accept | Reject) {
+                assert!(
+                    self.reply(&mut client, &vote)
+                        == Native::Hook {
+                            route: Route::Private,
+                            reply: Reply::Verdict {
+                                report: id,
+                                accepted
+                            }
+                        }
+                );
+            }
+            handle.join().unwrap()
+        });
+        assert_eq!(result.is_ok(), matches!(case, Accept | Reject), "{case:?}");
+        drop(ServerGuard::acquire(&self.scratch).unwrap());
+        snapshot(&self.scratch, StoreKind::Main, |tx| {
+            if case == Accept && agent != "main" {
+                assert!(!consumer.current(tx)?);
+            } else {
+                assert!(consumer.current(tx)?);
+                assert_eq!(
+                    consumer
+                        .read(tx, Slot::RegistrationOwed)?
+                        .primer()
+                        .is_some(),
+                    case != Accept,
+                    "{case:?}"
+                );
+                if agent != "main" {
+                    assert!(consumer.leave_stamp(tx)?.is_some());
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn one_offer_one_same_pair_vote_and_no_other_effects() {
+    use Case::*;
+    let f = Fixture::new();
+    for case in [
+        Accept,
+        Reject,
+        Lost,
+        Partial,
+        Extra,
+        Prepare,
+        Settings,
+        Environment,
+        Session,
+        Agent,
+        Harness,
+        Report,
+        Token,
+        Server,
+        Expired,
+        NoEof,
+    ] {
+        f.exercise("main", case);
+    }
+    f.exercise("child", Reject);
+    f.exercise("child", Accept);
+}

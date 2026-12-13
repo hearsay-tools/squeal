@@ -1,10 +1,13 @@
-//! The private child never launches or serves a project. No stateful handler
-//! until native request and exact verdict validation are joined here.
-use super::{LIMIT, check, eof, frame, invalid, transport, valid_token};
+//! A private child serves one operation, never a project.
+use super::{LIMIT, check, eof, invalid, transport, valid_token};
 use crate::{
     VERSION,
     scratch::Scratch,
-    socket::{Refusal, message},
+    service::private,
+    socket::{
+        Refusal, Request,
+        native::{self, Operation},
+    },
 };
 use std::{
     ffi::OsString,
@@ -42,9 +45,17 @@ pub fn inherited(args: &[OsString]) -> io::Result<()> {
         return Err(invalid());
     }
     stream.set_nonblocking(true)?;
-    serve(&mut stream, end, |_body, _by| {
-        let reply = message::response(token, Err(Refusal::Unavailable));
-        Ok((transport::frame(&reply, transport::MAX_REPLY)?, None))
+    serve(&mut stream, &scratch, token, end, |request, by| {
+        // 184 runs before lifetime, 179/180 inside the original private Call.
+        // Until those joins land, even valid packets acquire no authority.
+        private::prepare::<()>(
+            &scratch,
+            token,
+            request,
+            by,
+            |_, _, _, _, _| Err(Refusal::Unavailable),
+            |_, _, _, _| Err(Refusal::Unavailable),
+        )
     })
 }
 
@@ -70,87 +81,48 @@ fn is_stream(stream: &UnixStream) -> io::Result<bool> {
     Ok(kind == libc::SOCK_STREAM)
 }
 
-// Only a held terminal reply supplies this callback. It owns the original
-// suspended book, checks the exact verdict and never re-resolves a target.
-type Verdict<'a> = Box<dyn FnOnce(&[u8], Instant) -> io::Result<Vec<u8>> + 'a>;
-
-fn serve<'a>(
+fn serve(
     stream: &mut UnixStream,
+    scratch: &Scratch,
+    token: &str,
     end: Instant,
-    operation: impl FnOnce(&[u8], Instant) -> io::Result<(Vec<u8>, Option<Verdict<'a>>)>,
+    operation: impl FnOnce(&Request, Instant) -> Result<(Vec<u8>, Option<private::Offer>), Refusal>,
 ) -> io::Result<()> {
     let body = transport::read_body(stream, transport::MAX_REQUEST, end)?;
-    check(end)?;
-    let (reply, held) = operation(&body, end)?;
-    frame(&reply, transport::MAX_REPLY)?;
-    transport::write(stream, &reply, end)?;
-    if let Some(verdict) = held {
-        let vote = transport::read_body(stream, transport::MAX_REQUEST, end)?;
-        eof(stream, end)?;
-        check(end)?;
-        let ack = verdict(&vote, end)?;
-        frame(&ack, transport::MAX_REPLY)?;
-        transport::write(stream, &ack, end)?;
+    let (request, expiry) = native::decode_request(scratch, token, &body)?;
+    if matches!(
+        request,
+        Request::Native {
+            op: Operation::PrivateVerdict,
+            ..
+        }
+    ) {
+        return Err(invalid());
+    }
+    let by = end.min(expiry);
+    check(by)?;
+    let (reply, held) = match operation(&request, by) {
+        Ok(result) => result,
+        Err(reason) => (native::encode_reply(token, &request, Err(reason))?, None),
+    };
+    transport::write(stream, &reply, by)?;
+    if let Some(offer) = held {
+        let vote = transport::read_body(stream, transport::MAX_REQUEST, by)?;
+        let (vote, expiry) = native::decode_request(scratch, token, &vote)?;
+        let by = by.min(expiry);
+        // Extra bytes, a second Prepare, a missing EOF or a lost caller
+        // abandon the book. Never resume before the last byte is proven.
+        eof(stream, by)?;
+        check(by)?;
+        let outcome = offer
+            .verdict(scratch, &request, &vote, by)
+            .map_err(|_| invalid())?;
+        let ack = native::encode_reply(token, &vote, Ok(outcome))?;
+        transport::write(stream, &ack, by)?;
     }
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{io::Write, net::Shutdown, time::Duration};
-
-    const REQUEST: &[u8] = &[0, 0, 0, 1, 1];
-    const OFFER: &[u8] = &[0, 0, 0, 1, 2];
-    const VOTE: &[u8] = &[0, 0, 0, 1, 3];
-    const ACK: &[u8] = &[0, 0, 0, 1, 4];
-
-    #[test]
-    fn held_operation_requires_one_complete_terminal_frame_and_eof() {
-        for (vote, close) in [
-            (VOTE.to_vec(), true),
-            (vec![], true),
-            (VOTE[..4].to_vec(), true),
-            ([VOTE, VOTE].concat(), true),
-            (VOTE.to_vec(), false),
-        ] {
-            let (mut client, mut child) = UnixStream::pair().unwrap();
-            child.set_nonblocking(true).unwrap();
-            let mut settled = false;
-            client.write_all(REQUEST).unwrap();
-            client.write_all(&vote).unwrap();
-            if close {
-                client.shutdown(Shutdown::Write).unwrap();
-            }
-            let by = Instant::now() + Duration::from_millis(if close { 1000 } else { 30 });
-            let result = serve(&mut child, by, |body, end| {
-                assert_eq!(body, &REQUEST[4..]);
-                assert_eq!(end, by);
-                Ok((
-                    OFFER.to_vec(),
-                    Some(Box::new(|vote, deadline| {
-                        assert_eq!(vote, &VOTE[4..]);
-                        assert_eq!(deadline, by);
-                        settled = true;
-                        Ok(ACK.to_vec())
-                    })),
-                ))
-            });
-            drop(child);
-            let valid = close && vote == VOTE;
-            assert_eq!(result.is_ok(), valid);
-            assert_eq!(settled, valid);
-            let end = Instant::now() + LIMIT;
-            assert_eq!(
-                transport::read_body(&mut client, 1, end).unwrap(),
-                &OFFER[4..]
-            );
-            if valid {
-                assert_eq!(
-                    transport::read_body(&mut client, 1, end).unwrap(),
-                    &ACK[4..]
-                );
-            }
-        }
-    }
-}
+#[path = "../../../tests/pair/admission.rs"]
+mod tests;
