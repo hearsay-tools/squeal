@@ -39,7 +39,7 @@ fn silent_and_partial_senders_and_stalled_readers_do_not_starve_ping_or_status()
             scratch.clone_id(),
             server.incarnation(),
             10000,
-            array!["/main"],
+            array!["/main", "cd".repeat(16)],
         ))
         .unwrap();
         slow.push(s);
@@ -50,6 +50,7 @@ fn silent_and_partial_senders_and_stalled_readers_do_not_starve_ping_or_status()
             &scratch,
             &owner,
             &Request::Status {
+                registration: "cd".repeat(16),
                 root: "/main".into(),
                 files: false
             },
@@ -78,7 +79,7 @@ fn invalid_or_oversized_settings_and_expired_calls_fail_before_lookup() {
             &owner,
             &Request::Register {
                 settings,
-                replace: false,
+                replace: None,
             },
             soon(),
         )
@@ -147,6 +148,7 @@ fn saturated_refreshes_fail_fast_without_taking_the_status_or_shutdown_lanes() {
     server.ready();
     let owner = ping(&scratch, soon()).unwrap();
     let refresh = Request::Refresh {
+        registration: "cd".repeat(16),
         root: "/root".into(),
         files: false,
     };
@@ -171,6 +173,7 @@ fn saturated_refreshes_fail_fast_without_taking_the_status_or_shutdown_lanes() {
         assert_eq!(ping(&scratch, soon()).unwrap(), owner);
         assert_eq!(
             ask(&Request::Status {
+                registration: "cd".repeat(16),
                 root: "/root".into(),
                 files: false
             }),

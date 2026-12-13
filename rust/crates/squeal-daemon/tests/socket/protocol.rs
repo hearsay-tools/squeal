@@ -89,8 +89,11 @@ fn malformed_and_misrouted_requests_never_get_to_the_handler() {
         request(8, VERSION, id, inc, 121000, Value::Null),
         body(8, object! {"sql"=>"no"}),
         body(0, Value::Null),
-        body(2, array!["relative"]),
-        body(2, array!["/a\0b"]),
+        body(6, array!["/root"]),
+        body(6, array!["/root", "g".repeat(32)]),
+        body(1, array!["/a", "/h", "/g", "/n", "/b", array![], true]),
+        body(2, array!["relative", inc]),
+        body(2, array!["/a\0b", inc]),
         body(
             1,
             array![
@@ -100,7 +103,7 @@ fn malformed_and_misrouted_requests_never_get_to_the_handler() {
                 "/n",
                 "/b",
                 array![array!["K", "a"], array!["K", "b"]],
-                true
+                Value::Null
             ],
         ),
         body(
@@ -112,13 +115,16 @@ fn malformed_and_misrouted_requests_never_get_to_the_handler() {
                 "/n",
                 "/b",
                 array![array!["K=", "private"]],
-                true
+                Value::Null
             ],
         ),
-        body(5, array!["/root", array![array!["", "../outside"]], 100]),
-        body(5, array!["/root", array![array!["", "a"]], 0]),
-        body(5, array!["/root", array![array!["", "a"]], 0.5]),
-        body(5, array!["/root", vec![array!["", "a"]; 1025], 100]),
+        body(
+            5,
+            array!["/root", inc, array![array!["", "../outside"]], 100],
+        ),
+        body(5, array!["/root", inc, array![array!["", "a"]], 0]),
+        body(5, array!["/root", inc, array![array!["", "a"]], 0.5]),
+        body(5, array!["/root", inc, vec![array!["", "a"]; 1025], 100]),
     ] {
         let mut s = raw(&scratch);
         s.write_all(&bad).unwrap();
@@ -220,7 +226,7 @@ fn an_unverified_peer_receives_no_registration_bytes() {
                 &pong,
                 &Request::Register {
                     settings: settings_for("/primary"),
-                    replace: false,
+                    replace: None,
                 },
                 soon(),
             )

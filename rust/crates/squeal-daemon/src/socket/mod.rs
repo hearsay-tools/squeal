@@ -52,7 +52,7 @@ pub struct Pong {
 }
 
 /// Explicit session inputs. Never derive Debug or include these in diagnostics.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Settings {
     pub root: PathBuf,
     pub home: PathBuf,
@@ -66,23 +66,27 @@ pub struct Settings {
 pub enum Request {
     Register {
         settings: Settings,
-        replace: bool,
+        replace: Option<String>,
     },
     Status {
         root: PathBuf,
+        registration: String,
         files: bool,
     },
     Refresh {
         root: PathBuf,
+        registration: String,
         files: bool,
     },
     Run {
         root: PathBuf,
+        registration: String,
         files: Vec<TestFileRef>,
         promote_ms: u32,
     },
     Unregister {
         root: PathBuf,
+        registration: String,
     },
     Stats,
     Shutdown,

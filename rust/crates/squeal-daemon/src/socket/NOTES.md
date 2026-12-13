@@ -62,25 +62,30 @@ Only include bounded non-secret facts. Do not copy settings, raw diagnostics
 or environment into telemetry, panic messages, logs or storage. The transport
 drops its registration buffers after use. This is not memory zeroization.
 
-* `Request::Register { settings: Settings, replace: bool }`. `Settings` has
+* `Request::Register { settings: Settings, replace: Option<String> }`. `Settings` has
   `root`, `home`, `git`, `node`, `bundle` (`PathBuf`), `env`
   (`BTreeMap<OsString, OsString>`). Validate `scratch.validate_root(&root)`
   in service code. Supply these values to `WorktreeEnv::new(root, private_temp,
   home, git, Some(node), env)` and `Registration::new` with the absolute CLI
   bundle and a **different**, per-registration incarnation. Temp belongs to
   68. No daemon defaults. Same settings can be compared with `==`. No `Debug`.
-* `Status { root: PathBuf, files: bool }` serves the last observation.
+* `Status { root: PathBuf, registration: String, files: bool }` serves the last observation.
   `files: false` is compact (32 KiB including envelope), not a directory scan
   or ready/current claim. Only `true` asks for file detail. `Refresh { root,
-  files }` requests reconciliation with the same detail option. Return
+  registration, files }` requests reconciliation with the same detail option. Return
   unavailable if not reconciled by the deadline. The service must distinguish
   history from currentness, and fence old registration replies.
-* `Run { root, files: Vec<squeal_store::repos::TestFileRef>, promote_ms: u32 }`
+* `Run { root, registration, files: Vec<squeal_store::repos::TestFileRef>, promote_ms: u32 }`
   requests 1 to 1,024 explicit project/relative-path pairs. No empty, `.` or
   `..` path components. Add `promote_ms` (1 to 120,000) to the **engine**
   clock for `engine.request(&files, until)`, not to an epoch timestamp.
-  `Unregister { root }` retires only that root. `Stats` requests clone-wide
+  `Unregister { root, registration }` retires only that root. `Stats` requests clone-wide
   telemetry. `Shutdown` is clone-wide.
+* 69: `replace: None` (wire null) creates or joins identical settings.
+  An explicit replacement requires the expected registration id. All
+  existing-owner operations take that id just after root, even status.
+  Exactly 32 lowercase hex digits. Old boolean replacements and unpinned
+  packets fail decoding. This is separate from the server incarnation.
 * Service calls can run simultaneously. Never hold a shared service lock over
   a wait. Recheck the deadline before mutation. Keep the compact status path
   independent of pending transitions. The desk polls nonblocking streams and

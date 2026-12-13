@@ -28,6 +28,13 @@ fn positive_ms(ms: i64) -> io::Result<i64> {
 fn text(v: &Value) -> io::Result<&str> {
     v.as_str().filter(|s| !s.contains('\0')).ok_or_else(invalid)
 }
+fn registration(v: &Value) -> io::Result<String> {
+    let id = text(v)?;
+    if id.len() != 32 || !id.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(invalid());
+    }
+    Ok(id.into())
+}
 fn path(v: &Value) -> io::Result<PathBuf> {
     let raw = text(v)?;
     if !Path::new(raw).is_absolute() || raw.len() > 4096 {
@@ -140,16 +147,26 @@ impl Request {
                         utf8(&s.node)?,
                         utf8(&s.bundle)?,
                         env,
-                        *replace
+                        replace.as_deref().map(Value::from).unwrap_or(Value::Null)
                     ],
                 )
             }
-            Self::Status { root, files } => {
-                (if *files { FILES } else { STATUS }, array![utf8(root)?])
-            }
-            Self::Refresh { root, files } => (REFRESH, array![utf8(root)?, *files]),
+            Self::Status {
+                root,
+                registration,
+                files,
+            } => (
+                if *files { FILES } else { STATUS },
+                array![utf8(root)?, registration],
+            ),
+            Self::Refresh {
+                root,
+                registration,
+                files,
+            } => (REFRESH, array![utf8(root)?, registration, *files]),
             Self::Run {
                 root,
+                registration,
                 files,
                 promote_ms,
             } => {
@@ -166,6 +183,7 @@ impl Request {
                     RUN,
                     array![
                         utf8(root)?,
+                        registration,
                         files
                             .iter()
                             .map(|f| array![&f.project, &f.path])
@@ -174,7 +192,9 @@ impl Request {
                     ],
                 )
             }
-            Self::Unregister { root } => (UNREGISTER, array![utf8(root)?]),
+            Self::Unregister { root, registration } => {
+                (UNREGISTER, array![utf8(root)?, registration])
+            }
             Self::Stats => (STATS, Value::Null),
             Self::Shutdown => (SHUTDOWN, Value::Null),
         };
@@ -220,22 +240,31 @@ impl Request {
                         bundle: path(bundle)?,
                         env: env(vars)?,
                     },
-                    replace: flag(replace)?,
+                    replace: match replace {
+                        Value::Null => None,
+                        id => Some(registration(id)?),
+                    },
                 },
-                (STATUS | FILES, [root]) => Self::Status {
+                (STATUS | FILES, [root, reg]) => Self::Status {
                     root: path(root)?,
+                    registration: registration(reg)?,
                     files: tag == FILES,
                 },
-                (REFRESH, [root, files]) => Self::Refresh {
+                (REFRESH, [root, reg, files]) => Self::Refresh {
                     root: path(root)?,
+                    registration: registration(reg)?,
                     files: flag(files)?,
                 },
-                (RUN, [root, files, ms]) => Self::Run {
+                (RUN, [root, reg, files, ms]) => Self::Run {
                     root: path(root)?,
+                    registration: registration(reg)?,
                     files: selection(files)?,
                     promote_ms: positive_ms(ms.as_i64().ok_or_else(invalid)?)? as u32,
                 },
-                (UNREGISTER, [root]) => Self::Unregister { root: path(root)? },
+                (UNREGISTER, [root, reg]) => Self::Unregister {
+                    root: path(root)?,
+                    registration: registration(reg)?,
+                },
                 _ => return Err(invalid()),
             },
         };

@@ -99,7 +99,7 @@ impl Handler for Service {
     fn handle(&self, request: Request, deadline: Instant) -> Reply {
         match request {
             Request::Register { settings, replace } => {
-                assert!(replace && settings == settings_for("/primary"));
+                assert!(replace == Some("ab".repeat(16)) && settings == settings_for("/primary"));
                 self.0.send(()).unwrap();
                 self.1
                     .lock()
@@ -108,7 +108,7 @@ impl Handler for Service {
                     .unwrap();
                 Ok(object! {"registered"=>true})
             }
-            Request::Status { root, files } | Request::Refresh { root, files } => {
+            Request::Status { root, files, .. } | Request::Refresh { root, files, .. } => {
                 let mut status = object! {"revision"=>7,"root"=>root.to_str().unwrap()};
                 if files {
                     status = object! {"summary"=>status,"files"=>vec!["test.js"]};
@@ -118,11 +118,13 @@ impl Handler for Service {
             Request::Run {
                 root,
                 files,
+                registration,
                 promote_ms,
             } => {
                 assert_eq!(files, vec![TestFileRef::new("", "test.js")]);
                 assert_eq!(root, PathBuf::from("/peer"));
                 assert_eq!(promote_ms, 3000);
+                assert_eq!(registration, "cd".repeat(16));
                 Ok(object! {"queued"=>1})
             }
             Request::Unregister { .. } => Err(Refusal::NotRegistered),
@@ -164,7 +166,7 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
                 &pong,
                 &Request::Register {
                     settings: settings_for("/primary"),
-                    replace: true,
+                    replace: Some("ab".repeat(16)),
                 },
                 Instant::now() + Duration::from_secs(5),
             )
@@ -174,6 +176,7 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
         assert_eq!(ping(&scratch, soon()).unwrap().lifecycle, Lifecycle::Ready);
         assert_eq!(
             ask(Request::Status {
+                registration: "cd".repeat(16),
                 root: "/primary".into(),
                 files: false
             })
@@ -182,6 +185,7 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
         );
         assert_eq!(
             ask(Request::Refresh {
+                registration: "cd".repeat(16),
                 root: "/peer".into(),
                 files: true
             })
@@ -190,6 +194,7 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
         );
         assert_eq!(
             ask(Request::Run {
+                registration: "cd".repeat(16),
                 root: "/peer".into(),
                 files: vec![TestFileRef::new("", "test.js")],
                 promote_ms: 3000
@@ -200,6 +205,7 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
         assert_eq!(ask(Request::Stats).unwrap()["writer"]["commits"], 5);
         assert_eq!(
             ask(Request::Unregister {
+                registration: "cd".repeat(16),
                 root: "/other".into()
             }),
             Err(Refusal::NotRegistered)
