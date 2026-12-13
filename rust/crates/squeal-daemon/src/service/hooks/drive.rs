@@ -1,8 +1,76 @@
-//! Event business logic is installed by the assembly row, not the registry.
-use super::{Live, Result};
-use crate::socket::Refusal;
-use squeal_hooks::{Hook, Reply};
+//! One live call. Event adapters may park policy state, never a service lane.
+mod before;
+mod boundary;
+mod fast;
+mod idle;
+mod slow;
+// The five drivers start independently. Keep the adapter available until wired.
+#[allow(dead_code)]
+mod effects;
+#[allow(dead_code)]
+mod step;
 
-pub(in crate::service) fn drive(_ctx: &mut Live<'_>, _hook: &Hook) -> Result<Reply> {
-    Err(Refusal::Unavailable)
+use super::{Book, Live, Result, now, refusal};
+use crate::{receipts, settlement, socket::Refusal};
+pub(in crate::service) use effects::*;
+use squeal_hooks::{Action, Event, Harness, Hook, Prepare, Reply, stop};
+use std::time::{Duration, Instant};
+pub(crate) use step::Parked;
+pub(in crate::service) use step::*;
+
+fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
+    Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.1)
+}
+
+pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply> {
+    match &hook.action {
+        Action::Verdict { report, accepted } => {
+            let reply = Reply::Verdict {
+                report: report.clone(),
+                accepted: *accepted,
+            };
+            checked(&reply)?;
+            ctx.recheck()?;
+            let result = ctx
+                .book
+                .verdict(pin(ctx)?, report, *accepted, now()?, ctx.deadline)
+                .map_err(failure)?;
+            if let Some(settled) = result {
+                committed(ctx, settled)?;
+            }
+            Ok(reply)
+        }
+        Action::Cancel(id) => {
+            let reply = Reply::Cancelled(id.clone());
+            checked(&reply)?;
+            ctx.recheck()?;
+            ctx.book.cancel(pin(ctx)?, id).map_err(refusal)?;
+            Ok(reply)
+        }
+        Action::Poll(_) | Action::Prepare(_) | Action::PrepareHanded(_) => {
+            let step = Step::take(ctx, hook)?;
+            match step.prepare().event {
+                Event::Before { .. } => before::run(ctx, step),
+                Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } | Event::Settle => {
+                    fast::run(ctx, step)
+                }
+                Event::StopSlow { .. } => slow::run(ctx, step),
+                Event::Interrupt
+                | Event::EndTurn { .. }
+                | Event::Stop { guarded: true, .. }
+                | Event::Wait { .. } => idle::run(ctx, step),
+                Event::Start { .. }
+                | Event::SubagentStart { .. }
+                | Event::Prompt { .. }
+                | Event::PreInvocation { .. }
+                | Event::PostToolBatch { .. }
+                | Event::PostToolUse
+                | Event::Run
+                | Event::Boundary { .. }
+                | Event::Register
+                | Event::After { .. }
+                | Event::Ping => boundary::run(ctx, step),
+            }
+        }
+    }
 }

@@ -200,3 +200,6 @@ fn unregister_shutdown_and_supervisor_close_every_writer_to_a_paused_driver() {
         assert!(result.is_err());
     }
 }
+
+#[path = "control.rs"]
+mod control;

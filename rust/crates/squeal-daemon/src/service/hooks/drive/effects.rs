@@ -1,0 +1,190 @@
+//! Guard service effects with the same turn through projection and admission.
+use super::*;
+use receipts::{Pin, Reservation};
+use rusqlite::Transaction;
+use settlement::{Bundle, Error, Settled};
+use squeal_hooks::ReportId;
+
+pub(in crate::service) fn checked(reply: &Reply) -> Result<()> {
+    reply.encode()?;
+    Ok(())
+}
+
+pub(super) fn failure(error: Error) -> Refusal {
+    match error {
+        Error::Busy => Refusal::Busy,
+        Error::Stale | Error::Moved => Refusal::Conflict,
+        Error::TooLarge => Refusal::TooLarge,
+        Error::RolledBack => Refusal::Failed,
+        // 103 keeps a lost ticket quarantined until lifecycle revocation and drain.
+        Error::Expired | Error::Closed | Error::Entropy | Error::Ambiguous => Refusal::Unavailable,
+    }
+}
+
+pub(super) fn committed(ctx: &mut Live<'_>, result: Settled) -> Result<()> {
+    ctx.advance(result.pin)?;
+    // A definite side failure cannot undo the accepted main decision. A
+    // superseded side mark is an intentional no-op, not a failed ticket.
+    if result.end_child {
+        ctx.end_child()?;
+    }
+    for ack in [result.code, result.lint].into_iter().flatten() {
+        ack.map_err(failure)?;
+    }
+    Ok(())
+}
+
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::service) enum Applied {
+    Done,
+    /// A confirmed guarded end revision miss, never an ambiguous ticket.
+    Moved,
+}
+
+fn applied(ctx: &mut Live<'_>, outcome: std::result::Result<Pin, Error>) -> Result<Applied> {
+    match outcome {
+        Ok(p) => {
+            ctx.advance(p)?;
+            Ok(Applied::Done)
+        }
+        Err(Error::Moved) => {
+            ctx.recheck()?;
+            Ok(Applied::Moved)
+        }
+        Err(e) => Err(failure(e)),
+    }
+}
+
+/// For independent actions only. Win a checked-out poll before mutating.
+pub(in crate::service) fn immediate(
+    ctx: &mut Live<'_>,
+    action: settlement::Action,
+    check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+) -> Result<Applied> {
+    ctx.recheck()?;
+    let (c, p) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
+    let outcome = ctx.book.immediate(p, c, action, ctx.deadline, check);
+    applied(ctx, outcome)
+}
+
+pub(super) fn report_by(ctx: &Live<'_>) -> Instant {
+    ctx.deadline.min(Instant::now() + Duration::from_secs(5))
+}
+
+pub(in crate::service) fn reserve<'a>(ctx: &Live<'a>) -> Result<Lease<'a>> {
+    ctx.recheck()?;
+    let lease = ctx
+        .book
+        .reserve(pin(ctx)?, report_by(ctx))
+        .map_err(refusal)?;
+    Ok(Lease::new(ctx.book, lease))
+}
+
+/// Keep cleanup armed across a fallible, consuming call to 103. A raced
+/// alongside writer can refuse the transfer even after a successful read.
+#[must_use]
+pub(in crate::service) struct Lease<'a> {
+    book: &'a Book,
+    pin: Pin,
+    id: ReportId,
+    lease: Option<Reservation>,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        self.book.abandon_preparing(&self.pin, &self.id);
+    }
+}
+
+impl<'a> Lease<'a> {
+    pub(super) fn new(book: &'a Book, lease: Reservation) -> Self {
+        Self {
+            book,
+            pin: lease.pin().clone(),
+            id: lease.id().clone(),
+            lease: Some(lease),
+        }
+    }
+
+    pub(in crate::service) fn abandon(self) {
+        drop(self);
+    }
+
+    fn take(&mut self, ctx: &Live<'_>) -> Result<Reservation> {
+        ctx.recheck()?;
+        let p = pin(ctx)?;
+        if !std::ptr::eq(ctx.book, self.book) || p.identity() != self.pin.identity() {
+            return Err(Refusal::Conflict);
+        }
+        self.book.current(&self.pin).map_err(refusal)?;
+        Ok(self.lease.take().expect("one consuming transfer"))
+    }
+
+    pub(in crate::service) fn immediate(
+        mut self,
+        ctx: &mut Live<'_>,
+        action: settlement::Action,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<Applied> {
+        let lease = self.take(ctx)?;
+        let c = &ctx.pins.as_ref().ok_or(Refusal::Conflict)?.0;
+        let outcome = self
+            .book
+            .immediate_reserved(lease, c, action, ctx.deadline, check);
+        applied(ctx, outcome)
+    }
+
+    pub(in crate::service) fn silent(
+        mut self,
+        ctx: &mut Live<'_>,
+        bundle: Bundle,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+        reply: Reply,
+    ) -> Result<Reply> {
+        self.validate(&reply, None)?;
+        let lease = self.take(ctx)?;
+        let result = self
+            .book
+            .silent(lease, bundle, now()?, ctx.deadline, check)
+            .map_err(failure)?;
+        committed(ctx, result)?;
+        Ok(reply)
+    }
+
+    fn validate(&self, reply: &Reply, expected: Option<&ReportId>) -> Result<()> {
+        let (generation, report) = match reply {
+            Reply::Answer {
+                generation: Some(g),
+                report,
+                ..
+            }
+            | Reply::PiAnswer {
+                generation: g,
+                report,
+                ..
+            } => (g, report.as_ref()),
+            Reply::Renewed {
+                generation, report, ..
+            } => (generation, Some(report)),
+            _ => return Err(Refusal::Invalid),
+        };
+        if generation != &self.pin.identity().action || report != expected {
+            return Err(Refusal::Conflict);
+        }
+        checked(reply)
+    }
+
+    pub(in crate::service) fn offer(
+        mut self,
+        ctx: &Live<'_>,
+        bundle: Bundle,
+        build: impl FnOnce(ReportId) -> Reply,
+    ) -> Result<Reply> {
+        let reply = build(self.id.clone());
+        self.validate(&reply, Some(&self.id))?;
+        let lease = self.take(ctx)?;
+        self.book.offer(lease, bundle).map_err(failure)?;
+        Ok(reply)
+    }
+}

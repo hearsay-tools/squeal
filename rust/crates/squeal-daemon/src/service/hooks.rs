@@ -1,6 +1,6 @@
 //! The live hook boundary. Resolve a consumer once under lifecycle exclusion;
 //! thereafter a driver owns the exact turn, never a lookup recipe.
-mod drive;
+pub(super) mod drive;
 mod expiry;
 mod fence;
 mod lifecycle;
@@ -29,7 +29,7 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Refusal>;
-pub(crate) enum Continuation {}
+pub(crate) type Continuation = Option<drive::Parked>;
 pub(crate) type Book = Authority<Held, Continuation>;
 type Pins = (consumers::Pin, receipts::Pin);
 
