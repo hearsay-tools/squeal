@@ -6,6 +6,8 @@ use crate::writer::{Job, Priority};
 mod fixture;
 #[path = "publication.rs"]
 mod publication;
+#[path = "settlement.rs"]
+mod settlement;
 use fixture::*;
 use std::{
     fs,

@@ -193,8 +193,8 @@ fn invalid_policy_is_not_observation_movement() {
     assert_eq!(c.state().0.holds, 0);
 }
 
-// 032-171: the result is in the journal when Slow inspects. Finish its
-// publication before Fresh even starts, not between reply and projection.
+// 032-171: the flight is settling when Slow inspects. Finish publication
+// before Fresh even starts, not between reply and projection.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn pending_result_published_before_fresh_keeps_the_same_poll() {
@@ -213,14 +213,7 @@ fn publish(after_dispatch: bool) {
     c.handoff(hooks::now().unwrap());
     c.event(|ctx| {
         let h = ctx.engine().unwrap().clone();
-        assert_eq!(h.request_groups(&["suite"], end()).unwrap(), 1);
-        wait(|| h.temp().join("starts").exists());
-        let release = c.f.stall();
-        fs::write(h.temp().join("go"), "").unwrap();
-        wait(|| {
-            h.last()
-                .is_ok_and(|o| o.pending && o.running && !o.executing)
-        });
+        let release = stall(&c, &h);
         assert!(!ctx.presence().unwrap().scanned);
         if after_dispatch {
             crate::registration::AFTER_FRESH_SENT.set(Some(Box::new(move || {
@@ -249,4 +242,64 @@ fn publish(after_dispatch: bool) {
     c.vote(report, true);
     silent(another_stop(&c));
     silent(another_stop(&c));
+}
+
+fn stall(c: &Case, h: &crate::registration::Handle) -> std::sync::mpsc::SyncSender<()> {
+    assert_eq!(h.request_groups(&["suite"], end()).unwrap(), 1);
+    wait(|| h.temp().join("starts").exists());
+    let release = c.f.stall();
+    fs::write(h.temp().join("go"), "").unwrap();
+    wait(|| {
+        h.last()
+            .is_ok_and(|o| o.pending && o.running && !o.executing)
+    });
+    release
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn settling_fresh_is_exclusive_but_inspectable_until_original_deadline() {
+    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    let c = live(Harness::Codex, 10000, GATE);
+    c.event(|ctx| {
+        let h = ctx.engine().unwrap().clone();
+        let release = stall(&c, &h);
+        let other = h.clone();
+        crate::registration::AFTER_FRESH_SENT.set(Some(Box::new(move || {
+            assert!(!other.hook_status(end()).unwrap().ready);
+            assert_eq!(other.fresh(end()).unwrap_err().kind(), WouldBlock);
+            assert_eq!(other.refresh(false, end()).unwrap_err().kind(), WouldBlock);
+            assert_eq!(other.published(end()).unwrap_err().kind(), WouldBlock);
+        })));
+        let deadline = Instant::now() + Duration::from_millis(500);
+        assert_eq!(h.fresh(deadline).unwrap_err().kind(), TimedOut);
+        assert!(Instant::now() >= deadline);
+        assert!(h.last().unwrap().pending);
+        // Mailbox round trip after expiry, even with Main still blocked.
+        assert!(!h.hook_status(end()).unwrap().ready);
+        release.send(()).unwrap();
+        assert!(h.fresh(end()).unwrap().files[0].current);
+        assert_eq!(fs::read(h.temp().join("starts")).unwrap(), b"x");
+    });
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn settling_fresh_refuses_withdrawal_during_discovery() {
+    let c = live(Harness::Codex, 10000, GATE);
+    c.event(|ctx| {
+        let h = ctx.engine().unwrap().clone();
+        let release = stall(&c, &h);
+        let other = h.clone();
+        let path = c.f.settings.root.join("x.test.mjs");
+        crate::registration::AFTER_FRESH_SENT.set(Some(Box::new(move || {
+            assert!(!other.hook_status(end()).unwrap().ready);
+            fs::write(path, RED).unwrap();
+            release.send(()).unwrap();
+        })));
+        assert_eq!(
+            h.fresh(end()).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    });
 }
