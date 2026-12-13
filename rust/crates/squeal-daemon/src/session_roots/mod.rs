@@ -1,8 +1,9 @@
 //! Private shell routes. Saved digests select, but never extend, the caller's allowlist.
 mod files;
 mod gate;
-pub use gate::fast_gate;
 mod paths;
+
+pub use gate::fast_gate;
 
 use crate::scratch::Scratch;
 use files::{Directory, Key};
@@ -154,10 +155,10 @@ impl SessionRoots {
         self.error.take()
     }
 
-    fn attempt<T>(&mut self, f: impl FnOnce(&Self) -> io::Result<Option<T>>) -> Option<T> {
+    fn attempt<T: Default>(&mut self, f: impl FnOnce(&Self) -> io::Result<T>) -> T {
         f(self).unwrap_or_else(|e| {
             self.error.get_or_insert(e);
-            None
+            T::default()
         })
     }
 }
@@ -201,15 +202,11 @@ impl Roots for SessionRoots {
     fn set(&mut self, key: &JsString, at: &Location) {
         self.attempt(|s| {
             s.directory
-                .update(&Key::new(s.harness, key)?, Some(s.binding(at)?.id))?;
-            Ok(Some(()))
+                .update(&Key::new(s.harness, key)?, Some(s.binding(at)?.id))
         });
     }
 
     fn forget(&mut self, key: &JsString) {
-        self.attempt(|s| {
-            s.directory.update(&Key::new(s.harness, key)?, None)?;
-            Ok(Some(()))
-        });
+        self.attempt(|s| s.directory.update(&Key::new(s.harness, key)?, None));
     }
 }

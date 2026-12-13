@@ -5,6 +5,7 @@ use rustix::process::geteuid;
 use squeal_hooks::Harness;
 use squeal_json::JsString;
 use squeal_keys::digest::{hex, sha256};
+use squeal_store::StoreKind;
 use std::collections::BTreeMap;
 use std::fs::{File, Metadata, TryLockError};
 use std::io::{self, Read, Write};
@@ -60,17 +61,31 @@ fn private(meta: &Metadata, mode: u32) -> bool {
     meta.uid() == geteuid().as_raw() && meta.mode() & 0o7777 == mode
 }
 
+fn open_directory(path: &Path) -> io::Result<File> {
+    paths::canonical(path)?;
+    for component in path.iter() {
+        for reserved in [".git", "squeal-sessions", "squeal-dev"] {
+            require(!component.eq_ignore_ascii_case(reserved))?;
+        }
+    }
+    let dir = File::from(open(
+        path,
+        FLAGS | OFlags::DIRECTORY | OFlags::RDONLY,
+        Mode::empty(),
+    )?);
+    require(private(&dir.metadata()?, 0o700))?;
+    for kind in StoreKind::ALL {
+        require(matches!(
+            statat(&dir, kind.file_name(), AtFlags::SYMLINK_NOFOLLOW),
+            Err(rustix::io::Errno::NOENT)
+        ))?;
+    }
+    Ok(dir)
+}
+
 impl Directory {
     pub fn new(path: &Path) -> io::Result<Self> {
-        paths::canonical(path)?;
-        require(!path.components().any(|c| {
-            matches!(
-                c.as_os_str().to_str(),
-                Some(".git" | "squeal-sessions" | "squeal-dev")
-            )
-        }))?;
-        let meta = path.symlink_metadata()?;
-        require(private(&meta, 0o700))?;
+        let meta = open_directory(path)?.metadata()?;
         Ok(Self {
             path: path.to_owned(),
             dev: meta.dev(),
@@ -81,12 +96,7 @@ impl Directory {
     // Lock the stable directory, not the snapshot inode that rename will replace.
     // Open separately each time, so two calls in the same process contend too.
     fn locked(&self) -> io::Result<File> {
-        paths::canonical(&self.path)?;
-        let dir = File::from(open(
-            &self.path,
-            FLAGS | OFlags::DIRECTORY | OFlags::RDONLY,
-            Mode::empty(),
-        )?);
+        let dir = open_directory(&self.path)?;
         let end = Instant::now() + Duration::from_millis(250);
         loop {
             match dir.try_lock() {
@@ -130,7 +140,8 @@ impl Directory {
         } else {
             replace(&dir, key, slots)?;
         }
-        dir.sync_all()
+        rustix::fs::fsync(&dir)?;
+        Ok(())
     }
 }
 
@@ -155,9 +166,8 @@ fn read(dir: &File, key: &Key) -> io::Result<Slots> {
     let (body, checksum) = bytes.split_at(bytes.len() - 32);
     require(body.starts_with(&key.session) && sha256(&[body]) == checksum)?;
     let mut slots = Slots::new();
-    for record in body[32..].chunks_exact(64) {
-        let slot = record[..32].try_into().unwrap();
-        let root = record[32..].try_into().unwrap();
+    let (ids, _) = body[32..].as_chunks::<32>();
+    for &[slot, root] in ids.as_chunks::<2>().0 {
         require(slots.insert(slot, root).is_none())?;
     }
     Ok(slots)

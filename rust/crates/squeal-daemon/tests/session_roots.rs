@@ -230,3 +230,6 @@ fn raced_invocations_modify_only_their_slot_even_with_different_allowlists() {
         );
     }
 }
+
+#[path = "session_roots/private.rs"]
+mod private;
