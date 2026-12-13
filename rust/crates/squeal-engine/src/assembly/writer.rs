@@ -29,6 +29,12 @@ impl WorktreeEngine {
         };
         Some((self.token, write))
     }
+    /// Includes listing movement and watch loss, neither of which needs a
+    /// numbered revision or a durable file update. Capture with the pass.
+    pub fn pending_pass_changed(&self) -> bool {
+        self.pass.as_ref().is_some_and(PendingPass::changed)
+    }
+
     /// Copy alongside the pending inventory. Only use after committing that
     /// inventory, with the corresponding complete set of file_hashes rows.
     pub fn inventory_inputs(&self) -> io::Result<ExactInputs> {
