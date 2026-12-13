@@ -204,3 +204,6 @@ fn a_foreign_turn_or_replaced_generation_cannot_restore_history() {
         );
     }
 }
+
+#[path = "lifecycle_seed_races.rs"]
+mod seed;

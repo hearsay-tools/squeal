@@ -117,18 +117,7 @@ fn pre_engine_start_compact_sweep_and_end_including_a_retired_linked_root() {
         Err(Refusal::NotRegistered)
     );
     let first = open(&d, &r, start("main", "startup"));
-    writer::snapshot(&d.scratch, StoreKind::Main, |tx| {
-        let pin = key(&r, "main").resolve(tx)?.unwrap();
-        assert!(pin.generation() == &first);
-        let debt = context::owed(tx, &pin)?.unwrap();
-        let Some(squeal_text::daemon::Daemon::Down(h)) = debt.seed.header.daemon else {
-            panic!("a Ready peer is not this engine")
-        };
-        assert_eq!(h.starting_since, Some(pin.registered_at() as f64));
-        assert!(debt.primer);
-        Ok(())
-    })
-    .unwrap();
+    seed::assert_first_grace(&d, &r, &first);
     assert!(d.call("stats", &[])["roots"].as_array().unwrap().is_empty());
     let id = register(&d, &r);
     let peer = register(&d, &other);
@@ -300,3 +289,6 @@ fn crash_after_lost_open_preserves_the_debt_not_the_server_pin() {
 
 #[path = "native.rs"]
 mod native;
+
+#[path = "lifecycle_seed_peer.rs"]
+mod seed;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::hook_registration::Inputs;
-use squeal_hooks::{Lifecycle, header::Rest};
+use squeal_hooks::{Lifecycle, LifecycleReply, header::Rest};
 use squeal_presence::{DaemonView, Down, MarkedStart, StartMark};
 
 impl Engine {
@@ -61,14 +61,14 @@ impl Service {
             None
         };
         fence.engine = engine.as_deref();
-        let at = now()?;
         let result = if !matches!(hook.action, Lifecycle::Open { .. }) {
-            hook_registration::handle(&self.lifecycle, &mut fence, root, hook, at, None, end)
+            hook_registration::handle(&self.lifecycle, &mut fence, root, hook, now()?, None, end)
         } else if let Some(e) = &engine {
             if supplied.is_some_and(|s| s != &e.settings) {
                 return Err(Refusal::Conflict);
             }
             self.validate(&e.settings)?;
+            let at = now()?;
             let env = hook_registration::environment(&self.scratch, &e.settings, e.handle.temp())?;
             hook_registration::handle(
                 &self.lifecycle,
@@ -85,25 +85,10 @@ impl Service {
             )
         } else {
             let settings = supplied.ok_or(Refusal::NotRegistered)?;
-            self.validate(settings)?;
-            // The transition reservation covers the exact absence check and
-            // the entire Open. Never hold the map over a presence or DB read.
-            let check = |_: &Scratch, path: &Path| {
-                let mut registry = self.registry.lock().unwrap();
-                if registry.changing && matches!(registry.engine(path, end), Ok(None)) {
-                    Ok(())
-                } else {
-                    Err(std::io::Error::other("inactive root lost"))
-                }
-            };
-            crate::lifecycle::open_inactive(
-                &self.lifecycle,
-                &mut fence,
-                settings,
-                hook,
-                end,
-                |at| hook_presence::History::peer(&self.scratch, root, &check, at, end),
-            )
+            if root.as_os_str() != settings.root.as_os_str() {
+                return Err(Refusal::Conflict);
+            }
+            self.open_inactive(&mut fence, settings, hook, end)
         }?;
         let reply = result.encode()?;
         fence.check(end)?;
@@ -111,5 +96,44 @@ impl Service {
             e.book.current(p).map_err(refusal)?;
         }
         Ok(reply)
+    }
+
+    fn open_inactive(
+        &self,
+        fence: &mut LiveFence<'_>,
+        settings: &Settings,
+        hook: &Hook<Lifecycle>,
+        end: Instant,
+    ) -> Result<LifecycleReply> {
+        self.validate(settings)?;
+        // The transition reservation excludes history creation, retirement
+        // and engine arrival. A root with an existing history binding is
+        // not vacant: compare its literal settings and keep its epoch.
+        let history = self
+            .registry
+            .lock()
+            .unwrap()
+            .bindings()
+            .into_iter()
+            .find(|b| b.settings.root.as_os_str() == settings.root.as_os_str());
+        if history.as_ref().is_some_and(|b| b.settings != *settings) {
+            return Err(Refusal::Conflict);
+        }
+        let check = |_: &Scratch, path: &Path| {
+            let mut registry = self.registry.lock().unwrap();
+            let valid = match &history {
+                Some(Active::History(binding)) => registry.check_history(binding, end).is_ok(),
+                Some(Active::Engine(_)) => false,
+                None => matches!(registry.engine(path, end), Ok(None)),
+            };
+            if registry.changing && valid {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("inactive root lost"))
+            }
+        };
+        crate::lifecycle::open_inactive(&self.lifecycle, fence, settings, hook, end, |at| {
+            hook_presence::History::peer(&self.scratch, &settings.root, &check, at, end)
+        })
     }
 }
