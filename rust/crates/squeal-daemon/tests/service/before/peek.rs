@@ -6,9 +6,13 @@ use squeal_hooks::{
 
 // Read the next unrestricted test delta, without claiming it on behalf of 118.
 fn owed(f: &Fixture) -> Vec<news::Kind> {
-    let worktree = squeal_keys::files::worktree_id(f.settings.root.to_str().unwrap());
+    recorded(&f.service.scratch, &f.settings)
+}
+
+pub(super) fn recorded(scratch: &Scratch, settings: &Settings) -> Vec<news::Kind> {
+    let worktree = squeal_keys::files::worktree_id(settings.root.to_str().unwrap());
     let at = hooks::now().unwrap();
-    writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+    writer::snapshot(scratch, StoreKind::Main, |tx| {
         let c = Key::new(&worktree, "s", "main")?.resolve(tx)?.unwrap();
         let read = crate::test_news::read(tx, &c, at, None)?;
         let roots = news::TempRoots::new::<&str>(&[]);
@@ -22,7 +26,7 @@ fn owed(f: &Fixture) -> Vec<news::Kind> {
     .unwrap()
 }
 
-fn change(f: &Fixture, h: &Handle, text: &str) {
+pub(super) fn change(f: &Fixture, h: &Handle, text: &str) {
     let old = h.hook_status(end()).unwrap().revision;
     fs::write(f.settings.root.join("x.test.mjs"), text).unwrap();
     wait(|| {
@@ -39,13 +43,18 @@ fn change(f: &Fixture, h: &Handle, text: &str) {
     });
 }
 
-fn vote(f: &Fixture, id: &str, report: ReportId, accepted: bool) -> Result<Reply, Refusal> {
+pub(super) fn vote(
+    f: &Fixture,
+    id: &str,
+    report: ReportId,
+    accepted: bool,
+) -> Result<Reply, Refusal> {
     let mut call = prepare("main", None);
     call.action = Action::Verdict { report, accepted };
     send(&f.service, &f.settings, id, call)
 }
 
-const BROKEN: &str = "import test from 'node:test';test('works',()=>{throw Error('broke')});test('new',()=>{throw Error('first')});";
+pub(super) const BROKEN: &str = "import test from 'node:test';test('works',()=>{throw Error('broke')});test('new',()=>{throw Error('first')});";
 
 #[test]
 #[ignore = "requires paired Node executables"]

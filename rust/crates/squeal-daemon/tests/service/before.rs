@@ -1,4 +1,4 @@
-//! Live before driver tests.
+//! Before driver tests.
 use super::*;
 use crate::consumers::{Key, Slot};
 use squeal_hooks::{Answer, Reply};
@@ -113,8 +113,12 @@ fn ready(s: &Service, settings: &Settings, id: &str) -> Handle {
 }
 
 fn state(s: &Service, settings: &Settings) -> (bool, Option<i64>) {
+    stored(&s.scratch, settings)
+}
+
+fn stored(scratch: &Scratch, settings: &Settings) -> (bool, Option<i64>) {
     let worktree = squeal_keys::files::worktree_id(settings.root.to_str().unwrap());
-    writer::snapshot(&s.scratch, StoreKind::Main, |tx| {
+    writer::snapshot(scratch, StoreKind::Main, |tx| {
         let c = Key::new(&worktree, "s", "main")?.resolve(tx)?.unwrap();
         Ok((
             c.turn(tx)?.idle.is_some(),

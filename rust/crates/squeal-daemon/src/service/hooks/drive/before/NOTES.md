@@ -1,4 +1,4 @@
-# Live Before (032-117)
+# Before (032-117, 032-194)
 
 `drive::before::run(&mut Live, Step) -> Result<Reply>` handles the normalized
 `Event::Before` on the existing service route. No new types or wire fields.
@@ -23,7 +23,29 @@ turn. No consumer means allow without opening one. No retries on refusal.
   A speaking peek or Pi handed-debt clear holds the exact bundle for 127's
   verdict, even when the latter has no text. Do not refresh at vote. The
   unrestricted next delta in the tests comes from the actual durable view,
-  not a second event driver. History without a live engine is separate.
+  not a second event driver.
+
+## Without an engine (032-194)
+
+After checking the native Prepare and its prior on the original call, pass
+`Event::Before` to `hooks::drive(ctx, hook)` on either `HistoryAccess::admit`
+(`history.call()?`) or `Private::with_call`. No poll. Encode inside the
+callback and keep the final authority checks. This driver does not enable
+that route in `admit_native`.
+
+- Commands take the ordinary per-harness miss path. No cwd lookup, launch,
+  Git command, Fresh or denial spend. For edits use the same policy and
+  `Event::Peek` with `Mode::History`, no endpoint and skipped ensure. A
+  stale observed regression can interrupt. A first failure cannot. Never
+  substitute history on a failed live projection. Missing trusted presence
+  (including a fresh retained heartbeat without a live view) can refuse a
+  peek. No synthesized outage warning or housekeeping on Before.
+- Immediate resume and silent payment use 182's mutation fence. A report
+  holds the exact view and turn effects. Use `HistoryRequest::Bound` with
+  the issuing peer epoch for Verdict. Privately suspend the same book with
+  the exact pin and report **before** output, then use its one verdict.
+  Close immediately without a report. Output loss isn't acceptance. Neither
+  a lost vote reply nor a changed owner authorizes replay.
 
 ## Adapter requirement and reproduction
 
