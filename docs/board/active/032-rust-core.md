@@ -71,7 +71,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-119 Fast Stop | planned | D fast Stop and Pi settle | News, handoff and guarded end under contention |
 | 032-120 Slow Stop | planned | D waiting entry | Required requests, turn and hold precede delivery |
 | 032-121 Idle decisions | planned | D idle wake and end-turn | Cancellable turn-pinned wait with actual rekey and trim |
-| 032-122 Common projection | running (`3fb646c2`) | D delivery and Stop read adapter | One observation per step with immediate guards and independent sides |
+| 032-122 Common projection | review | D delivery and Stop read adapter | One observation per step with immediate guards and independent sides |
 | 032-124 Report budget | review | H and D disclosure limits | Real boundary cases preserve speech, commands and exact charges |
 | 032-125 Confirmation | review | D registration and engine | Unobserved change invalidates a current claim without rotating unchanged guard |
 | 032-126 Stop report text | review | D captured fast and slow reasons | Ordered evidence and commands with actual news or status |
@@ -79,6 +79,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-128 Loss cuts | running (`16167e3d`) | D reset-only prompt and nested fast effects | Refused and lost news preserve TS effect timing |
 | 032-129 Historical waiter | running (`d35e2c2d`) | D durable Idle selection | Committed matching-key wake without a currency claim |
 | 032-130 Stop preflight | running (`8cbdc1bc`) | D trusted stop, launch and edit evidence | Conditional per-root marks and warnings without unauthorized launch |
+| 032-131 Live fixture | planned | D process test support | Real CLI, paired clones, daemon, debt and clean shutdown with private shims |
+| 032-132 Hook parity gate | planned | Rust parity workflow | Real ignored hook tests and JS shims on both Node pairings |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

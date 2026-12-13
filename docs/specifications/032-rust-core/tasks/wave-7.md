@@ -876,3 +876,40 @@ Test real scratch concurrent roots, rowless cases, equal, replaced and
 expired marks, wrong owner/path, no git on no mark, and `not-validated`
 contrasts. No launch, lifecycle, service, routing or 105 edits. Report
 writer and evidence interfaces early.
+
+## 032-131 Real process fixture
+
+Use /worker. Slice at D `tests/live/NOTES.md`, 108 CLI `src/hook/NOTES.md`
+and 109. Own new D `tests/hook_process.rs` and `tests/hook_process/`
+including NOTES. Supply one reusable Linux fixture for all five hosts with
+real CLI, daemon, separate worktree settings, controlled JS producer,
+explicit trusted shim connection facts, synthetic users, scratch-only and
+reliable orphan/child cleanup. Use absolute `SQUEAL_BIN` for matching CLI,
+`CARGO_BIN_EXE_squeal-dev`, both explicit Node orders. Mark paired tests
+ignored in the unprovisioned build. Start by proving real CLI empty-store
+start, durable paired/resume debt and linked end while peer survives. Inspect
+exact generation, launcher count, live-path sentinels, presence, writer
+and lifecycle order, not hook text. Keep proofs true as refused business
+drivers become wired: induce actual output loss at a deterministic pre-vote
+barrier, not a check that a placeholder still refuses. Prove retirement and
+clean exit. Reuse 70 test helpers without changing that target if practical.
+No production changes or plugin rebuild. Describe how later native and shim
+process proofs reuse your fixture without hidden host assumptions. No
+shipping launcher or benchmark. See common checks and `wave-7-challenge`.
+
+## 032-132 Hook parity gate
+
+Use /worker. Slice at `.github/workflows/rust-parity.yml` only plus a
+small local script under `rust/` if necessary. Audit current hook tests,
+including ignored daemon, CLI, fixture drift and JS adapters. Enable the
+new live checks in both Node 22.19/26.13 pairings, including 122, 124–126.
+Run the client and both shims' Node tests on each runtime. Preserve existing
+job names, triggers, least privilege and coverage. No new dependencies,
+untrusted interpolation or silent skips. Do not select unrelated ignored
+tests requiring a user bus or privileged host. Document exactly where to
+add later process proofs including D `--test hook_process` with SQUEAL_BIN
+and `daemon-allocator` (131 is not in this base, do not name a missing
+target in running commands). Validate workflow, shell and discovery without
+rerunning full suites; use a small focused example. Record environment,
+required cwd, CI-only risks and outstanding manual selections. Common checks
+above; no pushes, workflow runs or production edits.
