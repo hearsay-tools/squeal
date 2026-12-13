@@ -1,28 +1,37 @@
+//! Release a real JS flight after projection and before validation, with
+//! the old wait still checked out. No second Prepare to recover a poll.
 use super::*;
 use crate::service::hooks::drive::Step;
+use std::rc::Rc;
 
-// A real JS producer completes between projection and the pre-effect check.
-#[test]
-#[ignore = "requires paired Node executables"]
-fn completion_during_timeout_discards_the_open_hold_not_the_wait() {
-    let source = GATE.replace("\n});", "\n throw Error('wrong');\n});");
-    let c = live(Harness::Codex, 0, &source);
+fn completing(wait_ms: u32, cut: impl FnOnce(&Case, WaitId) + 'static) -> (Rc<Case>, WaitId) {
+    let c = Rc::new(live(Harness::Codex, wait_ms, GATE));
     let token = pending(c.start());
     c.handoff(hooks::now().unwrap());
     c.event(|ctx| {
         assert_eq!(ctx.handle.request_groups(&["suite"], end()).unwrap(), 1);
         let handle = ctx.handle.clone();
+        let case = c.clone();
+        let checked_out = token.clone();
         wait(|| handle.temp().join("starts").exists());
-        Step::before_slow_check(move || {
+        Step::before_slow_check(move |s| {
+            assert!(!s.facts.as_ref().unwrap().fresh);
             fs::write(handle.temp().join("go"), "").unwrap();
             wait(|| {
                 handle
                     .last()
                     .is_ok_and(|o| !o.running && !o.pending && o.notifications == 1)
             });
+            assert_eq!(s.recheck().unwrap_err().to_string(), "inspection changed");
+            cut(&case, checked_out);
         });
     });
-    let next = pending(c.send(Action::Poll(token.clone())).unwrap());
+    (c, token)
+}
+
+fn rotated(c: &Case, token: WaitId) -> WaitId {
+    let reply = c.send(Action::Poll(token.clone())).unwrap();
+    assert!(matches!(reply, Reply::Pending { retry_ms: 1, .. }));
     assert!(matches!(
         c.send(Action::Poll(token)),
         Err(Refusal::Conflict)
@@ -30,10 +39,140 @@ fn completion_during_timeout_discards_the_open_hold_not_the_wait() {
     let (turn, recorded, _) = c.state();
     assert!(recorded && turn.idle.is_some());
     assert_eq!(turn.holds, 0);
+    pending(reply)
+}
+
+fn completed(wait_ms: u32, accept: bool) {
+    let (c, token) = completing(wait_ms, |_, _| {});
+    let next = rotated(&c, token);
     let report = held(c.send(Action::Poll(next)).unwrap());
+    assert_eq!(Step::slow_calls(), (1, 0));
     assert_eq!(c.state().0.holds, 1);
-    c.vote(report, true);
+    c.vote(report, accept);
     silent(c.start());
+    assert_eq!(c.state().0.holds, 1);
+    if !accept {
+        // Takeover survived the loss. Only the exact news is still owed.
+        c.vote(held(another_stop(&c)), true);
+    }
+    silent(another_stop(&c));
     silent(another_stop(&c));
     c.event(|ctx| assert_eq!(fs::read(ctx.handle.temp().join("starts")).unwrap(), b"x"));
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn completion_during_timeout_discards_the_open_hold_not_the_wait() {
+    completed(0, true);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn completion_before_request_then_rejected_news() {
+    completed(10000, false);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn cancellation_during_completion_prevents_rotation() {
+    let (c, token) = completing(10000, |c, id| {
+        assert!(matches!(c.send(Action::Cancel(id.clone())), Ok(Reply::Cancelled(t)) if t == id));
+    });
+    assert!(matches!(
+        c.send(Action::Poll(token)),
+        Err(Refusal::Conflict)
+    ));
+    assert_eq!(c.state().0.holds, 0);
+    c.vote(held(another_stop(&c)), true);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn prompt_during_completion_rejects_even_the_same_stamp() {
+    let (c, token) = completing(0, |c, _| {
+        let stamp = c.state().0.idle.unwrap().handoff_at.unwrap();
+        c.write(Write::Prompt);
+        c.handoff(stamp);
+    });
+    let epoch = c.state().2;
+    assert!(matches!(
+        c.send(Action::Poll(token)),
+        Err(Refusal::Conflict)
+    ));
+    let (turn, _, next) = c.state();
+    assert!(epoch < next && turn.idle.is_some());
+    assert_eq!(turn.holds, 0);
+    c.vote(held(another_stop(&c)), true);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn changed_handoff_before_dispatch_does_not_spend_name_or_accept_stamp() {
+    let c = Rc::new(live(Harness::Codex, 10000, GATE));
+    let token = pending(c.start());
+    let stamp = hooks::now().unwrap();
+    c.handoff(stamp - 1);
+    let case = c.clone();
+    Step::before_slow_check(move |s| {
+        case.handoff(stamp);
+        assert_eq!(
+            s.recheck().unwrap_err().to_string(),
+            "main evidence changed"
+        );
+    });
+    let next = rotated(&c, token);
+    assert_eq!(Step::slow_calls(), (1, 0));
+    c.event(|ctx| {
+        let observed = ctx.handle.hook_status(end()).unwrap();
+        assert!(!matches!(
+            observed.files[0].phase,
+            Some(squeal_scheduler::Phase::Queued | squeal_scheduler::Phase::Running(_))
+        ));
+    });
+    // Both the earlier stamp and its tentative asked set must be gone.
+    let asked = pending(c.send(Action::Poll(next)).unwrap());
+    c.event(|ctx| wait(|| ctx.handle.temp().join("starts").exists()));
+    // Move just the idle file list as a Pending poll validates. Neither a
+    // fresh request nor a reset of the already accepted handoff is allowed.
+    move_idle(&c, stamp);
+    let next = rotated(&c, asked);
+    let reply = c.send(Action::Poll(next)).unwrap();
+    assert!(matches!(reply, Reply::Pending { retry_ms: 250, .. }));
+    c.event(|ctx| fs::write(ctx.handle.temp().join("go"), "").unwrap());
+    c.vote(held(finished(&c, pending(reply))), true);
+    assert_eq!(Step::slow_calls(), (1, 1));
+    c.event(|ctx| assert_eq!(fs::read(ctx.handle.temp().join("starts")).unwrap(), b"x"));
+}
+
+pub(super) fn move_idle(c: &Rc<Case>, stamp: i64) {
+    let case = c.clone();
+    Step::before_slow_check(move |s| {
+        case.write(Write::End {
+            idle: Idle {
+                handoff_ms: Some(stamp as u64),
+                new_test_files: true,
+                ..Idle::default()
+            },
+            at_revision: None,
+        });
+        assert_eq!(
+            s.recheck().unwrap_err().to_string(),
+            "main evidence changed"
+        );
+    });
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn invalid_policy_is_not_observation_movement() {
+    let c = live(Harness::Codex, 10000, RED);
+    let token = pending(c.start());
+    c.handoff(hooks::now().unwrap());
+    let policy = c.f.settings.root.join("squeal.config.json");
+    Step::before_slow_check(move |_| fs::write(policy, "{").unwrap());
+    assert!(matches!(
+        c.send(Action::Poll(token)),
+        Err(Refusal::Unavailable)
+    ));
+    assert_eq!(c.state().0.holds, 0);
 }

@@ -1,4 +1,6 @@
 //! Waiting Stop: record first, park the policy machine, take the idle turn before delivery.
+#[cfg(test)]
+mod probe;
 mod report;
 use super::*;
 use crate::{
@@ -76,6 +78,8 @@ fn begin(ctx: &mut Live<'_>, step: &Step<'_>, owner: &Owner<'_>) -> Result<Optio
         // Startup can publish a new inventory while we record this entry.
         let c = ctx.pins.as_ref().unwrap().0.clone();
         let check = move |tx: &rusqlite::Transaction<'_>| Ok(c.harness(tx)? == harness);
+        #[cfg(test)]
+        probe::record();
         if immediate(ctx, Write::RecordWait, check)? != Applied::Done {
             return Err(Refusal::Conflict);
         }
@@ -264,9 +268,7 @@ fn decide(
 
 fn moved(s: &hook_read::Step<'_>) -> io::Result<bool> {
     #[cfg(test)]
-    if let Some(run) = BEFORE_CHECK.take() {
-        run();
-    }
+    probe::check(s);
     Ok(s.movement()?.is_some())
 }
 
@@ -276,6 +278,8 @@ fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> R
     }
     if !tests.is_empty() && Instant::now() < end {
         let names = tests.iter().map(String::as_str).collect::<Vec<_>>();
+        #[cfg(test)]
+        probe::request();
         ctx.handle
             .request_groups(&names, end)
             .map_err(unavailable)?;
@@ -286,14 +290,3 @@ fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> R
 // Wave 9: dispatch these names to the lint producer under the same deadline.
 // Until then leave the observed checks open; never send them to the test owner.
 fn request_lint_groups(_ctx: &Live<'_>, _groups: &[String], _end: Instant) {}
-
-#[cfg(test)]
-thread_local! {
-    static BEFORE_CHECK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
-}
-#[cfg(test)]
-impl Step<'_> {
-    pub(in crate::service) fn before_slow_check(run: impl FnOnce() + 'static) {
-        BEFORE_CHECK.set(Some(Box::new(run)));
-    }
-}

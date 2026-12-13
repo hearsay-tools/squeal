@@ -79,12 +79,10 @@ fn held(reply: Reply) -> ReportId {
         panic!("expected held failure news")
     };
     let text = text.as_str().unwrap();
-    assert!(
-        text.contains("1 check fails: ") && text.contains("owed"),
-        "{text}"
-    );
     assert!(text.contains("`sq run suite --wait`"));
-    assert!(text.contains("FAIL") && text.contains("sq why"), "{text}");
+    let (reason, news) = text.split_once("\n\nSQUEAL").expect("reason before news");
+    assert!(reason.contains("1 check fails: ") && reason.contains("owed"));
+    assert!(news.contains("FAIL") && news.contains("sq why"), "{text}");
     report
 }
 
@@ -157,17 +155,24 @@ test('owed', async()=>{
  const dir=tmpdir();appendFileSync(dir+'/starts','x');
  const end=Date.now()+10000;
  while(!existsSync(dir+'/go')){if(Date.now()>end)throw Error('test gate');await setTimeout(10)}
+ throw Error('wrong');
 });"#;
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn running_required_file_uses_one_budget_and_one_request() {
-    let c = live(Harness::Codex, 1500, GATE);
-    let asked = pending(another_stop(&c));
+    let c = std::rc::Rc::new(live(Harness::Codex, 1500, GATE));
+    let stamp = hooks::now().unwrap();
+    c.handoff(stamp);
+    let asked = pending(c.start());
     c.event(|ctx| wait(|| ctx.handle.temp().join("starts").exists()));
     let next = pending(c.send(Action::Poll(asked)).unwrap());
     thread::sleep(Duration::from_millis(1500));
-    let result = c.send(Action::Poll(next));
+    // At timeout the first fallback loses its read. The next poll must
+    // still time out, not start another budget or submit the group again.
+    movement::move_idle(&c, stamp);
+    let retry = pending(c.send(Action::Poll(next)).unwrap());
+    let result = c.send(Action::Poll(retry));
     c.event(|ctx| {
         assert_eq!(fs::read(ctx.handle.temp().join("starts")).unwrap(), b"x");
         fs::write(ctx.handle.temp().join("go"), "").unwrap();

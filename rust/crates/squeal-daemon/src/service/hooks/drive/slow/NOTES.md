@@ -72,3 +72,22 @@ guarded skips. No new public types, wire fields, registration or launch.
   assertion uses 122 Stop delivery after two silent Slow entries, then two
   more delivery reads after acceptance. Tool delivery has separate initial
   registration debt in this fixture.
+
+## Observation movement (032-157)
+
+- A gated JS failure after an all-running projection changes 122's
+  inspection. Previously `recheck()` returned `inspection changed` and the
+  driver lost its checked-out wait to `Unavailable`. Separately a committed
+  End can change Main without changing the receipt turn. `Pending` used to
+  skip that comparison even though a poll can advance 94's clocks and names.
+- `hook_read::Step::movement()` distinguishes inspection and Main inequality
+  from errors. Other drivers keep strict `recheck()`. Slow polls a bounded
+  clone. On inequality discard the entire proposal, including any rendered
+  hold. Park the old machine with 127's original clock, HEAD cache, turn,
+  deadline and cancellation checks. Return a 1 ms host poll, not a local
+  retry. Never re-enter Prepare or replay dispatch, takeover or news.
+- This cut is before effects only. Policy, side, authority, read and Fresh
+  confirmation failures remain refusals. No inference from error text,
+  Busy, or a failed writer guard. See `tests/service/slow/movement.rs` for
+  both cuts, real dispatch counts, rejection and cancellation. The separate
+  competing-writer case is 156; joined process coverage belongs to 139.
