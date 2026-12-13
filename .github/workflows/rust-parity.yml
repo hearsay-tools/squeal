@@ -96,6 +96,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+      # 032-132: rust.yml runs the native CLI hook tests and reads the golden
+      # vectors. Check their TypeScript producers and the JS adapters from the repo root.
+      - name: Hook fixture drift, socket client, Pi and OpenCode on both Node versions
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          shopt -s failglob
+          dev=$(command -v node)
+          for runtime in "$FLOOR_NODE" "$dev"; do
+            "$runtime" --version
+            PATH="${runtime%/*}:$PATH" pnpm exec vitest run test/contracts/hooks-{before,header,news,shell}/*.test.ts
+            "$runtime" --test --test-concurrency=1 rust/shims/{client,pi,opencode}/*.test.mjs
+          done
       - name: Engine host tests and live worktrees on both Node versions
         working-directory: rust
         timeout-minutes: 15
@@ -113,6 +126,10 @@ jobs:
         run: |
           cargo build --locked -j 2 -p squeal-daemon --features daemon-allocator --bin squeal-dev
           cargo clippy --locked -j 2 -p squeal-daemon --features daemon-allocator --all-targets -- -D warnings
+      # Keep the Node-backed hook targets explicit. report_limit and stop_text
+      # import tsx from the root install. For 032-131 add --test hook_process
+      # to daemon() below (daemon-allocator), setting SQUEAL_BIN="$PWD/target/debug/squeal"
+      # alongside SQUEAL_NODE to use the matching CLI built above.
       - name: Clone daemon on both Node pairings
         working-directory: rust
         timeout-minutes: 20
@@ -123,7 +140,9 @@ jobs:
             # launch's ignored user-systemd scope probe needs a real user bus.
             SQUEAL_NODE="$1" SQUEAL_PEER_NODE="$2" cargo test --locked -j 2 -p squeal-daemon \
               --features daemon-allocator --lib --test registration --test service --test ledger \
-              --test inventory --test results --test journal --test live -- --ignored --test-threads=1
+              --test inventory --test results --test journal --test live \
+              --test socket --test commands --test hook_view --test hook_read --test confirmation \
+              --test report_limit --test stop_facts --test stop_text -- --ignored --test-threads=1
           }
           daemon "$FLOOR_NODE" "$dev"
           daemon "$dev" "$FLOOR_NODE"
