@@ -399,3 +399,23 @@ bytes, sorted descriptor and current SQL and journal API. Keep path ids, not
 another tree of strings. Own these files and inventory code, tests and notes.
 Test stored JSON against TS and prove unchanged hashes. No shared growth,
 assembly or journal edits. If the rows already match, document that proof.
+
+### Integration for 69: two identities
+
+Read `squeal-daemon/src/{launch,socket,allocator,registration}/NOTES.md`.
+Use `server.incarnation()` for the endpoint, not the guard id. A second
+identity is needed inside that lifetime. Delay an unregister from client A
+until after B replaces the registration for the same root. Serialization
+alone won't reject A. Return the registration incarnation and require it
+on unregister. Pin any operation targeting a particular owner, including
+explicit replacement, before mutation. Reject a mismatch and check again
+before returning a waited-for snapshot. No automatic replay. 69 may edit
+65's private socket request types, codec, tests and notes narrowly for this
+contract. No change to the host wire or shipping commands.
+
+69 owns a trusted canonical clone-private 0700 temp parent outside the
+worktrees and scratch store. Bound cleanup to identified abandoned entries
+under the lifetime guard, never following links. Keep the retiring handle
+through timeout. Only a proven retirement permits replacement. Keep compact
+status available without waiting behind a slow root or holding a clone lock
+across a wait. Include the service binary's feature gate in its crate manifest.
