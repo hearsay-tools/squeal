@@ -8,4 +8,4 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 025-66 restore `ff-ci` after the input certification change (was `bench-ff-ci-export`) | planned | Let upstream settle before recording. Stop the CI chain at the first failure and retain evidence. No product or certification changes. | Deterministic regression tests, historical scorecards readable and paired `ff-ci` on 0.1.810 and 0.1.811 with actual imports. |
+| 025-66 restore `ff-ci` after the input certification change (was `bench-ff-ci-export`) | running (Astra `b47cd8c5`, paired run owner `ef199983`: v0.1.810 `c7ea17bd2f` and v0.1.811 `97829ceaff`, `ff-ci` ×3 each) | Let upstream settle before recording. Stop the CI chain at the first failure and retain evidence. No product or certification changes. | Deterministic regression tests, historical scorecards readable and paired `ff-ci` on 0.1.810 and 0.1.811 with actual imports. |
