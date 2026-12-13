@@ -78,8 +78,7 @@ fn name(key: &Key) -> String {
     format!("dev.hook-seed:{}", squeal_keys::digest::hex(&digest))
 }
 impl Seed {
-    /// No client display command, primer, skill, environment or receipt is persisted.
-    pub fn save(&self, tx: &Transaction<'_>, opened: &Opened) -> Result<()> {
+    fn has_debt(&self, tx: &Transaction<'_>, opened: &Opened) -> Result<bool> {
         let pin = &opened.consumer;
         if opened.kept
             || pin.key() != &self.key
@@ -88,9 +87,10 @@ impl Seed {
         {
             return Err(Error::InvalidQuery);
         }
-        if pin.read(tx, Slot::RegistrationOwed)?.primer().is_none() {
-            return Ok(());
-        }
+        Ok(pin.read(tx, Slot::RegistrationOwed)?.primer().is_some())
+    }
+
+    fn record(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
         let mut failures = self.failures.clone();
         paths::annotate(tx, pin, &mut failures)?;
         let data = object! {
@@ -101,6 +101,26 @@ impl Seed {
         if raw.len() > MAX_BYTES {
             return Err(Error::InvalidQuery);
         }
+        Ok(raw)
+    }
+
+    /// In the same transaction as a missing main's open at Stop. Capture
+    /// the bounded, annotated history without creating persistent debt.
+    pub fn capture_at_stop(&self, tx: &Transaction<'_>, opened: &Opened) -> Result<Registration> {
+        if self.has_debt(tx, opened)? {
+            return Err(Error::InvalidQuery);
+        }
+        let pin = &opened.consumer;
+        let raw = self.record(tx, pin)?;
+        registration(pin, &parse(&raw).map_err(invalid)?)
+    }
+
+    /// No client display command, primer, skill, environment or receipt is persisted.
+    pub fn save(&self, tx: &Transaction<'_>, opened: &Opened) -> Result<()> {
+        if !self.has_debt(tx, opened)? {
+            return Ok(());
+        }
+        let raw = self.record(tx, &opened.consumer)?;
         tx.execute(
             "INSERT INTO meta(key,value) VALUES(?,?)",
             (name(&self.key), raw),
@@ -153,6 +173,14 @@ pub fn owed(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<Owed>> {
         return Ok(None);
     };
     let row = load(tx, pin)?.ok_or(Error::InvalidQuery)?;
+    Ok(Some(Owed {
+        seed: registration(pin, &row)?,
+        primer,
+        clear: debt.clear(),
+    }))
+}
+
+fn registration(pin: &Pin, row: &Value) -> Result<Registration> {
     let data = &row["data"];
     if row["generation"] != pin.generation().0.as_str()
         || data["v"] != 1
@@ -161,18 +189,13 @@ pub fn owed(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<Owed>> {
     {
         return Err(Error::InvalidQuery);
     }
-    let seed = Registration {
+    Ok(Registration {
         key: pin.key().clone(),
         at: pin.registered_at(),
         header: header::Header::decode(&data["header"], false).map_err(invalid)?,
         known: decode(data["failures"].as_array().ok_or(Error::InvalidQuery)?)?,
         config: ConfigView::decode(data, "config").map_err(invalid)?,
-    };
-    Ok(Some(Owed {
-        seed,
-        primer,
-        clear: debt.clear(),
-    }))
+    })
 }
 /// Same writer transaction as departure, replacement, or accepted debt clear.
 pub fn forget(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
