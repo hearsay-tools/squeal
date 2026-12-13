@@ -58,6 +58,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-12, coordinator `4ff61713`: `tasks/wave-5.md`, rows 032-43 through 032-55. Isolate worktree inputs, native event feed and pure tier planning from engine assembly. Carry u32 path ids and compact listing equality into the engine now, rather than retrofit them at daemon registration. D14's stable native version field is `native`. The JS graph still comes from the bundled runner. Wave 6 owns clone registration, socket and scratch-store writes. No TypeScript changes for new features.
 
+- 2026-12-13, the human (card `73fc0cd2`): after `reviews/wave-5.md` and `reviews/wave-5-r2.md` both failed, authorize one further repair and review. One owner for physical patch dependencies, Node command fallback and prior absence evidence (`tasks/wave-5-repair-r2.md`). B4 is closed. Review the separate macOS boundary-hint test correction too. No format changes or accepted false passes. Wave 6 waits for a passing review, green CI and landing.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).
