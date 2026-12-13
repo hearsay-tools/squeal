@@ -36,17 +36,11 @@ impl Budget {
     }
 
     pub fn row(&mut self, row: &Row<'_>) -> Result<()> {
-        if self.rows == usize::MAX {
+        let Some(hash) = &mut self.digest else {
             return Ok(());
-        }
+        };
         self.rows = self.rows.checked_sub(1).ok_or(Error::InvalidQuery)?;
-        for i in 0..row.as_ref().column_count() {
-            if let ValueRef::Text(s) = row.get_ref(i)? {
-                self.charge(s.len())?;
-            }
-        }
         // Frame every cell, not just the rendered first five or failed views.
-        let hash = self.digest.as_mut().expect("Stop budget");
         hash.update(b"R");
         for i in 0..row.as_ref().column_count() {
             match row.get_ref(i)? {
@@ -60,6 +54,7 @@ impl Budget {
                     hash.update(n.to_le_bytes());
                 }
                 ValueRef::Text(s) => {
+                    self.bytes = self.bytes.checked_sub(s.len()).ok_or(Error::InvalidQuery)?;
                     hash.update(b"T");
                     hash.update(s.len().to_le_bytes());
                     hash.update(s);

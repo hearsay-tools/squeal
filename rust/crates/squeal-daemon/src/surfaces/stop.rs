@@ -47,10 +47,15 @@ impl Seed {
 
 pub(crate) struct Guarded {
     side: Side,
-    prior: prior::Prior,
-    seed: Seed,
     clone_id: String,
     policy: Sides,
+    frozen: Frozen,
+}
+
+#[derive(PartialEq)]
+struct Frozen {
+    seed: Seed,
+    prior: prior::Prior,
     producer: [u8; 32],
 }
 
@@ -76,14 +81,12 @@ impl Guarded {
                 vec![]
             },
         };
-        let (seed, prior, producer, _) = sample(scratch, side, c, at, &policy)?;
+        let (frozen, _) = sample(scratch, side, c, at, &policy)?;
         Ok(Some(Self {
             side,
-            prior,
-            seed,
             clone_id: scratch.clone_id().into(),
             policy,
-            producer,
+            frozen,
         }))
     }
 
@@ -96,29 +99,29 @@ impl Guarded {
         if self.clone_id != scratch.clone_id() {
             return Err(Refusal::Invalid);
         }
-        let (seed, prior, producer, decision) = sample(scratch, self.side, c, at, &self.policy)?;
-        if self.seed != seed || self.prior != prior || self.producer != producer {
+        let (current, decision) = sample(scratch, self.side, c, at, &self.policy)?;
+        if current != self.frozen {
             return Err(Refusal::Conflict);
         }
         Ok(decision)
     }
 
     pub(crate) fn line(&self) -> &RegistrationLine {
-        &self.seed.line
+        &self.frozen.seed.line
     }
 
     pub(crate) fn apply(self, target: Target, end: Instant) -> Job<bool> {
+        let Frozen { seed, prior, .. } = self.frozen;
         Job::new(
             target.consumer.worktree_id.clone(),
             Priority::Edit,
             move |db| {
                 if Instant::now() >= end
-                    || self.prior
-                        != prior::Prior::read(db, self.side, &target.consumer, self.seed.awaited)?
+                    || prior != prior::Prior::read(db, self.side, &target.consumer, seed.awaited)?
                 {
                     return Ok(false);
                 }
-                self.seed.apply(db, self.side, &target)?;
+                seed.apply(db, self.side, &target)?;
                 if Instant::now() >= end {
                     return Err(rusqlite::Error::InvalidQuery);
                 }
@@ -142,7 +145,7 @@ fn sample(
     c: &Consumer,
     at: i64,
     policy: &Sides,
-) -> std::result::Result<(Seed, prior::Prior, [u8; 32], Decision), Refusal> {
+) -> std::result::Result<(Frozen, Decision), Refusal> {
     writer::snapshot(scratch, side.store(), |db| {
         let mut budget = Budget::stop();
         let (seed, decision) = match side {
@@ -165,7 +168,14 @@ fn sample(
             }
         };
         let prior = prior::Prior::read(db, side, c, seed.awaited)?;
-        Ok((seed, prior, budget.finish(), decision))
+        Ok((
+            Frozen {
+                seed,
+                prior,
+                producer: budget.finish(),
+            },
+            decision,
+        ))
     })
     .map_err(|_| Refusal::Failed)
 }
@@ -223,7 +233,13 @@ impl StopEvidence {
         if policy != *expected {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        Ok(code::reason(crossings, bound, policy, &self.command))
+        Ok(bound.and_then(|r| {
+            code::reason(
+                crossings.iter().filter(|c| super::own(r, c.revision)),
+                policy,
+                &self.command,
+            )
+        }))
     }
 
     pub(crate) fn lint(

@@ -151,3 +151,29 @@ Main can leave an incomplete prefix. Never bind or replay on error. Use
 existing lifecycle quarantine on ambiguous tickets. Restart handling,
 whole-response admission, host output and the driver join are not here.
 `tests/lifecycle/stop_*` use a synthetic admission callback, not a shell.
+
+### First Stop decision (032-202)
+
+In the lifecycle preparation callback on `plan: &StopSides<'_>`, finish
+external checks, then `let evidence = plan.decision_evidence(scratch, command)?;`
+(`Result<surfaces::StopEvidence, socket::Refusal>`). Use the same `Scratch`,
+policy, time and original display command throughout. This reads enabled
+Code then Lint in separate snapshots. Compare each seed, destination prior
+and SHA-256 of the typed producer inputs read under its Stop budget. This
+includes the source of each blocking decision, not just the rendered first
+five. A mismatch refuses; do not retry on a new plan. Counts text and
+pending/open rows also spend the per-side producer budget on each read,
+including repeated reads. Aggregate work in SQLite is not bounded by that cap.
+
+Move this owned evidence into the same plan's Main decision callback. After
+opening and projecting on the actual uncommitted pin, call
+`facts.attach_sides(&evidence)?` (`rusqlite::Result<()>`). This uses the
+real adjusted registration bound, including resumed gaps. No external I/O.
+Lint starts at the frozen maximum transition without deferred subjects, so
+no failure is untold there. Current blocking failures and open groups can
+still require action. Keep the 1 MiB open-subject limit. Do not call
+`probe_sides` or `recheck_sides` inside Main. The key/time check does **not**
+prove absence, generation or authority: lifecycle must do that. The last
+side read is not a lease. A later judgment stays outside the frozen seed;
+only the existing destination guards run after Main. No atomic snapshot
+across stores, new debt, receipt, retry or D15 exception.

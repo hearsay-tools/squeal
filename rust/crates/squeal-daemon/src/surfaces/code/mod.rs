@@ -172,7 +172,7 @@ impl<'a> Data<'a> {
         let raw: Option<String> = self
             .db
             .query_row(
-                "SELECT c.functions FROM files f JOIN counts c USING(blob,language,counter_version)
+                "SELECT c.functions,f.path FROM files f JOIN counts c USING(blob,language,counter_version)
              WHERE f.worktree_id=? AND f.path=?",
                 (self.wt, &s.path),
                 |r| {

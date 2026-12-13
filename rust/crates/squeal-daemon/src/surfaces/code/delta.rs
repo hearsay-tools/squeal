@@ -108,7 +108,7 @@ impl Data<'_> {
             return Ok(None);
         }
         let crossings = self.crossings(read.since, &mut Budget::ordinary())?;
-        Ok(reason(&crossings, read.since, policy, read.command))
+        Ok(reason(crossings.iter(), policy, read.command))
     }
 
     // Before registration the precise gap bound does not exist. Keep all
@@ -147,23 +147,21 @@ impl Data<'_> {
 
 pub(in crate::surfaces) struct Crossing {
     id: i64,
-    revision: i64,
+    pub(in crate::surfaces) revision: i64,
     name: String,
     measure: String,
     threshold: Option<f64>,
 }
 
-pub(in crate::surfaces) fn reason(
-    crossings: &[Crossing],
-    bound: Option<&Registration>,
+pub(in crate::surfaces) fn reason<'a>(
+    crossings: impl Iterator<Item = &'a Crossing>,
     policy: Complexity,
     command: &str,
 ) -> Option<String> {
-    let bound = bound?;
     let mut functions: Vec<(String, Vec<String>)> = Vec::new();
     let mut positions = HashMap::new();
     let mut coverage = false;
-    for s in crossings.iter().filter(|s| own(bound, s.revision)) {
+    for s in crossings {
         let i = *positions.entry(s.id).or_insert(functions.len());
         if i == functions.len() {
             functions.push((s.name.clone(), Vec::new()));
