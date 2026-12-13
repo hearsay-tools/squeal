@@ -49,14 +49,23 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-97 Pi shim | review | In-process Pi host | Delivery and rearm respect host deadlines, consumer isolation, disposal and handed registrations |
 | 032-98 OpenCode shim | review | In-process OpenCode host | Parent lookup, ordering, idle and abort races proven on Node and Bun |
 | 032-99 Session roots | review | D private shell routing | Fast gates, retained root and child routing survive cwd changes and competing updates |
-| 032-100 Native invocation | running (`f3a4e6fa`) | D client and OS ports | Real stream receipts, timeouts, waiter and socket pins through poll and vote |
-| 032-101 Live evidence | running (`ba6206a9`) | D registration and E assembly | Bounded fresh check projection, group requests and withdrawals with both Node pins |
-| 032-102 Main test snapshot | running (`00d32a03`) | D test news joins | Actual scratch transitions, history, validity, view marks and exact patches |
-| 032-103 Settlement | running (`9dad99ca`) | D effects and turn updates | Prove submission, lost replies, turn changes and conditional side effects |
-| 032-104 Lifecycle | running (`2224ac01`) | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
+| 032-100 Native invocation | review | D client and OS ports | Real stream receipts, timeouts, waiter and socket pins through poll and vote |
+| 032-101 Live evidence | review | D registration and E assembly | Bounded fresh check projection, group requests and withdrawals with both Node pins |
+| 032-102 Main test snapshot | review | D test news joins | Actual scratch transitions, history, validity, view marks and exact patches |
+| 032-103 Settlement | review | D effects and turn updates | Prove submission, lost replies, turn changes and conditional side effects |
+| 032-104 Lifecycle | review | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
 | 032-105 Context facts | running (`cc1b904d`) | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
-| 032-106 Command evidence | running (`279a15c3`) | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
-| 032-107 Guarded renewal | running (`bae871dc`) | H, D socket and JS client | Allow only explicit old-to-new generation on a direct shims-only debt renewal |
+| 032-106 Command evidence | review | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
+| 032-107 Guarded renewal | review | H, D socket and JS client | Allow only explicit old-to-new generation on a direct shims-only debt renewal |
+| 032-108 Native CLI binding | planned | Private scratch fixture and shell invocation | Process gates, pinning, registration before ensure and end without launch |
+| 032-109 Hook service | planned | D lifecycle, registration and retirement | Live owner binds generations and fences all accepted writes before reuse |
+| 032-110 Delivery assembly | planned | D reports and exact held bundles | Seeded registration and ordered news survive missed output, concurrent edits and debt suppression |
+| 032-111 Pinned decision inputs | planned | D evidence adapters | Real engine and scratch agree, changed proof refuses current claims |
+| 032-112 Shim renewal | planned | Pi and OpenCode callbacks | Only explicit bound renewal replaces the original generation, never on a late reply |
+| 032-113 Session settings | planned | D native pre-engine transport | Live owner without registration receives explicit settings, no env in H or shims |
+| 032-114 Registration adapter | planned | D common lifecycle calls | Seed and side policy at offline and live boundaries, no ambient inputs |
+| 032-115 Stop facts | planned | D evidence for H Stop policy | Required groups, holds, turns, idle and clean-edit proofs from real scratch |
+| 032-116 Waiter exclusion | planned | D Claude lock lifetime | One waiter across startup grace and sweeps, safe end and expiry cleanup |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

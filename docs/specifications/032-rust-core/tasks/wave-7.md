@@ -531,3 +531,151 @@ never replay an ambiguous write. Test acceptance as well as wrong old g,
 same g, wrong event/harness, ordinary mismatch, cross-session vote, changed
 local binding and missing receipt. Document server CAS and stale response
 constraints. No changes to host callbacks or TS.
+
+## 032-108 Native CLI binding
+
+Start `rust/crates/squeal-cli` at `src/main.rs` before normal stdio locks.
+Own CLI entry, private `hook` module and targeted tests. Implement concrete
+provider for 100; use 99 for fast gates and retained roots, 104/113/114 for existing
+owner or offline lifecycle, 66 for private ensure and 69 for engine join.
+Use `squeal hook --scratch <private-fixture-file> <harness> <basename>`.
+Fail inert on invalid input. Require a bounded, owner-only, regular no-follow
+file with explicit synthetic inputs: allowlisted initialized clone anchors
+and worktree settings, private session dir, absolute dev binary, display,
+process and environment facts. No secrets in argv, fallback live paths,
+shipped launcher, auto-init or Node hook. Never echo that file. Revalidate
+each location. Start opens a consumer before ensure if usable, empty scratch
+ensures without saying a primer, end never launches. Distinguish resume,
+compact, fork and child. No retarget/retry on lost reply. Test actual process
+stdio and timeout through a disposable D endpoint; unauthorized paths and
+retained roots. Document fixture and smoke calls; full daemon proof follows.
+
+## 032-109 Live service and retirement
+
+Start D `src/service/{mod,registry,supervise}.rs`. Own D service and tests and service code, implement HookLifecycle live dispatch through 104/105/113/114 and bind one
+`Authority<settlement::Held, Continuation>` to each engine. Close admission
+before every retirement path, drain and fence **all** submissions before
+reuse, quarantine unproven fences. No registry lock over waits. No temporary
+second pool. Support synchronized registration, replacement, expiry, sweep,
+restored consumer enrollment and fresh lookups. Ensure overlapping lifecycle
+operations and previous authorities cannot enroll or write after replacement.
+Honor independent server, registration, generation and turn pins through
+every wait. Add the narrow engine callback seam for next assembly under
+`service/hooks.rs`, not parallel business logic. Wire 116 lock cleanup. Prove real lifecycle over
+the socket, retirement after accepted hook submissions, rejection after
+unregister, crash, linked-root end, lost replies and shutdown. Tests may use
+a typed probe for later prepared effects only. No shell provider changes.
+
+## 032-110 Test and side delivery
+
+Start D `delivery` at 102's scratch test snapshot. Combine production
+102/105/89, H header and news with 103's exact held bundle. Own registration
+rendering including retained seeds, primer and told slots, repeated debt,
+Pi handed suppression and ordinary/Stop/peek/waiter delta projection. Preserve
+announcement order including code, lint, warning, commit and late lines,
+status and remedies. Distinguish a missing read from silence. Support vote
+on an accepted silent Pi suppression. Include actual immutable proof and
+prior slots; no chargeable partial or truncated input presented as complete.
+Accept explicit paired `Option<test_news::Proof>` and `Option<&context::Fresh>`
+plus `&context::External` for 111, not a second adapter. Test scratch at two boundaries with pass, failure change, peer, held
+recovery, reverse votes, late, down, stale and mixed news. Require fresh
+proof for every current claim including old registration seeds. Document
+assembly calls, independent proof cuts and what is checked at submission.
+No host callback, lifecycle mutation, transport, Stop loop or engine change.
+
+## 032-111 Pinned decision inputs
+
+Start D `hook_view` at 101's Evidence. Bind actual handle and WorktreeEnv,
+root policy and 105 external reads to SQL inputs for 102 and 106 and header. Own evidence adapters, not rendering or final action choice.
+Use hook_status for pending inspection, never to claim current. Correlate
+fresh engine checks and producer with durable results and verified keys.
+Recheck after projection and before submit with explicit transaction-local
+guards. Include history, retirement, change/withdrawal without revision,
+closure and omissions, group and lane ownership, actual policy, installed
+and recorded failures. 115 owns Stop-specific facts. Provide a same-transaction
+callback borrowing `test_news::Proof` and `&context::Fresh` together.
+Use D14 Node24_21 for new fingerprints, retaining stored evidence. Prove
+with a real scratch owner and actual keyed outcomes and pending work, then
+withdraw keys, move a peer and replace registration. No service edits or
+freshness from an epoch alone. Provide explicit APIs to downstream delivery,
+before and Stop drivers. Keep command matching outside SQL. If 101 lacks data, own minimal D registration evidence extension only,
+not service, policy or consumer changes. No status JSON
+roundtrip where shared typed access exists.
+
+## 032-112 Bind host renewals
+
+Start `rust/shims/pi/delivery.mjs` and `rust/shims/opencode/session.mjs`.
+Own those host modules and focused tests, no client edits. Wire 107's
+synchronous `renew` CAS, rejecting retired, superseded or unbound recipients.
+Check structured `renewedFrom` replies and update local generation only
+for a live prior. No loss of timely output after the CAS changes the local
+pin. Ensure ordinary delayed replies cannot overwrite it. No adoption by
+unknown disposal, no replay after ambiguity. Real client and disposable
+socket: cover Pi run and mixed boundary, OC prompt/after, two concurrent
+updates, stalled receipt, renewed end, replacement before reply, lost vote,
+Pi already-handed and observed durable clear. Preserve 98 wake races and
+97 receipt ordering. Both Node versions plus OpenCode on Bun. Actual daemon
+binding in subsequent process proof.
+
+## 032-113 Session settings before ensure
+
+Before a native start, a live clone may have no engine for this root. It
+cannot guess the WorktreeEnv for 105. Own D socket and lifecycle/client.rs
+plus reexport, tests. Add a private outer `Request::HookOpen { settings,
+hook }` tag 11 for native open only, same H Lifecycle codec and reply,
+reusing exact Register settings, validation, bounds and scratch routing.
+Never send settings in H or on JS calls. Keep existing open/end for callers
+without settings. Add `lifecycle::open_with` like `call` taking `&Settings`
+instead of root, sending once to the live owner or running existing offline
+callback with root, no retry. Return live server pin as well as result to
+prevent accidental transfer after ensure (offline has none). End unchanged.
+Prove literal identity, wrong action, oversize, wrong root, lost reply and
+both transports. Update D service/mod.rs only to refuse this new variant
+alongside other hooks before 109, no business logic. No other owners.
+
+## 032-114 Common registration adapter
+
+Start D `hook_registration` at 104 Seed and 105 External. Own shared
+production lifecycle handler used by offline 108 and live 109; test it with
+real scratch. Take `&lifecycle::Owner`, `&mut impl Fence`, root, H lifecycle
+and deadline. End requires no other evidence. For open use the explicit
+scratch, WorktreeEnv, presence, trusted time and Process lookup. Supply
+side enablement, limits and non-recording runners from actual per-root
+policy. Expose same adapter for repeat and at-stop. Prove historical
+registration, primer, authority switch, closure, simultaneous session roots,
+exact debt and both retained lines. Use D14 VT. No service, transport or
+CLI edits. Expose a helper deriving WorktreeEnv from Settings and explicit
+validated registration temp; without engine use a distinct private temporary
+directory per attempt outside scratch and repository (never ambient /tmp
+inputs), clean it. No Node or Git subprocess in start. Document required
+caller validation and presence, no fresh inference from settings.
+
+## 032-115 Stop facts
+
+Start D `stop_facts` at H `stop/NOTES.md`, 105 status, 89 side reads, 87
+consumer slots. Own projection into H View, Required, FastRead, end_turn,
+idle and slow evidence; not the decision loop, service or output. Take
+explicit 101 Evidence, `&context::External`, `&context::Status`, captured
+consumer and turn, required policy, file and side facts. Verify exact
+waiting record, known vs untold under stored fingerprints, group ownership,
+refinement, failures beyond shown five, complexity, codeSeenUpTo, checkpoint,
+registration gaps, holds and no-edit including actual bounded clean Git probe
+outside SQL. Preserve order and unknowns. Read side stores independently,
+recheck before decision. Return transaction-local checks for immediate
+updates and named caller obligations. Prove challenge §3 with scratch and
+changed priors, same-ms switch, never current from pending inspection.
+No policy guesses. Keep side producers and actual lint requests for Wave 9.
+
+## 032-116 Claude waiter ownership
+
+Start at `test/harness/waiter-lock.test.ts` and corresponding TS code. Own
+D `waiter_lock`, tests and NOTES. Implement real per-consumer mutual
+exclusion for competing shell processes across registration grace, wait,
+process exit, startup sweep, explicit end and expiry. Use validated private
+paths outside the scratch namespace, no live locks or ambient worktree
+state. Avoid stale-inode split on cleanup and protect a held waiter across
+registration. Expose acquisition to native caller and safe cleanup to 109
+including offline end. Test races in real processes with barriers and two
+roots, missing prior store, stale holder and untrusted paths. Document the
+exact grace ownership (caller vs driver) and which authority enforces one
+idle continuation. No service, invocation, lifecycle or CLI edits.
