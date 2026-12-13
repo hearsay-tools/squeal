@@ -501,3 +501,27 @@ with two different lone surrogates, one failing. Test recovery, no false
 hit or notifications and one surrogate alongside an ordinary name as a
 positive control. Keep D3, D5, D14 and the wire intact. Coordinate other
 file needs. No journal or ledger edits.
+
+### 032-63 repair 1: expanded runtime listings
+
+Use /worker. A recursive runtime listing grows to `data/sub/`. Delete
+that directory. Live rekey retains the marker, restart at the same revision
+loses it. Reproduce the review case with peer evidence and bundled Node.
+Compare `src/core/scheduler/observed.ts` and `keying/plan.rs`. Persist the
+monotone expansion into `observed.<project>` via the inventory delta. Keep
+recursive requests, ordinary directory observations and module globs
+separate. Prove matching key and closure on restart, rollback, peer merge
+and no repeated growth. Own engine keying, assembly `learn.rs` and `mod.rs`
+if needed, daemon inventory, inventory and keying tests and notes. No
+`assembly/writer.rs` (67 owns it), outcomes, journal, ledger or schema edits.
+
+### 032-60 and 68: backlog fairness question
+
+Use /researcher. Own `research/wave-6-fairness.md` only. In the smoke,
+two one-project roots each settled 116 files while a two-project root
+settled zero. Why? Can this violate FIFO for equal requests or starve an
+active owner? Trace actual admission asks, readiness, no-ask withdrawal,
+quiet, retry and timeouts. Distinguish workload from an implementation
+break. Use a small focused disposable reproduction or deterministic
+schedule, not a local load test. Give a minimal regression and responsible
+owner if broken. No product edits or verdict on the whole candidate.
