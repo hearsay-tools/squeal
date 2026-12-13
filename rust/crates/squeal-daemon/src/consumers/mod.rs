@@ -1,6 +1,7 @@
 //! Transaction-local main-store hook state. Run mutations only on the scratch
 //! writer, propagate errors, and publish returned values only after commit.
 mod departure;
+mod epoch;
 mod evidence;
 mod lifecycle;
 mod slots;
@@ -9,6 +10,7 @@ mod turn;
 mod view;
 
 pub use departure::{Candidate, Cleanup, candidates, end_session};
+pub use epoch::TurnStamp;
 pub use lifecycle::{Facts, Opened, ProcessId, has_store, open, open_at_stop};
 pub use slots::{Change, Patch, Prior, Slot, apply};
 pub use turn::{Idle, Turn};

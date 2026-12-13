@@ -1,0 +1,59 @@
+//! Scratch-only, separate from the TS turn bytes and from live receipt authority.
+use super::{Key, Pin, slots};
+use rusqlite::{Error, Result, Transaction};
+use squeal_json::Value;
+
+const PREFIX: &str = "dev.consumer-turn:";
+
+/// Immutable pre-admission evidence. Not a wait token, a receipt or a way to
+/// restore a live pin. Compare alongside the other decision inputs in Main.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TurnStamp {
+    pin: Pin,
+    epoch: u64,
+}
+
+pub(super) fn seed(tx: &Transaction<'_>, key: &Key, generation: &str) -> Result<()> {
+    slots::write(tx, key, PREFIX, Some(format!("{generation}:0").into()))
+}
+
+pub(super) fn forget(tx: &Transaction<'_>, key: &Key) -> Result<()> {
+    slots::write(tx, key, PREFIX, None)
+}
+
+impl Pin {
+    /// Capture in the snapshot used to read the turn. Never initialize on read,
+    /// even for older scratch registrations without a stamp.
+    pub fn turn_stamp(&self, tx: &Transaction<'_>) -> Result<TurnStamp> {
+        if !self.current(tx)? {
+            return Err(Error::QueryReturnedNoRows);
+        }
+        Ok(TurnStamp {
+            pin: self.clone(),
+            epoch: self.epoch(tx)?,
+        })
+    }
+
+    fn epoch(&self, tx: &Transaction<'_>) -> Result<u64> {
+        let row = slots::all(tx, &self.key.meta(PREFIX))?;
+        // Decimal string, not a JSON number: adjacent u64s must stay distinct.
+        let (generation, raw) = row
+            .get(&self.key.slot())
+            .and_then(Value::as_str)
+            .and_then(|s| s.split_once(':'))
+            .ok_or(Error::InvalidQuery)?;
+        let epoch = raw.parse::<u64>().map_err(|_| Error::InvalidQuery)?;
+        if generation != self.generation.0 || raw != epoch.to_string() {
+            return Err(Error::InvalidQuery);
+        }
+        Ok(epoch)
+    }
+}
+
+impl TurnStamp {
+    /// False on departure, replacement or rotation. Missing or corrupt evidence
+    /// for the still-registered generation is an error, never an initial turn.
+    pub fn current(&self, tx: &Transaction<'_>) -> Result<bool> {
+        Ok(self.pin.current(tx)? && self.pin.epoch(tx)? == self.epoch)
+    }
+}

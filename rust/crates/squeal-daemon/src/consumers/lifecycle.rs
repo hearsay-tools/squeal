@@ -204,6 +204,7 @@ fn replace(tx: &Transaction<'_>, key: &Key, at: i64) -> Result<Pin> {
     )?;
     let id: String = tx.query_row("SELECT 'g'||lower(hex(randomblob(16)))", [], |r| r.get(0))?;
     slots::write(tx, key, "dev.consumer-generation:", Some(Value::from(&id)))?;
+    super::epoch::seed(tx, key, &id)?;
     Ok(Pin {
         key: key.clone(),
         registered_at: at,
