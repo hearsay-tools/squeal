@@ -31,7 +31,8 @@ impl Driver<'_> {
                         .map_err(unavailable)?,
                     );
                 }
-                let v = facts.view(self.step.clean_head().flatten());
+                let mut v = facts.view(self.step.clean_head().flatten());
+                v.turn = self.turn;
                 if v.idle
                     && matches!(
                         self.state

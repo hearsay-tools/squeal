@@ -48,3 +48,6 @@ fn unregistered_quiet_stop_does_not_open_a_consumer() {
 
 #[path = "fast/live.rs"]
 mod live;
+
+#[path = "fast/history.rs"]
+mod history;

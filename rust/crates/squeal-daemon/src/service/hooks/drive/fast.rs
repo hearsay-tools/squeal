@@ -2,6 +2,8 @@
 mod absent;
 mod child;
 mod decide;
+#[allow(dead_code)] // 032-205: remove when native admission joins the historical driver.
+mod history;
 mod observe;
 mod output;
 use super::*;
@@ -98,16 +100,30 @@ fn begin(
                 ctx.deadline,
             )
             .map_err(unavailable)?;
-        let sides = hook_registration::sides(ext.policy())?;
-        stop_facts::Policy::read(ctx.env, &ext, &sides)
-            .map_err(|_| Refusal::Failed)?
-            .wait_ms
+        wait_ms(ctx, &ext)?
     };
     let turn = ctx.pins.as_ref().map_or(0, |(_, p)| p.turn());
+    enter(ctx, step, turn, wait, leaving_at)
+}
+
+fn wait_ms(ctx: &Live<'_>, ext: &context::External) -> Result<f64> {
+    let sides = hook_registration::sides(ext.policy())?;
+    Ok(stop_facts::Policy::read(ctx.env, ext, &sides)
+        .map_err(|_| Refusal::Failed)?
+        .wait_ms)
+}
+
+fn enter(
+    ctx: &mut Live<'_>,
+    step: &Step<'_>,
+    turn: u64,
+    wait: f64,
+    leaving_at: Option<LeaveStamp>,
+) -> Result<Option<FastState>> {
     match stop::enter(
         step.harness(),
-        event,
-        registered,
+        &step.prepare().event,
+        ctx.pins.is_some(),
         turn,
         step.clock().started(),
         wait,
@@ -153,6 +169,11 @@ struct Driver<'a> {
 }
 
 pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
+    // A history call must enter through historical_fast with the original
+    // comparison. In particular it must never commit a second Leave here.
+    if ctx.history.is_some() {
+        return Err(Refusal::Invalid);
+    }
     if ctx.pins.is_some()
         && step.state_mut().is_none()
         && matches!(
@@ -245,23 +266,13 @@ fn drive_step(
         absent::win(ctx, step.harness(), prior)?;
         state.registration = register(ctx, &step)?;
     }
-    let phase = if state.machine.ensure_if_stale() {
-        Phase::Precheck
-    } else {
-        Phase::Decide
-    };
-    let mut driver = Driver {
-        state,
-        phase,
-        turn: pin(ctx)?.turn(),
-        step,
-        pi: None,
-        debt: None,
-        #[cfg(test)]
-        probe,
-    };
+    let mut driver = Driver::new(step, state, pin(ctx)?.turn());
+    #[cfg(test)]
+    {
+        driver.probe = probe;
+    }
     loop {
-        match driver.observe(ctx, &owner)? {
+        match driver.observe(ctx, observe::Source::Live(&owner))? {
             Next::Pending(retry) => {
                 return driver.step.pending(ctx, State::Fast(driver.state), retry);
             }
@@ -274,6 +285,26 @@ fn drive_step(
             }
             Next::Again(phase) => driver.phase = phase,
             Next::Done(reply) => return Ok(reply),
+        }
+    }
+}
+
+impl<'a> Driver<'a> {
+    fn new(step: Step<'a>, state: FastState, turn: u64) -> Self {
+        let phase = if state.machine.ensure_if_stale() {
+            Phase::Precheck
+        } else {
+            Phase::Decide
+        };
+        Self {
+            state,
+            phase,
+            turn,
+            step,
+            pi: None,
+            debt: None,
+            #[cfg(test)]
+            probe: Probe::default(),
         }
     }
 }

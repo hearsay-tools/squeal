@@ -1,11 +1,12 @@
 use super::*;
 
+pub(super) enum Source<'a> {
+    Live(&'a hook_view::Owner<'a>),
+    Recorded(&'a squeal_policy::LoadedPolicy),
+}
+
 impl Driver<'_> {
-    pub(super) fn observe(
-        &mut self,
-        ctx: &mut Live<'_>,
-        owner: &hook_view::Owner<'_>,
-    ) -> Result<Next> {
+    pub(super) fn observe(&mut self, ctx: &mut Live<'_>, source: Source<'_>) -> Result<Next> {
         let lease = if self.phase == Phase::Precheck {
             None
         } else if self.phase == Phase::Decide && self.state.machine.ensure_if_stale() {
@@ -19,11 +20,15 @@ impl Driver<'_> {
         let command = self.step.prepare().command.clone();
         let process = self.step.prepare().process.clone();
         // Inspection may only delay preparation. Never use it to deliver or end.
-        let mode = if self.phase == Phase::Precheck && ctx.engine()?.last().is_ok_and(|o| o.running)
-        {
-            Mode::Pending(owner)
-        } else {
-            Mode::Fresh(owner)
+        let mode = match source {
+            Source::Recorded(_) => Mode::RecordedStop(ctx.env),
+            Source::Live(o)
+                if self.phase == Phase::Precheck
+                    && ctx.engine()?.last().is_ok_and(|o| o.running) =>
+            {
+                Mode::Pending(o)
+            }
+            Source::Live(o) => Mode::Fresh(o),
         };
         #[cfg(test)]
         let mode = if self.probe.history.is_some() {
@@ -35,7 +40,7 @@ impl Driver<'_> {
             pin: &c,
             turn: pin(ctx)?.turn(),
             harness: self.step.harness(),
-            endpoint: !matches!(mode, Mode::History(_)),
+            endpoint: matches!(mode, Mode::Fresh(_) | Mode::Pending(_)),
             process: process.as_ref(),
             command: &command,
             at: now()?,
@@ -71,6 +76,11 @@ impl Driver<'_> {
             },
             plan,
             |cut, (ctx, started)| {
+                if let Source::Recorded(original) = source
+                    && cut.guard.external().policy() != original
+                {
+                    return Ok(Err(Refusal::Conflict));
+                }
                 cut.recheck()?;
                 if !ctx.presence().is_ok_and(|p| p.started == started) {
                     return Ok(Err(Refusal::Conflict));
