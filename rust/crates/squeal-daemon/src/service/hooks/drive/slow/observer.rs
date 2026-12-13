@@ -198,6 +198,19 @@ impl Live<'_> {
         win: impl FnOnce() -> bool,
         burn: Burn<'_>,
     ) -> Result<SlowStep> {
+        self.history_slow_checked(hook, state, win, burn, || true)
+    }
+
+    /// Private pairs can disappear after winning, even during writer admission.
+    /// `active` runs in the writer, so it must not block or consume input.
+    pub(in crate::service) fn history_slow_checked(
+        &mut self,
+        hook: &Hook,
+        state: SlowObserver,
+        win: impl FnOnce() -> bool,
+        burn: Burn<'_>,
+        active: impl Fn() -> bool + Send + 'static,
+    ) -> Result<SlowStep> {
         self.history_presence()?;
         if matches!(self.fence, EventFence::Private(_)) != burn.is_some() {
             return Err(Refusal::Invalid);
@@ -238,7 +251,9 @@ impl Live<'_> {
                             binding,
                             (issued, hold),
                             ctx.deadline,
-                            move |tx| Ok(history.revalidate(tx)? && guard.revalidate(tx)?),
+                            move |tx| {
+                                Ok(history.revalidate(tx)? && guard.revalidate(tx)? && active())
+                            },
                         )
                         .map_err(failure)?;
                     ctx.advance(next)
