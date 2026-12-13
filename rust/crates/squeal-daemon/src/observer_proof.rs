@@ -9,7 +9,7 @@
 //!    Main writer. Charge transit and use the same end for both calls. Freeze
 //!    unfinished progress (including freeze_ns, handoff proof and Git) once.
 //!    Send a and D. Recompute the binding, check authority and consume a via
-//!    192. Only a **confirmed commit** supplies H(b) for Challenges::open.
+//!    192. Only a **confirmed commit** supplies H(b) for Challenges::retain.
 //! 3. Echo (N,D) directly to the pinned child. Only a matching echo releases
 //!    (N,b,P). On loss, ambiguity, death or cancellation discard, never retry.
 //!    A leaked opening after rollback can cost capacity, but lacks b. This
@@ -176,7 +176,8 @@ impl<'a> Frozen<'a> {
     }
 }
 
-struct Pending {
+struct Pending<T> {
+    retained: T,
     binding: Binding,
     opening: Opening,
     commitment: Bytes,
@@ -184,12 +185,12 @@ struct Pending {
 }
 
 /// One per Ready service. Drop on shutdown. No durable or successor lookup.
-pub(crate) struct Challenges {
+pub(crate) struct Challenges<T = ()> {
     server: Bytes,
-    pending: Mutex<HashMap<Nonce, Pending>>,
+    pending: Mutex<HashMap<Nonce, Pending<T>>>,
 }
 
-impl Challenges {
+impl<T> Challenges<T> {
     pub(crate) fn new(server: &str) -> Option<Self> {
         Some(Self {
             server: server_id(server)?,
@@ -200,12 +201,13 @@ impl Challenges {
     /// `commitment` is 192's confirmed SHA-256(b), never a client field.
     /// Reject active collisions. After take or expiry we rely on that durable
     /// burn and fresh OS randomness, not a growing set of used nonces.
-    pub(crate) fn open(
+    pub(crate) fn retain(
         &self,
         binding: Binding,
         opening: Opening,
         commitment: Bytes,
         window: Window,
+        retained: T,
     ) -> Option<Echo> {
         let mut bytes = [0; 32];
         File::open("/dev/urandom")
@@ -215,6 +217,7 @@ impl Challenges {
         self.insert(
             Nonce(bytes),
             Pending {
+                retained,
                 binding,
                 opening,
                 commitment,
@@ -223,7 +226,7 @@ impl Challenges {
         )
     }
 
-    fn insert(&self, nonce: Nonce, entry: Pending) -> Option<Echo> {
+    fn insert(&self, nonce: Nonce, entry: Pending<T>) -> Option<Echo> {
         let mut pending = self.pending.lock().ok()?;
         let now = Instant::now();
         pending.retain(|_, p| now < p.window.deadline());
@@ -243,23 +246,26 @@ impl Challenges {
         self.take(nonce).is_some()
     }
 
-    fn take(&self, nonce: Nonce) -> Option<Pending> {
+    fn take(&self, nonce: Nonce) -> Option<Pending<T>> {
         self.pending.lock().ok()?.remove(&nonce)
     }
 
-    /// Once the nonce is available, even malformed evidence spends it. Return
-    /// the exact verified slice and original deadline, not a transferable grant.
-    pub(crate) fn finish<'a>(
+    pub(crate) fn matches_server(&self, server: &str) -> bool {
+        server_id(server) == Some(self.server)
+    }
+
+    /// Take before checking any finish material. Never give the caller a
+    /// choice of binding or retained state, even on a failed verification.
+    pub(crate) fn redeem<'a>(
         &self,
-        nonce: Nonce,
-        binding: Binding,
         server: &str,
+        nonce: Nonce,
         secret: &[u8],
         progress: &'a [u8],
-    ) -> Option<(&'a [u8], Instant)> {
+    ) -> Option<(T, Verified<'a>)> {
         let pending = self.take(nonce)?;
-        if pending.binding != binding
-            || self.server != server_id(server)?
+        let binding = pending.binding;
+        if !self.matches_server(server)
             || secret.len() != 32
             || pending.commitment != Bytes::from(Sha256::digest(secret))
             || pending.opening != transcript(binding, &self.server, progress)?
@@ -267,6 +273,26 @@ impl Challenges {
         {
             return None;
         }
-        Some((progress, pending.window.deadline()))
+        Some((
+            pending.retained,
+            Verified {
+                binding,
+                progress,
+                end: pending.window.deadline(),
+            },
+        ))
+    }
+}
+
+/// Only the exact bytes that passed the one-shot challenge can be decoded.
+pub(crate) struct Verified<'a> {
+    binding: Binding,
+    progress: &'a [u8],
+    end: Instant,
+}
+
+impl<'a> Verified<'a> {
+    pub(crate) fn for_binding(self, binding: Binding) -> Option<(&'a [u8], Instant)> {
+        (binding == self.binding).then_some((self.progress, self.end))
     }
 }

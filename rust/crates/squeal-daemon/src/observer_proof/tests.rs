@@ -1,5 +1,31 @@
 use super::*;
 
+// Primitive-only probes do not retain service inputs.
+impl Challenges {
+    pub(crate) fn open(
+        &self,
+        binding: Binding,
+        opening: Opening,
+        commitment: Bytes,
+        window: Window,
+    ) -> Option<Echo> {
+        self.retain(binding, opening, commitment, window, ())
+    }
+
+    pub(crate) fn finish<'a>(
+        &self,
+        nonce: Nonce,
+        binding: Binding,
+        server: &str,
+        secret: &[u8],
+        progress: &'a [u8],
+    ) -> Option<(&'a [u8], Instant)> {
+        self.redeem(server, nonce, secret, progress)?
+            .1
+            .for_binding(binding)
+    }
+}
+
 const SERVER: &str = "0123456789abcdef0123456789abcdef";
 const OTHER: &str = "1123456789abcdef0123456789abcdef";
 const P: &[u8] = b"asked:a;down:100";
@@ -86,7 +112,7 @@ fn exact_domain_framing_and_bounds() {
     let other = Frozen::new(changed, SERVER, P, B, window()).unwrap();
     assert!(opening != other.opening());
     for id in [&SERVER[1..], &SERVER.to_uppercase(), &format!("{SERVER}0")] {
-        assert!(Challenges::new(id).is_none());
+        assert!(Challenges::<()>::new(id).is_none());
         assert!(freeze(id, P).is_none());
     }
     let buf = vec![0; 256 * 1024 + 1];
@@ -192,6 +218,7 @@ fn collisions_and_swapped_nonces_never_overwrite_another_event() {
     let other = Frozen::new(binding(), SERVER, b"asked:b", [2; 32], window).unwrap();
     let opening = other.opening();
     let collision = Pending {
+        retained: (),
         binding: binding(),
         opening,
         commitment: commit([2; 32]),
@@ -272,4 +299,27 @@ fn lost_replies_fill_exactly_32_slots_until_expiry() {
             i != 7
         );
     }
+}
+
+#[test]
+fn finish_takes_the_original_input_once_without_a_binding_from_the_wire() {
+    let table = Challenges::new(SERVER).unwrap();
+    let window = window();
+    let child = Frozen::new(binding(), SERVER, P, B, window).unwrap();
+    let echo = table
+        .retain(
+            binding(),
+            child.opening(),
+            commit(B),
+            window,
+            String::from("original"),
+        )
+        .unwrap();
+    let packet = child.answer(SERVER, echo).unwrap();
+    let (state, verified) = table.redeem(SERVER, packet.nonce, &B, P).unwrap();
+    let (progress, end) = verified.for_binding(binding()).unwrap();
+    assert_eq!(progress, P);
+    assert_eq!(state, "original");
+    assert_eq!(end, window.deadline());
+    assert!(table.redeem(SERVER, packet.nonce, &B, P).is_none());
 }

@@ -4,7 +4,7 @@ mod reader;
 use super::{Original, ROOM};
 use crate::{
     consumers::HandoffStamp,
-    observer_proof::{Binding, Challenges, Finish},
+    observer_proof::{Binding, Verified},
     observer_time::Local,
 };
 use reader::Reader;
@@ -152,19 +152,20 @@ impl Original {
 
     /// Spend the challenge even on bad evidence. Never parse attacker-controlled
     /// progress first or admit an ordinary Prepare with a progress suffix.
+    #[cfg(test)]
     pub(crate) fn finish(
         &self,
-        challenges: &Challenges,
+        challenges: &crate::observer_proof::Challenges,
         server: &str,
-        answer: Finish<'_>,
+        answer: crate::observer_proof::Finish<'_>,
     ) -> Option<Authenticated> {
-        let (bytes, end) = challenges.finish(
-            answer.nonce,
-            self.binding,
-            server,
-            &answer.secret,
-            answer.progress,
-        )?;
+        let (_, proof) =
+            challenges.redeem(server, answer.nonce, &answer.secret, answer.progress)?;
+        self.authenticate(proof)
+    }
+
+    pub(crate) fn authenticate(&self, proof: Verified<'_>) -> Option<Authenticated> {
+        let (bytes, end) = proof.for_binding(self.binding)?;
         if bytes.len() > MAX_PROGRESS {
             return None;
         }
