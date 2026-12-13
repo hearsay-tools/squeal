@@ -1,6 +1,6 @@
 //! Live idle driver tests.
 use super::*;
-use crate::consumers;
+use crate::{consumers, socket};
 use squeal_hooks::{Answer, Reply, WaitId};
 
 struct Session<'a> {
@@ -122,14 +122,42 @@ fn pending(reply: Reply) -> WaitId {
 
 #[test]
 fn parked_waiters_do_not_reserve_or_block_foreground() {
-    let f = Fixture::new();
+    struct Route(Arc<Fixture>);
+    impl Handler for Route {
+        fn handle(&self, req: Request, by: Instant) -> socket::Reply {
+            self.0.service.dispatch(req, by)
+        }
+    }
+    let f = Arc::new(Fixture::new());
     let id = f.register();
+    let scratch = &f.service.scratch;
+    let server = Server::bind(
+        scratch,
+        f._guard.lifetime_file(),
+        Arc::new(Route(f.clone())),
+    )
+    .unwrap();
+    server.ready();
+    let pong = socket::ping(scratch, end()).unwrap();
+    let call = |s: &Session<'_>, action| {
+        let req = Request::Hook {
+            root: f.settings.root.clone(),
+            registration: id.clone(),
+            hook: s.hook(action),
+        };
+        socket::call(scratch, &pong, &req, end())
+            .unwrap()
+            .map(|v| Reply::decode(&v).unwrap())
+    };
     let sessions: Vec<_> = (0..8)
         .map(|i| Session::new(&f, &id, &format!("s{i}"), Harness::ClaudeCode))
         .collect();
-    let waits: Vec<_> = sessions.iter().map(Session::park).collect();
+    let waits: Vec<_> = sessions
+        .iter()
+        .map(|s| pending(call(s, s.wait()).unwrap()))
+        .collect();
     let first = &sessions[0];
-    assert!(matches!(first.call(first.wait()), Err(Refusal::Busy)));
+    assert!(matches!(call(first, first.wait()), Err(Refusal::Busy)));
     f.service
         .event(
             &f.settings.root,
@@ -143,14 +171,15 @@ fn parked_waiters_do_not_reserve_or_block_foreground() {
         )
         .unwrap();
     for (s, id) in sessions.iter().zip(waits) {
-        let next = pending(s.call(Action::Poll(id.clone())).unwrap());
+        let next = pending(call(s, Action::Poll(id.clone())).unwrap());
         assert!(next != id);
         assert!(matches!(
-            s.call(Action::Cancel(next.clone())),
+            call(s, Action::Cancel(next.clone())),
             Ok(Reply::Cancelled(_))
         ));
         assert!(matches!(s.call(Action::Poll(next)), Err(Refusal::Conflict)));
     }
+    server.close().unwrap();
 }
 
 #[test]
@@ -184,3 +213,6 @@ fn timeout_touches_once_not_on_empty_polls_or_cancellation() {
     assert!(matches!(s.call(Action::Poll(wait)), Err(Refusal::Conflict)));
     assert_eq!(after, s.contact());
 }
+
+#[path = "idle/live.rs"]
+mod live;
