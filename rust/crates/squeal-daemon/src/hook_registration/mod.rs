@@ -93,6 +93,25 @@ pub fn open(
     inputs: Inputs<'_>,
     deadline: Instant,
 ) -> Result<Option<Opened>, Refusal> {
+    open_guarded(
+        owner, fence, op, harness, process, at, inputs, None, deadline,
+    )
+}
+
+/// Ordinary history calls carry their presence comparison into Header::read,
+/// in the same Main transaction that opens or replaces the consumer.
+#[allow(clippy::too_many_arguments)] // Same inputs as open plus the original observation.
+pub(crate) fn open_guarded(
+    owner: &Owner,
+    fence: &mut impl Fence,
+    op: Open<'_>,
+    harness: Harness,
+    process: Option<&Process>,
+    at: i64,
+    inputs: Inputs<'_>,
+    guard: Option<MainGuard>,
+    deadline: Instant,
+) -> Result<Option<Opened>, Refusal> {
     if let Open::Request(hook) = &op {
         let Lifecycle::Open {
             process: supplied, ..
@@ -105,7 +124,7 @@ pub fn open(
         }
     }
     let root = inputs.env.root();
-    let seed = Header::acquire(
+    let mut seed = Header::acquire(
         inputs,
         harness,
         process,
@@ -113,6 +132,7 @@ pub fn open(
         deadline,
         matches!(op, Open::AtStop(_)),
     )?;
+    seed.guard = guard;
     seed.register(owner, fence, root, op, deadline)
 }
 
