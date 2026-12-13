@@ -1,4 +1,48 @@
+//! 032-154: the old pre-drive rendezvous proved admission, not exclusion.
+//! Its panic did not identify a reply. Do not infer a silent loser from it.
+//!
+//! Separate publication probe (22/26, disposable fixture as below): after
+//! ready and open, take independent read-only s.event calls, bind the owner,
+//! then read owner.fresh followed immediately by ctx.presence. On cut 79
+//! (zero-based), evidence.ready was true but presence.scanned was false.
+//! cut.command returned InvalidQuery; with a new presence (scanned=true)
+//! that same cut yielded a denial candidate. Neither projection wrote.
+//! registration/drive.rs can send the fresh reply before publishing the
+//! loop observation that presence reads. This can refuse even the first
+//! command as Unavailable. Keep that failure distinct, never retry a spend.
 use super::*;
+use hooks::drive::Step;
+
+// Keep the refusal or answer kind in failures, never the payload or generation.
+#[derive(Debug, PartialEq, Eq)]
+enum Decision {
+    Deny,
+    Silent,
+    Refused(Refusal),
+}
+
+fn decision(result: crate::socket::Reply, expected: &Generation) -> Decision {
+    let value = match result {
+        Ok(value) => value,
+        Err(reason) => return Decision::Refused(reason),
+    };
+    match Reply::decode(&value).unwrap() {
+        Reply::Answer {
+            generation,
+            report,
+            answer,
+        } => {
+            assert!(generation.as_ref() == Some(expected), "wrong generation");
+            assert!(report.is_none(), "unexpected held report");
+            match answer {
+                Answer::Deny(_) => Decision::Deny,
+                Answer::Silent => Decision::Silent,
+                other => panic!("unexpected answer: {:?}", std::mem::discriminant(&other)),
+            }
+        }
+        other => panic!("unexpected reply: {:?}", std::mem::discriminant(&other)),
+    }
+}
 
 #[test]
 #[ignore = "requires paired Node executables"]
@@ -8,57 +52,85 @@ fn simultaneous_commands_have_one_durable_winner() {
     let s = &f.service;
     let id = f.register();
     let h = ready(s, &f.settings, &id);
-    open(s, &f.settings);
-    let (a, b) = mpsc::sync_channel(1);
-    let (c, d) = mpsc::sync_channel(1);
+    let g = open(s, &f.settings);
     let hook = command(&f.settings, Harness::ClaudeCode);
-    let outcomes = thread::scope(|scope| {
-        let other = scope.spawn(|| {
-            let wait = d;
-            s.event(&f.settings.root, &id, &hook, end(), |ctx, hook| {
-                a.send(()).unwrap();
-                wait.recv_timeout(Duration::from_secs(5)).unwrap();
-                hooks::drive(ctx, hook)
-            })
-        });
-        b.recv_timeout(Duration::from_secs(5)).unwrap();
-        let here = s.event(&f.settings.root, &id, &hook, end(), |ctx, hook| {
-            c.send(()).unwrap();
+    let root = &f.settings.root;
+    let mut competing = None;
+    let contender = || {
+        s.event(root, &id, &hook, end(), |ctx, hook| {
+            Step::take(ctx, hook)?.before_fixture(ctx, |result| competing = Some(result))
+        })
+    };
+    let winner = s.event(root, &id, &hook, end(), |ctx, hook| {
+        Step::take(ctx, hook)?.before_fixture(ctx, |reserved| {
+            assert_eq!(reserved, Ok(()));
+            // Join is the barrier: do not even read the slot until the other
+            // command has attempted a real reservation on this same turn.
+            let loser = thread::scope(|scope| scope.spawn(contender).join().unwrap());
+            assert_eq!(decision(loser, &g), Decision::Refused(Refusal::Busy));
+            assert_eq!(state(s, &f.settings), (true, None));
+        })
+    });
+    assert_eq!(decision(winner, &g), Decision::Deny);
+    assert_eq!(competing, Some(Err(Refusal::Busy)));
+    assert_spent_and_two_silent_calls(&f, &id, &h, &g);
+}
+
+fn assert_spent_and_two_silent_calls(f: &Fixture, id: &str, h: &Handle, g: &Generation) {
+    let s = &f.service;
+    let rev = h.hook_status(end()).unwrap().revision;
+    assert_eq!(state(s, &f.settings), (false, Some(rev)));
+    for _ in 0..2 {
+        let hook = command(&f.settings, Harness::ClaudeCode);
+        let result = s.dispatch(
+            Request::Hook {
+                root: f.settings.root.clone(),
+                registration: id.into(),
+                hook,
+            },
+            end(),
+        );
+        assert_eq!(decision(result, g), Decision::Silent);
+        assert_eq!(state(s, &f.settings), (false, Some(rev)));
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn serialized_commands_after_both_callers_pin_the_turn() {
+    for idle in [true, false] {
+        let mut f = Fixture::new();
+        configure(&mut f.settings);
+        let s = &f.service;
+        let id = f.register();
+        let h = ready(s, &f.settings, &id);
+        let g = open(s, &f.settings);
+        let root = &f.settings.root;
+        if !idle {
+            let read = before(&f.settings, Harness::ClaudeCode, "Read", None);
+            assert_eq!(
+                decision(s.event(root, &id, &read, end(), hooks::drive), &g),
+                Decision::Silent
+            );
+        }
+        assert_eq!(state(s, &f.settings), (idle, None));
+        let hook = command(&f.settings, Harness::ClaudeCode);
+        // Force the schedule allowed by the former pre-drive rendezvous:
+        // both calls admitted, one complete before the other even reserves.
+        let delayed = s.event(root, &id, &hook, end(), |ctx, hook| {
+            let first = s.event(root, &id, hook, end(), hooks::drive);
+            assert_eq!(decision(first, &g), Decision::Deny, "idle={idle}");
             hooks::drive(ctx, hook)
         });
-        [here, other.join().unwrap()]
-    });
-    let mut winners = 0;
-    for result in outcomes {
-        match result {
-            Ok(v)
-                if matches!(
-                    Reply::decode(&v).unwrap(),
-                    Reply::Answer {
-                        report: None,
-                        answer: Answer::Deny(_),
-                        ..
-                    }
-                ) =>
-            {
-                winners += 1
-            }
-            Err(Refusal::Busy | Refusal::Conflict) => (),
-            _ => panic!("unexpected concurrent decision"),
-        }
-    }
-    assert_eq!(winners, 1);
-    let rev = h.hook_status(end()).unwrap().revision;
-    for _ in 0..2 {
-        assert_eq!(state(s, &f.settings), (false, Some(rev)));
-        assert!(matches!(
-            send(s, &f.settings, &id, hook.clone()).unwrap(),
-            Reply::Answer {
-                report: None,
-                answer: Answer::Silent,
-                ..
-            }
-        ));
+        // Taking idle rotates the pin. An already-active turn keeps it and
+        // the delayed caller can read the spent slot instead.
+        let expected = if idle {
+            Decision::Refused(Refusal::Conflict)
+        } else {
+            Decision::Silent
+        };
+        assert_eq!(decision(delayed, &g), expected, "idle={idle}");
+        assert_spent_and_two_silent_calls(&f, &id, &h, &g);
     }
 }
 

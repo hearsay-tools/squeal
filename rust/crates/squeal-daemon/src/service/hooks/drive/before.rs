@@ -22,7 +22,31 @@ fn answer(ctx: &Live<'_>, h: Harness, reason: Option<JsString>, report: Option<R
     }
 }
 
-pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
+pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
+    drive_step(
+        ctx,
+        step,
+        #[cfg(test)]
+        |_| {},
+    )
+}
+
+#[cfg(test)]
+impl<'a> Step<'a> {
+    pub(in crate::service) fn before_fixture(
+        self,
+        ctx: &mut Live<'a>,
+        reserved: impl FnOnce(Result<()>),
+    ) -> Result<Reply> {
+        drive_step(ctx, self, reserved)
+    }
+}
+
+fn drive_step(
+    ctx: &mut Live<'_>,
+    mut step: Step<'_>,
+    #[cfg(test)] reserved: impl FnOnce(Result<()>),
+) -> Result<Reply> {
     let h = step.harness();
     let allow = answer(ctx, h, None, None);
     if ctx.pins.is_none() {
@@ -57,8 +81,10 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
             _ => None,
         })
     {
-        let lease = reserve(ctx)?;
-        return test_command(ctx, &step, lease, &source, resume, allow);
+        let lease = reserve(ctx);
+        #[cfg(test)]
+        reserved(lease.as_ref().map(|_| ()).map_err(|e| *e));
+        return test_command(ctx, &step, lease?, &source, resume, allow);
     }
     if !traits.before_every_call {
         return Ok(allow);
