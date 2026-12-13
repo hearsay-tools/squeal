@@ -1,4 +1,4 @@
-use super::{MAX_WAIT, VERSION, invalid, transport};
+use super::{MAX_WAIT, Refusal, Reply, Request, Settings, VERSION, invalid, transport};
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -7,7 +7,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use super::{Refusal, Reply, Request, Settings};
 const MAX_MS: i64 = MAX_WAIT.as_millis() as i64;
 const MAX_ENV: usize = 2048;
 const MAX_FILES: usize = 1024;
@@ -84,7 +83,7 @@ fn selection(v: &Value) -> io::Result<Vec<TestFileRef>> {
 
 // The tag is the first byte inside a request frame. It selects a bounded
 // concurrency lane without parsing a possibly hostile JSON body on the desk.
-pub(super) const REGISTER: u8 = 1;
+const REGISTER: u8 = 1;
 pub(super) const STATUS: u8 = 2;
 pub(super) const FILES: u8 = 3;
 const REFRESH: u8 = 4;
@@ -102,13 +101,14 @@ impl Request {
         if token.len() != 32 {
             return Err(invalid());
         }
-        let expires = now_ms()?
-            .checked_add(positive_ms(
-                end.saturating_duration_since(Instant::now())
-                    .as_millis()
-                    .try_into()
-                    .map_err(|_| invalid())?,
-            )?)
+        let now = now_ms()?;
+        let remaining = end.saturating_duration_since(Instant::now());
+        if remaining.as_millis() == 0 {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        // call() already checked MAX_WAIT before entering the codec.
+        let expires = now
+            .checked_add(remaining.as_millis() as i64)
             .ok_or_else(invalid)?;
         let (tag, params) = match self {
             Self::Register {

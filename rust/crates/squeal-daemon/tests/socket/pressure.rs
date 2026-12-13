@@ -97,3 +97,105 @@ fn invalid_or_oversized_settings_and_expired_calls_fail_before_lookup() {
         std::io::ErrorKind::TimedOut
     );
 }
+
+#[test]
+fn saturated_refreshes_fail_fast_without_taking_the_status_or_shutdown_lanes() {
+    use std::sync::{Condvar, Mutex};
+    struct Blocked {
+        started: mpsc::SyncSender<()>,
+        stop: Mutex<bool>,
+        wake: Condvar,
+    }
+    impl Handler for Blocked {
+        fn handle(&self, req: Request, end: Instant) -> Reply {
+            match req {
+                Request::Refresh { .. } => {
+                    self.started.try_send(()).unwrap();
+                    let (stop, _) = self
+                        .wake
+                        .wait_timeout_while(
+                            self.stop.lock().unwrap(),
+                            end.saturating_duration_since(Instant::now()),
+                            |stop| !*stop,
+                        )
+                        .unwrap();
+                    assert!(*stop);
+                    Err(Refusal::Unavailable)
+                }
+                Request::Status { .. } => Ok(object! {"ready"=>false}),
+                Request::Shutdown => {
+                    *self.stop.lock().unwrap() = true;
+                    self.wake.notify_all();
+                    Ok(object! {})
+                }
+                _ => Err(Refusal::Invalid),
+            }
+        }
+    }
+    let (_tmp, scratch, lock) = fixture();
+    let (tx, rx) = mpsc::sync_channel(8);
+    let server = Server::bind(
+        &scratch,
+        &lock,
+        Arc::new(Blocked {
+            started: tx,
+            stop: Mutex::new(false),
+            wake: Condvar::new(),
+        }),
+    )
+    .unwrap();
+    server.ready();
+    let owner = ping(&scratch, soon()).unwrap();
+    let refresh = Request::Refresh {
+        root: "/root".into(),
+        files: false,
+    };
+    thread::scope(|scope| {
+        let pending: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    call(
+                        &scratch,
+                        &owner,
+                        &refresh,
+                        Instant::now() + Duration::from_secs(5),
+                    )
+                })
+            })
+            .collect();
+        for _ in 0..8 {
+            rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        }
+        let ask = |req: &Request| call(&scratch, &owner, req, soon()).unwrap();
+        assert_eq!(ask(&refresh), Err(Refusal::Busy));
+        assert_eq!(ping(&scratch, soon()).unwrap(), owner);
+        assert_eq!(
+            ask(&Request::Status {
+                root: "/root".into(),
+                files: false
+            }),
+            Ok(object! {"ready"=>false})
+        );
+        ask(&Request::Shutdown).unwrap();
+        assert_eq!(server.lifecycle(), Lifecycle::Stopping);
+        server.ready();
+        assert_eq!(server.lifecycle(), Lifecycle::Stopping);
+        for job in pending {
+            assert_eq!(job.join().unwrap().unwrap(), Err(Refusal::Unavailable));
+        }
+    });
+    server.close().unwrap();
+}
+
+#[test]
+fn a_slow_header_is_expired_by_the_desk_even_without_followup_clients() {
+    use std::io::Read;
+    let (_tmp, scratch, lock) = fixture();
+    let server = Server::bind(&scratch, &lock, Arc::new(Heavy)).unwrap();
+    server.ready();
+    let mut partial = raw(&scratch);
+    partial.write_all(&[0, 0]).unwrap();
+    assert_eq!(partial.read(&mut [0]).unwrap(), 0);
+    assert_eq!(ping(&scratch, soon()).unwrap().lifecycle, Lifecycle::Ready);
+    server.close().unwrap();
+}

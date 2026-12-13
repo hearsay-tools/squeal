@@ -8,15 +8,20 @@ mod transport;
 
 use crate::{VERSION, scratch::Scratch};
 use squeal_json::{Value, array};
+use squeal_store::repos::TestFileRef;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::{
     Arc,
     atomic::{AtomicU8, Ordering::SeqCst},
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use transport::read_frame;
 
 /// Maximum budget for a probe or call, including connect and transfer.
 pub const MAX_WAIT: Duration = Duration::from_secs(120);
@@ -28,6 +33,16 @@ pub enum Lifecycle {
     Stopping,
 }
 
+impl Lifecycle {
+    fn load(state: &AtomicU8) -> Self {
+        match state.load(SeqCst) {
+            0 => Self::Starting,
+            1 => Self::Ready,
+            _ => Self::Stopping,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pong {
     pub version: String,
@@ -35,12 +50,6 @@ pub struct Pong {
     pub incarnation: String,
     pub lifecycle: Lifecycle,
 }
-
-use squeal_store::repos::TestFileRef;
-use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::path::PathBuf;
-use transport::read_frame;
 
 /// Explicit session inputs. Never derive Debug or include these in diagnostics.
 #[derive(PartialEq, Eq)]
@@ -138,8 +147,8 @@ fn open(scratch: &Scratch, deadline: Instant) -> io::Result<(UnixStream, Pong)> 
     };
     let token = incarnation.as_str().ok_or_else(invalid)?;
     if *v != 1
-        || version != &VERSION
-        || id != &scratch.clone_id()
+        || version.as_str() != Some(VERSION)
+        || id.as_str() != Some(scratch.clone_id())
         || token.len() != 32
         || !token.bytes().all(|c| c.is_ascii_hexdigit())
     {
@@ -210,6 +219,8 @@ pub struct Server<'a> {
 }
 
 impl<'a> Server<'a> {
+    /// Borrow the exclusive lifetime guard through socket cleanup. Call `ready`
+    /// only after the service can handle work. The initial greeting is Starting.
     pub fn bind(
         scratch: &'a Scratch,
         lifetime: &'a File,
@@ -218,7 +229,7 @@ impl<'a> Server<'a> {
         let mut random = [0; 16];
         File::open("/dev/urandom")?.read_exact(&mut random)?;
         let incarnation = format!("{:032x}", u128::from_be_bytes(random));
-        let state = Arc::new(AtomicU8::new(0));
+        let state = Arc::new(AtomicU8::new(Lifecycle::Starting as u8));
         let (stop, wake) = UnixStream::pair()?;
         let (owner, listener) = owner::Owner::bind(scratch, lifetime)?;
         let desk = desk::Desk::new(state.clone(), scratch.clone_id(), &incarnation, handler);
@@ -240,21 +251,25 @@ impl<'a> Server<'a> {
         &self.incarnation
     }
     pub fn ready(&self) {
-        let _ = self.state.compare_exchange(0, 1, SeqCst, SeqCst);
+        let _ = self.state.compare_exchange(
+            Lifecycle::Starting as u8,
+            Lifecycle::Ready as u8,
+            SeqCst,
+            SeqCst,
+        );
     }
     pub fn stopping(&self) {
-        self.state.store(2, SeqCst);
+        self.state.store(Lifecycle::Stopping as u8, SeqCst);
     }
     pub fn lifecycle(&self) -> Lifecycle {
-        match self.state.load(SeqCst) {
-            0 => Lifecycle::Starting,
-            1 => Lifecycle::Ready,
-            _ => Lifecycle::Stopping,
-        }
+        Lifecycle::load(&self.state)
     }
+    /// Early exit means the desk failed. `close` returns its error.
     pub fn finished(&self) -> bool {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
+    /// Stop accepting and drain (up to two seconds), then check and unlink.
+    /// Drain the service itself before this. Drop alone cannot report failure.
     pub fn close(mut self) -> io::Result<()> {
         self.finish()
     }

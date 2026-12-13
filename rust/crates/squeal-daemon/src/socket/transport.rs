@@ -8,22 +8,24 @@ pub(super) const MAX_REQUEST: usize = 256 * 1024;
 pub(super) const MAX_REPLY: usize = 2 * 1024 * 1024;
 
 pub(super) fn frame(value: &Value, max: usize) -> io::Result<Vec<u8>> {
-    let text = squeal_json::to_string(value);
-    if text.len() > max {
-        return Err(invalid());
-    }
-    shape(text.as_bytes())?;
-    let mut frame = Vec::with_capacity(text.len() + 4);
-    frame.extend_from_slice(&(text.len() as u32).to_be_bytes());
-    frame.extend_from_slice(text.as_bytes());
-    Ok(frame)
+    encode(None, value, max)
 }
 
 pub(super) fn command(tag: u8, value: &Value) -> io::Result<Vec<u8>> {
-    let mut frame = frame(value, MAX_REQUEST - 1)?;
-    let len = frame.len() - 3;
-    frame[..4].copy_from_slice(&(len as u32).to_be_bytes());
-    frame.insert(4, tag);
+    encode(Some(tag), value, MAX_REQUEST)
+}
+
+fn encode(tag: Option<u8>, value: &Value, max: usize) -> io::Result<Vec<u8>> {
+    let text = squeal_json::to_string(value);
+    let len = text.len() + usize::from(tag.is_some());
+    if len > max {
+        return Err(invalid());
+    }
+    shape(text.as_bytes())?;
+    let mut frame = Vec::with_capacity(len + 4);
+    frame.extend_from_slice(&(len as u32).to_be_bytes());
+    frame.extend(tag);
+    frame.extend_from_slice(text.as_bytes());
     Ok(frame)
 }
 

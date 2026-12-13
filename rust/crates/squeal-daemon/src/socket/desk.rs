@@ -1,5 +1,7 @@
 use super::transport::frame;
-use super::{Handler, Refusal, Request, check, greeting, invalid, message, sys, transport};
+use super::{
+    Handler, Lifecycle, Refusal, Request, check, greeting, invalid, message, sys, transport,
+};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -63,8 +65,8 @@ impl Desk {
     }
     pub fn serve(self: Arc<Self>, listener: UnixListener, wake: UnixStream) -> io::Result<()> {
         let mut jobs = Vec::new();
-        let result = self.listen(listener, wake, &mut jobs);
-        self.state.store(2, SeqCst);
+        let mut result = self.listen(listener, wake, &mut jobs);
+        self.state.store(Lifecycle::Stopping as u8, SeqCst);
         // Service code must honor deadlines and retire its own engine loops.
         // A broken handler cannot pin the socket or prevent close returning.
         let end = Instant::now() + Duration::from_secs(2);
@@ -73,8 +75,9 @@ impl Desk {
                 check(end)?;
                 thread::sleep(Duration::from_millis(2));
             }
-            job.join()
-                .map_err(|_| io::Error::other("clone handler failed"))?;
+            if job.join().is_err() {
+                result = Err(io::Error::other("clone handler failed"));
+            }
         }
         result
     }
@@ -186,13 +189,13 @@ impl Desk {
         )?;
         drop(peer.data);
         check(end)?;
-        let reply = if self.state.load(SeqCst) != 1 {
+        let reply = if Lifecycle::load(&self.state) != Lifecycle::Ready {
             Err(Refusal::Unavailable)
         } else {
             self.handler.handle(request, end)
         };
-        if tag == message::SHUTDOWN && reply.is_ok() {
-            self.state.store(2, SeqCst);
+        if tag == message::SHUTDOWN && matches!(reply, Ok(squeal_json::Value::Object(_))) {
+            self.state.store(Lifecycle::Stopping as u8, SeqCst);
         }
         check(end)?;
         let max = if tag == message::STATUS {
