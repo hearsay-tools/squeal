@@ -7,6 +7,7 @@ pub(crate) mod preflight;
 pub(crate) mod private;
 mod registry;
 mod temp;
+mod unbound;
 use crate::{
     allocator,
     launch::ServerGuard,

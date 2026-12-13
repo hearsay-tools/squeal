@@ -1,0 +1,266 @@
+//! One table per Ready service, never per engine or retiring history book (032-213).
+//! This holds observations, not authority. The driver must compare the original g,
+//! durable turn, policy and accepted handoff at each observation and binding.
+//! Keep the server pin. Sleep on the client. Never retry a lost reply.
+#![cfg_attr(
+    not(test),
+    allow(dead_code, reason = "032-213: awaiting service dispatch")
+)]
+
+use crate::{
+    receipts,
+    socket::{Refusal, Settings},
+};
+use squeal_hooks::{Action, Hook, WaitId, stop};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+#[cfg(test)]
+mod tests;
+
+const MAX_WAITS: usize = 32;
+type Result<T> = std::result::Result<T, Refusal>;
+
+/// Implement only on trusted, unfinished local state. Count all variable storage
+/// (allocated capacities) besides the machine's asked names, with checked sums.
+/// No receipt, reservation, engine, lease or client-supplied progress.
+pub(super) trait Progress {
+    fn retained(&self) -> Result<Retained<'_>>;
+}
+
+pub(super) struct Retained<'a> {
+    pub slow: Option<&'a stop::Slow>,
+    pub other_bytes: usize,
+}
+
+struct Entry {
+    settings: Settings,
+    original: Hook,
+    expiry: Instant,
+}
+
+struct Slot<P> {
+    entry: Arc<Entry>,
+    // Keep even the spent id until rotation, to reject a collision.
+    id: Option<WaitId>,
+    phase: Phase<P>,
+}
+
+enum Phase<P> {
+    Parked(P),
+    CheckedOut,
+    Won,
+    Cancelled,
+}
+
+pub(super) struct Table<P> {
+    slots: Mutex<Vec<Slot<P>>>,
+}
+
+impl<P> Default for Table<P> {
+    fn default() -> Self {
+        Self {
+            slots: Mutex::new(Vec::with_capacity(MAX_WAITS)),
+        }
+    }
+}
+
+/// Counts against capacity until parked or dropped, even on cancellation.
+#[must_use]
+pub(super) struct Checkout<'a, P> {
+    table: &'a Table<P>,
+    entry: Arc<Entry>,
+    active: bool,
+}
+
+impl<P> Table<P> {
+    /// Call before RecordWait/transfer or any other mutation. Inputs come from
+    /// the bounded native decoder; expiry is the original absolute host end.
+    pub(super) fn reserve(
+        &self,
+        settings: &Settings,
+        hook: &Hook,
+        expiry: Instant,
+    ) -> Result<Checkout<'_, P>> {
+        if !matches!(hook.action, Action::Prepare(_))
+            || expiry > Instant::now() + Duration::from_secs(3600)
+        {
+            return Err(Refusal::Invalid);
+        }
+        settings.check_size().map_err(|_| Refusal::TooLarge)?;
+        hook.encode().map_err(|e| match e {
+            squeal_hooks::Error::TooLarge => Refusal::TooLarge,
+            squeal_hooks::Error::Invalid => Refusal::Invalid,
+        })?;
+        let entry = Arc::new(Entry {
+            settings: settings.clone(),
+            original: hook.clone(),
+            expiry,
+        });
+        let expired;
+        let mut slots = self.slots.lock().unwrap();
+        let now = Instant::now();
+        if now >= expiry {
+            return Err(Refusal::Conflict);
+        }
+        expired = slots
+            .extract_if(.., |s| {
+                s.entry.expiry <= now && matches!(s.phase, Phase::Parked(_))
+            })
+            .collect::<Vec<_>>();
+        if slots.len() == MAX_WAITS {
+            return Err(Refusal::Busy);
+        }
+        slots.push(Slot {
+            entry: entry.clone(),
+            id: None,
+            phase: Phase::CheckedOut,
+        });
+        drop(slots);
+        drop(expired);
+        Ok(Checkout {
+            table: self,
+            entry,
+            active: true,
+        })
+    }
+
+    pub(super) fn poll(&self, settings: &Settings, hook: &Hook) -> Result<(Checkout<'_, P>, P)> {
+        let Action::Poll(id) = &hook.action else {
+            return Err(Refusal::Invalid);
+        };
+        let mut slots = self.slots.lock().unwrap();
+        let index = locate(&slots, settings, hook, id)?;
+        let slot = &mut slots[index];
+        if !matches!(slot.phase, Phase::Parked(_)) {
+            return Err(Refusal::Conflict);
+        }
+        let Phase::Parked(progress) = std::mem::replace(&mut slot.phase, Phase::CheckedOut) else {
+            unreachable!()
+        };
+        Ok((
+            Checkout {
+                table: self,
+                entry: slot.entry.clone(),
+                active: true,
+            },
+            progress,
+        ))
+    }
+
+    pub(super) fn cancel(&self, settings: &Settings, hook: &Hook) -> Result<()> {
+        let Action::Cancel(id) = &hook.action else {
+            return Err(Refusal::Invalid);
+        };
+        let mut slots = self.slots.lock().unwrap();
+        let index = locate(&slots, settings, hook, id)?;
+        match slots[index].phase {
+            Phase::Parked(_) => {
+                let old = slots.swap_remove(index);
+                drop(slots);
+                drop(old);
+            }
+            Phase::CheckedOut => slots[index].phase = Phase::Cancelled,
+            Phase::Won | Phase::Cancelled => return Err(Refusal::Conflict),
+        }
+        Ok(())
+    }
+}
+
+fn locate<P>(slots: &[Slot<P>], settings: &Settings, hook: &Hook, id: &WaitId) -> Result<usize> {
+    slots
+        .iter()
+        .position(|s| {
+            let original = &s.entry.original;
+            s.id.as_ref() == Some(id)
+                && original.harness == hook.harness
+                && original.session == hook.session
+                && original.agent == hook.agent
+                && &s.entry.settings == settings
+                && Instant::now() < s.entry.expiry
+        })
+        .ok_or(Refusal::Conflict)
+}
+
+impl<P> Checkout<'_, P> {
+    pub(super) fn original(&self) -> &Hook {
+        &self.entry.original
+    }
+    pub(super) fn expiry(&self) -> Instant {
+        self.entry.expiry
+    }
+
+    fn slot<'a>(&self, slots: &'a mut [Slot<P>]) -> Result<&'a mut Slot<P>> {
+        slots
+            .iter_mut()
+            .find(|s| Arc::ptr_eq(&s.entry, &self.entry) && Instant::now() < self.expiry())
+            .ok_or(Refusal::Conflict)
+    }
+
+    /// Synchronously spend the current token before a reservation or effect.
+    /// For Trim, keep this checkout and park only after a confirmed commit.
+    pub(super) fn win(&mut self) -> Result<()> {
+        let mut slots = self.table.slots.lock().unwrap();
+        let slot = self.slot(&mut slots)?;
+        if !matches!(slot.phase, Phase::CheckedOut) {
+            return Err(Refusal::Conflict);
+        }
+        slot.phase = Phase::Won;
+        Ok(())
+    }
+
+    /// Win and release capacity before passing the original event into 127.
+    /// Never return to this table after that handoff, even on failure.
+    pub(super) fn spend(mut self) -> Result<()> {
+        self.win()
+    }
+
+    /// No intervening effect, or a *confirmed* intermediate one. Recheck
+    /// cancellation and expiry after validation and entropy, under the gate.
+    pub(super) fn park(mut self, progress: P) -> Result<WaitId>
+    where
+        P: Progress,
+    {
+        let retained = progress.retained()?;
+        let left = stop::MAX_ASKED_BYTES
+            .checked_sub(retained.other_bytes)
+            .ok_or(Refusal::TooLarge)?;
+        if retained
+            .slow
+            .is_some_and(|slow| !slow.fits(stop::MAX_ASKED_NAMES, left))
+        {
+            return Err(Refusal::TooLarge);
+        }
+        let id = WaitId(receipts::token('w').map_err(|_| Refusal::Unavailable)?);
+        let mut slots = self.table.slots.lock().unwrap();
+        if slots.iter().any(|s| s.id.as_ref() == Some(&id)) {
+            return Err(Refusal::Conflict);
+        }
+        let slot = self.slot(&mut slots)?;
+        if !matches!(slot.phase, Phase::CheckedOut | Phase::Won) {
+            return Err(Refusal::Conflict);
+        }
+        slot.id = Some(id.clone());
+        slot.phase = Phase::Parked(progress);
+        self.active = false;
+        Ok(id)
+    }
+}
+
+impl<P> Drop for Checkout<'_, P> {
+    fn drop(&mut self) {
+        if self.active {
+            let mut slots = self.table.slots.lock().unwrap();
+            if let Some(i) = slots
+                .iter()
+                .position(|s| Arc::ptr_eq(&s.entry, &self.entry))
+            {
+                let old = slots.swap_remove(i);
+                drop(slots);
+                drop(old);
+            }
+        }
+    }
+}
