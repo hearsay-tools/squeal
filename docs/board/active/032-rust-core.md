@@ -147,10 +147,10 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-205 Historical Fast | running (`bca167c3`) | D Fast driver | Reuse policy for registered historical Stops without Git under ownership, invented currency, private wait, re-mark or launch |
 | 032-206 Observer challenge | running (`c45913fd`) | Unbound progress and lifetime | Test whether the arrival plan survives concurrent Fast and private output; bound or simplify the remaining owner loop |
 | 032-207 Observer transcript | running (`71a9131c`) | D observer binding and progress | Encode original identity, policy, monotonic evidence, handoff and bounded unfinished Slow progress once, with checked restoration after authentication |
-| 032-208 Pin native preludes | planned | D tag 12 and C provider | Require the selected engine or absence, compare original g and turn before Leave or RecordWait; no side effects on successor |
-| 032-209 Guard Open | planned | D lifecycle and service | Reject replaced engine or consumer and absent ABA before kept, sweep or registration and in the writer |
-| 032-210 No-engine process proof | planned | D native fixture | Immediate events through private and peer owners prove durable votes, no false claims and no accidental launch |
-| 032-211 Idle selection before ownership | planned | D idle observer | A quiet poll needs no lifetime acquisition; all effects still require fresh guarded admission |
+| 032-208 Pin native preludes | running (`7310ccf1`) | D tag 12 and C provider | Require the selected engine or absence, compare original g and turn before Leave or RecordWait; no side effects on successor |
+| 032-209 Guard Open | running (`5a4f436c`) | D lifecycle and service | Reject replaced engine or consumer and absent ABA before kept, sweep or registration and in the writer |
+| 032-210 No-engine process proof | running (`a2ca6d10`) | D native fixture | Immediate events through private and peer owners prove durable votes, no false claims and no accidental launch |
+| 032-211 Idle selection before ownership | running (`0f853980`) | D idle observer | A quiet poll needs no lifetime acquisition; all effects still require fresh guarded admission |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
