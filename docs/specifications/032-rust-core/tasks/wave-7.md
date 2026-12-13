@@ -3169,3 +3169,49 @@ on lost output. Include quiet/child negative, launch suppression loss
 and no unrelated-root changes. Compare 232/244. Use barriers, no production,
 shared fixture, launch or policy edits. Run serial both pairings. Report
 any counterexample before adapting tests.
+
+## 032-249 First Stop host compatibility
+
+Repair after 245. Read 169/196/234/245, D15. Start D `drive/fast/first.rs`
+Speak. Preserve existing strict complete rendering (including Brief) when
+it fits. For unavoidable size alone, use the same checked seed and visible
+sides with the 245 TS 10k Preview body, original policy and suffix, then
+**only** the existing final shell cut at client. Keep recorded scope and
+uncertainty; never infer authority from a clipped line. No fabricated
+lookup or generic error fallback. Own H header recorded Preview and tests,
+D delivery/registration, stop_text/envelope, first.rs, and first-only cases
+in tests/service/fast/{envelope,first_recorded_delivery}. Keep strict APIs
+for ordinary debt, malformed facts and SQL failures, wire budget, no second
+planning or payment. Test exact irreducible 245 cases, holds, side marks,
+lost output and rollback on actual refusal. Preserve existing negatives for
+strict helpers. 250 owns status, prepared delta and registered driver;
+coordinate shared helpers first. No shell, protocol or non-Stop changes.
+
+## 032-250 Registered Stop host compatibility
+
+Repair after 245. Read 169/196/234/245, D15. Start D `delivery/render.rs`
+and `drive/fast/output.rs`. Own these, `stop_text/recorded.rs`, related
+tests including **only first two** registered tests in service/fast/envelope.
+Keep complete output where possible; use TS 10k delta Preview on unavoidable
+size only. Preserve original policy and status appended outside that budget,
+including recorded attribution and uncertainty. Shell alone applies final
+host cut, not D, including 245's long command. Coordinate helper in
+`stop_text/envelope.rs` with 249; leave first registration, ordinary debt
+and non-Stop unchanged. Preserve guards, validation, actual wire bound,
+silent cases, refusal on malformed status. Test real held delta vs policy-only
+with same clipped display: rejected vote leaves both unpaid, reoffer then
+quiet on acceptance, immediate policy hold even on lost output. Include
+Slow fallback, no extra re-read. No changes to shell, codec, payment or
+policy semantics. Report resulting integration API early.
+
+## 032-251 Prove host output after admission
+
+Finish after 249 and 250. Own D `tests/hook_process/history/limits.rs`
+and declaration. Reproduce 245 through actual shell hooks, exact Codex,
+Claude and Antigravity decisions for an oversized manual group and failure.
+Check actual omission and final cut against TS, not just output lengths.
+Cover first paid despite broken pipe and registered delta requiring vote
+vs immediate policy only, preserved stale attribution, hold and recovery.
+Keep original launcher test-only; no runtime, fixture, transport, policy
+or bundle edits. Serial focused tests both Node pairings. Report any
+counterexample and isolate the first difference; no assertion weakening.
