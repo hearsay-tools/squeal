@@ -38,7 +38,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const TREE = "cache/squeal/trees/t1";
 let n = 0;
 
-function setup(files: Readonly<Record<string, string>>) {
+function setup(files: Readonly<Record<string, string>>, sshOptions?: { recordArgs: boolean }) {
   const dir = join(scratch, `s${++n}`);
   const root = join(dir, "worktree") as AbsolutePath;
   for (const [path, text] of Object.entries(files)) {
@@ -52,7 +52,7 @@ function setup(files: Readonly<Record<string, string>>) {
   git("init", "-q");
   git("add", ".");
   git("commit", "-q", "-m", "first");
-  const ssh = fakeSshAt(dir);
+  const ssh = fakeSshAt(dir, sshOptions);
   const target: SshTarget = {
     destination: "node@box",
     env: { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}` },
@@ -155,8 +155,9 @@ describe("a reused tree's .git follows the worktree's Git state (review 0.1.619 
   });
 
   it("follows an amend, a branch switch, a detached HEAD and a history it never had", async () => {
-    const s = setup(FILES);
-    await ensureGitTree(s.target, TREE, s.root, BOOTSTRAP_DEADLINES);
+    // Six syncs, two SSH calls each. We check Git itself, so skip twelve Node starts for argv.
+    const s = setup(FILES, { recordArgs: false });
+    expect((await ensureGitTree(s.target, TREE, s.root, BOOTSTRAP_DEADLINES)).kind).toBe("sent");
     const same = () => ({
       head: s.there("rev-parse", "HEAD").trim(),
       ref: s.there("rev-parse", "--symbolic-full-name", "HEAD").trim(),
