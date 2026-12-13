@@ -15,7 +15,7 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Read},
-    os::fd::OwnedFd,
+    os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -23,7 +23,23 @@ use std::{
 pub(crate) struct PatchPaths {
     pub components: BTreeSet<PathBuf>,
     pub subtrees: BTreeSet<PathBuf>,
+    pub inodes: BTreeSet<u64>,
     pub unbounded: bool,
+}
+
+impl PatchPaths {
+    fn record_file(&mut self, inode: u64) {
+        // A new hard link can appear after selection even for a single-link file.
+        const MAX_INODES: usize = 65_536;
+        if self.unbounded {
+            return;
+        }
+        self.inodes.insert(inode);
+        if inode == 0 || self.inodes.len() > MAX_INODES {
+            self.unbounded = true;
+            self.inodes.clear();
+        }
+    }
 }
 
 /// Construct once per observation. Check [`Self::finish`] after the last
@@ -32,6 +48,7 @@ pub struct DiskInstall {
     root: Root,
     failure: OnceCell<io::Error>,
     patches: RefCell<PatchPaths>,
+    patch_root: OnceCell<PathBuf>,
     #[cfg(test)]
     fault: Option<(&'static str, rustix::io::Errno)>,
 }
@@ -44,6 +61,7 @@ impl DiskInstall {
             })?,
             failure: OnceCell::new(),
             patches: RefCell::default(),
+            patch_root: OnceCell::new(),
             #[cfg(test)]
             fault: None,
         })
@@ -105,7 +123,17 @@ fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
 impl InstallSource for DiskInstall {
     fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
         let result = self.root.at(path, true, |dir, name, stat| {
-            read_file(dir, name, stat).map_err(changed)
+            let Some((bytes, inode)) = read_file(dir, name, stat).map_err(changed)? else {
+                return Ok(None);
+            };
+            if self
+                .patch_root
+                .get()
+                .is_some_and(|root| Path::new(path).starts_with(root))
+            {
+                self.patches.borrow_mut().record_file(inode);
+            }
+            Ok(Some(bytes))
         });
         self.observe("read", path, optional(result))
             .map(Option::flatten)
@@ -133,6 +161,8 @@ impl InstallSource for DiskInstall {
     }
 
     fn patch_directory_id(&self, path: &str) -> io::Result<Option<String>> {
+        // add_patches visits the logical root first, then reads all files below it.
+        self.patch_root.get_or_init(|| path.into());
         let result = self.root.walk(
             path,
             true,
@@ -195,7 +225,7 @@ fn list(parent: &OwnedFd, name: &OsStr) -> io::Result<Vec<(String, EntryKind)>> 
     Ok(entries)
 }
 
-fn read_file(dir: &OwnedFd, name: &OsStr, stat: Stat) -> io::Result<Option<Vec<u8>>> {
+fn read_file(dir: &OwnedFd, name: &OsStr, stat: Stat) -> io::Result<Option<(Vec<u8>, u64)>> {
     if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
         return Ok(None);
     }
@@ -217,5 +247,5 @@ fn read_file(dir: &OwnedFd, name: &OsStr, stat: Stat) -> io::Result<Option<Vec<u
             "size changed while reading",
         ));
     }
-    Ok(Some(bytes))
+    Ok(Some((bytes, meta.ino())))
 }

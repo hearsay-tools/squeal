@@ -3,7 +3,7 @@ use crate::{
     listing::Pass,
     outcomes::{Current, Selection},
     paths::PathId,
-    revision::Ledger,
+    revision::{Ledger, Staged},
 };
 use squeal_json::JsString;
 use squeal_keys::{environment::EnvironmentRecord, js::compare_utf16};
@@ -30,6 +30,7 @@ pub struct ProjectKey {
     // Physical patch directories and link dependencies, never hash inputs.
     pub(super) patch_components: BTreeSet<PathId>,
     pub(super) patch_subtrees: BTreeSet<PathId>,
+    pub(super) patch_inodes: BTreeSet<u64>,
     pub(super) patch_unbounded: bool,
     pub roots: Option<Vec<PathId>>,
     pub imports: Option<Vec<Imports>>,
@@ -59,11 +60,41 @@ pub struct Impact {
 #[derive(Default)]
 struct PatchDelta {
     root_moved: bool,
+    inodes: BTreeSet<u64>,
     exact: BTreeSet<PathId>,
     prefixes: BTreeSet<PathId>,
 }
 
 impl PatchDelta {
+    fn files(ledger: &Ledger, rev: &Staged, match_aliases: bool) -> io::Result<Self> {
+        let mut delta = Self::default();
+        for id in rev
+            .changes()
+            .iter()
+            .map(|c| c.path)
+            .chain(rev.touched().iter().copied())
+        {
+            delta.observe(ledger, Some(id))?;
+        }
+        // Every change or touch has an update. Exclude seeds and racy rereads.
+        // A link can be introduced or retired, so either side is evidence.
+        if match_aliases && !delta.exact.is_empty() {
+            for update in rev
+                .updates()
+                .iter()
+                .filter(|u| delta.exact.contains(&u.path))
+            {
+                for record in [ledger.record(update.path), update.record.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    delta.inodes.insert(record.stat.inode);
+                }
+            }
+        }
+        Ok(delta)
+    }
+
     fn observe(&mut self, ledger: &Ledger, id: Directory) -> io::Result<()> {
         let Some(id) = id else {
             self.root_moved = true;
@@ -89,6 +120,10 @@ impl PatchDelta {
             return self.root_moved || !self.exact.is_empty();
         }
         (self.root_moved && !key.patch_subtrees.is_empty())
+            // Ledger stats lack device ids. Equal inode numbers may alias;
+            // a missing inode cannot rule out any patch file.
+            || (!key.patch_inodes.is_empty()
+                && (self.inodes.contains(&0) || !key.patch_inodes.is_disjoint(&self.inodes)))
             || !key.patch_components.is_disjoint(&self.exact)
             || !key.patch_subtrees.is_disjoint(&self.prefixes)
     }
@@ -171,7 +206,12 @@ impl Index {
         let mut affected = BTreeSet::new();
         let mut listed = BTreeSet::new();
         let mut invalidations = vec![];
-        let mut delta = PatchDelta::default();
+        let rev = pass.revision();
+        let has_patches = self
+            .projects
+            .values()
+            .any(|key| !key.patch_inodes.is_empty());
+        let mut delta = PatchDelta::files(ledger, rev, has_patches)?;
         for name in pass.moved() {
             let dir = directory(ledger, name)?;
             delta.observe(ledger, dir)?;
@@ -184,7 +224,6 @@ impl Index {
             }
         }
         affected.extend(&listed);
-        let rev = pass.revision();
         let changes = rev.changes().iter().map(|c| {
             (
                 c.path,
@@ -202,7 +241,6 @@ impl Index {
             if let Some(readers) = self.readers.get(&id) {
                 affected.extend(readers);
             }
-            delta.observe(ledger, Some(id))?;
             if name == "squeal.config.json"
                 || name.ends_with(".gitignore")
                 || name.split('/').any(|p| p == "node_modules")

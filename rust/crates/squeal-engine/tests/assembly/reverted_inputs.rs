@@ -25,6 +25,10 @@ fn start(t: &Scratch, input: &str, inputs: Option<Value>) -> WorktreeEngine {
 }
 
 fn seeded(t: &Scratch, input: &str, inputs: Option<Value>, seed: Seed) -> WorktreeEngine {
+    with_test(t, &NEED_FLAG.replace("INPUT", input), inputs, seed)
+}
+
+fn with_test(t: &Scratch, test: &str, inputs: Option<Value>, seed: Seed) -> WorktreeEngine {
     let mut policy = object! {
         "nodeTest" => array![object! {"name" => "app", "include" => array!["**/*.test.mjs"]}],
         "baseline" => object! {"onStart" => "lookup-then-run-missing"},
@@ -35,7 +39,7 @@ fn seeded(t: &Scratch, input: &str, inputs: Option<Value>, seed: Seed) -> Worktr
         policy.insert("inputs", inputs);
     }
     t.write("squeal.config.json", &squeal_json::to_string(&policy));
-    t.write("a.test.mjs", &NEED_FLAG.replace("INPUT", input));
+    t.write("a.test.mjs", test);
     WorktreeEngine::start(t.reg(), seed, 0).unwrap()
 }
 
@@ -295,3 +299,6 @@ fn reverted_patch_seen_only_by_sibling_listing() {
     }
     check_retry(&t, e, batch, 1);
 }
+
+#[path = "patch_alias.rs"]
+mod patch_alias;

@@ -94,3 +94,19 @@ observations or within unobserved ignored paths.
   `rust/`, `SQUEAL_NODE=$(command -v node) ~/.cargo/bin/cargo test --locked
   -j 2 -p squeal-engine --test keying -- --include-ignored` adds a live
   bundled node:test discovery, import verification, edit and invalidation.
+
+## Observed hard links (032-51, Wave 5 R4 B1)
+
+`DiskInstall` records the inode from the open file that supplied patch bytes.
+The first `patch_directory_id` call names the logical patch root for this
+project. Record files below it regardless of link count. Retain at most
+65,536 distinct inodes per observation. Beyond that or on inode zero, treat
+that project's walk as unbounded. No extra ledger rows or key inputs.
+
+`PatchDelta` matches both the ledger and staged records for changed and
+touched paths before ack. A new link, replacement or removal can match on
+only one side. Seeds and unchanged rereads are not movements. The ledger
+has no device id: equal inode numbers across devices may cost a retry, as
+can inode reuse. A zero in a moving record cannot exclude any patch file.
+No alias history or handles survive rekey. An edit with no observed movement
+can still escape detection.

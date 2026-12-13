@@ -1,5 +1,5 @@
 use super::*;
-use squeal_wire::runner::Environment;
+use squeal_wire::runner::{Change, Environment};
 use std::{fs, os::unix::fs::symlink, time::SystemTime};
 
 // Only app reads this install. Neither project explicitly reads the listings.
@@ -101,4 +101,67 @@ fn interrupted_walk_bars_only_its_project_on_any_delta_but_not_on_reconcile() {
             [file("a")]
         );
     }
+}
+
+#[test]
+fn patch_aliases_match_both_sides_of_changes_and_touches() {
+    let mut t = projects();
+    let root = t.env.root().to_owned();
+    t.write(".gitignore", "store/target/*\n");
+    t.write("store/target/flag.patch", "n");
+    fs::create_dir(root.join("work/app/patches")).unwrap();
+    symlink("../../../redirect", root.join("work/app/patches/linked")).unwrap();
+    symlink(root.join("store/target"), root.join("redirect")).unwrap();
+    t.pass();
+    let mut index = t.index();
+    let original = t.key(&index, "a").to_owned();
+    let patch = root.join("store/target/flag.patch");
+    let peer = root.join("store/peer");
+    let mut observe = |expected: Option<Change>, affected: bool| {
+        let pass = t.stage();
+        assert!(pass.moved().is_empty());
+        let impact = index.impact(&t.ledger, &pass).unwrap();
+        let mut invalidations = impact
+            .invalidations
+            .iter()
+            .map(|p| (p.path.as_str(), p.kind));
+        assert_eq!(
+            invalidations.next(),
+            expected.map(|kind| ("store/peer", kind))
+        );
+        assert_eq!(invalidations.next(), None);
+        assert_eq!(
+            impact.affected,
+            if affected { vec![file("a")] } else { vec![] }
+        );
+        t.accept(pass);
+        index = t.index();
+        t.key(&index, "a").to_owned()
+    };
+    // One link at selection. Only the staged inode matches on addition.
+    fs::hard_link(&patch, &peer).unwrap();
+    assert_eq!(observe(Some(Change::Add), true), original);
+    assert_eq!(observe(None, false), original);
+    fs::File::open(&peer)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    assert_eq!(observe(Some(Change::Touch), true), original);
+    fs::write(&peer, "y").unwrap();
+    assert_ne!(observe(Some(Change::Change), true), original);
+    fs::write(&patch, "n").unwrap();
+    assert_eq!(observe(Some(Change::Change), true), original);
+    // Same bytes, different inodes. Only the previous record matches.
+    let replacement = root.join("store/target/replacement");
+    fs::write(&replacement, "n").unwrap();
+    fs::rename(&replacement, &peer).unwrap();
+    assert_eq!(observe(Some(Change::Touch), true), original);
+    fs::write(&peer, "y").unwrap();
+    assert_eq!(observe(Some(Change::Change), false), original);
+    fs::remove_file(&peer).unwrap();
+    fs::hard_link(&patch, &peer).unwrap();
+    assert_eq!(observe(Some(Change::Change), true), original);
+    fs::remove_file(&peer).unwrap();
+    assert_eq!(observe(Some(Change::Delete), true), original);
+    assert_eq!(observe(None, false), original);
 }
