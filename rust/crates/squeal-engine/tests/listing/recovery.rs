@@ -197,3 +197,64 @@ fn a_large_missing_input_set_costs_one_ignore_call_and_no_path_argv() -> io::Res
     assert!(!calls.contains("excluded-user-data"));
     Ok(())
 }
+
+#[test]
+fn first_ignored_extra_seeds_but_a_known_absence_is_a_real_addition() -> io::Result<()> {
+    let repo = Repo::new();
+    repo.write(".gitignore", "out/\n");
+    repo.write("out/input", "first");
+    let mut e = repo.start(Ledger::default())?;
+    e.start()?;
+    let id = e.ledger.intern(b"out/input")?;
+    e.listing.set_extras(&[id]);
+    let pass = e.stage(&full(), 1)?;
+    assert_eq!(pass.revision().number(), None);
+    assert_eq!(e.ledger.hash(id), Content::Unknown);
+    e.apply(pass)?;
+    assert!(matches!(e.ledger.hash(id), Content::Present(_)));
+    fs::remove_file(repo.0.join("out/input"))?;
+    let pass = e.stage(&full(), 2)?;
+    assert_eq!(pass.revision().number(), Some(1));
+    e.apply(pass)?;
+    assert_eq!(e.ledger.hash(id), Content::Absent);
+    repo.write("out/input", "first");
+    let pass = e.stage(&full(), 3)?;
+    assert_eq!(pass.revision().number(), Some(2));
+    assert!(pass.revision().changes()[0].ignored);
+    e.apply(pass)?;
+    assert!(matches!(e.ledger.hash(id), Content::Present(_)));
+    Ok(())
+}
+
+#[test]
+fn restored_ignored_membership_waits_for_exact_inputs() -> io::Result<()> {
+    let repo = Repo::new();
+    repo.write(".gitignore", "out/\n");
+    repo.write("out/input", "restored");
+    let mut first = repo.start(Ledger::default())?;
+    let id = first.ledger.intern(b"out/input")?;
+    first.listing.set_extras(&[id]);
+    first.start()?;
+    let rows = first.ledger.present().map(|id| {
+        (
+            first.ledger.paths().require(id).unwrap(),
+            first.ledger.record(id).unwrap().clone(),
+        )
+    });
+    let mut e = repo.start(Ledger::restore(7, rows)?)?;
+    e.start()?;
+    assert_eq!(e.ledger.number(), 7);
+    assert_eq!(e.hash("out/input"), Content::Unknown);
+    assert_eq!(e.listing.below(&e.ledger, "")?, ["./"]);
+    let stale = e.stage(&full(), 1)?;
+    assert!(stale.revision().changes().is_empty());
+    e.listing.set_extras(&[]);
+    assert!(e.apply(stale).is_err());
+    let pass = e.stage(&hints(&[]), 2)?;
+    assert_eq!(pass.revision().number(), Some(8));
+    assert_eq!(pass.revision().changes().len(), 1);
+    assert!(pass.revision().changes()[0].ignored);
+    e.apply(pass)?;
+    assert_eq!(e.hash("out/input"), Content::Absent);
+    Ok(())
+}

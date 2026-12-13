@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     paths::{PathId, validate},
-    revision::{Ledger, Staged},
+    revision::{Content, Ledger, Staged},
 };
 use rustix::fs::{AtFlags, Dir, FileType, statat};
 use squeal_keys::{
@@ -112,6 +112,10 @@ impl Listing {
         }
         let mut paths = BTreeSet::from([listing(dir)]);
         for id in ledger.present() {
+            // Restored ignored rows may still be awaiting exact membership.
+            if ledger.hash(id) == Content::Unknown {
+                continue;
+            }
             let rel = path(ledger.paths().require(id)?);
             for ancestor in rel.ancestors().skip(1).take_while(|p| p.starts_with(dir)) {
                 let name = ancestor

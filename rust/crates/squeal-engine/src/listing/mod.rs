@@ -5,7 +5,7 @@ mod views;
 
 use crate::{
     paths::{PathId, validate},
-    revision::{Batch, Candidate, Disk, Ledger, Staged, Trigger},
+    revision::{Batch, Candidate, Content, Disk, Ledger, Staged, Trigger},
 };
 use git::{Repository, Status};
 use inspect::{Entry, inspect};
@@ -34,7 +34,7 @@ struct Rules {
 pub struct Listing {
     registration: Arc<()>,
     repo: Repository,
-    extras: BTreeSet<PathId>,
+    extras: Option<BTreeSet<PathId>>,
     rules: Rules,
     full: bool,
     views: views::Views,
@@ -64,7 +64,7 @@ impl Listing {
         Ok(Self {
             registration: Arc::new(()),
             repo: Repository::new(env, timeout)?,
-            extras: BTreeSet::new(),
+            extras: None,
             rules: Rules::default(),
             full: true,
             views: views::Views::new(),
@@ -72,8 +72,9 @@ impl Listing {
     }
 
     /// Replace the exact declared/observed inputs, including currently missing files.
+    /// The first call (even with no inputs) resolves membership for restored ignored rows.
     pub fn set_extras(&mut self, extras: &[PathId]) {
-        let next = extras.iter().copied().collect();
+        let next = Some(extras.iter().copied().collect());
         if self.extras != next {
             self.full = true;
             self.registration = Arc::new(());
@@ -92,7 +93,7 @@ impl Listing {
             excluded: status.excluded.clone(),
             ..WatchSpec::default()
         };
-        for &id in &self.extras {
+        for &id in self.extras.iter().flatten() {
             spec.extra_files
                 .insert(path(ledger.paths().require(id)?).to_owned());
         }
@@ -162,9 +163,16 @@ impl Listing {
             rules.held.remove(&id);
             rules.links.remove(&id);
             let excluded = !listed && rel.ancestors().any(|p| status.excluded.contains(p));
+            // Git exclusion alone cannot retire a restored input before
+            // discovery. Leave it unverified through the host scan fence.
+            if excluded && self.extras.is_none() && exists && ledger.hash(id) == Content::Unknown {
+                continue;
+            }
             // A removal hint is not proof: let the ledger stat the path again.
             // Only a scope boundary proves absence without touching the file.
-            if matches!(entry, Entry::Outside) || (excluded && !self.extras.contains(&id)) {
+            if matches!(entry, Entry::Outside)
+                || (excluded && self.extras.as_ref().is_none_or(|ids| !ids.contains(&id)))
+            {
                 if tracked {
                     candidates.push(Candidate::absent(id).ignored(excluded));
                 }
@@ -173,7 +181,10 @@ impl Listing {
             if let Entry::File(Some(inode)) = entry {
                 rules.links.insert(id, inode);
             }
-            let candidate = if seed {
+            // Excluded paths reaching here are exact inputs. Seed first
+            // discovery only: the ledger still diffs every known value,
+            // including an acknowledged absence or an unverified restart row.
+            let candidate = if seed || excluded {
                 Candidate::seed(id)
             } else {
                 Candidate::file(id)
@@ -232,7 +243,7 @@ impl Listing {
         }
         for id in ledger
             .present()
-            .chain(self.extras.iter().copied())
+            .chain(self.extras.iter().flatten().copied())
             .chain(self.rules.held.iter().copied())
         {
             if selected(path(ledger.paths().require(id)?)) {
