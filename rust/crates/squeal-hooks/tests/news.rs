@@ -35,6 +35,7 @@ fn state(name: &str, outcome: Outcome, fp: Option<&str>) -> State {
         validity: Validity::Current,
         observed_at: Some(7),
         summary: fp.map(Into::into),
+        evidence: Default::default(),
         history: vec![],
         baseline: None,
         born: Some(1),
@@ -45,6 +46,8 @@ fn prepare(view: &[View], states: &[State], peek: bool) -> (Vec<Kind>, Patch) {
     let roots = TempRoots::new(&["/fixture/tmp"]);
     let snapshot = Snapshot {
         roots: &roots,
+        fresh: true,
+        changes: None,
         revision: 7,
         at: 8,
         view,
@@ -126,6 +129,8 @@ fn only_an_unrestricted_silent_first_pass_can_advance_the_mark() {
     let states = [state("x", Pass, None)];
     let snapshot = Snapshot {
         roots: &roots,
+        fresh: true,
+        changes: None,
         revision: 7,
         at: 8,
         view: &[],
@@ -149,4 +154,16 @@ fn only_an_unrestricted_silent_first_pass_can_advance_the_mark() {
         ..snapshot
     };
     assert_eq!(plan(&snapshot, None).entries[0].kind, FirstSeenFail);
+}
+
+#[test]
+fn withdrawn_keys_cannot_speak_as_current_even_at_the_same_revision() {
+    let mut x = state("x", Fail, Some("A"));
+    assert_eq!(x.effective_validity(true), Validity::Stale);
+    x.evidence.current_key = Some("k".into());
+    x.evidence.result_key = Some("k".into());
+    assert_eq!(x.effective_validity(true), Validity::Current);
+    assert_eq!(x.effective_validity(false), Validity::Stale);
+    x.evidence.current_key = None;
+    assert_eq!(x.effective_validity(true), Validity::Stale);
 }

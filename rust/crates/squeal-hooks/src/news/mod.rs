@@ -1,5 +1,12 @@
 //! Per-consumer test news. The caller owns registration, coherent reads and receipt fencing.
+mod attribution;
+pub use attribution::*;
 mod delta;
+mod failures;
+mod lists;
+mod provenance;
+mod render;
+pub use render::{Context, MESSAGE_CAP, render};
 
 pub use delta::{plan, same_fingerprint, transition};
 use squeal_json::JsString;
@@ -58,6 +65,7 @@ pub struct State {
     pub validity: Validity,
     pub observed_at: Option<i64>,
     pub summary: Option<JsString>,
+    pub evidence: Evidence,
     /// Per-check audit trail, oldest first. Not a delivery cursor.
     pub history: Vec<History>,
     /// Fingerprint at this check in the active baseline set. Null is stored as empty text.
@@ -75,6 +83,9 @@ pub struct Mark {
 /// One pinned read. A missing consumer means no call to plan, not an empty view.
 pub struct Snapshot<'a> {
     pub roots: &'a TempRoots,
+    /// Reconciled, non-quiet engine proof for the complete pinned snapshot.
+    pub fresh: bool,
+    pub changes: Option<&'a Changes>,
     pub revision: i64,
     pub at: i64,
     pub view: &'a [View],
@@ -92,6 +103,8 @@ pub struct Entry<'a> {
     pub baseline: bool,
     pub state: Option<&'a State>,
     pub retired_fingerprint: Option<&'a JsString>,
+    pub validity: Option<Validity>,
+    pub facts: Facts<'a>,
 }
 
 /// These are the only view effects. A positive receipt applies this exact owned value.
@@ -106,4 +119,5 @@ pub struct Plan<'a> {
     pub revision: i64,
     pub entries: Vec<Entry<'a>>,
     pub patch: Patch,
+    pub still_failing: Vec<&'a CheckId>,
 }

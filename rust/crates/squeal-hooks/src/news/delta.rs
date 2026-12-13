@@ -79,6 +79,8 @@ fn rank(entry: &Entry<'_>) -> u8 {
 pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>) -> Plan<'a> {
     let Snapshot {
         roots,
+        fresh,
+        changes,
         revision,
         at,
         view,
@@ -110,6 +112,13 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
             before
         };
         if let Some(kind) = transition(roots, from, seen) {
+            let from = from.map(|o| o.outcome);
+            if kind == Kind::ToUnknown
+                && from == Some(Outcome::Pass)
+                && changes.is_some_and(|c| c.own_edit(state))
+            {
+                continue;
+            }
             let baseline = kind == Kind::FirstSeenFail
                 && state.baseline.as_ref().is_some_and(|fp| {
                     same_fingerprint(
@@ -121,7 +130,9 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
             let entry = Entry {
                 check,
                 kind,
-                from: from.map(|o| o.outcome),
+                from,
+                validity: Some(state.effective_validity(fresh)),
+                facts: state.attribute(kind, from, changes, fresh),
                 observed_at: state.observed_at.unwrap_or(revision),
                 baseline,
                 state: Some(state),
@@ -160,6 +171,8 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
                 observed_at: revision,
                 baseline: false,
                 state: None,
+                validity: None,
+                facts: Default::default(),
                 retired_fingerprint: v.seen.fingerprint.as_ref(),
             };
             if keep.is_some_and(|k| !k(&entry)) {
@@ -172,7 +185,13 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
         patch.removals.push(v.check.clone());
     }
     entries.sort_by_key(rank);
+    let still_failing = states
+        .iter()
+        .filter(|s| s.seen.outcome == Outcome::Fail)
+        .map(|s| &s.check)
+        .collect();
     Plan {
+        still_failing,
         revision,
         entries,
         patch,
