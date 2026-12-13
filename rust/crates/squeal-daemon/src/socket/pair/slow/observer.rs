@@ -4,9 +4,10 @@ use super::{
     sys, transport, valid_token,
 };
 use crate::{
+    observer_proof::Frozen,
     observer_time::{Entry, Local},
     service::private,
-    socket::{check, pair::child},
+    socket::{check, pair::child, transfer},
 };
 use squeal_json::{array, object};
 use std::{ffi::OsString, io, os::unix::net::UnixStream, time::Instant};
@@ -45,10 +46,6 @@ impl Watch {
     }
 }
 
-#[allow(
-    dead_code,
-    reason = "constructed by the observer driver at integration"
-)]
 pub(crate) enum Finish {
     /// The already encoded private response and its suspended book, if held.
     Private(Vec<u8>, Option<Box<private::Offer>>),
@@ -76,16 +73,75 @@ fn observe(
         token,
         initial,
         entry,
-        |request, local, watch| {
-            match private::Packet::new(scratch, token, request)?.slow(local, watch)? {
-                std::ops::ControlFlow::Break((frame, offer)) => {
-                    Ok(Finish::Private(frame, offer.map(Box::new)))
-                }
-                // No second Prepare or fallback to ordinary dispatch before the join.
-                std::ops::ControlFlow::Continue(_arrival) => Err(Refusal::Unavailable),
+        |request, local, watch| match private::Packet::new(scratch, token, request)?
+            .slow(local, watch)?
+        {
+            std::ops::ControlFlow::Break((frame, offer)) => {
+                Ok(Finish::Private(frame, offer.map(Box::new)))
+            }
+            std::ops::ControlFlow::Continue(arrival) => {
+                transfer_ready(scratch, request, watch, *arrival)
             }
         },
     )
+}
+
+// Only unfinished private state can cross. At this cut no engine has been
+// selected yet. After Open, even loss of the echo may mean a durable burn.
+fn transfer_ready(
+    scratch: &Scratch,
+    request: &Request,
+    watch: &Watch,
+    arrival: private::slow::Arrival,
+) -> Result<Finish, Refusal> {
+    let Request::Native {
+        settings,
+        hook,
+        op:
+            native::Operation::Admit {
+                engine: None,
+                prior: native::Prior::Expected(expected),
+            },
+    } = request
+    else {
+        return Err(Refusal::Invalid);
+    };
+    let owner = arrival.owner.clone();
+    let window = arrival.window;
+    let clock = arrival.local.evidence;
+    let (original, issued, progress) = arrival.freeze()?;
+    if issued.stamp != *expected {
+        return Err(Refusal::Conflict);
+    }
+    let frozen = Frozen::new(
+        original.binding(),
+        &owner.incarnation,
+        &progress,
+        issued.b,
+        window,
+    )
+    .ok_or(Refusal::Unavailable)?;
+    let open = transfer::Open {
+        settings: settings.clone(),
+        hook: hook.clone(),
+        clock,
+        secret: issued.a,
+        opening: frozen.opening(),
+    };
+    let (route, reply) = transfer::send(
+        scratch,
+        &owner,
+        window,
+        open,
+        frozen,
+        (&issued.stamp, None),
+        || watch.check(),
+    )
+    .map_err(|_| Refusal::Unavailable)??;
+    Ok(Finish::Ready(
+        owner,
+        Box::new(native::Reply::Hook { route, reply }),
+    ))
 }
 
 fn serve(

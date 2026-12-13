@@ -6,6 +6,7 @@ use crate::{
     consumers::TurnStamp,
     hook_presence::Git,
     observer_data::Original,
+    observer_proof::Window,
     observer_time::Local,
     service::{
         hooks::drive::{SlowObserver, SlowStep},
@@ -25,13 +26,10 @@ struct Issue {
 }
 
 /// First Ready only. The receiver must authenticate and burn this one issue.
-/// No receipt, cloned secrets, transfer protocol or fallback on this path.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-227: consumed at first Ready transfer join")
-)]
+/// No receipt, cloned secrets or fallback on this path.
 pub(crate) struct Arrival {
     pub(crate) owner: Pong,
+    pub(crate) window: Window,
     pub(crate) local: Local,
     original: Original,
     issued: Issued,
@@ -40,10 +38,6 @@ pub(crate) struct Arrival {
 
 impl Arrival {
     /// Consume only once, inside the receiver challenge window.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "032-227: first Ready transfer join")
-    )]
     pub(crate) fn freeze(self) -> Result<(Original, Issued, Vec<u8>)> {
         let progress = self.state.freeze(&self.original, self.local)?;
         Ok((self.original, self.issued, progress))
@@ -221,8 +215,11 @@ impl Packet<'_> {
                 }
             };
             if let Some(owner) = self.wait(&local, watch, &issue, &state, wake)? {
+                let window =
+                    Window::new(Instant::now(), local.deadline).ok_or(Refusal::Unavailable)?;
                 watch.check().map_err(unavailable)?;
                 return Ok(Continue(Box::new(Arrival {
+                    window,
                     owner,
                     local,
                     original: issue.original,
