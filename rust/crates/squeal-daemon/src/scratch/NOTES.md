@@ -1,0 +1,50 @@
+# Development scratch (032-58)
+
+- **69:** call `Scratch::initialize(&canonical_root)` only on the explicit
+  init command for a disposable clone. Creates `<common>/squeal-dev/` once,
+  never adopts a directory, writes the marker last. An interrupted init can
+  leave an unusable directory. Discard the fixture, don't repair it on open.
+  `Scratch::open(&canonical_root)` requires the marker. It creates no Git
+  data. `scratch.validate_root(&canonical_root)` checks another registration
+  against this clone, including linked-worktree backlinks. `clone_id()` is
+  the reader's clone id. `squeal_daemon::VERSION` uses the CLI build script.
+- **61:** `scratch.database(squeal_store::StoreKind::Main)` (or `Code`, `Lint`)
+  for every writer and snapshot. Open existing only, **not** create. Initial
+  databases are zero bytes. You own schema and recovery validation. Use
+  SQLite's no-follow flag too. WAL, SHM and rollback journals must stay 0600.
+- **66:** `scratch.launch_lock()` and `scratch.lifetime_lock()` are separate,
+  permanent files. Open existing, no truncate, `O_NOFOLLOW`; never unlink.
+- **65:** `scratch.socket()` under root-owned sticky `/tmp` (canonicalized),
+  in `squeal-dev-<effective uid>/` (0700, created on demand, independent of
+  worktree and temp environment). After bind set 0600 before advertising.
+  A socket of any other mode, wrong owner, alias or unexpected file is an
+  error. A valid socket may still be stale. Only the lifetime owner may
+  replace/remove it. Keep the shared per-user directory.
+
+All four path methods return `io::Result<PathBuf>`. Request the path again
+immediately before **every** open, including retries. No cached paths, generic
+joins or fallback on error. Rechecks use metadata, not a second file handle
+on a database that could release process-wide SQLite locks. No SQL or store
+access on live files. The live directory and database names are inspected
+with lstat only, to reject links *back* into scratch even before creation.
+The marker binds the common path's clone id and the device/inode pairs of
+common, scratch and the five permanent files. Sidecars can come and go.
+Keep per-registration temp and other files outside this namespace.
+
+## Trust boundary
+
+Use `umask 077` when creating fixtures and running git, including `worktree
+add` (see `tests/scratch.rs`). Owner-controlled canonical absolute UTF-8
+roots only, no group/world-writable roots or git metadata used to resolve
+identity. Supports normal `.git` directories and `worktrees/<id>` entries
+with absolute gitdir and backlink, `../..` commondir. Rejects bare, separate
+Git directories, relative links and nonstandard layouts. No ambient git
+settings or per-request executable runs to establish ownership. These are
+structural checks, not verification of Git's entire configuration or objects.
+
+Trust the developer, clone and ancestors, mount namespace and filesystem.
+The directory is private, not a sandbox against malicious same-uid code,
+privileged mounts, ACL overrides, inode recycling or concurrent replacement
+between validation and a pathname-based SQLite/socket operation. Don't move,
+remount, relink or externally mutate the layout while in use. A path check
+cannot revoke an open descriptor. No guarantee against a stalled filesystem.

@@ -1,0 +1,213 @@
+//! Development only. Call a path accessor immediately before **each** open.
+//! A returned path is not a capability against a concurrent same-user rename.
+//! See NOTES.md for the private-directory trust boundary.
+
+mod git;
+mod socket;
+
+use rustix::process::geteuid;
+use squeal_store::{StoreKind, layout};
+use std::fs::{self, DirBuilder, Metadata, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+const DIRECTORY: &str = "squeal-dev";
+const MARKER: &str = "development-v1";
+const LAUNCH: &str = "launch.lock";
+const LIFETIME: &str = "lifetime.lock";
+const SIDECARS: [&str; 3] = ["-wal", "-shm", "-journal"];
+
+#[derive(Clone, Debug)]
+pub struct Scratch {
+    common: PathBuf,
+    id: String,
+    identity: String,
+}
+
+impl Scratch {
+    /// Explicit opt-in only. Never adopt or repair an existing directory.
+    pub fn initialize(root: &Path) -> io::Result<Self> {
+        let common = git::common(root)?;
+        let dir = common.join(DIRECTORY);
+        reject_live_aliases(&common)?;
+        DirBuilder::new().mode(0o700).create(&dir)?;
+        private_dir(&dir)?;
+        for name in fixed_files() {
+            create(&dir.join(name))?;
+        }
+        let scratch = Self::inspect(common)?;
+        let mut marker = create(&dir.join(MARKER))?;
+        marker.write_all(scratch.identity.as_bytes())?;
+        marker.sync_all()?;
+        Self::open(root)
+    }
+
+    /// Check an already initialized clone. No database or lock creation here.
+    pub fn open(root: &Path) -> io::Result<Self> {
+        let scratch = Self::inspect(git::common(root)?)?;
+        scratch.verify_marker()?;
+        scratch.socket_path()?;
+        Ok(scratch)
+    }
+
+    pub fn clone_id(&self) -> &str {
+        &self.id
+    }
+
+    /// Registration must also prove a genuine backlink from this very clone.
+    pub fn validate_root(&self, root: &Path) -> io::Result<()> {
+        check(git::common(root)? == self.common, root)?;
+        self.validate()
+    }
+
+    pub fn database(&self, kind: StoreKind) -> io::Result<PathBuf> {
+        self.validate()?;
+        Ok(self.common.join(DIRECTORY).join(kind.file_name()))
+    }
+
+    pub fn launch_lock(&self) -> io::Result<PathBuf> {
+        self.validate()?;
+        Ok(self.common.join(DIRECTORY).join(LAUNCH))
+    }
+
+    pub fn lifetime_lock(&self) -> io::Result<PathBuf> {
+        self.validate()?;
+        Ok(self.common.join(DIRECTORY).join(LIFETIME))
+    }
+
+    pub fn socket(&self) -> io::Result<PathBuf> {
+        self.validate()?;
+        self.socket_path()
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        git::validate(&self.common)?;
+        let now = Self::inspect(self.common.clone())?;
+        check(now.identity == self.identity, &self.common)?;
+        self.verify_marker()
+    }
+
+    fn verify_marker(&self) -> io::Result<()> {
+        let path = self.common.join(DIRECTORY).join(MARKER);
+        private_file(&path)?;
+        check(text(&path, 512)? == self.identity, &path)
+    }
+
+    // Stat, never open/close, database files here: closing an unrelated fd
+    // could release this process's SQLite POSIX locks.
+    fn inspect(common: PathBuf) -> io::Result<Self> {
+        reject_live_aliases(&common)?;
+        let id = layout::clone_id_of(common.to_str().ok_or_else(|| invalid(&common))?);
+        let dir = common.join(DIRECTORY);
+        let mut identity = format!("squeal-dev-v1 {id}\n");
+        let binding = |m: Metadata| format!("{}:{}\n", m.dev(), m.ino());
+        identity.push_str(&binding(fs::symlink_metadata(&common)?));
+        identity.push_str(&binding(private_dir(&dir)?));
+        for name in fixed_files() {
+            identity.push_str(&binding(private_file(&dir.join(name))?));
+        }
+        for kind in StoreKind::ALL {
+            for suffix in SIDECARS {
+                let path = dir.join(format!("{}{suffix}", kind.file_name()));
+                if let Some(stat) = optional(&path)? {
+                    check(regular(&stat) && private(&stat, 0o600), &path)?;
+                }
+            }
+        }
+        Ok(Self {
+            common,
+            id,
+            identity,
+        })
+    }
+}
+
+fn fixed_files() -> impl Iterator<Item = &'static str> {
+    StoreKind::ALL
+        .into_iter()
+        .map(StoreKind::file_name)
+        .chain([LAUNCH, LIFETIME])
+}
+
+// Check the reverse direction too: even a dangling live link could become
+// a live database when initialization creates its target. Never follow it.
+fn reject_live_aliases(common: &Path) -> io::Result<()> {
+    let live = layout::StorePaths::of(common);
+    let Some(stat) = optional(&live.dir)? else {
+        return Ok(());
+    };
+    check(stat.is_dir(), &live.dir)?;
+    for kind in StoreKind::ALL {
+        for suffix in std::iter::once("").chain(SIDECARS) {
+            let path = live.dir.join(format!("{}{suffix}", kind.file_name()));
+            if let Some(stat) = optional(&path)? {
+                check(stat.is_file() && stat.nlink() == 1, &path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn create(path: &Path) -> io::Result<fs::File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+}
+
+fn optional(path: &Path) -> io::Result<Option<Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(stat) => Ok(Some(stat)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn owner(stat: &Metadata) -> bool {
+    stat.uid() == geteuid().as_raw()
+}
+
+fn private(stat: &Metadata, mode: u32) -> bool {
+    owner(stat) && stat.mode() & 0o7777 == mode
+}
+
+fn private_dir(path: &Path) -> io::Result<Metadata> {
+    let stat = git::directory(path)?;
+    check(private(&stat, 0o700), path)?;
+    Ok(stat)
+}
+
+fn regular(stat: &Metadata) -> bool {
+    stat.is_file() && stat.nlink() == 1 && owner(stat)
+}
+
+fn private_file(path: &Path) -> io::Result<Metadata> {
+    let stat = fs::symlink_metadata(path)?;
+    check(regular(&stat) && private(&stat, 0o600), path)?;
+    Ok(stat)
+}
+
+fn text(path: &Path, limit: u64) -> io::Result<String> {
+    check(regular(&fs::symlink_metadata(path)?), path)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let mut value = String::new();
+    file.take(limit + 1).read_to_string(&mut value)?;
+    check(value.len() as u64 <= limit, path)?;
+    Ok(value)
+}
+
+fn check(ok: bool, path: &Path) -> io::Result<()> {
+    if ok { Ok(()) } else { Err(invalid(path)) }
+}
+
+fn invalid(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("unsafe development layout: {}", path.display()),
+    )
+}
