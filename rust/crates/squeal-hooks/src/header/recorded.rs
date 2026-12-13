@@ -138,6 +138,11 @@ impl RecordedRegistration<'_> {
         self.render_complete(d, max)
     }
 
+    /// Check the entire history before treating a packing miss as size alone.
+    pub fn render_first_stop(&self, d: &Display, room: usize) -> Result<J, RenderError> {
+        self.view()?.first_stop(d, room, Scope::Recorded)
+    }
+
     /// A complete omission disclosure may fit in place of detail. Never clip scope or advice.
     pub fn render_complete(&self, d: &Display, max: usize) -> Result<J, RenderError> {
         self.view()?.complete(d, max, Scope::Recorded)

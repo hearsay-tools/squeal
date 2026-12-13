@@ -85,6 +85,27 @@ impl Registration<'_> {
         self.complete(d, max, Scope::Standard)
     }
 
+    /// Debtless first Stop only. Reserve host room for complete forms first.
+    pub fn render_first_stop(&self, d: &Display, room: usize) -> Result<J, RenderError> {
+        self.first_stop(d, room, Scope::Standard)
+    }
+
+    pub(super) fn first_stop(
+        &self,
+        d: &Display,
+        room: usize,
+        scope: Scope,
+    ) -> Result<J, RenderError> {
+        // Only packing can be incomplete here. Recorded evidence was checked
+        // before entry. Preview still requires all the normal header proofs.
+        match self.complete(d, room, scope) {
+            Err(RenderError::Incomplete) => {
+                self.report(d, super::MESSAGE_CAP, scope, Form::Preview)
+            }
+            result => result,
+        }
+    }
+
     fn report(&self, d: &Display, max: usize, scope: Scope, form: Form) -> Result<J, RenderError> {
         let c = d.command;
         let out = self.head(d, scope, form)?;

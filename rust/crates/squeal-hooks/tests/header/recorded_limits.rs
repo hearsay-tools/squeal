@@ -118,6 +118,12 @@ fn a_later_failure_is_not_part_of_the_registration() {
         Err(RenderError::Incomplete)
     ));
     assert!(matches!(r.status(&d), Err(RenderError::Incomplete)));
+    for room in [0, MESSAGE_CAP] {
+        assert!(matches!(
+            r.render_first_stop(&d, room),
+            Err(RenderError::Incomplete)
+        ));
+    }
 }
 
 #[test]
@@ -199,4 +205,92 @@ fn an_oversize_first_why_or_side_warning_is_not_replaced_by_status() {
             .unwrap()
             .contains("Not shown: 1 more known failure (1 test file that did not load)")
     );
+}
+
+#[test]
+fn first_stop_uses_only_the_validated_recorded_view_even_with_no_host_room() {
+    let d = Display {
+        command: &"sq".into(),
+        zone: &UTC,
+    };
+    let known = failures(1);
+    let worktree = "w".into();
+    let name = "w".repeat(8000);
+    let h = RecordedHeader::decode(&manual(&name, 0)).unwrap();
+    let r = report(&h, &known, &worktree);
+    let complete = r.render_complete(&d, MESSAGE_CAP).unwrap();
+    assert_eq!(r.render_first_stop(&d, MESSAGE_CAP).unwrap(), complete);
+    assert!(
+        complete
+            .as_str()
+            .unwrap()
+            .contains(&format!("`sq run {name} --wait 60000`"))
+    );
+    assert!(matches!(r.render(&d, 8000), Err(RenderError::Incomplete)));
+    let preview = r.render_first_stop(&d, 8000).unwrap();
+    assert_eq!(preview, r.render_first_stop(&d, 0).unwrap());
+    assert_eq!(preview.len_utf16(), MESSAGE_CAP);
+    let text = preview.as_str().unwrap();
+    assert!(text.starts_with(
+        "SQUEAL · registered at revision 7\nRecorded at revision 7; workspace not confirmed."
+    ));
+    assert!(text.contains("0 of 1 test file matched recorded inputs"));
+    assert!(text.contains("Recorded tiers:") && text.contains(&name));
+    assert!(text.ends_with("...\n\nFull output: sq why 'x.ts > case0'"));
+    assert!(!text.contains("Not shown") && !text.contains("FAIL  "));
+}
+
+#[test]
+fn irreducible_manual_groups_use_the_ts_preview_not_the_reduced_host_room() {
+    let d = Display {
+        command: &"squeal".into(),
+        zone: &UTC,
+    };
+    let mut known = failures(1);
+    known[0].check = squeal_text::check::CheckId::Test {
+        project: "".into(),
+        test_path: "src/math.test.ts".into(),
+        full_name: "math > adds".into(),
+    };
+    for count in [1, 100] {
+        let mut tiers = vec![group("suite", 1)];
+        let name = "w".repeat(8000);
+        for i in 0..count {
+            let label = if count == 1 {
+                name.clone()
+            } else {
+                format!("g{i:03}{}", "x".repeat(76))
+            };
+            tiers.push(group(&label, 0));
+        }
+        let h = Header::decode(&object! {
+            "revision"=>7,"changedPaths"=>array!["src/math.ts"], "groupTiers"=>Value::Array(tiers),
+            "testFileCounts"=>object!{"current"=>1,"pending"=>0,"stale"=>0,"unknown"=>count}
+        }, true).unwrap();
+        let r = Registration {
+            header: &h,
+            known: &known,
+            worktree: &"w".into(),
+            now: 90000.,
+            code: None,
+            lint: None,
+            ignored_config: &[],
+        };
+        assert!(matches!(
+            r.render_complete(&d, 8000),
+            Err(RenderError::Incomplete)
+        ));
+        let preview = r.render_first_stop(&d, 8000).unwrap();
+        assert_eq!(preview, r.render(&d, MESSAGE_CAP).unwrap());
+        assert_eq!(preview.len_utf16(), MESSAGE_CAP);
+        let text = preview.as_str().unwrap();
+        assert!(text.ends_with("...\n\nFull output: squeal why 'src/math.test.ts > math > adds'"));
+        assert!(!text.contains("FAIL  ") && !text.contains("Not shown"));
+        if count == 1 {
+            assert!(text.contains(&format!("squeal run {}...", "w".repeat(1661))));
+        } else {
+            assert_eq!(text.matches("--wait 60000`").count(), 33);
+            assert!(text.contains("\ng033"));
+        }
+    }
 }
