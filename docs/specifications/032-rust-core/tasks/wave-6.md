@@ -33,6 +33,21 @@ shipping command or migration. No remote dispatch or Wave 7. Respect #379.
   for heavy work. `@scheduler`, `@worktrees` and `@ff` launcher comparisons
   wait for Wave 10. Measure the actual development daemon in 71 instead.
 
+### Integration after 58
+
+Read `squeal-daemon/src/{scratch,allocator}/NOTES.md`. In fixtures use
+0700 canonical roots, 077 umask in **git children** for init, commit and
+worktree creation (`tests/scratch.rs::git`), not process-global changes.
+Initialize once. Revalidate each path before every open, no-follow. 61
+opens existing 0600 files only. 65 and 66 agree on startup: bind in the
+private directory and immediately set socket mode 0600 before advertising.
+A transient probe error is not permission to claim, unlink or start again.
+69 installs `squeal_daemon::install_daemon_allocator!()` only in the daemon
+binary, with `required-features = ["daemon-allocator"]`. Check runtime
+controls. 70 owns both Rust workflows: enable the daemon feature in the
+Cargo matrix for allocator and binary checks, and in live parity. 71 uses
+the same feature. No default CLI dependency on jemalloc.
+
 ## 032-58 Scratch boundary and allocator
 
 Start `squeal-daemon` at `squeal-store/src/layout.rs`. Own manifest, lock,
