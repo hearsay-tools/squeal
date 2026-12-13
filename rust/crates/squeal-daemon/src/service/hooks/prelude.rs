@@ -19,10 +19,6 @@ impl Call<'_> {
     /// `eligible` is the owner's checked launch decision for Preflight only.
     /// Leave and RecordWait do not authorize a launch. Refusal after submission
     /// is not proof of rollback: never retry or reconstruct a stamp by rereading.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "tag 12 dispatch joins after owner assembly")
-    )]
     pub(crate) fn prelude(&mut self, hook: &Hook, op: &Operation, eligible: bool) -> Result<Reply> {
         let Action::Prepare(prepare) = &hook.action else {
             return Err(Refusal::Invalid);

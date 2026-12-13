@@ -265,3 +265,6 @@ fn missing_is_checked_and_history_never_drives_an_unpaired_prompt() {
 
 #[path = "native_stamps.rs"]
 mod stamps;
+
+#[path = "native_dispatch.rs"]
+mod dispatch;

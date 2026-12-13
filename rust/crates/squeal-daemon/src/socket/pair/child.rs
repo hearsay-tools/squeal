@@ -46,16 +46,7 @@ pub fn inherited(args: &[OsString]) -> io::Result<()> {
     }
     stream.set_nonblocking(true)?;
     serve(&mut stream, &scratch, token, end, |request, by| {
-        // 184 runs before lifetime, 179/180 inside the original private Call.
-        // Until those joins land, even valid packets acquire no authority.
-        private::prepare::<()>(
-            &scratch,
-            token,
-            request,
-            by,
-            |_, _, _, _, _| Err(Refusal::Unavailable),
-            |_, _, _, _| Err(Refusal::Unavailable),
-        )
+        private::dispatch(&scratch, token, request, by)
     })
 }
 

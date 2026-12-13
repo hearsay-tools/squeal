@@ -1,10 +1,12 @@
 //! One inherited event. There is deliberately no Service, engine, or listener.
 use super::{
     hooks::{Call, Continuation, now},
+    preflight::{self, Child, Launch},
     registry,
 };
 use crate::{
     consumers,
+    hook_presence::Decision,
     receipts::{Private, Suspended},
     scratch::Scratch,
     socket::{
@@ -28,6 +30,48 @@ pub(crate) struct Offer {
     book: Suspended<Continuation>,
     consumer: consumers::Pin,
     report: ReportId,
+}
+
+pub(crate) fn dispatch(
+    scratch: &Scratch,
+    token: &str,
+    request: &Request,
+    by: Instant,
+) -> Result<(Vec<u8>, Option<Offer>)> {
+    prepare(
+        scratch,
+        token,
+        request,
+        by,
+        acquire,
+        |ctx, hook, op, launch| match op {
+            Operation::Admit {
+                engine: None,
+                prior,
+            } => Ok(native::Reply::Hook {
+                route: Route::Private,
+                reply: ctx.admit_native(hook, prior)?,
+            }),
+            _ => ctx.native_prelude(hook, op, launch),
+        },
+    )
+}
+
+fn acquire(
+    scratch: &Scratch,
+    settings: &Settings,
+    hook: &Hook,
+    op: &Operation,
+    by: Instant,
+) -> Result<Access<Option<Launch>>> {
+    if *op == Operation::Preflight {
+        return Ok(match preflight::child(scratch, settings, hook, by)? {
+            Child::Initial(decision) => ControlFlow::Break(decision == Decision::Open),
+            Child::Ready(proof, owner) => ControlFlow::Continue((Some(proof), owner)),
+        });
+    }
+    let owner = Private::open(scratch, &settings.root, by).map_err(|_| Refusal::Unavailable)?;
+    Ok(ControlFlow::Continue((None, owner)))
 }
 
 /// Called only after pair decoding, including the literal root and expiry.

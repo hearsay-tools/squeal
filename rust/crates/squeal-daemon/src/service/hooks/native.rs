@@ -1,6 +1,7 @@
 //! Tag 12 after socket validation. A target is a requirement, not a hint.
 //! Keep the original route through encoding. No retry or output wait here.
 use super::*;
+use crate::service::preflight::Launch;
 use crate::socket::native::{Operation, Prior, Reply as NativeReply, Route as Target};
 use squeal_hooks::{Event, Reply as HookReply};
 
@@ -46,9 +47,30 @@ impl Service {
                     encode(Target::History(history.epoch().into()), reply)
                 },
             ),
-            // Launch eligibility and stamped preludes are separate operations.
             Operation::Preflight | Operation::Leave | Operation::RecordWait => {
-                Err(Refusal::Unavailable)
+                // Preludes have no caller-selected engine. Pin the current
+                // target once, without holding the registry during admission.
+                let (engine, launch) = if *op == Operation::Preflight {
+                    let launch = self.preflight(settings, hook, end)?;
+                    (launch.engine().map(str::to_owned), Some(launch))
+                } else {
+                    let engine = self.registry.lock().unwrap().engine(&settings.root, end)?;
+                    (engine.map(|e| e.handle.incarnation().to_owned()), None)
+                };
+                let run =
+                    |ctx: &mut Call<'_>| ctx.native_prelude(hook, op, launch)?.encode(op, hook);
+                match engine {
+                    Some(id) => {
+                        self.event_encoded(&settings.root, &id, Some(settings), hook, end, run)
+                    }
+                    None => HistoryAccess(self).admit(
+                        settings,
+                        hook,
+                        HistoryRequest::Prepare(None),
+                        end,
+                        |history| run(history.call()?),
+                    ),
+                }
             }
             Operation::PrivateVerdict => Err(Refusal::Invalid),
         }
@@ -56,6 +78,22 @@ impl Service {
 }
 
 impl Call<'_> {
+    /// Consume the launch proof only inside the actual owner. A stamped
+    /// mutation never runs Git or supplies permission to launch.
+    pub(in crate::service) fn native_prelude(
+        &mut self,
+        hook: &Hook,
+        op: &Operation,
+        launch: Option<Launch>,
+    ) -> Result<NativeReply> {
+        let eligible = match (op, launch) {
+            (Operation::Preflight, Some(proof)) => proof.eligible(self)?,
+            (Operation::Leave | Operation::RecordWait, None) => false,
+            _ => return Err(Refusal::Invalid),
+        };
+        self.prelude(hook, op, eligible)
+    }
+
     fn check_quiescent(&self) -> Result<()> {
         if let Some((_, pin)) = &self.pins {
             self.book.quiescent(pin).map_err(refusal)?;

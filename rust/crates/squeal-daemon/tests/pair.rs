@@ -7,7 +7,7 @@ use squeal_daemon::{
     VERSION,
     scratch::Scratch,
     socket::{
-        self, Refusal, native,
+        self, native,
         pair::{ENTRY, Pair},
     },
 };
@@ -146,7 +146,7 @@ fn invalid_frame_budget_executable_or_anchor_stops_before_spawn() {
 }
 
 #[test]
-fn valid_private_preflight_is_unavailable_without_a_driver() {
+fn initial_start_is_eligible_without_creating_a_store() {
     let f = Fixture::new();
     let by = Instant::now() + Duration::from_secs(2);
     let request = f.start();
@@ -163,7 +163,10 @@ fn valid_private_preflight_is_unavailable_without_a_driver() {
     .unwrap();
     assert!(matches!(
         native::decode_reply(TOKEN, &request, &body),
-        Ok(Err(Refusal::Unavailable))
+        Ok(Ok(native::Reply::Prelude {
+            eligible: true,
+            stamp: None
+        }))
     ));
     pair.finish().unwrap();
     assert!(!scratch.socket().unwrap().exists());
