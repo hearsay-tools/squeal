@@ -11,7 +11,7 @@ use crate::{
 };
 use squeal_hooks::ReportId;
 use squeal_store::StoreKind;
-use std::{io, path::Path, sync::Arc, time::Instant};
+use std::{io, os::unix::fs::MetadataExt, path::Path, sync::Arc, time::Instant};
 
 #[derive(Debug)]
 pub enum PrivateError {
@@ -89,8 +89,29 @@ pub struct Suspended<P> {
 
 impl<P> Private<P> {
     pub fn open(scratch: &Scratch, root: &Path, by: Instant) -> Result<Self> {
+        let guard = Self::acquire(scratch, root, by)?;
+        Self::from_guard(scratch, root, by, guard)
+    }
+
+    pub(crate) fn acquire(scratch: &Scratch, root: &Path, by: Instant) -> Result<ServerGuard> {
         absent(scratch, root, by)?;
-        let guard = ServerGuard::acquire(scratch)?;
+        Ok(ServerGuard::acquire(scratch)?)
+    }
+
+    /// Continue under a resumed preflight witness. Never substitute a fresh
+    /// acquisition after an intervening owner, even on the same clone.
+    pub(crate) fn from_guard(
+        scratch: &Scratch,
+        root: &Path,
+        by: Instant,
+        guard: ServerGuard,
+    ) -> Result<Self> {
+        let named = scratch.lifetime_lock()?.symlink_metadata()?;
+        let held = guard.lifetime_file().metadata()?;
+        if (held.dev(), held.ino()) != (named.dev(), named.ino()) {
+            return Err(PrivateError::Stale);
+        }
+        guard.lifetime_file().try_lock().map_err(io::Error::from)?;
         let writers = open_writers(scratch, root, by)?;
         let route = Route {
             server: guard.incarnation().to_owned(),
@@ -108,6 +129,13 @@ impl<P> Private<P> {
             writers,
             guard,
         })
+    }
+    pub(crate) fn commit_legacy(
+        &self,
+        history: crate::hook_presence::History<'_>,
+        change: crate::hook_presence::LegacyChange,
+    ) -> io::Result<bool> {
+        history.commit_legacy(change, &self.writers.writer(StoreKind::Main))
     }
     pub(crate) fn scope(&self) -> (&Scratch, Instant) {
         (&self.scratch, self.by)
@@ -232,4 +260,10 @@ fn healthy<P>(owner: &Owner, book: &Authority<Held, P>) -> Result<()> {
         return Err(PrivateError::Drain);
     }
     Ok(())
+}
+
+impl<P> Authority<Held, P> {
+    pub(crate) fn matches_private(&self, route: &Route) -> bool {
+        self.route == *route
+    }
 }
