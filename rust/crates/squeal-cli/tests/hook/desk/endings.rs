@@ -189,15 +189,15 @@ fn quiet_interrupt_and_fork_compare_local_turn_without_preflight() {
 }
 
 #[test]
-fn active_claude_fast_checks_launch_and_slow_stays_on_legacy_engine() {
+fn active_claude_fast_checks_launch_but_missing_slow_does_not_contact_engine() {
     let f = Fixture::new();
     f.schema();
     let root = f.root.clone();
     serve(
         &f,
-        6,
+        4,
         move |n, req, server| match (n, req) {
-            (1 | 3 | 5, Request::Stats) => stats(server, &root),
+            (1 | 3, Request::Stats) => stats(server, &root),
             (
                 2,
                 Request::Native {
@@ -223,18 +223,6 @@ fn active_claude_fast_checks_launch_and_slow_stays_on_legacy_engine() {
                 );
                 admitted(Response::Miss.encode().unwrap())
             }
-            (
-                6,
-                Request::Hook {
-                    registration, hook, ..
-                },
-            ) => {
-                assert_eq!(registration, REG);
-                assert!(
-                    matches!(hook.action, Action::Prepare(p) if matches!(p.event,Event::StopSlow{guarded:false}))
-                );
-                Response::Miss.encode().unwrap()
-            }
             _ => panic!("unexpected call {n}"),
         },
         || {
@@ -245,6 +233,55 @@ fn active_claude_fast_checks_launch_and_slow_stays_on_legacy_engine() {
                     with(event(&f.root, ""), "stop_hook_active", true),
                 ));
             }
+        },
+    );
+}
+
+#[test]
+fn registered_claude_slow_admits_once_on_the_observed_turn() {
+    let f = Fixture::new();
+    let stamp = registered(&f, "claude-code", "main");
+    let root = f.root.clone();
+    serve(
+        &f,
+        2,
+        move |n, req, server| match (n, req) {
+            (1, Request::Stats) => stats(server, &root),
+            (
+                2,
+                Request::Native {
+                    op:
+                        Operation::Admit {
+                            engine: Some(id),
+                            prior: Prior::Expected(prior),
+                        },
+                    hook,
+                    ..
+                },
+            ) => {
+                assert_eq!(id, REG);
+                assert!(prior == stamp && hook.agent == "main");
+                assert!(
+                    matches!(hook.action, Action::Prepare(p) if p.generation.is_none() && matches!(p.event,Event::StopSlow{guarded:false}))
+                );
+                admitted(
+                    Response::Answer {
+                        generation: Some(stamp.generation.clone()),
+                        report: None,
+                        answer: Answer::Silent,
+                    }
+                    .encode()
+                    .unwrap(),
+                )
+            }
+            _ => panic!("unexpected call {n}"),
+        },
+        || {
+            silent(f.run(
+                "claude-code",
+                "stop-slow",
+                with(event(&f.root, ""), "stop_hook_active", true),
+            ))
         },
     );
 }
