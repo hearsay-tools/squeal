@@ -57,8 +57,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-105 Context facts | review | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
 | 032-106 Command evidence | review | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
 | 032-107 Guarded renewal | review | H, D socket and JS client | Allow only explicit old-to-new generation on a direct shims-only debt renewal |
-| 032-108 Native CLI binding | planned | Private scratch fixture and shell invocation | Process gates, pinning, registration before ensure and end without launch |
-| 032-109 Hook service | planned | D lifecycle, registration and retirement | Live owner binds generations and fences all accepted writes before reuse |
+| 032-108 Native CLI binding | running (`7eb8583f`) | Private scratch fixture and shell invocation | Process gates, pinning, registration before ensure and end without launch |
+| 032-109 Hook service | running (`507036d1`) | D lifecycle, registration and retirement | Live owner binds generations and fences all accepted writes before reuse |
 | 032-110 Delivery assembly | running (`f9355228`) | D reports and exact held bundles | Seeded registration and ordered news survive missed output, concurrent edits and debt suppression |
 | 032-111 Pinned decision inputs | running (`18460bb3`) | D evidence adapters | Real engine and scratch agree, changed proof refuses current claims |
 | 032-112 Shim renewal | review | Pi and OpenCode callbacks | Only explicit bound renewal replaces the original generation, never on a late reply |
