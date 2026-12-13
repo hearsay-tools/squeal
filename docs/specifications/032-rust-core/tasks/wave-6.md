@@ -163,6 +163,24 @@ crash windows, partial/mismatched rows, ignored absence, raw names, stale
 inventory, rollback, two roots, exact restoration and conservative `None`.
 Do not change any frozen keys, schema or TS encoding.
 
+## Persistence checks for 63, 64 and 67
+
+- 63: `closure_paths(ledger)` on the indexed file is the keyed order.
+  `engine.inventory_globs()` is a delta. Restore the full merged `Seed.globs`
+  separately from observations. Capture two deltas from one view. Roll A
+  back, commit B, retry A unchanged. Merge each against the latest rows
+  inside the transaction. Prove neither learned paths nor listings are lost.
+- 64: use `engine.pending_run()` on `Write::Results` before ack. Copy
+  `started_at`, log data, `batch.run.run_id` and ordered `batch.files`.
+  For Q3 let a peer also pass at B with the same check and timestamp.
+  That pass must not make the local file current. Separately delete one
+  failing sibling from a multi-check snapshot. Require a proven complete
+  local state set or withhold trust, even if all surviving checks pass.
+- 67: repeat the crash and retry cases across journal recovery. A cursor
+  belongs to the captured payload. Adopt the returned cursor on commit only.
+  Keep extra scratch evidence in distinct `dev.ledger.`, `dev.inventory.`
+  and `dev.results.` metadata namespaces. Never change D5.
+
 ## 032-63 Inventory and learned inputs
 
 Own `inventory`. Use 73 for Q4–5 (`quality/2026-12-3.md`), including
@@ -269,7 +287,8 @@ repeated registration, invalid roots and isolation. Document exact usage.
 
 ## 032-70 Process proof
 
-Own daemon `tests/live*` and Rust parity workflow. Drive the development
+Own daemon `tests/live*` and both Rust workflows. Include engine
+`--test terminal -- --ignored` in both Node pairings. Drive the development
 binary in a scratch clone and linked worktrees with the actual bundled
 node:test host and both Node pairings. Assert one owner and socket, separate
 temp, pins and cwd, durable edit/fail/repeat/recover, stale rejection,
