@@ -64,6 +64,7 @@ impl Registry {
 impl Service {
     /// Sole supervisor. Never join, poll a join handle or wait under the map lock.
     pub(in crate::service) fn tick(&self, now: Instant) {
+        self.reap_history(now);
         let candidates = self.registry.lock().unwrap().candidates(now);
         for (root, h) in candidates {
             let done = h.handle.finished();
