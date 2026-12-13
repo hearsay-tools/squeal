@@ -179,5 +179,7 @@ fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
     assert_eq!(owed(&f, "main"), Some(true));
 }
 
+#[path = "boundary/live.rs"]
+mod live;
 #[path = "boundary/registration.rs"]
 mod registration;

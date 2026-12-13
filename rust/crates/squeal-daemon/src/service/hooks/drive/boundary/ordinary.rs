@@ -106,11 +106,66 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
     ctx.adopt(opened.consumer)
 }
 
-fn news(
-    _ctx: &mut Live<'_>,
-    _step: Step<'_>,
-    _event: context::Event,
-    _edited: bool,
-) -> Result<Reply> {
-    Err(Refusal::Unavailable)
+fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
+    let lease = reserve(ctx)?;
+    let (c, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
+    let owner = owner(ctx)?;
+    let presence = ctx.presence()?;
+    let started = presence.started;
+    let request = hook_read::Request {
+        pin: c,
+        turn: pin.turn(),
+        harness: step.harness(),
+        process: step.prepare().process.as_ref(),
+        command: &step.prepare().command,
+        endpoint: true,
+        at: now()?,
+        end: ctx.deadline,
+    };
+    let plan = hook_read::Plan::News(hook_read::News {
+        event,
+        edited,
+        at_revision: None,
+        handed: step.handed().then_some(c.generation()),
+    });
+    let (delta, guard) = request
+        .observe(
+            ctx.scratch,
+            hook_read::Mode::Fresh(&owner),
+            presence,
+            plan,
+            |view| {
+                view.recheck()?;
+                Ok((view.delta.expect("news plan"), view.guard))
+            },
+        )
+        .map_err(unavailable)?;
+    // Live has no rest marker. A heartbeat may advance, but not change
+    // from starting to live across the decision. Missing sides carry no
+    // patch and can only accompany independent spoken news.
+    if ctx.presence()?.started != started
+        || delta.forget_rest
+        || (!delta.missing.is_empty() && delta.prepared.text.is_none())
+    {
+        return Err(Refusal::Unavailable);
+    }
+    let wait = step
+        .needs_policy()
+        .then(|| wait_ms(guard.external().policy()))
+        .transpose()?;
+    let prepared = delta.prepared;
+    let answer = step.answer(prepared.text, wait);
+    let generation = c.generation().clone();
+    if prepared.vote {
+        lease.offer(ctx, prepared.bundle, |report| {
+            response(generation, Some(report), answer, prepared.pi)
+        })
+    } else {
+        lease.silent(
+            ctx,
+            prepared.bundle,
+            move |tx| guard.revalidate(tx),
+            response(generation, None, answer, prepared.pi),
+        )
+    }
 }

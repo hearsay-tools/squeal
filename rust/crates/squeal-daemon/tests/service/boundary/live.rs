@@ -1,0 +1,243 @@
+use super::*;
+use squeal_hooks::PiRegistration;
+use squeal_store::repos::TestFileRef;
+
+fn live() -> (Fixture, String) {
+    let mut f = Fixture::new();
+    let s = &mut f.settings;
+    s.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
+    s.bundle = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../plugins/claude-code/dist/cli/squeal.mjs"
+    )
+    .into();
+    s.env.insert(
+        "PATH".into(),
+        squeal_worktree::path_first(&s.node, None).unwrap(),
+    );
+    let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
+    fs::create_dir(s.root.join("node_modules")).unwrap();
+    fs::write(
+        s.root.join("squeal.config.json"),
+        format!(
+            r#"{{
+        "nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],
+        "coverage":{{"enabled":false}},"complexity":{{"enabled":true}}
+    }}"#
+        ),
+    )
+    .unwrap();
+    fs::write(s.root.join("x.test.mjs"), PASS).unwrap();
+    let id = f.register();
+    run(&f, &id, PASS);
+    (f, id)
+}
+const PASS: &str = "import test from 'node:test';test('works',()=>{});";
+const FAIL: &str = "import test from 'node:test';test('works',()=>{throw Error('failed')});";
+
+fn run(f: &Fixture, id: &str, test: &str) {
+    let root = &f.settings.root;
+    if fs::read_to_string(root.join("x.test.mjs")).unwrap() != test {
+        fs::write(root.join("x.test.mjs"), test).unwrap();
+    }
+    f.service
+        .dispatch(
+            Request::Refresh {
+                root: root.clone(),
+                registration: id.into(),
+                files: true,
+            },
+            end(),
+        )
+        .unwrap();
+    f.service
+        .dispatch(
+            Request::Run {
+                root: root.clone(),
+                registration: id.into(),
+                files: vec![TestFileRef::new("app", "x.test.mjs")],
+                promote_ms: 5000,
+            },
+            end(),
+        )
+        .unwrap();
+    wait(|| {
+        let v = f
+            .service
+            .dispatch(
+                Request::Status {
+                    root: root.clone(),
+                    registration: id.into(),
+                    files: true,
+                },
+                end(),
+            )
+            .unwrap();
+        let known = &v["files"][0]["known"];
+        if test == PASS {
+            known["pass"] == 2
+        } else {
+            known["fail"] == 1
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn pi_silent_handed_retry_needs_acceptance_then_observed_clear() {
+    let (f, id) = live();
+    let first = event(Harness::Pi, "main", None, Event::Run);
+    let Reply::PiAnswer {
+        generation: g,
+        report: Some(r),
+        answer: Answer::Run {
+            primer: Some(_),
+            news: Some(text),
+        },
+        registration: PiRegistration::Included,
+    } = call(&f, &id, first.clone()).unwrap()
+    else {
+        panic!("expected run header")
+    };
+    assert!(!text.as_str().unwrap().contains(header::OPENING));
+    vote(&f, &id, &first, r, false);
+    let mut next = event(
+        Harness::Pi,
+        "main",
+        Some(g.clone()),
+        Event::Boundary {
+            edited: false,
+            primed: true,
+        },
+    );
+    let Action::Prepare(p) = next.action else {
+        unreachable!()
+    };
+    next.action = Action::PrepareHanded(p);
+    for accepted in [false, true] {
+        let Reply::Answer {
+            generation: Some(ref got),
+            report: Some(r),
+            answer: Answer::Text(None),
+        } = call(&f, &id, next.clone()).unwrap()
+        else {
+            panic!("expected silent vote without clear marker")
+        };
+        assert!(got == &g);
+        assert_eq!(owed(&f, "main"), Some(false));
+        vote(&f, &id, &next, r, accepted);
+    }
+    assert_eq!(owed(&f, "main"), None);
+    for _ in 0..2 {
+        let Reply::PiAnswer {
+            generation,
+            answer: Answer::Text(None),
+            report: None,
+            registration: PiRegistration::Cleared,
+        } = call(&f, &id, next.clone()).unwrap()
+        else {
+            panic!("expected observed clear")
+        };
+        assert!(generation == g);
+    }
+}
+
+fn recount(f: &Fixture) {
+    let wt = squeal_store::layout::worktree_id_of_real_path(f.settings.root.to_str().unwrap());
+    let at = hooks::now().unwrap();
+    let w = f.writers.as_ref().unwrap().writer(StoreKind::Code);
+    let mut ticket = w
+        .submit(Job::new(wt.clone(), Priority::Edit, move |tx| {
+            let data = format!(r#"{{"threshold":22,"revision":2,"at":{at},"reason":"threshold"}}"#);
+            tx.execute(
+                "INSERT INTO meta VALUES(?,?)",
+                [format!("recount:{wt}"), data],
+            )?;
+            Ok(())
+        }))
+        .unwrap();
+    wait(|| match ticket.poll() {
+        None => false,
+        Some(writer::Completion::Committed(())) => true,
+        Some(_) => panic!("seed side"),
+    });
+}
+
+fn spoken(f: &Fixture, id: &str, hook: &Hook, parts: &[&str]) -> ReportId {
+    let Reply::Answer {
+        report: Some(r),
+        answer: Answer::Context(text),
+        ..
+    } = call(f, id, hook.clone()).unwrap()
+    else {
+        panic!("expected news")
+    };
+    let text = text.as_str().unwrap();
+    let mut rest = text;
+    for part in parts {
+        rest = rest
+            .split_once(part)
+            .unwrap_or_else(|| panic!("missing {part}: {text}"))
+            .1;
+    }
+    r
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn prompt_takes_over_lost_tool_and_mixed_reports_leave_recovery_owed_per_consumer() {
+    let (f, id) = live();
+    let prompt = |agent| {
+        event(
+            Harness::ClaudeCode,
+            agent,
+            None,
+            Event::Prompt { interactive: true },
+        )
+    };
+    let tool = |agent| {
+        event(
+            Harness::ClaudeCode,
+            agent,
+            None,
+            Event::PostToolBatch { edited: false },
+        )
+    };
+    for agent in ["main", "child"] {
+        let hook = prompt(agent);
+        let r = spoken(&f, &id, &hook, &[header::OPENING]);
+        vote(&f, &id, &hook, r, true);
+    }
+    run(&f, &id, FAIL);
+    recount(&f);
+    let mixed = ["PASS -> FAIL", "Complexity threshold is now 22"];
+    let old = spoken(&f, &id, &tool("main"), &mixed);
+    let cancel = Hook {
+        action: Action::Verdict {
+            report: old,
+            accepted: true,
+        },
+        ..tool("main")
+    };
+    let main = spoken(&f, &id, &prompt("main"), &mixed);
+    assert!(matches!(call(&f, &id, cancel), Err(Refusal::Conflict)));
+    let child = spoken(&f, &id, &tool("child"), &mixed);
+    vote(&f, &id, &tool("child"), child, false);
+    let child = spoken(&f, &id, &prompt("child"), &mixed);
+    run(&f, &id, PASS);
+    for (agent, r) in [("main", main), ("child", child)] {
+        vote(&f, &id, &prompt(agent), r, true);
+        let recovery = spoken(&f, &id, &tool(agent), &["FAIL -> PASS"]);
+        vote(&f, &id, &tool(agent), recovery, true);
+        for next in [tool(agent), prompt(agent)] {
+            assert!(matches!(
+                call(&f, &id, next).unwrap(),
+                Reply::Answer {
+                    report: None,
+                    answer: Answer::Silent,
+                    ..
+                }
+            ));
+        }
+    }
+}
