@@ -1,21 +1,14 @@
 //! Missing-main evidence is a comparison, never a consumer pin.
+#[path = "absence/fixture.rs"]
+mod fixture;
+use fixture::{Owner, facts, fixture, git};
 use rusqlite::{Result, Transaction};
 use squeal_daemon::{
-    consumers::{self, Absence, Facts, Key},
-    launch::ServerGuard,
+    consumers::{self, Key},
     scratch::Scratch,
-    writer::{Completion, Job, Priority, Writers, snapshot},
+    writer::{Completion, snapshot},
 };
-use squeal_hooks::Harness;
 use squeal_store::{StoreKind::Main, layout};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::Path,
-    process::Command,
-    thread,
-    time::{Duration, Instant},
-};
 
 #[test]
 fn first_open_and_end_between_snapshots_invalidates_absence_after_reopen() {
@@ -25,101 +18,207 @@ fn first_open_and_end_between_snapshots_invalidates_absence_after_reopen() {
     drop(before);
     let middle = Owner::open(dir.path());
     assert!(middle.current(&prior));
-    middle.write(|tx, key| {
-        let pin = consumers::open_at_stop(tx, key, &facts())?.unwrap();
-        assert!(pin.end(tx, 1)?);
-        Ok(())
-    });
+    let pin = middle.write(|tx, key| Ok(consumers::open_at_stop(tx, key, &facts())?.unwrap()));
+    assert!(middle.write(move |tx, _| pin.end(tx, 1)));
+    let next = middle.absence();
     drop(middle);
     let after = Owner::open(dir.path());
     assert!(!after.current(&prior));
+    assert!(after.current(&next));
+    // Even identical departure timestamps cannot restore the populated fence.
+    let pin = after.write(|tx, key| Ok(consumers::open_at_stop(tx, key, &facts())?.unwrap()));
+    assert!(after.write(move |tx, _| pin.end(tx, 1)));
+    assert!(!after.current(&next));
 }
 
-fn facts() -> Facts {
-    Facts::new(1, Harness::Codex)
-}
-
-fn git(root: &Path, args: &[&str]) {
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git \"$@\"", "git"])
-            .args(args)
-            .env_clear()
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(root)
-            .status()
-            .unwrap()
-            .success()
-    );
-}
-
-fn fixture() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+#[test]
+fn no_observation_from_uninitialized_store_and_no_initialization_on_read() {
+    let dir = fixture();
     let root = dir.path().canonicalize().unwrap();
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    git(&root, &["init", "-q"]);
-    Scratch::initialize(&root).unwrap();
-    dir
+    let scratch = Scratch::open(&root).unwrap();
+    let id = layout::worktree_id_of_real_path(root.to_str().unwrap());
+    let key = Key::new(&id, "session", "main").unwrap();
+    assert!(snapshot(&scratch, Main, |tx| key.absence(tx)).is_err());
+    assert!(!consumers::has_store(&scratch).unwrap());
+
+    let owner = Owner::open(&root);
+    let prior = owner.absence();
+    assert!(owner.current(&prior));
+    snapshot(&scratch, Main, |tx| {
+        let count: i64 = tx.query_row(
+            "SELECT count(*) FROM meta WHERE key LIKE 'dev.consumer-%'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(count, 0);
+        assert!(!prior.current(tx, &Key::new(&id, "other", "main")?)?);
+        assert!(!prior.current(tx, &Key::new(&id, "session", "child")?)?);
+        Ok(())
+    })
+    .unwrap();
 }
 
-struct Owner {
-    writers: Writers,
-    scratch: Scratch,
-    key: Key,
-    _guard: ServerGuard,
+#[test]
+fn registration_and_fence_roll_back_together_then_only_one_first_stop_can_win() {
+    let dir = fixture();
+    let owner = Owner::open(dir.path());
+    let prior = owner.absence();
+    let result = owner.submit(|tx, key| {
+        let pin = consumers::open_at_stop(tx, key, &facts())?.unwrap();
+        assert_eq!(fence(tx, key)?, format!("\"{}\"", pin.generation().0));
+        Err::<(), _>(rusqlite::Error::InvalidQuery)
+    });
+    assert!(matches!(result, Completion::RolledBack { .. }));
+    assert!(owner.current(&prior));
+    let admit = move |tx: &Transaction<'_>, key: &Key| {
+        if !prior.current(tx, key)? {
+            return Ok(false);
+        }
+        Ok(consumers::open_at_stop(tx, key, &facts())?.is_some())
+    };
+    assert!(owner.write(admit.clone()));
+    assert!(
+        snapshot(&owner.scratch, Main, |tx| owner.key.absence(tx))
+            .unwrap()
+            .is_none()
+    );
+    assert!(owner.write(|tx, key| key.resolve(tx)?.unwrap().end(tx, 1)));
+    assert!(!owner.write(admit));
+    assert!(owner.current(&owner.absence()));
 }
-impl Owner {
-    fn open(path: &Path) -> Self {
-        let root = path.canonicalize().unwrap();
-        let scratch = Scratch::open(&root).unwrap();
-        let guard = ServerGuard::acquire(&scratch).unwrap();
-        let writers = Writers::open(&scratch).unwrap();
-        let id = layout::worktree_id_of_real_path(root.to_str().unwrap());
-        Self {
-            writers,
-            scratch,
-            key: Key::new(&id, "session", "main").unwrap(),
-            _guard: guard,
-        }
-    }
-    fn absence(&self) -> Absence {
-        snapshot(&self.scratch, Main, |tx| self.key.absence(tx))
-            .unwrap()
-            .unwrap()
-    }
-    fn current(&self, prior: &Absence) -> bool {
-        snapshot(&self.scratch, Main, |tx| prior.current(tx, &self.key)).unwrap()
-    }
-    fn submit<T: Send + 'static>(
-        &self,
-        f: impl Fn(&Transaction<'_>, &Key) -> Result<T> + Send + 'static,
-    ) -> Completion<T> {
-        let key = self.key.clone();
-        let job = Job::new(
-            key.identity().worktree_id.clone(),
-            Priority::Edit,
-            move |tx| f(tx, &key),
-        );
-        let mut ticket = self.writers.writer(Main).submit(job).unwrap();
-        let by = Instant::now() + Duration::from_secs(5);
-        loop {
-            if let Some(done) = ticket.poll() {
-                return done;
-            }
-            assert!(Instant::now() < by);
-            thread::sleep(Duration::from_millis(1));
-        }
-    }
-    fn write<T: Send + 'static>(
-        &self,
-        f: impl Fn(&Transaction<'_>, &Key) -> Result<T> + Send + 'static,
-    ) -> T {
-        match self.submit(f) {
-            Completion::Committed(value) => value,
-            Completion::RolledBack { error, .. } | Completion::Ambiguous(error) => {
-                panic!("{error}")
-            }
-        }
+
+fn fence(tx: &Transaction<'_>, key: &Key) -> Result<String> {
+    tx.query_row(
+        "SELECT value FROM meta WHERE key='dev.consumer-replacement:'||?",
+        [&key.identity().worktree_id],
+        |row| row.get(0),
+    )
+}
+
+#[test]
+fn same_ms_expiry_keeps_latest_replacement_but_kept_opens_do_not_advance_it() {
+    use consumers::{Cleanup, ProcessId};
+    use squeal_hooks::Origin;
+    let dir = fixture();
+    let owner = Owner::open(dir.path());
+    owner.write(|tx, key| {
+        let mut f = facts();
+        f.process = Some(ProcessId {
+            pid: 7,
+            start_time: 1,
+            namespace: "fixture".into(),
+        });
+        let peer = Key::new(&key.identity().worktree_id, "other", "main")?;
+        let start = Origin::Start { source: None };
+        let first = consumers::open(tx, &peer, &start, &f)?.consumer;
+        let before = key.absence(tx)?.unwrap();
+        let kept = consumers::open(tx, &peer, &Origin::InTurn { primed: true }, &f)?;
+        assert!(kept.kept && first == kept.consumer && before.current(tx, key)?);
+        let second = consumers::open(tx, &peer, &start, &f)?.consumer;
+        assert!(!before.current(tx, key)?);
+        let prior = key.absence(tx)?.unwrap();
+        let gone = Cleanup {
+            gone: f.process.clone(),
+            free_lock: false,
+        };
+        assert!(second.expire(tx, 1, &gone)?);
+        assert!(prior.current(tx, key)?);
+        let pin = consumers::open(tx, key, &start, &f)?.consumer;
+        assert!(pin.expire(tx, 1, &gone)?);
+        assert!(key.absence(tx)?.is_some());
+        assert_eq!(fence(tx, key)?, format!("\"{}\"", pin.generation().0));
+        assert!(!prior.current(tx, key)?);
+        Ok(())
+    });
+}
+
+#[test]
+fn linked_root_does_not_share_evidence_and_startup_sweep_cannot_restore_it() {
+    let dir = fixture();
+    let root = dir.path().canonicalize().unwrap();
+    git(
+        &root,
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "first",
+        ],
+    );
+    let linked = root.join("peer");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            "-q",
+            linked.to_str().unwrap(),
+        ],
+    );
+    let owner = Owner::open(&root);
+    owner.scratch.validate_root(&linked).unwrap();
+    let peer = Key::new(
+        &layout::worktree_id_of_real_path(linked.to_str().unwrap()),
+        "session",
+        "main",
+    )
+    .unwrap();
+    let prior = owner.absence();
+    let peer_key = peer.clone();
+    let observed = prior.clone();
+    owner.write(move |tx, _| {
+        assert!(!observed.current(tx, &peer_key)?);
+        consumers::open_at_stop(tx, &peer_key, &facts())?.unwrap();
+        Ok(())
+    });
+    assert!(owner.current(&prior));
+    let pin = owner.write(|tx, key| Ok(consumers::open_at_stop(tx, key, &facts())?.unwrap()));
+    let removed = owner.write(move |tx, _| {
+        let startup = squeal_hooks::Origin::Start {
+            source: Some("startup".into()),
+        };
+        Ok(consumers::open(tx, &peer, &startup, &facts())?.removed)
+    });
+    assert!(removed == [pin]);
+    assert!(owner.absence() != prior);
+    assert!(!owner.current(&prior));
+}
+
+#[test]
+fn malformed_fence_neither_matches_nor_gets_repaired_by_registration() {
+    let dir = fixture();
+    let owner = Owner::open(dir.path());
+    let prior = owner.absence();
+    for raw in [
+        "null",
+        "{}",
+        "\"g0123\"",
+        "\"g0123456789abcdef0123456789abcdeF\"",
+        "\"x0123456789abcdef0123456789abcdef\"",
+    ] {
+        owner.write(move |tx, key| {
+            tx.execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES('dev.consumer-replacement:'||?,?)",
+                [key.identity().worktree_id.as_str(), raw],
+            )?;
+            Ok(())
+        });
+        assert!(snapshot(&owner.scratch, Main, |tx| owner.key.absence(tx)).is_err());
+        assert!(snapshot(&owner.scratch, Main, |tx| prior.current(tx, &owner.key)).is_err());
+        assert!(matches!(
+            owner.submit(|tx, key| consumers::open_at_stop(tx, key, &facts())),
+            Completion::RolledBack { .. }
+        ));
+        snapshot(&owner.scratch, Main, |tx| {
+            assert_eq!(fence(tx, &owner.key)?, raw);
+            assert!(owner.key.resolve(tx)?.is_none());
+            Ok(())
+        })
+        .unwrap();
     }
 }
