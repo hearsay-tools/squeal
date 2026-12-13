@@ -266,3 +266,6 @@ mod live;
 
 #[path = "results/evidence.rs"]
 mod evidence;
+
+#[path = "results/collision.rs"]
+mod collision;

@@ -112,3 +112,32 @@ fn partial_cancel_stores_only_completed_files_and_keeps_selection_order() {
     assert_eq!(count(&db, "SELECT count(*) FROM results"), 2);
     assert_eq!(history(&mut db, "w")[0].1.run.run_id, "partial");
 }
+
+#[test]
+fn colliding_names_revoke_a_local_hit_without_overwriting_shared_history() {
+    let mut db = store();
+    inventory(&mut db, "w", Some("A"));
+    run(&mut db, "w", "A", "old", &[("old", "pass")]);
+    let collision = parse(
+        &to_string(&report(&[("left", "fail"), ("right", "pass")]))
+            .replace("left", r"a\ud800b")
+            .replace("right", "a�b"),
+    )
+    .unwrap();
+    let b = batch(
+        &mut db,
+        "w",
+        "A",
+        "ambiguous",
+        Completion::Report(&collision),
+    );
+    assert!(apply(&mut db, &b).is_empty());
+    inventory(&mut db, "w", Some("A"));
+    assert_eq!(
+        text(&db, "SELECT DISTINCT validity FROM known_states"),
+        "unknown"
+    );
+    assert_eq!(history(&mut db, "w")[0].1.key, None);
+    assert_eq!(text(&db, "SELECT DISTINCT run_id FROM results"), "old");
+    assert_eq!(count(&db, "SELECT count(*) FROM checks"), 2);
+}

@@ -61,11 +61,7 @@ impl Outcomes {
     /// Seed only from the worktree's trusted snapshot, preserving stored fingerprints.
     pub fn seed(&mut self, ledger: &Ledger, file: &TestFileRef, known: Known) -> io::Result<()> {
         let id = id(ledger, file).ok_or_else(|| io::Error::other("uninterned seed"))?;
-        let mut seen = HashSet::new();
-        if self.last.is_some()
-            || self.known.contains_key(&id)
-            || known.states.iter().any(|s| !seen.insert(&s.check))
-        {
+        if self.last.is_some() || self.known.contains_key(&id) || !distinct_checks(&known.states) {
             return Err(io::Error::other(format!(
                 "late or duplicate seed for {file:?}"
             )));

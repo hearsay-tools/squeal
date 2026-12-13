@@ -43,6 +43,18 @@ pub struct State {
     pub fingerprint: Option<JsString>,
 }
 
+// Within one project and test path, D5 distinguishes (kind, full_name).
+// Compare the writer's TEXT spelling without changing the JS evidence.
+pub(super) fn distinct_checks(states: &[State]) -> bool {
+    let mut seen = HashSet::new();
+    states.iter().all(|s| {
+        seen.insert(match &s.check {
+            Check::File => None,
+            Check::Test(name) => Some(name.to_string_lossy()),
+        })
+    })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Known {
     /// None for unknown. Only a matching, independently current key proves validity.
@@ -87,6 +99,8 @@ pub enum End {
 pub enum Decision {
     /// Includes failures and skips. Never a claim that the tests passed.
     Accepted,
+    /// Distinct JS test names share one frozen SQLite check identity.
+    NameCollision,
     Stale,
     Unstable,
     Missing,
@@ -195,6 +209,11 @@ impl FileOutcome {
                         fingerprint: None,
                     })
                     .collect();
+                // Revoke even a previous hit at the same key. No transition
+                // can be attributed to an ambiguous report.
+                if reason == Decision::NameCollision {
+                    return;
+                }
             }
         }
         let before: HashMap<_, _> = previous.iter().map(|s| (&s.check, s)).collect();

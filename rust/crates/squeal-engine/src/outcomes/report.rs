@@ -229,6 +229,18 @@ impl<'a> Report<'a> {
             out.failures.clear();
             return Decision::Invalid;
         }
+        // Expansion can add a previously known test that aliases one which ran.
+        // Exact duplicates were already rejected; only lone surrogates are lossy.
+        if out
+            .states
+            .iter()
+            .any(|s| matches!(&s.check, Check::Test(n) if !n.is_well_formed()))
+            && !distinct_checks(&out.states)
+        {
+            out.states.clear();
+            out.failures.clear();
+            return Decision::NameCollision;
+        }
         out.remote = now.remote.clone();
         Decision::Accepted
     }

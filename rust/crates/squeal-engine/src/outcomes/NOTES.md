@@ -106,3 +106,18 @@ reads remain unstable. For each running file remember **every** intervening
 `Impact::listing_readers` hit, including an equal-names move and a revert.
 On any such hit or a lost observation return `None` instead of `current`.
 Same digests alone cannot prove stability. See `tests/keying/accept.rs`.
+
+## Check identity at acceptance (032-64 repair 1)
+
+Within one file, D5 identifies tests by the UTF-8 TEXT spelling of the
+name. Two different lone surrogates, or one and a literal U+FFFD, can
+have the same spelling. Check the final set **after** expanding file errors:
+a known test that did not run can alias one that did. Seeds must satisfy
+the same constraint. Keep exact JS names for comparison and persistence.
+
+`Decision::NameCollision` settles just that file as scheduler `Unknown`.
+No keyed result, failure text, retirement or transition. As with other
+unknowns, previous checks become keyless even on a same-key rerun; without
+previous checks only the run is recorded. Do not retry this as input churn.
+The paired `squeal-daemon --test results` live case uses the registration
+owner, bundled node:test and scratch writer through collision and recovery.

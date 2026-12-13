@@ -140,3 +140,45 @@ fn module_skip_is_not_test_recovery() {
     let out = t.run(3, &with(pass(), "results", Value::Array(vec![result])));
     assert_eq!(out.states[0].outcome, Outcome::Skip);
 }
+
+#[test]
+fn colliding_names_after_file_error_expansion_cannot_keep_a_same_key_hit() {
+    let mut t = Tree::new("expanded-names");
+    let named = |name| {
+        let check = with(pass()["results"][0]["check"].clone(), "fullName", name);
+        let result = with(pass()["results"][0].clone(), "check", check);
+        with(pass(), "results", array![result])
+    };
+    let first = named(parse(r#""\ud800""#).unwrap());
+    assert_eq!(t.run(1, &first).decision, Decision::Accepted);
+    let after = with(
+        named("�".into()),
+        "fileErrors",
+        array![
+            object! {"testFile"=>file().json(),"errors"=>fail("broken")["results"][0]["errors"].clone()}
+        ],
+    );
+    let out = t.run(2, &after);
+    assert_eq!(out.decision, Decision::NameCollision);
+    assert!(out.transitions.is_empty() && out.failures.is_empty() && out.retired.is_empty());
+    assert_eq!(t.known().key, None);
+    assert!(
+        t.known()
+            .states
+            .iter()
+            .all(|s| s.outcome == Outcome::Unknown)
+    );
+}
+
+#[test]
+fn a_seed_must_also_be_representable_when_reused_as_unknown() {
+    let mut t = Tree::new("seed-names");
+    t.run(1, &pass());
+    let mut known = t.known().clone();
+    known.states[0].check = Check::Test("�".into());
+    let mut extra = known.states[0].clone();
+    extra.check = Check::Test(squeal_json::JsString::from_utf16(vec![0xdc00]));
+    known.states.push(extra);
+    let mut restart = Tree::new("seed-alias");
+    assert!(restart.out.seed(&restart.ledger, &file(), known).is_err());
+}
