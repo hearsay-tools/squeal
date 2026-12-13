@@ -102,6 +102,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - [Stopped snapshots](../../../rust/crates/squeal-daemon/tests/hook_process/history/NOTES.md) qualify recorded matches rather than calling an unobserved worktree current. [Registration limits](research/wave-7-host-limit.md): the complete shorter notice keeps omitted counts, status and the first why command where TypeScript can truncate the disclosure. Ordinary delivery still refuses when no complete form fits. Stop has a separate host cut. The 1 MiB encoded answer limit applies before the shell. A synthetic TypeScript policy can exceed it; that case is not proven equivalent. No relaxed comparison or new `KNOWN` allowance.
 
+- [Producer evidence](research/wave-7-producer.md), 032-253: the development writer keeps a local witness even when a peer replaces the shared result. The surviving witness alone does not justify a recorded time or a caller frame from the replacement. Unlike the TypeScript scheduler it writes neither tier-start loads nor same-key flip notes. In two linked roots a pass preceded a failure at the identical key with no note. Missing metadata cannot support “no earlier pass” or a load retry recommendation. These producer gaps affect advice (011 C5), not just wording. Check the hook reader with supplied facts separately from scheduler coverage. Keep the missing producers open for correctness work before cutover, not as D15 exceptions.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).

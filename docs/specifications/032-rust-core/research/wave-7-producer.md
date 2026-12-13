@@ -2,7 +2,7 @@
 
 **Recover the original time only for a verified local failure whose exact result still exists.** [inferred, 032 D15] Row 248 loses provenance, not punctuation. The result is identifiable before replacement. The run is still identifiable afterwards, but its shared result is not there. Do not report the replacement, change the meaning of `recorded`, or claim the workspace is current. Missing load is a separate fact.
 
-Sources throughout: [Squeal 0.1.811, a75707cb0d](https://github.com/hearsay-tools/squeal/tree/a75707cb0de1bc5db95aad1615f83501c4320c1b), TS paths under `src/core`, Rust under `rust/crates`. D = `squeal-daemon/src`, S = `squeal-states/src`, H = `squeal-hooks/src`. Process references under `squeal-daemon/tests/hook_process/history`: 248 `first.rs` (`3bdc69798e`, `f6284bca01`), 251 `limits.rs` (`c63f839633`).
+Sources throughout: Squeal 0.1.811 (`a75707cb0d` on the pre-rebase investigation branch), TS paths under `src/core`, Rust under `rust/crates`. D = `squeal-daemon/src`, S = `squeal-states/src`, H = `squeal-hooks/src`. Process references under `squeal-daemon/tests/hook_process/history`: 248 `first.rs` (`3bdc69798e`, `f6284bca01`), 251 `limits.rs` (`c63f839633`).
 
 | Question | Answer [verified by experiment, Linux x64, Node 22.19.0 and 26.13.0] |
 |---|---|
