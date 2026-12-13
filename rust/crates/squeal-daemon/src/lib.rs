@@ -29,6 +29,7 @@ pub mod receipts;
 pub mod session_roots;
 pub mod settlement;
 pub mod stop_facts;
+pub mod stop_text;
 pub mod surfaces;
 pub mod test_news;
 
