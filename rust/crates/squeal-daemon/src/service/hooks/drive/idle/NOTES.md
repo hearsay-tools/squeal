@@ -60,3 +60,39 @@ race splits a real 122 read and 103 submission around a gated completion,
 then calls the live Poll. It does not simulate producer discovery timing,
 prove other drivers, process ownership, offline routing, host stream
 acceptance or launcher performance.
+
+## Claude before a service exists (032-211)
+
+After 116 exclusion and registration grace, keep the original `TurnStamp`
+(from `pin.turn_stamp(tx)?`), literal settings, loaded policy, normalized
+Claude main Wait `Hook` and monotonic `news_by` (not the extra 2 s). Only
+on proven service absence, before **any** private acquisition:
+
+```rust
+stamp.select_history_idle(&scratch, &settings.root, &policy, &hook, news_by)?
+```
+
+- `Continue(delay)`: no work selected. Check cancellation, sleep outside
+  ownership for at most that delay (250 ms or less), then select the owner
+  again. No change-marker cache. This does not prove continued absence.
+- `Break(())`: re-select immediately. No information about *which* action
+  to take. On a historical route admit with `Some(&stamp)` and use 195
+  `ctx.history_idle(&hook, news_by, win)` from scratch. It may still delay.
+  Only this admission can Trim or touch Seen, or reserve and confirm a Wake.
+  Suspend the private book before output. Keep 116 through vote or exit.
+- `Err(Refusal)`: not quiet or permission to launch. Never downgrade after
+  first service contact or a failed operation. Bind any arriving engine on
+  its own checked path. The caller owns cancellation, host deadline, and
+  pinning the original settings and policy through admission.
+
+This default-feature hint reads one validated Main snapshot. In-turn,
+empty and timed-out waits skip the test inventory. Otherwise it uses the
+bounded 102 history read, stored pending checks and queue phases from that
+same snapshot, 129 key matching and 94 polling. Planning runs after SQL.
+There is no child temp directory to normalize against; guarded admission
+replans with its own. No result or guard crosses the gap. A rekey selects
+immediate admission even without news. Once 195 confirms and commits the
+trim, a return to the original key cannot revive the debt. A rekey entirely
+between guarded reads cannot be proven from a hint. No durable history of
+every intermediate key is available. Tests use synthetic scratch rows and
+real guards, not CLI routing, cancellation wiring or timing measurements.

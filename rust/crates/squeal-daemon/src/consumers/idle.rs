@@ -9,7 +9,11 @@ use squeal_hooks::{
 };
 use squeal_json::JsString;
 use squeal_policy::LoadedPolicy;
-use squeal_store::{StoreKind, layout::worktree_id_of_real_path, repos::test_file_id};
+use squeal_store::{
+    StoreKind,
+    layout::worktree_id_of_real_path,
+    repos::{PendingPhase, test_file_id},
+};
 use std::{
     ops::ControlFlow::{self, Break, Continue},
     path::Path,
@@ -63,6 +67,9 @@ impl TurnStamp {
         let news_by = news_by.min(anchor + Duration::from_millis(by.saturating_sub(at)));
         let expires = (news_by + Duration::from_secs(2))
             .min(anchor + Duration::from_millis((by + 2000).saturating_sub(at)));
+        if Instant::now() >= expires {
+            return Err(Refusal::Unavailable);
+        }
         let scope = writer::snapshot(scratch, StoreKind::Main, |tx| {
             if !self.current(tx)? || pin.harness(tx)? != hook.harness {
                 return Ok(Err(Refusal::Conflict));
@@ -127,7 +134,7 @@ fn pending(tx: &Transaction<'_>, wt: &str) -> rusqlite::Result<Vec<(JsString, bo
     q.query_map([wt], |r| {
         let id = test_file_id(r.get_ref(0)?.as_str()?, r.get_ref(1)?.as_str()?);
         let queued = match r.get::<_, Option<String>>(2)?.as_deref() {
-            Some("queued" | "running") => true,
+            Some(phase) if PendingPhase::of(phase).is_some() => true,
             None => false,
             _ => return Err(Error::InvalidQuery),
         };
