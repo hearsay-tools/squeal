@@ -190,7 +190,22 @@ fn decide(
     // Even Pending can accept a handoff, start clocks or remember names.
     // Never install those changes (or a terminal decision) on a torn read.
     let mut tentative = machine.clone();
-    let next = match tentative.poll(clock.now(), &view, &required) {
+    let action = tentative.poll(clock.now(), &view, &required);
+    // Silent and TakeTurn have their own final checks below. Validate the
+    // continuing actions before committing progress or moving the policy.
+    if matches!(
+        action,
+        SlowAction::Pending(_) | SlowAction::ReadTree { .. } | SlowAction::Request { .. }
+    ) {
+        if moved(&s)? {
+            return Ok(Next::Pending(1));
+        }
+        if accepted.is_none() && tentative.accepted_handoff().is_some() {
+            *accepted = Some(observed.ok_or(io::ErrorKind::InvalidData)?);
+        }
+        *machine = tentative;
+    }
+    Ok(match action {
         SlowAction::Silent => {
             if !moved(&s)? {
                 return Ok(Next::Silent(Box::new(s.guard)));
@@ -203,7 +218,7 @@ fn decide(
             {
                 return Ok(Next::RecheckAbsence);
             }
-            return Ok(Next::Pending(1));
+            Next::Pending(1)
         }
         SlowAction::Pending(p) => Next::Pending(p.retry_ms),
         SlowAction::ReadTree { by_ms } => Next::Tree(by_ms),
@@ -216,7 +231,7 @@ fn decide(
                 tests,
                 lint,
                 by: by_ms,
-                policy: Box::new(s.guard.external().policy().clone()),
+                policy: Box::new(s.guard.into_policy()),
             }
         }
         SlowAction::TakeTurn(hold) => {
@@ -234,24 +249,16 @@ fn decide(
                 return Ok(Next::Pending(1));
             }
             // The guard carries this same nonce into TakeHold's transaction.
-            return Ok(Next::Take(Box::new(report::Hold {
+            Next::Take(Box::new(report::Hold {
                 holds: view.holds,
                 handoff: view.handoff_ms.ok_or(io::ErrorKind::InvalidData)?,
                 revision: hold.revision,
                 fallback,
                 news,
                 guard: s.guard,
-            })));
+            }))
         }
-    };
-    if moved(&s)? {
-        return Ok(Next::Pending(1));
-    }
-    if accepted.is_none() && tentative.accepted_handoff().is_some() {
-        *accepted = Some(observed.ok_or(io::ErrorKind::InvalidData)?);
-    }
-    *machine = tentative;
-    Ok(next)
+    })
 }
 
 fn moved(s: &hook_read::Step<'_>) -> io::Result<bool> {

@@ -42,6 +42,13 @@ impl Guard {
         &self.external
     }
 
+    /// After movement validation, a group request keeps the original policy,
+    /// not the result guard (the publication itself will change the results).
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn into_policy(self) -> squeal_policy::LoadedPolicy {
+        self.external.into_policy()
+    }
+
     /// In the main writer, alongside the authority's original turn and lease checks.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
         if Instant::now() >= self.end

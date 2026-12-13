@@ -215,6 +215,10 @@ impl External {
     pub fn policy(&self) -> &LoadedPolicy {
         &self.loaded
     }
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn into_policy(self) -> LoadedPolicy {
+        self.loaded
+    }
     pub fn worktree(&self) -> &str {
         &self.id
     }
