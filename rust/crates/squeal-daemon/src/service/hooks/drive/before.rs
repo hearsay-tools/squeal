@@ -106,9 +106,9 @@ fn resume_turn(ctx: &mut Live<'_>, lease: Lease<'_>, allow: Reply) -> Result<Rep
 fn bind<'a>(ctx: &Live<'a>) -> Result<hook_view::Owner<'a>> {
     hook_view::Owner::bind(
         ctx.scratch,
-        ctx.handle,
+        ctx.engine()?,
         ctx.settings,
-        ctx.handle.incarnation(),
+        ctx.engine()?.incarnation(),
     )
     .map_err(unavailable)
 }
@@ -169,14 +169,17 @@ fn test_command(
 // A full reconciliation can wait behind a running test. Inspection can rule
 // out a spend on a pending selection, never prove the remaining answers.
 fn pending(ctx: &Live<'_>, source: &commands::Source<'_>) -> Result<bool> {
-    match ctx.handle.last() {
+    match ctx.engine()?.last() {
         // A registered engine can still be waiting for its first publication.
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(true),
         Err(e) => return Err(unavailable(e)),
         Ok(last) if !last.running => return Ok(false),
         Ok(_) => (),
     }
-    let status = ctx.handle.hook_status(ctx.deadline).map_err(unavailable)?;
+    let status = ctx
+        .engine()?
+        .hook_status(ctx.deadline)
+        .map_err(unavailable)?;
     let files: Vec<_> = status
         .files
         .iter()

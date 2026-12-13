@@ -63,7 +63,11 @@ fn three_confirmed_revision_misses_do_not_install_unchecked_idle() {
         )
         .unwrap();
         assert_eq!(
-            ctx.handle.evidence(ctx.deadline).unwrap().revision,
+            ctx.engine()
+                .unwrap()
+                .evidence(ctx.deadline)
+                .unwrap()
+                .revision,
             revision as i64 + 1
         );
     }

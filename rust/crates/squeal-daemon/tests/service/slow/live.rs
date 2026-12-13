@@ -30,7 +30,7 @@ fn fixture(wait_ms: u32, test: &str) -> Fixture {
 fn live(harness: Harness, wait_ms: u32, test: &str) -> Case {
     let case = Case::new(fixture(wait_ms, test), harness);
     case.event(|ctx| {
-        let proof = ctx.handle.evidence(end()).unwrap();
+        let proof = ctx.engine().unwrap().evidence(end()).unwrap();
         assert!(proof.files[0].required && !proof.files[0].current);
     });
     case
@@ -66,7 +66,7 @@ fn stamped_open_takes_turn_before_antigravity_continue_without_a_run() {
         c.vote(report, false);
     }
     silent(c.start());
-    c.event(|ctx| assert_eq!(ctx.handle.last().unwrap().notifications, 0));
+    c.event(|ctx| assert_eq!(ctx.engine().unwrap().last().unwrap().notifications, 0));
 }
 
 fn held(reply: Reply) -> ReportId {
@@ -95,7 +95,8 @@ fn another_stop(c: &Case) -> Reply {
 fn finished(c: &Case, wait_id: WaitId) -> Reply {
     c.event(|ctx| {
         wait(|| {
-            ctx.handle
+            ctx.engine()
+                .unwrap()
                 .last()
                 .is_ok_and(|o| !o.running && !o.pending && o.notifications > 0)
         })
@@ -123,23 +124,41 @@ fn group_run_rejected_then_accepted_failure_and_recovery() {
     c.vote(accepted, true);
     silent(another_stop(&c));
     silent(another_stop(&c));
-    c.event(|ctx| assert_eq!(ctx.handle.last().unwrap().notifications, 1));
+    c.event(|ctx| assert_eq!(ctx.engine().unwrap().last().unwrap().notifications, 1));
 
     // Same test, new fingerprint. Accept it only after recovery at a newer key.
     let change = |source: &str| {
         fs::write(c.f.settings.root.join("x.test.mjs"), source).unwrap();
         c.event(|ctx| {
-            ctx.handle.evidence(end()).unwrap();
+            ctx.engine().unwrap().evidence(end()).unwrap();
         });
     };
     change(&RED.replace("wrong", "changed"));
     let next = pending(another_stop(&c));
-    c.event(|ctx| wait(|| ctx.handle.last().is_ok_and(|o| o.notifications >= 2)));
+    c.event(|ctx| {
+        wait(|| {
+            ctx.engine()
+                .unwrap()
+                .last()
+                .is_ok_and(|o| o.notifications >= 2)
+        })
+    });
     let changed = held(finished(&c, next));
     change("import test from 'node:test'; test('owed',()=>{});");
     c.event(|ctx| {
-        assert_eq!(ctx.handle.request_groups(&["suite"], end()).unwrap(), 1);
-        wait(|| ctx.handle.last().is_ok_and(|o| o.notifications >= 3));
+        assert_eq!(
+            ctx.engine()
+                .unwrap()
+                .request_groups(&["suite"], end())
+                .unwrap(),
+            1
+        );
+        wait(|| {
+            ctx.engine()
+                .unwrap()
+                .last()
+                .is_ok_and(|o| o.notifications >= 3)
+        });
     });
     c.vote(changed, true);
     silent(another_stop(&c));
@@ -165,7 +184,7 @@ fn running_required_file_uses_one_budget_and_one_request() {
     let stamp = hooks::now().unwrap();
     c.handoff(stamp);
     let asked = pending(c.start());
-    c.event(|ctx| wait(|| ctx.handle.temp().join("starts").exists()));
+    c.event(|ctx| wait(|| ctx.engine().unwrap().temp().join("starts").exists()));
     let next = pending(c.send(Action::Poll(asked)).unwrap());
     thread::sleep(Duration::from_millis(1500));
     // At timeout the first fallback loses its read. The next poll must
@@ -174,8 +193,11 @@ fn running_required_file_uses_one_budget_and_one_request() {
     let retry = pending(c.send(Action::Poll(next)).unwrap());
     let result = c.send(Action::Poll(retry));
     c.event(|ctx| {
-        assert_eq!(fs::read(ctx.handle.temp().join("starts")).unwrap(), b"x");
-        fs::write(ctx.handle.temp().join("go"), "").unwrap();
+        assert_eq!(
+            fs::read(ctx.engine().unwrap().temp().join("starts")).unwrap(),
+            b"x"
+        );
+        fs::write(ctx.engine().unwrap().temp().join("go"), "").unwrap();
     });
     let Reply::Answer {
         answer: Answer::Block(text),

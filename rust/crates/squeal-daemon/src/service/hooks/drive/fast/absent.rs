@@ -25,7 +25,7 @@ fn table<'a>(ctx: &Live<'a>) -> Result<&'a Absent> {
     if ctx.pins.is_some() {
         return Err(Refusal::Conflict);
     }
-    Ok(&ctx.fence.engine.ok_or(Refusal::Conflict)?.absent)
+    Ok(&ctx.engine_source()?.absent)
 }
 
 impl Wait {

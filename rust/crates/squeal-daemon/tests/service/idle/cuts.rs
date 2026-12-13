@@ -214,7 +214,8 @@ fn completion_between_trim_read_and_write_invalidates_the_guard_and_wakes_next_p
             &s.hook(s.wait()),
             end(),
             |ctx, _| {
-                let owner = Owner::bind(ctx.scratch, ctx.handle, ctx.settings, &l.id).unwrap();
+                let owner =
+                    Owner::bind(ctx.scratch, ctx.engine().unwrap(), ctx.settings, &l.id).unwrap();
                 let (pin, receipt) = ctx.pins.as_ref().unwrap();
                 let req = Request {
                     pin,

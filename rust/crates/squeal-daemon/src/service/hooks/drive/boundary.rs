@@ -164,9 +164,9 @@ fn wait_ms(policy: &squeal_policy::LoadedPolicy) -> Result<f64> {
 fn owner<'a>(ctx: &Live<'a>) -> Result<hook_view::Owner<'a>> {
     hook_view::Owner::bind(
         ctx.scratch,
-        ctx.handle,
+        ctx.engine()?,
         ctx.settings,
-        ctx.handle.incarnation(),
+        ctx.engine()?.incarnation(),
     )
     .map_err(unavailable)
 }

@@ -177,7 +177,13 @@ pub struct Call<'a, H> {
     pub pins: Option<Pins>,
     pub deadline: Instant,
 }
-impl Live<'_> {
+impl<'a> Live<'a> {
+    fn engine_source(&self) -> Result<&'a Engine> {
+        self.fence.engine.ok_or(Refusal::Unavailable)
+    }
+    pub fn engine(&self) -> Result<&'a Handle> {
+        Ok(&self.engine_source()?.handle)
+    }
     pub fn presence(&self) -> Result<Presence> {
         self.recheck()?;
         self.fence

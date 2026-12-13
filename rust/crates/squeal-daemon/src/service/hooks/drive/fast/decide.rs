@@ -144,7 +144,7 @@ impl Driver<'_> {
                     ctx.recheck()?;
                     // Best effort, like the shell path: the periodic lane
                     // recheck remains responsible if this nudge times out.
-                    if ctx.handle.nudge_pending(ctx.deadline).is_err() {
+                    if ctx.engine()?.nudge_pending(ctx.deadline).is_err() {
                         ctx.recheck()?;
                     }
                 }

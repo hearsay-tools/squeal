@@ -13,7 +13,8 @@ pub(super) fn recovery(c: &Case) {
         c.event(|ctx| {
             let (consumer, pin) = ctx.pins.as_ref().unwrap();
             let lease = ctx.book.reserve(pin, end()).unwrap();
-            let owner = Owner::bind(ctx.scratch, ctx.handle, ctx.settings, &c.id).unwrap();
+            let owner =
+                Owner::bind(ctx.scratch, ctx.engine().unwrap(), ctx.settings, &c.id).unwrap();
             let req = Request {
                 pin: consumer,
                 turn: pin.turn(),
@@ -93,12 +94,12 @@ fn clean_registered_head_skips_open_checks_without_claiming_a_run() {
     );
     let mut c = Case::new(f, Harness::ClaudeCode);
     c.event(|ctx| {
-        assert!(!ctx.handle.evidence(end()).unwrap().files[0].current);
+        assert!(!ctx.engine().unwrap().evidence(end()).unwrap().files[0].current);
     });
     c.g = open(&c.f.service, &c.f.settings);
     c.handoff(hooks::now().unwrap());
     c.event(|ctx| {
-        let proof = ctx.handle.evidence(end()).unwrap();
+        let proof = ctx.engine().unwrap().evidence(end()).unwrap();
         let edits = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
             crate::stop_facts::edit_proof(tx, &ctx.key)
         })
@@ -123,7 +124,7 @@ fn clean_registered_head_skips_open_checks_without_claiming_a_run() {
         }
     ));
     c.event(|ctx| {
-        assert!(!ctx.handle.evidence(end()).unwrap().files[0].current);
-        assert_eq!(ctx.handle.last().unwrap().notifications, 0);
+        assert!(!ctx.engine().unwrap().evidence(end()).unwrap().files[0].current);
+        assert_eq!(ctx.engine().unwrap().last().unwrap().notifications, 0);
     });
 }

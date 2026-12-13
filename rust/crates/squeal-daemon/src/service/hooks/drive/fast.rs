@@ -210,9 +210,9 @@ fn drive_step(
 ) -> Result<Reply> {
     let owner = hook_view::Owner::bind(
         ctx.scratch,
-        ctx.handle,
+        ctx.engine()?,
         ctx.settings,
-        ctx.handle.incarnation(),
+        ctx.engine()?.incarnation(),
     )
     .map_err(unavailable)?;
     let generation = ctx.pins.as_ref().map(|(c, _)| c.generation().clone());

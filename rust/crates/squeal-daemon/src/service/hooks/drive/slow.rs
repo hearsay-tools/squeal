@@ -97,9 +97,9 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
     }
     let owner = Owner::bind(
         ctx.scratch,
-        ctx.handle,
+        ctx.engine()?,
         ctx.settings,
-        ctx.handle.incarnation(),
+        ctx.engine()?.incarnation(),
     )
     .map_err(unavailable)?;
     let mut initial = None;
@@ -280,7 +280,7 @@ fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> R
         let names = tests.iter().map(String::as_str).collect::<Vec<_>>();
         #[cfg(test)]
         probe::request();
-        ctx.handle
+        ctx.engine()?
             .request_groups(&names, end)
             .map_err(unavailable)?;
     }

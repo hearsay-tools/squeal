@@ -21,7 +21,8 @@ impl Driver<'_> {
         let presence = ctx.presence()?;
         let started = presence.started;
         // Inspection may only delay preparation. Never use it to deliver or end.
-        let mode = if self.phase == Phase::Precheck && ctx.handle.last().is_ok_and(|o| o.running) {
+        let mode = if self.phase == Phase::Precheck && ctx.engine()?.last().is_ok_and(|o| o.running)
+        {
             Mode::Pending(owner)
         } else {
             Mode::Fresh(owner)
@@ -94,7 +95,7 @@ pub(super) fn grace(
         .map_err(unavailable)?;
     if engine.fresh
         || engine.loaded() != ext.policy()
-        || engine.registration != ctx.handle.incarnation()
+        || engine.registration != ctx.engine()?.incarnation()
     {
         return Err(Refusal::Conflict);
     }

@@ -54,9 +54,9 @@ fn observe<T>(
 fn owner<'a>(ctx: &Live<'a>) -> Result<Owner<'a>> {
     Owner::bind(
         ctx.scratch,
-        ctx.handle,
+        ctx.engine()?,
         ctx.settings,
-        ctx.handle.incarnation(),
+        ctx.engine()?.incarnation(),
     )
     .map_err(unavailable)
 }

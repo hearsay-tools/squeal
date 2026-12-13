@@ -151,7 +151,8 @@ fn no_first_observation_is_not_proof_for_a_recognized_command() {
     let hook = before(&f.settings, Pi, "bash", Some("vitest run"));
     let outcome = s.event(&f.settings.root, &id, &hook, end(), |ctx, hook| {
         assert!(
-            ctx.handle
+            ctx.engine()
+                .unwrap()
                 .last()
                 .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
         );
