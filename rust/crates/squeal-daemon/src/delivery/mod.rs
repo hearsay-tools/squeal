@@ -92,6 +92,20 @@ pub fn read<'a>(
     fresh: Option<&Fresh<'_>>,
     since: Option<Registration>,
 ) -> Result<Draft<'a>> {
+    from_read(tx, req, ext, proof, fresh, since, None)
+}
+
+/// The driver already has 102's verified read for this pin, instant, proof and
+/// transaction. Move it into the draft after projecting any Stop facts.
+pub(crate) fn from_read<'a>(
+    tx: &Transaction<'_>,
+    req: &'a Request<'a>,
+    ext: &External,
+    proof: Option<Proof<'_>>,
+    fresh: Option<&Fresh<'_>>,
+    since: Option<Registration>,
+    paired: Option<test_news::Read>,
+) -> Result<Draft<'a>> {
     let pin = req.pin;
     if req.edited && req.event != Event::Tool
         || req.at_revision.is_some() && req.event != Event::Stop
@@ -123,7 +137,10 @@ pub fn read<'a>(
         }
     };
     scope::paired(proof.as_ref(), fresh)?;
-    let read = test_news::read(tx, pin, req.at, proof)?;
+    let read = match paired {
+        Some(read) => read,
+        None => test_news::read(tx, pin, req.at, proof)?,
+    };
     let snapshot = read.snapshot(req.roots);
     if req.at_revision.is_some_and(|n| n != snapshot.revision) {
         return Err(Error::InvalidQuery);
