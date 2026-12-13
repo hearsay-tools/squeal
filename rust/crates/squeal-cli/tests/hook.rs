@@ -167,7 +167,12 @@ impl Fixture {
 }
 
 fn event(cwd: &Path, source: &str) -> Value {
-    object! {"session_id"=>"s","cwd"=>cwd.to_str().unwrap(),"hook_event_name"=>"SessionStart","source"=>source}
+    object! {
+        "session_id" => "s",
+        "cwd" => cwd.to_str().unwrap(),
+        "hook_event_name" => "SessionStart",
+        "source" => source
+    }
 }
 fn silent(out: Output) {
     assert!(

@@ -14,7 +14,12 @@ fn options(h: Harness) -> Options {
 
 #[test]
 fn pre_tool_deadline_charges_decision_not_output() {
-    let stdin = r#"{"conversationId":"s","hookEventName":"PreToolUse","cwd":"/repo","toolCall":{"name":"write_file"}}"#;
+    let stdin = concat!(
+        r#"{"conversationId":"s","#,
+        r#""hookEventName":"PreToolUse","#,
+        r#""cwd":"/repo","#,
+        r#""toolCall":{"name":"write_file"}}"#,
+    );
     for elapsed in [1499, 1500, 1501] {
         let mut f = Fixture {
             elapsed,
@@ -41,7 +46,13 @@ fn invalid_keys_cannot_overwrite_another_session_root() {
     for id in ["main", "child\\u0000x", "child\\nother", &"x".repeat(1025)] {
         let mut f = Fixture::default();
         let stdin = format!(
-            r#"{{"session_id":"s","agent_id":"{id}","hook_event_name":"SubagentStart","cwd":"/repo"}}"#
+            concat!(
+                r#"{{"session_id":"s","#,
+                r#""agent_id":"{id}","#,
+                r#""hook_event_name":"SubagentStart","#,
+                r#""cwd":"/repo"}}"#,
+            ),
+            id = id
         );
         assert_eq!(run("subagent-start", &stdin, &options(Codex), &mut f), 0);
         assert!(f.calls.is_empty());
@@ -55,8 +66,12 @@ fn child_retains_own_root_until_nonblocking_stop_then_falls_back_to_parent() {
     let mut f = Fixture::default();
     let mut step = |name, cwd, agent, reply| {
         f.reply = Some(reply);
-        let stdin =
-            object! {"session_id"=>"s", "agent_id"=>agent, "cwd"=>cwd, "hook_event_name"=>"event"};
+        let stdin = object! {
+            "session_id" => "s",
+            "agent_id" => agent,
+            "cwd" => cwd,
+            "hook_event_name" => "event"
+        };
         run(name, &squeal_json::to_string(&stdin), &options, &mut f);
     };
     step("session-start", "/repo", "", Value::Null);
@@ -79,7 +94,11 @@ fn waiter_uses_js_number_and_writes_raw_utf8_not_json() {
         reply: Some(JsString::from_utf16(vec![0xd800]).into()),
         ..Fixture::default()
     };
-    let stdin = r#"{"session_id":"s","hook_event_name":"Stop","cwd":"/repo"}"#;
+    let stdin = concat!(
+        r#"{"session_id":"s","#,
+        r#""hook_event_name":"Stop","#,
+        r#""cwd":"/repo"}"#,
+    );
     assert_eq!(run("waiter", stdin, &options(ClaudeCode), &mut f), 2);
     assert_eq!(f.stderr, "�".as_bytes());
     assert_eq!(f.calls.last().unwrap()["timeoutMs"], 125_i64);
@@ -97,7 +116,11 @@ fn claude_end_deduplicates_distinct_locations_of_the_same_clone() {
             common_dir: "/repo/.git".into(),
         },
     );
-    let stdin = r#"{"session_id":"s","hook_event_name":"SessionEnd","cwd":"/other"}"#;
+    let stdin = concat!(
+        r#"{"session_id":"s","#,
+        r#""hook_event_name":"SessionEnd","#,
+        r#""cwd":"/other"}"#,
+    );
     assert_eq!(run("session-end", stdin, &options, &mut f), 0);
     assert_eq!(
         f.calls.last().unwrap()["roots"],
@@ -110,7 +133,11 @@ fn claude_end_deduplicates_distinct_locations_of_the_same_clone() {
 fn only_registration_context_names_the_skill_and_preserves_surrogates() {
     let mut options = options(Codex);
     options.skill = Some("/kept".into());
-    let stdin = r#"{"session_id":"s","hook_event_name":"PostToolUse","cwd":"/repo"}"#;
+    let stdin = concat!(
+        r#"{"session_id":"s","#,
+        r#""hook_event_name":"PostToolUse","#,
+        r#""cwd":"/repo"}"#,
+    );
     let primer = "Squeal runs this repository's checks.";
     for (reply, kept) in [
         (primer.to_owned(), false),

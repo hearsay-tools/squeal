@@ -30,7 +30,11 @@ use std::{
 };
 
 const ENGINE: &str = "abcdabcdabcdabcdabcdabcdabcdabcd";
-const MAIN: &str = r#"{"session_id":"s","cwd":".","hook_event_name":"Stop"}"#;
+const MAIN: &str = concat!(
+    r#"{"session_id":"s","#,
+    r#""cwd":".","#,
+    r#""hook_event_name":"Stop"}"#,
+);
 
 fn fixture() -> (tempfile::TempDir, Fixture) {
     let tmp = tempfile::tempdir().unwrap();
@@ -262,7 +266,12 @@ fn unregistered_guarded_and_child_stop_do_not_select_or_launch() {
     assert_eq!(
         invoke(
             &f,
-            r#"{"session_id":"s","cwd":".","hook_event_name":"Stop","agent_id":"child"}"#
+            concat!(
+                r#"{"session_id":"s","#,
+                r#""cwd":".","#,
+                r#""hook_event_name":"Stop","#,
+                r#""agent_id":"child"}"#,
+            )
         ),
         Decision::Skipped
     );
@@ -270,7 +279,12 @@ fn unregistered_guarded_and_child_stop_do_not_select_or_launch() {
     assert_eq!(
         invoke(
             &f,
-            r#"{"conversationId":"s","cwd":".","hookEventName":"Stop","fullyIdle":false}"#
+            concat!(
+                r#"{"conversationId":"s","#,
+                r#""cwd":".","#,
+                r#""hookEventName":"Stop","#,
+                r#""fullyIdle":false}"#,
+            )
         ),
         Decision::Skipped
     );

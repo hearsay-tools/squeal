@@ -52,14 +52,27 @@ worktree environment. Use absolute UTF-8 paths, executable dev, git and Node,
 and a readable matching bundle. Access checks are not a version probe or
 a host handshake. Use the same trusted artifacts across calls.
 
+These synthetic Codex events use one `printf` argument per field. The
+arguments form a single JSON object with no trailing newline.
+
 ```sh
 export GIT_NO_REPLACE_OBJECTS=1
 S="$PWD/target/debug/squeal"
-printf '%s' '{"session_id":"demo","cwd":"/fixture/main","hook_event_name":"SessionStart","source":"startup"}' |
+printf '%s' \
+  '{"session_id":"demo",' \
+  '"cwd":"/fixture/main",' \
+  '"hook_event_name":"SessionStart",' \
+  '"source":"startup"}' |
   "$S" hook --scratch "$F" codex session-start
-printf '%s' '{"session_id":"demo","cwd":"/fixture/main","hook_event_name":"UserPromptSubmit"}' |
+printf '%s' \
+  '{"session_id":"demo",' \
+  '"cwd":"/fixture/main",' \
+  '"hook_event_name":"UserPromptSubmit"}' |
   "$S" hook --scratch "$F" codex user-prompt-submit
-printf '%s' '{"session_id":"demo","cwd":"/fixture/main","hook_event_name":"SessionEnd"}' |
+printf '%s' \
+  '{"session_id":"demo",' \
+  '"cwd":"/fixture/main",' \
+  '"hook_event_name":"SessionEnd"}' |
   "$S" hook --scratch "$F" codex session-end
 ```
 

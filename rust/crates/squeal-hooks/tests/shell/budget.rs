@@ -31,17 +31,29 @@ fn emit(h: Harness, p: &Prepare, entry: &str, result: Result<JsString, RenderErr
     let mut options = Options::new(h, p.command.clone(), |_| None);
     options.skill = p.skill.clone();
     let input = match &p.event {
-        Event::PreInvocation { first } => {
-            object! {"conversationId"=>"s","hookEventName"=>"PreInvocation", "cwd"=>"/repo", "invocationNum"=>i64::from(!first)}
-        }
-        Event::Start { .. } if h == Antigravity => {
-            object! {"conversationId"=>"s", "hookEventName"=>"SessionStart","cwd"=>"/repo"}
-        }
-        Event::Start { source } | Event::SubagentStart { source } => object! {
-            "session_id"=>"s", "hook_event_name"=>"SessionStart", "cwd"=>"/repo", "source"=>source.as_ref(),
-            "agent_id"=>matches!(p.event,Event::SubagentStart{..}).then_some("child")
+        Event::PreInvocation { first } => object! {
+            "conversationId" => "s",
+            "hookEventName" => "PreInvocation",
+            "cwd" => "/repo",
+            "invocationNum" => i64::from(!first)
         },
-        _ => object! {"session_id"=>"s", "hook_event_name"=>"event", "cwd"=>"/repo"},
+        Event::Start { .. } if h == Antigravity => object! {
+            "conversationId" => "s",
+            "hookEventName" => "SessionStart",
+            "cwd" => "/repo"
+        },
+        Event::Start { source } | Event::SubagentStart { source } => object! {
+            "session_id" => "s",
+            "hook_event_name" => "SessionStart",
+            "cwd" => "/repo",
+            "source" => source.as_ref(),
+            "agent_id" => matches!(p.event, Event::SubagentStart { .. }).then_some("child")
+        },
+        _ => object! {
+            "session_id" => "s",
+            "hook_event_name" => "event",
+            "cwd" => "/repo"
+        },
     };
     let refused = result.is_err();
     let mut f = Fixture {

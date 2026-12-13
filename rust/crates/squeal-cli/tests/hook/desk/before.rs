@@ -4,15 +4,24 @@ use squeal_json::JsString;
 fn shell(harness: &str, cwd: &str, override_dir: impl Into<JsString>) -> Value {
     if harness == "antigravity" {
         object! {
-            "conversationId"=>"s", "cwd"=>cwd, "hookEventName"=>"PreToolUse",
-            "toolCall"=>object!{"name"=>"run_command", "args"=>object!{
-                "CommandLine"=>"node --test", "Cwd"=>override_dir.into()
-            }}
+            "conversationId" => "s",
+            "cwd" => cwd,
+            "hookEventName" => "PreToolUse",
+            "toolCall" => object! {
+                "name" => "run_command",
+                "args" => object! {
+                    "CommandLine" => "node --test",
+                    "Cwd" => override_dir.into()
+                }
+            }
         }
     } else {
         object! {
-            "session_id"=>"s", "cwd"=>cwd, "hook_event_name"=>"PreToolUse",
-            "tool_name"=>"Bash", "tool_input"=>object!{"command"=>"node --test"}
+            "session_id" => "s",
+            "cwd" => cwd,
+            "hook_event_name" => "PreToolUse",
+            "tool_name" => "Bash",
+            "tool_input" => object! { "command" => "node --test" }
         }
     }
 }

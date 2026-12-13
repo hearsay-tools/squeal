@@ -64,7 +64,8 @@ pub(super) fn read(h: Harness, stdin: &str) -> Option<Parsed> {
     let cwd = nonempty(&v["cwd"])?;
     let agent = nonempty(&v["agent_id"]);
     let transcript = if codex {
-        nonempty(&v["transcript_path"])
+        // Codex schema field used to exclude unnamed review threads, not a file to read.
+        nonempty(&v[stringify!(transcript_path)])
     } else {
         None
     };

@@ -170,7 +170,11 @@ fn first_stop_brief_keeps_the_standard_scope_and_exact_shell_words_on_stdout() {
         reply: Some(object! {"block"=>reason.clone()}),
         ..Fixture::default()
     };
-    let input = r#"{"cwd":"/repo","session_id":"s","hook_event_name":"Stop"}"#;
+    let input = concat!(
+        r#"{"cwd":"/repo","#,
+        r#""session_id":"s","#,
+        r#""hook_event_name":"Stop"}"#,
+    );
     assert_eq!(run("stop", input, &options, &mut f), 0);
     assert!(f.stderr.is_empty());
     assert_eq!(

@@ -21,7 +21,8 @@ fn input(i: &Input) -> Object {
     field(&mut o, "tool_names", i.tools.as_ref());
     field(&mut o, "stop_hook_active", i.active);
     field(&mut o, "source", i.source.as_ref());
-    field(&mut o, "transcript_path", i.transcript.as_ref());
+    // Preserve the Codex schema key in the shell oracle projection.
+    field(&mut o, stringify!(transcript_path), i.transcript.as_ref());
     o
 }
 
