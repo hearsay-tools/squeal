@@ -3,7 +3,7 @@ mod fast;
 
 use super::{Error, Held, Pin, Result, await_result, matches};
 use crate::{
-    consumers::{self, Change, Idle, Slot},
+    consumers::{self, Change, Idle, LeaveStamp, Slot},
     receipts::{Authority, Reservation},
 };
 use rusqlite::Transaction;
@@ -89,7 +89,33 @@ fn stored(v: &stop::Idle, with_keys: bool) -> rusqlite::Result<Idle> {
     })
 }
 
+enum Effect {
+    Retained,
+    Advanced,
+    Marked(LeaveStamp),
+}
+
 impl<P> Authority<Held, P> {
+    /// Real child Stop prelude. Only the committed Main job can identify this
+    /// leave. A later snapshot may already show a different mark at `at`.
+    pub fn mark_leaving(
+        &self,
+        pin: &Pin,
+        c: &consumers::Pin,
+        at: i64,
+        by: Instant,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<(Pin, LeaveStamp)> {
+        if c.key().identity().agent_id == "main" {
+            return Err(Error::Stale);
+        }
+        let (pin, effect) = self.act(pin, None, c, Action::Leaving(Some(at)), by, check)?;
+        match effect {
+            Effect::Marked(stamp) => Ok((pin, stamp)),
+            _ => Err(Error::Stale),
+        }
+    }
+
     /// `check` is a read-only transaction-local proof, including all policy,
     /// hold-budget and currentness facts not captured in the action itself.
     pub fn immediate(
@@ -101,6 +127,7 @@ impl<P> Authority<Held, P> {
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Pin> {
         self.act(pin, None, c, action, by, check)
+            .map(|(pin, _)| pin)
     }
 
     /// Transfer a preparing lease straight to a guarded action, e.g. a
@@ -114,6 +141,7 @@ impl<P> Authority<Held, P> {
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Pin> {
         self.act(lease.pin(), Some(&lease), c, action, by, check)
+            .map(|(pin, _)| pin)
     }
 
     fn act(
@@ -124,7 +152,7 @@ impl<P> Authority<Held, P> {
         action: Action,
         by: Instant,
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
-    ) -> Result<Pin> {
+    ) -> Result<(Pin, Effect)> {
         if !matches(pin, self.worktree(), c) {
             return Err(Error::Stale);
         }
@@ -161,7 +189,7 @@ impl<P> Authority<Held, P> {
                 return Ok(Err(Error::Stale));
             }
             let result = action.apply(tx, &c, harness)?;
-            if result == Ok(true) {
+            if matches!(result, Ok(Effect::Advanced)) {
                 c.advance_turn(tx)?;
             }
             Ok(result)
@@ -170,11 +198,11 @@ impl<P> Authority<Held, P> {
             .map_err(Error::from)
             .and_then(|t| await_result(t, submission.deadline()))
             .and_then(|r| r);
-        if result == Err(Error::Ambiguous) {
+        if matches!(result, Err(Error::Ambiguous)) {
             return Err(Error::Ambiguous);
         }
-        let next = submission.finish(result == Ok(true))?;
-        result.map(|_| next)
+        let next = submission.finish(matches!(result, Ok(Effect::Advanced)))?;
+        result.map(|effect| (next, effect))
     }
 }
 
@@ -192,7 +220,7 @@ impl Action {
         tx: &Transaction<'_>,
         c: &consumers::Pin,
         harness: Harness,
-    ) -> rusqlite::Result<Result<bool>> {
+    ) -> rusqlite::Result<Result<Effect>> {
         let mut patches = vec![];
         let mut turn = c.turn(tx)?;
         let was_idle = turn.idle.is_some();
@@ -206,12 +234,17 @@ impl Action {
             }
             Self::Prompt => take = Some(Take::Prompt),
             Self::Resume => take = Some(Take::Resume),
-            Self::Leaving(Some(at)) => patches.push(c.patch(tx, Change::Leaving(*at))?),
+            Self::Leaving(Some(at)) => {
+                if c.harness(tx)? != harness {
+                    return Ok(Err(Error::Stale));
+                }
+                return Ok(Ok(Effect::Marked(c.mark_leaving(tx, *at)?)));
+            }
             Self::Leaving(None) => patches.push(clear()?),
             Self::RecordWait => patches.push(c.patch(tx, Change::StopWait(harness))?),
             Self::Seen(at) => {
                 return Ok(if c.touch(tx, *at, false)? {
-                    Ok(false)
+                    Ok(Effect::Retained)
                 } else {
                     Err(Error::Stale)
                 });
@@ -280,9 +313,13 @@ impl Action {
         if !consumers::apply(tx, &patches)? {
             return Ok(Err(Error::Stale));
         }
-        Ok(Ok(
-            matches!(self, Self::ResetPrompt | Self::Prompt) || (take.is_some() && was_idle)
-        ))
+        let advance =
+            matches!(self, Self::ResetPrompt | Self::Prompt) || (take.is_some() && was_idle);
+        Ok(Ok(if advance {
+            Effect::Advanced
+        } else {
+            Effect::Retained
+        }))
     }
 }
 

@@ -1,6 +1,6 @@
 use super::{Error, Pin, Result, matches};
 use crate::{
-    consumers::{self, Change, Entry, Patch, Slot, View},
+    consumers::{self, Change, Entry, LeaveStamp, Patch, Slot, View},
     surfaces::{self, Side},
 };
 use rusqlite::Transaction;
@@ -24,6 +24,13 @@ pub enum Contact {
 /// Delete auxiliary registration evidence only alongside the matching owed clear.
 pub type Cleanup = fn(&Transaction<'_>, &consumers::Pin) -> rusqlite::Result<()>;
 
+/// Keep the guard private: callers can still add unrelated public patches,
+/// but cannot drop or replace this prior before offering the report.
+pub(super) struct ChildStop {
+    pub leaving: Patch,
+    pub depart: Option<LeaveStamp>,
+}
+
 pub struct Bundle {
     pub(super) consumer: consumers::Pin,
     pub tests: Option<Tests>,
@@ -32,7 +39,8 @@ pub struct Bundle {
     pub(super) sides: [Option<surfaces::Patch>; 2],
     pub(super) advance: bool,
     pub(super) turn: Option<Patch>,
-    pub(super) end_child: bool,
+    pub(super) unmarked_end: bool,
+    pub(super) child: Option<Box<ChildStop>>,
     cleanup: Option<Cleanup>,
 }
 
@@ -46,13 +54,14 @@ impl Bundle {
             sides: [None, None],
             advance: false,
             turn: None,
-            end_child: false,
+            unmarked_end: false,
+            child: None,
             cleanup: None,
         }
     }
     /// Only the driver that decided departure can attach it to a held answer.
     pub fn end_child_after_acceptance(mut self) -> Self {
-        self.end_child = true;
+        self.unmarked_end = true;
         self
     }
     pub fn registration(mut self, clear: Patch, cleanup: Cleanup) -> Result<Self> {
@@ -151,10 +160,16 @@ impl Bundle {
             return Err(Error::Stale);
         }
         let key = c.key().identity();
-        if self.end_child && (silent || key.agent_id == "main") {
+        if self.unmarked_end && (silent || key.agent_id == "main" || self.child.is_some()) {
             return Err(Error::Stale);
         }
         let mut budget = Budget(2 * 1024 * 1024);
+        if self.child.is_some() {
+            if silent || self.contact != Contact::Delivered || key.agent_id == "main" {
+                return Err(Error::Stale);
+            }
+            budget.charge(size_of::<ChildStop>())?;
+        }
         let identity = key.worktree_id.len()
             + key.agent_id.len()
             + key.session_id.len()
@@ -186,7 +201,12 @@ impl Bundle {
         budget.rows(self.patches.capacity(), size_of::<Patch>())?;
         let mut slots = HashSet::new();
         let mut clears_owed = false;
-        for p in self.patches.iter().chain(&self.turn) {
+        for p in self
+            .patches
+            .iter()
+            .chain(&self.turn)
+            .chain(self.child.iter().map(|child| &child.leaving))
+        {
             let (owner, slot, prior, next) = p.retained();
             if owner != c || !slots.insert(slot) {
                 return Err(Error::Stale);
@@ -251,8 +271,11 @@ impl Bundle {
         }
         Ok(ok)
     }
-    pub(super) fn append_turn(&mut self) {
+    pub(super) fn append_guards(&mut self) -> Option<LeaveStamp> {
         self.patches.extend(self.turn.take());
+        let child = self.child.take()?;
+        self.patches.push(child.leaving);
+        child.depart
     }
 }
 

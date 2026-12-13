@@ -2,8 +2,8 @@
 //! its transaction open across that decision on the direct TS path.
 use super::increment;
 use crate::{
-    consumers::{Change, Prior, Slot, Turn},
-    settlement::{Bundle, Contact},
+    consumers::{Change, LeaveStamp, Prior, Slot, Turn},
+    settlement::{Bundle, Contact, bundle::ChildStop},
 };
 use rusqlite::{Error, Result, Transaction};
 
@@ -47,26 +47,62 @@ impl Bundle {
         Ok(self)
     }
 
-    /// A blocked child keeps its registration. Only acceptance clears the
-    /// exact leaving mark set before ensure. `check` is as for count_at_stop.
+    /// Compatibility for callers without a prelude stamp. Across ensure or
+    /// any other handoff use clear_marked_at_stop instead.
     pub fn clear_at_stop(
-        mut self,
+        self,
         tx: &Transaction<'_>,
         leaving_at: i64,
         check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
     ) -> Result<Self> {
+        self.child_at_stop(tx, check, |stamp| stamp.at() == leaving_at, false)
+    }
+
+    /// A blocked child stays registered. Only acceptance clears this mark.
+    pub fn clear_marked_at_stop(
+        self,
+        tx: &Transaction<'_>,
+        stamp: LeaveStamp,
+        check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
+    ) -> Result<Self> {
+        self.child_at_stop(tx, check, |prior| prior == stamp, false)
+    }
+
+    /// Guard the prelude mark at acceptance and carry it through Settled for
+    /// the lifecycle owner's separate conditional removal after draining.
+    pub fn end_marked_child_after_acceptance(
+        self,
+        tx: &Transaction<'_>,
+        stamp: LeaveStamp,
+        check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
+    ) -> Result<Self> {
+        self.child_at_stop(tx, check, |prior| prior == stamp, true)
+    }
+
+    fn child_at_stop(
+        mut self,
+        tx: &Transaction<'_>,
+        check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
+        matches: impl FnOnce(LeaveStamp) -> bool,
+        depart: bool,
+    ) -> Result<Self> {
         let (_, leaving) = self.stop_prior(tx, check)?;
-        if self.consumer.key().identity().agent_id == "main"
-            || leaving.stored().and_then(|v| v["at"].as_i64()) != Some(leaving_at)
-        {
+        let stamp = leaving.leave_stamp().ok_or(Error::InvalidQuery)?;
+        if self.consumer.key().identity().agent_id == "main" || !matches(stamp) {
             return Err(Error::InvalidQuery);
         }
         if self.turn.is_none() {
             // heard_at_stop leaves an active turn alone. Bind it too.
-            self.patches
-                .push(self.consumer.read(tx, Slot::Turn)?.guard());
+            self.turn = Some(self.consumer.read(tx, Slot::Turn)?.guard());
         }
-        self.patches.push(leaving.clear());
+        self.child = Some(Box::new(ChildStop {
+            leaving: if depart {
+                leaving.guard()
+            } else {
+                leaving.clear()
+            },
+            depart: depart.then_some(stamp),
+        }));
         Ok(self)
     }
 
@@ -76,6 +112,8 @@ impl Bundle {
         check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
     ) -> Result<(Turn, Prior)> {
         if self.contact != Contact::Delivered
+            || self.unmarked_end
+            || self.child.is_some()
             || self
                 .patches
                 .iter()

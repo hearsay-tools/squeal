@@ -196,3 +196,6 @@ fn slow_block_counts_and_activates_before_news_and_never_charges_twice() {
 
 #[path = "loss/fast.rs"]
 mod fast;
+
+#[path = "loss/leave.rs"]
+mod leave;

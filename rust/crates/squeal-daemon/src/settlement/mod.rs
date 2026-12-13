@@ -56,6 +56,8 @@ pub struct Settled {
     pub pin: Pin,
     /// A positive vote committed this child’s exact report. Depart on this pin only.
     pub end_child: bool,
+    /// If present, removal must use end_marked_child with this exact stamp.
+    pub leave: Option<consumers::LeaveStamp>,
     pub code: Option<Result<bool>>,
     pub lint: Option<Result<bool>>,
 }
@@ -142,9 +144,9 @@ impl<P> Submission<'_, Held, P> {
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Settled> {
         let [code, lint] = std::mem::take(&mut bundle.sides);
-        bundle.append_turn();
+        let leave = bundle.append_guards();
         let advance = bundle.advance;
-        let end_child = bundle.end_child;
+        let end_child = bundle.unmarked_end || leave.is_some();
         let main = self
             .main(move |tx| {
                 if !bundle.consumer.current(tx)? || !check(tx)? {
@@ -168,6 +170,7 @@ impl<P> Submission<'_, Held, P> {
         Ok(Settled {
             pin,
             end_child,
+            leave,
             code,
             lint,
         })
