@@ -59,7 +59,9 @@ here is evidence that tests are current.
   `process` is `Option<&squeal_hooks::Process>`. Paid returns None. Success
   replaces the generation with the original primer bit. Check eligibility
   and renewal CAS outside this adapter. Never re-resolve to a successor.
-- Missing nonquiet main: `at_stop(owner, fence, key, harness, process, at,
+- For actual missing-main Stop dispatch use [the Fast driver](../service/hooks/drive/fast/NOTES.md)
+  and `Owner::first_stop`. It admits the decision before opening commits.
+  The lower-level `at_stop(owner, fence, key, harness, process, at,
   inputs, deadline)?` returns `Option<(consumers::Opened, context::Registration)>`.
   None for already registered or child. Use that returned historical header,
   not a later status read. The writer annotates the restored closure and

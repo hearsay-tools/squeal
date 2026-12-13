@@ -74,8 +74,9 @@ The clone has **one** lifecycle owner, not one per root or per request.
    generation, same primer bit and fresh seed. Never redirect the earlier
    token or silently substitute the new generation in a guarded reply.
    Assembly must convey the change explicitly to the shim. For a missing
-   nonquiet main at Stop use `Open::AtStop(&key)` instead. No text debt;
-   `None` means already present or not main. These are service calls, not
+   nonquiet main at Stop use `Owner::first_stop` with the original absence,
+   [side plan](../surfaces/NOTES.md) and guarded admission. No text debt.
+   `Open::AtStop` alone cannot admit the answer. These are service calls, not
    additional lifecycle wire actions. For an internal key use the validated
    real path's `worktree_id_of_real_path` and lossless bounded identities.
 5. `owner.end(&root, &hook, at, &mut fence, deadline)?` returns removed pins.

@@ -8,8 +8,8 @@ with a report id **still requires a verdict**. There is no new wire field.
 ## Ownership and timing
 
 - `State::Fast(FastState)` and `Step::take_fast()` carry the 94 machine,
-  the original optional `LeaveStamp` and only the rendered first-Stop
-  registration failures (at most `header::MESSAGE_CAP`, 10,000 UTF-16 units).
+  the optional `LeaveStamp` and, for a missing main, its original absence.
+  First Stop does not park a rendered registration.
   No SQL snapshot, delivery, reservation, engine evidence or side projection
   survives a poll. Step keeps the original prepare, bounded HEAD and clock.
   The 2 s budget includes setup. Fast wait is capped at 1.5 s, the matching
@@ -55,7 +55,7 @@ with a report id **still requires a verdict**. There is no new wire field.
   1 MiB encoded reply before spending or offering, including the report id
   when present. Ordinary Tool, Prompt and registration debt remain strict.
 
-## Missing main (032-148)
+## Missing main on an engine (032-148, 204)
 
 - Like `src/harness/shared/stop.ts`, wait before registering. Only a missing
   nonquiet main reaches `observe::grace`. Pair 101 `Owner::inspect` with
@@ -71,10 +71,25 @@ with a report id **still requires a verdict**. There is no new wire field.
   2 s deadline. No evidence or receipt. Any lifecycle epoch change on this
   engine invalidates the wait, even a different consumer or an open then end.
 - Poll checks out once. Cancellation can still win until token rotation or
-  removal immediately before `at_stop`. The lifecycle fence rechecks absence
+  removal immediately before first admission. The lifecycle fence rechecks absence
   under exclusion. Only this call's own committed registration can seed speech.
   A failure during grace is in that header, not a held delta. A failure after
   the seed remains owed. `tests/service/fast/first.rs` exercises both cuts.
+
+## Missing main without an engine (032-231, 239)
+
+- Only a nonquiet, unguarded main Stop with checked launch suppression and
+  `Prior::Missing` can open here. A private pair releases lifetime and entry
+  between observations. On Ready, `Observe` rotates an unbound token. Keep
+  the same history epoch, literal inputs, Main inode, policy, clock and original
+  absence. Recheck even after a Git probe. Never follow an arriving engine.
+- Both routes use `Opening::open` and `Owner::first_stop` after grace. Check
+  the [first answer](../../../../stop_text/NOTES.md#fast-envelope-032-201-249)
+  on the actual uncommitted consumer. Only the live path can nudge. Success
+  returns the opened generation without a vote or ordinary registration debt.
+  Lost output does not undo a committed opening. The side stores commit
+  separately; [the frozen plan](../../../../surfaces/NOTES.md) is not a
+  cross-store transaction.
 
 ## Differences and integration limits
 
@@ -85,7 +100,8 @@ with a report id **still requires a verdict**. There is no new wire field.
   exercises code with live evidence, and explicitly supplies 122 History
   for seeded lint and the requested-stop versus outage test. These run the
   same decision and settlement through `Service::event`, not a live lint
-  producer or actual absent-engine routing. Test-only `Step::fast_fixture`
+  producer. `first_dispatch_delivery.rs` separately checks seeded lint on
+  an actual peer. Test-only `Step::fast_fixture`
   also injects real tracked edits just before three guarded writes.
 
 ## Child admission and removal (032-159)
