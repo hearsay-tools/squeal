@@ -110,6 +110,9 @@ fn listing_only_pass_revokes_without_ledger_movement() {
         panic!()
     };
     assert!(stage.number().is_none() && stage.touched().is_empty());
+    assert!(j.engine().pending_pass_changed());
+    repo.rollback(&mut j);
+    reader(&repo, &id, &original.key, "pass");
     assert!(commit(&mut j).is_empty());
     assert_eq!(repo.read(|tx| ledger::load(tx, &id)).cursor, before);
     reader(&repo, &id, &original.key, "unknown");

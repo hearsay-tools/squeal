@@ -28,7 +28,62 @@ fn commit_noop(repo: &Repo, j: &mut Journal) {
     assert_eq!(j.engine().pending().unwrap().0, token);
     assert!(matches!(j.poll(1000).unwrap(), Progress::Committed(v) if v.is_empty()));
     assert!(j.engine().pending().is_none());
+    assert!(matches!(j.poll(1000).unwrap(), Progress::Idle));
     db.execute_batch("ROLLBACK").unwrap();
+}
+
+#[test]
+fn noop_checks_the_cursor_at_its_fifo_position_and_never_acks_a_stale_pass() {
+    use squeal_daemon::writer::{Completion, Job, Priority};
+    let repo = Repo::new();
+    let mut seed = repo.start("seed");
+    seed.engine_mut().step(0, 1000).unwrap();
+    assert!(commit(&mut seed).is_empty());
+    seed.retire().unwrap();
+    let mut control = repo.start("unchanged");
+    control.engine_mut().step(0, 1000).unwrap();
+    commit_noop(&repo, &mut control);
+    control.retire().unwrap();
+
+    let mut j = repo.start("stale");
+    j.engine_mut().step(0, 1000).unwrap();
+    let (token, Write::Revision(stage)) = j.engine().pending().unwrap() else {
+        panic!()
+    };
+    assert!(stage.number().is_none() && !j.engine().pending_pass_changed());
+    let id = j.engine().worktree().to_owned();
+    let before = repo.read(|tx| ledger::load(tx, &id)).cursor;
+
+    // Fault: only the nonce differs at this job's turn. A later edit restores
+    // the original stamp before the journal even polls for the reply.
+    let key = format!("dev.ledger.{id}.stamp");
+    let original: String =
+        repo.read(|tx| tx.query_row("SELECT value FROM meta WHERE key=?", [&key], |r| r.get(0)));
+    let mut stale = original.clone();
+    stale.replace_range(..1, if original.starts_with('0') { "1" } else { "0" });
+    let change = |priority, value: String| {
+        let key = key.clone();
+        repo.writer
+            .submit(Job::new(id.clone(), priority, move |tx| {
+                tx.execute("UPDATE meta SET value=? WHERE key=?", [&value, &key])
+            }))
+            .unwrap()
+    };
+    let mut earlier = change(Priority::Prune, stale);
+    assert!(matches!(j.poll(1000).unwrap(), Progress::Pending));
+    let mut later = change(Priority::Edit, original);
+    journal::fence(&repo.writer, &id).unwrap();
+    for ticket in [&mut earlier, &mut later] {
+        assert!(matches!(ticket.poll(), Some(Completion::Committed(1))));
+    }
+    assert_eq!(repo.read(|tx| ledger::load(tx, &id)).cursor, before);
+    let Err(error) = j.poll(1000) else {
+        panic!("expected stale cursor")
+    };
+    assert!(error.to_string().contains("stale ledger"), "{error}");
+    assert!(j.poll(1000).is_err());
+    assert_eq!(j.engine().pending().unwrap().0, token);
+    j.retire().unwrap();
 }
 
 #[test]

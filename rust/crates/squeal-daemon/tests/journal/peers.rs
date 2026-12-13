@@ -27,6 +27,39 @@ test('loads', async () => {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn peer_growth_after_quiet_noop_commit_wakes_owner_at_ack() {
+    let repo = Repo::live(DYNAMIC, true);
+    let peer = repo.linked();
+    let mut a = repo.start("quiet");
+    assert!(settle(&mut a).is_empty());
+    assert!(a.engine_mut().quiet().unwrap());
+    a.engine_mut().step(30001, 31001).unwrap();
+    assert!(matches!(
+        a.engine().pending(),
+        Some((_, Write::Revision(_)))
+    ));
+    assert!(!a.engine().pending_pass_changed());
+    before_ack(&repo, &mut a);
+    assert!(stored_key(&repo, &a).is_some());
+
+    let mut b = repo.at(&peer, "linked");
+    learned_inventory(&mut b);
+    let stamp = repo.read(inventory::stamp);
+    assert!(commit(&mut b).is_empty());
+    assert_eq!(repo.read(inventory::stamp), stamp + 1);
+    assert!(stored_key(&repo, &a).is_none());
+    assert!(a.engine().control().quiet);
+    assert!(commit(&mut a).is_empty());
+    assert!(!a.engine().control().quiet);
+    assert!(!a.engine().control().ready);
+    assert!(!a.refresh_shared().unwrap());
+    assert!(stored_key(&repo, &a).is_none());
+    a.retire().unwrap();
+    b.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
 fn peer_commits_between_capture_and_retry_reconcile_the_union_before_completion() {
     let repo = Repo::live(DYNAMIC, true);
     let peer = repo.linked();

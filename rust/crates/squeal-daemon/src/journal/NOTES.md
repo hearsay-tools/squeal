@@ -73,8 +73,17 @@ Conversely, an unnumbered seed or HEAD update can change the ledger alone.
 If either changed, the revision job sets this root's `test_file_keys.key`
 and `pending` to NULL and withdraws current and pending file and test
 states atomically with the ledger. Setup checks are separate.
-A true quiet no-op skips both updates. Do not rely on a
-later inventory: discovery can fail indefinitely, for example on bad config.
+Do not rely on a later inventory: discovery can fail indefinitely, for
+example on bad config.
+
+Only when `pending_pass_changed()` is false **and** the captured ledger
+pass is a no-op does the job use a deferred transaction (032-82).
+`ledger::apply` still checks the cursor at the job's FIFO position. No
+other writer can commit through this queue during that read. A stale
+cursor still fails the job. A successful read still counts as a commit
+and requires exact ack and forced peer refresh. Growth between commit
+and ack can withdraw the key and wake the owner. The 42 quiet commits in
+the Wave 6 smoke do not identify their jobs or count row changes.
 
 This is conservative for the entire root until the next publication. The two
 updates visit this worktree's keys and states, not shared results. No check
@@ -150,7 +159,11 @@ From `rust/`, with `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to absolute
 ~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon --test journal -- --include-ignored --test-threads=1
 ```
 
-The tests use real scratch writers, engines and linked roots. The cuts stop
+The tests use real scratch writers, engines and linked roots. In
+`tests/journal/recovery.rs` a separate `BEGIN IMMEDIATE` leaves each
+unchanged pass at one commit and zero busy attempts. A same-byte inode
+replacement still hits seven busy attempts, then withdraws on retry, as
+does listing-only movement in `revision.rs`. The cuts stop
 or retire the owner before submission or without polling its accepted ticket.
 A test-only TEMP trigger makes rollback proof impossible. A separate lost
 reply has committed. The peer retry uses a real busy lock and two distinct
