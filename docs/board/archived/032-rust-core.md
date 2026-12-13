@@ -137,3 +137,12 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-71 Initial memory and lock smoke | done (R1 `5655d1733d` by `c34308e1`, R2 `cca4bcd06c` by `51e401b8`, Codex gpt-6.3-astra high) | boat.dev research after integration | Record measured idle PSS including children, writer queue and SQLite contention against the historical wt-3 baseline, with limitations. |
 
 032-71 (2026-12-13). Three linked 500-file roots on boat.dev, one split across two projects. On [superseded R1](../../specifications/032-rust-core/research/wave-6-smoke.md) the split root first ran after its peers finished. See the [admission reproduction](../../specifications/032-rust-core/research/wave-6-fairness.md). On [R2](../../specifications/032-rust-core/research/wave-6-smoke-r2.md) it recorded its first result at 10.181 s. The repeat verified concurrent edits, recovery, retirement and shutdown. Idle PSS was 10.23 then 10.21 MiB per root. Main writer queue time totaled 2.617 s with no SQLite busy attempts. Historical TS `wt-3` is context only. R3 changed tests and documentation, not the measured executable code.
+
+### Wave 7: inputs before the hook port
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-75 Quality scan | done (52c37853) | Waves 4 to 6, S1 and idle writes | `quality/2026-12-4.md` prioritizes concrete reductions and checks |
+| 032-76 Shell event contracts | done (311f529a) | Claude Code, Codex and Antigravity | `research/wave-7-shell.md` maps executable events and parity evidence |
+| 032-77 Delivery decisions | done (8671e9a2) | Session state, shared hooks and scratch service | `research/wave-7-delivery.md` maps effects, missing facts and regressions |
+| 032-78 In-process adapters | done (74257c18) | Pi and OpenCode | `research/wave-7-shims.md` maps host lifetimes, calls and tests |

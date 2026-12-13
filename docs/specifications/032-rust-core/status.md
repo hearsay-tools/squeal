@@ -94,6 +94,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-13, the human (task `4987e069`): quality scan then native hooks and shims, native hosts, analysis, lint, CI and checks. All children on Codex `gpt-6.3-astra` high. No other model sessions in this scope (process 6b evals use different models). No release, live writes, public launcher or Wave 10. The matched launcher comparison remains Wave 10. Begin with `tasks/wave-7-survey.md` against `9bc523f3db`.
 
+- 2026-12-13, coordinator `4987e069`: 032-75 to 78, `quality/2026-12-4.md` and `research/wave-7-{shell,delivery,shims}.md`. No crate merger. Q1, Q2, Q4–7 in 79–83, Q3 with mixed hosts in Wave 8. Test cold growth and no-op passes directly. The smoke did not identify individual idle jobs. The private exchange must distinguish a prepared report from an acknowledged one and an engine from a consumer. Use the selected 0.1.811 runtime, not the older Codex seed.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).

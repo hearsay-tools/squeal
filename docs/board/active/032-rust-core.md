@@ -23,16 +23,19 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 - Known divergences recorded in NOTES: `ps-source`'s `tree.ts` drops a BOM; `ps-model` deep JSON and a lone-surrogate escape in store values. Text `ps` (without `--json` or `--locks`) exits 2 in this build.
 - TypeScript wording bug: `src/core/ps/work.ts` prints "its record, token and last use are has a format this release does not know"; a maintenance fix regenerates six lines of `test/contracts/ps-snapshot/`.
 
-### Wave 7: inputs before the hook port
+### Wave 7: native hooks and in-process adapters
 
-Brief: `tasks/wave-7-survey.md`. Source only. No release or paired launcher run.
+`tasks/wave-7.md`. Private scratch only. Q numbers from `quality/2026-12-4.md`. Matched launcher cells in Wave 10, not against an unchanged TS plugin.
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-75 Quality scan | running | Waves 4 to 6, S1 and idle writes | `quality/2026-12-4.md` prioritizes concrete reductions and checks |
-| 032-76 Shell event contracts | running | Claude Code, Codex and Antigravity | `research/wave-7-shell.md` maps executable events and parity evidence |
-| 032-77 Delivery decisions | running | Session state, shared hooks and scratch service | `research/wave-7-delivery.md` maps effects, missing facts and regressions |
-| 032-78 In-process adapters | running | Pi and OpenCode | `research/wave-7-shims.md` maps host lifetimes, calls and tests |
+| 032-79 Bounded projection | planned | Q1 engine and service file detail | Cap before copies, preserve counts and fence peer and registration changes |
+| 032-80 Request rules | planned | Q4–5 socket and registration | One literal settings equality and one set of request bounds proven at both entries |
+| 032-81 Cold discovery | planned | Q2 engine scan before first inventory | Count first publication and offers under unrelated growth. Fix reproduced loss without weakening relevant growth fences |
+| 032-82 Idle journal | planned | Q7 ordered no-op passes | Separate no-op and changed jobs. Avoid needless write locks where safe without skipping stale cursor and withdrawal checks |
+| 032-83 Hook exchange | planned | Typed hook payload and Q6 dependency | Strict codec, bounded events and exact verdicts with JS examples |
+| 032-84 Shell oracle | planned | Selected runtime 0.1.811 | Golden shell cases checked by production TypeScript adapters cover controls and bytes |
+| 032-85 Early challenge | planned | Independent risk analysis | Minimal adversarial checks before hook assembly, not the final review |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
