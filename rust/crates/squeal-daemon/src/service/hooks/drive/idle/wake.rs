@@ -3,16 +3,7 @@ use super::*;
 pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -> Result<Reply> {
     let lease = step.claim(ctx)?;
     let clock = step.clock();
-    let news = News {
-        event: context::Event::Idle,
-        edited: false,
-        at_revision: None,
-        handed: if step.handed() {
-            Some(&pin(ctx)?.identity().action)
-        } else {
-            None
-        },
-    };
+    let step_handed = step.handed();
     let prepare = step.prepare().clone();
     let Some(State::Idle(machine)) = step.state_mut() else {
         return Err(Refusal::Invalid);
@@ -22,15 +13,7 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
     } else {
         Mode::Fresh(owner)
     };
-    let (outcome, delta) = observe(ctx, &prepare, mode, Plan::Both(news), |read| {
-        read.recheck()?;
-        let facts = read.facts.expect("Both plan");
-        let delta = read.delta.expect("Both plan");
-        if !delta.missing.is_empty() || delta.forget_rest {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok((poll(machine, clock, &facts), delta))
-    })?;
+    let (outcome, delta) = read(ctx, &prepare, step_handed, clock, machine, mode)?;
     match outcome {
         IdleAction::Wake(_) => wake(ctx, lease, step.harness(), delta.prepared),
         IdleAction::Pending { wait, .. } => {
@@ -47,7 +30,36 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
     }
 }
 
-fn wake(
+pub(super) fn read(
+    ctx: &Live<'_>,
+    prepare: &Prepare,
+    handed: bool,
+    clock: Clock,
+    machine: &mut IdleWait,
+    mode: Mode<'_>,
+) -> Result<(IdleAction, delivery::Delta)> {
+    let news = News {
+        event: context::Event::Idle,
+        edited: false,
+        at_revision: None,
+        handed: if handed {
+            Some(&pin(ctx)?.identity().action)
+        } else {
+            None
+        },
+    };
+    observe(ctx, prepare, mode, Plan::Both(news), |read| {
+        read.recheck()?;
+        let facts = read.facts.expect("Both plan");
+        let delta = read.delta.expect("Both plan");
+        if !delta.missing.is_empty() || delta.forget_rest {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok((poll(machine, clock, &facts), delta))
+    })
+}
+
+pub(super) fn wake(
     ctx: &Live<'_>,
     lease: Lease<'_>,
     harness: Harness,

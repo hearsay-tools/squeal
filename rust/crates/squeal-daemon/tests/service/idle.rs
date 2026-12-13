@@ -240,3 +240,6 @@ fn timeout_touches_once_not_on_empty_polls_or_cancellation() {
 
 #[path = "idle/live.rs"]
 mod live;
+
+#[path = "idle/history.rs"]
+mod history;

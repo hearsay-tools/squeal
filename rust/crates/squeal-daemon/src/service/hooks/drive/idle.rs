@@ -1,4 +1,5 @@
 //! End without a Stop handoff, or drive one cancellable idle observation.
+mod history;
 mod wake;
 use super::*;
 use crate::{
@@ -20,6 +21,7 @@ use std::io;
 
 pub(super) fn run<'a>(ctx: &mut Live<'a>, step: Step<'a>) -> Result<Reply> {
     match step.prepare().event {
+        Event::Wait { .. } if ctx.history.is_some() => Err(Refusal::Unavailable),
         Event::Wait { timeout_ms } => wait(ctx, step, timeout_ms),
         _ => end_turn(ctx, step),
     }
@@ -38,7 +40,7 @@ fn observe<T>(
         pin: consumer,
         turn: receipt.turn(),
         harness: receipt.identity().harness,
-        endpoint: true,
+        endpoint: ctx.history.is_none(),
         process: prepare.process.as_ref(),
         command: &prepare.command,
         at: now()?,
@@ -106,13 +108,18 @@ fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     ) else {
         return Err(Refusal::Invalid);
     };
-    let owner = owner(ctx)?;
+    let live;
     // Waiting for a complete listing would lose the at-end refinement cut.
     // An inspection can record pending work, never prove current results.
-    let mode = if busy(&owner, ctx.deadline)? {
-        Mode::Pending(&owner)
+    let mode = if ctx.history.is_some() {
+        Mode::History(ctx.env)
     } else {
-        Mode::Fresh(&owner)
+        live = owner(ctx)?;
+        if busy(&live, ctx.deadline)? {
+            Mode::Pending(&live)
+        } else {
+            Mode::Fresh(&live)
+        }
     };
     let (idle, guard) = observe(ctx, step.prepare(), mode, Plan::Facts, |read| {
         read.recheck()?;
@@ -162,15 +169,11 @@ fn checkout<'a>(ctx: &mut Live<'a>, mut step: Step<'a>, timeout_ms: u32) -> Resu
     Step::take(ctx, &poll)
 }
 
-fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply> {
-    let mut step = checkout(ctx, step, timeout_ms)?;
-    let (consumer, receipt) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-    let clock = step.clock();
-    let turn = receipt.turn();
-    let by = clock.started() + u64::from(timeout_ms);
+fn has_scope(ctx: &Live<'_>) -> Result<bool> {
+    let (consumer, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     // Nothing to select in-turn or with no owed scope. In particular do not
     // wake a quiet engine to prove there is nothing to read.
-    let scope = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+    writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
         if !consumer.current(tx)? {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -179,7 +182,50 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
             .idle
             .is_some_and(|i| !i.files.is_empty() || i.new_files))
     })
-    .map_err(unavailable)?;
+    .map_err(unavailable)
+}
+
+fn probe(
+    ctx: &Live<'_>,
+    step: &Step<'_>,
+    timeout_ms: u32,
+    mode: Mode<'_>,
+) -> Result<(IdleAction, Option<stop::Idle>, hook_read::Guard)> {
+    let clock = step.clock();
+    let turn = pin(ctx)?.turn();
+    let mut probe = IdleWait::new(clock.started(), timeout_ms, Some(turn));
+    observe(ctx, step.prepare(), mode, Plan::Facts, |read| {
+        let facts = read.facts.as_ref().expect("Facts plan");
+        let action = poll(&mut probe, clock, facts);
+        if matches!(action, IdleAction::Pending { trim: Some(_), .. }) {
+            read.recheck()?
+        }
+        Ok((action, read.facts.unwrap().idle, read.guard))
+    })
+}
+
+fn trim(
+    ctx: &mut Live<'_>,
+    prior: stop::Idle,
+    next: stop::Idle,
+    guard: hook_read::Guard,
+) -> Result<()> {
+    if immediate(ctx, Write::Trim { prior, next }, move |tx| {
+        guard.revalidate(tx)
+    })? != Applied::Done
+    {
+        return Err(Refusal::Conflict);
+    }
+    Ok(())
+}
+
+fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply> {
+    let mut step = checkout(ctx, step, timeout_ms)?;
+    let receipt = pin(ctx)?;
+    let clock = step.clock();
+    let turn = receipt.turn();
+    let by = clock.started() + u64::from(timeout_ms);
+    let scope = has_scope(ctx)?;
     if clock.now() >= by {
         return timeout(ctx, step);
     }
@@ -189,32 +235,13 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
         // both the pending lanes and the durable inventory still match.
         // A tentative Wake is terminal in H. Poll a disposable probe on
         // the pinned turn so the actual machine can decide under claim.
-        let mut probe = IdleWait::new(clock.started(), timeout_ms, Some(turn));
-        let (action, prior, guard) = observe(
-            ctx,
-            step.prepare(),
-            Mode::Pending(&owner),
-            Plan::Facts,
-            |read| {
-                let facts = read.facts.as_ref().expect("Facts plan");
-                let action = poll(&mut probe, clock, facts);
-                if matches!(action, IdleAction::Pending { trim: Some(_), .. }) {
-                    read.recheck()?
-                }
-                Ok((action, read.facts.unwrap().idle, read.guard))
-            },
-        )?;
+        let (action, prior, guard) = probe(ctx, &step, timeout_ms, Mode::Pending(&owner))?;
         match action {
-            IdleAction::Pending { wait, trim } => {
-                if let Some(next) = trim {
+            IdleAction::Pending { wait, trim: change } => {
+                if let Some(next) = change {
                     let prior = prior.ok_or(Refusal::Conflict)?;
                     step.win(ctx)?;
-                    if immediate(ctx, Write::Trim { prior, next }, move |tx| {
-                        guard.revalidate(tx)
-                    })? != Applied::Done
-                    {
-                        return Err(Refusal::Conflict);
-                    }
+                    trim(ctx, prior, next, guard)?;
                 }
                 wait.retry_ms
             }
