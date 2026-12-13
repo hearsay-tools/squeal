@@ -44,6 +44,7 @@ impl WorktreeEngine {
         if token != self.token || self.pending().is_none() {
             return Err(io::Error::other("no matching writer submission"));
         }
+        self.check_project_nodes();
         if let Some(batch) = self.pass.take() {
             return self.accept_pass(batch);
         }
