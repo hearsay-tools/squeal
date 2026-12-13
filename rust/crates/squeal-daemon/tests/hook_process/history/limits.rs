@@ -1,15 +1,18 @@
 //! 032-251: 032-245 through the real shell. TS 0.1.811 format.assemble reserves
 //! why before clipping; Stop appends status, then only Codex and Antigravity
-//! capContext cut at a line. Compact JSON, no final LF, even for a cut.
+//! capContext cut at a line if one fits. Compact JSON, no final LF, even for
+//! a cut. Same display command, real node:test producer instead of TS's stub
+//! math failure. Expected strings do not call production renderers.
 use super::*;
 use squeal_hooks::Harness::Antigravity;
 
 const HOSTS: [Harness; 3] = [Codex, ClaudeCode, Antigravity];
 const WHY: &str = "\n\nFull output: squeal why '[app] x.test.mjs > linked'";
 const COUNTS: &str = "1 of 2 test files is current (run on the files as they are now), and `squeal status` counts the rest.";
+const A_CUT: &str = "\nSQUEAL · cut to fit an Antigravity hook; `squeal status` has the rest.";
 const X_CUT: &str = "\nSQUEAL · cut to fit a Codex hook; `squeal status` has the rest.";
 
-// Like 245, y is keyed but not queued. Adding it after startup instead makes
+// Like 245, y is keyed but not queued. Editing it after startup instead makes
 // the engine queue it while SQL pending is NULL (context/proof.rs). That
 // phase override disallows live confirmation even when the counts match.
 fn setup(pair: &mut Pair<'_>, at: &str, width: usize) -> Live {
@@ -27,25 +30,21 @@ fn setup(pair: &mut Pair<'_>, at: &str, width: usize) -> Live {
     fs::write(path, to_string(&cfg.into())).unwrap();
     fs::write(root.join("bun.lock"), "{}").unwrap(); // Synthetic install evidence.
     fs::write(root.join("y.test.mjs"), "").unwrap();
-    git(
-        root,
-        &[
-            "add",
-            ".node-version",
-            "squeal.config.json",
-            "bun.lock",
-            "y.test.mjs",
-        ],
-    );
+    let add = [
+        "add",
+        ".node-version",
+        "squeal.config.json",
+        "bun.lock",
+        "y.test.mjs",
+    ];
+    git(root, &add);
     git(root, &["commit", "-qm", "groups"]); // No required hold on the clean first Stop.
     let mut call = pair.native(0, Codex, "session-start", start(pair, "startup"), Capture);
     pair.launcher.wait(1, &mut call);
     pair.launcher.release();
     let out = call.finish();
-    assert_eq!(
-        (out.code, out.err, out.out.unwrap()),
-        (0, String::new(), String::new())
-    );
+    assert_eq!(out.code, 0);
+    assert!(out.err.is_empty() && out.out.unwrap().is_empty());
     let d = pair.connect(1, 0);
     pair.roots[0].snapshot(&d.server, "refresh");
     remaining(pair, 0);
@@ -54,6 +53,10 @@ fn setup(pair: &mut Pair<'_>, at: &str, width: usize) -> Live {
 
 fn result(pair: &Pair<'_>, d: &Live, rev: i64, failures: i64) {
     let r = &pair.roots[0];
+    result_with_phase(r, d, rev, failures, Value::Null);
+}
+
+fn result_with_phase(r: &producer::Root, d: &Live, rev: i64, failures: i64, phase: Value) {
     let v = r.until(&d.server, |v| {
         v["observation"]["revision"] == rev
             && v["files"].as_array().unwrap().iter().any(|f| {
@@ -75,7 +78,7 @@ fn result(pair: &Pair<'_>, d: &Live, rev: i64, failures: i64) {
     assert_eq!(x["fail"], failures);
     assert_eq!(x["pass"], 2 - failures);
     let y = file("y.test.mjs");
-    assert!(y["key"].as_str().is_some() && y["phase"].is_null() && y["known"].is_null());
+    assert!(y["key"].as_str().is_some() && y["phase"] == phase && y["known"].is_null());
 }
 
 fn event(pair: &Pair<'_>, h: Harness, session: &str) -> Value {
@@ -141,12 +144,27 @@ fn state(pair: &Pair<'_>, pin: &Pin, outcome: Outcome, holds: i64, idle: bool) -
         )?;
         let heard = pin.view(tx)?.told(id).unwrap();
         assert_eq!(heard.outcome, outcome);
-        if outcome == Outcome::Fail && fingerprint.is_some() {
-            assert_eq!(heard.fingerprint, fingerprint);
+        if outcome == Outcome::Fail {
+            // After recovery SQL is already PASS but the consumer still knows FAIL.
+            assert!(heard.fingerprint.is_some());
+            if fingerprint.is_some() {
+                assert_eq!(heard.fingerprint, fingerprint);
+            }
         }
         Ok(row.last_delivered_at)
     })
     .unwrap()
+}
+
+fn compact(head: &str, rev: i64, observed: &str) -> String {
+    let name = "w".repeat(8000);
+    format!("{head}
+1 test file; 1 not run at revision {rev} (not queued); `squeal run {name} --wait 60000` runs it now and waits for its result.
+
+FAIL  [app] x.test.mjs > linked
+      fixed diagnostic
+      at x.test.mjs:26:33
+      {observed}Recorded at an unknown time and load: the result that produced it is no longer identifiable in the store{WHY}")
 }
 
 // D15: TS clips inside the second copy of w*8000 and loses FAIL and Not shown.
@@ -160,21 +178,15 @@ fn first(width: usize, h: Harness) -> String {
     }
     let name = "w".repeat(width);
     match width {
-        8000=>format!("{head}
-1 test file; 1 not run at revision 1 (not queued); `squeal run {name} --wait 60000` runs it now and waits for its result.
-
-FAIL  [app] x.test.mjs > linked
-      fixed diagnostic
-      at x.test.mjs:26:33
-      Recorded at an unknown time and load: the result that produced it is no longer identifiable in the store{WHY}"),
-        9550=>format!("{intro} 1/2 test files current (run on the files as they are now).
+        8000 => compact(&head, 1, ""),
+        9550 => format!("{intro} 1/2 test files current (run on the files as they are now).
 1 manual test file not run at revision 1 (not queued). Run and wait: `squeal run {name} --wait 60000`.
 
 Omitted failures: 1 (1 test).
 
 See `squeal status`.{WHY}"),
-        10000=>format!("{head}\n{}...{WHY}","w".repeat(9747)),
-        _=>unreachable!(),
+        10000 => format!("{head}\n{}...{WHY}", "w".repeat(9747)),
+        _ => unreachable!(),
     }
 }
 
@@ -203,7 +215,48 @@ fn oversized_first_failure() {
     }
 }
 
-const A_CUT: &str = "\nSQUEAL · cut to fit an Antigravity hook; `squeal status` has the rest.";
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn live_only_queue_prevents_confirmation_of_the_first_seed() {
+    fixture::with_clone(|pair| {
+        let d = setup(pair, "manual", 8000);
+        let root = &pair.roots[0];
+        fs::write(root.path.join("y.test.mjs"), "// queue").unwrap();
+        root.until(&d.server, |v| v["observation"]["revision"] == 1);
+        root.edit("broken", "queued");
+        result_with_phase(root, &d, 2, 1, "queued".into());
+        writer::snapshot(pair.scratch, StoreKind::Main, |tx| {
+            let pending: Option<String> = tx.query_row(
+                "SELECT pending FROM test_file_keys WHERE path='y.test.mjs'",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(pending, None);
+            Ok(())
+        })
+        .unwrap();
+        let head = "SQUEAL · registered at revision 2
+Recorded at revision 2; workspace not confirmed.
+Revision 2 (changed helper.mjs).
+Known failures: 1 (1 test); 1 of 2 test files matched recorded inputs, and `squeal status` counts the rest.
+Recorded tiers: “current” means matched recorded inputs. Revisions show when results were observed.";
+        let body = compact(head, 2, "observed at revision 2. ");
+        let cut = format!("{head}{X_CUT}");
+        for h in HOSTS {
+            stop(
+                pair,
+                h,
+                h.name(),
+                if h == Codex { &cut } else { &body },
+                false,
+            );
+            let c = pin(pair, h, h.name());
+            assert_eq!(state(pair, &c, Outcome::Fail, 0, false), None);
+        }
+        pair.shutdown(d);
+    });
+}
+
 const WAIT: &str = ", and Stop waits up to 2 min for them";
 
 // 245: the same 7906 w's, whether there was a delta or only a policy decision.
@@ -218,13 +271,14 @@ This is Stop's last hold this turn: no later Stop in it waits for the {g} group,
 
 fn policy(h: Harness) -> String {
     if h == Antigravity {
-        return String::new();
-    } // Its waiting entry owns the hold.
+        return String::new(); // Its waiting entry owns the hold.
+    }
     let g = "w".repeat(8000);
-    block(h,1,&format!("SQUEAL · status at revision 1
+    let status = format!("SQUEAL · status at revision 1
 Revision 1 (changed helper.mjs).
 Known failures: 0; {COUNTS}
-{g}: 1 test file; 1 not run at revision 1. Squeal has not queued them{WAIT}; `squeal run {g} --wait 60000` runs it now and waits for its result."))
+{g}: 1 test file; 1 not run at revision 1. Squeal has not queued them{WAIT}; `squeal run {g} --wait 60000` runs it now and waits for its result.");
+    block(h, 1, &status)
 }
 
 fn delta(h: Harness, required: bool, rev: i64) -> String {
@@ -294,24 +348,17 @@ fn registered_delta_needs_a_vote_but_policy_alone_spends_before_output() {
             let d = setup(pair, if required { "stop" } else { "manual" }, 8000);
             passes(pair, &d);
             let listeners = HOSTS.map(|h| (h, register(pair, h, h.name())));
-            let policy_only = required
-                .then(|| HOSTS.map(|h| (h, register(pair, h, &format!("only-{}", h.name())))));
-            let broken = required.then(|| register(pair, Codex, "broken"));
+            let policy_only = required.then(|| {
+                let only = HOSTS.map(|h| (h, register(pair, h, &format!("only-{}", h.name()))));
+                (only, register(pair, Codex, "broken"))
+            });
             pair.roots[0].edit("good", "first edit");
             result(pair, &d, 1, 0);
-            if let (Some(only), Some(c)) = (policy_only, broken) {
+            if let Some((only, c)) = policy_only {
                 for (h, p) in only {
                     stop(pair, h, &p.key().identity().session_id, &policy(h), true);
-                    assert_eq!(
-                        state(
-                            pair,
-                            &p,
-                            Outcome::Pass,
-                            i64::from(h != Antigravity),
-                            h == Antigravity
-                        ),
-                        None
-                    );
+                    let idle = h == Antigravity;
+                    assert_eq!(state(pair, &p, Outcome::Pass, i64::from(!idle), idle), None);
                 }
                 lost_live(pair, 0, Codex, "stop", event(pair, Codex, "broken"));
                 assert_eq!(state(pair, &c, Outcome::Pass, 1, false), None);
@@ -321,13 +368,8 @@ fn registered_delta_needs_a_vote_but_policy_alone_spends_before_output() {
             pair.roots[0].edit("broken", "failure");
             result(pair, &d, 2, 1);
             for (h, c) in &listeners {
-                accept(
-                    pair,
-                    *h,
-                    c,
-                    i64::from(required && *h != Antigravity),
-                    &delta(*h, required, 2),
-                );
+                let holds = i64::from(required && *h != Antigravity);
+                accept(pair, *h, c, holds, &delta(*h, required, 2));
             }
             pair.roots[0].edit("good", "recovery");
             result(pair, &d, 3, 0);
@@ -340,4 +382,67 @@ fn registered_delta_needs_a_vote_but_policy_alone_spends_before_output() {
             pair.shutdown(d);
         });
     }
+}
+
+// 032-210 D15: unlike TS retained current validity, history marks the test stale
+// and appends recorded matches. Only the oversized tier below them is cut.
+const STALE: &str = "SQUEAL · 1 check changed (1 test) at revision 2
+Revision 2 (changed helper.mjs): The daemon is stopped until `squeal start` (`squeal stop --until-start`); no edit or Git operation starts one; results are as of revision 2.
+
+FAIL  [app] x.test.mjs > linked
+      PASS -> FAIL, seen by Squeal's run at revision 2, stale
+      fixed diagnostic
+      at x.test.mjs:26:33
+      its imports include files changed here since this session started: helper.mjs
+
+Full output: squeal why '[app] x.test.mjs > linked'
+Recorded at revision 2; workspace not verified.
+Recorded failures: 1 failure (matched): [app] x.test.mjs > linked (failed at revision 2).
+Checks (excluding setup): 2 matched, 0 pending, 0 stale, 0 unknown. File-level subset: 1 matched, 0 pending, 0 stale, 0 unknown. Listed test files: 1 matched, 0 pending, 0 stale, 1 unknown. `squeal status` shows details.";
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn stopped_status_keeps_stale_attribution_before_the_cut() {
+    use std::io::Write;
+    fixture::with_clone(|pair| {
+        let d = setup(pair, "manual", 8000);
+        passes(pair, &d);
+        let listeners = HOSTS.map(|h| (h, register(pair, h, h.name())));
+        pair.roots[0].edit("good", "first edit");
+        result(pair, &d, 1, 0);
+        pair.roots[0].edit("broken", "failure");
+        result(pair, &d, 2, 1);
+        without_engine(pair, d, false, |pair| {
+            pair.roots[0].edit("good", "unobserved");
+            // Exclusive private until-start file (130), only after shutdown.
+            let id = &listeners[0].1.key().identity().worktree_id;
+            let digest = squeal_keys::digest::sha256_hex(&[
+                pair.scratch.clone_id().as_bytes(),
+                b"\0",
+                id.as_bytes(),
+            ]);
+            let socket = pair.scratch.socket().unwrap();
+            let mut mark = tempfile::Builder::new()
+                .prefix(&format!("stop-{digest}.json"))
+                .rand_bytes(0)
+                .tempfile_in(socket.parent().unwrap())
+                .unwrap();
+            mark.write_all(br#"{"at":1,"untilStart":true,"tree":null}"#)
+                .unwrap();
+            let g = "w".repeat(8000);
+            let tier = format!(
+                "\n{g}: 1 test file listed; 0 pending. Scheduled only on request; `squeal run {g} --wait 60000` waits for results."
+            );
+            for (h, c) in listeners {
+                let tail = match h {
+                    Codex => X_CUT,
+                    Antigravity => A_CUT,
+                    ClaudeCode => &tier,
+                    _ => unreachable!(),
+                };
+                accept(pair, h, &c, 0, &format!("{STALE}{tail}"));
+            }
+            mark.close().unwrap();
+        });
+    });
 }
