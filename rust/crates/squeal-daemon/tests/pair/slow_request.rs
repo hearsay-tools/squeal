@@ -1,6 +1,5 @@
 use super::{
-    TOKEN,
-    fixture::Fixture,
+    Fixture, TOKEN,
     socket::{
         Request,
         native::{Operation, Prior, Stamp},

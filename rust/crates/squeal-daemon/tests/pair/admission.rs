@@ -26,9 +26,7 @@ fn streams() -> (UnixStream, UnixStream) {
     b.set_nonblocking(true).unwrap();
     (a, b)
 }
-#[path = "fixture.rs"]
-mod fixture;
-use fixture::Fixture;
+use crate::socket::pair::fixture::Fixture;
 impl Fixture {
     fn register(&self, agent: &str) -> (consumers::Pin, Request) {
         let _guard = ServerGuard::acquire(&self.scratch).unwrap();

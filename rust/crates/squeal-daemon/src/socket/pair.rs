@@ -212,3 +212,9 @@ fn isolate(command: &mut Command) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(all(test, feature = "daemon-allocator"))]
+use crate::socket;
+#[cfg(all(test, feature = "daemon-allocator"))]
+#[path = "../../tests/pair/fixture.rs"]
+mod fixture;

@@ -7,9 +7,7 @@ use crate::socket::{
 use squeal_hooks::{Answer, Generation, Reply as H, WaitId};
 use std::{io::Write, net::Shutdown, sync::mpsc, thread, time::Duration};
 
-#[path = "fixture.rs"]
-mod fixture;
-use fixture::Fixture;
+use crate::socket::pair::fixture::Fixture;
 #[path = "slow_request.rs"]
 mod inputs;
 use inputs::slow_request;
