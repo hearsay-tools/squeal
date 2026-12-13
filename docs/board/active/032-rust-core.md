@@ -183,7 +183,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-243 Idle process proof | planned | D hook_process | Real Claude Wait across private, peer and live proves one waiter, wake, votes, timeout and authority checks |
 | 032-244 Peer Stop process proof | planned | D hook_process | Real Fast and Slow on linked-root service keep the original turn and handoff, notices and refusal of retired votes |
 | 032-245 Irreducible host boundary | running (`696b903d`) | 032 D15 parity research | Specify the exact TypeScript action, visible output and payment when a whole rendered answer cannot fit, and the smallest lossless compatibility path |
-| 032-246 Order initial selection behind private writers | planned | C Selection and tests | A private Slow issue overlapping Fast selection cannot make the active turn lose its End; launch, teardown, deadline and moved owners still refuse |
+| 032-246 Order initial selection behind private writers | running (`fbc6125e`) | C Selection and tests | A private Slow issue overlapping Fast selection cannot make the active turn lose its End; launch, teardown, deadline and moved owners still refuse |
 | 032-247 Prove the private transfer through real processes | planned | D hook_process | Real Slow on a new Ready service spends the original observation once and cannot return to private or reset the clock |
 | 032-248 Prove first historical Stop at the CLI | planned | D hook_process | Missing main Fast after launch suppression takes one recorded End privately and on the peer, with no second payment |
 
