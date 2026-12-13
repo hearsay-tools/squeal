@@ -12,7 +12,7 @@ const PRIMER: &str = concat!(
 
 // 130's private file only. Create exclusively when no target hook is active.
 const STOP: &str = r#"{"at":1,"untilStart":true,"tree":null}"#;
-fn mark(pair: &Pair<'_>, key: &Key) -> tempfile::NamedTempFile {
+pub(super) fn mark(pair: &Pair<'_>, key: &Key) -> tempfile::NamedTempFile {
     let digest = sha256_hex(&[
         pair.scratch.clone_id().as_bytes(),
         b"\0",

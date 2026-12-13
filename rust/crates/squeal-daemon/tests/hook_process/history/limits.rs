@@ -158,13 +158,14 @@ fn state(pair: &Pair<'_>, pin: &Pin, outcome: Outcome, holds: i64, idle: bool) -
 
 fn compact(head: &str, rev: i64, observed: &str) -> String {
     let name = "w".repeat(8000);
+    let origin = attribution::recorded(rev);
     format!("{head}
 1 test file; 1 not run at revision {rev} (not queued); `squeal run {name} --wait 60000` runs it now and waits for its result.
 
 FAIL  [app] x.test.mjs > linked
       fixed diagnostic
       at x.test.mjs:26:33
-      {observed}Recorded at an unknown time and load: the result that produced it is no longer identifiable in the store{WHY}")
+      {observed}{origin}{WHY}")
 }
 
 // D15: TS clips inside the second copy of w*8000 and loses FAIL and Not shown.
@@ -403,7 +404,6 @@ Checks (excluding setup): 2 matched, 0 pending, 0 stale, 0 unknown. File-level s
 #[test]
 #[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
 fn stopped_status_keeps_stale_attribution_before_the_cut() {
-    use std::io::Write;
     fixture::with_clone(|pair| {
         let d = setup(pair, "manual", 8000);
         passes(pair, &d);
@@ -415,20 +415,7 @@ fn stopped_status_keeps_stale_attribution_before_the_cut() {
         without_engine(pair, d, false, |pair| {
             pair.roots[0].edit("good", "unobserved");
             // Exclusive private until-start file (130), only after shutdown.
-            let id = &listeners[0].1.key().identity().worktree_id;
-            let digest = squeal_keys::digest::sha256_hex(&[
-                pair.scratch.clone_id().as_bytes(),
-                b"\0",
-                id.as_bytes(),
-            ]);
-            let socket = pair.scratch.socket().unwrap();
-            let mut mark = tempfile::Builder::new()
-                .prefix(&format!("stop-{digest}.json"))
-                .rand_bytes(0)
-                .tempfile_in(socket.parent().unwrap())
-                .unwrap();
-            mark.write_all(br#"{"at":1,"untilStart":true,"tree":null}"#)
-                .unwrap();
+            let mark = registration::mark(pair, listeners[0].1.key());
             let g = "w".repeat(8000);
             let tier = format!(
                 "\n{g}: 1 test file listed; 0 pending. Scheduled only on request; `squeal run {g} --wait 60000` waits for results."

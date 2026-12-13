@@ -1,8 +1,7 @@
 //! 032-248: first Fast on a stopped root with no main consumer.
+use super::attribution::block;
 use super::*;
-use squeal_keys::digest::sha256_hex;
 use std::{
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::Path,
     time::{Duration, Instant},
@@ -12,24 +11,6 @@ fn replace(path: &Path, old: &str, new: &str) {
     let raw = fs::read_to_string(path).unwrap();
     assert!(raw.contains(old));
     fs::write(path, raw.replacen(old, new, 1)).unwrap();
-}
-
-fn mark(pair: &Pair<'_>) -> tempfile::NamedTempFile {
-    let key = pair.key(0, "session", "main");
-    let digest = sha256_hex(&[
-        pair.scratch.clone_id().as_bytes(),
-        b"\0",
-        key.identity().worktree_id.as_bytes(),
-    ]);
-    let socket = pair.scratch.socket().unwrap();
-    let mut file = tempfile::Builder::new()
-        .prefix(&format!("stop-{digest}.json"))
-        .rand_bytes(0)
-        .tempfile_in(socket.parent().unwrap())
-        .unwrap();
-    file.write_all(br#"{"at":1,"untilStart":true,"tree":null}"#)
-        .unwrap();
-    file
 }
 
 // Side producers arrive in Wave 9. Use the same scratch rows as service/fast/sides.
@@ -62,28 +43,6 @@ fn seed(pair: &Pair<'_>) {
     }
     let config = pair.roots[0].path.join("squeal.config.json");
     replace(&config, "{", r#"{"lint":{"enabled":true},"#);
-}
-
-// TS shared/stop.ts::newsText returns the registration, not a delta. Unlike
-// 232/244 there is no prior pass to announce or report to vote on. The Rust
-// writer has a local run witness but not the TS failure-producers/keys pair
-// used by known_failures. Keep the observed revision distinct from run time.
-const NEWS: &str = "SQUEAL · registered at revision 1
-Recorded at revision 1; workspace not confirmed.
-Revision 1 (changed helper.mjs): The daemon is stopped until `squeal start` (`squeal stop --until-start`); no edit or Git operation starts one; results are as of revision 1. No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.
-Known failures: 1 (1 test); 1 of 1 test file matched recorded inputs.
-Complexity: 1 function over 20; squeal code lists them.
-Lint: 1 file with findings; squeal lint lists them.
-
-FAIL  [app] x.test.mjs > linked
-      fixed diagnostic
-      at x.test.mjs:26:33
-      observed at revision 1. Recorded at an unknown time and load: the result that produced it is no longer identifiable in the store
-
-Full output: squeal why '[app] x.test.mjs > linked'";
-
-fn block() -> String {
-    to_string(&object! {"decision"=>"block", "reason"=>NEWS})
 }
 
 // Neither the peer's passing result nor the unobserved repair replaced this run.
@@ -219,7 +178,7 @@ fn verify(pair: &Pair<'_>, pin: &Pin, failing: bool, ended: bool) {
 
 fn first(linked: bool, failing: bool) {
     history(linked, failing, |pair| {
-        let marker = mark(pair);
+        let marker = registration::mark(pair, &pair.key(0, "session", "main"));
         let expected = if failing { block() } else { String::new() };
         for (session, lost) in [("session", false), ("broken-pipe", true)] {
             let key = pair.key(0, session, "main");
@@ -313,7 +272,7 @@ fn suppression(linked: bool) {
         let absent = writer::snapshot(pair.scratch, StoreKind::Main, |tx| key.absence(tx))
             .unwrap()
             .unwrap();
-        let marker = mark(pair);
+        let marker = registration::mark(pair, &key);
         let cwd = pair.roots[0].name();
         let quiet = object! {"session_id"=>"session","hook_event_name"=>"Stop","cwd"=>cwd,"stop_hook_active"=>true};
         let child = object! {"session_id"=>"session","hook_event_name"=>"SubagentStop","cwd"=>cwd,"agent_id"=>"child"};
@@ -354,7 +313,7 @@ fn suppression(linked: bool) {
             })
             .unwrap();
         }
-        let _mark = mark(pair);
+        let _mark = registration::mark(pair, &key);
         check(pair, "stop", stop, &block());
         assert_eq!(
             fs::read_to_string(&entered).unwrap(),
