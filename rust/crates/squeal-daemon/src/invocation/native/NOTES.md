@@ -1,0 +1,42 @@
+# Native caller (032-161)
+
+Join in `invocation/exchange.rs` **instead of** the first tag 9 Prepare,
+not before it. This module is not wired to dispatch. The real tag 12 desk
+and `squeal-dev private-pair` still refuse these operations at this slice.
+
+1. Keep the existing entry checks, canonical retained location, clone check,
+   original input validation and Before normalization. The provider chooses
+   `Target::Ready(pong)` on that exact server or `Target::Absent` only on
+   confirmed absence. Supply `Client { scratch, settings, anchor, dev,
+   target, deadline }`, with explicit canonical anchor, trusted absolute
+   dev executable and original absolute bound. No discovery, defaults or
+   fallback here. Use the same `entry.cancelled` throughout.
+2. `client.prelude(op, hook, cancelled)` consumes one client. `op` is
+   Preflight, Leave or RecordWait with unpinned Prepare. Keep the returned
+   `(eligible, stamp)` for comparison only. Keep the original server pin
+   separately across distinct operations. A lost reply authorizes no retry.
+3. `client.admit(engine, prior, hook, cancelled)` consumes another client.
+   Pass `Some(registration)` for the pinned engine, `None` for an inactive
+   peer root or private owner. Use 149's `Prior`, including the exact g on
+   paired Prepare or PrepareKept. The owner must independently prove absence,
+   settings, priors, pin, turn, any leave mark and any actual owed renewal.
+4. Inspect `exchange.reply()` **first**. On Pending replace the entire
+   exchange with `exchange.poll(cancelled)?` (includes the delay). Explicit
+   `cancel()` consumes it. Rotation checks reject the immediately previous ID;
+   the book rejects retired IDs. Poll checks the answer against the original
+   admission again, so 166's Codex real child exception belongs in that codec,
+   not a generic held-silence rule here. Treat Miss as unavailable, not silence.
+5. For `Answer`, retain the exchange with the exact report through shell
+   handoff. Preserve `valid`, deadline, cancellation, stream and watchdog
+   checks. `verdict(accepted, cancelled)` consumes a held exchange and returns
+   **only** the confirmed vote, possibly false. Do not equate an error or EOF
+   with a negative vote. `finish()` explicitly abandons without a vote and
+   requires successful private exit. Unheld private answers already checked
+   EOF and exit before return. No private polling or second pair.
+
+Live steps are bounded by 2 s each and the supplied deadline. Best-effort
+cancel targets only the latest known wait for at most 100 ms. Cancellation
+is cooperative between calls. A private operation shares at most 2 s across
+spawn, output, verdict and reap, including 151's cleanup reserve. A watchdog
+exit bypasses Drop. Keep the child-side limits and cleanup in `socket/pair`.
+No proof of durable settlement, output, parity or launcher performance here.

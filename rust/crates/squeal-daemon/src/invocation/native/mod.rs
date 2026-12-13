@@ -78,6 +78,10 @@ fn active(cancelled: &AtomicBool, by: Instant) -> Result<()> {
     if cancelled.load(Ordering::Acquire) {
         return Err(Error::Cancelled);
     }
+    timely(by)
+}
+
+fn timely(by: Instant) -> Result<()> {
     if Instant::now() >= by {
         return Err(Error::Expired);
     }
@@ -161,24 +165,21 @@ impl Client {
                     Pair::start(&self.dev, &self.scratch, &self.anchor, &nonce, &packet, end)?;
                 let outcome = native::decode_reply(&nonce, &request, &body)?;
                 // Only a terminal held answer can keep the child across output.
-                if matches!(
-                    outcome,
+                let held = match &outcome {
                     Ok(Reply::Hook {
-                        reply: H::Answer {
-                            report: Some(_),
-                            ..
-                        },
+                        reply:
+                            H::Answer {
+                                report: Some(_), ..
+                            },
                         ..
-                    })
-                ) {
-                    Ok((
-                        outcome.map_err(Error::Refused)?,
-                        Some(Private { pair, nonce, end }),
-                    ))
-                } else {
-                    pair.finish()?;
-                    Ok((outcome.map_err(Error::Refused)?, None))
-                }
+                    }) => Some(Private { pair, nonce, end }),
+                    _ => {
+                        pair.finish()?;
+                        None
+                    }
+                };
+                timely(end)?;
+                Ok((outcome.map_err(Error::Refused)?, held))
             }
         }
     }
@@ -194,6 +195,8 @@ impl Client {
     fn live(&self, owner: &Pong, op: &Operation, hook: &Hook, end: Instant) -> Result<Reply> {
         let value = socket::call(&self.scratch, owner, &self.request(op, hook), end)?
             .map_err(Error::Refused)?;
-        Reply::decode(op, hook, &value).map_err(|_| Error::Invalid)
+        let reply = Reply::decode(op, hook, &value).map_err(|_| Error::Invalid)?;
+        timely(end)?;
+        Ok(reply)
     }
 }

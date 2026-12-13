@@ -126,6 +126,7 @@ impl Exchange {
     fn control(&mut self, action: Action, limit: Duration) -> Result<H> {
         let c = &self.client;
         let end = c.deadline.min(Instant::now() + limit);
+        timely(end)?;
         c.scratch.validate_root(&c.settings.root)?;
         let hook = Hook {
             harness: self.original.harness,
@@ -142,7 +143,9 @@ impl Exchange {
                 };
                 let value =
                     socket::call(&c.scratch, owner, &request, end)?.map_err(Error::Refused)?;
-                return H::decode(&value).map_err(|_| Error::Invalid);
+                let reply = H::decode(&value).map_err(|_| Error::Invalid)?;
+                timely(end)?;
+                return Ok(reply);
             }
             (Target::Ready(owner), Route::History(epoch)) => c.live(
                 owner,
@@ -157,7 +160,10 @@ impl Exchange {
                 let req = c.request(&Operation::PrivateVerdict, &hook);
                 let packet = native::encode_request(&c.scratch, &private.nonce, &req, private.end)?;
                 let body = private.pair.verdict(&packet)?;
-                native::decode_reply(&private.nonce, &req, &body)?.map_err(Error::Refused)?
+                let reply =
+                    native::decode_reply(&private.nonce, &req, &body)?.map_err(Error::Refused)?;
+                timely(private.end)?;
+                reply
             }
             _ => return Err(Error::Invalid),
         };
