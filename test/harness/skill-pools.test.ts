@@ -89,6 +89,31 @@ describe("the policy reference on pools (026-57)", () => {
     expect(pools).not.toContain("is held back by neither `local`'s `maxLeases` nor `whenFull`");
   });
 
+  // Row 005-171 (research/agent-entry-routes.md, repairs 2 and 7): remote runs send the
+  // files and can create billed machines, so the agent asks first; and an Agent37
+  // instance is shared by a repository's worktrees (spec 026 D16, agent37/index.ts).
+  it("asks before configuring remote runs, naming what is sent and what is created", () => {
+    expect(remote).toContain(
+      "**Ask before you configure remote runs.** `pools.json` is the user's own machine setting: ask before you create or change it, add a pool, or name a repository in it",
+    );
+    for (const fact of [
+      "sends every tracked file and every untracked file git does not ignore to the remote",
+      "runs the project's install scripts and tests there",
+      "`agent37` and `proxmox` create machines",
+      "bills for compute until it sleeps and for disk until Squeal deletes it",
+      "A `local` pool sends nothing.",
+    ]) {
+      expect(remote).toContain(fact);
+    }
+  });
+
+  it("says an Agent37 instance is shared by the worktrees of one repository", () => {
+    expect(policy).not.toContain("instance per worktree");
+    expect(remote).toContain(
+      "Squeal makes an Agent37 instance, shared in turn by the worktrees of one repository",
+    );
+  });
+
   it("is one text in the Claude Code, Antigravity, Codex and Pi copies", () => {
     for (const dir of [
       join(ANTIGRAVITY_PLUGIN_DIR, ANTIGRAVITY_SKILL),
