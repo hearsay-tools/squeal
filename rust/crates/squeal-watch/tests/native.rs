@@ -87,8 +87,11 @@ fn exclusions_can_change_and_never_grant_a_symlink_or_nested_checkout() {
         fs::write(root.join(name), "change").unwrap();
     }
     let seen = live.until(&["ignored/input"]);
+    // FSEvents can also report the boundary entries themselves. A hint
+    // for a symlink or checkout is valid; a hint inside either is not.
+    let allowed = ["ignored/input", "escape", "nested"].map(Path::new);
     assert!(
-        seen.iter().all(|p| p == Path::new("ignored/input")),
+        seen.iter().all(|p| allowed.contains(&p.as_path())),
         "{seen:?}"
     );
     live.watch.update(WatchSpec::default()).unwrap();
