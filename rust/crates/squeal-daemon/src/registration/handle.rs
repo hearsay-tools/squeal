@@ -1,4 +1,5 @@
 use super::*;
+use projection::Projected;
 use squeal_engine::assembly::{Control, Status};
 use squeal_scheduler::Ask;
 use squeal_store::repos::TestFileRef;
@@ -65,15 +66,20 @@ impl Counters {
 }
 
 #[derive(Debug)]
-pub struct Snapshot {
+pub struct Snapshot<T = Status> {
     pub observation: Observation,
-    pub detail: Option<Status>,
+    pub detail: Option<T>,
 }
 /// Always fenced. Failure and leftover scratch are separate from that proof.
 #[derive(Clone, Copy, Debug)]
 pub struct Exit {
     pub failed: bool,
     pub cleanup_failed: bool,
+}
+
+pub(super) enum Response {
+    Full(Snapshot),
+    Projected(Projected),
 }
 
 pub(super) enum Command {
@@ -84,7 +90,8 @@ pub(super) enum Command {
 pub(super) struct Call {
     pub command: Command,
     pub deadline: Instant,
-    pub reply: SyncSender<io::Result<Snapshot>>,
+    pub project: bool,
+    pub reply: SyncSender<io::Result<Response>>,
 }
 #[derive(Default)]
 struct Shared {
@@ -161,19 +168,33 @@ impl Handle {
         self.live()?;
         last.ok_or_else(|| io::ErrorKind::WouldBlock.into())
     }
+    /// Full internal history. Service requests must use the projected methods instead.
     pub fn status(&self, files: bool, deadline: Instant) -> io::Result<Snapshot> {
         if files {
             self.call(Command::Status, deadline)
         } else {
-            remaining(deadline)?;
-            Ok(Snapshot {
-                observation: self.last()?,
-                detail: None,
-            })
+            self.compact(deadline)
         }
     }
     pub fn refresh(&self, files: bool, deadline: Instant) -> io::Result<Snapshot> {
         self.call(Command::Refresh(files), deadline)
+    }
+    fn compact<T>(&self, deadline: Instant) -> io::Result<Snapshot<T>> {
+        remaining(deadline)?;
+        Ok(Snapshot {
+            observation: self.last()?,
+            detail: None,
+        })
+    }
+    pub fn projected_status(&self, files: bool, deadline: Instant) -> io::Result<Projected> {
+        if files {
+            self.project(Command::Status, deadline)
+        } else {
+            self.compact(deadline)
+        }
+    }
+    pub fn projected_refresh(&self, files: bool, deadline: Instant) -> io::Result<Projected> {
+        self.project(Command::Refresh(files), deadline)
     }
     pub fn request(
         &self,
@@ -188,6 +209,18 @@ impl Handle {
             .map(drop)
     }
     fn call(&self, command: Command, deadline: Instant) -> io::Result<Snapshot> {
+        let Response::Full(snapshot) = self.send(command, deadline, false)? else {
+            unreachable!()
+        };
+        Ok(snapshot)
+    }
+    fn project(&self, command: Command, deadline: Instant) -> io::Result<Projected> {
+        let Response::Projected(snapshot) = self.send(command, deadline, true)? else {
+            unreachable!()
+        };
+        Ok(snapshot)
+    }
+    fn send(&self, command: Command, deadline: Instant, project: bool) -> io::Result<Response> {
         self.live()?;
         let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
         remaining(deadline)?;
@@ -195,6 +228,7 @@ impl Handle {
         self.0
             .tx
             .try_send(Call {
+                project,
                 command,
                 deadline,
                 reply,

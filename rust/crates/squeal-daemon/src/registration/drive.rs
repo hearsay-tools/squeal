@@ -1,6 +1,6 @@
 use super::*;
 use crate::journal::Progress;
-use handle::{Call, Command, Counters};
+use handle::{Call, Command, Counters, Response};
 use squeal_engine::assembly::WorktreeEngine;
 use std::sync::mpsc::RecvTimeoutError;
 
@@ -124,7 +124,7 @@ impl Driver {
             return;
         }
         let result = match &call.command {
-            Command::Status => Ok(self.snapshot(e, pool, true)),
+            Command::Status => Ok(self.snapshot(e, pool, &call)),
             Command::Refresh(_) if self.refresh.is_some() => Err(io::ErrorKind::WouldBlock.into()),
             Command::Refresh(_) => {
                 e.reconcile();
@@ -136,7 +136,7 @@ impl Driver {
                 .request(files, pool.now().saturating_add(u64::from(*ms)))
                 .map(|()| {
                     self.active(e);
-                    self.snapshot(e, pool, false)
+                    self.snapshot(e, pool, &call)
                 }),
         };
         let _ = call.reply.try_send(result);
@@ -148,10 +148,20 @@ impl Driver {
         e.set_unused(false);
     }
 
-    fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, files: bool) -> Snapshot {
-        Snapshot {
-            observation: self.counters.observe(e.control(), pool.now()),
-            detail: files.then(|| e.status()),
+    fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, call: &Call) -> Response {
+        let files = matches!(call.command, Command::Status | Command::Refresh(true));
+        let view = e.status_view();
+        let observation = self.counters.observe(view.control(), pool.now());
+        if call.project {
+            Response::Projected(Snapshot {
+                observation,
+                detail: files.then(|| projection::detail(&view)),
+            })
+        } else {
+            Response::Full(Snapshot {
+                observation,
+                detail: files.then(|| e.status()),
+            })
         }
     }
 
@@ -170,22 +180,19 @@ impl Driver {
         if !c.ready || c.quiet {
             return Ok(false);
         }
-        let snapshot = self.snapshot(
-            j.engine(),
-            pool,
-            matches!(call.command, Command::Refresh(true)),
-        );
+        let snapshot = self.snapshot(j.engine(), pool, call);
         #[cfg(test)]
         (pool.probe)(faults::Cut::Fresh, j);
         if j.refresh_shared()? {
             return Ok(true);
         }
         let c = j.engine().control();
-        if c.ready
-            && !c.quiet
-            && snapshot.observation.ready
-            && snapshot.detail.as_ref().is_none_or(|s| s.ready)
-        {
+        let ready = match &snapshot {
+            Response::Full(s) => s.observation.ready && s.detail.as_ref().is_none_or(|d| d.ready),
+            // Counts and observation use one status view, including its readiness.
+            Response::Projected(s) => s.observation.ready,
+        };
+        if c.ready && !c.quiet && ready {
             if Instant::now() < call.deadline {
                 let _ = call.reply.try_send(Ok(snapshot));
             }

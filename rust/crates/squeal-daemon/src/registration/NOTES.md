@@ -48,7 +48,16 @@ alone cannot protect against replacement within one daemon.
   `unsatisfiable` is the latest step's impossible ask. `notifications` and
   `latest: Option<(i64, i64)>` count and identify committed transitions
   (id, revision) observed by **this handle**. No replay or delivery queue.
-- `status(files: bool, deadline: Instant) -> io::Result<Snapshot>` returns
+- Service calls use `projected_status(files, deadline)` and
+  `projected_refresh(files, deadline) -> io::Result<projection::Projected>`.
+  `detail` is `None` for compact, `Some(Err(TooLarge))` on excess, or
+  `Some(Ok(Detail))` with host pids and per-file metadata and outcome counts.
+  Reject above 2,048 files or 2,048 hosts before visiting rows. Charge 1 MiB
+  combined UTF-8 bytes for project, path, key and historical run id before
+  copying strings. Counting visits check states by reference. Compact status
+  reads `last()` directly. Compact refresh skips the file walk. Both detail
+  modes use the same readiness, quiet and peer fences below.
+- Full internal `status(files: bool, deadline: Instant) -> io::Result<Snapshot>` returns
   `observation` and `detail: Option<squeal_engine::assembly::Status>`.
   False reads `last()` directly. True asks the owner to copy the file states
   on demand. This can scale with inventory and history. No retained second

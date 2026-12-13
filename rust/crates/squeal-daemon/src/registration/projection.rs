@@ -1,0 +1,187 @@
+//! File detail crossing the owner mailbox for service calls. No check names,
+//! diagnostics, listing proofs or per-check state survive projection.
+use super::Snapshot;
+use crate::socket::Refusal;
+use squeal_engine::{
+    assembly::{FileView, StatusView},
+    outcomes::{Known, Outcome},
+};
+use squeal_scheduler::Phase;
+
+pub type Projected = Snapshot<Result<Detail, Refusal>>;
+
+#[derive(Debug)]
+pub struct Detail {
+    pub files: Vec<File>,
+    pub hosts: Vec<i64>,
+}
+#[derive(Debug)]
+pub struct File {
+    pub project: String,
+    pub path: String,
+    pub key: String,
+    pub current: bool,
+    pub phase: Option<Phase>,
+    pub known: Option<Counts>,
+}
+#[derive(Debug, Eq, PartialEq)]
+pub struct Counts {
+    pub run_id: String,
+    pub revision: i64,
+    pub recorded_at: i64,
+    pub pass: i64,
+    pub fail: i64,
+    pub skip: i64,
+    pub unknown: i64,
+}
+
+fn counts(k: &Known) -> Counts {
+    let mut c = Counts {
+        run_id: k.run.run_id.clone(),
+        revision: k.run.revision,
+        recorded_at: k.recorded_at,
+        pass: 0,
+        fail: 0,
+        skip: 0,
+        unknown: 0,
+    };
+    for state in &k.states {
+        match state.outcome {
+            Outcome::Pass => c.pass += 1,
+            Outcome::Fail => c.fail += 1,
+            Outcome::Skip => c.skip += 1,
+            Outcome::Unknown => c.unknown += 1,
+        }
+    }
+    c
+}
+
+pub(super) fn detail(view: &StatusView<'_>) -> Result<Detail, Refusal> {
+    let c = view.control();
+    project(c.files, c.hosts, || view.files(), || view.hosts())
+}
+
+pub(crate) fn project<'a, F, H>(
+    files: usize,
+    hosts: usize,
+    rows: impl FnOnce() -> F,
+    pids: impl FnOnce() -> H,
+) -> Result<Detail, Refusal>
+where
+    F: Iterator<Item = FileView<'a>>,
+    H: Iterator<Item = i64>,
+{
+    if files > 2048 || hosts > 2048 {
+        return Err(Refusal::TooLarge);
+    }
+    // Reserve the entire UTF-8 budget before owning a single string. Escapes
+    // and envelope overhead are subject to a separate socket frame limit.
+    let mut budget: usize = 1024 * 1024;
+    let mut admitted = Vec::with_capacity(files);
+    for f in rows() {
+        for bytes in [
+            f.project.len(),
+            f.path.len(),
+            f.key.len(),
+            f.known.map_or(0, |k| k.run.run_id.len()),
+        ] {
+            budget = budget.checked_sub(bytes).ok_or(Refusal::TooLarge)?;
+        }
+        admitted.push(f);
+    }
+    let files = admitted
+        .into_iter()
+        .map(|f| File {
+            project: f.project.to_owned(),
+            path: f.path.to_owned(),
+            key: f.key.to_owned(),
+            current: f.current,
+            phase: f.phase,
+            known: f.known.map(counts),
+        })
+        .collect();
+    Ok(Detail {
+        files,
+        hosts: pids().collect(),
+    })
+}
+
+#[test]
+fn projection_rejects_excess_counts_before_visiting_any_row() {
+    for (files, hosts) in [(2049, 0), (1, 2049)] {
+        let rows = || (0..files).map(|_| panic!("visited a file before admission"));
+        let pids = || (0..hosts).map(|_| panic!("visited a host before admission"));
+        assert_eq!(
+            project(files, hosts, rows, pids).unwrap_err(),
+            Refusal::TooLarge
+        );
+    }
+}
+
+#[test]
+fn inclusive_row_and_host_limits() {
+    for n in [0, 2048] {
+        let rows = || {
+            (0..n).map(|_| FileView {
+                project: "p",
+                path: "test",
+                key: "k",
+                known: None,
+                current: false,
+                phase: None,
+            })
+        };
+        let detail = project(n, n, rows, || 0..n as i64).unwrap();
+        assert_eq!(detail.files.len(), n);
+        assert!(detail.hosts.into_iter().eq(0..n as i64));
+    }
+}
+
+#[test]
+fn byte_budget_is_shared_across_files_and_counts_utf8_and_run_ids_only() {
+    use squeal_engine::outcomes::{Check, Provenance, State};
+    let history = Known {
+        key: Some("stale".into()),
+        run: Provenance {
+            worktree: "wt".into(),
+            run_id: "r".into(),
+            revision: 1,
+            commit: None,
+            dirty: false,
+        },
+        recorded_at: 4,
+        remote: None,
+        states: vec![State {
+            check: Check::File,
+            outcome: Outcome::Fail,
+            duration_ms: None,
+            location: None,
+            summary: Some("not projected".into()),
+            fingerprint: None,
+        }],
+    };
+    // Each row costs 2 + (512 KiB - 4) + 1 + 1. History text costs nothing.
+    let path = "x".repeat(512 * 1024 - 4);
+    let render = |k: &Known| {
+        project(
+            2,
+            0,
+            || {
+                (0..2).map(|i| FileView {
+                    project: "é",
+                    path: &path,
+                    key: "k",
+                    current: false,
+                    phase: Some(Phase::Settled),
+                    known: Some(if i == 0 { &history } else { k }),
+                })
+            },
+            std::iter::empty,
+        )
+    };
+    let accepted = render(&history).unwrap();
+    assert_eq!(accepted.files[1].known.as_ref().unwrap().fail, 1);
+    let mut longer = history.clone();
+    longer.run.run_id.push('2');
+    assert_eq!(render(&longer).unwrap_err(), Refusal::TooLarge);
+}

@@ -1,6 +1,7 @@
 //! One independently driven engine per root. See NOTES.md for ownership and retirement.
 mod drive;
 mod handle;
+pub mod projection;
 mod temp;
 
 use crate::{

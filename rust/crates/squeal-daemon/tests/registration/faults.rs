@@ -182,6 +182,34 @@ fn retirement_drops_certain_rollback_before_retry() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn peer_growth_after_snapshot_forces_another_reconciliation() {
+    peer_growth(|h, refresh| {
+        let snapshot = if refresh {
+            h.refresh(true, end())
+        } else {
+            h.status(true, end())
+        };
+        let file = snapshot.unwrap().detail.unwrap().files.remove(0);
+        (file.key, file.current, file.known)
+    });
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn peer_growth_after_projection_forces_another_reconciliation() {
+    peer_growth(|h, refresh| {
+        let snapshot = if refresh {
+            h.projected_refresh(true, end())
+        } else {
+            h.projected_status(true, end())
+        };
+        let file = snapshot.unwrap().detail.unwrap().unwrap().files.remove(0);
+        (file.key, file.current, file.known)
+    });
+}
+
+fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
+    observe: fn(&Handle, bool) -> (String, bool, Option<K>),
+) {
     let repo = Repo::live(
         r#"import test from 'node:test';import path from 'node:path';
     test('loads',async()=>{const name=path.basename(process.cwd()); await import('./'+name+'.mjs');});"#,
@@ -214,33 +242,22 @@ fn peer_growth_after_snapshot_forces_another_reconciliation() {
     };
     let a = pool.start(settings(&repo.root)).unwrap();
     settle(&a);
-    let old = a
-        .status(true, end())
-        .unwrap()
-        .detail
-        .unwrap()
-        .files
-        .remove(0);
+    let (key, current, history) = observe(&a, false);
+    assert!(current && history.is_some());
     let waiter = a.clone();
-    let reply = thread::spawn(move || waiter.refresh(true, end()));
+    let reply = thread::spawn(move || observe(&waiter, true));
     rx.recv_timeout(Duration::from_secs(10)).unwrap();
     // No engine step or ordinary sync between the peer write and our reply.
     let b = pool.start(settings(&peer)).unwrap();
     settle(&b);
     let compact = a.status(false, end()).unwrap();
     assert!(compact.detail.is_none());
+    assert!(a.projected_status(false, end()).unwrap().detail.is_none());
     resume.send(()).unwrap();
-    let new = reply
-        .join()
-        .unwrap()
-        .unwrap()
-        .detail
-        .unwrap()
-        .files
-        .remove(0);
-    assert_ne!(old.key, new.key);
-    assert!(!new.current);
-    assert_eq!(old.known, new.known);
+    let (new_key, current, new_history) = reply.join().unwrap();
+    assert_ne!(key, new_key);
+    assert!(!current);
+    assert_eq!(history, new_history);
     a.retire(end()).unwrap();
     b.retire(end()).unwrap();
     let restarted = pool.start(settings(&repo.root)).unwrap();
@@ -252,7 +269,7 @@ fn peer_growth_after_snapshot_forces_another_reconciliation() {
             .unwrap()
             .files[0]
             .key,
-        new.key
+        new_key
     );
     restarted.retire(end()).unwrap();
 }
