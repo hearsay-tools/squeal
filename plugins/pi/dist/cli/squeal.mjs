@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.810";
+  if (true) return "0.1.811";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -2580,7 +2580,7 @@ function createWorktreeRepo(conn) {
       return void 0;
     }
   };
-  const tokenOf4 = (id, startedAt, version2) => tokenRowOf(id, startedAt, version2)?.token;
+  const tokenOf3 = (id, startedAt, version2) => tokenRowOf(id, startedAt, version2)?.token;
   const writeToken = (id, d) => {
     if (d.token === void 0) {
       conn.run("DELETE FROM meta WHERE key = ?", tokenKey(id));
@@ -2670,7 +2670,7 @@ function createWorktreeRepo(conn) {
       const startedAt = row2 === null ? null : numOrNull(row2, "daemon_started_at");
       if (row2 === null || startedAt === null) return null;
       const squealVersion2 = strOrNull(row2, "daemon_version");
-      const token2 = tokenOf4(id, startedAt, squealVersion2);
+      const token2 = tokenOf3(id, startedAt, squealVersion2);
       return { startedAt, squealVersion: squealVersion2, ...token2 === void 0 ? {} : { token: token2 } };
     },
     remove: (id) => {
@@ -152019,13 +152019,36 @@ function startedWord(result, status4) {
 }
 async function stoppingDaemon(root, now) {
   const socketPath = await daemonSocket(root);
-  const answer4 = await askDaemon(socketPath, { type: "ping" }).catch(() => null);
-  const ping2 = answer4?.ok === true && answer4.type === "ping" ? answer4 : null;
   const record2 = recordedDaemon(root, 1e3);
+  const listener = await pingAt(socketPath);
   const stopping = readDaemonLiveness(root, { now })?.stopping;
-  if (ping2?.phase !== "stopping" && stopping === void 0) return null;
-  const from = stopping?.from ?? ping2?.squealVersion ?? "";
-  return { socketPath, ping: ping2, record: record2, from };
+  const ping2 = listener?.ping;
+  const matches5 = record2 !== null && ping2 !== void 0 && sameStart(record2, ping2);
+  if (ping2?.phase === "stopping") {
+    return {
+      socketPath,
+      target: listener,
+      record: matches5 ? record2 : null,
+      from: ping2.squealVersion
+    };
+  }
+  if (stopping === void 0) return null;
+  const target = matches5 && ping2.phase !== "starting" ? listener : null;
+  return { socketPath, target, record: record2, from: stopping.from };
+}
+async function pingAt(socketPath) {
+  const endpoint = endpointAt(socketPath);
+  if (endpoint === null) return null;
+  const ping2 = await requestDaemon(
+    socketPath,
+    { type: "ping" },
+    CLI_SOCKET_TIMEOUT_MS,
+    endpoint
+  ).catch(() => null);
+  return ping2?.ok && ping2.type === "ping" ? { endpoint, ping: ping2 } : null;
+}
+function sameStart(daemon, ping2) {
+  return daemon.startedAt === ping2.startedAt && daemon.squealVersion === ping2.squealVersion;
 }
 async function replaceShort(root) {
   const record2 = recordedDaemon(root, 1e3);
@@ -152034,13 +152057,15 @@ async function replaceShort(root) {
   const { socketPath } = record2;
   const pinned = await pinDaemon(record2, CLI_SOCKET_TIMEOUT_MS);
   if (pinned === null) return null;
-  const { endpoint, ping: ping2 } = pinned;
   const request = { type: "step-down", version: squealVersion() };
-  const accepted = await requestDaemon(socketPath, request, CLI_SOCKET_TIMEOUT_MS, endpoint).catch(
-    () => null
-  );
+  const accepted = await requestDaemon(
+    socketPath,
+    request,
+    CLI_SOCKET_TIMEOUT_MS,
+    pinned.endpoint
+  ).catch(() => null);
   if (accepted?.ok !== true || accepted.type !== "step-down" || !accepted.steppingDown) return null;
-  return { socketPath, ping: ping2, record: record2, from: record2.squealVersion, endpoint };
+  return { socketPath, target: pinned, record: record2, from: record2.squealVersion };
 }
 function shortOf2(root) {
   try {
@@ -152060,11 +152085,14 @@ function shortOf2(root) {
 async function finishHandoff(root, cli, stopping, io, bounds) {
   const now = io.now ?? Date.now;
   const began = performance.now();
-  const { ping: ping2, record: record2 } = stopping;
-  const marks2 = ping2 === null ? null : marksOf2(ping2.pid, tokenOf3(ping2, record2));
-  if (ping2 !== null) await stopAt2(stopping).catch(() => null);
-  const old = ping2?.startedAt ?? record2?.startedAt ?? null;
-  const claim = await claims(root, old, now, bounds.busyBoundMs);
+  const { target, record: record2, socketPath } = stopping;
+  const marks2 = target === null ? null : marksOf2(target.ping.pid, record2?.token ?? null);
+  if (target !== null) {
+    await requestDaemon(socketPath, { type: "stop" }, CLI_SOCKET_TIMEOUT_MS, target.endpoint).catch(
+      () => null
+    );
+  }
+  const claim = await claims(root, record2, now, bounds.busyBoundMs);
   if (typeof claim !== "boolean") {
     const command = statusCommand(io.env ?? process.env);
     io.stderr(
@@ -152083,7 +152111,7 @@ async function finishHandoff(root, cli, stopping, io, bounds) {
   }
   const own2 = squealVersion();
   const deadline = Date.now() + bounds.socketMs + bounds.lockMs;
-  if (await served(root, deadline, (ping3) => follows(ping3, old, own2)) !== "served") {
+  if (await served(root, deadline, (ping2) => follows(root, ping2, stopping, own2)) !== "served") {
     return stillHeld2(root, stopping, marks2, io, bounds);
   }
   const { from } = stopping;
@@ -152102,13 +152130,13 @@ async function finishHandoff(root, cli, stopping, io, bounds) {
   );
   return 0;
 }
-function stopAt2({ socketPath, endpoint }) {
-  const stop2 = { type: "stop" };
-  if (endpoint === void 0) return askDaemon(socketPath, stop2);
-  return requestDaemon(socketPath, stop2, CLI_SOCKET_TIMEOUT_MS, endpoint);
-}
-function follows(ping2, old, own2) {
-  return ping2.startedAt !== old && ping2.phase !== "stopping" && !isNewerVersion(own2, ping2.squealVersion);
+function follows(root, ping2, { record: record2, target }, own2) {
+  if (ping2.phase === "stopping" || isNewerVersion(own2, ping2.squealVersion)) return false;
+  const old = record2 ?? target?.ping;
+  if (old === void 0 || ping2.startedAt !== old.startedAt) return true;
+  const current2 = recordedDaemon(root, STATUS_BUSY_TIMEOUT_MS);
+  if (current2 === null || !sameStart(current2, ping2)) return false;
+  return record2 ? handoffFrom(record2) !== handoffFrom(current2) : !sameStart(old, ping2);
 }
 async function claims(root, old, now, busyBoundMs) {
   const at2 = now();
@@ -152120,8 +152148,8 @@ async function claims(root, old, now, busyBoundMs) {
         const claim = readHandoff(store, id);
         return claim === null || at2 >= claim.boundAt;
       }
-      if (record2.startedAt !== old) return false;
       const from = handoffFrom(record2);
+      if (old === null || handoffFrom(old) !== from) return false;
       return claimHandoff(store, id, { from, to: squealVersion(), at: at2 }) !== null;
     }),
     { boundMs: busyBoundMs }
@@ -152130,7 +152158,8 @@ async function claims(root, old, now, busyBoundMs) {
   return claimed.not === "busy" ? claimed : true;
 }
 async function stillHeld2(root, stopping, marks2, io, bounds) {
-  const { ping: ping2, from } = stopping;
+  const { from } = stopping;
+  const ping2 = stopping.target?.ping ?? null;
   const after3 = `${(bounds.socketMs + bounds.lockMs) / 1e3} s`;
   const daemon = `the ${from === "" ? "" : `${from} `}daemon for ${root}${ping2 === null ? "" : ` (pid ${ping2.pid})`}`;
   const lock2 = await lockFreed(root, ping2, 0);
@@ -152141,9 +152170,6 @@ async function stillHeld2(root, stopping, marks2, io, bounds) {
   io.stderr(`squeal: ${holds7}${children}
 `);
   return 1;
-}
-function tokenOf3(ping2, record2) {
-  return record2?.startedAt === ping2.startedAt ? record2.token ?? null : null;
 }
 
 // src/cli/status-at-start.ts
