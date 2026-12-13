@@ -141,19 +141,11 @@ fn project<'a>(
     let files = files::read(policy, &i, &snap, stored.zip(recorded.as_mut()))?;
     let stop = policy.loaded.get("stop").ok_or(Error::InvalidQuery)?;
     let raw = &status.raw;
-    let lanes = raw.get("lanePending").or_else(|| raw.get("slowPending"));
-    let count = |v: &Value| v.as_i64().ok_or(Error::InvalidQuery);
-    let fast_pending = count(&raw["counts"]["pending"])?
-        + count(&raw["testFilesWithoutChecks"]["pending"])?
-        > match lanes {
-            Some(l) => count(&l["checks"])? + count(&l["testFilesWithoutChecks"])?,
-            None => 0,
-        };
+    let (fast_pending, lane_pending) = stored_pending(raw)?;
     let fast = stop::FastRead {
         recorded: i.pin.read(tx, Slot::StopWait)?.waits(i.harness),
         fast_pending: fast_pending || files.refining || (stored.is_none() && files.fast_pending),
-        lane_pending: (stored.is_none() && files.lane_pending)
-            || lanes.is_some_and(|l| l["testFiles"].as_i64().is_some_and(|n| n > 0)),
+        lane_pending: (stored.is_none() && files.lane_pending) || lane_pending,
         worktree_held: !status.header.holds.is_empty()
             || i.engine
                 .is_some_and(|e| e.hold_until.is_some() || e.conflict),
@@ -190,6 +182,21 @@ fn project<'a>(
         daemon: daemon(status, stored.is_some())?,
         endpoint: i.endpoint,
     })
+}
+
+/// As in isFastPending: subtract all group lanes, not just required ones.
+/// Runner refinement is a separate input to both Stop paths.
+pub(crate) fn stored_pending(raw: &Value) -> Result<(bool, bool)> {
+    let lanes = raw.get("lanePending").or_else(|| raw.get("slowPending"));
+    let count = |v: &Value| v.as_i64().ok_or(Error::InvalidQuery);
+    let fast_pending = count(&raw["counts"]["pending"])?
+        + count(&raw["testFilesWithoutChecks"]["pending"])?
+        > match lanes {
+            Some(l) => count(&l["checks"])? + count(&l["testFilesWithoutChecks"])?,
+            None => 0,
+        };
+    let lane_pending = lanes.is_some_and(|l| l["testFiles"].as_i64().is_some_and(|n| n > 0));
+    Ok((fast_pending, lane_pending))
 }
 
 impl Facts<'_> {

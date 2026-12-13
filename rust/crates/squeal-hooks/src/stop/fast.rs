@@ -158,6 +158,16 @@ impl Fast {
         self.started.saturating_add(2_000)
     }
 
+    /// A missing main has no turn or policy view yet. Finish only the fast
+    /// wait before registration, using the same clock and cap as a live turn.
+    pub fn grace(&mut self, now: u64, pending_work: bool, held: bool) -> Option<Pending> {
+        if !self.waited && now < self.wait_by && !held && pending_work {
+            return Some(pending(now, self.wait_by, 100));
+        }
+        self.waited = true;
+        None
+    }
+
     pub fn poll<'a>(
         &mut self,
         now: u64,
@@ -168,14 +178,13 @@ impl Fast {
         if self.turn != view.turn || now >= self.deadline() || self.attempts >= 3 {
             return FastAction::Cancelled;
         }
-        if !self.waited
-            && now < self.wait_by
-            && !read.worktree_held
-            && (read.fast_pending || required.refining)
-        {
-            return FastAction::Pending(pending(now, self.wait_by, 100));
+        if let Some(wait) = self.grace(
+            now,
+            read.fast_pending || required.refining,
+            read.worktree_held,
+        ) {
+            return FastAction::Pending(wait);
         }
-        self.waited = true;
         let can_hold = if self.main {
             required.available(view.holds)
         } else {

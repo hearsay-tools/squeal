@@ -66,6 +66,15 @@ pub struct Status {
 }
 
 impl External {
+    /// Pre-registration Stop sees historical lanes only, never a consumer view.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn absent_status(&self, tx: &Transaction<'_>, key: &Key) -> Result<Status> {
+        if key.resolve(tx)?.is_some() {
+            return Err(Error::InvalidQuery);
+        }
+        self.project(tx, key, None, None)
+    }
+
     pub fn status(
         &self,
         tx: &Transaction<'_>,
