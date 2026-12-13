@@ -12,9 +12,10 @@ use squeal_daemon::{
     waiter_lock,
 };
 use squeal_hooks::Harness;
-use squeal_policy::{POLICY_FILE, load_policy};
+use squeal_policy::{LoadedPolicy, POLICY_FILE, load_policy};
 use std::{
     ops::ControlFlow::{Break, Continue},
+    path::Path,
     thread,
     time::{Duration, Instant},
 };
@@ -27,6 +28,16 @@ fn registered(root: &Root, key: &Key) -> Result<Option<(TurnStamp, Stamp)>, Faul
         Ok(turn.zip(expected))
     })
     .map_err(|_| MISS)
+}
+
+// Apply the same regular-file bound as 211 before loading this policy.
+fn wait_policy(path: &Path) -> Result<LoadedPolicy, Fault> {
+    match path.join(POLICY_FILE).symlink_metadata() {
+        Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        _ => return Err(MISS),
+    }
+    Ok(load_policy(path))
 }
 
 fn pause(entry: &Entry, due: Instant) -> Result<(), Fault> {
@@ -92,24 +103,21 @@ impl Client<'_> {
     ) -> Result<Prepared, Fault> {
         let by = request.by().min(news_by + Duration::from_secs(2));
         let mut selection = Selection::new(root, &self.fixture.dev, by);
-        let mut policy = None;
+        let path = &root.settings.root;
+        let policy = wait_policy(path)?;
         let mut selected = false;
         loop {
             active(request.entry(), by)?;
             let (client, engine) = selection.lookup()?;
-            if matches!(client.target, Target::Ready(_)) {
+            let ready = matches!(client.target, Target::Ready(_));
+            // 211 checks quiet polls. Recheck after the last selection too,
+            // including when a Ready peer arrived while we slept.
+            if (ready || selected) && wait_policy(path)? != policy {
+                return Err(MISS);
+            }
+            if ready {
                 let g = expected.generation.clone();
                 return request.admit(client, engine, Prior::Expected(expected), Some(g), false);
-            }
-            let path = &root.settings.root;
-            // Same regular-file bound as 211's policy comparison before loading.
-            if policy.is_none() {
-                match path.join(POLICY_FILE).symlink_metadata() {
-                    Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-                    _ => return Err(MISS),
-                }
-                policy = Some(load_policy(path));
             }
             let delay = if selected {
                 // A hint cannot authorize an effect. 195 replans under a new
@@ -120,13 +128,7 @@ impl Client<'_> {
                 }
             } else {
                 match turn
-                    .select_history_idle(
-                        &root.scratch,
-                        path,
-                        policy.as_ref().ok_or(MISS)?,
-                        request.hook(),
-                        news_by,
-                    )
+                    .select_history_idle(&root.scratch, path, &policy, request.hook(), news_by)
                     .map_err(|_| MISS)?
                 {
                     Break(()) => {

@@ -272,3 +272,29 @@ fn cancelling_a_quiet_registered_waiter_releases_exclusion_without_private_admis
     assert_eq!(f.debt("main").unwrap(), before);
     assert!(!f.marker("admitted") && !f.marker("launched") && !f.marker("probed"));
 }
+
+#[test]
+fn waiter_rejects_policy_drift_during_owner_selection() {
+    let f = Fixture::new();
+    f.schema();
+    silent(f.run("claude-code", "session-start", event(&f.root, "startup")));
+    fs::remove_file(f.file.with_file_name("launched")).unwrap();
+    let root = f.root.clone();
+    serve(
+        &f,
+        1,
+        move |n, request, server| match (n, request) {
+            (1, Request::Stats) => {
+                fs::write(
+                    root.join("squeal.config.json"),
+                    r#"{"stop":{"waitMs":123}}"#,
+                )
+                .unwrap();
+                peer(server)
+            }
+            _ => panic!("unexpected call {n}"),
+        },
+        || silent(f.run("claude-code", "waiter", event(&f.root, ""))),
+    );
+    assert!(!f.marker("admitted"));
+}
