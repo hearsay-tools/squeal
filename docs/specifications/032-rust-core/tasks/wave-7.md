@@ -2220,3 +2220,61 @@ Bound the investigation to concrete options in the existing architecture;
 no SQL around external I/O or pretending cross-store atomicity. Use a
 small disposable scratch or pure formatter probe. No product edits or
 verdict. 1200 words maximum.
+
+## 032-197 Trusted native dispatch
+
+Slice. Start D `src/service/hooks/native.rs::native` and `src/socket/pair/child.rs`.
+Own both, `src/service/private.rs`, relevant NOTES, focused tests in
+`tests/pair*` and `tests/service/native*`, remove provisional dead code
+attributes in `service/mod.rs` and `hooks/prelude.rs`. Join 179,180,181,184.
+Only Preflight runs trusted 184 eligibility and conditional Git; recompare
+in actual Call before 180. Engine event_encoded with exact settings vs
+HistoryAccess::admit, no fallback on failure. Leave and RecordWait go
+straight to current authority, eligible false; private owner via 181
+Access with `Child::Initial` only on proven zero Main Start, else same
+184 owner or direct non-preflight Private::open. Admit invokes 179 once,
+Route::Private in child, no private Pending, vote with exact suspended
+pair. No new history decisions or Slow admission yet. Test socket and
+actual executable private pair, stale epoch, turnover, malicious family,
+stopped vs eligible, registration before launch, loss and verdict. Flag
+any pin gap in prelude packets; don't silently change codec or two-second
+limits. No CLI, lifecycle or semantic driver edits.
+
+## 032-198 Prompt and tool history
+
+Slice. Own D `src/service/hooks/drive/boundary/ordinary.rs`, its new
+submodules, focused `tests/service/boundary*` tests, narrow guarded open
+helper in `src/hook_registration/mod.rs` adjacent to `open`. Use 160,173,
+175,182,185 and 186. Extend ordinary Prompt/Tool at actual peer and
+private owners: missing eligible Open, guarded Repeat on owed only, paid
+ResetPrompt before held news, initial idle retained on loss and next two
+boundaries. Distinguish stale launch eligibility from no launch. Use
+146 `after` with Skipped for confirmed skipped, never synthesize launch,
+unavailability or warning; report any producer gap. Endpoint false,
+Mode::History, no command denial, nudge, discovery, authority downgrade,
+fresh claim or hidden debt. Verify MainGuard inside lifecycle registration
+as well as effect jobs; retain exact stored primer, absence and original
+prior. Test policy, until-start, stale evidence, loss, same-ms replacement,
+recorded vs known results and no duplicate edit evidence. No Fast,
+service dispatch, CLI or shims edits. Call shared driver in fixtures;
+coordinator joins dispatch.
+
+## 032-199 Native CLI route
+
+Slice. Own `rust/crates/squeal-cli/src/hook/provider.rs`, its helpers,
+CLI tests and removal of 187 Selection provisional allow attributes in
+`hook/engine.rs`. Start 178 `Provider::prepare`, 187 lookup/owner, 186
+`lifecycle::open_seeded`. Join 161 for nonwaiting native events only.
+One normalized admission, trusted Launch Preflight only before an eligible
+ensure, real-child Leave **before** that check, absent child silent,
+paired Open and exact Kept/g, eligible stale startup without store ensures
+only, suppressed launch still admits valid history. Preserve registered
+prompt no-launch, eligible missing prompt register first, Tool, Before,
+quiet, fork, End and Interrupt contracts (123). For no-launch compare
+local 162 read-only stamp, not a gratuitous legacy write. Require same
+Ready, active engine and literal root, no Stats as authority, no launch
+on refusal, no retry after ambiguity. Keep existing Wait and Slow on
+178 legacy binding until observer join (I expose `Admission::legacy`).
+Test using focused scripted CLI fixtures; 197 supplies service dispatch
+separately. Do not silently downgrade settings, weaken existing assertions,
+or edit D process probes; relay expected changes. No public launcher.
