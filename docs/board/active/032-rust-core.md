@@ -84,9 +84,9 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-133 Durable turn identity | review | Scratch Main turn stamp | Same-byte retake cannot revive earlier observations across owners |
 | 032-136 Mixed flight proof | review | D registration and view | Settled proof while an unrelated JS flight is still blocked |
 | 032-137 Kept provenance | review | Lifecycle and paired prepare | Header versus primer choice from committed keep disposition, never guessed |
-| 032-138 Native start through tools | running (`4cab7c17`) | Real CLI and service | All three adapters, debt through payment, edits and denial |
-| 032-139 Native Stop and idle | running (`e85cbe93`) | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
-| 032-140 Pi with service | running (`5346e1e5`) | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |
+| 032-138 Native start through tools | review | Real CLI and service | All three adapters, debt through payment, edits and denial |
+| 032-139 Native Stop and idle | review (two live Slow cuts red, 156 and 157) | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
+| 032-140 Pi with service | review | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |
 | 032-141 OpenCode with service | running (`4071a413`) | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
 | 032-142 Suspend private authority | review | D lifetime and receipt experiment | Output cannot starve launch, old private vote cannot cross any other owner |
 | 032-143 Recorded Stop basis | review | D verified history decision | 135 matrix, guarded actions without current claims |
@@ -94,16 +94,25 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-145 Inactive-root history authority | review | D live registry | No engine on this root, cross-root and engine-arrival fences hold |
 | 032-146 Trusted history presence | review | D scratch evidence | Separate requested stop, prior registration grace, edit/read and outage |
 | 032-147 Relative Before cwd | review | Native invocation | Resolve against the literal entry base and never an adjacent worktree |
-| 032-148 First Stop timing | running (`938fffc2`) | D unregistered fast observation | Registration follows pending grace and includes the failure from that wait |
-| 032-149 Native admission codec | running (`ac4168c2`) | D private socket | Typed prelude, exact live or absent-root admission and bound controls |
+| 032-148 First Stop timing | review | D unregistered fast observation | Registration follows pending grace and includes the failure from that wait |
+| 032-149 Native admission codec | review | D private socket | Typed prelude, exact live or absent-root admission and bound controls |
 | 032-150 Carry child leave proof | review | D settlement | Committed identity survives through conditional departure, not just timestamp |
-| 032-151 Private operation channel | running (`a9c0dd16`) | D inherited socketpair | Dedicated bounded child, no Ready, detached work or launcher coupling |
+| 032-151 Private operation channel | review | D inherited socketpair | Dedicated bounded child, no Ready, detached work or launcher coupling |
 | 032-152 Recorded Stop reporting | running (`40266780`) | D stop_text | Recorded policy reasons with truthful counts, timestamps and uncertainty |
 | 032-154 Concurrent denial proof | running (`71d958b2`) | D live Before adapter and race fixture | Prove two competing reservations with one durable winner and two subsequent silent calls |
 | 032-155 Registration freshness | running (`fbd3382d`) | Registration and delivery challenge | Distinguish conservative claim from lost action on observed results and prescribe smallest tested cut |
 | 032-156 Preserve competing Slow wait | running (`9d19d8e7`) | D receipt and continuation controls | Fast writer overlap cannot lose slow checkouts or authorize stale actions |
 | 032-157 Preserve Slow observation | running (`dfa4273c`) | D Slow and 122 recheck | A JS completion during inspection cannot consume the only hold opportunity |
 | 032-158 Stale socket fixture | planned | D socket test isolation | Listener lifetime proven in isolation under parallel Cargo without weakening ownership |
+| 032-159 Child departure join | planned | D Fast, vote and departure | Exact committed mark controls immediate and accepted effects through final removal |
+| 032-160 Common event context | planned | D service call, fences and sources | Real live, peer history and private event scope without synthetic engine or Ready |
+| 032-161 Native caller routes | planned | D invocation and private client | Consume first answer and send controls on the original engine, peer or inherited pair |
+| 032-162 Prelude comparisons | planned | D consumer and settlement | Exact turn and leave priors for record, leave and preflight, compared not adopted |
+| 032-163 Registration evidence | planned | D context seed | Preserve recorded counts, origins and group marks independent of readiness, bounded exact proof |
+| 032-164 Recorded registration speech | planned | H header | Distinguish recorded matches from workspace truth without dropping actions, findings or remedies |
+| 032-165 Confirm published registration | planned | D hook_view and registration | Confirm same engine cut without refresh, no wait on JS or manufactured proof |
+| 032-166 Silent child vote | planned | Native child envelope and invocation | Codex suppressed child report can be settled but other silent answers cannot carry votes |
+| 032-167 Trusted arrival challenge | planned | Unbound progress experiment | Demonstrate a minimal owner-only comparison across private and peer lifetimes with no replay |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

@@ -1530,3 +1530,160 @@ coverage. Prove protected live listener, stale takeover, replacement and
 cleanup in repeated runs and parallel socket suite both Node orders.
 If product failure, report it before touching any production path. No
 changes under `tests/socket/` (149) or workflow edits. Report CI commands.
+
+## Wave 7: owner and caller joins
+
+Read `research/wave-7-{down,route,required,arrival}.md`, 142–151 notes and
+relevant preceding rows. Real scratch only. Keep the existing live cases
+passing. No main-service, CLI or child dispatch switch unless your row
+owns it. Send narrow integration API before building dependants. Use
+separate commits for mechanical joins. 155 found historical seed demotion
+can change marks, disclosure and actions, not just prose. The registration
+slices split preservation (163), presentation (164) and proof (165), then
+a join. Do not silently bless unconfirmed results.
+
+## 032-159 Child departure join
+
+Finish 119/144/150. Start D `service/hooks/drive/fast.rs::mark`. Own
+`drive/fast*`, `drive/effects.rs`, `FastState` in `drive/step.rs`,
+`tests/service/fast*` and 142 `receipts/private.rs` departure callback and
+its suspension tests. Thread committed `LeaveStamp` through polls, immediate
+and silent jobs, typed held clear or departure, `Settled.leave` and final
+conditional owner removal after advance. Real child marks anew; never
+adopt a stored timestamp. Offer a narrow entry accepting the originally
+committed mark from 162 for a distinct post-prelude admission (no re-mark).
+Do not change fork, reacquire on stale evidence, or remove after veto.
+Test same-ms re-mark, active resume, Busy, silent and nonblocking case,
+blocked clear and replacement after vote, through actual service and
+suspended vote. 160 may mechanically change engine accessors; coordinator
+joins. Add method on Live locally if needed. No `hooks.rs` edits. 166 owns
+Codex caller wire handling. Send prelude seam to coordinator.
+
+## 032-160 Common event context
+
+Slice. Start D `service/hooks.rs` Call and `hooks/fence.rs`. Own those,
+`hooks/history.rs`, new context/fence modules and service history tests.
+Keep one driver type (`Live` alias fine). Replace mandatory handle with
+fallible engine access (`ctx.engine()?`), checked peer and private sources
+using 146, and lifecycle fence enum delegating to live or exclusive private
+book. Allow mechanical handle access edits in drivers and service tests
+only, separate commit; 159/154/157 overlap. No driver policy edits. Expose
+checked conversion from 145 and a scoped constructor on 142 Private;
+consume the existing book/owner, use private revoke/drain, bind and waiter
+cleanup. No new service, listener, Ready, Git, sleep or child process under
+lifetime. Preserve quiescence, bound settings, harness and absence checks.
+Expose presence and MainGuard for dependent immediate actions, recheck
+presence after reads, never infer launch or death. Non-engine calls to
+unsupported operations must refuse. Prove real history/private pin, guarded
+immediate, turnover, stale and no engine affordances. Send exact API and
+remaining call sites; do not wire sockets or call unsupported drivers.
+
+## 032-161 Native caller routes
+
+Slice. Add D `src/invocation/native*`, module export and new tests only.
+Build native caller transport around 149/151, not provider policy. Explicit
+scratch, settings, anchor, dev path, original deadline; caller chooses
+pinned Pong or confirmed absent. Expose one prelude or one admission
+returning first H reply AND owned exact controls. Engine controls tag 9,
+history tag 12 epoch, private verdict only same Pair. Enforce nonce, identity,
+original event family after polls, expected g/allowed owed renewal, rotating
+wait, no second Prepare, no retry after loss and confirmed child reap on
+no vote. Keep Pending impossible privately. Test against scripted sockets
+and inherited child, malformed or wrong identity, replacement, cancellation,
+EOF and lost success. No CLI, provider, exchange, dispatch or codec edits.
+166 owns Codex real-child held silence exception; plan for its exact narrow
+case. Send API for later `exchange.rs` join retaining all existing checks.
+
+## 032-162 Prelude comparisons
+
+Slice. Own D `src/consumers/{leaving,epoch}.rs`, new `consumers` comparison
+module and export, `src/settlement/turn.rs` plus new tests. Start 149
+`native::{Stamp,Prior}`. Provide comparison-only Main snapshot helpers to
+capture and match exact consumer, harness, g, durable u64 turn and optional
+original leave stamp. Never construct authority from wire. Paired requires
+pinned g; Missing must stay absent at admission. Expose committed stamped
+RecordWait and Leave via 103/150, no post-commit reread; same evidence
+for unchanged turn may be compared inside writer and confirmed on success.
+Keep existing APIs. No policy, service, CLI or socket edits. Test missing,
+malformed, wrong harness, same-turn re-mark and post-job prompt with
+identical public state; active resume and ABA must not retarget. Caller
+must resolve local pin first then compare and require quiescence. Distinguish
+a single missing observation from continuous absence (not proved). Report
+signatures for prelude and admission. No raw capability from parsed input.
+
+## 032-163 Registration evidence
+
+Repair 1, registration demotion. Start D `context/seed.rs::External::read`
+and `context/mod.rs::project`; own D `context/` and `tests/context*` only.
+155: ready current FAIL becomes zero, all-run named group becomes not-run
+and alters durable marks. Capture original recorded header, failures, tiers,
+origins and exact group/slow marks before demotion, with bounded same-seed
+comparison for a future confirmed Cut. Preserve validated local provenance,
+no arbitrary rows trusted as fresh. Keep ordinary status/history demoted.
+Expose typed recorded fields and proof API for 164/165 join, no current
+prose without fresh proof; retain conservative rendering until join. No
+changes to wire, TS schema, view payment or latest reseeding. Cover paid,
+repeat, at-stop, racing changed keys/result at same revision, peer and
+unobserved edit, 21 fails, long valid group and 1MiB bound. Test next
+marks vs 0.1.811, document unresolved risks. No renderer or delivery edits.
+
+## 032-164 Recorded registration speech
+
+Slice. Own H `src/header/` and focused H tests. Start `registration.rs`.
+Expose separate recorded-only rendering of original registered counts,
+failures and tiers with explicit scope (observed/recorded revision, workspace
+not confirmed). No current-on-disk or false stale/not-run claims. Follow
+135 and 155: keep actual stale and pending distinct; avoid demotion changing
+group remedies or order. Preserve impacts, tier commands when owed, caps,
+UTF16, disclosure, dependency, list and failure detail contracts. Test
+mixed, pending, manual group with 5000-char name all-run, 21 failures,
+missing/legacy, pending refinement and bounds. Compare to TS, document
+truthfulness differences; no generic substitution or clipping. Expose API
+for 163 seed and 152 delivery join. Keep fresh APIs and fixtures unchanged.
+Do not edit D or assume recorded facts are trusted without local checks.
+
+## 032-165 Confirm published registration
+
+Slice. Start D `hook_view/mod.rs::Owner::fresh` and 136/125. Own D
+`src/hook_view`, `src/registration` and new `tests/published*`. Expose a
+bounded method for comparing a previously saved registration against an
+already stable publication, usable on idle or active flight, not a full
+refresh. No forced work, host wait, synthetic readiness, new ledger or
+mutation. Use the same disk, pending peer, stamp and Main proofs as 136,
+including recheck after projection. Distinguish no proof available from
+loss of authority. Never assert currency by inspection or extrapolation.
+Test immediately ready and unrelated blocked JS, unobserved edit and
+ignored listing, replaced peer, no stable cut and prepublication. Ensure
+no promotion/nudge, zero stable republication. Report how 163 can compare
+inside `Cut::project`; no seed, context or engine edits without approval.
+
+## 032-166 Silent child vote
+
+Repair 1, Codex nonblocking child. 119 `FastAction::Unregister` intentionally
+returns held `Silent` for suppressed nonblocking news. H shell settles on
+successful empty output, but D `invocation/exchange.rs::valid` and 149
+`socket/native/response.rs` reject. Verify actual reachability first,
+including TS route. Own these two D files, `tests/invocation.rs`,
+`tests/socket/native/` and new `tests/hook_process/endings/codex.rs` plus
+one module line. Test real Codex child end-to-end before and after. Keep
+held silence forbidden except this exact event, host and proven report,
+including control Poll validation at caller; reject wrong generation, fork,
+other host and unheld vote. Preserve ambiguity and loss behavior. Coordinate
+with 161 which owns new typed client; no H or Fast edits. If unreachable,
+report evidence instead of widening. Do not alter 139 cases.
+
+## 032-167 Trusted arrival challenge
+
+Use /researcher. Experiment, not another survey. Own
+`research/wave-7-trusted.md` only. Read 153. Try the minimal private-only
+handoff: a random per-event reference to an owner-produced bounded progress
+record, stored under exclusive authority in existing private scratch meta,
+validated/consumed exactly once by next authorized private or service owner.
+No report, pin, decision, writer, or claim crosses; no lifetime lock over
+sleep. One original time bound, settings, handoff, progress, g/turn,
+revalidate at effects. Check against D3, 153 clocks/asked, interrupted
+transfer, death, replay, quota/reaping, forged or stale reference and
+ambiguity. Can this be done without busy polling writes or trusting callers?
+Compare a service-coordinated alternative if not. Give one executable
+minimal probe and actionable split, not product edits. Explicit scratch only.
+Cap 1400 words. No verdict. Do not bless client-provided progress.
