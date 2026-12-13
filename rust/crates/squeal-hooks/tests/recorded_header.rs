@@ -157,13 +157,17 @@ fn missing_or_demoted_data_is_not_a_recorded_match() {
     assert!(text.contains("`squeal run old --wait 60000`"));
 }
 
-#[test]
-fn mixed_registration_keeps_ts_tier_order_origins_advice_and_failure_details() {
-    let row = include_str!("../../../../test/contracts/hooks-header/vectors.jsonl")
+fn mixed_vector() -> Value {
+    include_str!("../../../../test/contracts/hooks-header/vectors.jsonl")
         .lines()
         .map(|line| parse(line).unwrap())
         .find(|r| r["kind"] == "header" && r["header"].get("groupTiers").is_some())
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn mixed_registration_keeps_ts_tier_order_origins_advice_and_failure_details() {
+    let row = mixed_vector();
     let h = RecordedHeader::decode(&row["header"]).unwrap();
     let known = list(&row["known"], "known", Failure::decode).unwrap();
     let d = Display {

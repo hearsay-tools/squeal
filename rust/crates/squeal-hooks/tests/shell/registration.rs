@@ -113,3 +113,68 @@ fn an_impossible_remedy_is_not_a_cut_and_accepted_registration() {
     assert!(matches!(result, Err(RenderError::Incomplete)));
     assert!(emit(Codex, &p, "session-start", result).is_empty());
 }
+
+#[test]
+fn first_stop_brief_keeps_the_standard_scope_and_exact_shell_words_on_stdout() {
+    use squeal_json::array;
+    let command = "'/📦/a b'";
+    let d = header::Display {
+        command: &command.into(),
+        zone: &squeal_text::zone::UTC,
+    };
+    let mut known = failures(1);
+    known[0].check = squeal_text::check::CheckId::Test {
+        project: "".into(),
+        test_path: "x.ts".into(),
+        full_name: "it's 🌍".into(),
+    };
+    let name = "🌍".repeat(3742);
+    let h = header::Header::decode(&object! {
+        "revision"=>3, "testFileCounts"=>object!{"current"=>1, "pending"=>0, "stale"=>0, "unknown"=>1},
+        "groupTiers"=>array![object!{
+            "name"=>name.clone(), "at"=>"manual", "quietMs"=>0, "after"=>array![],
+            "testFiles"=>1, "current"=>0, "currentAt"=>Value::Null,
+            "notRun"=>1, "pending"=>0, "activity"=>Value::Null
+        }]
+    }, true).unwrap();
+    let report = header::Registration {
+        header: &h,
+        known: &known,
+        worktree: &"w".into(),
+        now: 90_000.,
+        code: None,
+        lint: None,
+        ignored_config: &[],
+    };
+    let policy = header::full_suite_reason(&h, d.command);
+    let news = report
+        .render_complete(&d, 8000 - policy.len_utf16() - 2)
+        .unwrap();
+    let text = news.as_str().unwrap();
+    assert!(text.contains(
+        "Known failures: 1 (1 test); 1/2 test files current (run on the files as they are now)."
+    ));
+    assert!(!text.contains("workspace not confirmed"));
+    assert!(text.contains(&format!("`{command} run {name} --wait 60000`")));
+    assert!(text.contains(&format!(
+        "Omitted failures: 1 (1 test).\n\nSee `{command} status`."
+    )));
+    assert!(text.ends_with(&format!("Full output: {command} why 'x.ts > it'\\''s 🌍'")));
+    assert!(matches!(
+        report.render_complete(&d, news.len_utf16() - 1),
+        Err(RenderError::Incomplete)
+    ));
+    let reason = format!("{}\n\n{text}", policy.as_str().unwrap());
+    let options = Options::new(Codex, d.command.clone(), |_| None);
+    let mut f = Fixture {
+        reply: Some(object! {"block"=>reason.clone()}),
+        ..Fixture::default()
+    };
+    let input = r#"{"cwd":"/repo","session_id":"s","hook_event_name":"Stop"}"#;
+    assert_eq!(run("stop", input, &options, &mut f), 0);
+    assert!(f.stderr.is_empty());
+    assert_eq!(
+        f.stdout,
+        to_string(&object! {"decision"=>"block", "reason"=>reason}).as_bytes()
+    );
+}

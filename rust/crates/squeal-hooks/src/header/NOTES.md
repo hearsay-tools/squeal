@@ -191,10 +191,41 @@ Stop status, ordinary uncapped fields and test vectors are unchanged. This
 is not byte parity for overflow or permission to change the host action.
 
 For the exact recorded fixture (revision 7, one matching failure, one
-not-run file, `sq`, no sides or primer), the smallest admitted form takes
+not-run file, `sq`, no sides or primer), the 177 fallback takes
 516 units plus the name. Names of 7,484 / 9,484 units fit Codex / Claude;
-one more refuses. Other fields change that cut. 65 open groups fit the
+one more needs 234. Other fields change that cut. 65 open groups fit the
 8,000 fixture with ordered commands and disclosed omissions; 500 cannot.
 An 8,000-unit first failure path refuses at 8,000 even if the ellipsized
 TS prefix would fit. A caller that supplies 10,000 then lets Codex cut to
 8,000 still risks loss. These D15 limits need integration review.
+
+## First answer packing (032-234, D15)
+
+[196](../../../../../docs/specifications/032-rust-core/research/wave-7-envelope.md)
+joined the recorded fixture with a 156-unit full-suite reason and separator.
+At N=7,329 the resulting 8,001 units lost disclosure and `why` through
+both TS and Rust Codex caps. At N=7,484 the cap also lost the group action.
+Giving 177 the **remaining** 7,844 units instead refused both answers.
+These are same-input cap comparisons, not TS generation of recorded prose.
+
+`render_complete` takes the same arguments. After both earlier layouts
+refuse, a third keeps the unconfirmed scope on the title, shows partial
+counts as a fraction and shares one `status` pointer with the omission
+count by kind. No tier legend for unobserved groups alone. Only an entirely
+unqueued manual group with no Stop wait gets the short run-and-wait line.
+No change to the actual commands, warnings, sides, shown failure blocks,
+shared advice, preview or Stop policy. No payment or host decision here.
+
+`tests/header/compact.rs` pins 305 units plus the name for that fixture:
+7,329 and 7,484 give 7,790 and 7,945 including policy. The last fit is
+7,539, or 7,486 with 196's 53-unit Code cost. Charge actual line lengths
+including separators. `tests/shell/registration.rs` also checks standard
+scope and an intact Codex block with a quoted launcher and astral text.
+
+**Remaining action gap.** One unit above these new cuts is still
+`Incomplete`, not authority to replace any command with a lookup. This is
+a layout limit, not a proof that no shorter wording exists. A command
+alone larger than the available room, too many distinct actions, or an
+indivisible warning or first `why` over budget cannot fit even without
+prose. Refuse before payment. A lost block or continue remains a separate
+D15 decision, not a wording exception.
