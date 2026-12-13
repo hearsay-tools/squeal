@@ -127,6 +127,7 @@ impl Header {
 pub enum RenderError {
     InvalidTime(InvalidTime),
     NeedsFreshProof,
+    Incomplete,
 }
 impl From<InvalidTime> for RenderError {
     fn from(error: InvalidTime) -> Self {

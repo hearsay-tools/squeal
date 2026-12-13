@@ -85,6 +85,20 @@ pub fn render(
     max: usize,
     context: &Context,
 ) -> Option<JsString> {
+    Some(report(plan, command, max, context)?.text)
+}
+
+/// For a spoken delivery only. Silence or an incomplete disclosure cannot pay a bundle.
+pub fn render_complete(
+    plan: &Plan<'_>,
+    command: &JsString,
+    max: usize,
+    context: &Context,
+) -> Option<JsString> {
+    report(plan, command, max, context)?.complete()
+}
+
+fn report(plan: &Plan<'_>, command: &JsString, max: usize, context: &Context) -> Option<Rendered> {
     let mut out = title(plan, context)?;
     for line in &context.header {
         out.push_str("\n");
@@ -108,19 +122,54 @@ pub fn render(
     } else {
         js!["\n\n", js::join(&tail, "\n\n")]
     };
+    Some(assemble(
+        out,
+        blocks.iter().map(|b| &b.text),
+        |i| overflow(&blocks[i..], command),
+        end,
+        max,
+    ))
+}
+
+pub(crate) struct Rendered {
+    pub text: JsString,
+    intact: bool,
+}
+
+impl Rendered {
+    pub fn complete(self) -> Option<JsString> {
+        self.intact.then_some(self.text)
+    }
+}
+
+/// TS assemble for both delta and registration. Check the *uncut* disclosure,
+/// not the length of cap's result. The tail is never cut, even on overflow.
+pub(crate) fn assemble(
+    mut out: JsString,
+    blocks: impl ExactSizeIterator<Item = impl std::borrow::Borrow<JsString>>,
+    overflow: impl FnOnce(usize) -> JsString,
+    end: JsString,
+    max: usize,
+) -> Rendered {
     let room = max as f64 - end.len_utf16() as f64;
     let mut len = out.len_utf16();
-    for (i, block) in blocks.iter().enumerate() {
-        len += 2 + block.text.len_utf16();
-        let reserve = if i + 1 == blocks.len() { 0. } else { 400. };
+    let count = blocks.len();
+    for (i, block) in blocks.enumerate() {
+        let block = block.borrow();
+        let reserve = if i + 1 == count { 0. } else { 400. };
+        len += 2 + block.len_utf16();
         out.push_str("\n\n");
         if len as f64 > room - reserve {
-            out.push_js(&overflow(&blocks[i..], command));
+            out.push_js(&overflow(i));
+            len = out.len_utf16();
             out = cap(&out, room);
             break;
         }
-        out.push_js(&block.text);
+        out.push_js(block);
     }
     out.push_js(&end);
-    Some(out)
+    Rendered {
+        text: out,
+        intact: len as f64 <= room,
+    }
 }

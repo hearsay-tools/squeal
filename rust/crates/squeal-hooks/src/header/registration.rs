@@ -1,10 +1,11 @@
 use super::{Display, Failure, Header, J, RenderError, failures};
+use crate::news::{Rendered, assemble};
 use squeal_text::{
     check::format_check,
     detail::checks::*,
     js,
     js::num,
-    words::{cap, list_paths, plural, shell_word},
+    words::{list_paths, plural, shell_word},
 };
 
 pub struct Registration<'a> {
@@ -45,11 +46,19 @@ impl Registration<'_> {
     }
 
     pub fn render(&self, d: &Display, max: usize) -> Result<J, RenderError> {
+        Ok(self.report(d, max)?.text)
+    }
+
+    /// Do not clear registration debt for an overlong head or a clipped disclosure.
+    pub fn render_complete(&self, d: &Display, max: usize) -> Result<J, RenderError> {
+        self.report(d, max)?
+            .complete()
+            .ok_or(RenderError::Incomplete)
+    }
+
+    fn report(&self, d: &Display, max: usize) -> Result<Rendered, RenderError> {
         let c = d.command;
-        let mut out = self.head(d, false)?;
-        let Some(first) = self.known.first() else {
-            return Ok(out);
-        };
+        let out = self.head(d, false)?;
         let (shared, line) = failures::shared(self.known);
         let advised = self.known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
         let mut end = J::new();
@@ -59,36 +68,37 @@ impl Registration<'_> {
         if advised && let Some(l) = failures::advice(self.known, c) {
             end.push_js(&js!["\n\n", l])
         }
-        end.push_js(&js![
-            "\n\nFull output: ",
-            c,
-            " why ",
-            shell_word(&first.name())
-        ]);
-        let room = max as f64 - end.len_utf16() as f64;
-        for (i, f) in self.known.iter().enumerate() {
-            let block = f.block(self.worktree, self.now, c, advised, shared);
-            let reserve = if i + 1 == self.known.len() { 0. } else { 400. };
-            if (out.len_utf16() + 2 + block.len_utf16()) as f64 > room - reserve {
+        if let Some(first) = self.known.first() {
+            end.push_js(&js![
+                "\n\nFull output: ",
+                c,
+                " why ",
+                shell_word(&first.name())
+            ]);
+        }
+        let blocks = self
+            .known
+            .iter()
+            .map(|f| f.block(self.worktree, self.now, c, advised, shared));
+        Ok(assemble(
+            out,
+            blocks,
+            |i| {
                 let checks: Vec<_> = self.known[i..].iter().map(|f| f.check.clone()).collect();
                 let parts = check_parts_text(count_checks(&checks), "that did not load");
-                let overflow = js![
-                    out,
-                    "\n\nNot shown: ",
+                js![
+                    "Not shown: ",
                     plural(checks.len() as f64, "more known failure"),
                     " (",
                     parts,
                     "). `",
                     c,
                     " status` lists every known failure."
-                ];
-                out = cap(&overflow, room);
-                break;
-            }
-            out.push_str("\n\n");
-            out.push_js(&block);
-        }
-        Ok(js![out, end])
+                ]
+            },
+            end,
+            max,
+        ))
     }
 }
 

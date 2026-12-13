@@ -127,15 +127,28 @@ pub fn warning(
 }
 
 impl Warning {
+    fn room(&self) -> usize {
+        self.line.as_ref().map_or(MESSAGE_CAP, |line| {
+            MESSAGE_CAP.saturating_sub(line.len_utf16() + 1)
+        })
+    }
+
     pub fn append(&self, delta: impl FnOnce(usize) -> Option<J>) -> Option<J> {
-        let Some(line) = &self.line else {
-            return delta(MESSAGE_CAP);
-        };
-        Some(
-            match delta(MESSAGE_CAP.saturating_sub(line.len_utf16() + 1)) {
-                None => js![PREFIX, line],
-                Some(text) => js![text, "\n", line],
-            },
-        )
+        match delta(self.room()) {
+            None => self.line.as_ref().map(|line| js![PREFIX, line]),
+            Some(text) => Some(self.join(text)),
+        }
+    }
+
+    /// None means an expected delta was refused, not a standalone warning.
+    pub fn append_spoken(&self, delta: impl FnOnce(usize) -> Option<J>) -> Option<J> {
+        Some(self.join(delta(self.room())?))
+    }
+
+    fn join(&self, text: J) -> J {
+        match &self.line {
+            Some(line) => js![text, "\n", line],
+            None => text,
+        }
     }
 }
