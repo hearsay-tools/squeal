@@ -3,12 +3,28 @@ use super::*;
 use squeal_hooks::Harness::Antigravity;
 use squeal_json::{array, to_string};
 
-const PRIMER: &str = "Squeal runs this repository's checks in the background and tells you with your next tool call when one changes; a pass is silent. Read the squeal skill before you run or judge tests: it says what to do instead of a hand run, and with a failure you did not cause. `squeal checks` lists this repository's checks and when each runs; `squeal status` gives the current results.";
+#[path = "native/starts.rs"]
+mod starts;
+#[path = "native/tools.rs"]
+mod tools;
+
+const PRIMER: &str = concat!(
+    "Squeal runs this repository's checks in the background and tells you with your next tool ",
+    "call when one changes; a pass is silent. Read the squeal skill before you run or judge ",
+    "tests: it says what to do instead of a hand run, and with a failure you did not cause. ",
+    "`squeal checks` lists this repository's checks and when each runs; ",
+    "`squeal status` gives the current results."
+);
 
 // Registration is a historical snapshot, not the live `produced` observation.
 fn header(revision: i64, primer: bool) -> String {
+    let changes = match revision {
+        0 => "",
+        1 => "Revision 1 (changed helper.mjs).\n",
+        _ => unreachable!(),
+    };
     let mut text = format!(
-        "SQUEAL · registered at revision {revision}\nKnown failures: 0; 0 of 1 test file is current (run on the files as they are now), and `squeal status` counts the rest."
+        "SQUEAL · registered at revision {revision}\n{changes}Known failures: 0; 0 of 1 test file is current (run on the files as they are now), and `squeal status` counts the rest."
     );
     if primer {
         text.push_str("\n\n");
@@ -42,6 +58,7 @@ struct State {
     delivered: Option<i64>,
     denied: Option<i64>,
     uncovered: Option<Value>,
+    counts_owed: Option<Value>,
 }
 
 impl Shell {
@@ -73,6 +90,7 @@ impl Shell {
                     .read(tx, Slot::TestCommandDenied)?
                     .stored()
                     .map(|n| n.as_i64().unwrap()),
+                counts_owed: pin.read(tx, Slot::CountsOwed)?.stored().cloned(),
                 uncovered: pin.read(tx, Slot::Uncovered)?.stored().cloned(),
                 pin,
             })
@@ -100,12 +118,36 @@ impl Shell {
         to_string(&answer)
     }
 
+    fn start(self, pair: &Pair<'_>, source: &str, text: &str) {
+        let cwd = pair.roots[0].name();
+        let input = if self.host == Antigravity {
+            object! {"conversationId"=>self.session,"hookEventName"=>"SessionStart", "cwd"=>cwd}
+        } else {
+            object! {"session_id"=>self.session,"hook_event_name"=>"SessionStart", "cwd"=>cwd, "source"=>source}
+        };
+        self.check(
+            pair,
+            0,
+            "session-start",
+            input,
+            &self.context("SessionStart", text),
+        );
+    }
+
     fn prompt(self, pair: &Pair<'_>, text: &str) {
         let cwd = pair.roots[0].name();
         if self.host == Antigravity {
-            self.check(pair,0,"pre-invocation",object!{
-                "conversationId"=>self.session,"hookEventName"=>"PreInvocation", "cwd"=>cwd, "invocationNum"=>0
-            },&self.context("PreInvocation",text));
+            let first = object! {
+                "conversationId"=>self.session, "hookEventName"=>"PreInvocation",
+                "cwd"=>cwd, "invocationNum"=>0
+            };
+            self.check(
+                pair,
+                0,
+                "pre-invocation",
+                first,
+                &self.context("PreInvocation", text),
+            );
         } else {
             self.check(
                 pair,
@@ -119,9 +161,9 @@ impl Shell {
         }
     }
 
-    fn post(self, pair: &Pair<'_>, text: &str) {
+    fn post_input(self, pair: &Pair<'_>) -> (&'static str, &'static str, Value) {
         let cwd = pair.roots[0].name();
-        let (entry, name, input) = match self.host {
+        match self.host {
             ClaudeCode => (
                 "post-tool-batch",
                 "PostToolBatch",
@@ -145,7 +187,11 @@ impl Shell {
                 },
             ),
             _ => unreachable!(),
-        };
+        }
+    }
+
+    fn post(self, pair: &Pair<'_>, text: &str) {
+        let (entry, name, input) = self.post_input(pair);
         self.check(pair, 0, entry, input, &self.context(name, text));
     }
 }
@@ -171,5 +217,13 @@ fn late_prompt() {
             assert_eq!(last.delivered, None);
         }
         pair.shutdown(d);
+    });
+}
+
+// A current observation, not a claim that the engine produced a new result.
+// Restarts may restore one. An uncovered edit need not trigger a new run.
+fn current_at_one(pair: &Pair<'_>, d: &Live) {
+    pair.roots[0].until(&d.server, |v| {
+        v["observation"]["revision"] == 1 && v["files"][0]["current"].as_bool() == Some(true)
     });
 }
