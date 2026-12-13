@@ -82,6 +82,7 @@
 #   test/docs/cli-mutations.test.ts
 #   test/docs/cli-reference.test.ts
 #   test/evals/claim-grades.test.ts
+#   test/evals/discovery-cell.test.ts
 #   test/evals/grade.test.ts
 #   test/evals/malformed.test.ts
 #   test/evals/node-test-cut.test.ts
