@@ -326,3 +326,19 @@ check for each, naming the responsible row. Prefer explicit schedules and
 source citations over broad speculation. Report actionable cases promptly.
 No product edits, live runs, bench or board changes. The final reviewer
 will be independent of this challenge.
+
+### Retirement and launch checks from the early challenge
+
+- 61 drains only already accepted jobs. 67 and 68 must stop all producers
+  before the retiring root's fence. Pause A after Full or rollback, retire,
+  then attempt retry after B seeds: no write, notification or cleanup for B.
+  68 keep admission outside the panic boundary until owner teardown and
+  fence. Block a commit, panic after Local submission and race a sibling.
+- 68 and 69 give each registration a restart-unique incarnation. The first
+  run sequence repeats. 64 reject a conflicting run id rather than stealing
+  provenance. 70 prove both first runs survive a daemon death at one root.
+- 65 and 66 treat invalid permissions between bind and chmod as unsafe, not
+  vacancy. 69 ensure a safe initial mode at dedicated daemon startup before
+  threads or document fail-closed recovery. Never change a worktree's umask.
+  Delay an old shutdown or unregister across replacement. Pin the server
+  incarnation; 69 also serialize the root operation against re-registration.
