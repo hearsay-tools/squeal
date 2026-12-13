@@ -81,6 +81,18 @@ impl WorktreeEngine {
         if self.pending().is_some() {
             return Ok(soon);
         }
+        // An acknowledged conflict already barred the whole tier. Keep its
+        // validated reads, but don't wait for a clean tree to reject its results.
+        if self.held()
+            && self
+                .flight
+                .as_ref()
+                .is_some_and(|f| f.bar_all && !f.active())
+        {
+            self.learn()?;
+            self.finish(at)?;
+            return Ok(now);
+        }
         let batch = self.deferred.take();
         let wake = self.watch.next_wake();
         if let Some(mut batch) = batch {
