@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { REPO_ROOT } from "../../src/harness/build.js";
 import { git, initRepo, tempDir, writeFile } from "../hash/git-repo.js";
 
@@ -20,7 +20,10 @@ const BUNDLE = "plugins/pi/dist/worker.mjs";
 const pin = (version: string) => `SQUEAL_VERSION=${version}\n`;
 const manifest = (version: string) => JSON.stringify({ version });
 let cleanup: () => void;
-afterEach(() => cleanup());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  cleanup();
+});
 
 // A small stand-in for build:plugin. The real build is exercised on a scratch candidate.
 function candidate() {
@@ -133,6 +136,7 @@ it("keeps check:version's independent adapter gate even with a root raise", () =
 });
 
 it("does not let a Git replacement hide the actual base version", () => {
+  vi.stubEnv("GIT_NO_REPLACE_OBJECTS", undefined);
   const { root, run, base, commit } = candidate();
   writeFile(root, "package.json", manifest("0.1.7"));
   commit();

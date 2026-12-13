@@ -38,8 +38,12 @@ Own `scripts/landing-queue*.ts`, `test/landing-queue*.test.ts`. Implement the D1
 
 ## 010-49 (slice, use /worker)
 
-Own `scripts/prepare-release*.ts`, `test/prepare-release*.test.ts` and `scripts/package-codex-runtime.ts` for git replacement protection and checking complete, lossless paths before extraction (including names with tabs). Reuse packageCodexRuntime. Automate offline preparation and verification of install.sh, runtime and descriptor for one full SHA, matching root version and installer pin. Guard git replacements throughout. Verify again against the expected commit, not mutable manifest claims. Refuse existing outputs and unsafe paths. Print tag, asset names and digests for comparing with publication. No tags, hub changes, network or CI/review claim. Test wrong SHA, stale pin, symlinks, replace refs, partial output and tampering in scratch. Report interface early. 010-45 owns version logic; coordinate reuse through parent.
+Own `scripts/prepare-release*.ts`, `test/harness/prepare-release*.test.ts` (isolated: runtime fixture loads bundle hooks) and `scripts/package-codex-runtime.ts` for git replacement protection and checking complete, lossless paths before extraction (including names with tabs). Reuse packageCodexRuntime. Automate offline preparation and verification of install.sh, runtime and descriptor for one full SHA, matching root version and installer pin. Guard git replacements throughout. Verify again against the expected commit, not mutable manifest claims. Refuse existing outputs and unsafe paths. Print tag, asset names and digests for comparing with publication. No tags, hub changes, network or CI/review claim. Test wrong SHA, stale pin, symlinks, replace refs, partial output and tampering in scratch. Report interface early. 010-45 owns version logic; coordinate reuse through parent.
 
 ## 010-50 (repair, use /worker)
 
 Own only `test/ci-shard.test.ts` and evidence. CI 49044213689, 49050313135, 49054429498, 49082121302, 49084844548 timed out at line 284. Probe Vitest list startup under real contention. Separate its bounded setup from comparison and report failure or timeout clearly. Keep real Vitest discovery, exact file equality and all guards, no blanket timeout. Verify under representative load on boat, 22.19 and 26.
+
+## Independent review
+
+Use /reviewer. Check the named candidate against 010 D14, process 5 to 6c and 032 D15. Try to break queue order, idempotency, exact version and asset verification, test isolation and guardrails. No publishing or live queue writes. 011-304 has evidence and a separate repair brief here, not the repair itself. Commit only `reviews/wave-7.md` in this spec.

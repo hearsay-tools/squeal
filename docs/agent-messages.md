@@ -31,7 +31,7 @@ Incoming messages wake you without a wait. They close no wait. `cez message conv
 
 ## Landing
 
-For code, run `node scripts/landing-queue.ts` with the arguments below in the candidate worktree. This coordinates cooperating tasks in **one clone**. The private ref is local: never push it, mirror it or edit it by hand. Keep the queue separate from the hub release window.
+For code, run `node scripts/landing-queue.ts` with the arguments below in the candidate worktree. This coordinates cooperating tasks in **one clone**. The private ref `refs/hsq-local/squeal-landing` is local: never push it, mirror it or edit it by hand. Keep the queue separate from the hub release window.
 
 1. Disable Git replacements (`export GIT_NO_REPLACE_OBJECTS=1`) throughout. After independent PASS, fetch main and read `hsq message tasks` (including any further pages). Use `join <full-sha>` at the reviewed HEAD. Save the ticket and SHA in the handoff. A repeat for that same task and SHA recovers the ticket. `status` shows the order. When behind another owner, wait for that task's message or settlement, then read status again. Recheck after registering if a handoff could have raced the read. A wake is not a grant.
 2. **Migration and other clones.** Identify active landing coordinators. Confirm queue participation in this clone once per peer. For an older or separate coordinator, the queue head must also request the legacy turn by peer message, naming the candidate and version, and wait for explicit clearance. Honor earlier turns, notify these peers when giving back the turn and verify new arrivals before push. Stop on ambiguous ownership. Never treat silence or a stale timestamp as clearance.
@@ -48,7 +48,7 @@ pnpm exec tsx scripts/prepare-release.ts --commit "$sha" --out "$out"
 pnpm exec tsx scripts/prepare-release.ts --verify --commit "$sha" --out "$out"
 ```
 
-Record the tag and digests. Preparation publishes nothing. Take the release window below, recheck the selected main commit, tag identities and hub state, then follow process 6a for tags and hub validation. Verify the prepared bytes again before publishing:
+Use the same Node and zlib build for both runs. Record the tag and digests. Preparation publishes nothing. Take the release window below, recheck the selected main commit, tag identities and hub state, then follow process 6a for tags and hub validation. Verify the prepared bytes again before publishing:
 
 ```sh
 gh release create "$tag" --verify-tag --latest --title "squeal $version" --notes "$reviews" \
