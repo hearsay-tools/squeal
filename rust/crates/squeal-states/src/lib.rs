@@ -45,7 +45,7 @@ mod yield_row;
 
 use std::collections::HashSet;
 
-use squeal_code::Collation;
+pub use squeal_code::Collation;
 use squeal_json::{Object, Value};
 use squeal_store::{Snapshot, StoreError};
 
