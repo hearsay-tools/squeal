@@ -1,6 +1,6 @@
 # 032 Rust core: status
 
-Stage: approved (2026-12-11); Wave 0 landed in 0.1.801, Wave 1 landed at `9da5512561`, Wave 2 (Slice 1a, `code`) landed at `7b34ed0967`, Wave 2b (Slice 1b sections) landed at `885db3355a`, Wave 2c (policy facts, host probes) landed at `1037038956`, Wave 2d (row 032-08, the assembly) landed at `ade4ff3ae8`: Slice 1 (`code` and `status --json`) done; Wave 3 (rows 032-17, 032-18: text helpers, local zone, `ps` host source) landed at `32f42c3818`; Wave 3b (rows 032-19 to 032-21: the status section renderers, the `ps` model) landed at `43526b44bb`; Wave 3c (rows 032-22, 032-23: text `status`, `ps --json`) landed at `284fd93ed2`: spec D12's Wave 3 done; Wave 4 landed at `c06b3f54b6`; Wave 5 in progress, coordinator `4ff61713`
+Stage: approved (2026-12-11); Wave 0 landed in 0.1.801, Wave 1 landed at `9da5512561`, Wave 2 (Slice 1a, `code`) landed at `7b34ed0967`, Wave 2b (Slice 1b sections) landed at `885db3355a`, Wave 2c (policy facts, host probes) landed at `1037038956`, Wave 2d (row 032-08, the assembly) landed at `ade4ff3ae8`: Slice 1 (`code` and `status --json`) done; Wave 3 (rows 032-17, 032-18: text helpers, local zone, `ps` host source) landed at `32f42c3818`; Wave 3b (rows 032-19 to 032-21: the status section renderers, the `ps` model) landed at `43526b44bb`; Wave 3c (rows 032-22, 032-23: text `status`, `ps --json`) landed at `284fd93ed2`: spec D12's Wave 3 done; Wave 4 landed at `c06b3f54b6`; Wave 5 landed at `c9194a9b37`; Wave 6 in preparation, coordinator `4ff61713`
 Started: 2026-12-11
 
 ## Decisions so far
@@ -65,6 +65,10 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-13, the human (card `afa46cde`): `reviews/wave-5-r4.md` confirmed both R3 repairs but found a false current pass after two acknowledged edits through a hard link to an ignored patch. Authorize one B1 repair and independent re-review (`tasks/wave-5-repair-r4.md`). Match observed aliases by physical file identity for invalidation only. Keep the logical digest unchanged.
 
 - 2026-12-13, the human (card `0e982d2f`): defer Wave 5 R5 B1 to [#379](https://github.com/hearsay-tools/squeal/issues/379), with no cutover deadline. `reviews/wave-5-r5.md` confirms the R4 cases now go stale but a replacement patch can still escape invalidation. `research/wave-5-patch-risk.md` reproduces the same false pass in TypeScript 0.1.809. D14 records the narrow exception. No repair or change to frozen inputs.
+
+- 2026-12-13, coordinator `4ff61713`: Wave 5 (032-43 through 032-55) landed at `c9194a9b37` without a release or version change. Native observation, revision and key tracking, tier scheduling and the bundled host now run in a per-worktree engine. The live proof used two linked worktrees and both Node 22.19/26.13 pairings. Repairs cover patch and executable changes during a run, ignored install inputs at restart and terminal loss with an unreadable root. `reviews/wave-5-r5-addendum.md` PASS on the unchanged candidate under D14 (human card `00e22829`); the original R5 FAIL remains on record. #379 is not fixed.
+
+- Verification: candidate Rust 49090376468, Rust parity 49090376573, Private material 49090376581 and CI 49090403947 passed. The Node 22 shard 6 run timed out at 5 s in `test/code/pass/staged.test.ts:157`; 5/5 passed alone (1,786 ms for that case), then the failed jobs passed on attempt 2. Earlier candidates hit the separate `ci-shard.test.ts:284` timeout. Local: 140 focused Rust tests, 172 engine/wire tests per pairing, 311 Vitest checks per Node. Wave 6 owns persistence, recovery, S1 duration estimates and the boat.dev RAM and lock smoke. Paired launcher benchmarks remain Wave 10.
 
 ## Open questions
 
