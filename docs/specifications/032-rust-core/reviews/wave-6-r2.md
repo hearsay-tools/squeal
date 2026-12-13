@@ -1,0 +1,75 @@
+# Wave 6 independent R2 review: FAIL
+
+**FAIL `cca4bcd06cbcddec1be262787b10b2b47209f05e`**. One proven blocker (032-66 launch test), one plausible follow-up, no nits. R1 B1's disconnect is fixed. A **different assertion** failed on two platforms. B2, B3, B4, the reproduced S1 and the unrelated-waiter schedule are closed on the evidence below. No new product failure proven.
+
+## Verification
+
+Linux, `export GIT_NO_REPLACE_OBJECTS=1` throughout. Assigned `cand/032w6r2`, `45b2490a078a1fa1f75bafeb8bba494d1619805d..cca4bcd06cbcddec1be262787b10b2b47209f05e`. Before writing this file:
+
+- `git rev-parse HEAD origin/cand/032w6r2`: assigned tip twice. `git status --short` and `git diff --check 45b2490a..HEAD`: empty. `git rev-list --count 45b2490a..HEAD`: 125. `git diff --shortstat 45b2490a..HEAD`: 155 files, +20,615/-120. R1 is not an ancestor: `git merge-base 5655d1733d HEAD` = `5665af2da9eceb7220953d50ba8a7a3ecf4ede2b`. Compared **trees** against `5655d1733d37294621683772c2ff5f76c7173e2d`: `git diff --shortstat 5655d1733d..HEAD -- rust` = 38 files, +1,572/-108. No further `.github`, `test`, `src` or plugin delta. Unchanged 0.1.811.
+- `gh run list --commit $(git rev-parse HEAD)`, `gh run view <id> --json headSha,jobs`, `gh run view 49113992824 --log-failed`, `gh run view 49113992771 --log`: Rust **49113992824 failed** macOS 26 and Ubuntu ARM, passed Ubuntu x64. Private material 49113992788 passed. Rust parity 49113992771 passed, including CLI, host probes, bundled wire, 72 ignored engine and 37 ignored daemon cases per Node order. CI 49113992779: Node 24 lint/typecheck/version-sensitive and Node 26 version-sensitive passed; Node 22 shards pending at inspection. No retries.
+- `~/.codex/plugins/data/squeal-hearsay/bin/squeal checks`: 0 test files here, no Rust coverage. `status --wait 60000`: returned on quiet at revisions 0 and 2, tests not listed, remote dormant. `status --wait 60000 docs/specifications/032-rust-core/reviews/wave-6-r2.md` after drafting: exit 3 after 60 s, revision 1 not listed, remote dormant. Selection unknown, not a pass. Per the review limits no local pnpm install, broad lint/typecheck, plugin build, full suite, live-store experiment or benchmark. Local TS gates and non-Linux behavior unverified here.
+
+Focused commands from `rust/`, pinned Cargo, committed `plugins/claude-code/dist/cli/squeal.mjs`. `D/` and `E/` below mean `rust/crates/squeal-daemon/` and `rust/crates/squeal-engine/`.
+
+```sh
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator \
+  --test journal --test launch --test results --test inventory --no-run
+export SQUEAL_NODE=$HOME/.nvm/versions/node/v22.19.0/bin/node
+export SQUEAL_PEER_NODE=$HOME/.nvm/versions/node/v26.13.0/bin/node
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator \
+  --test journal --test launch --test results --test inventory -- --include-ignored \
+  --test-threads=1 visibility:: revision:: timeout_does_not_free colliding_names recursive::
+export SQUEAL_NODE=$HOME/.nvm/versions/node/v26.13.0/bin/node
+export SQUEAL_PEER_NODE=$HOME/.nvm/versions/node/v22.19.0/bin/node
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-engine --test peer --test outcomes --test keying \
+  -- --include-ignored --test-threads=1 unrelated_growth_keeps reload_uses_growth \
+  colliding_names a_seed_must runtime_expansion_delta
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator \
+  --lib --test journal -- --ignored --test-threads=1 panic_after_local_submission \
+  retirement_drops_certain peer_growth_after_snapshot peer_commits_between_capture stopped_ignored_add
+```
+
+Build exit 0 (54.09 s). Passed/filtered: inventory 2/3, journal 9/12, launch 1/12, results 2/11; keying 1/31, outcomes 2/18, peer 2/4; daemon library 3/16, journal 2/19. **24 passed, 0 failed** across these filters, not 24 per order. Node 22 emitted SQLite experimental warnings.
+
+## R2-B1 [proven, blocking] The launch-lock proof races other child creation
+
+032-66, spec goal 1. `D/tests/launch/process.rs:150-179`, `process::real_setsid_launch_has_one_claim_until_ready_and_no_lock_leak`. After `ensure` returns Ready, the first nonblocking launch-lock acquisition at line 177 unwrapped `WouldBlock`. Rust 49113992824: macOS 10 passed/1 failed; Ubuntu ARM 11 passed/1 failed/1 ignored. This proves contention at that instant and a red candidate test. It does **not** identify the holder, prove a lasting leak or show a second daemon.
+
+`D/src/launch/mod.rs:31-60` holds the claim until the handshake. `launch/spawn.rs` passes only the lifetime file as stdin. But another fixture in this test process can fork while the claim is held. Close-on-exec does not exclude a child paused **before** exec. Two separate observations:
+
+- My `python3 -` Linux control: in a temporary directory, open a non-inheritable claim, `fcntl.flock(LOCK_EX)`, fork a child gated by a pipe before `os.execl('/usr/bin/true','true')`, close the parent's copy and try `LOCK_EX|LOCK_NB` on a new open. `inheritable False`, errno 11. Release the pipe, reap (0), same lock succeeds. This checks the mechanism, not the CI process tree.
+- Coordinator relays 032-66's controlled Linux launch reproduction: hold an unrelated `Command::pre_exec` during Starting. At Ready, `/proc` showed the claim in the sibling, not launcher or server; `WouldBlock`. After exec the sibling lost it and acquisition succeeded with the same server alive. Not my run, and no such descriptor trace on CI.
+
+**Repair (032-66):** isolate the lock-sensitive proof from unrelated forks, including parallel fixture git/spawn paths. A dedicated exact-test subprocess or shared exclusion covering all such paths can preserve the immediate assertion. Retain the contended check during Starting, available launch lock with the same live Ready server, occupied lifetime lock, one launch, bounded shutdown and reaping. Keep concurrent starters inside their own proof. Test with normal parallel libtest on all three runners. Do not mask contention with a sleep or unlock the lifetime file.
+
+## What fits on re-review
+
+- **R1 B1:** `D/tests/launch/process.rs:102-120,211-238` gates the first accepted reply until timeout and tolerates only broken pipe/reset. The next Starting probe and Ready join share an incarnation, one start and held lifetime. Passed locally and on the two failing jobs. The real `D/src/socket/desk.rs:113-146` drops a failed greeting or disconnected peer, not the listener.
+- **B2:** `E/src/assembly/writer.rs` exposes pass movement and quiet wake. `D/src/journal/batch.rs` combines it with actual ledger movement, not revision number alone. In one transaction `ledger::apply` and `results::invalidate` remove usable keys and pending flags and withdraw file/test validity. Setup, membership, witnesses and shared history survive. `D/tests/journal/read.mjs` uses real TS repositories, `classOf` and `classify`. Old pass before rollback, unknown after broken-config commit without inventory, stale under a different key, fail after execution. Fault after state update rolls everything back. Listing-only and quiet install changes withdraw even at a stationary cursor. Two quiet no-ops keep the pass; an unnumbered inode change with identical bytes withdraws it and renewed inventory restores the same witness.
+- **S1 with B2:** `D/src/journal/shared.rs` withdraws peers on actual growth in their projects in the merge transaction. A delayed inventory replaces membership first, checks those projects against its applied stamp **before** advancing project stamps, then reclassifies and binds exact evidence. Delayed results classify against the stored key, never put one back. The frozen reader saw unknown immediately after growth and again after the delayed inventory or result committed, before ack. Both roots growing on retry preserved both imports. A failed peer transaction retained the pass. Same-project growth for a different file restored the original witness; duplicate learning restored a withdrawn key once without another stamp. This last case needs `withdrawn_since` even when the in-memory union did not change. No peer pass borrowed.
+- **B3:** `E/src/outcomes/{report,state}.rs` compares the final projected set by kind and writer TEXT spelling, including fallback tests from file errors. Seed validation uses the same distinction. `NameCollision` yields no accepted key, invented names, failure row or transition. Prior states become unknown, not a local hit at the same key. An older shared result remains history. One surrogate alongside a normal name still records a failure and recovery. No change to D5 uniqueness, UTF-16 witness or D14 fingerprint rule.
+- **B4:** `E/src/keying/plan.rs` retains newly expanded directory ids per reader. `D/src/inventory/shared.rs` adds them to `observed.<project>` on inventory capture, distinct from recursion requests and module glob additions. Clear on matching inventory ack. With supplied recursive evidence (node:test itself reports module loads), `data/sub/` survived deletion and restart at revision 1 with unchanged key, closure, run count and stamp. Overlapping peer expansions survived rollback and retry without republishing growth.
+- **032-74:** the published project index, not historical slots, controls invalidation. `app` growth no longer removes a ready `left`/`right` waiter. Both asks recur at 26 ms, the earlier holder is denied at 28 and the waiter wins at 51. A delayed unrelated inventory also stayed ready after journal ack. Growth before and during switch to `future` entered its closure and environment; malformed input did not partially merge. Mixed relevant growth fenced readiness. This does not guarantee progress past 250 ms expiry, a genuine no-ask turn or continuing relevant growth.
+
+## Independent service cut
+
+`python3 "$TMPDIR/r2.py"` (throwaway, removed), Linux, one 0700 temporary clone `repo` and detached linked `peer`, private home, empty `node_modules`, git children umask 077. Follow `D/src/service/NOTES.md`: `init`, foreground `serve`, ready `ping`, pinned `register`, `status ... files`, `refresh ... files`, `unregister` and `shutdown`. Explicit `/usr/bin/git`, Node 26.13.0, committed bundle and PATH. Git replacement disabled. Read only the fixture's scratch database via `mode=ro`.
+
+1. Connect then close a Unix peer without reading. Next ping ready, version 0.1.811. Each root has `x.test.mjs` as in `D/tests/journal/peers.rs::DYNAMIC`, `repo.mjs` and `peer.mjs` both exporting 1. Baseline lookup-then-run-missing, runtime inputs on, coverage off. Start `repo` as `app`, `peer` as `other`. Two passes per root including file. Refresh preserved the first run.
+2. Switch `peer` to `app`. `observed.app` now contains `peer.mjs`, `repo.mjs`, `x.test.mjs`. `repo` rekeyed at revision 0 from `935328032…` to `ca2c57f42…`, matching `peer` at revision 1 with distinct local runs.
+3. Replace `repo` test with R1 B3's failing `\ud800` and passing `\ud801`. Two unknown, not current. Sibling refresh current. Retire and register `repo` again. Old unregister rejected with `Conflict`; new incarnation still unknown. Restore source: revision 2, same union key, two passes on a new run.
+4. Break config and test together. Revision 3, problem, not current. `SELECT worktree_id,key IS NULL,outcome,validity,count(*) FROM test_file_keys JOIN known_states USING(worktree_id) GROUP BY worktree_id,key,outcome,validity` gave one `1,pass,stale,2` and one `0,pass,current,2`. Main writer failures 0. Shutdown `{}`, foreground exit 0, socket gone.
+
+## Should-fix S1 [plausible, nonblocking] Distinguish cold discovery from an existing waiter
+
+`E/src/keying/observed.rs:282-284`, `assembly/learn.rs:27-37`, `assembly/drive.rs:126-150`. Before the **first** publication every project is treated as relevant. Repeated `app` additions during a slower split root's first scan could restart discovery before it ever asks. This is not the reproduced FIFO withdrawal, nor proof that a smoke delay has this cause. 032-74: inject new unrelated observations between initial closure calls and count first publication and offers. If progress suffers, retain the union but avoid restarting provably unrelated initial scans. Preserve the mixed-growth and switch cases. No nits.
+
+## Handoff and limits
+
+- Preserve the scratch-only boundary, validated existing files and D5 schema, one guarded owner through socket cleanup and three writer closes. No live fallback, D3 change, new D15 exemption or public reference change. A wrong-mode socket is not vacancy. A `setsid` fallback is not cgroup isolation. Real user-bus scope, macOS busy-child crash cleanup and arbitrary descendants not verified here.
+- Fence before seed. Sync between writes, never mutate an outstanding token. Keep the 5 s journal budget and at most two retries after certain busy rollback. Ack once, reload the full union on stamp mismatch and force a check after projecting fresh detail. Last status, ready alone and quiet are not a current pass. Pin both server and registration; recheck after waits. Driver deadline 30 s. No replay on ambiguity.
+- Retain Local capacity through cancellation and result ack, and on panic through the fallback fence. Unleased edits count against later offers. The panic and retirement cuts kept the seat and prevented a late retry. Failed fence means quarantine, not reuse. Preserve 3 s quiet, 600 s unused quiet, 1,800 s stalled and 60 s empty limits, no active-flight expiry, and descriptor-relative cleanup (32 abandoned entries, 8,192 children and 16 levels each). Linux `linked_worktrees_survive_owner_loss` proves busy-child death separately from taking the lock, not by socket absence.
+- **032-57 stays open for all twelve.** `D/tests/live/handoff.rs` exercises real `ensure`, ping, locks and endpoint changes. Cases 1-4 join across startup/registration; 5-6 supply the stop externally; 7 includes a socket gap; 8 replaces during a stopping reply; 9-12 use different endpoint incarnations, not persisted time/version/token decisions. Still require `test/cli/start-handoff.test.ts`'s public `start` semantics: record, exit and claim transactions, only the proven predecessor stopped, zero new waiters, no replacement or residual claim, registered successor, output and exit.
+- **#379 only:** after selection the ignored patch behind a symlink is replaced, then changes and reverts through a visible hard link to the replacement, with runtime observation off. Not edits through a link to the original inode. No broader waiver.
+- **032-71 pending separately:** research workers own R1 `5655d1733d` and R2 `cca4bcd06c` boat.dev development-daemon smokes. Keep results separate. Three linked 500-file roots, one split, concurrent edits, first progress and settlement, two idle readings, before registration and after retirement, child PSS/RSS, queue versus busy, integrity and cleanup. Historical TS `wt-3` (`47876a34b5`) is not a paired benchmark. Launcher `@scheduler`, `@worktrees`, `@ff` comparisons wait for Wave 10. Repair 66 and review the new exact SHA with CI before landing. No Wave 7 or cutover clearance.
