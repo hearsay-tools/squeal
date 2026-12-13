@@ -49,8 +49,8 @@ Spec: `specifications/005-agent-adoption/spec.md`, approved 2026-10-09 by the hu
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 005-166 agent entry routes | review | 005 D3/D6, `research/README.md`: inspect site navigation and the raw Quick Start handoff. | Evidence for both routes, command and safety checks against the release, ranked findings. |
-| 005-167 CLI reference | running | 005 D6, `tasks/wave-48.md`: public command paths and flags. | Offline registration, help and catalog comparison catches new and stale entries. |
-| 005-168 settings reference | running | 005 D6, `tasks/wave-48.md`: repository and user settings. | Offline schema and catalog comparison with negative cases, nested fields and default checks. |
-| 005-169 pools reference | running | 005 D6, `tasks/wave-48.md`: machine pools. | Real loader or validator inventory checked against documented paths with negative cases. |
-| 005-170 reference generation | running | 005 D6, `tasks/wave-48.md`: one catalog for all live skills and website. | Offline generated-file test, skill links, production comparison and website sync verified. |
-| 005-171 align installed guidance with the handoff | running | 005 D3/D6, `research/agent-entry-routes.md`: Codex trust, remote consent, shared instance and catalog links. | Setup and policy mirrors and tests agree with the site. No runtime default change. |
+| 005-167 CLI reference | review | 005 D6, `tasks/wave-48.md`: public command paths and flags. | Offline registration, help and catalog comparison catches new and stale entries. |
+| 005-168 settings reference | review | 005 D6, `tasks/wave-48.md`: repository and user settings. | Offline schema and catalog comparison with negative cases, nested fields and default checks. |
+| 005-169 pools reference | review | 005 D6, `tasks/wave-48.md`: machine pools. | Real loader or validator inventory checked against documented paths with negative cases. |
+| 005-170 reference generation | review | 005 D6, `tasks/wave-48.md`: one catalog for all live skills and website. | Offline generated-file test, skill links, production comparison and website sync verified. |
+| 005-171 align installed guidance with the handoff | review | 005 D3/D6, `research/agent-entry-routes.md`: Codex trust, remote consent, shared instance and catalog links. | Setup and policy mirrors and tests agree with the site. No runtime default change. |
