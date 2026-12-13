@@ -17,7 +17,7 @@ impl Drop for Pause {
         let _ = self.1.recv_timeout(Duration::from_secs(5));
     }
 }
-fn pause(r: &Rig, kind: StoreKind) -> mpsc::Sender<()> {
+pub(super) fn pause(r: &Rig, kind: StoreKind) -> mpsc::Sender<()> {
     let (entered, ready) = mpsc::sync_channel(1);
     let (release, wait) = mpsc::channel();
     let barrier = Pause(entered, wait);

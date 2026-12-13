@@ -70,7 +70,7 @@ or external I/O inside SQL. Recheck live authority and budget before reply.
   not that number or a stored timestamp. As in 94, TS's repeated idle check
   can see identical bytes after an intervening prompt. The native pin rejects
   that old wake and poll, even in the same ms (`tests/settlement/turns.rs`).
-- `Leaving(Some(at))` marks, `Leaving(None)` clears. `RecordWait` records
+- `Leaving(Some(at))` marks without returning proof, `Leaving(None)` clears. `RecordWait` records
   this pin's harness. These actions, both prompt actions and `CountHold`
   may run beside preparing or held news, not an in-flight write. See the
   loss cuts below. `TakeHold { holds, handoff_ms, revision }` checks the slow
@@ -85,7 +85,7 @@ or external I/O inside SQL. Recheck live authority and budget before reply.
 
 - Speaking fast Stop: reserve **before** 122 projects Stop facts and delta
   together. Keep the reservation, original pin, `step.guard`, count from
-  the decided view and the child's own pre-ensure leaving timestamp. Check
+  the decided view and the child's pre-ensure `LeaveStamp`. Check
   sides, policy, authority and deadlines outside SQL. For a required main
   hold or blocked child, consume the existing `prepared.bundle` like this
   before `offer` (one short `writer::snapshot` of scratch Main):
@@ -94,7 +94,7 @@ or external I/O inside SQL. Recheck live authority and budget before reply.
   let bundle = snapshot(scratch, StoreKind::Main, |tx| {
       let check = |tx: &rusqlite::Transaction<'_>| step.guard.revalidate(tx);
       if child {
-          prepared.bundle.clear_at_stop(tx, leaving_at, check)
+          prepared.bundle.clear_marked_at_stop(tx, stamp, check)
       } else {
           prepared.bundle.count_at_stop(tx, holds, check)
       }
@@ -105,7 +105,7 @@ or external I/O inside SQL. Recheck live authority and budget before reply.
   the reservation, never attach the original output to a newer decision.
   The guard must include 115's original Turn and Leaving slots, even for an
   active turn (110 does not retain an active turn patch). `holds: u64` is
-  the prior count; `leaving_at: i64` must match. These methods require a
+  the prior count; the full stamp must match, not only its time. These methods require a
   delivered bundle; the driver owns event identity and hold eligibility.
   They bind both slot priors, merging the increment into any idle takeover.
   A changed slot at acceptance refuses the whole main batch. No second
@@ -118,6 +118,41 @@ or external I/O inside SQL. Recheck live authority and budget before reply.
   At-Stop registration is immediate, not a held delta. Slow Stop still uses
   `RecordWait`, then guarded `TakeHold` before any same-revision news. Loss
   of that news never undoes the slow decision. See `tests/settlement/loss*`.
+
+## Real child Stop (032-150, for 119 and 142)
+
+1. `let (pin, stamp) = book.mark_leaving(&p, &c, at, by, check)?;` on a
+   registered real child **before** ensure. Same guard signature and writing
+   gate as `immediate`. The one Main job returns 144's `consumers::LeaveStamp`
+   on commit, without rotating either turn. Keep the receipt pin. For an
+   already confirmed prelude, compare its stamp, generation and 133 turn
+   instead of marking again. Never adopt an existing mark based on `{at}`.
+   Check the caller's other priors in `check`, not in a separate read.
+2. In the decision snapshot use `stamp.current(tx, &c)?` alongside the
+   existing guard. Repeat in `silent` and immediate `Leaving(None)` jobs.
+   For a delivered delta use `clear_marked_at_stop(tx, stamp, check)` on
+   block. Otherwise use `end_marked_child_after_acceptance(tx, stamp, check)`
+   even if the host suppresses the nonblocking text. Both take the stamp by
+   value and return `rusqlite::Result<Bundle>`. Keep the exact bundle through
+   `offer` and any private suspension. No caller-supplied Leaving/Turn patch.
+   Both priors, including the private nonce, are checked again with the view
+   and contact at acceptance. A lost or rejected vote authorizes no cleanup.
+3. Advance the lifecycle fence to `settled.pin` first. Block clears the mark
+   and returns `end_child: false, leave: None`. Nonblocking acceptance returns
+   `end_child: true, leave: Some(stamp)` and **does not remove** the child.
+   Use `owner.end_marked_child(root, (&c, &stamp), harness, at, fence, by)`
+   with this stamp (or the original prelude stamp after a no-news decision).
+   Resume can clear it without rotating; equal-ms re-mark can replace it.
+   A conflict at removal does not undo accepted news. Never fall back to
+   unmarked cleanup, rebind or replay. `end_child_after_acceptance()` still
+   gives `true, None` for legacy callers only. The driver must distinguish
+   these paths; settlement changes neither the service nor the wire.
+
+TS stores only `{at}`. On scratch, a second mark with those same bytes
+cannot pay the first Stop's report or remove a resumed child. No new TS
+slot, timing or output contract. `tests/settlement/loss/{leave,departure}.rs`
+use real scratch writers and lifecycle removal with a test receipt fence,
+not the service, process, suspension or full event sequence.
 
 ## Limits and failure handling
 
