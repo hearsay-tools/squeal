@@ -12,6 +12,7 @@ use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_hooks::news::{self, CheckId, Mark};
 use squeal_json::JsString;
+use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
 
 pub use proof::{CheckProof, FileProof, Proof, RunProof};
@@ -23,6 +24,7 @@ pub struct Read {
     ids: HashMap<Identity, i64>,
     mark: Option<Mark>,
     changes: Option<news::Changes>,
+    history_keys: Vec<(TestFileRef, Option<String>)>,
     fresh: bool,
     at: i64,
     revision: i64,
@@ -72,6 +74,7 @@ pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<Proof<'_>>) 
         states: vec![],
         ids: HashMap::new(),
         changes: None,
+        history_keys: vec![],
         fresh: proof.is_some(),
         installed: None,
         guard: Guard {
@@ -104,6 +107,12 @@ fn identity(c: &CheckId) -> Identity {
 }
 
 impl Read {
+    /// Inventory in this history-only snapshot, including explicit null keys.
+    /// Absence of a row is different from a row without a key.
+    pub(crate) fn history_keys(&self) -> &[(TestFileRef, Option<String>)] {
+        &self.history_keys
+    }
+
     pub fn snapshot<'a>(&'a self, roots: &'a news::TempRoots) -> news::Snapshot<'a> {
         news::Snapshot {
             roots,

@@ -184,6 +184,9 @@ pub(super) fn verify(
                 .ok_or(Error::InvalidQuery)?;
             f.verify(live, &mut read.states, b)?;
         }
+    } else {
+        // Move only the already charged evidence, not the result witnesses.
+        read.history_keys = files.into_iter().map(|(name, f)| (name, f.key)).collect();
     }
     for s in &mut read.states {
         s.validity = s.effective_validity(read.fresh);
