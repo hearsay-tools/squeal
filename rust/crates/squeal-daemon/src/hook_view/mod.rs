@@ -56,6 +56,10 @@ impl<'a> Owner<'a> {
         &self.env
     }
 
+    pub(crate) fn handle(&self) -> &Handle {
+        self.handle
+    }
+
     /// Pending lanes only. Never used as the input to a fresh projection.
     pub fn inspect(&self, end: Instant) -> io::Result<Evidence> {
         self.scratch.validate_root(self.env.root())?;
@@ -206,28 +210,25 @@ impl Cut<'_> {
 impl Guard {
     /// Repeat before submission if any work intervened. No transaction or service lock held.
     pub fn recheck(&self, owner: &Owner<'_>) -> io::Result<()> {
+        self.confirm(owner)?;
+        if !writer::snapshot(owner.scratch, StoreKind::Main, |tx| self.revalidate(tx))? {
+            return Err(io::Error::other("durable evidence changed"));
+        }
+        Ok(())
+    }
+
+    /// Outside SQL only. The driver pairs this with revalidate in the same
+    /// snapshot as the other main guards, not a series of independent reads.
+    pub(crate) fn confirm(&self, owner: &Owner<'_>) -> io::Result<()> {
         if Instant::now() >= self.end {
             return Err(io::ErrorKind::TimedOut.into());
         }
         self.handle.live()?;
         let root = owner.env.root();
         owner.scratch.validate_root(root)?;
-        // A policy write can precede its watch notification. Keep the same
-        // regular file and size requirement as context::External::acquire.
-        match root.join(POLICY_FILE).symlink_metadata() {
-            Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-            _ => return Err(io::ErrorKind::InvalidData.into()),
-        }
-        if &load_policy(root) != self.evidence.loaded() {
-            return Err(io::Error::other("policy changed"));
-        }
+        check_policy(root, self.evidence.loaded())?;
         if !owner.handle.confirm(&self.evidence, self.end)? {
             return Err(io::Error::other("engine changed"));
-        }
-        if !writer::snapshot(owner.scratch, StoreKind::Main, |tx| self.revalidate(tx))? {
-            return Err(io::Error::other("durable evidence changed"));
         }
         Ok(())
     }
@@ -239,4 +240,24 @@ impl Guard {
             && durable::mark(tx, &self.worktree, &self.evidence)? == self.mark
             && Instant::now() < self.end)
     }
+}
+
+/// Compare the selected policy after work outside the main read, including
+/// for history-only steps without an engine guard.
+pub(crate) fn check_policy(
+    root: &std::path::Path,
+    expected: &squeal_policy::LoadedPolicy,
+) -> io::Result<()> {
+    // A policy write can precede its watch notification. Keep the same
+    // regular file and size requirement as context::External::acquire.
+    match root.join(POLICY_FILE).symlink_metadata() {
+        Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e),
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    }
+    if &load_policy(root) != expected {
+        return Err(io::Error::other("policy changed"));
+    }
+    Ok(())
 }
