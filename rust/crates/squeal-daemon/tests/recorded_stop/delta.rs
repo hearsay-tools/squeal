@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "marks.rs"]
+mod marks;
 use StoreKind::{Code, Lint, Main};
 use consumers::{Change, Slot};
 use squeal_hooks::ReportId;
@@ -11,13 +14,17 @@ fn mixed(r: &Rig) {
     );
 }
 
-fn group_mark(r: &Rig, c: &consumers::Pin) -> Option<String> {
+fn mark(r: &Rig, c: &consumers::Pin, slot: Slot) -> Option<String> {
     r.read(|tx| {
-        Ok(c.read(tx, Slot::Groups)?
+        Ok(c.read(tx, slot)?
             .stored()
             .and_then(|v| v.as_str())
             .map(str::to_owned))
     })
+}
+
+fn group_mark(r: &Rig, c: &consumers::Pin) -> Option<String> {
+    mark(r, c, Slot::Groups)
 }
 
 fn offer(r: &Rig, p: &Pin, c: &consumers::Pin) -> (String, ReportId) {
@@ -158,7 +165,8 @@ fn changed_group_and_side_only_news_share_the_same_recorded_cut() {
         Some(r#"[["suite","current"]]"#)
     );
     let p = quiet(&r, &paid.pin, &c);
-    quiet(&r, &p, &c);
+    let p = quiet(&r, &p, &c);
+    marks::stale_boundaries(&r, p, &c, Slot::Groups, "suite", r#"[["suite","not run"]]"#);
 }
 
 fn stale_failure() -> (Rig, Pin, consumers::Pin) {
