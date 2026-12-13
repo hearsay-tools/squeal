@@ -160,3 +160,66 @@ Use `ctx.presence()?` for the pinned engine and `ctx.recheck()?` after waits
 and projection. Replace the receipt pin on an intentional turn advance.
 Use `ctx.adopt(committed_consumer)?` only for this call's own fresh open,
 repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
+
+* `HookOpen` supplies the exact session settings and opens under 114, even
+  without an engine. The temporary environment in that case lasts through
+  registration only. No engine admission. `HookLifecycle` open needs an
+  existing engine. End needs neither engine nor settings. Check the `Pong`
+  incarnation separately. No-launch lookup: `Stats.roots[]` with `phase`
+  `active`, exact `worktree_id_of_real_path(root)` in `worktree`, and exact
+  `registration`. No raw path, environment or generation in stats.
+* `Request::Hook` enters `Service::event` with exact root and registration.
+  The placeholder `drive` refuses `Unavailable`. Replace it and the empty
+  `Continuation` in assembly. Poll, cancel and vote must still match their
+  exact book tokens. Never infer a valid token from `ctx.pins`. A missing
+  consumer is possible only for unpaired Prepare. The owner resolves once
+  and enrolls lazily, including after a restart. Missing or invalid scratch
+  `dev.consumer-harness:` provenance fails closed, not a harness default or
+  migration. Kept registrations retain their pin. Replacing a generation,
+  even within one millisecond, invalidates the old pin.
+* Obtain `Inputs { scratch: ctx.scratch, env: ctx.env, presence:
+  ctx.presence()? }` before borrowing `&mut ctx.fence`. Use `super::now()?`
+  for epoch ms inside `drive.rs`, `ctx.deadline` for every budget. Pass the
+  owner, fence and actual hook harness/process to `hook_registration::open`
+  or `at_stop`. On success use `ctx.adopt(opened.consumer)?` only after a
+  new registration. A raced InTurn keep refuses. Propagate lifecycle errors
+  immediately. Never discard an error and retry on the same context.
+* Use `ctx.advance(pin)?` with the actual pin returned by `book.immediate`,
+  `immediate_reserved`, or settlement. This updates the lifecycle compare
+  too. `ctx.end_child()?` removes only that child, requiring the exact
+  generation and turn at revocation. No outstanding held news: if output
+  needs a verdict, leave the child enrolled, settle its exact positive vote
+  first and advance to the returned pin **before** departing. No positive
+  acknowledgement inferred on negative vote, timeout or lost reply. After
+  intentional departure `ctx.pins` is `None`. Final recheck verifies the
+  same engine and no intervening lifecycle change on this root, without
+  resolving again. Unrelated lifecycle changes can conservatively refuse
+  a missing-pin reply. The service rechecks after reply encoding. Drivers
+  recheck after waits and before mutation, use the book for actual writes,
+  and still need fresh evidence and transaction-local checks.
+* Presence uses this handle's published loop observation and clone clock,
+  not registration success. Before first publication the view is starting
+  with no heartbeat. After two default 5 s heartbeat intervals without an
+  update it refuses rather than infer health or death. `scanned` requires
+  current `ready` (conservative during reconciliation). No separate feed,
+  rest or shortfall evidence here. Neither this nor a last snapshot proves
+  validation. See [105 limits](../context/NOTES.md).
+* Clone-wide lifecycle admission is fail-fast. A logical transition excludes
+  register, replacement, unregister and supervisor retirement even for other
+  roots, so linked-session revocation cannot miss a draining writer. No map
+  lock spans SQL, OS probes, waits or joins. Revoke before draining and
+  reseeding. Before reuse, close the receipt gate and fence all three shared
+  FIFOs in addition to the owner's retirement. A failed drain or ambiguous
+  lifecycle ticket stops the service. No replay. No cross-store atomicity.
+* Supervisor scans active roots roughly every 3 s, with a 5 s pass budget
+  (not a hard bound on filesystem calls or fencing). Pre-engine and retired
+  roots wait until registered again or explicit end/sweep. Probe process
+  identity and waiter state outside SQL. Only `Free` supports 10 min idle
+  expiry. A gone process, leaving over 10 s or 12 h idle is independent.
+  Owner rechecks the exact generation and predicate. Cleanup removes free
+  locks only for explicit ends and expiry, not startup sweeps. Busy or
+  changed targets defer to a new scan. Errors count in `cleanupFailures`.
+* `--test service` covers lifecycle dispatch, restart and lost replies on
+  the real socket. `--lib service::` includes the callback probes, stalled
+  tickets, shutdown and quarantine. These do not prove event decisions,
+  delivery, CLI assembly, performance or parity of unpublished engine facts.

@@ -267,3 +267,28 @@ fn stale_observation_does_not_authorize_live_presence() {
     );
     assert_eq!(result, Err(Refusal::Unavailable));
 }
+
+#[test]
+fn lost_receipt_fence_quarantines_even_after_successful_engine_exit() {
+    let mut f = Fixture::new();
+    let s = &f.service;
+    let id = f.register();
+    let engine = s
+        .registry
+        .lock()
+        .unwrap()
+        .active(&f.settings.root, &id, end())
+        .unwrap();
+    // Inject loss after the engine's own main-store fence, before the
+    // supervisor fences the three receipt queues. Never reuse this slot.
+    engine.stop();
+    assert!(!engine.handle.retire(end()).unwrap().failed);
+    f.writers.take().unwrap().close().unwrap();
+    s.tick(Instant::now());
+    assert!(s.registry.lock().unwrap().failed);
+    assert_eq!(s.stats()["roots"][0]["phase"], "quarantined");
+    assert_eq!(
+        s.register(f.settings.clone(), None, end()),
+        Err(Refusal::Unavailable)
+    );
+}
