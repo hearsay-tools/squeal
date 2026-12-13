@@ -2995,3 +2995,118 @@ full suites here or require a user bus or live store. Check YAML, script
 syntax, test inventory, explain any exceptions. No unrelated workflow or
 product changes. No time-based test skip, timeout increase for individual
 tests, or benchmark change.
+
+## 032-237 Private Git handoff refusal
+
+Repair. Start D `tests/launch/entry.rs:276` on integrated 6061551e53.
+`w7joins8`: 22/26 71 lib cases passed. 26/22, serial `cargo test --locked
+-j 2 -p squeal-daemon --features daemon-allocator --lib -- driver::fast::
+fast_parks_alongside_slow_record stop_facts::policy:: launch::entry::
+socket::pair:: service::preflight:: --include-ignored --test-threads=1`:
+70 passed, slow_record_cannot_invalidate_fast_during_git Unavailable on
+final Slow, after mark cleared. Isolate that test first; find the cause
+before changing code. Own launch/entry and tests, coordinate any other
+narrow change before editing. Preserve original deadline, app ordering,
+real sibling processes and strict results. No retry of a mutation or
+masking, arbitrary sleeps, larger budgets, or assumption it's host load.
+Prove sequential admission and cancellation at barriers; repeat focused
+case on both pairings. Report separately if it also affects 227 or 228.
+
+## 032-238 Service observation dispatch
+
+Finish. Start D `service/hooks/native.rs::native`. Own this dispatch,
+`hooks/observations.rs` and children, 224/230 adapters as needed, service
+fixtures and NOTES. Join 222 Observe before lookup to 223 including Cancel;
+Admit(None,Expected) registered peer Slow, Fast (including children) and
+Claude Wait. Use 224,230 original Prepare on each step. One shared table,
+checked retained bytes, reserve before mutation, win before effect, bind
+once, `next_id` then encode pending and publish after admission; no token
+on failed final checks. Use 224 admit_with rather than sentinel values.
+Preserve 228 Fast End vs Slow Pending. Remove your interim allowances,
+leave 220/223 transfer hooks for 240. Keep missing Fast for 239. Prove real
+Service dispatch and 222 decoding, turn replacement, current and stale
+votes, token rotation, old id after engine arrival, first engine Pending
+then Cancel and positive through handoff per 221. No new fields, socket,
+private, driver policy, transfer or CLI edits. Coordinate 239 extension.
+
+## 032-239 First historical Fast dispatch
+
+Finish after 238 and 231. Start D `service/private.rs::dispatch`. Own
+private first Fast entry and 238 peer first variant plus focused tests.
+Admit(None,Missing) eligible first Fast only; use 231 `recorded_first` on
+original literal inputs after launch suppression; compare original absence,
+policy, expiry and private kind or same peer epoch at every step. No retry,
+engine fallback or standalone claim from null stamp. Fresh guarded entry
+for each private step, one 223 progress variant on peer, 235 for replies.
+Delay and Git outside, win before first mutation, encode once, no report
+or second payment. Prove stopped history only, ABA and launch invalidation,
+expiry/cancel, grace, bounded bytes and side lines; lost output must not
+create debt. Preserve registered path. No new transport, CLI, 231 policy
+or ordinary owner edits.
+
+## 032-240 Receive Slow handoff
+
+Finish after 233. Start D `service/hooks/transfer.rs`. Own transfer,
+Service field, constructor, tag dispatch arms and related tests. Use 233's
+checked internal scratch messages only. Instantiate 220 once per Ready
+server, fail closed for bad fixture ids. Reserve 223 capacity before Open,
+cap by reservation deadline, retain with challenge. Checked selection on
+this server, no lease parked. Finish consumes the one challenge even on
+malformed material with recognized nonce. Call 223 restore_observer with
+that exact reservation and authenticated state; encode on the selected
+owner. No second record or retry. Test real dispatch through codec,
+expiry, movement, 32 lost finishes, altered prior and first engine between
+Open and Finish vs replaced already selected engine. No new authority,
+caller state, external listener, authentication change, socket, private,
+CLI or observations edits. Keep internal-only fixtures and no raw payload
+logs. 238 owns hooks/native and observe; 241 owns sending child.
+
+## 032-241 Forward private Slow on arrival
+
+Finish after 233. Start D `socket/pair/slow/observer.rs::observe`. Own
+that module, private Slow arrival helper and focused pair fixtures. On 227
+Arrival use 233's typed scratch-only send with the exact first Ready and
+shared 193 window, 207 original progress, 190 clock evidence. Check Watch,
+retain original stamp and inputs, forward validated native response to
+215 including Unbound Pending. No retry, re-record, return to private,
+caller-supplied progress, raw payload logs or change to auth. Prove real
+inherited child handling with scripted Ready and cancellation/lost response,
+movement, expiry and enforced check of original answer family. State
+any unavoidable ambiguity. No service receiver, socket client, CLI,
+ordinary pair or external launcher changes. 240 implements receiver.
+
+## 032-242 Waiting Stop process proof
+
+Finish. Own D `tests/hook_process/history/waiting.rs` and declaration.
+Use 226–229 with matching real CLI/dev and scratch fixture; test registered
+native Slow on a live engine then in a separate no-service case. Drive
+actual fast handoff, pin turn, verify RecordWait once, exact action, hold
+and subsequent quiet, lost output and no accidental launch. Include a
+no-required-groups case to verify adapter exit/stdout/stderr, not just
+internal refusal. Keep literal host input and real commands; compare TS
+expectations, isolate first counterexample. No peer arrivals, production,
+launcher or config changes. Run serial focused tests both Node pairings;
+record timing limits. 243 and 244 own sibling files.
+
+## 032-243 Idle process proof
+
+Finish after 238. Own D `tests/hook_process/history/idle.rs` and declaration.
+Use actual Claude Wait CLI with matching dev and initialized fixture.
+Cover no service and linked-root peer, live arrival, one waiter lock through
+vote, original news cutoff, timeout touch, quiet refusal, lost stdout and
+retained wake. Check exact stdout, exit and stderr, unchanged g, no launch
+and peer unaffected. Use deterministic barriers not timing guesses. Run
+focused serial both Node orders. No shared fixture, CLI, launch, Wait policy
+or Stop changes. Report first real failure, never dilute an assertion.
+
+## 032-244 Peer Stop process proof
+
+Finish after 238. Own D `tests/hook_process/history/peer_stop.rs` and
+declaration. Use real CLI/dev pair and `without_engine` to prove registered
+Fast in peer history (ordinary Stopped and quiet) and peer Slow with
+handoff. Check original pinned epoch for votes, generation, durable turn,
+unchanged unrelated root, actual host action/exit/stderr, no launch,
+receipt after lost output. Include real child Leave. Distinguish stale
+recorded attribution from Fresh. Compare 232 private checks and TS.
+No missing main or private transfer yet. Run focused serial both pairings.
+No shared fixture, runtime or socket changes; report any joined defect.
