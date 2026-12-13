@@ -261,6 +261,8 @@ fn oversized_status_keeps_the_handoff_and_hold_budget() {
 #[path = "evidence.rs"]
 mod evidence;
 
+#[path = "direct_live.rs"]
+mod direct_live;
 #[path = "handoff.rs"]
 mod handoff;
 #[path = "history.rs"]

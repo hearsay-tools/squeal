@@ -53,11 +53,12 @@ fn admit(c: &Case, prior: Prior, hook: Hook) -> Result<Reply, Refusal> {
 fn first_native_slow_records_once_then_tag_nine_polls_and_cancels() {
     let c = required(Harness::Codex);
     assert!(!c.state().1);
-    let wait = pending(admit(&c, Prior::Expected(expected(&c)), direct(&c)).unwrap());
+    let wait = pending(start(&c));
     assert!(c.state().1);
     let next = pending(c.send(Action::Poll(wait)).unwrap());
     c.send(Action::Cancel(next.clone())).unwrap();
-    assert!(c.send(Action::Poll(next)).is_err());
+    assert!(matches!(c.send(Action::Poll(next)), Err(Refusal::Conflict)));
+    assert_free(&c);
     assert_eq!(Step::slow_calls(), (1, 0));
 }
 
@@ -144,7 +145,7 @@ fn durable_turn_change_alone_between_compare_and_record_refuses_without_a_lease(
     let (turn, recorded, local) = c.state();
     assert!(!recorded && turn.holds == 0 && local == epoch);
     assert_free(&c);
-    let wait = pending(admit(&c, Prior::Expected(expected(&c)), direct(&c)).unwrap());
+    let wait = pending(start(&c));
     c.send(Action::Cancel(wait)).unwrap();
     assert!(c.state().1);
 }
@@ -152,7 +153,7 @@ fn durable_turn_change_alone_between_compare_and_record_refuses_without_a_lease(
 #[test]
 fn policy_change_does_not_reseed_a_parked_native_wait() {
     let c = required(Harness::ClaudeCode);
-    let wait = pending(admit(&c, Prior::Expected(expected(&c)), direct(&c)).unwrap());
+    let wait = pending(start(&c));
     fs::write(
         c.f.settings.root.join("squeal.config.json"),
         r#"{"stop":{"requireSlowSuite":true,"slowWaitMs":123}}"#,
@@ -161,4 +162,57 @@ fn policy_change_does_not_reseed_a_parked_native_wait() {
     assert!(c.send(Action::Poll(wait)).is_err());
     assert_eq!(Step::slow_calls(), (1, 0));
     assert_free(&c);
+}
+
+pub(super) fn start(c: &Case) -> Reply {
+    admit(c, Prior::Expected(expected(c)), direct(c)).unwrap()
+}
+
+#[test]
+fn native_pending_survives_fast_end_writing_during_first_park() {
+    let c = std::rc::Rc::new(required(Harness::Codex));
+    let case = c.clone();
+    let (send, receive) = mpsc::sync_channel(1);
+    Step::before_slow_check(move |_| {
+        let service = &case.f.service;
+        let engine = service
+            .registry
+            .lock()
+            .unwrap()
+            .active(&case.f.settings.root, &case.id, end())
+            .unwrap();
+        case.event(|ctx| {
+            let (consumer, pin) = ctx.pins.clone().unwrap();
+            let release = case.f.stall();
+            let writing = std::thread::spawn(move || {
+                let action = Write::End {
+                    idle: Idle {
+                        handoff_ms: Some(hooks::now().unwrap() as u64),
+                        ..Idle::default()
+                    },
+                    at_revision: None,
+                };
+                engine
+                    .book
+                    .immediate(&pin, &consumer, action, end(), |_| Ok(true))
+                    .unwrap();
+            });
+            wait(|| {
+                service.writers[0].stats().depth > 0
+                    && matches!(
+                        ctx.book.quiescent(&ctx.pins.as_ref().unwrap().1),
+                        Err(receipts::Error::Busy)
+                    )
+            });
+            send.send((release, writing)).unwrap();
+        });
+    });
+    let reply = admit(&c, Prior::Expected(expected(&c)), direct(&c));
+    let (release, writing) = receive.try_recv().unwrap();
+    release.send(()).unwrap();
+    writing.join().unwrap();
+    let id = pending(reply.unwrap());
+    c.send(Action::Cancel(id)).unwrap();
+    assert_free(&c);
+    assert_eq!(Step::slow_calls(), (1, 0));
 }

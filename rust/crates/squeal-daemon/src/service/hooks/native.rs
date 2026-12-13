@@ -5,6 +5,10 @@ use crate::service::preflight::Launch;
 use crate::socket::native::{Operation, Prior, Reply as NativeReply, Route as Target};
 use squeal_hooks::{Event, Reply as HookReply};
 
+fn first_slow(hook: &Hook) -> bool {
+    matches!(&hook.action, Action::Prepare(p) if matches!(p.event, Event::StopSlow { guarded: false }))
+}
+
 impl Service {
     pub(in crate::service) fn native(
         &self,
@@ -20,8 +24,14 @@ impl Service {
                 prior,
             } => self.event_encoded(&settings.root, id, Some(settings), hook, end, |ctx| {
                 let reply = ctx.admit_native(hook, prior)?;
+                // 156 allows a Slow park alongside Fast End. A parked token
+                // authorizes no read or effect. Do not lose it to Busy after
+                // parking. event_encoded still checks the exact pin and engine.
+                let parked = first_slow(hook) && matches!(reply, HookReply::Pending { .. });
                 let encoded = encode(Target::Engine(id.clone()), reply)?;
-                ctx.check_quiescent()?;
+                if !parked {
+                    ctx.check_quiescent()?;
+                }
                 Ok(encoded)
             }),
             Operation::Admit {
@@ -109,22 +119,11 @@ impl Call<'_> {
     /// One validated Admit, also inside Private::with_call. The outer owner
     /// encodes the result and rechecks the fence before leaving its scope.
     pub(crate) fn admit_native(&mut self, hook: &Hook, prior: &Prior) -> Result<HookReply> {
-        let reply = if self.history.is_none()
-            && let Action::Prepare(p) = &hook.action
-            && matches!(p.event, Event::StopSlow { guarded: false })
-        {
-            // First entry creates the wait. compare_prior requires an existing
-            // record for resumption, so only this entry compares without it.
-            self.direct_slow(hook, prior)?
-        } else {
-            self.admit_prior(hook, prior)?
-        };
-        self.recheck()?;
-        self.check_quiescent()?;
-        Ok(reply)
-    }
-
-    fn admit_prior(&mut self, hook: &Hook, prior: &Prior) -> Result<HookReply> {
+        // First entry creates the wait. compare_prior requires an existing
+        // record for resumption, so only this entry compares without it.
+        if self.history.is_none() && first_slow(hook) {
+            return self.direct_slow(hook, prior);
+        }
         // Never bind after reading durable evidence. Lifecycle movement in
         // the gap since resolution must invalidate this same pin or absence.
         let leave = self.owner.exclusive(self.deadline, || {
@@ -146,12 +145,12 @@ impl Call<'_> {
         let (Action::Prepare(p) | Action::PrepareKept(p)) = &hook.action else {
             return Err(Refusal::Invalid);
         };
-        if self.history.is_some() {
+        let reply = if self.history.is_some() {
             // Collect the original paired seed separately. Only immediate
             // drivers can run here: no Git or polling under the lifetime.
             if matches!(prior, Prior::Paired) {
                 let step = drive::Step::take(self, hook)?;
-                step.paired(self, matches!(hook.action, Action::PrepareKept(_)))
+                step.paired(self, matches!(hook.action, Action::PrepareKept(_)))?
             } else {
                 match p.event {
                     Event::Before { .. }
@@ -161,8 +160,8 @@ impl Call<'_> {
                     | Event::PostToolUse
                     | Event::Interrupt
                     | Event::EndTurn { .. }
-                    | Event::Stop { guarded: true, .. } => drive(self, hook),
-                    _ => Err(Refusal::Unavailable),
+                    | Event::Stop { guarded: true, .. } => drive(self, hook)?,
+                    _ => return Err(Refusal::Unavailable),
                 }
             }
         } else {
@@ -170,11 +169,14 @@ impl Call<'_> {
                 Event::SubagentStop { fork: false, .. } => {
                     let mark = leave.ok_or(Refusal::Conflict)?;
                     let step = drive::Step::take(self, hook)?;
-                    self.fast_after_leave(step, mark)
+                    self.fast_after_leave(step, mark)?
                 }
-                Event::StopSlow { guarded: false } => Err(Refusal::Invalid),
-                _ => drive(self, hook),
+                Event::StopSlow { guarded: false } => return Err(Refusal::Invalid),
+                _ => drive(self, hook)?,
             }
-        }
+        };
+        self.recheck()?;
+        self.check_quiescent()?;
+        Ok(reply)
     }
 }

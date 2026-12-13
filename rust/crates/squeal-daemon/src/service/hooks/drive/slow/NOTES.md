@@ -158,3 +158,24 @@ work but not an untold failure. `tests/service/slow/history.rs` and its
 children exercise both, including a rejected vote after a charged hold,
 movement, and arrival with a spent name and the original budget. These
 are scratch service tests, not process transport or launcher parity.
+
+## Direct engine admission (032-228)
+
+For an already selected engine, send **one** tag 12 `Admit` with that
+registration, `Prior::Expected` from preflight and an unpinned main
+`Prepare(StopSlow { guarded: false })`. No RecordWait prelude. This is a
+first entry, not 214 resumption. `Call::admit_native` uses `direct_slow`
+to compare the caller's generation and durable turn to a local `TurnStamp`
+under lifecycle exclusion. With required groups, `record_wait_stamped`
+checks that same stamp and harness in Main. The live policy starts once
+on the actual receipt turn (not the durable counter), with the original
+127 clock. The same Step keeps the policy digest across polls. No groups:
+silent, no write. A prior wait is neither required nor an event token.
+
+Keep the first engine reply. Use tag 9 on the same server and registration
+for Poll, Cancel and Verdict. As on tag 9, a parked Slow token survives a
+concurrent Fast End writer (156). Parking is not a decision or a lease.
+A pending writer still prevents checkout, and a turn advance discards the
+token. Stale admission grants nothing. Once RecordWait commits it is
+registration evidence even if later observation or transport fails. Never
+replay on loss. No peer selection, observer transfer or CLI routing here.

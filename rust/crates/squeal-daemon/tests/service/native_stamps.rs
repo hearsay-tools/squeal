@@ -219,3 +219,57 @@ fn only_the_second_same_ms_leave_can_offer_and_neither_call_remarks() {
     .unwrap();
     d.shutdown();
 }
+
+#[test]
+fn direct_slow_issues_an_engine_token_without_a_prelude_write() {
+    let tmp = repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    fs::write(
+        root.join("squeal.config.json"),
+        r#"{"stop":{"requireSlowSuite":true}}"#,
+    )
+    .unwrap();
+    let d = Daemon::init(&root);
+    open(&d, &root, start("main", "resume"));
+    let engine = register(&d, &root);
+    let c = lookup(&d, &root, "main").unwrap();
+    let prior = writer::snapshot(&d.scratch, StoreKind::Main, |tx| {
+        assert!(c.read(tx, consumers::Slot::StopWait)?.stored().is_none());
+        consumers::preflight(tx, c.key(), Some(&c), Harness::ClaudeCode)
+    })
+    .unwrap()
+    .unwrap();
+    let hook = event("main", None, Event::StopSlow { guarded: false });
+    let op = Operation::Admit {
+        engine: Some(engine.clone()),
+        prior: Prior::Expected(prior),
+    };
+    let Reply::Hook {
+        route: Route::Engine(actual),
+        reply: HookReply::Pending { wait, .. },
+    } = send(&d, settings(&root), op, hook.clone()).unwrap()
+    else {
+        panic!("expected a live wait")
+    };
+    assert_eq!(actual, engine);
+    writer::snapshot(&d.scratch, StoreKind::Main, |tx| {
+        assert!(
+            c.read(tx, consumers::Slot::StopWait)?
+                .waits(Harness::ClaudeCode)
+        );
+        Ok(())
+    })
+    .unwrap();
+    let cancel = Request::Hook {
+        root,
+        registration: engine,
+        hook: Hook {
+            action: Action::Cancel(wait.clone()),
+            ..hook
+        },
+    };
+    assert!(
+        matches!(HookReply::decode(&call(&d, cancel).unwrap()), Ok(HookReply::Cancelled(id)) if id == wait)
+    );
+    d.shutdown();
+}
