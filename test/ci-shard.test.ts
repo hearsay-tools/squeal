@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 import { parse } from "acorn";
 import { transformSync } from "esbuild";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 /*
  * Row 010-35 (spec 010 D5): `scripts/ci-shard.mjs` splits the suite into CI shards by measured
@@ -281,19 +281,42 @@ describe("CI shards by duration (row 010-35)", () => {
   let walked: string[] | undefined;
   const readers = () => (walked ??= historyReaders(files));
 
-  it("finds the test files Vitest's config includes", () => {
-    // Vitest's own bin under this Node: a Squeal run may have no pnpm on its PATH.
-    const vitestBin = join(ROOT, "node_modules/vitest/vitest.mjs");
-    const listed = spawnSync(process.execPath, [vitestBin, "list", "--filesOnly", "--json"], {
-      cwd: ROOT,
-      encoding: "utf8",
-      maxBuffer: 1 << 26,
+  describe("Vitest discovery", () => {
+    // Row 010-50: starting a second Vitest under load can outlast the comparison's
+    // budget. Bound just that setup, leaving time for its own diagnostic to surface.
+    const listTimeout = 15_000;
+    let vitest: string[];
+    beforeEach(() => {
+      // Vitest's own bin under this Node: a Squeal run may have no pnpm on its PATH.
+      const vitestBin = join(ROOT, "node_modules/vitest/vitest.mjs");
+      const listed = spawnSync(process.execPath, [vitestBin, "list", "--filesOnly", "--json"], {
+        cwd: ROOT,
+        encoding: "utf8",
+        maxBuffer: 1 << 26,
+        timeout: listTimeout,
+        killSignal: "SIGKILL",
+      });
+      const error: NodeJS.ErrnoException | undefined = listed.error;
+      const stderr = listed.stderr?.trim();
+      if (error || listed.status !== 0) {
+        const reason =
+          error?.code === "ETIMEDOUT"
+            ? `timed out after ${listTimeout}ms`
+            : (error?.message ?? listed.signal ?? `exited ${listed.status}`);
+        throw new Error(`vitest list ${reason}${stderr ? `: ${stderr}` : ""}`);
+      }
+      try {
+        vitest = (JSON.parse(listed.stdout) as { file: string }[])
+          .map((entry) => relative(ROOT, entry.file))
+          .sort();
+      } catch (cause) {
+        throw new Error(`Invalid vitest list output${stderr ? `: ${stderr}` : ""}`, { cause });
+      }
+    }, listTimeout + 5_000);
+
+    it("finds the test files Vitest's config includes", () => {
+      expect(files).toEqual(vitest);
     });
-    expect(listed.status).toBe(0);
-    const vitest = (JSON.parse(listed.stdout) as { file: string }[])
-      .map((entry) => relative(ROOT, entry.file))
-      .sort();
-    expect(files).toEqual(vitest);
   });
 
   it("names each file by a path no other file's path contains, as Vitest's filter matches", () => {
