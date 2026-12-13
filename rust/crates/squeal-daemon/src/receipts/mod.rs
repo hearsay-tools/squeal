@@ -218,6 +218,13 @@ impl<E, P> Authority<E, P> {
         self.access(pin, |_| Ok(()))
     }
 
+    /// After comparing durable evidence, reject a rotated pin or a writer
+    /// that has not yet published its resulting pin. Not a reservation.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn quiescent(&self, pin: &Pin) -> Result<(), Error> {
+        self.with_slot(pin, |_| Ok(()))
+    }
+
     /// Close admission synchronously, before releasing the registry lock.
     pub fn retire(&self) {
         let _old = self.slots.lock().unwrap().take();
