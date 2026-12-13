@@ -197,9 +197,12 @@ exec /usr/bin/git "$@"
             .exists()
     );
     let key = Key::new(&id, "s", "main").unwrap();
-    let before = writer::snapshot(&scratch, StoreKind::Main, |tx| key.resolve(tx))
-        .unwrap()
-        .unwrap();
+    let (before, expected) = writer::snapshot(&scratch, StoreKind::Main, |tx| {
+        let c = key.resolve(tx)?.unwrap();
+        let stamp = c.turn_stamp(tx)?.stamp(None);
+        Ok((c, stamp))
+    })
+    .unwrap();
     // Spend a short contender's entire budget behind the Git barrier.
     let short = Instant::now() + Duration::from_millis(25);
     let error = with_private_entry(&scratch, short, || false, |_| panic!("entered during Git"));
@@ -217,7 +220,10 @@ exec /usr/bin/git "$@"
             dispatch(
                 &scratch,
                 settings(&root),
-                Operation::RecordWait,
+                Operation::RecordWait {
+                    engine: None,
+                    expected,
+                },
                 Event::StopSlow { guarded: false },
                 limit,
             )
