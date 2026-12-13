@@ -182,28 +182,8 @@ fn no_suspension_for_a_parked_wait_or_failed_drain() {
     assert!(f.owed(&c));
 }
 
-#[test]
-fn departure_sees_the_committed_pin_before_exclusivity_ends() {
-    use squeal_daemon::lifecycle::Offline;
-    let f = Fixture::new();
-    let c = f.register("child");
-    let (b, id) = f.suspend(&c);
-    let result = b
-        .verdict(&id, true, 3, end(), |owner, book, pin, by| {
-            assert_eq!(
-                ServerGuard::acquire(&f.scratch).unwrap_err().kind(),
-                std::io::ErrorKind::WouldBlock
-            );
-            assert!(!f.owed(&c));
-            book.revoke(pin).unwrap();
-            owner.end_child(&f.root, &c, Harness::ClaudeCode, 3, &mut Offline, by)
-        })
-        .unwrap()
-        .unwrap();
-    assert!(result.end_child);
-    assert!(!snapshot(&f.scratch, StoreKind::Main, |tx| c.current(tx)).unwrap());
-    drop(ServerGuard::acquire(&f.scratch).unwrap());
-}
+#[path = "child.rs"]
+mod child;
 
 fn offer(
     scratch: &Scratch,
@@ -267,4 +247,19 @@ fn a_pin_for_an_identical_generation_cannot_transfer_between_books() {
     let (b, _, report) = f.offer(&c, end());
     assert!(b.suspend(old, report).is_err());
     assert!(f.owed(&c));
+}
+
+#[test]
+fn unmarked_offer_never_authorizes_a_private_departure() {
+    let f = Fixture::new();
+    let c = f.register("child");
+    let (b, id) = f.suspend(&c);
+    let result = b.verdict(&id, true, 3, end(), |_, _, _, _| {
+        panic!("unmarked departure")
+    });
+    assert!(matches!(
+        result,
+        Err(squeal_daemon::receipts::PrivateError::Stale)
+    ));
+    assert!(!f.owed(&c)); // Refusing departure cannot undo the accepted Main job.
 }

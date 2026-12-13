@@ -163,6 +163,8 @@ impl<P> Private<P> {
 impl<P> Suspended<P> {
     /// Call on the same private pair only. A successful child decision must
     /// finish guarded departure here, never by reacquiring after return.
+    /// Use the advanced pin and the accepted mark with `end_marked_child`.
+    /// A legacy unmarked bundle cannot authorize private removal.
     pub fn verdict(
         self,
         report: &ReportId,
@@ -172,7 +174,7 @@ impl<P> Suspended<P> {
         depart: impl FnOnce(
             &Owner,
             &Authority<Held, P>,
-            &Pin,
+            (&Pin, consumers::LeaveStamp),
             Instant,
         ) -> std::result::Result<(), Refusal>,
     ) -> Result<Option<Settled>> {
@@ -200,8 +202,10 @@ impl<P> Suspended<P> {
                     && settled.end_child
                 {
                     timely(by)?;
+                    let stamp = settled.leave.ok_or(PrivateError::Stale)?;
                     let owner = Owner::new(&self.scratch, &writers, context::forget);
-                    depart(&owner, &book, &settled.pin, by).map_err(PrivateError::Departure)?;
+                    depart(&owner, &book, (&settled.pin, stamp), by)
+                        .map_err(PrivateError::Departure)?;
                 }
                 Ok(result)
             });
