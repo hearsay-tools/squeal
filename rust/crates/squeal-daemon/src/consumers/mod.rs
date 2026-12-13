@@ -1,11 +1,22 @@
 //! Transaction-local main-store hook state. Run mutations only on the scratch
 //! writer, propagate errors, and publish returned values only after commit.
+mod departure;
+mod evidence;
 mod slots;
-pub use slots::{Patch, Prior, Slot, apply};
+mod snapshots;
+pub use departure::*;
+mod lifecycle;
+mod turn;
+pub use lifecycle::*;
+pub use turn::{Idle, Turn};
+mod view;
+pub use slots::{Change, Patch, Prior, Slot, apply};
+pub use view::{Entry, View};
 
 use rusqlite::{Error, OptionalExtension, Result, Transaction, params};
-use squeal_hooks::{Generation, Harness, Origin};
-use squeal_json::{Value, object};
+use squeal_hooks::Generation;
+use squeal_json::Value;
+
 use squeal_store::repos::{Consumer, slot};
 
 /// Validated identity. Never collapse two hook IDs into one SQLite spelling or slot.
@@ -100,61 +111,4 @@ impl Pin {
            WHERE worktree_id=?1 AND session_id=?2 AND agent_id=?3",params![w,s,a,at,delivered])?;
         Ok(true)
     }
-}
-
-pub struct Facts {
-    pub at: i64,
-    pub harness: Harness,
-}
-
-pub struct Opened {
-    pub consumer: Pin,
-    pub kept: bool,
-}
-
-pub fn open(tx: &Transaction<'_>, key: &Key, origin: &Origin, facts: &Facts) -> Result<Opened> {
-    let source = match origin {
-        Origin::Start { source } => source.as_ref().and_then(|s| s.as_str()),
-        _ => None,
-    };
-    let main = key.0.agent_id == "main";
-    let kept = matches!(source, Some("compact" | "reload"));
-    if (main && kept || matches!(origin, Origin::InTurn { .. }))
-        && let Some(consumer) = key.resolve(tx)?
-    {
-        return Ok(Opened {
-            consumer,
-            kept: true,
-        });
-    }
-    let primer = (facts.harness.traits().registration_primer
-        || (facts.harness == Harness::Pi && matches!(origin, Origin::InTurn { primed: false })))
-        && !(main && source == Some("resume"));
-    let consumer = replace(tx, key, facts.at)?;
-    Slot::RegistrationOwed.write(tx, key, Some(object! {"primer"=>primer}))?;
-    Slot::StopWait.write(tx, key, None)?;
-    Slot::Leaving.write(tx, key, None)?;
-    if !kept && !matches!(origin, Origin::InTurn { .. }) {
-        Slot::TestCommandDenied.write(tx, key, None)?;
-    }
-    Ok(Opened {
-        consumer,
-        kept: false,
-    })
-}
-
-fn replace(tx: &Transaction<'_>, key: &Key, at: i64) -> Result<Pin> {
-    let [w, s, a] = key.args();
-    tx.execute(
-        "DELETE FROM consumer_views WHERE worktree_id=? AND session_id=? AND agent_id=?",
-        key.args(),
-    )?;
-    tx.execute("INSERT OR REPLACE INTO consumers(worktree_id,session_id,agent_id,registered_at,last_seen_at) VALUES(?1,?2,?3,?4,?4)",params![w,s,a,at])?;
-    let id: String = tx.query_row("SELECT 'g'||lower(hex(randomblob(16)))", [], |r| r.get(0))?;
-    slots::write(tx, key, "dev.consumer-generation:", Some(Value::from(&id)))?;
-    Ok(Pin {
-        key: key.clone(),
-        registered_at: at,
-        generation: Generation(id),
-    })
 }

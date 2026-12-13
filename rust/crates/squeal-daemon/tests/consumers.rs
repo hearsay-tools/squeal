@@ -62,10 +62,7 @@ fn same_ms_replacement_fences_owed_clear() {
             &Origin::Start {
                 source: Some("resume".into()),
             },
-            &Facts {
-                at: 100,
-                harness: squeal_hooks::Harness::ClaudeCode,
-            },
+            &facts(100),
         )?;
         let owed = opened.consumer.read(tx, Slot::RegistrationOwed)?;
         assert_eq!(owed.primer(), Some(false));
@@ -81,3 +78,25 @@ fn same_ms_replacement_fences_owed_clear() {
     });
     writers.close().unwrap();
 }
+
+#[path = "consumers/view.rs"]
+mod view;
+fn start(source: &str) -> Origin {
+    Origin::Start {
+        source: Some(source.into()),
+    }
+}
+fn facts(at: i64) -> Facts {
+    Facts::new(at, squeal_hooks::Harness::ClaudeCode)
+}
+fn peer() -> Key {
+    Key::new("root", "other", "main").unwrap()
+}
+fn state(tx: &Transaction<'_>, id: i64, outcome: &str) -> Result<()> {
+    tx.execute("INSERT OR IGNORE INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(?1,'test','app','x',?1,0,1)",[id])?;
+    tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity,fingerprint) VALUES('root',?1,?2,'current',CASE WHEN ?2='fail' THEN 'F' END) ON CONFLICT(worktree_id,check_id) DO UPDATE SET outcome=excluded.outcome,fingerprint=excluded.fingerprint", rusqlite::params![id,outcome])?;
+    Ok(())
+}
+
+#[path = "consumers/lifecycle.rs"]
+mod lifecycle;
