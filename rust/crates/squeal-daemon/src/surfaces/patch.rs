@@ -1,0 +1,244 @@
+//! The two views both store failures only. Apply a diff to exactly one
+//! consumer, never a copy of the producer's state at acceptance time.
+use super::{Target, meta, set};
+use crate::writer::{Job, Priority};
+use rusqlite::{Connection, Error, Result, params};
+use squeal_json::{array, parse, to_string};
+use squeal_store::{StoreKind, repos::Consumer};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Code,
+    Lint,
+}
+
+impl Side {
+    pub fn store(self) -> StoreKind {
+        match self {
+            Self::Code => StoreKind::Code,
+            Self::Lint => StoreKind::Lint,
+        }
+    }
+    fn marks(self) -> &'static [&'static str] {
+        match self {
+            Self::Lint => &["lint-told"],
+            Self::Code => &["seeded", "tooBigTold", "sentSummary", "excludeTold"],
+        }
+    }
+}
+
+fn key(c: &Consumer, prefix: &str) -> String {
+    format!("{prefix}:{}:{}:{}", c.worktree_id, c.session_id, c.agent_id)
+}
+
+// The TS mark alone can repeat on same-ms replacement or after a recovery.
+// This extra scratch-only stamp also detects collisions in the TS colon key.
+fn stamp(t: &Target, serial: i64) -> String {
+    let c = &t.consumer;
+    to_string(&array![
+        c.session_id.as_str(),
+        c.agent_id.as_str(),
+        t.generation.0.as_str(),
+        serial
+    ])
+}
+
+fn serial(db: &Connection, t: &Target, replacing: bool) -> Result<Option<i64>> {
+    let c = &t.consumer;
+    let Some(raw) = meta(db, &key(c, "dev-surface"))? else {
+        return Ok(None);
+    };
+    let a = parse(&raw).map_err(|_| Error::InvalidQuery)?;
+    if a[0] != c.session_id.as_str() || a[1] != c.agent_id.as_str() {
+        return Err(Error::InvalidQuery);
+    }
+    if !replacing && a[2] != t.generation.0.as_str() {
+        return Ok(None);
+    }
+    Ok(Some(a[3].as_i64().ok_or(Error::InvalidQuery)?))
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct View {
+    pub threshold: Option<f64>,
+    pub fingerprint: Option<String>,
+    pub told: String,
+    pub at: i64,
+}
+
+#[derive(Clone, PartialEq, Default)]
+pub(super) struct Record {
+    pub views: BTreeMap<(i64, String), View>,
+    pub marks: BTreeMap<&'static str, String>,
+}
+
+fn record(db: &Connection, side: Side, c: &Consumer) -> Result<Record> {
+    let mut record = Record::default();
+    for &prefix in side.marks() {
+        if let Some(raw) = meta(db, &key(c, prefix))? {
+            record.marks.insert(prefix, raw);
+        }
+    }
+    let fields = match side {
+        Side::Code => "measure,threshold,NULL",
+        Side::Lint => "'',NULL,fingerprint",
+    };
+    let sql = format!(
+        "SELECT check_id,{fields},told,told_at FROM views WHERE worktree_id=? AND session_id=? AND agent_id=? AND outcome='fail'"
+    );
+    let mut stmt = db.prepare(&sql)?;
+    let mut rows = stmt.query([&c.worktree_id, &c.session_id, &c.agent_id])?;
+    while let Some(r) = rows.next()? {
+        record.views.insert(
+            (r.get(0)?, r.get(1)?),
+            View {
+                threshold: r.get(2)?,
+                fingerprint: r.get(3)?,
+                told: r.get(4)?,
+                at: r.get(5)?,
+            },
+        );
+    }
+    Ok(record)
+}
+
+/// One held effect. Server/registration and timely vote checks belong to
+/// the submitter. The side writer checks the generation and prior slot again.
+pub struct Patch {
+    target: Target,
+    side: Side,
+    serial: i64,
+    pub(super) prior: Record,
+    pub(super) next: Record,
+}
+
+impl Patch {
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+    pub fn side(&self) -> Side {
+        self.side
+    }
+    pub fn prior_mark(&self) -> &str {
+        let prefix = self.side.marks()[0];
+        &self.prior.marks[prefix]
+    }
+    pub(super) fn read(db: &Connection, side: Side, target: &Target) -> Result<Self> {
+        let serial = serial(db, target, false)?.ok_or(Error::QueryReturnedNoRows)?;
+        let prior = record(db, side, &target.consumer)?;
+        if !prior.marks.contains_key(side.marks()[0]) {
+            return Err(Error::QueryReturnedNoRows);
+        }
+        Ok(Self {
+            target: target.clone(),
+            side,
+            serial,
+            next: prior.clone(),
+            prior,
+        })
+    }
+    pub(super) fn changed(self) -> Option<Self> {
+        (self.next != self.prior).then_some(self)
+    }
+    /// A committed false means superseded. No retry on an ambiguous reply.
+    pub fn acknowledge(self) -> Job<bool> {
+        Job::new(
+            self.target.consumer.worktree_id.clone(),
+            Priority::Edit,
+            move |db| {
+                let c = &self.target.consumer;
+                if serial(db, &self.target, false)? != Some(self.serial)
+                    || record(db, self.side, c)? != self.prior
+                {
+                    return Ok(false);
+                }
+                for (id, m) in self
+                    .prior
+                    .views
+                    .keys()
+                    .filter(|k| !self.next.views.contains_key(*k))
+                {
+                    let mut sql = "DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?".to_owned();
+                    let mut args: Vec<&dyn rusqlite::ToSql> =
+                        vec![&c.worktree_id, &c.session_id, &c.agent_id, id];
+                    if self.side == Side::Code {
+                        sql.push_str(" AND measure=?");
+                        args.push(m);
+                    }
+                    db.execute(&sql, &args[..])?;
+                }
+                write(
+                    db,
+                    self.side,
+                    &self.target,
+                    &self.prior,
+                    &self.next,
+                    self.serial + 1,
+                )?;
+                Ok(true)
+            },
+        )
+    }
+}
+
+fn write(
+    db: &Connection,
+    side: Side,
+    t: &Target,
+    prior: &Record,
+    next: &Record,
+    n: i64,
+) -> Result<()> {
+    let c = &t.consumer;
+    for &prefix in side.marks() {
+        if prior.marks.get(prefix) == next.marks.get(prefix) {
+            continue;
+        }
+        if let Some(value) = next.marks.get(prefix) {
+            set(db, &key(c, prefix), value)?;
+        } else {
+            db.execute("DELETE FROM meta WHERE key=?", [key(c, prefix)])?;
+        }
+    }
+    for ((id, m), v) in next
+        .views
+        .iter()
+        .filter(|(k, v)| prior.views.get(*k) != Some(*v))
+    {
+        match side {
+            Side::Code => db.execute("INSERT OR REPLACE INTO views(worktree_id,session_id,agent_id,check_id,measure,outcome,threshold,told,told_at) VALUES (?,?,?,?,?,'fail',?,?,?)",params![c.worktree_id,c.session_id,c.agent_id,id,m,v.threshold,v.told,v.at])?,
+            Side::Lint => db.execute("INSERT OR REPLACE INTO views(worktree_id,session_id,agent_id,check_id,outcome,fingerprint,told,told_at) VALUES (?,?,?,?,'fail',?,?,?)",params![c.worktree_id,c.session_id,c.agent_id,id,v.fingerprint,v.told,v.at])?,
+        };
+    }
+    set(db, &key(c, "dev-surface"), &stamp(t, n))
+}
+
+fn clear(db: &Connection, c: &Consumer) -> Result<()> {
+    db.execute(
+        "DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=?",
+        [&c.worktree_id, &c.session_id, &c.agent_id],
+    )?;
+    Ok(())
+}
+
+pub(super) fn seed(db: &Connection, side: Side, t: &Target, next: &Record) -> Result<()> {
+    let n = serial(db, t, true)?.unwrap_or(0);
+    clear(db, &t.consumer)?;
+    write(db, side, t, &Record::default(), next, n + 1)
+}
+
+/// Submit for each departed consumer, including swept children. Keep code's
+/// once-per-session hints and standing summary across resume.
+pub fn cleanup(side: Side, t: Target) -> Job<bool> {
+    Job::new(t.consumer.worktree_id.clone(), Priority::Edit, move |db| {
+        if serial(db, &t, false)?.is_none() {
+            return Ok(false);
+        }
+        clear(db, &t.consumer)?;
+        for prefix in ["dev-surface", side.marks()[0]] {
+            db.execute("DELETE FROM meta WHERE key=?", [key(&t.consumer, prefix)])?;
+        }
+        Ok(true)
+    })
+}
