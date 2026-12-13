@@ -200,7 +200,18 @@ pub struct Owed {
     pub primer: bool,
     pub clear: Patch,
 }
-fn load(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<Value>> {
+impl Registration {
+    /// Compare the exact bounded, unpaid record after projecting a header.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn saved_digest(tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
+        raw_seed(tx, pin)?
+            .as_deref()
+            .map(squeal_keys::digest::sha256_text)
+            .ok_or(Error::QueryReturnedNoRows)
+    }
+}
+
+fn raw_seed(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<String>> {
     let raw: Option<String> = tx
         .query_row(
             "SELECT CASE WHEN length(CAST(value AS BLOB))<=? THEN value END FROM meta WHERE key=?",
@@ -208,7 +219,12 @@ fn load(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<Value>> {
             |r| r.get(0),
         )
         .optional()?;
-    raw.map(|s| parse(&s).map_err(invalid)).transpose()
+    Ok(raw)
+}
+fn load(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<Value>> {
+    raw_seed(tx, pin)?
+        .map(|s| parse(&s).map_err(invalid))
+        .transpose()
 }
 /// A missing or mismatched seed on an unpaid debt is not a license to recompute it.
 pub fn owed(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<Owed>> {

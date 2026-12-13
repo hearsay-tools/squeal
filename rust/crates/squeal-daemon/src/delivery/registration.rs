@@ -45,12 +45,20 @@ fn lines(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>) -> Result<(Opti
         pin,
         display.command.as_str().ok_or(Error::InvalidQuery)?,
     )?;
+    Ok(visible(&lines))
+}
+
+fn visible(lines: &lifecycle::Lines) -> (Option<J>, Option<J>) {
     // These are exclusive prefixes of 89's progress-only registration forms.
     let code = lines
         .code
+        .as_deref()
         .filter(|s| !s.starts_with("Complexity: counting"));
-    let lint = lines.lint.filter(|s| !s.starts_with("Lint: linting"));
-    Ok((code.map(J::from), lint.map(J::from)))
+    let lint = lines
+        .lint
+        .as_deref()
+        .filter(|s| !s.starts_with("Lint: linting"));
+    (code.map(J::from), lint.map(J::from))
 }
 
 fn clear(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
@@ -68,19 +76,97 @@ pub fn registration(
 ) -> Result<Prepared> {
     let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
     let (code, lint) = lines(tx, pin, display)?;
-    let text = header::with_tail(harness, display.command, owed.primer, |max| {
-        owed.seed
-            .render_complete(display, code.as_ref(), lint.as_ref(), max)
-    })
-    .map_err(invalid)?;
-    Ok(Prepared {
-        text: Some(text),
-        bundle: Bundle::new(pin)
-            .registration(owed.clear, clear)
-            .map_err(invalid)?,
-        vote: true,
-        pi: (harness == Harness::Pi).then_some(PiRegistration::Included),
-    })
+    owed.present(
+        pin,
+        harness,
+        display,
+        (code, lint),
+        None,
+        header::MESSAGE_CAP,
+    )
+}
+
+impl context::Registration {
+    /// Pure rendering for an original registration (also usable before a
+    /// debtless first Stop commits). Supply only visible, same-seed lines.
+    pub fn render_recorded_complete(
+        &self,
+        display: &Display<'_>,
+        code: Option<&J>,
+        lint: Option<&J>,
+        max: usize,
+    ) -> Result<J> {
+        // An unlisted startup without results or tiers makes no match claim.
+        // Preserve the original startup advice and its exact cap budget.
+        let empty = !self.header.listed
+            && self.known.is_empty()
+            && self.header.tiers.slow_tier.is_none()
+            && self
+                .header
+                .tiers
+                .group_tiers
+                .as_ref()
+                .is_none_or(Vec::is_empty);
+        let Some(recorded) = self.recorded().filter(|r| !empty && r.witnessed()) else {
+            return self
+                .render_complete(display, code, lint, max)
+                .map_err(invalid);
+        };
+        header::RecordedRegistration {
+            header: &header::RecordedHeader::decode(&recorded.header).map_err(invalid)?,
+            known: &recorded.known,
+            worktree: &J::from(self.worktree()),
+            now: self.at() as f64,
+            code,
+            lint,
+            ignored_config: &self.ignored_config(display.command),
+        }
+        .render_complete(display, max)
+        .map_err(invalid)
+    }
+}
+
+impl context::Owed {
+    fn present(
+        &self,
+        pin: &Pin,
+        harness: Harness,
+        display: &Display<'_>,
+        (code, lint): (Option<J>, Option<J>),
+        confirmed: Option<context::Confirmed<'_>>,
+        max: usize,
+    ) -> Result<Prepared> {
+        let seed = &self.seed;
+        let text = header::with_tail(harness, display.command, self.primer, |room| {
+            let max = max
+                .min(header::MESSAGE_CAP)
+                .checked_sub(header::MESSAGE_CAP - room)
+                .ok_or(Error::InvalidQuery)?;
+            let (code, lint) = (code.as_ref(), lint.as_ref());
+            let Some(confirmed) = confirmed else {
+                return seed.render_recorded_complete(display, code, lint, max);
+            };
+            header::Registration {
+                header: &confirmed.header,
+                known: confirmed.known,
+                worktree: &J::from(seed.worktree()),
+                now: seed.at() as f64,
+                code,
+                lint,
+                ignored_config: &seed.ignored_config(display.command),
+            }
+            .render_complete(display, max)
+            .map_err(invalid)
+        })?;
+        Ok(Prepared {
+            text: Some(text),
+            bundle: Bundle::new(pin)
+                .registration(self.clear.clone(), clear)
+                .map_err(invalid)?,
+            vote: true,
+            pi: (harness == Harness::Pi).then_some(PiRegistration::Included),
+        })
+    }
 }
 
 /// Missing main registered at Stop, from the *original* Open::AtStop seed.
@@ -111,4 +197,64 @@ pub(super) fn suppressed(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>)
     Bundle::new(pin)
         .registration(owed.clear, clear)
         .map_err(invalid)
+}
+
+#[cfg(feature = "daemon-allocator")]
+pub(crate) struct Admission {
+    turn: crate::consumers::TurnStamp,
+    debt: crate::consumers::Patch,
+    seed: String,
+    sides: lifecycle::Lines,
+}
+
+#[cfg(feature = "daemon-allocator")]
+impl Prepared {
+    /// Project inside Cut::project, or with no live inputs on a recorded read.
+    /// `max` includes the primer, in UTF-16 units.
+    pub(crate) fn registration(
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        harness: Harness,
+        display: &Display<'_>,
+        inputs: Option<&crate::hook_view::Inputs<'_>>,
+        max: usize,
+    ) -> Result<(Self, Admission)> {
+        let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
+        let sides = lifecycle::lines(
+            tx,
+            pin,
+            display.command.as_str().ok_or(Error::InvalidQuery)?,
+        )?;
+        let confirmed = match inputs {
+            Some(i) => owed.seed.confirm(tx, pin, i)?,
+            None => None,
+        };
+        let prepared = owed.present(pin, harness, display, visible(&sides), confirmed, max)?;
+        let saved = Admission {
+            turn: pin.turn_stamp(tx)?,
+            debt: owed.clear,
+            seed: context::Registration::saved_digest(tx, pin)?,
+            sides,
+        };
+        Ok((prepared, saved))
+    }
+}
+
+#[cfg(feature = "daemon-allocator")]
+impl Admission {
+    pub(crate) fn revalidate(&self, tx: &Transaction<'_>, display: &Display<'_>) -> Result<bool> {
+        let (pin, slot, before, _) = self.debt.retained();
+        if !self.turn.current(tx)?
+            || pin.read(tx, slot)?.stored() != before
+            || context::Registration::saved_digest(tx, pin)? != self.seed
+        {
+            return Ok(false);
+        }
+        let sides = lifecycle::lines(
+            tx,
+            pin,
+            display.command.as_str().ok_or(Error::InvalidQuery)?,
+        )?;
+        Ok(sides.code == self.sides.code && sides.lint == self.sides.lint)
+    }
 }

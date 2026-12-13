@@ -70,26 +70,7 @@ impl Step<'_> {
         let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
         let presentation = hook_read::Presentation::new(ctx.env).map_err(unavailable)?;
         let display = presentation.display(&self.prepare().command);
-        let prepared = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-            delivery::registration(tx, c, self.harness(), &display)
-        })
-        .map_err(unavailable)?;
-        // Registration is historical. Only the OpenCode policy field is live.
-        let wait = if self.needs_policy() {
-            let owner = owner(ctx)?;
-            let ext = owner
-                .external(
-                    now()?,
-                    self.prepare().process.as_ref(),
-                    ctx.presence()?,
-                    ctx.deadline,
-                )
-                .map_err(unavailable)?;
-            hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
-            Some(wait_ms(ext.policy())?)
-        } else {
-            None
-        };
+        let (prepared, wait) = self.present(ctx, c, &display, header::MESSAGE_CAP)?;
         let answer = self.answer(prepared.text, wait);
         let generation = c.generation().clone();
         lease.offer(ctx, prepared.bundle, |report| match prior {
@@ -101,6 +82,69 @@ impl Step<'_> {
             },
             None => response(generation, Some(report), answer, prepared.pi),
         })
+    }
+
+    fn present(
+        &self,
+        ctx: &Live<'_>,
+        c: &crate::consumers::Pin,
+        display: &header::Display<'_>,
+        max: usize,
+    ) -> Result<(delivery::Prepared, Option<f64>)> {
+        // History is a separate admission, never a fallback for a lost owner.
+        let owner = ctx.history.is_none().then(|| owner(ctx)).transpose()?;
+        let cut = match &owner {
+            Some(owner) => owner.published(ctx.deadline).map_err(unavailable)?,
+            None => None,
+        };
+        let process = self.prepare().process.as_ref();
+        let project = |tx: &rusqlite::Transaction<'_>, inputs: Option<&hook_view::Inputs<'_>>| {
+            delivery::Prepared::registration(tx, c, self.harness(), display, inputs, max)
+        };
+        let ((prepared, saved), guard, wait) = if let Some(cut) = cut {
+            let live = ctx.presence()?;
+            let ((result, wait), guard) = cut
+                .project(c, now()?, process, live, |tx, i| {
+                    let wait = self.needs_policy().then(|| wait_ms(i.external.policy()));
+                    Ok((project(tx, Some(&i))?, wait))
+                })
+                .map_err(unavailable)?;
+            // project already confirmed disk and peers after rendering. Pair
+            // the final durable check with the exact debt and saved lines.
+            (result, Some(guard), wait.transpose()?)
+        } else {
+            let result = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| project(tx, None))
+                .map_err(unavailable)?;
+            let wait = if self.needs_policy() {
+                let ext = crate::context::External::acquire(
+                    ctx.scratch,
+                    ctx.env,
+                    now()?,
+                    process,
+                    ctx.presence()?,
+                    squeal_keys::volatile::VtPattern::Node24_21,
+                    ctx.deadline,
+                )
+                .map_err(unavailable)?;
+                hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
+                Some(wait_ms(ext.policy())?)
+            } else {
+                None
+            };
+            (result, None, wait)
+        };
+        let valid = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+            Ok(saved.revalidate(tx, display)?
+                && match &guard {
+                    Some(g) => g.revalidate(tx)?,
+                    None => true,
+                })
+        })
+        .map_err(unavailable)?;
+        if !valid {
+            return Err(Refusal::Conflict);
+        }
+        Ok((prepared, wait))
     }
 
     fn needs_policy(&self) -> bool {
