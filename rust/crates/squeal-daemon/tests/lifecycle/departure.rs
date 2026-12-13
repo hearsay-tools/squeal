@@ -125,7 +125,7 @@ fn compact_keeps_child_resume_sweeps_and_offline_end_needs_no_engine() {
     );
     assert!(matches!(result, Ok(Ok(LifecycleReply::Ended(1)))));
     assert!(!scratch.socket().unwrap().exists());
-    let _guard = ServerGuard::acquire(&scratch).unwrap();
+    let _guard = owner::acquire(&scratch);
     assert_sides(&scratch, &newer, false);
     assert_sides(&scratch, &resumed.consumer, false);
     assert_sides(&scratch, &peer, true);
@@ -183,5 +183,55 @@ fn same_ms_generation_fences_expiry_and_stop_does_not_owe_a_header() {
     })
     .unwrap();
     assert_sides(&scratch, &stop, true);
+    writers.close().unwrap();
+}
+
+#[test]
+fn one_bad_side_does_not_skip_the_other_cleanup_or_hide_the_failure() {
+    let (tmp, scratch) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    let _guard = ServerGuard::acquire(&scratch).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let owner = Owner::new(&scratch, &writers, forget);
+    let pin = owner
+        .open(
+            &root,
+            Open::Request(&start("startup")),
+            Header,
+            sides(),
+            &mut lifecycle::Offline,
+            deadline(),
+        )
+        .unwrap()
+        .unwrap()
+        .opened
+        .consumer;
+    write(&writers, StoreKind::Code, |tx| {
+        tx.execute(
+            "UPDATE meta SET value='invalid' WHERE key LIKE 'dev-surface:%'",
+            [],
+        )?;
+        Ok(())
+    });
+    let end = Hook {
+        action: Lifecycle::EndSession {
+            generation: Some(pin.generation().clone()),
+        },
+        ..start("startup")
+    };
+    assert!(matches!(
+        owner.end(&root, &end, 99, &mut lifecycle::Offline, deadline()),
+        Err(Refusal::Failed)
+    ));
+    writer::snapshot(&scratch, StoreKind::Lint, |tx| {
+        let count: i64 = tx.query_row(
+            "SELECT count(*) FROM meta WHERE key LIKE 'dev-surface:%'",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(count, 0);
+        Ok(())
+    })
+    .unwrap();
     writers.close().unwrap();
 }

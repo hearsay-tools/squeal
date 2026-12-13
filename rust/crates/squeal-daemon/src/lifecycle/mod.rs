@@ -133,6 +133,9 @@ impl Owner {
         end: Instant,
     ) -> Result<T, Refusal> {
         timely(end)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Refusal::Unavailable);
+        }
         let mut ticket = writer.submit(job).map_err(|e| match e {
             Rejected::Full(_) => Refusal::Busy,
             Rejected::Closed(_) => Refusal::Unavailable,

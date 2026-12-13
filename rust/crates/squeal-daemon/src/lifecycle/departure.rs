@@ -56,8 +56,7 @@ impl Owner {
                 Ok(removed)
             });
             let removed = self.submit(&self.main, job, end)?;
-            self.cleanup(&removed, end)?;
-            fence.departed(&removed)?;
+            self.cleanup(&removed, end).and(fence.departed(&removed))?;
             Ok(removed)
         })
     }
@@ -96,8 +95,7 @@ impl Owner {
                 return Ok(false);
             }
             let removed = std::slice::from_ref(pin);
-            self.cleanup(removed, end)?;
-            fence.departed(removed)?;
+            self.cleanup(removed, end).and(fence.departed(removed))?;
             Ok(true)
         })
     }

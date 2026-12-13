@@ -35,36 +35,36 @@ enum Mode {
     AtStop,
 }
 
+fn fresh(consumer: Pin) -> Opened {
+    Opened {
+        consumer,
+        kept: false,
+        removed: vec![],
+    }
+}
+
 impl Mode {
+    fn main_source(&self, key: &Key) -> Option<&str> {
+        if key.identity().agent_id != "main" {
+            return None;
+        }
+        match self {
+            Self::Request(_, Origin::Start { source }) => source.as_ref()?.as_str(),
+            _ => None,
+        }
+    }
+
     fn scope<'a>(&self, key: &'a Key) -> Scope<'a> {
-        if key.identity().agent_id == "main"
-            && let Self::Request(
-                _,
-                Origin::Start {
-                    source: Some(source),
-                },
-            ) = self
-            && matches!(source.as_str(), Some("startup" | "resume"))
-        {
+        if matches!(self.main_source(key), Some("startup" | "resume")) {
             Scope::Session(&key.identity().session_id)
         } else {
             Scope::One(key)
         }
     }
+
     fn keeps(&self, key: &Key) -> bool {
-        match self {
-            Self::Request(_, Origin::InTurn { .. }) => true,
-            Self::Request(
-                _,
-                Origin::Start {
-                    source: Some(source),
-                },
-            ) => {
-                key.identity().agent_id == "main"
-                    && matches!(source.as_str(), Some("compact" | "reload"))
-            }
-            _ => false,
-        }
+        matches!(self, Self::Request(_, Origin::InTurn { .. }))
+            || matches!(self.main_source(key), Some("compact" | "reload"))
     }
 
     fn register<S: Seed>(
@@ -86,18 +86,17 @@ impl Mode {
                 }
                 consumers::open(tx, key, origin, &facts)?
             }
-            _ => {
-                let pin = match self {
-                    Self::Repeat(pin) => pin.repeat_owed(tx, &facts)?,
-                    Self::AtStop => consumers::open_at_stop(tx, key, &facts)?,
-                    _ => unreachable!(),
+            Self::Repeat(pin) => {
+                let Some(consumer) = pin.repeat_owed(tx, &facts)? else {
+                    return Ok(None);
                 };
-                let Some(consumer) = pin else { return Ok(None) };
-                Opened {
-                    consumer,
-                    kept: false,
-                    removed: vec![],
-                }
+                fresh(consumer)
+            }
+            Self::AtStop => {
+                let Some(consumer) = consumers::open_at_stop(tx, key, &facts)? else {
+                    return Ok(None);
+                };
+                fresh(consumer)
             }
         };
         if opened.kept {

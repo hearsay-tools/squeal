@@ -96,11 +96,15 @@ impl Owner {
     }
 
     pub(super) fn cleanup(&self, pins: &[Pin], end: Instant) -> Result<(), Refusal> {
+        // The main departure already committed. A malformed side row must
+        // not strand the other side or the remaining linked consumers.
+        let mut result = Ok(());
         for pin in pins {
-            self.clear(Side::Code, pin, end)?;
-            self.clear(Side::Lint, pin, end)?;
+            for side in [Side::Code, Side::Lint] {
+                result = result.and(self.clear(side, pin, end));
+            }
         }
-        Ok(())
+        result
     }
 
     pub(super) fn seed_sides(

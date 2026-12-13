@@ -1,5 +1,15 @@
-use squeal_daemon::{consumers, launch::ServerGuard, lifecycle, scratch::Scratch, writer::Writers};
+use rusqlite::{Result as Sql, Transaction};
+use squeal_daemon::{
+    consumers::{self, Facts, Key, Opened, Pin, Slot},
+    launch::ServerGuard,
+    lifecycle::{self, Fence, Open, Owner, Scope, Seed, Sides},
+    scratch::Scratch,
+    socket::Refusal,
+    surfaces::Complexity,
+    writer::{self, Job, Priority, Writers},
+};
 use squeal_hooks::{Harness, Hook, Lifecycle, LifecycleReply, Origin};
+use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -64,19 +74,9 @@ fn zero_byte_init_is_not_a_prior_store() {
     );
     assert!(matches!(result, Ok(Ok(LifecycleReply::Miss))));
     assert!(!consumers::has_store(&scratch).unwrap());
-    let _guard = ServerGuard::acquire(&scratch).unwrap();
+    let _guard = owner::acquire(&scratch);
     Writers::open(&scratch).unwrap().close().unwrap();
 }
-
-use consumers::{Facts, Key, Opened, Pin, Slot};
-use lifecycle::{Fence, Open, Owner, Scope, Seed, Sides};
-use rusqlite::{Result as Sql, Transaction};
-use squeal_daemon::{
-    socket::Refusal,
-    surfaces::Complexity,
-    writer::{self, Job, Priority},
-};
-use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 
 struct Header;
 impl Seed for Header {

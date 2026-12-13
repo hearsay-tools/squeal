@@ -72,7 +72,7 @@ fn init(scratch: &Scratch, root: &Path) {
     writers.close().unwrap();
 }
 
-fn acquire(scratch: &Scratch) -> ServerGuard {
+pub(super) fn acquire(scratch: &Scratch) -> ServerGuard {
     // A concurrent test's git fork may retain the file only through exec.
     let by = deadline();
     loop {
@@ -95,7 +95,7 @@ fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() 
     let (allow, wait) = mpsc::channel();
     thread::scope(|scope| {
         let first = scope.spawn(|| {
-            let wait = Mutex::new(wait);
+            let receive = move || wait.recv_timeout(Duration::from_secs(5)).unwrap();
             let response = lifecycle::call(
                 &scratch,
                 &root,
@@ -104,10 +104,7 @@ fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() 
                 forget,
                 |owner, root, hook, end| {
                     entered.send("offline").unwrap();
-                    wait.lock()
-                        .unwrap()
-                        .recv_timeout(Duration::from_secs(5))
-                        .unwrap();
+                    receive();
                     serve(owner, root, hook, end)
                 },
             );
@@ -117,10 +114,7 @@ fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() 
                 deadline(),
                 |scratch, end| {
                     entered.send("ensure").unwrap();
-                    wait.lock()
-                        .unwrap()
-                        .recv_timeout(Duration::from_secs(5))
-                        .unwrap();
+                    receive();
                     socket::ping(scratch, end)
                 },
             )
@@ -145,7 +139,14 @@ fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() 
             forget,
             |_, _, _, _| panic!("second pool"),
         );
-        assert!(matches!(busy,Err(e) if e.kind()==io::ErrorKind::TimedOut));
+        assert!(matches!(busy, Err(e) if e.kind() == io::ErrorKind::TimedOut));
+        let competitor = launch::ensure(
+            &scratch,
+            &Launch::new(Path::new("/never-launch")),
+            Instant::now() + Duration::from_millis(40),
+            socket::ping,
+        );
+        assert_eq!(competitor.unwrap_err().kind(), io::ErrorKind::TimedOut);
         allow.send(()).unwrap();
         assert_eq!(
             observe.recv_timeout(Duration::from_secs(5)).unwrap(),
@@ -175,7 +176,7 @@ fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() 
         allow.send(()).unwrap();
         let (joined, response) = first.join().unwrap();
         assert_eq!(joined, server.incarnation());
-        assert!(matches!(response,Ok(Ok(LifecycleReply::Opened(g))) if &g==prior.generation()));
+        assert!(matches!(response, Ok(Ok(LifecycleReply::Opened(g))) if &g == prior.generation()));
         let repeat = |pin: &Pin| {
             desk.owner.open(
                 &root,
@@ -225,7 +226,7 @@ fn live_join_needs_no_engine_and_never_replays_a_lost_reply() {
     server.ready();
     let lost = call("startup", Instant::now() + Duration::from_secs(1));
     assert!(
-        matches!(lost,Err(e) if matches!(e.kind(),io::ErrorKind::TimedOut|io::ErrorKind::UnexpectedEof))
+        matches!(lost, Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::UnexpectedEof))
     );
     assert_eq!(desk.calls.load(Ordering::SeqCst), 1);
     send.send(()).unwrap();
@@ -236,9 +237,51 @@ fn live_join_needs_no_engine_and_never_replays_a_lost_reply() {
     })
     .unwrap();
     assert!(
-        matches!(call("compact",deadline()),Ok(Ok(LifecycleReply::Opened(g))) if &g==pin.generation())
+        matches!(call("compact", deadline()), Ok(Ok(LifecycleReply::Opened(g))) if &g == pin.generation())
     );
     assert_eq!(desk.calls.load(Ordering::SeqCst), 2);
     server.close().unwrap();
     writers.close().unwrap();
+}
+
+#[test]
+fn neither_unsafe_mode_nor_wrong_greeting_authorizes_a_private_writer() {
+    use std::{io::Write, os::unix::net::UnixListener};
+    let (tmp, scratch) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    init(&scratch, &root);
+    let _guard = acquire(&scratch);
+    let path = scratch.socket().unwrap();
+    let listener = UnixListener::bind(&path).unwrap();
+    let call = || {
+        lifecycle::call(
+            &scratch,
+            &root,
+            start("startup"),
+            deadline(),
+            forget,
+            |_, _, _, _| panic!("takeover"),
+        )
+    };
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(matches!(call(), Err(e) if e.kind() == io::ErrorKind::Other));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    thread::scope(|s| {
+        let reply = s.spawn(call);
+        listener.set_nonblocking(true).unwrap();
+        let by = deadline();
+        let mut client = loop {
+            match listener.accept() {
+                Ok((client, _)) => break client,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < by => {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        };
+        client.write_all(b"\0\0\0\x02[]").unwrap();
+        assert!(matches!(reply.join().unwrap(), Err(e) if e.kind() == io::ErrorKind::InvalidData));
+    });
+    drop(listener);
+    fs::remove_file(scratch.socket().unwrap()).unwrap();
 }
