@@ -72,6 +72,7 @@ impl Bundle {
 
     /// A handed Pi Stop can owe a registration vote without speaking. Keep
     /// contact immediate, conditioned on the very same debt as the held clear.
+    #[cfg(feature = "daemon-allocator")]
     pub(crate) fn split_registration(&mut self, tx: &Transaction<'_>) -> rusqlite::Result<Self> {
         let invalid = || rusqlite::Error::InvalidQuery;
         let prior = self.consumer.read(tx, Slot::RegistrationOwed)?;
