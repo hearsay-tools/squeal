@@ -5,7 +5,7 @@ use super::{
     slots::{all, put},
 };
 use rusqlite::{Error, Result, Transaction};
-use squeal_json::{JsString, Object, Value, object};
+use squeal_json::{JsString, Object, Value, object, parse, quote};
 use squeal_store::repos::{registered_meta_key, test_file_id};
 use std::collections::BTreeMap;
 
@@ -38,13 +38,21 @@ fn current(tx: &Transaction<'_>, key: &Key) -> Result<Value> {
         "SELECT project,path,key FROM test_file_keys
         WHERE worktree_id=? AND key IS NOT NULL ORDER BY project,path",
     )?;
-    let keys = q
-        .query_map([key.root()], |row| {
-            let id = test_file_id(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
-            Ok((id, row.get::<_, String>(2)?))
-        })?
-        .collect::<Result<Object>>()?;
-    Ok(keys.into())
+    // Object::insert scans all prior properties. Assemble the ordered entries
+    // once and use the JSON parser's indexed builder for project-sized maps.
+    let mut keys = String::from("{");
+    let mut rows = q.query([key.root()])?;
+    while let Some(row) = rows.next()? {
+        let id = test_file_id(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
+        if keys.len() > 1 {
+            keys.push(',');
+        }
+        keys.push_str(&quote(&id));
+        keys.push(':');
+        keys.push_str(&quote(row.get_ref(2)?.as_str()?));
+    }
+    keys.push('}');
+    parse(&keys).map_err(|_| Error::InvalidQuery)
 }
 
 pub(super) fn record(

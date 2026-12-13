@@ -237,12 +237,17 @@ fn live_reregistration_keeps_first_keys_despite_unnumbered_key_change() {
             "INSERT INTO test_file_keys VALUES('root','app','x','K',1,NULL)",
             [],
         )?;
+        tx.execute(
+            "INSERT INTO test_file_keys VALUES('root','app',?,?,1,NULL)",
+            ["quote\"\n", "\\Z"],
+        )?;
         let c = open(tx, &main_key(), &start("startup"), &facts(1))?.consumer;
         tx.execute("UPDATE test_file_keys SET key='K2'", [])?;
         let p = open(tx, &peer(), &start("startup"), &facts(2))?.consumer;
         let d = open(tx, &main_key(), &start("resume"), &facts(2))?.consumer;
         assert!(!c.current(tx)?);
         assert_eq!(d.keys(tx)?["app\0x"], "K");
+        assert_eq!(d.keys(tx)?["app\0quote\"\n"], "\\Z");
         assert_eq!(p.keys(tx)?["app\0x"], "K2");
         Ok(())
     });
