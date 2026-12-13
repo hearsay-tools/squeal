@@ -54,7 +54,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-102 Main test snapshot | running (`00d32a03`) | D test news joins | Actual scratch transitions, history, validity, view marks and exact patches |
 | 032-103 Settlement | running (`9dad99ca`) | D effects and turn updates | Prove submission, lost replies, turn changes and conditional side effects |
 | 032-104 Lifecycle | running (`2224ac01`) | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
-| 032-105 Context facts | planned | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
+| 032-105 Context facts | running (`cc1b904d`) | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
 | 032-106 Command evidence | running (`279a15c3`) | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
