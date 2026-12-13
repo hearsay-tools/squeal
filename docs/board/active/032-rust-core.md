@@ -177,8 +177,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-237 Private Git handoff refusal | running (`9669cfb1`) | D private entry | Resolve integrated launch/entry.rs:276 Unavailable after the Git barrier and prove both private mutations in order, not a retry |
 | 032-238 Service observation dispatch | running (`03dbb033`) | D native and observations | Bind registered peer Fast, Slow and Idle in one checked table, with cancellation before binding and controls after engine arrival |
 | 032-239 First historical Fast dispatch | planned | D private and peer missing main | Feed 231 from original missing prior and service deadline, no second open, stale adoption, lost action or wait under lifetime |
-| 032-240 Receive Slow handoff | planned | D transfer and service dispatch | Keep 223 capacity with the checked 220 opening and restore once on the selected owner, never replay on moved owner or malformed finish |
-| 032-241 Forward private Slow on arrival | planned | D inherited observer | Real private observer forwards a single 233 exchange on first Ready, preserving entry, progress and cancellation |
+| 032-240 Receive Slow handoff | running (`45123482`) | D transfer and service dispatch | Keep 223 capacity with the checked 220 opening and restore once on the selected owner, never replay on moved owner or malformed finish |
+| 032-241 Forward private Slow on arrival | running (`1690e8fa`) | D inherited observer | Real private observer forwards a single 233 exchange on first Ready, preserving entry, progress and cancellation |
 | 032-242 Waiting Stop process proof | running (`ed909a9b`) | D hook_process | Real native Slow with existing engine and after service exit preserves one RecordWait, response, hold, silence and no extra launch |
 | 032-243 Idle process proof | planned | D hook_process | Real Claude Wait across private, peer and live proves one waiter, wake, votes, timeout and authority checks |
 | 032-244 Peer Stop process proof | planned | D hook_process | Real Fast and Slow on linked-root service keep the original turn and handoff, notices and refusal of retired votes |
