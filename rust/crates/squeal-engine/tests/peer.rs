@@ -1,4 +1,6 @@
 //! A second worktree learns a dynamic import after this worktree settled.
+#[path = "peer/admission.rs"]
+mod admission;
 #[path = "peer/fixture.rs"]
 mod fixture;
 use fixture::*;

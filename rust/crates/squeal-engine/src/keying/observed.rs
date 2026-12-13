@@ -268,6 +268,7 @@ impl Keying {
     pub(crate) fn merge_shared(
         &mut self,
         ledger: &mut Ledger,
+        selection: Option<&super::Index>,
         report: Option<&Value>,
         globs: &[GlobListings],
     ) -> io::Result<bool> {
@@ -278,25 +279,33 @@ impl Keying {
             incoming.learn(ledger, report)?;
         }
         incoming.seed_globs(ledger, globs)?;
-        let mut grew = false;
+        // A later config can select any project. Union every row, but retire
+        // only a selection whose project grew. Before first publish, fence all.
+        let selected = |name: &str| selection.is_none_or(|i| i.projects.contains_key(name));
+        let mut invalidate = false;
         for (project, paths) in incoming.observed.startup {
-            grew |= grow(self.observed.startup.entry(project).or_default(), paths);
+            let local = selected(&project);
+            let held = self.observed.startup.entry(project).or_default();
+            invalidate |= grow(held, paths) && local;
         }
         for (file, reads) in incoming.observed.files {
+            let local = selected(&file.0);
             let held = self.observed.files.entry(file).or_default();
-            grew |= grow(&mut held.paths, reads.paths);
+            let mut grew = grow(&mut held.paths, reads.paths);
             grew |= grow(&mut held.modules, reads.modules);
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
+            invalidate |= grew && local;
         }
         for (id, module) in incoming.observed.globs {
             // Persisted markers aren't local discoveries. Preserve pending deltas.
+            let local = selected(&id.0);
             let held = self.observed.globs.entry(id).or_default();
-            grew |= grow(&mut held.dirs.named, module.dirs.named);
+            invalidate |= grow(&mut held.dirs.named, module.dirs.named) && local;
         }
-        if grew {
+        if invalidate {
             self.invalidate();
         }
-        Ok(grew)
+        Ok(invalidate)
     }
 }

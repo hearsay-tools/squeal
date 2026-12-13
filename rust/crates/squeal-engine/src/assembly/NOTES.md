@@ -186,12 +186,20 @@ for the union rules.
   inputs or changing the token or evidence. Keep polling. Resolve the write,
   then retry before using readiness or stepping again. On other errors do not
   advance the stamp, dispatch or claim freshness. Recover from trusted data.
+* Validate and retain the whole snapshot. Only growth for a project in the
+  last acknowledged `Index.projects` fences that selection. Count even an
+  unlisted file of that project. Before the first inventory, fence all growth.
+  A replacement config must key from the full union before publishing. Until
+  then its new projects need no extra pass. Historical scheduler slots and
+  the config on disk do not identify the selected projects.
 * `true` immediately revokes readiness and calls `reconcile()` even without a
   local edit. Drive through new inventory ack. No need to ask again on every
   turn. A flight keeps its original selection. Normal completion rekeys with
   both local and shared observations. A changed key means stale, not a pass
   at the larger key. An already submitted result stays history at its own key.
-* `false` leaves readiness and discovery alone. It doesn't itself satisfy
+* `false` leaves readiness and discovery alone, including a capacity retry.
+  Losing a turn to reconciliation would withdraw the owner's FIFO request
+  even before expiry. `false` does not itself satisfy
   an explicit refresh: call `reconcile()` once for that request if growth
   hasn't already done so, and wait for `control().ready && !control().quiet`
   with the stamp still current. That says nothing about unsettled tests.

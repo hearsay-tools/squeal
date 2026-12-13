@@ -11,8 +11,8 @@ impl WorktreeEngine {
     }
 
     /// Merge a committed observation snapshot between writes, including during a run.
-    /// Retry WouldBlock after ack. Growth fences admission and requests a full pass;
-    /// replay of a subset leaves even an in-progress discovery untouched.
+    /// Retry WouldBlock after ack. Returns true when growth fences admission and
+    /// requests a full pass. Other projects are retained for future selections.
     pub fn merge_shared(
         &mut self,
         observed: Option<&Value>,
@@ -24,13 +24,18 @@ impl WorktreeEngine {
                 "pending engine write",
             ));
         }
-        let grew = self
-            .keying
-            .merge_shared(&mut self.ledger, observed, globs)?;
-        if grew {
+        // The published index owns the selection, even while a replacement
+        // config is loading. Its successor reads the full union before publish.
+        let invalidate = self.keying.merge_shared(
+            &mut self.ledger,
+            self.inventory.index.as_ref(),
+            observed,
+            globs,
+        )?;
+        if invalidate {
             self.reconcile();
         }
-        Ok(grew)
+        Ok(invalidate)
     }
 
     pub(super) fn learn(&mut self) -> io::Result<()> {
