@@ -81,13 +81,22 @@ impl Bundle {
     }
     /// A held tool/peek can retake idle and clear leaving, even when silent.
     pub fn heard(mut self, tx: &Transaction<'_>, delivered: bool) -> rusqlite::Result<Self> {
+        self.patches
+            .push(self.consumer.read(tx, Slot::Leaving)?.clear());
+        self.heard_at_stop(tx, delivered)
+    }
+    /// A Stop is contact but does not clear a leaving child. Keep an
+    /// already-active turn untouched, including a concurrent fast hold.
+    pub fn heard_at_stop(
+        mut self,
+        tx: &Transaction<'_>,
+        delivered: bool,
+    ) -> rusqlite::Result<Self> {
         self.contact = if delivered {
             Contact::Delivered
         } else {
             Contact::Seen
         };
-        self.patches
-            .push(self.consumer.read(tx, Slot::Leaving)?.clear());
         self.resume(tx, false)
     }
     fn resume(mut self, tx: &Transaction<'_>, wake: bool) -> rusqlite::Result<Self> {
@@ -96,7 +105,9 @@ impl Bundle {
         if self.turn.is_some() || (wake && !self.advance) {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        self.turn = Some(self.consumer.patch(tx, Change::Turn(turn))?);
+        if self.advance {
+            self.turn = Some(self.consumer.patch(tx, Change::Turn(turn))?);
+        }
         Ok(self)
     }
     pub(super) fn validate(&self, pin: &Pin, root: &str, silent: bool) -> Result<()> {
@@ -147,15 +158,18 @@ impl Bundle {
             }
             // Turn takeover is paired with in-memory rotation. Denial and
             // waiting records are never delayed until an output receipt.
-            if prior != next
-                && (matches!(slot, Slot::TestCommandDenied | Slot::StopWait)
-                    || slot == Slot::Turn && self.turn.is_none())
-            {
-                return Err(Error::Stale);
-            }
             budget.charge(identity)?;
             for v in [prior, next].into_iter().flatten() {
                 budget.value(v, 0)?;
+            }
+            if prior != next
+                && (matches!(
+                    slot,
+                    Slot::TestCommandDenied | Slot::StopWait | Slot::Version | Slot::Process
+                ) || slot == Slot::Turn && self.turn.is_none()
+                    || slot == Slot::Leaving && next.is_some())
+            {
+                return Err(Error::Stale);
             }
         }
         if clears_owed != self.cleanup.is_some() || (silent && clears_owed) {

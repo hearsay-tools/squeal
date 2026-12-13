@@ -181,3 +181,34 @@ fn guarded_denial_is_immediate_once_even_if_both_commands_lose_output() {
         Ok(())
     });
 }
+
+#[test]
+fn a_reserved_command_resumes_and_a_fast_hold_does_not_invalidate_active_stop_news() {
+    let r = Rig::new();
+    let (a, c) = r.register("A");
+    let lease = r.book.reserve(&a, end()).unwrap();
+    let p = r
+        .book
+        .immediate_reserved(
+            lease,
+            &c,
+            Action::Deny {
+                revision: 0,
+                resume: true,
+            },
+            end(),
+            |_| Ok(true),
+        )
+        .unwrap();
+    assert_ne!(p.turn(), a.turn());
+    let lease = r.book.reserve(&p, end()).unwrap();
+    let effects = r.read(|tx| Bundle::new(&c).heard_at_stop(tx, true));
+    let id = r.book.offer(lease, effects).unwrap();
+    r.book
+        .immediate(&p, &c, Action::CountHold { holds: 0 }, end(), |_| Ok(true))
+        .unwrap();
+    let result = r.book.verdict(&p, &id, true, 15, end()).unwrap().unwrap();
+    assert_eq!(p.turn(), result.pin.turn());
+    assert_eq!(r.times("A"), (15, Some(15)));
+    assert_eq!(r.read(|tx| c.turn(tx)).holds, 1);
+}

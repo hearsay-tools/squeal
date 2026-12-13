@@ -8,8 +8,14 @@ use std::time::Instant;
 /// Not a wire token. Held by the preparer or, after a positive vote, the
 /// submitter. The gate checks it anew on each writer submission.
 pub struct Reservation {
-    pub(crate) pin: Pin,
-    pub(super) id: ReportId,
+    pin: Pin,
+    id: ReportId,
+}
+
+impl Reservation {
+    pub(crate) fn pin(&self) -> &Pin {
+        &self.pin
+    }
 }
 
 pub(super) struct Report<E> {
@@ -105,7 +111,7 @@ impl<E, P> Authority<E, P> {
     }
 }
 
-pub(super) fn current<'a, E>(
+fn current<'a, E>(
     slot: &'a mut Option<Report<E>>,
     id: &ReportId,
 ) -> Result<&'a mut Report<E>, Error> {
@@ -115,6 +121,16 @@ pub(super) fn current<'a, E>(
 }
 
 impl<E, P> Slot<E, P> {
+    pub(super) fn consume(&mut self, lease: &Reservation) -> Result<Instant, Error> {
+        let report = current(&mut self.report, &lease.id)?;
+        if !matches!(report.phase, Phase::Preparing) {
+            return Err(Error::Stale);
+        }
+        let by = report.deadline;
+        self.report = None;
+        Ok(by)
+    }
+
     pub(super) fn accept(&mut self, id: &ReportId) -> Result<E, Error> {
         let report = current(&mut self.report, id)?;
         if !matches!(report.phase, Phase::Held(_)) {

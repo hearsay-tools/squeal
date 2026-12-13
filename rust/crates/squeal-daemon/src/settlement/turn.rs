@@ -2,7 +2,7 @@
 use super::{Error, Held, Pin, Result, await_result, matches};
 use crate::{
     consumers::{self, Change, Idle, Slot},
-    receipts::Authority,
+    receipts::{Authority, Reservation},
 };
 use rusqlite::Transaction;
 use squeal_hooks::{
@@ -96,6 +96,31 @@ impl<P> Authority<Held, P> {
         by: Instant,
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Pin> {
+        self.act(pin, None, c, action, by, check)
+    }
+
+    /// Transfer a preparing lease straight to a guarded action, e.g. a
+    /// recognized test denial or a waiter's terminal trim, without a gap.
+    pub fn immediate_reserved(
+        &self,
+        lease: Reservation,
+        c: &consumers::Pin,
+        action: Action,
+        by: Instant,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<Pin> {
+        self.act(lease.pin(), Some(&lease), c, action, by, check)
+    }
+
+    fn act(
+        &self,
+        pin: &Pin,
+        lease: Option<&Reservation>,
+        c: &consumers::Pin,
+        action: Action,
+        by: Instant,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<Pin> {
         if !matches(pin, self.worktree(), c) {
             return Err(Error::Stale);
         }
@@ -103,7 +128,7 @@ impl<P> Authority<Held, P> {
             action,
             Action::RecordWait | Action::Prompt | Action::Leaving(_) | Action::CountHold { .. }
         );
-        let submission = self.writing(pin, None, alongside, by)?;
+        let submission = self.writing(pin, lease, alongside, by)?;
         let c = c.clone();
         let harness = pin.identity().harness;
         let ticket = submission.main(move |tx| {
@@ -131,7 +156,7 @@ impl<P> Authority<Held, P> {
         });
         let result = ticket
             .map_err(Error::from)
-            .and_then(|t| await_result(t, by))
+            .and_then(|t| await_result(t, submission.deadline()))
             .and_then(|r| r);
         if result == Err(Error::Ambiguous) {
             return Err(Error::Ambiguous);

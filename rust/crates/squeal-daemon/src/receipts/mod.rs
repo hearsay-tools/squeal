@@ -2,8 +2,9 @@
 //! a hook. See NOTES.md for lifecycle ordering and the limits of this fence.
 mod reports;
 mod submission;
-pub(crate) use submission::Submission;
 mod waits;
+
+pub(crate) use submission::Submission;
 
 pub use reports::Reservation;
 pub use waits::{Poll, WaitKind};

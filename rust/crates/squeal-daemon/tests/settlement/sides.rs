@@ -33,31 +33,47 @@ fn pause(r: &Rig, kind: StoreKind) -> mpsc::Sender<()> {
     ready.recv_timeout(Duration::from_secs(5)).unwrap();
     release
 }
+fn sql(r: &Rig, kind: StoreKind, query: String) {
+    r.job(
+        kind,
+        Job::new(r.root.clone(), Priority::Edit, move |tx| {
+            tx.execute_batch(&query)
+        }),
+    );
+}
 fn seed(r: &Rig, c: &consumers::Pin) -> Target {
     let target = Target {
         consumer: c.key().identity().clone(),
         generation: c.generation().clone(),
     };
     let id = r.root.clone();
-    r.job(C,Job::new(id.clone(),Priority::Edit,move|tx|{
-        tx.execute_batch(&format!(r#"INSERT INTO meta VALUES('pass:{id}','{{"revision":1}}');
+    sql(
+        r,
+        C,
+        format!(
+            r#"INSERT INTO meta VALUES('pass:{id}','{{"revision":1}}');
         INSERT INTO checks VALUES(1,'x.ts','f',0);
         INSERT INTO files VALUES('{id}','x.ts','a','typescript',1,128,1,0);
         INSERT INTO counts VALUES('a','typescript',1,'[{{"qualifiedName":"f","occurrence":0,"range":{{"startLine":1}},"complexity":23}}]','[]',1);
-        INSERT INTO states VALUES('{id}',1,'complexity','pass',18,20,10,'a',1,NULL,NULL);"#))
-    }));
+        INSERT INTO states VALUES('{id}',1,'complexity','pass',18,20,10,'a',1,NULL,NULL);"#
+        ),
+    );
     r.job(
         C,
         seed_code(target.clone(), 50, POLICY, "sq".into(), vec![]),
     );
     r.job(L, seed_lint(target.clone(), 50, "sq".into()));
-    let id = r.root.clone();
-    r.job(C,Job::new(id.clone(),Priority::Edit,move |tx|tx.execute_batch(&format!("UPDATE states SET outcome='fail',value=23,edited_revision=2,edited_at=100;
-        INSERT INTO transitions VALUES(NULL,'{id}',1,'complexity','pass-to-fail','pass','fail',18,23,20,2,100);"))));
-    let id = r.root.clone();
-    r.job(L,Job::new(id.clone(),Priority::Edit,move |tx|tx.execute_batch(&format!(r#"INSERT INTO checks VALUES(1,'x.js','eslint');
+    sql(r, C, format!("UPDATE states SET outcome='fail',value=23,edited_revision=2,edited_at=100;
+        INSERT INTO transitions VALUES(NULL,'{id}',1,'complexity','pass-to-fail','pass','fail',18,23,20,2,100);"));
+    sql(
+        r,
+        L,
+        format!(
+            r#"INSERT INTO checks VALUES(1,'x.js','eslint');
         INSERT INTO states VALUES ('{id}',1,'fail','K','fail','F','blob',2,0,NULL,100);
-        INSERT INTO transitions VALUES(NULL,'{id}',1,'pass-to-fail','[{{"rule":"a","message":"bad"}}]','[]',2,100);"#))));
+        INSERT INTO transitions VALUES(NULL,'{id}',1,'pass-to-fail','[{{"rule":"a","message":"bad"}}]','[]',2,100);"#
+        ),
+    );
     target
 }
 fn read(r: &Rig, t: &Target) -> (Code, Lint) {
@@ -101,8 +117,14 @@ fn rejected_report_leaves_both_sides_then_changed_code_mark_does_not_consume_lin
     let id = offer();
     assert!(r.job(C, read(&r, &t).0.patch.unwrap().acknowledge()));
     let root = r.root.clone();
-    r.job(L,Job::new(root.clone(),Priority::Edit,move |tx|tx.execute_batch(&format!(r#"UPDATE states SET outcome='pass',judged_key='P',judged_outcome='pass',judged_fingerprint=NULL;
-    INSERT INTO transitions VALUES(NULL,'{root}',1,'fail-to-pass','[]','[{{"rule":"a","message":"bad"}}]',3,110);"#))));
+    sql(
+        &r,
+        L,
+        format!(
+            r#"UPDATE states SET outcome='pass',judged_key='P',judged_outcome='pass',judged_fingerprint=NULL;
+    INSERT INTO transitions VALUES(NULL,'{root}',1,'fail-to-pass','[]','[{{"rule":"a","message":"bad"}}]',3,110);"#
+        ),
+    );
     let settled = r.book.verdict(&p, &id, true, 201, end()).unwrap().unwrap();
     assert_eq!(settled.code, Some(Ok(false)));
     assert_eq!(settled.lint, Some(Ok(true)));
@@ -205,4 +227,36 @@ fn lost_main_ticket_quarantines_even_past_expiry_until_revocation_and_drain() {
         Err(Error::Stale)
     ));
     r.book.reserve(&p, end()).unwrap();
+}
+
+#[test]
+fn replacement_at_the_same_time_in_sql_prevents_all_three_old_writes() {
+    let r = Rig::new();
+    let (p, c) = r.register("A");
+    let t = seed(&r, &c);
+    let lease = r.book.reserve(&p, end()).unwrap();
+    let id = r.book.offer(lease, bundle(&r, &c, &t)).unwrap();
+    let key = c.key().clone();
+    let replacement = r.write(move |tx| {
+        Ok(consumers::open(
+            tx,
+            &key,
+            &Origin::Start {
+                source: Some("resume".into()),
+            },
+            &Facts::new(1, Harness::ClaudeCode),
+        )?
+        .consumer)
+    });
+    assert_eq!(c.registered_at(), replacement.registered_at());
+    assert!(replacement.generation() != c.generation());
+    let submitted = || [C, L].map(|kind| r.writers.writer(kind).stats().submitted);
+    let before = submitted();
+    assert!(matches!(
+        r.book.verdict(&p, &id, true, 201, end()),
+        Err(Error::Stale)
+    ));
+    assert_eq!(submitted(), before);
+    assert_eq!(r.times("A"), (1, None));
+    let _still_owed = bundle(&r, &c, &t);
 }

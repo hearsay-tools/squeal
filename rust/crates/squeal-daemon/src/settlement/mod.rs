@@ -87,7 +87,7 @@ fn matches(pin: &Pin, root: &str, consumer: &consumers::Pin) -> bool {
 impl<P> Authority<Held, P> {
     /// Reserve before reading. Transfer only the shown effects under that lease.
     pub fn offer(&self, lease: Reservation, bundle: Bundle) -> Result<ReportId> {
-        if let Err(e) = bundle.validate(&lease.pin, self.worktree(), false) {
+        if let Err(e) = bundle.validate(lease.pin(), self.worktree(), false) {
             self.release(lease)?;
             return Err(e);
         }
@@ -123,11 +123,11 @@ impl<P> Authority<Held, P> {
         by: Instant,
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Settled> {
-        if let Err(e) = bundle.validate(&lease.pin, self.worktree(), true) {
+        if let Err(e) = bundle.validate(lease.pin(), self.worktree(), true) {
             self.release(lease)?;
             return Err(e);
         }
-        self.writing(&lease.pin, Some(&lease), false, by)?
+        self.writing(lease.pin(), Some(&lease), false, by)?
             .settle(bundle, at, check)
     }
 }
@@ -166,7 +166,7 @@ impl<P> Submission<'_, Held, P> {
     }
     fn ack(&self, patch: Option<surfaces::Patch>) -> Result<Option<Result<bool>>> {
         let Some(patch) = patch else { return Ok(None) };
-        let ticket = self.submit(patch.side().store(), patch.acknowledge());
+        let ticket = self.side(patch);
         let result = ticket
             .map_err(Error::from)
             .and_then(|t| await_result(t, self.deadline()));

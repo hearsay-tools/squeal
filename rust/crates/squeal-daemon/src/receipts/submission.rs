@@ -1,6 +1,6 @@
 //! Transfer one slot to a submitter. No lock is held between enqueues. Losing
 //! the ticket leaves the slot quarantined, even after the report deadline.
-use super::{Authority, Error, Pin, Reservation, reports::current, timely};
+use super::{Authority, Error, Pin, Reservation, timely};
 use crate::writer::{Job, Priority, Ticket};
 use rusqlite::Transaction;
 use squeal_hooks::ReportId;
@@ -50,8 +50,7 @@ impl<E, P> Authority<E, P> {
         self.with_slot(pin, |slot| {
             timely(by)?;
             if let Some(lease) = lease {
-                by = by.min(current(&mut slot.report, &lease.id)?.deadline);
-                slot.report = None;
+                by = by.min(slot.consume(lease)?);
             } else if !alongside
                 && slot
                     .report
@@ -84,13 +83,22 @@ impl<E, P> Submission<'_, E, P> {
         self.by
     }
 
-    // Only the settlement driver can enqueue a prebuilt side patch. It has
-    // verified the consumer (and thus the job's FIFO key) before admission.
-    pub(crate) fn submit<T: Send + 'static>(
-        &self,
-        kind: StoreKind,
-        job: Job<T>,
-    ) -> Result<Ticket<T>, Error> {
+    /// Derive the writer and FIFO key from the same bound patch. Never take
+    /// an arbitrary Job or store selector from the caller.
+    pub(crate) fn side(&self, patch: crate::surfaces::Patch) -> Result<Ticket<bool>, Error> {
+        let target = patch.target();
+        let id = self.pin.identity();
+        if target.consumer.worktree_id != self.book.worktree.as_ref()
+            || target.generation != id.action
+            || id.session != target.consumer.session_id.as_str()
+            || id.agent != target.consumer.agent_id.as_str()
+        {
+            return Err(Error::Stale);
+        }
+        self.submit(patch.side().store(), patch.acknowledge())
+    }
+
+    fn submit<T: Send + 'static>(&self, kind: StoreKind, job: Job<T>) -> Result<Ticket<T>, Error> {
         self.book.access(self.pin, |_| {
             timely(self.by)?;
             self.book.enqueue(kind, job)
