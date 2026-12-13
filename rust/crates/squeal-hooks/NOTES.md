@@ -165,3 +165,18 @@ timing or shell parity. See spec 032 `research/wave-7-{shell,delivery,shims}.md`
 for the observations, `src/harness/{pi,opencode}/protocol.ts` for host shapes.
 No D15 change to host output claimed. Q6: daemon uses this crate and D9;
 only the engine still needs the runner-host wire on that path.
+
+## Guarded header renewal (032-107)
+
+`Reply::Renewed { prior, generation, report, answer }` encodes exactly
+`{"hook":[1,"renewed",prior,generation,report,answer]}`. Both g-tokens
+are required and distinct. The r-token belongs to **generation**, not prior.
+The tag asserts an included, held registration header, never a cleared mark.
+Keep other news and primer fields. No extra Pi evidence field on this tag.
+
+Only an unhanded direct `Action::Prepare` with `Some(prior)` can receive it:
+Pi `Run` needs nonempty `Run.news`, Pi `Boundary` nonempty `Text`, OpenCode
+interactive `Prompt` or `After` nonempty `Delta.text`. The codec checks shape;
+[the socket](../squeal-daemon/src/socket/NOTES.md) checks the request match.
+Not a wait or poll result. An ordinary answer still must match a supplied g.
+No change to lifecycle, shell or verdict payloads, or public host behavior.

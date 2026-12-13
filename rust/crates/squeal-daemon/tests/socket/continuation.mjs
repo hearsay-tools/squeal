@@ -39,6 +39,24 @@ try {
     by: startedMs + 1000,
   });
   assert.equal(result.kind, "miss"); // last retry cannot fit, cancel rather than poll again
+
+  let pin = env.GENERATION;
+  const renewed = await client.prepare(["boundary", false, true], {
+    generation: pin,
+    startedMs: Date.now(),
+    by: Date.now() + 2000,
+    renew(prior, generation) {
+      if (pin !== prior) return false;
+      pin = generation;
+      return true;
+    },
+  });
+  assert.equal(renewed.renewedFrom, env.GENERATION);
+  assert.notEqual(pin, env.GENERATION);
+  assert.equal(renewed.generation, pin);
+  assert.equal(renewed.registration, "included");
+  assert.deepEqual(renewed.answer, ["text", "repeated header"]);
+  assert.deepEqual(await renewed.vote(true), { kind: "verdict", accepted: true });
 } finally {
   clearTimeout(keepAlive);
 }

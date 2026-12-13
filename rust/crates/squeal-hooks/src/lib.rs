@@ -185,6 +185,13 @@ pub enum Reply {
         report: ReportId,
         accepted: bool,
     },
+    /// A direct shim Prepare repeated an owed header. The receipt belongs to the new pin.
+    Renewed {
+        prior: Generation,
+        generation: Generation,
+        report: ReportId,
+        answer: Answer,
+    },
     PiAnswer {
         generation: Generation,
         report: Option<ReportId>,

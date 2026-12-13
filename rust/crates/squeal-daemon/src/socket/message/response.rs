@@ -1,8 +1,8 @@
 use super::{Request, flag, invalid};
 use crate::socket::{Refusal, Reply};
 use squeal_hooks::{
-    Action, Generation, Harness, Lifecycle, LifecycleReply, PiRegistration, Reply as HookReply,
-    WaitId,
+    Action, Answer, Event, Generation, Harness, Lifecycle, LifecycleReply, PiRegistration,
+    Reply as HookReply, WaitId,
 };
 use squeal_json::{Value, array};
 use std::io;
@@ -52,7 +52,37 @@ impl From<squeal_hooks::Error> for Refusal {
     }
 }
 
-// Keep only the route and any control pin while the handler owns the request.
+// Remember only the eligible family, without cloning tool data.
+#[derive(Clone, Copy)]
+pub(in crate::socket) enum Renewal {
+    Run,
+    Text,
+    Delta,
+}
+
+impl Renewal {
+    fn for_event(harness: Harness, event: &Event) -> Option<Self> {
+        match (harness, event) {
+            (Harness::Pi, Event::Run) => Some(Self::Run),
+            (Harness::Pi, Event::Boundary { .. }) => Some(Self::Text),
+            (Harness::OpenCode, Event::Prompt { interactive: true } | Event::After { .. }) => {
+                Some(Self::Delta)
+            }
+            _ => None,
+        }
+    }
+
+    fn accepts(self, answer: &Answer) -> bool {
+        matches!(
+            (self, answer),
+            (Self::Run, Answer::Run { .. })
+                | (Self::Text, Answer::Text(_))
+                | (Self::Delta, Answer::Delta { .. })
+        )
+    }
+}
+
+// Keep only the route and pins while the handler owns the request.
 // A poll doesn't carry the original event. Its answer family is the adapter's check.
 pub(in crate::socket) enum Expected {
     Service,
@@ -60,6 +90,7 @@ pub(in crate::socket) enum Expected {
         pin: Option<Generation>,
         harness: Harness,
         handed: bool,
+        renewal: Option<Renewal>,
     },
     Poll(WaitId, Harness),
     Control(Action),
@@ -74,6 +105,7 @@ impl Expected {
                 Action::Prepare(p) | Action::PrepareHanded(p) => Self::Prepare {
                     pin: p.generation.clone(),
                     harness: hook.harness,
+                    renewal: Renewal::for_event(hook.harness, &p.event),
                     handed: matches!(hook.action, Action::PrepareHanded(_)),
                 },
                 Action::Poll(id) => Self::Poll(id.clone(), hook.harness),
@@ -93,6 +125,7 @@ impl Expected {
                 pin,
                 harness,
                 handed,
+                ..
             } => {
                 if pin.is_some() && pin.as_ref() != generation {
                     return false;
@@ -123,6 +156,9 @@ impl Expected {
                     Self::Poll(id, _) => *id != wait,
                     _ => false,
                 },
+                HookReply::Renewed { prior, answer, .. } => matches!(self,
+                    Self::Prepare { pin: Some(pin), handed: false, renewal: Some(family), .. }
+                    if *pin == prior && family.accepts(&answer)),
                 HookReply::Answer { generation, .. } => self.answer(generation.as_ref(), None),
                 HookReply::PiAnswer {
                     generation,

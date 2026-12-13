@@ -78,3 +78,38 @@ fn pi_registration_evidence_never_comes_from_the_report_or_message() {
         assert!(Reply::decode(&object! {"hook"=>bad}).is_err());
     }
 }
+
+#[test]
+fn renewal_requires_two_distinct_pins_receipt_and_header_carrier() {
+    const NEXT: &str = "g1123456789abcdef0123456789abcdef";
+    let text = array!["text", "header"];
+    for answer in [
+        text.clone(),
+        array!["run", "primer", "header"],
+        array!["delta", "header", 42.5, Value::Null],
+    ] {
+        let v = object! {"hook"=>array![1,"renewed",G,NEXT,R,answer]};
+        assert_eq!(Reply::decode(&v).unwrap().encode().unwrap(), v);
+    }
+    for bad in [
+        array![1, "renewed", G, G, R, text.clone()],
+        array![1, "renewed", Value::Null, NEXT, R, text.clone()],
+        array![1, "renewed", G, R, R, text.clone()],
+        array![1, "renewed", G, NEXT, Value::Null, text.clone()],
+        array![1, "renewed", G, NEXT, text.clone()],
+        array![1, "renewed", G, NEXT, R, text, "included"],
+        array![1, "renewed", G, NEXT, R, array!["text", ""]],
+        array![
+            1,
+            "renewed",
+            G,
+            NEXT,
+            R,
+            array!["run", "primer", Value::Null]
+        ],
+        array![1, "renewed", G, NEXT, R, array!["delta", "", 5]],
+        array![1, "renewed", G, NEXT, R, array!["report", "header"]],
+    ] {
+        assert!(Reply::decode(&object! {"hook"=>bad}).is_err());
+    }
+}

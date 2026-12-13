@@ -45,17 +45,29 @@ impl Reply {
                 report: report(r)?,
                 accepted: flag(accepted)?,
             },
+            ("renewed", [prior, pin, r, a]) => {
+                let prior = generation(prior)?;
+                let generation = generation(pin)?;
+                let answer = Answer::read(a)?;
+                let delta =
+                    matches!(&answer, Answer::Delta { text: Some(news), .. } if !news.is_empty());
+                if prior == generation || !(answer.pi_header() || delta) {
+                    return Err(Invalid);
+                }
+                Self::Renewed {
+                    prior,
+                    generation,
+                    report: report(r)?,
+                    answer,
+                }
+            }
             ("answer", [pin, r, a, evidence]) => {
                 let answer = Answer::read(a)?;
                 let report = optional(r, report)?;
                 let registration = match (evidence.as_str(), &answer) {
-                    (
-                        Some("included"),
-                        Answer::Text(Some(news))
-                        | Answer::Run {
-                            news: Some(news), ..
-                        },
-                    ) if report.is_some() && !news.is_empty() => PiRegistration::Included,
+                    (Some("included"), a) if report.is_some() && a.pi_header() => {
+                        PiRegistration::Included
+                    }
                     (
                         Some("cleared"),
                         Answer::Text(_)
@@ -91,6 +103,19 @@ impl Reply {
             }
             Self::Cancelled(w) => array![VERSION, "cancelled", &w.0],
             Self::Verdict { report, accepted } => array![VERSION, "verdict", &report.0, *accepted],
+            Self::Renewed {
+                prior,
+                generation,
+                report,
+                answer,
+            } => array![
+                VERSION,
+                "renewed",
+                &prior.0,
+                &generation.0,
+                &report.0,
+                answer.value()
+            ],
             Self::PiAnswer {
                 generation,
                 report,
@@ -147,6 +172,17 @@ fn wait_value(ms: f64) -> Value {
 }
 
 impl Answer {
+    // The tag asserts inclusion. Only check for a field that could carry it.
+    fn pi_header(&self) -> bool {
+        match self {
+            Self::Text(Some(news))
+            | Self::Run {
+                news: Some(news), ..
+            } => !news.is_empty(),
+            _ => false,
+        }
+    }
+
     fn read(v: &Value) -> Result<Self> {
         use Answer::*;
         Ok(match tagged(v)? {

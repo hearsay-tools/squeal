@@ -29,6 +29,7 @@ struct Conversation {
     book: Authority<(), (Instant, u8)>,
     pin: Pin,
     cancelled: AtomicUsize,
+    renewed: OnceLock<Pin>,
 }
 
 // The server incarnation is only known after bind. Enroll once before Ready.
@@ -64,7 +65,8 @@ impl Handler for Desk {
                 }
             }
             Action::Verdict { report, accepted } => {
-                let (lease, ()) = c.book.vote(&c.pin, &report, accepted).unwrap().unwrap();
+                let pin = c.renewed.get().unwrap_or(&c.pin);
+                let (lease, ()) = c.book.vote(pin, &report, accepted).unwrap().unwrap();
                 c.book.release(lease).unwrap();
                 HookReply::Verdict { report, accepted }
             }
@@ -77,6 +79,32 @@ impl Handler for Desk {
                     report: None,
                     answer: Answer::Text(Some("more news".into())),
                     registration: PiRegistration::Cleared,
+                }
+            }
+            Action::Prepare(p) if matches!(p.event, Event::Boundary { .. }) => {
+                // Simulate the durable CAS. The new reservation and vote use real authority.
+                assert!(p.generation == Some(generation()));
+                c.book.revoke(&c.pin).map_err(stale)?;
+                c.book.drain().unwrap();
+                let next = Generation(format!("g{}", "2".repeat(32)));
+                let pin = c.book.enroll(consumer(next.clone())).unwrap();
+                let held = c.book.reserve(&pin, by).unwrap();
+                let report = c.book.prepare(held, ()).unwrap();
+                let other = c
+                    .book
+                    .enroll(Hook {
+                        session: "other".into(),
+                        ..consumer(next.clone())
+                    })
+                    .unwrap();
+                assert!(c.book.vote(&other, &report, true).is_err());
+                assert!(c.book.vote(&c.pin, &report, true).is_err());
+                assert!(c.renewed.set(pin).is_ok());
+                HookReply::Renewed {
+                    prior: generation(),
+                    generation: next,
+                    report,
+                    answer: Answer::Text(Some("repeated header".into())),
                 }
             }
             Action::Prepare(p) => {
@@ -128,6 +156,7 @@ fn conversation(run: impl FnOnce(&Scratch, &Route)) {
         book,
         pin,
         cancelled: AtomicUsize::new(0),
+        renewed: OnceLock::new(),
     });
     server.ready();
     run(&scratch, &c.route);

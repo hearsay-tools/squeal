@@ -95,3 +95,40 @@ From the repository root run `node --test rust/shims/client/*.test.mjs` on
 22.19.0 and 26.13.0. `bun test rust/shims/client/*.test.mjs` is an additional
 compatibility check. Tests bind disposable synthetic sockets only. Real daemon,
 receipt persistence and host callback sequencing need the assembled path.
+
+## In-turn registration debt (032-107)
+
+For Pi run/boundary or OpenCode prompt/after, capture the **original**
+consumer binding and turn before `prepare`. Supply a synchronous local
+compare-and-swap. For example, with a new binding object on each replacement:
+
+```js
+const binding = active.get(key);
+const epoch = binding.epoch;
+const result = await binding.client.prepare(event, {
+  generation: binding.generation, handed, startedMs, by, signal,
+  renew(prior, generation) {
+    if (active.get(key) !== binding || binding.epoch !== epoch ||
+        binding.generation !== prior || binding.handed != null) return false;
+    binding.generation = generation;
+    return true;
+  },
+});
+```
+
+The client checks the complete direct `renewed` reply and original budget
+before calling `renew` once. The callback must check all local identity and
+liveness facts, including disposal, before changing the pin. Do not await,
+throw or do I/O. Absent callback or anything but literal `true` gives a miss,
+no exposed vote. First resolution from null is an ordinary answer, never a
+renewal. Pin it only if still the same unpinned binding. Never fall back to
+null to recover a stale pin.
+
+Successful renewal returns the usual `kind: "answer"` with `renewedFrom`
+(the prior g), the new `generation`, required `vote`, and `registration`
+`"included"` for Pi or null for OpenCode. The pin change precedes acceptance,
+not confirmation. Recheck binding, epoch, generation and budget before host
+use. On timely Pi acceptance remember **the new g** even if the vote reply
+is lost. Never revert the pin or replay on loss. Abort superseded work. The
+stateless client cannot observe a host's replacement by itself. Callback
+wiring and the durable server CAS are separate assembly work.

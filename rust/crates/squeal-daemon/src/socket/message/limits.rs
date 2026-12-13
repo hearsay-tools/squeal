@@ -131,3 +131,100 @@ fn pi_evidence_cannot_cross_hosts_or_reinclude_a_handed_header() {
     );
     assert!(check(Harness::Pi, Action::Prepare(prepare(pin.clone()))).is_ok());
 }
+
+#[test]
+fn renewal_matches_only_the_original_unhanded_shim_prepare_and_event() {
+    use squeal_hooks::{
+        Action, Answer, Event, Generation, Harness::*, Prepare, Reply, ReportId, WaitId,
+    };
+    let prior = Generation(format!("g{}", "ab".repeat(16)));
+    let next = Generation(format!("g{}", "cd".repeat(16)));
+    let check = |harness, action, answer| {
+        let expected = Expected::for_request(&Request::Hook {
+            root: "/root".into(),
+            registration: "ef".repeat(16),
+            hook: Hook {
+                harness,
+                session: "s".into(),
+                agent: "main".into(),
+                action,
+            },
+        });
+        expected
+            .validate(
+                &Reply::Renewed {
+                    prior: prior.clone(),
+                    generation: next.clone(),
+                    report: ReportId(format!("r{}", "34".repeat(16))),
+                    answer,
+                }
+                .encode()
+                .unwrap(),
+            )
+            .is_ok()
+    };
+    let prepare = |event, generation| {
+        Box::new(Prepare {
+            generation,
+            started_ms: 0,
+            process: None,
+            command: "squeal".into(),
+            skill: None,
+            event,
+        })
+    };
+    let direct = |event| Action::Prepare(prepare(event, Some(prior.clone())));
+    let run = Answer::Run {
+        primer: None,
+        news: Some("header".into()),
+    };
+    let text = Answer::Text(Some("header".into()));
+    let delta = Answer::Delta {
+        text: Some("header".into()),
+        stop_wait_ms: None,
+        primer: None,
+    };
+    let boundary = Event::Boundary {
+        edited: true,
+        primed: false,
+    };
+    let prompt = Event::Prompt { interactive: true };
+    assert!(check(Pi, direct(Event::Run), run.clone()));
+    assert!(check(Pi, direct(boundary.clone()), text.clone()));
+    assert!(check(OpenCode, direct(prompt.clone()), delta.clone()));
+    assert!(check(
+        OpenCode,
+        direct(Event::After {
+            tool: "write".into(),
+            primer: false
+        }),
+        delta.clone()
+    ));
+    assert!(!check(ClaudeCode, direct(prompt.clone()), delta.clone()));
+    assert!(!check(Codex, direct(prompt.clone()), delta.clone()));
+    assert!(!check(
+        OpenCode,
+        direct(Event::Prompt { interactive: false }),
+        delta.clone()
+    ));
+    assert!(!check(OpenCode, direct(prompt), run.clone()));
+    assert!(!check(Pi, direct(boundary), run.clone()));
+    assert!(!check(Pi, direct(Event::Run), text.clone()));
+    assert!(!check(
+        Pi,
+        direct(Event::Wait { timeout_ms: 100 }),
+        text.clone()
+    ));
+    assert!(!check(
+        Pi,
+        Action::Poll(WaitId(format!("w{}", "12".repeat(16)))),
+        text
+    ));
+    for action in [
+        Action::PrepareHanded(prepare(Event::Run, Some(prior.clone()))),
+        Action::Prepare(prepare(Event::Run, None)),
+        Action::Prepare(prepare(Event::Run, Some(next.clone()))),
+    ] {
+        assert!(!check(Pi, action, run.clone()));
+    }
+}

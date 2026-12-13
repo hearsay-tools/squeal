@@ -66,7 +66,7 @@ export function createClient(input) {
 
   async function prepare(event, options) {
     const answer = family(pins, event);
-    const { startedMs, generation: pin, handed = null } = options;
+    const { startedMs, generation: pin, handed = null, renew } = options;
     if (!answer || !engine(pins) || !generation(pin) || !timestamp(startedMs)) return miss;
     if (handed !== null && (harness !== "pi" || handed !== pin)) return miss;
     const expected = { answer, pin, harness, handed };
@@ -84,6 +84,17 @@ export function createClient(input) {
     let result = await send(9, action, b, expected);
     if (result.kind === "pending") result = await follow(result, b, expected);
     if (!live(b)) return miss;
+    if (result.kind === "renewed") {
+      // Only the owner can still recognize this binding. No await between
+      // its compare-and-swap and exposing the new generation's vote.
+      if (
+        typeof renew !== "function" ||
+        renew(result.prior, result.generation) !== true ||
+        !live(b)
+      )
+        return miss;
+      return { ...prepared(result, b), renewedFrom: result.prior };
+    }
     return result.kind === "answer" ? prepared(result, b) : result;
   }
 

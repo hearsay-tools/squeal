@@ -212,3 +212,33 @@ recheck, draining and closing them even on errors, then dropping the guard
 return, never make a late reply current. No engine launch, receipt or proof
 of freshness. The tests use disposable clones and injected handlers, not
 real delivery or JS clients.
+
+### In-turn renewal (032-107)
+
+For the [eligible direct Prepare](../../../squeal-hooks/NOTES.md#guarded-header-renewal-032-107)
+only, compare the caller's known `prior` to the exact pinned consumer. A
+null g permits first resolution at entry only, never renewal or re-resolution
+after a wait. No renewal on the prepare paired with open, a handed Pi header,
+a continuation or a shell call. Both socket ends reject mismatched success
+shapes. This does **not** check durable debt. Service assembly must:
+
+1. Serialize replacement under lifecycle exclusion for that binding. Keep
+   server, root, engine, harness, session, agent and turn fixed. Revoke and
+   drain prior authority per [95](../receipts/NOTES.md) outside map locks.
+   Compare the exact prior pin and still-owed mark in the main writer job.
+   Use `pin.repeat_owed(tx, &facts)?` ([87](../consumers/NOTES.md)) on a
+   **later** prompt/tool. Preserve its primer bit, not the new event's guess.
+   Only a committed replacement by this call qualifies. Never adopt another
+   caller's successor. On conflict, ambiguity or missing debt do not publish
+   renewal. Reconcile under exclusion before admitting more work.
+2. Enroll that distinct g, reserve and prepare the actual held header and
+   clear on the new pin. Recheck the binding, deadline and current authority
+   after projection. Return `Ok(Reply::Renewed { prior, generation, report,
+   answer }.encode()?)` using `squeal_hooks::Reply`. A late response cannot
+   retarget the requester. On verdict, resolve the **requesting** identity,
+   not the token owner. Verify the one-shot receipt and prior marks under
+   the new pin before settlement. Never replay a lost response or vote.
+
+`tests/socket/continuation` checks the JS handoff and real receipt authority
+(including old-pin and cross-session rejection), with synthetic replacement
+and effects. No service CAS, SQL settlement or host acceptance is proved here.

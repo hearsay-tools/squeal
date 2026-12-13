@@ -177,6 +177,7 @@ export function decode(frame, server, action, expected) {
   )
     return miss;
   if (data.hook[0] !== 1) return miss;
+  if (expected && data.hook[1] === "renewed") return renewed(data.hook, action, expected);
   if (expected) return prepared(data.hook, expected);
   return control(data.hook, action);
 }
@@ -207,6 +208,30 @@ function validEvidence([, , generation, report, answer, evidence], { harness, ha
   if (evidence !== "included" || handed !== null || report === null) return false;
   // Check that a header could be carried. Never classify or strip the message.
   return (answer[0] === "text" && !!answer[1]) || (answer[0] === "run" && !!answer[2]);
+}
+
+// This tag asserts an included header. Check its carrier, never its wording.
+// A poll may expect the same family but cannot authorize a generation change.
+function renewed(hook, action, expected) {
+  const [, kind, prior, generation, report, answer] = hook;
+  if (
+    hook.length !== 6 ||
+    action[0] !== "prepare" ||
+    expected.handed !== null ||
+    expected.pin === null ||
+    prior !== expected.pin ||
+    !token(generation, "g") ||
+    generation === prior ||
+    !token(report, "r") ||
+    !matches(expected.answer, answer)
+  )
+    return miss;
+  const pi = expected.harness === "pi";
+  const event = action[6][0];
+  if (pi ? event !== "run" && event !== "boundary" : event !== "prompt" && event !== "after")
+    return miss;
+  if (!answer[event === "run" ? 2 : 1]) return miss;
+  return { kind, prior, generation, report, answer, registration: pi ? "included" : null };
 }
 
 function prepared(hook, expected) {
