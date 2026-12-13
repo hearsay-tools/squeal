@@ -48,4 +48,4 @@ Spec: `specifications/005-agent-adoption/spec.md`, approved 2026-10-09 by the hu
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 005-174 explain rejected Jest runner | running (worker `1b7706bb`, the human, 2026-12-13) | 019 D6, 032 D13, 006 D11. `tasks/wave-49.md` | A rejected `checks[].runner: "jest"` points to top-level `jest` in checks and setup. TS and Rust agree on the problem. CLI contract for 032-256. |
+| 005-174 explain rejected Jest runner | review (worker `1b7706bb`, the human, 2026-12-13) | 019 D6, 032 D13, 006 D11. `tasks/wave-49.md` | A rejected `checks[].runner: "jest"` points to top-level `jest` in checks and setup. TS and Rust agree on the problem. CLI contract for 032-256. |

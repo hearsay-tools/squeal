@@ -17,7 +17,7 @@ import {
 // Spec 006 D11 (006-104): each discovery task staged on the ledgerline fixture and checked by the
 // CLI a cell pins (`plugins/claude-code/dist/cli/squeal.mjs`, what pinSqueal selects for p0),
 // run with a scratch HOME and TMPDIR, no harness and no daemon. The gate reads `squeal setup
-// --check --json`: `squeal checks` prints one rejection line for any runner it does not take.
+// --check --json`: `squeal checks` omits raw values but keeps the Jest hint.
 // Then the worktree evidence over real git: a commit, its revert and a reset each move it.
 const REPO = join(import.meta.dirname, "../..");
 const CLI = join(REPO, "plugins/claude-code/dist/cli/squeal.mjs");
