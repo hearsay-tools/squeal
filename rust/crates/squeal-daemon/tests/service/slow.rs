@@ -280,3 +280,6 @@ fn expired_without_handoff_is_terminal_even_if_main_moves() {
     assert!(c.state().0.idle.unwrap().new_files);
     assert_eq!(Step::slow_calls(), (1, 0));
 }
+
+#[path = "slow/direct.rs"]
+mod direct;

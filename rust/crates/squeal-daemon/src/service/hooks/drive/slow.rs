@@ -1,4 +1,5 @@
 //! Waiting Stop: record first, park the policy machine, take the idle turn before delivery.
+mod admission;
 mod observation;
 #[cfg_attr(
     not(test),
@@ -10,7 +11,7 @@ mod probe;
 mod report;
 use super::*;
 use crate::{
-    consumers::HandoffStamp,
+    consumers::{HandoffStamp, TurnStamp},
     context,
     hook_read::{self, Mode, Plan},
     hook_view::Owner,
@@ -33,41 +34,15 @@ fn answer(ctx: &Live<'_>, answer: Answer) -> Reply {
     }
 }
 
-fn begin(ctx: &mut Live<'_>, step: &Step<'_>, owner: &Owner<'_>) -> Result<Option<Slow>> {
-    let clock = step.clock();
-    let harness = step.harness();
-    let turn = pin(ctx)?.turn();
-    // Only the required policy matters here. Do not wait for an engine refresh
-    // (or a result) while fast Stop is waiting for our record.
-    let ext = owner
-        .external(
-            now()?,
-            step.prepare().process.as_ref(),
-            ctx.presence()?,
-            ctx.deadline,
-        )
-        .map_err(unavailable)?;
-    let sides = crate::hook_registration::sides(ext.policy())?;
-    let policy = stop_facts::Policy::read(ctx.env, &ext, &sides).map_err(|_| Refusal::Failed)?;
-    crate::hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
-    let machine = policy
-        .begin_slow(harness, clock.started(), turn)
-        .map_err(|_| Refusal::Failed)?;
-    if machine.is_some() {
-        // Independent registration evidence, not a result or turn decision.
-        // Startup can publish a new inventory while we record this entry.
-        let c = ctx.pins.as_ref().unwrap().0.clone();
-        let check = move |tx: &rusqlite::Transaction<'_>| Ok(c.harness(tx)? == harness);
-        #[cfg(test)]
-        probe::record();
-        if immediate(ctx, Write::RecordWait, check)? != Applied::Done {
-            return Err(Refusal::Conflict);
-        }
-    }
-    Ok(machine)
+pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
+    run_with_turn(ctx, step, None)
 }
 
-pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
+fn run_with_turn(
+    ctx: &mut Live<'_>,
+    mut step: Step<'_>,
+    original: Option<TurnStamp>,
+) -> Result<Reply> {
     if ctx.pins.is_none()
         || ctx.key.identity().agent_id != "main"
         || matches!(step.prepare().event, Event::StopSlow { guarded: true })
@@ -85,7 +60,7 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
     let (mut machine, mut accepted) = match step.take_slow()? {
         Some(state) => state,
         None => {
-            let Some(machine) = begin(ctx, &step, &owner)? else {
+            let Some(machine) = admission::begin(ctx, &mut step, &owner, original)? else {
                 step.finish(ctx)?;
                 return Ok(answer(ctx, Answer::Silent));
             };

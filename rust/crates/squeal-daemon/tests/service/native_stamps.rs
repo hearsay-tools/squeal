@@ -31,7 +31,7 @@ fn prelude(scratch: &Scratch, root: &Path, agent: &str, at: i64) -> Stamp {
 }
 
 #[test]
-fn slow_requires_the_actual_record_but_does_not_repeat_it() {
+fn direct_slow_without_groups_is_silent_and_leaves_wait_evidence_untouched() {
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let d = Daemon::init(&root);
@@ -42,26 +42,39 @@ fn slow_requires_the_actual_record_but_does_not_repeat_it() {
     })
     .unwrap()
     .unwrap();
-    let admit = |d: &Daemon, stamp| {
-        let id = register(d, &root);
+    let admit = |d: &Daemon, id: &str, stamp| {
         send(
             d,
             settings(&root),
             Operation::Admit {
-                engine: Some(id),
+                engine: Some(id.into()),
                 prior: Prior::Expected(stamp),
             },
             event("main", None, Event::StopSlow { guarded: false }),
         )
-        .err()
     };
-    assert_eq!(admit(&d, before.clone()), Some(Refusal::Conflict));
+    let silent = |d: &Daemon, id: &str, stamp| {
+        assert!(matches!(admit(d, id, stamp), Ok(Reply::Hook {
+            route: Route::Engine(actual),
+            reply: HookReply::Answer { generation: Some(g), answer: Answer::Silent, report: None },
+        }) if actual == id && &g == c.generation()));
+    };
+    let id = register(&d, &root);
+    let mut stale = before.clone();
+    stale.turn += 1;
+    assert_eq!(admit(&d, &id, stale).err(), Some(Refusal::Conflict));
+    silent(&d, &id, before.clone());
+    writer::snapshot(&d.scratch, StoreKind::Main, |tx| {
+        assert!(c.read(tx, consumers::Slot::StopWait)?.stored().is_none());
+        Ok(())
+    })
+    .unwrap();
     let scratch = d.scratch.clone();
     d.shutdown();
     let recorded = prelude(&scratch, &root, "main", now());
     assert!(recorded == before);
     let d = Daemon::start(&root);
-    assert_eq!(admit(&d, recorded), Some(Refusal::Unavailable));
+    silent(&d, &register(&d, &root), recorded);
     writer::snapshot(&d.scratch, StoreKind::Main, |tx| {
         assert!(
             c.read(tx, consumers::Slot::StopWait)?

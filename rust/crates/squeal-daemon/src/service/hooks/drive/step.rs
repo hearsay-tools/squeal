@@ -253,6 +253,9 @@ impl<'a> Step<'a> {
         }
         Ok(step)
     }
+    pub(super) fn bind_policy(&mut self, digest: [u8; 32]) {
+        self.entry.slow_policy = Some(digest);
+    }
     pub(super) fn slow_policy(&self) -> Option<[u8; 32]> {
         self.entry.slow_policy
     }

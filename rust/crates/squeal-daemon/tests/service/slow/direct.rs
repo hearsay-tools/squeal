@@ -1,0 +1,164 @@
+use super::*;
+use crate::service::hooks::drive::Step;
+use crate::socket::native::{Operation, Prior, Reply as Native, Route, Stamp};
+
+fn direct(c: &Case) -> Hook {
+    let mut hook = c.hook();
+    let Action::Prepare(p) = &mut hook.action else {
+        unreachable!()
+    };
+    p.generation = None;
+    hook
+}
+
+fn expected(c: &Case) -> Stamp {
+    let mut stamp = None;
+    c.event(|ctx| {
+        let (consumer, _) = ctx.pins.as_ref().unwrap();
+        stamp = Some(
+            writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+                Ok(consumer.turn_stamp(tx)?.stamp(None))
+            })
+            .unwrap(),
+        );
+    });
+    stamp.unwrap()
+}
+
+fn admit(c: &Case, prior: Prior, hook: Hook) -> Result<Reply, Refusal> {
+    let op = Operation::Admit {
+        engine: Some(c.id.clone()),
+        prior,
+    };
+    let value = c.f.service.dispatch(
+        Request::Native {
+            settings: c.f.settings.clone(),
+            op: op.clone(),
+            hook: hook.clone(),
+        },
+        end(),
+    )?;
+    let Native::Hook {
+        route: Route::Engine(id),
+        reply,
+    } = Native::decode(&op, &hook, &value).unwrap()
+    else {
+        panic!("expected engine reply")
+    };
+    assert_eq!(id, c.id);
+    Ok(reply)
+}
+
+#[test]
+fn first_native_slow_records_once_then_tag_nine_polls_and_cancels() {
+    let c = required(Harness::Codex);
+    assert!(!c.state().1);
+    let wait = pending(admit(&c, Prior::Expected(expected(&c)), direct(&c)).unwrap());
+    assert!(c.state().1);
+    let next = pending(c.send(Action::Poll(wait)).unwrap());
+    c.send(Action::Cancel(next.clone())).unwrap();
+    assert!(c.send(Action::Poll(next)).is_err());
+    assert_eq!(Step::slow_calls(), (1, 0));
+}
+
+fn assert_free(c: &Case) {
+    c.event(|ctx| {
+        let (_, pin) = ctx.pins.as_ref().unwrap();
+        let lease = ctx.book.reserve(pin, end()).unwrap();
+        ctx.book.release(lease).unwrap();
+        let id = ctx
+            .book
+            .wait(pin, receipts::WaitKind::Slow, end(), None)
+            .unwrap();
+        ctx.book.cancel(pin, &id).unwrap();
+    });
+}
+
+#[test]
+fn guarded_stale_and_refused_calls_never_record_or_park() {
+    let c = required(Harness::ClaudeCode);
+    let mut stale = expected(&c);
+    stale.turn += 1;
+    assert_eq!(
+        admit(&c, Prior::Expected(stale), direct(&c)).err(),
+        Some(Refusal::Conflict)
+    );
+    let mut stale = expected(&c);
+    stale.generation = Generation(format!("g{}", "ab".repeat(16)));
+    assert_eq!(
+        admit(&c, Prior::Expected(stale), direct(&c)).err(),
+        Some(Refusal::Conflict)
+    );
+    let prior = Prior::Expected(expected(&c));
+    let mut absent = direct(&c);
+    absent.session = "other".into();
+    assert_eq!(
+        admit(&c, prior.clone(), absent).err(),
+        Some(Refusal::Conflict)
+    );
+    assert_eq!(
+        admit(&c, prior.clone(), c.hook()).err(),
+        Some(Refusal::Invalid)
+    );
+    let mut guarded = direct(&c);
+    let Action::Prepare(p) = &mut guarded.action else {
+        unreachable!()
+    };
+    p.event = Event::StopSlow { guarded: true };
+    silent(admit(&c, prior, guarded).unwrap());
+    assert!(!c.state().1);
+    assert_eq!(Step::slow_calls(), (0, 0));
+    assert_free(&c);
+}
+
+#[test]
+fn durable_turn_change_alone_between_compare_and_record_refuses_without_a_lease() {
+    let c = std::rc::Rc::new(required(Harness::ClaudeCode));
+    let before = expected(&c);
+    let epoch = c.state().2;
+    let case = c.clone();
+    Step::before_slow_effect(move || {
+        case.event(|ctx| {
+            let consumer = ctx.pins.as_ref().unwrap().0.clone();
+            // Deliberately leave the receipt pin alone: only the writer's
+            // comparison with the original durable stamp can catch this.
+            let mut ticket = case.f.service.writers[0]
+                .submit(Job::new(
+                    consumer.key().identity().worktree_id.clone(),
+                    Priority::Edit,
+                    move |tx| consumer.advance_turn(tx),
+                ))
+                .unwrap();
+            wait(|| match ticket.poll() {
+                None => false,
+                Some(writer::Completion::Committed(())) => true,
+                _ => panic!("expected a turn advance"),
+            });
+        });
+    });
+    assert_eq!(
+        admit(&c, Prior::Expected(before.clone()), direct(&c)).err(),
+        Some(Refusal::Conflict)
+    );
+    assert_eq!(expected(&c).turn, before.turn + 1);
+    let (turn, recorded, local) = c.state();
+    assert!(!recorded && turn.holds == 0 && local == epoch);
+    assert_free(&c);
+    let wait = pending(admit(&c, Prior::Expected(expected(&c)), direct(&c)).unwrap());
+    c.send(Action::Cancel(wait)).unwrap();
+    assert!(c.state().1);
+}
+
+#[test]
+fn policy_change_does_not_reseed_a_parked_native_wait() {
+    let c = required(Harness::ClaudeCode);
+    let wait = pending(admit(&c, Prior::Expected(expected(&c)), direct(&c)).unwrap());
+    fs::write(
+        c.f.settings.root.join("squeal.config.json"),
+        r#"{"stop":{"requireSlowSuite":true,"slowWaitMs":123}}"#,
+    )
+    .unwrap();
+    assert!(c.send(Action::Poll(wait)).is_err());
+    assert_eq!(Step::slow_calls(), (1, 0));
+    assert_free(&c);
+}
