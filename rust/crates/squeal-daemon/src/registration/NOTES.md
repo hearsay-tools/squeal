@@ -1,0 +1,128 @@
+# Independent engine owners (032-68 for 69)
+
+## Lifetime
+
+Under the clone lifetime guard create **one** `Owners::new(scratch, main,
+capacity, temp_parent, quiet_after)?`. Clone that handle, not the pool.
+`main` is `writers.writer(StoreKind::Main)` for that scratch. Keep `Writers`
+through every retirement. Use one `Capacity::new(limit, registrations)`
+with nonzero widths. A clone shares the slot budget, registration bound,
+root exclusions and a monotonic millisecond origin, not engine state.
+
+69 owns a trusted canonical 0700 temp parent (`PathBuf`), specific to the
+clone, outside scratch and worktrees. Before accepting registrations, under
+exclusive ownership, 69 can enumerate a bounded number of abandoned children
+and call `registration::cleanup_abandoned(&parent, &entry.file_name())?` on
+each. Only `registration-` plus 32 lowercase hex digits. Never invoke on
+an active pool, on retirement timeout, or as proof of child death. The
+caller decides when cleanup is safe. Use the private directory assumptions
+of `../scratch/NOTES.md`. No symlink traversal: descend from an open directory
+by descriptor, check the top identity and limit cleanup to 8,192 entries
+and 16 levels per call. Failure can leave partial contents. Never reuse them.
+
+Validate the canonical root against the clone and serialize transitions per
+root, including changed settings, unregister, unused exits and shutdown.
+`owners.start(settings: socket::Settings) -> io::Result<Handle>` takes one
+place. Duplicate root id: `AlreadyExists`; full: `WouldBlock`. Temp creation
+and spawn are synchronous. Engine and journal startup run on that root's
+thread and can still fail. No vacant-root inference from a slow start.
+`handle.incarnation() -> &str` is 128 random bits as 32 lowercase hex, also
+the run prefix, independent of server identity, time, root and token counter.
+`handle.temp() -> &Path` is that registration's new 0700 directory. Keep
+settings private and in memory for equality. No implicit Node, git, PATH,
+worktree temp, version, cwd or host environment.
+
+## Service calls
+
+Clone `Handle` and drop shared locks before waiting. A handle never points
+at a successor. Return its incarnation with observations and **recheck it**
+against the current registration before returning any result after a wait.
+Conditional unregister compares the supplied registration incarnation under
+the same root serialization, before stopping. The socket's server incarnation
+alone cannot protect against replacement within one daemon.
+
+- `last() -> io::Result<Observation>` reads a fixed-size copy, never waits
+  behind an engine step. `WouldBlock` until first publication, `BrokenPipe`
+  when stopping. Fields mirror `engine.control()`, with `problem` and
+  `last_loss` as presence bits. `at_ms` is clone time, not epoch time.
+  `unsatisfiable` is the latest step's impossible ask. `notifications` and
+  `latest: Option<(i64, i64)>` count and identify committed transitions
+  (id, revision) observed by **this handle**. No replay or delivery queue.
+- `status(files: bool, deadline: Instant) -> io::Result<Snapshot>` returns
+  `observation` and `detail: Option<squeal_engine::assembly::Status>`.
+  False reads `last()` directly. True asks the owner to copy the file states
+  on demand. This can scale with inventory and history. No retained second
+  inventory. Bound the service's response, select nonsecret fields, never
+  forward raw diagnostics, settings or error strings. Last observations may
+  lag disk. `ready` is requestable inventory, not a pass. `current` can
+  include failures. A quiet inventory makes no current claims.
+- `refresh(files, deadline)` has the same result type. It calls `reconcile`
+  once and waits for ready, nonquiet control. After copying requested detail,
+  force a shared snapshot and recheck readiness immediately before reply.
+  Growth revokes readiness and drives another reconciliation. This is as of
+  the check, not an atomic filesystem snapshot or a wait for passing tests.
+  One active refresh per root. On error return unavailable, never fallback
+  to `last()` as fresh.
+- `request(files: Vec<TestFileRef>, promote_ms: u32, deadline) -> io::Result<()>`
+  requests listed tests. Use socket-validated names. 1 to 1,024 pairs,
+  256 KiB combined names, 1 to 120,000 ms added to clone time. Acceptance
+  does not guarantee launch. A rekey can supersede a request.
+- 16 queued calls per root, one reply place per call, no blocking sends.
+  `WouldBlock` on saturation or competing refresh. Pass the caller's absolute
+  `Instant` budget through, at most 120 s. Expired queued calls do not act.
+  A timeout cannot undo a mutation already started. Do not retry blindly.
+
+## Drive and retirement
+
+Turn on input, absolute wake or commit. One control per step. Park for 1 ms
+at 16 turns in one millisecond even with input. At most 25 ms sleeps, 5 ms
+with pending writes or ordinary runner polls, absent synchronous work. Keep
+stepping through writer contention. `sync_shared` before nonpending work;
+`Journal::poll` alone acknowledges. Reserve Local before launch and finish
+against the exact active tier even on a step error and again on commit.
+Unleased edits can exceed the limit and reduce later offers. A step panic
+keeps even an unfinished provisional offer until retirement. No lock spans
+an engine step, host wait, writer wait or cleanup.
+
+`quiet_after: Duration` measures settled time. Ready, nonrunning engines
+without a refresh are idle. In this development service, with no harness
+session tracking, unused starts at settlement and resets on refresh or
+accepted request. Passive status doesn't keep hosts open. At the shorter
+of the owner timer or engine `idle_due`, ask the engine to quiet. It may
+refuse runnable work. Watcher, wake scheduling and reconciliation continue.
+69 chooses when to retire an unused quiet registration, handles failed exits
+and bounds service inactivity separately. No automatic root or daemon exit
+on host close. No host load sampler or remote dispatch here.
+
+`stop()` is immediate and independent of queue space. `finished()` is only
+a hint. **Only `retire(deadline) -> Ok(Exit)` permits replacement.** It
+requests stop too. Keep the handle and wait again after timeout. On failure
+of the owner, use the same path. Dropping all handles requests stop but
+loses access to the proof. Stop all before waiting during clone shutdown.
+
+The producer consumes its journal and outstanding retry before the FIFO
+fence. Failed start, unwind or failed retire require an independent fence
+on the cached worktree id after the producer is gone. An unproven fence
+leaves a tombstone, temp and charged admission quarantined in the pool.
+Do not replace, construct another pool or release the lifetime guard and
+continue service. End the clone safely, including writer drain. `Exit.failed`
+means startup, drive, panic or normal teardown failed but fencing succeeded.
+`Exit.cleanup_failed` means bounded cleanup left scratch. Start any successor
+from a new trusted journal snapshot, not an old reply or cached result.
+Local filesystem stalls and direct host shutdown can outlive a caller's
+budget. No ownership of detached test groups or recovery from process abort.
+
+## Verification
+
+From `rust/`, absolute `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to 22.19.0
+and 26.13.0, then reversed. The second command includes test-only cuts at
+writer submission, retry and the final freshness check.
+
+```sh
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --test registration -- --include-ignored --test-threads=1
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --lib registration:: -- --include-ignored --test-threads=1
+```
+
+Real scratch writer and bundled node:test. Both orders passed locally.
+Not a process restart or socket proof (70), platform matrix, benchmark,
+D15 exception or resolution of the D14 patch exception.
