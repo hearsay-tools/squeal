@@ -152,3 +152,4 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 032-85 Early challenge | done (`0e489556`, challenge recorded in brief) | Independent risk analysis | Minimal adversarial checks before hook assembly, not the final review |
+| 032-123 Down paths | done (research/wave-7-down.md) | No-engine contract challenge | Ordered counterexamples and safe assembly plan |

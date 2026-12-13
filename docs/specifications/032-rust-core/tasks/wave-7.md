@@ -816,3 +816,63 @@ H Fast, Slow and IdleWait, including cached optional clean HEAD, and an
 error-safe path for claim vs cancellation. Scope is live engine; avoid
 mixing offline requests into this authority. Communicate clock and CAS
 interfaces before drivers start. Use /worker and common checks above.
+
+## Wave 7g: loss and history prerequisites
+
+Read `research/wave-7-down.md` (123) with the cited TS source and common
+checks above. Disposition: adopt the four loss cuts, historical wake with
+actual saved-key evidence and independent stop/launch/warning inputs. No
+promotion of stored validity to current. Historical-only operation must
+be deliberate at entry, not a way to retry a failed fresh action. History
+transport, authority lifetime, stored-current conflicts and process proofs
+remain follow-ups. No CLI, service, public or live-store changes here.
+
+## 032-128 Prompt and fast Stop loss cuts
+
+Use /worker. Repair D `settlement/turn.rs` and submodules, new focused tests,
+settlement NOTES. Prove 123's four direct TS loss cuts with real scratch
+writers and votes. Add reset-only prompt (rotate the pin, preserve idle
+and leaving until heard) and a typed augmentation of an existing prepared
+Stop Bundle for nested hold count or leaving clear. Bind the exact prior
+including idle, count and mark; guard one increment under competing same-ms
+prompt, rejection, replacement, stale decision and duplicate votes. No
+re-reading latest evidence at verdict. Preserve immediate effects for no
+news and slow. 127 owns child departure after accepted news, bundle.rs and
+mod.rs. Its separate commit makes `Bundle.turn` pub(super); you may make
+that single visibility edit locally for tests, not commit it. Implement on
+Bundle in turn.rs or a submodule. Do not edit 127's files otherwise. Name
+how the caller constructs these patches with 122, without assuming the
+snapshot stays unchanged. Report API early to coordinator.
+
+## 032-129 Historical waiter evidence
+
+Use /worker. Slice at D `delivery/scope.rs` Idle. For explicit history-only
+mode obtain the actual saved and durable keys from that short main read,
+not fabricated `Fresh`, scheduler or a second read. Distinguish missing
+inventory, null and legacy. Reuse 102 and 115 helpers; own scope.rs and
+focused `tests/history_wake*`, plus a separate minimal read-only accessor
+in D `test_news` if necessary. No delivery/mod.rs (122), render or budget
+(124) edits. Prove wakes on committed historical changes, including pending
+regression, changed fingerprint, recovery, rekey suppression, unlisted birth,
+rejection and accepted exact patch with concurrent movement. No blanket
+advance or current claims. Retain all live pair checks and refuses on torn
+or oversized input. Document safe invocation and limits in dedicated notes.
+No waiter loop, route, fresh-proof fallback or general stop policy here.
+
+## 032-130 Preflight stop and warning evidence
+
+Use /worker. Slice at TS `delivery/stopped.ts`, `shared/ensure.ts` and
+`research/wave-7-down.md`. Own new D `hook_presence`, tests and NOTES;
+isolated export. Provide explicit per-root stop decision before launch,
+including rowless and legacy, exact bounded Git tree print and concurrent
+mark CAS. Use only a validated private scratch sibling (116 pattern) and
+scratch metadata, never TS live files. Supply a writer callback for legacy
+changes, no direct client SQL writes. Never hold SQL, lifetime or registry
+across Git. Handle until-start, failed print, missing first print, newer
+heartbeat, concurrent changed mark. Expose trusted starting/stop/down and
+edit-warning mapping for 114 seed vs tool/Stop display. No death from
+ambiguous connect or `unavailable`, no edit warning on deliberate stop.
+Test real scratch concurrent roots, rowless cases, equal, replaced and
+expired marks, wrong owner/path, no git on no mark, and `not-validated`
+contrasts. No launch, lifecycle, service, routing or 105 edits. Report
+writer and evidence interfaces early.
