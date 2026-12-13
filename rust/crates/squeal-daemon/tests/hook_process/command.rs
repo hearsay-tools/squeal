@@ -41,6 +41,8 @@ pub enum Sink {
     Capture,
     Disconnect,
     Broken,
+    /// Capture stdout only. Output.err is empty, not evidence of silence.
+    BrokenStderr,
 }
 
 pub struct Call {
@@ -71,18 +73,24 @@ impl Call {
         stdin.rewind().unwrap();
         let mut out = None;
         let err = tempfile::tempfile_in("/tmp").unwrap();
+        let broken = || {
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            Stdio::from(writer)
+        };
+        let stderr = if matches!(sink, Sink::BrokenStderr) {
+            broken()
+        } else {
+            err.try_clone().unwrap().into()
+        };
         let stdout = match sink {
-            Sink::Capture => {
+            Sink::Capture | Sink::BrokenStderr => {
                 let file = tempfile::tempfile_in("/tmp").unwrap();
                 out = Some(file.try_clone().unwrap());
                 file.into()
             }
             Sink::Disconnect => Stdio::piped(),
-            Sink::Broken => {
-                let (reader, writer) = std::io::pipe().unwrap();
-                drop(reader);
-                writer.into()
-            }
+            Sink::Broken => broken(),
         };
         cmd.env_clear();
         if let Some(home) = home {
@@ -97,7 +105,7 @@ impl Call {
             .env("PATH", "/usr/bin:/bin")
             .stdin(stdin)
             .stdout(stdout)
-            .stderr(err.try_clone().unwrap())
+            .stderr(stderr)
             .spawn()
             .unwrap();
         Self {
