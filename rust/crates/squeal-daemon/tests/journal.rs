@@ -32,3 +32,12 @@ fn lost_first_reply_is_fenced_before_reusing_token_one() {
     assert!(matches!(b.poll(102).unwrap(), Progress::Idle));
     b.retire().unwrap();
 }
+
+#[path = "journal/recovery.rs"]
+mod recovery;
+
+#[path = "journal/peers.rs"]
+mod peers;
+
+#[path = "journal/faults.rs"]
+mod faults;

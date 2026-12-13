@@ -1,0 +1,119 @@
+use super::fixture::*;
+use squeal_daemon::{journal::Progress, ledger, results};
+use squeal_engine::{
+    assembly::Write,
+    outcomes::{Kind, Outcome},
+};
+use std::fs;
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn fail_lost_ack_repeat_recover() {
+    let fail = "import test from 'node:test'; test('works',()=>{throw Error('ouch')});";
+    let repo = Repo::live(PASS, true);
+    let mut first = repo.start("initial");
+    assert!(settle(&mut first).is_empty());
+    let id = first.engine().worktree().to_owned();
+    let initial = first.engine().status().files.remove(0).known.unwrap();
+    first.retire().unwrap();
+    fs::write(repo.root.join("x.test.mjs"), fail).unwrap();
+    let mut lost = repo.start("lost");
+    result(&mut lost);
+    let run = lost.engine().pending_run().unwrap();
+    let run_id = run.batch.run.run_id.clone();
+    assert_eq!(run.batch.files[0].transitions[0].kind, Kind::PassToFail);
+    assert_eq!(repo.read(|tx| results::load(tx, &id))[0].1, initial);
+    assert!(matches!(lost.poll(1000).unwrap(), Progress::Pending));
+    lost.retire().unwrap();
+    let mut restart = repo.start("again");
+    ready(&mut restart);
+    let file = restart.engine().status().files.remove(0);
+    assert!(file.current);
+    let failure = file.known.unwrap();
+    assert_eq!(failure.run.run_id, run_id);
+    assert!(failure.states.iter().any(|s| s.outcome == Outcome::Fail));
+    restart.retire().unwrap();
+
+    fs::write(repo.root.join("x.test.mjs"), format!("{fail}\n// repeat")).unwrap();
+    let mut repeat = repo.start("repeat");
+    assert!(settle(&mut repeat).is_empty());
+    let repeated = repeat.engine().status().files.remove(0).known.unwrap();
+    assert_ne!(failure.run.run_id, repeated.run.run_id);
+    assert_eq!(
+        failure.states[1].fingerprint,
+        repeated.states[1].fingerprint
+    );
+    repeat.retire().unwrap();
+    fs::write(repo.root.join("x.test.mjs"), PASS).unwrap();
+    let mut recover = repo.start("recover");
+    let news = settle(&mut recover);
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].transition.kind, Kind::FailToPass);
+    assert_eq!(news[0].worktree, id);
+    assert_eq!(news[0].revision, 3);
+    let (runs, transitions): (i64, i64) = repo.read(|tx| {
+        tx.query_row(
+            "SELECT (SELECT count(*) FROM runs),count(*) FROM transitions",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    });
+    assert_eq!((runs, transitions), (4, 2));
+    recover.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes() {
+    const LOCK: &str = "node_modules/.package-lock.json";
+    let repo = Repo::live(PASS, false);
+    let mut a = repo.start("cold");
+    ready(&mut a);
+    let id = a.engine().worktree().to_owned();
+    let evidence = || repo.read(|tx| ledger::load(tx, &id));
+    let exact = evidence().exact.unwrap();
+    assert!(exact.names.iter().any(|name| name == LOCK.as_bytes()));
+    assert!(a.engine_mut().quiet().unwrap());
+    for t in [30001, 60001] {
+        a.engine_mut().step(t, t as i64 + 1000).unwrap();
+        assert!(
+            matches!(a.engine().pending(),Some((_,Write::Revision(stage))) if stage.number().is_none())
+        );
+        assert!(commit(&mut a).is_empty());
+        assert!(a.engine().control().quiet);
+        assert_eq!(evidence().exact.as_ref(), Some(&exact));
+    }
+    a.retire().unwrap();
+    fs::write(
+        repo.root.join(LOCK),
+        r#"{"lockfileVersion":3,"packages":{}}"#,
+    )
+    .unwrap();
+    let mut b = repo.start("recreated");
+    let news = settle(&mut b);
+    assert!(news.is_empty());
+    assert_eq!(b.engine().control().revision, 1);
+    let path:String=repo.read(|tx|tx.query_row("SELECT json_extract(changes,'$[0].path') FROM revisions WHERE number=1 AND json_extract(changes,'$[0].ignored')=1",[],|r|r.get(0)));
+    assert_eq!(path, LOCK);
+    b.retire().unwrap();
+    assert!(evidence().exact.is_some());
+    // Same bytes, changed inode and no numbered revision.
+    let file = repo.root.join("tracked");
+    let other = repo.root.join("replacement");
+    fs::write(&other, "hello").unwrap();
+    fs::rename(other, file).unwrap();
+    let mut c = repo.start("stat");
+    c.engine_mut().step(0, 1000).unwrap();
+    assert!(
+        matches!(c.engine().pending(),Some((_,Write::Revision(stage))) if stage.number().is_none())
+    );
+    assert!(evidence().exact.is_some());
+    assert!(matches!(c.poll(1000).unwrap(), Progress::Pending));
+    c.retire().unwrap();
+    assert_eq!(evidence().revision, 1);
+    assert!(evidence().exact.is_none());
+    let mut d = repo.start("stat-restart");
+    ready(&mut d);
+    assert!(evidence().exact.is_some());
+    d.retire().unwrap();
+}

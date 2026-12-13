@@ -4,7 +4,7 @@ use squeal_daemon::{
     scratch::Scratch,
     writer::{self, Writer, Writers},
 };
-use squeal_engine::assembly::Registration;
+use squeal_engine::assembly::{Registration, Write};
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
 use std::{
@@ -40,11 +40,32 @@ pub struct Repo {
 }
 impl Repo {
     pub fn new() -> Self {
+        Self::init(|_| {})
+    }
+    pub fn live(test: &str, baseline: bool) -> Self {
+        Self::init(|root| {
+            let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
+            let baseline = if baseline {
+                r#""baseline":{"onStart":"lookup-then-run-missing"},"#
+            } else {
+                ""
+            };
+            fs::write(root.join("squeal.config.json"),format!(r#"{{{baseline}"nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],"coverage":{{"enabled":false}}}}"#)).unwrap();
+            fs::create_dir(root.join("node_modules")).unwrap();
+            fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+            fs::write(root.join("x.test.mjs"), test).unwrap();
+            for name in ["repo.mjs", "peer.mjs"] {
+                fs::write(root.join(name), "export default 1;").unwrap();
+            }
+        })
+    }
+    fn init(setup: impl FnOnce(&Path)) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap().join("repo");
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         git(&root, &["init", "-q"]);
         fs::write(root.join("tracked"), "hello").unwrap();
+        setup(&root);
         git(&root, &["add", "."]);
         git(
             &root,
@@ -68,20 +89,57 @@ impl Repo {
             _tmp: tmp,
         }
     }
+    pub fn linked(&self) -> PathBuf {
+        git(
+            &self.root,
+            &["worktree", "add", "-q", "--detach", "../peer"],
+        );
+        let peer = self.root.parent().unwrap().join("peer");
+        fs::create_dir(peer.join("node_modules")).unwrap();
+        peer
+    }
     pub fn start(&self, incarnation: &str) -> Journal {
+        self.at(&self.root, incarnation)
+    }
+    pub fn at(&self, root: &Path, incarnation: &str) -> Journal {
+        Journal::start(
+            &self.scratch,
+            &self.writer,
+            self.registration(root, incarnation),
+            0,
+            100,
+        )
+        .unwrap()
+    }
+    pub fn registration(&self, root: &Path, incarnation: &str) -> Registration {
         let tmp = self.root.parent().unwrap().join(incarnation);
         fs::DirBuilder::new().mode(0o700).create(&tmp).unwrap();
+        // Non-live cases stop before a host is launched.
+        let node = PathBuf::from(
+            std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "/usr/bin/true".into()),
+        );
         let env = WorktreeEnv::new(
-            self.root.clone(),
+            root.into(),
             tmp.clone(),
-            tmp,
+            self.root.parent().unwrap().into(),
             "/usr/bin/git".into(),
-            Some("/usr/bin/true".into()),
-            [("PATH".into(), "/usr/bin:/bin".into())].into(),
+            Some(node.clone()),
+            [(
+                "PATH".into(),
+                squeal_worktree::path_first(&node, None).unwrap(),
+            )]
+            .into(),
         )
         .unwrap();
-        let reg = Registration::new(env, "/unused".into(), incarnation.into());
-        Journal::start(&self.scratch, &self.writer, reg, 0, 100).unwrap()
+        Registration::new(
+            env,
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../plugins/claude-code/dist/cli/squeal.mjs"
+            )
+            .into(),
+            incarnation.into(),
+        )
     }
     pub fn read<T>(&self, f: impl FnOnce(&rusqlite::Transaction) -> rusqlite::Result<T>) -> T {
         writer::snapshot(&self.scratch, StoreKind::Main, f).unwrap()
@@ -96,5 +154,96 @@ pub fn commit(j: &mut Journal) -> Vec<Notification> {
             Progress::Committed(v) => return v,
             Progress::Pending => thread::sleep(Duration::from_millis(1)),
         }
+    }
+}
+
+pub const PASS: &str = "import test from 'node:test'; test('works',()=>{});";
+
+// A frozen epoch puts the peer and this owner at the same recorded time.
+pub fn drive(j: &mut Journal, stop: impl Fn(&Journal) -> bool) -> Vec<Notification> {
+    let mut news = vec![];
+    let start = Instant::now();
+    loop {
+        assert!(
+            start.elapsed() < Duration::from_secs(12),
+            "{:?}",
+            j.engine().status()
+        );
+        if j.engine().pending().is_none() {
+            j.sync_shared().unwrap();
+        }
+        j.engine_mut().step(1, 1000).unwrap();
+        assert!(
+            j.engine().control().problem.is_none(),
+            "{:?}",
+            j.engine().status()
+        );
+        if stop(j) {
+            return news;
+        }
+        if let Progress::Committed(v) = j.poll(1000).unwrap() {
+            news.extend(v);
+        }
+        if stop(j) {
+            return news;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+pub fn settle(j: &mut Journal) -> Vec<Notification> {
+    drive(j, |j| {
+        j.engine().control().ready && j.engine().status().files[0].current
+    })
+}
+pub fn ready(j: &mut Journal) {
+    j.engine_mut().hold_until(Some(u64::MAX));
+    assert!(drive(j, |j| j.engine().control().ready).is_empty());
+    assert!(!j.engine().control().running);
+}
+pub fn result(j: &mut Journal) {
+    assert!(
+        drive(j, |j| matches!(
+            j.engine().pending(),
+            Some((_, Write::Results(_)))
+        ))
+        .is_empty()
+    );
+}
+
+pub fn until(mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+impl Repo {
+    // Fault injector only. No schema changes and no other database opens.
+    pub fn fault_db(&self) -> rusqlite::Connection {
+        use rusqlite::OpenFlags as Flags;
+        rusqlite::Connection::open_with_flags(
+            self.scratch.database(StoreKind::Main).unwrap(),
+            Flags::SQLITE_OPEN_READ_WRITE | Flags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .unwrap()
+    }
+
+    // Hold the real BEGIN IMMEDIATE past the writer's seven attempts. Leave
+    // the same owned capture paused before resubmission.
+    pub fn rollback(&self, j: &mut Journal) {
+        let stats = self.writer.stats();
+        let db = self.fault_db();
+        db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let token = j.engine().pending().unwrap().0;
+        assert!(matches!(j.poll(1000).unwrap(), Progress::Pending));
+        until(|| self.writer.stats().failures > stats.failures);
+        assert_eq!(self.writer.stats().busy_attempts, stats.busy_attempts + 7);
+        db.execute_batch("ROLLBACK").unwrap();
+        // A fence proves even reply delivery happened before consuming rollback.
+        squeal_daemon::journal::fence(&self.writer, j.engine().worktree()).unwrap();
+        assert!(matches!(j.poll(1000).unwrap(), Progress::Pending));
+        assert_eq!(j.engine().pending().unwrap().0, token);
     }
 }

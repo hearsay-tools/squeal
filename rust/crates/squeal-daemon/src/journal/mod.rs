@@ -12,7 +12,7 @@ use batch::Pending;
 use queue::Request;
 use squeal_engine::assembly::{Registration, Seed, WorktreeEngine};
 use squeal_store::{StoreKind, layout};
-use std::{io, sync::Arc};
+use std::{io, path::Path, sync::Arc};
 
 /// Writer state only. A committed transition is history, not a freshness proof.
 pub enum Progress {
@@ -57,7 +57,12 @@ impl Journal {
             .to_owned();
         let id = layout::worktree_id_of_real_path(&root);
         fence(writer, &id)?;
+        let expected = scratch.database(StoreKind::Main)?;
         let register = Job::new(id, Priority::Ledger, move |tx| {
+            // Validate the injected writer too, before even registering a root.
+            if tx.path().map(Path::new) != Some(expected.as_path()) {
+                return Err(rusqlite::Error::InvalidPath(expected.clone()));
+            }
             ledger::register(tx, &root, &common, main, at)
         });
         let id = Request::new(register).wait(writer)?;
