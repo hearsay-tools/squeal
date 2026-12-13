@@ -230,6 +230,7 @@ pub enum Answer {
 }
 
 pub mod before;
+pub mod header;
 pub mod news;
 pub mod shell;
 pub mod stop;
