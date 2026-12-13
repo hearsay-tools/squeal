@@ -7,7 +7,10 @@ mod routes;
 
 use super::*;
 use squeal_daemon::{
-    socket::{Handler, Reply, Request, Server},
+    socket::{
+        Handler, Reply, Request, Server,
+        native::{Operation, Prior},
+    },
     waiter_lock,
 };
 use squeal_hooks::{
@@ -92,76 +95,18 @@ fn stats(server: &str, root: &Path) -> Value {
     object! {"server"=>server,"roots"=>array![object!{"worktree"=>worktree_id_of_real_path(root.to_str().unwrap()),"phase"=>"active","registration"=>REG}]}
 }
 
-#[test]
-fn paired_open_join_prepare_and_vote_use_the_original_root_and_generation() {
-    let f = Fixture::new();
-    f.schema();
-    let root = f.root.clone();
-    let settings = Mutex::new(None);
-    serve(
-        &f,
-        5,
-        move |n, request, _| match (n, request) {
-            (1, Request::HookOpen { settings: s, hook }) => {
-                assert_eq!(s.root, root);
-                assert!(
-                    matches!(hook.action,Lifecycle::Open{origin:Origin::Start{source:Some(ref src)},..} if src=="resume")
-                );
-                *settings.lock().unwrap() = Some(s);
-                LifecycleReply::Opened(generation()).encode().unwrap()
-            }
-            (
-                2,
-                Request::Register {
-                    settings: s,
-                    replace: None,
-                },
-            ) => {
-                assert!(settings.lock().unwrap().as_ref() == Some(&s));
-                object! {"registration"=>REG}
-            }
-            (
-                3 | 4,
-                Request::Hook {
-                    root: r,
-                    registration,
-                    hook,
-                },
-            ) => {
-                assert_eq!(registration, REG);
-                assert_eq!(r, root);
-                assert!(hook.session == "s" && hook.agent == "main");
-                if n == 4 {
-                    return vote(hook.action);
-                }
-                let Action::Prepare(p) = hook.action else {
-                    panic!()
-                };
-                assert!(
-                    p.generation == Some(generation())
-                        && p.command == "sq"
-                        && matches!(p.event, Event::Start { .. })
-                );
-                held(generation(), Answer::Context("hello".into()))
-            }
-            (5, Request::HookLifecycle { root: r, hook }) => {
-                assert_eq!(r, root);
-                assert!(matches!(
-                    hook.action,
-                    Lifecycle::EndSession { generation: None }
-                ));
-                LifecycleReply::Ended(1).encode().unwrap()
-            }
-            _ => panic!("unexpected call {n}"),
-        },
-        || {
-            let out = f.run("codex", "session-start", event(&f.root, "resume"));
-            assert!(out.status.success() && out.stderr.is_empty());
-            assert_eq!(out.stdout,br#"{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"hello"}}"#);
-            silent(f.run("codex", "session-end", event(Path::new("/"), "")));
-        },
-    );
+fn peer(server: &str) -> Value {
+    object! {"server"=>server, "roots"=>array![]}
 }
+fn preflight(eligible: bool) -> Value {
+    object! {"native"=>array!["preflight", eligible, Value::Null]}
+}
+fn admitted(reply: Value) -> Value {
+    object! {"native"=>array!["admit", REG, reply]}
+}
+
+#[path = "desk/session.rs"]
+mod session;
 
 #[test]
 fn antigravity_timeout_drops_a_late_denial_without_a_vote() {
@@ -177,8 +122,14 @@ fn antigravity_timeout_drops_a_late_denial_without_a_vote() {
             (1, Request::Stats) => stats(server, &root),
             (
                 2,
-                Request::Hook {
-                    registration, hook, ..
+                Request::Native {
+                    op:
+                        Operation::Admit {
+                            engine: Some(registration),
+                            prior: Prior::Missing,
+                        },
+                    hook,
+                    ..
                 },
             ) => {
                 assert_eq!(registration, REG);
@@ -189,7 +140,7 @@ fn antigravity_timeout_drops_a_late_denial_without_a_vote() {
                     .unwrap()
                     .recv_timeout(Duration::from_secs(4))
                     .unwrap();
-                held(generation(), Answer::Deny("too late".into()))
+                admitted(held(generation(), Answer::Deny("too late".into())))
             }
             _ => panic!("unexpected call {n}"),
         },

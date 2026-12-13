@@ -77,17 +77,23 @@ fn gate_precedes_retained_route_and_uses_only_fixture_pwd_and_project() {
     f.schema();
     f.config = with(f.config, "cwd", "/");
     f.save();
-    for h in ["claude-code", "codex"] {
-        silent(f.run(h, "session-start", event(&f.root, "startup")));
-        fs::remove_file(f.file.with_file_name("launched")).unwrap();
-    }
+    silent(f.run("claude-code", "session-start", event(&f.root, "startup")));
+    fs::remove_file(f.file.with_file_name("launched")).unwrap();
+    // Even an eligible preflight cannot launch after a cross-harness
+    // Open refusal. Use a distinct session for the successful Codex start.
+    let debt = f.debt("main").unwrap();
+    silent(f.run("codex", "session-start", event(&f.root, "startup")));
+    assert!(!f.marker("launched") && f.debt("main") == Some(debt));
+    let codex = |source| with(event(&f.root, source), "session_id", "x");
+    silent(f.run("codex", "session-start", codex("startup")));
+    fs::remove_file(f.file.with_file_name("launched")).unwrap();
     f.config = with(
         f.config,
         "env",
         object! {"CLAUDE_PROJECT_DIR"=>f.root.to_str().unwrap()},
     );
     f.save();
-    silent(f.run("codex", "post-tool-use", event(&f.root, "")));
+    silent(f.run("codex", "post-tool-use", codex("")));
     assert!(!f.marker("launched"));
     silent(f.run("claude-code", "post-tool-batch", event(Path::new("/"), "")));
     assert!(f.marker("launched"));

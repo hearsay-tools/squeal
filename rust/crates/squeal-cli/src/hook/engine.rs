@@ -135,7 +135,6 @@ impl Existing {
 /// One invocation, including prelude, Open and admission. Unlike Existing's
 /// waiter grace, a transition is a refusal, never an inactive route. Drop on
 /// any error. No discovery once the exchange owns its controls.
-#[cfg_attr(not(test), allow(dead_code))] // 032-178 provider join
 pub(super) struct Selection<'a> {
     root: &'a Root,
     dev: &'a Path,
@@ -144,7 +143,6 @@ pub(super) struct Selection<'a> {
     engine: Option<String>,
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // 032-178 provider join
 impl<'a> Selection<'a> {
     pub fn new(root: &'a Root, dev: &'a Path, deadline: Instant) -> Self {
         Self {

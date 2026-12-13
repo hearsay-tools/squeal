@@ -36,17 +36,13 @@ fn first_prompt_opens_before_a_stalled_ensure_then_does_not_launch_again() {
     let f = Fixture::new();
     f.schema();
     let program = f.file.with_file_name("squeal-dev");
-    fs::write(
-        program,
-        r#"#!/bin/sh
-[ "$#" = 2 ] && [ "$1" = serve-inherited ] && [ "$2" = "${0%/*}/main" ] || exit 1
-: > "${0%/*}/launched"
+    pair::dev(
+        &program,
+        r#"
 i=0
 while [ ! -e "${0%/*}/done" ] && [ "$i" -lt 100 ]; do /bin/sleep 0.02; i=$((i+1)); done
-exit 1
 "#,
-    )
-    .unwrap();
+    );
     let mut child = f.spawn("codex", "user-prompt-submit", event(&f.root, ""));
     let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
     while !f.marker("launched") {
@@ -58,8 +54,9 @@ exit 1
     fs::write(f.file.with_file_name("done"), []).unwrap();
     silent(child.wait_with_output().unwrap());
     fs::remove_file(f.file.with_file_name("launched")).unwrap();
+    fs::remove_file(f.file.with_file_name("preflight")).unwrap();
     silent(f.run("codex", "user-prompt-submit", event(&f.root, "")));
-    assert!(!f.marker("launched"));
+    assert!(f.marker("admitted") && !f.marker("preflight") && !f.marker("launched"));
     assert_eq!(f.debt("main"), Some(debt));
 }
 

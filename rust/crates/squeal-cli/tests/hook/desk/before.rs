@@ -28,13 +28,17 @@ fn wire(f: &Fixture, h: &str, input: Value) -> JsString {
             (1, Request::Stats) => stats(server, &root),
             (
                 2,
-                Request::Hook {
-                    root: at,
-                    registration,
+                Request::Native {
+                    settings,
+                    op:
+                        Operation::Admit {
+                            engine: Some(registration),
+                            prior: Prior::Missing,
+                        },
                     hook,
                 },
             ) => {
-                assert_eq!(at, root);
+                assert_eq!(settings.root.as_os_str(), root.as_os_str());
                 assert_eq!(registration, REG);
                 let Action::Prepare(p) = hook.action else {
                     panic!()
@@ -45,7 +49,7 @@ fn wire(f: &Fixture, h: &str, input: Value) -> JsString {
                 assert!(tool == hook.harness.traits().shell_tool);
                 assert!(command.unwrap() == "node --test");
                 send.send((hook.harness.name(), cwd)).unwrap();
-                Response::Miss.encode().unwrap()
+                admitted(Response::Miss.encode().unwrap())
             }
             _ => panic!("unexpected call {n}"),
         },
@@ -148,15 +152,17 @@ fn normalization_cannot_hide_a_nul_or_an_oversized_path() {
 fn expanded_before_must_fit_the_wire_limit_too() {
     let f = Fixture::new();
     f.schema();
-    let root = f.root.clone();
-    let h = "antigravity";
+    // 178 validates the expanded Hook before provider dispatch, even Stats.
     serve(
         &f,
-        1,
-        move |_, req, server| {
-            assert!(matches!(req, Request::Stats));
-            stats(server, &root)
+        0,
+        |_, _, _| panic!("expanded invalid input reached desk"),
+        || {
+            silent(f.run(
+                "antigravity",
+                "pre-tool-use",
+                shell("antigravity", ".", "a".repeat(4096)),
+            ))
         },
-        || silent(f.run(h, "pre-tool-use", shell(h, ".", "a".repeat(4096)))),
     );
 }

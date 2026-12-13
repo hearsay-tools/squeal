@@ -80,14 +80,10 @@ impl Fixture {
         let scratch = Scratch::initialize(&root).unwrap();
         let dev = base.join("squeal-dev");
         let node = base.join("node");
-        for (file, marker) in [(&dev, "launched"), (&node, "probed")] {
-            fs::write(
-                file,
-                format!("#!/bin/sh\n: > \"${{0%/*}}/{marker}\"\nexit 1\n"),
-            )
-            .unwrap();
-            fs::set_permissions(file, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), base.join("pair")).unwrap();
+        pair::dev(&dev, "");
+        fs::write(&node, "#!/bin/sh\n: > \"${0%/*}/probed\"\nexit 1\n").unwrap();
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o700)).unwrap();
         let settings = object! {
             "anchor" => root.to_str().unwrap(), "root" => root.to_str().unwrap(),
             "home" => base.to_str().unwrap(), "git" => "/usr/bin/git",
@@ -194,5 +190,7 @@ mod desk;
 mod gates;
 #[path = "hook/lifecycle.rs"]
 mod lifecycle;
+#[path = "hook/pair.rs"]
+mod pair;
 #[path = "hook/pins.rs"]
 mod pins;

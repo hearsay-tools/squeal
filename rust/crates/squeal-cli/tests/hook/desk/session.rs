@@ -1,0 +1,173 @@
+use super::*;
+
+#[test]
+fn paired_open_join_prepare_and_vote_use_the_original_root_and_generation() {
+    let f = Fixture::new();
+    f.schema();
+    let root = f.root.clone();
+    let settings = Mutex::new(None);
+    serve(
+        &f,
+        8,
+        move |n, request, server| match (n, request) {
+            (1, Request::Stats) => peer(server),
+            (
+                2,
+                Request::Native {
+                    settings: s,
+                    op: Operation::Preflight,
+                    hook,
+                },
+            ) => {
+                assert_eq!(s.root.as_os_str(), root.as_os_str());
+                assert!(matches!(&hook.action, Action::Prepare(p) if p.generation.is_none()));
+                *settings.lock().unwrap() = Some((s, hook));
+                preflight(true)
+            }
+            (3, Request::HookOpen { settings: s, hook }) => {
+                assert!(settings.lock().unwrap().as_ref().unwrap().0 == s);
+                assert_eq!(s.root, root);
+                assert!(
+                    matches!(hook.action,Lifecycle::Open{origin:Origin::Start{source:Some(ref src)},..} if src=="resume")
+                );
+                LifecycleReply::Opened(generation()).encode().unwrap()
+            }
+            (
+                4,
+                Request::Register {
+                    settings: s,
+                    replace: None,
+                },
+            ) => {
+                assert!(settings.lock().unwrap().as_ref().unwrap().0 == s);
+                object! {"registration"=>REG}
+            }
+            (5, Request::Stats) => stats(server, &root),
+            (
+                6,
+                Request::Native {
+                    settings: s,
+                    op:
+                        Operation::Admit {
+                            engine: Some(registration),
+                            prior: Prior::Paired,
+                        },
+                    hook,
+                },
+            ) => {
+                assert_eq!(registration, REG);
+                let (prior, mut expected) = settings.lock().unwrap().take().unwrap();
+                assert!(s == prior);
+                let Action::Prepare(p) = &mut expected.action else {
+                    panic!()
+                };
+                p.generation = Some(generation());
+                assert!(hook == expected);
+                assert!(hook.session == "s" && hook.agent == "main");
+                assert!(
+                    matches!(hook.action, Action::Prepare(p) if p.command == "sq" && matches!(p.event, Event::Start { .. }))
+                );
+                admitted(held(generation(), Answer::Context("hello".into())))
+            }
+            (
+                7,
+                Request::Hook {
+                    root: r,
+                    registration,
+                    hook,
+                },
+            ) => {
+                assert_eq!(registration, REG);
+                assert_eq!(r, root);
+                assert!(hook.session == "s" && hook.agent == "main");
+                vote(hook.action)
+            }
+            (8, Request::HookLifecycle { root: r, hook }) => {
+                assert_eq!(r, root);
+                assert!(matches!(
+                    hook.action,
+                    Lifecycle::EndSession { generation: None }
+                ));
+                LifecycleReply::Ended(1).encode().unwrap()
+            }
+            _ => panic!("unexpected call {n}"),
+        },
+        || {
+            let out = f.run("codex", "session-start", event(&f.root, "resume"));
+            assert!(out.status.success() && out.stderr.is_empty());
+            assert_eq!(out.stdout,br#"{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"hello"}}"#);
+            silent(f.run("codex", "session-end", event(Path::new("/"), "")));
+        },
+    );
+}
+
+#[test]
+fn compact_uses_the_disposition_of_this_open_not_the_source_or_pin() {
+    for kept in [false, true] {
+        let f = Fixture::new();
+        f.schema();
+        serve(
+            &f,
+            6,
+            {
+                let root = f.root.clone();
+                move |n, request, server| match (n, request) {
+                    (1, Request::Stats) => peer(server),
+                    (
+                        2,
+                        Request::Native {
+                            op: Operation::Preflight,
+                            ..
+                        },
+                    ) => preflight(true),
+                    (3, Request::HookOpen { hook, .. }) => {
+                        assert!(hook.allows_kept());
+                        if kept {
+                            LifecycleReply::Kept(generation())
+                        } else {
+                            LifecycleReply::Opened(generation())
+                        }
+                        .encode()
+                        .unwrap()
+                    }
+                    (5, Request::Stats) => stats(server, &root),
+                    (4, Request::Register { replace: None, .. }) => object! {"registration"=>REG},
+                    (
+                        6,
+                        Request::Native {
+                            op:
+                                Operation::Admit {
+                                    engine: Some(registration),
+                                    prior: Prior::Paired,
+                                },
+                            hook,
+                            ..
+                        },
+                    ) => {
+                        assert_eq!(registration, REG);
+                        let p = match hook.action {
+                            Action::PrepareKept(p) if kept => p,
+                            Action::Prepare(p) if !kept => p,
+                            _ => panic!("lost compact disposition"),
+                        };
+                        assert!(p.generation == Some(generation()));
+                        assert!(
+                            matches!(p.event, Event::Start {source:Some(src)} if src=="compact")
+                        );
+                        admitted(
+                            Response::Answer {
+                                generation: Some(generation()),
+                                report: None,
+                                answer: Answer::Silent,
+                            }
+                            .encode()
+                            .unwrap(),
+                        )
+                    }
+                    _ => panic!("unexpected call {n}"),
+                }
+            },
+            || silent(f.run("codex", "session-start", event(&f.root, "compact"))),
+        );
+    }
+}

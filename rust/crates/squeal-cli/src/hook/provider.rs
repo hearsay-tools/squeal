@@ -1,14 +1,15 @@
+mod native;
 mod wait;
 
 use super::{
-    engine::{self, Existing, MISS},
+    engine::{Existing, MISS},
     fixture::{Fixture, Root},
     now_ms,
 };
 use squeal_daemon::{
     consumers::{self, Key},
     context, hook_registration,
-    invocation::{Binding, Entry, Provider},
+    invocation::{Admission, Binding, Entry, Prepared, Provider},
     lifecycle,
     session_roots::SessionRoots,
     socket::Refusal,
@@ -16,7 +17,7 @@ use squeal_daemon::{
     writer,
 };
 use squeal_hooks::{
-    Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
+    Event, Generation, Hook, Lifecycle, LifecycleReply,
     shell::{Call, Fault, Input, Location},
 };
 use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
@@ -58,13 +59,6 @@ fn generation(root: &Root, key: &Key) -> Result<Option<Generation>, Fault> {
 }
 
 impl<'a> Client<'a> {
-    fn join(&self, root: &Root, entry: &Entry, by: Instant) -> Result<Binding, Fault> {
-        active(entry, by)?;
-        let owner = engine::ensure(root, &self.fixture.dev, by)?;
-        active(entry, by)?;
-        engine::join(root, owner, by)
-    }
-
     fn root(&self, at: &Location) -> Result<&'a Root, Fault> {
         let mut roots = self.roots.borrow_mut();
         if roots.take_error().is_some() {
@@ -76,56 +70,6 @@ impl<'a> Client<'a> {
             .iter()
             .find(|r| r.settings.root.as_os_str() == Path::new(&at.root).as_os_str())
             .ok_or(MISS)
-    }
-
-    fn open(
-        &self,
-        root: &Root,
-        call: &Call,
-        entry: &Entry,
-        origin: Origin,
-        by: Instant,
-    ) -> Connection {
-        let hook = Hook {
-            harness: call.harness,
-            session: call.input.session.clone(),
-            agent: call.input.agent.clone().unwrap_or_else(|| "main".into()),
-            action: Lifecycle::Open {
-                process: entry.process.clone(),
-                origin,
-            },
-        };
-        let s = &root.scratch;
-        let opened = lifecycle::open_seeded(s, &root.settings, None, hook, by);
-        // The offline writer and lifetime guard must be gone before ensure.
-        // Attempt startup even on error. Never reuse an ambiguous lifecycle reply.
-        active(entry, by)?;
-        let ensured = engine::ensure(root, &self.fixture.dev, by);
-        let (prior, reply) = opened.map_err(|_| MISS)?;
-        let owner = ensured?;
-        if prior
-            .as_ref()
-            .is_some_and(|p| p.incarnation != owner.incarnation)
-        {
-            return Err(MISS);
-        }
-        active(entry, by)?;
-        let joined = engine::join(root, owner, by);
-        let reply = reply.map_err(|_| Fault("registration unavailable"))?;
-        let kept = matches!(reply, LifecycleReply::Kept(_));
-        match reply {
-            LifecycleReply::Opened(g) | LifecycleReply::Kept(g) => {
-                let mut b = joined?;
-                b.kept = kept;
-                b.generation = Some(g);
-                Ok(Some(b))
-            }
-            LifecycleReply::Miss => {
-                joined?;
-                Ok(None)
-            }
-            _ => Err(MISS),
-        }
     }
 
     fn end(&self, input: &Input, at: &Location, entry: &Entry) -> Result<(), Fault> {
@@ -173,73 +117,31 @@ impl Provider for Client<'_> {
         Some(&self.fixture.cwd)
     }
 
-    fn connect(&mut self, call: &Call, entry: &Entry, by: Instant) -> Connection {
-        use Event::*;
-        let root = self.root(call.at)?;
+    fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
+        let call = request.call();
+        let entry = request.entry();
+        let by = request.by();
         active(entry, by)?;
+        let root = self.root(call.at)?;
         let usable = consumers::has_store(&root.scratch).map_err(|_| MISS)?;
-        if let Start { source } | SubagentStart { source } = call.event {
-            if !usable {
-                self.join(root, entry, by)?;
-                return Ok(None);
-            }
-            return self.open(
-                root,
-                call,
-                entry,
-                Origin::Start {
-                    source: source.clone(),
-                },
-                by,
-            );
-        }
-        if !usable {
+        if !usable
+            && !matches!(
+                call.event,
+                Event::Start { .. } | Event::SubagentStart { .. }
+            )
+        {
             return Ok(None);
         }
-        let mut pin = None;
-        let ensure = match call.event {
-            Wait { timeout_ms } => return self.wait(root, key(call)?, entry, *timeout_ms, by),
-            Prompt { .. } | PreInvocation { first: true } => {
-                let key = key(call)?;
-                // A presence check, not a binding. Native renewal can rotate
-                // the generation in Prepare(None), never in a pinned reply.
-                let present = writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
-                    Ok(key.resolve(tx)?.is_some())
-                })
-                .map_err(|_| MISS)?;
-                if !present {
-                    if matches!(call.event, Prompt { interactive: false }) {
-                        return Ok(None);
-                    }
-                    return self.open(root, call, entry, Origin::InTurn { primed: false }, by);
-                }
-                false
-            }
-            PostToolBatch { .. } | PostToolUse | PreInvocation { first: false } => true,
-            Stop { active, guarded } => {
-                !*guarded && (!*active || call.harness == Harness::ClaudeCode)
-            }
-            SubagentStop { .. } => {
-                let Some(g) = generation(root, &key(call)?)? else {
-                    return Ok(None);
-                };
-                // No client-side leaving write or early ensure. Only the owner
-                // can mark this exact child before further work.
-                pin = Some(g);
-                false
-            }
-            StopSlow { .. } | Interrupt | Before { .. } => false,
-            _ => return Err(MISS),
+        // Waiting observers still require an existing engine. Preserve the
+        // waiter's lock and grace across the legacy exchange and vote.
+        let binding = match call.event {
+            Event::Wait { timeout_ms } => self.wait(root, key(call)?, entry, *timeout_ms, by)?,
+            Event::StopSlow { .. } => Some(Existing::default().lookup(root, by)?.ok_or(MISS)?),
+            _ => return native::prepare(root, &self.fixture.dev, usable, request),
         };
-        if ensure {
-            self.join(root, entry, by).map(Some)
-        } else {
-            active(entry, by)?;
-            let mut b = Existing::default().lookup(root, by)?.ok_or(MISS)?;
-            b.generation = pin;
-            Ok(Some(b))
-        }
+        binding.map(|b| request.legacy(b)).transpose()
     }
+
     fn end_session(
         &mut self,
         input: &Input,

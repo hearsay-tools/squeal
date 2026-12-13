@@ -5,10 +5,18 @@ fn a_ready_socket_is_not_a_prior_store() {
     let f = Fixture::new();
     serve(
         &f,
-        1,
-        |_, request, _| {
-            assert!(matches!(request, Request::Register { replace: None, .. }));
-            object! {"registration"=>REG}
+        3,
+        |n, req, server| match (n, req) {
+            (1, Request::Stats) => peer(server),
+            (
+                2,
+                Request::Native {
+                    op: Operation::Preflight,
+                    ..
+                },
+            ) => preflight(true),
+            (3, Request::Register { replace: None, .. }) => object! {"registration"=>REG},
+            _ => panic!("unexpected call {n}"),
         },
         || {
             silent(f.run("codex", "session-start", event(&f.root, "startup")));
@@ -37,11 +45,20 @@ fn a_child_cannot_end_the_session_or_create_a_registration_on_stop() {
 fn first_invocation_opens_in_turn_and_pairs_the_generation() {
     let f = Fixture::new();
     f.schema();
+    let root = f.root.clone();
     serve(
         &f,
-        3,
-        |n, request, _| match (n, request) {
-            (1, Request::HookOpen { hook, .. }) => {
+        6,
+        move |n, request, server| match (n, request) {
+            (1, Request::Stats) => peer(server),
+            (
+                2,
+                Request::Native {
+                    op: Operation::Preflight,
+                    ..
+                },
+            ) => preflight(true),
+            (3, Request::HookOpen { hook, .. }) => {
                 assert!(matches!(
                     hook.action,
                     Lifecycle::Open {
@@ -51,11 +68,18 @@ fn first_invocation_opens_in_turn_and_pairs_the_generation() {
                 ));
                 LifecycleReply::Opened(generation()).encode().unwrap()
             }
-            (2, Request::Register { replace: None, .. }) => object! {"registration"=>REG},
+            (4, Request::Register { replace: None, .. }) => object! {"registration"=>REG},
+            (5, Request::Stats) => stats(server, &root),
             (
-                3,
-                Request::Hook {
-                    hook, registration, ..
+                6,
+                Request::Native {
+                    op:
+                        Operation::Admit {
+                            engine: Some(registration),
+                            prior: Prior::Paired,
+                        },
+                    hook,
+                    ..
                 },
             ) => {
                 assert_eq!(registration, REG);
@@ -66,7 +90,7 @@ fn first_invocation_opens_in_turn_and_pairs_the_generation() {
                     p.generation == Some(generation())
                         && matches!(p.event, Event::PreInvocation { first: true })
                 );
-                Response::Miss.encode().unwrap()
+                admitted(Response::Miss.encode().unwrap())
             }
             _ => panic!("unexpected call {n}"),
         },
@@ -79,34 +103,39 @@ fn first_invocation_opens_in_turn_and_pairs_the_generation() {
 }
 
 #[test]
-fn only_the_exact_active_root_allows_existing_prompt_prepare() {
+fn existing_prompt_uses_history_or_the_exact_active_root_without_launch() {
     let f = Fixture::new();
     f.schema();
     silent(f.run("codex", "session-start", event(&f.root, "startup")));
-    assert!(f.debt("main").is_some());
+    let g = Generation(f.debt("main").unwrap().0);
     fs::remove_file(f.file.with_file_name("launched")).unwrap();
     let root = f.root.clone();
     serve(
         &f,
-        5,
+        6,
         move |n, request, server| match (n, request) {
             (1, Request::Stats) => stats(server, Path::new("/")),
-            (2, Request::Stats) => stats("wrong", &root),
-            (3, Request::Stats) => {
+            (3, Request::Stats) => stats("wrong", &root),
+            (4, Request::Stats) => {
                 let row = stats(server, &root)["roots"][0].clone();
                 object! {"server"=>server, "roots"=>array![with(row,"phase","retiring")]}
             }
-            (4, Request::Stats) => stats(server, &root),
+            (5, Request::Stats) => stats(server, &root),
             (
-                5,
-                Request::Hook {
-                    root: r,
-                    registration,
+                2 | 6,
+                Request::Native {
+                    settings,
+                    op:
+                        Operation::Admit {
+                            engine,
+                            prior: Prior::Expected(stamp),
+                        },
                     hook,
                 },
             ) => {
-                assert_eq!(r, root);
-                assert_eq!(registration, REG);
+                assert_eq!(settings.root.as_os_str(), root.as_os_str());
+                assert_eq!(engine.as_deref(), (n == 6).then_some(REG));
+                assert!(stamp.generation == g && stamp.turn == 0 && stamp.leave.is_none());
                 let Action::Prepare(p) = hook.action else {
                     panic!()
                 };
@@ -114,7 +143,8 @@ fn only_the_exact_active_root_allows_existing_prompt_prepare() {
                     p.generation.is_none()
                         && matches!(p.event, Event::Prompt { interactive: true })
                 );
-                Response::Miss.encode().unwrap()
+                let id = engine.unwrap_or_else(|| format!("h{REG}"));
+                object! {"native"=>array!["admit", id, Response::Miss.encode().unwrap()]}
             }
             _ => panic!("unexpected call {n}"),
         },
@@ -138,26 +168,50 @@ fn unattended_missing_prompt_is_silent_and_tool_joins_before_prepare() {
     f.save();
     serve(
         &f,
-        2,
-        |n, request, _| match (n, request) {
-            (1, Request::Register { replace: None, .. }) => object! {"registration"=>REG},
-            (
-                2,
-                Request::Hook {
-                    hook, registration, ..
-                },
-            ) => {
-                assert_eq!(registration, REG);
-                let Action::Prepare(p) = hook.action else {
-                    panic!()
-                };
-                assert!(
-                    p.generation.is_none()
-                        && matches!(p.event, Event::PostToolBatch { edited: true })
-                );
-                Response::Miss.encode().unwrap()
+        5,
+        {
+            let root = f.root.clone();
+            move |n, request, server| match (n, request) {
+                (1, Request::Stats) => peer(server),
+                (
+                    2,
+                    Request::Native {
+                        op: Operation::Preflight,
+                        hook,
+                        ..
+                    },
+                ) => {
+                    assert!(
+                        matches!(hook.action, Action::Prepare(p) if matches!(p.event,Event::PostToolBatch {edited:true}))
+                    );
+                    preflight(true)
+                }
+                (4, Request::Stats) => stats(server, &root),
+                (3, Request::Register { replace: None, .. }) => object! {"registration"=>REG},
+                (
+                    5,
+                    Request::Native {
+                        op:
+                            Operation::Admit {
+                                engine: Some(registration),
+                                prior: Prior::Missing,
+                            },
+                        hook,
+                        ..
+                    },
+                ) => {
+                    assert_eq!(registration, REG);
+                    let Action::Prepare(p) = hook.action else {
+                        panic!()
+                    };
+                    assert!(
+                        p.generation.is_none()
+                            && matches!(p.event, Event::PostToolBatch { edited: true })
+                    );
+                    admitted(Response::Miss.encode().unwrap())
+                }
+                _ => panic!("unexpected call {n}"),
             }
-            _ => panic!("unexpected call {n}"),
         },
         || {
             silent(f.run("claude-code", "user-prompt-submit", event(&f.root, "")));
@@ -183,53 +237,4 @@ fn waiter_timeout_during_grace_leaves_a_free_file_and_no_consumer() {
         waiter_lock::State::Free
     );
     waiter_lock::remove(&f.scratch, &key).unwrap();
-}
-
-#[test]
-fn compact_uses_the_disposition_of_this_open_not_the_source_or_pin() {
-    for kept in [false, true] {
-        let f = Fixture::new();
-        f.schema();
-        serve(
-            &f,
-            3,
-            move |n, request, _| match (n, request) {
-                (1, Request::HookOpen { hook, .. }) => {
-                    assert!(hook.allows_kept());
-                    if kept {
-                        LifecycleReply::Kept(generation())
-                    } else {
-                        LifecycleReply::Opened(generation())
-                    }
-                    .encode()
-                    .unwrap()
-                }
-                (2, Request::Register { replace: None, .. }) => object! {"registration"=>REG},
-                (
-                    3,
-                    Request::Hook {
-                        hook, registration, ..
-                    },
-                ) => {
-                    assert_eq!(registration, REG);
-                    let p = match hook.action {
-                        Action::PrepareKept(p) if kept => p,
-                        Action::Prepare(p) if !kept => p,
-                        _ => panic!("lost compact disposition"),
-                    };
-                    assert!(p.generation == Some(generation()));
-                    assert!(matches!(p.event, Event::Start {source:Some(src)} if src=="compact"));
-                    Response::Answer {
-                        generation: Some(generation()),
-                        report: None,
-                        answer: Answer::Silent,
-                    }
-                    .encode()
-                    .unwrap()
-                }
-                _ => panic!("unexpected call {n}"),
-            },
-            || silent(f.run("codex", "session-start", event(&f.root, "compact"))),
-        );
-    }
 }
