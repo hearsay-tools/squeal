@@ -1,4 +1,5 @@
 use super::*;
+use crate::consumers::HandoffStamp;
 use receipts::{Pin, Poll, WaitKind};
 use squeal_hooks::{MAX_POLL_MS, WaitId};
 
@@ -61,7 +62,25 @@ pub(in crate::service) struct FastState {
 pub(in crate::service) enum State {
     Fast(FastState),
     Slow(stop::Slow),
+    AcceptedSlow(stop::Slow, HandoffStamp),
     Idle(stop::IdleWait),
+}
+
+impl State {
+    /// Pair an unfinished policy with the actual stamp from its first
+    /// accepted observation, including after verified observer restoration.
+    pub(in crate::service) fn slow(
+        machine: stop::Slow,
+        stamp: Option<HandoffStamp>,
+    ) -> Result<Self> {
+        if machine.accepted_handoff() != stamp.map(|s| s.at() as u64) {
+            return Err(Refusal::Conflict);
+        }
+        Ok(match stamp {
+            Some(s) => Self::AcceptedSlow(machine, s),
+            None => Self::Slow(machine),
+        })
+    }
 }
 
 struct Entry {
@@ -86,8 +105,11 @@ impl Parked {
                 Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } | Event::Settle,
                 State::Fast(_),
             ) => Ok(WaitKind::Fast),
-            (Event::StopSlow { guarded: false }, State::Slow(slow)) => {
-                if !slow.fits(1024, 256 * 1024) {
+            (
+                Event::StopSlow { guarded: false },
+                State::Slow(slow) | State::AcceptedSlow(slow, _),
+            ) => {
+                if !slow.fits(stop::MAX_ASKED_NAMES, stop::MAX_ASKED_BYTES) {
                     return Err(Refusal::TooLarge);
                 }
                 Ok(WaitKind::Slow)
@@ -208,6 +230,14 @@ impl<'a> Step<'a> {
         match self.state.take() {
             None => Ok(None),
             Some(State::Fast(state)) => Ok(Some(state)),
+            Some(_) => Err(Refusal::Conflict),
+        }
+    }
+    pub(super) fn take_slow(&mut self) -> Result<Option<(stop::Slow, Option<HandoffStamp>)>> {
+        match self.state.take() {
+            None => Ok(None),
+            Some(State::Slow(slow)) if slow.accepted_handoff().is_none() => Ok(Some((slow, None))),
+            Some(State::AcceptedSlow(slow, stamp)) => Ok(Some((slow, Some(stamp)))),
             Some(_) => Err(Refusal::Conflict),
         }
     }

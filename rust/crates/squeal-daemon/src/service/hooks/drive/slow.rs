@@ -1,22 +1,23 @@
 //! Waiting Stop: record first, park the policy machine, take the idle turn before delivery.
+mod observation;
 #[cfg(test)]
 mod probe;
 mod report;
 use super::*;
 use crate::{
+    consumers::HandoffStamp,
     context,
     hook_read::{self, Mode, Plan},
     hook_view::Owner,
     service::unavailable,
     settlement::Action as Write,
-    stop_facts, stop_text, writer,
+    stop_facts, stop_text,
 };
+use observation::{handoff, mode, observe};
 use squeal_hooks::{
     Answer,
     stop::{Slow, SlowAction},
 };
-use squeal_scheduler::Phase;
-use squeal_store::StoreKind;
 use std::io;
 
 fn answer(ctx: &Live<'_>, answer: Answer) -> Reply {
@@ -25,38 +26,6 @@ fn answer(ctx: &Live<'_>, answer: Answer) -> Reply {
         report: None,
         answer,
     }
-}
-
-fn observe<T>(
-    ctx: &Live<'_>,
-    harness: Harness,
-    prepare: &Prepare,
-    mode: Mode<'_>,
-    plan: Plan<'_>,
-    read: impl FnOnce(hook_read::Step<'_>) -> io::Result<T>,
-) -> Result<T> {
-    let (consumer, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-    let req = hook_read::Request {
-        pin: consumer,
-        turn: pin.turn(),
-        harness,
-        process: prepare.process.as_ref(),
-        at: now()?,
-        end: ctx.deadline,
-        command: &prepare.command,
-        endpoint: true,
-    };
-    let value = req
-        .observe_with(
-            ctx.scratch,
-            mode,
-            || ctx.presence().map(|p| (p, ())),
-            plan,
-            |s, ()| read(s),
-        )
-        .map_err(unavailable)??;
-    ctx.presence()?;
-    Ok(value)
 }
 
 fn begin(ctx: &mut Live<'_>, step: &Step<'_>, owner: &Owner<'_>) -> Result<Option<Slow>> {
@@ -108,30 +77,32 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
         ctx.engine()?.incarnation(),
     )
     .map_err(unavailable)?;
-    let mut initial = None;
-    if step.state_mut().is_none() {
-        initial = begin(ctx, &step, &owner)?;
-        if initial.is_none() {
-            step.finish(ctx)?;
-            return Ok(answer(ctx, Answer::Silent));
+    let (mut machine, mut accepted) = match step.take_slow()? {
+        Some(state) => state,
+        None => {
+            let Some(machine) = begin(ctx, &step, &owner)? else {
+                step.finish(ctx)?;
+                return Ok(answer(ctx, Answer::Silent));
+            };
+            (machine, None)
         }
-    }
+    };
     let clock = step.clock();
     let harness = step.harness();
-    let prepare = step.prepare().clone();
     let retry = loop {
-        let head = step.clean_head().flatten().map(str::to_owned);
-        let machine = match step.state_mut() {
-            Some(State::Slow(s)) => s,
-            Some(_) => return Err(Refusal::Invalid),
-            None => initial.as_mut().unwrap(),
-        };
         let mode = mode(ctx, &owner)?;
-        let next = observe(ctx, harness, &prepare, mode, Plan::Facts, |s| {
-            decide(s, machine, clock, head.as_deref(), mode)
+        let next = observe(ctx, harness, step.prepare(), mode, Plan::Facts, |s| {
+            decide(
+                s,
+                &mut machine,
+                &mut accepted,
+                clock,
+                step.clean_head().flatten(),
+                mode,
+            )
         })?;
         match next {
-            Next::RecheckAbsence if stamped(ctx)? => break 1,
+            Next::RecheckAbsence if handoff(ctx)?.is_some() => break 1,
             Next::Silent | Next::RecheckAbsence => {
                 step.finish(ctx)?;
                 return Ok(answer(ctx, Answer::Silent));
@@ -144,52 +115,32 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
                 ctx.recheck()?;
             }
             Next::Request { tests, lint, by } => {
-                if !machine.fits(1024, 256 * 1024) {
+                if !machine.fits(stop::MAX_ASKED_NAMES, stop::MAX_ASKED_BYTES) {
                     return Err(Refusal::TooLarge);
                 }
                 step.win(ctx)?;
+                #[cfg(test)]
+                probe::effect();
+                // No SQL across a request. Check the original nonce once more
+                // after winning cancellation, immediately before dispatch.
+                if accepted.is_none() || handoff(ctx)? != accepted {
+                    return Ok(answer(ctx, Answer::Silent));
+                }
                 let end = clock.by(by).min(ctx.deadline);
                 request(ctx, &tests, &lint, end)?;
                 // The next poll observes actual outcomes, not the queue count.
                 break 1;
             }
             Next::Take(hold) => {
+                let prepare = step.prepare().clone();
                 step.finish(ctx)?;
+                #[cfg(test)]
+                probe::effect();
                 return report::take(ctx, &owner, harness, &prepare, *hold);
             }
         }
     };
-    match initial {
-        Some(machine) => step.pending(ctx, State::Slow(machine), retry),
-        None => step.defer(ctx, retry),
-    }
-}
-
-fn stamped(ctx: &Live<'_>) -> Result<bool> {
-    let c = &ctx.pins.as_ref().unwrap().0;
-    writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-        Ok(c.handoff_stamp(tx)?.is_some())
-    })
-    .map_err(unavailable)
-}
-
-// Avoid competing with the fast entry's refresh before handoff. A JS flight
-// can delay a refresh until after the group budget: inspect it instead.
-fn mode<'a>(ctx: &Live<'_>, owner: &'a Owner<'_>) -> Result<Mode<'a>> {
-    if !stamped(ctx)? {
-        return Ok(Mode::History(owner.environment()));
-    }
-    // Inspection demotes every result. Use it only when every required file
-    // is actually pending. A settled sibling needs a fresh proof (032-136).
-    let evidence = owner.inspect(ctx.deadline).map_err(unavailable)?;
-    let mut required = evidence.files.iter().filter(|f| f.required).peekable();
-    if required.peek().is_some()
-        && required.all(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_))))
-    {
-        Ok(Mode::Pending(owner))
-    } else {
-        Ok(Mode::Fresh(owner))
-    }
+    step.pending(ctx, State::slow(machine, accepted)?, retry)
 }
 
 enum Next {
@@ -208,6 +159,7 @@ enum Next {
 fn decide(
     s: hook_read::Step<'_>,
     machine: &mut Slow,
+    accepted: &mut Option<HandoffStamp>,
     clock: Clock,
     head: Option<&str>,
     mode: Mode<'_>,
@@ -217,6 +169,12 @@ fn decide(
     let required = facts.required();
     if !facts.fast.recorded {
         return Err(io::ErrorKind::InvalidData.into());
+    }
+    let observed = facts.guard.handoff();
+    if accepted.is_some() && *accepted != observed {
+        // H already rejects a changed timestamp. A new End in the same
+        // millisecond is just as terminal, even with identical idle bytes.
+        return Ok(Next::Silent);
     }
     if matches!(mode, Mode::History(_)) && view.handoff_ms.is_some() {
         return Ok(Next::Pending(1)); // handoff raced the precheck; acquire live evidence
@@ -260,6 +218,7 @@ fn decide(
             if moved(&s)? {
                 return Ok(Next::Pending(1));
             }
+            // The guard carries this same nonce into TakeHold's transaction.
             return Ok(Next::Take(Box::new(report::Hold {
                 holds: view.holds,
                 handoff: view.handoff_ms.ok_or(io::ErrorKind::InvalidData)?,
@@ -281,6 +240,9 @@ fn decide(
             return Ok(Next::RecheckAbsence);
         }
         return Ok(Next::Pending(1));
+    }
+    if accepted.is_none() && tentative.accepted_handoff().is_some() {
+        *accepted = Some(observed.ok_or(io::ErrorKind::InvalidData)?);
     }
     *machine = tentative;
     Ok(next)

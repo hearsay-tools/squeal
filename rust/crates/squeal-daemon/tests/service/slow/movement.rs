@@ -125,7 +125,7 @@ fn changed_handoff_before_dispatch_does_not_spend_name_or_accept_stamp() {
     c.handoff(stamp - 1);
     let case = c.clone();
     Step::before_slow_check(move |s| {
-        case.handoff(stamp);
+        with_owed_file(&case, stamp);
         assert_eq!(
             s.recheck().unwrap_err().to_string(),
             "main evidence changed"
@@ -160,16 +160,36 @@ fn changed_handoff_before_dispatch_does_not_spend_name_or_accept_stamp() {
     });
 }
 
+fn idle(stamp: i64) -> Idle {
+    Idle {
+        handoff_ms: Some(stamp as u64),
+        owed: [(
+            "app\0x.test.mjs".into(),
+            squeal_hooks::stop::Saved::Key(None),
+        )]
+        .into(),
+        ..Idle::default()
+    }
+}
+
+pub(super) fn with_owed_file(c: &Case, stamp: i64) {
+    c.write(Write::End {
+        idle: idle(stamp),
+        at_revision: None,
+    });
+}
+
 pub(super) fn move_idle(c: &Rc<Case>, stamp: i64) {
     let case = c.clone();
     Step::before_slow_check(move |s| {
-        case.write(Write::End {
-            idle: Idle {
-                handoff_ms: Some(stamp as u64),
-                new_test_files: true,
-                ..Idle::default()
+        // Every End replaces the handoff, even with identical bytes. Trim
+        // changes only the file list and leaves the original nonce in place.
+        case.write(Write::Trim {
+            prior: idle(stamp),
+            next: Idle {
+                owed: Default::default(),
+                ..idle(stamp)
             },
-            at_revision: None,
         });
         assert_eq!(
             s.recheck().unwrap_err().to_string(),

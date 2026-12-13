@@ -1,5 +1,5 @@
 use super::*;
-use crate::consumers::{Key, Slot};
+use crate::consumers::{HandoffStamp, Key, Slot};
 use squeal_store::{
     Snapshot, StoreKind,
     repos::{self, Registration},
@@ -102,6 +102,7 @@ pub struct Guard {
     pub(super) pin: Pin,
     tests: test_news::Guard,
     stamp: Option<crate::consumers::TurnStamp>,
+    handoff: Option<HandoffStamp>,
     slots: Vec<(Slot, Option<Value>)>,
     pub(super) edits: EditProof,
     pub(super) bound: Option<Registration>,
@@ -138,12 +139,18 @@ impl Guard {
             pin: pin.clone(),
             tests: i.tests.guard().clone(),
             stamp: recorded.then(|| pin.turn_stamp(tx)).transpose()?,
+            handoff: pin.handoff_stamp(tx)?,
             slots,
             bound: adjusted(tx, pin.key(), edits.registration.clone())?,
             edits,
             header: header(i.status),
         })
     }
+    /// The nonce belongs to this observation, never to a later routing read.
+    pub(crate) fn handoff(&self) -> Option<HandoffStamp> {
+        self.handoff
+    }
+
     /// Call in the main writer job. Keep the same external input for the
     /// header read; its hold probes were made outside SQL.
     pub fn revalidate(&self, tx: &Transaction<'_>, ext: &External) -> Result<bool> {
@@ -152,6 +159,11 @@ impl Guard {
         }
         if let Some(stamp) = &self.stamp
             && !stamp.current(tx)?
+        {
+            return Ok(false);
+        }
+        if let Some(handoff) = self.handoff()
+            && !handoff.current(tx, &self.pin)?
         {
             return Ok(false);
         }

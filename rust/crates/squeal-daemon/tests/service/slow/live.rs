@@ -182,7 +182,7 @@ test('owed', async()=>{
 fn running_required_file_uses_one_budget_and_one_request() {
     let c = std::rc::Rc::new(live(Harness::Codex, 1500, GATE));
     let stamp = hooks::now().unwrap();
-    c.handoff(stamp);
+    movement::with_owed_file(&c, stamp);
     let asked = pending(c.start());
     c.event(|ctx| wait(|| ctx.engine().unwrap().temp().join("starts").exists()));
     let next = pending(c.send(Action::Poll(asked)).unwrap());
@@ -261,5 +261,7 @@ fn oversized_status_keeps_the_handoff_and_hold_budget() {
 #[path = "evidence.rs"]
 mod evidence;
 
+#[path = "handoff.rs"]
+mod handoff;
 #[path = "movement.rs"]
 mod movement;

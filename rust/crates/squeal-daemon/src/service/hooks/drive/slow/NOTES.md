@@ -15,7 +15,7 @@ guarded skips. No new public types, wire fields, registration or launch.
    new inventory during this write. Use 143 `Policy::begin_slow` before
    reading results or side stores. No historical current claims.
 2. Keep 94's machine (including requested names and deadlines) in 127
-   `State::Slow`. Handoff is the stamped idle End, not mere idleness. Use
+   `State::Slow` or `State::AcceptedSlow`. Handoff is the stamped idle End, not mere idleness. Use
    `clean_head` once on `ReadTree`, caching even a failed probe. `Pending`
    releases the lane, not the turn fence. Never rebind an old wait.
 3. On Request, win cancellation before calling 101 `request_groups` with
@@ -91,3 +91,30 @@ guarded skips. No new public types, wire fields, registration or launch.
   Busy, or a failed writer guard. See `tests/service/slow/movement.rs` for
   both cuts, real dispatch counts, rejection and cancellation. The separate
   competing-writer case is 156; joined process coverage belongs to 139.
+
+## First accepted handoff (032-200)
+
+- A millisecond timestamp is not identity. TS checks idle and time. Here a
+  second End can leave both the turn and the public idle bytes unchanged.
+  The old waiter used to take that successor's hold. Scratch v4 pairs the
+  first **accepted** timestamp with 191's nonce from `facts.guard.handoff()`
+  in the decision snapshot. Compare on subsequent observations, including
+  after Git, after winning cancellation before group dispatch and inside
+  TakeHold via the same guard. No lock spans the call to the engine: a later
+  End cannot recall an already submitted request. No replay. Trim retains
+  the nonce. Movement before acceptance discards the tentative pair.
+- To resume 189, authenticate the observer, bind the original policy, clock,
+  generation and durable turn, restore against the local receipt turn and
+  compare any accepted stamp against Main. Use `State::slow(machine, stamp)?`
+  with that **verified** `Option<HandoffStamp>` (None before acceptance).
+  This checks time agreement only, not provenance. Supply this state in Step
+  with the original deadline, clock and Git cache. `run` then skips `begin`
+  and RecordWait. Admission, history and transport are not implemented here.
+- The 157 retry also converted an expired no-handoff Silent to Pending when
+  Main moved during projection. `expired_without_handoff_is_terminal_even_if_main_moves`
+  forces this by changing idle without a stamp. This reproduces the symptom,
+  not the specific writer at f299509d97. On such movement confirm absence in
+  Main before finishing. A raced stamp still gets live observation under the
+  original clock. No extra RecordWait or sleep. `tests/service/slow/handoff.rs`
+  also covers the stale boundary, same-ms End before and after acceptance,
+  group admission and the real takeover guard. No shipping parity claim.
