@@ -191,7 +191,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-251 Prove host output after admission | running (`f1418eb5`) | D hook_process | Actual host JSON and store effects match the irreducible TS examples, including broken pipe and omission disclosure |
 | 032-252 Attribute peer Fast rejection | review | D peer_fast fixture and targeted proof | Reject stale Fast without a submission from that call even under independent engine writes. Keep the prior, epoch and cancellation assertions |
 | 032-253 Registration producer attribution | running (`68ee7423`) | D15 research on real 248 unknown time/load | Verify whether matching results and dev witness identify a unique producing run. Specify the smallest sound recovery and negative controls |
-| 032-254 Bind scratch hook failures to their producer | planned | D context, states and focused unit tests | Show actual producer facts only while exact shared evidence agrees with verified worktree history, no false frame or earlier-pass inference |
+| 032-254 Bind scratch hook failures to their producer | running (`b798a8f8`) | D context, states and focused unit tests | Show actual producer facts only while exact shared evidence agrees with verified worktree history, no false frame or earlier-pass inference |
 | 032-255 Prove real registration attribution | planned | D hook_process history | Distinguish the original record from a linked worktree replacement at the host; preserve exact bytes and effects at limits |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
