@@ -2,6 +2,29 @@
 use super::*;
 
 impl WorktreeEngine {
+    /// Merge a committed observation snapshot between writes, including during a run.
+    /// Retry WouldBlock after ack. Growth fences admission and requests a full pass;
+    /// replay of a subset leaves even an in-progress discovery untouched.
+    pub fn merge_shared(
+        &mut self,
+        observed: Option<&Value>,
+        globs: &[GlobListings],
+    ) -> io::Result<bool> {
+        if self.pending().is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "pending engine write",
+            ));
+        }
+        let grew = self
+            .keying
+            .merge_shared(&mut self.ledger, observed, globs)?;
+        if grew {
+            self.reconcile();
+        }
+        Ok(grew)
+    }
+
     pub(super) fn learn(&mut self) -> io::Result<()> {
         let Some(f) = &mut self.flight else {
             return Ok(());

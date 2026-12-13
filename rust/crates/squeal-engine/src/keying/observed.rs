@@ -116,6 +116,9 @@ impl Keying {
     /// Reassemble after growth, never bless a new input retrospectively.
     pub fn learn(&mut self, ledger: &mut Ledger, report: &Value) -> io::Result<()> {
         self.invalidate();
+        if report.as_object().is_none() {
+            return Err(invalid("invalid observations"));
+        }
         for row in rows(report, "environmentObserved")? {
             if row["paths"].as_array().is_none() {
                 return Err(invalid("missing startup paths"));
@@ -249,5 +252,48 @@ impl Observed {
             self.globs.get_mut(id).unwrap().expand(ledger, listing)?;
         }
         Ok(reported)
+    }
+}
+
+fn grow<T: Ord>(set: &mut BTreeSet<T>, additions: BTreeSet<T>) -> bool {
+    let before = set.len();
+    set.extend(additions);
+    set.len() != before
+}
+
+impl Keying {
+    pub(crate) fn merge_shared(
+        &mut self,
+        ledger: &mut Ledger,
+        report: Option<&Value>,
+        globs: &[GlobListings],
+    ) -> io::Result<bool> {
+        // Parse with the seed readers on this ledger. A bad last row may intern
+        // names, but cannot leave a partial union or retire a live selection.
+        let mut incoming = Self::default();
+        if let Some(report) = report {
+            incoming.learn(ledger, report)?;
+        }
+        incoming.seed_globs(ledger, globs)?;
+        let mut grew = false;
+        for (project, paths) in incoming.observed.startup {
+            grew |= grow(self.observed.startup.entry(project).or_default(), paths);
+        }
+        for (file, reads) in incoming.observed.files {
+            let held = self.observed.files.entry(file).or_default();
+            grew |= grow(&mut held.paths, reads.paths);
+            grew |= grow(&mut held.modules, reads.modules);
+            grew |= grow(&mut held.directories.named, reads.directories.named);
+            grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
+        }
+        for (id, module) in incoming.observed.globs {
+            // Persisted markers aren't local discoveries. Preserve pending deltas.
+            let held = self.observed.globs.entry(id).or_default();
+            grew |= grow(&mut held.dirs.named, module.dirs.named);
+        }
+        if grew {
+            self.invalidate();
+        }
+        Ok(grew)
     }
 }
