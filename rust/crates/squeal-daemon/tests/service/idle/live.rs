@@ -203,3 +203,40 @@ fn unrelated_flight_does_not_delay_or_make_a_historical_wake_current() {
     assert!(!after.owed.contains_key(&FILE.into()));
     assert!(after.owed.contains_key(&"app\0y.test.mjs".into()));
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn lost_wake_expires_without_contact_or_telling_and_the_retry_tells_once() {
+    let l = Live::new();
+    let s = l.session("lost", Harness::OpenCode);
+    l.edit(RED);
+    l.settled();
+    let before = s.end(false);
+    let contact = s.contact();
+    let by = Instant::now() + Duration::from_secs(2);
+    let Reply::Answer {
+        report: Some(lost),
+        answer: Answer::Text(Some(_)),
+        ..
+    } = s.call_by(s.wait(), by).unwrap()
+    else {
+        panic!("expected a held answer")
+    };
+    // Lose the answer. Let the actual operation bound expire, without
+    // ending the turn or changing the consumer generation.
+    thread::sleep(by.saturating_duration_since(Instant::now()));
+    assert_eq!(s.contact(), contact);
+    assert_eq!(s.idle(), Some(before));
+    let id = s.wake(s.wait());
+    assert!(matches!(
+        s.call(Action::Verdict {
+            report: lost,
+            accepted: true
+        }),
+        Err(Refusal::Conflict)
+    ));
+    s.vote(id, true);
+    assert!(s.end(false).owed.is_empty());
+    let wait = s.park();
+    s.call(Action::Cancel(wait)).unwrap();
+}

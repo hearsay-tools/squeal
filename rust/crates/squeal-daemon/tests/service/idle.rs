@@ -63,6 +63,9 @@ impl<'a> Session<'a> {
         }))
     }
     fn call(&self, action: Action) -> Result<Reply, Refusal> {
+        self.call_by(action, end())
+    }
+    fn call_by(&self, action: Action, by: Instant) -> Result<Reply, Refusal> {
         let hook = self.hook(action);
         let hook = Hook::decode(&hook.encode().unwrap()).unwrap();
         let v = self.f.service.dispatch(
@@ -71,7 +74,7 @@ impl<'a> Session<'a> {
                 root: self.f.settings.root.clone(),
                 hook,
             },
-            end(),
+            by,
         )?;
         Ok(Reply::decode(&v).unwrap())
     }
