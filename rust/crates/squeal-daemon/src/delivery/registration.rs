@@ -1,4 +1,4 @@
-use super::{Prepared, invalid, render::bounded};
+use super::{Prepared, invalid};
 use crate::{
     consumers::{Pin, Slot},
     context, lifecycle,
@@ -69,11 +69,12 @@ pub fn registration(
     let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
     let (code, lint) = lines(tx, pin, display)?;
     let text = header::with_tail(harness, display.command, owed.primer, |max| {
-        owed.seed.render(display, code.as_ref(), lint.as_ref(), max)
+        owed.seed
+            .render_complete(display, code.as_ref(), lint.as_ref(), max)
     })
     .map_err(invalid)?;
     Ok(Prepared {
-        text: Some(bounded(text)?),
+        text: Some(text),
         bundle: Bundle::new(pin)
             .registration(owed.clear, clear)
             .map_err(invalid)?,
@@ -99,9 +100,8 @@ pub fn at_stop(
     if seed.known.is_empty() {
         return Ok(None);
     }
-    seed.render(display, code.as_ref(), lint.as_ref(), header::MESSAGE_CAP)
+    seed.render_complete(display, code.as_ref(), lint.as_ref(), header::MESSAGE_CAP)
         .map_err(invalid)
-        .and_then(bounded)
         .map(Some)
 }
 

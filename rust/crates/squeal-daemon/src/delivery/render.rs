@@ -2,10 +2,9 @@ use super::*;
 use squeal_hooks::header::{self, Headline};
 use squeal_text::{js, words::plural};
 
-// If the formatter exhausts the entire budget we cannot prove that the
-// header and overflow disclosure both fit. Never clip a chargeable answer.
-pub(super) fn bounded(text: J) -> Result<J> {
-    if text.len_utf16() >= news::MESSAGE_CAP {
+// Only for uncapped lines. Assembled reports must check the uncut disclosure in H.
+fn bounded(text: J) -> Result<J> {
+    if text.len_utf16() > news::MESSAGE_CAP {
         return Err(Error::InvalidQuery);
     }
     Ok(text)
@@ -119,15 +118,17 @@ pub(super) fn delta(
             ]);
         }
     }
-    let render = |max| news::render(plan, cmd, max, &ctx);
+    let render = |max| news::render_complete(plan, cmd, max, &ctx);
     let mut text = match warning {
-        Some(w) => w.append(render),
+        Some(w) => w.append_spoken(render),
         None => render(news::MESSAGE_CAP),
     }
     .ok_or(Error::InvalidQuery)?;
+    // stop.ts adds this *after* formatDelta. The wrapped reply still has its
+    // own wire and host limits, not another formatDelta budget.
     if stop {
         let lines = header::known_lines(&s.header, &s.known, cmd, true).map_err(invalid)?;
         text = js![text, "\n", js::join(&lines, "\n")];
     }
-    bounded(text).map(Some)
+    Ok(Some(text))
 }
