@@ -45,17 +45,17 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-93 Registration and context | running (`a52ec510`) | H header, primer and supplemental text | TS vectors for registration, liveness and lateness preserve orders, marks and commands |
 | 032-94 Stop policy | review | H fast, slow, idle and wake decisions | Prove deadlines, holds, turn changes and handoff races under controlled clocks |
 | 032-95 Receipt authority | review | D reservations, waits and verdicts | No late submissions after retirement or cross-votes. No occupied lane between polls |
-| 032-96 Continuation wire | planned | D, H and JS client | Rotating wait pins and explicit Pi registration handover survive multi-poll and mixed news |
-| 032-97 Pi shim | planned | In-process Pi host | Delivery and rearm respect host deadlines, consumer isolation, disposal and handed registrations |
-| 032-98 OpenCode shim | planned | In-process OpenCode host | Parent lookup, ordering, idle and abort races proven on Node and Bun |
-| 032-99 Session roots | planned | D private shell routing | Fast gates, retained root and child routing survive cwd changes and competing updates |
-| 032-100 Native invocation | planned | D client and OS ports | Real stream receipts, timeouts, waiter and socket pins through poll and vote |
-| 032-101 Live evidence | planned | D registration and E assembly | Bounded fresh check projection, group requests and withdrawals with both Node pins |
-| 032-102 Main test snapshot | planned | D test news joins | Actual scratch transitions, history, validity, view marks and exact patches |
-| 032-103 Settlement | planned | D effects and turn updates | Prove submission, lost replies, turn changes and conditional side effects |
-| 032-104 Lifecycle | planned | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
+| 032-96 Continuation wire | running (`505a9a72`) | D, H and JS client | Rotating wait pins and explicit Pi registration handover survive multi-poll and mixed news |
+| 032-97 Pi shim | running (`3f5c9489`) | In-process Pi host | Delivery and rearm respect host deadlines, consumer isolation, disposal and handed registrations |
+| 032-98 OpenCode shim | running (`0dbee4ef`) | In-process OpenCode host | Parent lookup, ordering, idle and abort races proven on Node and Bun |
+| 032-99 Session roots | running (`e6240203`) | D private shell routing | Fast gates, retained root and child routing survive cwd changes and competing updates |
+| 032-100 Native invocation | running (`f3a4e6fa`) | D client and OS ports | Real stream receipts, timeouts, waiter and socket pins through poll and vote |
+| 032-101 Live evidence | running (`ba6206a9`) | D registration and E assembly | Bounded fresh check projection, group requests and withdrawals with both Node pins |
+| 032-102 Main test snapshot | running (`00d32a03`) | D test news joins | Actual scratch transitions, history, validity, view marks and exact patches |
+| 032-103 Settlement | running (`9dad99ca`) | D effects and turn updates | Prove submission, lost replies, turn changes and conditional side effects |
+| 032-104 Lifecycle | running (`2224ac01`) | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
 | 032-105 Context facts | planned | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
-| 032-106 Command evidence | planned | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
+| 032-106 Command evidence | running (`279a15c3`) | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
