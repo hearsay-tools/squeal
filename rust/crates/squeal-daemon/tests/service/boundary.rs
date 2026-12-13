@@ -178,3 +178,6 @@ fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
     assert!(text == header::primer(Harness::ClaudeCode, &"sq".into()));
     assert_eq!(owed(&f, "main"), Some(true));
 }
+
+#[path = "boundary/registration.rs"]
+mod registration;

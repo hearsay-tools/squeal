@@ -1,5 +1,6 @@
 //! Ordinary live events. A paired prepare collects an earlier lifecycle
 //! result. Only a later prompt or tool can replace an unpaid registration.
+mod ordinary;
 use super::*;
 use crate::{delivery, hook_read, hook_view, service::unavailable, writer};
 use squeal_hooks::{Answer, Generation, PiRegistration, ReportId, header};
@@ -27,7 +28,12 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
             step.paired(ctx, kept)
         }
         Event::Register => step.paired(ctx, false),
-        _ => Err(Refusal::Unavailable),
+        Event::Prompt { interactive: true } | Event::PreInvocation { first: true }
+            if step.harness() != Harness::OpenCode && step.prepare().generation.is_some() =>
+        {
+            step.paired(ctx, false)
+        }
+        _ => ordinary::run(ctx, step),
     }
 }
 
