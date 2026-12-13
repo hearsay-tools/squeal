@@ -19,7 +19,7 @@ shipping command or migration. No remote dispatch or Wave 7. Respect #379.
   ambient worktree values. Use stdin or explicit byte and count bounds for
   git path lists. Use real operations as well as deterministic fault tests.
 - 58–60 first. Then 61, 62, 65, 66, 72 and 73.
-  63 needs 73 and 64 needs 72. 67 consumes 61–64. 68 consumes
+  63 needs 73 and 64 needs 72. 74 needs 72 and 73. 67 consumes 61–64 and 74. 68 consumes
   59–60 and 67. 69 joins 65–66 and 68. 70 proves the daemon. 71 measures it.
   Give the next row exact calls, limits and failure behaviour. Nothing in
   the socket API accepts SQL, an arbitrary database location or stored secrets.
@@ -129,6 +129,21 @@ listings and a second importer after restart with observation off.
 Use compact ids, resolve on this ledger and preserve D3 key bytes. Test
 retry without walking again. No SQL or code in 72's files. Document the
 API for 63 and 67.
+
+## 032-74 Shared input growth
+
+Own engine assembly, keying as needed and dedicated peer tests after 72–73.
+Start at `assembly/learn.rs`, `src/core/scheduler/refinement.ts` and
+`keying.ts` (`regrowObserved`, `regrowStartup`). Give 67/68 a safe way
+between writes to feed the same merged observations and expanded globs
+as a restart without replacing the engine. A peer can grow input sets after
+seed. Invalidate readiness and force reconciliation before claiming current
+or dispatching under old keys. Never change a pending token or payload,
+bless an in-flight run under a changed key, lose local observations, or
+force endless rediscovery for unchanged sets. No SQL or peer result healing.
+Test a settled root, peer growth and explicit refresh without restart vs
+fresh seed, runtime observation off for globs, held write and in-flight
+report. Document legal call points and repeated input behaviour.
 
 ## 032-61 Three independent writers
 
@@ -342,3 +357,18 @@ will be independent of this challenge.
   threads or document fail-closed recovery. Never change a worktree's umask.
   Delay an old shutdown or unregister across replacement. Pin the server
   incarnation; 69 also serialize the root operation against re-registration.
+
+### Cross-worktree freshness and crash checks
+
+- 63 expose a transactional growth stamp for shared inputs. Advance only on
+  actual set growth, not every inventory commit. 67 and 68 check for peer
+  growth after seed, at refinement and before a fresh reply. Apply 74 or
+  return unavailable. Cover the race between reading and committing. No
+  assumption that a local merge incorporated a concurrent peer delta.
+- 64 supply 67 a transaction operation to reclassify known states at inventory
+  replacement, not just delisting. At the inventory B crash cut prove ordinary
+  readers cannot still call A current (`src/core/state/derive.ts`, `classOf`),
+  without discarding history. Verify both frozen reader and engine restore.
+- 69 refuse ambiguous wrong-mode sockets, including death before chmod.
+  Document discarding an interrupted disposable fixture. No global umask
+  workaround. 70 check old busy host PID exit independently of lock takeover.
