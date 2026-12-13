@@ -1,0 +1,402 @@
+[
+  {
+    "name": "pools",
+    "description": "Named pools shared by every repository on this machine, in the user's `pools.json` (`$XDG_CONFIG_HOME/squeal/pools.json`, default `~/.config/squeal/pools.json`; `remote.json`, its former name, is read only when `pools.json` is absent). An object from pool name to pool. A bad pool is reported as a problem and left out; the others are kept.",
+    "default": "{}"
+  },
+  {
+    "name": "pools.<name>",
+    "description": "A dynamic key, not a setting: the pool's name. It starts with a letter or digit and holds only letters, digits, `.`, `_` and `-`; it appears in status lines and remote tree names. A `local` pool takes only `provider` and `maxLeases`; a remote pool takes the other `pools.<name>` keys too.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<name>.provider",
+    "description": "`local` (this machine) or a remote provider: `ssh`, `command`, `agent37` or `proxmox`.",
+    "default": "\"ssh\""
+  },
+  {
+    "name": "pools.<name>.maxLeases",
+    "description": "The most worktrees that hold the pool at once, counted over every repository on the host: a whole number of 1 or more. Read from the file again at each claim; a lowered cap refuses new claims and takes no lease away.",
+    "default": "no cap"
+  },
+  {
+    "name": "pools.<name>.providerConfig",
+    "description": "Remote pools: the provider's own settings as an object, merged over the pool's `node`, `cache` and, for `ssh`, `target`; its values win. The keys per provider are the `providerConfig` entries below.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<name>.target",
+    "description": "`ssh` pools only, and required there: the SSH destination, a `Host` of your ssh config or `user@host`. Other providers name their machine in `providerConfig`.",
+    "default": "required for ssh"
+  },
+  {
+    "name": "pools.<name>.runner",
+    "description": "An alias of `runners` that names one runner, such as `vitest`. An entry may not name both.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<name>.runners",
+    "description": "The runners whose tiers go remote: `all`, or a non-empty array of `vitest`, `node-test`, `pytest` and `jest`.",
+    "default": "[\"vitest\"]"
+  },
+  {
+    "name": "pools.<name>.lanes",
+    "description": "The tiers the pool runs: `all`, or a non-empty array of `background` (start and restart baselines and the backlog), `edit` (runs after edits), `slow` (slow test files) and `group` (check group runs).",
+    "default": "[\"background\"]"
+  },
+  {
+    "name": "pools.<name>.planning",
+    "description": "Where test files are listed and planned: `local` or `remote`.",
+    "default": "remote when lanes includes edit, else local"
+  },
+  {
+    "name": "pools.<name>.coverage",
+    "description": "Where coverage is mapped: `off` or `remote`.",
+    "default": "remote when lanes includes edit, else off"
+  },
+  {
+    "name": "pools.<name>.environmentMode",
+    "description": "How results are keyed: `match-local` needs the remote environment to equal this machine's and shares its keys; `remote-key` keys results by the remote's own environment, for a different platform or Node patch. The pools of one stack must agree, and a stack with a `local` pool needs `match-local`.",
+    "default": "match-local in a stack with a local pool, else remote-key"
+  },
+  {
+    "name": "pools.<name>.idleSleepMinutes",
+    "description": "Minutes with no run or edit after which the lane closes its SSH channels and, on a machine that sleeps on idle, puts it to sleep. A number of 0 or more; 0 never.",
+    "default": "5 for a machine that sleeps on idle, else 0"
+  },
+  {
+    "name": "pools.<name>.deleteUnusedHours",
+    "description": "An alias of `keepHours`; `keepHours` wins when both are set, with a note.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<name>.keep",
+    "description": "The most unleased shareable machines kept per provider, repository and template: a whole number of 0 or more.",
+    "default": "1"
+  },
+  {
+    "name": "pools.<name>.keepHours",
+    "description": "The hours an unleased machine is kept before the prune deletes it: a number of 0 or more; 0 never deletes by age.",
+    "default": "8"
+  },
+  {
+    "name": "pools.<name>.diskCheck",
+    "description": "The disk write check made at connect: an object of `enabled`, `maxWriteMs` and `onSlowDisk`, each optional.",
+    "default": "enabled, 10 ms, onSlowDisk by provider"
+  },
+  {
+    "name": "pools.<name>.diskCheck.enabled",
+    "description": "Whether the connect-time disk check runs: true or false.",
+    "default": "true"
+  },
+  {
+    "name": "pools.<name>.diskCheck.maxWriteMs",
+    "description": "The write time in milliseconds above which the disk counts as slow: a positive number.",
+    "default": "10"
+  },
+  {
+    "name": "pools.<name>.diskCheck.onSlowDisk",
+    "description": "What a slow disk does: `warn` keeps the machine and says so, `refuse` refuses it.",
+    "default": "refuse for agent37, else warn"
+  },
+  {
+    "name": "pools.<name>.whenLost",
+    "description": "What the pool's runs do when its host is lost or hung: `local` runs them on this machine, `not-run` leaves them unrun.",
+    "default": "\"local\""
+  },
+  {
+    "name": "pools.<name>.node",
+    "description": "The Node command on the remote: `node` on the login's `PATH`, or a path.",
+    "default": "\"node\""
+  },
+  {
+    "name": "pools.<name>.cache",
+    "description": "The remote cache directory, relative to the remote home or absolute; Squeal's part is `squeal/` in it.",
+    "default": "\".squeal-remote\""
+  },
+  {
+    "name": "pools.<name>.providerConfig.node",
+    "description": "Every remote provider: the Node command on the remote, over the pool's `node`.",
+    "default": "the pool's node"
+  },
+  {
+    "name": "pools.<name>.providerConfig.cache",
+    "description": "Every remote provider: the remote cache directory, over the pool's `cache`.",
+    "default": "the pool's cache"
+  },
+  {
+    "name": "pools.<ssh-pool>.providerConfig.target",
+    "description": "The SSH destination, over the pool's `target`.",
+    "default": "the pool's target"
+  },
+  {
+    "name": "pools.<ssh-pool>.providerConfig.args",
+    "description": "Extra ssh flags placed before the destination: an array of strings.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<command-pool>.providerConfig.acquire",
+    "description": "Your script that provides a machine, as an argument list such as `[\"~/bin/lan-up\"]`. Its last output line is one JSON object: `v` 1, `id`, `destination`, and optionally `sshArgs`, `node`, `cache`, the capability flags `hasGitRepository`, `sleepOnIdle` and `ephemeralHostKey`, and `state`.",
+    "default": "required"
+  },
+  {
+    "name": "pools.<command-pool>.providerConfig.wake",
+    "description": "The argument list that wakes the machine; the hook gets its id and state, and the worktree, as `SQUEAL_*` environment variables.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<command-pool>.providerConfig.sleep",
+    "description": "The argument list that puts the machine to sleep.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<command-pool>.providerConfig.release",
+    "description": "The argument list that releases the machine for good.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<command-pool>.providerConfig.timeoutMs",
+    "description": "Each hook's deadline in milliseconds: a positive number.",
+    "default": "120000 for acquire and wake, 30000 for sleep and release"
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.region",
+    "description": "The Agent37 region: `eu`, `us` or `ap-south`.",
+    "default": "\"eu\""
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.type",
+    "description": "The instance type: `vm`, `performance` or `default`; `default` (gVisor) runs only in `us`.",
+    "default": "\"vm\""
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.vcpu",
+    "description": "Virtual CPUs: a positive integer.",
+    "default": "4"
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.memoryGb",
+    "description": "Memory in GB: a positive integer.",
+    "default": "8"
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.diskGb",
+    "description": "Disk in GB: a positive integer.",
+    "default": "10"
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.autoSleepMinutes",
+    "description": "Agent37's own idle sleep, behind the pool's `idleSleepMinutes`: whole minutes from 5 to 1440.",
+    "default": "10"
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.apiKeyEnv",
+    "description": "The name of the environment variable that holds the API key, never the key itself.",
+    "default": "\"AGENT37_API_KEY\""
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.sshKeyPath",
+    "description": "The SSH private key for the instance, passed to ssh with `IdentitiesOnly`.",
+    "default": "ssh's own keys"
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.bootstrap",
+    "description": "How the repository reaches the machine: `git-bundle` sends a bundle of `HEAD` and tags and fills `.git`; `tree-sync` sends the working tree only, with no `.git` there.",
+    "default": "\"git-bundle\""
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.apiBaseUrl",
+    "description": "The Agent37 API: an http or https URL with no credential.",
+    "default": "\"https://api.agent37.com\""
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.tunnelHostTemplate",
+    "description": "The SSH tunnel host, a host name holding `{id}` for the instance id.",
+    "default": "\"{id}-22022.agent37.app\""
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.template",
+    "description": "The system or workspace template, optionally pinned as `name@tag`.",
+    "default": "\"agent37-base\""
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.sshUser",
+    "description": "The SSH login name.",
+    "default": "root for agent37-ubuntu or a /root disk, else node"
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.proxy",
+    "description": "The proxy for the API and the tunnel: `false` connects directly, an http or https URL with no credential is the proxy; unset or `null` follows the environment. Not with `proxyEnv`.",
+    "default": "the environment's proxy"
+  },
+  {
+    "name": "pools.<agent37-pool>.providerConfig.proxyEnv",
+    "description": "The name of an environment variable that holds the proxy URL, read at each call; an unset variable fails the call instead of connecting directly. Not with `proxy`.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.apiUrl",
+    "description": "The Proxmox VE API: an https URL with no credential, query or fragment, such as `https://pve.example:8006`.",
+    "default": "required"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.pveNode",
+    "description": "The Proxmox VE node name, such as `pve2`.",
+    "default": "required"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.tokenId",
+    "description": "The API token id, such as `squeal@pve!runner`. It may be left to an injecting proxy, except with `proxy` set to `false`. `null` on an optional proxmox key means unset.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.tokenSecretEnv",
+    "description": "The name of the environment variable that holds the token secret, never the secret itself.",
+    "default": "\"PROXMOX_TOKEN_SECRET\""
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.proxy",
+    "description": "The proxy for the API: `false` connects directly, an http or https URL with no credential is the proxy; unset or `null` follows the environment. Not with `proxyEnv`.",
+    "default": "the environment's proxy"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.proxyEnv",
+    "description": "The name of an environment variable that holds the proxy URL for the API, read at each call; an unset variable fails the call. Not with `proxy`.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.tls",
+    "description": "How the API certificate is trusted: exactly one of `{ \"caFile\", \"serverName\"? }`, `{ \"fingerprint\" }` or `{ \"insecure\": true }`.",
+    "default": "the system's trusted certificates"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.tls.caFile",
+    "description": "A CA certificate file to trust; `~` is expanded.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.tls.serverName",
+    "description": "The host name the certificate must name, beside `caFile` only, such as `pve2`.",
+    "default": "the apiUrl host"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.tls.fingerprint",
+    "description": "The certificate's SHA-256 fingerprint: 64 hex digits, colons allowed.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.tls.insecure",
+    "description": "`true` skips certificate checks; no other value.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.guestType",
+    "description": "The guest: `qemu` (a VM) or `lxc` (a container).",
+    "default": "\"qemu\""
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.template",
+    "description": "The template to clone: its VMID (100 or more) or its name.",
+    "default": "required"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.pool",
+    "description": "The Proxmox VE pool the token is scoped to, such as `squeal`.",
+    "default": "required"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.clone",
+    "description": "`linked` or `full` clone.",
+    "default": "\"linked\""
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.storage",
+    "description": "The storage of a `full` clone, such as `local-lvm`; a linked clone stays on its template's storage.",
+    "default": "the template's storage"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.cores",
+    "description": "CPU cores: a positive integer.",
+    "default": "the template's"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.memoryMb",
+    "description": "Memory in MB: an integer of 512 or more.",
+    "default": "the template's"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.diskGb",
+    "description": "Disk in GB: a positive integer.",
+    "default": "the template's"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.cpu",
+    "description": "The CPU model, such as `host`; `qemu` only.",
+    "default": "the template's"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.sshUser",
+    "description": "The SSH login name.",
+    "default": "ubuntu for qemu, root for lxc"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.sshKeyPath",
+    "description": "The SSH private key path; `~` is expanded.",
+    "default": "ssh's own keys"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.sshPublicKeyPath",
+    "description": "The public key put into a `qemu` clone; for `lxc`, bake the key into the template instead.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.sshJumpHost",
+    "description": "An SSH jump host, such as `user@bastion`.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.ipFilter",
+    "description": "An IPv4 CIDR the guest's address must fall in, such as `192.168.1.0/24`.",
+    "default": "none"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.sleep",
+    "description": "How the guest sleeps: `hibernate`, `pause`, `stop` or `shutdown` for `qemu`; `stop` or `shutdown` for `lxc`.",
+    "default": "hibernate for qemu, stop for lxc"
+  },
+  {
+    "name": "pools.<proxmox-pool>.providerConfig.bootstrap",
+    "description": "How the repository reaches the guest: `git-bundle` sends a bundle of `HEAD` and tags and fills `.git`; `tree-sync` sends the working tree only.",
+    "default": "\"git-bundle\""
+  },
+  {
+    "name": "repositories",
+    "description": "Per repository: which pools run its tests. An object from repository key to entry; a bad entry is reported as a problem and left out.",
+    "default": "{}"
+  },
+  {
+    "name": "repositories.<key>",
+    "description": "A dynamic key, not a setting: the repository's root path (as `realpath` gives it) or one of its remote URLs; the root is tried first. An entry with `stack` is a stacked entry and takes only `stack`, `start`, `whenFull` and `listWhenDormant`. Any other entry is a legacy entry, one unnamed remote pool with no cap: it takes the remote `pools.<name>` keys except `maxLeases`, plus `start` and `listWhenDormant`.",
+    "default": "none"
+  },
+  {
+    "name": "repositories.<key>.stack",
+    "description": "A stacked entry's pool names, tried in order: a non-empty array, no name twice, each a pool `pools` kept.",
+    "default": "required"
+  },
+  {
+    "name": "repositories.<key>.start",
+    "description": "When the remote starts: `eager` at the daemon's start, `on-demand` at the first test work owed. A pool does not take it.",
+    "default": "eager for one ssh or command pool, else on-demand"
+  },
+  {
+    "name": "repositories.<key>.whenFull",
+    "description": "A stacked entry's answer when every pool is full: `wait` for a lease, `local` runs here uncapped, `not-run` leaves the files unknown until the next code edit or run.",
+    "default": "\"wait\""
+  },
+  {
+    "name": "repositories.<key>.listWhenDormant",
+    "description": "Whether a dormant worktree lists its test files on this machine before its remote starts; no effect when it starts eager. A pool does not take it.",
+    "default": "true"
+  }
+]
