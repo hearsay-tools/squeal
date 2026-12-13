@@ -27,7 +27,9 @@ pub(super) fn range(
     after: i64,
     mut visit: impl FnMut(i64, bool, &Value) -> Result<()>,
 ) -> Result<()> {
-    let mut q=tx.prepare("SELECT number,trigger,changes FROM revisions WHERE worktree_id=? AND number>? ORDER BY number LIMIT 4097")?;
+    let mut q = tx.prepare(
+        "SELECT number,trigger,changes FROM revisions WHERE worktree_id=? AND number>? ORDER BY number LIMIT 4097",
+    )?;
     let mut rows = q.query((id, after))?;
     let mut bytes = 0;
     let mut count = 0;

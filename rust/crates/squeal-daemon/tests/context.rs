@@ -58,6 +58,7 @@ fn write<T: Send + 'static>(
 use squeal_daemon::{context::*, ledger};
 use squeal_hooks::Harness;
 use squeal_hooks::header::Display;
+use squeal_keys::volatile::VtPattern;
 use squeal_presence::Down;
 use squeal_text::zone::UTC;
 use squeal_worktree::WorktreeEnv;
@@ -81,6 +82,7 @@ fn inputs(scratch: &Scratch, env: &WorktreeEnv, at: i64) -> External {
         at,
         None,
         Presence::down(Down::default()),
+        VtPattern::Node24_21,
         Instant::now() + Duration::from_secs(3),
     )
     .unwrap()
@@ -212,5 +214,42 @@ fn same_ms_replacement_keeps_trusted_changed_imports_at_seed_time() {
         assert_eq!(captured.header.installed, Some(false));
         Ok(())
     });
+    w.close().unwrap();
+}
+
+#[test]
+fn external_inputs_require_a_real_scratch_root_time_budget_and_checked_head() {
+    let (tmp, s, _guard) = fixture();
+    let w = Writers::open(&s).unwrap();
+    let e = env(tmp.path());
+    let pid = std::process::id();
+    let other = tempfile::tempdir().unwrap();
+    let acquire = |env: &WorktreeEnv, end| {
+        External::acquire(
+            &s,
+            env,
+            8,
+            Some(&squeal_hooks::Process::Identified {
+                pid,
+                start_time: 1,
+                pid_namespace: "different".into(),
+            }),
+            Presence::down(Down::default()),
+            VtPattern::Node22,
+            end,
+        )
+    };
+    assert!(acquire(&e, Instant::now()).is_err());
+    let end = Instant::now() + Duration::from_secs(3);
+    assert!(acquire(&env(other.path()), end).is_err());
+    fs::write(tmp.path().join(".git/HEAD"), "a".repeat(40)).unwrap();
+    let ext = acquire(&e, end).unwrap();
+    let key = Key::new(ext.worktree(), "s", "main").unwrap();
+    let (facts, _) = squeal_daemon::writer::snapshot(&s, StoreKind::Main, |tx| {
+        ext.read(tx, &key, Harness::ClaudeCode)
+    })
+    .unwrap();
+    assert!(facts.process.is_none());
+    assert_eq!(facts.head.unwrap().as_str(), Some("a".repeat(40).as_str()));
     w.close().unwrap();
 }

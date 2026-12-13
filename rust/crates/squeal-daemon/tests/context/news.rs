@@ -23,7 +23,9 @@ fn live(s: &Scratch, e: &WorktreeEnv, at: i64) -> External {
             edit_down: None,
             started: Some(1),
             scanned: true,
+            version: Some(squeal_daemon::VERSION.into()),
         },
+        VtPattern::Node24_21,
         Instant::now() + Duration::from_secs(3),
     )
     .unwrap()
@@ -119,7 +121,7 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
         fingerprint: None,
         result_key: "K",
     }];
-    let read = |at, done: bool| {
+    let read = |at, done: bool, event| {
         let ext = live(&s, &e, at);
         let files = [FileProof {
             file: &file,
@@ -136,26 +138,22 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
             files: &files,
         };
         snapshot(&s, StoreKind::Main, |tx| {
-            ext.delivery(
-                tx,
-                &pin,
-                Some(&fresh),
-                &display(),
-                Event::Tool,
-                Report::default(),
-            )
+            ext.delivery(tx, &pin, Some(&fresh), &display(), event, Report::default())
         })
         .unwrap()
     };
-    let first = read(50, false);
+    let first = read(50, false, Event::Tool);
     assert_eq!(first.news().saw_edit, Some(1));
     assert!(first.news().late.is_none());
     assert!(write(&w, move |tx| apply(tx, &first.held)));
-    assert_eq!(read(51, false).news().late, Some(LateKind::Owed));
-    let late = read(52, false);
+    assert_eq!(
+        read(51, false, Event::Tool).news().late,
+        Some(LateKind::Owed)
+    );
+    let late = read(52, false, Event::Tool);
     assert_eq!(late.news().late, Some(LateKind::Owed));
     assert!(write(&w, move |tx| apply(tx, &late.held)));
-    assert!(!read(53, false).speaks);
+    assert!(!read(53, false, Event::Tool).speaks);
     let id = pin.key().identity().worktree_id.clone();
     write(&w, move |tx| {
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','ok',0,1)",[])?;
@@ -166,10 +164,12 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
             object! {"app\0x"=>array![Value::Null,1]},
         )
     });
-    let done = read(54, true);
+    let quiet = read(54, true, Event::Prompt);
+    assert!(!quiet.speaks && quiet.held.is_empty() && quiet.silent.is_empty());
+    let done = read(54, true, Event::Tool);
     assert!(done.news().caught_up);
     assert!(write(&w, move |tx| apply(tx, &done.held)));
-    assert!(!read(55, true).speaks);
+    assert!(!read(55, true, Event::Tool).speaks);
     w.close().unwrap();
 }
 
@@ -237,79 +237,5 @@ fn process_snapshot_is_bound_and_command_hold_needs_tell() {
     w.close().unwrap();
 }
 
-#[test]
-fn edit_warning_needs_existence_and_every_closure_but_down_needs_neither() {
-    let (tmp, s, _guard) = fixture();
-    let e = env(tmp.path());
-    let w = Writers::open(&s).unwrap();
-    let pin = startup(&s, &w, &e);
-    let id = pin.key().identity().worktree_id.clone();
-    write(&w, move |tx| {
-        tx.execute(r#"INSERT INTO revisions VALUES(?,1,4,NULL,0,'watch','[{"path":"x.ts"},{"path":"other.ts"},{"path":"gone.ts"}]')"#,[&id])?;
-        tx.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app','x.ts','K',1,NULL)",
-            [&id],
-        )?;
-        Ok(())
-    });
-    let down = inputs(&s, &e, 5);
-    let (warning, patch) = snapshot(&s, StoreKind::Main, |tx| {
-        down.warning(tx, &pin, None, None, display().command, false)
-    })
-    .unwrap();
-    assert!(
-        warning
-            .line
-            .unwrap()
-            .as_str()
-            .unwrap()
-            .starts_with("Not validated:")
-    );
-    assert!(patch.is_none());
-    for path in ["x.ts", "other.ts"] {
-        fs::write(tmp.path().join(path), "test").unwrap();
-    }
-    let ext = live(&s, &e, 6);
-    let existing = ext
-        .existing(&s, &pin, Instant::now() + Duration::from_secs(3))
-        .unwrap();
-    let file = TestFileRef::new("app", "x.ts");
-    let read = |closure, key| {
-        let files = [FileProof {
-            file: &file,
-            key: Some(key),
-            pending: None,
-            current: &[],
-            closure,
-            overrunning: false,
-        }];
-        let fresh = Fresh {
-            worktree: ext.worktree(),
-            revision: 1,
-            refined: true,
-            files: &files,
-        };
-        snapshot(&s, StoreKind::Main, |tx| {
-            ext.warning(
-                tx,
-                &pin,
-                Some(&fresh),
-                Some(&existing),
-                display().command,
-                false,
-            )
-        })
-    };
-    assert!(read(None, "K").unwrap().0.line.is_none());
-    assert!(read(Some(&[]), "different").is_err());
-    let (warning, patch) = read(Some(&[]), "K").unwrap();
-    assert_eq!(
-        warning.append_uncovered,
-        vec![squeal_json::JsString::from("other.ts")]
-    );
-    assert!(read(Some(&[]), "K").unwrap().0.line.is_some());
-    let patch = patch.unwrap();
-    assert!(write(&w, move |tx| apply(tx, std::slice::from_ref(&patch))));
-    assert!(read(Some(&[]), "K").unwrap().0.line.is_none());
-    w.close().unwrap();
-}
+#[path = "warnings.rs"]
+mod warnings;

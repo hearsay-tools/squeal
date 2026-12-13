@@ -2,16 +2,17 @@
 mod delivery;
 mod edits;
 mod external;
-mod timing;
-mod warning;
-pub use delivery::{Delivery, Event, Report};
-pub use warning::Existing;
 mod paths;
 mod proof;
 mod seed;
+mod timing;
+mod warning;
+
+pub use delivery::{Delivery, Event, Report};
 pub use external::{External, Presence};
 pub use proof::{CheckProof, FileProof, Fresh};
 pub use seed::{Owed, Seed, forget, owed};
+pub use warning::Existing;
 
 use crate::consumers::{Facts, Key, Patch, Pin, Slot};
 use rusqlite::{Error, OptionalExtension, Result, Transaction};
@@ -100,7 +101,10 @@ impl External {
         let mut states = states::states::read_worktree_states(s, id).map_err(store)?;
         let mut keys = repos::test_file_keys(s, id).map_err(store)?;
         if let Some(proof) = fresh {
-            if row.is_none() || self.live.started.is_none() || self.live.header.stopping().is_some()
+            if row.is_none()
+                || !self.live.scanned
+                || self.live.edit_down.is_some()
+                || self.live.header.stopping().is_some()
             {
                 return Err(Error::InvalidQuery);
             }

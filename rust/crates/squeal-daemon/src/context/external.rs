@@ -19,6 +19,7 @@ pub struct Presence {
     pub edit_down: Option<Down>,
     pub rest: header::Rest,
     pub started: Option<i64>,
+    pub version: Option<String>,
     pub scanned: bool,
 }
 impl Presence {
@@ -29,6 +30,7 @@ impl Presence {
             edit_down: Some(d),
             rest: header::Rest::None,
             started: None,
+            version: None,
             scanned: false,
         }
     }
@@ -134,6 +136,7 @@ impl External {
         at: i64,
         harness: Option<&Process>,
         live: Presence,
+        vt: VtPattern,
         end: Instant,
     ) -> io::Result<Self> {
         deadline(end)?;
@@ -146,6 +149,7 @@ impl External {
         let id = worktree_id(&root);
         if !(0..=squeal_json::MAX_SAFE_INTEGER).contains(&at)
             || live.started.is_some() != live.header.is_alive()
+            || live.version.is_some() != live.header.is_alive()
             || live.scanned && (live.started.is_none() || live.header.stopping().is_some())
             || live.started.is_some_and(|t| t < 0 || t > at)
             || live.news.is_alive() != live.header.is_alive()
@@ -164,10 +168,7 @@ impl External {
                 .map(str::to_owned)
         });
         let roots = TempRoots::new(&[env.temp().to_str().ok_or(io::ErrorKind::InvalidData)?]);
-        let rules = FingerprintRules {
-            roots,
-            vt: VtPattern::Node24_21,
-        };
+        let rules = FingerprintRules { roots, vt };
         let process = harness.map(process).transpose()?.flatten();
         deadline(end)?;
         let commands = writer::snapshot(scratch, StoreKind::Main, |tx| command_row(tx, &id))?;
@@ -224,7 +225,10 @@ impl External {
 
 pub(super) fn command_row(tx: &Transaction<'_>, id: &str) -> Result<Value> {
     let key = format!("command-hold:{id}");
-    let row:Option<String>=tx.query_row("SELECT CASE WHEN length(CAST(value AS BLOB))<=1048576 THEN value END FROM meta WHERE key=?",[key],|r|r.get(0)).optional()?;
+    let row: Option<String> = tx.query_row(
+        "SELECT CASE WHEN length(CAST(value AS BLOB))<=1048576 THEN value END FROM meta WHERE key=?",
+        [key], |r|r.get(0),
+    ).optional()?;
     row.map(|s| squeal_json::parse(&s).map_err(invalid))
         .unwrap_or(Ok(Value::Null))
 }
@@ -236,7 +240,7 @@ impl Probes for External {
         self.gone.contains(p)
     }
     fn pid_runs(&self, _: i64) -> bool {
-        false
+        unreachable!("header reads no slot holder pid")
     }
     fn held_permits(&self, _: &str, _: f64, _: &str) -> Option<Vec<HeldPermit>> {
         None

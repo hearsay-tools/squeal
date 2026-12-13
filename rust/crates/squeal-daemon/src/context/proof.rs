@@ -59,7 +59,11 @@ impl Fresh<'_> {
                 }
             }
         }
-        let mut q=tx.prepare("SELECT c.kind,c.project,c.test_path,c.full_name,s.outcome,s.fingerprint FROM known_states s LEFT JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND s.validity='current'")?;
+        let mut q = tx.prepare(
+            "SELECT c.kind,c.project,c.test_path,c.full_name,s.outcome,s.fingerprint
+             FROM known_states s LEFT JOIN checks c ON c.id=s.check_id
+             WHERE s.worktree_id=? AND s.validity='current'",
+        )?;
         let mut rows = q.query([id])?;
         while let Some(r) = rows.next()? {
             let kind =

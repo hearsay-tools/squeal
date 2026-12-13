@@ -46,9 +46,9 @@ impl External {
             .unwrap_or_default();
         let version = self
             .live
-            .started
-            .filter(|_| self.live.header.stopping().is_none())
-            .map(|_| crate::VERSION);
+            .version
+            .as_deref()
+            .filter(|_| self.live.header.stopping().is_none());
         let ignored = squeal_policy::status::ignored_config(&self.loaded, version, crate::VERSION);
         let rules: Vec<_> = ignored.iter().map(|r| r.to_value()).collect();
         let data = object! {"v"=>1,"runtime"=>crate::VERSION,"at"=>self.at,"header"=>status.raw,"failures"=>status.failures,"ignoredConfig"=>rules};
