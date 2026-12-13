@@ -462,3 +462,14 @@ scratch isolation. Check D3, D5, D14, D15 and the live/CI evidence. Read
 specific concerns with small isolated probes, never live state. Distinguish
 proven breaks from risks, the exact #379 exception, and 032-57 assertions
 that need the later public launcher. Record exact SHA, checks and verdict.
+
+### 032-66 repair 1: a probe leaves before the answer
+
+Use /worker. Rust run 49109456518 on `5655d1733d` failed at
+`tests/launch/process.rs:211` on Ubuntu x64 (reset) and macOS (EOF).
+Own only this launch fixture. Force a connection to close before the
+fixture replies. Prove the old server fails, then tolerate only the
+expected disconnect, as the real desk does. Keep the bounded timeout,
+lifetime lock, same incarnation, one start and cleanup assertions. Check
+the launch target with the allocator feature and deny Clippy warnings.
+Do not change production code or hide a real startup error.
