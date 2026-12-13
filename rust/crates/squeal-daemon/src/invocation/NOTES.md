@@ -30,7 +30,7 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    `Location`s for this harness. The gate sees original bytes before parsing
    or routing. Keep its explicit installation and cwd inputs separate from
    the mutable roots object. Neither gate nor provider should log inputs.
-2. Implement `invocation::Provider`. `connect(&mut self, call: &shell::Call,
+2. Implement `invocation::Provider`. By default `connect(&mut self, call: &shell::Call,
    entry: &Entry, by: Instant) -> Result<Option<Binding>, shell::Fault>` runs
    once on a routed event. Revalidate `call.at` against the authorized clone.
    Use `call.event`, `call.harness`, `call.input.session`, agent (absent =
@@ -51,13 +51,51 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    same validated root, server, registration and consumer. Pending replaces
    the last wait ID. Sleep outside socket lanes. Check the original answer
    family and any explicit generation even after polling. Refuse Pi and
-   other unexpected variants. Never attach a report to silent output.
+   other unexpected variants. Only a pinned Codex real child may have a
+   held silent answer (032-166).
    The service must pin the live generation, turn and exact effects to tokens
    and recheck through settlement. An answer is not proof of freshness.
 4. `end_session(&mut self, input: &shell::Input, locations: &[shell::Location],
-   entry: &Entry) -> Result<(), shell::Fault>` is **instead of** connect.
+   entry: &Entry) -> Result<(), shell::Fault>` is **instead of** prepare or connect.
    End across the ordered distinct clones, under the one entry deadline.
    Lifecycle only, no ensure, launch or engine unregister.
+
+## Native provider join (032-178)
+
+Override `Provider::prepare(&mut self, request: Admission<'_>) ->
+Result<Option<Prepared>, shell::Fault>` **instead of** `connect`. `call()`
+supplies the original shell `Call` and retained `at`. `entry()` and `by()`
+supply the original clocks, cancellation and decision bound. `hook()` is the
+validated unpinned Prepare after Before normalization. For each distinct
+prelude use a clone of that hook with the same settings, identity, deadline
+and cancellation. No admission after an uncertain prelude. Do not send a
+separate Prepare, call connect again, or substitute a new client after loss.
+
+Return `Ok(None)` for explicit silence or, as the **last** provider step:
+
+```rust,ignore
+request.admit(client, engine, prior, generation, kept).map(Some)
+```
+
+- `client: invocation::native::Client` as in [161](native/NOTES.md). The join
+  checks scratch clone and literal settings root against the retained location
+  and caps the client deadline at `by()`. Use `engine: Option<String>` only
+  for the exact engine registration. The provider owns authorization, presence,
+  prelude ordering, selection of Ready vs confirmed absence and any waiter
+  guard through output. No automatic CLI switch.
+- `prior: socket::native::Prior`, `generation: Option<Generation>`, `kept: bool`.
+  Paired requires the exact confirmed open generation. Kept only for that
+  confirmed kept start. A marked Expected child uses the leave stamp's g even
+  when the separate generation is omitted. Pass None for unpinned Expected
+  prompts/tools so the owner can return an owed renewal. The stamp is a
+  comparison, not permission to write or renew.
+- The opaque `Prepared` carries the first reply and its controls. Pending
+  rotates on the same exchange. On loss, at most the last known wait can be
+  cancelled. The original decision checks and stream handoff apply unchanged.
+  A held answer votes once, including suppressed Codex child news. A private
+  unheld answer requires clean exit before use. A lost vote is unknown, not
+  negative. Output cannot extend the exchange deadline: a late handoff can
+  have visible bytes but no confirmed receipt. Never replay it.
 
 ## Relative Before cwd (032-147)
 
@@ -104,7 +142,7 @@ Lone surrogates stay unconverted. Both spellings must fit the hook codec.
   Immediate effects can survive. No guarantee that a sent vote committed.
   Process death after output can repeat news, as in TS.
 - From `rust/`: `~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon
-  --test invocation`. Real scratch sockets and pipes, injected routing,
-  lifecycle and handlers. The dedicated child exercises the two pre-tool
+  --test invocation --test native_caller`. Real scratch sockets, inherited
+  pairs and pipes, injected routing, lifecycle and handlers. The dedicated child exercises the two pre-tool
   interrupts. No proof of launch, actual writer/engine, durable effects,
   session-root storage, public command or benchmark. Those need assembly.

@@ -227,3 +227,55 @@ fn start_can_ensure_silently_without_a_prior_store_and_end_never_connects() {
     assert_eq!(reader.read(&mut [0]).unwrap(), 0);
     assert_eq!(lifecycle.0, ["start", "end"]);
 }
+
+#[test]
+fn native_provider_sees_only_a_valid_normalized_before_and_can_choose_silence() {
+    use squeal_hooks::Event;
+    use std::path::{Path, PathBuf};
+
+    struct Quiet(PathBuf, usize);
+    impl Provider for Quiet {
+        fn entry_cwd(&self) -> Option<&Path> {
+            Some(&self.0)
+        }
+        fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
+            self.1 += 1;
+            let Action::Prepare(p) = &request.hook().action else {
+                panic!()
+            };
+            assert!(matches!(&p.event, Event::Before { cwd, .. } if cwd == "/entry/tool"));
+            assert!(
+                p.generation.is_none()
+                    && p.started_ms == 123
+                    && p.process == Some(Process::Pid(42))
+            );
+            Ok(None)
+        }
+        fn end_session(&mut self, _: &Input, _: &[Location], _: &Entry) -> Result<(), Fault> {
+            panic!()
+        }
+    }
+
+    let mut f = Fixture::new();
+    let (mut reader, writer) = pipe().unwrap();
+    let mut provider = Quiet("/entry".into(), 0);
+    f.name = "pre-tool-use";
+    // Normalizing first would erase the malformed component.
+    f.input = r#"{"session_id":"s","cwd":"bad\u0000/../tool","hook_event_name":"PreToolUse"}"#;
+    assert_eq!(
+        f.invoke(&mut provider, &writer, &writer).decision,
+        Decision::Miss
+    );
+    f.input = r#"{"session_id":"s","cwd":"dir/../tool","hook_event_name":"PreToolUse"}"#;
+    let ok = f.invoke(&mut provider, &writer, &writer);
+    assert_eq!((ok.decision, ok.verdict), (Decision::Silent, None));
+    // The original fits but the normalized spelling no longer does.
+    provider.0 = Path::new("/").join("x".repeat(4096));
+    assert_eq!(
+        f.invoke(&mut provider, &writer, &writer).decision,
+        Decision::Miss
+    );
+    assert_eq!(provider.1, 1);
+    drop(writer);
+    assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+}

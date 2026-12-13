@@ -1,6 +1,9 @@
 use super::*;
 use socket::native::{Operation, Prior, Reply as Envelope, Route as Target, Stamp};
-use std::path::Path;
+use std::{path::Path, sync::atomic::Ordering};
+
+#[path = "private.rs"]
+mod private;
 
 struct Native {
     client: Option<native::Client>,
@@ -36,19 +39,24 @@ fn epoch() -> String {
     format!("h{}", "b".repeat(32))
 }
 
-struct Desk(Mutex<Vec<Action>>, fn(usize) -> Reply);
-impl Handler for Desk {
+struct Desk<F>(Mutex<Vec<Action>>, F, bool);
+impl<F: Fn(usize) -> Reply + Send + Sync + 'static> Handler for Desk<F> {
     fn handle(&self, req: Request, _: Instant) -> socket::Reply {
         let mut seen = self.0.lock().unwrap();
         let reply = self.1(seen.len());
         match req {
             Request::Native { op, hook, .. } => {
                 let route = match &op {
-                    Operation::Admit { engine, .. } if seen.is_empty() => engine
-                        .clone()
-                        .map(Target::Engine)
-                        .unwrap_or_else(|| Target::History(epoch())),
-                    Operation::Control { epoch: id } if *id == epoch() => Target::History(epoch()),
+                    Operation::Admit { engine, .. } if seen.is_empty() => {
+                        assert_eq!(engine.is_some(), self.2);
+                        engine
+                            .clone()
+                            .map(Target::Engine)
+                            .unwrap_or_else(|| Target::History(epoch()))
+                    }
+                    Operation::Control { epoch: id } if !self.2 && *id == epoch() => {
+                        Target::History(epoch())
+                    }
                     _ => panic!("unplanned operation"),
                 };
                 seen.push(hook.action.clone());
@@ -57,6 +65,7 @@ impl Handler for Desk {
             Request::Hook {
                 registration, hook, ..
             } => {
+                assert!(self.2 && !seen.is_empty());
                 assert_eq!(registration, "a".repeat(32));
                 seen.push(hook.action);
                 Ok(reply.encode()?)
@@ -66,11 +75,11 @@ impl Handler for Desk {
     }
 }
 
-fn native_provider(f: &Fixture, binding: Binding) -> Native {
+fn native_provider(f: &Fixture, target: native::Target) -> Native {
     let root = Path::new(&f.at.root);
     Native {
         client: Some(native::Client {
-            scratch: binding.scratch,
+            scratch: f.scratch.clone(),
             settings: socket::Settings {
                 root: root.into(),
                 home: root.join("home"),
@@ -81,7 +90,7 @@ fn native_provider(f: &Fixture, binding: Binding) -> Native {
             },
             anchor: root.into(),
             dev: root.join("dev"),
-            target: native::Target::Ready(binding.owner),
+            target,
             deadline: f.entry().deadline,
         }),
         engine: None,
@@ -90,24 +99,24 @@ fn native_provider(f: &Fixture, binding: Binding) -> Native {
             turn: 8,
             leave: None,
         }),
-        pin: binding.generation,
+        pin: f.pin.clone(),
     }
 }
 
-#[test]
-fn first_native_reply_rotates_on_history_and_votes_once_after_wake() {
-    let f = Fixture::new();
-    let peer = Arc::new(Desk(Mutex::default(), |step| match step {
-        0 => pending(1),
-        1 => pending(2),
-        2 => held(Answer::Wake("alert".into())),
-        _ => verdict(true),
-    }));
+fn scripted(
+    f: &Fixture,
+    engine: bool,
+    setup: impl FnOnce(&mut Native),
+    reply: impl Fn(usize) -> Reply + Send + Sync + 'static,
+) -> (Outcome, Vec<Action>, Vec<u8>) {
+    let peer = Arc::new(Desk(Mutex::default(), reply, engine));
     let guard = ServerGuard::acquire(&f.scratch).unwrap();
-    let (server, fake) = serve(&f, &guard, peer.clone());
+    let (server, fake) = serve(f, &guard, peer.clone());
     let (mut out, stdout) = pipe().unwrap();
     let (mut err, stderr) = pipe().unwrap();
-    let mut provider = native_provider(&f, fake.0);
+    let mut provider = native_provider(f, native::Target::Ready(fake.0.owner));
+    provider.engine = engine.then_some(fake.0.registration);
+    setup(&mut provider);
     let result = f.invoke(&mut provider, &stdout, &stderr);
     server.close().unwrap();
     drop((stdout, stderr));
@@ -115,19 +124,149 @@ fn first_native_reply_rotates_on_history_and_votes_once_after_wake() {
     out.read_to_end(&mut bytes).unwrap();
     assert!(bytes.is_empty());
     err.read_to_end(&mut bytes).unwrap();
+    let actions = peer.0.lock().unwrap().clone();
+    (result, actions, bytes)
+}
+
+fn voted(accepted: bool) -> Action {
+    Action::Verdict {
+        report: report(),
+        accepted,
+    }
+}
+
+#[test]
+fn first_native_reply_rotates_on_history_and_votes_once_after_wake() {
+    let f = Fixture::new();
+    let (result, seen, bytes) = scripted(
+        &f,
+        false,
+        |_| {},
+        |step| match step {
+            0 => pending(1),
+            1 => pending(2),
+            2 => held(Answer::Wake("alert".into())),
+            _ => verdict(true),
+        },
+    );
     assert_eq!(bytes, b"alert");
     assert_eq!((result.exit, result.verdict), (2, Some(true)));
-    let seen = peer.0.lock().unwrap();
-    assert!(matches!(&seen[0], Action::Prepare(p) if p.generation == f.pin));
-    assert!(
-        seen[1..]
-            == [
-                Action::Poll(wait(1)),
-                Action::Poll(wait(2)),
-                Action::Verdict {
-                    report: report(),
-                    accepted: true
-                }
-            ]
+    assert!(matches!(&seen[0], Action::Prepare(p) if p.generation == f.pin && p.started_ms == 123));
+    assert!(seen[1..] == [Action::Poll(wait(1)), Action::Poll(wait(2)), voted(true)]);
+}
+
+#[test]
+fn codex_suppressed_child_news_votes_only_on_the_marked_engine() {
+    let mut f = Fixture::new();
+    f.options.harness = Harness::Codex;
+    f.name = "subagent-stop";
+    f.input = r#"{"session_id":"s","agent_id":"child","cwd":"/fixture","hook_event_name":"SubagentStop"}"#;
+    f.pin = None;
+    let (out, seen, bytes) = scripted(
+        &f,
+        true,
+        |provider| {
+            let Prior::Expected(stamp) = &mut provider.prior else {
+                panic!()
+            };
+            stamp.leave = Some(socket::native::Leave {
+                at: 1,
+                nonce: "d".repeat(32),
+            });
+        },
+        |step| match step {
+            0 => pending(1),
+            1 => held(Answer::Silent),
+            _ => verdict(true),
+        },
     );
+    assert!(bytes.is_empty());
+    assert_eq!(
+        (out.decision, out.verdict, out.exit),
+        (Decision::Silent, Some(true), 0)
+    );
+    assert!(matches!(&seen[0], Action::Prepare(p) if p.generation == Some(generation())));
+    assert!(seen[1..] == [Action::Poll(wait(1)), voted(true)]);
+}
+
+#[test]
+fn wrong_family_after_poll_or_wrong_paired_generation_never_gets_a_vote() {
+    let mut f = Fixture::new();
+    let (out, seen, bytes) = scripted(
+        &f,
+        true,
+        |_| {},
+        |step| match step {
+            0 => pending(1),
+            _ => held(Answer::Block("wrong".into())),
+        },
+    );
+    assert!(bytes.is_empty() && seen[1..] == [Action::Poll(wait(1))]);
+    assert_eq!((out.decision, out.verdict), (Decision::Miss, None));
+
+    f.name = "session-start";
+    let (out, seen, bytes) = scripted(
+        &f,
+        false,
+        |p| p.prior = Prior::Paired,
+        |_| Reply::Answer {
+            generation: Some(Generation(format!("g{}", "4".repeat(32)))),
+            report: Some(report()),
+            answer: Answer::Context("successor".into()),
+        },
+    );
+    assert!(bytes.is_empty() && seen.len() == 1);
+    assert!(matches!(&seen[0], Action::Prepare(p) if p.generation == f.pin));
+    assert_eq!((out.decision, out.verdict), (Decision::Miss, None));
+}
+
+#[test]
+fn loss_or_cancellation_after_rotation_cancels_only_the_last_wait() {
+    for cancel in [false, true] {
+        let f = Fixture::new();
+        let flag = f.cancelled.clone();
+        let (out, seen, bytes) = scripted(
+            &f,
+            false,
+            |_| {},
+            move |step| match step {
+                0 => pending(1),
+                1 => {
+                    flag.store(cancel, Ordering::Release);
+                    pending(2)
+                }
+                2 if !cancel => Reply::Miss,
+                _ => Reply::Cancelled(wait(2)),
+            },
+        );
+        assert_eq!((out.decision, out.verdict), (Decision::Miss, None));
+        let mut expected = vec![Action::Poll(wait(1))];
+        if !cancel {
+            expected.push(Action::Poll(wait(2)));
+        }
+        expected.push(Action::Cancel(wait(2)));
+        assert!(bytes.is_empty() && seen[1..] == expected);
+    }
+}
+
+#[test]
+fn reject_another_clone_or_different_literal_root_before_admission() {
+    for clone in [false, true] {
+        let mut f = Fixture::new();
+        if clone {
+            f.at.common_dir.push_str("/other");
+        }
+        let (out, seen, _) = scripted(
+            &f,
+            false,
+            |p| {
+                if !clone {
+                    p.client.as_mut().unwrap().settings.root.push(".");
+                }
+            },
+            |_| panic!("retargeted"),
+        );
+        assert!(seen.is_empty());
+        assert_eq!(out.decision, Decision::Miss);
+    }
 }
