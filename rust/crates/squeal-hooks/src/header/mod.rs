@@ -29,6 +29,7 @@ pub struct Display<'a> {
 
 /// The typed fields read by hook renderers. Only the server builds these, never the hook request.
 pub struct Header {
+    fresh: bool,
     pub tiers: TierHeader,
     pub daemon: Option<Daemon>,
     pub short_id: Option<J>,
@@ -76,6 +77,7 @@ impl Header {
             ));
         }
         Ok(Self {
+            fresh,
             tiers,
             counts,
             daemon: f.opt("daemon", Daemon::decode)?,
@@ -115,3 +117,7 @@ mod holds;
 pub use changes::*;
 mod context;
 pub use context::*;
+mod late;
+mod timing;
+pub use late::*;
+pub use timing::*;

@@ -11,6 +11,7 @@ import { primer } from "../../../src/harness/shared/primer.js";
 import { registerAtStart } from "../../../src/harness/shared/session.js";
 import { changes } from "./changes.js";
 import { headers } from "./headers.js";
+import { lateCases } from "./late.js";
 
 const traits = {
   claude: CLAUDE_CODE_TRAITS,
@@ -81,7 +82,7 @@ export async function vectors() {
       });
     }
   }
-  rows.push(...headers(), ...changes());
+  rows.push(...headers(), ...changes(), ...lateCases());
   return `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
 }
 

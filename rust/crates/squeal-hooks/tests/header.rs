@@ -1,3 +1,5 @@
+#[path = "header/late.rs"]
+mod late;
 use squeal_hooks::{Harness, header::*};
 use squeal_json::{JsString, Value, object, parse};
 
@@ -31,6 +33,14 @@ fn production_text_and_marks() {
             "header" => summary(&row, &d),
             "news" => news(&row, &d),
             "changes" => changes(&row, &d),
+            "late" => late::notice(&row, &d),
+            "bound" => {
+                assert_eq!(
+                    late::bound(&row["timing"]),
+                    squeal_text::decode::number(&row["expected"], "bound").unwrap()
+                );
+                continue;
+            }
             "fit" => Value::from(fit_uncovered(&texts(&row["paths"], "paths").unwrap())),
             _ => panic!("unknown case"),
         };
