@@ -1,0 +1,119 @@
+use super::*;
+use squeal_hooks::header::{self, Headline};
+use squeal_text::{js, words::plural};
+
+/// The Stop fallback, without a registration primer or a change announcement.
+pub fn status(s: &Status, display: &Display<'_>) -> Result<J> {
+    header::Registration {
+        header: &s.header,
+        known: &s.known,
+        worktree: &J::new(),
+        now: 0.,
+        code: None,
+        lint: None,
+        ignored_config: &[],
+    }
+    .status(display)
+    .map_err(invalid)
+}
+
+fn label(s: &Status) -> Option<J> {
+    let line = &s.raw["commitLine"];
+    if let Some((id, _)) = line["text"]
+        .as_str()?
+        .strip_prefix("Commit ")
+        .and_then(|v| v.split_once(':'))
+        && !id.is_empty()
+        && !id.contains(char::is_whitespace)
+    {
+        return Some(id.into());
+    }
+    Some(line["commit"].as_js_str()?.slice(0, 7))
+}
+
+pub(super) fn delta(
+    req: &Request<'_>,
+    d: &Delivery,
+    plan: &news::Plan<'_>,
+    code: surfaces::Code,
+    lint: surfaces::Lint,
+    warning: Option<Warning>,
+) -> Result<Option<J>> {
+    if !d.speaks {
+        return Ok(warning.and_then(|w| w.append(|_| None)));
+    }
+    let stop = req.event == Event::Stop;
+    let tests = !plan.entries.is_empty();
+    let cmd = req.display.command;
+    let s = &d.status;
+    let mut ctx = news::Context::default();
+    ctx.side_words.extend(code.title.map(J::from));
+    if lint.changes > 0 {
+        ctx.side_words
+            .push(plural(lint.changes as f64, "lint change").into());
+    }
+    let mut notes = code.side_notes;
+    notes.extend(lint.side_notes);
+    // With test entries news owns the first line (including the side counts).
+    // Reserve it with an empty title so the first hold stays a header line.
+    let title = J::new();
+    let side = (!tests && !ctx.side_words.is_empty()).then(|| js::join(&ctx.side_words, " and "));
+    let head = s
+        .header
+        .context(
+            req.display,
+            d.news(),
+            stop,
+            &d.changes,
+            Headline {
+                tests: tests.then_some(&title),
+                side: side.as_ref(),
+                side_notes: &notes,
+                commit_label: label(s).as_ref(),
+            },
+            d.notice.as_ref(),
+        )
+        .map_err(invalid)?;
+    if tests {
+        if head.len_utf16() > 0 {
+            ctx.header.push(head.slice(1, head.len_utf16()));
+        }
+    } else {
+        ctx.other_title = Some(head);
+    }
+    if !code.lines.is_empty() {
+        ctx.tail.push(code.lines.join("\n").into());
+    }
+    if !lint.lines.is_empty() {
+        ctx.tail.push(js::join(&lint.lines, "\n"));
+    }
+    if tests {
+        ctx.tail.extend(code.standing.map(J::from));
+    } else if !stop && !ctx.tail.is_empty() {
+        let n = s
+            .known
+            .iter()
+            .filter(|f| f.validity == news::Validity::Current)
+            .count();
+        if n > 0 {
+            ctx.tail.push(js![
+                "Tests: ",
+                plural(n as f64, "known failure"),
+                "; ",
+                cmd,
+                " status lists them."
+            ]);
+        }
+    }
+    let render = |max| news::render(plan, cmd, max, &ctx);
+    let mut text = match warning {
+        Some(w) => w.append(render),
+        None => render(news::MESSAGE_CAP),
+    }
+    .ok_or(Error::InvalidQuery)?;
+    if stop {
+        let lines = header::known_lines(&s.header, &s.known, cmd, true).map_err(invalid)?;
+        text = js![text, "\n", js::join(&lines, "\n")];
+    }
+    Ok(Some(text))
+}

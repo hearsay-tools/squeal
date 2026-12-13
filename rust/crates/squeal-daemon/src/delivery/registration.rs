@@ -103,3 +103,11 @@ pub fn at_stop(
         .map(Some)
         .map_err(invalid)
 }
+
+pub(super) fn suppressed(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>) -> Result<Bundle> {
+    let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
+    lines(tx, pin, display)?;
+    Bundle::new(pin)
+        .registration(owed.clear, clear)
+        .map_err(invalid)
+}
