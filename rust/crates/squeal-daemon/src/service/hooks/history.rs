@@ -55,7 +55,9 @@ impl HistoryAccess<'_> {
         }
         hook.encode()?;
         let (epoch, stamp) = match (&hook.action, request) {
-            (Action::Prepare(_), HistoryRequest::Prepare(stamp)) => (None, stamp),
+            (Action::Prepare(_) | Action::PrepareKept(_), HistoryRequest::Prepare(stamp)) => {
+                (None, stamp)
+            }
             (
                 Action::Poll(_) | Action::Cancel(_) | Action::Verdict { .. },
                 HistoryRequest::Bound(id),
@@ -138,7 +140,7 @@ fn bind(
     let pin = history.resolve(
         &consumer,
         hook.harness,
-        matches!(hook.action, Action::Prepare(_)),
+        matches!(hook.action, Action::Prepare(_) | Action::PrepareKept(_)),
     )?;
     // Resolve first. A prompt between a previous read and resolution could
     // otherwise attach the old observation to its new, perfectly valid pin.

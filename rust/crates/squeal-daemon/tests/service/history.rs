@@ -257,3 +257,23 @@ fn failed_history_fence_quarantines_even_before_engine_start() {
 
 #[path = "history_races.rs"]
 mod races;
+
+#[test]
+fn kept_history_requires_the_exact_paired_generation() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let mut hook = prepare("main", Some(open(s, &f.settings)));
+    let Action::Prepare(mut p) = hook.action else {
+        unreachable!()
+    };
+    p.event = Event::Start {
+        source: Some("compact".into()),
+    };
+    hook.action = Action::PrepareKept(p);
+    history(s, &f.settings, &hook, epoch).unwrap();
+    open(s, &f.settings);
+    assert_eq!(
+        history(s, &f.settings, &hook, epoch),
+        Err(Refusal::Conflict)
+    );
+}
