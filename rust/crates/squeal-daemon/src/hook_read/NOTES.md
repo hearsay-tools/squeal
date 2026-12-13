@@ -1,0 +1,91 @@
+# Driver observation (032-122)
+
+Private scratch only. One step, not a poll loop, authority or registration.
+Do not hold SQL or a registry lock across the call. Keep server, original
+registration (when present), generation, receipt turn, harness, session and
+absolute deadline pinned. Never adopt a replacement or retry a mutation.
+
+## Call from 117–121
+
+```rust
+let req = hook_read::Request {
+    pin: &consumer, turn: receipt_pin.turn(), harness, process: prepare.process.as_ref(),
+    endpoint, command: &prepare.command, at, end,
+};
+req.observe(&scratch, Mode::Fresh(&owner), presence, Plan::Facts, |step| {
+    let facts = step.facts.as_ref().unwrap(); // guaranteed for Facts and Both
+    // Decide from facts.view(...), facts.fast, facts.required(), step.status, etc.
+    step.recheck()?;
+    Ok(step.guard) // immediate action only, submit without an intervening wait
+})
+```
+
+- Use 111 `hook_view::Owner::bind` on the retained handle/settings. Supply
+  the actual worktree `context::Presence`, `endpoint` (request route), epoch
+  ms `at` for this observation, not entry time, and the trusted display command
+  (never executed). Service owns those facts and rechecks them. No consumer:
+  use lifecycle, not this adapter. For recognized test denial use 111's
+  `Cut::command` and its own guards, not an inference from this status.
+- `Mode::Fresh(&owner)` takes one fresh cut. A failed refresh, torn observation,
+  missing proof, expired deadline or oversized projection is an error. **Do not
+  retry it as inspection or history.** `Mode::Pending(&owner)` accepts only
+  `Plan::Facts`; it pairs pending lanes with historical test and status reads.
+  `Mode::History(env)` explicitly uses history without engine evidence. Pass
+  `owner.environment()` or stay inside 114 `before_engine` with its trusted
+  environment. Neither nonfresh mode proves a current failure, required
+  completion or full checkpoint. No history-only idle delivery.
+- `Plan::Facts` gives bare Stop/idle facts, **no delivery draft, report or
+  receipt**. It still probes decision sides. `Plan::News(News { event, edited,
+  at_revision, handed })` gives only `step.delta` plus common status and guard.
+  `Plan::Both(news)` gives both for the same decision. Use 110's event,
+  Pi handed generation and revision rules. Reserve before preparing news.
+  No reservation from this adapter. `step.policy` is `Some(&stop_facts::Policy)`
+  with facts. `step.guard.external()` borrows the original 105 acquisition
+  including loaded policy. `step.untold` holds the exact ordered check IDs
+  selected by `facts.untold_indices()` before the read moves into delivery.
+  `step.status` is the input status, `delta.status` the report projection.
+  The driver sets `facts.fast.news` only when it actually admits news.
+- For a registration or fallback outside this callback, build
+  `let p = hook_read::Presentation::new(env)?;` **outside SQL**. Use
+  `p.display(&prepare.command)` and `&p.roots`. These use worktree `TZ`
+  and the actual private temp, not process settings. The existing
+  [zone limits](../../../squeal-zone/NOTES.md) apply. The private adapter
+  refuses traversal and absolute TZ file paths outside host zoneinfo rather
+  than letting a setting read arbitrary files. No parity claim for those
+  paths. A missing TZ uses the system zone. No new external dependency.
+
+## Evidence and effects
+
+105's external probes, policy resolution and optional existing-edit probe
+precede the main decision transaction. They can take separate short input
+snapshots. The original `External`, 102 read, status, proofs, adjusted
+`code_seen_up_to` (including gaps) and draft belong to **one** decision
+snapshot. 110 can project alternative headers there for side-only news.
+No second test acquisition for delivery. After SQL release, 115 probes Stop
+sides and 110 finishes the draft. Inspect `delta.missing` and side errors;
+missing is not silence or a pass. No cross-store atomicity.
+
+1. In the callback, require `step.recheck()?` before an effect or offer. It
+   compares independent Stop decision sides, edited path existence, policy,
+   original owner evidence (or pending inspection) and durable guards. A
+   changed or failed probe discards the attempt. It does not prepare delivery
+   again. Recheck outer authority and external presence separately. Never
+   carry a step over a wait. Deadlines are cooperative, not syscall interrupts.
+2. For `immediate`, `immediate_reserved` or standalone `silent`, transfer
+   `let guard = step.guard;` then `move |tx| guard.revalidate(tx)` alongside
+   any action-specific conditions. False or error refuses. This checks the
+   main pin, deadline, test evidence, adjusted bound, 111's durable marks
+   when fresh and 115's Stop marks with facts. It cannot verify filesystem,
+   presence, independent stores, pending owner progress or the receipt turn
+   inside SQL. Keep 103's turn, generation and bundle comparisons. The final
+   filesystem-to-submission race remains. Confirmation uses the installed
+   111/101 implementation, not a second refresh (032-125 owns reconciliation).
+3. For a held report transfer **only** the exact prepared bundle to 103.
+   Never replan, run the current-state guard, or recheck today's results at
+   the vote. The held prior marks and independent side CAS protect later
+   changes. A newer recovery must remain owed. Follow 110 for suppression,
+   missing sides, forget-rest and wire/host limits.
+
+`tests/hook_read*` uses real scratch, paired Node hosts and seeded evidence.
+The 101, 102, 105, 110, 111 and 115 bounds still apply. No live stores,
+production side writers, service routing, callback acceptance or launch proof.
