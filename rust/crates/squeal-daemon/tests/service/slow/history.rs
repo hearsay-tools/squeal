@@ -258,3 +258,6 @@ fn replacement_end_prompt_policy_and_cancel_do_not_spend_a_hold() {
 
 #[path = "private.rs"]
 mod private;
+
+#[path = "../../../src/service/hooks/observations/tests.rs"]
+mod observations;

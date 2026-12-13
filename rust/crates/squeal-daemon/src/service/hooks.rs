@@ -13,6 +13,7 @@ pub(in crate::service) mod transfer;
 pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;
 mod native;
+pub(in crate::service) mod observations;
 use super::{Service, registry, unavailable};
 use crate::{
     consumers::{self, Key},

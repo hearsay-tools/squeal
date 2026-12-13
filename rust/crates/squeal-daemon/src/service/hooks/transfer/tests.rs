@@ -273,3 +273,6 @@ fn private_issue_to_peer_burns_once_then_finishes_with_exact_inputs() {
     assert!(retained.original.binding() == c.original.binding());
     assert!(c.finish(n).is_err());
 }
+
+#[path = "../observations/restored.rs"]
+mod observations;

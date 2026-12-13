@@ -71,27 +71,28 @@ struct Slot<P> {
 
 enum Phase<P> {
     Parked(P),
+    AwaitingFinish(Instant),
     CheckedOut,
     Won,
     Cancelled,
 }
 
 pub(super) struct Table<P> {
-    slots: Mutex<Vec<Slot<P>>>,
+    slots: Arc<Mutex<Vec<Slot<P>>>>,
 }
 
 impl<P> Default for Table<P> {
     fn default() -> Self {
         Self {
-            slots: Mutex::new(Vec::with_capacity(MAX_WAITS)),
+            slots: Arc::new(Mutex::new(Vec::with_capacity(MAX_WAITS))),
         }
     }
 }
 
 /// Counts against capacity until parked or dropped, even on cancellation.
 #[must_use]
-pub(super) struct Checkout<'a, P> {
-    table: &'a Table<P>,
+pub(super) struct Checkout<P> {
+    slots: Arc<Mutex<Vec<Slot<P>>>>,
     entry: Arc<Entry>,
     active: bool,
 }
@@ -104,7 +105,7 @@ impl<P> Table<P> {
         settings: &Settings,
         hook: &Hook,
         expiry: Instant,
-    ) -> Result<Checkout<'_, P>> {
+    ) -> Result<Checkout<P>> {
         if !matches!(hook.action, Action::Prepare(_))
             || expiry > Instant::now() + Duration::from_secs(3600)
         {
@@ -131,7 +132,7 @@ impl<P> Table<P> {
             phase: Phase::CheckedOut,
         });
         Ok(Checkout {
-            table: self,
+            slots: self.slots.clone(),
             entry,
             active: true,
         })
@@ -143,15 +144,17 @@ impl<P> Table<P> {
         let mut slots = self.slots.lock().unwrap();
         let now = Instant::now();
         let expired = slots
-            .extract_if(.., |s| {
-                s.entry.expiry <= now && matches!(s.phase, Phase::Parked(_))
+            .extract_if(.., |s| match s.phase {
+                Phase::AwaitingFinish(by) => now >= by,
+                Phase::Parked(_) => now >= s.entry.expiry,
+                _ => false,
             })
             .collect::<Vec<_>>();
         drop(slots);
         drop(expired);
     }
 
-    pub(super) fn poll(&self, settings: &Settings, hook: &Hook) -> Result<(Checkout<'_, P>, P)> {
+    pub(super) fn poll(&self, settings: &Settings, hook: &Hook) -> Result<(Checkout<P>, P)> {
         let Action::Poll(id) = &hook.action else {
             return Err(Refusal::Invalid);
         };
@@ -166,7 +169,7 @@ impl<P> Table<P> {
         };
         Ok((
             Checkout {
-                table: self,
+                slots: self.slots.clone(),
                 entry: slot.entry.clone(),
                 active: true,
             },
@@ -187,7 +190,9 @@ impl<P> Table<P> {
                 drop(old);
             }
             Phase::CheckedOut => slots[index].phase = Phase::Cancelled,
-            Phase::Won | Phase::Cancelled => return Err(Refusal::Conflict),
+            Phase::AwaitingFinish(_) | Phase::Won | Phase::Cancelled => {
+                return Err(Refusal::Conflict);
+            }
         }
         Ok(())
     }
@@ -208,7 +213,7 @@ fn locate<P>(slots: &[Slot<P>], settings: &Settings, hook: &Hook, id: &WaitId) -
         .ok_or(Refusal::Conflict)
 }
 
-impl<P> Checkout<'_, P> {
+impl<P> Checkout<P> {
     pub(super) fn original(&self) -> &Hook {
         &self.entry.original
     }
@@ -223,10 +228,45 @@ impl<P> Checkout<'_, P> {
             .ok_or(Refusal::Conflict)
     }
 
+    /// A lost Finish cannot hold capacity until the one-hour event expiry.
+    pub(super) fn await_finish(&mut self, by: Instant) -> Result<()> {
+        let mut slots = self.slots.lock().unwrap();
+        let slot = self.slot(&mut slots)?;
+        if slot.id.is_some() || !matches!(slot.phase, Phase::CheckedOut) || by <= Instant::now() {
+            return Err(Refusal::Conflict);
+        }
+        slot.phase = Phase::AwaitingFinish(by.min(self.expiry()));
+        Ok(())
+    }
+
+    pub(super) fn finish(
+        &mut self,
+        table: &Table<P>,
+        settings: &Settings,
+        hook: &Hook,
+    ) -> Result<Instant> {
+        if !Arc::ptr_eq(&self.slots, &table.slots)
+            || &self.entry.settings != settings
+            || self.original() != hook
+        {
+            return Err(Refusal::Conflict);
+        }
+        let mut slots = self.slots.lock().unwrap();
+        let slot = self.slot(&mut slots)?;
+        let Phase::AwaitingFinish(by) = slot.phase else {
+            return Err(Refusal::Conflict);
+        };
+        if Instant::now() >= by {
+            return Err(Refusal::Conflict);
+        }
+        slot.phase = Phase::CheckedOut;
+        Ok(by)
+    }
+
     /// Synchronously spend the current token before a reservation or effect.
     /// For Trim, keep this checkout and park only after a confirmed commit.
     pub(super) fn win(&mut self) -> Result<()> {
-        let mut slots = self.table.slots.lock().unwrap();
+        let mut slots = self.slots.lock().unwrap();
         let slot = self.slot(&mut slots)?;
         if !matches!(slot.phase, Phase::CheckedOut) {
             return Err(Refusal::Conflict);
@@ -243,7 +283,24 @@ impl<P> Checkout<'_, P> {
 
     /// No intervening effect, or a *confirmed* intermediate one. Recheck
     /// cancellation and expiry after validation and entropy, under the gate.
-    pub(super) fn park(mut self, progress: P) -> Result<WaitId>
+    #[cfg(test)]
+    pub(super) fn park(self, progress: P) -> Result<WaitId>
+    where
+        P: Progress,
+    {
+        let id = self.next_id()?;
+        self.publish(id.clone(), progress)?;
+        Ok(id)
+    }
+
+    // Encode the candidate under the owner, publish only after its final check.
+    pub(super) fn next_id(&self) -> Result<WaitId> {
+        receipts::token('w')
+            .map(WaitId)
+            .map_err(|_| Refusal::Unavailable)
+    }
+
+    pub(super) fn publish(mut self, id: WaitId, progress: P) -> Result<()>
     where
         P: Progress,
     {
@@ -257,8 +314,7 @@ impl<P> Checkout<'_, P> {
         {
             return Err(Refusal::TooLarge);
         }
-        let id = WaitId(receipts::token('w').map_err(|_| Refusal::Unavailable)?);
-        let mut slots = self.table.slots.lock().unwrap();
+        let mut slots = self.slots.lock().unwrap();
         if slots.iter().any(|s| s.id.as_ref() == Some(&id)) {
             return Err(Refusal::Conflict);
         }
@@ -266,17 +322,17 @@ impl<P> Checkout<'_, P> {
         if !matches!(slot.phase, Phase::CheckedOut | Phase::Won) {
             return Err(Refusal::Conflict);
         }
-        slot.id = Some(id.clone());
+        slot.id = Some(id);
         slot.phase = Phase::Parked(progress);
         self.active = false;
-        Ok(id)
+        Ok(())
     }
 }
 
-impl<P> Drop for Checkout<'_, P> {
+impl<P> Drop for Checkout<P> {
     fn drop(&mut self) {
         if self.active {
-            let mut slots = self.table.slots.lock().unwrap();
+            let mut slots = self.slots.lock().unwrap();
             if let Some(i) = slots
                 .iter()
                 .position(|s| Arc::ptr_eq(&s.entry, &self.entry))

@@ -1,0 +1,117 @@
+use super::*;
+use crate::socket::native::{Prior, Route};
+use squeal_hooks::Reply;
+
+#[test]
+fn lost_finishes_release_capacity_even_without_challenge_cleanup() {
+    let c = Case::new();
+    let by = Instant::now() + Duration::from_millis(500);
+    let reserve = |end| {
+        c.service
+            .reserve_observer(&c.settings, &c.hook, &c.clock, end)
+    };
+    let lost = (0..32).map(|_| reserve(by).unwrap()).collect::<Vec<_>>();
+    assert!(matches!(reserve(end()), Err(Refusal::Busy)));
+    let prior = c.peer_stamp();
+    let before = c.service.writers[0].stats().submitted;
+    assert!(matches!(
+        c.service
+            .peer_slow(&c.settings, &c.hook, &prior, end(), |_, _| panic!()),
+        Err(Refusal::Busy)
+    ));
+    assert_eq!(before, c.service.writers[0].stats().submitted);
+    std::thread::sleep(by.saturating_duration_since(Instant::now()));
+    let fresh = (0..32).map(|_| reserve(end()).unwrap()).collect::<Vec<_>>();
+    drop(lost);
+    assert!(matches!(reserve(end()), Err(Refusal::Busy)));
+    drop(fresh);
+    assert!(reserve(end()).is_ok());
+}
+
+impl Case {
+    fn peer_stamp(&self) -> Prior {
+        let mut stamp = None;
+        self.peer(end(), |ctx| {
+            let pin = &ctx.pins.as_ref().unwrap().0;
+            stamp = Some(
+                writer::snapshot(ctx.scratch, StoreKind::Main, |tx| pin.turn_stamp(tx))
+                    .unwrap()
+                    .stamp(None),
+            );
+            Ok(())
+        })
+        .unwrap();
+        Prior::Expected(stamp.unwrap())
+    }
+}
+
+#[test]
+fn authenticated_finish_after_peer_burn_can_bind_or_park_without_recording() {
+    for first_engine in [false, true] {
+        let mut c = Case::new();
+        // 220's proof fixture uses a synthetic 20 s wait. Actual admission
+        // must agree with the unchanged policy (default 120 s).
+        let clock = read_clock(&c.clock).unwrap();
+        let local = clock.resume(clock.origin_ns).unwrap();
+        let machine = Slow::begin(
+            c.hook.harness,
+            clock.started_ms,
+            0,
+            120_000.0,
+            &Required {
+                tests: &["suite"],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        c.bytes = c.original.freeze(machine, None, None, local).unwrap();
+        let slot = c
+            .service
+            .reserve_observer(&c.settings, &c.hook, &c.clock, end())
+            .unwrap();
+        let n = c.open(slot.deadline()).unwrap();
+        let engine = first_engine.then(|| c.register());
+        let result = c
+            .transfers
+            .finish(SERVER, n, Some((c.b, &c.bytes)))
+            .unwrap();
+        let before = c.service.writers[0].stats().submitted;
+        let value = c
+            .service
+            .restore_observer(slot, result, end(), |route, reply| {
+                assert!(route == engine.clone().map(Route::Engine));
+                Ok(reply.encode().unwrap())
+            })
+            .unwrap();
+        let Reply::Pending { wait, .. } = Reply::decode(&value).unwrap() else {
+            panic!("lost handoff wait")
+        };
+        assert!(c.finish(n).is_err());
+        let cancel = Hook {
+            action: Action::Cancel(wait),
+            ..c.hook.clone()
+        };
+        let observed = c
+            .service
+            .observe(&c.settings, &cancel, end(), |route, reply| {
+                assert!(route.is_none() && matches!(reply, Reply::Cancelled(_)));
+                Ok(reply.encode().unwrap())
+            });
+        if let Some(id) = engine {
+            assert!(matches!(observed, Err(Refusal::Conflict)));
+            c.service
+                .event(
+                    &c.settings.root,
+                    &id,
+                    &cancel,
+                    end(),
+                    crate::service::hooks::drive,
+                )
+                .unwrap();
+        } else {
+            observed.unwrap();
+            assert_eq!(c.service.writers[0].stats().submitted, before);
+        }
+        assert_eq!(crate::service::hooks::drive::Step::slow_calls(), (0, 0));
+    }
+}
