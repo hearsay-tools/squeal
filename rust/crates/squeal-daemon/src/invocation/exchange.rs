@@ -84,12 +84,14 @@ impl Report {
 }
 
 // Check the original decision family even after Poll. In particular a generic
-// Context is not legal on a guarded Stop and a held silent answer has no receipt.
-fn valid(call: &Call, answer: &Answer, held: bool) -> bool {
+// Context is not legal on a guarded Stop. Only a pinned Codex child suppresses
+// nonblocking news while still owing the owner a verdict for departure.
+fn valid(call: &Call, answer: &Answer, held: bool, pinned: bool) -> bool {
     use Answer::*;
     use Event::*;
     use Harness::*;
     match (call.event, answer) {
+        (SubagentStop { fork: false, .. }, Silent) if held => call.harness == Codex && pinned,
         (_, Silent) => !held,
         (Wait { .. }, Wake(text)) => call.harness == ClaudeCode && (!held || !text.is_empty()),
         (Before { .. }, Deny(_)) => true,
@@ -200,15 +202,11 @@ fn prepare(
                 report,
                 answer,
             } => {
-                if client
-                    .binding
-                    .generation
-                    .as_ref()
-                    .is_some_and(|g| Some(g) != generation.as_ref())
-                {
+                let pin = client.binding.generation.as_ref();
+                if pin.is_some() && pin != generation.as_ref() {
                     return Err(MISS);
                 }
-                let ok = entry.active(by) && valid(call, &answer, report.is_some());
+                let ok = entry.active(by) && valid(call, &answer, report.is_some(), pin.is_some());
                 return Ok((
                     ok.then_some(answer).ok_or(MISS),
                     report.map(|id| Report(client, id)),

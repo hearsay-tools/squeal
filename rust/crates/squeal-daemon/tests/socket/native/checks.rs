@@ -227,3 +227,56 @@ fn changed_route_family_control_or_stamp_is_not_confirmation() {
     );
     assert_eq!(too_large.encode(&active, &slow()), Err(Refusal::TooLarge));
 }
+
+#[test]
+fn suppressed_news_requires_the_original_marked_codex_child_even_after_poll() {
+    let mut stop = child(false);
+    stop.harness = Harness::Codex;
+    let marked = admit(Prior::Expected(stamp(true)));
+    let plain = admit(Prior::Expected(stamp(false)));
+    let silent = |g| {
+        success(
+            Route::History(history()),
+            H::Answer {
+                generation: Some(g),
+                report: Some(ReportId(format!("r{}", "cd".repeat(16)))),
+                answer: Answer::Silent,
+            },
+        )
+    };
+    let reply = silent(generation());
+    let control = Op::Control { epoch: history() };
+    let mut poll = stop.clone();
+    poll.action = Action::Poll(WaitId(format!("w{}", "ab".repeat(16))));
+    let value = reply.encode(&control, &poll).unwrap();
+    let terminal = Response::decode(&control, &poll, &value).unwrap();
+    // A Poll carries no event or pin. Revalidate under the original admission.
+    for hook in [stop.clone(), pin(stop.clone(), generation(), false)] {
+        assert!(terminal.encode(&marked, &hook).is_ok());
+        let wrong = silent(Generation(format!("g{}", "ef".repeat(16))));
+        assert!(wrong.encode(&marked, &hook).is_err());
+    }
+    assert!(terminal.encode(&plain, &stop).is_err());
+    let mut tool = prepare(Event::PostToolUse);
+    tool.harness = Harness::Codex;
+    tool.agent = stop.agent.clone();
+    assert!(terminal.encode(&plain, &tool).is_err());
+    assert!(terminal.encode(&marked, &child(false)).is_err());
+    for mut hook in [
+        child(true),
+        slow(),
+        prompt(),
+        prepare(Event::Stop {
+            active: true,
+            guarded: false,
+        }),
+    ] {
+        hook.harness = Harness::Codex;
+        assert!(terminal.encode(&plain, &hook).is_err());
+    }
+    poll.harness = Harness::ClaudeCode;
+    assert!(terminal.encode(&control, &poll).is_err());
+    poll.harness = Harness::Codex;
+    poll.agent = "main".into();
+    assert!(terminal.encode(&control, &poll).is_err());
+}

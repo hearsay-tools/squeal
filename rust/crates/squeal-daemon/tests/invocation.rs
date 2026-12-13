@@ -142,6 +142,8 @@ struct Fixture {
     options: Options,
     cancelled: Arc<AtomicBool>,
     name: &'static str,
+    input: &'static str,
+    pin: Option<Generation>,
     budget: Duration,
 }
 
@@ -174,6 +176,8 @@ impl Fixture {
             options,
             cancelled: Arc::default(),
             name: "waiter",
+            input: INPUT,
+            pin: Some(generation()),
             budget: Duration::from_secs(5),
         }
     }
@@ -216,7 +220,7 @@ impl Fixture {
         err: &impl std::os::fd::AsFd,
     ) -> Outcome {
         let (input, mut writer) = pipe().unwrap();
-        writer.write_all(INPUT.as_bytes()).unwrap();
+        writer.write_all(self.input.as_bytes()).unwrap();
         drop(writer);
         run(
             &self.entry(),
@@ -263,7 +267,7 @@ fn serve<'a>(
         owner,
         registration: "a".repeat(32),
         kept: false,
-        generation: Some(generation()),
+        generation: f.pin.clone(),
     });
     (server, provider)
 }
@@ -272,5 +276,72 @@ fn verdict(accepted: bool) -> Reply {
     Reply::Verdict {
         report: report(),
         accepted,
+    }
+}
+
+#[test]
+fn only_the_pinned_codex_child_votes_for_suppressed_news_after_poll() {
+    struct Child(Mutex<Vec<Action>>, Reply, Reply);
+    impl Handler for Child {
+        fn handle(&self, req: Request, _: Instant) -> socket::Reply {
+            let Request::Hook { hook, .. } = req else {
+                panic!()
+            };
+            assert!(hook.agent == "child" && hook.session == "s");
+            let mut seen = self.0.lock().unwrap();
+            seen.push(hook.action);
+            match seen.len() {
+                1 => pending(1),
+                2 => self.1.clone(),
+                _ => self.2.clone(),
+            }
+            .encode()
+            .map_err(Into::into)
+        }
+    }
+    let mut f = Fixture::new();
+    f.input = r#"{"session_id":"s","agent_id":"child","cwd":"/fixture","hook_event_name":"SubagentStop"}"#;
+    let unheld = Reply::Answer {
+        generation: Some(generation()),
+        report: None,
+        answer: Answer::Silent,
+    };
+    let changed = Reply::Answer {
+        generation: Some(Generation(format!("g{}", "3".repeat(32)))),
+        report: Some(report()),
+        answer: Answer::Silent,
+    };
+    let silent = || held(Answer::Silent);
+    use Decision::{Miss, Silent};
+    use Harness::{ClaudeCode, Codex};
+    let yes = Some(true);
+    let no = Some(false);
+    let g = || Some(generation());
+    for (host, pin, answer, ack, decision, vote, confirmed) in [
+        (Codex, g(), silent(), verdict(true), Silent, yes, yes),
+        (Codex, g(), silent(), Reply::Miss, Silent, yes, None),
+        (Codex, g(), unheld, Reply::Miss, Silent, None, None),
+        (Codex, g(), changed, Reply::Miss, Miss, None, None),
+        (Codex, None, silent(), verdict(false), Miss, no, no),
+        (ClaudeCode, g(), silent(), verdict(false), Miss, no, no),
+    ] {
+        f.pin = pin;
+        f.options.harness = host;
+        f.name = if host == Codex {
+            "subagent-stop"
+        } else {
+            "stop"
+        };
+        let peer = Arc::new(Child(Mutex::default(), answer, ack));
+        let result = f.quiet(peer.clone());
+        assert_eq!((result.decision, result.verdict), (decision, confirmed));
+        let seen = peer.0.lock().unwrap();
+        assert!(matches!(&seen[0], Action::Prepare(p) if p.generation == f.pin));
+        assert!(seen[1] == Action::Poll(wait(1)));
+        let expected = vote.map(|accepted| Action::Verdict {
+            report: report(),
+            accepted,
+        });
+        assert!(&seen[2..] == expected.as_slice());
     }
 }

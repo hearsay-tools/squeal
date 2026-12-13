@@ -40,6 +40,7 @@ pub(in crate::socket) struct Expected {
     harness: Harness,
     pin: Option<Generation>,
     family: Family,
+    suppressed_child: bool,
     private: bool,
 }
 
@@ -55,10 +56,11 @@ enum Family {
 }
 
 impl Family {
-    fn accepts(&self, host: Harness, answer: &Answer, held: bool) -> bool {
+    fn accepts(&self, request: &Expected, answer: &Answer, held: bool) -> bool {
         use Harness::*;
+        let host = request.harness;
         match answer {
-            Answer::Silent => !held,
+            Answer::Silent => !held || request.suppressed_child,
             Answer::Context(_) => {
                 matches!(self, Self::Context)
                     || matches!(self, Self::Kept) && !held
@@ -114,6 +116,17 @@ impl Expected {
             harness: hook.harness,
             pin,
             family,
+            // Poll only carries identity. The caller must revalidate against
+            // the original marked admission (including its generation).
+            suppressed_child: hook.harness == Harness::Codex
+                && hook.agent != "main"
+                && match &hook.action {
+                    Action::Prepare(p) => {
+                        matches!(p.event, Event::SubagentStop { fork: false, .. })
+                    }
+                    Action::Poll(_) => true,
+                    _ => false,
+                },
             private,
         }
     }
@@ -221,7 +234,7 @@ impl Expected {
                 HookReply::Answer { answer, report, .. } => {
                     [Family::Fast, Family::Slow, Family::Wait]
                         .iter()
-                        .any(|f| f.accepts(self.harness, answer, report.is_some()))
+                        .any(|f| f.accepts(self, answer, report.is_some()))
                 }
                 _ => false,
             };
@@ -238,7 +251,7 @@ impl Expected {
                 report,
                 answer,
             } => {
-                if !self.family.accepts(self.harness, answer, report.is_some()) {
+                if !self.family.accepts(self, answer, report.is_some()) {
                     return false;
                 }
                 if let Some(pin) = &self.pin {
