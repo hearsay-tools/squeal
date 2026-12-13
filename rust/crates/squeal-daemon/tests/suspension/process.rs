@@ -106,7 +106,7 @@ impl Blocked {
     }
 }
 
-fn lifetime(scratch: &Scratch) -> fs::File {
+pub(super) fn lifetime(scratch: &Scratch) -> fs::File {
     fs::OpenOptions::new()
         .read(true)
         .write(true)

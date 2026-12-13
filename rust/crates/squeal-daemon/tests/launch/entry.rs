@@ -16,8 +16,6 @@ use squeal_keys::digest::sha256_hex;
 use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
-#[path = "../service/repo.rs"]
-mod repo;
 const TOKEN: &str = "abcdabcdabcdabcdabcdabcdabcdabcd";
 const ROOT: &str = "SQUEAL_ENTRY_CHILD_ROOT";
 fn end() -> Instant {
@@ -69,8 +67,37 @@ fn dispatch(
     native::decode_reply(TOKEN, &request, &frame[4..]).unwrap()
 }
 
+fn stop_path(scratch: &Scratch, root: &Path) -> std::path::PathBuf {
+    let id = worktree_id_of_real_path(root.to_str().unwrap());
+    let hash = sha256_hex(&[scratch.clone_id().as_bytes(), b"\0", id.as_bytes()]);
+    scratch
+        .socket()
+        .unwrap()
+        .with_file_name(format!("stop-{hash}.json"))
+}
+
 fn preflight(root: &Path) {
     let scratch = Scratch::open(root).unwrap();
+    // Initialize in this child too: no parallel libtest fork can retain a
+    // setup lifetime descriptor across the one-shot registration or preflight.
+    let guard = ServerGuard::acquire(&scratch).unwrap();
+    Writers::open(&scratch).unwrap().close().unwrap();
+    drop(guard);
+    let start = main_hook(Lifecycle::Open {
+        process: None,
+        origin: Origin::Start {
+            source: Some("resume".into()),
+        },
+    });
+    let (None, Ok(LifecycleReply::Opened(_))) =
+        open_seeded(&scratch, &settings(root), None, start, end()).unwrap()
+    else {
+        panic!("expected registration")
+    };
+    let mark = stop_path(&scratch, root);
+    let file = tempfile::NamedTempFile::new_in(mark.parent().unwrap()).unwrap();
+    fs::write(file.path(), r#"{"at":5,"tree":"old"}"#).unwrap();
+    file.persist_noclobber(mark).unwrap();
     let mut s = settings(root);
     s.git = root.parent().unwrap().join("git");
     let reply = with_private_entry(
@@ -101,13 +128,35 @@ fn preflight(root: &Path) {
     ));
 }
 
+fn wait_for(child: &mut std::process::Child, gate: impl Fn() -> bool) {
+    let by = Instant::now() + Duration::from_secs(5);
+    while child.try_wait().unwrap().is_none() && !gate() {
+        if Instant::now() >= by {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("private preflight stalled");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn slow_record_cannot_invalidate_fast_during_git() {
     if let Some(root) = std::env::var_os(ROOT) {
         return preflight(Path::new(&root));
     }
-    let tmp = repo::repo();
+    let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
+    fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(Command::new("/bin/sh")
+        .args(["-ec", r#"umask 077
+            git init -q repo
+            exec git -C repo -c user.email=t@example.org -c user.name=T commit --allow-empty -qm init"#])
+        .current_dir(&base)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .status().unwrap().success());
     let root = base.join("repo");
     fs::write(
         root.join("squeal.config.json"),
@@ -115,29 +164,8 @@ fn slow_record_cannot_invalidate_fast_during_git() {
     )
     .unwrap();
     let scratch = Scratch::initialize(&root).unwrap();
-    let guard = ServerGuard::acquire(&scratch).unwrap();
-    Writers::open(&scratch).unwrap().close().unwrap();
-    drop(guard);
-    let start = main_hook(Lifecycle::Open {
-        process: None,
-        origin: Origin::Start {
-            source: Some("resume".into()),
-        },
-    });
-    let (None, Ok(LifecycleReply::Opened(g))) =
-        open_seeded(&scratch, &settings(&root), None, start, end()).unwrap()
-    else {
-        panic!("expected registration")
-    };
     let id = worktree_id_of_real_path(root.to_str().unwrap());
-    let hash = sha256_hex(&[scratch.clone_id().as_bytes(), b"\0", id.as_bytes()]);
-    let mark = scratch
-        .socket()
-        .unwrap()
-        .with_file_name(format!("stop-{hash}.json"));
-    let file = tempfile::NamedTempFile::new_in(mark.parent().unwrap()).unwrap();
-    fs::write(file.path(), r#"{"at":5,"tree":"old"}"#).unwrap();
-    file.persist_noclobber(&mark).unwrap();
+    let mark = stop_path(&scratch, &root);
     let git = base.join("git");
     fs::write(
         &git,
@@ -160,7 +188,7 @@ exec /usr/bin/git "$@"
         .env(ROOT, &root)
         .spawn()
         .unwrap();
-    repo::wait(|| fast.try_wait().unwrap().is_some() || base.join("entered").exists());
+    wait_for(&mut fast, || base.join("entered").exists());
     assert!(
         scratch
             .socket()
@@ -168,6 +196,10 @@ exec /usr/bin/git "$@"
             .with_extension("suspended")
             .exists()
     );
+    let key = Key::new(&id, "s", "main").unwrap();
+    let before = writer::snapshot(&scratch, StoreKind::Main, |tx| key.resolve(tx))
+        .unwrap()
+        .unwrap();
     // Spend a short contender's entire budget behind the Git barrier.
     let short = Instant::now() + Duration::from_millis(25);
     let error = with_private_entry(&scratch, short, || false, |_| panic!("entered during Git"));
@@ -193,10 +225,13 @@ exec /usr/bin/git "$@"
     )
     .unwrap()
     .unwrap();
-    repo::wait(|| fast.try_wait().unwrap().is_some());
-    assert!(matches!(slow, Reply::Prelude {eligible: false, stamp: Some(s)} if s.generation == g));
+    wait_for(&mut fast, || false);
+    assert!(
+        matches!(slow, Reply::Prelude {eligible: false, stamp: Some(s)} if &s.generation == before.generation())
+    );
     writer::snapshot(&scratch, StoreKind::Main, |tx| {
-        let c = Key::new(&id, "s", "main").unwrap().resolve(tx)?.unwrap();
+        let c = key.resolve(tx)?.unwrap();
+        assert!(c == before);
         assert!(c.read(tx, Slot::StopWait)?.waits(Harness::ClaudeCode));
         Ok(())
     })

@@ -146,3 +146,31 @@ Version strings, matching receipt bytes and a free lock cannot establish
 that an older binary did not intervene. Assumes the same trusted private
 filesystem and no out-of-band mutations as [58](../scratch/NOTES.md), not
 protection against same-uid tampering or lock users ignoring this protocol.
+
+## Private entry order (032-212)
+
+Call `launch::with_private_entry(&scratch, by, cancelled, |limit| ...)` in
+both dedicated private children, outside `private::dispatch` and the
+observer's issue operation respectively. Enter **before** lifetime. Keep
+Fast's preflight together across its Git suspension. Close or suspend the
+private owner inside the callback, then release admission on return, before
+writing output or waiting for a verdict. Do not wrap `ensure`, polls, sleep,
+or the entire observer. This is a helper, not installed dispatch wiring.
+
+- One checked scratch directory per clone, advisory exclusive lock, no new
+  files. Close on exec, return or death. Do not fork unrelated children.
+  Neither the directory lock nor a timeout proves absence. Repeat all the
+  existing lifetime, absence and identity checks. An actual launch can still
+  revoke Fast during Git. Any lifetime grant can still invalidate a pending
+  output vote (142). Do not wait for an orphan witness to disappear.
+- `cancelled: FnMut() -> bool` must not block. Check before each attempt
+  (at most 5 ms sleep) and again on acquisition. `limit` is the earlier of
+  the caller's deadline and entry + 2 s, **including** contention. Honor it
+  and cancellation inside the callback too. No preemption of a filesystem
+  stall or a callback. Outer I/O error (including Interrupted or TimedOut):
+  no operation ran. An inner error can be ambiguous. No replay or retarget.
+- No priority or fairness. Slow can miss Fast's 500 ms record window. Keep
+  Fast's original clock and inspect the actual record. With open required
+  work and no matching record Fast still decides at the cutoff. See
+  `tests/launch/entry.rs`, `tests/suspension/entry.rs` and the hooks crate's
+  `tests/stop/fast.rs`. No proof of a joined observer or a paid vote.

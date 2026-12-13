@@ -263,3 +263,6 @@ fn unmarked_offer_never_authorizes_a_private_departure() {
     ));
     assert!(!f.owed(&c)); // Refusing departure cannot undo the accepted Main job.
 }
+
+#[path = "entry.rs"]
+mod entry;
