@@ -23,6 +23,10 @@ fn conditional_registration_rejects_delayed_unregistration_inside_one_lifetime()
     let a = d.register(root, None, false);
     let old = a["registration"].as_str().unwrap();
     assert_eq!(a, d.register(root, None, false));
+    assert_eq!(
+        d.call("status", &[&format!("{root}/."), old])["error"],
+        "NotRegistered"
+    );
     assert_eq!(d.register(root, None, true)["error"], "Conflict");
     let b = d.register(root, Some(old), true);
     let current = b["registration"].as_str().unwrap();
@@ -54,9 +58,23 @@ fn crash_leaves_a_valid_stale_socket_but_not_shutdown_authority() {
     let d = Daemon::init(&root);
     let old = d.server.clone();
     let socket = d.scratch.socket().unwrap();
+    let scratch = d.scratch.clone();
+    let parent = socket.with_file_name(format!("owners-{}", scratch.clone_id()));
     drop(d);
     assert!(socket.exists());
+    let abandoned = parent.join("registration-1234567890abcdef1234567890abcdef");
+    {
+        use std::os::unix::fs::{DirBuilderExt, symlink};
+        let _guard = squeal_daemon::launch::ServerGuard::acquire(&scratch).unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&abandoned)
+            .unwrap();
+        symlink(&root, abandoned.join("escape")).unwrap();
+    }
     let next = Daemon::start(&root);
+    assert!(!abandoned.exists());
+    assert!(root.join("tracked").is_file());
     assert_ne!(old, next.server);
     assert!(
         client(&root, "shutdown", &[&old], &[])
@@ -75,7 +93,18 @@ fn crash_leaves_a_valid_stale_socket_but_not_shutdown_authority() {
             .unwrap()
             > 0
     });
+    let idle = next.call("stats", &[]);
+    assert_eq!(idle["allocator"]["purges"], 1);
+    for key in ["main", "code", "lint"] {
+        let writer = &idle["writers"][key];
+        assert_eq!(writer["shrinks"], 1);
+        assert_eq!(writer["idle"].as_bool(), Some(true));
+        for count in ["waitUs", "busyUs", "busyAttempts", "failures", "commits"] {
+            assert_eq!(writer[count], 0);
+        }
+    }
     next.shutdown();
+    assert!(!parent.exists());
 }
 
 #[test]
@@ -84,7 +113,13 @@ fn requests_refresh_and_idle_are_distinct_per_root() {
     let tmp = repo();
     let path = tmp.path().join("repo").canonicalize().unwrap();
     let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
-    fs::write(path.join("squeal.config.json"),format!(r#"{{"nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],"coverage":{{"enabled":false}}}}"#)).unwrap();
+    let policy = format!(
+        r#"{{
+        "nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],
+        "coverage":{{"enabled":false}}
+    }}"#
+    );
+    fs::write(path.join("squeal.config.json"), policy).unwrap();
     fs::write(
         path.join("x.test.mjs"),
         "import test from 'node:test'; test('sensitive',()=>{throw Error('sensitive')});",

@@ -1,0 +1,148 @@
+# Private clone service (032-69)
+
+Development driver only. Not `squeal`, a hook, a migration or a live writer.
+Use trusted **disposable** clones and synthetic, non-secret inputs. The developer,
+project code, executables and private filesystem are trusted as in
+[58](../scratch/NOTES.md). No other service may use these fixtures.
+
+## 70 / 71: invocation
+
+From `rust/` (add `--release` and change `debug` to `release` on boat.dev):
+
+```sh
+export GIT_NO_REPLACE_OBJECTS=1
+~/.cargo/bin/cargo build --locked -j 2 -p squeal-daemon --features daemon-allocator --bin squeal-dev
+D="$PWD/target/debug/squeal-dev"
+B="$PWD/../plugins/claude-code/dist/cli/squeal.mjs"
+```
+
+Prepare canonical absolute UTF-8 0700 directories. Run git init/commit/worktree
+add with `umask 077` **in the git child**, never change the daemon's umask.
+`C` is a stable root of this clone. `R` is the root to register, possibly `C`
+itself. `H` is the fixture home. `G` and `N` are absolute git and session Node
+executables. `B` must match this build. For node:test use a project with an
+explicit name and the desired `node` or PATH. `tests/service.rs` gives an
+example. Supply dependencies as in the engine fixtures. No ambient worktree
+variables are copied. Feed only the environment that this session should have,
+including PATH, as UTF-8 `NAME=value` records separated by NUL, then EOF. No
+`env -0`, shell expansion of secrets or variables in command arguments.
+
+```sh
+"$D" init "$C"                   # once: {clone}
+"$D" ensure "$C"                 # {server,launched}; save server as S
+"$D" ping "$C"                   # {server,lifecycle,version,clone}
+"$D" stats "$C" "$S"
+printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
+  "$D" register "$C" "$S" "$R" "$H" "$G" "$N" "$B"  # {registration}; save as A
+"$D" status "$C" "$S" "$R" "$A"
+"$D" refresh "$C" "$S" "$R" "$A" files
+"$D" request "$C" "$S" "$R" "$A" 5000 app x.test.mjs
+"$D" status "$C" "$S" "$R" "$A" files
+"$D" unregister "$C" "$S" "$R" "$A"
+"$D" shutdown "$C" "$S"
+```
+
+* One compact JSON object on stdout. Exit 0 for success, 1 for
+  `{"error":"Invalid"}` or another [65 refusal](../socket/NOTES.md).
+  `serve C` instead of `ensure C` runs a foreground owner until exit.
+  `serve-inherited` is for [66](../launch/NOTES.md) only. Do not retry it
+  directly. Both server paths check actual jemalloc settings. `ensure`
+  passes only bus discovery inputs. `launched` is `"scope"` (Linux user
+  scope), `"setsid"` (session, **not** cgroup isolation), or null (join).
+  Check actual cgroup/session independently with `stats.pid`.
+* `ping` reports `starting`, `ready` or `stopping`. Pin `S` from a ready
+  endpoint. All other calls connect and validate version, clone, incarnation
+  and ready lifecycle at send time. No automatic replay. A stale sender
+  cannot stop a replacement. A server ID is not a registration ID.
+* `register` returns an **asynchronous** registration, not a successful host
+  handshake or a result. Identical settings join. Changed settings require
+  the expected old `A` as one extra argument after `B`. An old ID cannot
+  create a missing root or affect a successor. Save the returned ID. The
+  handler checks the real root and settings before retirement and again
+  before starting. Actual bundle and host verification is engine work.
+* `status` and `refresh` take an optional final `files`. Both return
+  `{registration,fresh,observation,files,hostPids}`. Last status is never
+  fresh. Without detail it reads only the bounded last observation. Refresh
+  waits for a new ready, nonquiet reconciliation and peer check, never falls
+  back to last. This does not wait for all tests, nor prove an atomic disk
+  view. Recheck the registration after any wait, including reply projection.
+* `observation` has `atMs` (clone clock), `revision`, `ready`, `quiet`,
+  `running` (through ack), `executing`, `pending`, `conflict`, `held`,
+  `fileCount`, `hosts`, `events`, `problem`, `lastLoss`, `idleDue`,
+  `unsatisfiable`, `notifications` and `latest` (last committed transition
+  `[id,revision]` or null, within this registration). Ready is requestable,
+  not passing. `files` and `hostPids` are null unless requested. Each file:
+  `{project,path,key,current,phase,known}`. Phase is queued/running/settled/
+  unknown or null. Known is null or `{runId,revision,recordedAt,pass,fail,
+  skip,unknown}`. Counts include file checks. Known is history, even if its
+  revision matches. Require `current` at the inventory key and check outcomes.
+  Quiet files are not current. A current failure is still a failure.
+* `request` takes promotion ms (1..120000) then 1..1024 project/path pairs.
+  Returns `{registration}` for acceptance only. A rekey can supersede it.
+  `unregister` returns `{registration,failed,cleanupFailed}` after fencing.
+  `shutdown` returns `{}` for **acceptance**. Wait for foreground exit or
+  verified lifetime release before discarding a fixture. Socket absence
+  alone is insufficient. Verify direct child exit separately after a crash.
+
+## Limits and failure handling
+
+* 30 s driver deadline per socket operation, including transit. Close stdin
+  promptly: reading local registration input waits for EOF. Max 256 KiB and
+  2048 entries, then the socket's separate framed limits apply. Compact
+  status 32 KiB. File projection caps at 2048 files, 2048 host PIDs and 1 MiB
+  combined variable fields before the 2 MiB frame limit. Owner detail still
+  copies engine history on demand. No raw diagnostics, settings or session
+  values in service output. Not memory zeroization or a sandbox for test code.
+* 32 owner slots including starts and retirements. Two shared Local slots.
+  Unleased edits can exceed that limit. See [68](../registration/NOTES.md)
+  for the owner mailbox, boot, polling and quiet behaviour. See 65 for
+  independent bounded socket lanes. The map lock never spans an engine call
+  that waits, a start, join, cleanup or disk I/O. Shutdown closes admission,
+  stops all roots, drains reservations and reaps before closing the socket
+  and then joining the writers, all under the same lifetime guard.
+* Supervisor tick 25 ms. Quiet after 3 s settled or earlier engine idle due.
+  Normal retirement after 600 s unused **and** settled quiet. Targeted calls,
+  changes in revision/events/notification count and active flights renew use.
+  A periodic no-op write defers expiry without renewing. No expiry while
+  running, executing or pending. A stalled start or unsettled owner with no
+  activity and no flight or pending write has a separate 1800 s limit. These
+  decisions use the latest published observation, not an atomic watcher
+  barrier. Finished threads are reaped promptly. Empty clone exits after 60 s.
+  Stats and ping are not keepalives. No hard bound against a filesystem stall.
+* `stats`: `server`, actual `pid`, `capacity` (`limit`, `local`, `reserved`,
+  `unleased`), `roots` (`worktree` id, `registration`, `phase`, last
+  `observation` or null), `ownerFailures`, `cleanupFailures`. `writers` keys
+  `main`, `code`, `lint`: cumulative `submitted`, `commits`, `failures`,
+  `ambiguous`, `full`, `fences`, `waitUs` (queue), `busyUs` (SQLite BEGIN
+  including backoff), `busyAttempts`, `shrinks`, `checkpointBusy`,
+  `maintenanceErrors`, `peakDepth`, plus `depth`, `active`, `idle`, `closed`.
+  [61](../writer/NOTES.md) parks after 1 s empty. `allocator` reports actual
+  `dirtyDecayMs`, `backgroundThread`, `purges`, `purgeFailures`. One purge
+  attempt on new shrink counts with all writers parked, independent of host
+  close. Not proof of RSS release. Samples across owners and DBs are not atomic.
+* `Busy` can mean startup, a transition, competing refresh or saturation.
+  `NotRegistered` after an asynchronous failure: inspect counts and fixture
+  inputs. `Conflict`: do not retarget a delayed operation. `TooLarge`: ask
+  for compact observations. `Invalid`: check arguments and private layout.
+  `Failed` or `Unavailable`, lost connection or deadline: outcome may be
+  unknown. Inspect ping/stats and reconcile intentionally. A timed-out
+  retirement retains the handle until `Ok(Exit)`. An unproven fence stops
+  the clone, retaining the quarantined owner through writer close. Never
+  force unlock, delete its temp on timeout or start a second pool.
+* Startup under the guard cleans at most 32 abandoned `registration-<32 hex>`
+  entries in the canonical 0700 `owners-<clone>` sibling of the socket, only
+  before creating the pool. 68 validates each and descends without following
+  links (8192 entries, depth 16 each). Never put fixtures or unrelated files
+  there. Cleanup does not prove child death. Wrong-mode sockets, including
+  death between bind and chmod, unknown entries or unsafe paths fail closed.
+  Re-open after transient errors. If persistent, inspect the orphan and
+  discard the disposable fixture, never repair it on open. No D15 exception
+  or change to the D14 patch limitation.
+
+For both Node orders set `SQUEAL_NODE` and `SQUEAL_PEER_NODE` to absolute
+22.19.0 and 26.13.0 paths, then reverse. From `rust/`:
+
+```sh
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --test service -- --include-ignored --test-threads=1
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --lib service:: -- --include-ignored --test-threads=1
+```
