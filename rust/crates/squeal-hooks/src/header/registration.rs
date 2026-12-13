@@ -19,18 +19,35 @@ pub struct Registration<'a> {
     pub ignored_config: &'a [J],
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
+    Standard,
+    Recorded,
+}
+
 impl Registration<'_> {
-    fn head(&self, d: &Display, stop: bool) -> Result<J, RenderError> {
+    pub(super) fn head(&self, d: &Display, stop: bool, scope: Scope) -> Result<J, RenderError> {
         let h = self.header;
-        let parts = h.parts(d, None)?;
+        let recorded = scope == Scope::Recorded;
+        let parts = h.parts_with_results(d, None, recorded && !self.known.is_empty())?;
         let mut lines = vec![js![
             "SQUEAL · ",
             if stop { "status" } else { "registered" },
             " at revision ",
             h.revision()
         ]];
+        if recorded {
+            lines.push(js![
+                "Recorded at revision ",
+                h.revision(),
+                "; workspace not confirmed."
+            ]);
+        }
         lines.extend(parts.line);
-        lines.extend(known_lines(h, self.known, d.command, stop)?);
+        lines.extend(summary(h, self.known, d.command, stop, scope)?);
+        if recorded && !parts.tiers.is_empty() {
+            lines.push("Recorded tiers: “current” means matched recorded inputs. Revisions show when results were observed.".into());
+        }
         lines.extend(parts.tiers);
         if !stop {
             lines.extend(h.optimizer.clone());
@@ -42,97 +59,89 @@ impl Registration<'_> {
     }
 
     pub fn status(&self, d: &Display) -> Result<J, RenderError> {
-        self.head(d, true)
+        self.head(d, true, Scope::Standard)
     }
 
     pub fn render(&self, d: &Display, max: usize) -> Result<J, RenderError> {
-        Ok(self.report(d, max)?.text)
+        Ok(self.report(d, max, Scope::Standard)?.text)
     }
 
     /// Do not clear registration debt for an overlong head or a clipped disclosure.
     pub fn render_complete(&self, d: &Display, max: usize) -> Result<J, RenderError> {
-        self.report(d, max)?
+        self.report(d, max, Scope::Standard)?
             .complete()
             .ok_or(RenderError::Incomplete)
     }
 
-    fn report(&self, d: &Display, max: usize) -> Result<Rendered, RenderError> {
+    pub(super) fn report(
+        &self,
+        d: &Display,
+        max: usize,
+        scope: Scope,
+    ) -> Result<Rendered, RenderError> {
         let c = d.command;
-        let out = self.head(d, false)?;
-        Ok(details(
+        let out = self.head(d, false, scope)?;
+        let (shared, line) = failures::shared(self.known);
+        let advised = self.known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
+        let mut end = J::new();
+        if let Some(l) = line {
+            end.push_js(&js!["\n\n", l])
+        }
+        if advised && let Some(l) = failures::advice(self.known, c) {
+            end.push_js(&js!["\n\n", l])
+        }
+        if let Some(first) = self.known.first() {
+            end.push_js(&js![
+                "\n\nFull output: ",
+                c,
+                " why ",
+                shell_word(&first.name())
+            ]);
+        }
+        let blocks = self
+            .known
+            .iter()
+            .map(|f| f.block(self.worktree, self.now, c, advised, shared, scope));
+        Ok(assemble(
             out,
-            self.known,
-            self.worktree,
-            self.now,
-            c,
+            blocks,
+            |i| {
+                let checks: Vec<_> = self.known[i..].iter().map(|f| f.check.clone()).collect();
+                let parts = check_parts_text(count_checks(&checks), "that did not load");
+                js![
+                    "Not shown: ",
+                    plural(checks.len() as f64, "more known failure"),
+                    " (",
+                    parts,
+                    "). `",
+                    c,
+                    " status` lists every known failure."
+                ]
+            },
+            end,
             max,
-            Scope::Standard,
         ))
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Scope {
-    Standard,
-    Recorded,
-}
-
-pub(super) fn details(
-    out: J,
-    known: &[Failure],
-    worktree: &J,
-    now: f64,
-    c: &J,
-    max: usize,
-    scope: Scope,
-) -> Rendered {
-    let (shared, line) = failures::shared(known);
-    let advised = known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
-    let mut end = J::new();
-    if let Some(l) = line {
-        end.push_js(&js!["\n\n", l])
-    }
-    if advised && let Some(l) = failures::advice(known, c) {
-        end.push_js(&js!["\n\n", l])
-    }
-    if let Some(first) = known.first() {
-        end.push_js(&js![
-            "\n\nFull output: ",
-            c,
-            " why ",
-            shell_word(&first.name())
-        ]);
-    }
-    let blocks = known
-        .iter()
-        .map(|f| f.block(worktree, now, c, advised, shared, scope));
-    assemble(
-        out,
-        blocks,
-        |i| {
-            let checks: Vec<_> = known[i..].iter().map(|f| f.check.clone()).collect();
-            let parts = check_parts_text(count_checks(&checks), "that did not load");
-            js![
-                "Not shown: ",
-                plural(checks.len() as f64, "more known failure"),
-                " (",
-                parts,
-                "). `",
-                c,
-                " status` lists every known failure."
-            ]
-        },
-        end,
-        max,
-    )
-}
-
 pub fn known_lines(h: &Header, fs: &[Failure], c: &J, stop: bool) -> Result<Vec<J>, RenderError> {
-    prove(h, fs)?;
-    Ok(summary(h, fs, c, stop, h.current_files(c)))
+    summary(h, fs, c, stop, Scope::Standard)
 }
 
-pub(super) fn summary(h: &Header, fs: &[Failure], c: &J, stop: bool, files: Option<J>) -> Vec<J> {
+fn summary(
+    h: &Header,
+    fs: &[Failure],
+    c: &J,
+    stop: bool,
+    scope: Scope,
+) -> Result<Vec<J>, RenderError> {
+    let files = match scope {
+        Scope::Standard => {
+            prove(h, fs)?;
+            h.current_files(c)
+        }
+        Scope::Recorded => h.recorded_files(c),
+    };
     let mut lines = vec![];
     let current: Vec<_> = fs
         .iter()
@@ -166,9 +175,18 @@ pub(super) fn summary(h: &Header, fs: &[Failure], c: &J, stop: bool, files: Opti
         }
         lines.push(line);
     }
-    let counts = known_failure_counts(&fs.iter().map(|f| f.validity).collect::<Vec<_>>());
+    let mut validities: Vec<_> = fs.iter().map(|f| f.validity).collect();
+    if scope == Scope::Recorded {
+        // TS groups Unknown with Stale. Absence of a classification is not a mismatch.
+        validities.retain(|v| *v != Validity::Unknown);
+        let unknown = fs.len() - validities.len();
+        if unknown > 0 {
+            lines.push(js!["Failures with unknown validity: ", unknown.to_string()]);
+        }
+    }
+    let counts = known_failure_counts(&validities);
     lines.extend(earlier_failures_lines(counts).into_iter().map(J::from));
-    lines
+    Ok(lines)
 }
 
 fn prove(h: &Header, fs: &[Failure]) -> Result<(), RenderError> {

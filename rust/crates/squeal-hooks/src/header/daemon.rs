@@ -153,16 +153,20 @@ impl Header {
         })
     }
 
-    pub(super) fn daemon_text(&self, c: &J) -> Result<J, InvalidTime> {
+    pub(super) fn daemon_text(&self, c: &J, recorded_failures: bool) -> Result<J, InvalidTime> {
         if !self.listed {
             if let Some(Daemon::Down(d)) = &self.daemon {
-                let none = "Squeal has no results in this worktree yet";
+                let none = if recorded_failures {
+                    "test files are not listed yet"
+                } else {
+                    "Squeal has no results in this worktree yet"
+                };
                 if d.start_slow || d.start_stopped {
                     return Ok(js![start_text(d), ", and ", none, ".", died(d)]);
                 }
                 if gone(d) {
                     return Ok(js![
-                        none,
+                        capitalize(&none.into()),
                         ", and no daemon is running; `",
                         c,
                         " start` starts one.",
@@ -175,6 +179,12 @@ impl Header {
                     "Tests not listed: remote dormant (starts on first code edit or squeal run). `",
                     c,
                     " status --wait 60000 <path>...` on a code path wakes it and waits for its files."
+                ]
+            } else if recorded_failures {
+                js![
+                    "Test files are not listed yet. `",
+                    c,
+                    " status --wait 60000 <path>...` waits for the files you change."
                 ]
             } else {
                 squeal_text::work::header::no_results_text(c)

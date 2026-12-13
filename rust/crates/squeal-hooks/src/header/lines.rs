@@ -149,7 +149,12 @@ impl Header {
         line
     }
 
-    fn line(&self, d: &Display, news: Option<News>) -> Result<Option<J>, InvalidTime> {
+    fn line(
+        &self,
+        d: &Display,
+        news: Option<News>,
+        recorded_failures: bool,
+    ) -> Result<Option<J>, InvalidTime> {
         let c = d.command;
         let rev = self.revision_text();
         let mut rest = J::new();
@@ -181,7 +186,7 @@ impl Header {
                 rest.push_js(&js![" ", delay])
             }
         }
-        rest.push_js(&self.daemon_text(c)?);
+        rest.push_js(&self.daemon_text(c, recorded_failures)?);
         if let Some(n) = news {
             if !self.listed {
                 return Ok(Some(js![rev, ": ", rest]));
@@ -226,6 +231,15 @@ impl Header {
 
     /// None selects the full registration/Stop form. News omits unchanged tiers.
     pub fn parts(&self, d: &Display, news: Option<News>) -> Result<Parts, RenderError> {
+        self.parts_with_results(d, news, false)
+    }
+
+    pub(super) fn parts_with_results(
+        &self,
+        d: &Display,
+        news: Option<News>,
+        recorded_failures: bool,
+    ) -> Result<Parts, RenderError> {
         if !self.fresh && news.is_some_and(News::needs_proof) {
             return Err(RenderError::NeedsFreshProof);
         }
@@ -249,7 +263,7 @@ impl Header {
             tiers.extend(self.commit.clone())
         }
         Ok(Parts {
-            line: self.line(d, news)?,
+            line: self.line(d, news, recorded_failures)?,
             tiers,
             shows_own: self.listed && news.is_some_and(|n| !n.counts_owed),
         })

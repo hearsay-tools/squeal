@@ -100,3 +100,46 @@ ordered JSONL from production TypeScript on synthetic facts. The targeted
 Vitest test detects drift. `cargo test --locked -j 2 -p squeal-hooks --test
 header` compares the Rust text/marks and checks proof and hold guards.
 These are private projection checks, not a process, launcher or store proof.
+
+## Recorded registration (032-164)
+
+For 163's **verified original** `Some(recorded)`, decode
+`RecordedHeader::decode(&recorded.header)?`. Use `slow_mark()` and
+`group_mark()` on this view, not on the demoted status. Construct
+`RecordedRegistration { header: &h, known: &recorded.known, worktree, now,
+code, lint, ignored_config }` with the same seed's worktree id, time,
+attributed failures and visible lines. Call `render_complete(display, max)`
+inside `with_tail` (or without primer for a missing main at Stop).
+`render` also refuses incomplete output. `status(display)` is the uncapped
+no-delta head only, not a way to pay registration.
+
+This decoder checks projection shape, listed counts, lane totals and
+observation ranges. It cannot verify results, keys, their local witnesses,
+the listing or seed generation. The owner must bound and validate those
+before rendering, including actual observation revisions (`known_failures`
+can substitute the header revision for a missing one). No conversion to a
+public `Header`. Legacy demoted seeds cannot recover the distinction: use
+the existing historical path. Keep Fresh behind exact same-seed confirmation
+and recheck. Do not retry a failed proof with these methods.
+
+**D15 comparison.** TS 0.1.811 `delivery/header.ts` says “run on the files as
+they are now” even when down. Here counts describe recorded inputs and the
+workspace is explicitly unconfirmed. The tier legend scopes the original
+revision-specific TS terms. The same lane figures control ordering, paths,
+commands and suppression of all-run groups. A recorded match keeps its
+failure count and shows `observedAt` separately from producer provenance.
+TS folds unknown validity into its stale count and can say “no results”
+beside failures before listing. This form names unknown separately and says
+files are not listed, keeping wait/start advice. No change to fresh text,
+policy, marks, actions or fixtures. This is a truthfulness distinction for
+integration review, not a parity waiver.
+
+`cargo test --locked -j 2 -p squeal-hooks --test recorded_header --test header`
+checks the mixed TS vector, original byte comparisons and 155's 21 failures.
+At 10,000 UTF-16 units those 21 fit even with a closed 5,000-character
+manual group. An actually open name that long cannot fit twice. A smaller
+budget may disclose fewer blocks; a clipped disclosure, head or remedy is
+`Incomplete`, never payment. Keep ordinary debt on refusal. **Before**
+committing a debtless AtStop view, integration must check the complete
+report fits or risk losing the only failure speech. This renderer does not
+own later shell caps, primer/skill reservation, delivery or acceptance.

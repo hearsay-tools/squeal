@@ -69,9 +69,8 @@ impl Failure {
         if let Some(loc) = &self.location {
             lines.push(at_text(loc, self.frame.as_ref()))
         }
-        if self.validity == Validity::Current && scope == Scope::Recorded {
-            lines.push(js!["observed at revision ", num(self.observed_at)]);
-        } else if self.validity != Validity::Current {
+        let matched = self.validity == Validity::Current && scope == Scope::Recorded;
+        if self.validity != Validity::Current {
             let validity = match self.validity {
                 Validity::Pending => "pending",
                 Validity::Stale => "stale",
@@ -82,6 +81,15 @@ impl Failure {
                 ", observed at revision ",
                 num(self.observed_at)
             ]);
+        }
+        // Keep the observation and its producer together. The producer's revision
+        // can differ (inherited results) or be unknown even for a recorded match.
+        let mut origin = J::new();
+        if matched {
+            origin.push_js(&js!["observed at revision ", num(self.observed_at)]);
+            if self.recorded.is_some() || self.recorded_unknown {
+                origin.push_str(". ");
+            }
         }
         if let Some(f) = &self.recorded {
             let text = if advised {
@@ -107,9 +115,12 @@ impl Failure {
                     },
                 )
             };
-            lines.push(capitalize(&text));
+            origin.push_js(&capitalize(&text));
         } else if self.recorded_unknown {
-            lines.push(capitalize(&RECORDED_UNKNOWN_TEXT.into()))
+            origin.push_js(&capitalize(&RECORDED_UNKNOWN_TEXT.into()))
+        }
+        if !origin.is_empty() {
+            lines.push(origin)
         }
         if let Some(paths) = &self.changes
             && Some(paths.as_slice()) != shared
