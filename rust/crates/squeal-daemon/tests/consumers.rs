@@ -126,3 +126,31 @@ mod boundaries;
 
 #[path = "consumers/view.rs"]
 mod view;
+
+#[test]
+fn harness_evidence_tracks_only_exact_generations_and_preserves_siblings() {
+    use squeal_hooks::Harness::{ClaudeCode, Pi};
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    write(&writers, |tx| {
+        let first = open(tx, &main_key(), &start("startup"), &facts(10))?.consumer;
+        let sibling = open(tx, &peer(), &start("startup"), &facts(10))?.consumer;
+        let pi = Facts::new(10, Pi);
+        let kept = open(tx, &main_key(), &start("compact"), &pi)?;
+        assert_eq!(kept.consumer.harness(tx)?, ClaudeCode);
+        let next = open(tx, &main_key(), &Origin::Register, &pi)?.consumer;
+        assert!(first.harness(tx).is_err());
+        assert_eq!(next.harness(tx)?, Pi);
+        assert!(next.end(tx, 11)?);
+        assert_eq!(sibling.harness(tx)?, ClaudeCode);
+        for value in [r#"{"other\nmain":"unknown"}"#, "{}"] {
+            tx.execute(
+                "UPDATE meta SET value=? WHERE key='dev.consumer-harness:root'",
+                [value],
+            )?;
+            assert!(sibling.harness(tx).is_err());
+        }
+        Ok(())
+    });
+    writers.close().unwrap();
+}

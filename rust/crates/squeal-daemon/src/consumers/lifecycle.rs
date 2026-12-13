@@ -146,6 +146,12 @@ fn register(
         }
     }
     let consumer = replace(tx, key, facts.at)?;
+    slots::write(
+        tx,
+        key,
+        "dev.consumer-harness:",
+        Some(facts.harness.name().into()),
+    )?;
     Slot::RegistrationOwed.write(tx, key, primer.map(|p| object! {"primer"=>p}))?;
     Slot::StopWait.write(tx, key, None)?;
     Slot::Leaving.write(tx, key, None)?;

@@ -15,7 +15,7 @@ pub use turn::{Idle, Turn};
 pub use view::{Entry, View};
 
 use rusqlite::{Error, OptionalExtension, Result, Transaction, params};
-use squeal_hooks::Generation;
+use squeal_hooks::{Generation, Harness};
 use squeal_json::Value;
 use squeal_store::repos::{Consumer, slot};
 
@@ -106,6 +106,20 @@ impl Pin {
     }
     pub fn current(&self, tx: &Transaction<'_>) -> Result<bool> {
         Ok(self.key.resolve(tx)?.as_ref() == Some(self))
+    }
+
+    /// Scratch-only provenance. A request cannot supply a missing harness on restore.
+    pub fn harness(&self, tx: &Transaction<'_>) -> Result<Harness> {
+        use Harness::*;
+        if !self.current(tx)? {
+            return Err(Error::QueryReturnedNoRows);
+        }
+        let row = slots::all(tx, &self.key.meta("dev.consumer-harness:"))?;
+        let name = row.get(&self.key.slot()).and_then(Value::as_str);
+        [ClaudeCode, Codex, Antigravity, Pi, OpenCode]
+            .into_iter()
+            .find(|h| Some(h.name()) == name)
+            .ok_or(Error::InvalidQuery)
     }
 
     pub fn touch(&self, tx: &Transaction<'_>, at: i64, delivered: bool) -> Result<bool> {

@@ -22,6 +22,7 @@ fn remove(tx: &Transaction<'_>, key: &Key, at: i64, expire: bool) -> Result<()> 
     }
     view::forget(tx, key)?;
     slots::write(tx, key, "dev.consumer-generation:", None)?;
+    slots::write(tx, key, "dev.consumer-harness:", None)?;
     evidence::prune(tx, key)?;
     slots::put(tx, &key.meta("departed:"), at.into())
 }
