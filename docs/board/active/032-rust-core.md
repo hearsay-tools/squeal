@@ -56,7 +56,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-104 Lifecycle | running (`2224ac01`) | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
 | 032-105 Context facts | running (`cc1b904d`) | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
 | 032-106 Command evidence | running (`279a15c3`) | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
-| 032-107 Guarded renewal | planned | H, D socket and JS client | Allow only explicit old-to-new generation on a direct shims-only debt renewal |
+| 032-107 Guarded renewal | running (`bae871dc`) | H, D socket and JS client | Allow only explicit old-to-new generation on a direct shims-only debt renewal |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
