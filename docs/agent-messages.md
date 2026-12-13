@@ -29,6 +29,34 @@ Do not poll. Register a wait and end the turn:
 
 Incoming messages wake you without a wait. They close no wait. `cez message conversation <task-id>` shows the history with one peer. `cez message inbox` is a fallback read during an active turn. Record open request IDs and wait IDs in your handoff.
 
+## Landing
+
+For code, run `node scripts/landing-queue.ts` with the arguments below in the candidate worktree. This coordinates cooperating tasks in **one clone**. The private ref is local: never push it, mirror it or edit it by hand. Keep the queue separate from the hub release window.
+
+1. After independent PASS, fetch main and read `hsq message tasks` (including any further pages). Use `join <full-sha>` at the reviewed HEAD. Save the ticket and SHA in the handoff. A repeat for that same task and SHA recovers the ticket. `status` shows the order. When behind another owner, wait for that task's message or settlement, then read status again. Recheck after registering if a handoff could have raced the read. A wake is not a grant.
+2. **Migration and other clones.** Identify active landing coordinators. Confirm queue participation in this clone once per peer. For an older or separate coordinator, the queue head must also request the legacy turn by peer message, naming the candidate and version, and wait for explicit clearance. Honor earlier turns, notify these peers when giving back the turn and verify new arrivals before push. Stop on ambiguous ownership. Never treat silence or a stale timestamp as clearance.
+3. At the head, fetch again. Check the last main landing and nightly, the assigned next patch for bundle changes, a clean tree, the review PASS, the candidate branch head and completed successful CI for this exact SHA (including all applicable checks). If the candidate needs a rebase, release the ticket first. Prepare the version once on the new base, run the gates and review the delta before rejoining. A failing check also gives back the turn.
+4. Immediately before a fast-forward push, require `check <ticket> <full-sha>` to succeed. Push the explicit SHA to `refs/heads/main` without force. Verify that main contains it. On a lost response check the remote before retrying. On divergence do not overwrite main: give back the turn and rebuild.
+5. On landing, withdrawal or cancellation use `withdraw <ticket> <full-sha>`. Notify the new head by peer progress and report the landed SHA or withdrawal to waiting peers. A missed notification only delays a wake, never changes order. After a crash resume the owner and reconcile remote state before withdrawal. Only with operator confirmation that the owner cannot resume or still push, after checking main and the exact stale entry, use `recover <owner> <ticket> <full-sha> --confirm` and notify the successor. A different ticket must survive.
+
+## Release preparation
+
+After review, exact-commit CI, a clean build and the key check (process 6a), use a fresh scratch directory and the full release SHA. Disable replacement objects (`export GIT_NO_REPLACE_OBJECTS=1`).
+
+```sh
+pnpm exec tsx scripts/prepare-release.ts --commit "$sha" --out "$out"
+pnpm exec tsx scripts/prepare-release.ts --verify --commit "$sha" --out "$out"
+```
+
+Record the tag and digests. Preparation publishes nothing. Take the release window below, recheck the selected main commit, tag identities and hub state, then follow process 6a for tags and hub validation. Verify the prepared bytes again before publishing:
+
+```sh
+gh release create "$tag" --verify-tag --latest --title "squeal $version" --notes "$reviews" \
+  "$out/install.sh" "$out/squeal-codex-runtime.json.gz" "$out/squeal-codex-runtime.json"
+```
+
+Verify the latest release, target SHA, both hub entries and the three published digests before announcing success. On interruption inspect each remote step. Continue only on matching state, upload only missing assets and never clobber. Report partial state explicitly. Keep the same owner until reconciliation or a recorded handoff.
+
 ## Releases
 
 Two coordinators share the hub. Before a release, send each live peer coordinator a `request`: "releasing <version> from <sha>". Wait for their replies or for the 600-second deadline, then release. After the release, send each of them a `progress`: "released <version>; release window free". The release record itself stays in git, the hub and the GitHub release.
