@@ -224,6 +224,8 @@ fn stopped_failure_is_untold_but_not_fresh() {
     assert_eq!(r.read(|tx| c.turn(tx)).holds, 0);
 }
 
+#[path = "recorded_stop/delta.rs"]
+mod delta;
 #[path = "recorded_stop/effects.rs"]
 mod effects;
 #[path = "recorded_stop/matrix.rs"]
