@@ -157,6 +157,7 @@ impl Service {
                 end,
             ),
             Request::Native { settings, op, hook } => self.native(&settings, &op, &hook, end),
+            Request::Transfer(_) => Err(Refusal::Unavailable),
             Request::Stats => Ok(self.stats()),
             Request::Register { settings, replace } => self.register(settings, replace, end),
             Request::Unregister { root, registration } => {

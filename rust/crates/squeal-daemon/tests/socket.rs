@@ -53,6 +53,7 @@ impl Handler for Service {
             Request::Hook { .. }
             | Request::HookLifecycle { .. }
             | Request::HookOpen { .. }
+            | Request::Transfer(_)
             | Request::Native { .. } => Err(Refusal::Unavailable),
             Request::Shutdown => Ok(object! {}),
         }

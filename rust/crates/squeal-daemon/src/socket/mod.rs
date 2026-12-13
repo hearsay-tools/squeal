@@ -4,6 +4,7 @@ mod client;
 mod desk;
 mod lifecycle;
 mod message;
+pub(crate) use message::transfer;
 pub mod native;
 mod open;
 pub use open::OpenCheck;
@@ -131,6 +132,8 @@ pub enum Request {
         op: native::Operation,
         hook: squeal_hooks::Hook,
     },
+    /// Receive only. Only the internal observer client can encode these.
+    Transfer(transfer::Incoming),
     Stats,
     Shutdown,
 }
@@ -140,6 +143,9 @@ impl Request {
         match self {
             Self::Hook { root, .. } | Self::HookLifecycle { root, .. } => Some(root),
             Self::HookOpen { settings, .. } | Self::Native { settings, .. } => Some(&settings.root),
+            Self::Transfer(transfer::Incoming(Ok(transfer::Message::Open(o)))) => {
+                Some(&o.settings.root)
+            }
             _ => None,
         }
     }

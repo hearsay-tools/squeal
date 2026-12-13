@@ -65,6 +65,22 @@ pub fn call(
                 e
             }
         })?;
+    checked_exchange(
+        scratch,
+        owner,
+        &data,
+        Expected::for_request(request),
+        deadline,
+    )
+}
+
+pub(super) fn checked_exchange(
+    scratch: &Scratch,
+    owner: &Pong,
+    data: &[u8],
+    expected: Expected,
+    deadline: Instant,
+) -> io::Result<Reply> {
     let (stream, current) = open(scratch, deadline)?;
     if current.incarnation != owner.incarnation
         || current.version != owner.version
@@ -75,13 +91,7 @@ pub fn call(
     if current.lifecycle != Lifecycle::Ready {
         return Ok(Err(Refusal::Unavailable));
     }
-    exchange(
-        stream,
-        &current.incarnation,
-        &data,
-        Expected::for_request(request),
-        deadline,
-    )
+    exchange(stream, &current.incarnation, data, expected, deadline)
 }
 
 pub(super) fn exchange(

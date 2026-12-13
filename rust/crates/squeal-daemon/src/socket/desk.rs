@@ -1,7 +1,6 @@
 use super::transport::frame;
 use super::{
-    Handler, Lifecycle, Refusal, Request, Scratch, check, greeting, invalid, message, sys,
-    transport,
+    Handler, Lifecycle, Refusal, Scratch, check, greeting, invalid, message, sys, transport,
 };
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
@@ -182,12 +181,7 @@ impl Desk {
     }
     fn run(&self, mut peer: Peer) -> io::Result<()> {
         let tag = peer.data[4];
-        let (request, end) = Request::decode(
-            tag,
-            &transport::parse(&peer.data[5..])?,
-            self.scratch.clone_id(),
-            &self.token,
-        )?;
+        let (request, end) = message::receive(&peer.data, &self.scratch, &self.token, peer.end)?;
         drop(peer.data);
         let expected = message::Expected::for_request(&request);
         if let Some(root) = request.hook_root() {

@@ -1,5 +1,10 @@
-//! Offline codec for the two private Slow messages. No dispatch, clock reads,
-//! proof verification or retries. Never log the fields or derive Debug here.
+//! Two private Slow messages. Never log the fields or derive Debug here.
+mod exchange;
+pub(in crate::socket) use exchange::receive;
+#[allow(unused_imports, reason = "032-233: private caller not joined yet")]
+pub(crate) use exchange::send;
+#[cfg(test)]
+mod tests;
 use super::{VERSION, args, envelope, invalid, settings, transport};
 use crate::{
     observer_data::{
@@ -15,8 +20,12 @@ use squeal_json::{Value, array, object};
 use squeal_keys::digest::hex;
 use std::io;
 
-const OPEN: u8 = 13;
-const FINISH: u8 = 14;
+pub(super) const OPEN: u8 = 13;
+pub(super) const FINISH: u8 = 14;
+
+/// Opaque outside the crate. Err is a recognizable nonce with invalid
+/// material: deliver it to the same consuming handler, never retry it.
+pub struct Incoming(pub(crate) Result<Message, Nonce>);
 
 fn binary(v: &Value, size: std::ops::RangeInclusive<usize>) -> io::Result<Vec<u8>> {
     let text = v.as_str().ok_or_else(invalid)?;
@@ -179,6 +188,13 @@ impl Frame {
         Some(Nonce(fixed(self.body[5].as_array()?.first()?).ok()?))
     }
 
+    pub(super) fn incoming(&self) -> io::Result<Incoming> {
+        match self.decode() {
+            Ok(message) => Ok(Incoming(Ok(message))),
+            Err(error) => self.nonce().map(|n| Incoming(Err(n))).ok_or(error),
+        }
+    }
+
     pub(crate) fn decode(&self) -> io::Result<Message> {
         let fields = args(&self.body[5])?;
         match (self.tag, fields) {
@@ -193,6 +209,10 @@ impl Frame {
     }
 }
 
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "032-233: service still refuses Open")
+)]
 pub(crate) fn echo(value: &Echo) -> Value {
     object! {"echo" => array![hex(&value.nonce.0),hex(&value.opening.0)]}
 }
@@ -232,6 +252,10 @@ impl FinishReply<'_> {
         })
     }
 
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "032-233: service still refuses Finish")
+    )]
     pub(crate) fn encode(&self, reply: HookReply) -> Result<Value, Refusal> {
         native::Reply::Hook {
             route: self.route.clone(),
@@ -245,5 +269,48 @@ impl FinishReply<'_> {
             native::Reply::Hook { route, reply } if route == *self.route => Ok(reply),
             _ => Err(Refusal::Invalid),
         }
+    }
+}
+
+// Finish does not repeat the original hook or stamp. The transport can
+// reject impossible families, but only the retained inputs can narrow this
+// to the actual harness, generation and any already selected engine.
+fn target(value: &Value) -> Result<native::Route, Refusal> {
+    let id = value["native"][1].as_str().ok_or(Refusal::Invalid)?;
+    match id {
+        "unbound" => Ok(native::Route::Unbound),
+        _ if native::history(id) => Ok(native::Route::History(id.into())),
+        _ if native::hex(id) => Ok(native::Route::Engine(id.into())),
+        _ => Err(Refusal::Invalid),
+    }
+}
+
+pub(super) fn check_finish(value: &Value) -> Result<(), Refusal> {
+    use native::Route;
+    use squeal_hooks::Answer;
+    if value.as_object().is_none_or(|o| o.len() != 1) {
+        return Err(Refusal::Invalid);
+    }
+    let [tag, _, payload] = args(&value["native"]).map_err(|_| Refusal::Invalid)? else {
+        return Err(Refusal::Invalid);
+    };
+    if *tag != "admit" {
+        return Err(Refusal::Invalid);
+    }
+    match (target(value)?, HookReply::decode(payload)?) {
+        (Route::Unbound | Route::Engine(_), HookReply::Pending { .. }) => Ok(()),
+        (
+            Route::History(_) | Route::Engine(_),
+            HookReply::Answer {
+                generation: Some(_),
+                report,
+                answer,
+            },
+        ) if matches!(answer, Answer::Block(_) | Answer::Continue(_))
+            || matches!(answer, Answer::Silent) && report.is_none() =>
+        {
+            Ok(())
+        }
+        _ => Err(Refusal::Invalid),
     }
 }

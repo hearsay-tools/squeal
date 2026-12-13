@@ -29,10 +29,13 @@ fn malformed_finish_keeps_only_the_recognizable_nonce() {
         let frame = Frame::parse(&bytes, CLONE, SERVER, NOW).unwrap();
         assert!(frame.nonce() == Some(Nonce([0xcd; 32])));
         assert!(frame.decode().is_err());
+        assert!(
+            matches!(frame.incoming().unwrap(), Incoming(Err(Nonce(bytes))) if bytes == [0xcd; 32])
+        );
     }
 }
 
-fn open() -> Open {
+pub(super) fn open() -> Open {
     Open {
         settings: Settings {
             root: "/fixture".into(),
