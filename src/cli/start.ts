@@ -1,4 +1,4 @@
-import { type DaemonEndpoint, pinDaemon, requestDaemon } from "../core/daemon/client.js";
+import { endpointAt, type PinnedDaemon, pinDaemon, requestDaemon } from "../core/daemon/client.js";
 import { ensureDaemon, ensureDaemonProcess, recordedDaemon } from "../core/daemon/ensure.js";
 import { type DaemonMarks, leftovers, marksOf } from "../core/daemon/leftovers.js";
 import { isNewerVersion, squealVersion } from "../core/daemon/version.js";
@@ -139,32 +139,59 @@ function startedWord(result: "alive" | "spawned", status: StatusResult): string 
 /** The worktree's daemon while it stops: where it answers, its ping, its record and version. */
 interface Stopping {
   readonly socketPath: AbsolutePath;
-  /** `null` once its socket no longer answers. */
-  readonly ping: PingResponse | null;
-  /** `null` once it cleared it: only the handoff's claim is left. */
+  /** Only a ping proven to be the predecessor's, at the file that answered it. */
+  readonly target: PinnedDaemon | null;
+  /** The predecessor's registration, if still available. */
   readonly record: DaemonRecord | null;
   readonly from: string;
-  /** The socket file it answered at, when `replaceShort` pinned it: its `stop` goes only there. */
-  readonly endpoint?: DaemonEndpoint;
 }
 
 /**
- * The worktree's daemon when it is stopping (C9 as amended 2026-10-20): its
- * ping says `phase: "stopping"`, or the store says its shutdown began while
- * it holds its lock (`Presence.stopping`). `null` otherwise. The record is read
- * before the status, so with a status that says stopping it is the stopping
- * daemon's or none, never a successor's that registered after (row 011-110).
+ * A stopping ping identifies itself, even after its record cleared. For a
+ * shutdown seen only in the store, a live claim names the predecessor, not
+ * the listener: the successor answers before it registers (row 011-304).
+ * Read the record before the ping so registration during the request cannot
+ * give the stopping daemon its successor's token (row 011-110).
  */
 async function stoppingDaemon(root: AbsolutePath, now: () => number): Promise<Stopping | null> {
   const socketPath = await daemonSocket(root);
-  const answer = await askDaemon(socketPath, { type: "ping" }).catch(() => null);
-  const ping = answer?.ok === true && answer.type === "ping" ? answer : null;
   const record = recordedDaemon(root, 1_000);
+  const listener = await pingAt(socketPath);
   // Row 018-84: the daemon's presence alone, never the whole snapshot.
   const stopping = readDaemonLiveness(root, { now })?.stopping;
-  if (ping?.phase !== "stopping" && stopping === undefined) return null;
-  const from = stopping?.from ?? ping?.squealVersion ?? "";
-  return { socketPath, ping, record, from };
+  const ping = listener?.ping;
+  const matches = record !== null && ping !== undefined && sameStart(record, ping);
+  if (ping?.phase === "stopping") {
+    return {
+      socketPath,
+      target: listener,
+      record: matches ? record : null,
+      from: ping.squealVersion,
+    };
+  }
+  if (stopping === undefined) return null;
+  // A starting desk has no proof of registration. Even its version and
+  // start time can coincide with a predecessor's retained shutdown record.
+  const target = matches && ping.phase !== "starting" ? listener : null;
+  return { socketPath, target, record, from: stopping.from };
+}
+
+/** As in pinDaemon, check the socket file on connect, here even without a record. */
+async function pingAt(socketPath: AbsolutePath): Promise<PinnedDaemon | null> {
+  const endpoint = endpointAt(socketPath);
+  if (endpoint === null) return null;
+  const ping = await requestDaemon(
+    socketPath,
+    { type: "ping" },
+    CLI_SOCKET_TIMEOUT_MS,
+    endpoint,
+  ).catch(() => null);
+  return ping?.ok && ping.type === "ping" ? { endpoint, ping } : null;
+}
+
+/** A ping has the version and time, but not the registration token. */
+function sameStart(daemon: DaemonRecord | PingResponse, ping: PingResponse): boolean {
+  return daemon.startedAt === ping.startedAt && daemon.squealVersion === ping.squealVersion;
 }
 
 /**
@@ -186,13 +213,15 @@ async function replaceShort(root: AbsolutePath): Promise<Stopping | null> {
   const { socketPath } = record;
   const pinned = await pinDaemon(record, CLI_SOCKET_TIMEOUT_MS);
   if (pinned === null) return null;
-  const { endpoint, ping } = pinned;
   const request = { type: "step-down", version: squealVersion() } as const;
-  const accepted = await requestDaemon(socketPath, request, CLI_SOCKET_TIMEOUT_MS, endpoint).catch(
-    () => null,
-  );
+  const accepted = await requestDaemon(
+    socketPath,
+    request,
+    CLI_SOCKET_TIMEOUT_MS,
+    pinned.endpoint,
+  ).catch(() => null);
   if (accepted?.ok !== true || accepted.type !== "step-down" || !accepted.steppingDown) return null;
-  return { socketPath, ping, record, from: record.squealVersion, endpoint };
+  return { socketPath, target: pinned, record, from: record.squealVersion };
 }
 
 /** The incarnation the worktree's short handoff names (`PresenceFacts.short`), `null` with none. */
@@ -239,12 +268,15 @@ async function finishHandoff(
 ): Promise<number> {
   const now = io.now ?? Date.now;
   const began = performance.now();
-  const { ping, record } = stopping;
+  const { target, record, socketPath } = stopping;
   // Read while it runs: its record's token is its children's mark (as `squeal stop` reads them).
-  const marks = ping === null ? null : marksOf(ping.pid, tokenOf(ping, record));
-  if (ping !== null) await stopAt(stopping).catch(() => null);
-  const old = ping?.startedAt ?? record?.startedAt ?? null;
-  const claim = await claims(root, old, now, bounds.busyBoundMs);
+  const marks = target === null ? null : marksOf(target.ping.pid, record?.token ?? null);
+  if (target !== null) {
+    await requestDaemon(socketPath, { type: "stop" }, CLI_SOCKET_TIMEOUT_MS, target.endpoint).catch(
+      () => null,
+    );
+  }
+  const claim = await claims(root, record, now, bounds.busyBoundMs);
   if (typeof claim !== "boolean") {
     const command = statusCommand(io.env ?? process.env);
     io.stderr(
@@ -265,7 +297,7 @@ async function finishHandoff(
   }
   const own = squealVersion();
   const deadline = Date.now() + bounds.socketMs + bounds.lockMs;
-  if ((await served(root, deadline, (ping) => follows(ping, old, own))) !== "served") {
+  if ((await served(root, deadline, (ping) => follows(root, ping, stopping, own))) !== "served") {
     return stillHeld(root, stopping, marks, io, bounds);
   }
   const { from } = stopping;
@@ -283,27 +315,30 @@ async function finishHandoff(
   return 0;
 }
 
-/** Asks the stopping daemon to `stop`, at the socket file `replaceShort` pinned when it did. */
-function stopAt({ socketPath, endpoint }: Stopping): Promise<unknown> {
-  const stop = { type: "stop" } as const;
-  if (endpoint === undefined) return askDaemon(socketPath, stop);
-  return requestDaemon(socketPath, stop, CLI_SOCKET_TIMEOUT_MS, endpoint);
-}
-
 /** A daemon that serves after the stopping one: another start, not stopping, at least `own`. */
-function follows(ping: PingResponse, old: number | null, own: string): boolean {
-  return (
-    ping.startedAt !== old && ping.phase !== "stopping" && !isNewerVersion(own, ping.squealVersion)
-  );
+function follows(
+  root: AbsolutePath,
+  ping: PingResponse,
+  { record, target }: Stopping,
+  own: string,
+): boolean {
+  if (ping.phase === "stopping" || isNewerVersion(own, ping.squealVersion)) return false;
+  const old = record ?? target?.ping;
+  if (old === undefined || ping.startedAt !== old.startedAt) return true;
+  // A repeated start time alone proves neither identity nor registration. Only
+  // accept a matching registration distinct from the predecessor (row 011-304).
+  const current = recordedDaemon(root, STATUS_BUSY_TIMEOUT_MS);
+  if (current === null || !sameStart(current, ping)) return false;
+  return record ? handoffFrom(record) !== handoffFrom(current) : !sameStart(old, ping);
 }
 
 /**
  * Whether `start` spawns the successor: it wrote the claim (row 011-32), or
  * could not read or write one; not when a live claim for the stopping daemon,
- * started at `old`, is there, whose successor already waits. With the record
+ * recorded as `old`, is there, whose successor already waits. With the record
  * cleared, any live claim is the handoff's. Row 011-110: the record is read
  * again with the claim, in one write transaction, as a daemon registers: its
- * record and the claim's end in one. A record of another start than `old`'s
+ * record and the claim's end in one. A record of another incarnation than `old`
  * is a daemon that registered after the stopping one, the claim's successor
  * or another, which ended the handoff: `start` claims nothing and spawns
  * nothing that waits for the lock beside it. Spec 021 D1: a busy store is
@@ -312,7 +347,7 @@ function follows(ping: PingResponse, old: number | null, own: string): boolean {
  */
 async function claims(
   root: AbsolutePath,
-  old: number | null,
+  old: DaemonRecord | null,
   now: () => number,
   busyBoundMs: number | undefined,
 ): Promise<boolean | NotWritten> {
@@ -326,8 +361,8 @@ async function claims(
           const claim = readHandoff(store, id);
           return claim === null || at >= claim.boundAt;
         }
-        if (record.startedAt !== old) return false;
         const from = handoffFrom(record);
+        if (old === null || handoffFrom(old) !== from) return false;
         return claimHandoff(store, id, { from, to: squealVersion(), at }) !== null;
       }),
     { boundMs: busyBoundMs },
@@ -347,7 +382,8 @@ async function stillHeld(
   io: CliIo,
   bounds: StopBounds,
 ): Promise<number> {
-  const { ping, from } = stopping;
+  const { from } = stopping;
+  const ping = stopping.target?.ping ?? null;
   const after = `${(bounds.socketMs + bounds.lockMs) / 1_000} s`;
   const daemon = `the ${from === "" ? "" : `${from} `}daemon for ${root}${ping === null ? "" : ` (pid ${ping.pid})`}`;
   const lock = await lockFreed(root, ping, 0);
@@ -363,9 +399,4 @@ async function stillHeld(
       : `; ${left.length === 1 ? "a process it started still runs" : `${left.length} processes it started still run`}: ${named}`;
   io.stderr(`squeal: ${holds}${children}\n`);
   return 1;
-}
-
-/** The token the store records for the daemon of `ping`, `null` for another start or none. */
-function tokenOf(ping: PingResponse, record: DaemonRecord | null): string | null {
-  return record?.startedAt === ping.startedAt ? (record.token ?? null) : null;
 }

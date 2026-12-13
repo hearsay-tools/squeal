@@ -1,0 +1,170 @@
+[
+  {
+    "name": "join a starting successor before registration",
+    "record": null,
+    "listener": "successor",
+    "register": "during-wait",
+    "identity": "distinct",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "registration ends the claim between the liveness read and the claim transaction",
+    "record": null,
+    "listener": "successor",
+    "register": "after-liveness",
+    "identity": "distinct",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "a stopping predecessor's socket is replaced after its ping",
+    "record": "predecessor",
+    "listener": "predecessor",
+    "register": "after-liveness",
+    "identity": "distinct",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "a starting successor answers over a retained shutdown record",
+    "record": "predecessor",
+    "listener": "successor",
+    "register": "during-wait",
+    "identity": "distinct",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "a stopping ping with cleared record still receives stop",
+    "record": null,
+    "listener": "predecessor",
+    "register": "on-stop",
+    "identity": "distinct",
+    "expected": {
+      "stops": ["predecessor"],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "a shutdown record proves the serving predecessor before its phase changes",
+    "record": "predecessor",
+    "listener": "predecessor-ready",
+    "register": "on-stop",
+    "identity": "distinct",
+    "expected": {
+      "stops": ["predecessor"],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "a replacement binds before it registers",
+    "record": "predecessor",
+    "listener": "predecessor",
+    "register": "during-wait",
+    "identity": "distinct",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "a successor registers while the stopping ping is in flight",
+    "record": "predecessor",
+    "listener": "predecessor",
+    "register": "during-stopping-ping",
+    "identity": "same-time-version",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "two versions share a start time",
+    "record": "predecessor",
+    "listener": "predecessor",
+    "register": "after-liveness",
+    "identity": "same-time",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "only the registration token distinguishes their records",
+    "record": "predecessor",
+    "listener": "predecessor",
+    "register": "after-liveness",
+    "identity": "same-time-version",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "a starting listener can share the retained record's version and time",
+    "record": "predecessor",
+    "listener": "successor",
+    "register": "during-wait",
+    "identity": "same-time-version",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  },
+  {
+    "name": "a starting listener can share the retained record's time but not version",
+    "record": "predecessor",
+    "listener": "successor",
+    "register": "during-wait",
+    "identity": "same-time",
+    "expected": {
+      "stops": [],
+      "newWaiters": 0,
+      "claim": null,
+      "serving": "successor",
+      "exit": 0
+    }
+  }
+]
