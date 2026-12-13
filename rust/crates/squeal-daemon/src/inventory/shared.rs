@@ -12,7 +12,7 @@ use squeal_json::{Value, object};
 use squeal_keys::js::{compare_utf16, sort_utf16};
 use squeal_store::repos::TestFileRef;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     io,
 };
 
@@ -148,6 +148,12 @@ impl Delta {
 
     /// Run once with either batch. Read-modify-write each touched family inside this transaction.
     pub fn merge(&self, tx: &Transaction<'_>) -> Result<Growth> {
+        self.merge_projects(tx).map(|(growth, _)| growth)
+    }
+
+    /// Only actual additions, not all the projects in a repeated report.
+    pub(crate) fn merge_projects(&self, tx: &Transaction<'_>) -> Result<(Growth, BTreeSet<&str>)> {
+        let mut projects = BTreeSet::new();
         let before = stamp(tx)?;
         let mut after = before;
         for ((family, project), adds) in &self.additions {
@@ -168,12 +174,13 @@ impl Delta {
             if grew {
                 after = before.checked_add(1).ok_or_else(|| bad(STAMP))?;
                 put(tx, &key, &family.encode(entries))?;
+                projects.insert(project.as_str());
             }
         }
         if after != before {
             put(tx, STAMP, &after.to_string())?;
         }
-        Ok(Growth { before, after })
+        Ok((Growth { before, after }, projects))
     }
 }
 
