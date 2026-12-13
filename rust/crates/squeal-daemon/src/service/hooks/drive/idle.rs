@@ -1,6 +1,5 @@
 //! End without a Stop handoff, or drive one cancellable idle observation.
 mod history;
-use history::{check_policy, check_read};
 mod wake;
 use super::*;
 use crate::{
@@ -11,6 +10,7 @@ use crate::{
     stop_facts::Facts,
     writer,
 };
+use history::{check_policy, check_read};
 use settlement::Action as Write;
 use squeal_hooks::{
     Answer,
@@ -245,8 +245,8 @@ fn trim(
 }
 
 fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply> {
-    let mut step = checkout(ctx, step, timeout_ms)?;
     check_policy(ctx, &step)?;
+    let mut step = checkout(ctx, step, timeout_ms)?;
     let clock = step.clock();
     let turn = pin(ctx)?.turn();
     let by = clock.started() + u64::from(timeout_ms);

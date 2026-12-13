@@ -96,3 +96,28 @@ trim, a return to the original key cannot revive the debt. A rekey entirely
 between guarded reads cannot be proven from a hint. No durable history of
 every intermediate key is available. Tests use synthetic scratch rows and
 real guards, not CLI routing, cancellation wiring or timing measurements.
+
+## Peer Claude Wait (032-230)
+
+- 223 keeps the waiter on one Ready service. For a validated main Wait
+  with `Prior::Expected(stamp)`, call `hooks::peer_idle::IdleInput::expected(hook,
+  &stamp)?` once before reserving 213. Use `input.expiry()` for that slot:
+  the original timeout plus 2 s for Seen, debiting setup. `end` below bounds
+  one operation only. No cancellation or receipt authority in the resume.
+- `service.peer_idle(settings, original, input, engine.as_deref(), end,
+  || checkout.win().is_ok(), encode)?` takes the original literal settings
+  and Prepare, not Poll. First peer admission uses `None`; on each Poll
+  check out the original before selecting this root's current engine. Use
+  the same checkout for the win and any subsequent park. Cancellation of a
+  quiet poll is checked at park, not by spending its token in the driver.
+- `Continue((resume, retry_ms))`: charge `resume.retention()` as other bytes,
+  park and encode the rotated unbound token. Client sleeps. On the next
+  call use `IdleInput::Resume(resume)`. Only the same peer epoch or a first
+  checked engine can continue. Both require the original generation, durable
+  turn and policy. A transient engine between observations cannot be tracked
+  continuously. A different history epoch is refused.
+- `Break(value)`: return the already encoded answer, drop checkout. A peer
+  Wake stays on its History epoch for the vote. Even a first live Pending
+  is bound: Poll/Cancel/Verdict on tag 9 only. Never return to the table,
+  retry on loss or fall back from refused selection. Scratch callback tests
+  cover this handoff, not socket dispatch or the caller's waiter lock.

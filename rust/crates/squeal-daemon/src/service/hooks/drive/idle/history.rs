@@ -1,11 +1,15 @@
 //! The caller, not an engine book, owns the waiter lock and original clock.
 use super::*;
+use crate::service::hooks::peer_idle;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 impl<'a> Live<'a> {
     pub(in crate::service) fn resume_idle(&mut self, step: Step<'a>) -> Result<Reply> {
         self.engine()?;
-        run(self, step)
+        let Event::Wait { timeout_ms } = step.prepare().event else {
+            return Err(Refusal::Invalid);
+        };
+        wait(self, step, timeout_ms)
     }
 
     /// One unbound observation under HistoryAccess or Private::with_call.
@@ -119,8 +123,6 @@ impl<'a> Live<'a> {
         delay(self, wait.retry_ms)
     }
 }
-
-use crate::service::hooks::peer_idle;
 
 // Only a Claude Wait continued from unbound observation has a pinned digest.
 // Compare quiet steps too, and the actual projection after a claim.
