@@ -28,7 +28,7 @@ impl Settings {
         Ok(())
     }
 
-    pub(super) fn params(&self, last: Value) -> io::Result<Value> {
+    pub(crate) fn params(&self, last: Value) -> io::Result<Value> {
         self.check_size()?;
         let env = self
             .env
