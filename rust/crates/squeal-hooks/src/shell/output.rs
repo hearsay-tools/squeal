@@ -23,6 +23,24 @@ pub(super) fn skill_line(path: &JsString) -> JsString {
     ]
 }
 
+pub(super) fn trailing_primer(units: &[u16]) -> &[u16] {
+    // trailingPrimer("\n\n" + text): a primer alone counts for capping, but
+    // registeredSkillLine requires the paragraph break in the original text.
+    let last = units
+        .windows(2)
+        .rposition(|w| w == BREAK)
+        .map_or(0, |p| p + 2);
+    let paragraph = &units[last..];
+    if paragraph.len() <= PRIMER_CAP
+        && !paragraph.contains(&LF)
+        && paragraph.starts_with(&OPENING.encode_utf16().collect::<Vec<_>>())
+    {
+        paragraph
+    } else {
+        &[]
+    }
+}
+
 fn cap(
     text: &JsString,
     harness: Harness,
@@ -32,25 +50,13 @@ fn cap(
 ) -> JsString {
     let limit = limit(harness);
     let units: Vec<_> = text.units().collect();
-    // trailingPrimer("\n\n" + text): a primer alone counts for capping, but
-    // registeredSkillLine requires the paragraph break in the original text.
-    let last = units
-        .windows(2)
-        .rposition(|w| w == BREAK)
-        .map_or(0, |p| p + 2);
-    let paragraph = &units[last..];
-    let primer = if paragraph.len() <= PRIMER_CAP
-        && !paragraph.contains(&LF)
-        && paragraph.starts_with(&OPENING.encode_utf16().collect::<Vec<_>>())
-    {
-        paragraph
-    } else {
-        &[]
-    };
+    let primer = trailing_primer(&units);
     let head = &units[..units.len() - primer.len()];
     let head = head.strip_suffix(&BREAK).unwrap_or(head);
     let mut tail = Vec::new();
-    if let Some(path) = skill.filter(|_| start || (last != 0 && !primer.is_empty())) {
+    if let Some(path) =
+        skill.filter(|_| start || (primer.len() < units.len() && !primer.is_empty()))
+    {
         if !head.is_empty() {
             tail.extend(BREAK);
         }
