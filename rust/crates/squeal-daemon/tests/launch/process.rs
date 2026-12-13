@@ -101,9 +101,22 @@ fn server() {
         }
         match listener.accept() {
             Ok((mut client, _)) => {
+                let gate = root.join("hold-reply");
+                if gate.exists() {
+                    fs::write(root.join("accepted"), []).unwrap();
+                    until(|| !gate.exists());
+                }
                 let mut bytes = vec![u8::from(root.join("registered").exists())];
                 bytes.extend(guard.incarnation().bytes());
-                client.write_all(&bytes).unwrap();
+                // A probe that reached its deadline no longer wants the reply.
+                if let Err(e) = client.write_all(&bytes)
+                    && !matches!(
+                        e.kind(),
+                        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+                    )
+                {
+                    panic!("fixture reply failed: {e}");
+                }
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(PAUSE),
             Err(e) => panic!("{e}"),
@@ -199,6 +212,10 @@ fn timeout_does_not_free_the_childs_lifetime_or_launch_again() {
     let (dir, s) = fixture();
     let root = dir.path().canonicalize().unwrap();
     let launch = launch(&root);
+    // Force the deadline-limited probe to close before its reply, then
+    // require the same server to answer the next connection.
+    let gate = root.join("hold-reply");
+    fs::write(&gate, []).unwrap();
     let err = ensure(
         &s,
         &launch,
@@ -208,6 +225,8 @@ fn timeout_does_not_free_the_childs_lifetime_or_launch_again() {
     .unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::TimedOut);
     assert!(ServerGuard::acquire(&s).is_err());
+    assert!(root.join("accepted").exists());
+    fs::remove_file(gate).unwrap();
     let starting = probe(&s, deadline()).unwrap();
     assert_eq!(starting.lifecycle, Lifecycle::Starting);
     fs::write(root.join("registered"), []).unwrap();
