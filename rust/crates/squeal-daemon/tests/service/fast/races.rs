@@ -85,3 +85,62 @@ fn three_confirmed_revision_misses_do_not_install_unchecked_idle() {
     assert_eq!(c.handle().evidence(end()).unwrap().revision, first + 3);
     assert!(c.turn("main").unwrap().0.idle.is_none());
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn failure_after_at_stop_seed_stays_owed_not_a_reconstructed_header() {
+    let c = Case::start(
+        Harness::ClaudeCode,
+        r#""baseline":{"onStart":"lookup-then-run-missing"},"stop":{"waitMs":1500}"#,
+        r#"import test from 'node:test';
+import {existsSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {setTimeout} from 'node:timers/promises';
+test('arrived',async()=>{
+ const dir=tmpdir();writeFileSync(dir+'/starts','');
+ const end=Date.now()+15000;
+ while(!existsSync(dir+'/go')){if(Date.now()>end)throw Error('test gate');await setTimeout(10)}
+ throw Error('failed');
+});"#,
+    );
+    let h = c.handle();
+    wait(|| h.temp().join("starts").exists());
+    let reply = c.main(false);
+    fs::write(h.temp().join("go"), "").unwrap();
+    let Reply::Pending { wait: token, .. } = reply else {
+        panic!("{:?}", reply.encode())
+    };
+    wait(|| h.last().is_ok_and(|o| o.notifications > 0 && !o.running));
+    let reply = c.poll(token);
+    assert!(
+        matches!(
+            reply,
+            Reply::Answer {
+                answer: Answer::Silent,
+                report: None,
+                ..
+            }
+        ),
+        "{:?}",
+        reply.encode()
+    );
+    let reply = c.main(false);
+    let Reply::Answer {
+        answer: Answer::Context(text),
+        report: Some(id),
+        ..
+    } = reply
+    else {
+        panic!("{:?}", reply.encode())
+    };
+    assert!(text.as_str().unwrap().contains("arrived"));
+    c.vote("main", id, true);
+    assert!(matches!(
+        c.main(false),
+        Reply::Answer {
+            answer: Answer::Silent,
+            report: None,
+            ..
+        }
+    ));
+}

@@ -145,3 +145,62 @@ fn blocked_child_clears_exact_mark_only_with_accepted_delta_then_fork_cleans_up(
     ));
     assert!(c.turn("child").is_none() && c.turn("main").is_some());
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn idle_poll_after_record_timeout_counts_no_news_hold_on_own_new_turn() {
+    let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
+    c.open("main");
+    let Reply::Pending { wait, .. } = c.main(false) else {
+        panic!("expected grace")
+    };
+    // Let the server's original (not the poll's) 500 ms deadline expire.
+    std::thread::sleep(Duration::from_millis(510));
+    let (text, id) = block(c.poll(wait));
+    assert!(text.contains("sq run suite --wait") && id.is_none());
+    let (turn, _) = c.turn("main").unwrap();
+    assert!(turn.idle.is_none() && turn.holds == 1);
+    assert!(matches!(
+        c.main(false),
+        Reply::Answer {
+            answer: Answer::Silent,
+            ..
+        }
+    ));
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn resumed_child_cannot_be_removed_by_late_acceptance() {
+    let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
+    c.open("child");
+    c.act("child", settlement::Action::Prompt);
+    c.fail();
+    let Reply::Answer {
+        report: Some(report),
+        answer: Answer::Context(_),
+        ..
+    } = c.child(true, false)
+    else {
+        panic!("expected delivery")
+    };
+    // Model the clearing write of a continuation with the same active turn.
+    c.act("child", settlement::Action::Leaving(None));
+    let mut h = prepare("child", None);
+    h.action = Action::Verdict {
+        report,
+        accepted: true,
+    };
+    assert_eq!(c.refused(h), Refusal::Conflict);
+    assert!(c.turn("child").unwrap().1.is_none());
+    let Reply::Answer {
+        report: Some(id),
+        answer: Answer::Context(_),
+        ..
+    } = c.child(true, false)
+    else {
+        panic!("lost delivery")
+    };
+    c.vote("child", id, true);
+    assert!(c.turn("child").is_none());
+}

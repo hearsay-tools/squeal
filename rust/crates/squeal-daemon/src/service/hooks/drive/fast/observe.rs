@@ -8,6 +8,10 @@ impl Driver<'_> {
     ) -> Result<Next> {
         let lease = if self.phase == Phase::Precheck {
             None
+        } else if self.phase == Phase::Decide && self.state.machine.ensure_if_stale() {
+            // PrepareNews already won the poll. Silent contact can advance
+            // our turn, so use Live's new pin, not the spent poll's checkout.
+            Some(reserve(ctx)?)
         } else {
             Some(self.step.claim(ctx)?)
         };
@@ -55,11 +59,9 @@ impl Driver<'_> {
             Plan::Facts
         };
         req.observe(ctx.scratch, mode, presence, plan, |cut| {
-            if !matches!(mode, Mode::Pending(_)) {
-                cut.recheck()?;
-                if !ctx.presence().is_ok_and(|p| p.started == started) {
-                    return Ok(Err(Refusal::Conflict));
-                }
+            cut.recheck()?;
+            if !ctx.presence().is_ok_and(|p| p.started == started) {
+                return Ok(Err(Refusal::Conflict));
             }
             Ok(self.decide(ctx, lease, cut))
         })

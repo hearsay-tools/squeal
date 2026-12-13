@@ -47,10 +47,15 @@ impl Driver<'_> {
                     .map_err(unavailable)?;
                 }
                 let reply = self.reply(ctx, None, None)?;
+                let c = consumer(ctx)?.clone();
+                let mark = self.state.leaving_at;
                 lease.ok_or(Refusal::Conflict)?.silent(
                     ctx,
                     bundle,
-                    move |tx| cut.guard.revalidate(tx),
+                    move |tx| {
+                        Ok(cut.guard.revalidate(tx)?
+                            && (mark.is_none() || leaving(&c, tx)? == mark))
+                    },
                     reply,
                 )?;
                 // A null plan has already advanced its own priors. Do not reuse

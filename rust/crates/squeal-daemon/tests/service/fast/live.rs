@@ -9,6 +9,11 @@ struct Case {
 }
 impl Case {
     fn new(who: Harness, config: &str, test: &str) -> Self {
+        let case = Self::start(who, config, test);
+        case.handle().evidence(end()).unwrap();
+        case
+    }
+    fn start(who: Harness, config: &str, test: &str) -> Self {
         let mut f = Fixture::new();
         let s = &mut f.settings;
         let peer = std::env::var("SQUEAL_PEER_NODE").unwrap();
@@ -26,9 +31,7 @@ impl Case {
         fs::create_dir(s.root.join("node_modules")).unwrap();
         fs::write(s.root.join("x.test.mjs"), test).unwrap();
         let id = f.register();
-        let case = Self { f, id, who };
-        case.handle().evidence(end()).unwrap();
-        case
+        Self { f, id, who }
     }
     fn handle(&self) -> crate::registration::Handle {
         self.f
