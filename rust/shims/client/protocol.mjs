@@ -163,7 +163,7 @@ const refusals = [
   "TooLarge",
   "Failed",
 ];
-export function decode(frame, server, action, expected, pin) {
+export function decode(frame, server, action, expected) {
   if (!Array.isArray(frame) || frame.length !== 4 || frame[0] !== 1 || frame[1] !== server)
     return miss;
   const [, , ok, data] = frame;
@@ -177,7 +177,7 @@ export function decode(frame, server, action, expected, pin) {
   )
     return miss;
   if (data.hook[0] !== 1) return miss;
-  if (expected) return prepared(data.hook, expected, pin);
+  if (expected) return prepared(data.hook, expected);
   return control(data.hook, action);
 }
 
@@ -201,19 +201,29 @@ function control(hook, action) {
   }
 }
 
-function prepared(hook, expected, pin) {
+function validEvidence([, , generation, report, answer, evidence], { harness, handed }) {
+  if (harness !== "pi" || generation === null) return false;
+  if (evidence === "cleared") return true;
+  if (evidence !== "included" || handed !== null || report === null) return false;
+  // Check that a header could be carried. Never classify or strip the message.
+  return (answer[0] === "text" && !!answer[1]) || (answer[0] === "run" && !!answer[2]);
+}
+
+function prepared(hook, expected) {
+  const { pin } = expected;
   const [, kind, a, b, answer] = hook;
   const n = hook.length;
   if (kind === "pending" && n === 4 && token(a, "w") && bounded(b, 1000))
     return { kind, wait: a, delay: b };
   if (
     kind !== "answer" ||
-    n !== 5 ||
+    (n !== 5 && n !== 6) ||
     !generation(a) ||
     (pin !== null && pin !== a) ||
     (b !== null && (a === null || !token(b, "r"))) ||
-    !matches(expected, answer)
+    !matches(expected.answer, answer)
   )
     return miss;
-  return { kind, generation: a, report: b, answer };
+  if (n === 6 && !validEvidence(hook, expected)) return miss;
+  return { kind, generation: a, report: b, answer, registration: n === 6 ? hook[5] : null };
 }

@@ -22,7 +22,7 @@ const opened = await createClient(facts).open(origin, { by, signal });
 if (opened.kind === 'opened') {
   const client = createClient({ ...facts, registration });
   const result = await client.prepare(origin, {
-    generation: opened.generation, startedMs, by, signal,
+    generation: opened.generation, handed: null, startedMs, by, signal,
   });
   if (result.kind === 'answer') {
     const accepted = acceptInHost(result.answer); // boolean, not model display
@@ -45,12 +45,21 @@ if (opened.kind === 'opened') {
   Use one call per target, sessions then consumers under one deadline.
   `endConsumer` is OpenCode only. Do not end a whole session on disposal.
   Both use tag 10 `[root,hook]`, no engine. No off-daemon socketpair here.
-- `prepare(event, {generation, startedMs, by, signal?})` uses tag 9
+- `prepare(event, {generation, startedMs, by, signal?, handed?})` uses tag 9
   `[root,registration,hook]`. Use v1 origin, event and answer tuples, not
-  raw host objects. `generation` is the known g-token or explicit null to
-  resolve at entry. `startedMs` is the original entry epoch ms. Success:
-  `{kind:'answer', generation, answer, vote}`. Check `kind` even for
+  raw host objects. `generation` is the known g-token. Use explicit null only
+  before a first pin, to resolve at entry. `startedMs` is the original entry
+  epoch ms. Success:
+  `{kind:'answer', generation, answer, registration, vote}`. Check `kind` even for
   `['report',null]` (silent Stop). Preserve optional delta fields by arity.
+- Pi: `handed` is null/absent or the same g-token as `generation`. The latter
+  appends that g-token after the event. Remember `result.generation` only for
+  the same binding and after timely acceptance of an `"included"` header.
+  Keep that memory across an ambiguous clear or lost vote. Send it on the next
+  prepare. Forget it on `result.registration === "cleared"` for that same
+  generation. `registration: null` says nothing about a header. A held report
+  may be other news, a clear retry, or mixed. Do not inspect or strip the
+  text. The result field is not the engine pin in the input binding.
 - `vote` is null unless held. Call `await vote(true|false)` **once** at
   timely host acceptance or rejection. Only `{kind:'verdict', accepted}`
   confirms that exact report and vote. Never replay on loss. EOF, timeout,
@@ -62,8 +71,8 @@ if (opened.kind === 'opened') {
   `['wait',ms]` has at most `ms` (1..3540000), at most 2 s per exchange.
   Pending replies sleep 1..1000 ms outside the connection, then poll using
   the new w-token. Reuse anywhere in this wait is a miss. The client keeps
-  one token per poll until the wait ends. Wait sockets and timers are unreferenced. Use an
-  independent `AbortController` per wait or instance. Aborting closes that
+  one token per poll until the wait ends. Wait sockets and timers are
+  unreferenced. Use an independent `AbortController` per wait or instance. Aborting closes that
   call and invalidates its vote. A known wait gets one best-effort cancel
   within the original budget. No token before first response; expiry is
   authoritative. Re-arm and disposal ordering belong to the host.
@@ -78,10 +87,8 @@ same-uid replacement or filesystem stalls. Frame limits 512 B / 256 KiB /
 synchronization: the client also checks monotonic elapsed time. The daemon
 must fence generation, registration and effects through submission.
 
-No D15 host parity claim. In particular v1 does not identify a registration
-header within mixed Pi news. The Pi integration must track handed registrations
-with explicit evidence and coordinate suppression with the daemon. Do not
-infer a handed header from a token or strip text. Check the installed Bun
+No D15 host parity claim. The Pi instance owns handed memory, not this
+stateless client. The daemon owns durable evidence. Check the installed Bun
 import allowlist at packaging. No live path, plugin or launcher is exercised.
 
 From the repository root run `node --test rust/shims/client/*.test.mjs` on

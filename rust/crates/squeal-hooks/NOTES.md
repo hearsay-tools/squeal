@@ -47,10 +47,10 @@ in short calls; cancel it on input. End without starting an engine.
 [1,"pi","s","main",["open",[42],["start","resume"]]]
 {"hook":[1,"opened","g0123456789abcdef0123456789abcdef"]}
 [1,"pi","s","main",["prepare","g0123456789abcdef0123456789abcdef",1000,[42],"squeal","/fixture/SKILL.md",["start","resume"]]]
-{"hook":[1,"answer","g0123456789abcdef0123456789abcdef","r23456789abcdef0123456789abcdef01",["text","header\ud800"]]}
+{"hook":[1,"answer","g0123456789abcdef0123456789abcdef","r23456789abcdef0123456789abcdef01",["text","header\ud800"],"included"]}
 [1,"pi","s","main",["verdict","r23456789abcdef0123456789abcdef01",true]]
 {"hook":[1,"verdict","r23456789abcdef0123456789abcdef01",true]}
-[1,"pi","s","main",["prepare","g0123456789abcdef0123456789abcdef",2000,[42],"squeal",null,["wait",3540000]]]
+[1,"pi","s","main",["prepare","g0123456789abcdef0123456789abcdef",2000,[42],"squeal",null,["wait",3540000],"g0123456789abcdef0123456789abcdef"]]
 {"hook":[1,"pending","w123456789abcdef0123456789abcdef0",250]}
 [1,"pi","s","main",["poll","w123456789abcdef0123456789abcdef0"]]
 {"hook":[1,"pending","w223456789abcdef0123456789abcdef0",250]}
@@ -88,6 +88,13 @@ retained skill path if available (never for OpenCode). No execution, install
 or filesystem authority. Tool cwd is input to recognition only. Never resolve
 against ambient daemon cwd.
 
+Pi only (032-96): `Action::PrepareHanded(Box<Prepare>)` appends one `g`
+**after** event. It must equal the non-null `Prepare.generation`. It means
+that this instance already accepted that header. Null or absent JS `handed`
+uses `Action::Prepare` with no extra field. Neither is permission to switch
+generations. Keep the distinction through every deferred poll. All other
+harnesses retain the original shape.
+
 Events (first element is the string tag; flags are booleans):
 
 | Harness | Entries and normalization |
@@ -118,6 +125,15 @@ non-null report ID requires a generation. Null report means no vote needed.
   item for absent primer), `[reason,text|null]`, `[report,text|null]` (stop),
   `[endTurn,ended]` (boolean), `[text,text|null]` (wait), `[pong]`. Null
   policy wait means absent; otherwise finite nonnegative, including fractions.
+
+Pi only: `Reply::PiAnswer { generation, report, answer, registration }`
+appends `"included"` or `"cleared"` after the answer tuple. Generation is
+required. `PiRegistration::Included` requires a held report and nonempty
+text or run news containing the header. Never include a handed header again.
+`PiRegistration::Cleared` means the matching durable mark was observed clear,
+not that a vote was sent. For no evidence use ordinary `Reply::Answer`.
+Same message and report shape can accompany any of the three. Preserve all
+other news and primer fields. No registration evidence on control replies.
 
 Tokens are opaque, `g` (generation), `w` (wait) or `r` (report) plus 32
 lowercase hex digits. Type and syntax are not authority. D mints fresh IDs,

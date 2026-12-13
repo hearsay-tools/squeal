@@ -167,6 +167,30 @@ See [exchange v1](../../../squeal-hooks/NOTES.md) for inner examples and caps
   receipt authority at admission, submission and after projection. No such
   authority, SQL or business decisions here.
 
+### Pi handover (032-96)
+
+Match `Action::Prepare(p) | Action::PrepareHanded(p)` on tag 9. Only the
+latter asserts that the Pi instance has the header for `p.generation` (always
+Some there). Resolve and verify the actual generation as usual. Preserve the
+handed flag, pin and original event in 95's continuation state. A poll alone
+carries none of them. Neither socket end can check an earlier call's pin in
+isolation. JS checks that pin and answer family through the final poll.
+
+For a handed header still owed, suppress only that header, not other news.
+Retry the exact clear held with the new answer. Never report that proposed
+write as a durable clear. Return `squeal_hooks::Reply::Answer` for no evidence.
+Use `Reply::PiAnswer { generation, report, answer, registration }.encode()`
+(from `squeal_hooks`) with `PiRegistration::Included` for a held header or
+`PiRegistration::Cleared` for an observed clearance of **this** generation.
+A direct handed prepare cannot return Included. Enforce that in the deferred
+handler too. Never renew a pin implicitly. No lifecycle or verdict changes.
+
+`SQUEAL_NODE=/absolute/path/to/node ~/.cargo/bin/cargo test --locked -j 2
+-p squeal-daemon --test socket continuation:: -- --include-ignored` from
+`rust/` uses 95's authority, the real socket and client, synthetic answers and
+scratch writers. It checks vote and cancellation, not durable delivery or
+engine service binding. Without the flag, the Rust caller still tests rotation.
+
 ### Private pre-engine operation
 
 Only after proven absence, acquire `let mut guard = ServerGuard::acquire(&scratch)?;`

@@ -76,18 +76,25 @@ impl Hook {
     pub fn decode(v: &Value) -> Result<Self> {
         Self::decode_with(v, |h, main, a| {
             Ok(match tagged(a)? {
-                ("prepare", [pin, start, p, command, skill, e]) => {
+                ("prepare", [pin, start, p, command, skill, e, handed @ ..]) => {
                     if !h.traits().skill && !skill.is_null() {
                         return Err(Invalid);
                     }
-                    Action::Prepare(Box::new(Prepare {
+                    let prepare = Box::new(Prepare {
                         generation: optional(pin, generation)?,
                         started_ms: integer(start)?,
                         process: optional(p, process)?,
                         command: nonempty(command, 8192)?,
                         skill: optional(skill, |s| nonempty(s, 4096))?,
                         event: Event::read(h, main, e)?,
-                    }))
+                    });
+                    match handed {
+                        [] => Action::Prepare(prepare),
+                        [g] if h == Pi && !pin.is_null() && g == pin => {
+                            Action::PrepareHanded(prepare)
+                        }
+                        _ => return Err(Invalid),
+                    }
                 }
                 ("poll", [w]) => Action::Poll(wait(w)?),
                 ("cancel", [w]) => Action::Cancel(wait(w)?),
@@ -102,15 +109,21 @@ impl Hook {
 
     pub fn encode(&self) -> Result<Value> {
         let v = self.payload(match &self.action {
-            Action::Prepare(p) => array![
-                "prepare",
-                p.generation.as_ref().map(|g| &g.0),
-                p.started_ms,
-                p.process.as_ref().map(process_value),
-                &p.command,
-                p.skill.as_ref(),
-                p.event.value()
-            ],
+            Action::Prepare(p) | Action::PrepareHanded(p) => {
+                let mut fields = vec![
+                    "prepare".into(),
+                    p.generation.as_ref().map(|g| &g.0).into(),
+                    p.started_ms.into(),
+                    p.process.as_ref().map(process_value).into(),
+                    (&p.command).into(),
+                    p.skill.as_ref().into(),
+                    p.event.value(),
+                ];
+                if matches!(self.action, Action::PrepareHanded(_)) {
+                    fields.push((&p.generation.as_ref().ok_or(Invalid)?.0).into());
+                }
+                Value::Array(fields)
+            }
             Action::Poll(w) => array!["poll", &w.0],
             Action::Cancel(w) => array!["cancel", &w.0],
             Action::Verdict { report, accepted } => array!["verdict", &report.0, *accepted],

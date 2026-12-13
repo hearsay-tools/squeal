@@ -1,6 +1,9 @@
 use super::{Request, flag, invalid};
 use crate::socket::{Refusal, Reply};
-use squeal_hooks::{Action, Generation, Lifecycle, LifecycleReply, Reply as HookReply, WaitId};
+use squeal_hooks::{
+    Action, Generation, Harness, Lifecycle, LifecycleReply, PiRegistration, Reply as HookReply,
+    WaitId,
+};
 use squeal_json::{Value, array};
 use std::io;
 
@@ -53,8 +56,12 @@ impl From<squeal_hooks::Error> for Refusal {
 // A poll doesn't carry the original event. Its answer family is the adapter's check.
 pub(in crate::socket) enum Expected {
     Service,
-    Prepare(Option<Generation>),
-    Poll(WaitId),
+    Prepare {
+        pin: Option<Generation>,
+        harness: Harness,
+        handed: bool,
+    },
+    Poll(WaitId, Harness),
     Control(Action),
     Open,
     End,
@@ -64,8 +71,12 @@ impl Expected {
     pub fn for_request(request: &Request) -> Self {
         match request {
             Request::Hook { hook, .. } => match &hook.action {
-                Action::Prepare(p) => Self::Prepare(p.generation.clone()),
-                Action::Poll(id) => Self::Poll(id.clone()),
+                Action::Prepare(p) | Action::PrepareHanded(p) => Self::Prepare {
+                    pin: p.generation.clone(),
+                    harness: hook.harness,
+                    handed: matches!(hook.action, Action::PrepareHanded(_)),
+                },
+                Action::Poll(id) => Self::Poll(id.clone(), hook.harness),
                 action => Self::Control(action.clone()),
             },
             Request::HookLifecycle { hook, .. } => match hook.action {
@@ -74,6 +85,27 @@ impl Expected {
             },
             _ => Self::Service,
         }
+    }
+
+    fn answer(&self, generation: Option<&Generation>, evidence: Option<PiRegistration>) -> bool {
+        let harness = match self {
+            Self::Prepare {
+                pin,
+                harness,
+                handed,
+            } => {
+                if pin.is_some() && pin.as_ref() != generation {
+                    return false;
+                }
+                if *handed && evidence == Some(PiRegistration::Included) {
+                    return false;
+                }
+                harness
+            }
+            Self::Poll(_, harness) => harness,
+            _ => return false,
+        };
+        evidence.is_none() || *harness == Harness::Pi
     }
 
     pub fn validate(&self, value: &Value) -> Result<(), Refusal> {
@@ -87,15 +119,16 @@ impl Expected {
             _ => match HookReply::decode(value)? {
                 HookReply::Miss => true,
                 HookReply::Pending { wait, .. } => match self {
-                    Self::Prepare(_) => true,
-                    Self::Poll(id) => *id != wait,
+                    Self::Prepare { .. } => true,
+                    Self::Poll(id, _) => *id != wait,
                     _ => false,
                 },
-                HookReply::Answer { generation, .. } => match self {
-                    Self::Prepare(Some(pin)) => generation.as_ref() == Some(pin),
-                    Self::Prepare(None) | Self::Poll(_) => true,
-                    _ => false,
-                },
+                HookReply::Answer { generation, .. } => self.answer(generation.as_ref(), None),
+                HookReply::PiAnswer {
+                    generation,
+                    registration,
+                    ..
+                } => self.answer(Some(&generation), Some(registration)),
                 ack => matches!(self, Self::Control(action) if ack.matches_control(action)),
             },
         };

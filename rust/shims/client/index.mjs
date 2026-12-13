@@ -41,27 +41,35 @@ export function createClient(input) {
   if (pins.process) pins.process = pins.process.slice();
   const { harness, session, agent, server } = pins;
 
-  async function send(tag, action, b, expected, pin) {
+  async function send(tag, action, b, expected) {
     if (!live(b)) return miss;
     const frame = await exchange(pins, tag, [1, harness, session, agent, action], b);
-    const result = decode(frame, server, action, expected, pin);
+    const result = decode(frame, server, action, expected);
     return live(b) ? result : miss;
   }
 
-  function prepared({ answer, generation, report }, b) {
+  function prepared({ answer, generation, report, registration }, b) {
     let used = false;
     async function vote(accepted) {
       if (used || typeof accepted !== "boolean") return miss;
       used = true;
       return send(9, ["verdict", report, accepted], b);
     }
-    return { kind: "answer", answer, generation, vote: report === null ? null : vote };
+    return {
+      kind: "answer",
+      answer,
+      generation,
+      registration,
+      vote: report === null ? null : vote,
+    };
   }
 
   async function prepare(event, options) {
-    const expected = family(pins, event);
-    const { startedMs, generation: pin } = options;
-    if (!expected || !engine(pins) || !generation(pin) || !timestamp(startedMs)) return miss;
+    const answer = family(pins, event);
+    const { startedMs, generation: pin, handed = null } = options;
+    if (!answer || !engine(pins) || !generation(pin) || !timestamp(startedMs)) return miss;
+    if (handed !== null && (harness !== "pi" || handed !== pin)) return miss;
+    const expected = { answer, pin, harness, handed };
     const b = budget(options, event[0] === "wait" ? event[1] : null);
     const action = [
       "prepare",
@@ -72,7 +80,14 @@ export function createClient(input) {
       pins.skill,
       event.slice(),
     ];
-    let result = await send(9, action, b, expected, pin);
+    if (handed !== null) action.push(handed);
+    let result = await send(9, action, b, expected);
+    if (result.kind === "pending") result = await follow(result, b, expected);
+    if (!live(b)) return miss;
+    return result.kind === "answer" ? prepared(result, b) : result;
+  }
+
+  async function follow(result, b, expected) {
     let wait;
     const seen = new Set();
     while (result.kind === "pending" && live(b)) {
@@ -88,14 +103,13 @@ export function createClient(input) {
         return miss;
       }
       await sleep(result.delay, b);
-      result = await send(9, ["poll", wait], b, expected, pin);
+      result = await send(9, ["poll", wait], b, expected);
     }
     if (wait && b.signal?.aborted) {
       // Do not block disposal on cancellation. No new budget, no replay.
       void send(9, ["cancel", wait], { ...b, background: true, signal: undefined });
     }
-    if (!live(b) || result.kind === "pending") return miss;
-    return result.kind === "answer" ? prepared(result, b) : result;
+    return result.kind === "pending" ? miss : result;
   }
 
   return {

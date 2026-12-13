@@ -35,9 +35,14 @@ pub struct Generation(pub String);
 #[derive(Clone, PartialEq, Eq)]
 pub enum Action {
     Prepare(Box<Prepare>),
+    /// Pi only. The host already accepted this exact, non-null generation's header.
+    PrepareHanded(Box<Prepare>),
     Poll(WaitId),
     Cancel(WaitId),
-    Verdict { report: ReportId, accepted: bool },
+    Verdict {
+        report: ReportId,
+        accepted: bool,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -158,6 +163,15 @@ pub enum LifecycleReply {
     Ended(u32),
 }
 
+/// Evidence about the answer's generation, never inferred from report or message bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PiRegistration {
+    /// The held answer contains this generation's header, possibly alongside other news.
+    Included,
+    /// The daemon observed that the durable owed mark was already clear.
+    Cleared,
+}
+
 /// A missing answer is not an answer reporting silence. Neither acknowledges a prior report.
 #[derive(Clone, PartialEq)]
 pub enum Reply {
@@ -170,6 +184,12 @@ pub enum Reply {
     Verdict {
         report: ReportId,
         accepted: bool,
+    },
+    PiAnswer {
+        generation: Generation,
+        report: Option<ReportId>,
+        answer: Answer,
+        registration: PiRegistration,
     },
     Answer {
         generation: Option<Generation>,

@@ -45,6 +45,34 @@ impl Reply {
                 report: report(r)?,
                 accepted: flag(accepted)?,
             },
+            ("answer", [pin, r, a, evidence]) => {
+                let answer = Answer::read(a)?;
+                let report = optional(r, report)?;
+                let registration = match (evidence.as_str(), &answer) {
+                    (
+                        Some("included"),
+                        Answer::Text(Some(news))
+                        | Answer::Run {
+                            news: Some(news), ..
+                        },
+                    ) if report.is_some() && !news.is_empty() => PiRegistration::Included,
+                    (
+                        Some("cleared"),
+                        Answer::Text(_)
+                        | Answer::Run { .. }
+                        | Answer::Silent
+                        | Answer::Reason(_)
+                        | Answer::Report(_),
+                    ) => PiRegistration::Cleared,
+                    _ => return Err(Invalid),
+                };
+                Self::PiAnswer {
+                    generation: generation(pin)?,
+                    report,
+                    answer,
+                    registration,
+                }
+            }
             ("answer", [pin, r, a]) if !pin.is_null() || r.is_null() => Self::Answer {
                 generation: optional(pin, generation)?,
                 report: optional(r, report)?,
@@ -63,6 +91,22 @@ impl Reply {
             }
             Self::Cancelled(w) => array![VERSION, "cancelled", &w.0],
             Self::Verdict { report, accepted } => array![VERSION, "verdict", &report.0, *accepted],
+            Self::PiAnswer {
+                generation,
+                report,
+                answer,
+                registration,
+            } => array![
+                VERSION,
+                "answer",
+                &generation.0,
+                report.as_ref().map(|r| &r.0),
+                answer.value(),
+                match registration {
+                    PiRegistration::Included => "included",
+                    PiRegistration::Cleared => "cleared",
+                }
+            ],
             Self::Answer {
                 generation,
                 report,

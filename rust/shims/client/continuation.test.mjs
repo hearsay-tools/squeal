@@ -18,7 +18,10 @@ for (const replay of [next, wait]) {
     assert.equal(result.kind, "miss");
     assert.deepEqual(
       requests.slice(1).map((packet) => packet[6][2][4]),
-      [["poll", wait], ["poll", next]],
+      [
+        ["poll", wait],
+        ["poll", next],
+      ],
     );
   });
 }

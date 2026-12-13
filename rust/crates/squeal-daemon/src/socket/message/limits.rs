@@ -71,3 +71,63 @@ fn a_verdict_must_echo_the_exact_report_and_vote() {
     assert!(ack(report, true).is_err());
     assert!(ack(ReportId(format!("r{}", "cd".repeat(16))), false).is_err());
 }
+
+#[test]
+fn pi_evidence_cannot_cross_hosts_or_reinclude_a_handed_header() {
+    use crate::socket::Refusal;
+    use squeal_hooks::{
+        Action, Answer, Event, Generation, Harness, PiRegistration, Prepare, Reply, ReportId,
+        WaitId,
+    };
+    let pin = Generation(format!("g{}", "ab".repeat(16)));
+    let prepare = |generation| {
+        Box::new(Prepare {
+            generation: Some(generation),
+            started_ms: 0,
+            process: None,
+            command: "squeal".into(),
+            skill: None,
+            event: Event::Wait { timeout_ms: 100 },
+        })
+    };
+    let check = |harness, action| {
+        let expected = Expected::for_request(&Request::Hook {
+            root: "/root".into(),
+            registration: "ef".repeat(16),
+            hook: Hook {
+                harness,
+                session: "s".into(),
+                agent: "main".into(),
+                action,
+            },
+        });
+        expected.validate(
+            &Reply::PiAnswer {
+                generation: pin.clone(),
+                report: Some(ReportId(format!("r{}", "cd".repeat(16)))),
+                answer: Answer::Text(Some("header and news".into())),
+                registration: PiRegistration::Included,
+            }
+            .encode()
+            .unwrap(),
+        )
+    };
+    let poll = Action::Poll(WaitId(format!("w{}", "12".repeat(16))));
+    for harness in [Harness::OpenCode, Harness::ClaudeCode] {
+        assert_eq!(
+            check(harness, Action::Prepare(prepare(pin.clone()))),
+            Err(Refusal::Invalid)
+        );
+        assert_eq!(check(harness, poll.clone()), Err(Refusal::Invalid));
+    }
+    let other = Generation(format!("g{}", "cd".repeat(16)));
+    assert_eq!(
+        check(Harness::Pi, Action::Prepare(prepare(other))),
+        Err(Refusal::Invalid)
+    );
+    assert_eq!(
+        check(Harness::Pi, Action::PrepareHanded(prepare(pin.clone()))),
+        Err(Refusal::Invalid)
+    );
+    assert!(check(Harness::Pi, Action::Prepare(prepare(pin.clone()))).is_ok());
+}

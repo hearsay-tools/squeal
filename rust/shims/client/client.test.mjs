@@ -76,6 +76,7 @@ test("miss, refusal and silent Stop are different; no vote on an unheld answer",
   assert.deepEqual(await settle("silent"), {
     kind: "answer",
     answer: ["report", null],
+    registration: null,
     generation,
     vote: null,
   });
@@ -102,7 +103,13 @@ test("Pi and OpenCode keep the exact answer family, absent primer and fractional
   for (const [i, [harness, event, answer]] of cases.entries()) {
     const client = createClient({ ...facts, session: String(i), harness });
     const result = await client.prepare(event, { ...options(), generation: null });
-    assert.deepEqual(result, { kind: "answer", generation: null, vote: null, answer });
+    assert.deepEqual(result, {
+      kind: "answer",
+      generation: null,
+      vote: null,
+      registration: null,
+      answer,
+    });
   }
 });
 
@@ -167,6 +174,7 @@ test("known wait cancellation aborts an in-flight poll, not the next consumer or
   const abort = new AbortController();
   const cancelled = Promise.withResolvers();
   const polling = Promise.withResolvers();
+  const latest = `w${"4".repeat(32)}`;
   const { facts, requests } = await fixture(t, (socket, hook, reply) => {
     const action = hook[4];
     if (hook[2] === "B") {
@@ -175,9 +183,10 @@ test("known wait cancellation aborts an in-flight poll, not the next consumer or
       return socket.end(reply(...action));
     }
     if (action[0] === "prepare") return socket.end(reply("pending", wait, 1));
+    if (action[0] === "poll" && action[1] === wait) return socket.end(reply("pending", latest, 1));
     if (action[0] === "poll") return polling.resolve(socket);
     if (action[0] === "cancel") {
-      socket.end(reply("cancelled", wait));
+      socket.end(reply("cancelled", latest));
       cancelled.resolve();
     }
   });
@@ -198,7 +207,8 @@ test("known wait cancellation aborts an in-flight poll, not the next consumer or
     a.slice(1).map((p) => p[6][2][4]),
     [
       ["poll", wait],
-      ["cancel", wait],
+      ["poll", latest],
+      ["cancel", latest],
     ],
   );
   for (const p of a) assert.ok(p[5] <= Date.now() + 2000);

@@ -3,7 +3,9 @@ use squeal_daemon::{
     receipts::{Authority, Pin, Route, WaitKind},
     writer::Writers,
 };
-use squeal_hooks::{Action, Event, Generation, Harness, Hook, Prepare, Reply as HookReply};
+use squeal_hooks::{
+    Action, Answer, Event, Generation, Harness, Hook, PiRegistration, Prepare, Reply as HookReply,
+};
 use std::sync::{
     OnceLock,
     atomic::{AtomicUsize, Ordering::SeqCst},
@@ -48,6 +50,35 @@ impl Handler for Desk {
         assert!(registration == c.route.registration && hook == consumer(hook.action.clone()));
         let stale = |_| Refusal::Conflict;
         let reply = match hook.action {
+            Action::Prepare(p) if p.event == Event::Run => {
+                assert!(p.generation == Some(generation()));
+                let held = c.book.reserve(&c.pin, by).unwrap();
+                HookReply::PiAnswer {
+                    generation: generation(),
+                    report: Some(c.book.prepare(held, ()).unwrap()),
+                    answer: Answer::Run {
+                        primer: None,
+                        news: Some("header and news".into()),
+                    },
+                    registration: PiRegistration::Included,
+                }
+            }
+            Action::Verdict { report, accepted } => {
+                let (lease, ()) = c.book.vote(&c.pin, &report, accepted).unwrap().unwrap();
+                c.book.release(lease).unwrap();
+                HookReply::Verdict { report, accepted }
+            }
+            Action::PrepareHanded(p) => {
+                assert!(
+                    p.generation == Some(generation()) && matches!(p.event, Event::Boundary { .. })
+                );
+                HookReply::PiAnswer {
+                    generation: generation(),
+                    report: None,
+                    answer: Answer::Text(Some("more news".into())),
+                    registration: PiRegistration::Cleared,
+                }
+            }
             Action::Prepare(p) => {
                 assert!(
                     p.generation == Some(generation()) && matches!(p.event, Event::Wait { .. })
@@ -75,7 +106,6 @@ impl Handler for Desk {
                 c.cancelled.fetch_add(1, SeqCst);
                 HookReply::Cancelled(id)
             }
-            _ => return Err(Refusal::Invalid),
         };
         Ok(reply.encode()?)
     }
