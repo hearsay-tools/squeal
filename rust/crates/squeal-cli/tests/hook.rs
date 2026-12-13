@@ -1,8 +1,28 @@
 //! The private hook is a silent no-op unless explicitly bound to a fixture.
-use std::process::Command;
+use squeal_daemon::{
+    consumers::{Key, Slot},
+    launch::ServerGuard,
+    scratch::Scratch,
+    writer::{self, Writers},
+};
+use squeal_json::{Value, array, object};
+use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Child, Command, Output, Stdio},
+    sync::{Mutex, MutexGuard},
+};
+
+// Do not fork another test's process with an open stub writer (ETXTBSY)
+// or a lifetime lock that is meant to drop before the next owner binds.
+static SERIAL: Mutex<()> = Mutex::new(());
 
 #[test]
 fn invalid_entry_is_inert() {
+    let _guard = SERIAL.lock().unwrap();
     for args in [
         &[][..],
         &["--scratch", "/missing", "claude", "session-start"],
@@ -18,24 +38,9 @@ fn invalid_entry_is_inert() {
     }
 }
 
-use squeal_daemon::{
-    consumers::{Key, Slot},
-    launch::ServerGuard,
-    scratch::Scratch,
-    writer::{self, Writers},
-};
-use squeal_json::{Value, array, object};
-use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
-use std::{
-    fs,
-    io::Write,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::{Child, Output, Stdio},
-};
-
 struct Fixture {
     _tmp: tempfile::TempDir,
+    _guard: MutexGuard<'static, ()>,
     root: PathBuf,
     scratch: Scratch,
     file: PathBuf,
@@ -64,6 +69,7 @@ fn git(dir: &Path, args: &[&str]) {
 
 impl Fixture {
     fn new() -> Self {
+        let guard = SERIAL.lock().unwrap();
         let tmp = tempfile::tempdir().unwrap();
         let base = tmp.path().canonicalize().unwrap();
         let root = base.join("main");
@@ -82,16 +88,23 @@ impl Fixture {
             .unwrap();
             fs::set_permissions(file, fs::Permissions::from_mode(0o700)).unwrap();
         }
+        let settings = object! {
+            "anchor" => root.to_str().unwrap(), "root" => root.to_str().unwrap(),
+            "home" => base.to_str().unwrap(), "git" => "/usr/bin/git",
+            "node" => node.to_str().unwrap(), "bundle" => node.to_str().unwrap(),
+            "env" => object! {"PATH" => "/usr/bin:/bin", "GIT_NO_REPLACE_OBJECTS" => "1"}
+        };
         let config = object! {
-            "version"=>squeal_daemon::VERSION,"sessions"=>sessions.to_str().unwrap(),"cwd"=>root.to_str().unwrap(),
-            "dev"=>dev.to_str().unwrap(),"command"=>"sq","skill"=>Value::Null,"process"=>array![i64::from(std::process::id())],
-            "env"=>object!{"CLAUDE_CODE_SESSION_ATTENDED"=>"1"},
-            "roots"=>array![object!{"anchor"=>root.to_str().unwrap(),"root"=>root.to_str().unwrap(),
-              "home"=>base.to_str().unwrap(),"git"=>"/usr/bin/git","node"=>node.to_str().unwrap(),
-              "bundle"=>node.to_str().unwrap(),"env"=>object!{"PATH"=>"/usr/bin:/bin","GIT_NO_REPLACE_OBJECTS"=>"1"}}]
+            "version" => squeal_daemon::VERSION, "sessions" => sessions.to_str().unwrap(),
+            "cwd" => root.to_str().unwrap(), "dev" => dev.to_str().unwrap(),
+            "command" => "sq", "skill" => Value::Null,
+            "process" => array![i64::from(std::process::id())],
+            "env" => object! {"CLAUDE_CODE_SESSION_ATTENDED" => "1"},
+            "roots" => array![settings]
         };
         let fixture = Self {
             _tmp: tmp,
+            _guard: guard,
             root,
             scratch,
             file: base.join("fixture"),
@@ -167,5 +180,19 @@ fn silent(out: Output) {
     );
 }
 
+fn with(mut value: Value, name: &str, v: impl Into<Value>) -> Value {
+    let Value::Object(ref mut obj) = value else {
+        panic!()
+    };
+    obj.insert(name, v);
+    value
+}
+
+#[path = "hook/desk.rs"]
+mod desk;
+#[path = "hook/gates.rs"]
+mod gates;
 #[path = "hook/lifecycle.rs"]
 mod lifecycle;
+#[path = "hook/pins.rs"]
+mod pins;

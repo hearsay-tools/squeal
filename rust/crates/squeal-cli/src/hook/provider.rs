@@ -1,3 +1,5 @@
+mod wait;
+
 use super::{
     engine::{self, Existing, MISS},
     fixture::{Fixture, Root},
@@ -15,18 +17,12 @@ use squeal_daemon::{
     writer,
 };
 use squeal_hooks::{
-    Event, Harness, Hook, Lifecycle, LifecycleReply, Origin,
+    Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
     shell::{Call, Fault, Input, Location},
 };
 use squeal_presence::Down;
 use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
-use std::{
-    cell::RefCell,
-    path::Path,
-    sync::atomic::Ordering,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{cell::RefCell, path::Path, sync::atomic::Ordering, time::Instant};
 
 pub(super) struct Client<'a> {
     pub fixture: &'a Fixture,
@@ -56,7 +52,21 @@ fn key(call: &Call) -> Result<Key, Fault> {
     .map_err(|_| MISS)
 }
 
+fn generation(root: &Root, key: &Key) -> Result<Option<Generation>, Fault> {
+    writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
+        Ok(key.resolve(tx)?.map(|p| p.generation().clone()))
+    })
+    .map_err(|_| MISS)
+}
+
 impl<'a> Client<'a> {
+    fn join(&self, root: &Root, entry: &Entry, by: Instant) -> Result<Binding, Fault> {
+        active(entry, by)?;
+        let owner = engine::ensure(root, &self.fixture.dev, by)?;
+        active(entry, by)?;
+        engine::join(root, owner, by)
+    }
+
     fn root(&self, at: &Location) -> Result<&'a Root, Fault> {
         let mut roots = self.roots.borrow_mut();
         if roots.take_error().is_some() {
@@ -141,49 +151,13 @@ impl<'a> Client<'a> {
         }
     }
 
-    fn wait(
-        &mut self,
-        root: &Root,
-        key: Key,
-        entry: &Entry,
-        timeout_ms: u32,
-        by: Instant,
-    ) -> Connection {
-        let s = &root.scratch;
-        let end = by.min(self.origin + Duration::from_millis(timeout_ms.min(10_000).into()));
-        active(entry, end)?;
-        let Some(lock) = waiter_lock::acquire(s, &key).map_err(|_| MISS)? else {
-            return Ok(None);
-        };
-        self.waiter = Some(lock);
-        let mut generation = None;
-        let mut existing = Existing::default();
-        while Instant::now() < end {
-            active(entry, end)?;
-            if generation.is_none() {
-                generation = writer::snapshot(s, StoreKind::Main, |tx| {
-                    Ok(key.resolve(tx)?.map(|p| p.generation().clone()))
-                })
-                .map_err(|_| MISS)?;
-            }
-            if generation.is_some()
-                && let Some(mut b) = existing.lookup(root, end)?
-            {
-                active(entry, end)?;
-                b.generation = generation;
-                return Ok(Some(b));
-            }
-            thread::sleep(
-                Duration::from_millis(100).min(end.saturating_duration_since(Instant::now())),
-            );
-        }
-        Ok(None)
-    }
-
     fn end(&self, input: &Input, at: &Location, entry: &Entry) -> Result<(), Fault> {
         active(entry, entry.deadline)?;
         let r = self.root(at)?;
         let s = &r.scratch;
+        if !consumers::has_store(s).map_err(|_| MISS)? {
+            return Ok(());
+        }
         let hook = Hook {
             harness: entry.options.harness,
             session: input.session.clone(),
@@ -222,7 +196,12 @@ impl Provider for Client<'_> {
         use Event::*;
         let root = self.root(call.at)?;
         active(entry, by)?;
+        let usable = consumers::has_store(&root.scratch).map_err(|_| MISS)?;
         if let Start { source } | SubagentStart { source } = call.event {
+            if !usable {
+                self.join(root, entry, by)?;
+                return Ok(None);
+            }
             return self.open(
                 root,
                 call,
@@ -233,13 +212,16 @@ impl Provider for Client<'_> {
                 by,
             );
         }
-        if !consumers::has_store(&root.scratch).map_err(|_| MISS)? {
+        if !usable {
             return Ok(None);
         }
+        let mut pin = None;
         let ensure = match call.event {
             Wait { timeout_ms } => return self.wait(root, key(call)?, entry, *timeout_ms, by),
             Prompt { .. } | PreInvocation { first: true } => {
                 let key = key(call)?;
+                // A presence check, not a binding. Native renewal can rotate
+                // the generation in Prepare(None), never in a pinned reply.
                 let present = writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
                     Ok(key.resolve(tx)?.is_some())
                 })
@@ -256,15 +238,25 @@ impl Provider for Client<'_> {
             Stop { active, guarded } => {
                 !*guarded && (!*active || call.harness == Harness::ClaudeCode)
             }
-            SubagentStop { .. } | StopSlow { .. } | Interrupt | Before { .. } => false,
+            SubagentStop { .. } => {
+                let Some(g) = generation(root, &key(call)?)? else {
+                    return Ok(None);
+                };
+                // No client-side leaving write or early ensure. Only the owner
+                // can mark this exact child before further work.
+                pin = Some(g);
+                false
+            }
+            StopSlow { .. } | Interrupt | Before { .. } => false,
             _ => return Err(MISS),
         };
         if ensure {
-            let owner = engine::ensure(root, &self.fixture.dev, by)?;
-            active(entry, by)?;
-            engine::join(root, owner, by).map(Some)
+            self.join(root, entry, by).map(Some)
         } else {
-            Existing::default().lookup(root, by)?.map(Some).ok_or(MISS)
+            active(entry, by)?;
+            let mut b = Existing::default().lookup(root, by)?.ok_or(MISS)?;
+            b.generation = pin;
+            Ok(Some(b))
         }
     }
     fn end_session(
@@ -273,6 +265,9 @@ impl Provider for Client<'_> {
         locations: &[Location],
         entry: &Entry,
     ) -> Result<(), Fault> {
+        if input.agent.is_some() || input.session.as_str().is_none() {
+            return Err(MISS);
+        }
         let mut result = Ok(());
         for at in locations {
             result = result.and(self.end(input, at, entry));
