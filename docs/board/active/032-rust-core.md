@@ -139,11 +139,11 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-197 Trusted native dispatch | review | D service and inherited child | Actual preflight, Leave, RecordWait and admitted operations execute once on the selected owner, never replay on failed route |
 | 032-198 Prompt and tool history | review | D boundary and renewal | Paid and owed native events use verified history without a fresh claim, launch permission or loss of original debt |
 | 032-199 Native CLI route | review | C provider and CLI tests | Nonwaiting native shell events use one checked route through Open, intentional ensure, admission and vote, no double operations |
-| 032-200 Slow handoff cuts | running (`40ed0db2`) | D Slow and Step | Preserve one accepted handoff through every poll and takeover, including equal timestamps; prove expired dispatch under evidence movement |
-| 032-201 Fast envelope | running (`ed462c37`) | D Stop format and output | Admit only a full host-visible report, including reasons and stopped suffix, before settling paid news |
+| 032-200 Slow handoff cuts | review | D Slow and Step | Preserve one accepted handoff through every poll and takeover, including equal timestamps; prove expired dispatch under evidence movement |
+| 032-201 Fast envelope | review | D Stop format and output | Admit only a full host-visible report, including reasons and stopped suffix, before settling paid news |
 | 032-202 First Stop side evidence | running (`b34d404a`) | D surfaces and Stop facts | Predict policy evidence from frozen Code and Lint plans, with proof against actual post-seed projections |
 | 032-203 First Stop projection | running (`b044ac5b`) | D hook view and read | Transaction-local decision over original uncommitted consumer, checked Fresh or recorded history without external waits |
-| 032-204 First Stop lifecycle | running (`6e2dd6f5`) | D lifecycle, registration and consumer resolution | Original absence, prospective decision, frozen side seed and partial-commit exclusion before binding |
+| 032-204 First Stop lifecycle | review | D lifecycle, registration and consumer resolution | Original absence, prospective decision, frozen side seed and partial-commit exclusion before binding |
 | 032-205 Historical Fast | running (`bca167c3`) | D Fast driver | Reuse policy for registered historical Stops without Git under ownership, invented currency, private wait, re-mark or launch |
 | 032-207 Observer transcript | running (`71a9131c`) | D observer binding and progress | Encode original identity, policy, monotonic evidence, handoff and bounded unfinished Slow progress once, with checked restoration after authentication |
 | 032-208 Pin native preludes | running (`7310ccf1`) | D tag 12 and C provider | Require the selected engine or absence, compare original g and turn before Leave or RecordWait; no side effects on successor |
