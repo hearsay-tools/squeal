@@ -102,9 +102,10 @@ fn linked_session_sweep_revokes_history_before_cleanup_and_spares_other_sessions
     let mut other = prepare("main", None);
     other.session = "other".into();
     s.dispatch(
-        Request::HookOpen {
-            settings: linked.clone(),
-            hook: Hook {
+        checked_request(
+            s,
+            &linked,
+            Hook {
                 action: Lifecycle::Open {
                     process: None,
                     origin: Origin::Start {
@@ -115,7 +116,7 @@ fn linked_session_sweep_revokes_history_before_cleanup_and_spares_other_sessions
                 session: other.session.clone(),
                 agent: other.agent.clone(),
             },
-        },
+        ),
         end(),
     )
     .unwrap();

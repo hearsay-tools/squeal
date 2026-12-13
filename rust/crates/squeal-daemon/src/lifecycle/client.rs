@@ -5,7 +5,7 @@ use crate::{
     hook_registration,
     launch::ServerGuard,
     scratch::Scratch,
-    socket::{self, Pong, Refusal, Request, Settings},
+    socket::{self, OpenCheck, Pong, Refusal, Request, Settings},
     waiter_lock,
     writer::Writers,
 };
@@ -40,35 +40,12 @@ pub fn call(
         Target::Lookup,
         deadline,
         forget,
-        |owner, _, root, hook, end| offline(owner, root, hook, end),
+        |owner, _, req, end| match req {
+            Request::HookLifecycle { root, hook } => offline(owner, root, hook, end),
+            _ => Err(Refusal::Invalid),
+        },
     )
     .map(|(_, result)| result)
-}
-
-/// Open a native consumer before ensure, even if this root has no engine.
-/// Compare a returned live incarnation with ensure before using the reply.
-/// Only the offline owner has no server pin. Never replay a lost response.
-pub fn open_with(
-    scratch: &Scratch,
-    settings: &Settings,
-    hook: Hook<Lifecycle>,
-    deadline: Instant,
-    forget: Forget,
-    offline: impl FnOnce(&Owner, PathBuf, Hook<Lifecycle>, Instant) -> Reply,
-) -> io::Result<(Option<Pong>, Reply)> {
-    settings.check_size()?;
-    let request = Request::HookOpen {
-        settings: settings.clone(),
-        hook,
-    };
-    dispatch(
-        scratch,
-        request,
-        Target::Lookup,
-        deadline,
-        forget,
-        |owner, _, root, hook, end| offline(owner, root, hook, end),
-    )
 }
 
 /// Native tag 11, after separate preflight and before any allowed ensure.
@@ -78,12 +55,17 @@ pub fn open_seeded(
     scratch: &Scratch,
     settings: &Settings,
     expected: Option<&Pong>,
+    check: Box<OpenCheck>,
     hook: Hook<Lifecycle>,
     deadline: Instant,
 ) -> io::Result<(Option<Pong>, Reply)> {
     settings.check_size()?;
+    if expected.is_none() && !matches!(check.target(), OpenTarget::Inactive { history: None }) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let request = Request::HookOpen {
         settings: settings.clone(),
+        check,
         hook,
     };
     dispatch(
@@ -92,15 +74,21 @@ pub fn open_seeded(
         Target::Selected(expected),
         deadline,
         context::forget,
-        |owner, guard, root, hook, end| {
-            open_inactive(
-                owner,
-                &mut waiter_lock::Offline(scratch),
+        |owner, guard, req, end| match req {
+            Request::HookOpen {
                 settings,
+                hook,
+                check,
+            } => open_offline_checked(
+                owner,
+                guard,
+                &settings,
                 &hook,
+                check.target(),
+                &check.prior,
                 end,
-                |at| History::private(scratch, &root, guard, at, end),
-            )
+            ),
+            _ => Err(Refusal::Invalid),
         },
     )
 }
@@ -116,7 +104,7 @@ fn dispatch(
     target: Target<'_>,
     deadline: Instant,
     forget: Forget,
-    offline: impl FnOnce(&Owner, &ServerGuard, PathBuf, Hook<Lifecycle>, Instant) -> Reply,
+    offline: impl FnOnce(&Owner, &ServerGuard, Request, Instant) -> Reply,
 ) -> io::Result<(Option<Pong>, Reply)> {
     scratch.validate_root(request.hook_root().ok_or(io::ErrorKind::InvalidInput)?)?;
     let remote = |owner: Pong| {
@@ -164,14 +152,14 @@ fn dispatch(
         &mut guard,
         &request,
         deadline,
-        |guard, root, hook, end| {
+        |guard, request, end| {
             if !consumers::has_store(scratch).map_err(|_| Refusal::Failed)? {
                 return Ok(LifecycleReply::Miss);
             }
             timely(end)?;
             let writers = Writers::open(scratch).map_err(|_| Refusal::Failed)?;
             let owner = Owner::new(scratch, &writers, forget);
-            let result = timely(end).and_then(|_| offline(&owner, guard, root, hook, end));
+            let result = timely(end).and_then(|_| offline(&owner, guard, request, end));
             writers.close().map_err(|_| Refusal::Failed)?;
             result
         },

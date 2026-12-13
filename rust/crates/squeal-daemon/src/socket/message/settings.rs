@@ -1,7 +1,7 @@
 //! Register and native operations share six literal fields. Only the last slot differs.
+use super::super::OpenCheck;
 use super::{REGISTER, Request, Value, args, invalid, path, registration, text, transport, utf8};
 use crate::socket::{Settings, native};
-use squeal_hooks::{Harness, Hook, Lifecycle};
 use squeal_json::array;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -101,14 +101,5 @@ pub(super) fn request(tag: u8, fields: &[Value], private: bool) -> io::Result<Re
         };
         return Ok(Request::Register { settings, replace });
     }
-    let hook = Hook::decode_lifecycle(last).map_err(|_| invalid())?;
-    if !matches!(hook.action, Lifecycle::Open { .. })
-        || !matches!(
-            hook.harness,
-            Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
-        )
-    {
-        return Err(invalid());
-    }
-    Ok(Request::HookOpen { settings, hook })
+    OpenCheck::decode(settings, last)
 }

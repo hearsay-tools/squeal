@@ -102,6 +102,7 @@ fn only_the_second_same_ms_leave_can_offer_and_neither_call_remarks() {
     let opened = call(
         &d,
         Request::HookOpen {
+            check: check(&d.scratch, &s, &start("child", "startup"), None),
             settings: s.clone(),
             hook: start("child", "startup"),
         },

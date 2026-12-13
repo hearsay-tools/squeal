@@ -98,9 +98,10 @@ fn registered(hook: &Hook) -> Fixture {
     let v = f
         .service
         .dispatch(
-            Request::HookOpen {
-                settings: f.settings.clone(),
-                hook: Hook {
+            checked_request(
+                &f.service,
+                &f.settings,
+                Hook {
                     harness: hook.harness,
                     session: hook.session.clone(),
                     agent: hook.agent.clone(),
@@ -111,7 +112,7 @@ fn registered(hook: &Hook) -> Fixture {
                         },
                     },
                 },
-            },
+            ),
             end(),
         )
         .unwrap();

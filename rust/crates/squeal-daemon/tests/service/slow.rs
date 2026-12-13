@@ -68,13 +68,7 @@ impl Case {
         };
         let v = f
             .service
-            .dispatch(
-                Request::HookOpen {
-                    settings: f.settings.clone(),
-                    hook,
-                },
-                end(),
-            )
+            .dispatch(checked_request(&f.service, &f.settings, hook), end())
             .unwrap();
         let LifecycleReply::Opened(g) = LifecycleReply::decode(&v).unwrap() else {
             panic!("expected registration")

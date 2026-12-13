@@ -43,6 +43,15 @@ impl Key {
 }
 
 impl Absence {
+    // Tag 11 only. Reconstruct comparison evidence, never authority to write.
+    pub(crate) fn from_wire(key: Key, last: Option<Generation>) -> Self {
+        Self { key, last }
+    }
+
+    pub(crate) fn wire(&self) -> (&Key, Option<&Generation>) {
+        (&self.key, self.last.as_ref())
+    }
+
     /// Require true under lifecycle exclusion in the same immediate job as
     /// `open_at_stop`. Never adopt a raced registration or refresh a stale prior.
     pub fn current(&self, tx: &Transaction<'_>, key: &Key) -> Result<bool> {

@@ -24,7 +24,20 @@ fn paired_open_join_prepare_and_vote_use_the_original_root_and_generation() {
                 *settings.lock().unwrap() = Some((s, hook));
                 preflight(true)
             }
-            (3, Request::HookOpen { settings: s, hook }) => {
+            (
+                3,
+                Request::HookOpen {
+                    settings: s,
+                    hook,
+                    check,
+                },
+            ) => {
+                use squeal_daemon::lifecycle::{OpenPrior, OpenTarget};
+                assert!(matches!(
+                    check.target(),
+                    OpenTarget::Inactive { history: None }
+                ));
+                assert!(matches!(check.prior, OpenPrior::Absent(..)));
                 assert!(settings.lock().unwrap().as_ref().unwrap().0 == s);
                 assert_eq!(s.root, root);
                 assert!(

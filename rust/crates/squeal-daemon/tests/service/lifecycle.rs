@@ -2,6 +2,7 @@ use super::*;
 use squeal_daemon::{
     consumers::{Key, Pin},
     context,
+    lifecycle::{OpenPrior, OpenTarget},
     socket::{self, Refusal, Request, Settings},
     waiter_lock::{self, State},
     writer,
@@ -69,12 +70,33 @@ fn lookup(d: &Daemon, root: &Path, agent: &str) -> Option<Pin> {
     })
     .unwrap()
 }
+fn check(
+    scratch: &squeal_daemon::scratch::Scratch,
+    settings: &Settings,
+    hook: &Hook<Lifecycle>,
+    engine: Option<&str>,
+) -> Box<socket::OpenCheck> {
+    let target = engine.map_or(OpenTarget::Inactive { history: None }, OpenTarget::Engine);
+    socket::OpenCheck::new(target, OpenPrior::observe(scratch, settings, hook).unwrap())
+}
+
 fn open(d: &Daemon, root: &Path, hook: Hook<Lifecycle>) -> Generation {
+    let stats = call(d, Request::Stats).unwrap();
+    let worktree = worktree_id_of_real_path(root.to_str().unwrap());
+    let engine = stats["roots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["worktree"] == worktree.as_str())
+        .map(|r| r["registration"].as_str().unwrap());
+    let settings = settings(root);
+    let check = check(&d.scratch, &settings, &hook, engine);
     let v = call(
         d,
         Request::HookOpen {
-            settings: settings(root),
+            settings,
             hook,
+            check,
         },
     )
     .unwrap();
@@ -127,6 +149,7 @@ fn pre_engine_start_compact_sweep_and_end_including_a_retired_linked_root() {
         call(
             &d,
             Request::HookOpen {
+                check: check(&d.scratch, &bad, &start("main", "resume"), Some(&id)),
                 settings: bad,
                 hook: start("main", "resume")
             }
@@ -271,6 +294,12 @@ fn crash_after_lost_open_preserves_the_debt_not_the_server_pin() {
     let value = call(
         &next,
         Request::HookOpen {
+            check: check(
+                &next.scratch,
+                &settings(&r),
+                &start("main", "compact"),
+                None,
+            ),
             settings: settings(&r),
             hook: start("main", "compact"),
         },

@@ -36,13 +36,7 @@ fn seed(f: &Fixture, private: bool) -> Result<LifecycleReply, Refusal> {
             |at| hook_presence::History::private(&s.scratch, &settings.root, &f._guard, at, by),
         )
     } else {
-        let reply = s.dispatch(
-            Request::HookOpen {
-                settings: settings.clone(),
-                hook: start(),
-            },
-            by,
-        )?;
+        let reply = s.dispatch(checked_request(s, settings, start()), by)?;
         Ok(LifecycleReply::decode(&reply).unwrap())
     }
 }
@@ -180,13 +174,7 @@ fn existing_history_refuses_open_under_different_literal_settings() {
     let mut settings = f.settings.clone();
     settings.home.push(".");
     assert_eq!(
-        s.dispatch(
-            Request::HookOpen {
-                settings,
-                hook: start()
-            },
-            end()
-        ),
+        s.dispatch(checked_request(s, &settings, start()), end()),
         Err(Refusal::Conflict)
     );
     assert!(

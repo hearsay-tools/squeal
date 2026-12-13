@@ -8,7 +8,7 @@ mod sides;
 pub(crate) use client::checked;
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use client::open_inactive;
-pub use client::{call, open_offline_checked, open_seeded, open_with};
+pub use client::{call, open_offline_checked, open_seeded};
 pub use open::{Open, Registered, Seed};
 pub use prior::{OpenPrior, OpenTarget};
 pub use sides::{Lines, Sides, forget_lines, lines};

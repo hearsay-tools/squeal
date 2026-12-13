@@ -25,9 +25,15 @@ fn private(scratch: &Scratch, root: &Path) -> Client {
 }
 
 fn seed(scratch: &Scratch, root: &Path, agent: &str) -> Generation {
-    let (None, Ok(LifecycleReply::Opened(g))) =
-        open_seeded(scratch, &settings(root), None, start(agent, "resume"), by()).unwrap()
-    else {
+    let (None, Ok(LifecycleReply::Opened(g))) = open_seeded(
+        scratch,
+        &settings(root),
+        None,
+        check(scratch, &settings(root), &start(agent, "resume"), None),
+        start(agent, "resume"),
+        by(),
+    )
+    .unwrap() else {
         panic!("expected offline registration")
     };
     g

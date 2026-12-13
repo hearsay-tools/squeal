@@ -26,9 +26,16 @@ pub fn lifecycle_once(
         root: root.into(),
         hook,
     };
-    lifecycle_request(scratch, guard, &request, deadline, |_, root, hook, end| {
-        handle(root, hook, end)
-    })
+    lifecycle_request(
+        scratch,
+        guard,
+        &request,
+        deadline,
+        |_, req, end| match req {
+            Request::HookLifecycle { root, hook } => handle(root, hook, end),
+            _ => Err(Refusal::Invalid),
+        },
+    )
 }
 
 pub(crate) fn lifecycle_request(
@@ -36,7 +43,7 @@ pub(crate) fn lifecycle_request(
     guard: &mut ServerGuard,
     request: &Request,
     deadline: Instant,
-    handle: impl FnOnce(&ServerGuard, PathBuf, Hook<Lifecycle>, Instant) -> Outcome,
+    handle: impl FnOnce(&ServerGuard, Request, Instant) -> Outcome,
 ) -> io::Result<Outcome> {
     check(deadline)?;
     owner::check(scratch, guard.lifetime_file())?;
@@ -50,8 +57,8 @@ pub(crate) fn lifecycle_request(
         let peer = thread::Builder::new().spawn_scoped(scope, move || {
             client::exchange(client, token, &data, expected, deadline)
         })?;
-        serve(server, scratch, token, deadline, |root, hook, end| {
-            handle(guard, root, hook, end)
+        serve(server, scratch, token, deadline, |request, end| {
+            handle(guard, request, end)
         })?;
         let reply = peer
             .join()
@@ -70,10 +77,10 @@ fn serve(
     scratch: &Scratch,
     token: &str,
     deadline: Instant,
-    handle: impl FnOnce(PathBuf, Hook<Lifecycle>, Instant) -> Outcome,
+    handle: impl FnOnce(Request, Instant) -> Outcome,
 ) -> io::Result<()> {
-    let (root, hook, end) = receive(&mut server, scratch.clone_id(), token, deadline)?;
-    scratch.validate_root(&root)?;
+    let (request, end) = receive(&mut server, scratch.clone_id(), token, deadline)?;
+    scratch.validate_root(request.hook_root().ok_or_else(invalid)?)?;
     // Never unlink, advertise or treat layout errors as a missing listener.
     let path = scratch.socket()?;
     match sys::connect(&path) {
@@ -86,7 +93,7 @@ fn serve(
         Err(e) => return Err(e),
     }
     check(end)?;
-    let reply = handle(root, hook, end).and_then(|v| Ok(v.encode()?));
+    let reply = handle(request, end).and_then(|v| Ok(v.encode()?));
     let data = transport::frame(&message::response(token, reply), transport::MAX_REPLY)?;
     transport::write(&mut server, &data, end)
 }
@@ -96,17 +103,17 @@ fn receive(
     clone_id: &str,
     token: &str,
     deadline: Instant,
-) -> io::Result<(PathBuf, Hook<Lifecycle>, Instant)> {
+) -> io::Result<(Request, Instant)> {
     let data = transport::read_body(server, transport::MAX_REQUEST, deadline)?;
     let (&tag, body) = data.split_first().ok_or_else(invalid)?;
     let (request, expires) = Request::decode(tag, &transport::parse(body)?, clone_id, token)?;
-    let (root, hook) = match request {
-        Request::HookLifecycle { root, hook } => (root, hook),
-        Request::HookOpen { settings, hook } => (settings.root, hook),
-        _ => return Err(invalid()),
-    };
-    let end = deadline.min(expires);
-    Ok((root, hook, end))
+    if !matches!(
+        request,
+        Request::HookLifecycle { .. } | Request::HookOpen { .. }
+    ) {
+        return Err(invalid());
+    }
+    Ok((request, deadline.min(expires)))
 }
 
 #[cfg(test)]

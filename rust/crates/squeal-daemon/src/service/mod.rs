@@ -143,9 +143,17 @@ impl Service {
                 hook,
             } => self.event(&root, &registration, &hook, end, hooks::drive),
             Request::HookLifecycle { root, hook } => self.lifecycle(&root, None, &hook, end),
-            Request::HookOpen { settings, hook } => {
-                self.lifecycle(&settings.root, Some(&settings), &hook, end)
-            }
+            Request::HookOpen {
+                settings,
+                hook,
+                check,
+            } => self.lifecycle_with(
+                &settings.root,
+                Some(&settings),
+                &hook,
+                Some((check.target(), &check.prior)),
+                end,
+            ),
             Request::Native { settings, op, hook } => self.native(&settings, &op, &hook, end),
             Request::Stats => Ok(self.stats()),
             Request::Register { settings, replace } => self.register(settings, replace, end),

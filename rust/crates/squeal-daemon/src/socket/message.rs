@@ -130,10 +130,11 @@ impl Request {
                 settings.params(replace.as_deref().map(Value::from).unwrap_or(Value::Null))?,
             ),
             Self::Native { settings, op, hook } => (NATIVE, settings.params(op.encode(hook)?)?),
-            Self::HookOpen { settings, hook } => (
-                HOOK_OPEN,
-                settings.params(hook.encode().map_err(|_| invalid())?)?,
-            ),
+            Self::HookOpen {
+                settings,
+                hook,
+                check,
+            } => (HOOK_OPEN, settings.params(check.encode(settings, hook)?)?),
             Self::Status {
                 root,
                 registration,

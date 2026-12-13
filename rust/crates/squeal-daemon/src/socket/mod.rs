@@ -5,6 +5,8 @@ mod desk;
 mod lifecycle;
 mod message;
 pub mod native;
+mod open;
+pub use open::OpenCheck;
 mod owner;
 pub mod pair;
 pub(crate) mod selection;
@@ -120,6 +122,7 @@ pub enum Request {
     /// Native pre-engine open. Settings are never part of the inner hook.
     HookOpen {
         settings: Settings,
+        check: Box<OpenCheck>,
         hook: squeal_hooks::Hook<squeal_hooks::Lifecycle>,
     },
     /// Native-only admission, prelude or pinned history control (tag 12).

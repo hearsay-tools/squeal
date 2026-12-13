@@ -29,11 +29,12 @@ fn first_arrival_opens_on_the_selected_peer_but_never_on_a_successor_or_offline(
             &scratch,
             &settings,
             expected,
+            check(&scratch, &settings, &start("main", "startup"), None),
             start("main", "startup"),
             by(),
         )
     };
-    assert!(matches!(run(None), Ok((None, Ok(LifecycleReply::Miss)))));
+    assert!(OpenPrior::observe(&scratch, &settings, &start("main", "startup")).is_err());
     assert!(!squeal_daemon::consumers::has_store(&scratch).unwrap());
 
     let d = Daemon::start(&root);
@@ -89,6 +90,7 @@ fn until_start_is_seeded_by_both_owners_and_kept_after_the_stop_disappears() {
                 &s,
                 &settings(&linked),
                 expected.as_ref(),
+                check(&s, &settings(&linked), &start("main", source), None),
                 start("main", source),
                 by(),
             )

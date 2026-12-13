@@ -40,7 +40,13 @@ fn offline_resume_uses_private_inputs_and_survives_lifetime_change() {
     if let Lifecycle::Open { process, .. } = &mut resume.action {
         *process = Some(Process::Pid(std::process::id()));
     }
-    let (server, reply) = lifecycle::open_seeded(&s, &settings, None, resume, end()).unwrap();
+    let prior = lifecycle::OpenPrior::observe(&s, &settings, &resume).unwrap();
+    let check = squeal_daemon::socket::OpenCheck::new(
+        lifecycle::OpenTarget::Inactive { history: None },
+        prior,
+    );
+    let (server, reply) =
+        lifecycle::open_seeded(&s, &settings, None, check, resume, end()).unwrap();
     assert!(server.is_none());
     let reply = reply.unwrap();
     let LifecycleReply::Opened(generation) = reply else {

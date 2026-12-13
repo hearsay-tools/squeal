@@ -16,24 +16,34 @@ fn inputs(root: PathBuf) -> Settings {
     }
 }
 
+fn check(s: &Scratch, settings: &Settings) -> Box<socket::OpenCheck> {
+    let prior = lifecycle::OpenPrior::observe(s, settings, &start("startup")).unwrap();
+    socket::OpenCheck::new(lifecycle::OpenTarget::Inactive { history: None }, prior)
+}
+
 #[test]
 fn offline_open_uses_the_same_root_without_a_transferable_server() {
     let (tmp, scratch) = fixture();
     let settings = inputs(tmp.path().canonicalize().unwrap());
     init(&scratch, &settings.root);
-    let result = lifecycle::open_with(
+    let result = lifecycle::open_seeded(
         &scratch,
         &settings,
+        None,
+        check(&scratch, &settings),
         start("resume"),
         deadline(),
-        forget,
-        |owner, root, hook, end| {
-            assert_eq!(root.as_os_str(), settings.root.as_os_str());
-            assert!(hook == start("resume"));
-            serve(owner, root, hook, end)
-        },
     );
-    assert!(matches!(result, Ok((None, Ok(LifecycleReply::Opened(_))))));
+    let (None, Ok(LifecycleReply::Opened(g))) = result.unwrap() else {
+        panic!("expected private open")
+    };
+    writer::snapshot(&scratch, StoreKind::Main, |tx| {
+        let pin = key(&settings.root, "s", "main").resolve(tx)?.unwrap();
+        assert!(pin.generation() == &g);
+        assert_eq!(pin.read(tx, Slot::RegistrationOwed)?.primer(), Some(false));
+        Ok(())
+    })
+    .unwrap();
     let _guard = acquire(&scratch);
     assert!(!scratch.socket().unwrap().exists());
 }
@@ -52,9 +62,14 @@ fn invalid_inputs_never_reach_either_owner() {
     let (other, _) = fixture();
     init(&scratch, &settings.root);
     let shared = |s: &Settings, hook| {
-        lifecycle::open_with(&scratch, s, hook, deadline(), forget, |_, _, _, _| {
-            panic!("invalid offline open")
-        })
+        lifecycle::open_seeded(
+            &scratch,
+            s,
+            None,
+            check(&scratch, &settings),
+            hook,
+            deadline(),
+        )
     };
     let check = || {
         let mut end = start("startup");
@@ -126,13 +141,14 @@ fn lost_reply(native: bool) {
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone()).unwrap();
     let call = |source, by| {
         if let Some(settings) = &settings {
-            let (pin, result) = lifecycle::open_with(
+            let owner = socket::ping(&scratch, by)?;
+            let (pin, result) = lifecycle::open_seeded(
                 &scratch,
                 settings,
+                Some(&owner),
+                check(&scratch, settings),
                 start(source),
                 by,
-                forget,
-                |_, _, _, _| panic!("never take over"),
             )?;
             assert_eq!(pin, Some(socket::ping(&scratch, deadline()).unwrap()));
             Ok(result)

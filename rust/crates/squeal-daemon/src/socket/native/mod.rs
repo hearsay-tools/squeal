@@ -58,20 +58,20 @@ pub struct Leave {
     pub nonce: String,
 }
 
-fn hex(s: &str) -> bool {
+pub(super) fn hex(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
-fn history(s: &str) -> bool {
+pub(super) fn history(s: &str) -> bool {
     s.strip_prefix('h').is_some_and(hex)
 }
 
 impl Stamp {
-    fn value(&self) -> Value {
+    pub(super) fn value(&self) -> Value {
         let leave = self.leave.as_ref().map(|l| array![l.at, &l.nonce]);
         array![&self.generation.0, self.turn.to_string(), leave]
     }
 
-    fn read(value: &Value) -> Option<Self> {
+    pub(super) fn read(value: &Value) -> Option<Self> {
         let [generation, turn, leave] = value.as_array()?.as_slice() else {
             return None;
         };

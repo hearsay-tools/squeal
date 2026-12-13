@@ -4,6 +4,30 @@ use squeal_hooks::{
     Action, Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin, Prepare,
 };
 
+fn checked_request(s: &Service, settings: &Settings, hook: Hook<Lifecycle>) -> Request {
+    use crate::{
+        lifecycle::{OpenPrior, OpenTarget},
+        socket::OpenCheck,
+    };
+    let prior = OpenPrior::observe(&s.scratch, settings, &hook).unwrap();
+    let engine = s
+        .registry
+        .lock()
+        .unwrap()
+        .engine(&settings.root, end())
+        .unwrap();
+    let target = engine
+        .as_ref()
+        .map_or(OpenTarget::Inactive { history: None }, |e| {
+            OpenTarget::Engine(e.handle.incarnation())
+        });
+    Request::HookOpen {
+        settings: settings.clone(),
+        hook,
+        check: OpenCheck::new(target, prior),
+    }
+}
+
 fn open(s: &Service, settings: &Settings) -> squeal_hooks::Generation {
     let hook = Hook {
         harness: Harness::ClaudeCode,
@@ -17,13 +41,7 @@ fn open(s: &Service, settings: &Settings) -> squeal_hooks::Generation {
         },
     };
     let v = s
-        .dispatch(
-            Request::HookOpen {
-                settings: settings.clone(),
-                hook,
-            },
-            end(),
-        )
+        .dispatch(checked_request(s, settings, hook), end())
         .unwrap();
     let LifecycleReply::Opened(g) = LifecycleReply::decode(&v).unwrap() else {
         panic!("open");

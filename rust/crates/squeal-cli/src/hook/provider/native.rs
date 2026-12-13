@@ -5,12 +5,18 @@ use super::{
     Admission, Call, Event, Fault, Hook, Lifecycle, LifecycleReply, MISS, Path, Prepared, Root,
     StoreKind, active, consumers, key, lifecycle, writer,
 };
-use squeal_daemon::socket::native::{Operation, Prior, Stamp};
+use squeal_daemon::{
+    lifecycle::{OpenPrior, OpenTarget},
+    socket::{
+        OpenCheck,
+        native::{Operation, Prior, Stamp},
+    },
+};
 use squeal_hooks::{Generation, Harness, Origin};
 
 enum Plan {
     Direct(Prior),
-    Open(Origin),
+    Open(Origin, Option<OpenPrior>),
     Leave(Stamp),
     CheckLaunch,
 }
@@ -24,17 +30,25 @@ fn observed(root: &Root, call: &Call) -> Result<Option<Stamp>, Fault> {
     .map_err(|_| MISS)
 }
 
-fn plan(root: &Root, call: &Call) -> Result<Option<Plan>, Fault> {
+fn plan(root: &Root, request: &Admission<'_>, usable: bool) -> Result<Option<Plan>, Fault> {
     use Event::*;
+    let call = request.call();
     let local = || observed(root, call);
+    let original =
+        || OpenPrior::observe(&root.scratch, &root.settings, request.hook()).map_err(|_| MISS);
     Ok(Some(match call.event {
-        Start { source } | SubagentStart { source } => Plan::Open(Origin::Start {
-            source: source.clone(),
-        }),
-        Prompt { .. } | PreInvocation { first: true } => match local()? {
-            Some(stamp) => Plan::Direct(Prior::Expected(stamp)),
-            None if matches!(call.event, Prompt { interactive: false }) => return Ok(None),
-            None => Plan::Open(Origin::InTurn { primed: false }),
+        Start { source } | SubagentStart { source } => Plan::Open(
+            Origin::Start {
+                source: source.clone(),
+            },
+            usable.then(original).transpose()?,
+        ),
+        Prompt { .. } | PreInvocation { first: true } => match original()? {
+            OpenPrior::Present(stamp) => Plan::Direct(Prior::Expected(stamp)),
+            OpenPrior::Absent(..) if matches!(call.event, Prompt { interactive: false }) => {
+                return Ok(None);
+            }
+            absent => Plan::Open(Origin::InTurn { primed: false }, Some(absent)),
         },
         SubagentStop { fork, .. } => {
             let Some(stamp) = local()? else {
@@ -84,6 +98,7 @@ fn open(
     selection: &mut Selection<'_>,
     request: &Admission<'_>,
     origin: Origin,
+    check: Box<OpenCheck>,
 ) -> Result<(Generation, bool), Fault> {
     active(request.entry(), request.by())?;
     let hook = request.hook();
@@ -100,6 +115,7 @@ fn open(
         &root.scratch,
         &root.settings,
         selection.owner(),
+        check,
         open,
         request.by(),
     )
@@ -160,7 +176,7 @@ pub(super) fn prepare(
     usable: bool,
     request: Admission<'_>,
 ) -> Result<Option<Prepared>, Fault> {
-    let Some(plan) = plan(root, request.call())? else {
+    let Some(plan) = plan(root, &request, usable)? else {
         return Ok(None);
     };
     let mut selection = Selection::new(root, dev, request.by());
@@ -172,15 +188,37 @@ pub(super) fn prepare(
             let (eligible, stamp) = prelude(&mut selection, &request, Operation::preflight)?;
             (eligible, stamp.map_or(Prior::Missing, Prior::Expected))
         }
-        Plan::Open(origin) => {
-            let (eligible, stamp) = prelude(&mut selection, &request, Operation::preflight)?;
-            if stamp.is_some() && (!usable || matches!(origin, Origin::InTurn { .. })) {
+        Plan::Open(origin, original) => {
+            active(request.entry(), request.by())?;
+            let (client, engine) = selection.lookup()?;
+            let (eligible, stamp) = client
+                .prelude(
+                    Operation::preflight(engine.clone()),
+                    request.hook().clone(),
+                    request.entry().cancelled,
+                )
+                .map_err(|_| MISS)?;
+            // Preflight can disprove the first snapshot, never replace it. A
+            // second null stamp alone cannot rule out a registration and end.
+            let expected = match &original {
+                Some(OpenPrior::Present(stamp)) => Some(stamp),
+                _ => None,
+            };
+            if stamp.as_ref() != expected {
                 return Err(MISS);
             }
-            // No prior store: ensure only, never collect a header from a
-            // store created by this ensure. Otherwise record debt first.
-            if usable {
-                paired = Some(open(root, &mut selection, &request, origin)?);
+            // Zero Main is ensure-only, not an observed absence.
+            if let Some(prior) = original {
+                let target = engine
+                    .as_deref()
+                    .map_or(OpenTarget::Inactive { history: None }, OpenTarget::Engine);
+                paired = Some(open(
+                    root,
+                    &mut selection,
+                    &request,
+                    origin,
+                    OpenCheck::new(target, prior),
+                )?);
             }
             (eligible, Prior::Paired)
         }

@@ -46,7 +46,7 @@ impl Handler for Desk {
     fn handle(&self, request: Request, end: Instant) -> socket::Reply {
         let (root, hook) = match (&self.expected, request) {
             (None, Request::HookLifecycle { root, hook }) => (root, hook),
-            (Some(want), Request::HookOpen { settings, hook }) if *want == settings => {
+            (Some(want), Request::HookOpen { settings, hook, .. }) if *want == settings => {
                 (settings.root, hook)
             }
             _ => return Err(Refusal::Invalid),
