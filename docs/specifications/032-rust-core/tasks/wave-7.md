@@ -487,7 +487,9 @@ ambient defaults. Give 104 and delivery assembly exact calls including a
 seed-consistent registration header across a lifecycle owner change. Check
 actual seeded scratch on startup, compact, reload, no current proof, owed
 resume, down warning, hold and late-to-caught-up. No lifecycle, test delta,
-side-store or transport edits. Name unavailable producer evidence explicitly.
+side-store or transport edits. Name unavailable producer evidence explicitly. Own a minimal borrowed
+Snapshot adapter in `squeal-store/src/read.rs` if needed to reuse the
+reader in an already validated D transaction, with focused tests.
 
 ## 032-106 Command evidence
 

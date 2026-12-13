@@ -23,6 +23,11 @@ squeal-json = { path = "../squeal-json" }
 # Reuse store kinds, layout, key and record encodings.
 squeal-store = { path = "../squeal-store" }
 squeal-keys = { path = "../squeal-keys" }
+# Hook evidence uses the same policy, state, process and check identities as status.
+squeal-policy = { path = "../squeal-policy" }
+squeal-states = { path = "../squeal-states" }
+squeal-presence = { path = "../squeal-presence" }
+squeal-text = { path = "../squeal-text" }
 # Scratch writers use the same bundled SQLite and deflate encoding as the reader.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 miniz_oxide = "0.8.9"
