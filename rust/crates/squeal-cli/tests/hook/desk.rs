@@ -193,22 +193,35 @@ fn waiter_excludes_a_competitor_through_grace_and_pins_the_real_open_through_vot
             match (n, request) {
                 (1, Request::Stats) => stats(server, &root),
                 (
-                    2 | 3,
-                    Request::Hook {
-                        registration, hook, ..
+                    2,
+                    Request::Native {
+                        op:
+                            Operation::Admit {
+                                engine: Some(registration),
+                                prior: Prior::Expected(stamp),
+                            },
+                        hook,
+                        ..
                     },
                 ) => {
                     assert_eq!(registration, REG);
-                    if n == 3 {
-                        return vote(hook.action);
-                    }
+                    assert!(stamp.generation == g && stamp.turn == 0 && stamp.leave.is_none());
                     let Action::Prepare(p) = hook.action else {
                         panic!()
                     };
                     assert!(
                         p.generation.as_ref() == Some(&g) && matches!(p.event, Event::Wait { .. })
                     );
-                    held(g.clone(), Answer::Wake("wake!".into()))
+                    admitted(held(g.clone(), Answer::Wake("wake!".into())))
+                }
+                (
+                    3,
+                    Request::Hook {
+                        registration, hook, ..
+                    },
+                ) => {
+                    assert_eq!(registration, REG);
+                    vote(hook.action)
                 }
                 _ => panic!("unexpected call {n}"),
             }

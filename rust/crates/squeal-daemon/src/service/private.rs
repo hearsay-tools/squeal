@@ -1,4 +1,5 @@
 //! One inherited event. There is deliberately no Service, engine, or listener.
+mod idle;
 mod step;
 use super::{
     hooks::{Call, Continuation, now},
@@ -57,12 +58,14 @@ pub(crate) fn dispatch(
         },
         ..
     } = request
-        && matches!(
-            p.event,
-            Event::Stop { guarded: false, .. } | Event::SubagentStop { .. }
-        )
     {
-        return Packet::new(scratch, token, request)?.fast(prior, by);
+        match p.event {
+            Event::Wait { .. } => return idle::observe(scratch, token, request, by),
+            Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } => {
+                return Packet::new(scratch, token, request)?.fast(prior, by);
+            }
+            _ => {}
+        }
     }
     prepare(
         scratch,

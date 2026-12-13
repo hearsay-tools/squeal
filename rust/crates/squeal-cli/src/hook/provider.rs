@@ -3,14 +3,14 @@ mod slow;
 mod wait;
 
 use super::{
-    engine::{Existing, MISS},
+    engine::MISS,
     fixture::{Fixture, Root},
     now_ms,
 };
 use squeal_daemon::{
     consumers::{self, Key},
     context, hook_registration,
-    invocation::{Admission, Binding, Entry, Prepared, Provider},
+    invocation::{Admission, Entry, Prepared, Provider},
     lifecycle,
     session_roots::SessionRoots,
     socket::Refusal,
@@ -18,7 +18,7 @@ use squeal_daemon::{
     writer,
 };
 use squeal_hooks::{
-    Event, Generation, Hook, Lifecycle, LifecycleReply,
+    Event, Hook, Lifecycle, LifecycleReply,
     shell::{Call, Fault, Input, Location},
 };
 use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
@@ -30,8 +30,6 @@ pub(super) struct Client<'a> {
     pub origin: Instant,
     pub waiter: Option<WaiterLock>,
 }
-
-type Connection = Result<Option<Binding>, Fault>;
 
 fn active(entry: &Entry, by: Instant) -> Result<(), Fault> {
     (Instant::now() < by && !entry.cancelled.load(Ordering::Acquire))
@@ -49,13 +47,6 @@ fn key(call: &Call) -> Result<Key, Fault> {
         call.input.session.as_str().ok_or(MISS)?,
         agent,
     )
-    .map_err(|_| MISS)
-}
-
-fn generation(root: &Root, key: &Key) -> Result<Option<Generation>, Fault> {
-    writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
-        Ok(key.resolve(tx)?.map(|p| p.generation().clone()))
-    })
     .map_err(|_| MISS)
 }
 
@@ -133,13 +124,11 @@ impl Provider for Client<'_> {
         {
             return Ok(None);
         }
-        // Only Wait still uses the legacy exchange.
-        let binding = match call.event {
-            Event::Wait { timeout_ms } => self.wait(root, key(call)?, entry, *timeout_ms, by)?,
-            Event::StopSlow { .. } => return slow::prepare(root, &self.fixture.dev, request),
-            _ => return native::prepare(root, &self.fixture.dev, usable, request),
-        };
-        binding.map(|b| request.legacy(b)).transpose()
+        match call.event {
+            Event::Wait { timeout_ms } => self.wait(root, key(call)?, *timeout_ms, request),
+            Event::StopSlow { .. } => slow::prepare(root, &self.fixture.dev, request),
+            _ => native::prepare(root, &self.fixture.dev, usable, request),
+        }
     }
 
     fn end_session(

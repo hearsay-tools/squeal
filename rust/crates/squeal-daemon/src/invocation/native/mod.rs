@@ -1,6 +1,8 @@
 //! One native prelude OR admission. The provider chooses the endpoint and
 //! supplies the original clock. No discovery, launch policy, fallback or replay.
 mod controls;
+mod idle;
+use std::ops::ControlFlow::{Break, Continue};
 
 use crate::{
     scratch::Scratch,
@@ -208,13 +210,20 @@ impl Client {
         hook: &Hook,
         cancelled: &AtomicBool,
     ) -> Result<(Reply, Option<Private>)> {
+        match self.first(op, hook, cancelled)? {
+            Break(outcome) => Ok(outcome),
+            Continue(_) => Err(Error::Invalid),
+        }
+    }
+
+    fn first(&self, op: &Operation, hook: &Hook, cancelled: &AtomicBool) -> Result<idle::First> {
         let end = self.check(hook, cancelled)?;
         match &self.target {
             Target::Ready(owner) => {
                 if owner.lifecycle != socket::Lifecycle::Ready {
                     return Err(Error::Invalid);
                 }
-                Ok((self.live(owner, op, hook, end)?, None))
+                Ok(Break((self.live(owner, op, hook, end)?, None)))
             }
             Target::Absent => {
                 let nonce = nonce()?;
@@ -223,6 +232,11 @@ impl Client {
                 active(cancelled, end)?;
                 let (pair, body) =
                     Pair::start(&self.dev, &self.scratch, &self.anchor, &nonce, &packet, end)?;
+                if let Some(delay) = native::idle::decode(&nonce, &request, &body)? {
+                    pair.finish()?;
+                    timely(end)?;
+                    return Ok(Continue(delay));
+                }
                 let outcome = native::decode_reply(&nonce, &request, &body)?;
                 // Only a terminal held answer can keep the child across output.
                 let held = match &outcome {
@@ -239,7 +253,7 @@ impl Client {
                     }
                 };
                 timely(end)?;
-                Ok((outcome.map_err(Error::Refused)?, held))
+                Ok(Break((outcome.map_err(Error::Refused)?, held)))
             }
         }
     }

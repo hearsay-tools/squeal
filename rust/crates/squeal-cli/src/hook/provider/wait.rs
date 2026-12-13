@@ -1,53 +1,77 @@
-//! Only the native Claude caller holds exclusion across registration grace,
-//! the invocation driver's polls, the stream write and the eventual vote.
-use super::{Client, Connection, Entry, Existing, Key, MISS, Root, active, generation};
-use squeal_daemon::waiter_lock;
+//! The native Claude caller owns exclusion until termination or vote. Only
+//! registration gets grace. Once registered, even a peer can accept the wait.
+use super::super::engine::Selection;
+use super::{
+    Admission, Client, Entry, Fault, Key, MISS, Prepared, Root, StoreKind, active, consumers,
+    writer,
+};
+use squeal_daemon::{
+    consumers::TurnStamp,
+    invocation::native::Target,
+    socket::native::{Prior, Stamp},
+    waiter_lock,
+};
+use squeal_hooks::Harness;
+use squeal_policy::{POLICY_FILE, load_policy};
 use std::{
+    ops::ControlFlow::{Break, Continue},
     thread,
     time::{Duration, Instant},
 };
+
+fn registered(root: &Root, key: &Key) -> Result<Option<(TurnStamp, Stamp)>, Fault> {
+    writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
+        let local = key.resolve(tx)?;
+        let expected = consumers::preflight(tx, key, local.as_ref(), Harness::ClaudeCode)?;
+        let turn = local.map(|pin| pin.turn_stamp(tx)).transpose()?;
+        Ok(turn.zip(expected))
+    })
+    .map_err(|_| MISS)
+}
+
+fn pause(entry: &Entry, due: Instant) -> Result<(), Fault> {
+    while let Some(left) = due.checked_duration_since(Instant::now()) {
+        active(entry, entry.deadline)?;
+        thread::sleep(left.min(Duration::from_millis(25)));
+    }
+    Ok(())
+}
 
 impl Client<'_> {
     pub(super) fn wait(
         &mut self,
         root: &Root,
         key: Key,
-        entry: &Entry,
         timeout_ms: u32,
-        by: Instant,
-    ) -> Connection {
-        let s = &root.scratch;
-        let timeout = by.min(self.origin + Duration::from_millis(timeout_ms.into()));
-        let end = timeout.min(self.origin + Duration::from_secs(10));
-        active(entry, end)?;
-        let Some(lock) = waiter_lock::acquire(s, &key).map_err(|_| MISS)? else {
+        request: Admission<'_>,
+    ) -> Result<Option<Prepared>, Fault> {
+        let entry = request.entry();
+        let news_by = request
+            .by()
+            .min(self.origin + Duration::from_millis(timeout_ms.into()));
+        let grace = news_by.min(self.origin + Duration::from_secs(10));
+        active(entry, grace)?;
+        let Some(lock) = waiter_lock::acquire(&root.scratch, &key).map_err(|_| MISS)? else {
             return Ok(None);
         };
         self.waiter = Some(lock);
-        let mut pinned = None;
-        let mut existing = Existing::default();
-        while Instant::now() < end {
-            active(entry, end)?;
-            if pinned.is_none() {
-                pinned = generation(root, &key)?;
+        while Instant::now() < grace {
+            active(entry, grace)?;
+            if let Some((turn, expected)) = registered(root, &key)? {
+                return self
+                    .observe(root, request, news_by, turn, expected)
+                    .map(Some);
             }
-            if pinned.is_some()
-                && let Some(mut b) = existing.lookup(root, end)?
-            {
-                active(entry, end)?;
-                b.generation = pinned;
-                return Ok(Some(b));
-            }
-            thread::sleep(
-                Duration::from_millis(100).min(end.saturating_duration_since(Instant::now())),
-            );
+            pause(
+                entry,
+                grace.min(Instant::now() + Duration::from_millis(100)),
+            )?;
         }
-        // Unregistered grace is not timeout. Recheck absence before removal;
-        // never infer departure once we have observed a registration.
-        if pinned.is_none() && end < timeout {
-            active(entry, timeout)?;
-            if generation(root, &key)?.is_none() {
-                active(entry, timeout)?;
+        // Unregistered grace is not timeout. Never remove on uncertainty.
+        if grace < news_by {
+            active(entry, news_by)?;
+            if registered(root, &key)?.is_none() {
+                active(entry, news_by)?;
                 self.waiter
                     .take()
                     .ok_or(MISS)?
@@ -56,5 +80,64 @@ impl Client<'_> {
             }
         }
         Ok(None)
+    }
+
+    fn observe(
+        &self,
+        root: &Root,
+        request: Admission<'_>,
+        news_by: Instant,
+        turn: TurnStamp,
+        expected: Stamp,
+    ) -> Result<Prepared, Fault> {
+        let by = request.by().min(news_by + Duration::from_secs(2));
+        let mut selection = Selection::new(root, &self.fixture.dev, by);
+        let mut policy = None;
+        let mut selected = false;
+        loop {
+            active(request.entry(), by)?;
+            let (client, engine) = selection.lookup()?;
+            if matches!(client.target, Target::Ready(_)) {
+                let g = expected.generation.clone();
+                return request.admit(client, engine, Prior::Expected(expected), Some(g), false);
+            }
+            let path = &root.settings.root;
+            // Same regular-file bound as 211's policy comparison before loading.
+            if policy.is_none() {
+                match path.join(POLICY_FILE).symlink_metadata() {
+                    Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    _ => return Err(MISS),
+                }
+                policy = Some(load_policy(path));
+            }
+            let delay = if selected {
+                // A hint cannot authorize an effect. 195 replans under a new
+                // lifetime only after this second selection proves absence.
+                match request.idle_step(client, expected.clone())? {
+                    Break(answer) => return Ok(answer),
+                    Continue(delay) => delay,
+                }
+            } else {
+                match turn
+                    .select_history_idle(
+                        &root.scratch,
+                        path,
+                        policy.as_ref().ok_or(MISS)?,
+                        request.hook(),
+                        news_by,
+                    )
+                    .map_err(|_| MISS)?
+                {
+                    Break(()) => {
+                        selected = true;
+                        continue;
+                    }
+                    Continue(delay) => delay,
+                }
+            };
+            selected = false;
+            pause(request.entry(), news_by.min(Instant::now() + delay))?;
+        }
     }
 }

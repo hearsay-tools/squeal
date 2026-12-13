@@ -301,3 +301,6 @@ mod selection;
 
 #[path = "peer.rs"]
 mod peer;
+
+#[path = "private_wait.rs"]
+mod private_wait;

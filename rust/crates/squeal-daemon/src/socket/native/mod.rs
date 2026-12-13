@@ -1,6 +1,7 @@
 //! Tag 12. Settings and stamps are comparison inputs, never proof of a consumer,
 //! a live engine or permission to write. The owner must compare under exclusion.
 mod frames;
+pub(crate) mod idle;
 mod response;
 pub use frames::{decode_reply, decode_request, encode_reply, encode_request};
 pub(super) use response::Expected;

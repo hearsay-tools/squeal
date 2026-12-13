@@ -1,11 +1,15 @@
 //! One route per invocation. No mutation retries.
 use super::{Admission, Binding, Entry, Provider, native};
-use crate::socket::{self, Request, native::Prior};
+use crate::socket::{
+    self, Request,
+    native::{Prior, Stamp},
+};
 use squeal_hooks::{
     Action, Answer, Event, Generation, Harness, Hook, Reply, ReportId, WaitId,
     shell::{Call, Fault},
 };
 use std::{
+    ops::ControlFlow,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -295,6 +299,45 @@ impl Admission<'_> {
         })
     }
 
+    fn check_client(&self, client: &mut native::Client) -> Result<(), Fault> {
+        if client.scratch.clone_id() != squeal_store::layout::clone_id_of(&self.call.at.common_dir)
+            || client.settings.root.as_os_str() != Path::new(&self.call.at.root).as_os_str()
+        {
+            return Err(MISS);
+        }
+        client.deadline = client.deadline.min(self.by);
+        Ok(())
+    }
+
+    /// After a read-only hint and a second confirmed absence only. A delay
+    /// has no owner. Reselect; never retry a refusal or a lost response.
+    pub fn idle_step(
+        &self,
+        mut client: native::Client,
+        expected: Stamp,
+    ) -> Result<ControlFlow<Prepared, Duration>, Fault> {
+        self.check_client(&mut client)?;
+        let mut hook = self.hook.clone();
+        let Action::Prepare(p) = &mut hook.action else {
+            return Err(MISS);
+        };
+        if hook.harness != Harness::ClaudeCode
+            || hook.agent != "main"
+            || !matches!(p.event, Event::Wait { .. })
+        {
+            return Err(MISS);
+        }
+        let pin = Some(expected.generation.clone());
+        p.generation = pin.clone();
+        let step = client
+            .idle_step(expected, hook, self.entry.cancelled)
+            .map_err(|_| MISS)?;
+        Ok(step.map_break(|exchange| {
+            let (route, reply) = Route::native(exchange);
+            Prepared { route, reply, pin }
+        }))
+    }
+
     /// Pair an open with its exact generation. A marked child also has a pin
     /// even if the caller supplied it only in the Expected stamp.
     pub fn admit(
@@ -305,17 +348,12 @@ impl Admission<'_> {
         mut generation: Option<Generation>,
         kept: bool,
     ) -> Result<Prepared, Fault> {
-        if client.scratch.clone_id() != squeal_store::layout::clone_id_of(&self.call.at.common_dir)
-            || client.settings.root.as_os_str() != Path::new(&self.call.at.root).as_os_str()
-        {
-            return Err(MISS);
-        }
+        self.check_client(&mut client)?;
         if let Prior::Expected(stamp) = &prior
             && stamp.leave.is_some()
         {
             generation.get_or_insert_with(|| stamp.generation.clone());
         }
-        client.deadline = client.deadline.min(self.by);
         let cancelled = self.entry.cancelled;
         let hook = self.pinned(generation.clone(), kept);
         let exchange = client
