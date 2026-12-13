@@ -262,6 +262,6 @@ fn an_older_writer_identity_is_not_opened_reused_or_upgraded() {
         assert!(scratch.lifetime_lock().is_err());
         assert!(scratch.database(StoreKind::Main).is_err());
         assert!(Scratch::initialize(&root).is_err());
-        assert_eq!(fs::read_to_string(marker).unwrap(), old);
+        assert_eq!(fs::read_to_string(&marker).unwrap(), old);
     }
 }
