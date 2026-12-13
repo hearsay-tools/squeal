@@ -1,0 +1,194 @@
+use rusqlite::{Result, Transaction};
+use squeal_daemon::{
+    consumers::{self, Facts, Key},
+    context::{Event, External, Presence},
+    delivery,
+    launch::ServerGuard,
+    ledger, lifecycle,
+    receipts::{Authority, Pin, Route},
+    scratch::Scratch,
+    settlement::{Action, Held},
+    stop_facts,
+    writer::{Completion, Job, Priority, Writers, snapshot},
+};
+use squeal_hooks::{Harness, Hook, Origin, header::Display, news::TempRoots, stop::Idle};
+use squeal_keys::volatile::VtPattern;
+use squeal_store::{StoreKind::Main, layout};
+use squeal_text::zone::UTC;
+use squeal_worktree::WorktreeEnv;
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    process::Command,
+    time::{Duration, Instant},
+};
+
+pub fn by() -> Instant {
+    Instant::now() + Duration::from_secs(5)
+}
+const H: Harness = Harness::ClaudeCode;
+pub struct Rig {
+    pub book: Authority<Held, ()>,
+    pub consumer: consumers::Pin,
+    pin: Pin,
+    writers: Writers,
+    scratch: Scratch,
+    env: WorktreeEnv,
+    _guard: ServerGuard,
+    _dir: tempfile::TempDir,
+}
+fn write<T: Send + 'static>(writers: &Writers, job: Job<T>) -> T {
+    let mut ticket = writers.writer(Main).submit(job).unwrap();
+    let deadline = by();
+    loop {
+        match ticket.poll() {
+            Some(Completion::Committed(v)) => return v,
+            Some(Completion::RolledBack { error, .. } | Completion::Ambiguous(error)) => {
+                panic!("{error}")
+            }
+            None => {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+}
+impl Rig {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            Command::new("sh")
+                .args(["-c", "umask 077; exec git init -q"])
+                .env_clear()
+                .env("GIT_NO_REPLACE_OBJECTS", "1")
+                .env("PATH", "/usr/bin:/bin")
+                .current_dir(&root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let scratch = Scratch::initialize(&root).unwrap();
+        let guard = ServerGuard::acquire(&scratch).unwrap();
+        let writers = Writers::open(&scratch).unwrap();
+        let env = WorktreeEnv::new(
+            root.clone(),
+            root.clone(),
+            root.clone(),
+            "/usr/bin/git".into(),
+            None,
+            Default::default(),
+        )
+        .unwrap();
+        let root = root.to_str().unwrap().to_owned();
+        let book = Authority::new(
+            Route {
+                server: "a".repeat(32),
+                registration: "b".repeat(32),
+                root: root.clone(),
+            },
+            &writers,
+        );
+        let wt = layout::worktree_id_of_real_path(&root);
+        let consumer = write(
+            &writers,
+            Job::new(wt.clone(), Priority::Edit, move |tx| {
+                ledger::register(tx, &root, &format!("{root}/.git"), true, 1)?;
+                tx.execute_batch(&"INSERT INTO revisions VALUES('@wt',1,1,NULL,0,'watch','[]');
+                INSERT INTO test_file_keys VALUES('@wt','app','x','K',1,NULL);
+                INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1);
+                INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES('@wt',1,'pass','current');".replace("@wt", &wt))?;
+                Ok(consumers::open(
+                    tx,
+                    &Key::new(&wt, "s", "main")?,
+                    &Origin::Register,
+                    &Facts::new(2, H),
+                )?
+                .consumer)
+            }),
+        );
+        let pin = book
+            .enroll(Hook {
+                harness: H,
+                session: "s".into(),
+                agent: "main".into(),
+                action: consumer.generation().clone(),
+            })
+            .unwrap();
+        Self {
+            book,
+            consumer,
+            pin,
+            writers,
+            scratch,
+            env,
+            _guard: guard,
+            _dir: dir,
+        }
+    }
+    pub fn sql(&self, sql: &str) {
+        let wt = &self.consumer.key().identity().worktree_id;
+        let sql = sql.replace("@wt", wt);
+        write(
+            &self.writers,
+            Job::new(wt.clone(), Priority::Edit, move |tx| tx.execute_batch(&sql)),
+        )
+    }
+    pub fn inspect<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> T {
+        snapshot(&self.scratch, Main, f).unwrap()
+    }
+    pub fn end(&self, idle: Idle) -> Pin {
+        self.book
+            .immediate(
+                &self.pin,
+                &self.consumer,
+                Action::End {
+                    idle,
+                    at_revision: Some(1),
+                },
+                by(),
+                |_| Ok(true),
+            )
+            .unwrap()
+    }
+    pub fn read(&self) -> std::io::Result<delivery::Delta> {
+        let ext = External::acquire(
+            &self.scratch,
+            &self.env,
+            10,
+            None,
+            Presence::down(Default::default()),
+            VtPattern::Node24_21,
+            by(),
+        )?;
+        let req = delivery::Request {
+            pin: &self.consumer,
+            harness: H,
+            handed: None,
+            event: Event::Idle,
+            edited: false,
+            existing: None,
+            at: 10,
+            at_revision: None,
+            display: &Display {
+                command: &"sq".into(),
+                zone: &UTC,
+            },
+            roots: &TempRoots::new::<&str>(&[]),
+            sides: &lifecycle::Sides {
+                code: None,
+                lint: false,
+                not_measured: vec![],
+            },
+        };
+        let draft = snapshot(&self.scratch, Main, |tx| {
+            let since = stop_facts::code_seen_up_to(tx, self.consumer.key())?;
+            delivery::read(tx, &req, &ext, None, None, since)
+        })?;
+        draft.finish(&self.scratch)
+    }
+    pub fn close(self) {
+        self.writers.close().unwrap();
+    }
+}

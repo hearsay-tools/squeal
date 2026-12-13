@@ -63,8 +63,12 @@ impl Scope {
         tx: &Transaction<'_>,
         req: &Request<'_>,
         fresh: Option<&Fresh<'_>>,
-        snapshot: &news::Snapshot<'_>,
+        read: &test_news::Read,
     ) -> Result<Self> {
+        let snapshot = read.snapshot(req.roots);
+        if snapshot.fresh != fresh.is_some() {
+            return Err(Error::InvalidQuery);
+        }
         if let Some(f) = fresh {
             let current = snapshot
                 .states
@@ -79,12 +83,18 @@ impl Scope {
             Event::Peek => Self::Peek,
             Event::Idle => {
                 let idle = req.pin.turn(tx)?.idle.ok_or(Error::InvalidQuery)?;
-                let keys = fresh
-                    .ok_or(Error::InvalidQuery)?
-                    .files
-                    .iter()
-                    .map(|f| (f.file.id().into(), f.key.map(J::from)))
-                    .collect();
+                let keys = match fresh {
+                    Some(f) => f
+                        .files
+                        .iter()
+                        .map(|f| (f.file.id().into(), f.key.map(J::from)))
+                        .collect(),
+                    None => read
+                        .history_keys()
+                        .iter()
+                        .map(|(file, key)| (file.id().into(), key.as_deref().map(J::from)))
+                        .collect(),
+                };
                 Self::Waiter(settlement::idle(&idle).map_err(invalid)?, keys)
             }
             _ => Self::All,
