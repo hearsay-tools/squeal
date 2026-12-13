@@ -17,7 +17,8 @@ pub(super) fn prepare(
         return Ok(None);
     };
     active(request.entry(), request.by())?;
-    let (client, engine) = Selection::new(root, dev, request.by()).lookup()?;
+    let (client, engine) = Selection::new(root, dev, request.by())
+        .lookup_checked(|| super::cancelled(request.entry()))?;
     request
         .admit(client, engine, Prior::Expected(stamp), None, false)
         .map(Some)

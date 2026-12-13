@@ -31,8 +31,12 @@ pub(super) struct Client<'a> {
     pub waiter: Option<WaiterLock>,
 }
 
+fn cancelled(entry: &Entry) -> bool {
+    entry.cancelled.load(Ordering::Acquire)
+}
+
 fn active(entry: &Entry, by: Instant) -> Result<(), Fault> {
-    (Instant::now() < by && !entry.cancelled.load(Ordering::Acquire))
+    (Instant::now() < by && !cancelled(entry))
         .then_some(())
         .ok_or(MISS)
 }

@@ -108,7 +108,8 @@ impl Client<'_> {
         let mut selected = false;
         loop {
             active(request.entry(), by)?;
-            let (client, engine) = selection.lookup()?;
+            let (client, engine) =
+                selection.lookup_checked(|| super::cancelled(request.entry()))?;
             let ready = matches!(client.target, Target::Ready(_));
             // 211 checks quiet polls. Recheck after the last selection too,
             // including when a Ready peer arrived while we slept.

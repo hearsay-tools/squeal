@@ -83,7 +83,7 @@ fn prelude(
     operation: impl FnOnce(Option<String>) -> Operation,
 ) -> Result<(bool, Option<Stamp>), Fault> {
     active(request.entry(), request.by())?;
-    let (client, engine) = selection.lookup()?;
+    let (client, engine) = selection.lookup_checked(|| super::cancelled(request.entry()))?;
     client
         .prelude(
             operation(engine),
@@ -190,7 +190,8 @@ pub(super) fn prepare(
         }
         Plan::Open(origin, original) => {
             active(request.entry(), request.by())?;
-            let (client, engine) = selection.lookup()?;
+            let (client, engine) =
+                selection.lookup_checked(|| super::cancelled(request.entry()))?;
             let (eligible, stamp) = client
                 .prelude(
                     Operation::preflight(engine.clone()),
@@ -230,7 +231,7 @@ pub(super) fn prepare(
         return Ok(None);
     }
     active(request.entry(), request.by())?;
-    let (client, engine) = selection.lookup()?;
+    let (client, engine) = selection.lookup_checked(|| super::cancelled(request.entry()))?;
     let (generation, kept) = paired.map_or((None, false), |(g, kept)| (Some(g), kept));
     request
         .admit(client, engine, prior, generation, kept)

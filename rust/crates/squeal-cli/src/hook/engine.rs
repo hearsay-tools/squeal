@@ -151,7 +151,8 @@ impl<'a> Selection<'a> {
         Ok(())
     }
 
-    pub fn lookup(&mut self) -> Result<(Client, Option<String>), Fault> {
+    #[cfg(test)]
+    fn lookup(&mut self) -> Result<(Client, Option<String>), Fault> {
         self.lookup_checked(|| false)
     }
 
