@@ -5,6 +5,7 @@ mod desk;
 mod lifecycle;
 mod message;
 mod owner;
+pub mod pair;
 pub(crate) mod selection;
 mod sys;
 mod transport;
