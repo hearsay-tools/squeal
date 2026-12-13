@@ -66,11 +66,11 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-114 Registration adapter | review | D common lifecycle calls | Seed and side policy at offline and live boundaries, no ambient inputs |
 | 032-115 Stop facts | review | D evidence for H Stop policy | Required groups, holds, turns, idle and clean-edit proofs from real scratch |
 | 032-116 Waiter exclusion | review | D Claude lock lifetime | One waiter across startup grace and sweeps, safe end and expiry cleanup |
-| 032-117 Before-tool decisions | planned | D pinned command and regression driver | Real durable denial winner, held peek and guarded resume |
-| 032-118 Ordinary event decisions | planned | D start, collection, prompt and tool events | Paid, missing, repeated and handed actual consumer paths |
-| 032-119 Fast Stop | planned | D fast Stop and Pi settle | News, handoff and guarded end under contention |
-| 032-120 Slow Stop | planned | D waiting entry | Required requests, turn and hold precede delivery |
-| 032-121 Idle decisions | planned | D idle wake and end-turn | Cancellable turn-pinned wait with actual rekey and trim |
+| 032-117 Before-tool decisions | running (`a7f4834a`) | D pinned command and regression driver | Real durable denial winner, held peek and guarded resume |
+| 032-118 Ordinary event decisions | running (`5c7dd8b8`) | D start, collection, prompt and tool events | Paid, missing, repeated and handed actual consumer paths |
+| 032-119 Fast Stop | running (`9365a6ca`) | D fast Stop and Pi settle | News, handoff and guarded end under contention |
+| 032-120 Slow Stop | running (`7a92257d`) | D waiting entry | Required requests, turn and hold precede delivery |
+| 032-121 Idle decisions | running (`668bdfba`) | D idle wake and end-turn | Cancellable turn-pinned wait with actual rekey and trim |
 | 032-122 Common projection | review | D delivery and Stop read adapter | One observation per step with immediate guards and independent sides |
 | 032-124 Report budget | review | H and D disclosure limits | Real boundary cases preserve speech, commands and exact charges |
 | 032-125 Confirmation | review | D registration and engine | Unobserved change invalidates a current claim without rotating unchanged guard |
@@ -78,7 +78,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-127 Control and continuation owner | review | D live receipt control and shared poll clock | Bound polls, votes and cancellation through real authority and writer |
 | 032-128 Loss cuts | review | D reset-only prompt and nested fast effects | Refused and lost news preserve TS effect timing |
 | 032-129 Historical waiter | review | D durable Idle selection | Committed matching-key wake without a currency claim |
-| 032-130 Stop preflight | running (`8cbdc1bc`) | D trusted stop, launch and edit evidence | Conditional per-root marks and warnings without unauthorized launch |
+| 032-130 Stop preflight | review (collection pending) | D trusted stop, launch and edit evidence | Conditional per-root marks and warnings without unauthorized launch |
 | 032-131 Live fixture | running (`36f59d68`) | D process test support | Real CLI, paired clones, daemon, debt and clean shutdown with private shims |
 | 032-132 Hook parity gate | review | Rust parity workflow | Real ignored hook tests and JS shims on both Node pairings |
 
