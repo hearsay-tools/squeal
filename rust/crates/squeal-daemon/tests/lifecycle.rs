@@ -215,3 +215,6 @@ mod fence;
 
 #[path = "lifecycle/stop_sides.rs"]
 mod stop_sides;
+
+#[path = "lifecycle/guarded.rs"]
+mod guarded;

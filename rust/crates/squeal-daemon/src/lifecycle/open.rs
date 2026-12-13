@@ -1,4 +1,6 @@
-use super::{Fence, Forget, Lines, Owner, Scope, Sides, check_root, identity, sides, timely};
+use super::{
+    Fence, Forget, Lines, OpenPrior, Owner, Scope, Sides, check_root, identity, sides, timely,
+};
 use crate::{
     consumers::{self, Absence, Facts, Key, Opened, Pin, Slot},
     socket::Refusal,
@@ -20,6 +22,8 @@ pub trait Seed: Send + 'static {
 
 pub enum Open<'a> {
     Request(&'a Hook<Lifecycle>),
+    /// Native tag 11 only. Keep the original root, harness, session and agent.
+    Checked(&'a Hook<Lifecycle>, &'a OpenPrior),
     Repeat(&'a Pin),
     AtStop(&'a Key),
 }
@@ -31,7 +35,7 @@ pub struct Registered<T> {
 }
 
 enum Mode {
-    Request(Harness, Origin),
+    Request(Harness, Origin, Option<OpenPrior>),
     Repeat(Pin),
     AtStop,
 }
@@ -50,7 +54,7 @@ impl Mode {
             return None;
         }
         match self {
-            Self::Request(_, Origin::Start { source }) => source.as_ref()?.as_str(),
+            Self::Request(_, Origin::Start { source }, _) => source.as_ref()?.as_str(),
             _ => None,
         }
     }
@@ -64,8 +68,15 @@ impl Mode {
     }
 
     fn keeps(&self, key: &Key) -> bool {
-        matches!(self, Self::Request(_, Origin::InTurn { .. }))
+        matches!(self, Self::Request(_, Origin::InTurn { .. }, _))
             || matches!(self.main_source(key), Some("compact" | "reload"))
+    }
+
+    fn matches(&self, tx: &Transaction<'_>, key: &Key, old: Option<&Pin>) -> Sql<bool> {
+        if let Self::Request(harness, _, Some(prior)) = self {
+            return prior.matches(tx, key, old, *harness);
+        }
+        Ok(true)
     }
 
     fn register<S: Seed>(
@@ -76,12 +87,12 @@ impl Mode {
         seed: &S,
         forget: Forget,
     ) -> Sql<Option<Registered<S::Data>>> {
-        if key.resolve(tx)?.as_ref() != old {
+        if key.resolve(tx)?.as_ref() != old || !self.matches(tx, key, old)? {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let (facts, data) = seed.read(tx, key)?;
         let opened = match self {
-            Self::Request(harness, origin) => {
+            Self::Request(harness, origin, _) => {
                 if facts.harness != *harness {
                     return Err(rusqlite::Error::InvalidQuery);
                 }
@@ -195,33 +206,59 @@ impl Owner {
     ) -> Result<Option<Registered<S::Data>>, Refusal> {
         self.exclusive(end, || {
             let wt = self.worktree(root)?;
+            let prior = match op {
+                Open::Checked(hook, prior) => {
+                    if !matches!(
+                        hook.harness,
+                        Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
+                    ) {
+                        return Err(Refusal::Invalid);
+                    }
+                    Some(prior.clone())
+                }
+                _ => None,
+            };
             let (key, mode) = match op {
-                Open::Request(hook) => {
+                Open::Request(hook) | Open::Checked(hook, _) => {
                     let Lifecycle::Open { origin, .. } = &hook.action else {
                         return Err(Refusal::Invalid);
                     };
                     (
                         identity(&wt, hook)?,
-                        Mode::Request(hook.harness, origin.clone()),
+                        Mode::Request(hook.harness, origin.clone(), prior),
                     )
                 }
                 Open::Repeat(pin) => (pin.key().clone(), Mode::Repeat(pin.clone())),
                 Open::AtStop(key) => (key.clone(), Mode::AtStop),
             };
             check_root(&wt, &key)?;
-            if let Mode::Request(harness, _) = &mode {
+            if let Mode::Request(harness, ..) = &mode {
                 self.check_harness(
                     &key,
                     matches!(mode.scope(&key), Scope::Session(_)),
                     *harness,
                 )?;
             }
-            let old = self.resolve(&key)?;
+            let old = writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+                let old = key.resolve(tx)?;
+                Ok(mode.matches(tx, &key, old.as_ref())?.then_some(old))
+            })
+            .map_err(|_| Refusal::Failed)?
+            .ok_or(Refusal::Conflict)?;
             if let Some(pin) = &old
                 && mode.keeps(&key)
             {
                 timely(end)?;
                 fence.bind(pin)?;
+                // A turn can finish while the live receipt is being resolved.
+                if matches!(mode, Mode::Request(_, _, Some(_)))
+                    && !writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+                        mode.matches(tx, &key, Some(pin))
+                    })
+                    .map_err(|_| Refusal::Failed)?
+                {
+                    return Err(Refusal::Conflict);
+                }
                 return Ok(Some(Registered {
                     opened: Opened {
                         consumer: pin.clone(),

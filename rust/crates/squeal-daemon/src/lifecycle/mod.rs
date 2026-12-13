@@ -2,6 +2,7 @@
 mod client;
 mod departure;
 mod open;
+mod prior;
 mod sides;
 
 pub(crate) use client::checked;
@@ -9,6 +10,7 @@ pub(crate) use client::checked;
 pub(crate) use client::open_inactive;
 pub use client::{call, open_seeded, open_with};
 pub use open::{Open, Registered, Seed};
+pub use prior::{OpenPrior, OpenTarget};
 pub use sides::{Lines, Sides, forget_lines, lines};
 
 use crate::{

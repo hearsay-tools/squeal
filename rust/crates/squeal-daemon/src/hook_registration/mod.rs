@@ -112,7 +112,7 @@ pub(crate) fn open_guarded(
     history: Option<&History<'_>>,
     deadline: Instant,
 ) -> Result<Option<Opened>, Refusal> {
-    if let Open::Request(hook) = &op {
+    if let Open::Request(hook) | Open::Checked(hook, _) = &op {
         let Lifecycle::Open {
             process: supplied, ..
         } = &hook.action
