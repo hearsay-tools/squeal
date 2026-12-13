@@ -1,0 +1,109 @@
+//! Per-consumer test news. The caller owns registration, coherent reads and receipt fencing.
+mod delta;
+
+pub use delta::{plan, same_fingerprint, transition};
+use squeal_json::JsString;
+pub use squeal_keys::volatile::TempRoots;
+pub use squeal_text::{check::CheckId, detail::checks::Validity};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Outcome {
+    Pass,
+    Fail,
+    Skip,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    PassToFail,
+    FirstSeenFail,
+    FailChanged,
+    ToUnknown,
+    FailToPass,
+    FailRetired,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Observation {
+    pub outcome: Outcome,
+    pub fingerprint: Option<JsString>,
+}
+
+impl Observation {
+    pub fn new(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            fingerprint: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    pub check: CheckId,
+    pub seen: Observation,
+    pub told_at: i64,
+}
+
+pub struct History {
+    pub from: Option<Outcome>,
+    pub to: Observation,
+    pub kind: Kind,
+}
+
+pub struct State {
+    pub check: CheckId,
+    pub seen: Observation,
+    pub validity: Validity,
+    pub observed_at: Option<i64>,
+    pub summary: Option<JsString>,
+    /// Per-check audit trail, oldest first. Not a delivery cursor.
+    pub history: Vec<History>,
+    /// Fingerprint at this check in the active baseline set. Null is stored as empty text.
+    pub baseline: Option<JsString>,
+    /// Birth sequence if this store has trustworthy marks.
+    pub born: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Mark {
+    pub mark: i64,
+    pub at: i64,
+}
+
+/// One pinned read. A missing consumer means no call to plan, not an empty view.
+pub struct Snapshot<'a> {
+    pub roots: &'a TempRoots,
+    pub revision: i64,
+    pub at: i64,
+    pub view: &'a [View],
+    pub states: &'a [State],
+    pub mark: Option<Mark>,
+    /// None without trusted triggers. Must cover the complete snapshot.
+    pub high_mark: Option<i64>,
+}
+
+pub struct Entry<'a> {
+    pub check: &'a CheckId,
+    pub kind: Kind,
+    pub from: Option<Outcome>,
+    pub observed_at: i64,
+    pub baseline: bool,
+    pub state: Option<&'a State>,
+    pub retired_fingerprint: Option<&'a JsString>,
+}
+
+/// These are the only view effects. A positive receipt applies this exact owned value.
+#[derive(Default, Debug, PartialEq)]
+pub struct Patch {
+    pub writes: Vec<View>,
+    pub removals: Vec<CheckId>,
+    pub advance: Option<Mark>,
+}
+
+pub struct Plan<'a> {
+    pub revision: i64,
+    pub entries: Vec<Entry<'a>>,
+    pub patch: Patch,
+}

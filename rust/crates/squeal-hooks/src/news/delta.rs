@@ -1,0 +1,180 @@
+use super::{
+    Entry, History, Kind, Mark, Observation, Outcome, Patch, Plan, Snapshot, TempRoots, View,
+};
+use squeal_json::JsString;
+use squeal_text::check::CheckId;
+use std::collections::HashMap;
+
+pub fn same_fingerprint(roots: &TempRoots, a: Option<&JsString>, b: Option<&JsString>) -> bool {
+    a == b
+        || a.zip(b).is_some_and(|(a, b)| {
+            roots.renormalize_fingerprint(a) == roots.renormalize_fingerprint(b)
+        })
+}
+
+pub fn transition(roots: &TempRoots, from: Option<&Observation>, to: &Observation) -> Option<Kind> {
+    use Outcome::*;
+    match (from.map(|o| o.outcome), to.outcome) {
+        (Some(Pass), Fail) => Some(Kind::PassToFail),
+        (Some(Fail), Fail) => (!same_fingerprint(
+            roots,
+            from.and_then(|o| o.fingerprint.as_ref()),
+            to.fingerprint.as_ref(),
+        ))
+        .then_some(Kind::FailChanged),
+        (_, Fail) => Some(Kind::FirstSeenFail),
+        (Some(Fail), Pass) => Some(Kind::FailToPass),
+        (Some(Pass | Fail), Unknown) => Some(Kind::ToUnknown),
+        _ => None,
+    }
+}
+
+fn before_failing(roots: &TempRoots, history: &[History], seen: &Observation) -> Option<Outcome> {
+    let last = &history.last()?.to;
+    if last.outcome != Outcome::Fail
+        || !same_fingerprint(roots, last.fingerprint.as_ref(), seen.fingerprint.as_ref())
+    {
+        return None;
+    }
+    let mut back = history.iter().rev();
+    let from = back.find(|h| h.kind != Kind::FailChanged)?.from?;
+    if from == Outcome::Unknown {
+        for step in back.take_while(|h| h.to.outcome == Outcome::Unknown) {
+            match step.from {
+                Some(Outcome::Pass) => return Some(Outcome::Pass),
+                Some(Outcome::Unknown) => continue,
+                _ => break,
+            }
+        }
+    }
+    Some(from)
+}
+
+// Use the typed identity, not a possibly capped name or a lossy UTF-8 conversion.
+fn identity(c: &CheckId) -> (u8, &JsString, &JsString, Option<&JsString>) {
+    match c {
+        CheckId::Test {
+            project,
+            test_path,
+            full_name,
+        } => (0, project, test_path, Some(full_name)),
+        CheckId::File { project, test_path } => (1, project, test_path, None),
+        CheckId::Setup { project, test_path } => (2, project, test_path, None),
+    }
+}
+
+fn rank(entry: &Entry<'_>) -> u8 {
+    match entry.kind {
+        Kind::FirstSeenFail if entry.baseline => 2,
+        Kind::PassToFail | Kind::FirstSeenFail => 0,
+        Kind::FailChanged => 1,
+        Kind::ToUnknown => 3,
+        Kind::FailToPass => 4,
+        Kind::FailRetired => 5,
+    }
+}
+
+/// No filter: unrestricted delivery, including silent first observations and removals.
+/// A peek or waiter writes *only* entries it keeps, never an implicit pass mark.
+pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>) -> Plan<'a> {
+    let Snapshot {
+        roots,
+        revision,
+        at,
+        view,
+        states,
+        high_mark,
+        mark,
+    } = *input;
+    let mut told: HashMap<_, _> = view.iter().map(|v| (identity(&v.check), &v.seen)).collect();
+    let mut patch = Patch::default();
+    let mut entries = Vec::new();
+    let pass = Observation::new(Outcome::Pass);
+    for state in states {
+        let check = &state.check;
+        let explicit = told.remove(&identity(check));
+        let implicit =
+            high_mark.is_some() && state.born.zip(mark).is_some_and(|(b, m)| b <= m.mark);
+        let before = explicit.or(implicit.then_some(&pass));
+        let seen = &state.seen;
+        let prior = if seen.outcome == Outcome::Fail
+            && before.is_none_or(|b| b.outcome == Outcome::Unknown)
+        {
+            before_failing(roots, &state.history, seen).map(Observation::new)
+        } else {
+            None
+        };
+        let from = if before.is_none() || prior.as_ref() == Some(&pass) {
+            prior.as_ref()
+        } else {
+            before
+        };
+        if let Some(kind) = transition(roots, from, seen) {
+            let baseline = kind == Kind::FirstSeenFail
+                && state.baseline.as_ref().is_some_and(|fp| {
+                    same_fingerprint(
+                        roots,
+                        Some(fp),
+                        Some(seen.fingerprint.as_ref().unwrap_or(&JsString::new())),
+                    )
+                });
+            let entry = Entry {
+                check,
+                kind,
+                from: from.map(|o| o.outcome),
+                observed_at: state.observed_at.unwrap_or(revision),
+                baseline,
+                state: Some(state),
+                retired_fingerprint: None,
+            };
+            if keep.is_some_and(|k| !k(&entry)) {
+                continue;
+            }
+            entries.push(entry);
+        } else if before.is_some() || keep.is_some() {
+            continue;
+        }
+        if let Some(mark) = high_mark
+            && keep.is_none()
+            && explicit.is_none()
+            && seen.outcome == Outcome::Pass
+        {
+            patch.advance = Some(Mark { mark, at });
+        } else {
+            patch.writes.push(View {
+                check: check.clone(),
+                seen: seen.clone(),
+                told_at: at,
+            });
+        }
+    }
+    for v in view {
+        if !told.contains_key(&identity(&v.check)) {
+            continue;
+        }
+        if v.seen.outcome == Outcome::Fail {
+            let entry = Entry {
+                check: &v.check,
+                kind: Kind::FailRetired,
+                from: Some(Outcome::Fail),
+                observed_at: revision,
+                baseline: false,
+                state: None,
+                retired_fingerprint: v.seen.fingerprint.as_ref(),
+            };
+            if keep.is_some_and(|k| !k(&entry)) {
+                continue;
+            }
+            entries.push(entry);
+        } else if keep.is_some() {
+            continue;
+        }
+        patch.removals.push(v.check.clone());
+    }
+    entries.sort_by_key(rank);
+    Plan {
+        revision,
+        entries,
+        patch,
+    }
+}
