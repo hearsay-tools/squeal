@@ -84,8 +84,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-133 Durable turn identity | running (`0feb476e`) | Scratch Main turn stamp | Same-byte retake cannot revive earlier observations across owners |
 | 032-134 History route challenge | running (`f7d3c0d3`) | Private no-engine owner and driver split | Race and handoff contract grounded in actual code paths |
 | 032-135 Required policy under outage | running (`0dfd9754`) | Resolve evidence conflict from 123 | Decision and speech contracts for stored facts without currency |
-| 032-136 Mixed flight proof | planned | D registration and view | Settled proof while an unrelated JS flight is still blocked |
-| 032-137 Kept provenance | planned | Lifecycle and paired prepare | Header versus primer choice from committed keep disposition, never guessed |
+| 032-136 Mixed flight proof | running (`bafe3eed`) | D registration and view | Settled proof while an unrelated JS flight is still blocked |
+| 032-137 Kept provenance | running (`d656c7de`) | Lifecycle and paired prepare | Header versus primer choice from committed keep disposition, never guessed |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
