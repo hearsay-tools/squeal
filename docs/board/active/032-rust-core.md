@@ -88,11 +88,11 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-139 Native Stop and idle | running (`e85cbe93`) | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
 | 032-140 Pi with service | running (`5346e1e5`) | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |
 | 032-141 OpenCode with service | running (`4071a413`) | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
-| 032-142 Suspend private authority | running (`bdb2e5d8`) | D lifetime and receipt experiment | Output cannot starve launch, old private vote cannot cross any other owner |
-| 032-143 Recorded Stop basis | running (`6a77f8a1`) | D verified history decision | 135 matrix, guarded actions without current claims |
+| 032-142 Suspend private authority | review | D lifetime and receipt experiment | Output cannot starve launch, old private vote cannot cross any other owner |
+| 032-143 Recorded Stop basis | review | D verified history decision | 135 matrix, guarded actions without current claims |
 | 032-144 Exact child leave identity | review | D consumer and child departure | Repeated same-ms mark invalidates old clear and removal |
-| 032-145 Inactive-root history authority | running (`ca4bed3d`) | D live registry | No engine on this root, cross-root and engine-arrival fences hold |
-| 032-146 Trusted history presence | running (`0c84e9ba`) | D scratch evidence | Separate requested stop, prior registration grace, edit/read and outage |
+| 032-145 Inactive-root history authority | review | D live registry | No engine on this root, cross-root and engine-arrival fences hold |
+| 032-146 Trusted history presence | review | D scratch evidence | Separate requested stop, prior registration grace, edit/read and outage |
 | 032-147 Relative Before cwd | running (`86e7eb55`) | Native invocation | Resolve against the literal entry base and never an adjacent worktree |
 | 032-148 First Stop timing | running (`938fffc2`) | D unregistered fast observation | Registration follows pending grace and includes the failure from that wait |
 | 032-149 Native admission codec | running (`ac4168c2`) | D private socket | Typed prelude, exact live or absent-root admission and bound controls |
@@ -100,6 +100,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-151 Private operation channel | running (`a9c0dd16`) | D inherited socketpair | Dedicated bounded child, no Ready, detached work or launcher coupling |
 | 032-152 Recorded Stop reporting | planned | D stop_text | Recorded policy reasons with truthful counts, timestamps and uncertainty |
 | 032-153 Waiting across arrival | running (`17289c3e`) | Design challenge | Falsifiable case and safe handoff plan for unbound observation before first admission |
+| 032-154 Concurrent denial proof | planned | D live Before adapter and race fixture | Prove two competing reservations with one durable winner and two subsequent silent calls |
+| 032-155 Registration freshness | planned | Registration and delivery challenge | Distinguish conservative claim from lost action on observed results and prescribe smallest tested cut |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

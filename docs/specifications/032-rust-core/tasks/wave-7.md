@@ -1447,3 +1447,34 @@ can be done locally without new wire, concrete counterexamples, and
 race fixtures for slow, idle, missing fast. Distinguish private acquisition
 invalidating unrelated blocked output from active replacement. No verdict,
 changes, real stores or full suite. Bound report to 1800 words.
+
+## 032-154 Concurrent denial proof
+
+Repair 1, 117 command exclusion fixture. Integrated `46190b1fbc`, paired
+Node floor first, 92/93 passed; `simultaneous_commands_have_one_durable_winner`
+panicked line 47 with no discriminant. Start D `tests/service/before/races.rs`.
+The current rendezvous allows one caller to finish before the other's
+reservation. Prove what actually happens and enforce overlap at the right
+point, using a local barrier, not timing. Keep actual `s.event` calls, exactly
+one denial, loser Busy/Conflict under exclusion, durable state and the next
+two silent calls. Add safe discriminant diagnostics. Cover the serialized
+case too. Own this test file and D `src/service/hooks/drive/before*` only
+for a necessary fix or narrow test seam. No global mutable gates. Flag any
+product issue requiring other files. Run repeated focused races, then Before
+cases on both Node pairings. Report separately what the original red proves
+and what you can reproduce. No weaker outcomes, retries or sleeps as fixes.
+
+## 032-155 Registration freshness
+
+Use /researcher. Own `research/wave-7-registration.md` only. Challenge
+105/118 and 135 at registration, not Stop policy. 138 saw “0 of 1” on all
+three real native starts and late prompts after a live current pass. Trace
+actual TS 0.1.811 and D context, delivery, registration and hook_view. Can
+demotion conceal failures or change next two boundaries, recovery, warning,
+Stop or defaults? Separate the machine action from unsupported truth claims
+and benign prose per D15. Give smallest counterexamples and remedies with
+fixture cuts for ready, running, peer, no engine and an unobserved edit.
+Is there a sound way to use live evidence while retaining the original
+registration and held debt without waiting on active JS? Distinguish exact
+same-seed proof from a new read. No verdict, product changes or full suite.
+Cap 1400 words. Send actionable findings promptly.
