@@ -159,15 +159,15 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-218 Carry checked Open | review | C provider and D tag 11 | Compare original turn or fenced absence, literal inputs and selected engine at real native Opens, including private ownership |
 | 032-219 Direct Slow transfer frames | review | D offline scratch codec | Bound original and progress JSON frames, separate malformed material from nonce recognition, leave service routes closed |
 | 032-220 Redeem Slow at Ready | review | D observer and service admission | Only confirmed issue consumption yields a challenge, which retains the exact bounded inputs until one checked finish |
-| 032-222 Carry one unbound route | planned | D scratch native controls | Poll or Cancel before retirement lookup, validate exact transition to the first engine or terminal peer without moving bound controls |
-| 032-223 Peer Slow observation | planned | D service and hooks | Keep one bounded service table, one RecordWait, issued names and original expiry through peer retirement, then bind once |
-| 032-224 Peer Fast reentry | planned | D historical Fast | Resume registered peer Stops after delays and Git, keep exact epoch and compare the prior before effects |
-| 032-225 Claude native Wait | planned | C provider and D private idle | Preserve registration grace, exact turn and waiter lock; quiet selection never takes lifetime and every effect requires guarded admission |
-| 032-226 Native Slow caller | planned | C provider and D invocation | Send the original Slow once to the selected owner or inherited observer, preserve the first reply and exact vote and cancel routes |
-| 032-227 Private Slow observation | planned | D private driver | Record once, retain bounded progress without a receipt, recheck cancellation and finish locally or stop at verified first Ready |
-| 032-228 Direct engine Slow | planned | D live Slow admission | Check original durable turn at one registration-wide write, continue the same policy with no duplicate RecordWait |
-| 032-229 Private entry integration | planned | D private entry | Serialize each admission with preflight, not the Fast grace, and prove Slow can record before End without invalidating Git |
-| 032-230 Peer Wait observation | planned | D history idle and first live binding | Poll under the original cutoff, recompare each turn, cancel before claims and bind once on arrival |
+| 032-222 Carry one unbound route | running (`2e6f69ae`) | D scratch native controls | Poll or Cancel before retirement lookup, validate exact transition to the first engine or terminal peer without moving bound controls |
+| 032-223 Peer Slow observation | running (`6ca3d130`) | D service and hooks | Keep one bounded service table, one RecordWait, issued names and original expiry through peer retirement, then bind once |
+| 032-224 Peer Fast reentry | running (`3dc56cf0`) | D historical Fast | Resume registered peer Stops after delays and Git, keep exact epoch and compare the prior before effects |
+| 032-225 Claude native Wait | running (`e52f6575`) | C provider and D private idle | Preserve registration grace, exact turn and waiter lock; quiet selection never takes lifetime and every effect requires guarded admission |
+| 032-226 Native Slow caller | running (`1eb5de73`) | C provider and D invocation | Send the original Slow once to the selected owner or inherited observer, preserve the first reply and exact vote and cancel routes |
+| 032-227 Private Slow observation | running (`51a7d516`) | D private driver | Record once, retain bounded progress without a receipt, recheck cancellation and finish locally or stop at verified first Ready |
+| 032-228 Direct engine Slow | running (`1184bd61`) | D live Slow admission | Check original durable turn at one registration-wide write, continue the same policy with no duplicate RecordWait |
+| 032-229 Private entry integration | running (`701a379e`) | D private entry | Serialize each admission with preflight, not the Fast grace, and prove Slow can record before End without invalidating Git |
+| 032-230 Peer Wait observation | running (`b3ad1b98`) | D history idle and first live binding | Poll under the original cutoff, recompare each turn, cancel before claims and bind once on arrival |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
