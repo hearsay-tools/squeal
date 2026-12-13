@@ -68,7 +68,9 @@ drops its registration buffers after use. This is not memory zeroization.
   in service code. Supply these values to `WorktreeEnv::new(root, private_temp,
   home, git, Some(node), env)` and `Registration::new` with the absolute CLI
   bundle and a **different**, per-registration incarnation. Temp belongs to
-  68. No daemon defaults. Same settings can be compared with `==`. No `Debug`.
+  68. No daemon defaults or `Debug`. Compare literal path bytes via
+  `as_os_str()` as well as environment entries when joining: `PathBuf`
+  equality alone can fold different session inputs.
 * `Status { root: PathBuf, registration: String, files: bool }` serves the last observation.
   `files: false` is compact (32 KiB including envelope), not a directory scan
   or ready/current claim. Only `true` asks for file detail. `Refresh { root,
