@@ -6,9 +6,10 @@ mod streams;
 mod watchdog;
 
 use crate::{scratch::Scratch, socket::Pong};
+pub use exchange::Prepared;
 use exchange::Report;
 use squeal_hooks::{
-    Answer, Generation, Harness, Process,
+    Answer, Generation, Harness, Hook, Process,
     shell::{self, Call, Fault, Input, Location, Options, Port, Roots, Stream},
 };
 use squeal_json::JsString;
@@ -49,6 +50,30 @@ pub struct Binding {
     pub kept: bool,
 }
 
+/// One validated, normalized request. Borrow the hook for any prelude, then
+/// consume this admission once to bind the first reply and its controls.
+pub struct Admission<'a> {
+    call: &'a Call<'a>,
+    entry: &'a Entry<'a>,
+    by: Instant,
+    hook: Hook,
+}
+
+impl Admission<'_> {
+    pub fn call(&self) -> &Call<'_> {
+        self.call
+    }
+    pub fn entry(&self) -> &Entry<'_> {
+        self.entry
+    }
+    pub fn by(&self) -> Instant {
+        self.by
+    }
+    pub fn hook(&self) -> &Hook {
+        &self.hook
+    }
+}
+
 pub trait Provider {
     /// Literal absolute hook entry directory, independent of the retained root.
     /// Without it a relative Before cwd stays a command recognition miss.
@@ -56,15 +81,24 @@ pub trait Provider {
         None
     }
 
-    /// Resolve once, including any lifecycle open and ensure in event order.
+    /// Override instead of connect for native admission. Return Ok(None) only
+    /// for intentional silence, never on a refusal or uncertain outcome.
+    fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
+        let binding = self.connect(request.call, request.entry, request.by)?;
+        binding.map(|binding| request.legacy(binding)).transpose()
+    }
+
+    /// Legacy only. Resolve once, including any lifecycle open and ensure in event order.
     /// None is deliberate silence (e.g. first launch without a prior store).
     /// Use Err on uncertainty. Honor `by` even inside the provider.
     fn connect(
         &mut self,
-        call: &Call,
-        entry: &Entry,
-        by: Instant,
-    ) -> Result<Option<Binding>, Fault>;
+        _call: &Call,
+        _entry: &Entry,
+        _by: Instant,
+    ) -> Result<Option<Binding>, Fault> {
+        Err(Fault("hook unavailable"))
+    }
     /// Lifecycle only, no launch. Locations are in shell order, one per clone.
     fn end_session(
         &mut self,
@@ -255,7 +289,7 @@ impl Port for Driver<'_> {
     fn verdict(&mut self, report: Report, accepted: bool) {
         self.outcome.verdict = report.vote(self.entry, accepted);
     }
-    // Socket exchanges are synchronous, and every operation closes its own stream.
+    // The consuming verdict closes the last retained channel synchronously.
     fn close(&mut self) {}
     fn sent(&mut self) {}
 }

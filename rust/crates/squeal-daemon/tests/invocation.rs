@@ -20,6 +20,8 @@ use std::{
 
 #[path = "invocation/deadlines.rs"]
 mod deadlines;
+#[path = "invocation/join.rs"]
+mod join;
 #[path = "invocation/receipts.rs"]
 mod receipts;
 

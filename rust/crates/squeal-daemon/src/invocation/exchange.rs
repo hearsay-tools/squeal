@@ -1,8 +1,8 @@
-//! One binding per invocation, one connection per operation. No mutation retries.
-use super::{Binding, Entry, Provider};
-use crate::socket::{self, Request};
+//! One route per invocation. No mutation retries.
+use super::{Admission, Binding, Entry, Provider, native};
+use crate::socket::{self, Request, native::Prior};
 use squeal_hooks::{
-    Action, Answer, Event, Harness, Hook, Reply, ReportId, WaitId,
+    Action, Answer, Event, Generation, Harness, Hook, Reply, ReportId, WaitId,
     shell::{Call, Fault},
 };
 use std::{
@@ -70,15 +70,40 @@ impl Client {
     }
 }
 
-pub(super) struct Report(Client, ReportId);
+/// The first answer and its only continuation. Not constructible by a provider
+/// except through the validated request.
+#[must_use]
+pub struct Prepared {
+    route: Route,
+    reply: Reply,
+    pin: Option<Generation>,
+}
+
+enum Route {
+    Legacy(Box<Client>),
+    Native(Box<native::Exchange>),
+}
+
+impl Route {
+    fn native(exchange: native::Exchange) -> (Self, Reply) {
+        let reply = exchange.reply().clone();
+        (Self::Native(Box::new(exchange)), reply)
+    }
+}
+
+pub(super) struct Report(Route, ReportId);
 impl Report {
     pub(super) fn vote(self, entry: &Entry, accepted: bool) -> Option<bool> {
         let accepted = accepted && entry.active(entry.deadline);
+        let client = match self.0 {
+            Route::Native(exchange) => return exchange.verdict(accepted, entry.cancelled).ok(),
+            Route::Legacy(client) => client,
+        };
         let action = Action::Verdict {
             report: self.1,
             accepted,
         };
-        let reply = self.0.send(action.clone(), entry.deadline).ok()?;
+        let reply = client.send(action.clone(), entry.deadline).ok()?;
         reply.matches_control(&action).then_some(accepted)
     }
 }
@@ -133,7 +158,7 @@ pub(super) fn decide(
 
 // Like path.resolve before realpath in shared/deny.ts. The service alone
 // follows symlinks and checks containment against the pinned registration.
-fn resolve_before(event: &mut Event, provider: &dyn Provider) {
+fn resolve_before(event: &mut Event, provider: &dyn Provider) -> bool {
     if let Event::Before { cwd, .. } = event
         && let Some(relative) = cwd.as_str().map(Path::new).filter(|p| p.is_relative())
         && let Some(base) = provider.entry_cwd().filter(|p| p.is_absolute())
@@ -142,8 +167,10 @@ fn resolve_before(event: &mut Event, provider: &dyn Provider) {
         let resolved = squeal_store::layout::normalize(&base.join(relative));
         if let Some(path) = resolved.to_str() {
             *cwd = path.into();
+            return true;
         }
     }
+    false
 }
 
 fn prepare(
@@ -155,64 +182,148 @@ fn prepare(
     if !entry.active(by) {
         return Err(MISS);
     }
-    let hook = call.prepare(None, entry.started_ms, entry.process.clone());
+    let mut hook = call.prepare(None, entry.started_ms, entry.process.clone());
     // Check the original spelling before normalization can erase invalid components.
     hook.encode().map_err(|_| Fault("invalid hook request"))?;
-    let Action::Prepare(mut p) = hook.action else {
+    let Action::Prepare(p) = &mut hook.action else {
         return Err(MISS);
     };
-    resolve_before(&mut p.event, provider);
+    if resolve_before(&mut p.event, provider) {
+        hook.encode().map_err(|_| Fault("invalid hook request"))?;
+    }
     if !entry.active(by) {
         return Err(MISS);
     }
-    let binding = provider.connect(call, entry, by)?;
-    if !entry.active(by) {
-        return Err(MISS);
-    }
-    let Some(binding) = binding else {
-        return Ok((Ok(Answer::Silent), None));
+    let request = Admission {
+        call,
+        entry,
+        by,
+        hook,
     };
-    if binding.owner.lifecycle != socket::Lifecycle::Ready
-        || binding.scratch.clone_id() != squeal_store::layout::clone_id_of(&call.at.common_dir)
-    {
-        return Err(MISS);
-    }
-    p.generation = binding.generation.clone(); // final size and pin checked again by socket::call
-    let client = Client {
-        binding,
-        root: call.at.root.clone().into(),
-        identity: Hook {
-            harness: hook.harness,
-            session: hook.session,
-            agent: hook.agent,
-            action: (),
-        },
+    let Some(Prepared {
+        mut route,
+        mut reply,
+        pin,
+    }) = provider.prepare(request)?
+    else {
+        return entry
+            .active(by)
+            .then_some((Ok(Answer::Silent), None))
+            .ok_or(MISS);
     };
-    let action = if client.binding.kept {
-        Action::PrepareKept(p)
-    } else {
-        Action::Prepare(p)
-    };
-    let mut reply = client.send(action, by)?;
-    loop {
-        match reply {
-            Reply::Pending { wait, retry_ms } => reply = client.poll(wait, retry_ms, entry, by)?,
-            Reply::Answer {
-                generation,
-                report,
-                answer,
-            } => {
-                let pin = client.binding.generation.as_ref();
-                if pin.is_some() && pin != generation.as_ref() {
-                    return Err(MISS);
-                }
-                let ok = entry.active(by) && valid(call, &answer, report.is_some(), pin.is_some());
-                return Ok((
-                    ok.then_some(answer).ok_or(MISS),
-                    report.map(|id| Report(client, id)),
-                ));
+    while let Reply::Pending { wait, retry_ms } = reply {
+        (route, reply) = match route {
+            Route::Legacy(client) => {
+                let next = client.poll(wait, retry_ms, entry, by)?;
+                (Route::Legacy(client), next)
             }
-            _ => return Err(MISS),
+            Route::Native(exchange) => {
+                Route::native(exchange.poll(entry.cancelled).map_err(|_| MISS)?)
+            }
+        };
+    }
+    let Reply::Answer {
+        generation,
+        report,
+        answer,
+    } = reply
+    else {
+        return Err(MISS);
+    };
+    if pin.is_some() && pin != generation {
+        return Err(MISS);
+    }
+    let ok = entry.active(by) && valid(call, &answer, report.is_some(), pin.is_some());
+    let vote = match report {
+        Some(id) => Some(Report(route, id)),
+        None => {
+            if let Route::Native(exchange) = route {
+                exchange.finish().map_err(|_| MISS)?;
+            }
+            None
         }
+    };
+    Ok((ok.then_some(answer).ok_or(MISS), vote))
+}
+
+impl Admission<'_> {
+    fn pinned(self, generation: Option<Generation>, kept: bool) -> Hook {
+        let Action::Prepare(mut p) = self.hook.action else {
+            unreachable!()
+        };
+        p.generation = generation;
+        let action = if kept {
+            Action::PrepareKept(p)
+        } else {
+            Action::Prepare(p)
+        };
+        Hook {
+            action,
+            ..self.hook
+        }
+    }
+
+    pub(super) fn legacy(self, binding: Binding) -> Result<Prepared, Fault> {
+        if !self.entry.active(self.by)
+            || binding.owner.lifecycle != socket::Lifecycle::Ready
+            || binding.scratch.clone_id()
+                != squeal_store::layout::clone_id_of(&self.call.at.common_dir)
+        {
+            return Err(MISS);
+        }
+        let root = self.call.at.root.clone().into();
+        let by = self.by;
+        let pin = binding.generation.clone();
+        let hook = self.pinned(pin.clone(), binding.kept);
+        let client = Box::new(Client {
+            binding,
+            root,
+            identity: Hook {
+                harness: hook.harness,
+                session: hook.session,
+                agent: hook.agent,
+                action: (),
+            },
+        });
+        let reply = client.send(hook.action, by)?;
+        Ok(Prepared {
+            route: Route::Legacy(client),
+            reply,
+            pin,
+        })
+    }
+
+    /// Pair an open with its exact generation. A marked child also has a pin
+    /// even if the caller supplied it only in the Expected stamp.
+    pub fn admit(
+        self,
+        mut client: native::Client,
+        engine: Option<String>,
+        prior: Prior,
+        mut generation: Option<Generation>,
+        kept: bool,
+    ) -> Result<Prepared, Fault> {
+        if client.scratch.clone_id() != squeal_store::layout::clone_id_of(&self.call.at.common_dir)
+            || client.settings.root.as_os_str() != Path::new(&self.call.at.root).as_os_str()
+        {
+            return Err(MISS);
+        }
+        if let Prior::Expected(stamp) = &prior
+            && stamp.leave.is_some()
+        {
+            generation.get_or_insert_with(|| stamp.generation.clone());
+        }
+        client.deadline = client.deadline.min(self.by);
+        let cancelled = self.entry.cancelled;
+        let hook = self.pinned(generation.clone(), kept);
+        let exchange = client
+            .admit(engine, prior, hook, cancelled)
+            .map_err(|_| MISS)?;
+        let (route, reply) = Route::native(exchange);
+        Ok(Prepared {
+            route,
+            reply,
+            pin: generation,
+        })
     }
 }
