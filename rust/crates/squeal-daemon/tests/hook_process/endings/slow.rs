@@ -80,3 +80,96 @@ fn after_result() {
         pair.shutdown(d);
     });
 }
+
+#[derive(Clone, Copy)]
+enum Overlap {
+    Accept,
+    Reject,
+    Prompt,
+}
+
+fn concurrent(scenario: Overlap) {
+    fixture::with_clone(|pair| {
+        let gate = gate::Gate::install(pair, REQUIRED);
+        let d = empty_start(pair);
+        let pin = register(pair, Codex);
+        edit(pair, &d, &gate);
+        // Unlike after_result, observe the first Slow record while the JS
+        // producer cannot finish. No timing assumption about the 500 ms grace.
+        assert!(!state(pair, &pin).recorded);
+        let sink = if matches!(scenario, Overlap::Reject) {
+            Broken
+        } else {
+            Capture
+        };
+        let mut slow = stop(pair, "stop-slow", sink);
+        gate::until(|| state(pair, &pin).recorded);
+        slow.assert_running();
+        let before = handoff(pair, &pin);
+        let prompted = if matches!(scenario, Overlap::Prompt) {
+            slow.assert_running();
+            assert_eq!(stdout(prompt(pair, Codex)), "");
+            let next = state(pair, &pin);
+            assert!(next.stamp != before.stamp && next.turn.idle.is_none());
+            assert_eq!(next.turn.holds, 0);
+            Some(next)
+        } else {
+            None
+        };
+        gate.release();
+        pair.produced(&d, 0, 1, 1);
+        gate.once();
+        match scenario {
+            Overlap::Accept => accepted(pair, &pin, &before, slow),
+            Overlap::Reject => rejected(pair, &pin, &before, slow),
+            Overlap::Prompt => {
+                let next = prompted.unwrap();
+                assert_eq!(stdout(slow), "");
+                assert!(state(pair, &pin) == next);
+                owed(pair, &pin, &next);
+            }
+        }
+        pair.shutdown(d);
+    });
+}
+
+fn rejected(pair: &Pair<'_>, pin: &Pin, before: &State, slow: Call) {
+    let lost = slow.finish();
+    assert_eq!((lost.code, lost.out, lost.err), (0, None, String::new()));
+    // Slow claims and counts before writing. Only the view remains unpaid.
+    let taken = state(pair, pin);
+    assert_eq!(taken.turn.holds, 1);
+    assert!(taken.stamp != before.stamp && taken.turn.idle.is_none());
+    assert!(!taken.told_failure && taken.delivered == before.delivered);
+    assert_eq!(stdout(stop(pair, "stop-slow", Capture)), "");
+    assert!(state(pair, pin) == taken);
+    owed(pair, pin, &taken);
+}
+
+fn owed(pair: &Pair<'_>, pin: &Pin, before: &State) {
+    assert_eq!(
+        stdout(prompt(pair, Codex)),
+        context_json(Codex, "UserPromptSubmit", &failure('.'))
+    );
+    let paid = delivered(pair, pin, before);
+    assert_eq!(paid.turn.holds, 0);
+    assert_eq!(stdout(prompt(pair, Codex)), "");
+}
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn required_group() {
+    concurrent(Overlap::Accept);
+}
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn rejected_group_takes_turn_but_leaves_news() {
+    concurrent(Overlap::Reject);
+}
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn cancelled_by_prompt() {
+    concurrent(Overlap::Prompt);
+}
