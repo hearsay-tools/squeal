@@ -134,17 +134,32 @@ function change(queue: Entry[], owner: string, args: string[]) {
   return true;
 }
 
-function main() {
+function taskOwner() {
+  for (const key of [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+  ]) {
+    if (process.env[key] !== undefined) throw new Error(`Unset ${key} to use the current worktree`);
+  }
   const { HSQ_TASK_ID, CEZ_TASK_ID } = process.env;
   const owner = HSQ_TASK_ID ?? CEZ_TASK_ID;
   if (!owner || !uuid.test(owner) || (CEZ_TASK_ID !== undefined && owner !== CEZ_TASK_ID)) {
     throw new Error("Expected an unambiguous Squawk task ID");
   }
+  return owner;
+}
+
+function main() {
+  const owner = taskOwner();
+  const args = process.argv.slice(2);
   for (let attempt = 0; attempt < 16; attempt++) {
     const hash = readRef();
     const queue = readQueue(hash);
     const previousHead = queue[0];
-    const args = process.argv.slice(2);
     if (change(queue, owner, args) && !save(hash, queue)) continue;
     // The HEAD read must fall inside the lifetime of the generation we checked.
     if (args[0] === "check" && readRef() !== hash) continue;

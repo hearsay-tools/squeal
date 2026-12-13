@@ -194,3 +194,37 @@ test("broken, dangling and symbolic refs never count as an empty or writable que
   writeFileSync(join(root, ".git", ref), "not a hash\n");
   await expect(b.queue("join", sha)).rejects.toThrow(/landing-queue:/);
 });
+
+test("a lost update-ref response leaves one recoverable ticket, never a skipped turn", async () => {
+  const { root, git, sha, session, a, b } = fixture();
+  // Simulate interruption immediately after the durable write, before the CLI can acknowledge it.
+  writeFileSync(
+    join(root, "git"),
+    `#!/bin/sh
+PATH="$ORIGINAL_PATH"
+case " $* " in
+  *' update-ref '*) git "$@" || exit $?; echo interrupted >&2; exit 1;;
+  *) exec git "$@";;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const interrupted = session(root, a.owner, {
+    PATH: `${root}:${process.env.PATH}`,
+    ORIGINAL_PATH: process.env.PATH,
+  });
+  await expect(interrupted.queue("join", sha)).rejects.toThrow(/interrupted/);
+  const before = git("rev-parse", ref);
+  const { mine } = await a.queue("join", sha);
+  expect(git("rev-parse", ref)).toBe(before);
+  const { mine: next } = await b.queue("join", sha);
+  await expect(interrupted.queue("withdraw", mine.ticket, sha)).rejects.toThrow(/interrupted/);
+  await expect(a.queue("withdraw", mine.ticket, sha)).rejects.toThrow(/No matching/);
+  expect((await b.queue("status")).queue).toEqual([next]);
+});
+
+test("rejects Git environment overrides that redirect local ownership or writes", async () => {
+  const { root, session, sha } = fixture();
+  const redirected = session(root, randomUUID(), { GIT_DIR: join(root, ".git") });
+  await expect(redirected.queue("join", sha)).rejects.toThrow(/GIT_DIR/);
+});
