@@ -1,4 +1,5 @@
 //! End without a Stop handoff, or drive one cancellable idle observation.
+mod wake;
 use super::*;
 use crate::{
     context, delivery,
@@ -13,10 +14,11 @@ use squeal_hooks::{
     Answer,
     stop::{IdleAction, IdleWait},
 };
+use squeal_scheduler::Phase;
 use squeal_store::StoreKind;
 use std::io;
 
-pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
+pub(super) fn run<'a>(ctx: &mut Live<'a>, step: Step<'a>) -> Result<Reply> {
     match step.prepare().event {
         Event::Wait { timeout_ms } => wait(ctx, step, timeout_ms),
         _ => end_turn(ctx, step),
@@ -68,7 +70,7 @@ fn busy(owner: &Owner<'_>, by: Instant) -> Result<bool> {
         || status
             .files
             .iter()
-            .any(|f| matches!(f.phase, Some(squeal_scheduler::Phase::Running(_)))))
+            .any(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))))
 }
 
 fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
@@ -132,11 +134,33 @@ fn poll(machine: &mut IdleWait, clock: Clock, facts: &Facts<'_>) -> IdleAction {
     )
 }
 
-fn wait(ctx: &mut Live<'_>, mut step: Step<'_>, timeout_ms: u32) -> Result<Reply> {
+// Own the idle slot even on the first observation. Otherwise a second
+// Prepare could skip past a parked waiter when its first poll finds news.
+// This token never crosses the socket. Step::take restores the same clock.
+fn checkout<'a>(ctx: &mut Live<'a>, mut step: Step<'a>, timeout_ms: u32) -> Result<Step<'a>> {
+    if step.state_mut().is_some() {
+        return Ok(step);
+    }
+    let receipt = pin(ctx)?;
+    let who = receipt.identity();
+    let machine = IdleWait::new(step.clock().started(), timeout_ms, Some(receipt.turn()));
+    let Reply::Pending { wait, .. } = step.pending(ctx, State::Idle(machine), 1)? else {
+        return Err(Refusal::Failed);
+    };
+    let poll = Hook {
+        harness: who.harness,
+        session: who.session.clone(),
+        agent: who.agent.clone(),
+        action: Action::Poll(wait),
+    };
+    Step::take(ctx, &poll)
+}
+
+fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply> {
+    let mut step = checkout(ctx, step, timeout_ms)?;
     let (consumer, receipt) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let clock = step.clock();
     let turn = receipt.turn();
-    let mut initial = IdleWait::new(clock.started(), timeout_ms, Some(turn));
     let by = clock.started() + u64::from(timeout_ms);
     // Nothing to select in-turn or with no owed scope. In particular do not
     // wake a quiet engine to prove there is nothing to read.
@@ -157,6 +181,8 @@ fn wait(ctx: &mut Live<'_>, mut step: Step<'_>, timeout_ms: u32) -> Result<Reply
         let owner = owner(ctx)?;
         // A pending inspection cannot authorize a wake. It can trim when
         // both the pending lanes and the durable inventory still match.
+        // A tentative Wake is terminal in H. Poll a disposable probe on
+        // the pinned turn so the actual machine can decide under claim.
         let mut probe = IdleWait::new(clock.started(), timeout_ms, Some(turn));
         let (action, prior, guard) = observe(
             ctx,
@@ -188,13 +214,11 @@ fn wait(ctx: &mut Live<'_>, mut step: Step<'_>, timeout_ms: u32) -> Result<Reply
             }
             IdleAction::TouchSeen => return timeout(ctx, step),
             IdleAction::Silent => return Err(Refusal::Conflict),
-            IdleAction::Wake(_) => return claim(ctx, step, initial, &owner),
+            IdleAction::Wake(_) => return wake::claim(ctx, step, &owner),
         }
     } else {
-        let machine = match step.state_mut() {
-            Some(State::Idle(m)) => m,
-            None => &mut initial,
-            _ => return Err(Refusal::Invalid),
+        let Some(State::Idle(machine)) = step.state_mut() else {
+            return Err(Refusal::Invalid);
         };
         let view = stop::View {
             turn,
@@ -212,15 +236,7 @@ fn wait(ctx: &mut Live<'_>, mut step: Step<'_>, timeout_ms: u32) -> Result<Reply
             _ => return Err(Refusal::Conflict),
         }
     };
-    park(ctx, step, initial, retry_ms)
-}
-
-fn park(ctx: &Live<'_>, mut step: Step<'_>, initial: IdleWait, retry_ms: u32) -> Result<Reply> {
-    if step.state_mut().is_none() {
-        step.pending(ctx, State::Idle(initial), retry_ms)
-    } else {
-        step.defer(ctx, retry_ms)
-    }
+    step.defer(ctx, retry_ms)
 }
 
 fn timeout(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
@@ -239,89 +255,4 @@ fn timeout(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         return Err(Refusal::Conflict);
     }
     Ok(reply)
-}
-
-fn claim(
-    ctx: &mut Live<'_>,
-    mut step: Step<'_>,
-    mut initial: IdleWait,
-    owner: &Owner<'_>,
-) -> Result<Reply> {
-    let lease = step.claim(ctx)?;
-    let clock = step.clock();
-    let news = News {
-        event: context::Event::Idle,
-        edited: false,
-        at_revision: None,
-        handed: if step.handed() {
-            Some(&pin(ctx)?.identity().action)
-        } else {
-            None
-        },
-    };
-    let prepare = step.prepare().clone();
-    let machine = match step.state_mut() {
-        Some(State::Idle(m)) => m,
-        None => &mut initial,
-        _ => return Err(Refusal::Invalid),
-    };
-    let mode = if busy(owner, ctx.deadline)? {
-        Mode::History(owner.environment())
-    } else {
-        Mode::Fresh(owner)
-    };
-    let (outcome, delta) = observe(ctx, &prepare, mode, Plan::Both(news), |read| {
-        read.recheck()?;
-        let facts = read.facts.expect("Both plan");
-        let delta = read.delta.expect("Both plan");
-        if !delta.missing.is_empty() || delta.forget_rest {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok((poll(machine, clock, &facts), delta))
-    })?;
-    match outcome {
-        IdleAction::Wake(_) => wake(ctx, lease, step.harness(), delta.prepared),
-        IdleAction::Pending { wait, .. } => {
-            // Wake disappeared under reservation. Recheck trim with pending
-            // lanes on the next step, not with the delivery's history view.
-            lease.abandon();
-            park(ctx, step, initial, wait.retry_ms)
-        }
-        IdleAction::TouchSeen => {
-            lease.abandon();
-            timeout(ctx, step)
-        }
-        IdleAction::Silent => Err(Refusal::Conflict),
-    }
-}
-
-fn wake(
-    ctx: &Live<'_>,
-    lease: Lease<'_>,
-    harness: Harness,
-    prepared: delivery::Prepared,
-) -> Result<Reply> {
-    let generation = pin(ctx)?.identity().action.clone();
-    let text = prepared
-        .text
-        .filter(|t| !t.is_empty() && prepared.vote)
-        .ok_or(Refusal::Unavailable)?;
-    let answer = if harness == Harness::ClaudeCode {
-        Answer::Wake(text)
-    } else {
-        Answer::Text(Some(text))
-    };
-    lease.offer(ctx, prepared.bundle, |id| match prepared.pi {
-        Some(registration) => Reply::PiAnswer {
-            generation,
-            report: Some(id),
-            answer,
-            registration,
-        },
-        None => Reply::Answer {
-            generation: Some(generation),
-            report: Some(id),
-            answer,
-        },
-    })
 }

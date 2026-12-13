@@ -211,8 +211,10 @@ fn timeout_touches_once_not_on_empty_polls_or_cancellation() {
     let next = pending(s.call(Action::Poll(wait)).unwrap());
     s.call(Action::Cancel(next)).unwrap();
     assert_eq!(before, s.contact());
+    // Already pinned near the end of registration grace. Setup consumed
+    // 9.9s of a 10.1s wait, not a fresh 10.1s of registered waiting.
     let wait = s
-        .call(s.action(Event::Wait { timeout_ms: 200 }, 0))
+        .call(s.action(Event::Wait { timeout_ms: 10_100 }, 9_900))
         .unwrap();
     let Reply::Pending { wait, retry_ms } = wait else {
         panic!("expected bounded delay")

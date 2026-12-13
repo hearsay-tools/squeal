@@ -102,6 +102,9 @@ impl Session<'_> {
         idle
     }
     fn wake(&self, action: Action) -> ReportId {
+        self.report(action).0
+    }
+    fn report(&self, action: Action) -> (ReportId, String) {
         let reply = self.call(action).unwrap();
         let Reply::Answer {
             generation: Some(g),
@@ -117,8 +120,9 @@ impl Session<'_> {
             | (Harness::Pi | Harness::OpenCode, Answer::Text(Some(t))) => t,
             _ => panic!("wrong answer family"),
         };
-        assert!(text.as_str().unwrap().contains("first error"));
-        id
+        let text = text.as_str().unwrap();
+        assert!(text.contains("first error"));
+        (id, text.into())
     }
     fn vote(&self, report: ReportId, accepted: bool) {
         let action = Action::Verdict { report, accepted };
@@ -169,3 +173,33 @@ fn plain_ends_capture_untold_but_continued_waits_only_for_pending() {
 
 #[path = "cuts.rs"]
 mod cuts;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn unrelated_flight_does_not_delay_or_make_a_historical_wake_current() {
+    let l = Live::new();
+    let s = l.session("s", Harness::OpenCode);
+    l.edit(RED);
+    l.settled();
+    let before = s.end(false);
+    fs::write(l.f.settings.root.join("y.test.mjs"), cuts::BLOCK).unwrap();
+    wait(|| l.handle.temp().join("entered").exists());
+    let (id, text) = s.report(s.wait());
+    assert!(text.contains("stale"), "{text}");
+    s.vote(id, false);
+    assert_eq!(s.idle(), Some(before));
+    fs::write(l.handle.temp().join("go"), "").unwrap();
+    wait(|| {
+        l.handle.hook_status(end()).is_ok_and(|e| {
+            e.files.len() == 2
+                && e.files
+                    .iter()
+                    .all(|f| f.phase == Some(squeal_scheduler::Phase::Settled))
+        })
+    });
+    let id = s.wake(s.wait());
+    s.vote(id, true);
+    let after = s.end(false);
+    assert!(!after.owed.contains_key(&FILE.into()));
+    assert!(after.owed.contains_key(&"app\0y.test.mjs".into()));
+}

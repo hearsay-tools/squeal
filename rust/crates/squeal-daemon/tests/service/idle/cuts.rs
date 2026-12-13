@@ -1,7 +1,7 @@
 use super::*;
 use crate::settlement::Action as Write;
 
-const BLOCK: &str = r#"import test from 'node:test';
+pub(super) const BLOCK: &str = r#"import test from 'node:test';
 import {existsSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {setTimeout} from 'node:timers/promises';
@@ -270,6 +270,7 @@ fn completion_between_trim_read_and_write_invalidates_the_guard_and_wakes_next_p
         )
         .unwrap();
     assert_eq!(s.idle(), Some(before.clone()));
+    assert!(matches!(s.call(s.wait()), Err(Refusal::Busy)));
     let id = s.wake(Action::Poll(wait));
     s.vote(id, false);
     assert_eq!(s.idle(), Some(before));
