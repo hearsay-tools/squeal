@@ -2,7 +2,7 @@
 mod before;
 mod boundary;
 mod effects;
-mod fast;
+pub(in crate::service) mod fast;
 mod idle;
 mod slow;
 mod step;

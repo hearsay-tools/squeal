@@ -303,3 +303,6 @@ fn private_clean_head_after_close_preserves_original_budget_and_handoff() {
     assert!(idle.handoff_at.is_some());
     assert!(idle.keys.unwrap() == [("app\0x.test.mjs".into(), Some("K".into()))]);
 }
+
+#[path = "peer_fast.rs"]
+mod peer_fast;

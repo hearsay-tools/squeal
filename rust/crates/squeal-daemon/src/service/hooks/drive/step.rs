@@ -202,6 +202,37 @@ impl<'a> Step<'a> {
         Ok(step)
     }
 
+    /// Rebuild from the table's original Prepare, not the Poll. No receipt
+    /// checkout here: cancellation still belongs to the unbound caller.
+    pub(in crate::service) fn resume_unbound(
+        ctx: &mut Live<'a>,
+        hook: &Hook,
+        clock: Clock,
+        deadline: Instant,
+    ) -> Result<Self> {
+        let Action::Prepare(prepare) = &hook.action else {
+            return Err(Refusal::Invalid);
+        };
+        ctx.deadline = ctx.deadline.min(deadline);
+        ctx.recheck()?;
+        Ok(Self {
+            entry: Entry {
+                harness: hook.harness,
+                prepare: prepare.clone(),
+                clock,
+                deadline,
+                clean_head: None,
+                slow_policy: None,
+                handed: false,
+                kept: false,
+            },
+            state: None,
+            checkout: None,
+            poll: None,
+            won: true,
+        })
+    }
+
     // First Stop parks before any receipt checkout. Its caller still has to
     // win the absent token before opening and adopting a real registration.
     pub(super) fn park_first(self, state: FastState) -> Parked {

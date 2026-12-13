@@ -3,7 +3,7 @@ mod absent;
 mod child;
 mod decide;
 mod first;
-mod history;
+pub(in crate::service) mod history;
 mod observe;
 mod output;
 use super::*;

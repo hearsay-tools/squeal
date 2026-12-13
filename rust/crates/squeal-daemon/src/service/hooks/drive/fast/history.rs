@@ -7,27 +7,60 @@ use crate::{
     service::hooks::EventFence,
     socket::{Settings, native::Prior},
 };
+use squeal_json::{array, to_string};
+use squeal_keys::digest::sha256;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 type Outcome = Result<ControlFlow<Reply, Pause>>;
 
-// Step's owned entry and the H machine only. park_first/resume_first carry
-// no checkout. Keep the durable turn for H, not an old book's local counter.
+// A private pair owns its inputs itself. A service checkout already has
+// them, so only Progress needs to survive there alongside the prior/epoch.
 pub(in crate::service) struct Resume {
-    parked: Parked,
+    progress: Progress,
     hook: Hook,
     expected: Prior,
     scratch: Scratch,
     settings: Settings,
     peer: Option<String>,
-    policy: squeal_policy::LoadedPolicy,
-    head: Option<Option<String>>,
-    end: Instant,
 }
 
-enum Request {
+pub(in crate::service) struct Progress {
+    clock: Clock,
+    end: Instant,
+    policy: [u8; 32],
+    state: FastState,
+    head: Option<Option<String>>,
+}
+
+pub(in crate::service) enum Request {
     Delay(u32),
     ReadTree(Instant),
+}
+
+impl Progress {
+    pub(in crate::service) fn expiry(&self) -> Instant {
+        self.end
+    }
+
+    pub(in crate::service) fn head_bytes(&self) -> usize {
+        self.head
+            .as_ref()
+            .and_then(Option::as_ref)
+            .map_or(0, String::capacity)
+    }
+
+    pub(in crate::service) fn probe(&mut self, git: Git<'_>, by: Instant) -> Result<()> {
+        if self.head.is_some() {
+            return Err(Refusal::Conflict);
+        }
+        self.head = Some(match git.clean_head(by) {
+            Ok(head) => head,
+            // Never retry a timed-out probe or treat a failed cleanup as dirty.
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
+            Err(e) => return Err(unavailable(e)),
+        });
+        Ok(())
+    }
 }
 
 pub(in crate::service) struct Pause {
@@ -44,7 +77,6 @@ impl Pause {
     }
 
     /// Only after closing the owner, and sleeping delay_ms if applicable.
-    /// A failed probe is a cached non-exemption. No HEAD input from a client.
     pub(in crate::service) fn outside(self) -> Result<Box<Resume>> {
         let mut resume = self.resume;
         if let Request::ReadTree(by) = self.request {
@@ -52,13 +84,7 @@ impl Pause {
                 scratch: &resume.scratch,
                 settings: &resume.settings,
             };
-            resume.head = Some(match git.clean_head(by) {
-                Ok(head) => head,
-                // The Git sub-budget can expire before Fast. Never retry a
-                // timed-out probe or treat a failed cleanup as a dirty tree.
-                Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
-                Err(e) => return Err(unavailable(e)),
-            });
+            resume.progress.probe(git, by)?;
         }
         Ok(resume)
     }
@@ -80,46 +106,56 @@ impl Resume {
             return Err(Refusal::Conflict);
         }
         // The literal root and clone id can outlive a reinitialized scratch.
-        // Validate the original inode-bound marker, not just the new call's.
         self.scratch
             .validate_root(&ctx.settings.root)
             .map_err(unavailable)?;
-        ctx.deadline = ctx.deadline.min(self.end);
-        let mut step = Step::resume_first(ctx, self.parked)?;
-        if let Some(head) = self.head {
-            step.cache_head(head)?;
-        }
-        run(ctx, hook, &self.expected, step, Some(self.policy))
+        ctx.fast_local(hook, &self.expected, Some(self.progress))
     }
 }
 
 impl Live<'_> {
-    /// After Leave (real children) and verified launch suppression (ordinary
-    /// Stops). Recompare the actual prior, including the original Leave nonce.
     pub(in crate::service) fn historical_fast(&mut self, hook: &Hook, prior: &Prior) -> Outcome {
-        let Action::Prepare(p) = &hook.action else {
-            return Err(Refusal::Invalid);
-        };
-        if !matches!(
-            p.event,
-            Event::Stop { guarded: false, .. } | Event::SubagentStop { .. }
-        ) {
-            return Err(Refusal::Invalid);
-        }
-        let step = Step::take(self, hook)?;
-        run(self, hook, prior, step, None)
+        self.fast_local(hook, prior, None)
+    }
+
+    fn fast_local(&mut self, hook: &Hook, prior: &Prior, progress: Option<Progress>) -> Outcome {
+        let next = run(self, hook, prior, progress, || true)?;
+        let epoch = peer(self)?;
+        Ok(next.map_continue(|(request, progress)| Pause {
+            request,
+            resume: Box::new(Resume {
+                progress,
+                hook: hook.clone(),
+                expected: prior.clone(),
+                scratch: self.scratch.clone(),
+                settings: self.settings.clone(),
+                peer: epoch.map(str::to_owned),
+            }),
+        }))
     }
 }
 
-fn run(
+/// After Leave (real children) and verified launch suppression (ordinary
+/// Stops). Recompare the actual prior, including the original Leave nonce.
+pub(in crate::service) fn run(
     ctx: &mut Live<'_>,
     hook: &Hook,
     prior: &Prior,
-    mut step: Step<'_>,
-    policy: Option<squeal_policy::LoadedPolicy>,
-) -> Outcome {
-    let Prior::Expected(stamp) = prior else {
+    progress: Option<Progress>,
+    mut win: impl FnMut() -> bool,
+) -> Result<ControlFlow<Reply, (Request, Progress)>> {
+    let (Action::Prepare(p), Prior::Expected(stamp)) = (&hook.action, prior) else {
         return Err(Refusal::Invalid);
+    };
+    if !matches!(
+        p.event,
+        Event::Stop { guarded: false, .. } | Event::SubagentStop { .. }
+    ) {
+        return Err(Refusal::Invalid);
+    }
+    let mut step = match &progress {
+        Some(r) => Step::resume_unbound(ctx, hook, r.clock, r.end)?,
+        None => Step::take(ctx, hook)?,
     };
     let decision = ctx.history_presence()?.decision();
     let leave = ctx.owner.exclusive(ctx.deadline, || {
@@ -133,46 +169,66 @@ fn run(
             rusqlite::Error::QueryReturnedNoRows => Refusal::Conflict,
             _ => Refusal::Failed,
         })?;
+        ctx.book.quiescent(pin(ctx)?).map_err(refusal)?;
         ctx.recheck()?;
         Ok(leave)
     })?;
-    let (state, policy) = match (step.take_fast()?, policy) {
-        (Some(state), Some(policy)) if state.leaving_at == leave => (state, policy),
-        (None, None) => {
-            let ext = if matches!(step.prepare().event, Event::SubagentStop { fork: true, .. }) {
-                None
-            } else {
-                Some(
-                    context::External::acquire(
-                        ctx.scratch,
-                        ctx.env,
-                        now()?,
-                        step.prepare().process.as_ref(),
-                        ctx.presence()?,
-                        squeal_keys::volatile::VtPattern::Node24_21,
-                        ctx.deadline,
-                    )
-                    .map_err(unavailable)?,
-                )
-            };
-            let wait = ext.as_ref().map_or(Ok(0.), |ext| wait_ms(ctx, ext))?;
-            let Some(state) = enter(ctx, &step, stamp.turn, wait, leave)? else {
-                return Ok(Break(Reply::Answer {
-                    generation: Some(stamp.generation.clone()),
-                    report: None,
-                    answer: Answer::Silent,
-                }));
-            };
-            (state, ext.ok_or(Refusal::Invalid)?.policy().clone())
+    if matches!(p.event, Event::SubagentStop { fork: true, .. }) {
+        // enter unregisters a fork immediately, without a reservation.
+        if progress.is_some() || !win() {
+            return Err(Refusal::Conflict);
         }
-        _ => return Err(Refusal::Conflict),
+        enter(ctx, &step, stamp.turn, 0., leave)?;
+        return Ok(Break(Reply::Answer {
+            generation: Some(stamp.generation.clone()),
+            report: None,
+            answer: Answer::Silent,
+        }));
+    }
+    let ext = context::External::acquire(
+        ctx.scratch,
+        ctx.env,
+        now()?,
+        p.process.as_ref(),
+        ctx.presence()?,
+        squeal_keys::volatile::VtPattern::Node24_21,
+        ctx.deadline,
+    )
+    .map_err(unavailable)?;
+    let policy = ext.policy();
+    let digest = || {
+        sha256(&[to_string(&array![
+            policy.policy.clone(),
+            &policy.problems,
+            policy.unparsed,
+            &policy.unknown_keys
+        ])
+        .as_bytes()])
+    };
+    let state = match progress {
+        Some(r) => {
+            if r.state.leaving_at != leave || r.policy != digest() {
+                return Err(Refusal::Conflict);
+            }
+            if let Some(head) = r.head {
+                step.cache_head(head)?;
+            }
+            r.state
+        }
+        None => {
+            enter(ctx, &step, stamp.turn, wait_ms(ctx, &ext)?, leave)?.ok_or(Refusal::Invalid)?
+        }
     };
     if state.machine.ensure_if_stale() && !matches!(decision, Decision::Stopped { .. }) {
         return Err(Refusal::Unavailable);
     }
     let mut driver = Driver::new(step, state, stamp.turn);
     let request = loop {
-        match driver.observe(ctx, observe::Source::Recorded(&policy))? {
+        // Precheck has no lease. Every other phase starts by reserving.
+        if driver.phase != Phase::Precheck && !win() {
+            return Err(Refusal::Conflict);
+        }
+        match driver.observe(ctx, observe::Source::Recorded(policy))? {
             Next::Again(phase) => driver.phase = phase,
             Next::Done(reply) => return Ok(Break(reply)),
             Next::Pending(ms) => break Request::Delay(ms),
@@ -182,18 +238,14 @@ fn run(
         }
     };
     ctx.recheck()?;
-    Ok(Continue(Pause {
+    Ok(Continue((
         request,
-        resume: Box::new(Resume {
-            hook: hook.clone(),
-            expected: prior.clone(),
-            scratch: ctx.scratch.clone(),
-            settings: ctx.settings.clone(),
-            peer: peer(ctx)?.map(str::to_owned),
-            policy,
-            head: None,
+        Progress {
+            clock: driver.step.clock(),
             end: ctx.deadline,
-            parked: driver.step.park_first(driver.state),
-        }),
-    }))
+            policy: digest(),
+            state: driver.state,
+            head: driver.step.clean_head().map(|h| h.map(str::to_owned)),
+        },
+    )))
 }
