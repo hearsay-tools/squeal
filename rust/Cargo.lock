@@ -578,6 +578,7 @@ dependencies = [
  "squeal-store",
  "squeal-text",
  "squeal-worktree",
+ "squeal-zone",
  "tempfile",
  "tikv-jemalloc-ctl",
  "tikv-jemalloc-sys",
