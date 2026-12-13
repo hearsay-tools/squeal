@@ -4,9 +4,33 @@ mod code;
 mod lint;
 mod patch;
 
+pub(crate) use code::seed_code_with;
 pub use code::{Alongside, Code, Complexity, prepare_code, seed_code};
+pub(crate) use lint::seed_lint_with;
 pub use lint::{Lint, LintCheck, prepare_lint, seed_lint};
 pub use patch::{Patch, Side, cleanup};
+
+/// The display command arrives at prepare, not lifecycle open. Never search
+/// for a placeholder in user text (e.g. a lint failure or runner name).
+pub(crate) struct RegistrationLine {
+    pub before: String,
+    pub after: Option<String>,
+}
+
+impl RegistrationLine {
+    fn plain(before: String) -> Self {
+        Self {
+            before,
+            after: None,
+        }
+    }
+    pub fn render(self, command: &str) -> String {
+        match self.after {
+            Some(after) => format!("{}{command}{after}", self.before),
+            None => self.before,
+        }
+    }
+}
 
 use rusqlite::{Connection, OptionalExtension, Result};
 use squeal_hooks::Generation;

@@ -1,5 +1,6 @@
 use super::{
-    Code, Complexity, Data, Read, Record, Result, Value, json, parse, plural, set, to_string,
+    Code, Complexity, Data, Read, Record, RegistrationLine, Result, Value, json, parse, plural,
+    set, to_string,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -14,7 +15,7 @@ pub(super) fn kib(bytes: i64) -> String {
 }
 
 impl Data<'_> {
-    pub fn registration(&self, policy: Complexity, command: &str) -> Result<String> {
+    pub fn registration(&self, policy: Complexity) -> Result<RegistrationLine> {
         let counted = json(self.db, &format!("pass:{}", self.wt))?["revision"]
             .as_i64()
             .is_some();
@@ -43,15 +44,21 @@ impl Data<'_> {
             total += 1;
         }
         Ok(if counted && done == total {
-            format!(
-                "Complexity: {} over {}; {command} code lists them.",
-                plural(self.count("complexity"), "function"),
-                policy.threshold
-            )
+            RegistrationLine {
+                before: format!(
+                    "Complexity: {} over {}; ",
+                    plural(self.count("complexity"), "function"),
+                    policy.threshold
+                ),
+                after: Some(" code lists them.".into()),
+            }
         } else if total == 0 {
-            "Complexity: counting has not started.".into()
+            RegistrationLine::plain("Complexity: counting has not started.".into())
         } else {
-            format!("Complexity: counting, {done} of {}.", plural(total, "file"))
+            RegistrationLine::plain(format!(
+                "Complexity: counting, {done} of {}.",
+                plural(total, "file")
+            ))
         })
     }
     pub fn unjudged(&self, read: Read<'_>, big_only: bool) -> Result<Vec<Unjudged>> {

@@ -7,7 +7,7 @@ mod render;
 mod summary;
 
 use super::{
-    Patch, Read, Side, Target, json, list,
+    Patch, Read, RegistrationLine, Side, Target, json, list,
     patch::{self, Record, View},
     plural, set,
 };
@@ -192,6 +192,18 @@ pub fn seed_code(
     command: String,
     not_measured: Vec<String>,
 ) -> Job<String> {
+    seed_code_with(target, at, policy, not_measured, move |line| {
+        line.render(&command)
+    })
+}
+
+pub(crate) fn seed_code_with<T>(
+    target: Target,
+    at: i64,
+    policy: Complexity,
+    not_measured: Vec<String>,
+    finish: impl Fn(RegistrationLine) -> T + Send + 'static,
+) -> Job<T> {
     Job::new(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
@@ -200,16 +212,16 @@ pub fn seed_code(
             let mut record = Record::default();
             data.seed(&mut record, at.max(data.recount_at()));
             patch::seed(db, Side::Code, &target, &record)?;
-            let mut line = data.registration(policy, &command)?;
+            let mut line = data.registration(policy)?;
             if let Some((last, rest)) = not_measured.split_last() {
                 let names = if rest.is_empty() {
                     last.clone()
                 } else {
                     format!("{} or {last}", rest.join(", "))
                 };
-                line.push_str(&format!(" Coverage comes from Vitest, node:test and Jest runs only; functions that only {names} tests run read not measured."));
+                line.after.as_mut().unwrap_or(&mut line.before).push_str(&format!(" Coverage comes from Vitest, node:test and Jest runs only; functions that only {names} tests run read not measured."));
             }
-            Ok(line)
+            Ok(finish(line))
         },
     )
 }

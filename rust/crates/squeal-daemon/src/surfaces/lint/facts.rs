@@ -1,4 +1,4 @@
-use super::{Connection, Mark, Result, Value, json, meta, plural};
+use super::{Connection, Mark, RegistrationLine, Result, Value, json, meta, plural};
 use squeal_keys::js::js_trim;
 
 #[derive(Default)]
@@ -181,19 +181,22 @@ impl Facts {
             format!(", {} stale", self.stale)
         }
     }
-    pub fn registration(&self, cmd: &str) -> String {
+    pub fn registration(&self) -> RegistrationLine {
         if let Some(s) = &self.off {
-            reason("off", s)
+            RegistrationLine::plain(reason("off", s))
         } else if let Some(s) = &self.failed {
-            reason("unknown", s)
+            RegistrationLine::plain(reason("unknown", s))
         } else if let Some(s) = &self.progress {
-            s.clone()
+            RegistrationLine::plain(s.clone())
         } else {
-            format!(
-                "Lint: {} with findings{}; {cmd} lint lists them.",
-                plural(self.failing, "file"),
-                self.stale()
-            )
+            RegistrationLine {
+                before: format!(
+                    "Lint: {} with findings{}; ",
+                    plural(self.failing, "file"),
+                    self.stale()
+                ),
+                after: Some(" lint lists them.".into()),
+            }
         }
     }
     pub fn summary(&self, cmd: &str) -> String {

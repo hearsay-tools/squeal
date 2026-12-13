@@ -4,7 +4,7 @@ mod facts;
 mod stop;
 
 use super::{
-    Boundary, Patch, Read, Side, Target, json, list, meta,
+    Boundary, Patch, Read, RegistrationLine, Side, Target, json, list, meta,
     patch::{self, Record, View},
     plural,
 };
@@ -114,6 +114,14 @@ fn failures(db: &Connection, wt: &str, at: i64) -> Result<Record> {
 }
 
 pub fn seed_lint(target: Target, at: i64, command: String) -> Job<String> {
+    seed_lint_with(target, at, move |line| line.render(&command))
+}
+
+pub(crate) fn seed_lint_with<T>(
+    target: Target,
+    at: i64,
+    finish: impl Fn(RegistrationLine) -> T + Send + 'static,
+) -> Job<T> {
     Job::new(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
@@ -123,7 +131,7 @@ pub fn seed_lint(target: Target, at: i64, command: String) -> Job<String> {
             let mut record = failures(db, wt, at)?;
             record.marks.insert("lint-told", f.mark.encode());
             patch::seed(db, Side::Lint, &target, &record)?;
-            Ok(f.registration(&command))
+            Ok(finish(f.registration()))
         },
     )
 }
