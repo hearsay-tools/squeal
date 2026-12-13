@@ -1,6 +1,8 @@
 //! One short submission gate per engine registration. Never hand a raw writer to
 //! a hook. See NOTES.md for lifecycle ordering and the limits of this fence.
 mod reports;
+mod submission;
+pub(crate) use submission::Submission;
 mod waits;
 
 pub use reports::Reservation;
@@ -27,7 +29,20 @@ pub struct Route {
 /// Pointer identity is the local turn incarnation. Never reconstruct it from
 /// a timestamp, or re-resolve a pin to finish an operation after a wait.
 #[derive(Clone)]
-pub struct Pin(Arc<Hook<Generation>>);
+pub struct Pin(Arc<Hook<Generation>>, u64);
+
+impl Pin {
+    /// For stop::View only within this enrollment. The Pin itself is the fence.
+    pub fn turn(&self) -> u64 {
+        self.1
+    }
+    pub(crate) fn identity(&self) -> &Hook<Generation> {
+        &self.0
+    }
+    fn next(&self) -> Self {
+        Self(Arc::new((*self.0).clone()), self.1 + 1)
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -40,6 +55,7 @@ pub enum Error {
 
 struct Slot<E, P> {
     pin: Pin,
+    writing: bool,
     report: Option<reports::Report<E>>,
     waits: Vec<waits::Wait<P>>,
 }
@@ -47,7 +63,8 @@ struct Slot<E, P> {
 impl<E, P> Slot<E, P> {
     fn new(consumer: Hook<Generation>) -> Self {
         Self {
-            pin: Pin(Arc::new(consumer)),
+            pin: Pin(Arc::new(consumer), 0),
+            writing: false,
             report: None,
             waits: vec![],
         }
@@ -112,6 +129,19 @@ impl<E, P> Authority<E, P> {
         pin: &Pin,
         f: impl FnOnce(&mut Slot<E, P>) -> Result<T, Error>,
     ) -> Result<T, Error> {
+        self.access(pin, |slot| {
+            if slot.writing {
+                return Err(Error::Busy);
+            }
+            f(slot)
+        })
+    }
+
+    fn access<T>(
+        &self,
+        pin: &Pin,
+        f: impl FnOnce(&mut Slot<E, P>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let mut guard = self.slots.lock().unwrap();
         let slot = guard
             .as_mut()
@@ -125,7 +155,12 @@ impl<E, P> Authority<E, P> {
     /// Invalidate outstanding operations on a superseding prompt, even if the
     /// same generation is idle again by the time an old poll finishes.
     pub fn advance(&self, pin: &Pin) -> Result<Pin, Error> {
-        let fresh = Slot::new((*pin.0).clone());
+        let fresh = Slot {
+            pin: pin.next(),
+            writing: false,
+            report: None,
+            waits: vec![],
+        };
         let next = fresh.pin.clone();
         let _old = self.with_slot(pin, |slot| Ok(std::mem::replace(slot, fresh)))?;
         Ok(next)

@@ -1,0 +1,214 @@
+use super::{Error, Pin, Result, matches};
+use crate::{
+    consumers::{self, Change, Entry, Patch, Slot, View},
+    surfaces::{self, Side},
+};
+use rusqlite::Transaction;
+use squeal_json::{JsString, Value};
+use std::collections::HashSet;
+
+pub struct Tests {
+    pub view: View,
+    pub updates: Vec<(i64, Option<Entry>)>,
+    /// Preparation time only on a complete, unrestricted plan.
+    pub advance: Option<i64>,
+}
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Contact {
+    #[default]
+    None,
+    Seen,
+    Delivered,
+}
+
+pub struct Bundle {
+    pub(super) consumer: consumers::Pin,
+    pub tests: Option<Tests>,
+    pub patches: Vec<Patch>,
+    pub contact: Contact,
+    pub(super) sides: [Option<surfaces::Patch>; 2],
+    pub(super) advance: bool,
+    turn: Option<Patch>,
+}
+
+impl Bundle {
+    pub fn new(consumer: &consumers::Pin) -> Self {
+        Self {
+            consumer: consumer.clone(),
+            tests: None,
+            patches: vec![],
+            contact: Contact::None,
+            sides: [None, None],
+            advance: false,
+            turn: None,
+        }
+    }
+    pub fn side(mut self, p: surfaces::Patch) -> Result<Self> {
+        let index = match p.side() {
+            Side::Code => 0,
+            Side::Lint => 1,
+        };
+        if self.sides[index].is_some() {
+            return Err(Error::Stale);
+        }
+        self.sides[index] = Some(p);
+        Ok(self)
+    }
+    /// Waiter wake owns the exact idle state until acceptance, not before.
+    pub fn wake(mut self, tx: &Transaction<'_>) -> rusqlite::Result<Self> {
+        self.contact = Contact::Delivered;
+        self.resume(tx, true)
+    }
+    /// A held tool/peek can retake idle and clear leaving, even when silent.
+    pub fn heard(mut self, tx: &Transaction<'_>, delivered: bool) -> rusqlite::Result<Self> {
+        self.contact = if delivered {
+            Contact::Delivered
+        } else {
+            Contact::Seen
+        };
+        self.patches
+            .push(self.consumer.read(tx, Slot::Leaving)?.clear());
+        self.resume(tx, false)
+    }
+    fn resume(mut self, tx: &Transaction<'_>, wake: bool) -> rusqlite::Result<Self> {
+        let mut turn = self.consumer.turn(tx)?;
+        self.advance = turn.idle.take().is_some();
+        if self.turn.is_some() || (wake && !self.advance) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        self.turn = Some(self.consumer.patch(tx, Change::Turn(turn))?);
+        Ok(self)
+    }
+    pub(super) fn validate(&self, pin: &Pin, root: &str) -> Result<()> {
+        let c = &self.consumer;
+        if !matches(pin, root, c) {
+            return Err(Error::Stale);
+        }
+        let key = c.key().identity();
+        let mut budget = Budget(2 * 1024 * 1024);
+        let identity = key.worktree_id.len()
+            + key.agent_id.len()
+            + key.session_id.len()
+            + c.generation().0.len();
+        budget.charge(identity)?;
+        if let Some(t) = &self.tests {
+            let (owner, mark, implied) = t.view.retained();
+            if owner != c {
+                return Err(Error::Stale);
+            }
+            budget.charge(identity)?;
+            budget.rows(implied, 16)?;
+            budget.rows(t.view.stored().len(), 128)?;
+            budget.rows(t.updates.capacity(), 64)?;
+            if let Some(m) = mark {
+                budget.value(m, 0)?;
+            }
+            for e in t
+                .view
+                .stored()
+                .values()
+                .chain(t.updates.iter().filter_map(|(_, e)| e.as_ref()))
+            {
+                if let Some(fp) = &e.fingerprint {
+                    budget.charge(fp.capacity())?;
+                }
+            }
+        }
+        budget.rows(self.patches.capacity(), size_of::<Patch>())?;
+        let mut slots = HashSet::new();
+        for p in self.patches.iter().chain(&self.turn) {
+            let (owner, slot, prior, next) = p.retained();
+            if owner != c || !slots.insert(slot) {
+                return Err(Error::Stale);
+            }
+            // Turn takeover is paired with in-memory rotation. Denial and
+            // waiting records are never delayed until an output receipt.
+            if prior != next
+                && (matches!(slot, Slot::TestCommandDenied | Slot::StopWait)
+                    || slot == Slot::Turn && self.turn.is_none())
+            {
+                return Err(Error::Stale);
+            }
+            budget.charge(identity)?;
+            for v in [prior, next].into_iter().flatten() {
+                budget.value(v, 0)?;
+            }
+        }
+        for p in self.sides.iter().flatten() {
+            if &p.target().consumer != key || &p.target().generation != c.generation() {
+                return Err(Error::Stale);
+            }
+            let (rows, bytes) = p.retained();
+            budget.charge(identity)?;
+            budget.rows(rows, 160)?;
+            budget.charge(bytes)?;
+        }
+        Ok(())
+    }
+    pub(super) fn commit(&self, tx: &Transaction<'_>, at: i64) -> rusqlite::Result<bool> {
+        let ok = if let Some(t) = &self.tests {
+            if let Some(time) = t.advance {
+                t.view
+                    .commit_complete(tx, &t.updates, &self.patches, time)?
+            } else {
+                t.view.commit(tx, &t.updates, &self.patches)?
+            }
+        } else {
+            consumers::apply(tx, &self.patches)?
+        };
+        if ok
+            && self.contact != Contact::None
+            && !self
+                .consumer
+                .touch(tx, at, self.contact == Contact::Delivered)?
+        {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        Ok(ok)
+    }
+    pub(super) fn append_turn(&mut self) {
+        self.patches.extend(self.turn.take());
+    }
+}
+
+/// Admission units, not allocator accounting. No JSON serialization or deep
+/// copy before admission. Bound nesting independently from payload size.
+struct Budget(usize);
+impl Budget {
+    fn charge(&mut self, n: usize) -> Result<()> {
+        self.0 = self.0.checked_sub(n).ok_or(Error::TooLarge)?;
+        Ok(())
+    }
+    fn rows(&mut self, n: usize, width: usize) -> Result<()> {
+        self.charge(n.checked_mul(width).ok_or(Error::TooLarge)?)
+    }
+    fn text(&mut self, s: &JsString) -> Result<()> {
+        if let Some(s) = s.as_str() {
+            self.charge(s.len())
+        } else {
+            self.rows(s.len_utf16(), 2)
+        }
+    }
+    fn value(&mut self, v: &Value, depth: u8) -> Result<()> {
+        if depth > 32 {
+            return Err(Error::TooLarge);
+        }
+        self.charge(64)?;
+        match v {
+            Value::String(s) => self.text(s)?,
+            Value::Array(a) => {
+                for item in a {
+                    self.value(item, depth + 1)?;
+                }
+            }
+            Value::Object(o) => {
+                for (name, item) in o.iter() {
+                    self.text(name)?;
+                    self.value(item, depth + 1)?;
+                }
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+}

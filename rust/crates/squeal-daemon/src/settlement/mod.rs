@@ -1,0 +1,178 @@
+//! Scratch-only conditional delivery. A vote acknowledges the captured view,
+//! not a new read. No ticket wait under the receipt gate. See NOTES.md.
+mod bundle;
+mod turn;
+pub use bundle::{Bundle, Contact, Tests};
+pub use turn::{Action, idle};
+
+use crate::{
+    consumers,
+    receipts::{self, Authority, Pin, Reservation, Submission},
+    surfaces,
+    writer::{Completion, Ticket},
+};
+use rusqlite::Transaction;
+use squeal_hooks::ReportId;
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
+
+/// The authority can retain only a bundle admitted for this consumer.
+pub struct Held(Bundle);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Busy,
+    Stale,
+    Expired,
+    TooLarge,
+    Closed,
+    Entropy,
+    /// A confirmed miss on a guarded end. Only this counts toward the retry cap.
+    Moved,
+    RolledBack,
+    /// Revoke and drain before another admission. Never replay the operation.
+    Ambiguous,
+}
+impl From<receipts::Error> for Error {
+    fn from(e: receipts::Error) -> Self {
+        use receipts::Error::*;
+        match e {
+            Busy => Self::Busy,
+            Stale => Self::Stale,
+            Expired => Self::Expired,
+            Closed => Self::Closed,
+            Entropy => Self::Entropy,
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+/// A committed main decision. Side CAS misses are independent. An absent
+/// patch is None, a superseded patch is Some(Ok(false)).
+pub struct Settled {
+    pub pin: Pin,
+    pub code: Option<Result<bool>>,
+    pub lint: Option<Result<bool>>,
+}
+
+fn await_result<T>(mut ticket: Ticket<T>, by: Instant) -> Result<T> {
+    loop {
+        match ticket.poll() {
+            Some(Completion::Committed(value)) => return Ok(value),
+            Some(Completion::RolledBack { .. }) => return Err(Error::RolledBack),
+            Some(Completion::Ambiguous(_)) => return Err(Error::Ambiguous),
+            None => {
+                let left = by.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(Error::Ambiguous);
+                }
+                thread::sleep(left.min(Duration::from_millis(1)));
+            }
+        }
+    }
+}
+
+fn matches(pin: &Pin, root: &str, consumer: &consumers::Pin) -> bool {
+    let id = pin.identity();
+    let key = consumer.key().identity();
+    root == key.worktree_id
+        && id.action == *consumer.generation()
+        && id.session == key.session_id.as_str()
+        && id.agent == key.agent_id.as_str()
+}
+
+impl<P> Authority<Held, P> {
+    /// Reserve before reading. Transfer only the shown effects under that lease.
+    pub fn offer(&self, lease: Reservation, bundle: Bundle) -> Result<ReportId> {
+        if let Err(e) = bundle.validate(&lease.pin, self.worktree()) {
+            self.release(lease)?;
+            return Err(e);
+        }
+        Ok(self.prepare(lease, Held(bundle))?)
+    }
+
+    /// None is a matching negative vote. EOF is not a call to this method.
+    pub fn verdict(
+        &self,
+        pin: &Pin,
+        report: &ReportId,
+        accepted: bool,
+        at: i64,
+        by: Instant,
+    ) -> Result<Option<Settled>> {
+        if Instant::now() >= by {
+            return Err(Error::Expired);
+        }
+        if !accepted {
+            self.vote(pin, report, false)?;
+            return Ok(None);
+        }
+        let (submission, Held(bundle)) = self.accepted(pin, report, by)?;
+        submission.settle(bundle, at, |_| Ok(true)).map(Some)
+    }
+
+    /// Only standalone silence. Nested changes belong to the outer report.
+    pub fn silent(
+        &self,
+        lease: Reservation,
+        bundle: Bundle,
+        at: i64,
+        by: Instant,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<Settled> {
+        if let Err(e) = bundle.validate(&lease.pin, self.worktree()) {
+            self.release(lease)?;
+            return Err(e);
+        }
+        self.writing(&lease.pin, Some(&lease), false, by)?
+            .settle(bundle, at, check)
+    }
+}
+
+impl<P> Submission<'_, Held, P> {
+    fn settle(
+        self,
+        mut bundle: Bundle,
+        at: i64,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<Settled> {
+        let [code, lint] = std::mem::take(&mut bundle.sides);
+        bundle.append_turn();
+        let advance = bundle.advance;
+        let main = self
+            .main(move |tx| {
+                if !bundle.consumer.current(tx)? || !check(tx)? {
+                    return Ok(false);
+                }
+                bundle.commit(tx, at)
+            })
+            .map_err(Error::from)
+            .and_then(|t| await_result(t, self.deadline()));
+        match main {
+            Err(Error::Ambiguous) => return Err(Error::Ambiguous),
+            Ok(true) => (),
+            other => {
+                self.finish(false)?;
+                return Err(other.err().unwrap_or(Error::Stale));
+            }
+        }
+        let code = self.ack(code)?;
+        let lint = self.ack(lint)?;
+        let pin = self.finish(advance)?;
+        Ok(Settled { pin, code, lint })
+    }
+    fn ack(&self, patch: Option<surfaces::Patch>) -> Result<Option<Result<bool>>> {
+        let Some(patch) = patch else { return Ok(None) };
+        let ticket = self.submit(patch.side().store(), patch.acknowledge());
+        let result = ticket
+            .map_err(Error::from)
+            .and_then(|t| await_result(t, self.deadline()));
+        if result == Err(Error::Ambiguous) {
+            return Err(Error::Ambiguous);
+        }
+        Ok(Some(result))
+    }
+}

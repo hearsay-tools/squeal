@@ -8,13 +8,13 @@ use std::time::Instant;
 /// Not a wire token. Held by the preparer or, after a positive vote, the
 /// submitter. The gate checks it anew on each writer submission.
 pub struct Reservation {
-    pin: Pin,
-    id: ReportId,
+    pub(crate) pin: Pin,
+    pub(super) id: ReportId,
 }
 
 pub(super) struct Report<E> {
     id: ReportId,
-    deadline: Instant,
+    pub(super) deadline: Instant,
     phase: Phase<E>,
 }
 
@@ -51,18 +51,7 @@ impl<E, P> Authority<E, P> {
         accepted: bool,
     ) -> Result<Option<(Reservation, E)>, Error> {
         self.with_slot(pin, |slot| {
-            let report = current(&mut slot.report, id)?;
-            if !matches!(report.phase, Phase::Held(_)) {
-                return Err(Error::Stale);
-            }
-            let Phase::Held(effects) = std::mem::replace(
-                &mut report.phase,
-                Phase::Accepted {
-                    submitted: [false; 3],
-                },
-            ) else {
-                unreachable!()
-            };
+            let effects = slot.accept(id)?;
             if !accepted {
                 slot.report = None;
                 return Ok(None);
@@ -116,7 +105,7 @@ impl<E, P> Authority<E, P> {
     }
 }
 
-fn current<'a, E>(
+pub(super) fn current<'a, E>(
     slot: &'a mut Option<Report<E>>,
     id: &ReportId,
 ) -> Result<&'a mut Report<E>, Error> {
@@ -126,6 +115,22 @@ fn current<'a, E>(
 }
 
 impl<E, P> Slot<E, P> {
+    pub(super) fn accept(&mut self, id: &ReportId) -> Result<E, Error> {
+        let report = current(&mut self.report, id)?;
+        if !matches!(report.phase, Phase::Held(_)) {
+            return Err(Error::Stale);
+        }
+        let Phase::Held(effects) = std::mem::replace(
+            &mut report.phase,
+            Phase::Accepted {
+                submitted: [false; 3],
+            },
+        ) else {
+            unreachable!()
+        };
+        Ok(effects)
+    }
+
     pub(super) fn reserve(
         &mut self,
         id: ReportId,

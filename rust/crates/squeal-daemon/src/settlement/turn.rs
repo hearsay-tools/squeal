@@ -1,0 +1,250 @@
+//! Immediate main-store effects, separate from a report's receipt.
+use super::{Error, Held, Pin, Result, await_result, matches};
+use crate::{
+    consumers::{self, Change, Idle, Slot},
+    receipts::Authority,
+};
+use rusqlite::Transaction;
+use squeal_hooks::{
+    Harness,
+    stop::{self, Saved, Take},
+};
+use std::time::Instant;
+
+pub enum Action {
+    Prompt,
+    Resume,
+    Leaving(Option<i64>),
+    RecordWait,
+    End {
+        idle: stop::Idle,
+        at_revision: Option<u64>,
+    },
+    Trim {
+        prior: stop::Idle,
+        next: stop::Idle,
+    },
+    Seen(i64),
+    CountHold {
+        holds: u64,
+    },
+    TakeHold {
+        holds: u64,
+        handoff_ms: u64,
+        revision: u64,
+    },
+    Deny {
+        revision: i64,
+        resume: bool,
+    },
+}
+
+/// Preserve an absent per-file key (legacy), distinct from a recorded null.
+pub fn idle(v: &Idle) -> Result<stop::Idle> {
+    let keys = v
+        .keys
+        .iter()
+        .flatten()
+        .map(|(k, v)| (k, v))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let number = |n: i64| u64::try_from(n).map_err(|_| Error::Stale);
+    Ok(stop::Idle {
+        owed: v
+            .files
+            .iter()
+            .map(|f| {
+                (
+                    f.clone(),
+                    keys.get(f)
+                        .map_or(Saved::Legacy, |k| Saved::Key((*k).clone())),
+                )
+            })
+            .collect(),
+        revision: v.revision.map(number).transpose()?,
+        new_test_files: v.new_files,
+        handoff_ms: v.handoff_at.map(number).transpose()?,
+    })
+}
+
+fn stored(v: &stop::Idle, with_keys: bool) -> rusqlite::Result<Idle> {
+    let number = |n: u64| i64::try_from(n).map_err(|_| rusqlite::Error::InvalidQuery);
+    Ok(Idle {
+        files: v.owed.keys().cloned().collect(),
+        new_files: v.new_test_files,
+        keys: with_keys.then(|| {
+            v.owed
+                .iter()
+                .filter_map(|(id, k)| match k {
+                    Saved::Legacy => None,
+                    Saved::Key(key) => Some((id.clone(), key.clone())),
+                })
+                .collect()
+        }),
+        revision: v.revision.map(number).transpose()?,
+        handoff_at: v.handoff_ms.map(number).transpose()?,
+    })
+}
+
+impl<P> Authority<Held, P> {
+    /// `check` is a read-only transaction-local proof, including all policy,
+    /// hold-budget and currentness facts not captured in the action itself.
+    pub fn immediate(
+        &self,
+        pin: &Pin,
+        c: &consumers::Pin,
+        action: Action,
+        by: Instant,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<Pin> {
+        if !matches(pin, self.worktree(), c) {
+            return Err(Error::Stale);
+        }
+        let alongside = matches!(
+            action,
+            Action::RecordWait | Action::Prompt | Action::Leaving(_) | Action::CountHold { .. }
+        );
+        let submission = self.writing(pin, None, alongside, by)?;
+        let c = c.clone();
+        let harness = pin.identity().harness;
+        let ticket = submission.main(move |tx| {
+            if !c.current(tx)? {
+                return Ok(Err(Error::Stale));
+            }
+            if let Some(expected) = action.revision() {
+                let current: i64 = tx.query_row(
+                    "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
+                    [&c.key().identity().worktree_id],
+                    |r| r.get(0),
+                )?;
+                if current != expected {
+                    return Ok(Err(if matches!(action, Action::End { .. }) {
+                        Error::Moved
+                    } else {
+                        Error::Stale
+                    }));
+                }
+            }
+            if !check(tx)? {
+                return Ok(Err(Error::Stale));
+            }
+            action.apply(tx, &c, harness)
+        });
+        let result = ticket
+            .map_err(Error::from)
+            .and_then(|t| await_result(t, by))
+            .and_then(|r| r);
+        if result == Err(Error::Ambiguous) {
+            return Err(Error::Ambiguous);
+        }
+        let next = submission.finish(result == Ok(true))?;
+        result.map(|_| next)
+    }
+}
+
+impl Action {
+    fn revision(&self) -> Option<i64> {
+        match self {
+            Self::Deny { revision, .. } => Some(*revision),
+            Self::End { at_revision, .. } => at_revision.map(|r| r as i64),
+            Self::TakeHold { revision, .. } => Some(*revision as i64),
+            _ => None,
+        }
+    }
+    fn apply(
+        &self,
+        tx: &Transaction<'_>,
+        c: &consumers::Pin,
+        harness: Harness,
+    ) -> rusqlite::Result<Result<bool>> {
+        let mut patches = vec![];
+        let mut turn = c.turn(tx)?;
+        let was_idle = turn.idle.is_some();
+        let mut take = None;
+        let mut write_turn = false;
+        let clear = || Ok::<_, rusqlite::Error>(c.read(tx, Slot::Leaving)?.clear());
+        match self {
+            Self::Prompt => take = Some(Take::Prompt),
+            Self::Resume => take = Some(Take::Resume),
+            Self::Leaving(Some(at)) => patches.push(c.patch(tx, Change::Leaving(*at))?),
+            Self::Leaving(None) => patches.push(clear()?),
+            Self::RecordWait => patches.push(c.patch(tx, Change::StopWait(harness))?),
+            Self::Seen(at) => {
+                return Ok(if c.touch(tx, *at, false)? {
+                    Ok(false)
+                } else {
+                    Err(Error::Stale)
+                });
+            }
+            Self::End { idle, at_revision } => {
+                if at_revision.is_some() && *at_revision != idle.revision {
+                    return Ok(Err(Error::Stale));
+                }
+                turn.idle = Some(stored(idle, true)?);
+                write_turn = true;
+            }
+            Self::Trim { prior, next } => {
+                let Some(before) = &turn.idle else {
+                    return Ok(Err(Error::Stale));
+                };
+                if idle(before).as_ref() != Ok(prior)
+                    || next.revision != prior.revision
+                    || next.handoff_ms != prior.handoff_ms
+                    || next.new_test_files != prior.new_test_files
+                    || !next.owed.iter().all(|(k, v)| prior.owed.get(k) == Some(v))
+                {
+                    return Ok(Err(Error::Stale));
+                }
+                turn.idle = Some(stored(next, before.keys.is_some())?);
+                write_turn = true;
+            }
+            Self::CountHold { holds } => {
+                if turn.holds as u64 != *holds {
+                    return Ok(Err(Error::Stale));
+                }
+                turn.holds = increment(*holds)?;
+                write_turn = true;
+            }
+            Self::TakeHold {
+                holds, handoff_ms, ..
+            } => {
+                if turn.holds as u64 != *holds
+                    || turn.idle.as_ref().and_then(|i| i.handoff_at) != Some(*handoff_ms as i64)
+                {
+                    return Ok(Err(Error::Stale));
+                }
+                take = Some(Take::Hold);
+            }
+            Self::Deny { revision, resume } => {
+                if c.read(tx, Slot::TestCommandDenied)?.stored().is_some() {
+                    return Ok(Err(Error::Stale));
+                }
+                patches.push(c.patch(tx, Change::Deny(*revision))?);
+                if *resume {
+                    take = Some(Take::Resume);
+                }
+            }
+        }
+        if let Some(t) = take {
+            turn.holds = i64::try_from(t.holds(turn.holds as u64))
+                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+            turn.idle = None;
+            write_turn = true;
+            if !matches!(t, Take::Hold) {
+                patches.push(clear()?);
+            }
+        }
+        if write_turn {
+            patches.push(c.patch(tx, Change::Turn(turn))?);
+        }
+        if !consumers::apply(tx, &patches)? {
+            return Ok(Err(Error::Stale));
+        }
+        Ok(Ok(
+            matches!(take, Some(Take::Prompt)) || (take.is_some() && was_idle)
+        ))
+    }
+}
+
+fn increment(holds: u64) -> rusqlite::Result<i64> {
+    i64::try_from(Take::Hold.holds(holds)).map_err(|_| rusqlite::Error::InvalidQuery)
+}
