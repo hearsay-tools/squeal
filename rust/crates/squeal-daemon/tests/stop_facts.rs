@@ -170,8 +170,15 @@ fn unscanned_start_extends_the_bound_not_the_edit_revision_and_stale_turns_are_r
         }
         assert!(consumers::apply(
             tx,
+            &[pin.patch(tx, Change::StopWait(Harness::ClaudeCode))?]
+        )?);
+        let wrong = history(tx, &pin, &ext, &policy)?;
+        assert!(!wrong.fast.recorded);
+        assert!(consumers::apply(
+            tx,
             &[pin.patch(tx, Change::StopWait(Harness::Codex))?]
         )?);
+        assert!(!wrong.guard.revalidate(tx, &ext)?);
         let facts = history(tx, &pin, &ext, &policy)?;
         assert!(facts.fast.recorded);
         assert_eq!(facts.view(None).edits.since, Some(0));

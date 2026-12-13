@@ -58,23 +58,53 @@ fn adjusted(
     Ok(Some(r))
 }
 
+/// No consumer lifetime implied: a registration may survive expiry.
+#[derive(Clone, PartialEq)]
+pub struct EditProof {
+    registration: Option<Registration>,
+    daemon: Option<repos::DaemonRecord>,
+}
+
+/// Use before in-turn registration when no consumer exists. Pair with the
+/// live revision from this same main snapshot, not the adjusted code bound.
+pub fn edit_proof(tx: &Transaction<'_>, key: &Key) -> Result<EditProof> {
+    let daemon = repos::worktree(
+        &Snapshot::borrowed(tx, StoreKind::Main),
+        &key.identity().worktree_id,
+    )
+    .map_err(store)?
+    .and_then(|r| r.daemon);
+    Ok(EditProof {
+        registration: registration(tx, key)?,
+        daemon,
+    })
+}
+
+impl EditProof {
+    pub fn edits<'a>(&'a self, clean_head: Option<&'a str>) -> stop::Edits<'a> {
+        let registered = self.registration.as_ref();
+        let scanned = registered.and_then(|r| r.scanned);
+        stop::Edits {
+            since: registered.map(|r| r.since as u64),
+            same_scanned_daemon: self
+                .daemon
+                .as_ref()
+                .is_some_and(|d| scanned == Some(d.started_at as f64)),
+            registered_head: registered.and_then(|r| r.head.as_ref()?.as_str()),
+            clean_head,
+        }
+    }
+}
+
 /// The durable part of an *immediate* effect, never a held report vote.
+#[derive(Clone)]
 pub struct Guard {
     pub(super) pin: Pin,
     tests: test_news::Guard,
     slots: Vec<(Slot, Option<Value>)>,
-    pub(super) registration: Option<Registration>,
+    pub(super) edits: EditProof,
     pub(super) bound: Option<Registration>,
-    pub(super) daemon: Option<repos::DaemonRecord>,
     header: Vec<Value>,
-}
-fn daemon(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<repos::DaemonRecord>> {
-    Ok(repos::worktree(
-        &Snapshot::borrowed(tx, StoreKind::Main),
-        &pin.key().identity().worktree_id,
-    )
-    .map_err(store)?
-    .and_then(|r| r.daemon))
 }
 fn header(status: &Status) -> Vec<Value> {
     [
@@ -92,6 +122,7 @@ impl Guard {
         let pin = i.pin;
         let slots = [
             Slot::Turn,
+            Slot::Liveness,
             Slot::StopWait,
             Slot::Leaving,
             Slot::RegistrationOwed,
@@ -100,14 +131,13 @@ impl Guard {
         .into_iter()
         .map(|slot| Ok((slot, pin.read(tx, slot)?.stored().cloned())))
         .collect::<Result<_>>()?;
-        let registration = registration(tx, pin.key())?;
+        let edits = edit_proof(tx, pin.key())?;
         Ok(Self {
             pin: pin.clone(),
             tests: i.tests.guard().clone(),
             slots,
-            bound: adjusted(tx, pin.key(), registration.clone())?,
-            registration,
-            daemon: daemon(tx, pin)?,
+            bound: adjusted(tx, pin.key(), edits.registration.clone())?,
+            edits,
             header: header(i.status),
         })
     }
@@ -122,8 +152,9 @@ impl Guard {
                 return Ok(false);
             }
         }
-        Ok(daemon(tx, &self.pin)? == self.daemon
-            && code_seen_up_to(tx, self.pin.key())? == self.bound
+        let edits = edit_proof(tx, self.pin.key())?;
+        Ok(edits == self.edits
+            && adjusted(tx, self.pin.key(), edits.registration)? == self.bound
             && header(&ext.status(tx, &self.pin, None)?) == self.header)
     }
 }

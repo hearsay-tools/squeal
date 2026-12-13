@@ -145,6 +145,16 @@ fn registration_requires_the_same_scan_or_a_matching_clean_tree() {
         assert!(next.view(None).needs_tree() && !next.view(None).unchanged());
         assert!(next.view(Some(&head)).unchanged());
         assert!(!next.view(Some("other")).unchanged());
+        assert!(pin.expire(tx, 50_000_000, &consumers::Cleanup::default())?);
+        assert!(!next.guard.revalidate(tx, &ext)?);
+        // Pre-registration Stop can check preserved facts but cannot act on a dead pin.
+        let saved = stop_facts::edit_proof(tx, pin.key())?;
+        assert_eq!(saved.edits(None).since, Some(0));
+        assert_eq!(saved.edits(None).registered_head, Some(head.as_str()));
+        assert_eq!(
+            stop_facts::code_seen_up_to(tx, pin.key())?.unwrap().scanned,
+            Some(1.)
+        );
         Ok(())
     });
     w.close().unwrap();

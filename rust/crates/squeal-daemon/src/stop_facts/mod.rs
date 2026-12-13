@@ -1,19 +1,21 @@
 //! Decision inputs for native Stop on private scratch stores.
-mod tree;
-pub use tree::clean_head;
 mod files;
-mod side;
-pub use side::{LintFile, SideFacts};
 mod guard;
 mod policy;
+mod side;
+mod tree;
+
+pub use guard::{EditProof, Guard, code_seen_up_to, edit_proof};
+pub use policy::Policy;
+pub use side::{LintFile, SideFacts};
+pub use tree::clean_head;
+
 use crate::{
     consumers::{Pin, Slot},
     context::{External, Status},
     registration::evidence::Evidence,
     settlement, test_news,
 };
-pub use guard::{Guard, code_seen_up_to};
-pub use policy::Policy;
 use rusqlite::{Error, Result, Transaction};
 use squeal_hooks::{Harness, news, stop};
 use squeal_json::{JsString as J, Value};
@@ -159,8 +161,6 @@ impl Facts<'_> {
         self.guard.bound.as_ref()
     }
     pub fn view<'a>(&'a self, clean_head: Option<&'a str>) -> stop::View<'a> {
-        let registered = self.guard.registration.as_ref();
-        let scanned = registered.and_then(|r| r.scanned);
         stop::View {
             turn: self.turn,
             holds: self.holds,
@@ -169,16 +169,7 @@ impl Facts<'_> {
             revision: self.revision,
             daemon: self.daemon,
             endpoint: self.endpoint,
-            edits: stop::Edits {
-                since: registered.map(|r| r.since as u64),
-                same_scanned_daemon: self
-                    .guard
-                    .daemon
-                    .as_ref()
-                    .is_some_and(|d| scanned == Some(d.started_at as f64)),
-                registered_head: registered.and_then(|r| r.head.as_ref()?.as_str()),
-                clean_head,
-            },
+            edits: self.guard.edits.edits(clean_head),
         }
     }
     pub fn required(&self) -> stop::Required<'_> {

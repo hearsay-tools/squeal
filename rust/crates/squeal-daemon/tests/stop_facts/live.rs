@@ -122,7 +122,7 @@ fn project<'a>(
 #[ignore = "requires paired Node executables"]
 fn inspected_is_not_current_and_only_changed_told_fingerprints_hold() {
     let repo = Repo::live(
-        "import test from 'node:test';test('red',()=>{throw Error('failed')});",
+        "import test from 'node:test';test('red',()=>{throw Error('port 333')});",
         false,
     );
     let config = repo.root.join("squeal.config.json");
@@ -237,14 +237,7 @@ fn inspected_is_not_current_and_only_changed_told_fingerprints_hold() {
     assert!(initial.owed.contains_key(&file.id().into()));
     assert!(f.end_turn(true, None).owed.is_empty());
     assert!(h.recheck(&fresh, end()).unwrap());
-    let untold = f
-        .required()
-        .untold_tests
-        .to_vec()
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    let guard = f.guard;
+    let untold = f.required().untold_tests.to_vec();
     let p = pin.clone();
     commit(
         &repo.writer,
@@ -258,10 +251,22 @@ fn inspected_is_not_current_and_only_changed_told_fingerprints_hold() {
         }),
     );
     assert!(
-        !writer::snapshot(&repo.scratch, StoreKind::Main, |tx| guard
+        !writer::snapshot(&repo.scratch, StoreKind::Main, |tx| f
+            .guard
             .revalidate(tx, &ext))
         .unwrap()
     );
+    let changed = commit(
+        &repo.writer,
+        Job::new("root", Priority::Edit, |tx| {
+            tx.execute(
+                "UPDATE consumer_views SET fingerprint=replace(fingerprint,'<port>','334')
+            WHERE outcome='fail' AND instr(fingerprint,'<port>')>0",
+                [],
+            )
+        }),
+    );
+    assert!(changed > 0);
     let told = read(&fresh);
     assert!(told.required().untold_tests.is_empty() && told.fast.current_failure);
     commit(
@@ -273,6 +278,19 @@ fn inspected_is_not_current_and_only_changed_told_fingerprints_hold() {
             )
         }),
     );
-    assert_eq!(read(&fresh).required().untold_tests, untold);
+    let latest = read(&fresh);
+    assert_eq!(latest.required().untold_tests, untold);
+    let guard = latest.guard;
     h.retire(end()).unwrap();
+    // Same signature and ownership as the immediate settlement check.
+    let check = move |tx: &Transaction<'_>| guard.revalidate(tx, &ext);
+    commit(
+        &repo.writer,
+        Job::new("root", Priority::Edit, move |tx| {
+            assert!(check(tx)?);
+            tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+            assert!(!check(tx)?);
+            Ok(())
+        }),
+    );
 }
