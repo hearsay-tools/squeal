@@ -109,6 +109,9 @@ impl<P> Private<P> {
             guard,
         })
     }
+    pub(crate) fn scope(&self) -> (&Scratch, Instant) {
+        (&self.scratch, self.by)
+    }
     pub fn guard(&self) -> &ServerGuard {
         &self.guard
     }
