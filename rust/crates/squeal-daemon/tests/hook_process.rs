@@ -14,6 +14,15 @@ mod layout;
 #[allow(dead_code)]
 mod producer;
 
+#[path = "hook_process/endings.rs"]
+mod endings;
+#[path = "hook_process/native.rs"]
+mod native;
+#[path = "hook_process/opencode.rs"]
+mod opencode;
+#[path = "hook_process/pi.rs"]
+mod pi;
+
 use command::{Sink::*, git, run};
 use fixture::{Live, Pair};
 use squeal_daemon::{
