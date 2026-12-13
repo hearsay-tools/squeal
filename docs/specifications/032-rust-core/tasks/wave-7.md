@@ -2441,3 +2441,85 @@ changed fields, foreign time, replay boundaries, same-ms End and exact
 limits. If needed change only `Settings::params` visibility in
 `src/socket/message/settings.rs` to pub(crate) for canonical settings.
 Send the minimal API and how the actual later frame will carry it.
+
+## Next joins after 199
+
+197/199 found two gaps. The client compares Leave **after** it may have
+marked a replacement. Preflight can clear a stop even after an observed
+engine disappears. And 186 Open can replace a newer generation. Compare at
+selection and **before** mutation. The private development protocol is not
+a change to the frozen TS wire; do not touch the JS tags or public launcher.
+Use existing validated stamps for comparison only. Disjoint ownership below.
+
+## 032-208 Pin native preludes
+
+Repair. Start `D/src/service/hooks/native.rs` and C
+`squeal-cli/src/hook/provider/native.rs::prelude`. Own tag 12 Preflight,
+Leave and RecordWait only: `socket/native`, `invocation/native`,
+`service/{preflight,hooks/prelude,hooks/native,private}`, `socket/pair/child`,
+C native provider and matching tests. Carry the selected engine id or
+required engine absence into all three. Check before Git/legacy change
+and again in actual dispatch. Leave and RecordWait must require the
+original registered generation and turn, compare before mutation, use the
+same 162 checked turn in the job. No old unpinned mutation variant. Do not
+allow a private engine or stamp with fabricated leave. Keep first service
+contact possible before selection. No downgrade after loss. Preserve paired
+and ordinary admission. Show rejection without changed slots on engine
+replacement, retirement, same-ms renew and turn movement, plus real child
+order. Adapt necessary constructors mechanically and list them. No Open,
+observer, lifecycle, history policy or process test changes. Send interface
+and any remaining history-epoch issue.
+
+## 032-209 Guard Open
+
+Repair. Start `D/src/lifecycle/open.rs::Owner::open`. Provide a native
+Open that compares 162 generation/turn or 172 original absence under
+exclusion **before** revoke or kept return, then again at the actual
+immediate Main write. Require same harness, literal settings, exact
+engine id or explicit absence under transition exclusion, and (if named)
+prior peer history epoch. Keep deliberate startup/resume sweep and
+compact/reload behavior. Supply the checked server and offline entry points
+for later tag 11 wiring. Own `src/lifecycle/{client,mod,open}.rs`,
+`src/hook_registration/mod.rs`, `src/service/hooks/lifecycle.rs`,
+`src/consumers/absence.rs` if needed for checked comparison fields, optional
+new helpers and focused tests. 204 only adds first_stop there; do not touch
+that path. Keep existing APIs building. **No wire or CLI changes** yet.
+Prove turn lost in drain, replacement before kept/sweep, absent ABA,
+engine replacement, and an unchanged linked session on rejection. No CAS
+from a later observation, or replay. Tell coordinator the exact fields to
+carry and comparison order; note whether shared session sweep needs more.
+
+## 032-210 No-engine process proof
+
+Test slice. Own `D/tests/hook_process/history.rs`, its children, and
+only the new declaration in `tests/hook_process.rs`. Reuse 131 and its
+NOTES. Exercise the actual 199 CLI, 197 service and inherited child on
+initialized scratch after shutdown and with only the peer engine alive.
+Prove paid prompt never launches, missing interactive registers before
+allowed ensure, Before edit peek and command non-spend, stopped Tool,
+Interrupt or Antigravity guarded End. Include a lost stream, next two
+boundaries, retained peer, durable slots and no launch/engine creation
+where expected. Explicit private marks only, no guessed Down. Compare to
+TS, 194/195/198 notes and 0.1.811; no invented current claim. Prove a
+missing action with a focused isolated case before assuming stale fixtures.
+If blocked send the first actual wrong observation and a reproducible test;
+keep the correct expectation. Do not change product, CI, existing tests,
+Fast/Slow or Claude Wait. Both matching CLI + allocator daemon pairings,
+serial ignored tests; avoid duplicating unrelated checks.
+
+## 032-211 Idle selection before ownership
+
+Slice. Start D `src/service/hooks/drive/idle/history.rs`. Own idle driver
+and new focused tests only. Factor a read-only selection for the 195
+Claude Wait loop when no service is present. Using the original g/turn,
+policy, time and registration, inspect durable idle inventory with the
+same 129 rules and decide **only** whether a terminal or Trim observation
+is needed. No SQL writes, lock invalidation, private acquisition, Git,
+heartbeat-based authority, reservations or retained decisions. On timeout
+request real Seen. On a hint require 195 guarded reobservation from
+scratch, never use it for an effect. If a truly empty poll can be excluded
+by a cheaper safe hint use that. Ensure no missed rekey on K→L→K, stale
+news, partial identity, first failures, unknowns, null history, prompt
+and simultaneous engine arrival. Test against real 195 calls and 116 lock.
+Caller owns re-selection each poll and cancellation. Send minimal interface,
+limits and any unavoidable gap. No dispatch, CLI or protocol changes.
