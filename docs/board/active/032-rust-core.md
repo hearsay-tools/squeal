@@ -36,7 +36,7 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-63 Inventory and learned inputs | review | `inventory`, after 58 and 73 | Replacement, removal, durable observed sets and environment records round trip across roots. |
 | 032-64 Results and trusted history | review | `results`, after 58 and 72 | Atomic runs, states, transitions and only accepted keyed results restore provenance without borrowing a peer's state. |
 | 032-65 Socket and client | review | `socket`, after 58 | Slow or malformed clients cannot block ping. Routing, deadlines, lifecycle, clone and version checks hold. |
-| 032-66 Singleton and launch | running (`692a2c0b`) | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
+| 032-66 Singleton and launch | review | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
 | 032-67 Journal and recovery | review | `journal`, after 61–64 | Exact token ack, rollback, ambiguous commit and restart proven against real engine batches. |
 | 032-68 Independent engine owners | review | `registration`, after 59, 60 and 67 | Each engine progresses independently through waits, panic, retirement and re-registration. Fresh reads await reconciliation. |
 | 032-69 Clone service | review | `service` and development binary, after 65, 66 and 68 | One guarded daemon serves registered roots with isolated configuration and lifecycle, idle release and safe drain. |
