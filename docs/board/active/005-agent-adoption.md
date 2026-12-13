@@ -54,3 +54,9 @@ Spec: `specifications/005-agent-adoption/spec.md`, approved 2026-10-09 by the hu
 | 005-169 pools reference | review | 005 D6, `tasks/wave-48.md`: machine pools. | Real loader or validator inventory checked against documented paths with negative cases. |
 | 005-170 reference generation | review | 005 D6, `tasks/wave-48.md`: one catalog for all live skills and website. | Offline generated-file test, skill links, production comparison and website sync verified. |
 | 005-171 align installed guidance with the handoff | review | 005 D3/D6, `research/agent-entry-routes.md`: Codex trust, remote consent, shared instance and catalog links. | Setup and policy mirrors and tests agree with the site. No runtime default change. |
+
+### Wave 48.5: repair the candidate (2026-12-13, task 6168deb7)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 005-172 guard subcommand flags independently | running | 005 D6, `tasks/wave-48.5.md`: 005-167 review B1. | Sibling flags cannot hide parser-only omissions or stale catalog entries for ci and pools. |
