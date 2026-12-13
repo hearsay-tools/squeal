@@ -22,6 +22,13 @@ use std::{
 squeal_daemon::install_daemon_allocator!();
 
 fn main() -> ExitCode {
+    let mut args = env::args_os().skip(1);
+    if args.next().as_deref() == Some(socket::pair::ENTRY.as_ref()) {
+        return match socket::pair::inherited(&args.take(5).collect::<Vec<_>>()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
     // Caught owner failures and rejected inputs must not expose session data.
     std::panic::set_hook(Box::new(|_| eprintln!("development command failed")));
     let (value, code) = match command() {
