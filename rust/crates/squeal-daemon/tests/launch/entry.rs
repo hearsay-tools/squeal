@@ -3,10 +3,10 @@
 use super::*;
 use crate::{
     consumers::{Key, Slot},
-    lifecycle::open_seeded,
+    lifecycle::{OpenPrior, OpenTarget, open_seeded},
     service::private,
     socket::{
-        Request, Settings,
+        OpenCheck, Request, Settings,
         native::{self, Operation, Reply},
     },
     writer::{self, Writers},
@@ -89,8 +89,11 @@ fn preflight(root: &Path) {
             source: Some("resume".into()),
         },
     });
+    let settings_at_open = settings(root);
+    let prior = OpenPrior::observe(&scratch, &settings_at_open, &start).unwrap();
+    let check = OpenCheck::new(OpenTarget::Inactive { history: None }, prior);
     let (None, Ok(LifecycleReply::Opened(_))) =
-        open_seeded(&scratch, &settings(root), None, start, end()).unwrap()
+        open_seeded(&scratch, &settings_at_open, None, check, start, end()).unwrap()
     else {
         panic!("expected registration")
     };

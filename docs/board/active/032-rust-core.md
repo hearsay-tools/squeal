@@ -156,7 +156,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-215 Long private pair | review | D inherited event transport | Trusted bounded Slow entry observes cancellation, keeps terminal votes local and does not change ordinary pair bounds |
 | 032-216 First Fast on an engine | running (`2966b472`) | D Fast and immediate effects | Guard initial absence across grace and admit the complete actual answer before a debtless registration can commit |
 | 032-217 Private registered Fast | review | D private dispatch | Registered historical Stops reenter after delays without holding lifetime, repeating Leave or changing owners for votes |
-| 032-218 Carry checked Open | running (`51532a56`) | C provider and D tag 11 | Compare original turn or fenced absence, literal inputs and selected engine at real native Opens, including private ownership |
+| 032-218 Carry checked Open | review | C provider and D tag 11 | Compare original turn or fenced absence, literal inputs and selected engine at real native Opens, including private ownership |
 | 032-219 Direct Slow transfer frames | review | D offline scratch codec | Bound original and progress JSON frames, separate malformed material from nonce recognition, leave service routes closed |
 | 032-220 Redeem Slow at Ready | review | D observer and service admission | Only confirmed issue consumption yields a challenge, which retains the exact bounded inputs until one checked finish |
 | 032-222 Carry one unbound route | planned | D scratch native controls | Poll or Cancel before retirement lookup, validate exact transition to the first engine or terminal peer without moving bound controls |
