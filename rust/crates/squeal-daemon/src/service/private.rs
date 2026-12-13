@@ -1,5 +1,6 @@
 //! One inherited event. There is deliberately no Service, engine, or listener.
 mod idle;
+pub(crate) mod slow;
 mod step;
 use super::{
     hooks::{Call, Continuation, now},

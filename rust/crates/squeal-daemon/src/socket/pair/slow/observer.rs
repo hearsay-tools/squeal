@@ -1,4 +1,4 @@
-//! Child only. No listener, owner, writer or progress supplied by the caller.
+//! Child only. No listener or progress supplied by the caller.
 use super::{
     LIMIT, Lifecycle, Pong, Refusal, Request, Route, Scratch, VERSION, invalid, native, prepare,
     sys, transport, valid_token,
@@ -26,8 +26,9 @@ impl Watch {
         self.poll(Instant::now())
     }
 
-    #[allow(dead_code, reason = "used by the observer driver at integration")]
     pub(crate) fn sleep_until(&self, wake: Instant) -> io::Result<()> {
+        #[cfg(test)]
+        private_slow::before_sleep();
         self.poll(wake.min(self.deadline))
     }
 
@@ -59,10 +60,32 @@ pub fn inherited(args: &[OsString]) -> io::Result<()> {
     let initial = Instant::now() + LIMIT;
     let entry = Entry::capture()?;
     let (scratch, token, mut stream) = child::bootstrap(args)?;
-    serve(&mut stream, &scratch, token, initial, entry, |_, _, _| {
-        // No second Prepare or fallback to ordinary dispatch before the join.
-        Err(Refusal::Unavailable)
-    })
+    observe(&mut stream, &scratch, token, initial, entry)
+}
+
+fn observe(
+    stream: &mut UnixStream,
+    scratch: &Scratch,
+    token: &str,
+    initial: Instant,
+    entry: Entry,
+) -> io::Result<()> {
+    serve(
+        stream,
+        scratch,
+        token,
+        initial,
+        entry,
+        |request, local, watch| {
+            match private::Packet::new(scratch, token, request)?.slow(local, watch)? {
+                std::ops::ControlFlow::Break((frame, offer)) => {
+                    Ok(Finish::Private(frame, offer.map(Box::new)))
+                }
+                // No second Prepare or fallback to ordinary dispatch before the join.
+                std::ops::ControlFlow::Continue(_arrival) => Err(Refusal::Unavailable),
+            }
+        },
+    )
 }
 
 fn serve(
@@ -159,3 +182,7 @@ fn forward(
 #[cfg(test)]
 #[path = "../../../../tests/pair/observer.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/pair/private_slow.rs"]
+mod private_slow;
