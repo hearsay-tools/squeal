@@ -109,6 +109,27 @@ impl<E, P> Authority<E, P> {
         })
     }
 
+    /// After a Busy checkout, rotate only a still-parked Slow token. The
+    /// writer may have finished since poll: a release keeps the same slot,
+    /// an advance or revocation fails the pin. An ambiguous writer stays
+    /// quarantined. No state leaves the gate and no deadline changes.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn defer_parked_slow(&self, pin: &Pin, id: &WaitId) -> Result<WaitId, Error> {
+        let next = WaitId(token('w')?);
+        self.access(pin, |slot| {
+            let index = slot.wait_index(id)?;
+            let wait = &mut slot.waits[index];
+            if wait.kind != WaitKind::Slow {
+                return Err(Error::Busy);
+            }
+            if wait.state.is_none() {
+                return Err(Error::Stale);
+            }
+            wait.id = next.clone();
+            Ok(next)
+        })
+    }
+
     /// Return Pending with the new token. Never sleep on the server.
     pub fn defer(&self, poll: Poll<P>) -> Result<WaitId, Error> {
         let next = WaitId(token('w')?);

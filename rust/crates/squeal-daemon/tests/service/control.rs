@@ -200,7 +200,7 @@ impl Case {
 
 #[path = "polls.rs"]
 mod polls;
-#[path = "votes.rs"]
-mod votes;
 #[path = "control_slow.rs"]
 mod slow;
+#[path = "votes.rs"]
+mod votes;
