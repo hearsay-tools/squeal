@@ -5,6 +5,8 @@ use squeal_engine::outcomes::Outcome;
 use squeal_json::{array, to_string};
 use std::fs;
 
+#[path = "history/idle.rs"]
+mod idle;
 #[path = "history/registration.rs"]
 mod registration;
 #[path = "history/stop.rs"]
