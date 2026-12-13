@@ -7,6 +7,8 @@ use std::fs;
 
 #[path = "history/arrival.rs"]
 mod arrival;
+#[path = "history/first.rs"]
+mod first;
 #[path = "history/idle.rs"]
 mod idle;
 #[path = "history/peer_stop.rs"]
