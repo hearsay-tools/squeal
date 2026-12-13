@@ -31,7 +31,7 @@ impl Journal {
                 // A listing can move without a ledger delta, and a stat or HEAD
                 // update need not advance the revision. Discovery may never finish.
                 let revoke = engine.pending_pass_changed() || !pass.is_noop();
-                Job::new(id.clone(), Priority::Ledger, move |tx| {
+                let job = Job::new(id.clone(), Priority::Ledger, move |tx| {
                     let cursor = ledger::apply(tx, &pass)?;
                     if revoke {
                         results::invalidate(tx, &id, None)?;
@@ -40,7 +40,10 @@ impl Journal {
                         cursor: Some(cursor),
                         ..Default::default()
                     })
-                })
+                });
+                // Without a withdrawal or ledger delta, apply only checks the
+                // cursor. Keep that read ordered with this root's other jobs.
+                if revoke { job } else { job.deferred() }
             }
             Write::Inventory(_) => {
                 let exact = ledger::Inventory::capture(

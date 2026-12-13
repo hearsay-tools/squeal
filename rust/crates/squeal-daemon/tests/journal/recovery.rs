@@ -1,10 +1,35 @@
 use super::fixture::*;
-use squeal_daemon::{journal::Progress, ledger, results};
+use squeal_daemon::{
+    journal::{self, Journal, Progress},
+    ledger, results,
+};
 use squeal_engine::{
     assembly::Write,
     outcomes::{Kind, Outcome},
 };
 use std::fs;
+
+fn commit_noop(repo: &Repo, j: &mut Journal) {
+    let (token, Write::Revision(stage)) = j.engine().pending().unwrap() else {
+        panic!("expected a reconciliation pass");
+    };
+    assert!(stage.number().is_none());
+    assert!(!j.engine().pending_pass_changed());
+    let id = j.engine().worktree().to_owned();
+
+    let db = repo.fault_db();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let before = repo.writer.stats();
+    assert!(matches!(j.poll(1000).unwrap(), Progress::Pending));
+    journal::fence(&repo.writer, &id).unwrap();
+    let after = repo.writer.stats();
+    assert_eq!(after.busy_attempts, before.busy_attempts);
+    assert_eq!(after.commits, before.commits + 1);
+    assert_eq!(j.engine().pending().unwrap().0, token);
+    assert!(matches!(j.poll(1000).unwrap(), Progress::Committed(v) if v.is_empty()));
+    assert!(j.engine().pending().is_none());
+    db.execute_batch("ROLLBACK").unwrap();
+}
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
@@ -85,10 +110,7 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     assert!(a.engine_mut().quiet().unwrap());
     for t in [30001, 60001] {
         a.engine_mut().step(t, t as i64 + 1000).unwrap();
-        assert!(
-            matches!(a.engine().pending(), Some((_, Write::Revision(stage))) if stage.number().is_none())
-        );
-        assert!(commit(&mut a).is_empty());
+        commit_noop(&repo, &mut a);
         assert!(a.engine().control().quiet);
         assert_eq!(evidence().exact.as_ref(), Some(&exact));
     }
@@ -117,7 +139,7 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     assert!(b.engine_mut().quiet().unwrap());
     for t in [30001, 60001] {
         b.engine_mut().step(t, t as i64 + 1000).unwrap();
-        assert!(commit(&mut b).is_empty());
+        commit_noop(&repo, &mut b);
         assert!(b.engine().control().quiet);
         assert_eq!(evidence().cursor, stationary);
         read("pass");
@@ -142,6 +164,9 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
         matches!(c.engine().pending(), Some((_, Write::Revision(stage))) if stage.number().is_none())
     );
     assert!(evidence().exact.is_some());
+    repo.rollback(&mut c);
+    assert_eq!(evidence().cursor, before);
+    read("pass");
     assert!(matches!(c.poll(1000).unwrap(), Progress::Pending));
     c.retire().unwrap();
     assert_eq!(evidence().revision, 1);

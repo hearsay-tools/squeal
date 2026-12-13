@@ -33,7 +33,7 @@ impl Worker<'_> {
 
     fn run<T>(&self, job: Job<T>) -> Completion<T> {
         let db = self.db.as_ref().unwrap();
-        let tx = match begin(db, self.queue) {
+        let tx = match begin(db, self.queue, job.behavior) {
             Ok(tx) => tx,
             Err(error) => return Completion::RolledBack { job, error },
         };
@@ -76,10 +76,14 @@ impl Worker<'_> {
 
 // No SQLite busy handler inside a transaction. Measure actual lock contention
 // separately from queue delay and the time spent executing the batch.
-fn begin<'a>(db: &'a Connection, queue: &Queue) -> io::Result<Transaction<'a>> {
+fn begin<'a>(
+    db: &'a Connection,
+    queue: &Queue,
+    behavior: TransactionBehavior,
+) -> io::Result<Transaction<'a>> {
     for delay in [1, 2, 4, 8, 16, 32, 0] {
         let started = Instant::now();
-        match Transaction::new_unchecked(db, TransactionBehavior::Immediate) {
+        match Transaction::new_unchecked(db, behavior) {
             Ok(tx) => return Ok(tx),
             Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
                 if delay > 0 {

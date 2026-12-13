@@ -57,7 +57,12 @@ and process abort are outside this bound.
   completion returns the same closure for resubmission. Never rerun the
   engine or rebuild its data for a retry. Limit retries and surface permanent
   errors. A retry is a **new queue entry**. No dependent job in between.
-- `BEGIN IMMEDIATE` retries only SQLITE_BUSY, sleeping 1, 2, 4, 8, 16, 32 ms
+- `Job::new` uses `BEGIN IMMEDIATE`. Only the journal's proven no-op
+  revision jobs opt into `BEGIN DEFERRED` (032-82). They validate the
+  schema and cursor on the same connection in FIFO order. This relies
+  on the single writer and a read-only callback, not a SQLite prohibition
+  on writes. Never defer a job that may need a write lock during apply.
+- BEGIN retries only SQLITE_BUSY, sleeping 1, 2, 4, 8, 16, 32 ms
   outside the transaction. Seventh busy returns `WouldBlock`. No internal
   replay of the closure. SQLite busy timeout is zero. Failed jobs discard
   the connection. The next job reopens and validates or fails before apply.
@@ -85,7 +90,8 @@ error means no seed. Retry the whole read later within the caller's budget.
 ## Telemetry (69, 71)
 
 `writer.stats()` returns `Stats` per database, no history. `submitted` counts
-accepted entries including fences. `commits` counts confirmed job commits,
+accepted entries including fences. `commits` counts confirmed job commits
+including deferred reads, not changed rows or acquired write locks.
 `failures` includes `ambiguous`, `fences` counts completed barriers, `full`
 counts capacity rejections. `depth` and `peak_depth` exclude `active` work.
 `wait` sums queue residence to dispatch including fences. `busy_attempts`

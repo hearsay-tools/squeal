@@ -9,7 +9,7 @@ pub use queue::{CAPACITY, Stats};
 use crate::scratch::Scratch;
 use database::Database;
 use queue::{Entry, Queue};
-use rusqlite::Transaction;
+use rusqlite::{Transaction, TransactionBehavior};
 use squeal_store::StoreKind;
 use std::sync::{Arc, mpsc};
 use std::{fmt, io, thread, time::Instant};
@@ -31,6 +31,7 @@ type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send;
 pub struct Job<T> {
     root: Arc<str>,
     priority: Priority,
+    behavior: TransactionBehavior,
     apply: Box<Apply<T>>,
 }
 
@@ -43,8 +44,15 @@ impl<T> Job<T> {
         Self {
             root: root.into(),
             priority,
+            behavior: TransactionBehavior::Immediate,
             apply: Box::new(apply),
         }
+    }
+
+    /// Only for proven reads. A lock upgrade inside `apply` cannot retry BEGIN.
+    pub(crate) fn deferred(mut self) -> Self {
+        self.behavior = TransactionBehavior::Deferred;
+        self
     }
 }
 
