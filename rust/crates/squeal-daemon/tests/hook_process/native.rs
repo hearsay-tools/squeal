@@ -16,7 +16,7 @@ const PRIMER: &str = concat!(
     "`squeal status` gives the current results."
 );
 
-// Registration is a historical snapshot, not the live `produced` observation.
+// These paid registrations match the witnessed seed against the published engine cut.
 fn header(revision: i64, primer: bool) -> String {
     let changes = match revision {
         0 => "",

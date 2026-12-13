@@ -87,15 +87,15 @@ fn linked_child() {
             "session_id"=>X.session, "hook_event_name"=>"SubagentStart",
             "agent_id"=>"child", "cwd"=>pair.roots[1].name()
         };
-        let down = format!(
-            "SQUEAL · registered at revision 0\nRevision 0: Squeal has no results in this worktree yet, and no daemon is running; `squeal start` starts one.\n\n{PRIMER}"
+        let starting = format!(
+            "SQUEAL · registered at revision 0\nRevision 0: Squeal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\n\n{PRIMER}"
         );
         X.check(
             pair,
             0,
             "subagent-start",
             start,
-            &X.context("SubagentStart", &down),
+            &X.context("SubagentStart", &starting),
         );
         pair.bind(&d, 1);
         pair.produced(&d, 1, 0, 0);
