@@ -1,4 +1,4 @@
-use super::{VERSION, invalid};
+use super::{MAX_WAIT, VERSION, invalid, transport};
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -7,63 +7,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Explicit session inputs. Never derive Debug or include these in diagnostics.
-#[derive(PartialEq, Eq)]
-pub struct Settings {
-    pub root: PathBuf,
-    pub home: PathBuf,
-    pub git: PathBuf,
-    pub node: PathBuf,
-    pub bundle: PathBuf,
-    pub env: BTreeMap<OsString, OsString>,
-}
-
-/// One request per connection. `files` opts in to individual observations.
-pub enum Request {
-    Register {
-        settings: Settings,
-        replace: bool,
-    },
-    Status {
-        root: PathBuf,
-        files: bool,
-    },
-    Refresh {
-        root: PathBuf,
-        files: bool,
-    },
-    Run {
-        root: PathBuf,
-        files: Vec<TestFileRef>,
-        promote_ms: u32,
-    },
-    Unregister {
-        root: PathBuf,
-    },
-    Stats,
-    Shutdown,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Refusal {
-    Busy,
-    Unavailable,
-    Invalid,
-    NotRegistered,
-    Conflict,
-    TooLarge,
-    Failed,
-}
-
-/// A service-owned, non-secret object or a closed error code. No error text on the wire.
-pub type Reply = Result<Value, Refusal>;
-
-pub trait Handler: Send + Sync + 'static {
-    /// Check the deadline again before mutation. No waiting on another root's start.
-    fn handle(&self, request: Request, deadline: Instant) -> Reply;
-}
-
-const MAX_MS: i64 = 120_000;
+use super::{Refusal, Reply, Request, Settings};
+const MAX_MS: i64 = MAX_WAIT.as_millis() as i64;
+const MAX_ENV: usize = 2048;
+const MAX_FILES: usize = 1024;
 
 fn now_ms() -> io::Result<i64> {
     SystemTime::now()
@@ -98,7 +45,7 @@ fn flag(v: &Value) -> io::Result<bool> {
 fn env(v: &Value) -> io::Result<BTreeMap<OsString, OsString>> {
     let mut vars = BTreeMap::new();
     let pairs = args(v)?;
-    if pairs.len() > 2048 {
+    if pairs.len() > MAX_ENV {
         return Err(invalid());
     }
     for pair in pairs {
@@ -117,7 +64,7 @@ fn env(v: &Value) -> io::Result<BTreeMap<OsString, OsString>> {
 }
 fn selection(v: &Value) -> io::Result<Vec<TestFileRef>> {
     let files = args(v)?;
-    if !(1..=1024).contains(&files.len()) {
+    if !(1..=MAX_FILES).contains(&files.len()) {
         return Err(invalid());
     }
     files
@@ -147,11 +94,14 @@ pub(super) const STATS: u8 = 7;
 pub(super) const SHUTDOWN: u8 = 8;
 
 fn utf8(p: &Path) -> io::Result<&str> {
-    p.to_str().ok_or_else(invalid)
+    p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
 }
 
 impl Request {
-    pub(super) fn encode(&self, clone: &str, token: &str, end: Instant) -> io::Result<(u8, Value)> {
+    pub(super) fn packet(&self, clone: &str, token: &str, end: Instant) -> io::Result<Vec<u8>> {
+        if token.len() != 32 {
+            return Err(invalid());
+        }
         let expires = now_ms()?
             .checked_add(positive_ms(
                 end.saturating_duration_since(Instant::now())
@@ -165,6 +115,12 @@ impl Request {
                 settings: s,
                 replace,
             } => {
+                if s.env.len() > MAX_ENV
+                    || s.env.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>()
+                        > transport::MAX_REQUEST
+                {
+                    return Err(invalid());
+                }
                 let env = s
                     .env
                     .iter()
@@ -196,22 +152,36 @@ impl Request {
                 root,
                 files,
                 promote_ms,
-            } => (
-                RUN,
-                array![
-                    utf8(root)?,
-                    files
+            } => {
+                if files.len() > MAX_FILES
+                    || files
                         .iter()
-                        .map(|f| array![&f.project, &f.path])
-                        .collect::<Vec<_>>(),
-                    i64::from(*promote_ms)
-                ],
-            ),
+                        .map(|f| f.project.len() + f.path.len())
+                        .sum::<usize>()
+                        > transport::MAX_REQUEST
+                {
+                    return Err(invalid());
+                }
+                (
+                    RUN,
+                    array![
+                        utf8(root)?,
+                        files
+                            .iter()
+                            .map(|f| array![&f.project, &f.path])
+                            .collect::<Vec<_>>(),
+                        i64::from(*promote_ms)
+                    ],
+                )
+            }
             Self::Unregister { root } => (UNREGISTER, array![utf8(root)?]),
             Self::Stats => (STATS, Value::Null),
             Self::Shutdown => (SHUTDOWN, Value::Null),
         };
-        Ok((tag, array![1, VERSION, clone, token, expires, params]))
+        let body = array![1, VERSION, clone, token, expires, params];
+        // One schema on both sides. Reject bad local inputs before connecting.
+        Self::decode(tag, &body, clone, token)?;
+        transport::command(tag, &body)
     }
 
     pub(super) fn decode(

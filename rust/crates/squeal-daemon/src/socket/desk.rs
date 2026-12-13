@@ -1,4 +1,5 @@
-use super::{Handler, Refusal, Request, check, frame, greeting, invalid, message, sys, transport};
+use super::transport::frame;
+use super::{Handler, Refusal, Request, check, greeting, invalid, message, sys, transport};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};

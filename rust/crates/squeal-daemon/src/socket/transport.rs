@@ -12,6 +12,7 @@ pub(super) fn frame(value: &Value, max: usize) -> io::Result<Vec<u8>> {
     if text.len() > max {
         return Err(invalid());
     }
+    shape(text.as_bytes())?;
     let mut frame = Vec::with_capacity(text.len() + 4);
     frame.extend_from_slice(&(text.len() as u32).to_be_bytes());
     frame.extend_from_slice(text.as_bytes());
@@ -28,7 +29,7 @@ pub(super) fn command(tag: u8, value: &Value) -> io::Result<Vec<u8>> {
 
 // Check depth and breadth before invoking the recursive parser. Require the
 // compact D9 encoding so duplicate keys and rounded numbers cannot alias input.
-pub(super) fn parse(body: &[u8]) -> io::Result<Value> {
+fn shape(body: &[u8]) -> io::Result<()> {
     let mut quoted = false;
     let mut bytes = body.iter();
     let mut depth = 0usize;
@@ -51,6 +52,11 @@ pub(super) fn parse(body: &[u8]) -> io::Result<Value> {
             return Err(invalid());
         }
     }
+    Ok(())
+}
+
+pub(super) fn parse(body: &[u8]) -> io::Result<Value> {
+    shape(body)?;
     let text = std::str::from_utf8(body).map_err(|_| invalid())?;
     let value = squeal_json::parse(text).map_err(|_| invalid())?;
     if squeal_json::to_string(&value) != text {

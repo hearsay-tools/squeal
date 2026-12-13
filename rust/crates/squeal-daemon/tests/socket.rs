@@ -214,3 +214,8 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
     assert_eq!(ask(Request::Stats), Err(Refusal::Unavailable));
     server.close().unwrap();
 }
+
+#[path = "socket/pressure.rs"]
+mod pressure;
+#[path = "socket/protocol.rs"]
+mod protocol;

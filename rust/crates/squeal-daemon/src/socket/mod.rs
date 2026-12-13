@@ -16,7 +16,10 @@ use std::sync::{
     atomic::{AtomicU8, Ordering::SeqCst},
 };
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// Maximum budget for a probe or call, including connect and transfer.
+pub const MAX_WAIT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Lifecycle {
@@ -33,15 +36,78 @@ pub struct Pong {
     pub lifecycle: Lifecycle,
 }
 
-pub use message::{Handler, Refusal, Reply, Request, Settings};
-use transport::{frame, read_frame};
+use squeal_store::repos::TestFileRef;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use transport::read_frame;
+
+/// Explicit session inputs. Never derive Debug or include these in diagnostics.
+#[derive(PartialEq, Eq)]
+pub struct Settings {
+    pub root: PathBuf,
+    pub home: PathBuf,
+    pub git: PathBuf,
+    pub node: PathBuf,
+    pub bundle: PathBuf,
+    pub env: BTreeMap<OsString, OsString>,
+}
+
+/// One request per connection. `files` opts in to individual observations.
+pub enum Request {
+    Register {
+        settings: Settings,
+        replace: bool,
+    },
+    Status {
+        root: PathBuf,
+        files: bool,
+    },
+    Refresh {
+        root: PathBuf,
+        files: bool,
+    },
+    Run {
+        root: PathBuf,
+        files: Vec<TestFileRef>,
+        promote_ms: u32,
+    },
+    Unregister {
+        root: PathBuf,
+    },
+    Stats,
+    Shutdown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Refusal {
+    Busy,
+    Unavailable,
+    Invalid,
+    NotRegistered,
+    Conflict,
+    TooLarge,
+    Failed,
+}
+
+/// A service-owned, non-secret object or a closed error code. No error text on the wire.
+pub type Reply = Result<Value, Refusal>;
+
+pub trait Handler: Send + Sync + 'static {
+    /// Check the deadline again before mutation. No waiting on another root's start.
+    fn handle(&self, request: Request, deadline: Instant) -> Reply;
+}
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 
 fn check(end: Instant) -> io::Result<()> {
-    if Instant::now() >= end {
+    let remaining = end.saturating_duration_since(Instant::now());
+    if remaining > MAX_WAIT {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    if remaining.is_zero() {
         return Err(io::ErrorKind::TimedOut.into());
     }
     Ok(())
@@ -109,8 +175,15 @@ pub fn call(
     deadline: Instant,
 ) -> io::Result<Reply> {
     check(deadline)?;
-    let (tag, body) = request.encode(scratch.clone_id(), &owner.incarnation, deadline)?;
-    let data = transport::command(tag, &body)?;
+    let data = request
+        .packet(scratch.clone_id(), &owner.incarnation, deadline)
+        .map_err(|e| {
+            if e.kind() == io::ErrorKind::InvalidData {
+                io::ErrorKind::InvalidInput.into()
+            } else {
+                e
+            }
+        })?;
     let (mut stream, current) = open(scratch, deadline)?;
     if current.incarnation != owner.incarnation
         || current.version != owner.version
@@ -131,7 +204,7 @@ pub fn call(
 pub struct Server<'a> {
     owner: owner::Owner<'a>,
     state: Arc<AtomicU8>,
-    stop: UnixStream,
+    stop: Option<UnixStream>,
     thread: Option<JoinHandle<io::Result<()>>>,
     incarnation: String,
 }
@@ -158,7 +231,7 @@ impl<'a> Server<'a> {
         Ok(Self {
             owner,
             state,
-            stop,
+            stop: Some(stop),
             thread: Some(thread),
             incarnation,
         })
@@ -190,7 +263,7 @@ impl<'a> Server<'a> {
             return Ok(());
         };
         self.stopping();
-        let _ = self.stop.shutdown(std::net::Shutdown::Both);
+        drop(self.stop.take());
         let result = thread
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("clone desk failed")));
