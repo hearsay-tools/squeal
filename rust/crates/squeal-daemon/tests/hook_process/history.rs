@@ -9,6 +9,8 @@ use std::fs;
 mod registration;
 #[path = "history/stop.rs"]
 mod stop;
+#[path = "history/waiting.rs"]
+mod waiting;
 
 const HEADER: &str = "SQUEAL · registered at revision 0\nKnown failures: 0; all 1 test file is current (run on the files as they are now).";
 
