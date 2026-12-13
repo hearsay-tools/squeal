@@ -162,10 +162,13 @@ fn private_stamps_leave_the_stop_mark_to_preflight_alone() {
         panic!("expected record")
     };
     assert!(left.generation == child && left.leave.is_some() && wait.generation == main);
-    assert!(matches!(
-        private(&scratch, &root).admit(None, Prior::Expected(wait.clone()), slow(), &CANCELLED),
-        Err(Error::Refused(Refusal::Unavailable))
-    ));
+    let observed = private(&scratch, &root)
+        .admit(None, Prior::Expected(wait.clone()), slow(), &CANCELLED)
+        .unwrap();
+    assert!(observed.route() == &Route::Private);
+    assert!(matches!(observed.reply(), HookReply::Answer {
+        generation: Some(g), report: None, answer: Answer::Silent,
+    } if g == &main));
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
         r#"{"at":5,"tree":null}"#
