@@ -10,22 +10,63 @@ fn long(active: bool, units: usize) -> Hook {
     hook
 }
 
+// 245: the first line alone fills Codex's display. Both decisions must
+// reach the shell with this same prefix and the rest of the original frame.
+fn registered() -> Case {
+    Case::new(
+        Harness::Codex,
+        &REQUIRED.replace("suite", &"w".repeat(8000)),
+        RED,
+    )
+}
+
+fn body(text: &str) -> &str {
+    let (reason, body) = text.split_once("\n\n").unwrap();
+    let name = "w".repeat(8000);
+    assert!(reason.starts_with(&format!(
+        "Squeal policy checks puts the {name} group at stop"
+    )));
+    assert!(reason.contains("last hold") && reason.contains(&format!(" run {name} --wait`")));
+    assert!(!text.contains("cut to fit"));
+    body
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn registered_policy_overflow_spends_once_before_output() {
-    let c = Case::new(Harness::Codex, REQUIRED, RED);
+    let c = registered();
     c.open("main");
-    let (text, id) = block(c.request(long(true, 8001)));
-    assert!(text.contains(" run suite --wait") && text.contains("last hold"));
-    assert!(text.len() > 10000);
+    let (text, id) = block(c.request(delayed(false)));
+    let status = body(&text);
+    assert!(status.starts_with("SQUEAL · status at revision "));
+    assert!(status.contains(&format!("`sq run {} --wait 60000`", "w".repeat(8000))));
     assert!(id.is_none());
+    drop(text); // Lost output: no vote and no second hold.
     assert_eq!(c.turn("main").unwrap().0.holds, 1);
+    assert!(matches!(
+        c.request(delayed(false)),
+        Reply::Answer {
+            report: None,
+            answer: Answer::Silent,
+            ..
+        }
+    ));
+
+    // An encoded reply that cannot cross the wire still refuses before count.
+    let huge = Case::new(
+        Harness::Codex,
+        &REQUIRED.replace("suite", &"w".repeat(155_000)),
+        RED,
+    );
+    huge.open("main");
+    assert_eq!(huge.refused(delayed(true)), Refusal::TooLarge);
+    assert_eq!(huge.turn("main").unwrap().0.holds, 0);
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn combined_overflow_and_lost_vote_leave_both_news_and_count_owed() {
-    let c = Case::new(Harness::Codex, REQUIRED, RED);
+    let c = registered();
     // Request just x. The still-open y holds while x supplies untold news.
     fs::write(c.f.settings.root.join("y.test.mjs"), "").unwrap();
     let h = c.handle();
@@ -42,14 +83,35 @@ fn combined_overflow_and_lost_vote_leave_both_news_and_count_owed() {
     .unwrap();
     wait(|| h.last().is_ok_and(|o| o.notifications > 0 && !o.running));
 
-    for accepted in [false, true] {
-        let (text, id) = block(c.request(long(false, 8001)));
-        assert!(text.contains("y.test.mjs") && text.contains("last hold"));
-        assert!(text.contains(" why") && text.contains("Known failures:"));
+    let paid = || {
+        writer::snapshot(&c.f.service.scratch, StoreKind::Main, |tx| {
+            tx.query_row(
+                "SELECT count(*) FROM consumer_views WHERE outcome='fail'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+        })
+        .unwrap()
+    };
+    let offer = |hook, command: &str, accepted| {
+        let (text, id) = block(c.request(hook));
+        assert!(text.contains("y.test.mjs"));
+        let (delta, status) = body(&text).split_once("\nKnown failures:").unwrap();
+        assert_eq!(delta.encode_utf16().count(), 10_000);
+        assert!(delta.starts_with("SQUEAL · 1 check changed (1 test) at revision "));
+        assert!(delta.contains(&format!("...\n\nFull output: {command} why ")));
+        assert!(status.starts_with(" 1 (") && status.contains("red"));
+        assert_eq!(paid(), 0);
         assert_eq!(c.turn("main").unwrap().0.holds, 0);
         c.vote("main", id.unwrap(), accepted);
+        assert_eq!(paid(), i64::from(accepted));
         assert_eq!(c.turn("main").unwrap().0.holds, i64::from(accepted));
-    }
+        text
+    };
+    offer(long(false, 8001), &"x".repeat(8001), false);
+    let rejected = offer(delayed(false), "sq", false);
+    let accepted = offer(delayed(false), "sq", true);
+    assert!(rejected == accepted);
     for _ in 0..2 {
         assert!(matches!(
             c.main(false),

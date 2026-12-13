@@ -242,22 +242,88 @@ fn rejected_wake_leaves_one_slow_winner_and_no_rebinding() {
     assert_eq!(turn.holds, 1);
 }
 
-#[test]
-#[ignore = "requires paired Node executables"]
-fn oversized_status_takes_the_handoff_before_output() {
-    let c = live(Harness::Codex, 0, RED);
+fn long_stop(c: &Case) -> Reply {
     c.handoff(hooks::now().unwrap());
     let Action::Prepare(mut p) = c.hook().action else {
         unreachable!()
     };
-    p.command = "x".repeat(4000).into();
-    let result = c.send(Action::Prepare(p));
-    assert!(
-        matches!(result, Ok(Reply::Answer { answer: Answer::Block(text), .. }) if text.len_utf16() > 8000)
-    );
+    p.command = "x".repeat(8001).into();
+    c.send(Action::Prepare(p)).unwrap()
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn oversized_status_takes_the_handoff_before_output() {
+    let c = live(Harness::Codex, 0, RED);
+    let Reply::Answer {
+        answer: Answer::Block(text),
+        report: None,
+        ..
+    } = long_stop(&c)
+    else {
+        panic!("expected a decided status")
+    };
+    assert!(text.len_utf16() > 10_000 && text.as_str().unwrap().contains("\n\nSQUEAL · status"));
     let (turn, recorded, _) = c.state();
     assert!(recorded && turn.idle.is_none());
     assert_eq!(turn.holds, 1);
+    silent(c.start());
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn oversized_continue_keeps_the_hold_when_news_is_lost() {
+    let c = live(Harness::Antigravity, 0, RED);
+    c.event(|ctx| {
+        let h = ctx.engine().unwrap();
+        h.request_groups(&["suite"], end()).unwrap();
+        wait(|| h.last().is_ok_and(|o| o.notifications > 0 && !o.running));
+    });
+    let Reply::Answer {
+        answer: Answer::Continue(text),
+        report: Some(id),
+        ..
+    } = long_stop(&c)
+    else {
+        panic!("expected held failure news")
+    };
+    assert!(text.len_utf16() > 10_000 && text.as_str().unwrap().contains(" why "));
+    assert_eq!(c.state().0.holds, 1);
+    c.vote(id, false);
+    let (turn, _, _) = c.state();
+    assert!(turn.idle.is_none());
+    assert_eq!(turn.holds, 1);
+    silent(c.start());
+    let Reply::Answer {
+        answer: Answer::Continue(_),
+        report: Some(next),
+        ..
+    } = another_stop(&c)
+    else {
+        panic!("the lost delta is still owed")
+    };
+    c.vote(next, true);
+    silent(another_stop(&c));
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn over_wire_status_keeps_the_handoff_and_hold_budget() {
+    let f = fixture(0, RED);
+    let config = f.settings.root.join("squeal.config.json");
+    let policy = fs::read_to_string(&config)
+        .unwrap()
+        .replace("suite", &"w".repeat(155_000));
+    fs::write(config, policy).unwrap();
+    let c = Case::new(f, Harness::Codex);
+    c.event(|ctx| {
+        ctx.engine().unwrap().evidence(end()).unwrap();
+    });
+    c.handoff(hooks::now().unwrap());
+    assert_eq!(c.send(c.hook().action).err(), Some(Refusal::TooLarge));
+    let (turn, recorded, _) = c.state();
+    assert!(recorded && turn.idle.is_some());
+    assert_eq!(turn.holds, 0);
 }
 
 #[path = "evidence.rs"]

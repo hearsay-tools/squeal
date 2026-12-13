@@ -219,7 +219,7 @@ fn a_completed_checkpoint_at_the_decision_revision_does_not_override_an_install_
 #[test]
 fn recorded_reason_and_status_have_separate_bounds_and_do_not_clip_the_fallback() {
     let r = failures(6);
-    r.recorded(false, |s| {
+    r.recorded(false, |mut s| {
         let t = fast(&s);
         let (reason, fallback) = t.as_str().unwrap().split_once("\n\n").unwrap();
         assert_eq!(reason.matches("(failed at revision 1)").count(), 10);
@@ -246,6 +246,10 @@ fn recorded_reason_and_status_have_separate_bounds_and_do_not_clip_the_fallback(
             );
             assert!(status.ends_with(tail.as_str().unwrap()));
         }
+        // A large but valid frame is allowed. A malformed projection is not.
+        s.status.raw = squeal_json::Value::Null;
+        assert!(stop_text::fast(&report(f, false), f, &s.status, &d, None).is_err());
+        assert!(stop_text::slow(&waited(f, 0), f, &s.status, &d, &s.untold).is_err());
     });
 }
 

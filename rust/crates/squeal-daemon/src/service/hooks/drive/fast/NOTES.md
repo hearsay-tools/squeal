@@ -39,6 +39,22 @@ with a report id **still requires a verdict**. There is no new wire field.
   under the same generation and turn. Only successful End can nudge pending
   work (best effort, 100 ms cap in Handle). Fast never requests groups.
 
+## Registered Stop host limit (032-250)
+
+- Use the original Stop delta's `news::render` at 10,000 UTF-16 units. It
+  shares the complete render's assembly. Only an overflow can leave a cut
+  disclosure. The tail, including `why`, stays in that assembly. Append
+  the paired known or recorded lines afterwards. Policy, last hold, stopped
+  notice and fallback status are outside this delta budget. No new read.
+- Send the joined answer. The shell alone applies the Codex or Antigravity
+  cut. A long command can even make the cut text exceed the nominal limit
+  ([245](../../../../../../../../docs/specifications/032-rust-core/research/wave-7-host-limit.md)).
+  Never use visible text to infer payment. The same Codex prefix can hide
+  either an immediate hold or a held delta with its count. A rejected vote
+  pays neither the delta nor that count. `checked` still requires the actual
+  1 MiB encoded reply before spending or offering, including the report id
+  when present. Ordinary Tool, Prompt and registration debt remain strict.
+
 ## Missing main (032-148)
 
 - Like `src/harness/shared/stop.ts`, wait before registering. Only a missing

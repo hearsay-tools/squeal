@@ -229,6 +229,16 @@ fn ordinary() -> [J; 2] {
     assert!(cut.as_str().unwrap().contains("ccc...\n\nFull output:"));
     assert!(history(&r, &c, Event::Tool, &long, false).is_err());
     assert_eq!(views(&r), 0);
+    // Only Stop admits the same TS preview (ordinaryCut in the oracle).
+    // Neither the preview nor its appended status is evidence of a vote.
+    let stop = history(&r, &c, Event::Stop, &long, false).unwrap();
+    assert!(stop.prepared.vote);
+    let text = stop.prepared.text.unwrap();
+    assert!(text.as_str().unwrap().starts_with(cut.as_str().unwrap()));
+    assert!(text.as_str().unwrap().ends_with(
+        "\nEarlier failures: 0 pending rerun, 21 stale (not counted until a rerun fails)"
+    ));
+    assert_eq!(views(&r), 0);
     let intact = raw(display().command);
     let d = history(&r, &c, Event::Tool, display().command, false).unwrap();
     assert_eq!(d.prepared.text.as_ref(), Some(&intact));

@@ -28,16 +28,19 @@ guarded skips. No new public types, wire fields, registration or launch.
 4. Capture 126 reason and status from the same 122 facts, display, status
    and ordered `untold`. `Decided::finish` consumes its input, so render
    twice from these inputs when eligible for news, never reread to create
-   a fallback. Check the fallback envelope and host limit before spending
+   a fallback. Check the encoded fallback (1 MiB) before spending
    the hold. Confirm the original observation. Win the poll and commit
    `TakeHold` with holds, handoff, revision, receipt turn and the original
    writer guard. This rotates the pin and spends the hold even on loss.
 5. Only after takeover reserve on the advanced pin and prepare 110 news
-   at that revision. Missing, moved or oversized news leaves the decided
+   at that revision. Missing, moved or over-wire news leaves the decided
    status and no receipt. Immediate silent delivery uses its own guard.
    Speech offers only the exact admitted bundle. A rejected vote leaves
    news owed. A later vote cannot acknowledge a recovery it did not show.
-   Claude and Codex block, Antigravity continues. No clipping.
+   Claude and Codex block, Antigravity continues. As for [registered Fast
+   Stop](../fast/NOTES.md#registered-stop-host-limit-032-250), only the
+   shell applies the host cut. Even a rejected news vote leaves the earlier
+   takeover and hold intact. A refused fallback never takes the turn.
 
 ## Integration cuts and D15
 

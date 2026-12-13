@@ -156,5 +156,7 @@ Without integration the ordinary delta can still append `Known failures: 0`.
   mixed classes, retries and limits. These are private wording choices, not
   approval for a parity exception. Show ten names per reason group, five
   across the recorded tail (300 UTF-16 units per name before observation).
-  Refuse a tail or whole fallback over 10,000 UTF-16 units. The driver still
-  owns combined wire and host limits, rechecks and the exact effects shown.
+  The recorded tail and whole fallback are outside the 10,000-unit delta
+  budget (032-250). Keep attribution and uncertainty in full through wire
+  admission. Reject malformed evidence. The driver owns the 1 MiB encoded
+  reply check and revalidation. Only the shell applies the host cut.
