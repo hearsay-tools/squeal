@@ -90,11 +90,7 @@ impl Packet<'_> {
     // Each step is its own private entry. Never serialize the whole loop:
     // Slow must be able to record its wait during Fast's 500 ms window.
     fn fast(&self, prior: &Prior, mut by: Instant) -> Result<Output> {
-        let mut outcome = self.step(self.open(by)?, by, |ctx| {
-            Ok(ctx
-                .historical_fast(self.hook, prior)?
-                .map_break(private_reply))
-        })?;
+        let mut outcome = self.admit_step(by, |ctx| ctx.historical_fast(self.hook, prior))?;
         loop {
             let (pause, deadline) = match outcome {
                 Break(output) => return Ok(output),
@@ -111,15 +107,21 @@ impl Packet<'_> {
             }
             registry::check(by)?;
             let resume = pause.outside()?;
-            outcome = self.step(self.open(by)?, by, |ctx| {
-                Ok(resume.reenter(ctx, self.hook)?.map_break(private_reply))
-            })?;
+            outcome = self.admit_step(by, |ctx| resume.reenter(ctx, self.hook))?;
         }
     }
 
-    fn open(&self, by: Instant) -> Result<Private<Continuation>> {
+    /// One fresh admission only. Put any private entry guard here, not
+    /// around a loop that also sleeps, runs Git or writes an answer.
+    pub(crate) fn admit_step<P>(
+        &self,
+        by: Instant,
+        drive: impl FnOnce(&mut Call<'_>) -> Result<ControlFlow<Reply, P>>,
+    ) -> Result<ControlFlow<Output, (P, Instant)>> {
         registry::check(by)?;
-        Private::open(self.scratch, &self.settings.root, by).map_err(|_| Refusal::Unavailable)
+        let owner = Private::open(self.scratch, &self.settings.root, by)
+            .map_err(|_| Refusal::Unavailable)?;
+        self.step(owner, by, |ctx| Ok(drive(ctx)?.map_break(private_reply)))
     }
 }
 
