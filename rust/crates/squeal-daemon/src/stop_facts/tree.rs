@@ -34,8 +34,6 @@ pub fn clean_head(scratch: &Scratch, env: &WorktreeEnv, deadline: Instant) -> Op
         .then(|| String::from_utf8(oid.to_vec()).unwrap())
 }
 
-// Do not capture paths or wait on inherited descriptors. Any extra byte
-// invalidates the proof. Establish the reaper before spawning the child.
 fn git(
     scratch: &Scratch,
     env: &WorktreeEnv,
@@ -43,6 +41,20 @@ fn git(
     args: &[&str],
     limit: usize,
 ) -> Option<Vec<u8>> {
+    let (code, bytes) = bounded_git(scratch, env, end, args, limit)?;
+    (code == 0).then_some(bytes)
+}
+
+// Do not wait on inherited descriptors. Any extra byte invalidates the proof.
+// Establish the reaper before spawning the child. The caller checks the exit
+// code: only the stop print needs to distinguish an unborn HEAD from failure.
+pub(crate) fn bounded_git(
+    scratch: &Scratch,
+    env: &WorktreeEnv,
+    end: Instant,
+    args: &[&str],
+    limit: usize,
+) -> Option<(i32, Vec<u8>)> {
     scratch.validate_root(env.root()).ok()?;
     let mut command = env.command(Path::new("/bin/sh")).ok()?;
     for key in [
@@ -82,7 +94,7 @@ fn git(
     (Instant::now() < end).then_some(bytes)
 }
 
-fn output(mut command: Command, end: Instant, limit: usize) -> Option<Vec<u8>> {
+fn output(mut command: Command, end: Instant, limit: usize) -> Option<(i32, Vec<u8>)> {
     if Instant::now() >= end {
         return None;
     }
@@ -96,7 +108,7 @@ fn output(mut command: Command, end: Instant, limit: usize) -> Option<Vec<u8>> {
                 Ok(0) => match child.try_wait() {
                     Ok(Some(status)) => {
                         buf.truncate(len);
-                        return (status.success() && Instant::now() < end).then_some(buf);
+                        return (Instant::now() < end).then_some((status.code()?, buf));
                     }
                     Ok(None) => (),
                     Err(_) => break,

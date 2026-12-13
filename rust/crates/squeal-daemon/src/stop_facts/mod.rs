@@ -3,7 +3,7 @@ mod files;
 mod guard;
 mod policy;
 mod side;
-mod tree;
+pub(crate) mod tree;
 
 pub use guard::{EditProof, Guard, code_seen_up_to, edit_proof};
 pub use policy::Policy;
