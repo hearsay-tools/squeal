@@ -1,0 +1,92 @@
+//! The only decision projection. All inputs are in memory or from this transaction.
+use super::*;
+use crate::context::Fresh;
+use rusqlite::{Error, Result, Transaction};
+
+pub(super) struct Prepared<'a> {
+    pub request: &'a Request<'a>,
+    pub roots: &'a news::TempRoots,
+    pub policy: Option<&'a Policy>,
+    pub delivery: Option<&'a delivery::Request<'a>>,
+}
+
+pub(super) struct Main<'a> {
+    pub policy: Option<&'a Policy>,
+    pub facts: Option<Facts<'a>>,
+    pub status: Status,
+    pub draft: Option<delivery::Draft<'a>>,
+    pub untold: Vec<news::CheckId>,
+    pub check: guard::Check,
+}
+
+impl<'a> Prepared<'a> {
+    pub fn read(
+        self,
+        tx: &Transaction<'_>,
+        ext: &External,
+        tests: test_news::Read,
+        status: Status,
+        engine: Option<&Evidence>,
+        pair: Option<(test_news::Proof<'_>, &Fresh<'_>)>,
+    ) -> Result<Main<'a>> {
+        let req = self.request;
+        let facts = self
+            .policy
+            .map(|policy| {
+                stop_facts::read(
+                    tx,
+                    policy,
+                    stop_facts::Inputs {
+                        pin: req.pin,
+                        turn: req.turn,
+                        harness: req.harness,
+                        endpoint: req.endpoint,
+                        external: ext,
+                        status: &status,
+                        tests: &tests,
+                        roots: self.roots,
+                        engine,
+                    },
+                )
+            })
+            .transpose()?;
+        let mut untold = Vec::new();
+        let (since, check) = if let Some(f) = &facts {
+            let snap = tests.snapshot(self.roots);
+            for &index in f.untold_indices() {
+                untold.push(
+                    snap.states
+                        .get(index)
+                        .ok_or(Error::InvalidQuery)?
+                        .check
+                        .clone(),
+                );
+            }
+            (
+                f.code_bound().cloned(),
+                guard::Check::Stop(Box::new(f.guard.clone())),
+            )
+        } else {
+            let bound = stop_facts::code_seen_up_to(tx, req.pin.key())?;
+            (
+                bound.clone(),
+                guard::Check::News(Box::new(tests.guard().clone()), bound),
+            )
+        };
+        let draft = self
+            .delivery
+            .map(|d| {
+                let (proof, fresh) = pair.unzip();
+                delivery::from_read(tx, d, ext, proof, fresh, since, Some(tests))
+            })
+            .transpose()?;
+        Ok(Main {
+            policy: self.policy,
+            facts,
+            status,
+            draft,
+            untold,
+            check,
+        })
+    }
+}

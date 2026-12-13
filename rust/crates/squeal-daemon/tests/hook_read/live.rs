@@ -1,0 +1,148 @@
+use super::*;
+use squeal_hooks::news::CheckId;
+use std::fs;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn pending_then_paired_stop_and_news_never_downgrades_a_failed_refresh() {
+    let repo = Repo::live(BLOCK, false);
+    configure(
+        &repo,
+        r#""checks":[{"name":"suite","runner":"nodeTest","at":"stop"}],"complexity":{"enabled":false},"lint":{"enabled":false}"#,
+    );
+    let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let s = settings(&repo.root);
+    let pin = consumer(&repo);
+    let h = pool.start(s.clone()).unwrap();
+    let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
+    let command = "sq".into();
+    let req = request(&pin, &command);
+    h.evidence(end()).unwrap();
+    h.request_groups(&["suite"], end()).unwrap();
+    wait(|| h.temp().join("starts").exists());
+    req.observe(
+        &repo.scratch,
+        Mode::Pending(&owner),
+        live(),
+        Plan::Facts,
+        |step| {
+            let facts = step.facts.as_ref().unwrap();
+            assert!(!facts.fresh && !facts.fast.current_failure && facts.fast.lane_pending);
+            assert_eq!(facts.required().open_tests, ["suite"]);
+            assert!(step.delta.is_none());
+            step.recheck()
+        },
+    )
+    .unwrap();
+    assert!(
+        req.observe(
+            &repo.scratch,
+            Mode::Pending(&owner),
+            live(),
+            Plan::News(news(Event::Peek)),
+            |_| -> std::io::Result<()> { panic!("inspection prepared news") }
+        )
+        .is_err()
+    );
+    fs::write(h.temp().join("go"), "").unwrap();
+    wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+    let plan = Plan::Both(news(Event::Stop));
+    req.observe(&repo.scratch, Mode::Fresh(&owner), live(), plan, |step| {
+        let facts = step.facts.as_ref().unwrap();
+        assert!(facts.fresh && facts.fast.current_failure);
+        assert_eq!(facts.required().untold_tests, ["suite"]);
+        let [CheckId::Test { full_name, .. }] = step.untold.as_slice() else {
+            panic!("expected one untold test")
+        };
+        assert_eq!(full_name, "works");
+        let d = step.delta.as_ref().unwrap();
+        assert_eq!(d.status.revision, step.status.revision);
+        let text = d.prepared.text.as_ref().unwrap().as_str().unwrap();
+        assert!(d.prepared.vote && text.contains("works"));
+        assert!(d.missing.is_empty());
+        step.recheck()
+    })
+    .unwrap();
+    let down = || Presence::down(squeal_presence::Down::default());
+    assert!(
+        req.observe(
+            &repo.scratch,
+            Mode::Fresh(&owner),
+            down(),
+            Plan::Facts,
+            |_| -> std::io::Result<()> { panic!("unavailable proof fell back to history") }
+        )
+        .is_err()
+    );
+    req.observe(
+        &repo.scratch,
+        Mode::History(owner.environment()),
+        down(),
+        Plan::Facts,
+        |step| {
+            let facts = step.facts.as_ref().unwrap();
+            assert!(!facts.fresh && !facts.fast.current_failure);
+            assert!(step.untold.is_empty());
+            assert_eq!(facts.required().open_tests, ["suite"]);
+            step.recheck()
+        },
+    )
+    .unwrap();
+    h.retire(end()).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn uncovered_edit_is_probed_before_sql_and_checked_again_before_offer() {
+    let repo = Repo::live("import test from 'node:test';test('green',()=>{});", true);
+    configure(
+        &repo,
+        r#""delivery":{"uncoveredEdits":true},"complexity":{"enabled":false},"lint":{"enabled":false}"#,
+    );
+    let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let s = settings(&repo.root);
+    let h = pool.start(s.clone()).unwrap();
+    let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
+    wait(|| {
+        h.hook_status(end()).is_ok_and(|e| {
+            e.files
+                .first()
+                .is_some_and(|f| f.phase == Some(squeal_scheduler::Phase::Settled))
+        })
+    });
+    let pin = write(&repo, |tx, id| {
+        Ok(consumers::open_at_stop(
+            tx,
+            &consumers::Key::new(id, "s", "main")?,
+            &consumers::Facts::new(100, Harness::ClaudeCode),
+        )?
+        .unwrap())
+    });
+    let path = repo.root.join("peer.mjs");
+    fs::write(&path, "export default 2;").unwrap();
+    let command = "sq".into();
+    let req = request(&pin, &command);
+    req.observe(
+        &repo.scratch,
+        Mode::Fresh(&owner),
+        live(),
+        Plan::News(news(Event::Tool)),
+        |step| {
+            assert!(step.facts.is_none());
+            let d = step.delta.as_ref().unwrap();
+            let text = d.prepared.text.as_ref().unwrap().as_str().unwrap();
+            assert!(text.contains("No result for peer.mjs"), "{text}");
+            step.recheck()?;
+            fs::remove_file(&path)?;
+            assert_eq!(
+                step.recheck().unwrap_err().to_string(),
+                "edited paths changed"
+            );
+            Ok(())
+        },
+    )
+    .unwrap();
+    h.retire(end()).unwrap();
+}

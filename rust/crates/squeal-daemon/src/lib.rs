@@ -22,6 +22,7 @@ pub mod service;
 pub mod commands;
 pub mod consumers;
 pub mod context;
+pub mod hook_read;
 pub mod hook_registration;
 pub mod invocation;
 pub mod lifecycle;

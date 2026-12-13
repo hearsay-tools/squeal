@@ -1,0 +1,244 @@
+//! One decision step for a pinned hook driver. No reservation, wait or mutation here.
+mod guard;
+mod presentation;
+mod project;
+
+use crate::{
+    consumers::Pin,
+    context::{Event, Existing, External, Presence, Status},
+    delivery, hook_registration,
+    hook_view::{self, Owner},
+    lifecycle::Sides,
+    registration::evidence::Evidence,
+    scratch::Scratch,
+    stop_facts::{self, Facts, Policy},
+    test_news, writer,
+};
+pub use guard::Guard;
+pub use presentation::Presentation;
+use squeal_hooks::{Generation, Harness, Process, header::Display, news};
+use squeal_json::JsString;
+use squeal_keys::volatile::VtPattern;
+use squeal_store::StoreKind;
+use squeal_worktree::WorktreeEnv;
+use std::{io, time::Instant};
+
+#[derive(Clone, Copy)]
+pub enum Mode<'a> {
+    Fresh(&'a Owner<'a>),
+    /// Observe pending work only. Never prepare news from an inspection.
+    Pending(&'a Owner<'a>),
+    /// Deliberately read recorded history, including before engine admission.
+    History(&'a WorktreeEnv),
+}
+impl<'a> Mode<'a> {
+    fn environment(self) -> &'a WorktreeEnv {
+        match self {
+            Self::Fresh(owner) | Self::Pending(owner) => owner.environment(),
+            Self::History(env) => env,
+        }
+    }
+}
+
+pub struct Request<'a> {
+    pub pin: &'a Pin,
+    pub turn: u64,
+    pub harness: Harness,
+    pub endpoint: bool,
+    pub process: Option<&'a Process>,
+    pub command: &'a JsString,
+    pub at: i64,
+    pub end: Instant,
+}
+
+pub struct News<'a> {
+    pub event: Event,
+    pub edited: bool,
+    pub at_revision: Option<i64>,
+    pub handed: Option<&'a Generation>,
+}
+
+pub enum Plan<'a> {
+    Facts,
+    News(News<'a>),
+    Both(News<'a>),
+}
+
+pub struct Step<'a> {
+    pub facts: Option<Facts<'a>>,
+    pub policy: Option<&'a Policy>,
+    pub delta: Option<delivery::Delta>,
+    pub status: Status,
+    /// Check identities in Facts::untold_indices order, not plan entry order.
+    pub untold: Vec<news::CheckId>,
+    pub guard: Guard,
+    pub display: &'a Display<'a>,
+    scratch: &'a Scratch,
+    mode: Mode<'a>,
+    at: i64,
+    existing: Option<&'a Existing>,
+    pending: Option<Evidence>,
+}
+
+struct Setup {
+    sides: Sides,
+    policy: Option<Policy>,
+    existing: Option<Existing>,
+}
+
+impl Request<'_> {
+    /// The callback runs after releasing SQL and finishing side projections.
+    /// Call Step::recheck before an effect, then move the guard into the writer.
+    pub fn observe<T>(
+        &self,
+        scratch: &Scratch,
+        mode: Mode<'_>,
+        presence: Presence,
+        plan: Plan<'_>,
+        decide: impl FnOnce(Step<'_>) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let env = mode.environment();
+        let news = match &plan {
+            Plan::Facts => None,
+            Plan::News(n) | Plan::Both(n) => Some(n),
+        };
+        if matches!(mode, Mode::Pending(_)) && news.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.check_time()?;
+        scratch.validate_root(env.root())?;
+        let presentation = Presentation::new(env)?;
+        let display = presentation.display(self.command);
+        let command = self.command.as_str().ok_or(io::ErrorKind::InvalidInput)?;
+        // Both slots live through finish/decide. The pre-SQL callback fills
+        // each exactly once. Neither is stored in the value it borrows.
+        let setup = std::cell::OnceCell::new();
+        let request = std::cell::OnceCell::new();
+        let before = |ext: &External| {
+            let sides =
+                hook_registration::sides(ext.policy()).map_err(|_| io::ErrorKind::InvalidData)?;
+            let policy = (!matches!(plan, Plan::News(_)))
+                .then(|| Policy::read(env, ext, &sides))
+                .transpose()
+                .map_err(io::Error::other)?;
+            let existing = (matches!(mode, Mode::Fresh(_))
+                && news.is_some_and(|n| n.edited)
+                && ext
+                    .policy()
+                    .policy
+                    .get("delivery")
+                    .is_some_and(|d| d["uncoveredEdits"].as_bool() == Some(true)))
+            .then(|| ext.existing(scratch, self.pin, self.end))
+            .transpose()?;
+            let inputs = setup.get_or_init(|| Setup {
+                sides,
+                policy,
+                existing,
+            });
+            let delivery = news.map(|n| {
+                request.get_or_init(|| delivery::Request {
+                    pin: self.pin,
+                    harness: self.harness,
+                    handed: n.handed,
+                    event: n.event,
+                    edited: n.edited,
+                    existing: inputs.existing.as_ref(),
+                    at: self.at,
+                    at_revision: n.at_revision,
+                    display: &display,
+                    roots: &presentation.roots,
+                    sides: &inputs.sides,
+                })
+            });
+            self.check_time()?;
+            Ok(project::Prepared {
+                request: self,
+                roots: &presentation.roots,
+                policy: inputs.policy.as_ref(),
+                delivery,
+            })
+        };
+        let mut pending = None;
+        let (main, fresh, external) = match mode {
+            Mode::Fresh(owner) => {
+                let cut = owner.refresh(self.end)?;
+                let (main, guard, ext) = cut.project_with_external(
+                    self.pin,
+                    self.at,
+                    self.process,
+                    presence,
+                    before,
+                    |tx, i, p| {
+                        p.read(
+                            tx,
+                            i.external,
+                            i.read,
+                            i.status,
+                            Some(i.evidence),
+                            Some((i.tests, i.fresh)),
+                        )
+                    },
+                )?;
+                (main, Some(guard), ext)
+            }
+            Mode::Pending(_) | Mode::History(_) => {
+                if let Mode::Pending(owner) = mode {
+                    pending = Some(owner.inspect(self.end)?);
+                }
+                let ext = External::acquire(
+                    scratch,
+                    env,
+                    self.at,
+                    self.process,
+                    presence,
+                    VtPattern::Node24_21,
+                    self.end,
+                )?;
+                if pending
+                    .as_ref()
+                    .is_some_and(|e| e.fresh || e.loaded() != ext.policy())
+                {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                let p = before(&ext)?;
+                let main = writer::snapshot(scratch, StoreKind::Main, |tx| {
+                    if !self.pin.current(tx)? {
+                        return Err(rusqlite::Error::InvalidQuery);
+                    }
+                    let tests = test_news::read(tx, self.pin, self.at, None)?;
+                    let status = ext.status(tx, self.pin, None)?;
+                    p.read(tx, &ext, tests, status, pending.as_ref(), None)
+                })?;
+                (main, None, ext)
+            }
+        };
+        let mut facts = main.facts;
+        if let Some(f) = &mut facts {
+            f.probe_sides(scratch, self.at, command);
+        }
+        let delta = main.draft.map(|d| d.finish(scratch)).transpose()?;
+        self.check_time()?;
+        let guard = Guard::new(self, mode, fresh, external, main.check);
+        decide(Step {
+            facts,
+            delta,
+            status: main.status,
+            untold: main.untold,
+            guard,
+            display: &display,
+            policy: main.policy,
+            existing: setup.get().and_then(|s| s.existing.as_ref()),
+            scratch,
+            mode,
+            at: self.at,
+            pending,
+        })
+    }
+    fn check_time(&self) -> io::Result<()> {
+        if Instant::now() >= self.end {
+            Err(io::ErrorKind::TimedOut.into())
+        } else {
+            Ok(())
+        }
+    }
+}
