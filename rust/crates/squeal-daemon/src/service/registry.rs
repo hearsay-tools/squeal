@@ -1,11 +1,16 @@
 //! The map lock serializes reservations and publication only. In particular a
 //! retiring slot stays occupied while its caller waits *without* the lock.
-use super::{Service, output};
+use super::{
+    Service,
+    hooks::{self, Engine},
+    output,
+};
 use crate::{
     registration::{Exit, Handle},
     socket::{Refusal, Reply, Settings},
 };
 use squeal_json::{Value, object};
+use std::sync::Arc;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -22,24 +27,23 @@ const EMPTY: Duration = Duration::from_secs(60);
 enum Slot {
     Starting,
     Active {
-        settings: Box<Settings>,
-        handle: Handle,
+        engine: Arc<Engine>,
         activity: Activity,
     },
     // Only the reserving caller can finish this transition.
-    Retiring(Handle),
+    Retiring(Arc<Engine>),
     // Timed out, failed, inactive or stopping. Only the supervisor can reap.
-    Draining(Handle),
-    Quarantined(Handle),
+    Draining(Arc<Engine>),
+    Quarantined(Arc<Engine>),
 }
 impl Slot {
-    fn handle(&self) -> Option<&Handle> {
+    fn owner(&self) -> Option<&Arc<Engine>> {
         match self {
             Self::Starting => None,
-            Self::Active { handle, .. }
-            | Self::Retiring(handle)
-            | Self::Draining(handle)
-            | Self::Quarantined(handle) => Some(handle),
+            Self::Active { engine, .. }
+            | Self::Retiring(engine)
+            | Self::Draining(engine)
+            | Self::Quarantined(engine) => Some(engine),
         }
     }
 }
@@ -50,6 +54,7 @@ pub(super) struct Registry {
     roots: BTreeMap<OsString, Slot>,
     empty_since: Option<Instant>,
     pub stopping: bool,
+    pub changing: bool,
     pub failed: bool,
     failures: i64,
     cleanup_failures: i64,
@@ -69,23 +74,50 @@ impl Registry {
         }
         check(end)
     }
-    pub fn active(&mut self, root: &Path, id: &str, end: Instant) -> Result<Handle, Refusal> {
+    pub fn engine(&mut self, root: &Path, end: Instant) -> Result<Option<Arc<Engine>>, Refusal> {
         self.accepting(end)?;
-        let slot = self
-            .roots
-            .get_mut(root.as_os_str())
-            .ok_or(Refusal::NotRegistered)?;
-        let Slot::Active {
-            handle, activity, ..
-        } = slot
-        else {
-            return Err(Refusal::Busy);
-        };
-        if id != handle.incarnation() {
+        match self.roots.get_mut(root.as_os_str()) {
+            None => Ok(None),
+            Some(Slot::Active { engine, activity }) => {
+                activity.touch(Instant::now());
+                Ok(Some(engine.clone()))
+            }
+            Some(_) => Err(Refusal::Busy),
+        }
+    }
+    pub fn active(&mut self, root: &Path, id: &str, end: Instant) -> Result<Arc<Engine>, Refusal> {
+        let engine = self.engine(root, end)?.ok_or(Refusal::NotRegistered)?;
+        if id != engine.handle.incarnation() {
             return Err(Refusal::Conflict);
         }
-        activity.touch(Instant::now());
-        Ok(handle.clone())
+        Ok(engine)
+    }
+    pub fn engines(&self) -> Vec<Arc<Engine>> {
+        self.roots
+            .values()
+            .filter_map(|s| match s {
+                Slot::Active { engine, .. } => Some(engine.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+    pub fn begin_change(&mut self, end: Instant) -> Result<(), Refusal> {
+        self.accepting(end)?;
+        // A retiring root may still have accepted work in any side FIFO.
+        if self.changing
+            || self
+                .roots
+                .values()
+                .any(|slot| !matches!(slot, Slot::Active { .. }))
+        {
+            return Err(Refusal::Busy);
+        }
+        self.changing = true;
+        Ok(())
+    }
+    pub fn fail(&mut self) {
+        self.failed = true;
+        self.stop();
     }
     fn record(&mut self, exit: Exit) {
         self.failures += i64::from(exit.failed);
@@ -94,18 +126,20 @@ impl Registry {
     pub fn stop(&mut self) {
         self.stopping = true;
         for slot in self.roots.values_mut() {
-            if let Some(h) = slot.handle() {
+            if let Some(h) = slot.owner() {
                 h.stop()
             }
-            if let Slot::Active { handle, .. } = slot {
-                *slot = Slot::Draining(handle.clone())
+            if let Slot::Active { engine, .. } = slot {
+                *slot = Slot::Draining(engine.clone())
             }
         }
     }
     pub fn drained(&self) -> bool {
-        self.roots
-            .values()
-            .all(|slot| matches!(slot, Slot::Quarantined(_)))
+        !self.changing
+            && self
+                .roots
+                .values()
+                .all(|slot| matches!(slot, Slot::Quarantined(_)))
     }
     pub fn observations(&self) -> (Vec<Value>, i64, i64) {
         let roots = self
@@ -118,7 +152,7 @@ impl Registry {
                     Slot::Retiring(_) | Slot::Draining(_) => "retiring",
                     Slot::Quarantined(_) => "quarantined",
                 };
-                let handle = slot.handle();
+                let handle = slot.owner().map(|e| &e.handle);
                 let worktree = root.to_str().map(squeal_store::layout::worktree_id_of_real_path);
                 object! {"worktree"=>worktree,"registration"=>handle.map(Handle::incarnation),"phase"=>phase,
                 "observation"=>handle.and_then(|h|h.last().ok()).map(output::observation)}
@@ -135,19 +169,22 @@ impl Service {
         let old = {
             let mut r = self.registry.lock().unwrap();
             r.accepting(end)?;
+            if r.changing {
+                return Err(Refusal::Busy);
+            }
+            // A timed-out lifecycle ticket closes Owner. Never authorize
+            // reuse even when that write was for an engine-less root.
+            self.lifecycle.exclusive(end, || Ok(()))?;
             match r.roots.get_mut(&root) {
-                Some(Slot::Active {
-                    settings,
-                    handle,
-                    activity,
-                }) => {
+                Some(Slot::Active { engine, activity }) => {
+                    let handle = &engine.handle;
                     if expected
                         .as_ref()
                         .is_some_and(|id| id != handle.incarnation())
                     {
                         return Err(Refusal::Conflict);
                     }
-                    if **settings == s {
+                    if engine.settings == s {
                         if handle
                             .last()
                             .is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
@@ -160,7 +197,7 @@ impl Service {
                     if expected.is_none() {
                         return Err(Refusal::Conflict);
                     }
-                    let old = handle.clone();
+                    let old = engine.clone();
                     r.accepting(end)?;
                     old.stop();
                     r.roots.insert(root.clone(), Slot::Retiring(old.clone()));
@@ -188,27 +225,28 @@ impl Service {
         let started = (|| {
             self.validate(&s)?;
             self.registry.lock().unwrap().accepting(end)?;
-            self.owners.start(s.clone()).map_err(|_| Refusal::Failed)
+            let at = hooks::now()?;
+            let handle = self.owners.start(s.clone()).map_err(|_| Refusal::Failed)?;
+            Ok(Arc::new(Engine::new(self, s, handle, at)))
         })();
         let mut r = self.registry.lock().unwrap();
-        let handle = match started {
+        let engine = match started {
             Ok(h) => h,
             Err(reason) => {
                 r.roots.remove(&root);
                 return Err(reason);
             }
         };
-        let value = object! {"registration"=>handle.incarnation()};
+        let value = object! {"registration"=>engine.handle.incarnation()};
         if r.stopping {
-            handle.stop();
-            r.roots.insert(root, Slot::Draining(handle));
+            engine.stop();
+            r.roots.insert(root, Slot::Draining(engine));
             return Err(Refusal::Unavailable);
         }
         r.roots.insert(
             root,
             Slot::Active {
-                settings: Box::new(s),
-                handle,
+                engine,
                 activity: Activity::new(),
             },
         );
@@ -219,6 +257,9 @@ impl Service {
         let key = root.as_os_str().to_owned();
         let h = {
             let mut r = self.registry.lock().unwrap();
+            if r.changing {
+                return Err(Refusal::Busy);
+            }
             let h = r.active(root, id, end)?;
             h.stop();
             r.roots.insert(key.clone(), Slot::Retiring(h.clone()));
@@ -226,8 +267,9 @@ impl Service {
         };
         self.retire(&key, h, false, end)
     }
-    fn retire(&self, root: &OsString, h: Handle, replace: bool, end: Instant) -> Reply {
-        let result = h.retire(end);
+    fn retire(&self, root: &OsString, h: Arc<Engine>, replace: bool, end: Instant) -> Reply {
+        let result = h.handle.retire(end);
+        let fenced = result.is_err() || h.book.fence().is_ok();
         let mut r = self.registry.lock().unwrap();
         let Ok(exit) = result else {
             // Even a timeout retains the handle. Only the supervisor, having
@@ -235,6 +277,11 @@ impl Service {
             r.roots.insert(root.clone(), Slot::Draining(h));
             return Err(Refusal::Unavailable);
         };
+        if !fenced {
+            r.roots.insert(root.clone(), Slot::Quarantined(h));
+            r.fail();
+            return Err(Refusal::Unavailable);
+        }
         r.record(exit);
         r.roots.remove(root);
         r.accepting(end)?;
@@ -242,7 +289,7 @@ impl Service {
             r.roots.insert(root.clone(), Slot::Starting);
         }
         Ok(
-            object! {"registration"=>h.incarnation(),"failed"=>exit.failed,"cleanupFailed"=>exit.cleanup_failed},
+            object! {"registration"=>h.handle.incarnation(),"failed"=>exit.failed,"cleanupFailed"=>exit.cleanup_failed},
         )
     }
 }

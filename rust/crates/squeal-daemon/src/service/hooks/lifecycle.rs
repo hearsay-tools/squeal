@@ -1,0 +1,104 @@
+use super::*;
+use crate::hook_registration::Inputs;
+use squeal_hooks::{Lifecycle, header::Rest};
+use squeal_presence::{DaemonView, Down, MarkedStart, StartMark};
+
+impl Engine {
+    pub(super) fn presence(&self, service: &Service, at: i64) -> Result<Presence> {
+        // A published loop observation is a heartbeat, not validation.
+        let obs = match self.handle.last() {
+            Ok(obs) => obs,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                return Ok(Presence::down(Down {
+                    starting: Some(MarkedStart {
+                        since: self.started as f64,
+                        mark: StartMark::Start,
+                    }),
+                    start_slow: at.saturating_sub(self.started) as f64
+                        > squeal_presence::DAEMON_START_SLOW_MS,
+                    ..Down::default()
+                }));
+            }
+            Err(e) => return Err(unavailable(e)),
+        };
+        let last = service.origin.saturating_add(obs.at_ms as i64).min(at);
+        let header = DaemonView::Alive {
+            last_heartbeat_at: last,
+            stopping: None,
+            short: None,
+            late: None,
+        };
+        Ok(Presence {
+            header: header.clone(),
+            news: header,
+            edit_down: None,
+            rest: Rest::None,
+            started: Some(self.started),
+            version: Some(crate::VERSION.into()),
+            scanned: obs.ready,
+        })
+    }
+}
+impl Service {
+    pub(in crate::service) fn lifecycle(
+        &self,
+        root: &Path,
+        supplied: Option<&Settings>,
+        hook: &Hook<Lifecycle>,
+        end: Instant,
+    ) -> Reply {
+        let engine;
+        let mut fence = LiveFence::new(self, None, hook.harness);
+        fence.reserve(end)?;
+        engine = if matches!(hook.action, Lifecycle::Open { .. }) {
+            self.registry.lock().unwrap().engine(root, end)?
+        } else {
+            None
+        };
+        fence.engine = engine.as_deref();
+        let at = now()?;
+        let result = if !matches!(hook.action, Lifecycle::Open { .. }) {
+            hook_registration::handle(&self.lifecycle, &mut fence, root, hook, at, None, end)
+        } else if let Some(e) = &engine {
+            if supplied.is_some_and(|s| s != &e.settings) {
+                return Err(Refusal::Conflict);
+            }
+            self.validate(&e.settings)?;
+            let env = hook_registration::environment(&self.scratch, &e.settings, e.handle.temp())?;
+            hook_registration::handle(
+                &self.lifecycle,
+                &mut fence,
+                root,
+                hook,
+                at,
+                Some(Inputs {
+                    scratch: &self.scratch,
+                    env: &env,
+                    presence: e.presence(self, at)?,
+                }),
+                end,
+            )
+        } else {
+            let settings = supplied.ok_or(Refusal::NotRegistered)?;
+            self.validate(settings)?;
+            hook_registration::before_engine(&self.scratch, settings, |env| {
+                hook_registration::handle(
+                    &self.lifecycle,
+                    &mut fence,
+                    root,
+                    hook,
+                    at,
+                    Some(Inputs {
+                        scratch: &self.scratch,
+                        env,
+                        presence: Presence::down(Down::default()),
+                    }),
+                    end,
+                )
+            })
+        }?;
+        let reply = result.encode()?;
+        fence.check(end)?;
+        Ok(reply)
+    }
+}

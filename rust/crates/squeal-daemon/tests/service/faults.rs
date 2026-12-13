@@ -284,3 +284,6 @@ fn inactivity_cannot_cancel_a_real_flight_or_its_pending_result() {
     f.drain();
     assert!(!dir.exists());
 }
+
+#[path = "hooks.rs"]
+mod hooks_test;

@@ -41,7 +41,10 @@ impl Activity {
 }
 
 impl Registry {
-    fn candidates(&mut self, now: Instant) -> Vec<(OsString, Handle)> {
+    fn candidates(&mut self, now: Instant) -> Vec<(OsString, Arc<Engine>)> {
+        if self.changing {
+            return vec![];
+        }
         if self.roots.is_empty()
             && now.duration_since(*self.empty_since.get_or_insert(now)) >= EMPTY
         {
@@ -50,8 +53,8 @@ impl Registry {
         self.roots
             .iter()
             .filter_map(|(root, slot)| match slot {
-                Slot::Active { handle, .. } | Slot::Draining(handle) => {
-                    Some((root.clone(), handle.clone()))
+                Slot::Active { engine, .. } | Slot::Draining(engine) => {
+                    Some((root.clone(), engine.clone()))
                 }
                 _ => None,
             })
@@ -63,21 +66,21 @@ impl Service {
     pub(in crate::service) fn tick(&self, now: Instant) {
         let candidates = self.registry.lock().unwrap().candidates(now);
         for (root, h) in candidates {
-            let done = h.finished();
+            let done = h.handle.finished();
             {
                 let mut r = self.registry.lock().unwrap();
+                if r.changing {
+                    continue;
+                }
                 let Some(slot) = r.roots.get_mut(&root) else {
                     continue;
                 };
-                if slot
-                    .handle()
-                    .is_none_or(|current| current.incarnation() != h.incarnation())
-                {
+                if slot.owner().is_none_or(|current| !Arc::ptr_eq(current, &h)) {
                     continue;
                 }
                 match slot {
                     Slot::Active { activity, .. } => {
-                        if !done && !activity.expired(now, h.last().ok()) {
+                        if !done && !activity.expired(now, h.handle.last().ok()) {
                             continue;
                         }
                         h.stop();
@@ -88,7 +91,10 @@ impl Service {
                 }
             }
             if done {
-                let exit = h.retire(Instant::now() + Duration::from_secs(1));
+                let exit = h
+                    .handle
+                    .retire(Instant::now() + Duration::from_secs(1))
+                    .and_then(|exit| h.book.fence().map(|_| exit));
                 let mut r = self.registry.lock().unwrap();
                 match exit {
                     Ok(exit) => {
@@ -97,8 +103,7 @@ impl Service {
                     }
                     Err(_) => {
                         r.roots.insert(root, Slot::Quarantined(h));
-                        r.failed = true;
-                        r.stop();
+                        r.fail();
                     }
                 }
             }

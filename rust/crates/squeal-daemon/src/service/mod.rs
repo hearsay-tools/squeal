@@ -1,4 +1,5 @@
 //! Development-only clone service. No live-store path or shipping command.
+pub(crate) mod hooks;
 mod inputs;
 mod output;
 mod registry;
@@ -36,6 +37,8 @@ struct Service {
     temp: PathBuf,
     registry: Mutex<Registry>,
     owners: Owners,
+    lifecycle: crate::lifecycle::Owner,
+    origin: i64,
     capacity: Capacity,
     writers: [Writer; 3],
     controls: allocator::Controls,
@@ -52,6 +55,7 @@ impl Service {
     ) -> io::Result<Self> {
         let capacity = Capacity::new(SLOTS.try_into().unwrap(), ROOTS.try_into().unwrap());
         let main = writers.writer(StoreKind::Main);
+        let origin = hooks::now().map_err(|_| io::Error::other("service clock"))?;
         let owners = Owners::new(
             scratch.clone(),
             main.clone(),
@@ -65,6 +69,8 @@ impl Service {
             temp,
             registry: Mutex::default(),
             owners,
+            origin,
+            lifecycle: crate::lifecycle::Owner::new(scratch, writers, crate::context::forget),
             capacity,
             writers: [
                 main,
@@ -112,7 +118,7 @@ impl Service {
         op: impl FnOnce(&Handle) -> Reply,
     ) -> Reply {
         let handle = self.registry.lock().unwrap().active(root, id, end)?;
-        let reply = op(&handle);
+        let reply = op(&handle.handle);
         // Recheck after the wait AND projection. Never redirect a request or
         // return an old snapshot as the successor's observation.
         self.registry.lock().unwrap().active(root, id, end)?;
@@ -127,8 +133,14 @@ impl Service {
                 r.stop();
                 Ok(object! {})
             }
-            Request::Hook { .. } | Request::HookLifecycle { .. } | Request::HookOpen { .. } => {
-                Err(Refusal::Unavailable)
+            Request::Hook {
+                root,
+                registration,
+                hook,
+            } => self.event(&root, &registration, &hook, end, hooks::drive),
+            Request::HookLifecycle { root, hook } => self.lifecycle(&root, None, &hook, end),
+            Request::HookOpen { settings, hook } => {
+                self.lifecycle(&settings.root, Some(&settings), &hook, end)
             }
             Request::Stats => Ok(self.stats()),
             Request::Register { settings, replace } => self.register(settings, replace, end),

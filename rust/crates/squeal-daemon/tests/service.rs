@@ -186,3 +186,6 @@ fn requests_refresh_and_idle_are_distinct_per_root() {
     );
     d.shutdown();
 }
+
+#[path = "service/lifecycle.rs"]
+mod lifecycle;

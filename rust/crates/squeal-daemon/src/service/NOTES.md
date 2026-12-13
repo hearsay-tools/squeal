@@ -147,3 +147,16 @@ For both Node orders set `SQUEAL_NODE` and `SQUEAL_PEER_NODE` to absolute
 ~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --test service -- --include-ignored --test-threads=1
 ~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --lib service:: -- --include-ignored --test-threads=1
 ```
+
+## Hook driver boundary (032-109)
+
+Inside `service::hooks` (`daemon-allocator`), `drive.rs` supplies
+`fn drive(ctx: &mut Live<'_>, hook: &squeal_hooks::Hook) -> Result<squeal_hooks::Reply, socket::Refusal>`.
+The event driver is a later row. Do not retry an ambiguous operation.
+`ctx` borrows `scratch`, `settings`, `handle`, `env`, `owner` and `book`
+(`Authority<settlement::Held, Continuation>`). Keep `deadline`, `key`,
+`pins: Option<(consumers::Pin, receipts::Pin)>` and `fence` through the call.
+Use `ctx.presence()?` for the pinned engine and `ctx.recheck()?` after waits
+and projection. Replace the receipt pin on an intentional turn advance.
+Use `ctx.adopt(committed_consumer)?` only for this call's own fresh open,
+repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
