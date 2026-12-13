@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import * as policy from "../../../src/core/daemon/policy.js";
 import { PreparedReports } from "../../../src/core/delivery/prepared.js";
+import { worktreeIdOfRealPath } from "../../../src/core/fs/git-layout.js";
 import { type Consumer, MAIN_AGENT } from "../../../src/core/types/delivery.js";
 import { DEFAULT_POLICY } from "../../../src/core/types/policy.js";
 import { runAntigravityHook } from "../../../src/harness/antigravity/hooks.js";
@@ -46,6 +47,7 @@ function install(row: Fixture, handOff: HandOff, receipt: string[]) {
   const deps: AdapterHookDeps = {
     env: { ...row.env, ...(row.skill ? { PLUGIN_DATA: "/data with spaces" } : {}) },
     squealVersion: runtime,
+    now: () => 123,
     handOff,
     command: row.command,
     ...(row.waiterTimeoutMs === undefined ? {} : { waiterTimeoutMs: row.waiterTimeoutMs }),
@@ -71,13 +73,19 @@ function install(row: Fixture, handOff: HandOff, receipt: string[]) {
   vi.spyOn(context, "usesSqueal").mockReturnValue(true);
   vi.spyOn(copies, "keptSkill").mockReturnValue(row.skill ?? null);
   vi.spyOn(copies, "keptCli").mockReturnValue(null);
+  const close = () => {
+    if (row.held) receipt.push("close");
+  };
+  const sent = async () => {
+    if (row.held) receipt.push("sent");
+  };
   vi.spyOn(context, "openContext").mockImplementation((input, at) => {
     calls.push({ op: "open", input, root: at.root });
     // Only the ports used by deliver, beforeTool and endTurn. No store or daemon.
     return {
       ...at,
       consumer: {
-        worktreeId: at.root,
+        worktreeId: worktreeIdOfRealPath(at.root),
         sessionId: input.session_id,
         agentId: input.agent_id ?? MAIN_AGENT,
       },
@@ -86,34 +94,31 @@ function install(row: Fixture, handOff: HandOff, receipt: string[]) {
           calls.push({ op: "endTurn", consumer });
         },
       },
-      sent: async () => {},
-      close() {},
+      prepared: new PreparedReports(),
+      sent,
+      close,
     } as unknown as context.HookContext;
   });
 
-  function answer() {
+  function answer(ctx?: context.HookContext) {
     if (row.held) {
-      const reports = new PreparedReports();
+      const reports = ctx?.prepared ?? new PreparedReports();
       receipt.push("prepare");
       reports.add({
         open: true,
         commit: () => receipt.push("commit"),
         abandon: () => receipt.push("abandon"),
       });
-      handOff.take(
-        reports,
-        () => receipt.push("close"),
-        async () => {
-          receipt.push("sent");
-        },
-      );
+      // For a real withContext, let it transfer or abandon the preparation itself.
+      // Otherwise the scripted decision stands in for that whole shared operation.
+      if (!ctx) handOff.take(reports, close, sent);
     }
     const reply = row.reply;
     if (reply && typeof reply === "object" && "fault" in reply) throw new Error("fixture fault");
     return reply;
   }
-  function text() {
-    const reply = answer();
+  function text(ctx?: context.HookContext) {
+    const reply = answer(ctx);
     if (typeof reply === "object" && reply !== null) throw new Error("expected text");
     return reply;
   }
@@ -130,7 +135,7 @@ function install(row: Fixture, handOff: HandOff, receipt: string[]) {
   });
   vi.spyOn(boundary, "deliver").mockImplementation(async (ctx, _, edited = true) => {
     calls.push({ op: "deliver", consumer: ctx.consumer, edited });
-    return text();
+    return text(ctx);
   });
   vi.spyOn(stop, "stopFork").mockImplementation(async (input, at) => {
     calls.push({ op: "stopFork", input, root: at.root });
@@ -162,11 +167,11 @@ function install(row: Fixture, handOff: HandOff, receipt: string[]) {
   });
   vi.spyOn(deny, "denyOnRegression").mockImplementation(async (ctx, _, call) => {
     calls.push({ op: "denyOnRegression", consumer: ctx.consumer, call });
-    return call.edit ? text() : null;
+    return call.edit ? text(ctx) : null;
   });
-  vi.spyOn(deny, "denyCurrentTestCommand").mockImplementation(async (ctx, command) => {
-    calls.push({ op: "denyCurrentTestCommand", consumer: ctx.consumer, command });
-    return text();
+  vi.spyOn(deny, "denyCurrentTestCommand").mockImplementation(async (ctx, command, now) => {
+    calls.push({ op: "denyCurrentTestCommand", consumer: ctx.consumer, command, now });
+    return text(ctx);
   });
   return { calls, deps };
 }
@@ -191,9 +196,10 @@ async function replay(row: Fixture) {
       write(text, callback) {
         streams[name] += Buffer.from(text).toString("utf8");
         receipt.push(name);
+        if (row.write === "stall") return false;
         queueMicrotask(() => {
-          receipt.push(row.writeError ? "error" : "ok");
-          callback(row.writeError ? new Error("write failed") : null);
+          receipt.push(row.write === "error" ? "error" : "ok");
+          callback(row.write === "error" ? new Error("write failed") : null);
         });
         return true;
       },
@@ -202,10 +208,14 @@ async function replay(row: Fixture) {
   try {
     const { calls, deps } = install(row, handOff, receipt);
     const result = await dispatch(row, deps);
-    await writeThenCommit(handOff, [
-      [output("stdout"), result.stdout],
-      [output("stderr"), result.stderr],
-    ]);
+    await writeThenCommit(
+      handOff,
+      [
+        [output("stdout"), result.stdout],
+        [output("stderr"), result.stderr],
+      ],
+      row.write === "stall" ? 1 : undefined,
+    );
     const exit = "exitCode" in result ? result.exitCode : 0;
     return { ...row, calls, ...streams, exit, receipt };
   } finally {
@@ -213,7 +223,7 @@ async function replay(row: Fixture) {
   }
 }
 
-export async function generate(): Promise<string> {
+export async function generate() {
   const header = {
     contract: "hooks-shell",
     version: 1,
@@ -224,7 +234,8 @@ export async function generate(): Promise<string> {
       antigravity: traits(ANTIGRAVITY_TRAITS),
     },
   };
-  const lines = [JSON.stringify(header)];
-  for (const row of cases()) lines.push(JSON.stringify(await replay(row)));
-  return `${lines.join("\n")}\n`;
+  const rows = [];
+  for (const row of cases()) rows.push(await replay(row));
+  const lines = [header, ...rows].map((record) => JSON.stringify(record));
+  return { rows, jsonl: `${lines.join("\n")}\n` };
 }

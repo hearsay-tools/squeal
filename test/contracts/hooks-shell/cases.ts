@@ -15,7 +15,7 @@ type Options = {
   skill?: string;
   waiterTimeoutMs?: number;
   held?: boolean;
-  writeError?: boolean;
+  write?: "error" | "stall";
 };
 
 export type Fixture = Entry &
@@ -82,6 +82,7 @@ export function cases(): Fixture[] {
     );
     add("outside", "session-start", "SessionStart", { cwd: "/outside" }, news);
     add("allow", "pre-tool-use", "PreToolUse", {});
+    add("entry-not-event", "stop", "SessionStart", {}, { news });
     add("stop-silent", "stop", "Stop", {});
     add("stop-news", "stop", "Stop", {}, { news }, { held: true });
     add("stop-hold", "stop", "Stop", {}, block);
@@ -119,9 +120,10 @@ export function cases(): Fixture[] {
   }))
     c(`batch-${kind}`, "post-tool-batch", "PostToolBatch", { tool_calls }, news);
   c("batch-missing", "post-tool-batch", "PostToolBatch", {});
+  c("edit-allow", "pre-tool-use", "PreToolUse", { tool_name: "Edit" });
   c("continued-news", "stop", "Stop", active, { news });
   c("wake", "waiter", "Stop", {}, news, { env: interactive, held: true });
-  c("wake-error", "waiter", "Stop", {}, news, { env: interactive, held: true, writeError: true });
+  c("wake-error", "waiter", "Stop", {}, news, { env: interactive, held: true, write: "error" });
   c("timeout", "waiter", "UserPromptSubmit", {}, null, { env: interactive, waiterTimeoutMs: 125 });
   c("wait-subagent", "waiter", "Stop", agent, news, { env: interactive });
   c("wait-sdk", "waiter", "SessionStart", {}, news, {
@@ -152,6 +154,14 @@ export function cases(): Fixture[] {
     deny,
     { held: true },
   );
+  x("patch-allow", "pre-tool-use", "PreToolUse", { tool_name: "apply_patch" });
+  x(
+    "patch-cut",
+    "pre-tool-use",
+    "PreToolUse",
+    { tool_name: "apply_patch" },
+    `deny\n${"x".repeat(8000)}`,
+  );
   x("edit-name", "pre-tool-use", "PreToolUse", { tool_name: "Edit" });
   x(
     "post",
@@ -161,7 +171,7 @@ export function cases(): Fixture[] {
     news,
     { roots, held: true },
   );
-  x("post-write-error", "post-tool-use", "PostToolUse", {}, news, { held: true, writeError: true });
+  x("post-write-error", "post-tool-use", "PostToolUse", {}, news, { held: true, write: "error" });
   x("continued", "stop", "Stop", active);
   x("sub-missing", "subagent-start", "SubagentStart", {}, news);
   x("sub-start", "subagent-start", "SubagentStart", { ...agent, source: "clear" }, registration, {
@@ -182,6 +192,10 @@ export function cases(): Fixture[] {
   );
   a("resume", "pre-invocation", "PreInvocation", {}, registration, { skill });
   a("prompt", "pre-invocation", "PreInvocation", { invocationNum: 0 }, news, { roots });
+  a("stalled-output", "pre-invocation", "PreInvocation", { invocationNum: 1 }, news, {
+    held: true,
+    write: "stall",
+  });
   a("batch", "pre-invocation", "PreInvocation", { invocationNum: 1 }, news, { held: true });
   a(
     "command",
@@ -204,6 +218,19 @@ export function cases(): Fixture[] {
   ]) {
     a(name, "pre-tool-use", "PreToolUse", { toolCall: { name } }, deny, { held: true });
   }
+  a("write-allow", "pre-tool-use", "PreToolUse", { toolCall: { name: "write_file" } });
+  a(
+    "write-cut",
+    "pre-tool-use",
+    "PreToolUse",
+    { toolCall: { name: "write_file" } },
+    `deny\n${"x".repeat(10000)}`,
+  );
+  a("write-error", "pre-tool-use", "PreToolUse", { toolCall: { name: "write_file" } }, deny, {
+    held: true,
+    write: "error",
+  });
+  a("idle", "stop", "Stop", { fullyIdle: true, terminationReason: "NO_TOOL_CALL" }, { news });
   a("continued", "stop", "Stop", { executionNum: 1 });
   a("continued-hold", "stop", "Stop", { continuationActive: true }, block);
   for (const entry of ["stop", "stop-slow"] as const) {
@@ -225,7 +252,13 @@ export function cases(): Fixture[] {
   ] as const) {
     add("exact-cap", "stop", "Stop", {}, { news: `${"x".repeat(cap - 2)}😀` });
     add("over-cap", "stop", "Stop", {}, { news: `😀${"x".repeat(cap - 1)}` });
-    add("split-cap", "stop", "Stop", {}, { news: "😀".repeat(cap / 2 + 1) });
+    add(
+      "split-cap",
+      "stop",
+      "Stop",
+      {},
+      { news: `${cap === 8000 ? "x" : ""}${"😀".repeat(cap / 2 + 1)}` },
+    );
     add(
       "keep-tail",
       "session-start",
