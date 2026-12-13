@@ -35,10 +35,7 @@ impl Driver<'_> {
         report: stop::Report<'_>,
         held: Option<delivery::Prepared>,
     ) -> Result<Next> {
-        let news = held
-            .as_ref()
-            .and_then(|p| p.text.as_ref())
-            .or(self.state.registration.as_ref());
+        let news = held.as_ref().and_then(|p| p.text.as_ref());
         let text = stop_text::fast(&report, d.facts, d.status, d.display, news)
             .map_err(|_| Refusal::Failed)?;
         let speech = Some((text, !report.reasons.is_empty()));

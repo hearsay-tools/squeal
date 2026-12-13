@@ -116,10 +116,12 @@ pub(super) fn grace(
     ctx: &Live<'_>,
     owner: &hook_view::Owner<'_>,
     step: &Step<'_>,
-    machine: &mut stop::Fast,
+    state: &mut FastState,
 ) -> Result<Option<stop::Pending>> {
     use squeal_scheduler::Phase;
     let clock = step.clock();
+    let machine = &mut state.machine;
+    let original = state.absence.as_ref().ok_or(Refusal::Conflict)?;
     // Don't require an inspection when setup already consumed the grace.
     if machine.grace(clock.now(), true, false).is_none() {
         return Ok(None);
@@ -140,6 +142,9 @@ pub(super) fn grace(
         return Err(Refusal::Conflict);
     }
     let (pending, held) = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+        if !original.current(tx, &ctx.key)? {
+            return Ok(None);
+        }
         let status = ext.absent_status(tx, &ctx.key)?;
         if engine.revision != status.revision {
             return Err(rusqlite::Error::InvalidQuery);
@@ -159,12 +164,13 @@ pub(super) fn grace(
                             && matches!(file.phase, Some(Phase::Queued | Phase::Running(_)))
                     })
         });
-        Ok((
+        Ok(Some((
             stored || status.header.pending || fast,
             !status.header.holds.is_empty(),
-        ))
+        )))
     })
-    .map_err(unavailable)?;
+    .map_err(unavailable)?
+    .ok_or(Refusal::Conflict)?;
     hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
     ctx.recheck()?;
     Ok(machine.grace(

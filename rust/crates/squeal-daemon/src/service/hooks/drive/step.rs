@@ -60,12 +60,12 @@ impl Clock {
     }
 }
 
-/// Only Stop's bounded registration text can survive a wait. Never keep
-/// a delivery plan, engine projection or reservation across a poll.
+/// Retain the original absence across first Stop grace, never a delivery
+/// plan, engine projection or reservation.
 pub(in crate::service) struct FastState {
     pub machine: stop::Fast,
     pub leaving_at: Option<crate::consumers::LeaveStamp>,
-    pub registration: Option<squeal_json::JsString>,
+    pub absence: Option<crate::consumers::Absence>,
 }
 
 pub(in crate::service) enum State {

@@ -199,7 +199,7 @@ fn fast_parks_alongside_slow_record_and_no_request_set_is_truncated() {
                 State::Fast(hooks::drive::FastState {
                     machine: fast,
                     leaving_at: None,
-                    registration: None,
+                    absence: None,
                 }),
                 100,
             )

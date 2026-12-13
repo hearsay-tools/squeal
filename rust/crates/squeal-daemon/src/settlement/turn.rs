@@ -220,6 +220,27 @@ impl<P> Authority<Held, P> {
 }
 
 impl Action {
+    /// Before receipt enrollment, in the same Main job as open and decision.
+    /// A miss must roll back the registration, not retry on a newer pin.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn at_open(
+        self,
+        tx: &Transaction<'_>,
+        c: &consumers::Pin,
+        harness: Harness,
+    ) -> rusqlite::Result<()> {
+        if matches!(self, Self::End { .. } | Self::CountHold { .. })
+            && matches!(
+                self.checked(tx, c, harness, |_| Ok(true))?,
+                Ok(Effect::Retained)
+            )
+        {
+            Ok(())
+        } else {
+            Err(rusqlite::Error::InvalidQuery)
+        }
+    }
+
     pub(super) fn checked(
         &self,
         tx: &Transaction<'_>,

@@ -2,7 +2,7 @@ use super::policy::{block, delayed};
 use super::*;
 
 impl Case {
-    fn sql(&self, store: StoreKind, statements: &str) {
+    pub(super) fn sql(&self, store: StoreKind, statements: &str) {
         let wt =
             squeal_store::layout::worktree_id_of_real_path(self.f.settings.root.to_str().unwrap());
         let sql = statements.replace("@id", &wt);

@@ -70,7 +70,6 @@ impl Driver<'_> {
             held = Some(prepared);
             cut.status = delta.status;
         }
-        facts.fast.registration_failures = self.state.registration.is_some();
         let mut view = facts.view(self.step.clean_head().flatten());
         view.turn = self.turn;
         let action = self
@@ -89,13 +88,9 @@ impl Driver<'_> {
             FastAction::ReadTree { by_ms } => Ok(Next::Tree(by_ms)),
             FastAction::PrepareNews { register } => {
                 if register {
-                    self.step.win(ctx)?;
+                    return Err(Refusal::Conflict);
                 }
-                Ok(Next::Again(if register {
-                    Phase::Decide
-                } else {
-                    Phase::News
-                }))
+                Ok(Next::Again(Phase::News))
             }
             FastAction::Speak(report) => {
                 self.speak(ctx, lease.ok_or(Refusal::Conflict)?, decision, report, held)
@@ -142,12 +137,7 @@ impl Driver<'_> {
         match lease.immediate(ctx, action, move |tx| guard.revalidate(tx))? {
             Applied::Done => {
                 if end.nudge {
-                    ctx.recheck()?;
-                    // Best effort, like the shell path: the periodic lane
-                    // recheck remains responsible if this nudge times out.
-                    if ctx.engine()?.nudge_pending(ctx.deadline).is_err() {
-                        ctx.recheck()?;
-                    }
+                    nudge(ctx)?;
                 }
                 self.finish(ctx, reply)
             }
@@ -209,4 +199,14 @@ impl Decision<'_> {
             Err(Refusal::Conflict)
         }
     }
+}
+
+pub(super) fn nudge(ctx: &Live<'_>) -> Result<()> {
+    ctx.recheck()?;
+    // Best effort, like the shell path: the periodic lane
+    // recheck remains responsible if this nudge times out.
+    if ctx.engine()?.nudge_pending(ctx.deadline).is_err() {
+        ctx.recheck()?;
+    }
+    Ok(())
 }

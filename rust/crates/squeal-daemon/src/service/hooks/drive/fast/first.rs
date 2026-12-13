@@ -1,0 +1,225 @@
+//! A missing main has no receipt. Admit the entire answer and apply its
+//! immediate effect on the uncommitted consumer, or roll back the opening.
+use super::*;
+use crate::{
+    consumers::Opened,
+    hook_read::{FirstDecision, FirstPlan, FirstRequest, FirstSeed, FirstStop},
+    lifecycle::{Fence, Lines, Owner},
+    scratch::Scratch,
+    surfaces::StopEvidence,
+};
+use rusqlite::{Error, Result as Sql, Transaction};
+
+pub(super) fn register(
+    ctx: &mut Live<'_>,
+    owner: &hook_view::Owner<'_>,
+    step: Step<'_>,
+    state: FastState,
+) -> Result<Reply> {
+    let at = now()?;
+    let request = FirstRequest {
+        key: &ctx.key,
+        harness: step.harness(),
+        process: step.prepare().process.as_ref(),
+        command: &step.prepare().command,
+        at,
+        end: ctx.deadline,
+    };
+    let plan = request
+        .fresh(owner, || {
+            ctx.presence()
+                .map_err(|_| io::ErrorKind::NotConnected.into())
+        })
+        .map_err(unavailable)?;
+    let clock = step.clock();
+    let by = clock
+        .by(clock.started().saturating_add(1250))
+        .min(ctx.deadline);
+    // A parked registration can restore a different HEAD. Only H's ReadTree
+    // on the actual pin below can use this probe, including a failed probe.
+    let head = if Instant::now() < by
+        && plan.policy().has_required().map_err(|_| Refusal::Failed)?
+        && !step
+            .harness()
+            .traits()
+            .waiting_stop
+            .is_some_and(|w| !w.recorded)
+    {
+        Some(stop_facts::clean_head(ctx.scratch, ctx.env, by))
+    } else {
+        None
+    };
+    ctx.recheck()?;
+    let engine = ctx.engine_source()?;
+    let service = ctx.engine_fence()?.service;
+    let opening = Opening {
+        request,
+        plan,
+        clock,
+        head,
+    };
+    // Revoke advances the absence epoch. Sample the pinned engine directly
+    // during the transition, not ctx.presence() on the pre-revoke absence.
+    let (opened, (reply, nudge)) = opening.open(
+        ctx.owner,
+        &mut ctx.fence,
+        ctx.scratch,
+        ctx.env.root(),
+        state,
+        || engine.presence(service, now()?),
+    )?;
+    ctx.adopt(opened.consumer)?;
+    if nudge {
+        decide::nudge(ctx)?;
+    }
+    Ok(reply)
+}
+
+/// The recorded join supplies its own FirstPlan and outside-Git result.
+/// Borrow the fence separately: the plan can borrow the call's History.
+pub(super) struct Opening<'a> {
+    pub request: FirstRequest<'a>,
+    pub plan: FirstPlan<'a>,
+    pub clock: Clock,
+    pub head: Option<Option<String>>,
+}
+
+impl Opening<'_> {
+    /// Call only after winning absence. Adopt on success. Only Fresh calls
+    /// sample again or can request a nudge after adoption.
+    pub(super) fn open(
+        self,
+        owner: &Owner,
+        fence: &mut impl Fence,
+        scratch: &Scratch,
+        root: &std::path::Path,
+        state: FastState,
+        sample: impl FnOnce() -> Result<context::Presence>,
+    ) -> Result<(Opened, (Reply, bool))> {
+        let Self {
+            request,
+            plan,
+            clock,
+            head,
+        } = self;
+        let command = request.command.as_str().ok_or(Refusal::Invalid)?;
+        let policy = hook_registration::sides(plan.external().policy())?;
+        let harness = request.harness;
+        owner.first_stop(
+            root,
+            request.key,
+            state.absence.as_ref().ok_or(Refusal::Conflict)?,
+            request.at,
+            command,
+            policy,
+            fence,
+            request.end,
+            |sides| {
+                let evidence = sides.decision_evidence(scratch, command)?;
+                let seed = plan
+                    .recheck(now()?, || {
+                        sample().map_err(|_| io::ErrorKind::NotConnected.into())
+                    })
+                    .map_err(unavailable)?;
+                let first = First {
+                    machine: state.machine,
+                    harness,
+                    clock,
+                    head,
+                    evidence,
+                };
+                Ok((
+                    seed,
+                    move |tx: &Transaction<'_>,
+                          seed: &FirstStop,
+                          opened: &Opened,
+                          data: &FirstSeed,
+                          lines: &Lines| {
+                        seed.decide(tx, opened, data, |mut d| {
+                            d.facts.attach_sides(&first.evidence)?;
+                            first.decide(tx, &opened.consumer, lines, d)
+                        })
+                    },
+                ))
+            },
+        )
+    }
+}
+
+struct First {
+    machine: stop::Fast,
+    harness: Harness,
+    clock: Clock,
+    head: Option<Option<String>>,
+    evidence: StopEvidence,
+}
+
+impl First {
+    fn decide(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &consumers::Pin,
+        lines: &Lines,
+        mut d: FirstDecision<'_>,
+    ) -> Sql<(Reply, bool)> {
+        let mut machine = self.machine.clone();
+        d.facts.fast.registration_failures = !d.registration.known.is_empty();
+        let required = d.facts.required();
+        let mut view = d.facts.view(None);
+        let mut action = machine.poll(self.clock.now(), &view, &required, &d.facts.fast);
+        if matches!(action, FastAction::ReadTree { .. }) {
+            let head = self.head.as_ref().ok_or(Error::InvalidQuery)?;
+            view = d.facts.view(head.as_deref());
+            action = machine.poll(self.clock.now(), &view, &required, &d.facts.fast);
+        }
+        if !matches!(action, FastAction::PrepareNews { register: true }) {
+            return Err(Error::InvalidQuery);
+        }
+        let at = self.clock.now();
+        let (answer, effect, nudge) = match machine.poll(at, &view, &required, &d.facts.fast) {
+            FastAction::Speak(report) => {
+                let answer = stop_text::admit_fast(
+                    self.harness,
+                    &report,
+                    &d.facts,
+                    &d.status,
+                    &d.display,
+                    |room| {
+                        d.registration
+                            .render_visible_complete(&d.display, lines, d.confirmed, room)
+                    },
+                )?;
+                let count = report
+                    .count_hold
+                    .then_some(Write::CountHold { holds: view.holds });
+                (answer, count, false)
+            }
+            FastAction::End(end) => {
+                let idle = d.facts.end_turn(false, end.handoff.then_some(at));
+                let effect = Write::End {
+                    idle,
+                    at_revision: end.at_revision,
+                };
+                (
+                    stop_text::fast_answer(self.harness, None)?,
+                    Some(effect),
+                    end.nudge,
+                )
+            }
+            _ => return Err(Error::InvalidQuery),
+        };
+        let reply = Reply::Answer {
+            generation: Some(pin.generation().clone()),
+            report: None,
+            answer,
+        };
+        checked(&reply).map_err(|e| match e {
+            Refusal::TooLarge => Lines::refused_answer(),
+            _ => Error::InvalidQuery,
+        })?;
+        if let Some(effect) = effect {
+            effect.at_open(tx, pin, self.harness)?;
+        }
+        Ok((reply, nudge))
+    }
+}

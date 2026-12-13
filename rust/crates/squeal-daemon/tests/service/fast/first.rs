@@ -264,3 +264,31 @@ fn a_parked_child_rejects_an_equal_ms_replacement_mark() {
     assert!(turn.idle.is_some());
     assert_eq!(mark, Some(at));
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_durable_aba_without_a_service_epoch_change_invalidates_the_first_poll() {
+    use crate::consumers::{Facts, open_at_stop};
+    let c = gated();
+    let token = pending(c.main(false));
+    let wt = squeal_store::layout::worktree_id_of_real_path(c.f.settings.root.to_str().unwrap());
+    let key = Key::new(&wt, "s", "main").unwrap();
+    // Bypass the service epoch, so only the original durable absence detects this.
+    let mut ticket = c.f.service.writers[0]
+        .submit(Job::new("aba", Priority::Edit, move |tx| {
+            let pin = open_at_stop(tx, &key, &Facts::new(77, Harness::ClaudeCode))?.unwrap();
+            assert!(pin.end(tx, 77)?);
+            Ok(())
+        }))
+        .unwrap();
+    wait(|| match ticket.poll() {
+        None => false,
+        Some(writer::Completion::Committed(())) => true,
+        _ => panic!("failed to replace the absent consumer"),
+    });
+    let h = c.handle();
+    fs::write(h.temp().join("go"), "").unwrap();
+    wait(|| h.last().is_ok_and(|o| o.notifications > 0 && !o.running));
+    assert_eq!(c.refused(control(Action::Poll(token))), Refusal::Conflict);
+    assert!(c.turn("main").is_none());
+}

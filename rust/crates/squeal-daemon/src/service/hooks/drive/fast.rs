@@ -2,6 +2,7 @@
 mod absent;
 mod child;
 mod decide;
+mod first;
 mod history;
 mod observe;
 mod output;
@@ -40,43 +41,6 @@ impl Applied {
             Self::Moved => Err(Refusal::Conflict),
         }
     }
-}
-
-fn register(ctx: &mut Live<'_>, step: &Step<'_>) -> Result<Option<JsString>> {
-    let inputs = hook_registration::Inputs {
-        scratch: ctx.scratch,
-        env: ctx.env,
-        presence: ctx.presence()?,
-    };
-    let (opened, seed) = hook_registration::at_stop(
-        ctx.owner,
-        &mut ctx.fence,
-        &ctx.key,
-        step.harness(),
-        step.prepare().process.as_ref(),
-        now()?,
-        inputs,
-        ctx.deadline,
-    )?
-    .ok_or(Refusal::Conflict)?;
-    ctx.adopt(opened.consumer)?;
-    let c = consumer(ctx)?;
-    let p = hook_read::Presentation::new(ctx.env).map_err(unavailable)?;
-    let display = p.display(&step.prepare().command);
-    let text = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-        if !c.current(tx)? {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-        delivery::at_stop(tx, c, &seed, &display)
-    })
-    .map_err(unavailable)?;
-    if text
-        .as_ref()
-        .is_some_and(|s| s.len_utf16() > squeal_hooks::header::MESSAGE_CAP)
-    {
-        return Err(Refusal::TooLarge);
-    }
-    Ok(text)
 }
 
 fn begin(
@@ -136,7 +100,15 @@ fn enter(
         stop::Entry::Fast(machine) => Ok(Some(FastState {
             machine,
             leaving_at,
-            registration: None,
+            absence: if ctx.pins.is_none() {
+                Some(
+                    writer::snapshot(ctx.scratch, StoreKind::Main, |tx| ctx.key.absence(tx))
+                        .map_err(unavailable)?
+                        .ok_or(Refusal::Conflict)?,
+                )
+            } else {
+                None
+            },
         })),
     }
 }
@@ -259,11 +231,11 @@ fn drive_step(
         }
     }
     if ctx.pins.is_none() {
-        if let Some(wait) = observe::grace(ctx, &owner, &step, &mut state.machine)? {
+        if let Some(wait) = observe::grace(ctx, &owner, &step, &mut state)? {
             return absent::park(ctx, step, state, prior, wait.retry_ms);
         }
         absent::win(ctx, step.harness(), prior)?;
-        state.registration = register(ctx, &step)?;
+        return first::register(ctx, &owner, step, state);
     }
     let mut driver = Driver::new(step, state, pin(ctx)?.turn());
     #[cfg(test)]
