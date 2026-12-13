@@ -6,11 +6,18 @@ pub(super) fn blocking(db: &Connection, read: Read<'_>, cut: i64) -> Result<Vec<
     }
     // Last entry into failure after keying, not the revision of a later
     // fingerprint change. The last transition must still leave it failing.
-    let mut stmt=db.prepare("SELECT c.path,c.tool,json_array_length(r.findings),
-        (SELECT revision FROM transitions WHERE worktree_id=s.worktree_id AND check_id=s.check_id AND id>? AND kind IN ('first-seen-fail','pass-to-fail') ORDER BY id DESC LIMIT 1)
-        FROM states s JOIN checks c ON s.check_id=c.id LEFT JOIN results r ON r.check_id=c.id AND r.key=s.judged_key
-        WHERE s.worktree_id=? AND s.outcome='fail' AND s.stale=0 AND
-        (SELECT kind FROM transitions WHERE worktree_id=s.worktree_id AND check_id=s.check_id ORDER BY id DESC LIMIT 1) IN ('first-seen-fail','pass-to-fail','fail-changed') ORDER BY c.path,c.tool")?;
+    let mut stmt = db.prepare(
+        "SELECT c.path,c.tool,json_array_length(r.findings),
+            (SELECT revision FROM transitions
+             WHERE worktree_id=s.worktree_id AND check_id=s.check_id AND id>?
+               AND kind IN ('first-seen-fail','pass-to-fail') ORDER BY id DESC LIMIT 1)
+         FROM states s JOIN checks c ON s.check_id=c.id
+         LEFT JOIN results r ON r.check_id=c.id AND r.key=s.judged_key
+         WHERE s.worktree_id=? AND s.outcome='fail' AND s.stale=0 AND
+            (SELECT kind FROM transitions WHERE worktree_id=s.worktree_id AND check_id=s.check_id
+             ORDER BY id DESC LIMIT 1) IN ('first-seen-fail','pass-to-fail','fail-changed')
+         ORDER BY c.path,c.tool",
+    )?;
     let mut rows = stmt.query((cut, &read.target.consumer.worktree_id))?;
     let mut files = Vec::new();
     while let Some(row) = rows.next()? {
@@ -49,8 +56,16 @@ impl Lint {
                 None => c.path.clone(),
             })
             .collect();
-        (!files.is_empty()).then(||format!("Squeal policy lint.blocking is on and {} went to fail lint since this session started: {}. `{command} lint --changed` lists them.",plural(files.len(),"file"),list(&files,5)))
+        if files.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "Squeal policy lint.blocking is on and {} went to fail lint since this session started: {}. `{command} lint --changed` lists them.",
+            plural(files.len(), "file"),
+            list(&files, 5)
+        ))
     }
+
     pub fn findings_reason<'a>(
         &self,
         revision: i64,

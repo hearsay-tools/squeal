@@ -1,0 +1,101 @@
+# Seeded side stores (032-89)
+
+Private, trusted D5 scratch only. No path, SQL or database handle from a
+client. Use `Writers` and `Scratch` from the lifetime owner, and one stable
+worktree id for writer FIFO and all three retirement fences. No producer,
+launcher, transport, wait loop or new schema here.
+
+## Calls for assembly
+
+1. Under the lifecycle gate make `Target { consumer, generation }` from
+   `squeal_store::repos::Consumer` and 87's `squeal_hooks::Generation`.
+   Use the **new** generation for each replacement, including same-ms.
+   A real registration, not compact/reload, seeds each enabled side once:
+   `writers.writer(StoreKind::Lint).submit(seed_lint(target.clone(), at, command.clone()))`
+   and the Code writer with `seed_code(target.clone(), at, complexity,
+   command.clone(), not_measured)`. `Complexity { threshold, max_file_bytes }`
+   uses integers. `not_measured` lists configured non-recording runner display
+   names. Each `Job<String>` returns that side's registration line on commit.
+   These are immediate writes, not held news. Order replacements under the
+   same authority as main: seed is an authorized replacement, not a vote.
+   Never re-seed on a missed header. Retain the committed lines for header
+   assembly. Only use a seeded side. Missing/mismatched stamp is an error,
+   not a silent or current result. The caller owns enabling a side mid-session.
+2. Before any side read finish the main snapshot. Pass `Read { target: &target,
+   at, since, boundary, command, blocking }` separately for each side. `at` is
+   epoch ms. `since: Option<&squeal_store::repos::Registration>` must include
+   the `codeSeenUpTo` start-scan adjustment to `since` and every gap's end.
+   No recorded bound: every transition eligible for news, none for blocking
+   or changed-file notices. `command` is the explicit UTF-8 display command,
+   never executed. Set `blocking` for the relevant policy when probing Stop.
+   Do not call for a disabled side, registration-only event or edit peek.
+3. `prepare_lint(&scratch, read) -> io::Result<Lint>`, then
+   `prepare_code(&scratch, read, complexity, Alongside { lint_news,
+   test_entries, loaders }) -> io::Result<Code>`. Each is one read-only
+   `writer::snapshot`. Handle errors separately. An unavailable side supplies
+   no patch, no block and no passing evidence. Do not lose the other side.
+   `lint_news = !lint.lines.is_empty()`, **not** `lint.patch.is_some()`.
+   `test_entries` requests the standing code tail, including on waiter news.
+   `loaders` is an optional borrowed `HashMap<String, usize>` of test file
+   counts by path captured before opening code. Never consult another store
+   inside these calls. TS admission (`delivery.ts:325-350`):
+
+   | Boundary | Lint | Code changes |
+   |---|---|---|
+   | `Tool` | yes | yes |
+   | `Stop { ride: true }` (test transition or gated news) | yes | yes |
+   | `CommitOnlyStop` (other news only) | yes | if lint speaks |
+   | `Stop { ride: false }` | hold a lone clean N to 0 | if lint speaks |
+   | `Waiter` | no | no |
+
+   `Code.blocking` is independent of `Code.lines`. `Lint.untold` holds all
+   failure entries, not just the first five. `lint.findings_reason(revision,
+   |tool| required_group(tool))` takes an `Option<&str>` per tool. Use
+   `lint.blocking_reason(command, |tool| required_group(tool).is_none())`
+   for ordinary blocking and `.is_some()` for required holds. A required
+   blocking reason can hold every required lint group. Otherwise use groups
+   of `untold` in order. 94/assembly owns group selection, currentness,
+   pending checks, hold budget and turn control. Probe only: drop patches.
+4. Render test blocks, `code.lines`, `lint.lines` (`JsString`, including lone
+   UTF-16 units), then `code.standing` with test entries. Without test entries,
+   side news outside full Stop form can instead need `Tests: N known failures;
+   <command> status lists them.` (`format.ts:otherSideLines`, main facts).
+   `code.title` then `N lint change(s)` if `lint.changes > 0`. Count actual
+   changes with each `.changes`, not line counts. Pass `String` facts only
+   when losslessly representable. Apply answer caps before offering a report.
+5. Keep each `Option<Patch>` with the exact report (95). A silent standalone
+   step can still have a patch (including a clean 0 to 0 summary). Submit
+   that immediately, unless nested under a held report. Negative verdict,
+   expiry or abandonment: drop, no write. On acceptance under the live
+   server/root/registration/consumer submission gate, compare `p.target()`;
+   submit `writers.writer(p.side().store()).submit(p.acknowledge())`.
+   `p.prior_mark()` borrows the exact TS `seeded` or `lint-told` text.
+   The job compares all marks, prior failure views, generation and scratch
+   sequence, then applies only the shown diff. It never advances to the
+   producer's latest state. `Committed(false)` means superseded. No ticket
+   wait under the gate, no replay after ambiguity. Main, code and lint can
+   succeed independently. Fence all three before reusing a registration.
+6. For each departed or swept consumer, including children in other roots,
+   submit `cleanup(side, old_target)` to `side.store()` under lifecycle
+   authority. It checks the generation and deletes only that slot, including
+   old pass rows. Explicitly supply **all** departures: no inference about
+   siblings from a partial live list. Retain code's once-per-session hints
+   and standing summary. The extra `dev-surface:` meta row binds the TS
+   colon-delimited slot to session, agent, generation and serial. No receipt
+   survives restart. Do not assign colliding colon keys to different IDs.
+
+## Evidence and limits
+
+`cargo test --locked -j 2 -p squeal-daemon --test surfaces` uses synthetic
+scratch writers. Tests pin lines from `test/code/delivery/{hooks,delivery}`
+and `test/lint/surface/{states,race,clean-summary}` scenarios. The concrete
+five `no-alert` lines plus overflow, clean config summary, `selectTier` FAIL,
+threshold 22 recount and three-measure block match TS `lintLines` and
+`codeLines` run directly with the corresponding entry facts on Node 22.19.0
+and 26.13.0. No intentional D15 text exception. This is not a continuous
+TS drift test, a live hook or proof of Wave 9 production. The code view uses
+TS's timestamp and revision rules; lint uses transition ids even when the
+producer clock is earlier. Inputs assume well-formed producer records and
+stable check ids. Keep prepared effects bounded at admission: displayed
+changes cap at five per side, but view sizes, full Stop evidence, warnings
+and held diffs depend on fixture size. No cross-store atomicity.

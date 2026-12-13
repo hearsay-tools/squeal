@@ -82,15 +82,22 @@ impl Mark {
                 }
             })
             .collect::<Vec<_>>();
-        to_string(
-            &object! {"transition"=>self.transition,"keying"=>self.keying,"deferred"=>deferred,"failures"=>self.failures,"offs"=>self.offs},
-        )
+        to_string(&object! {
+            "transition" => self.transition,
+            "keying" => self.keying,
+            "deferred" => deferred,
+            "failures" => self.failures,
+            "offs" => self.offs,
+        })
     }
 }
 
 fn failures(db: &Connection, wt: &str, at: i64) -> Result<Record> {
     let mut record = Record::default();
-    let mut stmt=db.prepare("SELECT check_id,judged_fingerprint FROM states WHERE worktree_id=? AND judged_outcome='fail'")?;
+    let mut stmt = db.prepare(
+        "SELECT check_id,judged_fingerprint FROM states
+         WHERE worktree_id=? AND judged_outcome='fail'",
+    )?;
     let mut rows = stmt.query([wt])?;
     while let Some(row) = rows.next()? {
         record.views.insert(
@@ -112,7 +119,7 @@ pub fn seed_lint(target: Target, at: i64, command: String) -> Job<String> {
         Priority::Edit,
         move |db| {
             let wt = &target.consumer.worktree_id;
-            let f = Facts::read(db, wt, at)?;
+            let f = Facts::read(db, wt, at, None)?;
             let mut record = failures(db, wt, at)?;
             record.marks.insert("lint-told", f.mark.encode());
             patch::seed(db, Side::Lint, &target, &record)?;
@@ -132,7 +139,7 @@ fn step(db: &Connection, read: Read<'_>) -> Result<Lint> {
     let wt = &read.target.consumer.worktree_id;
     let mut patch = Patch::read(db, Side::Lint, read.target)?;
     let old = Mark::decode(patch.prior_mark())?;
-    let mut f = Facts::read(db, wt, read.at)?;
+    let mut f = Facts::read(db, wt, read.at, Some(old.keying))?;
     let mut out = Lint {
         blocking: stop::blocking(db, read, f.cut)?,
         ..Lint::default()

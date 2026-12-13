@@ -131,7 +131,11 @@ pub(super) fn plan(
         .deferred
         .values()
         .fold(old.transition, |n, &id| n.min(id));
-    let mut stmt=db.prepare("SELECT t.id,c.path,c.tool,t.revision,t.added,t.removed FROM transitions t JOIN checks c ON t.check_id=c.id WHERE t.worktree_id=? AND t.id>? ORDER BY t.id")?;
+    let mut stmt = db.prepare(
+        "SELECT t.id,c.path,c.tool,t.revision,t.added,t.removed
+         FROM transitions t JOIN checks c ON t.check_id=c.id
+         WHERE t.worktree_id=? AND t.id>? ORDER BY t.id",
+    )?;
     let mut rows = stmt.query((wt, start))?;
     while let Some(row) = rows.next()? {
         let id: i64 = row.get(0)?;
@@ -150,7 +154,8 @@ pub(super) fn plan(
             item.net.add(&row.get::<_, String>(5)?, -1)?;
         }
     }
-    let mut states=db.prepare("SELECT c.id,s.outcome,s.stale,s.judged_outcome,s.judged_fingerprint,json_array_length(r.findings)
+    let mut states = db.prepare(
+        "SELECT c.id,s.outcome,s.stale,s.judged_outcome,s.judged_fingerprint,json_array_length(r.findings)
         FROM checks c LEFT JOIN states s ON s.worktree_id=? AND s.check_id=c.id
         LEFT JOIN results r ON r.check_id=c.id AND r.key=s.judged_key WHERE c.path=? AND c.tool=?")?;
     let mut entries = Vec::new();

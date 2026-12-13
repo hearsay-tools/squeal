@@ -159,14 +159,17 @@ impl Patch {
                     .keys()
                     .filter(|k| !self.next.views.contains_key(*k))
                 {
-                    let mut sql = "DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?".to_owned();
-                    let mut args: Vec<&dyn rusqlite::ToSql> =
-                        vec![&c.worktree_id, &c.session_id, &c.agent_id, id];
-                    if self.side == Side::Code {
-                        sql.push_str(" AND measure=?");
-                        args.push(m);
-                    }
-                    db.execute(&sql, &args[..])?;
+                    match self.side {
+                        Side::Code => db.execute(
+                            "DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=?
+                             AND check_id=? AND measure=?",
+                            params![c.worktree_id,c.session_id,c.agent_id,id,m],
+                        )?,
+                        Side::Lint => db.execute(
+                            "DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?",
+                            params![c.worktree_id,c.session_id,c.agent_id,id],
+                        )?,
+                    };
                 }
                 write(
                     db,
@@ -207,8 +210,33 @@ fn write(
         .filter(|(k, v)| prior.views.get(*k) != Some(*v))
     {
         match side {
-            Side::Code => db.execute("INSERT OR REPLACE INTO views(worktree_id,session_id,agent_id,check_id,measure,outcome,threshold,told,told_at) VALUES (?,?,?,?,?,'fail',?,?,?)",params![c.worktree_id,c.session_id,c.agent_id,id,m,v.threshold,v.told,v.at])?,
-            Side::Lint => db.execute("INSERT OR REPLACE INTO views(worktree_id,session_id,agent_id,check_id,outcome,fingerprint,told,told_at) VALUES (?,?,?,?,'fail',?,?,?)",params![c.worktree_id,c.session_id,c.agent_id,id,v.fingerprint,v.told,v.at])?,
+            Side::Code => db.execute(
+                "INSERT OR REPLACE INTO views(worktree_id,session_id,agent_id,check_id,
+                    measure,outcome,threshold,told,told_at) VALUES (?,?,?,?,?,'fail',?,?,?)",
+                params![
+                    c.worktree_id,
+                    c.session_id,
+                    c.agent_id,
+                    id,
+                    m,
+                    v.threshold,
+                    v.told,
+                    v.at
+                ],
+            )?,
+            Side::Lint => db.execute(
+                "INSERT OR REPLACE INTO views(worktree_id,session_id,agent_id,check_id,
+                    outcome,fingerprint,told,told_at) VALUES (?,?,?,?,'fail',?,?,?)",
+                params![
+                    c.worktree_id,
+                    c.session_id,
+                    c.agent_id,
+                    id,
+                    v.fingerprint,
+                    v.told,
+                    v.at
+                ],
+            )?,
         };
     }
     set(db, &key(c, "dev-surface"), &stamp(t, n))

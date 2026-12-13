@@ -45,7 +45,7 @@ fn wait(w: &Value) -> String {
 }
 
 impl Facts {
-    pub fn read(db: &Connection, wt: &str, at: i64) -> Result<Self> {
+    pub fn read(db: &Connection, wt: &str, at: i64, told: Option<i64>) -> Result<Self> {
         let mut f = Self::default();
         let k = json(db, &format!("lint-keying:{wt}"))?;
         if k["at"].as_i64().is_some()
@@ -62,17 +62,24 @@ impl Facts {
             [wt],
             |r| r.get(0),
         )?;
-        let (total, pending) = db.query_row(
-            "SELECT count(*), count(*) FILTER(WHERE outcome='pending'),
+        // A regular delivery with no new keying only needs candidate states.
+        // Scan all states for registration or a possible keying summary.
+        let count = told.is_none_or(|seq| f.mark.keying > seq);
+        let (total, pending) = if count {
+            db.query_row(
+                "SELECT count(*), count(*) FILTER(WHERE outcome='pending'),
                     count(*) FILTER(WHERE outcome='fail' AND stale=0),
                     count(*) FILTER(WHERE stale=1) FROM states WHERE worktree_id=?",
-            [wt],
-            |r| {
-                f.failing = r.get::<_, u32>(2)? as usize;
-                f.stale = r.get::<_, u32>(3)? as usize;
-                Ok((r.get::<_, u32>(0)? as usize, r.get::<_, u32>(1)? as usize))
-            },
-        )?;
+                [wt],
+                |r| {
+                    f.failing = r.get::<_, u32>(2)? as usize;
+                    f.stale = r.get::<_, u32>(3)? as usize;
+                    Ok((r.get::<_, u32>(0)? as usize, r.get::<_, u32>(1)? as usize))
+                },
+            )?
+        } else {
+            (0, 0)
+        };
         let mut keyed = false;
         let mut live = false;
         let mut offs = Vec::new();
@@ -101,6 +108,9 @@ impl Facts {
             f.mark.offs += json(db, &format!("lint-offs:{scope}"))?
                 .as_i64()
                 .unwrap_or(0);
+            if !count {
+                continue;
+            }
             let w = json(db, &format!("lint-cpu-wait:{scope}"))?;
             if let (Some(since), Some(last)) = (w["since"].as_i64(), w["at"].as_i64())
                 && at.saturating_sub(last) <= 30_000
@@ -122,7 +132,10 @@ impl Facts {
                 .collect();
             let holds = meta(db, &format!("lint-held:{scope}"))?.is_some();
             let released = json(db, &format!("lint-release:{scope}"))?;
-            let mut stmt=db.prepare("SELECT path FROM states s JOIN checks c ON c.id=s.check_id WHERE worktree_id=? AND tool=? AND outcome='pending'")?;
+            let mut stmt = db.prepare(
+                "SELECT path FROM states s JOIN checks c ON c.id=s.check_id
+                 WHERE worktree_id=? AND tool=? AND outcome='pending'",
+            )?;
             for path in stmt.query_map([wt, tool], |r| r.get::<_, String>(0))? {
                 let path = path?;
                 let is_quiet = paths.contains(path.as_str());
@@ -144,7 +157,7 @@ impl Facts {
             });
             f.off = offs.into_iter().next();
         }
-        if !keyed || waiting {
+        if told.is_none() && (!keyed || waiting) {
             let words = if total == held {
                 "linting has not started".into()
             } else {

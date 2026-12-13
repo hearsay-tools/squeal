@@ -41,14 +41,21 @@ fn sixth_failure_is_required_even_when_only_counted() {
         },
     )
     .unwrap();
-    assert_eq!(news.lines.len(), 6);
+    let lines: Vec<_> = news
+        .lines
+        .iter()
+        .map(|line| line.as_str().unwrap())
+        .collect();
     assert_eq!(
-        news.lines[0].as_str(),
-        Some("FAIL lint: file1.js: 1 finding, +1 no-alert (Bad.)")
-    );
-    assert_eq!(
-        news.lines[5].as_str(),
-        Some("and 1 more lint change; my squeal lint --changed lists them.")
+        lines,
+        [
+            "FAIL lint: file1.js: 1 finding, +1 no-alert (Bad.)",
+            "FAIL lint: file2.js: 1 finding, +1 no-alert (Bad.)",
+            "FAIL lint: file3.js: 1 finding, +1 no-alert (Bad.)",
+            "FAIL lint: file4.js: 1 finding, +1 no-alert (Bad.)",
+            "FAIL lint: file5.js: 1 finding, +1 no-alert (Bad.)",
+            "and 1 more lint change; my squeal lint --changed lists them.",
+        ]
     );
     assert_eq!(news.untold.len(), 6);
     assert_eq!(news.findings_reason(2, |tool| (tool=="oxlint").then_some("final")),Some("Squeal policy checks puts the final group at stop and the final group ran at revision 2: 1 file has lint findings: file6.js (oxlint).".into()));
@@ -242,4 +249,52 @@ fn replacement_drop_and_sibling_votes_are_independent() {
     assert!(!r.ack(after.patch));
     assert!(r.ack(other.patch));
     assert_eq!(r.mark(L, KEY), None);
+}
+
+#[test]
+fn exact_mark_view_and_generation_fence_changes_even_at_same_clock() {
+    let r = fixture();
+    fail(&r, 1, "eslint");
+    let late = read(&r);
+    r.sql(
+        L,
+        "UPDATE meta SET value=value||' ' WHERE key='lint-told:wt:s:main'",
+    );
+    assert!(!r.ack(late.patch));
+    let retry = read(&r);
+    assert_eq!(late.lines, retry.lines);
+    assert!(r.ack(retry.patch));
+    // Replace at the same instant, leaving identical TS marks and views.
+    r.job(L, seed_lint(r.me.clone(), 5000, "sq".into()));
+    r.sql(
+        L,
+        "INSERT INTO meta VALUES('lint-failures:wt','1'),('lint-failed:wt','bad config')",
+    );
+    let notice = read(&r);
+    r.sql(L, "UPDATE views SET told_at=5001");
+    assert!(!r.ack(notice.patch));
+    r.sql(L, "UPDATE views SET told_at=5000");
+    let prior = read(&r);
+    let mut other = r.me.clone();
+    other.generation = Generation(format!("g{}", "2".repeat(32)));
+    r.sql(L, "DELETE FROM meta WHERE key LIKE 'lint-fail%'");
+    r.job(L, seed_lint(other.clone(), 5000, "sq".into()));
+    assert_eq!(
+        prior.patch.as_ref().unwrap().prior_mark(),
+        r.mark(L, KEY).unwrap()
+    );
+    assert!(!r.ack(prior.patch));
+    assert!(prepare_lint(&r.scratch, r.read()).is_err());
+    assert!(
+        prepare_lint(
+            &r.scratch,
+            Read {
+                target: &other,
+                ..r.read()
+            }
+        )
+        .unwrap()
+        .lines
+        .is_empty()
+    );
 }
