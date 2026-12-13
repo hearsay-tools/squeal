@@ -223,3 +223,29 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   the real socket. `--lib service::` includes the callback probes, stalled
   tickets, shutdown and quarantine. These do not prove event decisions,
   delivery, CLI assembly, performance or parity of unpublished engine facts.
+
+## Trusted native dispatch (032-197)
+
+Use [161's Client](../invocation/native/NOTES.md) with a pinned Ready
+server or confirmed absence. Keep the original deadline, literal settings
+and identity across distinct operations. Never retry a lost response.
+
+* Only `Preflight` obtains 184's launch proof. Compare it in the actual
+  `Call` before reading the stamp. An active engine skips Git and is not
+  launch eligible. An inactive root can be eligible only on `Decision::Open`.
+  A true bit permits a separate launch check, not a claim of death. Open a
+  consumer with tag 11 before ensure where required. No engine starts here.
+* `Leave` and `RecordWait` go directly to the current authority. Success
+  returns the committed stamp and `eligible=false`. Do not repeat Leave
+  to check launch. Use a separate Preflight and retain the original mark.
+  A wait record alone does not admit an unguarded Slow decision.
+* **Pin limit:** [149's preludes](../socket/NOTES.md#native-admission-032-149)
+  carry neither an engine or history epoch nor a generation or turn. They
+  cannot enforce a caller's earlier observation against replacement before
+  owner selection. The server verifies its own route, consumer and receipt
+  during the operation. Compare stamps before reuse. No cross-call lease.
+* `Admit` requires its exact target and prior. History (peer or
+  [private](../socket/pair/NOTES.md)) admits paired collection only. An
+  unavailable engine never becomes a history request. Use the first reply;
+  controls stay on tag 9 for engines, tag 12 with the issuing epoch for a
+  peer, or a terminal vote on the same pair. No private Pending.

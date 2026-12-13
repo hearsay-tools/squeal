@@ -174,3 +174,37 @@ fn initial_start_is_eligible_without_creating_a_store() {
         assert_eq!(scratch.database(kind).unwrap().metadata().unwrap().len(), 0);
     }
 }
+
+#[test]
+fn forged_leave_cannot_turn_a_start_into_a_private_mutation() {
+    let f = Fixture::new();
+    let by = Instant::now() + Duration::from_secs(2);
+    let mut packet = native::encode_request(&f.scratch, TOKEN, &f.start(), by).unwrap();
+    // Bypass the sender's family check while keeping lengths and JSON valid.
+    let field = br#""preflight""#;
+    let i = packet
+        .windows(field.len())
+        .position(|v| v == field)
+        .unwrap();
+    packet[i..i + field.len()].copy_from_slice(br#""leave"    "#);
+    assert!(
+        Pair::start(
+            Path::new(DEV),
+            &f.scratch,
+            &f.settings.root,
+            TOKEN,
+            &packet,
+            by
+        )
+        .is_err()
+    );
+    assert_eq!(
+        f.scratch
+            .database(StoreKind::Main)
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .len(),
+        0
+    );
+}

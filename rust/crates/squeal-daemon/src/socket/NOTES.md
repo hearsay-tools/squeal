@@ -273,8 +273,9 @@ Tag `0x0c` is `Request::Native { settings, op: native::Operation, hook }`.
 Same first six literal settings as tag 11. The last field is one tuple
 below. `H` is the unchanged inner Hook, native harnesses only. Service
 success is `native::Reply::encode(&self, &op, &hook)`; after `call`, use
-`native::Reply::decode(&op, &hook, &value)`. The real service refuses this
-tag with `Unavailable` pending assembly. No changes to tags 9 through 11.
+`native::Reply::decode(&op, &hook, &value)`. For actual owner dispatch and
+limits see [032-197](../service/NOTES.md#trusted-native-dispatch-032-197).
+No changes to tags 9 through 11.
 
 ```text
 ["preflight",H]                         {"native":["preflight",eligible,stamp|null]}

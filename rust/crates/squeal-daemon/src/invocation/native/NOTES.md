@@ -1,8 +1,8 @@
 # Native caller (032-161)
 
 Join in `invocation/exchange.rs` **instead of** the first tag 9 Prepare,
-not before it. This module is not wired to dispatch. The real tag 12 desk
-and `squeal-dev private-pair` still refuse these operations at this slice.
+not before it. The tag 12 desk and `squeal-dev private-pair` now serve
+[032-197](../../service/NOTES.md#trusted-native-dispatch-032-197).
 
 1. Keep the existing entry checks, canonical retained location, clone check,
    original input validation and Before normalization. The provider chooses

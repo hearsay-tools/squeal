@@ -93,3 +93,57 @@ fn socket_preludes_select_the_current_owner_without_registering_an_engine() {
     }
     d.shutdown();
 }
+
+#[test]
+fn lost_leave_is_not_replayed_or_transferred_to_a_successor() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+    };
+    let tmp = repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let d = Daemon::init(&root);
+    open(&d, &root, start("child", "startup"));
+    let c = lookup(&d, &root, "child").unwrap();
+    let hook = event(
+        "child",
+        None,
+        Event::SubagentStop {
+            active: true,
+            fork: false,
+        },
+    );
+    let owner = socket::ping(&d.scratch, by()).unwrap();
+    let request = Request::Native {
+        settings: settings(&root),
+        op: Operation::Leave,
+        hook,
+    };
+    // Leave has the same frame on both transports. Lose the reply after
+    // sending a complete packet on the server's original incarnation.
+    let packet =
+        socket::native::encode_request(&d.scratch, &owner.incarnation, &request, by()).unwrap();
+    let mut pipe = UnixStream::connect(d.scratch.socket().unwrap()).unwrap();
+    pipe.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut length = [0; 4];
+    pipe.read_exact(&mut length).unwrap();
+    let n = u32::from_be_bytes(length) as usize;
+    assert!(n <= 512);
+    let mut greeting = vec![0; n];
+    pipe.read_exact(&mut greeting).unwrap();
+    assert_eq!(
+        squeal_json::parse(std::str::from_utf8(&greeting).unwrap()).unwrap()[3],
+        owner.incarnation.as_str()
+    );
+    pipe.write_all(&packet).unwrap();
+    drop(pipe);
+    let mark =
+        |d: &Daemon| writer::snapshot(&d.scratch, StoreKind::Main, |tx| c.leave_stamp(tx)).unwrap();
+    wait(|| mark(&d).is_some());
+    let committed = mark(&d).unwrap();
+    d.shutdown();
+    let d = Daemon::start(&root);
+    assert!(socket::call(&d.scratch, &owner, &request, by()).is_err());
+    assert!(mark(&d).unwrap() == committed);
+    d.shutdown();
+}

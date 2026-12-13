@@ -268,3 +268,6 @@ mod stamps;
 
 #[path = "native_dispatch.rs"]
 mod dispatch;
+
+#[path = "native_pair.rs"]
+mod pair;
