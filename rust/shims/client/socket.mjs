@@ -1,0 +1,135 @@
+import { lstatSync, realpathSync } from "node:fs";
+import { Socket } from "node:net";
+
+// Match Scratch::socket_path on every connect. Only the owner can create,
+// remove or repair anything here, even when the endpoint looks stale.
+function privateEndpoint({ endpoint, clone }) {
+  const uid = process.geteuid();
+  const tmp = realpathSync("/tmp");
+  const dir = `${tmp}/squeal-dev-${uid}`;
+  if (endpoint !== `${dir}/squeal-${clone}.sock` || Buffer.byteLength(endpoint) >= 104)
+    return false;
+  const base = lstatSync(tmp);
+  if (!base.isDirectory() || base.uid !== 0 || !(base.mode & 0o1000)) return false;
+  const parent = lstatSync(dir);
+  if (!parent.isDirectory() || parent.uid !== uid || (parent.mode & 0o7777) !== 0o700) return false;
+  const file = lstatSync(endpoint);
+  return file.isSocket() && file.nlink === 1 && file.uid === uid && (file.mode & 0o7777) === 0o600;
+}
+
+// D9 compact byte equality also rules out duplicate keys, rounded numbers,
+// BOMs and replacement of invalid UTF-8. Bound structure before JSON.parse.
+function parse(body) {
+  let depth = 0;
+  let items = 0;
+  let quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    const b = body[i];
+    if (b === 34) quoted = !quoted;
+    else if (quoted) {
+      if (b === 92) i++;
+    } else if (b === 91 || b === 123) {
+      depth++;
+      items++;
+    } else if (b === 93 || b === 125) depth--;
+    else if (b === 44) items++;
+    if (depth > 32 || items > 65536) return null;
+  }
+  const value = JSON.parse(body.toString("utf8"));
+  return Buffer.from(JSON.stringify(value)).equals(body) ? value : null;
+}
+
+// Header and body may arrive in any pieces. Never allocate from an unchecked
+// length, or retain an unbounded list of tiny buffers. One frame per phase.
+function reader(max) {
+  let buffer = Buffer.alloc(4);
+  let offset = 0;
+  let header = true;
+  return (chunk) => {
+    let at = 0;
+    while (at < chunk.length) {
+      const count = chunk.copy(buffer, offset, at);
+      offset += count;
+      at += count;
+      if (offset < buffer.length) return undefined;
+      if (!header) return at === chunk.length ? parse(buffer) : null;
+      const length = buffer.readUInt32BE();
+      if (!length || length > max) return null;
+      buffer = Buffer.alloc(length);
+      header = false;
+      offset = 0;
+    }
+    return undefined;
+  };
+}
+
+function packet({ clone, version, server, root, registration }, expires, tag, hook) {
+  if (Buffer.byteLength(JSON.stringify(hook)) > 192 * 1024) return null;
+  const params = tag === 9 ? [root, registration, hook] : [root, hook];
+  const json = JSON.stringify([1, version, clone, server, expires, params]);
+  const length = Buffer.byteLength(json) + 1;
+  if (length > 256 * 1024) return null;
+  const bytes = Buffer.alloc(length + 4);
+  bytes.writeUInt32BE(length);
+  bytes[4] = tag;
+  bytes.write(json, 5);
+  return bytes;
+}
+
+// One connection, one attempt. On error the caller cannot infer which
+// effects (if any) landed. Do not pass diagnostics containing inputs up.
+export function exchange(pins, tag, hook, budget) {
+  const { signal, background } = budget;
+  const expires = Math.min(budget.by, Date.now() + (background ? 2000 : 120000));
+  const end = Math.min(budget.end, performance.now() + expires - Date.now());
+  const remaining = () => Math.min(expires - Date.now(), end - performance.now());
+  const live = () => !signal?.aborted && remaining() > 0;
+  return new Promise((resolve) => {
+    let socket;
+    let timer;
+    let done = false;
+    function finish(value) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", fail);
+      socket?.destroy();
+      resolve(value);
+    }
+    const fail = () => finish(null);
+    try {
+      if (!live()) return fail();
+      const bytes = packet(pins, expires, tag, hook);
+      if (!bytes || !privateEndpoint(pins) || !live()) return fail();
+      const greeting = [1, pins.version, pins.clone, pins.server, "ready"];
+      let read = reader(512);
+      let sent = false;
+      socket = new Socket();
+      socket.on("error", fail).on("end", fail).on("close", fail);
+      socket.on("data", (chunk) => {
+        if (done) return;
+        try {
+          const frame = read(chunk);
+          if (!live() || frame === null) return fail();
+          if (frame === undefined) return;
+          if (sent) return finish(frame);
+          if (JSON.stringify(frame) !== JSON.stringify(greeting)) return fail();
+          read = reader(2 * 1024 * 1024);
+          sent = true;
+          socket.write(bytes);
+        } catch {
+          fail();
+        }
+      });
+      signal?.addEventListener("abort", fail, { once: true });
+      timer = setTimeout(fail, Math.ceil(remaining()));
+      socket.connect(pins.endpoint);
+      if (background) {
+        timer.unref();
+        socket.unref();
+      }
+    } catch {
+      fail();
+    }
+  });
+}
