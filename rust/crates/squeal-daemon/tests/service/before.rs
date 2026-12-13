@@ -1,5 +1,6 @@
 //! Live before driver tests.
 use super::*;
+use crate::consumers::{Key, Slot};
 use squeal_hooks::{Answer, Reply};
 
 fn before(settings: &Settings, harness: Harness, tool: &str, command: Option<&str>) -> Hook {
@@ -35,11 +36,31 @@ fn ordinary_tool_needs_no_host_and_answers_on_the_registered_generation() {
     let g = open(&f.service, &f.settings);
     let id = f.register();
     let call = before(&f.settings, Harness::ClaudeCode, "Read", None);
-    assert!(matches!(send(&f.service, &f.settings, &id, call).unwrap(),
+    f.service
+        .event(&f.settings.root, &id, &call, end(), |ctx, _| {
+            use hooks::drive::{Applied, immediate};
+            for action in [
+                settlement::Action::CountHold { holds: 0 },
+                settlement::Action::Leaving(Some(hooks::now()?)),
+            ] {
+                assert_eq!(immediate(ctx, action, |_| Ok(true))?, Applied::Done);
+            }
+            Ok(Miss)
+        })
+        .unwrap();
+    let reply = send(&f.service, &f.settings, &id, call).unwrap();
+    assert!(matches!(reply,
         Reply::Answer { generation: Some(seen), report: None, answer: Answer::Silent } if seen == g));
+    assert_eq!(state(&f.service, &f.settings), (false, None));
+    let wt = squeal_keys::files::worktree_id(f.settings.root.to_str().unwrap());
+    writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+        let c = Key::new(&wt, "s", "main")?.resolve(tx)?.unwrap();
+        assert_eq!(c.turn(tx)?.holds, 1);
+        assert!(c.read(tx, Slot::Leaving)?.stored().is_none());
+        Ok(())
+    })
+    .unwrap();
 }
-
-use crate::consumers::{Key, Slot};
 
 fn configure(settings: &mut Settings) {
     settings.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
@@ -161,3 +182,44 @@ fn lost_command_output_spends_once_and_resumes() {
 
 #[path = "before/peek.rs"]
 mod peek;
+
+#[path = "before/races.rs"]
+mod races;
+
+fn start(s: &Service, settings: &Settings, harness: Harness) -> Generation {
+    let source = match harness {
+        Harness::Antigravity => "startup",
+        _ => "new",
+    };
+    let hook = Hook {
+        harness,
+        session: "s".into(),
+        agent: "main".into(),
+        action: Lifecycle::Open {
+            process: None,
+            origin: if harness == Harness::OpenCode {
+                Origin::Register
+            } else {
+                Origin::Start {
+                    source: Some(source.into()),
+                }
+            },
+        },
+    };
+    let value = s
+        .dispatch(
+            Request::HookLifecycle {
+                root: settings.root.clone(),
+                hook,
+            },
+            end(),
+        )
+        .unwrap();
+    let LifecycleReply::Opened(g) = LifecycleReply::decode(&value).unwrap() else {
+        panic!("expected a consumer")
+    };
+    g
+}
+
+#[path = "before/adapters.rs"]
+mod adapters;

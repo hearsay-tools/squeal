@@ -2,9 +2,13 @@
 mod peek;
 use super::*;
 use crate::{commands, consumers::Slot, hook_view, service::unavailable, writer};
-use squeal_hooks::{Answer, ReportId, before::Plan};
+use squeal_hooks::{
+    Answer, ReportId,
+    before::{Command, Plan},
+};
 use squeal_json::JsString;
 use squeal_store::StoreKind;
+use squeal_text::views::TestFileRef;
 use std::path::Path;
 
 fn answer(ctx: &Live<'_>, h: Harness, reason: Option<JsString>, report: Option<ReportId>) -> Reply {
@@ -25,13 +29,14 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
         step.finish(ctx)?;
         return Ok(allow);
     }
+    step.win(ctx)?;
     let Event::Before { tool, command, cwd } = &step.prepare().event else {
         return Err(Refusal::Invalid);
     };
     let traits = h.traits();
     let edit = traits.edit_tools.iter().any(|name| tool == *name);
     if edit {
-        let lease = step.claim(ctx)?;
+        let lease = reserve(ctx)?;
         return peek::edit(ctx, &step, lease, allow);
     }
     // The packet has no second, trusted session cwd. Never interpret a relative
@@ -42,18 +47,23 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
         && let Some(source) =
             commands::Source::read(ctx.env, ctx.env.root(), h, &step.prepare().event)
         && let Some(resume) = source.plan(|p| match p {
-            Plan::Test { resume, .. } => Some(resume),
+            // The Wave 7 engine has no native producer. Do not wake a JS
+            // host to try to prove a Python result.
+            Plan::Test { resume, request }
+                if !matches!(request.command(), Command::Pytest { .. }) =>
+            {
+                Some(resume)
+            }
             _ => None,
         })
     {
-        let lease = step.claim(ctx)?;
-        return test(ctx, &step, lease, resume, allow);
+        let lease = reserve(ctx)?;
+        return test_command(ctx, &step, lease, &source, resume, allow);
     }
     if !traits.before_every_call {
-        step.finish(ctx)?;
         return Ok(allow);
     }
-    let lease = step.claim(ctx)?;
+    let lease = reserve(ctx)?;
     resume_turn(ctx, lease, allow)
 }
 
@@ -77,10 +87,11 @@ fn bind<'a>(ctx: &Live<'a>) -> Result<hook_view::Owner<'a>> {
     .map_err(unavailable)
 }
 
-fn test(
+fn test_command(
     ctx: &mut Live<'_>,
     step: &Step<'_>,
     lease: Lease<'_>,
+    source: &commands::Source<'_>,
     resume: bool,
     allow: Reply,
 ) -> Result<Reply> {
@@ -89,7 +100,7 @@ fn test(
         Ok(c.read(tx, Slot::TestCommandDenied)?.stored().is_none())
     })
     .map_err(unavailable)?;
-    if available {
+    if available && !pending(ctx, source)? {
         let owner = bind(ctx)?;
         let cut = owner.refresh(ctx.deadline).map_err(unavailable)?;
         let live = ctx.presence()?;
@@ -127,4 +138,33 @@ fn test(
         lease.abandon();
         Ok(allow)
     }
+}
+
+// A full reconciliation can wait behind a running test. Inspection can rule
+// out a spend on a pending selection, never prove the remaining answers.
+fn pending(ctx: &Live<'_>, source: &commands::Source<'_>) -> Result<bool> {
+    match ctx.handle.last() {
+        // A registered engine can still be waiting for its first publication.
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(true),
+        Err(e) => return Err(unavailable(e)),
+        Ok(last) if !last.running => return Ok(false),
+        Ok(_) => (),
+    }
+    let status = ctx.handle.hook_status(ctx.deadline).map_err(unavailable)?;
+    let files: Vec<_> = status
+        .files
+        .iter()
+        .map(|f| TestFileRef {
+            project: f.project.as_str().into(),
+            path: f.path.as_str().into(),
+        })
+        .collect();
+    Ok(source
+        .select(&files, status.omitted, ctx.deadline)
+        .is_none_or(|selection| {
+            selection
+                .indices()
+                .iter()
+                .any(|&i| status.files[i].phase != Some(squeal_scheduler::Phase::Settled))
+        }))
 }

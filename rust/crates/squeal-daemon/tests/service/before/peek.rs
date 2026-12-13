@@ -110,3 +110,61 @@ fn rejected_then_accepted_regression_leaves_first_failure_and_later_recovery_owe
         assert_eq!(owed(&f), [FirstSeenFail, FailToPass]);
     }
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn silent_pi_handoff_is_held_and_cannot_clear_a_successors_debt() {
+    let mut f = Fixture::new();
+    configure(&mut f.settings);
+    let s = &f.service;
+    let id = f.register();
+    ready(s, &f.settings, &id);
+    let edit = |g: &Generation| {
+        let mut hook = before(&f.settings, Harness::Pi, "edit", None);
+        let Action::Prepare(mut p) = hook.action else {
+            unreachable!()
+        };
+        p.generation = Some(g.clone());
+        hook.action = Action::PrepareHanded(p);
+        send(s, &f.settings, &id, hook).unwrap()
+    };
+    let held = |g: &Generation| {
+        let Reply::Answer {
+            report: Some(r),
+            generation: Some(seen),
+            answer: Answer::Reason(None),
+        } = edit(g)
+        else {
+            panic!("expected a held silent clear")
+        };
+        assert!(seen == *g);
+        assert_eq!(state(s, &f.settings), (true, None));
+        r
+    };
+    let settle = |report, accepted| {
+        let mut call = prepare("main", None);
+        call.harness = Harness::Pi;
+        call.action = Action::Verdict { report, accepted };
+        send(s, &f.settings, &id, call)
+    };
+    let first = start(s, &f.settings, Harness::Pi);
+    settle(held(&first), false).unwrap();
+    let old = held(&first);
+    let next = start(s, &f.settings, Harness::Pi);
+    assert!(first != next);
+    let current = held(&next);
+    assert!(matches!(settle(old, true), Err(Refusal::Conflict)));
+    assert_eq!(state(s, &f.settings), (true, None));
+    settle(current, true).unwrap();
+    for _ in 0..2 {
+        assert!(matches!(
+            edit(&next),
+            Reply::PiAnswer {
+                report: None,
+                answer: Answer::Reason(None),
+                ..
+            }
+        ));
+        assert_eq!(state(s, &f.settings), (false, None));
+    }
+}
