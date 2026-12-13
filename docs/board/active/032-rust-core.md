@@ -139,14 +139,14 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-197 Trusted native dispatch | review | D service and inherited child | Actual preflight, Leave, RecordWait and admitted operations execute once on the selected owner, never replay on failed route |
 | 032-198 Prompt and tool history | running (`7de71c4c`) | D boundary and renewal | Paid and owed native events use verified history without a fresh claim, launch permission or loss of original debt |
 | 032-199 Native CLI route | running (`684343bb`) | C provider and CLI tests | Nonwaiting native shell events use one checked route through Open, intentional ensure, admission and vote, no double operations |
-| 032-200 Slow handoff cuts | planned | D Slow and Step | Preserve one accepted handoff through every poll and takeover, including equal timestamps; prove expired dispatch under evidence movement |
-| 032-201 Fast envelope | planned | D Stop format and output | Admit only a full host-visible report, including reasons and stopped suffix, before settling paid news |
-| 032-202 First Stop side evidence | planned | D surfaces and Stop facts | Predict policy evidence from frozen Code and Lint plans, with proof against actual post-seed projections |
-| 032-203 First Stop projection | planned | D hook view and read | Transaction-local decision over original uncommitted consumer, checked Fresh or recorded history without external waits |
-| 032-204 First Stop lifecycle | planned | D lifecycle, registration and consumer resolution | Original absence, prospective decision, frozen side seed and partial-commit exclusion before binding |
-| 032-205 Historical Fast | planned | D Fast driver | Reuse policy for registered historical Stops without Git under ownership, invented currency, private wait, re-mark or launch |
-| 032-206 Observer challenge | planned | Unbound progress and lifetime | Test whether the arrival plan survives concurrent Fast and private output; bound or simplify the remaining owner loop |
-| 032-207 Observer transcript | planned | D observer binding and progress | Encode original identity, policy, monotonic evidence, handoff and bounded unfinished Slow progress once, with checked restoration after authentication |
+| 032-200 Slow handoff cuts | running (`40ed0db2`) | D Slow and Step | Preserve one accepted handoff through every poll and takeover, including equal timestamps; prove expired dispatch under evidence movement |
+| 032-201 Fast envelope | running (`ed462c37`) | D Stop format and output | Admit only a full host-visible report, including reasons and stopped suffix, before settling paid news |
+| 032-202 First Stop side evidence | running (`b34d404a`) | D surfaces and Stop facts | Predict policy evidence from frozen Code and Lint plans, with proof against actual post-seed projections |
+| 032-203 First Stop projection | running (`b044ac5b`) | D hook view and read | Transaction-local decision over original uncommitted consumer, checked Fresh or recorded history without external waits |
+| 032-204 First Stop lifecycle | running (`6e2dd6f5`) | D lifecycle, registration and consumer resolution | Original absence, prospective decision, frozen side seed and partial-commit exclusion before binding |
+| 032-205 Historical Fast | running (`bca167c3`) | D Fast driver | Reuse policy for registered historical Stops without Git under ownership, invented currency, private wait, re-mark or launch |
+| 032-206 Observer challenge | running (`c45913fd`) | Unbound progress and lifetime | Test whether the arrival plan survives concurrent Fast and private output; bound or simplify the remaining owner loop |
+| 032-207 Observer transcript | running (`71a9131c`) | D observer binding and progress | Encode original identity, policy, monotonic evidence, handoff and bounded unfinished Slow progress once, with checked restoration after authentication |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
