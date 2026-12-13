@@ -148,3 +148,83 @@ pub enum Origin {
         primed: bool,
     },
 }
+
+/// The daemon may return this without touching an engine. Opened is not a result.
+#[derive(Clone, PartialEq, Eq)]
+pub enum LifecycleReply {
+    Miss,
+    Opened(Generation),
+    /// Number of end targets processed, not proof of removal. One target per call.
+    Ended(u32),
+}
+
+/// A missing answer is not an answer reporting silence. Neither acknowledges a prior report.
+#[derive(Clone, PartialEq)]
+pub enum Reply {
+    Miss,
+    Pending {
+        wait: WaitId,
+        retry_ms: u32,
+    },
+    Cancelled(WaitId),
+    Verdict {
+        report: ReportId,
+        accepted: bool,
+    },
+    Answer {
+        generation: Option<Generation>,
+        report: Option<ReportId>,
+        answer: Answer,
+    },
+}
+
+impl Reply {
+    /// Only a matching control acknowledgement confirms this vote or cancellation.
+    pub fn matches_control(&self, action: &Action) -> bool {
+        match (self, action) {
+            (Self::Cancelled(w), Action::Cancel(requested)) => w == requested,
+            (
+                Self::Verdict { report, accepted },
+                Action::Verdict {
+                    report: r,
+                    accepted: a,
+                },
+            ) => report == r && accepted == a,
+            _ => false,
+        }
+    }
+}
+
+/// Semantic outputs, not shell JSON. Keep the distinctions of PiAnswers and OcAnswers.
+#[derive(Clone, PartialEq)]
+pub enum Answer {
+    Silent,
+    Context(JsString),
+    Deny(JsString),
+    Block(JsString),
+    Continue(JsString),
+    Wake(JsString),
+    Text(Option<JsString>),
+    Reason(Option<JsString>),
+    Report(Option<JsString>),
+    Run {
+        primer: Option<JsString>,
+        news: Option<JsString>,
+    },
+    Register {
+        registered: bool,
+        header: Option<JsString>,
+        primer: Option<JsString>,
+        stop_wait_ms: Option<f64>,
+    },
+    Delta {
+        text: Option<JsString>,
+        stop_wait_ms: Option<f64>,
+        /// Outer None is an absent field. Some(None) is an explicit null.
+        primer: Option<Option<JsString>>,
+    },
+    EndTurn {
+        ended: bool,
+    },
+    Pong,
+}

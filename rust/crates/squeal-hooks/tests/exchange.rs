@@ -208,3 +208,33 @@ fn field_and_encoded_size_limits_apply_in_both_directions() {
         assert_eq!(call.encode(), Err(Error::TooLarge));
     }
 }
+
+#[test]
+fn traits_are_local_and_tools_do_not_overlap() {
+    use Harness::*;
+    for (h, recorded, shell) in [
+        (ClaudeCode, Some(true), "Bash"),
+        (Codex, Some(true), "Bash"),
+        (Antigravity, Some(false), "run_command"),
+        (Pi, None, "bash"),
+        (OpenCode, None, "bash"),
+    ] {
+        let t = h.traits();
+        assert_eq!(
+            t.waiting_stop,
+            recorded.map(|recorded| WaitingStop {
+                record_key: h.name(),
+                recorded
+            })
+        );
+        assert_eq!(t.shell_tool, shell);
+        assert_eq!(t.registration_primer, recorded.is_some());
+        assert_eq!(t.skill, h != OpenCode);
+        assert_eq!(t.before_every_call, h != Pi);
+        assert!(
+            t.edit_tools
+                .iter()
+                .all(|tool| !t.read_only_tools.contains(tool))
+        );
+    }
+}

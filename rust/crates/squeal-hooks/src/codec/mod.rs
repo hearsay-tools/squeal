@@ -2,6 +2,7 @@ use super::*;
 use squeal_json::{MAX_SAFE_INTEGER, Value, array, to_string};
 
 mod event;
+mod reply;
 mod request;
 
 /// Map to the daemon's refusal; never echo a field or a parse error.
