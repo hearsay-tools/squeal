@@ -1,5 +1,5 @@
 //! Per-worktree JSON objects. Compare only the consumer slot, not the shared row.
-use super::{Key, LeaveStamp, Pin, leaving};
+use super::{Key, LeaveStamp, Pin, handoff, leaving, stamp};
 use rusqlite::{Error, OptionalExtension, Result, Transaction};
 use squeal_hooks::Harness;
 use squeal_json::{JsString, Object, Value, object, parse, to_string};
@@ -38,6 +38,10 @@ impl Slot {
                 return Err(Error::InvalidQuery);
             }
             leaving::forget(tx, key)?;
+        }
+        if self == Self::Turn {
+            // Direct writes are registration and cleanup, never idle updates.
+            handoff::forget(tx, key)?;
         }
         write(tx, key, self.prefix(), next)
     }
@@ -96,7 +100,21 @@ pub struct Prior {
     pin: Pin,
     slot: Slot,
     value: Option<Value>,
-    leave: Option<LeaveStamp>,
+    stamp: Option<stamp::Stamp>,
+}
+impl Slot {
+    fn stamp(
+        self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        value: Option<&Value>,
+    ) -> Result<Option<stamp::Stamp>> {
+        match self {
+            Self::Leaving => leaving::read(tx, pin, value),
+            Self::Turn => handoff::read(tx, pin, value),
+            _ => Ok(None),
+        }
+    }
 }
 impl Pin {
     pub fn read(&self, tx: &Transaction<'_>, slot: Slot) -> Result<Prior> {
@@ -104,22 +122,20 @@ impl Pin {
             return Err(Error::QueryReturnedNoRows);
         }
         let value = slot.get(tx, &self.key)?;
-        let leave = if slot == Slot::Leaving {
-            leaving::read(tx, self, value.as_ref())?
-        } else {
-            None
-        };
+        let stamp = slot.stamp(tx, self, value.as_ref())?;
         Ok(Prior {
             pin: self.clone(),
             slot,
             value,
-            leave,
+            stamp,
         })
     }
 }
 impl Prior {
     pub fn leave_stamp(&self) -> Option<LeaveStamp> {
-        self.leave
+        self.stamp
+            .filter(|_| self.slot == Slot::Leaving)
+            .map(LeaveStamp)
     }
     pub fn stored(&self) -> Option<&Value> {
         self.value.as_ref()
@@ -141,11 +157,13 @@ impl Prior {
         Patch {
             next: self.value.clone(),
             prior: self,
+            end: false,
         }
     }
     pub fn clear(self) -> Patch {
         Patch {
             prior: self,
+            end: false,
             next: None,
         }
     }
@@ -155,6 +173,7 @@ impl Prior {
 pub struct Patch {
     prior: Prior,
     next: Option<Value>,
+    end: bool,
 }
 
 impl Patch {
@@ -189,9 +208,7 @@ pub fn apply(tx: &Transaction<'_>, patches: &[Patch]) -> Result<bool> {
             return Ok(false);
         }
         let value = old.slot.get(tx, &pin.key)?;
-        if value != old.value
-            || (old.slot == Slot::Leaving && leaving::read(tx, pin, value.as_ref())? != old.leave)
-        {
+        if value != old.value || old.slot.stamp(tx, pin, value.as_ref())? != old.stamp {
             return Ok(false);
         }
     }
@@ -199,6 +216,8 @@ pub fn apply(tx: &Transaction<'_>, patches: &[Patch]) -> Result<bool> {
     for p in patches {
         if let (Slot::Leaving, Some(Value::Int(at))) = (p.prior.slot, &p.next) {
             leaving::mark(tx, pin, *at)?;
+        } else if p.prior.slot == Slot::Turn && (p.end || p.next != p.prior.value) {
+            handoff::write(tx, pin, p.next.clone(), p.prior.stamp, p.end)?;
         } else if p.next != p.prior.value {
             p.prior.slot.write(tx, &pin.key, p.next.clone())?;
             edits_changed |= p.prior.slot == Slot::Edits;
@@ -229,6 +248,13 @@ pub enum Change {
     Turn(super::Turn),
 }
 impl Pin {
+    /// Only settlement End denotes a new handoff even at identical bytes.
+    pub(crate) fn end_turn(&self, tx: &Transaction<'_>, turn: super::Turn) -> Result<Patch> {
+        let mut patch = self.patch(tx, Change::Turn(turn))?;
+        patch.end = true;
+        Ok(patch)
+    }
+
     /// Call in the same snapshot used for the decision. For a clear use read(...).clear().
     pub fn patch(&self, tx: &Transaction<'_>, change: Change) -> Result<Patch> {
         let (slot, value) = match change {
@@ -264,6 +290,7 @@ impl Pin {
         }
         Ok(Patch {
             prior,
+            end: false,
             next: (!value.is_null()).then_some(value),
         })
     }

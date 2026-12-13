@@ -124,7 +124,18 @@ fn register(
     in_turn: bool,
     primer: Option<bool>,
 ) -> Result<Pin> {
-    let still = key.resolve(tx)?.is_some();
+    let prior = key.resolve(tx)?;
+    let still = prior.is_some();
+    // Read the old generation's paired handoff before replacing its pin.
+    let turn = if in_turn {
+        let holds = match prior {
+            Some(pin) => pin.turn(tx)?.holds,
+            None => 0,
+        };
+        Some(Turn { idle: None, holds }.encode())
+    } else {
+        None
+    };
     let revision = evidence::revision(tx, key)?;
     if still
         && Slot::Late
@@ -175,17 +186,6 @@ fn register(
     if !still {
         evidence::take_up(tx, key, revision, facts, at_start)?;
     }
-    let turn = if in_turn {
-        Some(
-            Turn {
-                idle: None,
-                holds: consumer.turn(tx)?.holds,
-            }
-            .encode(),
-        )
-    } else {
-        None
-    };
     Slot::Turn.write(tx, key, turn)?;
     Slot::Process.write(tx, key, facts.process.as_ref().map(ProcessId::encode))?;
     Slot::Version.write(tx, key, Some(crate::VERSION.into()))?;

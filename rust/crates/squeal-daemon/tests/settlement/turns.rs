@@ -212,3 +212,6 @@ fn a_reserved_command_resumes_and_a_fast_hold_does_not_invalidate_active_stop_ne
     assert_eq!(r.times("A"), (15, Some(15)));
     assert_eq!(r.read(|tx| c.turn(tx)).holds, 1);
 }
+
+#[path = "handoff.rs"]
+mod identity;

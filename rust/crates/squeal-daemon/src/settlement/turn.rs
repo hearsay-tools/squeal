@@ -292,8 +292,13 @@ impl Action {
                 if at_revision.is_some() && *at_revision != idle.revision {
                     return Ok(Err(Error::Stale));
                 }
-                turn.idle = Some(stored(idle, true)?);
-                write_turn = true;
+                patches.push(c.end_turn(
+                    tx,
+                    consumers::Turn {
+                        idle: Some(stored(idle, true)?),
+                        holds: turn.holds,
+                    },
+                )?);
             }
             Self::Trim { prior, next } => {
                 let Some(before) = &turn.idle else {

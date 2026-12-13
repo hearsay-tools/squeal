@@ -1,6 +1,6 @@
 //! The public `{at}` can repeat even within a single active turn. Only the
 //! scratch writer assigns the identity of each successful mark.
-use super::{Change, Key, Pin, Slot, apply, slots};
+use super::{Change, Key, Pin, Slot, apply, slots, stamp};
 use rusqlite::{Error, Result, Transaction};
 use squeal_json::{Value, object};
 
@@ -9,23 +9,18 @@ const PREFIX: &str = "dev.consumer-leave:";
 /// A comparison condition, not receipt authority. Retain the original pin and
 /// turn separately. The marker contains the generation and a 128-bit nonce.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct LeaveStamp {
-    marker: [u8; 66],
-    at: i64,
-}
+pub struct LeaveStamp(pub(super) stamp::Stamp);
 
 impl LeaveStamp {
     pub(super) fn native(&self) -> crate::socket::native::Leave {
-        // read() verified the entire marker as <generation>/<32 hex digits>.
-        let nonce = &self.marker[self.marker.len() - 32..];
         crate::socket::native::Leave {
-            at: self.at,
-            nonce: nonce.iter().copied().map(char::from).collect(),
+            at: self.at(),
+            nonce: self.0.nonce().to_owned(),
         }
     }
 
     pub fn at(&self) -> i64 {
-        self.at
+        self.0.at
     }
 
     pub fn current(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<bool> {
@@ -44,7 +39,7 @@ impl Pin {
     }
 
     fn read_stamp(&self, tx: &Transaction<'_>) -> Result<Option<LeaveStamp>> {
-        read(tx, self, Slot::Leaving.get(tx, &self.key)?.as_ref())
+        Ok(read(tx, self, Slot::Leaving.get(tx, &self.key)?.as_ref())?.map(LeaveStamp))
     }
 
     /// Main writer prelude. Publish only the committed return value. Never
@@ -61,47 +56,12 @@ pub(super) fn read(
     tx: &Transaction<'_>,
     pin: &Pin,
     value: Option<&Value>,
-) -> Result<Option<LeaveStamp>> {
-    let row = slots::all(tx, &pin.key.meta(PREFIX))?;
-    let (mark, raw) = match (value, row.get(&pin.key.slot())) {
-        (None, None) => return Ok(None),
-        (Some(Value::Object(mark)), Some(Value::String(raw))) if mark.len() == 1 => (mark, raw),
-        _ => return Err(Error::InvalidQuery),
-    };
-    let at = mark
-        .get("at")
-        .and_then(Value::as_i64)
-        .filter(|at| (0..=squeal_json::MAX_SAFE_INTEGER).contains(at))
-        .ok_or(Error::InvalidQuery)?;
-    let (marker, time) = raw
-        .as_str()
-        .and_then(|s| s.split_once(':'))
-        .ok_or(Error::InvalidQuery)?;
-    let nonce = marker
-        .strip_prefix(&pin.generation.0)
-        .and_then(|s| s.strip_prefix('/'))
-        .ok_or(Error::InvalidQuery)?;
-    if time != at.to_string()
-        || nonce.len() != 32
-        || !nonce
-            .bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-    {
-        return Err(Error::InvalidQuery);
-    }
-    Ok(Some(LeaveStamp {
-        marker: marker
-            .as_bytes()
-            .try_into()
-            .map_err(|_| Error::InvalidQuery)?,
-        at,
-    }))
+) -> Result<Option<stamp::Stamp>> {
+    stamp::read(tx, pin, PREFIX, value)
 }
 
 pub(super) fn mark(tx: &Transaction<'_>, pin: &Pin, at: i64) -> Result<()> {
-    let nonce: String = tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
-    let stamp = format!("{}/{nonce}:{at}", pin.generation.0);
-    slots::write(tx, &pin.key, PREFIX, Some(stamp.into()))?;
+    stamp::mint(tx, pin, PREFIX, at)?;
     slots::write(
         tx,
         &pin.key,
