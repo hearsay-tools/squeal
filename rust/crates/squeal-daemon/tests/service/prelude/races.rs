@@ -146,7 +146,7 @@ fn a_preflight_selected_without_an_engine_cannot_follow_a_registration() {
         let f = registered(&hook);
         let key = hooks::history::validate(&f.settings, &hook).unwrap();
         let old = writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
-            Ok(key.resolve(tx)?.unwrap().turn_stamp(tx)?)
+            key.resolve(tx)?.unwrap().turn_stamp(tx)
         })
         .unwrap();
         let reject = |engine: Option<String>, reason: Refusal| {
