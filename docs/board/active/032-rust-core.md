@@ -45,7 +45,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-93 Registration and context | review | H header, primer and supplemental text | TS vectors for registration, liveness and lateness preserve orders, marks and commands |
 | 032-94 Stop policy | review | H fast, slow, idle and wake decisions | Prove deadlines, holds, turn changes and handoff races under controlled clocks |
 | 032-95 Receipt authority | review | D reservations, waits and verdicts | No late submissions after retirement or cross-votes. No occupied lane between polls |
-| 032-96 Continuation wire | running (`505a9a72`) | D, H and JS client | Rotating wait pins and explicit Pi registration handover survive multi-poll and mixed news |
+| 032-96 Continuation wire | review | D, H and JS client | Rotating wait pins and explicit Pi registration handover survive multi-poll and mixed news |
 | 032-97 Pi shim | running (`3f5c9489`) | In-process Pi host | Delivery and rearm respect host deadlines, consumer isolation, disposal and handed registrations |
 | 032-98 OpenCode shim | running (`0dbee4ef`) | In-process OpenCode host | Parent lookup, ordering, idle and abort races proven on Node and Bun |
 | 032-99 Session roots | running (`e6240203`) | D private shell routing | Fast gates, retained root and child routing survive cwd changes and competing updates |
@@ -56,6 +56,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-104 Lifecycle | running (`2224ac01`) | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
 | 032-105 Context facts | running (`cc1b904d`) | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
 | 032-106 Command evidence | running (`279a15c3`) | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
+| 032-107 Guarded renewal | planned | H, D socket and JS client | Allow only explicit old-to-new generation on a direct shims-only debt renewal |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

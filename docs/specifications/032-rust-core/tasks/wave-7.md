@@ -505,3 +505,29 @@ currentness at submission. Return guard for 103's immediate CAS; no slot
 mutation. Verify TS vectors on both Nodes, unsupported selections, explicit
 pytest, no command evaluation, stale failure and racing withdrawal. No engine,
 service, host protocol or client edits.
+
+## Wave 7d: native process, owner and delivery assembly
+
+Use /worker. Common checks at top, 85 dispositions and 7c boundaries apply.
+Read the actual NOTES and call sites from your prerequisites; ask early about
+missing inputs. Keep the product path executable, not a second pure model.
+No holding a DB or registry lock over a wait. No re-resolving a successor
+when a call already has a pin. No writes from a client. No registration,
+count, ready signal or stale historical snapshot as proof of currentness.
+
+## 032-107 Guarded renewal
+
+Start H exchange and D socket at 96. Own those modules and JS client,
+focused tests only. A repeat owed header on a later prompt/tool re-registers
+in-turn, preserving primer debt (87), but changes generation. Implement one
+explicit success shape for that case on **shims only**, carrying the exact
+prior generation and distinct new generation, held header answer and receipt.
+Do not treat an unsolicited replacement as a successful Prepare. Require
+known old g, eligible direct Prepare, no Pi handed suppression, allowed answer
+family, no wait/continuation, no stale absorption across another binding.
+Keep ordinary matching strict. Unknown before first pin resolves at entry
+only. Callers must validate the result and change pin before using the vote,
+never replay an ambiguous write. Test acceptance as well as wrong old g,
+same g, wrong event/harness, ordinary mismatch, cross-session vote, changed
+local binding and missing receipt. Document server CAS and stale response
+constraints. No changes to host callbacks or TS.
