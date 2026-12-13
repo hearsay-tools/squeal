@@ -1,0 +1,207 @@
+//! One disposable owner. On error retire, then start with a fresh registration.
+mod batch;
+mod queue;
+pub use queue::fence;
+
+use crate::{
+    inventory, ledger, results,
+    scratch::Scratch,
+    writer::{self, Job, Priority, Writer},
+};
+use batch::Pending;
+use queue::Request;
+use squeal_engine::assembly::{Registration, Seed, WorktreeEngine};
+use squeal_store::{StoreKind, layout};
+use std::{io, sync::Arc};
+
+/// Writer state only. A committed transition is history, not a freshness proof.
+pub enum Progress {
+    Idle,
+    Pending,
+    Committed(Vec<results::Notification>),
+}
+
+pub struct Journal {
+    scratch: Scratch,
+    writer: Writer,
+    incarnation: Arc<str>,
+    engine: WorktreeEngine,
+    cursor: ledger::Cursor,
+    stamp: u64,
+    checked: Option<u64>,
+    pending: Option<Pending>,
+    failed: bool,
+}
+
+impl Journal {
+    /// No other producer for this root. Supply this scratch clone's main writer.
+    pub fn start(
+        scratch: &Scratch,
+        writer: &Writer,
+        reg: Registration,
+        now: u64,
+        at: i64,
+    ) -> io::Result<Self> {
+        let root = reg.env.root();
+        scratch.validate_root(root)?;
+        let common = layout::resolve_common_dir(root)?
+            .ok_or_else(|| io::Error::other("no common dir for journal"))?;
+        let main = common == root.join(".git");
+        let common = common
+            .into_os_string()
+            .into_string()
+            .map_err(|_| io::Error::other("non-UTF8 common dir"))?;
+        let root = root
+            .to_str()
+            .ok_or_else(|| io::Error::other("non-UTF8 journal root"))?
+            .to_owned();
+        let id = layout::worktree_id_of_real_path(&root);
+        fence(writer, &id)?;
+        let register = Job::new(id, Priority::Ledger, move |tx| {
+            ledger::register(tx, &root, &common, main, at)
+        });
+        let id = Request::new(register).wait(writer)?;
+        let (seed, cursor, stamp) = writer::snapshot(scratch, StoreKind::Main, |tx| {
+            let ledger = ledger::load(tx, &id)?;
+            let shared = inventory::load(tx)?;
+            let seed = Seed {
+                revision: ledger.revision,
+                rows: ledger.rows,
+                exact: ledger.exact,
+                known: results::load(tx, &id)?,
+                observed: shared.observed,
+                globs: shared.globs,
+            };
+            Ok((seed, ledger.cursor, shared.stamp))
+        })?;
+        let mut journal = Self {
+            scratch: scratch.clone(),
+            writer: writer.clone(),
+            incarnation: Arc::from(reg.incarnation.as_str()),
+            engine: WorktreeEngine::start(reg, seed, now)?,
+            cursor,
+            stamp,
+            checked: None,
+            pending: None,
+            failed: false,
+        };
+        journal.sync_shared()?;
+        Ok(journal)
+    }
+
+    pub fn engine(&self) -> &WorktreeEngine {
+        &self.engine
+    }
+    /// Drive and control only. Never swap engines or acknowledge outside the journal.
+    pub fn engine_mut(&mut self) -> &mut WorktreeEngine {
+        &mut self.engine
+    }
+
+    /// Advance one submission or reply. Keep polling while the engine is pending.
+    pub fn poll(&mut self, at: i64) -> io::Result<Progress> {
+        if self.failed {
+            return Err(io::Error::other("journal needs recovery"));
+        }
+        let result = self.advance(at);
+        self.failed = result.is_err();
+        result
+    }
+
+    fn advance(&mut self, at: i64) -> io::Result<Progress> {
+        let pending = match (self.pending.take(), self.engine.pending()) {
+            (None, None) => return Ok(Progress::Idle),
+            (None, Some((token, write))) => self.capture(token, write, at)?,
+            (Some(p), Some((token, _)))
+                if p.incarnation == self.incarnation && p.token == token =>
+            {
+                p
+            }
+            _ => return Err(io::Error::other("journal incarnation or token mismatch")),
+        };
+        // The one-shot ticket is private to this (incarnation, token), even across retries.
+        let commit = match pending.request.poll(&self.writer)? {
+            Err(request) => {
+                self.pending = Some(Pending { request, ..pending });
+                return Ok(Progress::Pending);
+            }
+            Ok(commit) => commit,
+        };
+        self.engine.ack(pending.token)?;
+        if let Some(cursor) = commit.cursor {
+            self.cursor = cursor;
+        }
+        if let Some(growth) = commit.growth
+            && growth.before == self.stamp
+        {
+            self.stamp = growth.after;
+        }
+        self.refresh_shared()?;
+        Ok(Progress::Committed(commit.notifications))
+    }
+
+    /// Before steps without a pending write. True means drive reconciliation again.
+    pub fn sync_shared(&mut self) -> io::Result<bool> {
+        self.sync(false)
+    }
+
+    /// Force a fresh snapshot at a reply boundary, even when the writer is idle.
+    pub fn refresh_shared(&mut self) -> io::Result<bool> {
+        self.sync(true)
+    }
+
+    fn sync(&mut self, force: bool) -> io::Result<bool> {
+        if self.failed {
+            return Err(io::Error::other("journal needs recovery"));
+        }
+        if self.engine.pending().is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "sync after journal ack",
+            ));
+        }
+        let result = self.check_shared(force);
+        self.failed = result.is_err();
+        result
+    }
+
+    fn check_shared(&mut self, force: bool) -> io::Result<bool> {
+        // Only cache an idle *pre-read* watermark. A job that commits during the
+        // read has a higher submission count, even before its commit is counted.
+        let stats = self.writer.stats();
+        if stats.closed {
+            return Err(io::Error::other("journal writer closed"));
+        }
+        let watermark = (!stats.active && stats.depth == 0).then_some(stats.submitted);
+        if !force && watermark.is_some() && self.checked == watermark {
+            return Ok(false);
+        }
+        let shared = writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+            if inventory::stamp(tx)? == self.stamp {
+                Ok(None)
+            } else {
+                inventory::load(tx).map(Some)
+            }
+        })?;
+        self.checked = watermark;
+        let Some(shared) = shared else {
+            return Ok(false);
+        };
+        if shared.stamp < self.stamp {
+            return Err(io::Error::other("journal growth stamp regressed"));
+        }
+        let changed = self
+            .engine
+            .merge_shared(shared.observed.as_ref(), &shared.globs)?;
+        self.stamp = shared.stamp;
+        Ok(changed)
+    }
+
+    /// Consume every retry and ticket before fencing. Only Ok proves safe teardown.
+    pub fn retire(self) -> io::Result<()> {
+        let id = self.engine.worktree().to_owned();
+        drop(self.pending);
+        let stopped = self.engine.shutdown();
+        fence(&self.writer, &id)?;
+        stopped
+    }
+}
