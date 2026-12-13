@@ -16,24 +16,12 @@ Waves 0 through 6 are on main. Stop here for human review of the development dae
 - D14: #379 tracks the replacement patch exception. Triage decides timing relative to cutover. The original hard-link edits are covered.
 - Preserve exact snapshot evidence and acknowledgements, including unnumbered changes. Withdraw invalid keys in the transaction, not at a later refresh. Never wait for external work inside a transaction. Keep u32 path ids and metadata digests. The SQLite errors the reader does not map are not proven unreachable. `worktree_exits` applies to one engine, not the clone.
 - `reviews/wave-6-r2.md` S1: unrelated growth no longer displaces a published waiter, but before first publication the engine still fences every project. Inject growth between cold discovery calls and count first publication and offers before attributing delays. Keep relevant growth and config-switch tests. Two Local slots are not a hard execution cap: Unleased edits count against later grants.
+- 032-71: compare the [first smoke](../../specifications/032-rust-core/research/wave-6-smoke.md) with the [repeat after repairs](../../specifications/032-rust-core/research/wave-6-smoke-r2.md). Time the first publication separately from the first result. Identify transient children and idle writes. Wave 10 needs a matched launcher benchmark with code and lint work.
 - Later: 032-24 to 032-28 wait for their own ports. Older code and lint stores stay `KNOWN` gaps until cutover (D8). The command path that harness lines print is decided at cutover (D12 Wave 11; three `KNOWN` gaps on both binaries).
 - Running commands: path lists go to git on stdin or under a byte bound, never unbounded argv (rows 032-24, 032-27, 032-28; 032-29 landed). `squeal-exec` copies Node's `execFile`/`spawnSync` exactly, so a `docker` or `git` that ignores SIGTERM hangs TypeScript and Rust alike. A bounded wait belongs in both, as a TypeScript fix plus a rust-parity row.
 - Accepted exceptions: the local time zone under a `TZ` Node rejects (`squeal-zone` NOTES), and `compare_utf16`'s private-use clamp next to a lone surrogate (`squeal-code` NOTES).
 - Known divergences recorded in NOTES: `ps-source`'s `tree.ts` drops a BOM; `ps-model` deep JSON and a lone-surrogate escape in store values. Text `ps` (without `--json` or `--locks`) exits 2 in this build.
 - TypeScript wording bug: `src/core/ps/work.ts` prints "its record, token and last use are has a format this release does not know"; a maintenance fix regenerates six lines of `test/contracts/ps-snapshot/`.
-
-### Wave 6: one development daemon per clone
-
-Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The development entrypoint does not ship.
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 032-71 Initial memory and lock smoke | running (`51e401b8`) | boat.dev research after integration | Record measured idle PSS including children, writer queue and SQLite contention against the historical wt-3 baseline, with limitations. |
-
-032-71 pending (2026-12-13). Historical TS `wt-3` reference `47876a34b5` (spec 025 `research/idle-ram-baseline.md`), not a paired launcher benchmark (Wave 10). Both development daemon runs on boat.dev use three linked 500-file roots, one split across two projects, concurrent edits, idle twice and retirement. Compare PSS including children, writer queue and SQLite contention.
-
-- `c34308e1` measures superseded `5655d1733d` (review `51203332`, FAIL). Two roots had 481 known files each while the split root still had none. The latter progressed near drain. See `research/wave-6-fairness.md` for the reproduced loss of admission.
-- `51e401b8` repeats on `cca4bcd06c` (base `45b2490a07`) alongside independent review `37ef1c3f`. Journal revocation and unrelated peer growth changed the measured paths. Check the first progress of each root as well as settlement.
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

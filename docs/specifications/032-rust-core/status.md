@@ -82,6 +82,14 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - Verification: exact candidate CI 49115964027, Rust 49115928811 (macOS, Ubuntu x64 and ARM), Rust parity 49115928736 and Private material 49115928741 passed. Local launch: all 13 including Linux user scope with eight test threads. Key, version, CLI parity and handoff: 323 Vitest cases each on Node 22.19.0 and 26.13.0. R2 ran 72 engine and 37 daemon live tests per Node order. Squeal gave no affected verdict for Rust paths. The unrelated local Antigravity stop latency check measured 80 then 85 ms against a strict 80 ms limit. The comparison with `97829ceaff` reused the same failure, not an independent run. 032-57 still requires the public launcher for all twelve schedules. Keep R2 S1 (cold discovery before first publication) distinct from the repaired waiter case.
 
+- 2026-12-13, coordinator `4ff61713`: 032-71 on boat.dev. On [R1 `5655d1733d`](research/wave-6-smoke.md) the split root first ran 2.530 s after both peers finished. The driver missed its current results before quiet. Edits and idle readings (9.65 and 9.61 MiB PSS per worktree) used a second lifetime on the same stores. The [controlled reproduction](research/wave-6-fairness.md) showed how unrelated growth could displace a waiter, not the exact sequence in that run.
+
+- [R2 `cca4bcd06c`](research/wave-6-smoke-r2.md) measured the executable code that landed in R3. All three roots recorded a first result within 10.181 s. The driver saw all three by 10.426 s. This does not time first publication or guarantee fairness. After quiet, explicit refresh verified all 1,500 files current in the same lifetime. Concurrent edits caused 18 expected failures and 18 recoveries. All three databases passed integrity and foreign key checks. Main writer queue time totaled 2.617 s. No busy BEGIN attempts. Code and lint took no jobs.
+
+- At 120 and 420 seconds after parking, total PSS was 30.70 and 30.63 MiB (10.23 and 10.21 per worktree), with no children at either reading. One unidentified child appeared briefly between parking and the first reading. Main committed 42 times while quiet. The [historical TS baseline](../025-performance/research/idle-ram-baseline.md) (`wt-3`, `47876a34b5`, 187.1 and 186.9 MiB per worktree including store) used different tests and sessions. No paired savings or lock elimination claim. Both sandboxes were deleted.
+
+- Main `48f2d7d684` passed CI 49117870010, Rust 49117869972, Rust parity 49117869963 and Private material 49117869993. Stop after Wave 6 for human review. No release or Wave 7 dispatch.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).
