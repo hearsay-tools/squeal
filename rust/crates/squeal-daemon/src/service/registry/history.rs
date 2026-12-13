@@ -3,6 +3,17 @@
 use super::*;
 
 impl Registry {
+    pub fn bindings(&self) -> Vec<Active> {
+        self.roots
+            .values()
+            .filter_map(|s| match s {
+                Slot::Active { engine, .. } => Some(Active::Engine(engine.clone())),
+                Slot::History { binding, .. } => Some(Active::History(binding.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(super) fn reserve_start(
         &mut self,
         root: &OsString,

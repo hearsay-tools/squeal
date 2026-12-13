@@ -1,5 +1,10 @@
 use super::*;
-use crate::service::{HistoryAccess, HistoryRequest};
+use crate::{
+    consumers::TurnStamp,
+    service::{History, HistoryAccess, HistoryRequest},
+    settlement,
+    socket::Reply,
+};
 
 #[test]
 fn a_completed_projection_cannot_survive_even_a_transient_engine() {
@@ -23,8 +28,6 @@ fn a_completed_projection_cannot_survive_even_a_transient_engine() {
     );
     assert_eq!(reply, Err(Refusal::Conflict));
 }
-
-use crate::{consumers::TurnStamp, service::History, settlement, socket::Reply};
 
 fn history(
     s: &Service,

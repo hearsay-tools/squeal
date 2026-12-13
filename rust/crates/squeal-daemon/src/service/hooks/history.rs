@@ -128,35 +128,23 @@ fn bind(
     stamp: Option<&TurnStamp>,
     end: Instant,
 ) -> Result<Option<Pins>> {
-    let preparing = matches!(hook.action, Action::Prepare(_));
-    let generation = match &hook.action {
-        Action::Prepare(p) => p.generation.as_ref(),
-        _ => None,
-    };
-    let known = writer::snapshot(&service.scratch, StoreKind::Main, |tx| {
-        let Some(c) = key.resolve(tx)? else {
-            return Ok(None);
-        };
-        Ok(Some((c.harness(tx)?, c)))
-    })
-    .map_err(|_| Refusal::Failed)?;
-    let Some((harness, consumer)) = known else {
-        return if preparing && generation.is_none() && stamp.is_none() {
+    let Some(consumer) = requester(&service.scratch, key, hook, end)? else {
+        return if stamp.is_none() {
             Ok(None)
         } else {
             Err(Refusal::Conflict)
         };
     };
-    if harness != hook.harness || generation.is_some_and(|g| g != consumer.generation()) {
-        return Err(Refusal::Conflict);
-    }
-    registry::check(end)?;
-    let pin = history.resolve(&consumer, harness, preparing)?;
+    let pin = history.resolve(
+        &consumer,
+        hook.harness,
+        matches!(hook.action, Action::Prepare(_)),
+    )?;
     // Resolve first. A prompt between a previous read and resolution could
     // otherwise attach the old observation to its new, perfectly valid pin.
     if let Some(expected) = stamp {
         let current = writer::snapshot(&service.scratch, StoreKind::Main, |tx| {
-            Ok(consumer.harness(tx)? == harness && consumer.turn_stamp(tx)? == *expected)
+            Ok(consumer.harness(tx)? == hook.harness && consumer.turn_stamp(tx)? == *expected)
         })
         .map_err(|_| Refusal::Failed)?;
         if !current {

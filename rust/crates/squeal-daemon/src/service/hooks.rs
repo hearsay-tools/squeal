@@ -236,6 +236,37 @@ impl<H> Call<'_, H> {
     }
 }
 
+/// Resolve the requester, never the token owner. Both admission paths call
+/// this under lifecycle exclusion; only unpaired Prepare permits absence.
+fn requester(
+    scratch: &Scratch,
+    key: &Key,
+    hook: &Hook,
+    end: Instant,
+) -> Result<Option<consumers::Pin>> {
+    let known = writer::snapshot(scratch, StoreKind::Main, |tx| {
+        let Some(c) = key.resolve(tx)? else {
+            return Ok(None);
+        };
+        Ok(Some((c.harness(tx)?, c)))
+    })
+    .map_err(|_| Refusal::Failed)?;
+    let requested = match &hook.action {
+        Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
+            p.generation.as_ref()
+        }
+        _ => None,
+    };
+    registry::check(end)?;
+    match known {
+        Some((h, c)) if h == hook.harness && requested.is_none_or(|g| g == c.generation()) => {
+            Ok(Some(c))
+        }
+        None if requested.is_none() && matches!(hook.action, Action::Prepare(_)) => Ok(None),
+        _ => Err(Refusal::Conflict),
+    }
+}
+
 impl Service {
     pub(super) fn event(
         &self,
@@ -254,30 +285,9 @@ impl Service {
         )
         .map_err(|_| Refusal::Invalid)?;
         let (pins, changes) = self.lifecycle.exclusive(end, || {
-            let known = writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
-                let Some(c) = key.resolve(tx)? else {
-                    return Ok(None);
-                };
-                Ok(Some((c.harness(tx)?, c)))
-            })
-            .map_err(|_| Refusal::Failed)?;
-            let requested = match &hook.action {
-                Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
-                    p.generation.as_ref()
-                }
-                _ => None,
-            };
-            registry::check(end)?;
-            let pins = match known {
-                Some((h, c))
-                    if h == hook.harness && requested.is_none_or(|g| g == c.generation()) =>
-                {
-                    let p = engine.bind(&c, h)?;
-                    Some((c, p))
-                }
-                None if requested.is_none() && matches!(hook.action, Action::Prepare(_)) => None,
-                _ => return Err(Refusal::Conflict),
-            };
+            let pins = requester(&self.scratch, &key, hook, end)?
+                .map(|c| engine.bind(&c, hook.harness).map(|p| (c, p)))
+                .transpose()?;
             Ok((pins, engine.changes.load(Ordering::Acquire)))
         })?;
         let env =

@@ -111,16 +111,6 @@ impl Registry {
         }
         Ok(engine)
     }
-    pub fn bindings(&self) -> Vec<Active> {
-        self.roots
-            .values()
-            .filter_map(|s| match s {
-                Slot::Active { engine, .. } => Some(Active::Engine(engine.clone())),
-                Slot::History { binding, .. } => Some(Active::History(binding.clone())),
-                _ => None,
-            })
-            .collect()
-    }
     pub fn begin_change(&mut self, end: Instant) -> Result<(), Refusal> {
         self.accepting(end)?;
         // A retiring root may still have accepted work in any side FIFO.
@@ -168,7 +158,7 @@ impl Registry {
         let roots = self
             .roots
             .iter()
-            .filter_map(|(root,slot)| {
+            .filter_map(|(root, slot)| {
                 let phase = match slot {
                     Slot::History { .. } | Slot::ClosingHistory { .. } | Slot::QuarantinedHistory(_) => return None,
                     Slot::Starting => "starting",

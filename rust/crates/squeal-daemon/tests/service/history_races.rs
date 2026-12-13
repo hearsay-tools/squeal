@@ -165,3 +165,42 @@ fn paused_offer_cannot_publish_to_the_successor_book() {
     });
     assert_eq!(reply, Err(Refusal::Conflict));
 }
+
+#[test]
+fn a_foreign_turn_or_replaced_generation_cannot_restore_history() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let old = open(s, &f.settings);
+    let first = prepare("main", Some(old.clone()));
+    let mut stamp = None;
+    history(s, &f.settings, &first, |ctx| {
+        let (c, _) = ctx.pins.as_ref().unwrap();
+        stamp =
+            Some(writer::snapshot(ctx.scratch, StoreKind::Main, |tx| c.turn_stamp(tx)).unwrap());
+        epoch(ctx)
+    })
+    .unwrap();
+    let fresh = open(s, &f.settings);
+    assert!(old != fresh);
+    let mut wrong = prepare("main", Some(fresh));
+    wrong.harness = Harness::Codex;
+    for hook in [first, wrong] {
+        assert_eq!(
+            history(s, &f.settings, &hook, |_| panic!("wrong requester")),
+            Err(Refusal::Conflict)
+        );
+    }
+    let stamp = stamp.unwrap();
+    for agent in ["main", "missing"] {
+        assert_eq!(
+            HistoryAccess(s).admit(
+                &f.settings,
+                &prepare(agent, None),
+                HistoryRequest::Prepare(Some(&stamp)),
+                end(),
+                |_| panic!("wrong generation")
+            ),
+            Err(Refusal::Conflict)
+        );
+    }
+}
