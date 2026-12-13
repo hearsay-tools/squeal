@@ -15,6 +15,8 @@ Begin at the blast radius: the diff, its callers, its contracts, its tests. Ask 
 
 For Rust parity, apply spec 032 D15. Check the named difference against actual consumers and tests. Do not dismiss a machine, exit, correctness or frozen-surface mismatch as cosmetic.
 
+For changes to public commands, flags, settings or defaults, compare the affected `reference/` entries and generated examples to the actual parser and loaders (005 D6). Check scope, prerequisites, consent and what a successful result proves. A green coverage test checks names, not the meaning of the prose.
+
 ## 3. Label
 
 Every finding is **proven**, **plausible** or **unverified**, with file and line, the spec quote or the failure scenario, and a fix sized for one worker. Blocking is only a proven break of a spec goal or a row's done-when. Plausible is never blocking: a plausible race, a lint reach, a hardening idea is a note. Pre-existing code outside the range, and the spec folder's own review and lessons files, are outside the review. Board or status drift is a finding to report, not a thing to repair.

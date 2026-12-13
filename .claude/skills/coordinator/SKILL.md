@@ -53,6 +53,8 @@ Before each landing, read the CI result of main's last landing (`gh run list --b
 
 After PASS, follow **Landing** in `docs/agent-messages.md` for the queue, migration check, exact-SHA gates, handoff and recovery. Confirm `origin/main` contains the exact push. A primary checkout on a clean, owned `main` can fast-forward to that explicit SHA; leave a detached, dirty or another session's checkout alone.
 
+**Public reference (005 D6).** When a wave changes commands, flags, settings or defaults, include the matching `reference/` entries and regenerated skill catalog in the candidate (`reference/README.md`). When the catalog differs from the last release, sync the reviewed tree to `hearsay-tools/web` as described there and verify the site deployment. After publication check the release's `Docs drift` result. Report a failed comparison or inaccessible site explicitly and recheck after repair.
+
 ## 7. Retire
 
 `worker destroy <id>`. On `incomplete` with nothing of the worker left on disk or in `git worktree list`: `git worktree remove --force <path>`, `git branch -D cez/<id8>`, destroy again *(Squeal)*.
