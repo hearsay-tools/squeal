@@ -104,20 +104,31 @@ pub(super) fn grace(
             return Err(rusqlite::Error::InvalidQuery);
         }
         let (stored, _) = stop_facts::stored_pending(&status.raw)?;
+        // An inspection has no keyed/current proof. A file phase alone
+        // cannot turn an unkeyed file into a pending check (115).
+        let fast = status.keys.iter().any(|key| {
+            let f = &key.test_file;
+            key.key.is_some()
+                && engine
+                    .files
+                    .binary_search_by(|l| (&l.project, &l.path).cmp(&(&f.project, &f.path)))
+                    .is_ok_and(|index| {
+                        let file = &engine.files[index];
+                        file.owner.as_deref() == Some(squeal_policy::TESTS_GROUP)
+                            && matches!(file.phase, Some(Phase::Queued | Phase::Running(_)))
+                    })
+        });
         Ok((
-            stored || status.header.pending,
+            stored || status.header.pending || fast,
             !status.header.holds.is_empty(),
         ))
     })
     .map_err(unavailable)?;
+    hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
     ctx.recheck()?;
-    let fast = engine.files.iter().any(|file| {
-        file.owner.as_deref() == Some(squeal_policy::TESTS_GROUP)
-            && matches!(file.phase, Some(Phase::Queued | Phase::Running(_)))
-    });
     Ok(machine.grace(
         clock.now(),
-        pending || engine.refining || fast,
+        pending || engine.refining,
         held || engine.hold_until.is_some() || engine.conflict,
     ))
 }

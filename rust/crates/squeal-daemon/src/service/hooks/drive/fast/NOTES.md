@@ -39,23 +39,32 @@ with a report id **still requires a verdict**. There is no new wire field.
   under the same generation and turn. Only successful End can nudge pending
   work (best effort, 100 ms cap in Handle). Fast never requests groups.
 
+## Missing main (032-148)
+
+- Like `src/harness/shared/stop.ts`, wait before registering. Only a missing
+  nonquiet main reaches `observe::grace`. Pair 101 `Owner::inspect` with
+  `External::absent_status` in a short Main snapshot. Count runner refinement,
+  stored pending minus group lanes and queued/running keyed test files.
+  Holds skip grace. This can only postpone registration, never prove current
+  outcomes. `stop::Fast::grace` shares the clock and cap with registered Stop.
+- `Service::event` admits missing Poll and Cancel to `drive`, which routes
+  them to `fast::control` before any receipt checkout. Keep using the original
+  server and engine, harness, session and agent, and only the latest WaitId.
+  `Engine.absent` holds at most 32 waits, one per consumer key, scavenged on
+  admission. Each retains the original bounded entry and Fast state until the
+  2 s deadline. No evidence or receipt. Any lifecycle epoch change on this
+  engine invalidates the wait, even a different consumer or an open then end.
+- Poll checks out once. Cancellation can still win until token rotation or
+  removal immediately before `at_stop`. The lifecycle fence rechecks absence
+  under exclusion. Only this call's own committed registration can seed speech.
+  A failure during grace is in that header, not a held delta. A failure after
+  the seed remains owed. `tests/service/fast/first.rs` exercises both cuts.
+
 ## Differences and integration limits
 
-- TS `src/harness/shared/stop.ts` waits before `newsText` registers a missing
-  main. Here 122 observation and 127 parking both need a consumer pin. We
-  call 114 `at_stop` **before** the wait and use only that original seed.
-  `failure_after_at_stop_seed_stays_owed_not_a_reconstructed_header` shows
-  the difference: a new failure arriving during that wait gives silence,
-  then held Context, then silence after acceptance. TS would include it in
-  the first header. Cancellation can also leave the registration in place.
-  This is a parity gap, not an accepted prose difference. Correction needs
-  a fenced absent-consumer observation and poll before opening, not a new
-  header reconstructed from a later read. For already registered consumers
-  the post-grace read includes the new failure in this Stop.
 - Live 109 owns liveness and refuses stale observations. No engine launch,
-  fallback to recorded history, or process assurance here. On this base a
-  Fresh cut can still wait behind active JS. Pending lacks current evidence
-  for other lanes. Integrate the mixed-flight proof at 111, not in policy.
+  fallback to recorded history, or process assurance here. Only a fresh
+  projection after grace can authorize a live current claim.
 - The JS engine rejects lint-enabled registration. `tests/service/fast`
   exercises code with live evidence, and explicitly supplies 122 History
   for seeded lint and the requested-stop versus outage test. These run the
