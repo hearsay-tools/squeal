@@ -292,3 +292,6 @@ fn expired_token_cannot_rotate_while_writing() {
     })
     .unwrap();
 }
+
+#[path = "pin_entry.rs"]
+mod pin_entry;

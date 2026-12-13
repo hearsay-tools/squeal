@@ -22,6 +22,8 @@ use crate::{
 use rusqlite::Transaction;
 use squeal_hooks::{Hook, Lifecycle};
 use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
+#[cfg(feature = "daemon-allocator")]
+use std::sync::{Condvar, Mutex};
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -38,6 +40,8 @@ pub struct Owner {
     main: Writer,
     code: Writer,
     lint: Writer,
+    #[cfg(feature = "daemon-allocator")]
+    requester: (Mutex<bool>, Condvar),
     busy: AtomicBool,
     closed: AtomicBool,
     forget: Forget,
@@ -50,6 +54,8 @@ impl Owner {
             main: writers.writer(StoreKind::Main),
             code: writers.writer(StoreKind::Code),
             lint: writers.writer(StoreKind::Lint),
+            #[cfg(feature = "daemon-allocator")]
+            requester: Default::default(),
             busy: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             forget,
@@ -60,6 +66,34 @@ impl Owner {
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
+    }
+
+    /// Serialize only live requester snapshots and binds, before attempting
+    /// lifecycle exclusion once. A mutation or a Busy from work still wins.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn live_requester<T>(
+        &self,
+        deadline: Instant,
+        work: impl FnOnce() -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        let (reading, ready) = &self.requester;
+        let mut active = reading.lock().unwrap();
+        while *active {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or(Refusal::Unavailable)?;
+            #[cfg(test)]
+            if let Some(waiting) = PIN_WAIT.take() {
+                waiting.send(()).unwrap();
+            }
+            active = ready.wait_timeout(active, remaining).unwrap().0;
+        }
+        *active = true;
+        drop(active);
+        let result = self.exclusive(deadline, work);
+        *reading.lock().unwrap() = false;
+        ready.notify_all();
+        result
     }
 
     /// Also use this admission for restoring durable pins into a new authority.
@@ -181,4 +215,10 @@ fn check_root(worktree: &str, key: &Key) -> Result<(), Refusal> {
     } else {
         Ok(())
     }
+}
+
+#[cfg(all(test, feature = "daemon-allocator"))]
+thread_local! {
+    pub(crate) static PIN_ENTER: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    pub(crate) static PIN_WAIT: std::cell::Cell<Option<std::sync::mpsc::Sender<()>>> = const { std::cell::Cell::new(None) };
 }

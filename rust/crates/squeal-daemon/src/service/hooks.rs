@@ -241,7 +241,12 @@ impl Service {
             hook.agent.as_str().ok_or(Refusal::Invalid)?,
         )
         .map_err(|_| Refusal::Invalid)?;
-        let (pins, changes) = self.lifecycle.exclusive(end, || {
+        let (pins, changes) = self.lifecycle.live_requester(end, || {
+            #[cfg(test)]
+            if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
+                probe();
+            }
+            LiveFence::new(self, Some(&engine), hook.harness).check(end)?;
             let pins = requester(&self.scratch, &key, hook, true, end)?
                 .map(|c| engine.bind(&c, hook.harness).map(|p| (c, p)))
                 .transpose()?;

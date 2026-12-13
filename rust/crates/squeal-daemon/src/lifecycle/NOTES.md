@@ -103,6 +103,15 @@ other enrollment/restore use `owner.exclusive(deadline, || ...)` around the
 engine, harness and turn identity in assembly. No external map lock or SQL
 transaction spans a ticket wait. Concurrent lifecycle admission returns Busy.
 
+For live engine hook entry only (032-263), use `owner.live_requester(end,
+|| ...)` instead. Competing requester reads take turns before `exclusive`,
+within the original deadline. Recheck the selected engine before resolving
+and binding once. No registry lock, SQL or receipt reservation during the
+wait. Release the turn before constructing the environment or running the
+driver, so Cancel can still win against a checked-out Poll. A mutation,
+closed owner or failed bind still refuses without retry. No change to
+history, private calls, driver checks or token deadlines. No FIFO guarantee.
+
 This exclusion makes the main generation authoritative through side seeding.
 Side cleanup also checks the exact stamp. No cross-store atomicity. A failed
 cleanup still attempts the other side and other departures within budget.
