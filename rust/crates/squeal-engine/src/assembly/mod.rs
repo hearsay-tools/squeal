@@ -10,6 +10,7 @@ mod run;
 mod scan;
 mod status;
 mod writer;
+pub use run::PendingRun;
 pub use status::{Control, FileStatus, Status};
 
 use crate::{
