@@ -4,7 +4,7 @@ use crate::socket::Settings;
 use crate::writer::{Job, Priority};
 use std::sync::mpsc;
 #[path = "repo.rs"]
-mod repo;
+pub(super) mod repo;
 use repo::{repo, wait};
 
 fn end() -> Instant {

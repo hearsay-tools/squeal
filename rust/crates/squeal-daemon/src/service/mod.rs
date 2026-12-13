@@ -3,6 +3,8 @@ pub(crate) mod hooks;
 pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
 mod output;
+#[cfg_attr(not(test), allow(dead_code))] // 032-184: wired by native dispatch at integration.
+pub(crate) mod preflight;
 pub(crate) mod private;
 mod registry;
 mod temp;
