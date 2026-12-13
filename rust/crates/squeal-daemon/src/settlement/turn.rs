@@ -3,8 +3,9 @@ mod fast;
 
 use super::{Error, Held, Pin, Result, await_result, matches};
 use crate::{
-    consumers::{self, Change, Idle, LeaveStamp, Slot},
+    consumers::{self, Change, Idle, LeaveStamp, Slot, TurnStamp},
     receipts::{Authority, Reservation},
+    socket::native::Stamp,
 };
 use rusqlite::Transaction;
 use squeal_hooks::{
@@ -96,6 +97,27 @@ enum Effect {
 }
 
 impl<P> Authority<Held, P> {
+    /// Capture `turn` in the local prelude snapshot. RecordWait does not
+    /// rotate it, so a successful guarded commit confirms that exact stamp.
+    pub fn record_wait_stamped(
+        &self,
+        pin: &Pin,
+        turn: &TurnStamp,
+        by: Instant,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<(Pin, Stamp)> {
+        let c = turn.consumer();
+        if c.key().identity().agent_id != "main" {
+            return Err(Error::Stale);
+        }
+        let harness = pin.identity().harness;
+        let prior = turn.clone();
+        let next = self.immediate(pin, c, Action::RecordWait, by, move |tx| {
+            Ok(prior.current(tx)? && prior.consumer().harness(tx)? == harness && check(tx)?)
+        })?;
+        Ok((next, turn.stamp(None)))
+    }
+
     /// Real child Stop prelude. Only the committed Main job can identify this
     /// leave. A later snapshot may already show a different mark at `at`.
     pub fn mark_leaving(

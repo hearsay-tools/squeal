@@ -1,5 +1,6 @@
 //! Scratch-only, separate from the TS turn bytes and from live receipt authority.
-use super::{Key, Pin, slots};
+use super::{Key, LeaveStamp, Pin, slots};
+use crate::socket::native::Stamp;
 use rusqlite::{Error, Result, Transaction};
 use squeal_json::Value;
 
@@ -67,6 +68,18 @@ impl Pin {
 }
 
 impl TurnStamp {
+    pub(crate) fn consumer(&self) -> &Pin {
+        &self.pin
+    }
+
+    pub(crate) fn stamp(&self, leave: Option<LeaveStamp>) -> Stamp {
+        Stamp {
+            generation: self.pin.generation().clone(),
+            turn: self.epoch,
+            leave: leave.map(|mark| mark.native()),
+        }
+    }
+
     /// False on departure, replacement or rotation. Missing or corrupt evidence
     /// for the still-registered generation is an error, never an initial turn.
     pub fn current(&self, tx: &Transaction<'_>) -> Result<bool> {

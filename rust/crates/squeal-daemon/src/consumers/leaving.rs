@@ -15,6 +15,15 @@ pub struct LeaveStamp {
 }
 
 impl LeaveStamp {
+    pub(super) fn native(&self) -> crate::socket::native::Leave {
+        // read() verified the entire marker as <generation>/<32 hex digits>.
+        let nonce = str::from_utf8(self.marker.last_chunk::<32>().unwrap()).unwrap();
+        crate::socket::native::Leave {
+            at: self.at,
+            nonce: nonce.into(),
+        }
+    }
+
     pub fn at(&self) -> i64 {
         self.at
     }
@@ -62,7 +71,7 @@ pub(super) fn read(
     let at = mark
         .get("at")
         .and_then(Value::as_i64)
-        .filter(|&at| at >= 0)
+        .filter(|at| (0..=squeal_json::MAX_SAFE_INTEGER).contains(at))
         .ok_or(Error::InvalidQuery)?;
     let (marker, time) = raw
         .as_str()
