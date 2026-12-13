@@ -1,19 +1,27 @@
 //! Clone-wide authority for hook lifecycle operations, independent of engine readiness.
 mod client;
 mod departure;
+mod open;
+mod sides;
+
 pub use client::call;
+pub use open::{Open, Registered, Seed};
+pub use sides::{Lines, Sides, forget_lines, lines};
 
 use crate::{
-    consumers::Pin,
+    consumers::{Key, Pin},
     scratch::Scratch,
     socket::Refusal,
-    writer::{Writer, Writers},
+    writer::{self, Completion, Job, Rejected, Writer, Writers},
 };
 use rusqlite::Transaction;
-use squeal_store::StoreKind;
+use squeal_hooks::{Hook, Lifecycle};
+use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 use std::{
+    path::Path,
     sync::atomic::{AtomicBool, Ordering},
-    time::Instant,
+    thread,
+    time::{Duration, Instant},
 };
 
 /// Delete a generation's saved main header in the transaction that removes it.
@@ -72,19 +80,6 @@ fn timely(deadline: Instant) -> Result<(), Refusal> {
         Ok(())
     }
 }
-
-mod open;
-mod sides;
-pub use open::{Open, Registered, Seed};
-pub use sides::{Lines, Sides, lines};
-
-use crate::{
-    consumers::Key,
-    writer::{self, Completion, Job, Rejected},
-};
-use squeal_hooks::{Hook, Lifecycle};
-use squeal_store::layout::worktree_id_of_real_path;
-use std::{path::Path, thread, time::Duration};
 
 /// The session scope spans *all* worktree registrations of this clone.
 pub enum Scope<'a> {

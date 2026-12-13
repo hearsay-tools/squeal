@@ -206,3 +206,9 @@ fn header_lines_are_guarded_by_generation_with_only_typed_command_holes() {
 
 #[path = "lifecycle/departure.rs"]
 mod departure;
+
+#[path = "lifecycle/owner.rs"]
+mod owner;
+
+#[path = "lifecycle/fence.rs"]
+mod fence;

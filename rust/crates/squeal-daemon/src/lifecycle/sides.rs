@@ -74,8 +74,14 @@ pub fn lines(tx: &Transaction<'_>, pin: &Pin, command: &str) -> Sql<Lines> {
 }
 
 pub(super) fn forget(tx: &Transaction<'_>, pin: &Pin, header: Forget) -> Sql<()> {
-    tx.execute("DELETE FROM meta WHERE key=?", [key(pin)])?;
+    forget_lines(tx, pin)?;
     header(tx, pin)
+}
+
+/// In the same transaction as a successful guarded debt clear, or retirement.
+pub fn forget_lines(tx: &Transaction<'_>, pin: &Pin) -> Sql<()> {
+    tx.execute("DELETE FROM meta WHERE key=?", [key(pin)])?;
+    Ok(())
 }
 
 impl Owner {
