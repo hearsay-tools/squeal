@@ -71,10 +71,10 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-119 Fast Stop | planned | D fast Stop and Pi settle | News, handoff and guarded end under contention |
 | 032-120 Slow Stop | planned | D waiting entry | Required requests, turn and hold precede delivery |
 | 032-121 Idle decisions | planned | D idle wake and end-turn | Cancellable turn-pinned wait with actual rekey and trim |
-| 032-122 Common projection | planned | D delivery and Stop read adapter | One observation per step with immediate guards and independent sides |
-| 032-123 Down paths | planned | No-engine contract challenge | Ordered counterexamples and safe assembly plan |
-| 032-124 Report budget | planned | H and D disclosure limits | Real boundary cases preserve speech, commands and exact charges |
-| 032-125 Confirmation | planned | D registration and engine | Unobserved change invalidates a current claim without rotating unchanged guard |
+| 032-122 Common projection | running (`3fb646c2`) | D delivery and Stop read adapter | One observation per step with immediate guards and independent sides |
+| 032-123 Down paths | running (`0133d4d8`) | No-engine contract challenge | Ordered counterexamples and safe assembly plan |
+| 032-124 Report budget | running (`252432d3`) | H and D disclosure limits | Real boundary cases preserve speech, commands and exact charges |
+| 032-125 Confirmation | running (`83696906`) | D registration and engine | Unobserved change invalidates a current claim without rotating unchanged guard |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
