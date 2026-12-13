@@ -184,3 +184,34 @@ fn concurrent_record_keeps_its_idle_turn_through_silent_fast_handoff() {
 
 #[path = "delivery.rs"]
 mod delivery;
+
+#[path = "policy.rs"]
+mod policy;
+
+impl Case {
+    fn act(&self, agent: &str, action: settlement::Action) {
+        let mut h = prepare(agent, None);
+        h.harness = self.who;
+        self.f
+            .service
+            .event(&self.f.settings.root, &self.id, &h, end(), |ctx, _| {
+                let (c, p) = ctx.pins.as_ref().unwrap();
+                let new = ctx
+                    .book
+                    .immediate(p, c, action, end(), |_| Ok(true))
+                    .unwrap();
+                ctx.advance(new)?;
+                Ok(Miss)
+            })
+            .unwrap();
+    }
+    fn refused(&self, mut hook: Hook) -> Refusal {
+        hook.harness = self.who;
+        call(&self.f, &self.id, hook)
+            .err()
+            .expect("unexpected successful reply")
+    }
+    fn child(&self, active: bool, fork: bool) -> Reply {
+        self.request(stop("child", Event::SubagentStop { active, fork }))
+    }
+}
