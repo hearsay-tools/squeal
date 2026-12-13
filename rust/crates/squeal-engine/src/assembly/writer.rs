@@ -66,7 +66,8 @@ impl WorktreeEngine {
         if let Some(batch) = self.pass.take() {
             return self.accept_pass(batch);
         }
-        if let Some(next) = self.publishing.take() {
+        if let Some(mut next) = self.publishing.take() {
+            next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
             // The host can be lost while this inventory was on the writer queue.
             if self.restart {

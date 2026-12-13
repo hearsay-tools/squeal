@@ -37,7 +37,15 @@ pub struct ProjectKey {
 }
 
 #[derive(Debug)]
+pub(super) enum ClosurePath {
+    File(PathId),
+    Listing(Directory),
+    Git,
+}
+
+#[derive(Debug)]
 pub struct FileKey {
+    pub(super) closure: Box<[ClosurePath]>,
     pub key: String,
     pub dependencies: String,
     pub runtime: String,
@@ -46,6 +54,23 @@ pub struct FileKey {
     pub imports: Option<Vec<Imports>>,
     pub view: Option<String>,
     pub unmade: Vec<PathId>,
+}
+
+impl FileKey {
+    /// Resolve exactly the ordered key segments used for the walk view, before inventory ack.
+    pub fn closure_paths(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
+        if self.closure.is_empty() {
+            return Err(invalid("inventory already acknowledged"));
+        }
+        self.closure
+            .iter()
+            .map(|p| match *p {
+                ClosurePath::File(id) => Ok(path(ledger, id)?.to_owned()),
+                ClosurePath::Listing(dir) => super::marker(ledger, dir),
+                ClosurePath::Git => Ok(".git".into()),
+            })
+            .collect()
+    }
 }
 
 pub struct Impact {
@@ -142,6 +167,12 @@ pub struct Index {
 }
 
 impl Index {
+    pub(crate) fn release_closures(&mut self) {
+        for (_, key) in &mut self.files {
+            key.closure = Box::default();
+        }
+    }
+
     pub(super) fn new(live: Weak<()>, epoch: u64, declared: Vec<super::policy::Rule>) -> Self {
         Self {
             live,

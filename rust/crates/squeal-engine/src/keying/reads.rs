@@ -1,7 +1,9 @@
 //! Read the acknowledged ledger and views. Disk reads here are additional
 //! evidence, never a substitute for an unobserved file or directory.
 use super::{
-    FileKey, Imports, Index, Observation, ProjectKey, directory, invalid,
+    FileKey, Imports, Index, Observation, ProjectKey, directory,
+    index::ClosurePath,
+    invalid,
     plan::{File, Plan, Project},
 };
 use crate::{
@@ -131,6 +133,7 @@ impl Inputs<'_> {
         }
         let mut inputs = BTreeSet::from_iter(shared.iter().copied());
         let mut segments = vec![];
+        let mut closure = Vec::with_capacity(file.paths.len());
         let mut listings = vec![];
         for (name, hash) in &project.environment.descriptor.files {
             if name.ends_with('/') {
@@ -144,11 +147,17 @@ impl Inputs<'_> {
         for name in &file.paths {
             let hash = self.hash(name)?;
             segments.push(encode_segment(name, hash.as_deref()));
-            if name.ends_with('/') {
-                listings.push((directory(self.ledger, name)?, hash.unwrap()));
-            } else if name != ".git" {
-                inputs.insert(self.id(name)?);
-            }
+            closure.push(if name.ends_with('/') {
+                let dir = directory(self.ledger, name)?;
+                listings.push((dir, hash.unwrap()));
+                ClosurePath::Listing(dir)
+            } else if name == ".git" {
+                ClosurePath::Git
+            } else {
+                let id = self.id(name)?;
+                inputs.insert(id);
+                ClosurePath::File(id)
+            });
         }
         let mut paths = file.runtime.keys().cloned().collect::<Vec<_>>();
         sort_utf16(&mut paths);
@@ -182,6 +191,7 @@ impl Inputs<'_> {
         let view = walk_view(env, &project.installed, &file.paths, |name| self.view(name));
         let imports = self.imports(source, &file.closure.imports, hashes)?;
         Ok(FileKey {
+            closure: closure.into_boxed_slice(),
             key,
             inputs: inputs.into_iter().collect(),
             dependencies,

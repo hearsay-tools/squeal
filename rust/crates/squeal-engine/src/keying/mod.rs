@@ -51,6 +51,13 @@ fn path(ledger: &Ledger, id: PathId) -> io::Result<&str> {
     str::from_utf8(ledger.paths().require(id)?).map_err(io::Error::other)
 }
 
+fn marker(ledger: &Ledger, dir: Directory) -> io::Result<String> {
+    Ok(match dir {
+        None => "./".into(),
+        Some(id) => format!("{}/", path(ledger, id)?),
+    })
+}
+
 fn directory(ledger: &Ledger, listing: &str) -> io::Result<Directory> {
     if listing == "./" {
         return Ok(None);

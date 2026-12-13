@@ -62,12 +62,7 @@ impl Directories {
         }
         self.named
             .iter()
-            .map(|id| {
-                Ok(match id {
-                    None => "./".into(),
-                    Some(id) => format!("{}/", path(ledger, *id)?),
-                })
-            })
+            .map(|&id| super::marker(ledger, id))
             .collect()
     }
 }

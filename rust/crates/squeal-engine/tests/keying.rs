@@ -202,3 +202,6 @@ fn bundled_session_rekeys_after_host_invalidation() {
     assert_ne!(t.key(&before, &a.path), t.key(&after, &a.path));
     session.close(wait).unwrap();
 }
+
+#[path = "keying/inventory.rs"]
+mod inventory;
