@@ -6,6 +6,7 @@ pub use environment::{before_engine, environment};
 use crate::{
     consumers::{Facts, Key, Opened},
     context::{self, External, Presence},
+    hook_presence::MainGuard,
     lifecycle::{Fence, Open, Owner, Seed, Sides},
     scratch::Scratch,
     socket::Refusal,
@@ -39,7 +40,7 @@ pub fn handle(
     if !(0..=squeal_json::MAX_SAFE_INTEGER).contains(&at) {
         return Err(Refusal::Invalid);
     }
-    let Lifecycle::Open { process, .. } = &hook.action else {
+    let Lifecycle::Open { .. } = &hook.action else {
         owner.end(root, hook, at, fence, deadline)?;
         return Ok(LifecycleReply::Ended(1));
     };
@@ -47,17 +48,27 @@ pub fn handle(
     if inputs.env.root().as_os_str() != root.as_os_str() {
         return Err(Refusal::Invalid);
     }
-    let opened = open(
-        owner,
-        fence,
-        Open::Request(hook),
-        hook.harness,
-        process.as_ref(),
-        at,
-        inputs,
-        deadline,
-    )?
-    .ok_or(Refusal::Failed)?;
+    request(owner, fence, hook, at, inputs, None, deadline)
+}
+
+pub(crate) fn request(
+    owner: &Owner,
+    fence: &mut impl Fence,
+    hook: &Hook<Lifecycle>,
+    at: i64,
+    inputs: Inputs<'_>,
+    guard: Option<MainGuard>,
+    deadline: Instant,
+) -> Result<LifecycleReply, Refusal> {
+    let Lifecycle::Open { process, .. } = &hook.action else {
+        return Err(Refusal::Invalid);
+    };
+    let root = inputs.env.root();
+    let mut seed = Header::acquire(inputs, hook.harness, process.as_ref(), at, deadline, false)?;
+    seed.guard = guard;
+    let opened = seed
+        .register(owner, fence, root, Open::Request(hook), deadline)?
+        .ok_or(Refusal::Failed)?;
     let generation = opened.consumer.generation().clone();
     if !opened.kept {
         Ok(LifecycleReply::Opened(generation))
@@ -102,10 +113,7 @@ pub fn open(
         deadline,
         matches!(op, Open::AtStop(_)),
     )?;
-    let policy = sides(seed.external.policy())?;
-    Ok(owner
-        .open(root, op, seed, policy, fence, deadline)?
-        .map(|r| r.opened))
+    seed.register(owner, fence, root, op, deadline)
 }
 
 /// The Stop answer needs the history actually seeded, not a reconstruction
@@ -138,6 +146,7 @@ struct Header {
     external: External,
     harness: Harness,
     stop: bool,
+    guard: Option<MainGuard>,
 }
 impl Header {
     fn acquire(
@@ -166,7 +175,22 @@ impl Header {
             external,
             harness,
             stop,
+            guard: None,
         })
+    }
+
+    fn register(
+        self,
+        owner: &Owner,
+        fence: &mut impl Fence,
+        root: &Path,
+        op: Open<'_>,
+        deadline: Instant,
+    ) -> Result<Option<Opened>, Refusal> {
+        let policy = sides(self.external.policy())?;
+        Ok(owner
+            .open(root, op, self, policy, fence, deadline)?
+            .map(|r| r.opened))
     }
 }
 
@@ -178,6 +202,11 @@ impl Seed for Header {
     type Data = Data;
 
     fn read(&self, tx: &Transaction<'_>, key: &Key) -> Sql<(Facts, Data)> {
+        if let Some(guard) = &self.guard
+            && !guard.revalidate(tx)?
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         let (facts, seed) = self.external.read(tx, key, self.harness)?;
         Ok((
             facts,

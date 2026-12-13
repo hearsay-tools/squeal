@@ -1,9 +1,12 @@
-use super::{Forget, Owner, timely};
+use super::{Fence, Forget, Owner, Scope, timely};
 use crate::{
-    consumers,
+    consumers, context,
+    hook_presence::History,
+    hook_registration,
     launch::ServerGuard,
     scratch::Scratch,
     socket::{self, Pong, Refusal, Request, Settings},
+    waiter_lock,
     writer::Writers,
 };
 use squeal_hooks::{Hook, Lifecycle, LifecycleReply};
@@ -31,7 +34,15 @@ pub fn call(
         root: root.into(),
         hook,
     };
-    dispatch(scratch, request, deadline, forget, offline).map(|(_, result)| result)
+    dispatch(
+        scratch,
+        request,
+        Target::Lookup,
+        deadline,
+        forget,
+        |owner, _, root, hook, end| offline(owner, root, hook, end),
+    )
+    .map(|(_, result)| result)
 }
 
 /// Open a native consumer before ensure, even if this root has no engine.
@@ -50,28 +61,82 @@ pub fn open_with(
         settings: settings.clone(),
         hook,
     };
-    dispatch(scratch, request, deadline, forget, offline)
+    dispatch(
+        scratch,
+        request,
+        Target::Lookup,
+        deadline,
+        forget,
+        |owner, _, root, hook, end| offline(owner, root, hook, end),
+    )
+}
+
+/// Native tag 11, after separate preflight and before any allowed ensure.
+/// Pass the pinned Ready greeting, or None only after initial absence. Never
+/// reselect a successor or infer launch permission from the seed or an error.
+pub fn open_seeded(
+    scratch: &Scratch,
+    settings: &Settings,
+    expected: Option<&Pong>,
+    hook: Hook<Lifecycle>,
+    deadline: Instant,
+) -> io::Result<(Option<Pong>, Reply)> {
+    settings.check_size()?;
+    let request = Request::HookOpen {
+        settings: settings.clone(),
+        hook,
+    };
+    dispatch(
+        scratch,
+        request,
+        Target::Selected(expected),
+        deadline,
+        context::forget,
+        |owner, guard, root, hook, end| {
+            open_inactive(
+                owner,
+                &mut waiter_lock::Offline(scratch),
+                settings,
+                &hook,
+                end,
+                |at| History::private(scratch, &root, guard, at, end),
+            )
+        },
+    )
+}
+
+enum Target<'a> {
+    Lookup,
+    Selected(Option<&'a Pong>),
 }
 
 fn dispatch(
     scratch: &Scratch,
     request: Request,
+    target: Target<'_>,
     deadline: Instant,
     forget: Forget,
-    offline: impl FnOnce(&Owner, PathBuf, Hook<Lifecycle>, Instant) -> Reply,
+    offline: impl FnOnce(&Owner, &ServerGuard, PathBuf, Hook<Lifecycle>, Instant) -> Reply,
 ) -> io::Result<(Option<Pong>, Reply)> {
     scratch.validate_root(request.hook_root().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let remote = |owner: Pong| {
+        if owner.lifecycle != socket::Lifecycle::Ready {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let result = match socket::call(scratch, &owner, &request, deadline)? {
+            Ok(value) => {
+                Ok(LifecycleReply::decode(&value).map_err(|_| io::ErrorKind::InvalidData)?)
+            }
+            Err(refusal) => Err(refusal),
+        };
+        Ok((Some(owner), result))
+    };
+    if let Target::Selected(Some(owner)) = target {
+        return remote(owner.clone());
+    }
     let mut guard = loop {
         match socket::ping(scratch, deadline) {
-            Ok(owner) if owner.lifecycle == socket::Lifecycle::Ready => {
-                let result =
-                    match socket::call(scratch, &owner, &request, deadline)? {
-                        Ok(value) => Ok(LifecycleReply::decode(&value)
-                            .map_err(|_| io::ErrorKind::InvalidData)?),
-                        Err(refusal) => Err(refusal),
-                    };
-                return Ok((Some(owner), result));
-            }
+            Ok(owner) if owner.lifecycle == socket::Lifecycle::Ready => return remote(owner),
             Ok(_) => {} // Starting or stopping, never a reason to take over.
             Err(e)
                 if matches!(
@@ -87,6 +152,9 @@ fn dispatch(
             }
             Err(e) => return Err(e),
         }
+        if matches!(target, Target::Selected(_)) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         thread::sleep(
             Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
         );
@@ -96,17 +164,92 @@ fn dispatch(
         &mut guard,
         &request,
         deadline,
-        |root, hook, end| {
+        |guard, root, hook, end| {
             if !consumers::has_store(scratch).map_err(|_| Refusal::Failed)? {
                 return Ok(LifecycleReply::Miss);
             }
             timely(end)?;
             let writers = Writers::open(scratch).map_err(|_| Refusal::Failed)?;
             let owner = Owner::new(scratch, &writers, forget);
-            let result = timely(end).and_then(|_| offline(&owner, root, hook, end));
+            let result = timely(end).and_then(|_| offline(&owner, guard, root, hook, end));
             writers.close().map_err(|_| Refusal::Failed)?;
             result
         },
     )?;
     Ok((None, result))
+}
+
+fn now() -> Result<i64, Refusal> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| d.as_millis().try_into().ok())
+        .ok_or(Refusal::Failed)
+}
+
+// The original owner stays pinned throughout. Check the non-SQL evidence
+// again after lifecycle waits; the writer separately checks Main at read.
+struct Checked<'a, F> {
+    fence: &'a mut F,
+    history: &'a History<'a>,
+}
+
+impl<F: Fence> Checked<'_, F> {
+    fn recheck(&self) -> Result<(), Refusal> {
+        self.history
+            .recheck(now()?)
+            .map_err(|_| Refusal::Unavailable)
+    }
+}
+
+impl<F: Fence> Fence for Checked<'_, F> {
+    fn revoke_and_drain(&mut self, scope: Scope<'_>, end: Instant) -> Result<(), Refusal> {
+        self.recheck()?;
+        self.fence.revoke_and_drain(scope, end)?;
+        self.recheck()
+    }
+
+    fn bind(&mut self, pin: &consumers::Pin) -> Result<(), Refusal> {
+        self.recheck()?;
+        self.fence.bind(pin)
+    }
+
+    fn departed(&mut self, pins: &[consumers::Pin]) -> Result<(), Refusal> {
+        self.fence.departed(pins)
+    }
+}
+
+/// Tag 11 only. The caller excludes engine transitions or holds exclusive
+/// lifetime. A seed is consumer grace, not evidence that launch took place.
+pub(crate) fn open_inactive<'a>(
+    owner: &Owner,
+    fence: &mut impl Fence,
+    settings: &Settings,
+    hook: &Hook<Lifecycle>,
+    deadline: Instant,
+    observe: impl FnOnce(i64) -> io::Result<History<'a>>,
+) -> Reply {
+    let scratch = &owner.scratch;
+    let at = now()?;
+    let history = observe(at).map_err(|_| Refusal::Unavailable)?;
+    hook_registration::before_engine(scratch, settings, |env| {
+        let presence = history.seed().map_err(|_| Refusal::Unavailable)?;
+        let guard = history.main_guard().map_err(|_| Refusal::Unavailable)?;
+        hook_registration::request(
+            owner,
+            &mut Checked {
+                fence,
+                history: &history,
+            },
+            hook,
+            at,
+            hook_registration::Inputs {
+                scratch,
+                env,
+                presence,
+            },
+            Some(guard),
+            deadline,
+        )
+    })
 }

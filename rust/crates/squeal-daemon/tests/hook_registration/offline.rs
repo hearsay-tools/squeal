@@ -40,33 +40,9 @@ fn offline_resume_uses_private_inputs_and_survives_lifetime_change() {
     if let Lifecycle::Open { process, .. } = &mut resume.action {
         *process = Some(Process::Pid(std::process::id()));
     }
-    let reply = lifecycle::call(
-        &s,
-        &settings.root,
-        resume,
-        end(),
-        context::forget,
-        |owner, root, hook, deadline| {
-            before_engine(&s, &settings, |env| {
-                let inputs = Inputs {
-                    scratch: &s,
-                    env,
-                    presence: Presence::down(Down::default()),
-                };
-                handle(
-                    owner,
-                    &mut Offline,
-                    &root,
-                    &hook,
-                    12,
-                    Some(inputs),
-                    deadline,
-                )
-            })
-        },
-    )
-    .unwrap()
-    .unwrap();
+    let (server, reply) = lifecycle::open_seeded(&s, &settings, None, resume, end()).unwrap();
+    assert!(server.is_none());
+    let reply = reply.unwrap();
     let LifecycleReply::Opened(generation) = reply else {
         panic!("expected registration");
     };
@@ -108,8 +84,23 @@ fn offline_resume_uses_private_inputs_and_survives_lifetime_change() {
     writer::snapshot(&s, StoreKind::Main, |tx| {
         let owed = context::owed(tx, &pin)?.unwrap();
         assert!(!owed.primer);
-        assert_eq!(pin.registered_at(), 12);
-        assert_eq!(pin.view(tx)?.told(1).unwrap().told_at, 12);
+        let at = pin.registered_at();
+        assert_eq!(pin.view(tx)?.told(1).unwrap().told_at, at);
+        let Some(squeal_text::daemon::Daemon::Down(h)) = &owed.seed.header.daemon else {
+            panic!("a registration is not a running engine")
+        };
+        assert_eq!(h.starting_since, Some(at as f64));
+        assert_eq!(
+            pin.read(tx, consumers::Slot::Liveness)?.stored().unwrap()["startingSince"],
+            at
+        );
+        assert!(
+            pin.key()
+                .registration(tx)?
+                .unwrap()
+                .get("scanned")
+                .is_none()
+        );
         #[cfg(target_os = "linux")]
         if squeal_presence::host::pid_namespace().is_some() {
             let p = pin.read(tx, consumers::Slot::Process)?;
@@ -163,7 +154,7 @@ fn offline_resume_uses_private_inputs_and_survives_lifetime_change() {
                 Open::Repeat(pin),
                 Harness::ClaudeCode,
                 None,
-                12,
+                pin.registered_at() + 1,
                 inputs(&s, env),
                 end(),
             )

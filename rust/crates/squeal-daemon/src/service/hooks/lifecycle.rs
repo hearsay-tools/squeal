@@ -86,21 +86,24 @@ impl Service {
         } else {
             let settings = supplied.ok_or(Refusal::NotRegistered)?;
             self.validate(settings)?;
-            hook_registration::before_engine(&self.scratch, settings, |env| {
-                hook_registration::handle(
-                    &self.lifecycle,
-                    &mut fence,
-                    root,
-                    hook,
-                    at,
-                    Some(Inputs {
-                        scratch: &self.scratch,
-                        env,
-                        presence: Presence::down(Down::default()),
-                    }),
-                    end,
-                )
-            })
+            // The transition reservation covers the exact absence check and
+            // the entire Open. Never hold the map over a presence or DB read.
+            let check = |_: &Scratch, path: &Path| {
+                let mut registry = self.registry.lock().unwrap();
+                if registry.changing && matches!(registry.engine(path, end), Ok(None)) {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::other("inactive root lost"))
+                }
+            };
+            crate::lifecycle::open_inactive(
+                &self.lifecycle,
+                &mut fence,
+                settings,
+                hook,
+                end,
+                |at| hook_presence::History::peer(&self.scratch, root, &check, at, end),
+            )
         }?;
         let reply = result.encode()?;
         fence.check(end)?;

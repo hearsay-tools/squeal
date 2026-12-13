@@ -26,7 +26,9 @@ pub fn lifecycle_once(
         root: root.into(),
         hook,
     };
-    lifecycle_request(scratch, guard, &request, deadline, handle)
+    lifecycle_request(scratch, guard, &request, deadline, |_, root, hook, end| {
+        handle(root, hook, end)
+    })
 }
 
 pub(crate) fn lifecycle_request(
@@ -34,7 +36,7 @@ pub(crate) fn lifecycle_request(
     guard: &mut ServerGuard,
     request: &Request,
     deadline: Instant,
-    handle: impl FnOnce(PathBuf, Hook<Lifecycle>, Instant) -> Outcome,
+    handle: impl FnOnce(&ServerGuard, PathBuf, Hook<Lifecycle>, Instant) -> Outcome,
 ) -> io::Result<Outcome> {
     check(deadline)?;
     owner::check(scratch, guard.lifetime_file())?;
@@ -48,7 +50,9 @@ pub(crate) fn lifecycle_request(
         let peer = thread::Builder::new().spawn_scoped(scope, move || {
             client::exchange(client, token, &data, expected, deadline)
         })?;
-        serve(server, scratch, token, deadline, handle)?;
+        serve(server, scratch, token, deadline, |root, hook, end| {
+            handle(guard, root, hook, end)
+        })?;
         let reply = peer
             .join()
             .map_err(|_| io::Error::other("lifecycle client failed"))??;
