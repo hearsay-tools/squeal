@@ -11,3 +11,5 @@ pub mod writer;
 
 #[cfg(feature = "daemon-allocator")]
 pub mod allocator;
+
+pub mod results;
