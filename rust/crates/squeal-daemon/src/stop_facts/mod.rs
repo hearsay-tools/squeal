@@ -35,6 +35,8 @@ pub struct Inputs<'a> {
     pub engine: Option<&'a Evidence>,
 }
 
+/// Owned except for group names and policy. Probe and recheck sides outside SQL;
+/// the caller sets `fast.news` only for a report it actually admitted.
 pub struct Facts<'a> {
     policy: &'a Policy,
     pub guard: Guard,
@@ -66,6 +68,8 @@ fn daemon(s: &Status) -> Result<stop::Daemon> {
     })
 }
 
+/// Project the paired status and test reads before releasing their main snapshot.
+/// History is not evidence that a required test completed or a failure is current.
 pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Result<Facts<'a>> {
     let status = i.status;
     let snap = i.tests.snapshot(i.roots);
@@ -198,6 +202,7 @@ impl Facts<'_> {
     pub fn files(&self) -> stop::Files<'_> {
         self.files.borrow()
     }
+    /// In unrestricted `news::plan` order, for IdleWait's index selection.
     pub fn entries(&self) -> Vec<stop::Delta<'_>> {
         self.files.entries()
     }
@@ -205,9 +210,11 @@ impl Facts<'_> {
     pub fn untold_indices(&self) -> &[usize] {
         &self.files.indices
     }
+    /// Project NUL path, in the same order as `required().open_tests`.
     pub fn open_files(&self) -> &[J] {
         &self.files.open_files
     }
+    /// Running and predecessor counts for `stop::Hold::pending_before`.
     pub fn pending_before(&self, group: &str) -> (bool, Vec<(&str, u64)>) {
         self.files.pending_before(self.policy, group)
     }

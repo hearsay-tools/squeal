@@ -16,7 +16,14 @@ fn policy(e: &WorktreeEnv, ext: &External) -> Policy {
 #[test]
 fn rekey_trims_only_the_changed_file_and_the_next_snapshot_observes_a_failure() {
     let (_tmp, s, _guard, w, e) = fixture();
-    fs::write(e.root().join("squeal.config.json"),r#"{"checks":[{"name":"earlier","runner":"vitest","tests":["**/b"],"at":"stop"},{"name":"later","runner":"vitest","tests":["**/a"],"at":"stop","after":["earlier"]}]}"#).unwrap();
+    fs::write(
+        e.root().join("squeal.config.json"),
+        r#"{"checks":[
+        {"name":"earlier","runner":"vitest","tests":["**/b"],"at":"stop"},
+        {"name":"later","runner":"vitest","tests":["**/a"],"at":"stop","after":["earlier"]}
+    ]}"#,
+    )
+    .unwrap();
     let pin = register(&w, &e);
     let ext = external(&s, &e);
     let policy = policy(&e, &ext);
@@ -185,5 +192,93 @@ fn a_queued_file_without_a_key_is_not_a_pending_check() {
         assert!(next.fast.fast_pending);
         Ok(())
     });
+    w.close().unwrap();
+}
+
+#[test]
+fn first_fast_poll_yields_to_the_matching_waiter_before_news() {
+    use stop::{Entry, FastAction, Slow, SlowAction};
+    let (_tmp, s, _guard, w, e) = fixture();
+    fs::write(
+        e.root().join("squeal.config.json"),
+        r#"{"slow":{"include":["**/a"]},"stop":{"requireSlowSuite":true,"slowWaitMs":20}}"#,
+    )
+    .unwrap();
+    let pin = register(&w, &e);
+    let ext = external(&s, &e);
+    let policy = policy(&e, &ext);
+    let id = ext.worktree().to_owned();
+    write(&w, move |tx| {
+        tx.execute(
+            "INSERT INTO revisions VALUES(?,1,5,NULL,0,'watch','[]')",
+            [&id],
+        )?;
+        tx.execute(
+            "INSERT INTO test_file_keys VALUES(?,'app','a','K',1,'queued')",
+            [&id],
+        )
+    });
+    let read =
+        || writer::snapshot(&s, StoreKind::Main, |tx| history(tx, &pin, &ext, &policy)).unwrap();
+    let first = read();
+    assert!(first.fast.lane_pending && !first.fast.fast_pending);
+    assert_eq!(first.required().open_tests, ["slow"]);
+    let event = squeal_hooks::Event::Stop {
+        active: false,
+        guarded: false,
+    };
+    let Entry::Fast(mut fast) = stop::enter(Harness::Codex, &event, true, 7, 0, policy.wait_ms)
+    else {
+        panic!()
+    };
+    assert!(matches!(
+        fast.poll(0, &first.view(None), &first.required(), &first.fast),
+        FastAction::Pending(_)
+    ));
+    let mut slow = Slow::begin(
+        Harness::Codex,
+        150,
+        7,
+        policy.slow_wait_ms,
+        &first.required(),
+    )
+    .unwrap();
+    let p = pin.clone();
+    write(&w, move |tx| {
+        consumers::apply(tx, &[p.patch(tx, Change::StopWait(Harness::Codex))?])
+    });
+    let next = read();
+    let mut poll = || fast.poll(150, &next.view(None), &next.required(), &next.fast);
+    assert_eq!(poll(), FastAction::PrepareNews { register: false });
+    let FastAction::End(end) = poll() else {
+        panic!("expected handoff")
+    };
+    assert!(end.handoff);
+    let p = pin.clone();
+    write(&w, move |tx| {
+        let idle = consumers::Idle {
+            handoff_at: Some(151),
+            ..Default::default()
+        };
+        consumers::apply(
+            tx,
+            &[p.patch(
+                tx,
+                Change::Turn(consumers::Turn {
+                    idle: Some(idle),
+                    holds: 0,
+                }),
+            )?],
+        )
+    });
+    let idle = read();
+    assert!(matches!(
+        slow.poll(151, &idle.view(None), &idle.required()),
+        SlowAction::Pending(_)
+    ));
+    let SlowAction::TakeTurn(hold) = slow.poll(171, &idle.view(None), &idle.required()) else {
+        panic!("expected waiting hold")
+    };
+    assert_eq!(hold.groups, ["slow"]);
     w.close().unwrap();
 }

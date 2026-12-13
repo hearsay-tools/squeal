@@ -1,4 +1,20 @@
-use squeal_daemon::{launch::ServerGuard, scratch::Scratch, stop_facts, writer::Writers};
+use rusqlite::{Result, Transaction};
+use squeal_daemon::{
+    consumers::{self, Change, Key, Pin},
+    context::{External, Presence},
+    launch::ServerGuard,
+    ledger,
+    lifecycle::Sides,
+    scratch::Scratch,
+    stop_facts, test_news,
+    writer::{self, Completion, Job, Priority, Writer, Writers},
+};
+use squeal_hooks::{Harness, Origin, news::TempRoots, stop};
+use squeal_keys::volatile::VtPattern;
+use squeal_presence::Down;
+use squeal_store::StoreKind;
+use stop_facts::{Inputs, Policy};
+
 use squeal_worktree::WorktreeEnv;
 use std::{
     fs,
@@ -97,21 +113,6 @@ fn a_stalled_git_child_cannot_extend_the_call() {
     );
     w.close().unwrap();
 }
-
-use rusqlite::{Result, Transaction};
-use squeal_daemon::{
-    consumers::{self, Change, Key, Pin},
-    context::{External, Presence},
-    ledger,
-    lifecycle::Sides,
-    test_news,
-    writer::{self, Completion, Job, Priority, Writer},
-};
-use squeal_hooks::{Harness, Origin, news::TempRoots, stop};
-use squeal_keys::volatile::VtPattern;
-use squeal_presence::Down;
-use squeal_store::StoreKind;
-use stop_facts::{Inputs, Policy};
 
 fn commit<T: Send + 'static>(writer: &Writer, job: Job<T>) -> T {
     let mut ticket = writer.submit(job).unwrap();

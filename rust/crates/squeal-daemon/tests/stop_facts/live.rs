@@ -5,7 +5,7 @@ use squeal_hooks::header::Rest;
 use squeal_presence::DaemonView;
 use squeal_states::model::{CheckId, Kind, Outcome, TestFileRef};
 
-// One real, settled file. Wave 111 supplies this pair of proofs to assembly.
+// One real, settled file. Row 111 supplies this pair of proofs to assembly.
 fn project<'a>(
     tx: &Transaction<'_>,
     pin: &Pin,
@@ -126,7 +126,9 @@ fn inspected_is_not_current_and_only_changed_told_fingerprints_hold() {
         false,
     );
     let config = repo.root.join("squeal.config.json");
-    let text=fs::read_to_string(&config).unwrap().replacen('{',r#"{"checks":[{"name":"suite","runner":"nodeTest","at":"stop"}],"stop":{"blockOnKnownFailures":true,"requireFullSuite":true,"maxHolds":3},"# ,1);
+    let extra = r#"{"checks":[{"name":"suite","runner":"nodeTest","at":"stop"}],
+        "stop":{"blockOnKnownFailures":true,"requireFullSuite":true,"maxHolds":3},"#;
+    let text = fs::read_to_string(&config).unwrap().replacen('{', extra, 1);
     fs::write(config, text).unwrap();
     let _guard = ServerGuard::acquire(&repo.scratch).unwrap();
     let (owners, _) = single_slot(&repo);

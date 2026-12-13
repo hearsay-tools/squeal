@@ -9,7 +9,7 @@ pub struct Policy {
     pub(super) worktree: String,
     pub(super) loaded: squeal_json::Object,
     pub(super) groups: PolicyFacts,
-    pub(super) lint: HashMap<String, String>,
+    lint: HashMap<String, String>,
     pub(super) lint_groups: Vec<String>,
     pub(super) lint_blocking: bool,
     pub(super) code: Option<Complexity>,
@@ -43,17 +43,19 @@ impl Policy {
                 .and_then(Value::as_array)
                 .ok_or(Error::InvalidQuery)?;
             for tool in l["tools"].as_array().ok_or(Error::InvalidQuery)? {
-                let owner = checks.iter().find(|c| {
+                // Resolve ownership *before* filtering by Stop. The first
+                // matching group can own this tool at another moment.
+                let owner = checks.iter().position(|c| {
                     c["lint"].as_bool() == Some(true)
                         || c["lint"]
                             .as_array()
                             .is_some_and(|tools| tools.contains(tool))
                 });
-                if let Some(group) = owner.filter(|g| g["at"] == "stop") {
-                    let name = group["name"]
-                        .as_str()
-                        .ok_or(Error::InvalidQuery)?
-                        .to_owned();
+                if let Some(group) = owner
+                    .map(|n| &groups.groups()[n])
+                    .filter(|g| g.stop_requires)
+                {
+                    let name = group.name.as_str().ok_or(Error::InvalidQuery)?.to_owned();
                     if !lint_groups.contains(&name) {
                         lint_groups.push(name.clone());
                     }
