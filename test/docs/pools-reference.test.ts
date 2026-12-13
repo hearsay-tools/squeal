@@ -9,6 +9,10 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import {
+  parseReferenceFile,
+  type Setting as SettingEntry,
+} from "../../scripts/reference-format.js";
 import * as configFile from "../../src/core/daemon/config-file.js";
 import {
   loadRemoteSettings,
@@ -21,7 +25,6 @@ import {
   describePoolsDrift,
   POOLS_REFERENCE,
   type Scope,
-  type SettingEntry,
   sourceCandidates,
 } from "./pools-inventory.js";
 import { poolsScopes } from "./pools-scopes.js";
@@ -53,40 +56,8 @@ function observeTop() {
   return { pools: settings.pools, repositories: settings.repositories };
 }
 
-const ENTRY_KEYS = ["name", "description", "default"];
-
-/** The reference as written, with the format of `tasks/wave-48.md` checked. */
-function readReference(text: string): SettingEntry[] {
-  const parsed: unknown = JSON.parse(text);
-  if (!Array.isArray(parsed)) throw new Error(`${POOLS_REFERENCE} must be a JSON array`);
-  const seen = new Set<string>();
-  return parsed.map((entry: unknown, i) => {
-    const at = `${POOLS_REFERENCE} entry ${i}`;
-    if (typeof entry !== "object" || entry === null) throw new Error(`${at} must be an object`);
-    const keys = Object.keys(entry).sort().join(",");
-    if (keys !== [...ENTRY_KEYS].sort().join(","))
-      throw new Error(`${at} must have exactly ${ENTRY_KEYS.join(", ")}`);
-    for (const key of ENTRY_KEYS) {
-      const value = (entry as Record<string, unknown>)[key];
-      if (typeof value !== "string" || value.trim() === "" || /[\n\r]/.test(value)) {
-        throw new Error(`${at}: "${key}" must be one line of text`);
-      }
-    }
-    const { name, description } = entry as SettingEntry;
-    // 005-170's renderer takes a key with no whitespace: `<ssh-pool>`, not `<ssh pool>`.
-    if (/\s/.test(name)) throw new Error(`${at}: name \`${name}\` has whitespace`);
-    if (seen.has(name)) throw new Error(`${POOLS_REFERENCE} names \`${name}\` twice`);
-    seen.add(name);
-    if (/`/.test(name) || /`/.test((entry as SettingEntry).default))
-      throw new Error(`${at}: name and default are plain text`);
-    const prose = description.replace(/`[^`]*`/g, "");
-    if (/\]\(|<[a-z/!]|^#|\|/.test(prose))
-      throw new Error(`${at}: description has a link, HTML, heading or table`);
-    return entry as SettingEntry;
-  });
-}
-
-const reference = () => readReference(readFileSync(join(ROOT, POOLS_REFERENCE), "utf8"));
+const reference = () =>
+  parseReferenceFile("pools", readFileSync(join(ROOT, POOLS_REFERENCE), "utf8"));
 const scopes = () => poolsScopes(topKeys(), observeTop);
 const candidates = sourceCandidates(ROOT);
 
@@ -262,25 +233,5 @@ describe("the inventory fails closed", () => {
   it("when the source scan finds too little", () => {
     expect(() => sourceCandidates(join(scratch, "nowhere"))).toThrow();
     expect(candidates.length).toBeGreaterThan(500);
-  });
-
-  it("when the reference is not a JSON array of three one-line strings", () => {
-    expect(() => readReference("{}")).toThrow("must be a JSON array");
-    expect(() => readReference("not json")).toThrow();
-    expect(() => readReference('[{"name":"a","description":"b"}]')).toThrow("exactly");
-    expect(() => readReference('[{"name":"a","description":"b\\nc","default":"x"}]')).toThrow(
-      "one line",
-    );
-    expect(() =>
-      readReference(
-        '[{"name":"a","description":"b","default":"x"},{"name":"a","description":"c","default":"x"}]',
-      ),
-    ).toThrow("twice");
-    expect(() =>
-      readReference('[{"name":"pools.<ssh pool>.x","description":"b","default":"x"}]'),
-    ).toThrow("whitespace");
-    expect(() => readReference('[{"name":"a","description":"see [x](y)","default":"x"}]')).toThrow(
-      "link",
-    );
   });
 });

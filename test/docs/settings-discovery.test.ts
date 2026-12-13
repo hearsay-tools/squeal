@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { checkGroups } from "../../src/core/daemon/policy-checks.js";
 import { containerTargets } from "../../src/core/daemon/policy-containers.js";
 import { pytestProjects } from "../../src/core/daemon/policy-pytest.js";
-import { compareSettings, parseSettings } from "./settings-catalog.js";
+import { compareSettings } from "./settings-catalog.js";
 import {
   type DiscoveryPlan,
   discoverSettings,
@@ -113,43 +113,5 @@ describe("the discovery", () => {
       }),
     );
     expect(found.problems[0]).toBe("x: the leaf threw on a probe: boom");
-  });
-});
-
-describe("a settings file that cannot be read fails closed", () => {
-  const good = { name: "stop.waitMs", description: "Milliseconds `Stop` waits.", default: "0" };
-  const errorsOf = (value: unknown): readonly string[] => {
-    const parsed = parseSettings(typeof value === "string" ? value : JSON.stringify(value));
-    return "errors" in parsed ? parsed.errors : [];
-  };
-
-  it("parses a well-formed file", () => {
-    expect(parseSettings(JSON.stringify([good]))).toEqual({ entries: [good] });
-  });
-
-  it.each([
-    ["not JSON", "{", /^not valid JSON/],
-    ["a map", { "stop.waitMs": good }, /^must be a non-empty JSON array/],
-    ["an empty array", [], /^must be a non-empty JSON array/],
-    ["an unknown key", [{ ...good, type: "number" }], /^\[0\] has unknown key "type"$/],
-    ["a missing default", [{ name: "a", description: "b" }], /^\[0\]\.default must be a non-empty/],
-    ["two lines", [{ ...good, description: "a\nb" }], /^\[0\]\.description must be one line$/],
-    ["a repeated name", [good, good], /^\[1\]\.name repeats "stop.waitMs"$/],
-    ["a name in backticks", [{ ...good, name: "`a`" }], /^\[0\]\.name must be a plain path/],
-    ["a default in backticks", [{ ...good, default: "`0`" }], /^\[0\]\.default must be plain/],
-    ["a table", [{ ...good, description: "a | b" }], /^\[0\]\.description has a table pipe$/],
-    ["a link", [{ ...good, description: "see [docs](x)" }], /^\[0\]\.description has a link$/],
-    ["HTML", [{ ...good, description: "a <br> b" }], /^\[0\]\.description has HTML$/],
-    ["a heading", [{ ...good, description: "# Title" }], /^\[0\]\.description is a heading$/],
-    ["an open code span", [{ ...good, description: "a `b" }], /unclosed code span$/],
-  ])("refuses %s", (_case, value, error) => {
-    const errors = errorsOf(value);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(error);
-  });
-
-  it("allows a pipe or a tag inside inline code", () => {
-    const description = "Use `a | b` or `<name>`.";
-    expect(errorsOf([{ ...good, description }])).toEqual([]);
   });
 });

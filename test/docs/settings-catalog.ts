@@ -3,7 +3,9 @@
  * `reference/host.json` read and compared with what the loaders take
  * (`settings-discovery.ts`). Pure functions; the test reads the files.
  */
+
 import { isDeepStrictEqual } from "node:util";
+import type { Setting as SettingEntry } from "../../scripts/reference-format.js";
 import {
   accepted,
   type Discovery,
@@ -15,77 +17,6 @@ import {
   valueAt,
   withKey,
 } from "./settings-discovery.js";
-
-export interface SettingEntry {
-  readonly name: string;
-  readonly description: string;
-  readonly default: string;
-}
-
-const KEYS = ["name", "description", "default"] as const;
-
-/**
- * Parses one settings file and fails closed: a file with any problem is not
- * compared. One-line text; a description may hold inline code but no table,
- * link, HTML or heading; a name or default holds no Markdown.
- */
-export function parseSettings(
-  text: string,
-): { readonly entries: readonly SettingEntry[] } | { readonly errors: readonly string[] } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch (error) {
-    return { errors: [`not valid JSON (${(error as Error).message})`] };
-  }
-  if (!Array.isArray(parsed) || parsed.length === 0) {
-    return { errors: ["must be a non-empty JSON array of settings"] };
-  }
-  const seen = new Set<string>();
-  const errors = parsed.flatMap((entry: unknown, index) => entryErrors(entry, `[${index}]`, seen));
-  return errors.length > 0 ? { errors } : { entries: parsed as SettingEntry[] };
-}
-
-function entryErrors(entry: unknown, at: string, seen: Set<string>): string[] {
-  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-    return [`${at} must be an object`];
-  }
-  const record = entry as Record<string, unknown>;
-  const errors: string[] = [];
-  for (const key of Object.keys(record)) {
-    if (!(KEYS as readonly string[]).includes(key)) errors.push(`${at} has unknown key "${key}"`);
-  }
-  for (const key of KEYS) {
-    const value = record[key];
-    if (typeof value !== "string" || value.trim() === "" || value.trim() !== value) {
-      errors.push(`${at}.${key} must be a non-empty string without outer spaces`);
-    } else if (/[\r\n]/.test(value)) errors.push(`${at}.${key} must be one line`);
-  }
-  const { name, description } = record;
-  if (typeof name === "string") {
-    if (/[\s`]/.test(name))
-      errors.push(`${at}.name must be a plain path, got ${JSON.stringify(name)}`);
-    if (seen.has(name)) errors.push(`${at}.name repeats ${JSON.stringify(name)}`);
-    seen.add(name);
-  }
-  if (typeof record.default === "string" && record.default.includes("`")) {
-    errors.push(`${at}.default must be plain text, got ${JSON.stringify(record.default)}`);
-  }
-  if (typeof description === "string") errors.push(...descriptionErrors(description, at));
-  return errors;
-}
-
-/** Inline code is allowed; a table, link, HTML or heading is not. */
-function descriptionErrors(description: string, at: string): string[] {
-  const prose = description.replace(/`[^`]*`/g, "");
-  const errors: string[] = [];
-  if (prose.includes("`")) errors.push(`${at}.description has an unclosed code span`);
-  if (prose.includes("|")) errors.push(`${at}.description has a table pipe`);
-  if (/\]\(|https?:\/\//.test(prose)) errors.push(`${at}.description has a link`);
-  if (/<[A-Za-z/!]/.test(prose)) errors.push(`${at}.description has HTML`);
-  if (description.startsWith("#")) errors.push(`${at}.description is a heading`);
-  return errors;
-}
 
 /** What the loader does when a setting is not given. */
 export type DefaultFact =

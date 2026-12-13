@@ -86,19 +86,26 @@ export function findFence(text: string, from: number, length: number): number {
   return -1;
 }
 
-type Field = "plain" | "description" | "settingName" | "commandName" | "example";
+type Field = "flagName" | "plain" | "description" | "settingName" | "commandName" | "example";
 
 /** The problems of one field's value, without its location. */
 function fieldProblems(value: unknown, kind: Field): string[] {
   if (value === undefined) return ["missing"];
   if (typeof value !== "string") return ["must be a string"];
   if (value === "") return ["must not be empty"];
-  if (/[\n\r]/.test(value)) return ["must be one line"];
+  if (/[\n\r\t]/.test(value)) return ["must be one line"];
   if (value.trim() !== value) return ["has leading or trailing spaces"];
   if (kind === "description") return descriptionProblems(value);
   if (value.includes("`")) return ["must be plain text, without backticks"];
   if (kind === "settingName" && /\s/.test(value)) return ["a setting path has no spaces"];
   if (kind === "commandName" && /^squeal\s/.test(value)) return ["drop the `squeal ` prefix"];
+  if (
+    kind === "commandName" &&
+    !/^(?:--(?:help|version)|[a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)*)$/.test(value)
+  )
+    return ["expected a command path such as ci proof"];
+  if (kind === "flagName" && !/^(?:--[a-z][a-z0-9-]*|-[a-zA-Z])$/.test(value))
+    return ["expected a flag name such as --json"];
   if (kind === "example" && !value.startsWith("squeal ")) return ["must start with `squeal `"];
   return [];
 }
@@ -108,7 +115,7 @@ function descriptionProblems(text: string): string[] {
   if (prose === null) return ["unclosed inline code"];
   const outside = prose.join("");
   if (/^\s*#/.test(text)) return ["no headings"];
-  if (/\]\(|\]\[/.test(outside)) return ["no Markdown links"];
+  if (/\]\(|\]\[|https?:\/\//.test(outside)) return ["no Markdown links"];
   if (/<[A-Za-z/!?]/.test(outside)) return ["no HTML"];
   if (outside.includes("|")) return ["no tables: put `|` in inline code"];
   return [];
@@ -137,12 +144,12 @@ function objectProblems(
       found.push(`${label}: ${field}: ${problem}`);
   }
   for (const field of Object.keys(record)) {
-    if (!(field in fields)) found.push(`${label}: ${field}: not a field of a ${noun}`);
+    if (!Object.hasOwn(fields, field)) found.push(`${label}: ${field}: not a field of a ${noun}`);
   }
   return found;
 }
 
-const FLAG_FIELDS = { name: "plain", description: "description" } as const;
+const FLAG_FIELDS = { name: "flagName", description: "description" } as const;
 const COMMAND_FIELDS = {
   name: "commandName",
   description: "description",

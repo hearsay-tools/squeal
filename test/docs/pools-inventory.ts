@@ -11,9 +11,11 @@
  * documents; `pools-scopes.ts` builds them for `pools.json`. Detection
  * boundaries: `docs/specifications/005-agent-adoption/tasks/005-169/notes.md`.
  */
+
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import type { Setting as SettingEntry } from "../../scripts/reference-format.js";
 import { LANE_DEFAULTS } from "../../src/core/runner-host/remote/settings.js";
 
 export const POOLS_REFERENCE = "reference/pools.json";
@@ -171,12 +173,6 @@ export function acceptedKeys(context: Context, candidates: readonly string[]): S
       );
   }
   return accepted;
-}
-
-export interface SettingEntry {
-  readonly name: string;
-  readonly description: string;
-  readonly default: string;
 }
 
 export interface PoolsDrift {
