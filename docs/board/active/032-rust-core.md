@@ -46,8 +46,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-94 Stop policy | review | H fast, slow, idle and wake decisions | Prove deadlines, holds, turn changes and handoff races under controlled clocks |
 | 032-95 Receipt authority | review | D reservations, waits and verdicts | No late submissions after retirement or cross-votes. No occupied lane between polls |
 | 032-96 Continuation wire | review | D, H and JS client | Rotating wait pins and explicit Pi registration handover survive multi-poll and mixed news |
-| 032-97 Pi shim | running (`3f5c9489`) | In-process Pi host | Delivery and rearm respect host deadlines, consumer isolation, disposal and handed registrations |
-| 032-98 OpenCode shim | running (`0dbee4ef`) | In-process OpenCode host | Parent lookup, ordering, idle and abort races proven on Node and Bun |
+| 032-97 Pi shim | review | In-process Pi host | Delivery and rearm respect host deadlines, consumer isolation, disposal and handed registrations |
+| 032-98 OpenCode shim | review | In-process OpenCode host | Parent lookup, ordering, idle and abort races proven on Node and Bun |
 | 032-99 Session roots | running (`e6240203`) | D private shell routing | Fast gates, retained root and child routing survive cwd changes and competing updates |
 | 032-100 Native invocation | running (`f3a4e6fa`) | D client and OS ports | Real stream receipts, timeouts, waiter and socket pins through poll and vote |
 | 032-101 Live evidence | running (`ba6206a9`) | D registration and E assembly | Bounded fresh check projection, group requests and withdrawals with both Node pins |
