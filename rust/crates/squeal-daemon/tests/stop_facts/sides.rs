@@ -3,7 +3,15 @@ use squeal_daemon::surfaces::{self, Complexity, Target};
 #[test]
 fn actual_sides_sixth_failure_waiting_lint_new_crossing_and_recheck() {
     let (_tmp, s, _guard, w, e) = fixture();
-    fs::write(e.root().join("squeal.config.json"),r#"{"lint":{"enabled":true,"blocking":true},"complexity":{"blocking":true},"checks":[{"name":"early","lint":["eslint"],"at":"manual"},{"name":"last","lint":true,"at":"stop"}]}"#).unwrap();
+    fs::write(
+        e.root().join("squeal.config.json"),
+        r#"{
+        "lint":{"enabled":true,"blocking":true},"complexity":{"blocking":true},
+        "checks":[{"name":"early","lint":["eslint"],"at":"manual"},
+                  {"name":"last","lint":true,"at":"stop"}]}
+    "#,
+    )
+    .unwrap();
     let pin = register(&w, &e);
     let ext = external(&s, &e);
     let code = Complexity {
@@ -86,5 +94,27 @@ fn actual_sides_sixth_failure_waiting_lint_new_crossing_and_recheck() {
         }),
     );
     assert!(!facts.recheck_sides(&s, 50, "sq").unwrap());
+    facts.probe_sides(&s, 50, "sq");
+    // Change the old mark without changing the displayed files.
+    let changed = commit(
+        &lint,
+        Job::new("root", Priority::Edit, |tx| {
+            tx.execute(
+                "UPDATE meta SET value=json_set(value,'$.failures',1) WHERE key LIKE 'lint-told:%'",
+                [],
+            )
+        }),
+    );
+    assert_eq!(changed, 1);
+    assert!(!facts.recheck_sides(&s, 50, "sq").unwrap());
+    commit(
+        &lint,
+        Job::new("root", Priority::Edit, |tx| {
+            tx.execute("DELETE FROM meta WHERE key LIKE 'lint-told:%'", [])
+        }),
+    );
+    facts.probe_sides(&s, 50, "sq");
+    assert!(facts.sides.lint_error.is_some() && facts.fast.newly_over);
+    assert!(facts.recheck_sides(&s, 50, "sq").is_err());
     w.close().unwrap();
 }

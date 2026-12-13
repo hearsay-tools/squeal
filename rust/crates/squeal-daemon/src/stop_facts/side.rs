@@ -27,7 +27,9 @@ pub struct SideFacts<'a> {
     pub(super) open_groups: Vec<&'a str>,
     pub(super) untold_groups: Vec<&'a str>,
     // Compare the entire decision evidence, including changes behind a display cap.
-    lint: Vec<(String, String, Option<usize>, i64)>,
+    blocking: Vec<(String, String, Option<usize>, i64)>,
+    untold_at: Vec<(Option<usize>, i64)>,
+    lint_prior: Option<String>,
     probed: bool,
 }
 
@@ -89,6 +91,7 @@ impl<'a> Facts<'a> {
             });
             match lint {
                 Ok(lint) => {
+                    result.lint_prior = lint.patch.as_ref().map(|p| p.prior_mark().to_owned());
                     result.open_groups = result.open.iter().map(|f| f.group).collect();
                     result.required_reason =
                         lint.blocking_reason(command, |tool| policy.lint_group(tool).is_some());
@@ -97,6 +100,7 @@ impl<'a> Facts<'a> {
                     for c in &lint.untold {
                         if let Some(group) = policy.lint_group(&c.tool) {
                             result.untold_groups.push(group);
+                            result.untold_at.push((c.findings, c.revision));
                             result.untold.push(LintFile {
                                 group,
                                 tool: c.tool.clone(),
@@ -104,7 +108,7 @@ impl<'a> Facts<'a> {
                             });
                         }
                     }
-                    result.lint = lint
+                    result.blocking = lint
                         .blocking
                         .into_iter()
                         .map(|c| (c.tool, c.path, c.findings, c.revision))
