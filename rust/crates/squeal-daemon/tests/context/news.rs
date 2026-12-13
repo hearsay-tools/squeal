@@ -173,3 +173,67 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
     assert!(!read(55, true).speaks);
     w.close().unwrap();
 }
+
+#[test]
+fn no_groups_acknowledges_commit_silently_without_telling_or_touching_on_idle() {
+    let (tmp, s, _guard) = fixture();
+    let e = env(tmp.path());
+    let w = Writers::open(&s).unwrap();
+    let pin = startup(&s, &w, &e);
+    let id = pin.key().identity().worktree_id.clone();
+    write(&w, move |tx| {
+        put(
+            tx,
+            &format!("commit-reports:{id}"),
+            object! {"seen"=>"abc","reports"=>array![object!{"commit"=>"abc","revision"=>1,"at"=>3,"failed"=>"unknown"}]},
+        )
+    });
+    let ext = live(&s, &e, 4);
+    let read = |event| {
+        snapshot(&s, StoreKind::Main, |tx| {
+            ext.delivery(tx, &pin, None, &display(), event, Report::default())
+        })
+        .unwrap()
+    };
+    let idle = read(Event::Idle);
+    assert!(!idle.contact && idle.silent.is_empty());
+    let prompt = read(Event::Prompt);
+    assert!(prompt.contact && !prompt.speaks && prompt.held.is_empty());
+    assert_eq!(prompt.silent.len(), 1);
+    assert!(write(&w, move |tx| apply(tx, &prompt.silent)));
+    assert!(read(Event::Tool).silent.is_empty());
+    w.close().unwrap();
+}
+
+#[test]
+fn process_snapshot_is_bound_and_command_hold_needs_tell() {
+    let (tmp, s, _guard) = fixture();
+    let e = env(tmp.path());
+    let w = Writers::open(&s).unwrap();
+    let pin = startup(&s, &w, &e);
+    let id = pin.key().identity().worktree_id.clone();
+    let before = live(&s, &e, 4);
+    write(&w, move |tx| {
+        put(
+            tx,
+            &format!("command-hold:{id}"),
+            object! {"v"=>1,"entries"=>array![object!{"token"=>"t","since"=>5,"until"=>10000,"command"=>"cmd","wrapper"=>Value::Null,"child"=>Value::Null}]},
+        )
+    });
+    assert!(snapshot(&s, StoreKind::Main, |tx| before.status(tx, &pin, None)).is_err());
+    let ext = live(&s, &e, 6);
+    let read = |event| {
+        snapshot(&s, StoreKind::Main, |tx| {
+            ext.delivery(tx, &pin, None, &display(), event, Report::default())
+        })
+        .unwrap()
+    };
+    let stop = read(Event::Stop);
+    assert!(!stop.speaks && stop.held.is_empty());
+    assert!(read(Event::Tool).speaks);
+    let tool = read(Event::Tool);
+    assert_eq!(tool.changes.hold_lines.len(), 1);
+    assert!(write(&w, move |tx| apply(tx, &tool.held)));
+    assert!(!read(Event::Tool).speaks);
+    w.close().unwrap();
+}

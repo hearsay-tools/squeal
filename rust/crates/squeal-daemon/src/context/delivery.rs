@@ -100,6 +100,7 @@ impl External {
         if let Some(v) = &changes.holds {
             held.push(pin.patch(tx, Change::Holds(v.as_array().cloned().unwrap_or_default()))?)
         }
+        let mut silent = Vec::new();
         let mut commit = false;
         if event.live()
             && let Some(id) = &status.commit
@@ -107,6 +108,17 @@ impl External {
         {
             held.push(pin.patch(tx, Change::Commit(id.clone()))?);
             commit = true;
+        }
+        // The header intentionally omits the line without group texts. Still mark
+        // that report told, without manufacturing a spoken change or a revision.
+        if event.live() && status.commit.is_none() {
+            let s = &Snapshot::borrowed(tx, StoreKind::Main);
+            if let Some(line) = states::commit_line(s, &self.id).map_err(store)?
+                && let Some(id) = commit_id(s, &self.id, &line)?
+                && slot(tx, pin, Slot::Commit)?.as_js_str() != Some(&id)
+            {
+                silent.push(pin.patch(tx, Change::Commit(id))?);
+            }
         }
         let counts = h.listed && slot(tx, pin, Slot::CountsOwed)?.as_bool() == Some(true);
         let mut notes = edits::Read {
@@ -126,7 +138,9 @@ impl External {
             || !held.is_empty()
             || notes.late.line.is_some()
             || (event.live() && !stop && notes.saw.is_some());
-        let mut silent = vec![];
+        if speaks {
+            held.append(&mut silent);
+        }
         let mut slow = false;
         let mut groups = vec![];
         if speaks {
@@ -151,7 +165,7 @@ impl External {
                 });
             }
             held.append(&mut notes.patches);
-        } else if notes.late.mark.is_some() {
+        } else if event == Event::Tool && notes.late.mark.is_some() {
             silent.append(&mut notes.patches)
         }
         Ok(Delivery {

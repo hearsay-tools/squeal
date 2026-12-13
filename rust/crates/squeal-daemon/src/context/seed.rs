@@ -20,16 +20,19 @@ impl External {
     /// Call immediately before consumers::open, repeat_owed or open_at_stop.
     pub fn read(&self, tx: &Transaction<'_>, key: &Key, harness: Harness) -> Result<(Facts, Seed)> {
         let status = self.project(tx, key, None, None)?;
-        let prior = key
-            .resolve(tx)?
-            .map(|p| slot(tx, &p, Slot::Liveness))
-            .transpose()?;
+        let spawned = match &self.live.header {
+            squeal_presence::DaemonView::Down(d) => d
+                .starting
+                .filter(|m| m.mark == squeal_presence::StartMark::Spawn)
+                .map(|m| object! {"startingSince"=>m.since}),
+            _ => None,
+        };
         let h = &status.header;
         let mut facts = Facts::new(self.at, harness);
         facts.process = self.process.clone();
         facts.head = self.head.clone();
         facts.scanned = self.live.started.filter(|_| self.live.scanned);
-        let mark = h.registration_mark(prior.as_ref());
+        let mark = h.registration_mark(spawned.as_ref());
         facts.liveness = (!mark.is_null()).then_some(mark);
         facts.slow_tier = h.slow_mark().map(J::from);
         facts.groups = h.group_mark().map(J::from);
