@@ -1,6 +1,9 @@
 //! The two legs share the original Ready pin, Window and epoch expiry. Only
 //! the verified Echo can release the second secret and the frozen progress.
-use super::{Finish, FinishReply, Frame, Incoming, Message, Open, Refusal, invalid, read_echo};
+use super::{
+    Finish, FinishReply, Frame, Incoming, Message, Open, Refusal, Value, args, invalid, native,
+    read_echo,
+};
 use crate::{
     observer_proof::{Frozen, Window},
     socket::{
@@ -9,7 +12,7 @@ use crate::{
         native::{Route, Stamp},
     },
 };
-use squeal_hooks::Reply;
+use squeal_hooks::{Answer, Reply};
 use std::{
     io,
     time::{Duration, Instant},
@@ -91,7 +94,7 @@ pub(crate) fn send(
         Ok(value) => value,
         Err(reason) => return Ok(Err(reason)),
     };
-    let route = super::target(&value).map_err(|_| invalid())?;
+    let route = target(&value).map_err(|_| invalid())?;
     if selected.is_some_and(|expected| *expected != route) {
         return Err(invalid());
     }
@@ -104,4 +107,45 @@ pub(crate) fn send(
     .map_err(|_| invalid())?;
     check(by)?;
     Ok(Ok((route, reply)))
+}
+
+// Finish does not repeat the original hook or stamp. The transport can
+// reject impossible families, but only the retained inputs can narrow this
+// to the actual harness, generation and any already selected engine.
+fn target(value: &Value) -> Result<native::Route, Refusal> {
+    let id = value["native"][1].as_str().ok_or(Refusal::Invalid)?;
+    match id {
+        "unbound" => Ok(native::Route::Unbound),
+        _ if native::history(id) => Ok(native::Route::History(id.into())),
+        _ if native::hex(id) => Ok(native::Route::Engine(id.into())),
+        _ => Err(Refusal::Invalid),
+    }
+}
+
+pub(in crate::socket::message) fn check_finish(value: &Value) -> Result<(), Refusal> {
+    if value.as_object().is_none_or(|o| o.len() != 1) {
+        return Err(Refusal::Invalid);
+    }
+    let [tag, _, payload] = args(&value["native"]).map_err(|_| Refusal::Invalid)? else {
+        return Err(Refusal::Invalid);
+    };
+    if *tag != "admit" {
+        return Err(Refusal::Invalid);
+    }
+    match (target(value)?, Reply::decode(payload)?) {
+        (Route::Unbound | Route::Engine(_), Reply::Pending { .. }) => Ok(()),
+        (
+            Route::History(_) | Route::Engine(_),
+            Reply::Answer {
+                generation: Some(_),
+                report,
+                answer,
+            },
+        ) if matches!(answer, Answer::Block(_) | Answer::Continue(_))
+            || matches!(answer, Answer::Silent) && report.is_none() =>
+        {
+            Ok(())
+        }
+        _ => Err(Refusal::Invalid),
+    }
 }

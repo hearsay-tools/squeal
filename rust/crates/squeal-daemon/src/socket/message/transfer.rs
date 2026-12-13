@@ -1,5 +1,6 @@
 //! Two private Slow messages. Never log the fields or derive Debug here.
 mod exchange;
+pub(super) use exchange::check_finish;
 pub(in crate::socket) use exchange::receive;
 #[allow(unused_imports, reason = "032-233: private caller not joined yet")]
 pub(crate) use exchange::send;
@@ -269,48 +270,5 @@ impl FinishReply<'_> {
             native::Reply::Hook { route, reply } if route == *self.route => Ok(reply),
             _ => Err(Refusal::Invalid),
         }
-    }
-}
-
-// Finish does not repeat the original hook or stamp. The transport can
-// reject impossible families, but only the retained inputs can narrow this
-// to the actual harness, generation and any already selected engine.
-fn target(value: &Value) -> Result<native::Route, Refusal> {
-    let id = value["native"][1].as_str().ok_or(Refusal::Invalid)?;
-    match id {
-        "unbound" => Ok(native::Route::Unbound),
-        _ if native::history(id) => Ok(native::Route::History(id.into())),
-        _ if native::hex(id) => Ok(native::Route::Engine(id.into())),
-        _ => Err(Refusal::Invalid),
-    }
-}
-
-pub(super) fn check_finish(value: &Value) -> Result<(), Refusal> {
-    use native::Route;
-    use squeal_hooks::Answer;
-    if value.as_object().is_none_or(|o| o.len() != 1) {
-        return Err(Refusal::Invalid);
-    }
-    let [tag, _, payload] = args(&value["native"]).map_err(|_| Refusal::Invalid)? else {
-        return Err(Refusal::Invalid);
-    };
-    if *tag != "admit" {
-        return Err(Refusal::Invalid);
-    }
-    match (target(value)?, HookReply::decode(payload)?) {
-        (Route::Unbound | Route::Engine(_), HookReply::Pending { .. }) => Ok(()),
-        (
-            Route::History(_) | Route::Engine(_),
-            HookReply::Answer {
-                generation: Some(_),
-                report,
-                answer,
-            },
-        ) if matches!(answer, Answer::Block(_) | Answer::Continue(_))
-            || matches!(answer, Answer::Silent) && report.is_none() =>
-        {
-            Ok(())
-        }
-        _ => Err(Refusal::Invalid),
     }
 }

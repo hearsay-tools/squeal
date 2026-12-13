@@ -241,3 +241,82 @@ fn malformed_material_spends_by_nonce_but_cannot_succeed() {
         },
     );
 }
+
+#[test]
+fn a_valid_native_reply_is_not_enough_to_accept_finish() {
+    let engine = Route::Engine("aa".repeat(16));
+    let other = Route::Engine("bb".repeat(16));
+    let raw = |r: HookReply| {
+        Ok(object! {"native" => array!["admit", "aa".repeat(16), r.encode().unwrap()]})
+    };
+    let changed = HookReply::Answer {
+        generation: Some(Generation(format!("g{}", "cc".repeat(16)))),
+        report: None,
+        answer: Answer::Silent,
+    };
+    let wrong_host = HookReply::Answer {
+        generation: Some(stamp().generation),
+        report: None,
+        answer: Answer::Block("wrong harness".into()),
+    };
+    for (result, selected) in [
+        (success(&engine, pending()), Some(&other)),
+        (raw(changed), None),
+        (raw(wrong_host), None),
+    ] {
+        fixture(false, result, |scratch, server, script| {
+            server.ready();
+            let pong = ping(scratch, window().deadline()).unwrap();
+            let result = run(scratch, &pong, &script.root, window(), selected);
+            assert!(result.is_err_and(|e| e.kind() == io::ErrorKind::InvalidData));
+            assert!(matches!(
+                &script.calls.lock().unwrap()[..],
+                [(OPEN, _), (FINISH, _)]
+            ));
+        });
+    }
+    let history = Route::History(format!("h{}", "cd".repeat(16)));
+    for bad in [
+        success(&history, pending()),
+        raw(HookReply::Miss),
+        Ok(object! {}),
+    ] {
+        assert!(check_finish(&bad.unwrap()).is_err());
+    }
+}
+
+#[test]
+fn only_a_bounded_live_envelope_can_deliver_a_nonce() {
+    use crate::socket::message::receive;
+    fixture(false, Err(Refusal::Unavailable), |scratch, server, _| {
+        let token = server.incarnation();
+        let now = now_ms().unwrap();
+        let packet = |ms, n| {
+            let fields = array!["09".repeat(32), "00".repeat(32), "x".repeat(n)];
+            transport::command(
+                FINISH,
+                &array![1, VERSION, scratch.clone_id(), token, ms, fields],
+            )
+            .unwrap()
+        };
+        let limit = transport::MAX_REQUEST - packet(now, 0).len();
+        let by = Instant::now() + Duration::from_secs(1);
+        let read = |frame: &[u8]| receive(frame, scratch, token, by);
+        for bytes in [
+            packet(now, 2),
+            packet(now + 5000, 2),
+            packet(now + 1900, limit + 1),
+        ] {
+            assert!(read(&bytes).is_err());
+        }
+        let mut bytes = packet(now + 1900, limit);
+        let (req, end) = read(&bytes).unwrap();
+        assert_eq!(end, by);
+        assert!(req.packet(scratch.clone_id(), token, by).is_err());
+        assert!(matches!(req, Request::Transfer(Incoming(Err(_)))));
+        for tag in [9, 10, 11, 12] {
+            bytes[4] = tag;
+            assert!(read(&bytes).is_err());
+        }
+    });
+}

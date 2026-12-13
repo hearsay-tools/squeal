@@ -280,7 +280,7 @@ pub(super) fn receive(
     server: &str,
     receive_by: Instant,
 ) -> io::Result<(Request, Instant)> {
-    match frame[4] {
+    match *frame.get(4).ok_or_else(invalid)? {
         transfer::OPEN | transfer::FINISH => transfer::receive(frame, scratch, server, receive_by),
         tag => Request::decode(
             tag,
