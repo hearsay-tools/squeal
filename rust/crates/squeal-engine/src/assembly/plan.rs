@@ -180,7 +180,7 @@ impl WorktreeEngine {
         Ok(())
     }
 
-    fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
+    pub(super) fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
         let part = inventory.entries[&id].part;
         let mut w = Work::new(
             id,

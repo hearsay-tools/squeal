@@ -79,6 +79,7 @@ pub struct Exit {
 
 pub(super) enum Response {
     Full(Snapshot),
+    Queued(usize),
     Evidence(io::Result<evidence::Evidence>),
     Projected(Projected),
 }
@@ -86,6 +87,8 @@ pub(super) enum Response {
 pub(super) enum Command {
     Status,
     Inspect,
+    Groups(Vec<String>),
+    Nudge,
     Evidence,
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),

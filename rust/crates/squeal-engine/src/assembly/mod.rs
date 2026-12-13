@@ -2,6 +2,7 @@
 mod config;
 mod drive;
 mod executable;
+mod groups;
 mod learn;
 mod logs;
 mod plan;

@@ -134,6 +134,20 @@ impl Driver {
                 self.refresh = Some(call);
                 return;
             }
+            Command::Groups(names) => {
+                let c = e.control();
+                projection::budget(c.files, c.hosts)
+                    .map_err(|_| io::ErrorKind::FileTooLarge.into())
+                    .and_then(|_| e.request_groups(names))
+                    .map(|queued| {
+                        self.active(e);
+                        Response::Queued(queued)
+                    })
+            }
+            Command::Nudge => {
+                e.nudge_pending();
+                Ok(Response::Queued(0))
+            }
             Command::Run(files, ms) => e
                 .request(files, pool.now().saturating_add(u64::from(*ms)))
                 .map(|()| {
@@ -201,6 +215,7 @@ impl Driver {
             Response::Projected(s) => s.observation.ready,
             Response::Evidence(Ok(s)) => s.fresh,
             Response::Evidence(Err(_)) => true,
+            Response::Queued(_) => unreachable!("not a refresh"),
         };
         if c.ready && !c.quiet && ready {
             if Instant::now() < call.deadline {
