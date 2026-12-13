@@ -1736,3 +1736,36 @@ Compare mixed tests and side news, changed tier and recovery, rejection,
 missed guard, acceptance and two later boundaries. Inspect mark behavior
 separately: if a wrong kind is paid, prove and report, do not edit context
 or settlement without approval. Keep registration and driver changes out.
+
+## 032-171 Trace surviving Slow loss
+
+Use /researcher. Own `research/wave-7-overlap.md` only. Joined 156/157:
+matching CLI, D allocator `--test hook_process -- endings:: --ignored
+--test-threads=1` Node 22/26 9/9 then 26/22 7/9: `endings::slow::rejected_group_takes_turn_but_leaves_news`
+holds 0 not 1, poison next. Both that and `required_group` separately
+red 26/22 (0 holds, idle, unchanged, unpaid, silent); `after_result`,
+`cancelled_by_prompt` pass. Trace first lost step, not just wire refusal.
+Use disposable local instrumentation of synthetic cases only, remove
+before commit. Follow both sides of Fast handoff, 156 checkout vs actual
+writer conflict, 157 clock/observation vs projection errors before callback,
+claim and durable take. Distinguish 168 publication case with evidence,
+not by timing. Report exact condition(s), smallest deterministic red
+and which single owner should fix it. Stop at clear evidence, no product
+patch, policy changes or verdict. 1200 words max. Relay first result.
+
+## 032-172 Absence across owners
+
+Slice. Start D `src/consumers/lifecycle.rs::replace`, 133 and 153. Own
+that file, new `consumers/absence.rs`, module export in `consumers/mod.rs`
+and new `tests/absence*`. Expose comparison-only evidence for a key absent
+in one Main snapshot, usable in a later immediate job even after owner
+turnover. Prevent open/end ABA in one ms, including sweep and expiry.
+Consider one worktree-local scratch-only meta fence set to the last
+replacement's random g in its transaction (conservative invalidation like
+148), not unbounded per-departed-session state. No table, encoding, TS
+slot, external authority, writer on read or new engine work. Bind key and
+root; fail closed on malformed data. Address uninitialized prior, scratch
+identity trust and older builders explicitly. Prove across writer reopen,
+registration rollback, missed read and linked roots. Don't wire it to H,
+public transport, driver or 162. Explain integration for a trusted observer
+and exact first-registration transaction. Report any D3 concern.
