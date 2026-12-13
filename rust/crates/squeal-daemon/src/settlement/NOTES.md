@@ -71,15 +71,53 @@ or external I/O inside SQL. Recheck live authority and budget before reply.
   can see identical bytes after an intervening prompt. The native pin rejects
   that old wake and poll, even in the same ms (`tests/settlement/turns.rs`).
 - `Leaving(Some(at))` marks, `Leaving(None)` clears. `RecordWait` records
-  this pin's harness. Both, prompt and `CountHold { holds }` may run beside
-  preparing or held news, not an in-flight write. Count before capturing an
-  idle turn. `TakeHold { holds, handoff_ms, revision }` checks the slow
+  this pin's harness. These actions, both prompt actions and `CountHold`
+  may run beside preparing or held news, not an in-flight write. See the
+  loss cuts below. `TakeHold { holds, handoff_ms, revision }` checks the slow
   takeover and increments before output. `Deny { revision, resume }` spends
   the absent slot before output. Lost output does not undo these actions.
 - `End { idle, at_revision }` and `Trim { prior, next }` preserve turn epoch.
   Only `Moved` counts as a confirmed guarded end revision miss. Use
   `settlement::idle(&stored_idle)` to preserve legacy versus null keys.
   `Seen(at)` touches without delivery. A rejected wake stays idle.
+
+## Fast and slow loss cuts (032-128)
+
+- Speaking fast Stop: reserve **before** 122 projects Stop facts and delta
+  together. Keep the reservation, original pin, `step.guard`, count from
+  the decided view and the child's own pre-ensure leaving timestamp. Check
+  sides, policy, authority and deadlines outside SQL. For a required main
+  hold or blocked child, consume the existing `prepared.bundle` like this
+  before `offer` (one short `writer::snapshot` of scratch Main):
+
+  ```rust
+  let bundle = snapshot(scratch, StoreKind::Main, |tx| {
+      let check = |tx: &rusqlite::Transaction<'_>| step.guard.revalidate(tx);
+      if child {
+          prepared.bundle.clear_at_stop(tx, leaving_at, check)
+      } else {
+          prepared.bundle.count_at_stop(tx, holds, check)
+      }
+  })?;
+  ```
+
+  The example omits error cleanup. On failed comparison or read, abandon
+  the reservation, never attach the original output to a newer decision.
+  The guard must include 115's original Turn and Leaving slots, even for an
+  active turn (110 does not retain an active turn patch). `holds: u64` is
+  the prior count; `leaving_at: i64` must match. These methods require a
+  delivered bundle; the driver owns event identity and hold eligibility.
+  They bind both slot priors, merging the increment into any idle takeover.
+  A changed slot at acceptance refuses the whole main batch. No second
+  decision, latest-result read or external guard at vote. Keep 127's child
+  departure separate: only for **nonblocking** child news after acceptance.
+- No speaking delta: quiet has no delivery. Settle a standalone null delta
+  via `silent` first. Use the resulting pin and a decision valid **after**
+  that write (old guards can now fail). Apply `CountHold` or `Leaving(None)`
+  immediately with the decision guard, including the child's exact mark.
+  At-Stop registration is immediate, not a held delta. Slow Stop still uses
+  `RecordWait`, then guarded `TakeHold` before any same-revision news. Loss
+  of that news never undoes the slow decision. See `tests/settlement/loss*`.
 
 ## Limits and failure handling
 

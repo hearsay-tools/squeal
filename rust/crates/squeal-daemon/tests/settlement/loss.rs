@@ -38,7 +38,11 @@ fn news(tx: &Transaction<'_>, c: &consumers::Pin, stop: bool) -> Result<Bundle> 
 }
 
 fn paid(r: &Rig) -> (Pin, consumers::Pin) {
-    let (p, c) = r.register("a");
+    paid_agent(r, "main")
+}
+
+fn paid_agent(r: &Rig, agent: &str) -> (Pin, consumers::Pin) {
+    let (p, c) = r.register_agent("a", agent);
     let pin = c.clone();
     r.write(move |tx| {
         tx.execute(
@@ -121,3 +125,74 @@ fn null_prompt_delta_retakes_idle_without_a_vote() {
     assert!(r.read(|tx| c.turn(tx)).idle.is_none());
     assert_eq!(r.times("a"), (5, None));
 }
+
+#[test]
+fn fast_block_without_delta_is_immediate_even_if_reason_is_lost() {
+    for agent in ["main", "child"] {
+        let r = Rig::new();
+        let (p, c) = paid_agent(&r, agent);
+        if agent == "child" {
+            r.book
+                .immediate(&p, &c, Action::Leaving(Some(3)), end(), |_| Ok(true))
+                .unwrap();
+        }
+        let lease = r.book.reserve(&p, end()).unwrap();
+        let silent = r.read(|tx| Bundle::new(&c).heard_at_stop(tx, false));
+        let settled = r
+            .book
+            .silent(lease, silent, 4, end(), |_| Ok(true))
+            .unwrap();
+        let effect = if agent == "child" {
+            Action::Leaving(None)
+        } else {
+            Action::CountHold { holds: 0 }
+        };
+        r.book
+            .immediate(&settled.pin, &c, effect, end(), |_| Ok(true))
+            .unwrap();
+        // No report to vote on. Losing the block text cannot undo these writes.
+        assert_eq!(r.times("a"), (4, None));
+        r.read(|tx| {
+            assert_eq!(c.turn(tx)?.holds, i64::from(agent == "main"));
+            assert!(c.turn(tx)?.idle.is_none());
+            assert!(c.read(tx, Slot::Leaving)?.stored().is_none());
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn slow_block_counts_and_activates_before_news_and_never_charges_twice() {
+    for accepted in [false, true] {
+        let r = Rig::new();
+        let (p, c) = paid(&r);
+        for action in [Action::RecordWait, handoff()] {
+            r.book
+                .immediate(&p, &c, action, end(), |_| Ok(true))
+                .unwrap();
+        }
+        let hold = Action::TakeHold {
+            holds: 0,
+            handoff_ms: 3,
+            revision: 0,
+        };
+        let active = r.book.immediate(&p, &c, hold, end(), |_| Ok(true)).unwrap();
+        assert_eq!(active.turn(), p.turn() + 1);
+        let lease = r.book.reserve(&active, end()).unwrap();
+        let id = r
+            .book
+            .offer(lease, r.read(|tx| news(tx, &c, true)))
+            .unwrap();
+        let prior = r.read(|tx| c.turn(tx));
+        assert_eq!(prior.holds, 1);
+        assert!(prior.idle.is_none());
+        assert_news(&r, &c, false);
+        r.book.verdict(&active, &id, accepted, 5, end()).unwrap();
+        assert_news(&r, &c, accepted);
+        assert!(r.read(|tx| c.turn(tx)) == prior);
+        assert!(r.read(|tx| Ok(c.read(tx, Slot::StopWait)?.waits(Harness::ClaudeCode))));
+    }
+}
+
+#[path = "loss/fast.rs"]
+mod fast;

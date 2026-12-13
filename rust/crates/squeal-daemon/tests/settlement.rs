@@ -89,7 +89,10 @@ impl Rig {
         )
     }
     fn register(&self, session: &str) -> (Pin, consumers::Pin) {
-        let key = Key::new(&self.root, session, "main").unwrap();
+        self.register_agent(session, "main")
+    }
+    fn register_agent(&self, session: &str, agent: &str) -> (Pin, consumers::Pin) {
+        let key = Key::new(&self.root, session, agent).unwrap();
         let c = self.write(move |tx| {
             Ok(consumers::open(
                 tx,
@@ -106,7 +109,7 @@ impl Rig {
             .enroll(Hook {
                 harness: Harness::ClaudeCode,
                 session: session.into(),
-                agent: "main".into(),
+                agent: agent.into(),
                 action: c.generation().clone(),
             })
             .unwrap();

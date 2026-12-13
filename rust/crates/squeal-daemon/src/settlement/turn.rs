@@ -1,4 +1,6 @@
-//! Immediate main-store effects, separate from a report's receipt.
+//! Immediate main-store effects and their conditional fast Stop counterparts.
+mod fast;
+
 use super::{Error, Held, Pin, Result, await_result, matches};
 use crate::{
     consumers::{self, Change, Idle, Slot},
