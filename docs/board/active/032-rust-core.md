@@ -188,8 +188,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-248 Prove first historical Stop at the CLI | planned | D hook_process | Missing main Fast after launch suppression takes one recorded End privately and on the peer, with no second payment |
 | 032-249 First Stop host compatibility | review | H registration preview, D first Stop | Preserve complete answers whenever possible, then apply 245 two-stage host display without losing action or repeating registration |
 | 032-250 Registered Stop host compatibility | review | D Stop news and fallback | A registered policy-only or held delta preserves TypeScript host cuts, status and original payment on both sides of the host limit |
-| 032-251 Prove host output after admission | planned | D hook_process | Actual host JSON and store effects match the irreducible TS examples, including broken pipe and omission disclosure |
-| 032-252 Attribute peer Fast rejection | planned | D peer_fast fixture and targeted proof | Reject stale Fast without a submission from that call even under independent engine writes. Keep the prior, epoch and cancellation assertions |
+| 032-251 Prove host output after admission | running (`f1418eb5`) | D hook_process | Actual host JSON and store effects match the irreducible TS examples, including broken pipe and omission disclosure |
+| 032-252 Attribute peer Fast rejection | running (`7ab7ed6b`) | D peer_fast fixture and targeted proof | Reject stale Fast without a submission from that call even under independent engine writes. Keep the prior, epoch and cancellation assertions |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
