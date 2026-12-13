@@ -26,8 +26,7 @@ fn fingerprint(db: &Connection) -> rusqlite::Result<[u8; 32]> {
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         for i in 0..4 {
-            let value: String = row.get(i)?;
-            let bytes = value.as_bytes();
+            let bytes = row.get_ref(i)?.as_bytes()?;
             hash.update(bytes.len().to_le_bytes());
             hash.update(bytes);
         }
