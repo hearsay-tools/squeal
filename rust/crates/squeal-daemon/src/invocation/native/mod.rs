@@ -1,0 +1,199 @@
+//! One native prelude OR admission. The provider chooses the endpoint and
+//! supplies the original clock. No discovery, launch policy, fallback or replay.
+mod controls;
+
+use crate::{
+    scratch::Scratch,
+    socket::{
+        self, Pong, Refusal, Request, Settings,
+        native::{self, Operation, Prior, Reply, Route, Stamp},
+        pair::Pair,
+    },
+};
+use squeal_hooks::{Hook, Reply as H};
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+pub enum Target {
+    Ready(Pong),
+    /// Only after confirmed absence. The private owner must independently
+    /// prove it again under exclusive lifetime before touching any state.
+    Absent,
+}
+
+/// One operation on the explicitly initialized clone. Use the same literal
+/// settings, entry deadline and cancellation flag through all controls.
+pub struct Client {
+    pub scratch: Scratch,
+    pub settings: Settings,
+    pub anchor: PathBuf,
+    pub dev: PathBuf,
+    pub target: Target,
+    pub deadline: Instant,
+}
+
+/// Terminal even on transport loss. A mutation may already have committed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Transport(io::ErrorKind),
+    Refused(Refusal),
+    Invalid,
+    Cancelled,
+    Expired,
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Self::Transport(e.kind())
+    }
+}
+
+type Result<T> = std::result::Result<T, Error>;
+const STEP: Duration = Duration::from_secs(2);
+
+struct Private {
+    pair: Pair,
+    nonce: String,
+    end: Instant,
+}
+
+/// The first answer and its only route. Controls consume the exchange, never
+/// a caller-supplied token. Drop abandons (and reaps) without acknowledging.
+#[must_use]
+pub struct Exchange {
+    client: Client,
+    op: Operation,
+    original: Hook,
+    route: Route,
+    reply: H,
+    private: Option<Private>,
+}
+
+fn active(cancelled: &AtomicBool, by: Instant) -> Result<()> {
+    if cancelled.load(Ordering::Acquire) {
+        return Err(Error::Cancelled);
+    }
+    if Instant::now() >= by {
+        return Err(Error::Expired);
+    }
+    Ok(())
+}
+
+impl Client {
+    /// Preflight, Leave or RecordWait. A stamp compares a committed observation;
+    /// neither it nor eligibility is authority to launch or mutate.
+    pub fn prelude(
+        self,
+        op: Operation,
+        hook: Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<(bool, Option<Stamp>)> {
+        if !matches!(
+            op,
+            Operation::Preflight | Operation::Leave | Operation::RecordWait
+        ) {
+            return Err(Error::Invalid);
+        }
+        let (Reply::Prelude { eligible, stamp }, None) = self.start(&op, &hook, cancelled)? else {
+            return Err(Error::Invalid);
+        };
+        active(cancelled, self.deadline)?;
+        Ok((eligible, stamp))
+    }
+
+    /// Supply the normalized Prepare (or paired PrepareKept) once. A missing
+    /// engine targets a history book on Ready, an inherited pair on Absent.
+    pub fn admit(
+        self,
+        engine: Option<String>,
+        prior: Prior,
+        hook: Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<Exchange> {
+        let op = Operation::Admit { engine, prior };
+        let (Reply::Hook { route, reply }, private) = self.start(&op, &hook, cancelled)? else {
+            return Err(Error::Invalid);
+        };
+        Exchange {
+            client: self,
+            op,
+            original: hook,
+            route,
+            reply,
+            private,
+        }
+        .received(cancelled)
+    }
+
+    fn start(
+        &self,
+        op: &Operation,
+        hook: &Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<(Reply, Option<Private>)> {
+        let end = self.deadline.min(Instant::now() + STEP);
+        active(cancelled, end)?;
+        self.scratch.validate_root(&self.anchor)?;
+        self.scratch.validate_root(&self.settings.root)?;
+        self.settings.check_size()?;
+        hook.encode().map_err(|_| Error::Invalid)?;
+        active(cancelled, end)?;
+        match &self.target {
+            Target::Ready(owner) => {
+                if owner.lifecycle != socket::Lifecycle::Ready {
+                    return Err(Error::Invalid);
+                }
+                Ok((self.live(owner, op, hook, end)?, None))
+            }
+            Target::Absent => {
+                let mut bytes = [0; 16];
+                File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+                let nonce = format!("{:032x}", u128::from_be_bytes(bytes));
+                let request = self.request(op, hook);
+                let packet = native::encode_request(&self.scratch, &nonce, &request, end)?;
+                active(cancelled, end)?;
+                let (pair, body) =
+                    Pair::start(&self.dev, &self.scratch, &self.anchor, &nonce, &packet, end)?;
+                let outcome = native::decode_reply(&nonce, &request, &body)?;
+                // Only a terminal held answer can keep the child across output.
+                if matches!(
+                    outcome,
+                    Ok(Reply::Hook {
+                        reply: H::Answer {
+                            report: Some(_),
+                            ..
+                        },
+                        ..
+                    })
+                ) {
+                    Ok((
+                        outcome.map_err(Error::Refused)?,
+                        Some(Private { pair, nonce, end }),
+                    ))
+                } else {
+                    pair.finish()?;
+                    Ok((outcome.map_err(Error::Refused)?, None))
+                }
+            }
+        }
+    }
+
+    fn request(&self, op: &Operation, hook: &Hook) -> Request {
+        Request::Native {
+            settings: self.settings.clone(),
+            op: op.clone(),
+            hook: hook.clone(),
+        }
+    }
+
+    fn live(&self, owner: &Pong, op: &Operation, hook: &Hook, end: Instant) -> Result<Reply> {
+        let value = socket::call(&self.scratch, owner, &self.request(op, hook), end)?
+            .map_err(Error::Refused)?;
+        Reply::decode(op, hook, &value).map_err(|_| Error::Invalid)
+    }
+}

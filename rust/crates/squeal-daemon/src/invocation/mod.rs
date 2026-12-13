@@ -1,6 +1,7 @@
 //! Private, one-shot native shell client. Not for use in a daemon: stdio's
 //! watchdog can exit the entire hook process. See NOTES.md.
 mod exchange;
+pub mod native;
 mod streams;
 mod watchdog;
 
