@@ -2,11 +2,12 @@
 //!
 //! 1. Trusted matching binaries only. Bind the canonical event inputs **before**
 //!    192 issues the two secrets. Include clone/build, literal settings and root,
-//!    hook, identity, policy, generation, durable turn, boot, origin and expiry.
+//!    hook, identity, policy, generation, durable turn, expiry and all of 190's
+//!    Evidence (boot/dev/ino, origin_ns, epoch_ms and started_ms).
 //!    Never take progress, keys, or the binding from the CLI.
 //! 2. At first contact start one Window before sending a or waiting for the
 //!    Main writer. Charge transit and use the same end for both calls. Freeze
-//!    unfinished progress (including handoff evidence and Git state) once.
+//!    unfinished progress (including freeze_ns, handoff proof and Git) once.
 //!    Send a and D. Recompute the binding, check authority and consume a via
 //!    192. Only a **confirmed commit** supplies H(b) for Challenges::open.
 //! 3. Echo (N,D) directly to the pinned child. Only a matching echo releases
@@ -14,8 +15,8 @@
 //!    A leaked opening after rollback can cost capacity, but lacks b. This
 //!    depends on intact scratch and private direct transport, not signatures,
 //!    memory erasure or protection from hostile same-uid code/interception.
-//! 4. Finish once. Verify the complete frame bound separately (256 KiB with
-//!    envelope), clocks, actual turn, policy, handoff and pins under the new
+//! 4. Bound each complete frame separately (256 KiB including envelope).
+//!    Finish once. Verify clocks, actual turn, policy, handoff and pins under the new
 //!    owner before admission. Reobserve and win cancellation before dispatch.
 //!    Transcript equality alone proves neither eligibility nor a live result.
 
@@ -197,6 +198,8 @@ impl Challenges {
     }
 
     /// `commitment` is 192's confirmed SHA-256(b), never a client field.
+    /// Reject active collisions. After take or expiry we rely on that durable
+    /// burn and fresh OS randomness, not a growing set of used nonces.
     pub(crate) fn open(
         &self,
         binding: Binding,
