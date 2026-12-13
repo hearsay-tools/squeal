@@ -6,7 +6,7 @@ use crate::{
     socket::native::{Prior, Route, Stamp},
 };
 use drive::fast::history::{self as fast, Progress, Request};
-use squeal_json::{Value, object, to_string};
+use squeal_json::{Value, to_string};
 use squeal_keys::digest::sha256;
 use std::{
     ops::ControlFlow::{self, Break, Continue},
@@ -99,40 +99,35 @@ impl Service {
             if let Some(progress) = &state {
                 end = end.min(progress.expiry());
             }
-            let mut pause = None;
-            let value = HistoryAccess(self).admit(
+            let outcome = HistoryAccess(self).admit_with(
                 settings,
                 hook,
                 HistoryRequest::Prepare(None),
+                epoch.as_deref(),
                 end,
                 |h| {
-                    if epoch.as_deref().is_some_and(|e| e != h.epoch()) {
-                        return Err(Refusal::Conflict);
-                    }
-                    let epoch = epoch.get_or_insert_with(|| h.epoch().to_owned());
+                    let id = h.epoch().to_owned();
                     let ctx = h.call()?;
                     let next = fast::run(ctx, hook, &prior, state.take(), || {
                         win.take().is_none_or(|f| f())
                     })?;
-                    let reply = match next {
-                        Break(reply) => encode.take().ok_or(Refusal::Conflict)?(
-                            Some(Route::History(epoch.clone())),
+                    let result = match next {
+                        Break(reply) => Break(encode.take().ok_or(Refusal::Conflict)?(
+                            Some(Route::History(id)),
                             reply,
-                        )?,
-                        Continue(p) => {
-                            pause = Some(p);
-                            object! {}
-                        }
+                        )?),
+                        Continue((request, progress)) => Continue((id, request, progress)),
                     };
                     if let Some((_, pin)) = &ctx.pins {
                         ctx.book.quiescent(pin).map_err(refusal)?;
                     }
-                    Ok(reply)
+                    Ok(result)
                 },
             )?;
-            match pause {
-                None => return Ok(Break(value)),
-                Some((Request::ReadTree(by), mut progress)) => {
+            match outcome {
+                Break(value) => return Ok(Break(value)),
+                Continue((id, Request::ReadTree(by), mut progress)) => {
+                    epoch = Some(id);
                     progress.probe(
                         Git {
                             scratch: &self.scratch,
@@ -142,13 +137,13 @@ impl Service {
                     )?;
                     state = Some(progress);
                 }
-                Some((Request::Delay(ms), progress)) => {
+                Continue((epoch, Request::Delay(ms), progress)) => {
                     let Prior::Expected(expected) = prior else {
                         unreachable!()
                     };
                     let saved = Saved {
                         expected,
-                        epoch: epoch.ok_or(Refusal::Conflict)?,
+                        epoch,
                         event,
                         progress,
                     };

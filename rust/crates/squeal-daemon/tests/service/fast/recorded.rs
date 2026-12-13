@@ -44,19 +44,28 @@ fn offer(c: &Case) -> Result<(Reply, String), Refusal> {
     h.harness = c.who;
     let expected = prior(&c.f, &h);
     let mut epoch = String::new();
-    let value = HistoryAccess(&c.f.service).admit(
+    let mut won = false;
+    let Break(value) = c.f.service.peer_fast(
         &c.f.settings,
         &h,
-        HistoryRequest::Prepare(None),
+        hooks::peer_fast::Input::expected(&expected)?,
         end(),
-        |access| {
-            epoch = access.epoch().to_owned();
-            let Break(reply) = access.call()?.historical_fast(&h, &expected)? else {
-                panic!("unexpected wait")
+        || {
+            won = true;
+            true
+        },
+        |route, reply| {
+            let Some(crate::socket::native::Route::History(id)) = route else {
+                panic!("expected a peer-bound terminal answer")
             };
+            epoch = id;
             Ok(reply.encode()?)
         },
-    )?;
+    )?
+    else {
+        panic!("unexpected wait")
+    };
+    assert!(won);
     Ok((Reply::decode(&value).unwrap(), epoch))
 }
 
