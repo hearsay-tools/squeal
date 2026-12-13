@@ -303,7 +303,7 @@ repeated registration, invalid roots and isolation. Document exact usage.
 ## 032-70 Process proof
 
 Own daemon `tests/live*` and both Rust workflows. Include engine
-`--test terminal -- --ignored` in both Node pairings. Drive the development
+`--test terminal --test peer -- --ignored` in both Node pairings. Drive the development
 binary in a scratch clone and linked worktrees with the actual bundled
 node:test host and both Node pairings. Assert one owner and socket, separate
 temp, pins and cwd, durable edit/fail/repeat/recover, stale rejection,
@@ -372,3 +372,19 @@ will be independent of this challenge.
 - 69 refuse ambiguous wrong-mode sockets, including death before chmod.
   Document discarding an interrupted disposable fixture. No global umask
   workaround. 70 check old busy host PID exit independently of lock takeover.
+
+### Integration calls for 67 and 68
+
+- Capture `inventory::Delta` on both inventory and result writes. In the
+  inventory transaction, `Inventory::replace` then `results::reclassify`
+  with the returned delisted refs. Restore `results::load` from the same
+  snapshot as ledger and `inventory::load`. Copy `results::apply` notifications
+  out but do not publish on rollback or ambiguity.
+- `delta.merge(tx)` returns `Growth { before, after }`. A mismatch between
+  `before` and the applied stamp means peer growth. Never skip to `after`
+  assuming the engine saw it. On a changed stamp load a full `Shared` in one
+  snapshot. Feed `engine.merge_shared(observed.as_ref(), &globs)` when no
+  write is pending, including during a flight. Retry `WouldBlock` after ack.
+  Advance to the snapshot stamp only on success. A true return requests
+  reconciliation and revokes readiness. Recheck after writes and before
+  answering a refresh. Do not retain duplicate path sets in the journal.
