@@ -141,15 +141,15 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-199 Native CLI route | review | C provider and CLI tests | Nonwaiting native shell events use one checked route through Open, intentional ensure, admission and vote, no double operations |
 | 032-200 Slow handoff cuts | review | D Slow and Step | Preserve one accepted handoff through every poll and takeover, including equal timestamps; prove expired dispatch under evidence movement |
 | 032-201 Fast envelope | review | D Stop format and output | Admit only a full host-visible report, including reasons and stopped suffix, before settling paid news |
-| 032-202 First Stop side evidence | running (`b34d404a`) | D surfaces and Stop facts | Predict policy evidence from frozen Code and Lint plans, with proof against actual post-seed projections |
-| 032-203 First Stop projection | running (`b044ac5b`) | D hook view and read | Transaction-local decision over original uncommitted consumer, checked Fresh or recorded history without external waits |
+| 032-202 First Stop side evidence | review | D surfaces and Stop facts | Predict policy evidence from frozen Code and Lint plans, with proof against actual post-seed projections |
+| 032-203 First Stop projection | review | D hook view and read | Transaction-local decision over original uncommitted consumer, checked Fresh or recorded history without external waits |
 | 032-204 First Stop lifecycle | review | D lifecycle, registration and consumer resolution | Original absence, prospective decision, frozen side seed and partial-commit exclusion before binding |
-| 032-205 Historical Fast | running (`bca167c3`) | D Fast driver | Reuse policy for registered historical Stops without Git under ownership, invented currency, private wait, re-mark or launch |
-| 032-207 Observer transcript | running (`71a9131c`) | D observer binding and progress | Encode original identity, policy, monotonic evidence, handoff and bounded unfinished Slow progress once, with checked restoration after authentication |
-| 032-208 Pin native preludes | running (`7310ccf1`) | D tag 12 and C provider | Require the selected engine or absence, compare original g and turn before Leave or RecordWait; no side effects on successor |
-| 032-209 Guard Open | running (`5a4f436c`) | D lifecycle and service | Reject replaced engine or consumer and absent ABA before kept, sweep or registration and in the writer |
-| 032-210 No-engine process proof | running (`a2ca6d10`) | D native fixture | Immediate events through private and peer owners prove durable votes, no false claims and no accidental launch |
-| 032-211 Idle selection before ownership | running (`0f853980`) | D idle observer | A quiet poll needs no lifetime acquisition; all effects still require fresh guarded admission |
+| 032-205 Historical Fast | review | D Fast driver | Reuse policy for registered historical Stops without Git under ownership, invented currency, private wait, re-mark or launch |
+| 032-207 Observer transcript | review | D observer binding and progress | Encode original identity, policy, monotonic evidence, handoff and bounded unfinished Slow progress once, with checked restoration after authentication |
+| 032-208 Pin native preludes | review | D tag 12 and C provider | Require the selected engine or absence, compare original g and turn before Leave or RecordWait; no side effects on successor |
+| 032-209 Guard Open | review | D lifecycle and service | Reject replaced engine or consumer and absent ABA before kept, sweep or registration and in the writer |
+| 032-210 No-engine process proof | review | D native fixture | Immediate events through private and peer owners prove durable votes, no false claims and no accidental launch |
+| 032-211 Idle selection before ownership | review | D idle observer | A quiet poll needs no lifetime acquisition; all effects still require fresh guarded admission |
 | 032-212 Order private entry | running (`95e6ff43`) | D launch and private acquisition | Slow issue cannot invalidate Fast during Git, with bounded admission and no lifetime over external waits |
 | 032-213 Unbound service waits | running (`b13ad39f`) | D service checkout | Cancellable and bounded event-local progress before binding, without carrying an engine book across retirement |
 | 032-214 Historical Slow and live resumption | running (`2ee643f8`) | D Slow and Step | Decide from guarded recorded facts, retain spent names, take one hold and continue once on verified engine arrival |
