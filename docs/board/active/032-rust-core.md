@@ -39,7 +39,7 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-66 Singleton and launch | review | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
 | 032-67 Journal and recovery | review | `journal`, after 61–64 | Exact token ack, rollback, ambiguous commit and restart proven against real engine batches. |
 | 032-68 Independent engine owners | review | `registration`, after 59, 60 and 67 | Each engine progresses independently through waits, panic, retirement and re-registration. Fresh reads await reconciliation. |
-| 032-69 Clone service | running (`0cfc78c5`) | `service` and development binary, after 65, 66 and 68 | One guarded daemon serves registered roots with isolated configuration and lifecycle, idle release and safe drain. |
+| 032-69 Clone service | review | `service` and development binary, after 65, 66 and 68 | One guarded daemon serves registered roots with isolated configuration and lifecycle, idle release and safe drain. |
 | 032-70 Process proof | planned | daemon live tests and Rust parity, after 69 | Both Node pairings drive actual linked roots through edits, validation, idle, crash and recovery without touching live stores. |
 | 032-71 Initial memory and lock smoke | planned | boat.dev research after integration | Record measured idle PSS including children, writer queue and SQLite contention against the historical wt-3 baseline, with limitations. |
 
