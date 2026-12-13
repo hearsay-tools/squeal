@@ -21,24 +21,31 @@ impl Expected {
             (false, Operation::Control { epoch }) if epoch == id && history(id) => {
                 Ok(Route::History(id.into()))
             }
-            (
-                false,
-                Operation::Admit {
-                    engine: None,
-                    prior: Prior::Expected(stamp),
-                },
-            ) if id == "unbound" && matches!(reply, HookReply::Pending { .. }) => {
-                match self.family {
-                    Family::Slow if self.main => Ok(Route::Unbound),
-                    Family::Wait if self.main && self.harness == Harness::ClaudeCode => {
-                        Ok(Route::Unbound)
-                    }
-                    Family::Fast if self.main == stamp.leave.is_none() => Ok(Route::Unbound),
-                    _ => Err(Invalid),
-                }
+            (false, Operation::Admit { .. })
+                if id == "unbound"
+                    && matches!(reply, HookReply::Pending { .. })
+                    && self.can_observe() =>
+            {
+                Ok(Route::Unbound)
             }
             (false, Operation::Observe) => self.observe(id, reply),
             _ => Err(Invalid),
+        }
+    }
+
+    fn can_observe(&self) -> bool {
+        let Operation::Admit {
+            engine: None,
+            prior: Prior::Expected(stamp),
+        } = &self.op
+        else {
+            return false;
+        };
+        match self.family {
+            Family::Slow => self.main,
+            Family::Wait => self.main && self.harness == Harness::ClaudeCode,
+            Family::Fast => self.main == stamp.leave.is_none(),
+            _ => false,
         }
     }
 
@@ -60,5 +67,36 @@ impl Expected {
             } if self.main && hex(id) => Ok(Route::Engine(id.into())),
             _ => Err(Invalid),
         }
+    }
+}
+
+impl Reply {
+    /// Both socket paths have checked the frame and the poll ID. Reapply the
+    /// original admission to this and every subsequent reply without changing
+    /// its prior, even when the first engine itself returns Pending.
+    pub(crate) fn into_poll(
+        self,
+        op: &Operation,
+        original: &Hook,
+        previous: &Route,
+    ) -> Result<(Route, HookReply), Refusal> {
+        let Self::Hook { route, reply } = self else {
+            return Err(Invalid);
+        };
+        let request = Expected::live(op, original)?;
+        let allowed = match previous {
+            Route::Unbound if request.can_observe() => match &route {
+                Route::Unbound => matches!(reply, HookReply::Pending { .. }),
+                Route::History(_) => matches!(reply, HookReply::Answer { .. }),
+                Route::Engine(_) => matches!(request.family, Family::Slow | Family::Wait),
+                Route::Private => false,
+            },
+            Route::History(_) | Route::Engine(_) => previous == &route,
+            _ => false,
+        };
+        if !allowed || !request.accepts(&route, &reply) {
+            return Err(Invalid);
+        }
+        Ok((route, reply))
     }
 }

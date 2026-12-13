@@ -2,14 +2,14 @@ use super::*;
 use squeal_daemon::invocation::native::Error;
 use std::sync::atomic::Ordering;
 
-fn id() -> String {
+pub(super) fn id() -> String {
     "ed".repeat(16)
 }
 fn wake() -> H {
     held(1, Answer::Wake("awake".into()))
 }
 impl Fixture {
-    fn engine(&self, action: Action) -> Request {
+    pub(super) fn engine(&self, action: Action) -> Request {
         Request::Hook {
             root: self.settings.root.clone(),
             registration: id(),
@@ -166,7 +166,7 @@ fn first_answer_allows_held_owed_renewal_but_never_retargets_a_paired_generation
 fn a_replacement_desk_never_receives_the_original_vote() {
     let f = Fixture::new();
     let guard = ServerGuard::acquire(&f.scratch).unwrap();
-    let steps = vec![(f.admit(None), wake())];
+    let steps = vec![(f.admit(None), Route::History(epoch()), wake())];
     let script = Arc::new(Script(Mutex::new(steps.into())));
     let bind = || Server::bind(&f.scratch, guard.lifetime_file(), script.clone()).unwrap();
     let server = bind();

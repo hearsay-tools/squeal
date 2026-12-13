@@ -75,6 +75,9 @@ fn malformed_or_foreign_packets_do_not_reach_the_desk() {
             h.clone()
         ],
         array!["privateVerdict", vote(true).encode().unwrap()],
+        array!["observe", h.clone()],
+        array!["observe", vote(true).encode().unwrap()],
+        array!["observe", history(), h.clone()],
         array!["control", history(), h.clone()],
         array!["control", "de".repeat(16), vote(false).encode().unwrap()],
         array!["admit", history(), "missing", h.clone()],

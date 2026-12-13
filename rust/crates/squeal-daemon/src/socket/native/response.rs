@@ -211,7 +211,7 @@ impl Expected {
                 let id = target.as_str().ok_or(Invalid)?;
                 let reply = HookReply::decode(payload)?;
                 let route = self.route(id, &reply)?;
-                if !self.accepts(&reply) {
+                if !self.accepts(&route, &reply) {
                     return Err(Invalid);
                 }
                 Ok(Reply::Hook { route, reply })
@@ -219,7 +219,7 @@ impl Expected {
         }
     }
 
-    fn accepts(&self, reply: &HookReply) -> bool {
+    fn accepts(&self, route: &Route, reply: &HookReply) -> bool {
         if matches!(reply, HookReply::Miss) {
             return true;
         }
@@ -231,7 +231,12 @@ impl Expected {
             return match reply {
                 HookReply::Pending { wait, .. } => old != wait,
                 HookReply::Answer { answer, report, .. } => {
-                    [Family::Fast, Family::Slow, Family::Wait]
+                    let families: &[Family] = match (&self.op, route) {
+                        (Operation::Observe, Route::Engine(_)) => &[Family::Slow, Family::Wait],
+                        (Operation::Observe, _) if !self.main => &[Family::Fast],
+                        _ => &[Family::Fast, Family::Slow, Family::Wait],
+                    };
+                    families
                         .iter()
                         .any(|f| f.accepts(self, answer, report.is_some()))
                 }

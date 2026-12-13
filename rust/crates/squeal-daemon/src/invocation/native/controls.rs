@@ -46,8 +46,8 @@ impl Exchange {
             }
             thread::sleep(remaining.min(Duration::from_millis(25)));
         };
-        let next = match next {
-            Ok(H::Miss) => {
+        let response = match next {
+            Ok(Reply::Hook { reply: H::Miss, .. } | Reply::Prelude { .. }) => {
                 let _ = self.cancel();
                 return Err(Error::Invalid);
             }
@@ -57,20 +57,9 @@ impl Exchange {
             }
             Ok(reply) => reply,
         };
-        // Both socket paths check rotation. Poll alone carries no event or
-        // generation. Apply the original admission contract locally, including
-        // guarded events, held output, and unpinned Expected comparisons.
-        let response = Reply::Hook {
-            route: self.route.clone(),
-            reply: next,
-        };
-        response
-            .encode(&self.op, &self.original)
+        (self.route, self.reply) = response
+            .into_poll(&self.op, &self.original, &self.route)
             .map_err(|_| Error::Invalid)?;
-        let Reply::Hook { reply, .. } = response else {
-            unreachable!()
-        };
-        self.reply = reply;
         self.received(cancelled)
     }
 
@@ -116,14 +105,19 @@ impl Exchange {
     }
 
     fn ack(&mut self, action: Action, limit: Duration) -> Result<()> {
-        let reply = self.control(action.clone(), limit)?;
+        let Reply::Hook { route, reply } = self.control(action.clone(), limit)? else {
+            return Err(Error::Invalid);
+        };
+        if route != self.route {
+            return Err(Error::Invalid);
+        }
         reply
             .matches_control(&action)
             .then_some(())
             .ok_or(Error::Invalid)
     }
 
-    fn control(&mut self, action: Action, limit: Duration) -> Result<H> {
+    fn control(&mut self, action: Action, limit: Duration) -> Result<Reply> {
         let c = &self.client;
         let end = c.deadline.min(Instant::now() + limit);
         timely(end)?;
@@ -134,7 +128,10 @@ impl Exchange {
             agent: self.original.agent.clone(),
             action,
         };
-        let response = match (&c.target, &self.route) {
+        match (&c.target, &self.route) {
+            (Target::Ready(owner), Route::Unbound) => {
+                c.live(owner, &Operation::Observe, &hook, end)
+            }
             (Target::Ready(owner), Route::Engine(registration)) => {
                 let request = Request::Hook {
                     root: c.settings.root.clone(),
@@ -145,7 +142,10 @@ impl Exchange {
                     socket::call(&c.scratch, owner, &request, end)?.map_err(Error::Refused)?;
                 let reply = H::decode(&value).map_err(|_| Error::Invalid)?;
                 timely(end)?;
-                return Ok(reply);
+                Ok(Reply::Hook {
+                    route: self.route.clone(),
+                    reply,
+                })
             }
             (Target::Ready(owner), Route::History(epoch)) => c.live(
                 owner,
@@ -154,7 +154,7 @@ impl Exchange {
                 },
                 &hook,
                 end,
-            )?,
+            ),
             (Target::Absent, Route::Private) => {
                 let private = self.private.take().ok_or(Error::Invalid)?;
                 let req = c.request(&Operation::PrivateVerdict, &hook);
@@ -163,13 +163,9 @@ impl Exchange {
                 let reply =
                     native::decode_reply(&private.nonce, &req, &body)?.map_err(Error::Refused)?;
                 timely(private.end)?;
-                reply
+                Ok(reply)
             }
-            _ => return Err(Error::Invalid),
-        };
-        let Reply::Hook { reply, .. } = response else {
-            return Err(Error::Invalid);
-        };
-        Ok(reply)
+            _ => Err(Error::Invalid),
+        }
     }
 }

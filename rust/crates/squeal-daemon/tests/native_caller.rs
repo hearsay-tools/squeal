@@ -73,6 +73,27 @@ impl Fixture {
     }
 
     fn serve<T>(&self, steps: Vec<(Request, H)>, run: impl FnOnce(Pong) -> T) -> T {
+        let steps = steps
+            .into_iter()
+            .map(|(req, reply)| {
+                let route = match &req {
+                    Request::Native {
+                        op:
+                            Operation::Admit {
+                                engine: Some(id), ..
+                            },
+                        ..
+                    } => Route::Engine(id.clone()),
+                    Request::Hook { registration, .. } => Route::Engine(registration.clone()),
+                    _ => Route::History(epoch()),
+                };
+                (req, route, reply)
+            })
+            .collect();
+        self.serve_routes(steps, run)
+    }
+
+    fn serve_routes<T>(&self, steps: Vec<(Request, Route, H)>, run: impl FnOnce(Pong) -> T) -> T {
         let guard = self
             .guard
             .get_or_init(|| ServerGuard::acquire(&self.scratch).unwrap());
@@ -111,11 +132,11 @@ impl Fixture {
     }
 }
 
-struct Script(Mutex<VecDeque<(Request, H)>>);
+struct Script(Mutex<VecDeque<(Request, Route, H)>>);
 impl Handler for Script {
     fn handle(&self, req: Request, _: Instant) -> socket::Reply {
         let mut steps = self.0.lock().unwrap();
-        let (expected, reply) = steps.pop_front().unwrap();
+        let (expected, route, reply) = steps.pop_front().unwrap();
         match (expected, req) {
             (
                 Request::Native { settings, op, hook },
@@ -126,12 +147,6 @@ impl Handler for Script {
                 },
             ) => {
                 assert!(settings == s && op == o && hook == h);
-                let route = match &op {
-                    Operation::Admit {
-                        engine: Some(id), ..
-                    } => Route::Engine(id.clone()),
-                    _ => Route::History(epoch()),
-                };
                 Reply::Hook { route, reply }.encode(&op, &hook)
             }
             (
@@ -147,6 +162,7 @@ impl Handler for Script {
                 },
             ) => {
                 assert!(root == r && registration == id && hook == h);
+                assert!(route == Route::Engine(id));
                 Ok(reply.encode()?)
             }
             _ => panic!("wrong route"),
@@ -246,3 +262,6 @@ mod live;
 
 #[path = "native_caller/private.rs"]
 mod private;
+
+#[path = "native_caller/observe.rs"]
+mod observe;

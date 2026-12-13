@@ -100,6 +100,13 @@ fn observe_rotates_or_binds_but_never_returns_a_held_unbound_report() {
     assert!(accepts(&poll, engine.clone(), pending("cd")));
     assert!(accepts(&poll, engine.clone(), terminal()));
     assert!(accepts(&poll, peer.clone(), terminal()));
+    let fast_only = H::Answer {
+        generation: Some(generation()),
+        report: None,
+        answer: Answer::Context("only Fast".into()),
+    };
+    assert!(accepts(&poll, peer.clone(), fast_only.clone()));
+    assert!(!accepts(&poll, engine.clone(), fast_only));
     assert!(accepts(&cancel, Route::Unbound, echo.clone()));
     assert!(!accepts(
         &cancel,
