@@ -34,7 +34,6 @@ impl std::fmt::Display for RefusedAnswer {
 }
 impl std::error::Error for RefusedAnswer {}
 
-#[cfg(feature = "daemon-allocator")]
 impl Lines {
     pub(crate) fn refused_answer() -> Error {
         Error::ToSqlConversionFailure(Box::new(RefusedAnswer))
@@ -336,7 +335,9 @@ impl StopSides<'_> {
                 Ok(Some(result))
             },
         );
-        let result = owner.submit(&owner.main, job, end)?.ok_or(Refusal::Failed)?;
+        let result = owner
+            .submit(&owner.main, job, end)?
+            .ok_or(Refusal::Failed)?;
         let pin = &result.opened.consumer;
         for (writer, plan) in [(&owner.code, code), (&owner.lint, lint)] {
             if let Some(plan) = plan

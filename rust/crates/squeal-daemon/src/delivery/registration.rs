@@ -84,6 +84,15 @@ pub fn registration(
     )
 }
 
+// Keep a deterministic room refusal distinct from invalid evidence. Only
+// the opening Main job handles this marker, by rolling back its savepoint.
+fn render_error(error: header::RenderError) -> Error {
+    match error {
+        header::RenderError::Incomplete => lifecycle::Lines::refused_answer(),
+        other => invalid(other),
+    }
+}
+
 impl context::Registration {
     /// Both owed presentation and a debtless first Stop use the original
     /// visible lines. Only confirmation of this seed can promote its scope.
@@ -109,7 +118,7 @@ impl context::Registration {
             ignored_config: &self.ignored_config(display.command),
         }
         .render_complete(display, max)
-        .map_err(invalid)
+        .map_err(render_error)
     }
 
     /// Pure rendering for an original registration (also usable before a
@@ -135,7 +144,7 @@ impl context::Registration {
         let Some(recorded) = self.recorded().filter(|r| !empty && r.witnessed()) else {
             return self
                 .render_complete(display, code, lint, max)
-                .map_err(invalid);
+                .map_err(render_error);
         };
         header::RecordedRegistration {
             header: &header::RecordedHeader::decode(&recorded.header).map_err(invalid)?,
@@ -147,7 +156,7 @@ impl context::Registration {
             ignored_config: &self.ignored_config(display.command),
         }
         .render_complete(display, max)
-        .map_err(invalid)
+        .map_err(render_error)
     }
 }
 

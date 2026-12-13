@@ -1,6 +1,7 @@
 //! Fast Stop has one body. Reserve its surrounding text before asking a
 //! registration to pack failures. Never repack an already prepared delta.
 use super::*;
+use crate::lifecycle::Lines;
 use squeal_hooks::{Answer, Harness, header::MESSAGE_CAP};
 
 struct Frame {
@@ -87,12 +88,12 @@ pub fn admit_fast(
             Some(max) => max
                 .checked_sub(frame.before.len_utf16() + frame.after.len_utf16())
                 .filter(|&n| n > 0)
-                .ok_or(Error::InvalidQuery)?,
+                .ok_or_else(Lines::refused_answer)?,
             None => MESSAGE_CAP,
         };
         let body = render(room)?;
         if body.len_utf16() > room {
-            return Err(Error::InvalidQuery);
+            return Err(Lines::refused_answer());
         }
         body
     } else {
@@ -115,10 +116,10 @@ pub(crate) fn fast_answer(harness: Harness, speech: Option<(J, bool)>) -> Result
         // budget. A Stop always begins with a nonempty headline or reason.
         let n = text.len_utf16();
         let blank = [u16::from(b'\n'); 2];
-        if n > max
-            || text.units().take(2).eq(blank)
-            || text.units().skip(n.saturating_sub(2)).eq(blank)
-        {
+        if n > max {
+            return Err(Lines::refused_answer());
+        }
+        if text.units().take(2).eq(blank) || text.units().skip(n.saturating_sub(2)).eq(blank) {
             return Err(Error::InvalidQuery);
         }
     }
