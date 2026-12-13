@@ -22,6 +22,6 @@ Spec: `specifications/010-ci-cost/spec.md`. Sections D1 to D12. Step one approve
 | 010-45 Candidate version | running `20b7afda` | Single candidate preparation and verification command including installer. | Reject drift before push; tested idempotent on a scratch candidate. |
 | 010-46 CI cost and reuse | running `b5820ef1` | Candidate and main run measurements. | Reproducible bounded comparison with provenance, timings and waste. |
 | 010-47 Landing and release safety | running `6c2f510a` | Early adversarial assessment of queue and release preparation. | Concrete failure cases, proposed ownership and safe recovery. |
-| 010-48 Landing queue | planned | Local clone FIFO with atomic ownership across worktrees and explicit recovery. | Race and stale-owner tests, no takeover on timeout, no external writes. |
-| 010-49 Release preparation | planned | Produce and verify three exact-commit assets before publication. | Scratch tests reject stale installer, replacement objects and tampering. No tag or upload. |
-| 010-50 Shard parity fixture | planned | Bound Vitest list startup separately from parity assertions (five CI timeouts including 49084844548). | Full file-set equality still required; report startup errors and verify under contention. |
+| 010-48 Landing queue | running `4a5b92e2` | Local clone FIFO with atomic ownership across worktrees and explicit recovery. | Race and stale-owner tests, no takeover on timeout, no external writes. |
+| 010-49 Release preparation | running `6febac0b` | Produce and verify three exact-commit assets before publication. | Scratch tests reject stale installer, replacement objects and tampering. No tag or upload. |
+| 010-50 Shard parity fixture | running `1c3f3e71` | Bound Vitest list startup separately from parity assertions (five CI timeouts including 49084844548). | Full file-set equality still required; report startup errors and verify under contention. |
