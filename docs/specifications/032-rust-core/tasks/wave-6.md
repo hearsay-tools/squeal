@@ -581,3 +581,17 @@ A and B drained? Record any unrequested wake, delay or missed reading.
 Do not change the workload to mask a problem. Follow through shutdown,
 all three integrity checks and sandbox disposal. Report a correctness
 failure at once. No shipping launcher benchmark or live data.
+
+### 032-66 repair 2: prove launch claim release
+
+Use /worker. Rust 49113992824 on `cca4bcd06c` failed at
+`tests/launch/process.rs:177` with `WouldBlock` immediately after ready
+on macOS and Ubuntu ARM. Determine whether the lock is leaking or a
+concurrent fork transiently retains a CLOEXEC descriptor. Try a controlled
+pre-exec pause or isolate the proof in its own child. Keep the claim held
+until ready, prove release **while the server is alive**, lifetime exclusion,
+reaping and cleanup. Check sibling lock assertions for the same race. Do not
+relax identity, timeout or ownership checks. No global serialization or blind
+retry. Own only `tests/launch.rs`, `tests/launch/` and launch notes. Stop
+and report a production defect before changing product code. Verify under
+parallel libtest with the allocator, fmt and Clippy. Give evidence and limits.
