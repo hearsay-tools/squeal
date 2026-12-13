@@ -159,7 +159,36 @@ impl Outcomes {
         ledger: &Ledger,
         source: &mut impl Source,
         at: i64,
+        current: impl FnMut(&TestFileRef) -> Option<Current>,
+    ) -> io::Result<&ResultBatch> {
+        self.finish_checked(seq, completion, ledger, at, current, |flight| {
+            reobserve(ledger, flight, source, at)
+        })
+    }
+
+    /// A loss without results must settle even if the root can no longer be opened.
+    pub(crate) fn finish_with_source<S: Source>(
+        &mut self,
+        seq: u64,
+        completion: Completion<'_>,
+        ledger: &Ledger,
+        open: impl FnOnce() -> io::Result<S>,
+        at: i64,
+        current: impl FnMut(&TestFileRef) -> Option<Current>,
+    ) -> io::Result<&ResultBatch> {
+        self.finish_checked(seq, completion, ledger, at, current, |flight| {
+            reobserve(ledger, flight, &mut open()?, at)
+        })
+    }
+
+    fn finish_checked(
+        &mut self,
+        seq: u64,
+        completion: Completion<'_>,
+        ledger: &Ledger,
+        at: i64,
         mut current: impl FnMut(&TestFileRef) -> Option<Current>,
+        observe: impl FnOnce(&Flight) -> io::Result<HashSet<PathId>>,
     ) -> io::Result<&ResultBatch> {
         self.ready()?;
         let flight = self
@@ -174,7 +203,7 @@ impl Outcomes {
             .ok_or_else(|| io::Error::other(format!("run {seq} does not belong to this ledger")))?;
         let reply = report::Report::read(completion, flight);
         let moved = if reply.has_results() {
-            reobserve(ledger, flight, source, at)?
+            observe(flight)?
         } else {
             HashSet::new()
         };

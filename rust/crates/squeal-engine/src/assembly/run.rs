@@ -237,13 +237,12 @@ impl WorktreeEngine {
     }
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {
         let f = self.flight.as_ref().unwrap();
-        let mut disk = Disk::new(self.reg.env.root(), self.listing.format(), || at)?;
         let inv = &self.inventory;
-        self.outcomes.finish(
+        self.outcomes.finish_with_source(
             f.sequence,
             f.completion(),
             &self.ledger,
-            &mut disk,
+            || Disk::new(self.reg.env.root(), self.listing.format(), || at),
             at,
             |file| {
                 let id = inv.id(&self.ledger, file)?;

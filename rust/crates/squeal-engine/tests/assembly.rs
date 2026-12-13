@@ -233,6 +233,8 @@ fn directory_only_pass_bars_even_a_reverted_listing() {
     e.shutdown().unwrap();
 }
 
+#[path = "assembly/lost_root.rs"]
+mod lost_root;
 #[path = "assembly/policy.rs"]
 mod policy;
 #[path = "assembly/recovery.rs"]
