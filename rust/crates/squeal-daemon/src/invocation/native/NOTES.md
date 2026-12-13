@@ -12,9 +12,18 @@ not before it. The tag 12 desk and `squeal-dev private-pair` now serve
    dev executable and original absolute bound. No discovery, defaults or
    fallback here. Use the same `entry.cancelled` throughout.
 2. `client.prelude(op, hook, cancelled)` consumes one client. `op` is
-   Preflight, Leave or RecordWait with unpinned Prepare. Keep the returned
-   `(eligible, stamp)` for comparison only. Keep the original server pin
-   separately across distinct operations. A lost reply authorizes no retry.
+   `Operation::preflight(engine)` or `Operation::{Leave,RecordWait} { engine,
+   expected }` with unpinned Prepare. Use the engine selected by Stats or
+   `None` for required absence. No private engine. Tag 12 uses
+   `["preflight",engine|null,H]`, `["leave",engine|null,stamp,H]` and
+   `["recordWait",engine|null,stamp,H]` (032-208). Old tuples are invalid.
+   Supply the original registered `Stamp` with no leave mark. The owner
+   checks that generation and durable turn again in the actual Main job.
+   Keep the returned `(eligible, stamp)` for comparison only. Only an absent
+   Preflight may permit launch. After Leave retain its committed mark through
+   the separate Preflight. Keep the original server pin across operations.
+   No cross-call history epoch here: absence alone cannot exclude an engine
+   arriving and retiring between calls. A lost reply authorizes no retry.
 3. `client.admit(engine, prior, hook, cancelled)` consumes another client.
    Pass `Some(registration)` for the pinned engine, `None` for an inactive
    peer root or private owner. Use 149's `Prior`, including the exact g on

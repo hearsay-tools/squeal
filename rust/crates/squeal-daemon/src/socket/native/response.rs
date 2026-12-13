@@ -133,9 +133,9 @@ impl Expected {
 
     fn tag(&self) -> &'static str {
         match self.op {
-            Operation::Preflight => "preflight",
-            Operation::Leave => "leave",
-            Operation::RecordWait => "recordWait",
+            Operation::Preflight | Operation::EnginePreflight(_) => "preflight",
+            Operation::Leave { .. } => "leave",
+            Operation::RecordWait { .. } => "recordWait",
             Operation::Admit { .. } => "admit",
             Operation::Control { .. } => "control",
             Operation::PrivateVerdict => "privateVerdict",
@@ -173,18 +173,29 @@ impl Expected {
             return Err(Invalid);
         }
         match &self.op {
-            Operation::Preflight | Operation::Leave | Operation::RecordWait => {
+            Operation::Preflight
+            | Operation::EnginePreflight(_)
+            | Operation::Leave { .. }
+            | Operation::RecordWait { .. } => {
                 let eligible = target.as_bool().ok_or(Invalid)?;
                 let stamp = if payload.is_null() {
                     None
                 } else {
                     Some(Stamp::read(payload).ok_or(Invalid)?)
                 };
-                let marked = stamp.as_ref().is_some_and(|s| s.leave.is_some());
-                if marked != matches!(self.op, Operation::Leave)
-                    || stamp.is_none() && !matches!(self.op, Operation::Preflight)
-                {
+                if eligible && self.op != Operation::Preflight {
                     return Err(Invalid);
+                }
+                match (&self.op, &stamp) {
+                    (Operation::Preflight | Operation::EnginePreflight(_), s)
+                        if s.as_ref().is_none_or(|s| s.leave.is_none()) => {}
+                    (
+                        Operation::Leave { expected, .. } | Operation::RecordWait { expected, .. },
+                        Some(s),
+                    ) if s.generation == expected.generation
+                        && s.turn == expected.turn
+                        && s.leave.is_some() == matches!(self.op, Operation::Leave { .. }) => {}
+                    _ => return Err(Invalid),
                 }
                 Ok(Reply::Prelude { eligible, stamp })
             }

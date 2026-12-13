@@ -43,29 +43,49 @@ fn socket_preludes_select_the_current_owner_without_registering_an_engine() {
         })
     ));
     assert_eq!(
-        send(&d, settings(&root), Operation::Leave, stop()).err(),
+        send(
+            &d,
+            settings(&root),
+            Operation::Leave {
+                engine: None,
+                expected: Stamp {
+                    generation: Generation(format!("g{}", "0".repeat(32))),
+                    turn: 0,
+                    leave: None
+                }
+            },
+            stop()
+        )
+        .err(),
         Some(Refusal::NotRegistered)
     );
     for live in [false, true] {
-        if live {
-            register(&d, &root);
-        }
+        let engine = live.then(|| register(&d, &root));
         let main = open(&d, &root, start("main", "resume"));
         let child = open(&d, &root, start("child", "startup"));
-        let before = stamp(&d, Operation::Preflight, slow(), !live);
+        let check = Operation::preflight(engine.clone());
+        let before = stamp(&d, check.clone(), slow(), !live);
+        let leave = Operation::Leave {
+            engine: engine.clone(),
+            expected: stamp(&d, check.clone(), stop(), !live),
+        };
+        let record = Operation::RecordWait {
+            engine,
+            expected: before.clone(),
+        };
         assert!(before.generation == main);
         for (op, hook) in [
-            (Operation::Preflight, slow()),
-            (Operation::Leave, stop()),
-            (Operation::RecordWait, slow()),
+            (check, slow()),
+            (leave.clone(), stop()),
+            (record.clone(), slow()),
         ] {
             assert_eq!(
                 send(&d, changed(&root), op, hook).err(),
                 Some(Refusal::Conflict)
             );
         }
-        let waited = stamp(&d, Operation::RecordWait, slow(), false);
-        let left = stamp(&d, Operation::Leave, stop(), false);
+        let waited = stamp(&d, record, slow(), false);
+        let left = stamp(&d, leave, stop(), false);
         assert!(waited == before && left.generation == child && left.leave.is_some());
         writer::snapshot(&d.scratch, StoreKind::Main, |tx| {
             for (agent, hook, expected) in [("main", slow(), waited), ("child", stop(), left)] {
@@ -116,7 +136,10 @@ fn lost_leave_is_not_replayed_or_transferred_to_a_successor() {
     let owner = socket::ping(&d.scratch, by()).unwrap();
     let request = Request::Native {
         settings: settings(&root),
-        op: Operation::Leave,
+        op: Operation::Leave {
+            engine: None,
+            expected: stamp(&d, Operation::Preflight, hook.clone(), true),
+        },
         hook,
     };
     // Leave has the same frame on both transports. Lose the reply after

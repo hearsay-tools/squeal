@@ -42,8 +42,16 @@ impl Call<'_> {
             return Err(Refusal::Conflict);
         }
         self.recheck()?;
-        let record = match (op, &prepare.event) {
-            (Operation::Preflight, _) => {
+        let actual = if self.history.is_some() {
+            None
+        } else {
+            Some(self.engine()?.incarnation())
+        };
+        if actual != op.engine() {
+            return Err(Refusal::Conflict);
+        }
+        let (record, expected) = match (op, &prepare.event) {
+            (Operation::Preflight | Operation::EnginePreflight(_), _) => {
                 let local = self.pins.as_ref().map(|(c, _)| c);
                 let stamp = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
                     consumers::preflight(tx, &self.key, local, hook.harness)
@@ -55,19 +63,26 @@ impl Call<'_> {
                 }
                 return Ok(Reply::Prelude { eligible, stamp });
             }
-            (Operation::Leave, Event::SubagentStop { fork: false, .. })
+            (Operation::Leave { expected, .. }, Event::SubagentStop { fork: false, .. })
                 if hook.agent != "main" && hook.harness != Harness::Antigravity =>
             {
-                false
+                (false, expected)
             }
-            (Operation::RecordWait, Event::StopSlow { guarded: false }) if hook.agent == "main" => {
-                true
+            (Operation::RecordWait { expected, .. }, Event::StopSlow { guarded: false })
+                if hook.agent == "main" =>
+            {
+                (true, expected)
             }
             _ => return Err(Refusal::Invalid),
         };
         let (consumer, pin) = self.pins.as_ref().ok_or(Refusal::NotRegistered)?;
         let turn = writer::snapshot(self.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx))
             .map_err(unavailable)?;
+        // Compare, never restore, the caller's original generation and durable
+        // turn. The stamped job below checks this same local witness in Main.
+        if turn.stamp(None) != *expected {
+            return Err(Refusal::Conflict);
+        }
         self.book.quiescent(pin).map_err(refusal)?;
         if record {
             self.require_wait(hook.harness, prepare, pin.turn())?;

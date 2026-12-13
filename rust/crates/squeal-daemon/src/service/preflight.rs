@@ -99,6 +99,7 @@ impl Service {
         &self,
         settings: &Settings,
         hook: &Hook,
+        selected: Option<&str>,
         end: Instant,
     ) -> Result<Launch> {
         let entry = Entry::new(&self.scratch, settings, hook, end)?;
@@ -108,7 +109,8 @@ impl Service {
         let nonce = history::mint()?;
         let binding = {
             let mut r = self.registry.lock().unwrap();
-            if let Some(engine) = r.engine(&settings.root, end)? {
+            if let Some(id) = selected {
+                let engine = r.active(&settings.root, id, end)?;
                 if engine.settings != *settings {
                     return Err(Refusal::Conflict);
                 }

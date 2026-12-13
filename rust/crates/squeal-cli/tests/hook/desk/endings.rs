@@ -25,6 +25,7 @@ fn real_child_marks_once_before_launch_check_and_votes_on_suppressed_news() {
     for moved in [false, true] {
         let f = Fixture::new();
         let mut stamp = registered(&f, "codex", "sub");
+        let original = stamp.clone();
         stamp.leave = Some(Leave {
             at: 100,
             nonce: "a".repeat(32),
@@ -43,7 +44,9 @@ fn real_child_marks_once_before_launch_check_and_votes_on_suppressed_news() {
                     );
                     let mut reply = stamp.clone();
                     if n == 2 {
-                        assert!(op == Operation::Leave);
+                        assert!(
+                            matches!(&op, Operation::Leave { engine: None, expected } if *expected == original)
+                        );
                     } else {
                         assert!(op == Operation::Preflight);
                         reply.leave = None;
@@ -198,10 +201,10 @@ fn active_claude_fast_checks_launch_and_slow_stays_on_legacy_engine() {
             (
                 2,
                 Request::Native {
-                    op: Operation::Preflight,
+                    op: Operation::EnginePreflight(id),
                     ..
                 },
-            ) => preflight(false),
+            ) if id == REG => preflight(false),
             (
                 4,
                 Request::Native {

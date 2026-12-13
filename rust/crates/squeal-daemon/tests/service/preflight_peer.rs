@@ -45,7 +45,7 @@ fn legacy_only_changes_inactive_literal_root_and_live_engine_skips_git() {
         |_| {},
         |service, s| {
             let main = &service.writers[0];
-            let launch = || service.preflight(s, &tool(), end()).unwrap();
+            let launch = || service.preflight(s, &tool(), None, end()).unwrap();
             legacy(main, s, UNTIL);
             assert_eq!(eligible(service, s, launch()), Ok(false));
             assert_eq!(stored(&service.scratch, s).as_deref(), Some(UNTIL));
@@ -55,14 +55,16 @@ fn legacy_only_changes_inactive_literal_root_and_live_engine_skips_git() {
             let stale = launch();
             let id = service.register(s.clone(), None, end()).unwrap();
             legacy(main, s, OLD);
-            let live = launch();
+            let live = service
+                .preflight(s, &tool(), id["registration"].as_str(), end())
+                .unwrap();
             assert_eq!(live.engine(), id["registration"].as_str());
             assert_eq!(eligible(service, s, live), Ok(false));
             assert_eq!(stored(&service.scratch, s).as_deref(), Some(OLD));
             let mut alias = s.clone();
             alias.home.push(".");
             assert!(matches!(
-                service.preflight(&alias, &tool(), end()),
+                service.preflight(&alias, &tool(), id["registration"].as_str(), end()),
                 Err(Refusal::Conflict)
             ));
             service
@@ -77,7 +79,7 @@ fn departed_engine_during_git_does_not_restore_absence_authority() {
     peer(wrapper, |service, s| {
         legacy(&service.writers[0], s, OLD);
         thread::scope(|scope| {
-            let call = scope.spawn(|| service.preflight(s, &tool(), end()));
+            let call = scope.spawn(|| service.preflight(s, &tool(), None, end()));
             during_git(s, || {
                 let mut live = s.clone();
                 live.git = "/usr/bin/git".into();
@@ -112,7 +114,7 @@ fn fresh_skips_launch_and_changed_stale_evidence_invalidates_even_an_open_decisi
                 tx.execute("UPDATE worktrees SET daemon_socket=?,daemon_version='1',daemon_started_at=2,daemon_heartbeat_at=?,daemon_heartbeat_interval_ms=5000", (&socket,beat))?;
                 Ok(())
             });
-            let launch = || service.preflight(s, &tool(), end()).unwrap();
+            let launch = || service.preflight(s, &tool(), None, end()).unwrap();
             let fresh = launch();
             assert!(matches!(&fresh.1,Source::Peer(_,e) if e.decision()==Decision::Fresh));
             assert_eq!(eligible(service, s, fresh), Ok(false));
@@ -144,7 +146,7 @@ fn lost_stop_during_git_is_not_launch_permission() {
     peer(wrapper, |service, s| {
         legacy(&service.writers[0], s, OLD);
         thread::scope(|scope| {
-            let call = scope.spawn(|| service.preflight(s, &tool(), end()));
+            let call = scope.spawn(|| service.preflight(s, &tool(), None, end()));
             during_git(s, || {
                 write(&service.writers[0], |tx| {
                     tx.execute("DELETE FROM meta WHERE key LIKE 'daemon-stopped:%'", [])
@@ -173,7 +175,7 @@ fn rollback_ambiguous_and_lost_compare_are_never_replayed_or_accepted() {
                     tx.execute_batch(&format!("CREATE TEMP TRIGGER fail BEFORE DELETE ON main.meta BEGIN SELECT RAISE({failure}); END;"))
                 });
                 let before = main.stats();
-                assert!(service.preflight(s, &tool(), end()).is_err());
+                assert!(service.preflight(s, &tool(), None, end()).is_err());
                 let after = main.stats();
                 assert_eq!(after.ambiguous - before.ambiguous, u64::from(ambiguous));
                 let fences = u64::from(failure != "IGNORE");
@@ -193,7 +195,7 @@ fn failed_print_holds_without_a_main_write() {
             let main = &service.writers[0];
             legacy(main, s, OLD);
             let before = main.stats().submitted;
-            let launch = service.preflight(s, &tool(), end()).unwrap();
+            let launch = service.preflight(s, &tool(), None, end()).unwrap();
             assert_eq!(eligible(service, s, launch), Ok(false));
             assert_eq!(before, main.stats().submitted);
             assert_eq!(stored(&service.scratch, s).as_deref(), Some(OLD));
@@ -221,7 +223,7 @@ fn start_reservation_and_legacy_compare_cannot_cross() {
             let mut ticket = main.submit(job).unwrap();
             entered.recv_timeout(Duration::from_secs(3)).unwrap();
             thread::scope(|scope| {
-                let call = scope.spawn(|| service.preflight(s, &tool(), end()));
+                let call = scope.spawn(|| service.preflight(s, &tool(), None, end()));
                 repo::wait(|| main.stats().depth == 1);
                 let attempted = service.register(s.clone(), None, end());
                 go.send(()).unwrap();
@@ -243,13 +245,42 @@ fn replacing_a_linked_root_even_with_the_same_git_pointer_invalidates_the_decisi
             s.root = s.root.parent().unwrap().join("linked");
         },
         |service, s| {
-            let launch = service.preflight(s, &tool(), end()).unwrap();
+            let launch = service.preflight(s, &tool(), None, end()).unwrap();
             let old = s.root.with_extension("old");
             fs::rename(&s.root, &old).unwrap();
             fs::DirBuilder::new().mode(0o700).create(&s.root).unwrap();
             fs::copy(old.join(".git"), s.root.join(".git")).unwrap();
             service.scratch.validate_root(&s.root).unwrap();
             assert_eq!(eligible(service, s, launch), Err(Refusal::Conflict));
+        },
+    );
+}
+
+#[test]
+fn preflight_after_retirement_never_runs_git_or_clears_a_stop() {
+    use crate::socket::{Request, native::Operation};
+    peer(
+        |_| {},
+        |service, s| {
+            let reg = service.register(s.clone(), None, end()).unwrap();
+            let id = reg["registration"].as_str().unwrap();
+            service.unregister(&s.root, id, end()).unwrap();
+            let mut settings = s.clone();
+            wrapper(&mut settings);
+            let base = s.root.parent().unwrap();
+            fs::write(base.join("released"), "").unwrap();
+            legacy(&service.writers[0], s, OLD);
+            let result = service.dispatch(
+                Request::Native {
+                    settings,
+                    op: Operation::EnginePreflight(id.into()),
+                    hook: tool(),
+                },
+                end(),
+            );
+            assert_eq!(result, Err(Refusal::NotRegistered));
+            assert!(!base.join("entered").exists());
+            assert_eq!(stored(&service.scratch, s).as_deref(), Some(OLD));
         },
     );
 }

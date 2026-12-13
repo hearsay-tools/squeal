@@ -66,18 +66,17 @@ fn plan(root: &Root, call: &Call) -> Result<Option<Plan>, Fault> {
 fn prelude(
     selection: &mut Selection<'_>,
     request: &Admission<'_>,
-    op: Operation,
+    operation: impl FnOnce(Option<String>) -> Operation,
 ) -> Result<(bool, Option<Stamp>), Fault> {
     active(request.entry(), request.by())?;
     let (client, engine) = selection.lookup()?;
-    let launch_check = op == Operation::Preflight;
-    let result = client
-        .prelude(op, request.hook().clone(), request.entry().cancelled)
-        .map_err(|_| MISS)?;
-    if result.0 && (!launch_check || engine.is_some()) {
-        return Err(MISS);
-    }
-    Ok(result)
+    client
+        .prelude(
+            operation(engine),
+            request.hook().clone(),
+            request.entry().cancelled,
+        )
+        .map_err(|_| MISS)
 }
 
 fn open(
@@ -137,7 +136,10 @@ fn child(
     request: &Admission<'_>,
     expected: Stamp,
 ) -> Result<(bool, Prior), Fault> {
-    let (_, marked) = prelude(selection, request, Operation::Leave)?;
+    let (_, marked) = prelude(selection, request, |engine| Operation::Leave {
+        engine,
+        expected: expected.clone(),
+    })?;
     let marked = marked.ok_or(MISS)?;
     if marked.generation != expected.generation
         || marked.turn != expected.turn
@@ -145,7 +147,7 @@ fn child(
     {
         return Err(MISS);
     }
-    let (eligible, stamp) = prelude(selection, request, Operation::Preflight)?;
+    let (eligible, stamp) = prelude(selection, request, Operation::preflight)?;
     if stamp != Some(expected) {
         return Err(MISS);
     }
@@ -167,11 +169,11 @@ pub(super) fn prepare(
         Plan::Direct(prior) => (false, prior),
         Plan::Leave(expected) => child(&mut selection, &request, expected)?,
         Plan::CheckLaunch => {
-            let (eligible, stamp) = prelude(&mut selection, &request, Operation::Preflight)?;
+            let (eligible, stamp) = prelude(&mut selection, &request, Operation::preflight)?;
             (eligible, stamp.map_or(Prior::Missing, Prior::Expected))
         }
         Plan::Open(origin) => {
-            let (eligible, stamp) = prelude(&mut selection, &request, Operation::Preflight)?;
+            let (eligible, stamp) = prelude(&mut selection, &request, Operation::preflight)?;
             if stamp.is_some() && (!usable || matches!(origin, Origin::InTurn { .. })) {
                 return Err(MISS);
             }

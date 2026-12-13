@@ -99,7 +99,10 @@ impl Client {
     ) -> Result<(bool, Option<Stamp>)> {
         if !matches!(
             op,
-            Operation::Preflight | Operation::Leave | Operation::RecordWait
+            Operation::Preflight
+                | Operation::EnginePreflight(_)
+                | Operation::Leave { .. }
+                | Operation::RecordWait { .. }
         ) {
             return Err(Error::Invalid);
         }

@@ -86,7 +86,13 @@ fn exact_paired_generation_is_not_an_unpinned_renewal_or_a_turn_comparison() {
     for (op, hook) in [
         (Op::Preflight, pi),
         (expected.clone(), oc),
-        (Op::RecordWait, guarded),
+        (
+            Op::RecordWait {
+                engine: None,
+                expected: stamp(false),
+            },
+            guarded,
+        ),
         (paired.clone(), start),
         (paired, pin(slow(), generation(), false)),
         (expected.clone(), pin(prompt(), generation(), false)),
@@ -203,7 +209,17 @@ fn changed_route_family_control_or_stamp_is_not_confirmation() {
         array![generation().0, "0", array![123, &engine, 0]],
     ] {
         let obj = object! {"native"=>array!["leave",false,bad]};
-        assert!(Response::decode(&Op::Leave, &child(false), &obj).is_err());
+        assert!(
+            Response::decode(
+                &Op::Leave {
+                    engine: None,
+                    expected: stamp(false)
+                },
+                &child(false),
+                &obj
+            )
+            .is_err()
+        );
     }
     for s in [None, Some(stamp(true))] {
         assert!(
@@ -211,7 +227,13 @@ fn changed_route_family_control_or_stamp_is_not_confirmation() {
                 eligible: false,
                 stamp: s
             }
-            .encode(&Op::RecordWait, &slow())
+            .encode(
+                &Op::RecordWait {
+                    engine: None,
+                    expected: stamp(false)
+                },
+                &slow()
+            )
             .is_err()
         );
     }

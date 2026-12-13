@@ -47,21 +47,21 @@ impl Service {
                     encode(Target::History(history.epoch().into()), reply)
                 },
             ),
-            Operation::Preflight | Operation::Leave | Operation::RecordWait => {
-                // Preludes have no caller-selected engine. Pin the current
-                // target once, without holding the registry during admission.
-                let (engine, launch) = if *op == Operation::Preflight {
-                    let launch = self.preflight(settings, hook, end)?;
-                    (launch.engine().map(str::to_owned), Some(launch))
+            Operation::Preflight
+            | Operation::EnginePreflight(_)
+            | Operation::Leave { .. }
+            | Operation::RecordWait { .. } => {
+                let engine = op.engine();
+                let launch = if matches!(op, Operation::Preflight | Operation::EnginePreflight(_)) {
+                    Some(self.preflight(settings, hook, engine, end)?)
                 } else {
-                    let engine = self.registry.lock().unwrap().engine(&settings.root, end)?;
-                    (engine.map(|e| e.handle.incarnation().to_owned()), None)
+                    None
                 };
                 let run =
                     |ctx: &mut Call<'_>| ctx.native_prelude(hook, op, launch)?.encode(op, hook);
                 match engine {
                     Some(id) => {
-                        self.event_encoded(&settings.root, &id, Some(settings), hook, end, run)
+                        self.event_encoded(&settings.root, id, Some(settings), hook, end, run)
                     }
                     None => HistoryAccess(self).admit(
                         settings,
@@ -87,8 +87,12 @@ impl Call<'_> {
         launch: Option<Launch>,
     ) -> Result<NativeReply> {
         let eligible = match (op, launch) {
-            (Operation::Preflight, Some(proof)) => proof.eligible(self)?,
-            (Operation::Leave | Operation::RecordWait, None) => false,
+            (Operation::Preflight | Operation::EnginePreflight(_), Some(proof))
+                if proof.engine() == op.engine() =>
+            {
+                proof.eligible(self)?
+            }
+            (Operation::Leave { .. } | Operation::RecordWait { .. }, None) => false,
             _ => return Err(Refusal::Invalid),
         };
         self.prelude(hook, op, eligible)

@@ -11,14 +11,8 @@ fn private<'a>(token: &str, request: &'a Request) -> io::Result<(&'a Operation, 
     };
     if !hex(token)
         || !op.valid_for(hook)
-        || matches!(
-            op,
-            Operation::Control { .. }
-                | Operation::Admit {
-                    engine: Some(_),
-                    ..
-                }
-        )
+        || op.engine().is_some()
+        || matches!(op, Operation::Control { .. })
     {
         return Err(invalid());
     }

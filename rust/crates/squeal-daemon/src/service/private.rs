@@ -88,15 +88,8 @@ pub(crate) fn prepare<T>(
     let Request::Native { settings, op, hook } = request else {
         return Err(Refusal::Invalid);
     };
-    if matches!(
-        op,
-        Operation::PrivateVerdict
-            | Operation::Control { .. }
-            | Operation::Admit {
-                engine: Some(_),
-                ..
-            }
-    ) {
+    if op.engine().is_some() || matches!(op, Operation::PrivateVerdict | Operation::Control { .. })
+    {
         return Err(Refusal::Invalid);
     }
     // 149 checked the shape and canonical scratch root. Reject inputs that

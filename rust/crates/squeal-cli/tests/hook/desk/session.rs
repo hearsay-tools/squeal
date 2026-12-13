@@ -241,10 +241,10 @@ fn active_engine_turnover_ends_the_route_before_admission() {
             (
                 2,
                 Request::Native {
-                    op: Operation::Preflight,
+                    op: Operation::EnginePreflight(id),
                     ..
                 },
-            ) => preflight(false),
+            ) if id == REG => preflight(false),
             (3, Request::Stats) => {
                 let row = stats(server, &root)["roots"][0].clone();
                 object! {"server"=>server, "roots"=>array![with(row,"registration","e".repeat(32))]}

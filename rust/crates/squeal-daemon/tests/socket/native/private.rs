@@ -43,6 +43,35 @@ fn pair_binds_outer_identity_root_expiry_and_private_only_terminal_vote() {
     assert!(decode_request(&scratch, &token, &packet[4..]).is_err());
     let reqs = [
         Request::Shutdown,
+        req(Op::EnginePreflight(another.clone()), prompt()),
+        req(
+            Op::Leave {
+                engine: Some(another.clone()),
+                expected: stamp(false),
+            },
+            child(false),
+        ),
+        req(
+            Op::RecordWait {
+                engine: Some(another.clone()),
+                expected: stamp(false),
+            },
+            slow(),
+        ),
+        req(
+            Op::Leave {
+                engine: None,
+                expected: stamp(true),
+            },
+            child(false),
+        ),
+        req(
+            Op::RecordWait {
+                engine: None,
+                expected: stamp(true),
+            },
+            slow(),
+        ),
         req(Op::Control { epoch: history() }, vote(true)),
         req(
             Op::Admit {

@@ -129,10 +129,30 @@ fn private_stamps_leave_the_stop_mark_to_preflight_alone() {
             .prelude(op, hook, &CANCELLED)
             .unwrap()
     };
-    let (false, Some(left)) = call(Operation::Leave, stop.clone()) else {
+    let selected = |agent| {
+        writer::snapshot(&scratch, StoreKind::Main, |tx| {
+            let c = key(&root, agent).resolve(tx)?.unwrap();
+            squeal_daemon::consumers::preflight(tx, c.key(), Some(&c), Harness::ClaudeCode)
+        })
+        .unwrap()
+        .unwrap()
+    };
+    let (false, Some(left)) = call(
+        Operation::Leave {
+            engine: None,
+            expected: selected("child"),
+        },
+        stop.clone(),
+    ) else {
         panic!("expected departure")
     };
-    let (false, Some(wait)) = call(Operation::RecordWait, slow()) else {
+    let (false, Some(wait)) = call(
+        Operation::RecordWait {
+            engine: None,
+            expected: selected("main"),
+        },
+        slow(),
+    ) else {
         panic!("expected record")
     };
     assert!(left.generation == child && left.leave.is_some() && wait.generation == main);

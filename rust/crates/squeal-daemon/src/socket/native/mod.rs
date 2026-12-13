@@ -13,9 +13,17 @@ use std::io;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Operation {
+    /// Requires an absent engine (including on an inherited pair).
     Preflight,
-    Leave,
-    RecordWait,
+    EnginePreflight(String),
+    Leave {
+        engine: Option<String>,
+        expected: Stamp,
+    },
+    RecordWait {
+        engine: Option<String>,
+        expected: Stamp,
+    },
     /// None requires actual engine absence, not a failed lookup or stale Stats.
     Admit {
         engine: Option<String>,
@@ -149,13 +157,43 @@ impl Prior {
     }
 }
 
+fn engine_id(value: &Value, private: bool) -> io::Result<Option<String>> {
+    match value {
+        Value::Null => Ok(None),
+        _ => value
+            .as_str()
+            .filter(|s| !private && hex(s))
+            .map(|s| Some(s.into()))
+            .ok_or_else(invalid),
+    }
+}
+
 impl Operation {
+    /// None requires absence. Never select a different engine at dispatch.
+    pub fn preflight(engine: Option<String>) -> Self {
+        engine.map_or(Self::Preflight, Self::EnginePreflight)
+    }
+
+    pub(crate) fn engine(&self) -> Option<&str> {
+        match self {
+            Self::EnginePreflight(id) => Some(id),
+            Self::Leave { engine, .. }
+            | Self::RecordWait { engine, .. }
+            | Self::Admit { engine, .. } => engine.as_deref(),
+            _ => None,
+        }
+    }
+
     pub(in crate::socket) fn encode(&self, hook: &Hook) -> io::Result<Value> {
         let h = hook.encode().map_err(|_| invalid())?;
         Ok(match self {
-            Self::Preflight => array!["preflight", h],
-            Self::Leave => array!["leave", h],
-            Self::RecordWait => array!["recordWait", h],
+            Self::Preflight | Self::EnginePreflight(_) => array!["preflight", self.engine(), h],
+            Self::Leave { engine, expected } => {
+                array!["leave", engine.as_ref(), expected.value(), h]
+            }
+            Self::RecordWait { engine, expected } => {
+                array!["recordWait", engine.as_ref(), expected.value(), h]
+            }
             Self::Admit { engine, prior } => array!["admit", engine.as_ref(), prior.value(), h],
             Self::Control { epoch } => array!["control", epoch, h],
             Self::PrivateVerdict => array!["privateVerdict", h],
@@ -168,21 +206,18 @@ impl Operation {
             .and_then(|a| a.split_last())
             .ok_or_else(invalid)?;
         let op = match fields {
-            [tag] if *tag == "preflight" => Self::Preflight,
-            [tag] if *tag == "leave" => Self::Leave,
-            [tag] if *tag == "recordWait" => Self::RecordWait,
-            [tag, target, prior] if *tag == "admit" => Self::Admit {
-                engine: if target.is_null() {
-                    None
+            [tag, target] if *tag == "preflight" => Self::preflight(engine_id(target, private)?),
+            [tag, target, prior] if *tag == "leave" || *tag == "recordWait" => {
+                let engine = engine_id(target, private)?;
+                let expected = Stamp::read(prior).ok_or_else(invalid)?;
+                if *tag == "leave" {
+                    Self::Leave { engine, expected }
                 } else {
-                    Some(
-                        target
-                            .as_str()
-                            .filter(|s| !private && hex(s))
-                            .ok_or_else(invalid)?
-                            .into(),
-                    )
-                },
+                    Self::RecordWait { engine, expected }
+                }
+            }
+            [tag, target, prior] if *tag == "admit" => Self::Admit {
+                engine: engine_id(target, private)?,
                 prior: Prior::read(prior).ok_or_else(invalid)?,
             },
             [tag, epoch] if *tag == "control" && !private => Self::Control {
@@ -223,9 +258,15 @@ impl Operation {
                 };
                 p.generation.is_none()
                     && match self {
-                        Self::Leave => matches!(p.event, Event::SubagentStop { fork: false, .. }),
-                        Self::RecordWait => matches!(p.event, Event::StopSlow { guarded: false }),
-                        Self::Preflight => true,
+                        Self::Leave { expected, .. } => {
+                            expected.leave.is_none()
+                                && matches!(p.event, Event::SubagentStop { fork: false, .. })
+                        }
+                        Self::RecordWait { expected, .. } => {
+                            expected.leave.is_none()
+                                && matches!(p.event, Event::StopSlow { guarded: false })
+                        }
+                        Self::Preflight | Self::EnginePreflight(_) => true,
                         _ => false,
                     }
             }
