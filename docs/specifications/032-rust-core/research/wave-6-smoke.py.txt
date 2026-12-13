@@ -1,0 +1,231 @@
+# Throwaway. Only on a fresh no-env boat, in the extracted build root (see report).
+import fcntl, json, os, sqlite3, subprocess as sp, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+src = Path.cwd()
+D = src / 'rust/target/release/squeal-dev'
+B = src / 'plugins/claude-code/dist/cli/squeal.mjs'
+N = (src / 'node').resolve(strict=True)
+G = '/usr/bin/git'
+base = Path(tempfile.mkdtemp(dir='/tmp'))
+roots = [base / x for x in 'ABC']
+a, b, c = roots
+home = base / 'home'
+home.mkdir(0o700)
+env = dict(PATH=f'{N.parent}:/usr/bin:/bin', HOME=str(home), GIT_NO_REPLACE_OBJECTS='1')
+assert sp.check_output([N, '-v'], env=env).strip() == b'v26.13.0'
+
+
+def git(*args):
+    sp.run([G, *args], cwd=a, env=env, umask=0o077, check=True, capture_output=True)
+
+
+def policy(split):
+    return json.dumps(dict(nodeTest=[dict(name=p, include=[p+'/*.test.mjs' if split else '**/*.test.mjs'])
+                                     for p in (['left', 'right'] if split else ['app'])],
+                           baseline=dict(onStart='lookup-then-run-missing'),
+                           observe=dict(runtimeInputs=False), coverage=dict(enabled=False)))
+
+
+def module(i, rev):
+    parent = i - i%25 + (i%25 - 1)//2
+    prefix = f"import parent from './m{parent}.mjs';" if i%25 else 'const parent=x=>x;'
+    return (f"import core from './core.mjs'; {prefix}\n"
+            f"export default x=>parent(x)+core({i})+{i}+{int(rev==1)}; // {rev}\n")
+
+
+a.mkdir(0o700)
+for p in ['left', 'right', 'src']:
+    (a/p).mkdir(0o700)
+paths = [f'{"left" if i<250 else "right"}/m{i}.test.mjs' for i in range(500)]
+sums = []
+for i, path in enumerate(paths):
+    sums.append(i+i%7+(sums[i-i%25+(i%25-1)//2] if i%25 else 0))
+    (a/'src'/f'm{i}.mjs').write_text(module(i, 0))
+    (a/path).write_text("import test from 'node:test'; import assert from 'node:assert/strict';\n"
+                        f"import f from '../src/m{i}.mjs';\n"
+                        f"for(let x=0;x<6;x++) test('case '+x,()=>assert.equal(f(x),x+{sums[i]}));\n")
+(a/'squeal.config.json').write_text(policy(False))
+(a/'.gitignore').write_text('node_modules\n')
+git('init', '-q')
+git('add', '.')
+git('-c', 'user.name=Smoke', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'seed')
+for r in [b, c]:
+    git('worktree', 'add', '-q', '--detach', str(r))
+(c/'squeal.config.json').write_text(policy(True))
+for r in roots:
+    (r/'node_modules').mkdir(0o700)
+    (r/'src/core.mjs').write_text(f'export default n=>n%7; // {r.name}\n')
+
+
+def call(op, *args, data=b''):
+    p = sp.run([D, op, a, *args], input=data, cwd=a, env=env, capture_output=True, timeout=35)
+    v = json.loads(p.stdout)
+    assert p.returncode == 0 or op == 'ping', (op, v.get('error'))
+    return v
+
+
+def emit(event, **data):
+    print(json.dumps(dict(s=round(time.monotonic()-start, 3), event=event, **data),
+                     separators=(',', ':')), flush=True)
+
+
+def register(r):
+    h = base / (r.name+'-home')
+    h.mkdir(0o700)
+    records = ''.join(f'{k}={v}\0' for k,v in dict(env, HOME=str(h)).items())
+    return call('register', server, r, h, G, N, B, data=records.encode())['registration']
+
+
+def stats():
+    v = call('stats', server)
+    assert v['pid'] == pid and v['server'] == server
+    assert not (v['ownerFailures'] or v['cleanupFailures'] or v['allocator']['purgeFailures'])
+    return v
+
+
+def family(p):
+    proc = Path(f'/proc/{p}')
+    children = {int(n) for f in proc.glob('task/*/children') for n in f.read_text().split()}
+    k = {line.split(':')[0]:int(line.split()[1]) for line in (proc/'smaps_rollup').read_text().splitlines()
+         if line.startswith(('Pss:', 'Rss:'))}
+    tree = {p:[k['Pss'],k['Rss']]}
+    for child in children:
+        tree.update(family(child))
+    return tree
+
+
+seen = set()
+def sample(label, hosts=None):
+    v = stats()
+    obs = {x['registration']:x['observation'] for x in v['roots']}
+    assert set(obs) == set(ids.values())
+    tree = family(pid)
+    assert set(tree)-{pid} == {p for group in (hosts or []) for p in group}
+    seen.update(tree)
+    ordered = [obs[i] for i in ids.values()]
+    assert not any(o['problem'] or o['lastLoss'] or o['running'] or o['pending'] for o in ordered)
+    assert all(o['quiet'] == (not hosts) and o['fileCount']==500 for o in ordered)
+    assert [o['hosts'] for o in ordered] == ([len(h) for h in hosts] if hosts else [0]*len(ids))
+    emit(label, KiB=tree, hosts=hosts or [], totals=list(map(sum, zip(*tree.values()))),
+         clocks=[o['atMs'] for o in ordered], capacity=v['capacity'], allocator=v['allocator'], writers=v['writers'])
+
+
+def parked():
+    for _ in range(300):
+        v = stats()
+        if (len(v['roots']) == len(ids) and all(x['observation']['quiet'] for x in v['roots'])
+                and all(w['idle'] for w in v['writers'].values())):
+            time.sleep(.15)
+            return
+        time.sleep(.1)
+    raise TimeoutError('park')
+
+
+keys = {r:set() for r in roots}
+def verify(r):
+    # Wait for the new revision and every settled key, never for 'ready' alone.
+    deadline = time.monotonic()+(3600 if rev==0 else 90)
+    tick = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        v = call('refresh' if wake else 'status', server, r, ids[r], 'files')
+        assert v['registration'] == ids[r] and v['fresh'] == wake
+        o, files = v['observation'], v['files']
+        if o['revision']==rev and len(files)==500 and all(f['current'] for f in files):
+            break
+        assert not o['problem'] and not o['lastLoss'], (r.name, o)
+        if time.monotonic() >= tick:
+            emit("progress", root=r.name, events=o["events"], known=sum(bool(f["known"]) for f in files))
+            tick += 60
+        time.sleep(.25)
+    else:
+        raise TimeoutError((r.name, o, sum(f['current'] for f in files)))
+    by_path = {f['path']:f for f in files}
+    for path in paths:
+        f = by_path[path]
+        k = f['known']
+        leaf = path == paths[target[r]]
+        failures = 6 if rev==1 and leaf else 0
+        assert f['project'] == (path.split('/')[0] if r==c else 'app')
+        assert f['key'] and f['phase']=='settled' and k['runId']
+        counts = [k[x] for x in ['pass','fail','skip','unknown']]
+        assert counts == [7-failures, failures, 0, 0], (r.name, rev, path, counts)
+        if leaf:
+            assert k['revision']==rev and (wake or f['key'] not in keys[r])
+            keys[r].add(f['key'])
+    assert len(v['hostPids']) == (2 if r==c else 1)
+    return [v['hostPids'],o['notifications'],sum(f['known']['fail'] for f in files)]
+
+
+def edit(r):
+    i = target[r]
+    tmp = base/r.name.lower()
+    tmp.write_text(module(i, rev))
+    tmp.replace(r/'src'/f'm{i}.mjs')
+    return round(time.monotonic()-start, 6)
+
+
+start = time.monotonic()
+clone = call('init')['clone']
+owner = sp.Popen([D,'serve',a], cwd=a, env=env, stdin=sp.DEVNULL, stdout=sp.PIPE)
+pid = owner.pid
+for _ in range(100):
+    pong = call('ping')
+    if pong.get('lifecycle') == 'ready':
+        break
+    time.sleep(.05)
+assert pong['clone']==clone and pong['version']=='0.1.811'
+server = pong['server']
+ids = {}
+target = dict(zip(roots,[24,274,499]))
+try:
+    parked()
+    sample('before')
+    with ThreadPoolExecutor(3) as pool:
+        ids = dict(zip(roots,pool.map(register, roots)))
+        emit('registered')
+        for rev in range(3):
+            if rev:
+                emit('edit', revision=rev, replaced=list(pool.map(edit, roots)))
+            wake = False
+            checked = list(pool.map(verify, roots))
+            if not rev:  # Earlier finishers can already be quiet. Align all four hosts.
+                wake = True
+                checked = list(pool.map(verify, roots))
+            emit('current', revision=rev, files=1500, notes=[x[1] for x in checked], fail=[x[2] for x in checked])
+            sample(['validated','broken','fixed'][rev], [x[0] for x in checked])
+    parked()
+    sample('parked')
+    origin = time.monotonic()
+    for delay in (120,420):
+        time.sleep(max(0,origin+delay-time.monotonic()))
+        sample('idle'+str(delay))
+    retired = call('unregister', server, c, ids[c])
+    assert retired['registration']==ids.pop(c) and not retired['failed'] and not retired['cleanupFailed']
+    emit('retired-C')
+    parked()
+    sample('two-left')
+finally:
+    call('shutdown', server)
+    assert owner.wait(timeout=35)==0
+
+scratch = a/'.git/squeal-dev'
+assert not any(Path(f'/proc/{p}').exists() for p in seen)
+assert not (a/'.git/squeal').exists()
+sockets = Path(f'/tmp/squeal-dev-{os.getuid()}')
+assert not list(sockets.glob('*.sock')) and not list(sockets.glob('owners-*/registration-*'))
+with (scratch/'lifetime.lock').open('rb') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    emit('exit', code=owner.returncode, lock='free', remainingPids=0, sockets=0, registrations=0)
+    for name in ['store','code','lint']:
+        db = sqlite3.connect(f'file:{scratch}/{name}.sqlite?mode=ro', uri=True)
+        assert db.execute('pragma integrity_check').fetchall()==[('ok',)]
+        assert db.execute('pragma foreign_key_check').fetchall()==[]
+        emit(name, integrity='ok', fk=0)
+        if name=='store':
+            def counts(table,col):
+                return db.execute(f'select {col}, count(*) from {table} group by {col} order by 1').fetchall()
+            emit('history', runs=counts('runs','end_state'), results=counts('results','outcome'),
+                 transitions=counts('transitions','to_outcome'), states=counts('known_states','outcome'))
+        db.close()
