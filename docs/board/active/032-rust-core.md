@@ -96,13 +96,13 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-147 Relative Before cwd | review | Native invocation | Resolve against the literal entry base and never an adjacent worktree |
 | 032-148 First Stop timing | running (`938fffc2`) | D unregistered fast observation | Registration follows pending grace and includes the failure from that wait |
 | 032-149 Native admission codec | running (`ac4168c2`) | D private socket | Typed prelude, exact live or absent-root admission and bound controls |
-| 032-150 Carry child leave proof | running (`75f19824`) | D settlement | Committed identity survives through conditional departure, not just timestamp |
+| 032-150 Carry child leave proof | review | D settlement | Committed identity survives through conditional departure, not just timestamp |
 | 032-151 Private operation channel | running (`a9c0dd16`) | D inherited socketpair | Dedicated bounded child, no Ready, detached work or launcher coupling |
-| 032-152 Recorded Stop reporting | planned | D stop_text | Recorded policy reasons with truthful counts, timestamps and uncertainty |
-| 032-154 Concurrent denial proof | planned | D live Before adapter and race fixture | Prove two competing reservations with one durable winner and two subsequent silent calls |
-| 032-155 Registration freshness | planned | Registration and delivery challenge | Distinguish conservative claim from lost action on observed results and prescribe smallest tested cut |
-| 032-156 Preserve competing Slow wait | planned | D receipt and continuation controls | Fast writer overlap cannot lose slow checkouts or authorize stale actions |
-| 032-157 Preserve Slow observation | planned | D Slow and 122 recheck | A JS completion during inspection cannot consume the only hold opportunity |
+| 032-152 Recorded Stop reporting | running (`40266780`) | D stop_text | Recorded policy reasons with truthful counts, timestamps and uncertainty |
+| 032-154 Concurrent denial proof | running (`71d958b2`) | D live Before adapter and race fixture | Prove two competing reservations with one durable winner and two subsequent silent calls |
+| 032-155 Registration freshness | running (`fbd3382d`) | Registration and delivery challenge | Distinguish conservative claim from lost action on observed results and prescribe smallest tested cut |
+| 032-156 Preserve competing Slow wait | running (`9d19d8e7`) | D receipt and continuation controls | Fast writer overlap cannot lose slow checkouts or authorize stale actions |
+| 032-157 Preserve Slow observation | running (`dfa4273c`) | D Slow and 122 recheck | A JS completion during inspection cannot consume the only hold opportunity |
 | 032-158 Stale socket fixture | planned | D socket test isolation | Listener lifetime proven in isolation under parallel Cargo without weakening ownership |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
