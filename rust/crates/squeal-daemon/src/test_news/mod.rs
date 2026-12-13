@@ -26,11 +26,20 @@ pub enum RecordedClass {
     Unknown,
 }
 
+/// Only verified whole-file results, shared between failing siblings. Never
+/// authority for a current key or for a shared results row.
+pub(crate) struct Producer {
+    pub run: squeal_engine::outcomes::Provenance,
+    pub at: i64,
+    pub remote: Option<String>,
+}
+
 pub struct Read {
     prior: View,
     view: Vec<news::View>,
     states: Vec<news::State>,
     ids: HashMap<Identity, i64>,
+    producers: HashMap<usize, std::sync::Arc<Producer>>,
     mark: Option<Mark>,
     changes: Option<news::Changes>,
     // None is an assertion of a match still awaiting a local witness.
@@ -84,6 +93,7 @@ pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<Proof<'_>>) 
         view: vec![],
         states: vec![],
         ids: HashMap::new(),
+        producers: HashMap::new(),
         changes: None,
         stored: vec![],
         history_keys: vec![],
@@ -119,6 +129,19 @@ fn identity(c: &CheckId) -> Identity {
 }
 
 impl Read {
+    /// Same check order as read_worktree_states, including file and setup failures.
+    pub(crate) fn failures(&self) -> impl Iterator<Item = (i64, &news::State, Option<&Producer>)> {
+        self.states.iter().enumerate().filter_map(|(i, s)| {
+            (s.seen.outcome == news::Outcome::Fail).then(|| {
+                (
+                    self.ids[&identity(&s.check)],
+                    s,
+                    self.producers.get(&i).map(AsRef::as_ref),
+                )
+            })
+        })
+    }
+
     /// Compare a registration to the paired live read of the same Main rows.
     /// A history read must have verified every claimed match before saving.
     /// The digest includes the prior consumer, ledger, keys and local runs.

@@ -2,6 +2,9 @@
 //! `src/core/retry/recorded.ts`) and the test file's frame of its stack (`withTestFileFrames`,
 //! `src/core/delivery/attribution.ts`).
 
+mod scratch;
+pub use scratch::{ScratchFailures, Witness};
+
 use std::collections::HashMap;
 
 use squeal_json::{Object, Value};
@@ -80,7 +83,7 @@ pub fn known_failures(
 
 /// `toKnownFailure`: a failing state as a known failure; `revision` stands in for a missing
 /// `observedAt`.
-fn known_failure(state: &KnownState, revision: i64) -> Object {
+pub fn known_failure(state: &KnownState, revision: i64) -> Object {
     let mut o = Object::new();
     o.insert("check", state.check.json());
     o.insert("outcome", "fail");
@@ -115,21 +118,31 @@ impl Facts {
             .and_then(|files| files.get(&file))
             .filter(|r| r.as_js_str().is_some());
         let load = lookup(&self.loads, &row.run_id).filter(|l| is_number(Some(l)));
-        let mut facts = Object::new();
-        facts.insert("worktreeId", row.worktree_id.as_str());
         let root = worktree(s, &row.worktree_id)?.map(|w| w.root);
-        facts.insert("worktreeRoot", root);
-        facts.insert("revision", row.revision);
-        facts.insert("recordedAt", row.recorded_at);
-        facts.insert("loadPerCpu", load.cloned().unwrap_or(Value::Null));
-        if let Some(remote) = remote {
-            facts.insert("remote", remote.clone());
-        }
-        if let Some(retry) = retry {
-            facts.insert("retry", retry);
-        }
-        Ok(facts)
+        Ok(recorded(row, root, load, remote, retry))
     }
+}
+
+fn recorded(
+    row: &ResultRow,
+    root: Option<String>,
+    load: Option<&Value>,
+    remote: Option<&Value>,
+    retry: Option<Value>,
+) -> Object {
+    let mut facts = Object::new();
+    facts.insert("worktreeId", row.worktree_id.as_str());
+    facts.insert("worktreeRoot", root);
+    facts.insert("revision", row.revision);
+    facts.insert("recordedAt", row.recorded_at);
+    facts.insert("loadPerCpu", load.cloned().unwrap_or(Value::Null));
+    if let Some(remote) = remote {
+        facts.insert("remote", remote.clone());
+    }
+    if let Some(retry) = retry {
+        facts.insert("retry", retry);
+    }
+    facts
 }
 
 /// `withTestFileFrames`: a failure whose stored row at its failure key threw at its location

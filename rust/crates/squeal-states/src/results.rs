@@ -60,7 +60,7 @@ pub struct ResultRow {
     pub recorded_at: i64,
 }
 
-fn result_row(c: &Cols<'_, '_, '_>) -> Result<ResultRow, StoreError> {
+pub(crate) fn result_row(c: &Cols<'_, '_, '_>) -> Result<ResultRow, StoreError> {
     let errors = match c.text_or_null("errors")? {
         None => Vec::new(),
         Some(_) => match c.json("errors")? {
@@ -87,10 +87,14 @@ fn result_row(c: &Cols<'_, '_, '_>) -> Result<ResultRow, StoreError> {
 }
 
 fn results_sql(tail: &str) -> String {
+    select_results("", tail)
+}
+
+pub(crate) fn select_results(extra: &str, tail: &str) -> String {
     format!(
         "SELECT r.key, r.outcome, r.location_path, r.location_line, r.location_column,
            r.fingerprint, r.worktree_id, r.revision, r.commit_sha, r.run_id, r.recorded_at,
-           f.errors AS errors, {CHECK_COLUMNS}
+           f.errors AS errors, {extra}{CHECK_COLUMNS}
          FROM results r JOIN checks c ON c.id = r.check_id
          LEFT JOIN failure_texts f ON f.id = r.failure_id {tail}"
     )

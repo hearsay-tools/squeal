@@ -4,6 +4,7 @@ mod delivery;
 mod edits;
 mod external;
 mod paths;
+mod producer;
 mod proof;
 mod recorded;
 mod seed;
@@ -68,7 +69,7 @@ pub struct Status {
     pub on_request: HashSet<String>,
     phase_override: bool,
     capture: Option<recorded::Capture>,
-    failures: Vec<Value>,
+    failures: Vec<states::model::KnownState>,
 }
 
 enum Basis<'a> {
@@ -177,13 +178,19 @@ impl External {
         fields.insert("holds", holds);
         fields.insert("daemon", daemon.0.clone());
         paths::header(tx, id, since, revision, fields)?;
-        let failures: Vec<Value> =
-            states::known_failures(s, id, &states.notable, revision, &self.rules)
-                .map_err(store)?
-                .into_iter()
-                .map(|f| Value::Object(f.json))
-                .collect();
-        if let Some(installed) = paths::dependencies(tx, id, &failures)? {
+        // A producer is not known until test_news verifies the whole file.
+        // Stop policy needs only the base checks; registration joins below in Seed::record.
+        let failures: Vec<_> = states
+            .notable
+            .iter()
+            .filter(|s| s.outcome == states::model::Outcome::Fail)
+            .cloned()
+            .collect();
+        let base: Vec<_> = failures
+            .iter()
+            .map(|state| Value::Object(states::known_failure(state, revision)))
+            .collect();
+        if let Some(installed) = paths::dependencies(tx, id, &base)? {
             fields.insert("dependenciesInstalled", installed)
         }
         if let Basis::Live(proof) = basis
@@ -196,7 +203,7 @@ impl External {
             h.json
                 .insert("listingRunners", self.policy.listing_runners());
         }
-        let mut known = decode(&failures)?;
+        let mut known = decode(&base)?;
         let capture = if matches!(basis, Basis::Registration) {
             // One state/key read. Keep its original classifications separate
             // from the historical presentation, including per-failure origins.

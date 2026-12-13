@@ -46,7 +46,7 @@ pub struct External {
     pub(super) policy: PolicyFacts,
     pub(super) loaded: LoadedPolicy,
     pub(super) order: Collation,
-    pub(super) rules: FingerprintRules,
+    pub(super) rules: std::sync::Arc<FingerprintRules>,
     pub(super) commands: Value,
     gone: Vec<HarnessProcess>,
 }
@@ -168,7 +168,7 @@ impl External {
                 .map(str::to_owned)
         });
         let roots = TempRoots::new(&[env.temp().to_str().ok_or(io::ErrorKind::InvalidData)?]);
-        let rules = FingerprintRules { roots, vt };
+        let rules = std::sync::Arc::new(FingerprintRules { roots, vt });
         let process = harness.map(process).transpose()?.flatten();
         deadline(end)?;
         let commands = writer::snapshot(scratch, StoreKind::Main, |tx| command_row(tx, &id))?;

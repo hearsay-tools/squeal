@@ -121,8 +121,7 @@ impl Registration {
         if to_string(&Value::Object(live)) != to_string(&saved.header) {
             return Ok(None);
         }
-        let mut failures = i.status.failures.clone();
-        paths::annotate(tx, pin, &mut failures)?;
+        let failures = producer::annotate(tx, pin, &i.read, &i.status.failures, &i.external.rules)?;
         if sha256_text(&to_string(&Value::Array(failures))) != saved.failures {
             return Ok(None);
         }

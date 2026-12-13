@@ -51,7 +51,7 @@ use squeal_store::{Snapshot, StoreError};
 
 pub use claims::claimant_of;
 pub use commit::commit_line;
-pub use failures::known_failures;
+pub use failures::{ScratchFailures, Witness, known_failure, known_failures};
 pub use holds::read_holds;
 pub use input::{
     DaemonView, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView, Probes, SlowFacts,

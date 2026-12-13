@@ -12,7 +12,8 @@ pub struct Seed {
     at: i64,
     header: Value,
     capture: recorded::Capture,
-    failures: Vec<Value>,
+    failures: Vec<states::model::KnownState>,
+    fingerprint: std::sync::Arc<states::FingerprintRules>,
     policy: [u8; 32],
     rules: Vec<Value>,
 }
@@ -70,6 +71,7 @@ impl External {
                 header: status.raw,
                 capture,
                 failures: status.failures,
+                fingerprint: self.rules.clone(),
                 policy: confirmation::policy(self),
                 rules,
             },
@@ -96,9 +98,8 @@ impl Seed {
     }
 
     fn record(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
-        let mut failures = self.failures.clone();
-        paths::annotate(tx, pin, &mut failures)?;
         let read = crate::test_news::read(tx, pin, self.at, None)?;
+        let failures = producer::annotate(tx, pin, &read, &self.failures, &self.fingerprint)?;
         let witness =
             confirmation::witness(tx, pin, self.policy, read.registration_digest(pin, false))?;
         let data = object! {

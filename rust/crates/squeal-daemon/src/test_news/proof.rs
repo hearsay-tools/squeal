@@ -154,6 +154,7 @@ pub(super) fn verify(
     }
     for f in files.values() {
         if let Some(k) = &f.known {
+            let mut producer = None;
             for saved in &k.states {
                 let i = *f.states.get(&saved.check).ok_or(Error::InvalidQuery)?;
                 let s = &mut read.states[i];
@@ -175,6 +176,16 @@ pub(super) fn verify(
                     && k.key == f.key
                 {
                     *claim = Some(super::RecordedClass::Matched);
+                }
+                if saved.outcome == Outcome::Fail && k.key.is_some() {
+                    let source = producer.get_or_insert_with(|| {
+                        std::sync::Arc::new(super::Producer {
+                            run: k.run.clone(),
+                            at: k.recorded_at,
+                            remote: k.remote.clone(),
+                        })
+                    });
+                    read.producers.insert(i, source.clone());
                 }
                 s.summary.clone_from(&saved.summary);
                 if let (Some(loc), Some(p)) = (&mut s.evidence.location, &saved.location) {

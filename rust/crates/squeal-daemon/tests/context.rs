@@ -262,3 +262,9 @@ fn external_inputs_require_a_real_scratch_root_time_budget_and_checked_head() {
 
 #[path = "context/recorded.rs"]
 mod recorded;
+
+#[path = "context/producer.rs"]
+mod producer;
+#[path = "results/fixture.rs"]
+#[allow(dead_code)]
+mod results_fixture;

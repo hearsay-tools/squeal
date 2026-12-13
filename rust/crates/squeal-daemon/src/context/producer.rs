@@ -1,0 +1,73 @@
+//! The seed and the confirming publication must make exactly the same join.
+use super::*;
+use crate::test_news::Read;
+use squeal_states::{
+    FingerprintRules, ScratchFailures, Witness,
+    model::{KnownState, Origin},
+};
+use squeal_text::check::CheckId;
+
+pub(super) fn annotate(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    read: &Read,
+    failures: &[KnownState],
+    rules: &FingerprintRules,
+) -> Result<Vec<Value>> {
+    let mut verified = read.failures();
+    let mut out = Vec::new();
+    if !failures.is_empty() {
+        let wt = &pin.key().identity().worktree_id;
+        let s = Snapshot::borrowed(tx, StoreKind::Main);
+        let mut rows = ScratchFailures::new(&s, wt, rules).map_err(store)?;
+        let revision = read.snapshot(&rules.roots).revision;
+        for state in failures {
+            let (id, seen, producer) = verified.next().ok_or(Error::InvalidQuery)?;
+            if seen.check != CheckId::decode(&state.check.json(), "check").map_err(invalid)?
+                || seen.observed_at != state.observed_at
+                || seen.seen.fingerprint.as_ref().map(J::as_str)
+                    != state.fingerprint.as_deref().map(Some)
+            {
+                return Err(Error::InvalidQuery);
+            }
+            let witness = if let Some(p) = producer {
+                if state.origin != Some(Origin::Own)
+                    || p.run.worktree != *wt
+                    || Some(p.run.revision) != state.observed_at
+                    || p.run.commit != state.commit
+                {
+                    return Err(Error::InvalidQuery);
+                }
+                Some(Witness {
+                    key: seen
+                        .evidence
+                        .result_key
+                        .as_deref()
+                        .filter(|k| !k.is_empty())
+                        .ok_or(Error::InvalidQuery)?,
+                    run: &p.run.run_id,
+                    at: p.at,
+                    remote: p.remote.as_deref(),
+                })
+            } else {
+                None
+            };
+            let mut failure = states::known_failure(state, revision);
+            // Verification recovered the JS units that could not round-trip via TEXT.
+            if let Some(summary) = &seen.summary {
+                failure.insert("summary", summary);
+            }
+            if let Some(location) = &seen.evidence.location {
+                failure.insert("location", object! {"path" => &location.path, "line" => location.line, "column" => location.column});
+            }
+            rows.attribute(id, state, witness, &mut failure)
+                .map_err(store)?;
+            out.push(Value::Object(failure));
+        }
+        paths::annotate(tx, pin, &mut out)?;
+    }
+    if verified.next().is_some() {
+        return Err(Error::InvalidQuery);
+    }
+    Ok(out)
+}
