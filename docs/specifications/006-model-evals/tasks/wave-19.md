@@ -9,3 +9,11 @@ Own `evals/bin/run-cell.mjs`, discovery declarations and helper(s), `evals/lib/r
 ## Review
 
 Use /reviewer. Check the exact candidate against D11, including adverse reference sessions, a rejected group, clean setup versus subject edits, isolation from a12 and both default matrices. No live evals. Commit only `reviews/wave-19.md`.
+
+## Early challenge
+
+Independent read before integration, 2026-12-13. Accepted and sent to the owner:
+
+- A different invalid runner can produce the same `checks` text and exit 0. Check the actual configured value and exact rejection, including extra problems.
+- The setup commit is not an agent edit. Compare to the configured commit captured before the session, not a moving HEAD. Pair a no-op with a committed edit and a recorded edit undone before the diff. Missing evidence is not a clean diff.
+- A valid intermediate answer can precede a failure. Require successful process and terminal harness evidence. Test both harnesses with failure, timeout or missing completion.
