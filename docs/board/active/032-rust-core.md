@@ -4,11 +4,11 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 ## Feature 032: Rust core
 
-Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Coordinator `4ff61713` for Waves 4 to 6. Waves 7 to 12 are the roadmap of spec D12; their rows are written when the wave before them is reviewed. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
+Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Coordinator `4987e069` for Waves 7 to 9. Waves 10 to 12 are the roadmap of spec D12; their rows are written when the wave before them is reviewed. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
 
 ### Carried to Wave 7 and later (coordinator `4ff61713`, 2026-12-13)
 
-Waves 0 through 6 are on main. Stop here for human review of the development daemon measurements. No Wave 7 dispatch or shipping. See `quality/2026-12.md`, `quality/2026-12-2.md` and `quality/2026-12-3.md`. D14 settles the environment and VT decisions. Notes the next briefs must carry (details in `specifications/032-rust-core/status.md`):
+Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the development daemon measurements. Stop before Wave 10. No shipping. See `quality/2026-12.md`, `quality/2026-12-2.md` and `quality/2026-12-3.md`. D14 settles the environment and VT decisions. Notes the next briefs must carry (details in `specifications/032-rust-core/status.md`):
 
 - Read `reviews/wave-6-r3.md` and `rust/crates/squeal-daemon/src/service/NOTES.md`. `squeal-dev` is a private driver, not a shipping command. Use only explicitly initialized scratch clones. Supply the worktree environment again on registration. Pin both server and registration across waits. Never replay a mutation on an ambiguous reply. A quiet owner has no current claim. Require a fresh view and verify actual outcomes.
 - 032-57 stays open. `squeal-daemon/tests/live/NOTES.md` maps 12 vectors to real launch and socket operations. Still prove the public `start` record, claim, predecessor-only stop, timestamps, version, output and exit, including no extra waiter or residual claim.
@@ -22,6 +22,17 @@ Waves 0 through 6 are on main. Stop here for human review of the development dae
 - Accepted exceptions: the local time zone under a `TZ` Node rejects (`squeal-zone` NOTES), and `compare_utf16`'s private-use clamp next to a lone surrogate (`squeal-code` NOTES).
 - Known divergences recorded in NOTES: `ps-source`'s `tree.ts` drops a BOM; `ps-model` deep JSON and a lone-surrogate escape in store values. Text `ps` (without `--json` or `--locks`) exits 2 in this build.
 - TypeScript wording bug: `src/core/ps/work.ts` prints "its record, token and last use are has a format this release does not know"; a maintenance fix regenerates six lines of `test/contracts/ps-snapshot/`.
+
+### Wave 7: inputs before the hook port
+
+Brief: `tasks/wave-7-survey.md`. Source only. No release or paired launcher run.
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-75 Quality scan | planned | Waves 4 to 6, S1 and idle writes | `quality/2026-12-4.md` prioritizes concrete reductions and checks |
+| 032-76 Shell event contracts | planned | Claude Code, Codex and Antigravity | `research/wave-7-shell.md` maps executable events and parity evidence |
+| 032-77 Delivery decisions | planned | Session state, shared hooks and scratch service | `research/wave-7-delivery.md` maps effects, missing facts and regressions |
+| 032-78 In-process adapters | planned | Pi and OpenCode | `research/wave-7-shims.md` maps host lifetimes, calls and tests |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

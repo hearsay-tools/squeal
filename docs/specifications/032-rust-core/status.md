@@ -1,6 +1,6 @@
 # 032 Rust core: status
 
-Stage: approved (2026-12-11); Wave 0 landed in 0.1.801, Wave 1 landed at `9da5512561`, Wave 2 (Slice 1a, `code`) landed at `7b34ed0967`, Wave 2b (Slice 1b sections) landed at `885db3355a`, Wave 2c (policy facts, host probes) landed at `1037038956`, Wave 2d (row 032-08, the assembly) landed at `ade4ff3ae8`: Slice 1 (`code` and `status --json`) done; Wave 3 (rows 032-17, 032-18: text helpers, local zone, `ps` host source) landed at `32f42c3818`; Wave 3b (rows 032-19 to 032-21: the status section renderers, the `ps` model) landed at `43526b44bb`; Wave 3c (rows 032-22, 032-23: text `status`, `ps --json`) landed at `284fd93ed2`: spec D12's Wave 3 done; Wave 4 landed at `c06b3f54b6`; Wave 5 landed at `c9194a9b37`; Wave 6 landed at `48f2d7d684`, coordinator `4ff61713`. No cutover or Wave 7 dispatch.
+Stage: approved (2026-12-11); Wave 0 landed in 0.1.801, Wave 1 landed at `9da5512561`, Wave 2 (Slice 1a, `code`) landed at `7b34ed0967`, Wave 2b (Slice 1b sections) landed at `885db3355a`, Wave 2c (policy facts, host probes) landed at `1037038956`, Wave 2d (row 032-08, the assembly) landed at `ade4ff3ae8`: Slice 1 (`code` and `status --json`) done; Wave 3 (rows 032-17, 032-18: text helpers, local zone, `ps` host source) landed at `32f42c3818`; Wave 3b (rows 032-19 to 032-21: the status section renderers, the `ps` model) landed at `43526b44bb`; Wave 3c (rows 032-22, 032-23: text `status`, `ps --json`) landed at `284fd93ed2`: spec D12's Wave 3 done; Wave 4 landed at `c06b3f54b6`; Wave 5 landed at `c9194a9b37`; Wave 6 landed at `48f2d7d684`, coordinator `4ff61713`. Phase 3a: preparing Wave 7. No cutover.
 Started: 2026-12-11
 
 ## Decisions so far
@@ -89,6 +89,10 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - At 120 and 420 seconds after parking, total PSS was 30.70 and 30.63 MiB (10.23 and 10.21 per worktree), with no children at either reading. One unidentified child appeared briefly between parking and the first reading. Main committed 42 times while quiet. The [historical TS baseline](../025-performance/research/idle-ram-baseline.md) (`wt-3`, `47876a34b5`, 187.1 and 186.9 MiB per worktree including store) used different tests and sessions. No paired savings or lock elimination claim. Both sandboxes were deleted.
 
 - Main `48f2d7d684` passed CI 49117870010, Rust 49117869972, Rust parity 49117869963 and Private material 49117869993. Stop after Wave 6 for human review. No release or Wave 7 dispatch.
+
+## Phase 3a: Waves 7 to 9
+
+- 2026-12-13, the human (task `4987e069`): quality scan then native hooks and shims, native hosts, analysis, lint, CI and checks. All children on Codex `gpt-6.3-astra` high. No other model sessions in this scope (process 6b evals use different models). No release, live writes, public launcher or Wave 10. The matched launcher comparison remains Wave 10. Begin with `tasks/wave-7-survey.md` against `9bc523f3db`.
 
 ## Open questions
 
