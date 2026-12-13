@@ -256,3 +256,22 @@ In `tests/mixed_flight.rs` full refresh timed out at two seconds with a
 real gated Node test. The fresh cut lets Stop see a separate current failure
 and the required group still open. The running file is keyed, not current.
 No extra writer submission or second launch. Completion invalidates the cut.
+
+### Fresh through settlement (032-188)
+
+No caller change. Keep the one `owner.fresh(end)?` and the same outer
+rechecks. In 173's gated Slow test, `running && pending && !executing`
+already occurred **before** `pending_run()` existed. `poll_run` takes the
+JS report, requests reconciliation and keeps the flight through revision,
+inventory and result acknowledgement. An intermediate ready inventory
+is not the settled answer. A `Fresh` dispatched during this flight keeps
+the exclusive refresh slot and original deadline across that work. The
+ordinary owner loop still services one control per step and polls the
+journal. A still executing test gets 136's immediate comparison, not a
+wait for completion. `Confirm` and `published` do not join settlement.
+
+Refuse on withdrawal since dispatch, conflict, engine problem or failed
+comparison. Journal failure retires the owner. After ack compare inputs,
+pin the ledger stamp even though now idle, check peers and publish before
+reply. This does not reserve the evidence for a later SQL read or vote.
+The 125 cost, deadlines and observation limits still apply.

@@ -208,5 +208,10 @@ fn epoch() -> io::Result<i64> {
 }
 
 #[cfg(test)]
+thread_local! {
+    pub(crate) static AFTER_FRESH_SENT: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
 #[path = "../../tests/registration/faults.rs"]
 mod faults;

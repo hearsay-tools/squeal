@@ -244,6 +244,8 @@ impl Handle {
         let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
         remaining(deadline)?;
         let (reply, rx) = mpsc::sync_channel(1);
+        #[cfg(test)]
+        let fresh = matches!(command, Command::Fresh);
         self.0
             .tx
             .try_send(Call {
@@ -256,6 +258,10 @@ impl Handle {
                 TrySendError::Full(_) => io::ErrorKind::WouldBlock,
                 TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe,
             })?;
+        #[cfg(test)]
+        if fresh && let Some(after) = AFTER_FRESH_SENT.take() {
+            after();
+        }
         loop {
             self.live()?;
             match rx.recv_timeout(remaining(deadline)?.min(Duration::from_millis(25))) {

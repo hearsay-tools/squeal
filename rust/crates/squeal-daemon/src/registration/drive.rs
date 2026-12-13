@@ -7,10 +7,23 @@ use std::sync::mpsc::RecvTimeoutError;
 #[derive(Default)]
 struct Driver {
     counters: Counters,
-    refresh: Option<Call>,
+    refresh: Option<Refresh>,
     settled: Option<Instant>,
     burst: u8,
     burst_at: u64,
+}
+
+struct Refresh {
+    call: Call,
+    // Withdrawal counter at Fresh dispatch during a flight, even if JS
+    // finishes during the next step. A Confirm never waits for settlement.
+    flight_withdrawals: Option<u64>,
+}
+
+impl Refresh {
+    fn compares(&self) -> bool {
+        self.flight_withdrawals.is_some() || matches!(self.call.command, Command::Confirm { .. })
+    }
 }
 
 impl Owner {
@@ -97,7 +110,7 @@ impl Driver {
         let ms = wake.saturating_sub(now).min(25);
         let delay = Duration::from_millis(ms);
         self.refresh.as_ref().map_or(delay, |r| {
-            delay.min(r.deadline.saturating_duration_since(Instant::now()))
+            delay.min(r.call.deadline.saturating_duration_since(Instant::now()))
         })
     }
 
@@ -118,7 +131,7 @@ impl Driver {
         Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))
     }
 
-    fn control(&mut self, e: &mut WorktreeEngine, pool: &Pool, mut call: Call) {
+    fn control(&mut self, e: &mut WorktreeEngine, pool: &Pool, call: Call) {
         if Instant::now() >= call.deadline {
             let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
             return;
@@ -136,17 +149,19 @@ impl Driver {
                 Err(io::ErrorKind::WouldBlock.into())
             }
             Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm { .. } => {
-                // Discovery needs the busy host. For a fresh cut during a
-                // flight, drain due work and require the same disk pass and
-                // final peer fence as confirmation, or refuse.
-                if matches!(call.command, Command::Fresh) && e.control().running {
-                    call.command = Command::Confirm { pin_idle: false };
-                }
-                if !matches!(call.command, Command::Confirm { .. }) {
+                let view = e.status_view();
+                let flight_withdrawals = (matches!(call.command, Command::Fresh)
+                    && view.control().running)
+                    .then(|| view.withdrawals());
+                let refresh = Refresh {
+                    call,
+                    flight_withdrawals,
+                };
+                if !refresh.compares() {
                     e.reconcile();
                     self.active(e);
                 }
-                self.refresh = Some(call);
+                self.refresh = Some(refresh);
                 return;
             }
             Command::Groups(names) => {
@@ -208,26 +223,40 @@ impl Driver {
     // Copy explicit file detail *before* the final forced snapshot, never
     // between checking the peer stamp and handing back the observation.
     fn finish_refresh(&mut self, j: &mut Journal, pool: &Pool, mail: &Mailbox) -> io::Result<bool> {
-        let Some(call) = &self.refresh else {
+        let Some(refresh) = &self.refresh else {
             return Ok(false);
         };
+        let call = &refresh.call;
         if Instant::now() >= call.deadline {
             let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
             self.refresh = None;
             return Ok(false);
         }
-        let c = j.engine().control();
+        let view = j.engine().status_view();
+        let c = view.control();
+        if let Some(withdrawals) = refresh.flight_withdrawals {
+            if withdrawals != view.withdrawals() || c.problem.is_some() || c.conflict {
+                self.refuse_comparison();
+                return Ok(false);
+            }
+            // A terminal report goes through discovery and inventory ack
+            // before result ack. Even a ready inventory here is intermediate.
+            if c.running && !c.executing {
+                return Ok(false);
+            }
+        }
         if !c.ready || c.quiet {
-            self.refuse_confirmation();
+            self.refuse_comparison();
             return Ok(false);
         }
         let running = c.running;
-        let pin_idle = matches!(call.command, Command::Confirm { pin_idle: true });
-        if matches!(call.command, Command::Confirm { .. }) {
+        let pin_idle = refresh.flight_withdrawals.is_some()
+            || matches!(call.command, Command::Confirm { pin_idle: true });
+        if refresh.compares() {
             match j.engine_mut().confirm_inputs(epoch()?) {
                 Ok(true) => (),
                 Ok(false) => {
-                    self.refuse_confirmation();
+                    self.refuse_comparison();
                     return Ok(true); // drive the exact changed pass through the journal
                 }
                 Err(error) => {
@@ -250,7 +279,7 @@ impl Driver {
         #[cfg(test)]
         (pool.probe)(faults::Cut::Fresh, j);
         if j.refresh_shared()? {
-            self.refuse_confirmation();
+            self.refuse_comparison();
             return Ok(true);
         }
         let c = j.engine().control();
@@ -273,17 +302,17 @@ impl Driver {
             }
             self.refresh = None;
         } else {
-            self.refuse_confirmation();
+            self.refuse_comparison();
         }
         Ok(false)
     }
 
-    fn refuse_confirmation(&mut self) {
-        if let Some(call) = self
-            .refresh
-            .take_if(|c| matches!(c.command, Command::Confirm { .. }))
-        {
-            let _ = call.reply.try_send(Err(io::ErrorKind::WouldBlock.into()));
+    fn refuse_comparison(&mut self) {
+        if let Some(refresh) = self.refresh.take_if(|r| r.compares()) {
+            let _ = refresh
+                .call
+                .reply
+                .try_send(Err(io::ErrorKind::WouldBlock.into()));
         }
     }
 

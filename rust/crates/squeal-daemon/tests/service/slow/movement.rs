@@ -198,6 +198,16 @@ fn invalid_policy_is_not_observation_movement() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn pending_result_published_before_fresh_keeps_the_same_poll() {
+    publish(false);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn pending_result_published_after_fresh_dispatch_keeps_the_same_poll() {
+    publish(true);
+}
+
+fn publish(after_dispatch: bool) {
     let c = live(Harness::Codex, 10000, GATE);
     let token = pending(c.start());
     c.handoff(hooks::now().unwrap());
@@ -212,6 +222,15 @@ fn pending_result_published_before_fresh_keeps_the_same_poll() {
                 .is_ok_and(|o| o.pending && o.running && !o.executing)
         });
         assert!(!ctx.presence().unwrap().scanned);
+        if after_dispatch {
+            crate::registration::AFTER_FRESH_SENT.set(Some(Box::new(move || {
+                // FIFO: the owner has taken Fresh and polled once, still stalled.
+                let inspection = h.hook_status(end()).unwrap();
+                assert!(!inspection.ready && !inspection.fresh);
+                release.send(()).unwrap();
+            })));
+            return;
+        }
         crate::hook_read::BEFORE_FRESH.set(Some(Box::new(move || {
             let last = h.last().unwrap();
             assert!(last.pending && !last.ready);
