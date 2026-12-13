@@ -695,3 +695,10 @@ idle continuation. No service, invocation, lifecycle or CLI edits.
   leaves free. Use `&mut waiter_lock::Offline(&scratch)` as offline fence.
   `waiter_lock::state(&scratch, &key)` only Free proves Cleanup.free_lock.
   `waiter_lock::departed(&scratch, pins)` for live end/expiry, not startup.
+- 114: `hook_registration::handle(&owner, &mut fence, &root, &hook, at_ms,
+  Some(Inputs { scratch: &scratch, env: &env, presence }), deadline)`;
+  use None for end, `context::forget` for cleanup. Use 114's `environment`
+  with settings and the actual registration temp or `before_engine` with
+  its scoped worktree temp for an unregistered root. Use `Presence::down`
+  only on proven absence. `hook_registration::open` takes the owner's
+  Repeat or AtStop with checked harness/process and trusted inputs.
