@@ -1,0 +1,180 @@
+import { delimiter, isAbsolute, resolve } from "node:path";
+import { ask, deadline, register, sessions, within } from "./session.mjs";
+
+const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+function partAfter(parts) {
+  let last = "";
+  for (const part of parts) {
+    if (typeof part?.id !== "string" || !part.id.startsWith("prt")) return null;
+    if (part.id > last) last = part.id;
+  }
+  const time = (BigInt(Date.now()) * 0x1000n + 0xfffn).toString(16).padStart(12, "0").slice(-12);
+  const bytes = crypto.getRandomValues(new Uint8Array(14));
+  const fresh = `prt_${time}${Array.from(bytes, (b) => alphabet[b % 62]).join("")}`;
+  return fresh > last ? fresh : `${last}z`;
+}
+
+/** Private factory for the OpenCode server callback, not a shipping entry. */
+export function squealPlugin({ directory, bin, binding, path, worktree = binding?.root }) {
+  return async (input) => {
+    if (
+      !binding ||
+      input.directory !== directory ||
+      input.worktree !== worktree ||
+      !isAbsolute(directory) ||
+      !isAbsolute(worktree) ||
+      !isAbsolute(bin)
+    )
+      return {};
+    const map = sessions(input.client.session, binding);
+    const pending = new Set();
+    let disposed = false;
+    let primer = null;
+    let waitMs = null;
+
+    function delta(result) {
+      if (!result) return null;
+      const [, text, wait, next] = result;
+      primer = next ?? primer;
+      waitMs = wait ?? waitMs;
+      return text;
+    }
+
+    async function start(c, limit) {
+      const result = await register(c, limit);
+      if (!result) return null;
+      const [, , header, next, wait] = result;
+      primer = next ?? primer;
+      waitMs = wait ?? waitMs;
+      return header;
+    }
+
+    async function track(task) {
+      pending.add(task);
+      try {
+        return await task;
+      } finally {
+        pending.delete(task);
+      }
+    }
+
+    return {
+      async event({ event }) {
+        try {
+          if (disposed) return;
+          const { info } = event.properties;
+          if (event.type === "session.created" && info) map.saw(info);
+          if (event.type === "session.deleted" && info) {
+            map.saw(info);
+            const limit = deadline();
+            const c = await map.identify(info.id, limit);
+            map.forget(info.id);
+            if (c && !disposed) await map.end(c, c.agent === "main", limit);
+          }
+        } catch {
+          // OpenCode hooks fail silent except for an explicit denial.
+        }
+      },
+
+      async "chat.message"({ sessionID }, { message, parts }) {
+        try {
+          if (disposed) return;
+          const limit = deadline();
+          const c = await map.identify(sessionID, limit);
+          if (!c || disposed) return;
+          let text;
+          if (c.registered) {
+            text = delta(await ask(c, ["prompt", true], limit));
+          } else if (c.registering) {
+            await within(limit, () => c.registering);
+            return;
+          } else {
+            c.registering = start(c, limit);
+            try {
+              text = await track(c.registering);
+            } finally {
+              c.registering = null;
+            }
+          }
+          if (disposed || c.retired) return;
+          const id = partAfter(parts);
+          if (id !== null && text !== null)
+            parts.push({
+              id,
+              messageID: message.id,
+              sessionID: message.sessionID,
+              type: "text",
+              text,
+              synthetic: true,
+            });
+        } catch {
+          // A missed hook or frozen output leaves the prompt unchanged.
+        }
+      },
+
+      async "experimental.chat.system.transform"(_, output) {
+        try {
+          if (!disposed && primer !== null) output.system.push(primer.slice(0, 8000));
+        } catch {
+          // A frozen system prompt goes without the primer.
+        }
+      },
+
+      async "tool.execute.before"({ sessionID, tool }, output) {
+        let reason;
+        try {
+          if (disposed) return;
+          const limit = deadline();
+          const c = await map.identify(sessionID, limit);
+          if (!c || disposed) return;
+          const { command, workdir } = output.args ?? {};
+          const bash = tool === "bash" && typeof command === "string";
+          const cwd = bash
+            ? resolve(directory, typeof workdir === "string" ? workdir : ".")
+            : worktree;
+          reason = (await ask(c, ["before", tool, bash ? command : null, cwd], limit))?.[1];
+        } catch {
+          return;
+        }
+        if (reason != null) throw new Error(reason);
+      },
+
+      async "tool.execute.after"({ sessionID, tool }, output) {
+        try {
+          if (disposed || typeof output.output !== "string") return;
+          const limit = deadline();
+          const c = await map.identify(sessionID, limit);
+          if (!c || disposed) return;
+          const text = delta(await ask(c, ["after", tool, primer === null], limit));
+          if (!disposed && !c.retired && text !== null) output.output += `\n\n${text}`;
+        } catch {
+          // Never turn a missed boundary into a tool failure.
+        }
+      },
+
+      async "shell.env"({ sessionID }, { env }) {
+        try {
+          if (disposed) return;
+          const previous = env.PATH ?? path;
+          env.PATH = previous ? `${bin}${delimiter}${previous}` : bin;
+          if (sessionID === undefined) return;
+          const c = await map.identify(sessionID, deadline());
+          if (!c || disposed) return;
+          env.OPENCODE_SESSION_ID = c.session;
+          env.OPENCODE_AGENT_ID = c.agent;
+        } catch {
+          // PATH does not depend on session lookup.
+        }
+      },
+
+      async dispose() {
+        if (disposed) return;
+        disposed = true;
+        const limit = deadline(3000);
+        await within(limit, () => Promise.allSettled([...pending]));
+        await map.dispose(limit);
+      },
+    };
+  };
+}
