@@ -37,6 +37,7 @@ fn binding(root: &Root, owner: Pong, data: &Value) -> Result<Binding, Fault> {
         owner,
         registration: id.into(),
         generation: None,
+        kept: false,
     })
 }
 

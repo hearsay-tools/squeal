@@ -42,9 +42,11 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    prepare. `Ok(None)` means deliberate silence (e.g. ensure only, no prior
    store). Use `Err(Fault("..."))` with fixed, non-secret text on a miss.
    No retries of uncertain mutations. Respect `by` and cancellation throughout.
-3. `Ok(Some(Binding { scratch, owner, registration, generation }))` supplies
+3. `Ok(Some(Binding { scratch, owner, registration, generation, kept }))` supplies
    an owned `Scratch`, ready `socket::Pong`, exact engine registration
    `String` and `Option<squeal_hooks::Generation>` (None resolves at prepare).
+   Set `kept` only from `LifecycleReply::Kept(g)` for the paired main
+   compact/reload with that exact generation. It is not a delivery vote.
    No client rebind. A new connection for every prepare/poll/cancel/verdict,
    same validated root, server, registration and consumer. Pending replaces
    the last wait ID. Sleep outside socket lanes. Check the original answer

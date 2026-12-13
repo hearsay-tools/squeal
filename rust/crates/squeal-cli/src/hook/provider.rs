@@ -137,9 +137,12 @@ impl<'a> Client<'a> {
         }
         active(entry, by)?;
         let joined = engine::join(root, owner, by);
-        match reply.map_err(|_| Fault("registration unavailable"))? {
-            LifecycleReply::Opened(g) => {
+        let reply = reply.map_err(|_| Fault("registration unavailable"))?;
+        let kept = matches!(reply, LifecycleReply::Kept(_));
+        match reply {
+            LifecycleReply::Opened(g) | LifecycleReply::Kept(g) => {
                 let mut b = joined?;
+                b.kept = kept;
                 b.generation = Some(g);
                 Ok(Some(b))
             }

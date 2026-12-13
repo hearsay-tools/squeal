@@ -138,7 +138,7 @@ fn prepare(
     if !entry.active(by) {
         return Err(MISS);
     }
-    let mut hook = call.prepare(None, entry.started_ms, entry.process.clone());
+    let hook = call.prepare(None, entry.started_ms, entry.process.clone());
     hook.encode().map_err(|_| Fault("invalid hook request"))?;
     if !entry.active(by) {
         return Err(MISS);
@@ -155,7 +155,7 @@ fn prepare(
     {
         return Err(MISS);
     }
-    let Action::Prepare(p) = &mut hook.action else {
+    let Action::Prepare(mut p) = hook.action else {
         return Err(MISS);
     };
     p.generation = binding.generation.clone(); // final size and pin checked again by socket::call
@@ -169,7 +169,12 @@ fn prepare(
             action: (),
         },
     };
-    let mut reply = client.send(hook.action, by)?;
+    let action = if client.binding.kept {
+        Action::PrepareKept(p)
+    } else {
+        Action::Prepare(p)
+    };
+    let mut reply = client.send(action, by)?;
     loop {
         match reply {
             Reply::Pending { wait, retry_ms } => reply = client.poll(wait, retry_ms, entry, by)?,

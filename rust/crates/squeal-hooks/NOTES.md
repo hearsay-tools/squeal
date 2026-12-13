@@ -92,8 +92,16 @@ Pi only (032-96): `Action::PrepareHanded(Box<Prepare>)` appends one `g`
 **after** event. It must equal the non-null `Prepare.generation`. It means
 that this instance already accepted that header. Null or absent JS `handed`
 uses `Action::Prepare` with no extra field. Neither is permission to switch
-generations. Keep the distinction through every deferred poll. All other
-harnesses retain the original shape.
+generations. Keep the distinction through every deferred poll.
+
+For `LifecycleReply::Kept(g)` only (032-137), send `Action::PrepareKept(p)`
+with the **same** g and start event. Append the string `"kept"` after event,
+never a second suffix. Only main Claude Code or Codex compact/reload and Pi
+reload qualify. `Opened(g)` still uses plain `Prepare`. Check the live pin
+and harness as usual. This distinction selects only the kept presentation
+(standalone primer or silence). It never authorizes registration, renewal,
+a header receipt, clearing existing debt or a change of generation. Do not
+infer a keep from source, g, timestamps, or whether the header is owed.
 
 Events (first element is the string tag; flags are booleans):
 

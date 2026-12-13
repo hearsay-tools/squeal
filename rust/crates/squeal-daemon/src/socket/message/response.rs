@@ -89,7 +89,7 @@ pub(in crate::socket) enum Expected {
     Prepare {
         pin: Option<Generation>,
         harness: Harness,
-        handed: bool,
+        exclude_header: bool,
         renewal: Option<Renewal>,
     },
     Poll(WaitId, Harness),
@@ -104,12 +104,14 @@ impl Expected {
     pub fn for_request(request: &Request) -> Self {
         match request {
             Request::Hook { hook, .. } => match &hook.action {
-                Action::Prepare(p) | Action::PrepareHanded(p) => Self::Prepare {
-                    pin: p.generation.clone(),
-                    harness: hook.harness,
-                    renewal: Renewal::for_event(hook.harness, &p.event),
-                    handed: matches!(hook.action, Action::PrepareHanded(_)),
-                },
+                Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
+                    Self::Prepare {
+                        pin: p.generation.clone(),
+                        harness: hook.harness,
+                        renewal: Renewal::for_event(hook.harness, &p.event),
+                        exclude_header: !matches!(hook.action, Action::Prepare(_)),
+                    }
+                }
                 Action::Poll(id) => Self::Poll(id.clone(), hook.harness),
                 action => Self::Control(action.clone()),
             },
@@ -130,13 +132,13 @@ impl Expected {
             Self::Prepare {
                 pin,
                 harness,
-                handed,
+                exclude_header,
                 ..
             } => {
                 if pin.is_some() && pin.as_ref() != generation {
                     return false;
                 }
-                if *handed && evidence == Some(PiRegistration::Included) {
+                if *exclude_header && evidence == Some(PiRegistration::Included) {
                     return false;
                 }
                 harness
@@ -164,7 +166,7 @@ impl Expected {
                     _ => false,
                 },
                 HookReply::Renewed { prior, answer, .. } => matches!(self,
-                    Self::Prepare { pin: Some(pin), handed: false, renewal: Some(family), .. }
+                    Self::Prepare { pin: Some(pin), exclude_header: false, renewal: Some(family), .. }
                     if *pin == prior && family.accepts(&answer)),
                 HookReply::Answer { generation, .. } => self.answer(generation.as_ref(), None),
                 HookReply::PiAnswer {

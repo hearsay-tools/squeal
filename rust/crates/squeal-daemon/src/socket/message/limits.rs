@@ -129,6 +129,14 @@ fn pi_evidence_cannot_cross_hosts_or_reinclude_a_handed_header() {
         check(Harness::Pi, Action::PrepareHanded(prepare(pin.clone()))),
         Err(Refusal::Invalid)
     );
+    let mut kept = prepare(pin.clone());
+    kept.event = Event::Start {
+        source: Some("reload".into()),
+    };
+    assert_eq!(
+        check(Harness::Pi, Action::PrepareKept(kept)),
+        Err(Refusal::Invalid)
+    );
     assert!(check(Harness::Pi, Action::Prepare(prepare(pin.clone()))).is_ok());
 }
 

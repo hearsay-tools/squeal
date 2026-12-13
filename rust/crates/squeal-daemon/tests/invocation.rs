@@ -233,6 +233,7 @@ fn serve<'a>(
         scratch: f.scratch.clone(),
         owner,
         registration: "a".repeat(32),
+        kept: false,
         generation: Some(generation()),
     });
     (server, provider)

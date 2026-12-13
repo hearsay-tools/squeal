@@ -43,6 +43,8 @@ pub struct Binding {
     pub owner: Pong,
     pub registration: String,
     pub generation: Option<Generation>,
+    /// Only a confirmed Kept reply for this invocation's pinned start.
+    pub kept: bool,
 }
 
 pub trait Provider {

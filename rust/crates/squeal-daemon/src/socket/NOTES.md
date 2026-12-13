@@ -169,8 +169,9 @@ See [exchange v1](../../../squeal-hooks/NOTES.md) for inner examples and caps
 
 ### Pi handover (032-96)
 
-Match `Action::Prepare(p) | Action::PrepareHanded(p)` on tag 9. Only the
-latter asserts that the Pi instance has the header for `p.generation` (always
+Match `Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p)`
+on tag 9. A kept main compact/reload (032-137) must not include a new header,
+renew or settle old debt. Only `PrepareHanded` asserts that the Pi instance has the header for `p.generation` (always
 Some there). Resolve and verify the actual generation as usual. Preserve the
 handed flag, pin and original event in 95's continuation state. A poll alone
 carries none of them. Neither socket end can check an earlier call's pin in

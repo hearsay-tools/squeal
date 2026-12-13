@@ -37,6 +37,8 @@ pub enum Action {
     Prepare(Box<Prepare>),
     /// Pi only. The host already accepted this exact, non-null generation's header.
     PrepareHanded(Box<Prepare>),
+    /// A paired main compact/reload kept the consumer. Not an acknowledgement.
+    PrepareKept(Box<Prepare>),
     Poll(WaitId),
     Cancel(WaitId),
     Verdict {

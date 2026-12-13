@@ -76,7 +76,7 @@ impl Hook {
     pub fn decode(v: &Value) -> Result<Self> {
         Self::decode_with(v, |h, main, a| {
             Ok(match tagged(a)? {
-                ("prepare", [pin, start, p, command, skill, e, handed @ ..]) => {
+                ("prepare", [pin, start, p, command, skill, e, suffix @ ..]) => {
                     if !h.traits().skill && !skill.is_null() {
                         return Err(Invalid);
                     }
@@ -88,8 +88,15 @@ impl Hook {
                         skill: optional(skill, |s| nonempty(s, 4096))?,
                         event: Event::read(h, main, e)?,
                     });
-                    match handed {
+                    match suffix {
                         [] => Action::Prepare(prepare),
+                        [tag]
+                            if *tag == "kept"
+                                && !pin.is_null()
+                                && matches!(&prepare.event, Event::Start { source } if keep_source(h, source.as_ref())) =>
+                        {
+                            Action::PrepareKept(prepare)
+                        }
                         [g] if h == Pi && !pin.is_null() && g == pin => {
                             Action::PrepareHanded(prepare)
                         }
@@ -109,7 +116,7 @@ impl Hook {
 
     pub fn encode(&self) -> Result<Value> {
         let v = self.payload(match &self.action {
-            Action::Prepare(p) | Action::PrepareHanded(p) => {
+            Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
                 let mut fields = vec![
                     "prepare".into(),
                     p.generation.as_ref().map(|g| &g.0).into(),
@@ -121,6 +128,8 @@ impl Hook {
                 ];
                 if matches!(self.action, Action::PrepareHanded(_)) {
                     fields.push((&p.generation.as_ref().ok_or(Invalid)?.0).into());
+                } else if matches!(self.action, Action::PrepareKept(_)) {
+                    fields.push("kept".into());
                 }
                 Value::Array(fields)
             }
@@ -160,9 +169,10 @@ impl Hook {
         })
     }
 }
-fn keep_source(harness: Harness, source: &Option<JsString>) -> bool {
+
+fn keep_source(harness: Harness, source: Option<&JsString>) -> bool {
     matches!(
-        (harness, source.as_ref().and_then(JsString::as_str)),
+        (harness, source.and_then(JsString::as_str)),
         (ClaudeCode | Codex, Some("compact" | "reload")) | (Pi, Some("reload"))
     )
 }
@@ -170,9 +180,14 @@ fn keep_source(harness: Harness, source: &Option<JsString>) -> bool {
 impl Hook<Lifecycle> {
     /// Eligibility only. The lifecycle owner supplies the actual disposition.
     pub fn allows_kept(&self) -> bool {
-        self.agent == "main"
-            && matches!(&self.action,
-            Lifecycle::Open { origin: Origin::Start { source }, .. } if keep_source(self.harness, source))
+        let Lifecycle::Open {
+            origin: Origin::Start { source },
+            ..
+        } = &self.action
+        else {
+            return false;
+        };
+        self.agent == "main" && keep_source(self.harness, source.as_ref())
     }
 
     pub fn encode(&self) -> Result<Value> {

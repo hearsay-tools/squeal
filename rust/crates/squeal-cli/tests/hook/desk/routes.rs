@@ -184,3 +184,52 @@ fn waiter_timeout_during_grace_leaves_a_free_file_and_no_consumer() {
     );
     waiter_lock::remove(&f.scratch, &key).unwrap();
 }
+
+#[test]
+fn compact_uses_the_disposition_of_this_open_not_the_source_or_pin() {
+    for kept in [false, true] {
+        let f = Fixture::new();
+        f.schema();
+        serve(
+            &f,
+            3,
+            move |n, request, _| match (n, request) {
+                (1, Request::HookOpen { hook, .. }) => {
+                    assert!(hook.allows_kept());
+                    if kept {
+                        LifecycleReply::Kept(generation())
+                    } else {
+                        LifecycleReply::Opened(generation())
+                    }
+                    .encode()
+                    .unwrap()
+                }
+                (2, Request::Register { replace: None, .. }) => object! {"registration"=>REG},
+                (
+                    3,
+                    Request::Hook {
+                        hook, registration, ..
+                    },
+                ) => {
+                    assert_eq!(registration, REG);
+                    let p = match hook.action {
+                        Action::PrepareKept(p) if kept => p,
+                        Action::Prepare(p) if !kept => p,
+                        _ => panic!("lost compact disposition"),
+                    };
+                    assert!(p.generation == Some(generation()));
+                    assert!(matches!(p.event, Event::Start {source:Some(src)} if src=="compact"));
+                    Response::Answer {
+                        generation: Some(generation()),
+                        report: None,
+                        answer: Answer::Silent,
+                    }
+                    .encode()
+                    .unwrap()
+                }
+                _ => panic!("unexpected call {n}"),
+            },
+            || silent(f.run("codex", "session-start", event(&f.root, "compact"))),
+        );
+    }
+}

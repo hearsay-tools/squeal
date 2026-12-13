@@ -70,6 +70,15 @@ impl Handler for Desk {
                 c.book.release(lease).unwrap();
                 HookReply::Verdict { report, accepted }
             }
+            Action::PrepareKept(p) => {
+                assert!(matches!(p.event, Event::Start { source: Some(s) } if s == "reload"));
+                assert!(p.generation == Some(generation()));
+                HookReply::Answer {
+                    generation: Some(generation()),
+                    report: None,
+                    answer: Answer::Text(None),
+                }
+            }
             Action::PrepareHanded(p) => {
                 assert!(
                     p.generation == Some(generation()) && matches!(p.event, Event::Boundary { .. })
