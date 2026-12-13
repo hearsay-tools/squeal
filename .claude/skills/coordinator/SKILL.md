@@ -21,6 +21,8 @@ Read the handoff's resume notes, `docs/board.md` (the index), the current spec's
 
 Every row of the next wave gets a brief under `docs/specifications/NNN-*/tasks/wave-N.md` before anything is dispatched. A brief is a short instruction plus pointers, never the spec pasted in: the outcome in one sentence, the spec sections to read, the **shape** (slice, repair, survey, finish, review, research), the starting seam as a file and a first edit offered as a lead, the files it owns and the sibling-owned files it must leave alone, the done-when as tests (for a row that changes the store, daemon, scheduler, hooks or delivery, also the benchmark cells to compare: `docs/process.md` step 6c), and the role line (`Use /worker.`, `/reviewer`, `/researcher`, `/judge`, `/quality`). Over about two hundred words is a board-row problem. Read the wave's rows as a set: rows on disjoint seams run in parallel; hold back only rows that cross. Done when a stranger could dispatch the wave from the file.
 
+**Early challenge.** For concurrency, persistence, compatibility, release tooling or a change spanning several owners, give an independent reader the contract and plan before integration. Run it beside implementation. Ask for the smallest counterexample and the check that would catch it. Start with stale evidence after a concurrent write, a crash between side effects, a mixed-version reader or a retry against a moved ref. For Rust, classify parity against spec 032. Record the disposition of each risk in the brief or notes; send actionable cases to the owner. This is not a verdict. Use a fresh final reviewer.
+
 ## 3. Dispatch
 
 ```sh
@@ -59,7 +61,7 @@ Code lands in landing turns (`docs/process.md` step 6; human, 2026-12-01). The v
 
 ## 8. Review and triage
 
-Every product landing gets one `/reviewer`, pinned to its candidate's SHA, before main (human, 2026-10-15); a docs-only change lands without one. On return, file nothing by hand: the reviewer committed its file. Triage: a blocker is a proven break and becomes a fix wave `N.5` before the next wave; plausible and should-fix items fold into the next wave's briefs; a finding that widens a row becomes a new row, not a repair. Every accepted deviation becomes a dated line in `status.md` and an edit to the spec section it changes. One repair and one re-review settle an ordinary wave; a second failing review on the same slice ends the loop and the reply names what remains, what it cost, and a single owner for the rule when one would replace what the repairs patched (`docs/process.md` step 6). Do not buy a third round.
+Every product landing gets one `/reviewer`, pinned to its candidate's SHA, before main (human, 2026-10-15); a docs-only change lands without one. On return, file nothing by hand: the reviewer committed its file. Triage: a blocker is a proven break and becomes a fix wave `N.5` before the next wave; plausible and should-fix items fold into the next wave's briefs; a finding that widens a row becomes a new row, not a repair. Every accepted deviation becomes a dated line in `status.md` and an edit to the spec section it changes. Follow the repair budget in `docs/process.md` step 6. Record the mechanism and count with each correction. Start required paired measurements alongside review, follow them to completion and apply step 6c to late results.
 
 ## 9. Handoff
 

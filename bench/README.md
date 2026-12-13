@@ -230,8 +230,8 @@ Each cell also records the machine speed around it in `cell.json` under `machine
 Agreed with the human on 2026-11-20 (paired runs the same day); `docs/process.md` step 6c holds the same rule.
 
 1. **Weekly.** A full run (every cell) of the latest release tag paired with the release before it, in one sandbox: `bench/boat-run.sh --ref squeal--v<previous> --ref squeal--v<latest>`, about 8 hours of sandbox time. A cockpit automation starts it on Mondays at 06:00 Europe/Warsaw. The task commits the results directory and `results/TREND.md` as a docs commit and reports to the human.
-2. **On demand, for performance work.** A row that changes the store, the daemon, the scheduler, the hooks or delivery runs `ref` and the cells it targets as one paired run: `--ref <the release it starts from> --ref <its candidate>`. The comparison goes into the row's notes before review. It is evidence for the review, not a gate.
-3. **Never a release gate.** As with the evals (human, 2026-10-19).
+2. **On demand, for performance work.** A row that changes the store, the daemon, the scheduler, the hooks or delivery runs `ref` and the cells it targets as one paired run: `--ref <the release it starts from> --ref <its candidate>`. Start beside review and track it through completion in the row notes (`docs/process.md` 6c), even if the release ships first.
+3. **Performance is not a release gate.** A known correctness failure blocks landing and release.
 4. **What a result triggers.** A correctness failure goes to the human at once. A cell where the newer version scores 15 points or more below the older one in the same paired run is run again as a pair (`--cells <that cell>`); if the drop holds, it goes to the human, who decides whether it becomes a row. Until run-to-run noise is measured (the first weekly run repeats `ref` three times as a pair), 15 points is a first guess.
 5. **Where.** Only on boat.dev sandboxes, never on the shared development host or the lab VM.
 
