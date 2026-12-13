@@ -48,10 +48,7 @@ impl Source<'_> {
                         if matches!(
                             e.kind(),
                             io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                        ) =>
-                    {
-                        ()
-                    }
+                        ) => {}
                     Err(e) => return Err(e),
                     Ok(_) => return Err(io::ErrorKind::AddrInUse.into()),
                 }
@@ -65,14 +62,24 @@ impl Source<'_> {
 
     fn read(&self, at: i64) -> io::Result<Reading> {
         self.check()?;
-        let read = Reading::read(self.scratch, self.root, at, self.end)?;
-        read.validate(self.scratch, self.root, at)?;
+        let read = Reading::validated(self.scratch, self.root, at, self.end)?;
         self.check()?;
         Ok(read)
     }
 }
 
 impl Reading {
+    pub(super) fn validated(
+        scratch: &Scratch,
+        root: &Path,
+        at: i64,
+        end: Instant,
+    ) -> io::Result<Self> {
+        let read = Self::read(scratch, root, at, end)?;
+        read.validate(scratch, root, at)?;
+        Ok(read)
+    }
+
     fn validate(&self, scratch: &Scratch, root: &Path, at: i64) -> io::Result<()> {
         if self.state.unsupported || self.state.beat.is_some_and(|t| !(0..=at).contains(&t)) {
             return Err(io::ErrorKind::InvalidData.into());

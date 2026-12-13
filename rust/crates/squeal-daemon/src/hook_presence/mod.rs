@@ -5,7 +5,7 @@ mod history;
 mod legacy;
 mod tree;
 
-use crate::scratch::Scratch;
+use crate::{scratch::Scratch, socket::Settings};
 pub use display::Ensure;
 pub use history::History;
 pub use legacy::{LegacyChange, MainGuard};
@@ -38,7 +38,7 @@ impl Mark {
             .as_i64()
             .filter(|n| (0..=MAX_SAFE_INTEGER).contains(n))
             .ok_or(io::ErrorKind::InvalidData)?;
-        let tree = match value.get("tree").ok_or(io::ErrorKind::InvalidData)? {
+        let tree = match &value["tree"] {
             Value::Null => None,
             v => Some(v.as_str().ok_or(io::ErrorKind::InvalidData)?.to_owned()),
         };
@@ -114,7 +114,33 @@ pub fn preflight(
     deadline: Instant,
     write: impl FnOnce(LegacyChange) -> io::Result<bool>,
 ) -> io::Result<Decision> {
-    let read = || Reading::read(scratch, env.root(), at, deadline);
+    check_stop(scratch, env, at, deadline, write, || {
+        Reading::read(scratch, env.root(), at, deadline)
+    })
+}
+
+// The 130 launch check requires only heartbeat timing. The owner-side
+// history path must also reject unsupported evidence before a file mutation.
+pub(crate) fn history_preflight(
+    scratch: &Scratch,
+    env: &WorktreeEnv,
+    at: i64,
+    deadline: Instant,
+    write: impl FnOnce(LegacyChange) -> io::Result<bool>,
+) -> io::Result<Decision> {
+    check_stop(scratch, env, at, deadline, write, || {
+        Reading::validated(scratch, env.root(), at, deadline)
+    })
+}
+
+fn check_stop(
+    scratch: &Scratch,
+    env: &WorktreeEnv,
+    at: i64,
+    deadline: Instant,
+    write: impl FnOnce(LegacyChange) -> io::Result<bool>,
+    read: impl Fn() -> io::Result<Reading>,
+) -> io::Result<Decision> {
     let prior = read()?;
     let root = env.root().to_str().ok_or(io::ErrorKind::InvalidInput)?;
     let id = worktree_id(root);
@@ -147,7 +173,7 @@ pub fn preflight(
             db: scratch.database(StoreKind::Main)?,
             root: root.into(),
             id: id.clone(),
-            prior: prior.state,
+            prior: prior.state.clone(),
             shadow: prior.file.is_some(),
             at,
             deadline,
@@ -159,6 +185,8 @@ pub fn preflight(
         };
         if !changed
             || latest.state.digest.is_some()
+            || latest.state.row != prior.state.row
+            || latest.state.beat != prior.state.beat
             || latest.decision() != ordinary
             || !original.same(named)?
         {
@@ -169,4 +197,12 @@ pub fn preflight(
     file::Slot::new(scratch, &id).change(file, save.as_deref())?;
     // A replacement or a newly exposed legacy mark must still win.
     Ok(read()?.decision())
+}
+
+/// Bounded, child-capable operations on explicit, trusted session inputs.
+/// Do not use inside an owner call. Unlike 114, each runs outside admission,
+/// lifetime, SQL and registry locks. Only the legacy callback acquires a writer.
+pub struct Git<'a> {
+    pub scratch: &'a Scratch,
+    pub settings: &'a Settings,
 }

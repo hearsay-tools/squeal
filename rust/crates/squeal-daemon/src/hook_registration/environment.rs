@@ -1,13 +1,16 @@
 use crate::{
+    hook_presence::{self, Decision, Git, LegacyChange},
     scratch::Scratch,
     socket::{Refusal, Settings},
+    stop_facts,
 };
 use squeal_worktree::WorktreeEnv;
 use std::{
     fs,
-    io::Read,
+    io::{self, Read},
     os::unix::fs::{DirBuilderExt, MetadataExt},
     path::Path,
+    time::Instant,
 };
 
 fn separate(scratch: &Scratch, root: &Path, temp: &Path) -> Result<(), Refusal> {
@@ -56,7 +59,7 @@ pub fn environment(
     .map_err(|_| Refusal::Invalid)
 }
 
-/// No child ever runs here. The private directory must remain empty. Do not
+/// The private directory must be empty at the end of each attempt. Do not
 /// sweep the socket parent or follow unexpected entries on cleanup.
 struct Attempt<'a>(Option<&'a Path>);
 impl Drop for Attempt<'_> {
@@ -68,9 +71,17 @@ impl Drop for Attempt<'_> {
     }
 }
 
-/// One pre-engine call, including on an already running clone. Do not use
+/// One childless pre-engine call, including on an already running clone. Do not use
 /// this as a fallback for an existing engine or return an environment from it.
 pub fn before_engine<T>(
+    scratch: &Scratch,
+    settings: &Settings,
+    run: impl FnOnce(&WorktreeEnv) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
+    scoped(scratch, settings, run)
+}
+
+fn scoped<T>(
     scratch: &Scratch,
     settings: &Settings,
     run: impl FnOnce(&WorktreeEnv) -> Result<T, Refusal>,
@@ -92,4 +103,47 @@ pub fn before_engine<T>(
     attempt.0 = None;
     fs::remove_dir(&path).map_err(|_| Refusal::Failed)?;
     result
+}
+
+impl Git<'_> {
+    fn attempt<T>(
+        &self,
+        deadline: Instant,
+        run: impl FnOnce(&WorktreeEnv) -> io::Result<T>,
+    ) -> io::Result<T> {
+        self.settings.check_size()?;
+        if !self.settings.env.contains_key(std::ffi::OsStr::new("PATH")) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let result = scoped(self.scratch, self.settings, |env| Ok(run(env)))
+            .map_err(|why| io::Error::other(format!("private Git environment: {why:?}")))??;
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(result)
+    }
+
+    /// Run 130 before ensure. Acquire authority only in `write`, after the
+    /// print, release it before returning, and reobserve before admission.
+    pub fn preflight(
+        &self,
+        at: i64,
+        deadline: Instant,
+        write: impl FnOnce(LegacyChange) -> io::Result<bool>,
+    ) -> io::Result<Decision> {
+        self.attempt(deadline, |env| {
+            hook_presence::history_preflight(self.scratch, env, at, deadline, write)
+        })
+    }
+
+    /// 115's one-call no-edit fallback, not a stop mark print. `None` grants
+    /// no exemption. Recheck the decision inputs at the owner after Git.
+    pub fn clean_head(&self, deadline: Instant) -> io::Result<Option<String>> {
+        self.attempt(deadline, |env| {
+            Ok(stop_facts::clean_head(self.scratch, env, deadline))
+        })
+    }
 }

@@ -89,3 +89,55 @@ its own pinned presence. Do not call either down mapper on `Fresh`.
   this only after unavailable and with no stop or start. Pass `showing` for
   an actual accompanying header so restart advice appears once. No warning
   delivery, evidence producer, live binding or durable receipt in this row.
+
+## Trusted history (032-146)
+
+1. Outside ownership, use `Git { scratch, settings }` with the caller's
+   validated root, version, absolute tools and explicit environment including
+   PATH. `preflight(at, deadline, write)` wraps [130](#before-ensure) with
+   stricter evidence checks before changing a mark. `clean_head(deadline)`
+   wraps 115 separately. Each uses its own private, empty temp and removes
+   just that directory. Failure to remove it is an error. Never hold a
+   lifetime, registration lock or SQL transaction over Git. Keep 114's
+   `before_engine` childless.
+2. At the owner, observe `History::private(scratch, root, guard, at, deadline)`
+   under uninterrupted exclusive lifetime with the endpoint absent. Or use
+   `History::peer(scratch, root, check, at, deadline)` inside the owning
+   service. The caller must fence the exact clone, literal inactive root,
+   admission epoch and shutdown through the operation. `check` verifies that
+   pin on both sides of each read. A peer greeting or a missing engine is
+   insufficient. No peer route or admission implementation here.
+3. Compare `decision()` with the preflight. `Fresh` skips launch but gives no
+   history view. For registration only, use `seed()` before ensure. For later
+   views pass `after(now, confirmed_ensure, paid_edit)`. Only a confirmed
+   Unavailable and a possible paid edit gets a separate warning read. A
+   changed or unreadable finding invalidates the attempt. Reobserve under a
+   new pin after any ownership change. No ABA proof across a handoff.
+4. After waits, `recheck(now)` outside SQL compares owner, file identity and
+   contents, row, heartbeat classification and legacy digest. Pair with
+   `main_guard()?.revalidate(tx)` inside the immediate job before mutation.
+   The SQL guard alone cannot see files, owner loss or deadline expiry.
+   Refuse a mismatch. Neither check makes the stores atomic.
+5. In `write` only, **after** Git, obtain authority, observe again, call
+   `history.commit_legacy(change, &main_writer)` once under mutation admission.
+   Keep lifetime through writer drain. Fence accepted jobs on loss or timeout,
+   release offline ownership before returning and never replay an error.
+
+### Evidence and limits
+
+- Scratch ledger registration supplies worktree identity, not stored daemon
+  beats. A complete registered private beat supplies freshness or late age;
+  a retained beat without a socket supplies `since` only. Stops and stored
+  beats in `history_presence` are fixtures. 130 can update an existing stop.
+  There is no private stop issuer or durable heartbeat publisher here.
+- 109's active `Engine::presence` supplies running Start or live heartbeat,
+  never this inactive path. 105 registration persists the Spawn-shaped seed
+  as consumer `startingSince`. As in TS, the header can still show told grace
+  for 10 seconds while raw presence says stopped. The registration test checks
+  both at the boundary. Grace is neither a running Start nor a launch result.
+- No private process, death, rest, exit, handoff or confirmed per-root launch
+  outcome producer here. Reject unsupported metadata and incomplete registered
+  beats instead of approximating TS live probes. Tests cover a partial row
+  before file mutation, a silent endpoint, lost peer admission and replaced
+  marks. These are private restrictions, not a D15 parity waiver. Never use
+  a failure here to announce death or current validation.
