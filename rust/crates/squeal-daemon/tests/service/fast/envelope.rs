@@ -247,3 +247,6 @@ fn first_clean_head_exempts_open_groups_and_hands_off_without_counting() {
     assert_eq!(turn.holds, 0);
     assert!(turn.idle.unwrap().handoff_at.is_some());
 }
+
+#[path = "first_recorded_delivery.rs"]
+mod first_recorded_delivery;

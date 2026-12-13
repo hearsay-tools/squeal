@@ -44,7 +44,7 @@ fn turn(f: &Fixture, h: &Hook) -> Option<Turn> {
     .unwrap()
 }
 
-fn peer<T>(
+pub(super) fn peer<T>(
     f: &Fixture,
     h: &Hook,
     run: impl FnOnce(&mut hooks::Live<'_>) -> Result<T, Refusal>,
