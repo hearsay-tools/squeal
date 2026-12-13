@@ -135,6 +135,12 @@ fn exact_resume_seed_survives_owner_and_later_revision_without_current_claims() 
         tx.execute("DELETE FROM known_states", [])?;
         let owed = owed(tx, &pin)?.unwrap();
         assert!(!owed.primer);
+        let recorded = owed.seed.recorded().unwrap();
+        assert_eq!(recorded.known.len(), 1);
+        assert_eq!(
+            recorded.known[0].validity,
+            squeal_text::detail::checks::Validity::Current
+        );
         let msg = owed
             .seed
             .render(

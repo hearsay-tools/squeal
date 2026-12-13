@@ -4,6 +4,7 @@ mod edits;
 mod external;
 mod paths;
 mod proof;
+mod recorded;
 mod seed;
 mod timing;
 mod warning;
@@ -11,6 +12,7 @@ mod warning;
 pub use delivery::{Delivery, Event, Report};
 pub use external::{External, Presence};
 pub use proof::{CheckProof, FileProof, Fresh};
+pub use recorded::Recorded;
 pub use seed::{Owed, Registration, Seed, forget, owed};
 pub use warning::Existing;
 
@@ -62,7 +64,13 @@ pub struct Status {
     pub states: WorktreeStates,
     pub keys: Vec<KeyRow>,
     pub on_request: HashSet<String>,
-    failures: Vec<Value>,
+    capture: Option<recorded::Capture>,
+}
+
+enum Basis<'a> {
+    History,
+    Registration,
+    Live(&'a Fresh<'a>),
 }
 
 impl External {
@@ -72,7 +80,7 @@ impl External {
         if key.resolve(tx)?.is_some() {
             return Err(Error::InvalidQuery);
         }
-        self.project(tx, key, None, None)
+        self.project(tx, key, None, Basis::History)
     }
 
     pub fn status(
@@ -82,7 +90,12 @@ impl External {
         fresh: Option<&Fresh<'_>>,
     ) -> Result<Status> {
         let since = slot(tx, pin, Slot::Revision)?.as_i64();
-        let mut status = self.project(tx, pin.key(), since, fresh)?;
+        let mut status = self.project(
+            tx,
+            pin.key(),
+            since,
+            fresh.map_or(Basis::History, Basis::Live),
+        )?;
         status
             .header
             .with_told_start(&slot(tx, pin, Slot::Liveness)?, self.at);
@@ -94,7 +107,7 @@ impl External {
         tx: &Transaction<'_>,
         key: &Key,
         since: Option<i64>,
-        fresh: Option<&Fresh<'_>>,
+        basis: Basis<'_>,
     ) -> Result<Status> {
         let id = &self.id;
         if key.identity().worktree_id != *id || external::command_row(tx, id)? != self.commands {
@@ -109,7 +122,7 @@ impl External {
         let revision = latest.as_ref().map_or(0, |r| r.number);
         let mut states = states::states::read_worktree_states(s, id).map_err(store)?;
         let mut keys = repos::test_file_keys(s, id).map_err(store)?;
-        if let Some(proof) = fresh {
+        if let Basis::Live(proof) = basis {
             if row.is_none()
                 || !self.live.scanned
                 || self.live.edit_down.is_some()
@@ -118,7 +131,7 @@ impl External {
                 return Err(Error::InvalidQuery);
             }
             proof.check(tx, id, revision, &mut keys)?;
-        } else {
+        } else if matches!(basis, Basis::History) {
             proof::historical(&mut states)
         }
         let policy = Rc::new(self.policy.clone());
@@ -149,9 +162,10 @@ impl External {
             vec![]
         };
         let hold_ids = self.ids(&holds)?;
-        h.json.insert("holds", holds);
-        h.json.insert("daemon", daemon.0);
-        paths::header(tx, id, since, revision, &mut h.json)?;
+        let mut extra = squeal_json::Object::new();
+        extra.insert("holds", holds);
+        extra.insert("daemon", daemon.0.clone());
+        paths::header(tx, id, since, revision, &mut extra)?;
         let failures: Vec<Value> =
             states::known_failures(s, id, &states.notable, revision, &self.rules)
                 .map_err(store)?
@@ -159,9 +173,9 @@ impl External {
                 .map(|f| Value::Object(f.json))
                 .collect();
         if let Some(installed) = paths::dependencies(tx, id, &failures)? {
-            h.json.insert("dependenciesInstalled", installed)
+            extra.insert("dependenciesInstalled", installed)
         }
-        if let Some(proof) = fresh
+        if let Basis::Live(proof) = basis
             && (h.get("runnerPartPending") == Some(&Value::Bool(true)) || !proof.refined)
         {
             if proof.refined {
@@ -171,9 +185,34 @@ impl External {
             h.json
                 .insert("listingRunners", self.policy.listing_runners());
         }
+        let mut known = decode(&failures)?;
+        let capture = if matches!(basis, Basis::Registration) {
+            // One state/key read. Keep its original classifications separate
+            // from the historical presentation, including per-failure origins.
+            let origins = recorded::origins(&states);
+            let mut original = h.json;
+            proof::historical(&mut states);
+            recorded::demote(&mut known);
+            h.json = states::header::read_header(s, &input, &states, &keys, &held, &self.order)
+                .map_err(store)?
+                .json;
+            for (k, v) in extra.iter() {
+                original.insert(k.clone(), v.clone());
+            }
+            Some(recorded::Capture {
+                header: Value::Object(original),
+                failures,
+                origins,
+            })
+        } else {
+            None
+        };
+        for (k, v) in extra.iter() {
+            h.json.insert(k.clone(), v.clone());
+        }
         let raw = Value::Object(h.json);
-        let header = header::Header::decode(&raw, fresh.is_some()).map_err(invalid)?;
-        let known = decode(&failures)?;
+        let header =
+            header::Header::decode(&raw, matches!(basis, Basis::Live(_))).map_err(invalid)?;
         let commit = commit_id(s, id, &raw["commitLine"])?;
         Ok(Status {
             header,
@@ -185,7 +224,7 @@ impl External {
             states,
             keys,
             on_request: h.on_request,
-            failures,
+            capture,
         })
     }
 

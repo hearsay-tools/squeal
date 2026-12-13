@@ -11,7 +11,7 @@ pub struct Seed {
     key: Key,
     at: i64,
     header: Value,
-    failures: Vec<Value>,
+    capture: recorded::Capture,
     rules: Vec<Value>,
 }
 
@@ -22,12 +22,14 @@ pub struct Registration {
     pub header: header::Header,
     pub known: Vec<header::Failure>,
     config: ConfigView,
+    recorded: Option<Recorded>,
 }
 
 impl External {
     /// Call immediately before consumers::open, repeat_owed or open_at_stop.
     pub fn read(&self, tx: &Transaction<'_>, key: &Key, harness: Harness) -> Result<(Facts, Seed)> {
-        let status = self.project(tx, key, None, None)?;
+        let status = self.project(tx, key, None, Basis::Registration)?;
+        let capture = status.capture.ok_or(Error::InvalidQuery)?;
         let spawned = match &self.live.header {
             squeal_presence::DaemonView::Down(d) => d
                 .starting
@@ -42,8 +44,7 @@ impl External {
         facts.scanned = self.live.started.filter(|_| self.live.scanned);
         let mark = h.registration_mark(spawned.as_ref());
         facts.liveness = (!mark.is_null()).then_some(mark);
-        facts.slow_tier = h.slow_mark().map(J::from);
-        facts.groups = h.group_mark().map(J::from);
+        recorded::marks(&capture.header, &mut facts)?;
         facts.commit = status.commit;
         facts.unlisted = !h.listed;
         facts.holds = h
@@ -65,7 +66,7 @@ impl External {
                 key: key.clone(),
                 at: self.at,
                 header: status.raw,
-                failures: status.failures,
+                capture,
                 rules,
             },
         ))
@@ -91,10 +92,11 @@ impl Seed {
     }
 
     fn record(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
-        let mut failures = self.failures.clone();
+        let mut failures = self.capture.failures.clone();
         paths::annotate(tx, pin, &mut failures)?;
         let data = object! {
-            "v"=>1, "runtime"=>crate::VERSION, "at"=>self.at,
+            "v"=>2, "runtime"=>crate::VERSION, "at"=>self.at,
+            "recorded"=>self.capture.header.clone(), "origins"=>self.capture.origins.clone(),
             "header"=>self.header.clone(), "failures"=>failures, "ignoredConfig"=>self.rules.clone()
         };
         let raw = to_string(&object! {"generation"=>&pin.generation().0,"data"=>data});
@@ -130,6 +132,11 @@ impl Seed {
 }
 
 impl Registration {
+    /// Legacy v1 saved only demoted data. Never infer its prior classifications.
+    pub fn recorded(&self) -> Option<&Recorded> {
+        self.recorded.as_ref()
+    }
+
     pub fn render(
         &self,
         display: &header::Display<'_>,
@@ -202,17 +209,25 @@ pub fn owed(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<Owed>> {
 fn registration(pin: &Pin, row: &Value) -> Result<Registration> {
     let data = &row["data"];
     if row["generation"] != pin.generation().0.as_str()
-        || data["v"] != 1
         || data["runtime"] != crate::VERSION
         || data["at"] != pin.registered_at()
     {
         return Err(Error::InvalidQuery);
     }
+    let failures = data["failures"].as_array().ok_or(Error::InvalidQuery)?;
+    let mut known = decode(failures)?;
+    let recorded = match data["v"].as_i64() {
+        Some(1) => None,
+        Some(2) => Some(Recorded::decode(data, failures)?),
+        _ => return Err(Error::InvalidQuery),
+    };
+    recorded::demote(&mut known);
     Ok(Registration {
         key: pin.key().clone(),
         at: pin.registered_at(),
         header: header::Header::decode(&data["header"], false).map_err(invalid)?,
-        known: decode(data["failures"].as_array().ok_or(Error::InvalidQuery)?)?,
+        known,
+        recorded,
         config: ConfigView::decode(data, "config").map_err(invalid)?,
     })
 }
