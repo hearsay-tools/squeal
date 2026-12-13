@@ -96,6 +96,12 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-13, coordinator `4987e069`: 032-75 to 78, `quality/2026-12-4.md` and `research/wave-7-{shell,delivery,shims}.md`. No crate merger. Q1, Q2, Q4–7 in 79–83, Q3 with mixed hosts in Wave 8. Test cold growth and no-op passes directly. The smoke did not identify individual idle jobs. The private exchange must distinguish a prepared report from an acknowledged one and an engine from a consumer. Use the selected 0.1.811 runtime, not the older Codex seed.
 
+- 2026-12-13, coordinator `4987e069`: Wave 7 integration, not a shipping surface. `rust/crates/squeal-cli/src/hook/NOTES.md` describes the private fixture. All writers require initialized scratch. Generation, turn, owner and original deadline travel through waits. A lost reply is not permission to repeat a mutation. See `research/wave-7-{observer,contention,transfer-check}.md` for competing private writers and the first Ready handoff. The scratch marker changed, not the TypeScript schema. A crash between Main, Code, Lint and the final line record can leave an unusable prefix. No cross-store atomicity.
+
+- For D15 review: [Pi](../../../rust/shims/pi/NOTES.md) refuses a held answer if the synchronous host send throws. TypeScript votes before the send. [OpenCode](../../../rust/crates/squeal-daemon/tests/hook_process/opencode/NOTES.md) keeps accepted text once for a message that overtakes the verdict reply. TypeScript can lose that text, or send an echoed wake twice on prompt rejection. Neither adapter votes for model display. These are host acceptance and delivery cases, not prose exceptions. The callback probes exercise actual clone writes with synthetic host APIs. No release timing claim: some default 500 ms OpenCode Stops missed in debug builds.
+
+- [Stopped snapshots](../../../rust/crates/squeal-daemon/tests/hook_process/history/NOTES.md) qualify recorded matches rather than calling an unobserved worktree current. [Registration limits](research/wave-7-host-limit.md): the complete shorter notice keeps omitted counts, status and the first why command where TypeScript can truncate the disclosure. Ordinary delivery still refuses when no complete form fits. Stop has a separate host cut. The 1 MiB encoded answer limit applies before the shell. A synthetic TypeScript policy can exceed it; that case is not proven equivalent. No relaxed comparison or new `KNOWN` allowance.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).

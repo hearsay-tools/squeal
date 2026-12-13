@@ -187,7 +187,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-247 Prove the private transfer through real processes | running (`b660356d`) | D hook_process | Real Slow on a new Ready service spends the original observation once and cannot return to private or reset the clock |
 | 032-248 Prove first historical Stop at the CLI | planned | D hook_process | Missing main Fast after launch suppression takes one recorded End privately and on the peer, with no second payment |
 | 032-249 First Stop host compatibility | running (`607d2e59`) | H registration preview, D first Stop | Preserve complete answers whenever possible, then apply 245 two-stage host display without losing action or repeating registration |
-| 032-250 Registered Stop host compatibility | running (`1cd9956c`) | D Stop news and fallback | A registered policy-only or held delta preserves TypeScript host cuts, status and original payment on both sides of the host limit |
+| 032-250 Registered Stop host compatibility | review | D Stop news and fallback | A registered policy-only or held delta preserves TypeScript host cuts, status and original payment on both sides of the host limit |
 | 032-251 Prove host output after admission | planned | D hook_process | Actual host JSON and store effects match the irreducible TS examples, including broken pipe and omission disclosure |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
