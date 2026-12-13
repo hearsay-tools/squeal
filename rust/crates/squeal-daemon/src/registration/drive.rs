@@ -1,0 +1,199 @@
+use super::*;
+use crate::journal::Progress;
+use handle::{Call, Command, Counters};
+use squeal_engine::assembly::WorktreeEngine;
+use std::sync::mpsc::RecvTimeoutError;
+
+#[derive(Default)]
+struct Driver {
+    counters: Counters,
+    refresh: Option<Call>,
+    settled: Option<Instant>,
+    burst: u8,
+}
+
+impl Owner {
+    pub(super) fn drive(&self, j: &mut Journal, admission: &mut Admission) -> io::Result<()> {
+        let mut driver = Driver::default();
+        let mut delay = Duration::ZERO;
+        while !self.mail.stopped() {
+            // Exactly one call between steps, including on an immediate wake.
+            let input = match self.mail.rx.recv_timeout(delay) {
+                Ok(call) => Some(call),
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => None,
+            };
+            if self.mail.stopped() {
+                break;
+            }
+            if j.engine().pending().is_none() {
+                j.sync_shared()?;
+            }
+            if let Some(call) = input
+                && !self.mail.stopped()
+            {
+                driver.control(j.engine_mut(), &self.pool, call);
+            }
+            if self.mail.stopped() {
+                break;
+            }
+            let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
+            if self.mail.stopped() {
+                break;
+            }
+            match j.poll(epoch()?)? {
+                Progress::Idle => (),
+                Progress::Pending => wake = wake.min(self.pool.now().saturating_add(5)),
+                Progress::Committed(news) => {
+                    admission
+                        .turn(self.pool.now())
+                        .finish(j.engine().active_tier());
+                    for n in news {
+                        driver.counters.notifications =
+                            driver.counters.notifications.saturating_add(1);
+                        driver.counters.latest = Some((n.id, n.revision));
+                    }
+                    wake = self.pool.now();
+                }
+            }
+            if self.mail.stopped() {
+                break;
+            }
+            if driver.finish_refresh(j, &self.pool)? {
+                wake = self.pool.now();
+            }
+            driver.idle(j.engine_mut(), self.pool.quiet_after);
+            let now = self.pool.now();
+            self.mail
+                .publish(driver.counters.observe(j.engine().control(), now));
+            delay = driver.delay(now, wake);
+        }
+        Ok(())
+    }
+}
+
+impl Driver {
+    fn delay(&mut self, now: u64, wake: u64) -> Duration {
+        let mut ms = wake.saturating_sub(now).min(25);
+        if ms == 0 {
+            self.burst += 1;
+            if self.burst == 16 {
+                ms = 1;
+            }
+        }
+        if ms > 0 {
+            self.burst = 0;
+        }
+        let delay = Duration::from_millis(ms);
+        self.refresh.as_ref().map_or(delay, |r| {
+            delay.min(r.deadline.saturating_duration_since(Instant::now()))
+        })
+    }
+
+    fn step(
+        &mut self,
+        e: &mut WorktreeEngine,
+        pool: &Pool,
+        admission: &mut Admission,
+    ) -> io::Result<u64> {
+        let now = pool.now();
+        let at = epoch()?;
+        // If launch unwinds, even a provisional offer may have been spent.
+        // Suppress Turn's normal withdrawal until the whole admission retires.
+        let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
+        let stepped = e.step_with(now, at, |ask| turn.offer(ask), |_| {});
+        let decision = std::mem::ManuallyDrop::into_inner(turn).finish(e.active_tier());
+        self.counters.unsatisfiable = decision.unsatisfiable;
+        Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))
+    }
+
+    fn control(&mut self, e: &mut WorktreeEngine, pool: &Pool, call: Call) {
+        if Instant::now() >= call.deadline {
+            return;
+        }
+        let result = match &call.command {
+            Command::Status => Ok(self.snapshot(e, pool, true)),
+            Command::Refresh(_) if self.refresh.is_some() => Err(io::ErrorKind::WouldBlock.into()),
+            Command::Refresh(_) => {
+                e.reconcile();
+                self.active(e);
+                self.refresh = Some(call);
+                return;
+            }
+            Command::Run(files, ms) => e
+                .request(files, pool.now().saturating_add(u64::from(*ms)))
+                .map(|()| {
+                    self.active(e);
+                    self.snapshot(e, pool, false)
+                }),
+        };
+        let _ = call.reply.try_send(result);
+    }
+
+    fn active(&mut self, e: &mut WorktreeEngine) {
+        self.settled = None;
+        e.set_idle(false);
+        e.set_unused(false);
+    }
+
+    fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, files: bool) -> Snapshot {
+        Snapshot {
+            observation: self.counters.observe(e.control(), pool.now()),
+            detail: files.then(|| e.status()),
+        }
+    }
+
+    // Copy explicit file detail *before* the final forced snapshot, never
+    // between checking the peer stamp and handing back the observation.
+    fn finish_refresh(&mut self, j: &mut Journal, pool: &Pool) -> io::Result<bool> {
+        let Some(call) = &self.refresh else {
+            return Ok(false);
+        };
+        if Instant::now() >= call.deadline {
+            let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
+            self.refresh = None;
+            return Ok(false);
+        }
+        let c = j.engine().control();
+        if !c.ready || c.quiet {
+            return Ok(false);
+        }
+        let snapshot = self.snapshot(
+            j.engine(),
+            pool,
+            matches!(call.command, Command::Refresh(true)),
+        );
+        if j.refresh_shared()? {
+            return Ok(true);
+        }
+        let c = j.engine().control();
+        if c.ready
+            && !c.quiet
+            && snapshot.observation.ready
+            && snapshot.detail.as_ref().is_none_or(|s| s.ready)
+        {
+            if Instant::now() < call.deadline {
+                let _ = call.reply.try_send(Ok(snapshot));
+            }
+            self.refresh = None;
+        }
+        Ok(false)
+    }
+
+    fn idle(&mut self, e: &mut WorktreeEngine, after: Duration) {
+        let c = e.control();
+        if self.refresh.is_some() || !c.ready || c.running {
+            self.settled = None;
+            e.set_idle(false);
+            return;
+        }
+        let (quiet, due) = (c.quiet, c.idle_due);
+        e.set_unused(true);
+        e.set_idle(true);
+        let elapsed = self.settled.get_or_insert_with(Instant::now).elapsed();
+        if !quiet && (due || elapsed >= after) && e.quiet().is_err() {
+            // quiet records the loss and schedules its own reconciliation.
+            self.settled = None;
+        }
+    }
+}

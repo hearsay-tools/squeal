@@ -1,0 +1,176 @@
+//! One independently driven engine per root. See NOTES.md for ownership and retirement.
+mod drive;
+mod handle;
+mod temp;
+
+use crate::{
+    journal::{self, Journal},
+    scratch::Scratch,
+    socket::Settings,
+    writer::Writer,
+};
+use handle::Mailbox;
+pub use handle::{Exit, Handle, Observation, Snapshot};
+use squeal_engine::assembly::Registration;
+use squeal_scheduler::capacity::{Admission, Capacity};
+use squeal_store::layout;
+use squeal_worktree::WorktreeEnv;
+use std::{
+    collections::HashSet,
+    io,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use temp::Temp;
+
+/// Construct once per clone. Clones share a clock, root exclusion and capacity.
+#[derive(Clone)]
+pub struct Owners(Arc<Pool>);
+struct Pool {
+    scratch: Scratch,
+    writer: Writer,
+    capacity: Capacity,
+    temp_parent: PathBuf,
+    quiet_after: Duration,
+    origin: Instant,
+    roots: Mutex<HashSet<String>>,
+}
+impl Owners {
+    pub fn new(
+        scratch: Scratch,
+        main: Writer,
+        capacity: Capacity,
+        temp_parent: PathBuf,
+        quiet_after: Duration,
+    ) -> io::Result<Self> {
+        temp::validate(&temp_parent)?;
+        Ok(Self(Arc::new(Pool {
+            scratch,
+            writer: main,
+            capacity,
+            temp_parent,
+            quiet_after,
+            origin: Instant::now(),
+            roots: Mutex::default(),
+        })))
+    }
+
+    /// Asynchronous bootstrap. A handle is not proof of readiness or successful startup.
+    pub fn start(&self, settings: Settings) -> io::Result<Handle> {
+        let root = settings
+            .root
+            .to_str()
+            .ok_or_else(|| io::Error::other("non-UTF8 registration root"))?;
+        let id = layout::worktree_id_of_real_path(root);
+        let pool = &self.0;
+        let admission = pool.capacity.register().ok_or(io::ErrorKind::WouldBlock)?;
+        if !pool.roots.lock().unwrap().insert(id.clone()) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let result = pool.spawn(&id, settings, admission);
+        if result.is_err() {
+            pool.release(&id);
+        }
+        result
+    }
+}
+
+impl Pool {
+    fn release(&self, id: &str) {
+        self.roots.lock().unwrap().remove(id);
+    }
+    fn now(&self) -> u64 {
+        self.origin.elapsed().as_millis() as u64
+    }
+
+    fn spawn(
+        self: &Arc<Self>,
+        id: &str,
+        settings: Settings,
+        admission: Admission,
+    ) -> io::Result<Handle> {
+        let temp = Arc::new(Temp::create(&self.temp_parent)?);
+        let (handle, mail) = Handle::channel(&temp);
+        let owner = Owner {
+            pool: self.clone(),
+            id: id.to_owned(),
+            temp: temp.clone(),
+            mail,
+        };
+        match thread::Builder::new()
+            .name(format!("engine-{id}"))
+            .spawn(move || owner.run(settings, admission))
+        {
+            Ok(join) => Ok(handle.attach(join)),
+            Err(error) => {
+                temp.cleanup()?;
+                Err(error)
+            }
+        }
+    }
+}
+
+struct Owner {
+    pool: Arc<Pool>,
+    id: String,
+    temp: Arc<Temp>,
+    mail: Mailbox,
+}
+impl Owner {
+    fn start(&self, s: Settings) -> io::Result<Journal> {
+        let env = WorktreeEnv::new(
+            s.root,
+            self.temp.path.clone(),
+            s.home,
+            s.git,
+            Some(s.node),
+            s.env,
+        )?;
+        let reg = Registration::new(env, s.bundle, self.temp.incarnation.clone());
+        Journal::start(
+            &self.pool.scratch,
+            &self.pool.writer,
+            reg,
+            self.pool.now(),
+            epoch()?,
+        )
+    }
+
+    fn run(self, settings: Settings, admission: Admission) -> io::Result<Exit> {
+        // Never drop admission on an unwind or failed fence. The tombstone and
+        // one small capacity slot then last for the lifetime of this clone.
+        let mut admission = std::mem::ManuallyDrop::new(admission);
+        let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
+            let mut j = self.start(settings)?;
+            let failed = self.drive(&mut j, &mut admission).is_err();
+            self.mail.stop();
+            j.retire()?;
+            Ok(failed)
+        }));
+        self.mail.stop();
+        let failed = match result {
+            Ok(Ok(failed)) => failed,
+            // No producer, no retry and no engine remain, even on failed start.
+            _ => {
+                journal::fence(&self.pool.writer, &self.id)?;
+                true
+            }
+        };
+        let cleanup_failed = self.temp.cleanup().is_err();
+        drop(std::mem::ManuallyDrop::into_inner(admission));
+        self.pool.release(&self.id);
+        Ok(Exit {
+            failed,
+            cleanup_failed,
+        })
+    }
+}
+fn epoch() -> io::Result<i64> {
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(io::Error::other)?;
+    i64::try_from(at.as_millis()).map_err(io::Error::other)
+}
