@@ -176,9 +176,27 @@ impl WorktreeEngine {
             woke_quiet: false,
         })
     }
+    // A withdrawn key can be republished unchanged, even without a numbered revision.
+    pub(super) fn note_withdrawal(&mut self) -> io::Result<()> {
+        self.withdrawals = self
+            .withdrawals
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("withdrawal counter exhausted"))?;
+        Ok(())
+    }
     fn accept_pass(&mut self, batch: PendingPass) -> io::Result<()> {
         let rev = batch.pass.revision();
         let changed = batch.changed();
+        if changed
+            || batch.woke_quiet
+            || self.ledger.head() != Some(rev.head())
+            || rev
+                .updates()
+                .iter()
+                .any(|u| u.record.is_none() || u.record.as_ref() != self.ledger.record(u.path))
+        {
+            self.note_withdrawal()?;
+        }
         if rev.number().is_some() {
             self.scheduler.note_revision(self.now);
             self.changed.extend(rev.changes().iter().map(|c| c.path));

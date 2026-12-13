@@ -79,11 +79,14 @@ pub struct Exit {
 
 pub(super) enum Response {
     Full(Snapshot),
+    Evidence(io::Result<evidence::Evidence>),
     Projected(Projected),
 }
 
 pub(super) enum Command {
     Status,
+    Inspect,
+    Evidence,
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
 }
@@ -220,7 +223,12 @@ impl Handle {
         };
         Ok(snapshot)
     }
-    fn send(&self, command: Command, deadline: Instant, project: bool) -> io::Result<Response> {
+    pub(super) fn send(
+        &self,
+        command: Command,
+        deadline: Instant,
+        project: bool,
+    ) -> io::Result<Response> {
         self.live()?;
         let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
         remaining(deadline)?;

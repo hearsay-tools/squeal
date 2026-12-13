@@ -8,6 +8,13 @@ use squeal_engine::{
 };
 use squeal_scheduler::Phase;
 
+pub(super) fn budget(files: usize, hosts: usize) -> Result<usize, Refusal> {
+    if files > 2048 || hosts > 2048 {
+        return Err(Refusal::TooLarge);
+    }
+    Ok(1024 * 1024)
+}
+
 pub type Projected = Snapshot<Result<Detail, Refusal>>;
 
 #[derive(Debug)]
@@ -71,12 +78,8 @@ where
     F: Iterator<Item = FileView<'a>>,
     H: Iterator<Item = i64>,
 {
-    if files > 2048 || hosts > 2048 {
-        return Err(Refusal::TooLarge);
-    }
-    // Reserve the entire UTF-8 budget before owning a single string. Escapes
-    // and envelope overhead are subject to a separate socket frame limit.
-    let mut budget: usize = 1024 * 1024;
+    // Escapes and envelope overhead are subject to a separate socket frame limit.
+    let mut budget = budget(files, hosts)?;
     let mut admitted = Vec::with_capacity(files);
     for f in rows() {
         for bytes in [

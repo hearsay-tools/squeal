@@ -41,6 +41,7 @@ impl WorktreeEngine {
             .keying
             .merge_shared(&mut self.ledger, selected, observed, globs)?;
         if invalidate {
+            self.note_withdrawal()?;
             self.reconcile();
         }
         Ok(invalidate)

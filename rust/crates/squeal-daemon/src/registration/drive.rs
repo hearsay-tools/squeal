@@ -124,9 +124,11 @@ impl Driver {
             return;
         }
         let result = match &call.command {
-            Command::Status => Ok(self.snapshot(e, pool, &call)),
-            Command::Refresh(_) if self.refresh.is_some() => Err(io::ErrorKind::WouldBlock.into()),
-            Command::Refresh(_) => {
+            Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
+            Command::Refresh(_) | Command::Evidence if self.refresh.is_some() => {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+            Command::Refresh(_) | Command::Evidence => {
                 e.reconcile();
                 self.active(e);
                 self.refresh = Some(call);
@@ -151,6 +153,12 @@ impl Driver {
     fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, call: &Call) -> Response {
         let files = matches!(call.command, Command::Status | Command::Refresh(true));
         let view = e.status_view();
+        if matches!(call.command, Command::Evidence | Command::Inspect) {
+            return Response::Evidence(evidence::capture(
+                &view,
+                matches!(call.command, Command::Evidence),
+            ));
+        }
         let observation = self.counters.observe(view.control(), pool.now());
         if call.project {
             Response::Projected(Snapshot {
@@ -191,6 +199,8 @@ impl Driver {
             Response::Full(s) => s.observation.ready && s.detail.as_ref().is_none_or(|d| d.ready),
             // Counts and observation use one status view, including its readiness.
             Response::Projected(s) => s.observation.ready,
+            Response::Evidence(Ok(s)) => s.fresh,
+            Response::Evidence(Err(_)) => true,
         };
         if c.ready && !c.quiet && ready {
             if Instant::now() < call.deadline {

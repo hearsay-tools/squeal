@@ -207,6 +207,17 @@ fn peer_growth_after_projection_forces_another_reconciliation() {
     });
 }
 
+#[test]
+#[ignore = "requires paired Node executables"]
+fn peer_growth_after_hook_projection_forces_another_reconciliation() {
+    peer_growth(|h, _| {
+        let snapshot = h.evidence(end()).unwrap();
+        let file = snapshot.files.into_iter().next().unwrap();
+        assert!(snapshot.fresh);
+        (file.key, file.current, file.known)
+    });
+}
+
 fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     observe: fn(&Handle, bool) -> (String, bool, Option<K>),
 ) {
@@ -219,12 +230,13 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     let (mut pool, _) = single_slot(&repo);
     let (pause, resume) = gate();
     let (signal, rx) = mpsc::channel();
-    let count = AtomicUsize::new(0);
+    let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let trigger = armed.clone();
     let id = layout::worktree_id_for(&repo.root).unwrap();
     install(&mut pool, move |cut, j| {
         if matches!(cut, Cut::Fresh)
             && j.engine().worktree() == id
-            && count.fetch_add(1, Ordering::SeqCst) == 0
+            && trigger.swap(false, Ordering::SeqCst)
         {
             signal.send(()).unwrap();
             pause();
@@ -244,6 +256,7 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     settle(&a);
     let (key, current, history) = observe(&a, false);
     assert!(current && history.is_some());
+    armed.store(true, Ordering::SeqCst);
     let waiter = a.clone();
     let reply = thread::spawn(move || observe(&waiter, true));
     rx.recv_timeout(Duration::from_secs(10)).unwrap();

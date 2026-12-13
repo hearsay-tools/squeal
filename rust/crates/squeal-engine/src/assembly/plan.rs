@@ -11,13 +11,24 @@ pub(super) struct Inventory {
     projects: HashMap<String, u32>,
     names: Vec<String>,
     // Host part and path table id. Project slots survive a relist in a different order.
-    entries: BTreeMap<FileId, (u32, PathId)>,
+    entries: BTreeMap<FileId, Entry>,
+}
+struct Entry {
+    part: u32,
+    path: PathId,
+    owner: u32,
 }
 impl Inventory {
     pub fn len(&self) -> usize {
         self.entries.len()
     }
-    pub fn replace(&self, scan: &Scan, index: Index, ledger: &mut Ledger) -> io::Result<Self> {
+    pub fn replace(
+        &self,
+        scan: &Scan,
+        index: Index,
+        ledger: &mut Ledger,
+        config: &Config,
+    ) -> io::Result<Self> {
         let mut next = Self {
             index: Some(index),
             install_roots: vec![],
@@ -47,7 +58,15 @@ impl Inventory {
                     project,
                     path: path.slot(),
                 },
-                (scan.parts[&f.project], path),
+                Entry {
+                    part: scan.parts[&f.project],
+                    path,
+                    owner: slot(
+                        config
+                            .facts
+                            .owner_of(&f.project, &f.path.encode_utf16().collect::<Vec<_>>()),
+                    )?,
+                },
             );
         }
         Ok(next)
@@ -79,11 +98,14 @@ impl Inventory {
         ordered.sort_unstable_by_key(|row| row.0);
         ordered.into_iter()
     }
+    pub fn owner(&self, id: FileId) -> usize {
+        self.entries[&id].owner as usize
+    }
     pub fn part(&self, id: FileId) -> usize {
-        self.entries[&id].0 as usize
+        self.entries[&id].part as usize
     }
     pub fn file(&self, ledger: &Ledger, id: FileId) -> TestFileRef {
-        let path = ledger.paths().resolve(self.entries[&id].1).unwrap();
+        let path = ledger.paths().resolve(self.entries[&id].path).unwrap();
         TestFileRef::new(
             &self.names[id.project as usize],
             str::from_utf8(path).unwrap(),
@@ -159,7 +181,7 @@ impl WorktreeEngine {
     }
 
     fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
-        let part = inventory.entries[&id].0;
+        let part = inventory.entries[&id].part;
         let mut w = Work::new(
             id,
             inventory.key(&self.ledger, f).into(),
@@ -172,10 +194,7 @@ impl WorktreeEngine {
         if self.config.hosts[part as usize].0 == HostRunner::NodeTest {
             w.slot = Some(1);
         }
-        let group = self
-            .config
-            .facts
-            .owner_of(&f.project, &f.path.encode_utf16().collect::<Vec<_>>());
+        let group = inventory.owner(id);
         let g = &self.config.facts.groups()[group];
         if g.index.is_some() || g.name != "tests" {
             w.group = Some(group as u32);
@@ -187,7 +206,7 @@ impl WorktreeEngine {
         w.duration_ms = known.and_then(duration);
         w.priority = if known.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail)) {
             Priority::Failing
-        } else if self.changed.contains(&inventory.entries[&id].1) {
+        } else if self.changed.contains(&inventory.entries[&id].path) {
             Priority::Edited
         } else if self.affected.contains(&id) {
             Priority::Transitive

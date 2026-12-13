@@ -243,10 +243,11 @@ impl WorktreeEngine {
             if !self.check_project_nodes() {
                 return Ok(());
             }
-            self.publishing = Some(
-                self.inventory
-                    .replace(&self.scan, index, &mut self.ledger)?,
-            );
+            self.publishing =
+                Some(
+                    self.inventory
+                        .replace(&self.scan, index, &mut self.ledger, &self.config)?,
+                );
             if self.flight.is_none() {
                 self.scan = Scan::default();
             }

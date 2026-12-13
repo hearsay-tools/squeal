@@ -1,5 +1,6 @@
 //! One independently driven engine per root. See NOTES.md for ownership and retirement.
 mod drive;
+pub mod evidence;
 mod handle;
 pub mod projection;
 mod temp;

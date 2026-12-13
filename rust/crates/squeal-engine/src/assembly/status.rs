@@ -196,6 +196,19 @@ pub struct FileView<'a> {
     pub phase: Option<Phase>,
 }
 
+/// Additional borrowed facts for a hook. Ownership is unavailable during reload.
+pub struct HookFileView<'a> {
+    pub file: FileView<'a>,
+    pub owner: Option<&'a str>,
+    pub required: bool,
+    pub tier: Option<squeal_scheduler::Kind>,
+    pub keyed: bool,
+    pub dependencies: &'a str,
+    pub runtime: &'a str,
+    pub view: Option<&'a str>,
+    pub unmade: usize,
+}
+
 impl<'a> StatusView<'a> {
     pub fn control(&self) -> Control<'a> {
         self.control
@@ -205,28 +218,84 @@ impl<'a> StatusView<'a> {
     }
     /// Allocates one ordered list of borrowed rows. No file visits until this call.
     pub fn files(&self) -> impl Iterator<Item = FileView<'a>> {
+        self.rows().map(|(_, _, _, file)| file)
+    }
+    pub fn incarnation(&self) -> &'a str {
+        &self.engine.reg.incarnation
+    }
+    pub fn withdrawals(&self) -> u64 {
+        self.engine.withdrawals
+    }
+    pub fn refining(&self) -> bool {
+        let e = self.engine;
+        e.reconciling
+            || e.deferred.is_some()
+            || e.restart
+            || !matches!(e.state, State::Ready | State::Quiet)
+    }
+    pub fn omitted(&self) -> Option<usize> {
+        let e = self.engine;
+        if !self.control.ready || self.control.quiet || e.hosts.len() != e.config.hosts.len() {
+            return None;
+        }
+        e.hosts.iter().try_fold(0usize, |n, h| {
+            n.checked_add(h.values().omitted_test_files.try_into().ok()?)
+        })
+    }
+    pub fn hook_files(&self) -> impl Iterator<Item = HookFileView<'a>> {
+        let e = self.engine;
+        self.rows().map(move |(id, key, keyed, file)| {
+            let group = self
+                .control
+                .ready
+                .then(|| &e.config.facts.groups()[e.inventory.owner(id)]);
+            let tier = e
+                .active_tier()
+                .filter(|t| file.phase == Some(Phase::Running(t.id)));
+            HookFileView {
+                file,
+                owner: group.and_then(|g| g.name.as_str()),
+                required: group.is_some_and(|g| g.stop_requires),
+                tier: tier.map(|t| t.kind),
+                keyed,
+                dependencies: &key.dependencies,
+                runtime: &key.runtime,
+                view: key.view.as_deref(),
+                unmade: key.unmade.len(),
+            }
+        })
+    }
+    fn rows(
+        &self,
+    ) -> impl Iterator<Item = (FileId, &'a crate::keying::FileKey, bool, FileView<'a>)> {
         let e = self.engine;
         let control = self.control;
         e.inventory.rows().map(move |(id, name, key)| {
             let known = e.outcomes.known_by_id(name);
             let phase = e.scheduler.state(id).map(|(_, phase)| phase);
-            let current = control.ready
+            let keyed = control.ready
                 && !control.quiet
-                && phase == Some(Phase::Settled)
                 && e.inventory
                     .index
                     .as_ref()
                     .unwrap()
-                    .is_current(&e.ledger, key)
+                    .is_current(&e.ledger, key);
+            let current = keyed
+                && phase == Some(Phase::Settled)
                 && known.is_some_and(|k| plan::trusted(k, &key.key));
-            FileView {
-                project: &name.0,
-                path: str::from_utf8(e.ledger.paths().resolve(name.1).unwrap()).unwrap(),
-                key: &key.key,
-                current,
-                known,
-                phase,
-            }
+            (
+                id,
+                key,
+                keyed,
+                FileView {
+                    project: &name.0,
+                    path: str::from_utf8(e.ledger.paths().resolve(name.1).unwrap()).unwrap(),
+                    key: &key.key,
+                    current,
+                    known,
+                    phase,
+                },
+            )
         })
     }
 }

@@ -11,7 +11,7 @@ mod scan;
 mod status;
 mod writer;
 pub use run::PendingRun;
-pub use status::{Control, FileStatus, FileView, Status, StatusView};
+pub use status::{Control, FileStatus, FileView, HookFileView, Status, StatusView};
 
 use crate::{
     keying::{GlobListings, Identity, Index, Keying, Observation},
@@ -140,6 +140,7 @@ pub struct WorktreeEngine {
     pass: Option<PendingPass>,
     publishing: Option<Inventory>,
     token: u64,
+    withdrawals: u64,
     sequence: u64,
     reschedule: HashSet<FileId>,
     now: u64,
@@ -224,6 +225,7 @@ impl WorktreeEngine {
             pass: None,
             publishing: None,
             token: 0,
+            withdrawals: 0,
             sequence: 0,
             reschedule: HashSet::new(),
             now,
