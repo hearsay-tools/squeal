@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ciImportCommands, sleep, timed } from "./lib.mjs";
 
@@ -19,6 +19,7 @@ export async function ciImport({ up, main, work, cli, env, run = timed, wait = s
     return ci;
   }
   const parts = join(work, "ci-parts");
+  const failed = () => withPartSummary(ci, up, parts);
   const file = join(work, "ci-export.json.gz");
   const steps = ciImportCommands(cli, {
     parts,
@@ -34,17 +35,51 @@ export async function ciImport({ up, main, work, cli, env, run = timed, wait = s
     timeoutMs: 3_600_000,
   });
   ci.record = { ms: rec.ms, code: rec.code, tail: (rec.stdout + rec.stderr).slice(-400) };
-  if (rec.code !== 0) return ci;
+  if (rec.code !== 0) return failed();
 
   const exp = await run(...steps.export, { env, cwd: up, timeoutMs: 600_000 });
   ci.export = { ms: exp.ms, code: exp.code, tail: (exp.stdout + exp.stderr).slice(-600) };
-  if (exp.code !== 0) return ci;
-  if (!statSync(file, { throwIfNoEntry: false })?.isFile()) {
+  if (exp.code !== 0) return failed();
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
     ci.export.error = "missing export";
-    return ci;
+    return failed();
   }
 
   const imp = await run(...steps.import, { env, cwd: main, timeoutMs: 600_000 });
   ci.import = { ms: imp.ms, code: imp.code, out: (imp.stdout + imp.stderr).slice(-1500) };
-  return ci;
+  return imp.code === 0 ? ci : failed();
+}
+
+// One unsharded synthetic run writes one part. Keep counts and at most three generated
+// names in cell.json, never the part's environment, test output, hashes or arbitrary paths.
+const generated =
+  /^(src\/(core|m\d{1,5})\.ts|test\/m\d{1,5}\.test\.ts|package\.json|vitest\.config\.ts)$/;
+function withPartSummary(ci, up, parts) {
+  try {
+    const pkg = JSON.parse(readFileSync(join(up, "package.json"), "utf8"));
+    if (pkg.name !== "squeal-bench-project") return ci;
+    const name = readdirSync(parts, { withFileTypes: true }).find(
+      (entry) => entry.isFile() && entry.name.endsWith(".json"),
+    )?.name;
+    if (!name) return { ...ci, part: { error: "no part" } };
+    const path = join(parts, name);
+    if (lstatSync(path).size > 16 * 1024 * 1024)
+      return { ...ci, part: { error: "part too large" } };
+    const data = JSON.parse(readFileSync(path, "utf8"));
+    const touched = Array.isArray(data.touched) ? data.touched : null;
+    const part = {
+      testFiles: Array.isArray(data.testFiles) ? data.testFiles.length : null,
+      evidence:
+        data.evidence && typeof data.evidence === "object"
+          ? Object.keys(data.evidence).length
+          : null,
+      unstable: Array.isArray(data.unstable) ? data.unstable.length : null,
+      touched: data.touched === "all" ? "all" : (touched?.length ?? null),
+      examples: touched?.filter((p) => typeof p === "string" && generated.test(p)).slice(0, 3),
+    };
+    return { ...ci, part };
+  } catch {
+    // Missing or malformed parts must not replace the original command's failure.
+    return { ...ci, part: { error: "part unavailable" } };
+  }
 }

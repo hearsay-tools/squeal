@@ -63,9 +63,17 @@ const skipped = { skipped: true };
 const ok = { code: 0, ms: 500 };
 const failed = { code: 1, ms: 200 };
 const setup = ["copy", "wait 2200", "settled", "record"];
+const part = JSON.stringify({
+  format: "squeal-ci-part/6",
+  header: { env: "private" },
+  testFiles: [{ output: "private" }],
+  evidence: { "src/m1.ts": "private" },
+  touched: ["private", "src/core.ts", "test/m1.test.ts", "package.json", "src/m3.ts"],
+  unstable: [],
+});
 
 it("settles after copy, before timing record, and retains the actual import report", async () => {
-  const { ci, calls, values } = await fixture();
+  const { ci, calls, values } = await fixture(undefined, part);
   expect(calls).toEqual([...setup, "export", "import"]);
   expect(ci).toMatchObject({ record: ok, export: ok, import: { ...ok, out: "import" } });
   expect(ci).not.toHaveProperty("part");
@@ -89,6 +97,7 @@ it("keeps a failed record without a part and counts no skipped step", async () =
   expect(calls).toEqual(setup);
   expect(ci).toMatchObject({
     record: { code: 7, tail: "record" },
+    part: { error: "part unavailable" },
     export: skipped,
     import: skipped,
   });
@@ -98,14 +107,22 @@ it("keeps a failed record without a part and counts no skipped step", async () =
 it("stops on a nonzero export even with a file and an unreadable part", async () => {
   const { ci, calls, values } = await fixture("export", "{invalid");
   expect(calls).toEqual([...setup, "export"]);
-  expect(ci).toMatchObject({ export: { code: 7, tail: "export" }, import: skipped });
+  expect(ci).toMatchObject({
+    export: { code: 7, tail: "export" },
+    import: skipped,
+    part: { error: "part unavailable" },
+  });
   expect(values).toMatchObject({ "cell.setupFailed": 1, "ff.import.s": null });
 });
 
 it("fails correctness for a missing export despite exit zero", async () => {
-  const { ci, calls, values } = await fixture("missing");
+  const { ci, calls, values } = await fixture("missing", part);
   expect(calls).toEqual([...setup, "export"]);
-  expect(ci).toMatchObject({ export: { ...ok, error: "missing export" }, import: skipped });
+  expect(ci).toMatchObject({
+    export: { ...ok, error: "missing export" },
+    import: skipped,
+    part: { touched: 5 },
+  });
   expect(values).toMatchObject({ "cell.setupFailed": 1, "ff.import.s": null });
 });
 
@@ -114,4 +131,26 @@ it("keeps both failures and the actual import duration in old cells", () => {
     "cell.setupFailed": 2,
     "ff.import.s": 0.2,
   });
+});
+
+it("retains bounded synthetic evidence after cleanup, even when import fails", async () => {
+  const { ci, values } = await fixture("import", part);
+  expect(ci).toMatchObject({
+    import: { code: 7, out: "import" },
+    part: {
+      testFiles: 1,
+      evidence: 1,
+      touched: 5,
+      examples: ["src/core.ts", "test/m1.test.ts", "package.json"],
+      unstable: 0,
+    },
+  });
+  expect(JSON.stringify(ci)).not.toContain("private");
+  expect(values).toMatchObject({ "cell.setupFailed": 1, "ff.import.s": 0.5 });
+});
+
+it("keeps a withheld part distinct from zero touched inputs on export failure", async () => {
+  const withheld = JSON.stringify({ ...JSON.parse(part), touched: "all" });
+  expect((await fixture("export", withheld)).ci).toMatchObject({ part: { touched: "all" } });
+  expect((await fixture("export", part, "other-project")).ci).not.toHaveProperty("part");
 });
