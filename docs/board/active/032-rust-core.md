@@ -76,9 +76,9 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-125 Confirmation | running (`83696906`) | D registration and engine | Unobserved change invalidates a current claim without rotating unchanged guard |
 | 032-126 Stop report text | running (`9da0d4cf`) | D captured fast and slow reasons | Ordered evidence and commands with actual news or status |
 | 032-127 Control and continuation owner | running (`19e80f23`) | D live receipt control and shared poll clock | Bound polls, votes and cancellation through real authority and writer |
-| 032-128 Loss cuts | planned | D reset-only prompt and nested fast effects | Refused and lost news preserve TS effect timing |
-| 032-129 Historical waiter | planned | D durable Idle selection | Committed matching-key wake without a currency claim |
-| 032-130 Stop preflight | planned | D trusted stop, launch and edit evidence | Conditional per-root marks and warnings without unauthorized launch |
+| 032-128 Loss cuts | running (`16167e3d`) | D reset-only prompt and nested fast effects | Refused and lost news preserve TS effect timing |
+| 032-129 Historical waiter | running (`d35e2c2d`) | D durable Idle selection | Committed matching-key wake without a currency claim |
+| 032-130 Stop preflight | running (`8cbdc1bc`) | D trusted stop, launch and edit evidence | Conditional per-root marks and warnings without unauthorized launch |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
