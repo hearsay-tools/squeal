@@ -150,3 +150,19 @@ not consume data. Inventory ack releases the compact closure lists and clears
 only pending glob growth. `inventory_globs` outside inventory is an error.
 Treat capture or ack failure as a failed submission, never an empty map or
 list. Restore from trusted committed data on ambiguity.
+
+### Live shared inputs (032-74)
+
+Use [the engine merge](../assembly/NOTES.md#shared-inputs-after-seed-032-74-for-67-and-68),
+not `Keying::learn` or `seed_globs` directly: those retire selection even on
+replay. A shared merge parses through both seed readers into temporary sets
+of local ids before union. An invalid row can intern names but adds no input.
+No second ledger, stored JSON copy, file reads or size limits beyond seed.
+
+Growth counts startup paths, per-file paths, module roles, named directories,
+recursive roots and per-module expanded markers separately. An already known
+path can become a module, or a directory recursive. Reordering, duplicates,
+empty sets and subsets don't count. Never remove local reads or rewrite the
+flight's `learned()` report. Imported glob markers are already durable, not
+new `inventory_globs()` deltas. Only actual growth retires the old selection.
+Even growth for an unlisted file conservatively requests one reconciliation.

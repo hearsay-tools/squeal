@@ -161,11 +161,46 @@ The writer never waits on the engine within a transaction.
 On rollback retry the same token/data via `pending()` without ack or rerun.
 On success `ack(token)?` exactly once. On ambiguity or failed application
 restart from a single trusted snapshot: `Seed { revision, rows, exact, known,
-observed }` holds raw path/`Record` pairs, `TestFileRef`/`Known` pairs with
+observed, globs }` holds raw path/`Record` pairs, `TestFileRef`/`Known` pairs with
 original provenance and fingerprints, and merged `observed`/`environmentObserved`
-in report shape. Local stat and listing trust is rebuilt. Never reuse a
-foreign seed. A result run id includes a registration-local increasing sequence
-independent of planner replacement.
+in report shape, plus expanded module glob markers. Local stat and listing
+trust is rebuilt. Never reuse a foreign seed. A result run id includes a
+registration-local increasing sequence independent of planner replacement.
+
+### Shared inputs after seed (032-74 for 67 and 68)
+
+Call `engine.merge_shared(observed.as_ref(), &globs)? -> bool` on the owner
+thread. Supply the same committed inputs as `Seed.observed` and `Seed.globs`
+from one snapshot. No result or revision import. See [keying](../keying/NOTES.md)
+for the union rules.
+
+* Check the shared growth stamp after seed, at refinement and before giving
+  a fresh answer. Read evidence and stamp together. Release the read before
+  calling the engine. Advance the seen stamp only on `Ok`, to **that read's**
+  stamp. A local write can race a peer and commit a union the engine hasn't
+  seen. Don't take the writer's stamp as proof. Recheck after writes before
+  dispatch, completing a flight or answering. If growth keeps racing refresh,
+  bound the wait and return unavailable.
+* Call between writes, including while quiet, discovering or running. If
+  `pending().is_some()`, the merge returns `WouldBlock` without reading
+  inputs or changing the token or evidence. Keep polling. Resolve the write,
+  then retry before using readiness or stepping again. On other errors do not
+  advance the stamp, dispatch or claim freshness. Recover from trusted data.
+* `true` immediately revokes readiness and calls `reconcile()` even without a
+  local edit. Drive through new inventory ack. No need to ask again on every
+  turn. A flight keeps its original selection. Normal completion rekeys with
+  both local and shared observations. A changed key means stale, not a pass
+  at the larger key. An already submitted result stays history at its own key.
+* `false` leaves readiness and discovery alone. It doesn't itself satisfy
+  an explicit refresh: call `reconcile()` once for that request if growth
+  hasn't already done so, and wait for `control().ready && !control().quiet`
+  with the stamp still current. That says nothing about unsettled tests.
+
+From `rust/`, run `--test peer` with both Node orders as below. The linked
+roots use the bundled node:test host and in-memory acks. W and P load
+different modules at runtime. W's reconciled key after P's report matches
+W restarted with both reports, without treating W's prior result as current.
+No database race or stamp implementation is exercised here.
 
 ### Exact inputs at restart (032-52, 54, Wave 5 R2 B3)
 
