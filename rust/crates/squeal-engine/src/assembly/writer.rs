@@ -6,7 +6,7 @@ pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
     lost: bool,
-    woke_quiet: bool,
+    force_withdrawal: bool,
 }
 
 impl PendingPass {
@@ -16,6 +16,17 @@ impl PendingPass {
             || !rev.touched().is_empty()
             || !self.pass.moved().is_empty()
             || self.lost
+    }
+
+    fn withdraws(&self, ledger: &Ledger) -> bool {
+        let rev = self.pass.revision();
+        self.changed()
+            || self.force_withdrawal
+            || ledger.head() != Some(rev.head())
+            || rev
+                .updates()
+                .iter()
+                .any(|u| u.record.is_none() || u.record.as_ref() != ledger.record(u.path))
     }
 }
 impl WorktreeEngine {
@@ -30,13 +41,12 @@ impl WorktreeEngine {
         };
         Some((self.token, write))
     }
-    /// Capture with the revision. Listing movement, watch loss and a quiet
-    /// wake can invalidate published keys without a durable ledger update.
-    /// A wake by itself is not a scheduling change in `PendingPass::changed`.
+    /// Listing movement, watch loss, quiet wake and environment drift can
+    /// invalidate published keys without a durable ledger update.
     pub fn pending_pass_changed(&self) -> bool {
         self.pass
             .as_ref()
-            .is_some_and(|p| p.changed() || p.woke_quiet)
+            .is_some_and(|p| p.changed() || p.force_withdrawal)
     }
 
     /// Copy alongside the pending inventory. Only use after committing that
@@ -121,21 +131,45 @@ impl WorktreeEngine {
                 || self.ledger.head() != Some(pass.pass.revision().head())
                 || (full && !pass.changed() && self.environment_moved()?))
         {
-            pass.woke_quiet = true;
+            pass.force_withdrawal = true;
             self.state = State::Dirty;
         }
         self.pass = Some(pass);
         self.submit()
     }
-    pub(super) fn completion_moved(&mut self, at: i64) -> io::Result<bool> {
-        let check = self.observe(
+    /// Compare a ready publication against disk without rerunning discovery.
+    /// A changed pass belongs to the normal journal, not a second read that
+    /// could miss a revert. On error the caller must not use the old proof.
+    pub fn confirm_inputs(&mut self, at: i64) -> io::Result<bool> {
+        let control = self.control();
+        if !control.ready || control.quiet {
+            return Ok(false);
+        }
+        let mut check = self.full_pass(at)?;
+        if !check.withdraws(&self.ledger) {
+            if !self.environment_moved()? && self.check_project_nodes() {
+                return Ok(self.control().ready);
+            }
+            // Even a change outside git scope must survive a revert before ack.
+            self.invalidate_hosts();
+            check.force_withdrawal = true;
+        }
+        self.pass = Some(check);
+        self.submit()?;
+        Ok(false)
+    }
+    fn full_pass(&mut self, at: i64) -> io::Result<PendingPass> {
+        self.observe(
             Batch {
                 paths: vec![],
                 lost: None,
                 reconcile: true,
             },
             at,
-        )?;
+        )
+    }
+    pub(super) fn completion_moved(&mut self, at: i64) -> io::Result<bool> {
+        let check = self.full_pass(at)?;
         if !check.changed() && self.ledger.head() == Some(check.pass.revision().head()) {
             // Comparison only. No stat, epoch or listing publication without ack.
             return Ok(false);
@@ -173,7 +207,7 @@ impl WorktreeEngine {
             pass,
             impact,
             lost: batch.lost.is_some(),
-            woke_quiet: false,
+            force_withdrawal: false,
         })
     }
     // A withdrawn key can be republished unchanged, even without a numbered revision.
@@ -187,14 +221,7 @@ impl WorktreeEngine {
     fn accept_pass(&mut self, batch: PendingPass) -> io::Result<()> {
         let rev = batch.pass.revision();
         let changed = batch.changed();
-        if changed
-            || batch.woke_quiet
-            || self.ledger.head() != Some(rev.head())
-            || rev
-                .updates()
-                .iter()
-                .any(|u| u.record.is_none() || u.record.as_ref() != self.ledger.record(u.path))
-        {
+        if batch.withdraws(&self.ledger) {
             self.note_withdrawal()?;
         }
         if rev.number().is_some() {
