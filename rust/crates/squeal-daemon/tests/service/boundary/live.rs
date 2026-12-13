@@ -100,6 +100,12 @@ fn pi_silent_handed_retry_needs_acceptance_then_observed_clear() {
         panic!("expected run header")
     };
     assert!(!text.as_str().unwrap().contains(header::OPENING));
+    assert!(
+        text.as_str().unwrap().contains(
+            "Known failures: 0; all 1 test file is current (run on the files as they are now)."
+        ),
+        "{text:?}"
+    );
     vote(&f, &id, &first, r, false);
     let mut next = event(
         Harness::Pi,

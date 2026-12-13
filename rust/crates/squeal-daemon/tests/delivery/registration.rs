@@ -77,3 +77,41 @@ fn oversized_retained_line_cannot_be_charged_as_a_complete_header() {
     });
     r.writers.close().unwrap();
 }
+
+#[test]
+fn recorded_registration_preserves_the_original_group_action_and_marks() {
+    use consumers::Slot;
+    let r = Rig::new();
+    let h = Harness::Pi;
+    fs::write(
+        r.env.root().join("squeal.config.json"),
+        r#"{
+        "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+        "checks":[{"name":"web","runner":"nodeTest","tests":["**/x.test.mjs"],"at":"manual"}]
+    }"#,
+    )
+    .unwrap();
+    r.sql(
+        StoreKind::Main,
+        "INSERT INTO revisions VALUES('@wt',1,1,NULL,0,'watch','[]');
+        INSERT INTO test_file_keys VALUES('@wt','app','x.test.mjs','K',1,NULL)",
+    );
+    let (p, c) = r.start("a", h, "resume");
+    let mark = || r.read(|tx| Ok(c.read(tx, Slot::Groups)?.stored().cloned()));
+    let initial = mark().unwrap();
+    assert_eq!(initial.as_str(), Some(r#"[["web","not run"]]"#));
+    r.sql(StoreKind::Main, "DELETE FROM test_file_keys");
+    for accepted in [false, true] {
+        let text = r.header(&p, &c, h, accepted);
+        assert!(
+            text.contains("Recorded at revision 1; workspace not confirmed.")
+                && text.contains("0 of 1 test file matched recorded inputs")
+                && text.contains("web: 1 test file; 1 not run at revision 1")
+                && text.contains("`my sq run web --wait 60000`"),
+            "{text}"
+        );
+        assert_eq!(mark().as_ref(), Some(&initial));
+        assert_eq!(r.read(|tx| Ok(context::owed(tx, &c)?.is_some())), !accepted);
+    }
+    r.writers.close().unwrap();
+}

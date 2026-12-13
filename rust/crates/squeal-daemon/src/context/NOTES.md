@@ -50,11 +50,9 @@ and explicit zone for rendering.
   environment, wire packet or receipt. Oversize refuses the registration job.
 - After ensure, even with a new lifetime owner, use the **same pin** in
   `context::owed(tx, &pin)?`. `None` means no debt. Missing or incompatible
-  evidence on a debt errors. For `Some(Owed { seed, primer, clear })` use
-  `header::with_tail(harness, display.command, primer, |max| seed.render(&display, code, lint, max))`.
-  This `Registration` never re-reads latest results or promotes them to current.
-  Its `header` and `known` describe the seeded revision. The side owners supply
-  the visible generation-matched code/lint lines, independently of main SQL.
+  evidence on a debt errors. Render `Owed { seed, primer, clear }` through
+  the paid path below. The visible Code/Lint lines come from the retained
+  generation in Main, never from a fresh read of either side store.
 - Only on successful acceptance apply the exact held `clear` and call
   `context::forget(tx, &pin)?` in that **same** main writer job. Roll back on
   failure. A stale generation cannot delete a successor's seed. No clear on
@@ -108,9 +106,47 @@ and 26.13.0, using the actual registration and tell functions with a 5,000
 `tests/context/recorded.rs` checks the same slot bytes and next two reports.
 The old demotion seeded `not run` early and hid that change. TS can claim
 currency even down (155). Identical SQL survives an unseen edit, so Rust
-requires a guarded cut (`tests/context_confirm.rs`). Rendering here remains
-historical until the join: the 155 long-group cap and debtless Stop risks
-remain open. Test complete output before irreversible payment. No D15 waiver.
+requires a guarded cut (`tests/context_confirm.rs`).
+
+## Paid presentation (032-175)
+
+- `Step::collect` reserves the exact receipt turn for paired and renewed
+  registrations. History skips the engine. Otherwise call `Owner::published`
+  once, not refresh or discovery. `None` permits recorded speech; an error
+  at any stage refuses the offer. A cut runs `Prepared::registration(tx,
+  pin, harness, display, Some(&i), max)` in `Cut::project`. Only a successful
+  `seed.confirm` match can use the live form. The OpenCode wait policy,
+  when requested, comes from the same projection or a separately checked
+  acquisition without a cut. Kept and Pi handed paths do not collect.
+- `None` inputs or a mismatch render the **original** witnessed counts,
+  failures and group actions with an explicit recorded scope. A legacy or
+  unwitnessed seed keeps the conservative form. Empty unlisted startup
+  without failures or tiers retains its advice and budget. Public
+  `delivery::registration` is recorded-only. The pure first Stop seam is
+  `Registration::render_recorded_complete(&display, code, lint, max)` with
+  visible `Option<&JsString>` lines and the remaining UTF-16 room. It
+  neither opens a store nor validates admission. Fast and `delivery::at_stop`
+  have not switched. Preflight before committing a debtless registration.
+- `Cut::project` rechecks after rendering. In one final Main snapshot require
+  its durable guard and `Admission::revalidate` (turn stamp, debt value,
+  bounded seed digest and both retained lines, including hidden progress).
+  The lease checks server and consumer authority on offer. Vote on the
+  original bundle, not newer results. A negative vote leaves debt. A later
+  eligible repeat opens a new generation. No atomic filesystem snapshot.
+- Paid `max` includes the stored primer. `header::with_tail` currently
+  budgets within the shared message cap. The shell join must also reserve
+  actual harness, event and skill room before offering. Refuse incomplete
+  output, never clip and clear. No long-group or debtless Stop waiver.
+
+**D15 comparison.** See `research/wave-7-registration.md` (155). TS 0.1.811
+prints one current failure and all one file from stored current inputs, even
+without live proof. Prior Rust printed zero and one stale for a confirmed
+failure and could invent a manual run command on demotion. Rust now agrees
+on confirmed counts. Without proof it says inputs matched **at registration**,
+not on disk now: an unseen edit can leave SQL unchanged. See `tests/service/
+boundary/presentation.rs` for loss, changed and absent publications, engine-free
+history and recovery then two quiet boundaries. `tests/delivery/registration.rs`
+checks the saved group command and unchanged marks even after key removal.
 
 ## Header, context and warnings
 

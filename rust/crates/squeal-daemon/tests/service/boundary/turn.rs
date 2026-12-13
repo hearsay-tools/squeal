@@ -63,7 +63,7 @@ fn paid_opencode_prompt_resets_holds_but_takes_idle_only_on_acceptance_or_quiet(
         report: Some(r),
         answer:
             Answer::Delta {
-                text: Some(_),
+                text: Some(text),
                 primer: Some(Some(_)),
                 stop_wait_ms: Some(_),
             },
@@ -71,6 +71,12 @@ fn paid_opencode_prompt_resets_holds_but_takes_idle_only_on_acceptance_or_quiet(
     else {
         panic!("late after")
     };
+    assert!(
+        text.as_str().unwrap().contains(
+            "Known failures: 0; all 1 test file is current (run on the files as they are now)."
+        ),
+        "{text:?}"
+    );
     vote(&f, &id, &first, r, true);
     let prompt = event(
         h,
