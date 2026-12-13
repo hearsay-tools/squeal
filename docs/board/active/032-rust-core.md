@@ -29,10 +29,10 @@ Brief: `tasks/wave-7-survey.md`. Source only. No release or paired launcher run.
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-75 Quality scan | planned | Waves 4 to 6, S1 and idle writes | `quality/2026-12-4.md` prioritizes concrete reductions and checks |
-| 032-76 Shell event contracts | planned | Claude Code, Codex and Antigravity | `research/wave-7-shell.md` maps executable events and parity evidence |
-| 032-77 Delivery decisions | planned | Session state, shared hooks and scratch service | `research/wave-7-delivery.md` maps effects, missing facts and regressions |
-| 032-78 In-process adapters | planned | Pi and OpenCode | `research/wave-7-shims.md` maps host lifetimes, calls and tests |
+| 032-75 Quality scan | running | Waves 4 to 6, S1 and idle writes | `quality/2026-12-4.md` prioritizes concrete reductions and checks |
+| 032-76 Shell event contracts | running | Claude Code, Codex and Antigravity | `research/wave-7-shell.md` maps executable events and parity evidence |
+| 032-77 Delivery decisions | running | Session state, shared hooks and scratch service | `research/wave-7-delivery.md` maps effects, missing facts and regressions |
+| 032-78 In-process adapters | running | Pi and OpenCode | `research/wave-7-shims.md` maps host lifetimes, calls and tests |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
