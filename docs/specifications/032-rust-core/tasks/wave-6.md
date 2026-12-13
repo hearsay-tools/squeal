@@ -473,3 +473,31 @@ expected disconnect, as the real desk does. Keep the bounded timeout,
 lifetime lock, same incarnation, one start and cleanup assertions. Check
 the launch target with the allocator feature and deny Clippy warnings.
 Do not change production code or hide a real startup error.
+
+### 032-67 repair 1: the revision before inventory
+
+Use /worker. In `journal/batch.rs`, a revision can commit while the old
+pass is still current to a frozen reader. A broken config can then prevent
+inventory indefinitely. Own the daemon journal, ledger and results validity
+helper (`results/inventory.rs` and export only), journal tests and notes.
+Reproduce with a passing file, a changed body and invalid config. Revoke
+incompatible current claims in the same revision transaction, including
+unnumbered changes. Keep history and witnesses. Do not lose true quiet
+no-op hits. Check rollback, restart, repair, late results and peers. Prove
+with the real engine and ordinary TS reader before any new inventory and
+after recovery. No schema or key encoding change. Coordinate any need to
+expose engine invalidation. Do not edit outcomes or results tests.
+
+### 032-64 repair 1: colliding check identities
+
+Use /worker. Two distinct JS test names can both become U+FFFD in SQLite
+TEXT. In `squeal-engine/src/outcomes` make this unrepresentable set
+uncertain before acceptance. Keep the owner available. No lost failure
+masquerading as a pass, duplicate key, invented name or last-wins overwrite.
+Preserve noncolliding UTF-16 evidence. Check projected states after file
+error expansion too. Own engine outcomes and tests, daemon results tests
+and their notes only. Reproduce through bundled node:test and real SQLite
+with two different lone surrogates, one failing. Test recovery, no false
+hit or notifications and one surrogate alongside an ordinary name as a
+positive control. Keep D3, D5, D14 and the wire intact. Coordinate other
+file needs. No journal or ledger edits.
