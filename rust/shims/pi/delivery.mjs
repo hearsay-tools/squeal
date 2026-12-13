@@ -34,37 +34,42 @@ export function delivery(session, resolve, client, disposed) {
   let handed = null;
   let turn = 0;
 
-  async function bind(phase, cwd, { by, signal, live }) {
+  async function bind(phase, cwd, { by, signal, live }, paired) {
     const facts = await resolve({ session, cwd, phase, by, signal });
     if (!facts || !live()) return;
     const pins = { ...facts, harness: "pi", agent: "main", session };
+    if (paired && paired.server !== pins.server) return;
     const connection = client(pins);
     location ??= { root: pins.root, clone: pins.clone };
     if (location.root !== pins.root || location.clone !== pins.clone) return;
-    return connection;
+    return { connection, server: pins.server };
   }
 
   async function open(cwd, current, event, budget) {
     const lifecycle = await bind("open", cwd, budget);
-    if (!lifecycle || !budget.live() || !current()) return false;
-    const opened = await lifecycle.open(event, { by: budget.by, signal: budget.signal });
-    if (opened.kind !== "opened" || !budget.live()) return false;
+    if (!lifecycle || !budget.live() || !current()) return;
+    const opened = await lifecycle.connection.open(event, { by: budget.by, signal: budget.signal });
+    if (!budget.live()) return;
+    if (opened.kind !== "opened" && opened.kind !== "kept") return;
     generation = opened.generation;
-    return current();
+    if (!current()) return;
+    // Pair only this call. Retain the pin, not the disposition, for the next event.
+    return { server: lifecycle.server, kept: opened.kind === "kept" ? generation : null };
   }
 
-  async function prepare(engine, event, budget, current, epoch) {
+  async function prepare(engine, event, budget, current, epoch, paired) {
     const pin = generation;
     const eligible = event[0] === "run" || event[0] === "boundary";
     const live = () => !disposed.aborted && epoch === turn && budget.live() && current();
     if (eligible && !live()) return;
     let renewed;
-    const result = await engine.prepare(event, {
+    const result = await engine.connection.prepare(event, {
       by: budget.by,
       signal: budget.signal,
       startedMs: budget.startedMs,
       generation: pin,
       handed,
+      kept: paired?.kept ?? null,
       renew(prior, next) {
         if (
           !eligible ||
@@ -110,10 +115,14 @@ export function delivery(session, resolve, client, disposed) {
     const response = bounded(background ? event[1] : 2000, cancel, background, async (budget) => {
       await previous;
       if (!budget.live() || !current()) return;
-      if (event[0] === "start" && !(await open(cwd, current, event, budget))) return;
-      const engine = await bind("prepare", cwd, budget);
+      let paired;
+      if (event[0] === "start") {
+        paired = await open(cwd, current, event, budget);
+        if (!paired) return;
+      }
+      const engine = await bind("prepare", cwd, budget, paired);
       if (!engine || !budget.live() || !current()) return;
-      const result = await prepare(engine, event, budget, current, epoch);
+      const result = await prepare(engine, event, budget, current, epoch, paired);
       if (!result || !budget.live()) return;
 
       // Only a validated answer can supply the next pin. No parsing mixed
@@ -146,7 +155,11 @@ export function delivery(session, resolve, client, disposed) {
       if (!budget.live()) return;
       const lifecycle = await bind("end", cwd, budget);
       if (lifecycle && budget.live())
-        await lifecycle.end("endSession", { by: budget.by, signal: budget.signal, generation });
+        await lifecycle.connection.end("endSession", {
+          by: budget.by,
+          signal: budget.signal,
+          generation,
+        });
     });
   }
   return { ask, end };

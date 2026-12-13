@@ -20,6 +20,11 @@ const client = createClient({
 const keepAlive = setTimeout(() => process.exit(1), 5000);
 try {
   const options = { generation: env.GENERATION, startedMs: Date.now(), by: Date.now() + 2000 };
+  const kept = await client.prepare(["start", "reload"], { ...options, kept: env.GENERATION });
+  assert.deepEqual(kept.answer, ["text", null]);
+  assert.equal(kept.generation, env.GENERATION);
+  assert.equal(kept.vote, null);
+  assert.equal(kept.registration, null);
   const run = await client.prepare(["run"], { ...options, handed: null });
   assert.equal(run.registration, "included");
   assert.deepEqual(run.answer, ["run", null, "header and news"]);

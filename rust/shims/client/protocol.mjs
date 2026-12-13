@@ -182,12 +182,27 @@ export function decode(frame, server, action, expected) {
   return control(data.hook, action);
 }
 
+// origin() and family() validate the harness and exact tuple first.
+const reload = ([tag, source]) => tag === "start" && source === "reload";
+
+function opened(source, hook) {
+  const [, kind, pin] = hook;
+  if (hook.length !== 3 || !token(pin, "g")) return miss;
+  if (kind !== "opened" && !(kind === "kept" && reload(source))) return miss;
+  return { kind, generation: pin };
+}
+
+export function validPair(event, { harness, pin, handed, kept }) {
+  if (kept !== null) return harness === "pi" && kept === pin && handed === null && reload(event);
+  return handed === null || (harness === "pi" && handed === pin);
+}
+
 function control(hook, action) {
   const [, kind, a, b] = hook;
   const n = hook.length;
   switch (action[0]) {
     case "open":
-      return kind === "opened" && n === 3 && token(a, "g") ? { kind, generation: a } : miss;
+      return opened(action[2], hook);
     case "endSession":
     case "endConsumer":
       return kind === "ended" && n === 3 && (a === 0 || a === 1) ? { kind, count: a } : miss;
@@ -202,10 +217,10 @@ function control(hook, action) {
   }
 }
 
-function validEvidence([, , generation, report, answer, evidence], { harness, handed }) {
+function validEvidence([, , generation, report, answer, evidence], { harness, handed, kept }) {
   if (harness !== "pi" || generation === null) return false;
   if (evidence === "cleared") return true;
-  if (evidence !== "included" || handed !== null || report === null) return false;
+  if (evidence !== "included" || handed !== null || kept !== null || report === null) return false;
   // Check that a header could be carried. Never classify or strip the message.
   return (answer[0] === "text" && !!answer[1]) || (answer[0] === "run" && !!answer[2]);
 }

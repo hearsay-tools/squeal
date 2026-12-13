@@ -40,12 +40,16 @@ if (opened.kind === 'opened') {
   display `command` and `skill` (path or null, always null for OpenCode)
   for engine calls. Invalid binding throws `TypeError`. Pass plain data.
 - `open(origin, {by, signal?})` returns `{kind:'opened', generation}` on
-  success. `end('endSession'|'endConsumer', {generation, by, signal?})`
+  success with a new registration. A Pi reload can instead return
+  `{kind:'kept', generation}`. For its paired prepare only, pass that same
+  g-token as both `generation` and `kept`. Never combine it with `handed`.
+  Keep says nothing about delivery, even on a paid generation.
+  `end('endSession'|'endConsumer', {generation, by, signal?})`
   returns `{kind:'ended', count}` (0 or 1 target processed, not removals).
   Use one call per target, sessions then consumers under one deadline.
   `endConsumer` is OpenCode only. Do not end a whole session on disposal.
   Both use tag 10 `[root,hook]`, no engine. No off-daemon socketpair here.
-- `prepare(event, {generation, startedMs, by, signal?, handed?})` uses tag 9
+- `prepare(event, {generation, startedMs, by, signal?, handed?, kept?})` uses tag 9
   `[root,registration,hook]`. Use v1 origin, event and answer tuples, not
   raw host objects. `generation` is the known g-token. Use explicit null only
   before a first pin, to resolve at entry. `startedMs` is the original entry

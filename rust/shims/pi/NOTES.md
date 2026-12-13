@@ -27,14 +27,16 @@ install(pi); // one instance; install again on the replacement Pi API
   One immutable client takes a prepare through polls, cancellation and vote.
   The optional second argument `{ client }` replaces `createClient` for tests.
 - `session_start` coalesces by ID before awaiting. Resolve `open`, then
-  `client.open(['start',reason],{by,signal})`. Only on `opened` acquire
-  `prepare` facts (the owner's engine handoff point) and prepare the same
-  event. No replay on a miss. Later events can resolve even after a missed
+  `client.open(['start',reason],{by,signal})`. Only on `opened` or `kept`
+  acquire `prepare` facts (the owner's engine handoff point) and prepare
+  the same event on the same server. Only a kept reload sends `kept` with
+  that exact generation, for this call alone. Never infer `handed` from it.
+  No replay on a miss. Later events can resolve even after a missed
   start. `session_shutdown` silences the instance and cancels all its wakes.
   With usable outgoing context and known generation only, except on reload,
   resolve `end` and call `end('endSession',{by,signal,generation})` once.
   A missing pin leaves cleanup to expiry. Never retire an engine.
-- `prepare(event,{generation,handed,startedMs,by,signal,renew})`: null generation
+- `prepare(event,{generation,handed,kept,startedMs,by,signal,renew})`: null generation
   only until the first pin. Preserve that pin through every request. Adopt
   the first `result.generation` only from a validated current client answer.
   On run/boundary a [107 renewal](../client/NOTES.md#in-turn-registration-debt-032-107)

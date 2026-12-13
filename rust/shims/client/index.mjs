@@ -6,6 +6,7 @@ import {
   miss,
   origin,
   timestamp,
+  validPair,
   validPins,
 } from "./protocol.mjs";
 import { exchange } from "./socket.mjs";
@@ -66,10 +67,10 @@ export function createClient(input) {
 
   async function prepare(event, options) {
     const answer = family(pins, event);
-    const { startedMs, generation: pin, handed = null, renew } = options;
+    const { startedMs, generation: pin, handed = null, kept = null, renew } = options;
     if (!answer || !engine(pins) || !generation(pin) || !timestamp(startedMs)) return miss;
-    if (handed !== null && (harness !== "pi" || handed !== pin)) return miss;
-    const expected = { answer, pin, harness, handed };
+    const expected = { answer, pin, harness, handed, kept };
+    if (!validPair(event, expected)) return miss;
     const b = budget(options, event[0] === "wait" ? event[1] : null);
     const action = [
       "prepare",
@@ -81,6 +82,7 @@ export function createClient(input) {
       event.slice(),
     ];
     if (handed !== null) action.push(handed);
+    if (kept !== null) action.push("kept");
     let result = await send(9, action, b, expected);
     if (result.kind === "pending") result = await follow(result, b, expected);
     if (!live(b)) return miss;
