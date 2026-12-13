@@ -122,18 +122,29 @@ impl Call<'_> {
             Ok(mark)
         })?;
 
+        let (Action::Prepare(p) | Action::PrepareKept(p)) = &hook.action else {
+            return Err(Refusal::Invalid);
+        };
         let reply = if self.history.is_some() {
-            // Paired collection reads the retained seed without any engine
-            // work. No ordinary decisions, polls or Git under private lifetime.
-            if !matches!(prior, Prior::Paired) {
-                return Err(Refusal::Unavailable);
+            // Collect the original paired seed separately. Only immediate
+            // drivers can run here: no Git or polling under the lifetime.
+            if matches!(prior, Prior::Paired) {
+                let step = drive::Step::take(self, hook)?;
+                step.paired(self, matches!(hook.action, Action::PrepareKept(_)))?
+            } else {
+                match p.event {
+                    Event::Before { .. }
+                    | Event::Prompt { .. }
+                    | Event::PreInvocation { .. }
+                    | Event::PostToolBatch { .. }
+                    | Event::PostToolUse
+                    | Event::Interrupt
+                    | Event::EndTurn { .. }
+                    | Event::Stop { guarded: true, .. } => drive(self, hook)?,
+                    _ => return Err(Refusal::Unavailable),
+                }
             }
-            let step = drive::Step::take(self, hook)?;
-            step.paired(self, matches!(hook.action, Action::PrepareKept(_)))?
         } else {
-            let (Action::Prepare(p) | Action::PrepareKept(p)) = &hook.action else {
-                return Err(Refusal::Invalid);
-            };
             match p.event {
                 Event::SubagentStop { fork: false, .. } => {
                     let mark = leave.ok_or(Refusal::Conflict)?;
