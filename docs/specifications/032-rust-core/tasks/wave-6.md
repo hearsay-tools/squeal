@@ -553,3 +553,31 @@ progress. Do not recapture pending writes or wait inside a transaction.
 Test the frozen reader at both cuts, retry, equivalent observations and
 recovery. Same ownership as the first 67 repair, plus `Delta::merge` and
 growth reporting in `inventory/shared.rs`. 63 owns `Delta::capture`.
+
+## Independent R2 review
+
+Use /reviewer. Own only `reviews/wave-6-r2.md`. Review the assigned
+candidate at its exact SHA. Follow Independent candidate review above,
+focusing on `reviews/wave-6.md` and the delta from `5655d1733d`. Check
+B1 disconnects in both fixture and service, B3 name collisions after
+expansion, B4 restart after deletion, and B2 plus the now reproduced S1
+at the ordinary reader's transaction boundary. Try delayed inventory and
+result writes, rollback, restored keys, unrelated growth during a config
+switch and equivalent additions. Can growth still displace an unrelated
+waiter (`research/wave-6-fairness.md`)? Check the resulting service, not
+just the repairs in isolation. Keep 032-57 and #379 limits explicit.
+Separate the pending 71 readings from proof of correctness. Record the
+base, head, evidence, unverified claims and verdict. No implementation.
+
+## 032-71 repeat after the writer and scheduling repairs
+
+Use /researcher. Repeat 032-71 and Smoke collection above on the exact
+R2 candidate. Own `research/wave-6-smoke-r2.md` and small sanitized
+`wave-6-smoke-r2.*` evidence only. Keep the superseded run separate.
+Match its three-root fixture, including Node 26.13.0, both committed
+node-test sidecars, one split root and distinct core inputs. Compare
+first progress and final settlement of each root. Did C progress before
+A and B drained? Record any unrequested wake, delay or missed reading.
+Do not change the workload to mask a problem. Follow through shutdown,
+all three integrity checks and sandbox disposal. Report a correctness
+failure at once. No shipping launcher benchmark or live data.
