@@ -1687,3 +1687,52 @@ ambiguity. Can this be done without busy polling writes or trusting callers?
 Compare a service-coordinated alternative if not. Give one executable
 minimal probe and actionable split, not product edits. Explicit scratch only.
 Cap 1400 words. No verdict. Do not bless client-provided progress.
+
+## 032-168 Publish before replying
+
+Repair 1, registration observation ordering. 154 proved ready evidence
+with `last().ready == false` then `cut.command` InvalidQuery, same cut
+succeeding after publication (79th call of 100). Own D
+`src/registration/drive.rs`, narrow publication or test seams in
+`registration/` and focused tests there or `tests/registration*`. 165
+owns Confirm command arms and proof stamp changes; leave them alone.
+Start `finish_refresh`: publish already checked observation before success,
+not after send. Preserve deadline, final peer fence, quiet/expiry and normal
+idle accounting. No new I/O between peer check and send. Cover Fresh,
+Evidence and Confirm without hiding actual later changes, promoting Inspect,
+adding sleeps or retrying requests. Deterministic barrier red/green test
+with owner paused immediately after reply, pre-publication and movement
+controls. Report other affected callers. No hook, service or engine edits.
+Coordinator reruns live Before, Slow and integrated publication proofs.
+
+## 032-169 Debtless Stop challenge
+
+Use /researcher. Own `research/wave-7-debtless.md` only. Follow 155's
+long-name failure through actual D `hook_registration::at_stop`,
+`lifecycle/open.rs`, `lifecycle/sides.rs`, `delivery::at_stop` and Fast.
+Reproduce a genuinely open group overflow in Rust on disposable scratch,
+inspect payment and next two boundaries; compare TS action including
+Codex shell cap. Specify smallest safe split for the first main Stop:
+Main seed precedes side lines so testing complete rendering at Seed::save
+alone may not suffice. Compare pre-admission vs temporary debt under
+interruption, writer ambiguity, changed evidence, rejected or missing
+output. Preserve TS committed timing on ordinary refusal; no incidental
+prose reproduction over 10k or lying by omission. Which parts need D15
+resolution? Give test cuts, not another survey. No product edits or verdict.
+Cap 1200 words.
+
+## 032-170 Recorded delta join
+
+Slice. Start D `src/hook_read/mod.rs` where `main.draft` is finished.
+Own that file, `src/delivery/{mod,render}.rs` and tests under
+`tests/recorded_stop*`. Join 143 and 152 for `Mode::RecordedStop`, Stop
+`Plan::Both` only. Borrow the exact recorded basis from the same observation.
+Use `stop_text::recorded_header` for context and `recorded_lines` for
+its tail before report admission. No parsing or replacing opaque news.
+Preserve genuine pending/stale, raw presence, notice, ordering, UTF16,
+command and cap contracts, exact guards and side/news payment. No currency
+from demoted fields, synthetic not-run, hidden loss or changed fresh paths.
+Compare mixed tests and side news, changed tier and recovery, rejection,
+missed guard, acceptance and two later boundaries. Inspect mark behavior
+separately: if a wrong kind is paid, prove and report, do not edit context
+or settlement without approval. Keep registration and driver changes out.

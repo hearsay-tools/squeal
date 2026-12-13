@@ -156,3 +156,4 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-134 History route challenge | done (history route challenge, c9ef558798) | Private no-engine owner and driver split | Race and handoff contract grounded in actual code paths |
 | 032-135 Required policy under outage | done (recorded Stop proof matrix, 55d9be22d5) | Resolve evidence conflict from 123 | Decision and speech contracts for stored facts without currency |
 | 032-153 Waiting across arrival | done (04ac086d04, arrival counterexamples and compare-only boundary; assembly still open) | Design challenge | Falsifiable case and safe handoff plan for unbound observation before first admission |
+| 032-155 Registration freshness | done (d35ad132dd, registration demotion can change actions; 163–165 and join) | Registration and delivery challenge | Distinguish conservative claim from lost action on observed results and prescribe smallest tested cut |

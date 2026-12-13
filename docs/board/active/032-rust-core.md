@@ -87,7 +87,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-138 Native start through tools | review | Real CLI and service | All three adapters, debt through payment, edits and denial |
 | 032-139 Native Stop and idle | review (two live Slow cuts red, 156 and 157) | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
 | 032-140 Pi with service | review | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |
-| 032-141 OpenCode with service | running (`4071a413`) | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
+| 032-141 OpenCode with service | review | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
 | 032-142 Suspend private authority | review | D lifetime and receipt experiment | Output cannot starve launch, old private vote cannot cross any other owner |
 | 032-143 Recorded Stop basis | review | D verified history decision | 135 matrix, guarded actions without current claims |
 | 032-144 Exact child leave identity | review | D consumer and child departure | Repeated same-ms mark invalidates old clear and removal |
@@ -100,8 +100,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-151 Private operation channel | review | D inherited socketpair | Dedicated bounded child, no Ready, detached work or launcher coupling |
 | 032-152 Recorded Stop reporting | running (`40266780`) | D stop_text | Recorded policy reasons with truthful counts, timestamps and uncertainty |
 | 032-154 Concurrent denial proof | running (`71d958b2`) | D live Before adapter and race fixture | Prove two competing reservations with one durable winner and two subsequent silent calls |
-| 032-155 Registration freshness | running (`fbd3382d`) | Registration and delivery challenge | Distinguish conservative claim from lost action on observed results and prescribe smallest tested cut |
-| 032-156 Preserve competing Slow wait | running (`9d19d8e7`) | D receipt and continuation controls | Fast writer overlap cannot lose slow checkouts or authorize stale actions |
+| 032-156 Preserve competing Slow wait | review | D receipt and continuation controls | Fast writer overlap cannot lose slow checkouts or authorize stale actions |
 | 032-157 Preserve Slow observation | running (`dfa4273c`) | D Slow and 122 recheck | A JS completion during inspection cannot consume the only hold opportunity |
 | 032-158 Stale socket fixture | running (`ceb84a0e`) | D socket test isolation | Listener lifetime proven in isolation under parallel Cargo without weakening ownership |
 | 032-159 Child departure join | running (`f3c1eeb6`) | D Fast, vote and departure | Exact committed mark controls immediate and accepted effects through final removal |
@@ -113,6 +112,9 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-165 Confirm published registration | running (`e3aaaff4`) | D hook_view and registration | Confirm same engine cut without refresh, no wait on JS or manufactured proof |
 | 032-166 Silent child vote | running (`aea64b26`) | Native child envelope and invocation | Codex suppressed child report can be settled but other silent answers cannot carry votes |
 | 032-167 Trusted arrival challenge | running (`f5cfebb9`) | Unbound progress experiment | Demonstrate a minimal owner-only comparison across private and peer lifetimes with no replay |
+| 032-168 Publish before replying | planned | D registration owner | Fresh success cannot outrun its ready observation even if the driver pauses immediately |
+| 032-169 Debtless Stop challenge | planned | First main Stop rendering and side-store cut | Reproduce refused output after irreversible seeding and identify smallest safe pre-admission |
+| 032-170 Recorded delta join | planned | D Stop news and policy | Typed recorded counts and tiers before admission; guards and exact acknowledgements survive |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
