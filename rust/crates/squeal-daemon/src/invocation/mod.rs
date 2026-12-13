@@ -1,0 +1,214 @@
+//! Private, one-shot native shell client. Not for use in a daemon: Antigravity's
+//! pre-tool watchdog can exit the entire hook process. See NOTES.md.
+mod exchange;
+mod streams;
+mod watchdog;
+
+use crate::{scratch::Scratch, socket::Pong};
+use exchange::Report;
+use squeal_hooks::{
+    Answer, Generation, Harness, Process,
+    shell::{self, Call, Fault, Input, Location, Options, Port, Roots, Stream},
+};
+use squeal_json::JsString;
+use std::{
+    io,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+pub use streams::{MAX_STDIN_BYTES, Streams};
+use watchdog::Watchdog;
+
+/// Capture both clocks at process entry. The absolute host deadline includes
+/// stdin, provider work, all exchanges, stream handoff and verdict.
+pub struct Entry<'a> {
+    pub name: &'a str,
+    pub options: &'a Options,
+    pub process: Option<Process>,
+    pub started_ms: i64,
+    pub deadline: Instant,
+    pub cancelled: &'a AtomicBool,
+}
+impl Entry<'_> {
+    fn active(&self, by: Instant) -> bool {
+        !self.cancelled.load(Ordering::Acquire) && Instant::now() < by
+    }
+}
+
+/// The validated location and this binding stay fixed until the final vote.
+#[derive(Clone)]
+pub struct Binding {
+    pub scratch: Scratch,
+    pub owner: Pong,
+    pub registration: String,
+    pub generation: Option<Generation>,
+}
+
+pub trait Provider {
+    /// Resolve once, including any lifecycle open and ensure in event order.
+    /// None is deliberate silence (e.g. first launch without a prior store).
+    /// Use Err on uncertainty. Honor `by` even inside the provider.
+    fn connect(
+        &mut self,
+        call: &Call,
+        entry: &Entry,
+        by: Instant,
+    ) -> Result<Option<Binding>, Fault>;
+    /// Lifecycle only, no launch. Locations are in shell order, one per clone.
+    fn end_session(
+        &mut self,
+        input: &Input,
+        locations: &[Location],
+        entry: &Entry,
+    ) -> Result<(), Fault>;
+}
+
+#[derive(Default, Debug, Eq, PartialEq)]
+pub enum Decision {
+    #[default]
+    Skipped,
+    Miss,
+    Silent,
+    Output,
+    Ended,
+}
+
+#[derive(Default, Debug)]
+pub struct Outcome {
+    pub exit: u8,
+    pub decision: Decision,
+    /// Only confirmed control echoes. None includes an ambiguous send.
+    pub verdict: Option<bool>,
+}
+
+/// Dedicated hook process only. No further stdout/stderr after this call.
+pub fn stdio(
+    entry: &Entry,
+    roots: &mut impl Roots,
+    provider: &mut impl Provider,
+    gate: impl FnOnce(&[u8]) -> bool,
+) -> u8 {
+    run(
+        entry,
+        Streams::new(&io::stdin(), &io::stdout(), &io::stderr()),
+        roots,
+        provider,
+        gate,
+    )
+    .exit
+}
+
+/// As for `stdio`, with explicit descriptors and private outcome evidence.
+pub fn run(
+    entry: &Entry,
+    streams: Streams,
+    roots: &mut impl Roots,
+    provider: &mut impl Provider,
+    gate: impl FnOnce(&[u8]) -> bool,
+) -> Outcome {
+    let Some(bytes) = streams.read(entry) else {
+        return Outcome::default();
+    };
+    let start = Instant::now();
+    let mut by = entry.deadline;
+    let mut timer = None;
+    if entry.name == "pre-tool-use" && entry.options.harness == Harness::Antigravity {
+        by = by.min(start + Duration::from_millis(shell::PRE_TOOL_DEADLINE_MS));
+        let Ok(guard) = Watchdog::arm(by) else {
+            return Outcome::default();
+        };
+        timer = Some(guard);
+    }
+    if !gate(&bytes) || !entry.active(by) {
+        return Outcome::default();
+    }
+    let mut port = Driver {
+        roots,
+        provider,
+        streams,
+        entry,
+        start,
+        by,
+        timer,
+        outcome: Outcome::default(),
+    };
+    port.outcome.exit = shell::run(
+        entry.name,
+        &String::from_utf8_lossy(&bytes),
+        entry.options,
+        &mut port,
+    );
+    port.outcome
+}
+
+struct Driver<'a> {
+    roots: &'a mut dyn Roots,
+    provider: &'a mut dyn Provider,
+    streams: Streams<'a>,
+    entry: &'a Entry<'a>,
+    start: Instant,
+    by: Instant,
+    timer: Option<Watchdog>,
+    outcome: Outcome,
+}
+impl Roots for Driver<'_> {
+    fn get(&mut self, key: &JsString) -> Option<Location> {
+        self.roots.get(key)
+    }
+    fn locate(&mut self, cwd: &JsString) -> Option<Location> {
+        self.roots.locate(cwd)
+    }
+    fn set(&mut self, key: &JsString, at: &Location) {
+        self.roots.set(key, at)
+    }
+    fn forget(&mut self, key: &JsString) {
+        self.roots.forget(key)
+    }
+}
+
+impl Port for Driver<'_> {
+    type Report = Report;
+    fn end_session(&mut self, input: &Input, roots: &[Location]) -> Result<(), Fault> {
+        self.outcome.decision = Decision::Miss;
+        if !self.entry.active(self.by) {
+            return Err(Fault("hook expired"));
+        }
+        self.provider.end_session(input, roots, self.entry)?;
+        self.outcome.decision = Decision::Ended;
+        Ok(())
+    }
+    fn decide(&mut self, call: &Call) -> (Result<Answer, Fault>, Option<Report>) {
+        let result = exchange::decide(self.provider, call, self.entry, self.by);
+        self.outcome.decision = match result.0 {
+            Ok(Answer::Silent) => Decision::Silent,
+            Ok(_) => Decision::Output,
+            Err(_) => Decision::Miss,
+        };
+        result
+    }
+    fn elapsed_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+    fn write(&mut self, stream: Stream, bytes: &[u8], bound_ms: Option<u32>) -> bool {
+        // Pre-tool time ends before the first byte. The write has its own bound.
+        if !self.entry.active(self.by) {
+            return false;
+        }
+        self.timer.take();
+        let ms = bound_ms
+            .unwrap_or(shell::WRITE_BOUND_MS)
+            .min(shell::WRITE_BOUND_MS);
+        let end = self
+            .entry
+            .deadline
+            .min(Instant::now() + Duration::from_millis(ms.into()));
+        self.streams.write(stream, bytes, end, self.entry)
+    }
+    fn verdict(&mut self, report: Report, accepted: bool) {
+        self.timer.take();
+        self.outcome.verdict = report.vote(self.entry, accepted);
+    }
+    // Socket exchanges are synchronous, and every operation closes its own stream.
+    fn close(&mut self) {}
+    fn sent(&mut self) {}
+}

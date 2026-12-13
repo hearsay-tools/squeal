@@ -1,0 +1,189 @@
+//! One binding per invocation, one connection per operation. No mutation retries.
+use super::{Binding, Entry, Provider};
+use crate::socket::{self, Request};
+use squeal_hooks::{
+    Action, Answer, Event, Harness, Hook, Reply, ReportId, WaitId,
+    shell::{Call, Fault},
+};
+use std::{
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
+};
+
+const MISS: Fault = Fault("hook unavailable");
+const STEP: Duration = Duration::from_secs(2);
+
+struct Client {
+    binding: Binding,
+    root: PathBuf,
+    identity: Hook<()>,
+}
+
+impl Client {
+    fn send(&self, action: Action, by: Instant) -> Result<Reply, Fault> {
+        let b = &self.binding;
+        b.scratch.validate_root(&self.root).map_err(|_| MISS)?;
+        let request = Request::Hook {
+            root: self.root.clone(),
+            registration: b.registration.clone(),
+            hook: Hook {
+                harness: self.identity.harness,
+                session: self.identity.session.clone(),
+                agent: self.identity.agent.clone(),
+                action,
+            },
+        };
+        let end = by.min(Instant::now() + STEP);
+        let value = socket::call(&b.scratch, &b.owner, &request, end)
+            .map_err(|_| MISS)?
+            .map_err(|_| MISS)?;
+        Reply::decode(&value).map_err(|_| MISS)
+    }
+
+    fn poll(&self, wait: WaitId, delay: u32, entry: &Entry, by: Instant) -> Result<Reply, Fault> {
+        let due = Instant::now() + Duration::from_millis(delay.into());
+        while entry.active(by) && due < by {
+            let remaining = due.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                let next = self.send(Action::Poll(wait.clone()), by);
+                match &next {
+                    Ok(Reply::Pending { wait: id, .. }) if *id == wait => break,
+                    Err(_) | Ok(Reply::Miss) => break,
+                    _ => return next,
+                }
+            }
+            thread::sleep(remaining.min(Duration::from_millis(10)));
+        }
+        // Cancel only the last known ID. A lost reply might have rotated it;
+        // in that case only expiry can release the successor.
+        if Instant::now() < by {
+            let _ = self.send(
+                Action::Cancel(wait),
+                by.min(Instant::now() + Duration::from_millis(100)),
+            );
+        }
+        Err(MISS)
+    }
+}
+
+pub(super) struct Report(Client, ReportId);
+impl Report {
+    pub(super) fn vote(self, entry: &Entry, accepted: bool) -> Option<bool> {
+        let accepted = accepted && entry.active(entry.deadline);
+        let action = Action::Verdict {
+            report: self.1,
+            accepted,
+        };
+        let reply = self.0.send(action.clone(), entry.deadline).ok()?;
+        reply.matches_control(&action).then_some(accepted)
+    }
+}
+
+// Check the original decision family even after Poll. In particular a generic
+// Context is not legal on a guarded Stop and a held silent answer has no receipt.
+fn valid(call: &Call, answer: &Answer, held: bool) -> bool {
+    use Answer::*;
+    use Event::*;
+    use Harness::*;
+    match (call.event, answer) {
+        (_, Silent) => !held,
+        (Wait { .. }, Wake(text)) => call.harness == ClaudeCode && !text.is_empty(),
+        (Before { .. }, Deny(_)) => true,
+        (
+            Start { .. }
+            | SubagentStart { .. }
+            | Prompt { .. }
+            | PreInvocation { .. }
+            | PostToolBatch { .. }
+            | PostToolUse,
+            Context(_),
+        ) => true,
+        (Stop { guarded: false, .. } | SubagentStop { fork: false, .. }, Context(_)) => {
+            call.harness == ClaudeCode
+        }
+        (
+            Stop { guarded: false, .. }
+            | SubagentStop { fork: false, .. }
+            | StopSlow { guarded: false },
+            Block(_),
+        ) => matches!(call.harness, ClaudeCode | Codex),
+        (Stop { guarded: false, .. } | StopSlow { guarded: false }, Continue(_)) => {
+            call.harness == Antigravity
+        }
+        _ => false,
+    }
+}
+
+type ResultPair = (Result<Answer, Fault>, Option<Report>);
+
+pub(super) fn decide(
+    provider: &mut dyn Provider,
+    call: &Call,
+    entry: &Entry,
+    by: Instant,
+) -> ResultPair {
+    prepare(provider, call, entry, by).unwrap_or_else(|fault| (Err(fault), None))
+}
+
+fn prepare(
+    provider: &mut dyn Provider,
+    call: &Call,
+    entry: &Entry,
+    by: Instant,
+) -> Result<ResultPair, Fault> {
+    if !entry.active(by) {
+        return Err(MISS);
+    }
+    let Some(binding) = provider.connect(call, entry, by)? else {
+        return Ok((Ok(Answer::Silent), None));
+    };
+    if !entry.active(by)
+        || binding.owner.lifecycle != socket::Lifecycle::Ready
+        || binding.scratch.clone_id() != squeal_store::layout::clone_id_of(&call.at.common_dir)
+    {
+        return Err(MISS);
+    }
+    let hook = call.prepare(
+        binding.generation.clone(),
+        entry.started_ms,
+        entry.process.clone(),
+    );
+    hook.encode().map_err(|_| Fault("invalid hook request"))?;
+    let client = Client {
+        binding,
+        root: call.at.root.clone().into(),
+        identity: Hook {
+            harness: hook.harness,
+            session: hook.session,
+            agent: hook.agent,
+            action: (),
+        },
+    };
+    let mut reply = client.send(hook.action, by)?;
+    loop {
+        match reply {
+            Reply::Pending { wait, retry_ms } => reply = client.poll(wait, retry_ms, entry, by)?,
+            Reply::Answer {
+                generation,
+                report,
+                answer,
+            } => {
+                if client
+                    .binding
+                    .generation
+                    .as_ref()
+                    .is_some_and(|g| Some(g) != generation.as_ref())
+                {
+                    return Err(MISS);
+                }
+                let ok = entry.active(by) && valid(call, &answer, report.is_some());
+                return Ok((
+                    ok.then_some(answer).ok_or(MISS),
+                    report.map(|id| Report(client, id)),
+                ));
+            }
+            _ => return Err(MISS),
+        }
+    }
+}
