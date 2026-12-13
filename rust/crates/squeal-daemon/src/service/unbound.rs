@@ -21,6 +21,7 @@ use std::{
 mod tests;
 
 const MAX_WAITS: usize = 32;
+const MAX_INPUT_BYTES: usize = 256 * 1024;
 type Result<T> = std::result::Result<T, Refusal>;
 
 /// Implement only on trusted, unfinished local state. Count all variable storage
@@ -33,6 +34,26 @@ pub(super) trait Progress {
 pub(super) struct Retained<'a> {
     pub slow: Option<&'a stop::Slow>,
     pub other_bytes: usize,
+}
+
+// Bound the retained literal fields together before copying. The native codec
+// separately bounds escaping, framing and envelope bytes on the actual wire.
+fn check_input(s: &Settings, hook: &Hook) -> Result<()> {
+    s.check_size().map_err(|_| Refusal::TooLarge)?;
+    let payload = hook.encode().map_err(|e| match e {
+        squeal_hooks::Error::TooLarge => Refusal::TooLarge,
+        squeal_hooks::Error::Invalid => Refusal::Invalid,
+    })?;
+    let paths = [&s.root, &s.home, &s.git, &s.node, &s.bundle];
+    let mut sizes = paths
+        .iter()
+        .map(|p| p.as_os_str().len())
+        .chain(s.env.iter().flat_map(|(k, v)| [k.len(), v.len()]))
+        .chain([squeal_json::to_string(&payload).len()]);
+    sizes
+        .try_fold(MAX_INPUT_BYTES, usize::checked_sub)
+        .ok_or(Refusal::TooLarge)?;
+    Ok(())
 }
 
 struct Entry {
@@ -89,27 +110,18 @@ impl<P> Table<P> {
         {
             return Err(Refusal::Invalid);
         }
-        settings.check_size().map_err(|_| Refusal::TooLarge)?;
-        hook.encode().map_err(|e| match e {
-            squeal_hooks::Error::TooLarge => Refusal::TooLarge,
-            squeal_hooks::Error::Invalid => Refusal::Invalid,
-        })?;
+        check_input(settings, hook)?;
         let entry = Arc::new(Entry {
             settings: settings.clone(),
             original: hook.clone(),
             expiry,
         });
-        let expired;
+        self.reap();
         let mut slots = self.slots.lock().unwrap();
         let now = Instant::now();
         if now >= expiry {
             return Err(Refusal::Conflict);
         }
-        expired = slots
-            .extract_if(.., |s| {
-                s.entry.expiry <= now && matches!(s.phase, Phase::Parked(_))
-            })
-            .collect::<Vec<_>>();
         if slots.len() == MAX_WAITS {
             return Err(Refusal::Busy);
         }
@@ -118,13 +130,25 @@ impl<P> Table<P> {
             id: None,
             phase: Phase::CheckedOut,
         });
-        drop(slots);
-        drop(expired);
         Ok(Checkout {
             table: self,
             entry,
             active: true,
         })
+    }
+
+    /// Optional on a service tick, automatic at admission. Checked-out work
+    /// remains charged until Drop and cannot win or park after expiry.
+    pub(super) fn reap(&self) {
+        let mut slots = self.slots.lock().unwrap();
+        let now = Instant::now();
+        let expired = slots
+            .extract_if(.., |s| {
+                s.entry.expiry <= now && matches!(s.phase, Phase::Parked(_))
+            })
+            .collect::<Vec<_>>();
+        drop(slots);
+        drop(expired);
     }
 
     pub(super) fn poll(&self, settings: &Settings, hook: &Hook) -> Result<(Checkout<'_, P>, P)> {

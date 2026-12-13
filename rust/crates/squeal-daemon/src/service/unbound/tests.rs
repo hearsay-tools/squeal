@@ -1,6 +1,7 @@
+mod limits;
 use super::*;
 use squeal_hooks::{Event, Harness, Prepare};
-use std::{sync::Barrier, thread};
+use std::{sync::mpsc, thread};
 
 fn settings() -> Settings {
     Settings {
@@ -50,23 +51,18 @@ fn cancel_during_projection_wins_once_before_binding() {
         .unwrap();
     let poll = control(Action::Poll(id.clone()));
     let cancel = control(Action::Cancel(id));
-    let barrier = Barrier::new(2);
+    let (mut checkout, _) = table.poll(&settings(), &poll).unwrap();
     thread::scope(|s| {
         s.spawn(|| {
-            let (mut checkout, _) = table.poll(&settings(), &poll).unwrap();
-            barrier.wait();
-            barrier.wait();
-            assert!(matches!(checkout.win(), Err(Refusal::Conflict)));
+            assert!(matches!(
+                table.poll(&settings(), &poll),
+                Err(Refusal::Conflict)
+            ));
+            table.cancel(&settings(), &cancel).unwrap();
+            assert_eq!(table.cancel(&settings(), &cancel), Err(Refusal::Conflict));
         });
-        barrier.wait();
-        assert!(matches!(
-            table.poll(&settings(), &poll),
-            Err(Refusal::Conflict)
-        ));
-        table.cancel(&settings(), &cancel).unwrap();
-        assert_eq!(table.cancel(&settings(), &cancel), Err(Refusal::Conflict));
-        barrier.wait();
     });
+    assert_eq!(checkout.win(), Err(Refusal::Conflict));
 }
 
 struct ProgressFixture;
@@ -166,4 +162,82 @@ fn only_the_issuing_service_and_literal_settings_and_identity_can_control() {
     assert!(table.poll(&settings(), &cancel).is_err());
     table.cancel(&settings(), &cancel).unwrap();
     assert!(table.poll(&settings(), &poll).is_err());
+}
+
+#[test]
+fn winning_trim_before_cancel_keeps_capacity_and_rotates_only_after_commit() {
+    struct Idle {
+        trimmed: bool,
+    }
+    impl Progress for Idle {
+        fn retained(&self) -> Result<Retained<'_>> {
+            ProgressFixture.retained()
+        }
+    }
+    let mut wait = prepare();
+    let Action::Prepare(p) = &mut wait.action else {
+        unreachable!()
+    };
+    p.event = Event::Wait { timeout_ms: 60_000 };
+    let table = Table::default();
+    let end = expiry();
+    let id = table
+        .reserve(&settings(), &wait, end)
+        .unwrap()
+        .park(Idle { trimmed: false })
+        .unwrap();
+    let old = control(Action::Poll(id.clone()));
+    let cancel = control(Action::Cancel(id));
+    let (mut slot, mut idle) = table.poll(&settings(), &old).unwrap();
+    slot.win().unwrap();
+    assert_eq!(table.cancel(&settings(), &cancel), Err(Refusal::Conflict));
+    assert!(table.poll(&settings(), &old).is_err());
+    assert_eq!(slot.win(), Err(Refusal::Conflict));
+    assert!(!idle.trimmed);
+    idle.trimmed = true; // Confirmed intermediate effect.
+    let next = slot.park(idle).unwrap();
+    assert!(table.poll(&settings(), &old).is_err());
+    let new = control(Action::Poll(next));
+    let (mut slot, idle) = table.poll(&settings(), &new).unwrap();
+    assert!(idle.trimmed && slot.original() == &wait);
+    assert_eq!(slot.expiry(), end);
+    slot.win().unwrap();
+    drop(slot); // Lost writer result. Do not retry or park.
+    assert!(table.poll(&settings(), &new).is_err());
+}
+
+#[test]
+fn cancellation_can_win_inside_progress_validation() {
+    struct Gate(Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>);
+    impl Progress for Gate {
+        fn retained(&self) -> Result<Retained<'_>> {
+            if let Some((entered, release)) = &self.0 {
+                entered.send(()).unwrap();
+                // A regression holding the table lock here must fail, not hang.
+                release.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
+            ProgressFixture.retained()
+        }
+    }
+    let (entered, at_gate) = mpsc::channel();
+    let (release, proceed) = mpsc::channel();
+    let table = Table::default();
+    let id = table
+        .reserve(&settings(), &prepare(), expiry())
+        .unwrap()
+        .park(Gate(None))
+        .unwrap();
+    let (slot, _) = table
+        .poll(&settings(), &control(Action::Poll(id.clone())))
+        .unwrap();
+    thread::scope(|s| {
+        let pending = s.spawn(move || slot.park(Gate(Some((entered, proceed)))));
+        at_gate.recv_timeout(Duration::from_secs(5)).unwrap();
+        table
+            .cancel(&settings(), &control(Action::Cancel(id)))
+            .unwrap();
+        release.send(()).unwrap();
+        assert!(matches!(pending.join().unwrap(), Err(Refusal::Conflict)));
+    });
+    assert!(table.slots.lock().unwrap().is_empty());
 }
