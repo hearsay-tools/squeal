@@ -137,8 +137,8 @@ impl Driver {
                 return;
             }
             Command::Confirm => {
-                // The next owner step drains due work before finish_refresh. Never
-                // cause a new inventory (which would rotate the caller's guard).
+                // Drain due work first. finish_refresh compares disk without
+                // asking discovery to republish an unchanged inventory.
                 self.refresh = Some(call);
                 return;
             }
@@ -213,6 +213,21 @@ impl Driver {
         if !c.ready || c.quiet {
             self.refuse_confirmation();
             return Ok(false);
+        }
+        if matches!(call.command, Command::Confirm) {
+            match j.engine_mut().confirm_inputs(epoch()?) {
+                Ok(true) => (),
+                Ok(false) => {
+                    self.refuse_confirmation();
+                    return Ok(true); // drive the exact changed pass through the journal
+                }
+                Err(error) => {
+                    j.engine_mut().reconcile();
+                    let _ = call.reply.try_send(Err(error));
+                    self.refresh = None;
+                    return Ok(true);
+                }
+            }
         }
         let mut snapshot = self.snapshot(j.engine(), pool, call);
         if let Response::Evidence(Ok(proof)) = &mut snapshot {

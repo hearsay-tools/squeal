@@ -133,9 +133,9 @@ impl Handle {
         };
         result
     }
-    /// Compare only with a prior full reconciliation. Drain one owner step and
-    /// force the shared check, without republishing the guarded inventory.
-    /// Not a disk rescan: hints still in debounce may not yet be observed.
+    /// Compare only with a prior full reconciliation. Drain one step, check disk
+    /// even before watch delivery, and force the shared check. An unchanged
+    /// inventory is not republished. A changed or busy owner can refuse.
     pub fn confirm(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
         Ok(before.fresh
             && before.registration == self.incarnation()
