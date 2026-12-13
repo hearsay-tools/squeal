@@ -196,7 +196,7 @@ impl Handle {
             && before.registration == self.incarnation()
             && self.read_evidence(
                 Command::Confirm {
-                    pin_idle: before.ledger.is_some(),
+                    pin_idle: before.ledger.as_ref().is_some_and(|l| !l.running),
                 },
                 deadline,
             )? == *before)
