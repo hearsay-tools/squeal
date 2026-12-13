@@ -225,6 +225,10 @@ fn report<'a>(facts: &'a Facts, news: bool) -> stop::Report<'a> {
     ));
     let read = stop::FastRead {
         news,
+        block_known: facts.fast.block_known,
+        current_failure: facts.fast.current_failure,
+        require_full: facts.fast.require_full,
+        full_at_revision: facts.fast.full_at_revision,
         other_lint_failure: facts.fast.other_lint_failure,
         complexity_blocking: facts.fast.complexity_blocking,
         newly_over: facts.fast.newly_over,
@@ -298,3 +302,5 @@ fn open_groups_use_their_own_order_wait_and_only_one_header() {
 mod oracle;
 #[path = "stop_text/reasons.rs"]
 mod reasons;
+#[path = "stop_text/recorded.rs"]
+mod recorded;

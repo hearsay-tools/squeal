@@ -1,10 +1,12 @@
 //! Pure text for the two Stop entries.
+mod recorded;
 mod required;
 #[cfg(test)]
 mod tests;
 mod words;
 
 use crate::{context::Status, delivery, stop_facts::Facts};
+pub use recorded::{recorded_header, recorded_lines};
 use rusqlite::{Error, Result};
 use squeal_hooks::{
     header::Display,
@@ -79,15 +81,25 @@ pub fn fast(
     let mut lines = vec![];
     for reason in &report.reasons {
         let line = match reason {
-            Reason::CurrentFailures => known(revision, &status.known)?,
+            Reason::CurrentFailures => match &f.recorded {
+                Some(r) => recorded::known(revision, r)?,
+                None => known(revision, &status.known)?,
+            },
             Reason::FullSuite => {
                 let previous = status.header.last_suite.map_or_else(
                     || "none completed at any revision".into(),
                     |r| format!("the last one completed at revision {}", js::num(r)),
                 );
                 js![
-                    "Squeal policy stop.requireFullSuite is on and no full-suite checkpoint ",
-                    format!("completed at revision {revision}; {previous}. `"),
+                    "Squeal policy stop.requireFullSuite is on and ",
+                    if f.recorded.is_some() && status.header.awaiting {
+                        format!(
+                            "a full-suite checkpoint cannot count at revision {revision} while awaiting dependency installation"
+                        )
+                    } else {
+                        format!("no full-suite checkpoint completed at revision {revision}")
+                    },
+                    format!("; {previous}. `"),
                     reason.command(command).ok_or(Error::InvalidQuery)?,
                     "` starts one."
                 ]
@@ -108,7 +120,7 @@ pub fn fast(
     text.push_str("\n\n");
     match news {
         Some(news) => text.push_js(news),
-        None => text.push_js(&delivery::status(status, display)?),
+        None => text.push_js(&recorded::fallback(f, status, display)?),
     }
     Ok(text)
 }
@@ -129,6 +141,6 @@ pub fn slow(
     Ok(Decided {
         revision: status.revision,
         reason: required::reason(hold, facts, status, display.command, untold)?,
-        status: delivery::status(status, display)?,
+        status: recorded::fallback(facts, status, display)?,
     })
 }

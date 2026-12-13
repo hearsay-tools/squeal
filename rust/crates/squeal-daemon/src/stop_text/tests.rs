@@ -110,10 +110,10 @@ fn waited_failure_names_follow_their_owners_and_preserve_utf16() {
             test_path: "b".into(),
         },
     ];
-    let lines = required::failed(&hold, &owners, &checks, &[], None).unwrap();
+    let lines = required::failed(&hold, &owners, &checks, &[], None, None).unwrap();
     assert_eq!(lines, [js!["Squeal policy stop.requireSlowSuite is on and the slow tier ran at revision 3: 2 checks fail: [project] a > ",name,", b (file-level)."],
         "Squeal policy checks puts the other group at stop and the other group ran at revision 3: 1 check fails: (global setup).".into()]);
-    assert!(required::failed(&hold, &owners, &checks[..2], &[], None).is_err());
+    assert!(required::failed(&hold, &owners, &checks[..2], &[], None, None).is_err());
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! The Hold owns group order and the decision. Subjects come from the same observation.
 use super::*;
-use crate::stop_facts::LintFile;
+use crate::stop_facts::{LintFile, Recorded, RecordedClass};
 use squeal_text::work::feed_late::runners_have;
 use std::collections::HashMap;
 use stop::Cause;
@@ -70,6 +70,14 @@ fn open_part(names: &Names, noun: &str, state: &str, still: bool, revision: Opti
     ]
 }
 
+fn test_state(f: &Facts) -> &'static str {
+    if f.recorded.is_some() {
+        "fully matched to the recorded keys"
+    } else {
+        "current"
+    }
+}
+
 fn open(hold: &Hold, f: &Facts, s: &Status, command: &J) -> Result<Vec<J>> {
     let Cause::Open {
         tests,
@@ -99,7 +107,7 @@ fn open(hold: &Hold, f: &Facts, s: &Status, command: &J) -> Result<Vec<J>> {
         let mut line = js![policy(group), " and ", after];
         if let Some(names) = groups.get(group) {
             let (noun, state) = if is_test {
-                (format!("{group} test file"), "current")
+                (format!("{group} test file"), test_state(f))
             } else {
                 ("lint check".into(), "linted")
             };
@@ -140,6 +148,7 @@ pub(super) fn failed(
     checks: &[CheckId],
     findings: &[LintFile],
     blocking: Option<&str>,
+    basis: Option<(&Recorded, &[usize])>,
 ) -> Result<Vec<J>> {
     let Cause::Failed {
         tests,
@@ -154,11 +163,23 @@ pub(super) fn failed(
         if owners.len() != checks.len() {
             return Err(Error::InvalidQuery);
         }
-        for (group, check) in owners.iter().zip(checks) {
-            groups
-                .entry(*group)
-                .or_default()
-                .add(|| format_check(check));
+        // The indices and failures are both in state order. Join once, not
+        // by group or display name; another failure may already be told.
+        let mut recorded = basis.map(|(r, indices)| (r.failures.iter(), indices));
+        for (i, (group, check)) in owners.iter().zip(checks).enumerate() {
+            let names = groups.entry(*group).or_default();
+            if let Some((failures, indices)) = &mut recorded {
+                let index = indices.get(i).ok_or(Error::InvalidQuery)?;
+                let f = failures
+                    .find(|f| f.state_index == *index)
+                    .ok_or(Error::InvalidQuery)?;
+                if f.class != RecordedClass::Matched || &f.check != check {
+                    return Err(Error::InvalidQuery);
+                }
+                names.add(|| recorded::subject(f, true));
+            } else {
+                names.add(|| format_check(check));
+            }
         }
         for f in findings {
             groups.entry(f.group).or_default().add(|| subject(f));
@@ -167,6 +188,26 @@ pub(super) fn failed(
     let mut lines = vec![];
     for &group in tests.iter().chain(lint) {
         let names = groups.get(group).ok_or(Error::InvalidQuery)?;
+        if basis.is_some() {
+            let count = if tests.contains(&group) {
+                names.count("matched failure")
+            } else {
+                format!("{} with lint findings", names.count("file"))
+            };
+            lines.push(js![
+                policy(group),
+                format!(
+                    ". Recorded for {} at revision {}: ",
+                    ran(group),
+                    hold.revision
+                ),
+                count,
+                ": ",
+                names.listed(),
+                "."
+            ]);
+            continue;
+        }
         let (noun, action) = if tests.contains(&group) {
             ("check", names.verb("fails", "fail"))
         } else {
@@ -212,6 +253,7 @@ pub(super) fn reason(
             checks,
             &f.sides.untold,
             f.sides.required_reason.as_deref(),
+            f.recorded.as_ref().map(|r| (r, f.untold_indices())),
         )?,
     };
     if lines.is_empty() {
@@ -235,7 +277,7 @@ pub(super) fn stopped(f: &Facts, revision: u64, start: J) -> Result<J> {
     }
     let mut parts = vec![];
     if !tests.empty() {
-        parts.push(open_part(&tests, "test file", "current", false, None));
+        parts.push(open_part(&tests, "test file", test_state(f), false, None));
     }
     if !lint.empty() {
         parts.push(open_part(&lint, "lint check", "linted", false, None));

@@ -12,7 +12,10 @@ pub(super) struct Names {
 
 impl Names {
     pub fn add(&mut self, name: impl FnOnce() -> J) {
-        if self.n < 10 {
+        self.add_up_to(10, name);
+    }
+    pub fn add_up_to(&mut self, limit: usize, name: impl FnOnce() -> J) {
+        if self.n < limit {
             self.shown.push(name());
         }
         self.n += 1;
