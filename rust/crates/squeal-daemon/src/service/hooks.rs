@@ -7,6 +7,7 @@ pub(super) mod drive;
 mod expiry;
 mod fence;
 mod history;
+mod prelude;
 mod private;
 pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;

@@ -295,3 +295,6 @@ fn lost_receipt_fence_quarantines_even_after_successful_engine_exit() {
 
 #[path = "history.rs"]
 mod history;
+
+#[path = "prelude.rs"]
+mod prelude;
