@@ -158,3 +158,6 @@ fn lost_command_output_spends_once_and_resumes() {
         assert_eq!(state(s, &f.settings), (false, Some(rev)));
     }
 }
+
+#[path = "before/peek.rs"]
+mod peek;

@@ -1,4 +1,5 @@
 //! Only a current test-command denial spends before output. A regression is held news.
+mod peek;
 use super::*;
 use crate::{commands, consumers::Slot, hook_view, service::unavailable, writer};
 use squeal_hooks::{Answer, ReportId, before::Plan};
@@ -30,7 +31,8 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
     let traits = h.traits();
     let edit = traits.edit_tools.iter().any(|name| tool == *name);
     if edit {
-        return Err(Refusal::Unavailable);
+        let lease = step.claim(ctx)?;
+        return peek::edit(ctx, &step, lease, allow);
     }
     // The packet has no second, trusted session cwd. Never interpret a relative
     // spelling as relative to the registered root (or the daemon process).
