@@ -8,6 +8,7 @@ use super::{
 use crate::{
     consumers,
     hook_presence::Decision,
+    launch::with_private_entry,
     receipts::{Private, Suspended},
     scratch::Scratch,
     socket::{
@@ -111,17 +112,30 @@ impl Packet<'_> {
         }
     }
 
-    /// One fresh admission only. Put any private entry guard here, not
-    /// around a loop that also sleeps, runs Git or writes an answer.
+    /// One fresh admission only, never the loop around it.
     pub(crate) fn admit_step<P>(
         &self,
         by: Instant,
         drive: impl FnOnce(&mut Call<'_>) -> Result<ControlFlow<Reply, P>>,
     ) -> Result<ControlFlow<Output, (P, Instant)>> {
-        registry::check(by)?;
-        let owner = Private::open(self.scratch, &self.settings.root, by)
-            .map_err(|_| Refusal::Unavailable)?;
-        self.step(owner, by, |ctx| Ok(drive(ctx)?.map_break(private_reply)))
+        self.admit_step_checked(by, || false, drive)
+    }
+
+    /// Check cancellation while waiting and again before acquiring lifetime.
+    /// The driver must still check at each effect. Only the original caller
+    /// cutoff survives between observer steps, not this entry's two-second cap.
+    pub(crate) fn admit_step_checked<P>(
+        &self,
+        by: Instant,
+        cancelled: impl FnMut() -> bool,
+        drive: impl FnOnce(&mut Call<'_>) -> Result<ControlFlow<Reply, P>>,
+    ) -> Result<ControlFlow<Output, (P, Instant)>> {
+        with_private_entry(self.scratch, by, cancelled, |limit| {
+            let owner = Private::open(self.scratch, &self.settings.root, limit)
+                .map_err(|_| Refusal::Unavailable)?;
+            self.step(owner, limit, |ctx| Ok(drive(ctx)?.map_break(private_reply)))
+        })
+        .map_err(|_| Refusal::Unavailable)?
     }
 }
 
@@ -155,32 +169,36 @@ pub(crate) fn prepare<T>(
 ) -> Result<Output> {
     let packet = Packet::new(scratch, token, request)?;
     let (settings, hook, op) = (packet.settings, packet.hook, packet.op);
-    registry::check(by)?;
-    let (decision, owner) = match before(scratch, settings, hook, op, by)? {
-        ControlFlow::Break(eligible) => {
-            // Only 184 can prove zero Main under its own checked lifetime.
-            // Do not sample it again here after releasing that lifetime.
-            if !matches!(op, Operation::Preflight)
-                || !matches!(&hook.action, Action::Prepare(p) if matches!(p.event, Event::Start { .. } | Event::SubagentStart { .. }))
-            {
-                return Err(Refusal::Conflict);
+    // Preflight suspends lifetime across Git. Keep entry until its witness
+    // is checked and the resumed owner has drained or suspended for output.
+    let run = |by| {
+        let (decision, owner) = match before(scratch, settings, hook, op, by)? {
+            ControlFlow::Break(eligible) => {
+                // Only 184 can prove zero Main under its own checked lifetime.
+                // Do not sample it again here after releasing that lifetime.
+                if !matches!(op, Operation::Preflight)
+                    || !matches!(&hook.action, Action::Prepare(p) if matches!(p.event, Event::Start { .. } | Event::SubagentStart { .. }))
+                {
+                    return Err(Refusal::Conflict);
+                }
+                return Ok((
+                    packet.encode(native::Reply::Prelude {
+                        eligible,
+                        stamp: None,
+                    })?,
+                    None,
+                ));
             }
-            return Ok((
-                packet.encode(native::Reply::Prelude {
-                    eligible,
-                    stamp: None,
-                })?,
-                None,
-            ));
+            ControlFlow::Continue(ready) => ready,
+        };
+        match packet.step::<std::convert::Infallible>(owner, by, |ctx| {
+            drive(ctx, hook, op, decision).map(Break)
+        })? {
+            Break(output) => Ok(output),
+            Continue((never, _)) => match never {},
         }
-        ControlFlow::Continue(ready) => ready,
     };
-    match packet.step::<std::convert::Infallible>(owner, by, |ctx| {
-        drive(ctx, hook, op, decision).map(Break)
-    })? {
-        Break(output) => Ok(output),
-        Continue((never, _)) => match never {},
-    }
+    with_private_entry(scratch, by, || false, run).map_err(|_| Refusal::Unavailable)?
 }
 
 impl Offer {

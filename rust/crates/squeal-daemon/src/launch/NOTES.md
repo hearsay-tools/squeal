@@ -147,15 +147,16 @@ that an older binary did not intervene. Assumes the same trusted private
 filesystem and no out-of-band mutations as [58](../scratch/NOTES.md), not
 protection against same-uid tampering or lock users ignoring this protocol.
 
-## Private entry order (032-212)
+## Private entry order (032-212, 032-229)
 
-Call `launch::with_private_entry(&scratch, by, cancelled, |limit| ...)` in
-both dedicated private children, outside `private::dispatch` and the
-observer's issue operation respectively. Enter **before** lifetime. Keep
-Fast's preflight together across its Git suspension. Close or suspend the
-private owner inside the callback, then release admission on return, before
-writing output or waiting for a verdict. Do not wrap `ensure`, polls, sleep,
-or the entire observer. This is a helper, not installed dispatch wiring.
+`service::private::prepare` takes `with_private_entry` before lifetime and
+keeps Fast's preflight together across its Git suspension. `Packet::admit_step`
+takes it separately for each fresh admission. For a cancellable observer use
+`packet.admit_step_checked(by, || watch.check().is_err(), drive)` and check
+again at effects. Supply the original cutoff on each observer entry. Each
+Call gets at most two seconds, not a new event budget. Both paths close or
+suspend the owner before releasing entry. Never wrap dispatch again, or
+hold entry over `ensure`, Fast's grace or clean HEAD probe, output or vote.
 
 - One checked scratch directory per clone, advisory exclusive lock, no new
   files. Close on exec, return or death. Do not fork unrelated children.

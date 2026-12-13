@@ -1,4 +1,4 @@
-//! 032-212. One child executes the real private Fast dispatch. Its Git
+//! 032-212, 032-229. One child executes the real private Fast dispatch. Its Git
 //! wrapper stops only while the lifetime witness is suspended.
 use super::*;
 use crate::{
@@ -103,24 +103,16 @@ fn preflight(root: &Path) {
     file.persist_noclobber(mark).unwrap();
     let mut s = settings(root);
     s.git = root.parent().unwrap().join("git");
-    let reply = with_private_entry(
+    let reply = dispatch(
         &scratch,
-        end(),
-        || false,
-        |by| {
-            dispatch(
-                &scratch,
-                s,
-                Operation::Preflight,
-                Event::Stop {
-                    active: false,
-                    guarded: false,
-                },
-                by,
-            )
+        s,
+        Operation::Preflight,
+        Event::Stop {
+            active: false,
+            guarded: false,
         },
+        end(),
     )
-    .unwrap()
     .unwrap();
     assert!(matches!(
         reply,
@@ -208,33 +200,31 @@ exec /usr/bin/git "$@"
     .unwrap();
     // Spend a short contender's entire budget behind the Git barrier.
     let short = Instant::now() + Duration::from_millis(25);
-    let error = with_private_entry(&scratch, short, || false, |_| panic!("entered during Git"));
-    assert_eq!(error.unwrap_err().kind(), ErrorKind::TimedOut);
-    assert!(Instant::now() >= short);
-    fs::write(base.join("released"), "").unwrap();
-    let by = end();
-    let slow = with_private_entry(
-        &scratch,
-        by,
-        || false,
-        |limit| {
-            assert_eq!(by, limit);
-            assert!(!mark.exists(), "Slow admitted before Fast cleared the mark");
-            dispatch(
-                &scratch,
-                settings(&root),
-                Operation::RecordWait {
-                    engine: None,
-                    expected,
-                },
-                Event::StopSlow { guarded: false },
-                limit,
-            )
-        },
-    )
-    .unwrap()
+    let record = |by| {
+        dispatch(
+            &scratch,
+            settings(&root),
+            Operation::RecordWait {
+                engine: None,
+                expected: expected.clone(),
+            },
+            Event::StopSlow { guarded: false },
+            by,
+        )
+    };
+    let late = record(short);
+    let expired = Instant::now() >= short;
+    let early = writer::snapshot(&scratch, StoreKind::Main, |tx| {
+        Ok(before.read(tx, Slot::StopWait)?.waits(Harness::ClaudeCode))
+    })
     .unwrap();
+    fs::write(base.join("released"), "").unwrap();
+    let slow = record(end());
     wait_for(&mut fast, || false);
+    assert!(matches!(late, Err(crate::socket::Refusal::Unavailable)));
+    assert!(expired && !early);
+    assert!(!mark.exists(), "Fast did not clear the mark");
+    let slow = slow.unwrap();
     assert!(
         matches!(slow, Reply::Prelude {eligible: false, stamp: Some(s)} if &s.generation == before.generation())
     );
