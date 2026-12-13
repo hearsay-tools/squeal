@@ -18,10 +18,26 @@ impl Binding {
         &self.route.registration
     }
 }
-impl History<'_> {
+/// A peer-only epoch and its checked driver context. The epoch is never
+/// available on a private pair or an engine call.
+pub struct History<'a> {
+    epoch: &'a str,
+    ctx: Call<'a>,
+}
+impl<'a> std::ops::Deref for History<'a> {
+    type Target = Call<'a>;
+    fn deref(&self) -> &Self::Target {
+        &self.ctx
+    }
+}
+impl<'a> History<'a> {
+    pub fn call(&mut self) -> Result<&mut Call<'a>> {
+        self.ctx.recheck()?;
+        Ok(&mut self.ctx)
+    }
     /// Include in the private reply, never in Stats or an engine request.
     pub fn epoch(&self) -> &str {
-        self.fence.history.expect("history source").epoch()
+        self.epoch
     }
 }
 
@@ -102,10 +118,22 @@ impl HistoryAccess<'_> {
         hook_registration::before_engine(&service.scratch, settings, |env| {
             let fence =
                 LiveFence::driver(service, &source, &key, hook.harness, pins.as_ref(), changes);
-            let mut ctx = History {
+            let check = |_: &Scratch, _: &Path| {
+                service
+                    .registry
+                    .lock()
+                    .unwrap()
+                    .check_history(&history, end)
+                    .map_err(|_| std::io::Error::other("inactive root retired"))
+            };
+            fence.check(end)?;
+            let presence =
+                hook_presence::History::peer(&service.scratch, &settings.root, &check, now()?, end)
+                    .map_err(unavailable)?;
+            let ctx = Call {
                 scratch: &service.scratch,
                 settings: &history.settings,
-                handle: (),
+                history: Some(presence),
                 env,
                 owner: &service.lifecycle,
                 fence,
@@ -115,8 +143,12 @@ impl HistoryAccess<'_> {
                 deadline: end,
             };
             ctx.recheck()?;
-            let reply = driver(&mut ctx)?;
-            ctx.recheck()?;
+            let mut admitted = History {
+                epoch: history.epoch(),
+                ctx,
+            };
+            let reply = driver(&mut admitted)?;
+            admitted.ctx.recheck()?;
             Ok(reply)
         })
     }

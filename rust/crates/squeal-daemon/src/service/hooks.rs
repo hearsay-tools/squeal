@@ -1,16 +1,19 @@
 //! The live hook boundary. Resolve a consumer once under lifecycle exclusion;
 //! thereafter a driver owns the exact turn, never a lookup recipe.
+mod call;
+pub use call::Call;
+pub(crate) type Live<'a> = Call<'a>;
 pub(super) mod drive;
 mod expiry;
 mod fence;
 mod history;
-pub use history::{HistoryAccess, HistoryRequest};
+pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;
 use super::{Service, registry, unavailable};
 use crate::{
     consumers::{self, Key},
     context::Presence,
-    hook_registration,
+    hook_presence, hook_registration,
     lifecycle::Owner,
     receipts::{self, Authority, Route},
     registration::Handle,
@@ -161,89 +164,6 @@ impl Binding {
     }
 }
 
-pub(crate) type Live<'a> = Call<'a, &'a Handle>;
-pub type History<'a> = Call<'a, ()>;
-
-/// The history specialization has no handle, presence or engine operations.
-pub struct Call<'a, H> {
-    pub scratch: &'a Scratch,
-    pub settings: &'a Settings,
-    pub handle: H,
-    pub env: &'a WorktreeEnv,
-    pub owner: &'a Owner,
-    pub(crate) fence: LiveFence<'a>,
-    pub(crate) book: &'a Book,
-    pub key: Key,
-    pub pins: Option<Pins>,
-    pub deadline: Instant,
-}
-impl<'a> Live<'a> {
-    fn engine_source(&self) -> Result<&'a Engine> {
-        self.fence.engine.ok_or(Refusal::Unavailable)
-    }
-    pub fn engine(&self) -> Result<&'a Handle> {
-        Ok(&self.engine_source()?.handle)
-    }
-    pub fn presence(&self) -> Result<Presence> {
-        self.recheck()?;
-        self.fence
-            .engine
-            .unwrap()
-            .presence(self.fence.service, now()?)
-    }
-}
-impl<H> Call<'_, H> {
-    pub fn recheck(&self) -> Result<()> {
-        self.fence.check(self.deadline)?;
-        if let Some((c, p)) = &self.pins {
-            if c.key() != &self.key || p.identity().action != *c.generation() {
-                return Err(Refusal::Conflict);
-            }
-            if self.fence.history.is_some() {
-                self.book.quiescent(p).map_err(refusal)?;
-            } else {
-                self.book.current(p).map_err(refusal)?;
-            }
-        } else {
-            self.fence.check_absent()?;
-        }
-        Ok(())
-    }
-    /// Update the lifecycle CAS too, not only the caller's turn counter.
-    pub fn advance(&mut self, p: receipts::Pin) -> Result<()> {
-        let (_, turn) = self.pins.as_mut().ok_or(Refusal::Conflict)?;
-        if turn.identity() != p.identity() {
-            return Err(Refusal::Conflict);
-        }
-        *turn = p.clone();
-        self.fence.expected = Some(p);
-        self.recheck()
-    }
-    pub fn adopt(&mut self, c: consumers::Pin) -> Result<()> {
-        let (bound, p) = self.fence.bound.take().ok_or(Refusal::Conflict)?;
-        if bound != c || c.key() != &self.key {
-            return Err(Refusal::Conflict);
-        }
-        self.fence.expected = Some(p.clone());
-        self.pins = Some((c, p));
-        self.recheck()
-    }
-    pub fn end_child(&mut self) -> Result<()> {
-        self.recheck()?;
-        let (c, p) = self.pins.as_ref().ok_or(Refusal::Conflict)?;
-        self.owner.end_child(
-            &self.settings.root,
-            c,
-            p.identity().harness,
-            now()?,
-            &mut self.fence,
-            self.deadline,
-        )?;
-        self.pins = None;
-        self.recheck()
-    }
-}
-
 /// Resolve the requester, never the token owner. Both admission paths call
 /// this under lifecycle exclusion. Besides unpaired Prepare, only the live
 /// engine can receive controls for a wait on an absent registration.
@@ -310,7 +230,7 @@ impl Service {
         let mut ctx = Live {
             scratch: &self.scratch,
             settings: &engine.settings,
-            handle: &engine.handle,
+            history: None,
             env: &env,
             owner: &self.lifecycle,
             fence,

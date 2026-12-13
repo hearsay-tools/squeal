@@ -50,6 +50,8 @@ fn peer(f: &Fixture, name: &str) -> Settings {
 
 fn epoch(ctx: &mut History<'_>) -> Reply {
     assert_eq!(ctx.env.root(), ctx.settings.root);
+    assert!(matches!(ctx.engine(), Err(Refusal::Unavailable)));
+    ctx.presence()?;
     Ok(object! {"epoch"=>ctx.epoch()})
 }
 
@@ -153,7 +155,8 @@ fn a_bound_vote_requires_the_exact_epoch_settings_and_live_token() {
             &vote,
             HistoryRequest::Bound(expected),
             end(),
-            |ctx| {
+            |history| {
+                let ctx = history.call()?;
                 let (_, pin) = ctx.pins.as_ref().unwrap();
                 let settled = ctx
                     .book
@@ -161,7 +164,7 @@ fn a_bound_vote_requires_the_exact_epoch_settings_and_live_token() {
                     .map_err(|_| Refusal::Conflict)?
                     .unwrap();
                 ctx.advance(settled.pin)?;
-                epoch(ctx)
+                epoch(history)
             },
         )
     };
@@ -192,10 +195,11 @@ fn checked_admission_rejects_an_old_durable_turn_and_an_inflight_writer() {
             epoch,
         )
     };
-    history(s, &f.settings, &hook, |ctx| {
-        let (c, _) = ctx.pins.as_ref().unwrap();
+    history(s, &f.settings, &hook, |history| {
+        let (c, _) = history.pins.as_ref().unwrap();
         let stamp = writer::snapshot(&s.scratch, StoreKind::Main, |tx| c.turn_stamp(tx)).unwrap();
-        assert_eq!(checked(&stamp), epoch(ctx));
+        assert_eq!(checked(&stamp), epoch(history));
+        let ctx = history.call()?;
         let (c, p) = ctx.pins.as_ref().unwrap();
         let writing = ctx.book.writing(p, None, true, end()).unwrap();
         assert_eq!(checked(&stamp), Err(Refusal::Busy));
@@ -206,7 +210,7 @@ fn checked_admission_rejects_an_old_durable_turn_and_an_inflight_writer() {
             .unwrap();
         ctx.advance(next)?;
         assert_eq!(checked(&stamp), Err(Refusal::Conflict));
-        epoch(ctx)
+        epoch(history)
     })
     .unwrap();
 }
