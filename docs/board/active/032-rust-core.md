@@ -29,13 +29,13 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-79 Bounded projection | planned | Q1 engine and service file detail | Cap before copies, preserve counts and fence peer and registration changes |
-| 032-80 Request rules | planned | Q4–5 socket and registration | One literal settings equality and one set of request bounds proven at both entries |
-| 032-81 Cold discovery | planned | Q2 engine scan before first inventory | Count first publication and offers under unrelated growth. Fix reproduced loss without weakening relevant growth fences |
-| 032-82 Idle journal | planned | Q7 ordered no-op passes | Separate no-op and changed jobs. Avoid needless write locks where safe without skipping stale cursor and withdrawal checks |
-| 032-83 Hook exchange | planned | Typed hook payload and Q6 dependency | Strict codec, bounded events and exact verdicts with JS examples |
-| 032-84 Shell oracle | planned | Selected runtime 0.1.811 | Golden shell cases checked by production TypeScript adapters cover controls and bytes |
-| 032-85 Early challenge | planned | Independent risk analysis | Minimal adversarial checks before hook assembly, not the final review |
+| 032-79 Bounded projection | running (`78efe9ec`) | Q1 engine and service file detail | Cap before copies, preserve counts and fence peer and registration changes |
+| 032-80 Request rules | running (`e4def38a`) | Q4–5 socket and registration | One literal settings equality and one set of request bounds proven at both entries |
+| 032-81 Cold discovery | running (`9e2b76a2`) | Q2 engine scan before first inventory | Count first publication and offers under unrelated growth. Fix reproduced loss without weakening relevant growth fences |
+| 032-82 Idle journal | running (`9bb6d93c`) | Q7 ordered no-op passes | Separate no-op and changed jobs. Avoid needless write locks where safe without skipping stale cursor and withdrawal checks |
+| 032-83 Hook exchange | running (`f07d1c8c`) | Typed hook payload and Q6 dependency | Strict codec, bounded events and exact verdicts with JS examples |
+| 032-84 Shell oracle | running (`0236ce8b`) | Selected runtime 0.1.811 | Golden shell cases checked by production TypeScript adapters cover controls and bytes |
+| 032-85 Early challenge | running (`0e489556`) | Independent risk analysis | Minimal adversarial checks before hook assembly, not the final review |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
