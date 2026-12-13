@@ -9,6 +9,7 @@ mod fence;
 pub(super) mod history;
 mod prelude;
 mod private;
+pub(in crate::service) mod transfer;
 pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;
 mod native;
