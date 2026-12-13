@@ -91,7 +91,7 @@ pub(super) enum Command {
     Nudge,
     Evidence,
     Fresh,
-    Confirm,
+    Confirm { pin_idle: bool },
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
 }

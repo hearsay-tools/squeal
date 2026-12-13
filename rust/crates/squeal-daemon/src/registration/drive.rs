@@ -125,19 +125,19 @@ impl Driver {
         }
         let result = match &call.command {
             Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
-            Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm
+            Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm { .. }
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
             }
-            Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm => {
+            Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm { .. } => {
                 // Discovery needs the busy host. For a fresh cut during a
                 // flight, drain due work and require the same disk pass and
                 // final peer fence as confirmation, or refuse.
                 if matches!(call.command, Command::Fresh) && e.control().running {
-                    call.command = Command::Confirm;
+                    call.command = Command::Confirm { pin_idle: false };
                 }
-                if !matches!(call.command, Command::Confirm) {
+                if !matches!(call.command, Command::Confirm { .. }) {
                     e.reconcile();
                     self.active(e);
                 }
@@ -179,7 +179,7 @@ impl Driver {
         let view = e.status_view();
         if matches!(
             call.command,
-            Command::Evidence | Command::Fresh | Command::Confirm | Command::Inspect
+            Command::Evidence | Command::Fresh | Command::Confirm { .. } | Command::Inspect
         ) {
             return Response::Evidence(evidence::capture(
                 &view,
@@ -217,7 +217,8 @@ impl Driver {
             return Ok(false);
         }
         let running = c.running;
-        if matches!(call.command, Command::Confirm) {
+        let pin_idle = matches!(call.command, Command::Confirm { pin_idle: true });
+        if matches!(call.command, Command::Confirm { .. }) {
             match j.engine_mut().confirm_inputs(epoch()?) {
                 Ok(true) => (),
                 Ok(false) => {
@@ -238,7 +239,7 @@ impl Driver {
             // we have not processed. The final forced check covers this sample.
             let worktree = j.engine().worktree();
             crate::writer::snapshot(&pool.scratch, squeal_store::StoreKind::Main, |tx| {
-                proof.stamp(tx, worktree, running)
+                proof.stamp(tx, worktree, running, pin_idle)
             })?;
         }
         #[cfg(test)]
@@ -270,7 +271,7 @@ impl Driver {
     fn refuse_confirmation(&mut self) {
         if let Some(call) = self
             .refresh
-            .take_if(|c| matches!(c.command, Command::Confirm))
+            .take_if(|c| matches!(c.command, Command::Confirm { .. }))
         {
             let _ = call.reply.try_send(Err(io::ErrorKind::WouldBlock.into()));
         }

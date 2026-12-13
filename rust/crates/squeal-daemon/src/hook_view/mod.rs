@@ -116,22 +116,35 @@ impl Owner<'_> {
 
     pub fn refresh(&self, end: Instant) -> io::Result<Cut<'_>> {
         self.scratch.validate_root(self.env.root())?;
-        let e = self.handle.evidence(end)?;
-        if !e.fresh || e.registration != self.handle.incarnation() || e.growth.is_none() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(Cut {
-            owner: self,
-            evidence: Arc::new(e),
-            end,
-        })
+        self.cut(self.handle.evidence(end)?, end)
     }
 
     /// Like refresh, but compare the ready publication to disk during a flight
     /// instead of queuing discovery behind it. Still project and recheck the cut.
     pub fn fresh(&self, end: Instant) -> io::Result<Cut<'_>> {
         self.scratch.validate_root(self.env.root())?;
-        let e = self.handle.fresh(end)?;
+        self.cut(self.handle.fresh(end)?, end)
+    }
+
+    /// Try the existing publication only. None means no stable proof, not a
+    /// failed registration. Compare the saved seed inside `Cut::project` and
+    /// discard the projection on any error, including the final recheck.
+    pub fn published(&self, end: Instant) -> io::Result<Option<Cut<'_>>> {
+        self.scratch.validate_root(self.env.root())?;
+        if Instant::now() >= end {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        match self.handle.published(end) {
+            Ok(e) => self.cut(e, end).map(Some),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                self.handle.live()?;
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn cut(&self, e: Evidence, end: Instant) -> io::Result<Cut<'_>> {
         if !e.fresh || e.registration != self.handle.incarnation() || e.growth.is_none() {
             return Err(io::ErrorKind::InvalidData.into());
         }

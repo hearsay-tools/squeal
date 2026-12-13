@@ -18,9 +18,8 @@ use std::{
 #[derive(PartialEq)]
 pub struct Evidence {
     policy: std::sync::Arc<squeal_policy::LoadedPolicy>,
-    // A busy owner compares the existing publication rather than replacing
-    // it. Pin its ledger stamp even before the hook takes its SQL guard.
-    flight_ledger: Option<[u8; 32]>,
+    // Comparisons of existing publications bind the ledger before the SQL guard.
+    ledger: Option<Ledger>,
     /// A stamp covered by the final journal check. Absent for inspection.
     pub growth: Option<u64>,
     pub registration: String,
@@ -36,16 +35,23 @@ pub struct Evidence {
     pub files: Vec<File>,
 }
 
+#[derive(PartialEq)]
+struct Ledger {
+    running: bool,
+    stamp: [u8; 32],
+}
+
 impl Evidence {
     pub(super) fn stamp(
         &mut self,
         tx: &rusqlite::Transaction<'_>,
         worktree: &str,
         running: bool,
+        pin_idle: bool,
     ) -> rusqlite::Result<()> {
         self.growth = Some(crate::inventory::stamp(tx)?);
-        if running {
-            self.flight_ledger = Some(tx.query_row(
+        if running || pin_idle {
+            let stamp = tx.query_row(
                 "SELECT value FROM meta WHERE key='dev.ledger.'||?||'.stamp'",
                 [worktree],
                 |r| {
@@ -64,7 +70,8 @@ impl Evidence {
                     }
                     Ok(squeal_keys::digest::sha256(&[stamp.as_bytes()]))
                 },
-            )?);
+            )?;
+            self.ledger = Some(Ledger { running, stamp });
         }
         Ok(())
     }
@@ -162,6 +169,15 @@ impl Handle {
     pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {
         self.read_evidence(Command::Fresh, deadline)
     }
+    /// Reject on the last observation to avoid queueing behind bootstrap or
+    /// discovery. Only the owner can prove a publication, never this hint.
+    pub(crate) fn published(&self, deadline: Instant) -> io::Result<Evidence> {
+        let last = self.last()?;
+        if !last.ready || last.quiet {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        self.read_evidence(Command::Confirm { pin_idle: true }, deadline)
+    }
     /// Inspect pending work during discovery or a long flight. Never a current claim.
     pub fn hook_status(&self, deadline: Instant) -> io::Result<Evidence> {
         self.read_evidence(Command::Inspect, deadline)
@@ -178,7 +194,12 @@ impl Handle {
     pub fn confirm(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
         Ok(before.fresh
             && before.registration == self.incarnation()
-            && self.read_evidence(Command::Confirm, deadline)? == *before)
+            && self.read_evidence(
+                Command::Confirm {
+                    pin_idle: before.ledger.is_some(),
+                },
+                deadline,
+            )? == *before)
     }
     /// Use the original handle and deadline. Also recheck the outer service/consumer pins.
     pub fn recheck(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
@@ -246,7 +267,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
         .collect();
     Ok(Evidence {
         policy: view.policy(),
-        flight_ledger: None,
+        ledger: None,
         growth: None,
         registration: view.incarnation().into(),
         revision: c.revision,
