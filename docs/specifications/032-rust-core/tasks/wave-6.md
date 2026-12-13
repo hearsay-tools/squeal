@@ -540,3 +540,16 @@ fencing and a later config using the stored growth. Keep FIFO and expiry.
 Own engine `keying/observed.rs` only `Keying::merge_shared`, assembly
 `learn.rs` only `WorktreeEngine::merge_shared`, peer tests and assembly notes.
 63 owns the rest of observed and learn. No scheduler or daemon edits.
+
+### 032-67 repair 2: peer catch-up (S1)
+
+Use /worker. S1 reproduced on the B2 repair. Two linked roots load
+different modules in the same project and test. At B's growth commit,
+A's settled pass is still current to an ordinary reader. A delayed result
+retry can also publish current before ack. In the merge transaction,
+withdraw superseded claims for affected peers. Protect delayed inventories
+and results. Retain history, same-key recovery and unrelated project
+progress. Do not recapture pending writes or wait inside a transaction.
+Test the frozen reader at both cuts, retry, equivalent observations and
+recovery. Same ownership as the first 67 repair, plus `Delta::merge` and
+growth reporting in `inventory/shared.rs`. 63 owns `Delta::capture`.
