@@ -2896,3 +2896,73 @@ Pending; never revert. Carry original budget into 127. Test timeout, rekey,
 claim races, cancelled polling, registration on other root, launch on this
 root and replacement. No CLI, service fields/table, private, socket, Step
 layout or non-idle edits. Communicate adapter signature and required expiry.
+
+## 032-231 First Fast on recorded facts
+
+Finish. Start D `service/hooks/drive/fast/first.rs::Opening` after 216.
+Own new `fast/first/recorded.rs`, declaration, focused gates and narrow
+visibility through drive. Provide one state machine for private and peer,
+not dispatch. Only eligible missing nonquiet main after checked launch
+suppression. Capture 172 before grace and keep original event clock,
+settings, policy evidence and peer epoch or private kind. Use 216's H
+machine and Opening, 203 `recorded_stop`, checked 186 fence during drain,
+actual decision guard and End/CountHold, no nudge, no Fresh, no debt.
+Return delay or bounded Git request for outside ownership; no sleep, peer
+book, receipt or unbounded inputs in parked state. Call win before first
+mutation, adopt after success only. No fallback from failed engine calls.
+Supply charged bytes, reentry API and exact guard needs. Prove stopped
+history, ABA, change during drain, accepted prior, lost output and overflow
+rollback before any side commit. Preserve 216 tests. 224 owns history.rs,
+229 private entry. No socket, service fields, dispatch, CLI or step edits.
+
+## 032-232 Private Stop process proof
+
+Finish. Start D `tests/hook_process/history.rs::without_engine`. Own new
+`tests/hook_process/history/stop.rs` and that declaration only. Use existing
+217 and 218 with matching squeal CLI and allocator dev binary. Real private
+**registered** Fast with no service, both quiet and ordinary Stopped,
+Codex real child and fork cleanup where legal. Capture stdout, stderr, exit,
+actual payment and suppression on the next call, refused/lost vote leaves
+news owed, no accidental launch, exact turn and generation. Check against
+TS behavior and recorded attribution per 210; no stale current claims.
+Test original inputs, not hand-crafted stand-in replies. No Slow, missing
+main, peer proof or CLI/launcher edits yet. If blocked send first concrete
+failure, isolate it, never loosen the assertion. Run serial focused tests
+both Node orders. Give short reproduction and any timing limits; no
+shipping latency claim.
+
+## 032-233 Scratch observation messages
+
+Finish. Start D `socket/message/transfer.rs`, the offline 219 codec. Own
+D socket message, response checks, client and narrow Request declarations,
+focused socket tests and one explicit refusal arm in service dispatch.
+Adapt 219 to existing local development IPC for the private long-running
+Stop's two typed messages. No public client API, new listener, endpoint,
+production path, change to authentication or new authority. Preserve all
+current checks; ordinary requests cannot attach observer progress. One
+absolute two-second window, validated scratch clone, server and Ready state,
+bounded parsing and strict response family, no data logging or retry.
+Recognizable malformed Finish must reach the consuming handler as invalid
+material, not simply disappear. Keep refusal until the separate 220/223
+join. 222 adjusts FinishReply for Unbound, preserve it. Expose typed
+internal interface and document what receiver still checks. Test positive
+and negative codec and local handler plumbing on disposable test fixtures,
+including lengths and deadline. No edits to observer modules, service
+logic, CLI, inherited pairs or real user stores.
+
+## 032-234 Compact first answer
+
+Repair. Start H `header/registration/overflow.rs` and 177 tests. Own H
+header packing and focused tests only. Read 169 and 196 actual thresholds.
+After existing complete forms fail try a lossless compact form for the
+whole head and disclosure, keeping all actions, counts, origins, policy
+budget, omitted count, first why, uncertainty, warnings, tier and side
+meaning and intact shell commands. Cover 196 N=7329 plus 156 and the
+N=7484 compact example, Code shift, astral and shell names, standard and
+recorded. Preserve exact existing normal output. Keep strict Incomplete
+if indivisible content cannot fit; never hide an actual group, truncate
+commands, substitute a lookup, advance debt or change cap. Name the
+remaining irreducible cases separately for D15; compact prose alone does
+not resolve a missing block. No D, oracle or host output changes. Test
+adjacent sizes and guard realistic interactions with the relevant H
+fixtures. Report any conflicting downstream 216 expectation separately.

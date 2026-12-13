@@ -168,6 +168,10 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-228 Direct engine Slow | running (`1184bd61`) | D live Slow admission | Check original durable turn at one registration-wide write, continue the same policy with no duplicate RecordWait |
 | 032-229 Private entry integration | running (`701a379e`) | D private entry | Serialize each admission with preflight, not the Fast grace, and prove Slow can record before End without invalidating Git |
 | 032-230 Peer Wait observation | running (`b3ad1b98`) | D history idle and first live binding | Poll under the original cutoff, recompare each turn, cancel before claims and bind once on arrival |
+| 032-231 First Fast on recorded facts | planned | D Fast first and recorded driver | A checked first private or peer Stop waits outside lifetime, guards absence through final admission and pays only the admitted answer |
+| 032-232 Private Stop process proof | planned | D hook_process | Real native Stops with no service prove exact output, payment and no launch, including a real child and a fork |
+| 032-233 Scratch observation messages | planned | D internal scratch socket | Deliver the two bounded 219 messages through existing checked clone service infrastructure with one deadline and no fallback |
+| 032-234 Compact first answer | planned | H registration packing | Recover the demonstrated fitting actions at the one-unit and long-name boundaries without losing a line, reason, path or remedy |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
