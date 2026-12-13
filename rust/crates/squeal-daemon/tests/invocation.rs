@@ -86,6 +86,35 @@ fn waiter_rotates_polls_and_votes_once_after_stderr() {
     );
 }
 
+#[test]
+fn no_entry_base_leaves_relative_before_a_recognition_miss() {
+    let mut f = Fixture::new();
+    f.name = "pre-tool-use";
+    let guard = ServerGuard::acquire(&f.scratch).unwrap();
+    let peer = Arc::new(Peer(Mutex::default(), |_| Reply::Miss));
+    let (server, mut provider) = serve(&f, &guard, peer.clone());
+    let (input, mut writer) = pipe().unwrap();
+    let body = br#"{"session_id":"s","hook_event_name":"PreToolUse","cwd":".",
+                    "tool_name":"Bash","tool_input":{"command":"node --test"}}"#;
+    writer.write_all(body).unwrap();
+    drop(writer);
+    let (_reader, output) = pipe().unwrap();
+    let result = run(
+        &f.entry(),
+        Streams::new(&input, &output, &output),
+        &mut Route(f.at.clone()),
+        &mut provider,
+        |_| true,
+    );
+    server.close().unwrap();
+    assert_eq!(result.decision, Decision::Miss);
+    let actions = peer.0.lock().unwrap();
+    let [Action::Prepare(p)] = actions.as_slice() else {
+        panic!()
+    };
+    assert!(matches!(&p.event, squeal_hooks::Event::Before { cwd, .. } if cwd == "."));
+}
+
 struct Peer<F>(Mutex<Vec<Action>>, F);
 impl<F: Fn(usize) -> Reply + Send + Sync + 'static> Handler for Peer<F> {
     fn handle(&self, req: Request, _: Instant) -> socket::Reply {

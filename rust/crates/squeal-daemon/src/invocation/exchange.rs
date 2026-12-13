@@ -6,7 +6,7 @@ use squeal_hooks::{
     shell::{Call, Fault},
 };
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -129,6 +129,21 @@ pub(super) fn decide(
     prepare(provider, call, entry, by).unwrap_or_else(|fault| (Err(fault), None))
 }
 
+// Like path.resolve before realpath in shared/deny.ts. The service alone
+// follows symlinks and checks containment against the pinned registration.
+fn resolve_before(event: &mut Event, provider: &dyn Provider) {
+    if let Event::Before { cwd, .. } = event
+        && let Some(relative) = cwd.as_str().map(Path::new).filter(|p| p.is_relative())
+        && let Some(base) = provider.entry_cwd().filter(|p| p.is_absolute())
+        && base.to_str().is_some_and(|s| !s.contains('\0'))
+    {
+        let resolved = squeal_store::layout::normalize(&base.join(relative));
+        if let Some(path) = resolved.to_str() {
+            *cwd = path.into();
+        }
+    }
+}
+
 fn prepare(
     provider: &mut dyn Provider,
     call: &Call,
@@ -139,7 +154,12 @@ fn prepare(
         return Err(MISS);
     }
     let hook = call.prepare(None, entry.started_ms, entry.process.clone());
+    // Check the original spelling before normalization can erase invalid components.
     hook.encode().map_err(|_| Fault("invalid hook request"))?;
+    let Action::Prepare(mut p) = hook.action else {
+        return Err(MISS);
+    };
+    resolve_before(&mut p.event, provider);
     if !entry.active(by) {
         return Err(MISS);
     }
@@ -155,9 +175,6 @@ fn prepare(
     {
         return Err(MISS);
     }
-    let Action::Prepare(mut p) = hook.action else {
-        return Err(MISS);
-    };
     p.generation = binding.generation.clone(); // final size and pin checked again by socket::call
     let client = Client {
         binding,

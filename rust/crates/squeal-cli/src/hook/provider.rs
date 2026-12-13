@@ -195,6 +195,10 @@ impl<'a> Client<'a> {
 }
 
 impl Provider for Client<'_> {
+    fn entry_cwd(&self) -> Option<&Path> {
+        Some(&self.fixture.cwd)
+    }
+
     fn connect(&mut self, call: &Call, entry: &Entry, by: Instant) -> Connection {
         use Event::*;
         let root = self.root(call.at)?;

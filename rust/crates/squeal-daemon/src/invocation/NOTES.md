@@ -59,6 +59,18 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    End across the ordered distinct clones, under the one entry deadline.
    Lifecycle only, no ensure, launch or engine unregister.
 
+## Relative Before cwd (032-147)
+
+`Provider::entry_cwd(&self) -> Option<&Path>` supplies the literal absolute
+entry directory (`fixture.cwd` in the CLI), not the retained session root.
+After routing and original hook validation, only the outbound Before event
+resolves relative cwd against that base. This includes Antigravity's nonempty
+`run_command` override. Fold `.` and `..` before following links, as in
+`shared/deny.ts`. Leave absolute inputs alone. No filesystem lookup here:
+106 owns realpath and containment. A missing or invalid base leaves the path
+relative, a recognition miss in 117, not a reason to skip turn resume.
+Lone surrogates stay unconverted. Both spellings must fit the hook codec.
+
 ## Limits and evidence
 
 - Use `stdio` **only** in a dedicated, expendable hook process. Its sole

@@ -13,6 +13,7 @@ use squeal_hooks::{
 use squeal_json::JsString;
 use std::{
     io,
+    path::Path,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
@@ -48,6 +49,12 @@ pub struct Binding {
 }
 
 pub trait Provider {
+    /// Literal absolute hook entry directory, independent of the retained root.
+    /// Without it a relative Before cwd stays a command recognition miss.
+    fn entry_cwd(&self) -> Option<&Path> {
+        None
+    }
+
     /// Resolve once, including any lifecycle open and ensure in event order.
     /// None is deliberate silence (e.g. first launch without a prior store).
     /// Use Err on uncertainty. Honor `by` even inside the provider.

@@ -1,5 +1,7 @@
 //! Real socket framing and subprocess stdio. The desk scripts the decision,
 //! not the CLI or the offline lifecycle writer.
+#[path = "desk/before.rs"]
+mod before;
 #[path = "desk/routes.rs"]
 mod routes;
 
