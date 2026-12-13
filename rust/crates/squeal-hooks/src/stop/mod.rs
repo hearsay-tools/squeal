@@ -2,10 +2,12 @@
 //! Times are ms on a monotonic timeline anchored at entry epoch (see NOTES.md).
 
 mod fast;
+mod idle;
 mod required;
 mod slow;
 
 pub use fast::*;
+pub use idle::*;
 pub use required::*;
 pub use slow::*;
 

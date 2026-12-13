@@ -24,3 +24,6 @@ fn prompt_then_idle_in_the_same_ms_fences_the_old_slow_hold() {
 
 #[path = "stop/fast.rs"]
 mod fast;
+
+#[path = "stop/idle.rs"]
+mod idle;
