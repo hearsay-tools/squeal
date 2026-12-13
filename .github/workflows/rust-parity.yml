@@ -127,9 +127,7 @@ jobs:
           cargo build --locked -j 2 -p squeal-daemon --features daemon-allocator --bin squeal-dev
           cargo clippy --locked -j 2 -p squeal-daemon --features daemon-allocator --all-targets -- -D warnings
       # Keep the Node-backed hook targets explicit. report_limit and stop_text
-      # import tsx from the root install. For 032-131 add --test hook_process
-      # to daemon() below (daemon-allocator), setting SQUEAL_BIN="$PWD/target/debug/squeal"
-      # alongside SQUEAL_NODE to use the matching CLI built above.
+      # import tsx from the root install.
       - name: Clone daemon on both Node pairings
         working-directory: rust
         timeout-minutes: 20
@@ -138,10 +136,12 @@ jobs:
           daemon() {
             # Include the registration and service fault cuts in the library. Only
             # launch's ignored user-systemd scope probe needs a real user bus.
-            SQUEAL_NODE="$1" SQUEAL_PEER_NODE="$2" cargo test --locked -j 2 -p squeal-daemon \
+            SQUEAL_BIN="$PWD/target/debug/squeal" SQUEAL_NODE="$1" SQUEAL_PEER_NODE="$2" \
+              cargo test --locked -j 2 -p squeal-daemon \
               --features daemon-allocator --lib --test registration --test service --test ledger \
               --test inventory --test results --test journal --test live \
               --test socket --test commands --test hook_view --test hook_read --test confirmation \
+              --test hook_presence --test hook_process \
               --test report_limit --test stop_facts --test stop_text -- --ignored --test-threads=1
           }
           daemon "$FLOOR_NODE" "$dev"
