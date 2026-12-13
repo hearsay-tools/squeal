@@ -196,11 +196,10 @@ impl Service {
         mut slot: Slot,
         mut input: Input<'_>,
         end: Instant,
-        encode: impl FnOnce(Option<Target>, Answer) -> Reply,
+        mut encode: impl FnOnce(Option<Target>, Answer) -> Reply,
     ) -> Reply {
         let hook = slot.original().clone();
         let end = end.min(slot.expiry());
-        let mut encode = Some(encode);
         loop {
             // Admit(None) must still find a peer. Only after confirmed record
             // (or authenticated transfer) can this event bind the first engine.
@@ -216,8 +215,7 @@ impl Service {
                     |ctx| {
                         let state = input.admit(ctx, &hook)?;
                         let reply = ctx.resume_slow(&hook, state, || slot.spend().is_ok())?;
-                        let encoded =
-                            encode.take().unwrap()(Some(Target::Engine(id.clone())), reply)?;
+                        let encoded = encode(Some(Target::Engine(id.clone())), reply)?;
                         let (_, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
                         ctx.book.quiescent(pin).map_err(refusal)?;
                         Ok(encoded)
@@ -235,19 +233,18 @@ impl Service {
                     let ctx = history.call()?;
                     let state = input.admit(ctx, &hook)?;
                     match ctx.history_slow(&hook, state, || slot.win().is_ok(), None)? {
-                        SlowStep::Done(reply) => encode.take().unwrap()(
-                            Some(Target::History(history.epoch().into())),
-                            reply,
-                        ),
+                        SlowStep::Done(reply) => {
+                            encode(Some(Target::History(history.epoch().into())), reply)
+                        }
                         SlowStep::Delay(state, delay) => {
                             let wait = slot.next_id()?;
                             park = Some((wait.clone(), Progress::Slow(state)));
                             let retry_ms =
                                 delay.as_millis().try_into().map_err(|_| Refusal::Invalid)?;
-                            encode.take().unwrap()(None, Answer::Pending { wait, retry_ms })
+                            encode(None, Answer::Pending { wait, retry_ms })
                         }
                         SlowStep::Tree(tree, by) => {
-                            probe = Some((tree, by));
+                            probe = Some((tree, by, encode));
                             Ok(squeal_json::Value::Null) // internal only, never sent
                         }
                     }
@@ -257,7 +254,7 @@ impl Service {
                 slot.publish(id, progress)?;
                 return Ok(value);
             }
-            let Some((tree, by)) = probe else {
+            let Some((tree, by, next_encode)) = probe else {
                 return Ok(value);
             };
             let git = hook_presence::Git {
@@ -270,6 +267,7 @@ impl Service {
                 Err(e) => return Err(unavailable(e)),
             };
             input = Input::Continue(tree.complete(head)?);
+            encode = next_encode;
         }
     }
 }

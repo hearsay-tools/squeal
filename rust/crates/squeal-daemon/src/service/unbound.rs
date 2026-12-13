@@ -283,7 +283,6 @@ impl<P> Checkout<P> {
 
     /// No intervening effect, or a *confirmed* intermediate one. Recheck
     /// cancellation and expiry after validation and entropy, under the gate.
-    #[cfg(test)]
     pub(super) fn park(self, progress: P) -> Result<WaitId>
     where
         P: Progress,

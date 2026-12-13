@@ -69,7 +69,8 @@ fn authenticated_finish_after_peer_burn_can_bind_or_park_without_recording() {
             .service
             .reserve_observer(&c.settings, &c.hook, &c.clock, end())
             .unwrap();
-        let n = c.open(slot.deadline()).unwrap();
+        let by = slot.deadline();
+        let n = c.open(by).unwrap();
         let engine = first_engine.then(|| c.register());
         let result = c
             .transfers
@@ -87,6 +88,17 @@ fn authenticated_finish_after_peer_burn_can_bind_or_park_without_recording() {
             panic!("lost handoff wait")
         };
         assert!(c.finish(n).is_err());
+        // The challenge cutoff applies only to Finish. A subsequent peer
+        // poll still has the original event budget, not the proof window.
+        let checkout = engine.is_none().then(|| {
+            let poll = Hook {
+                action: Action::Poll(wait.clone()),
+                ..c.hook.clone()
+            };
+            let (slot, _) = c.service.observations.poll(&c.settings, &poll).unwrap();
+            assert!(slot.expiry() > by);
+            slot
+        });
         let cancel = Hook {
             action: Action::Cancel(wait),
             ..c.hook.clone()
@@ -110,8 +122,30 @@ fn authenticated_finish_after_peer_burn_can_bind_or_park_without_recording() {
                 .unwrap();
         } else {
             observed.unwrap();
+            assert!(checkout.unwrap().spend().is_err());
             assert_eq!(c.service.writers[0].stats().submitted, before);
         }
         assert_eq!(crate::service::hooks::drive::Step::slow_calls(), (0, 0));
     }
+}
+
+#[test]
+fn proof_alone_cannot_restore_a_different_group_budget() {
+    let c = Case::new();
+    let reservation = c
+        .service
+        .reserve_observer(&c.settings, &c.hook, &c.clock, end())
+        .unwrap();
+    let nonce = c.open(reservation.deadline()).unwrap();
+    let finished = c
+        .transfers
+        .finish(SERVER, nonce, Some((c.b, &c.bytes)))
+        .unwrap();
+    // Valid proof but 20 s in the frozen machine, 120 s in the root policy.
+    assert!(
+        c.service
+            .restore_observer(reservation, finished, end(), |_, _| panic!())
+            .is_err()
+    );
+    assert!(c.finish(nonce).is_err());
 }
