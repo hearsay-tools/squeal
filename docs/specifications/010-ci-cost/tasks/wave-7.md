@@ -38,7 +38,7 @@ Own `scripts/landing-queue*.ts`, `test/landing-queue*.test.ts`. Implement the D1
 
 ## 010-49 (slice, use /worker)
 
-Own `scripts/prepare-release*.ts`, `test/prepare-release*.test.ts` and `scripts/package-codex-runtime.ts` for git replacement protection. Reuse packageCodexRuntime. Automate offline preparation and verification of install.sh, runtime and descriptor for one full SHA, matching root version and installer pin. Guard git replacements throughout. Verify again against the expected commit, not mutable manifest claims. Refuse existing outputs and unsafe paths. Print tag, asset names and digests for comparing with publication. No tags, hub changes, network or CI/review claim. Test wrong SHA, stale pin, symlinks, replace refs, partial output and tampering in scratch. Report interface early. 010-45 owns version logic; coordinate reuse through parent.
+Own `scripts/prepare-release*.ts`, `test/prepare-release*.test.ts` and `scripts/package-codex-runtime.ts` for git replacement protection and checking complete, lossless paths before extraction (including names with tabs). Reuse packageCodexRuntime. Automate offline preparation and verification of install.sh, runtime and descriptor for one full SHA, matching root version and installer pin. Guard git replacements throughout. Verify again against the expected commit, not mutable manifest claims. Refuse existing outputs and unsafe paths. Print tag, asset names and digests for comparing with publication. No tags, hub changes, network or CI/review claim. Test wrong SHA, stale pin, symlinks, replace refs, partial output and tampering in scratch. Report interface early. 010-45 owns version logic; coordinate reuse through parent.
 
 ## 010-50 (repair, use /worker)
 
