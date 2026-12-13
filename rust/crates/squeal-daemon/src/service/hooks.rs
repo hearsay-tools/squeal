@@ -55,6 +55,7 @@ pub(super) struct Engine {
     pub handle: Handle,
     started: i64,
     binding: Binding,
+    absent: drive::Absent,
 }
 
 /// The session authority is common, but history never has an engine handle.
@@ -92,6 +93,7 @@ impl Engine {
             handle,
             started,
             binding,
+            absent: drive::Absent::default(),
         }
     }
     pub(super) fn stop(&self) {
@@ -237,11 +239,13 @@ impl<H> Call<'_, H> {
 }
 
 /// Resolve the requester, never the token owner. Both admission paths call
-/// this under lifecycle exclusion; only unpaired Prepare permits absence.
+/// this under lifecycle exclusion. Besides unpaired Prepare, only the live
+/// engine can receive controls for a wait on an absent registration.
 fn requester(
     scratch: &Scratch,
     key: &Key,
     hook: &Hook,
+    absent_controls: bool,
     end: Instant,
 ) -> Result<Option<consumers::Pin>> {
     let known = writer::snapshot(scratch, StoreKind::Main, |tx| {
@@ -263,6 +267,9 @@ fn requester(
             Ok(Some(c))
         }
         None if requested.is_none() && matches!(hook.action, Action::Prepare(_)) => Ok(None),
+        None if absent_controls && matches!(hook.action, Action::Poll(_) | Action::Cancel(_)) => {
+            Ok(None)
+        }
         _ => Err(Refusal::Conflict),
     }
 }
@@ -285,7 +292,7 @@ impl Service {
         )
         .map_err(|_| Refusal::Invalid)?;
         let (pins, changes) = self.lifecycle.exclusive(end, || {
-            let pins = requester(&self.scratch, &key, hook, end)?
+            let pins = requester(&self.scratch, &key, hook, true, end)?
                 .map(|c| engine.bind(&c, hook.harness).map(|p| (c, p)))
                 .transpose()?;
             Ok((pins, engine.changes.load(Ordering::Acquire)))

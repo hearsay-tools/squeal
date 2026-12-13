@@ -1,4 +1,5 @@
 //! Fast Stop and shim settlement. Polls retain policy state, never a lease.
+mod absent;
 mod decide;
 mod observe;
 mod output;
@@ -11,6 +12,8 @@ use crate::{
     settlement::Action as Write,
     stop_facts, stop_text, writer,
 };
+pub(in crate::service::hooks) use absent::Absent;
+pub(super) use absent::control;
 use squeal_hooks::{Answer, PiRegistration, stop::FastAction};
 use squeal_json::JsString;
 use squeal_store::StoreKind;
@@ -140,19 +143,11 @@ fn begin(
             Ok(None)
         }
         stop::Entry::End { .. } => Err(Refusal::Invalid),
-        stop::Entry::Fast(machine) => {
-            // Both the observation and a parked poll require this exact pin.
-            let registration = if registered {
-                None
-            } else {
-                register(ctx, step)?
-            };
-            Ok(Some(FastState {
-                machine,
-                leaving_at,
-                registration,
-            }))
-        }
+        stop::Entry::Fast(machine) => Ok(Some(FastState {
+            machine,
+            leaving_at,
+            registration: None,
+        })),
     }
 }
 
@@ -186,6 +181,7 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     drive_step(
         ctx,
         step,
+        None,
         #[cfg(test)]
         Probe::default(),
     )
@@ -209,6 +205,7 @@ impl<'a> Step<'a> {
         drive_step(
             ctx,
             self,
+            None,
             Probe {
                 history,
                 before_end,
@@ -217,7 +214,12 @@ impl<'a> Step<'a> {
     }
 }
 
-fn drive_step(ctx: &mut Live<'_>, mut step: Step<'_>, #[cfg(test)] probe: Probe) -> Result<Reply> {
+fn drive_step(
+    ctx: &mut Live<'_>,
+    mut step: Step<'_>,
+    prior: Option<&squeal_hooks::WaitId>,
+    #[cfg(test)] probe: Probe,
+) -> Result<Reply> {
     let owner = hook_view::Owner::bind(
         ctx.scratch,
         ctx.handle,
@@ -226,7 +228,7 @@ fn drive_step(ctx: &mut Live<'_>, mut step: Step<'_>, #[cfg(test)] probe: Probe)
     )
     .map_err(unavailable)?;
     let generation = ctx.pins.as_ref().map(|(c, _)| c.generation().clone());
-    let state = match step.take_fast()? {
+    let mut state = match step.take_fast()? {
         Some(state) => state,
         None => match begin(ctx, &step, &owner)? {
             Some(state) => state,
@@ -239,6 +241,13 @@ fn drive_step(ctx: &mut Live<'_>, mut step: Step<'_>, #[cfg(test)] probe: Probe)
             }
         },
     };
+    if ctx.pins.is_none() {
+        if let Some(wait) = observe::grace(ctx, &owner, &step, &mut state.machine)? {
+            return absent::park(ctx, step, state, prior, wait.retry_ms);
+        }
+        absent::win(ctx, step.harness(), prior)?;
+        state.registration = register(ctx, &step)?;
+    }
     let phase = if state.machine.ensure_if_stale() {
         Phase::Precheck
     } else {

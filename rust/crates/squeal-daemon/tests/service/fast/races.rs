@@ -88,7 +88,7 @@ fn three_confirmed_revision_misses_do_not_install_unchecked_idle() {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn failure_after_at_stop_seed_stays_owed_not_a_reconstructed_header() {
+fn failure_during_first_stop_grace_is_in_the_one_registration_header() {
     let c = Case::start(
         Harness::ClaudeCode,
         r#""baseline":{"onStart":"lookup-then-run-missing"},"stop":{"waitMs":1500}"#,
@@ -106,41 +106,29 @@ test('arrived',async()=>{
     let h = c.handle();
     wait(|| h.temp().join("starts").exists());
     let reply = c.main(false);
+    assert!(c.turn("main").is_none());
     fs::write(h.temp().join("go"), "").unwrap();
     let Reply::Pending { wait: token, .. } = reply else {
         panic!("{:?}", reply.encode())
     };
     wait(|| h.last().is_ok_and(|o| o.notifications > 0 && !o.running));
     let reply = c.poll(token);
-    assert!(
-        matches!(
-            reply,
-            Reply::Answer {
-                answer: Answer::Silent,
-                report: None,
-                ..
-            }
-        ),
-        "{:?}",
-        reply.encode()
-    );
-    let reply = c.main(false);
     let Reply::Answer {
         answer: Answer::Context(text),
-        report: Some(id),
-        ..
+        generation: Some(g),
+        report: None,
     } = reply
     else {
         panic!("{:?}", reply.encode())
     };
     assert!(text.as_str().unwrap().contains("arrived"));
-    c.vote("main", id, true);
+    assert!(c.turn("main").unwrap().0.idle.is_none());
     assert!(matches!(
         c.main(false),
         Reply::Answer {
             answer: Answer::Silent,
             report: None,
-            ..
-        }
+            generation: Some(same),
+        } if g == same
     ));
 }

@@ -291,7 +291,7 @@ fn bounded(end: Instant) -> Instant {
 }
 
 // Always mint outside the gate. The wire token alone never proves identity.
-fn token(prefix: char) -> Result<String, Error> {
+pub(crate) fn token(prefix: char) -> Result<String, Error> {
     Ok(format!("{prefix}{:032x}", entropy()?))
 }
 

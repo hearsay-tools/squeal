@@ -10,6 +10,7 @@ mod step;
 use super::{Book, Live, Result, now, refusal};
 use crate::{receipts, settlement, socket::Refusal};
 pub(in crate::service) use effects::*;
+pub(super) use fast::Absent;
 use squeal_hooks::{Action, Event, Harness, Hook, Prepare, Reply, stop};
 use std::time::{Duration, Instant};
 pub(crate) use step::Parked;
@@ -21,6 +22,7 @@ fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
 
 pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply> {
     match &hook.action {
+        Action::Poll(id) | Action::Cancel(id) if ctx.pins.is_none() => fast::control(ctx, hook, id),
         Action::Verdict { report, accepted } => {
             let reply = Reply::Verdict {
                 report: report.clone(),

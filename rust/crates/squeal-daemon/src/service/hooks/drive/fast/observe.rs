@@ -68,3 +68,56 @@ impl Driver<'_> {
         .map_err(unavailable)?
     }
 }
+
+/// Absence permits only the decision to wait. Never seed, claim freshness or
+/// retain this observation for the eventual registered Stop decision.
+pub(super) fn grace(
+    ctx: &Live<'_>,
+    owner: &hook_view::Owner<'_>,
+    step: &Step<'_>,
+    machine: &mut stop::Fast,
+) -> Result<Option<stop::Pending>> {
+    use squeal_scheduler::Phase;
+    let clock = step.clock();
+    // Don't require an inspection when setup already consumed the grace.
+    if machine.grace(clock.now(), true, false).is_none() {
+        return Ok(None);
+    }
+    let engine = owner.inspect(ctx.deadline).map_err(unavailable)?;
+    let ext = owner
+        .external(
+            now()?,
+            step.prepare().process.as_ref(),
+            ctx.presence()?,
+            ctx.deadline,
+        )
+        .map_err(unavailable)?;
+    if engine.fresh
+        || engine.loaded() != ext.policy()
+        || engine.registration != ctx.handle.incarnation()
+    {
+        return Err(Refusal::Conflict);
+    }
+    let (pending, held) = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+        let status = ext.absent_status(tx, &ctx.key)?;
+        if engine.revision != status.revision {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let (stored, _) = stop_facts::stored_pending(&status.raw)?;
+        Ok((
+            stored || status.header.pending,
+            !status.header.holds.is_empty(),
+        ))
+    })
+    .map_err(unavailable)?;
+    ctx.recheck()?;
+    let fast = engine.files.iter().any(|file| {
+        file.owner.as_deref() == Some(squeal_policy::TESTS_GROUP)
+            && matches!(file.phase, Some(Phase::Queued | Phase::Running(_)))
+    });
+    Ok(machine.grace(
+        clock.now(),
+        pending || engine.refining || fast,
+        held || engine.hold_until.is_some() || engine.conflict,
+    ))
+}

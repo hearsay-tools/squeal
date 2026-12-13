@@ -169,6 +169,26 @@ impl<'a> Step<'a> {
         Ok(step)
     }
 
+    // First Stop parks before any receipt checkout. Its caller still has to
+    // win the absent token before opening and adopting a real registration.
+    pub(super) fn park_first(self, state: FastState) -> Parked {
+        Parked {
+            entry: self.entry,
+            state: State::Fast(state),
+        }
+    }
+    pub(super) fn resume_first(ctx: &mut Live<'_>, parked: Parked) -> Result<Self> {
+        ctx.deadline = ctx.deadline.min(parked.entry.deadline);
+        ctx.recheck()?;
+        Ok(Self {
+            entry: parked.entry,
+            state: Some(parked.state),
+            checkout: None,
+            poll: None,
+            won: true,
+        })
+    }
+
     pub(in crate::service) fn harness(&self) -> Harness {
         self.entry.harness
     }

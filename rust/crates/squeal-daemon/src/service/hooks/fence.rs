@@ -97,6 +97,9 @@ impl<'a> LiveFence<'a> {
             r.accepting(end)
         }
     }
+    pub(super) fn absence_epoch(&self) -> u64 {
+        self.changes
+    }
     pub(super) fn check_absent(&self) -> Result<()> {
         if self
             .binding()

@@ -130,7 +130,7 @@ fn bind(
     stamp: Option<&TurnStamp>,
     end: Instant,
 ) -> Result<Option<Pins>> {
-    let Some(consumer) = requester(&service.scratch, key, hook, end)? else {
+    let Some(consumer) = requester(&service.scratch, key, hook, false, end)? else {
         return if stamp.is_none() {
             Ok(None)
         } else {
