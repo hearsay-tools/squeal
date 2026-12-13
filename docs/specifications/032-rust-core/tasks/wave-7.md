@@ -3271,15 +3271,19 @@ lines early. Read 253's report when available.
 
 ## 032-255 Prove real registration attribution
 
-Finish after 248, 251 and 254. Own D `tests/hook_process/history` and
+Prove red before 254, green at integration. Own D `tests/hook_process/history` and
 minimal declaration. Use 253's real linked replacement schedule, check exact
 first historical header before and after B overwrites the same result key.
 Only A with shared proof gets time and revision, still no load or inferred
 flip, no peer frame after. Adjust affected 248 and 251 expected bytes from
 verified evidence, never mask arbitrary text or drop the conservative,
 compact, host-cut, recovery or payment assertions. Share small fixture
-helpers when identical. Run focused process cases serially on matching
-builds both Node orders. No runtime edits.
+helpers when identical. Run the new schedule serially on matching builds
+both Node orders, first proving the original unknown text on both sides of
+replacement. Then assert the recovered facts from 253 and commit this red
+regression. Report exact commands and filters. Do not copy 254 into your
+tree. The coordinator runs the joined proofs on both orders after 254.
+No runtime edits.
 
 ## Independent Wave 7 review
 
