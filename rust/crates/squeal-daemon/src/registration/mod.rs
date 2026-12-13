@@ -105,7 +105,7 @@ impl Pool {
         admission: Admission,
     ) -> io::Result<Handle> {
         let temp = Arc::new(Temp::create(&self.temp_parent)?);
-        let (handle, mail) = Handle::channel(&temp);
+        let (handle, mail) = Handle::channel(&temp, &settings);
         let owner = Owner {
             pool: self.clone(),
             id: id.to_owned(),

@@ -125,6 +125,7 @@ enum Thread {
     Done(Result<Exit, io::ErrorKind>),
 }
 struct Endpoint {
+    settings: Settings,
     incarnation: String,
     temp: PathBuf,
     shared: Arc<Shared>,
@@ -140,10 +141,11 @@ impl Drop for Endpoint {
 #[derive(Clone)]
 pub struct Handle(Arc<Endpoint>);
 impl Handle {
-    pub(super) fn channel(temp: &Temp) -> (Self, Mailbox) {
+    pub(super) fn channel(temp: &Temp, settings: &Settings) -> (Self, Mailbox) {
         let (tx, rx) = mpsc::sync_channel(16);
         let shared = Arc::new(Shared::default());
         let handle = Self(Arc::new(Endpoint {
+            settings: settings.clone(),
             incarnation: temp.incarnation.clone(),
             temp: temp.path.clone(),
             shared: shared.clone(),
@@ -155,6 +157,10 @@ impl Handle {
     pub(super) fn attach(self, join: thread::JoinHandle<io::Result<Exit>>) -> Self {
         *self.0.thread.lock().unwrap() = Thread::Running(join);
         self
+    }
+    /// Compare the actual registration, including the literal root and session environment.
+    pub(crate) fn matches(&self, settings: &Settings) -> bool {
+        !self.0.shared.stopped.load(Ordering::Acquire) && self.0.settings == *settings
     }
     pub fn incarnation(&self) -> &str {
         &self.0.incarnation
