@@ -3,6 +3,7 @@
 pub const VERSION: &str = env!("SQUEAL_VERSION");
 
 pub mod scratch;
+pub mod writer;
 
 #[cfg(feature = "daemon-allocator")]
 pub mod allocator;
