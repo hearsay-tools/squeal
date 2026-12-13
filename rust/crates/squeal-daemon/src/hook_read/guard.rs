@@ -66,9 +66,24 @@ impl Guard {
     }
 }
 
+pub(crate) enum Movement {
+    Inspection,
+    Main,
+}
+
 impl Step<'_> {
     /// No transaction, reservation-map lock or external wait may surround this call.
     pub fn recheck(&self) -> io::Result<()> {
+        match self.movement()? {
+            None => Ok(()),
+            Some(Movement::Inspection) => Err(io::Error::other("inspection changed")),
+            Some(Movement::Main) => Err(io::Error::other("main evidence changed")),
+        }
+    }
+
+    /// Only a successful comparison can report movement. A driver may discard
+    /// an uncommitted observation, never replay a submission or reuse its guard.
+    pub(crate) fn movement(&self) -> io::Result<Option<Movement>> {
         let g = &self.guard;
         if Instant::now() >= g.end {
             return Err(io::ErrorKind::TimedOut.into());
@@ -92,6 +107,7 @@ impl Step<'_> {
         {
             return Err(io::Error::other("edited paths changed"));
         }
+        let mut moved = None;
         match self.mode {
             Mode::Fresh(owner) => g
                 .fresh
@@ -100,17 +116,38 @@ impl Step<'_> {
                 .confirm(owner)?,
             Mode::Pending(owner) => {
                 hook_view::check_policy(root, g.external.policy())?;
-                if Some(&owner.inspect(g.end)?) != self.pending.as_ref() {
-                    return Err(io::Error::other("inspection changed"));
+                let before = self.pending.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+                let after = owner.inspect(g.end)?;
+                if after.fresh
+                    || after.registration != before.registration
+                    || after.loaded() != before.loaded()
+                {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                if after != *before {
+                    moved = Some(Movement::Inspection);
                 }
             }
             Mode::History(_) | Mode::RecordedStop(_) => {
                 hook_view::check_policy(root, g.external.policy())?
             }
         }
-        if !writer::snapshot(self.scratch, StoreKind::Main, |tx| g.revalidate(tx))? {
-            return Err(io::Error::other("main evidence changed"));
+        let valid = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
+            let valid = g.revalidate(tx)?;
+            if !valid && !g.pin.current(tx)? {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            Ok(valid)
+        })?;
+        if !valid {
+            if let Mode::Fresh(owner) | Mode::Pending(owner) = self.mode {
+                owner.handle().live()?;
+            }
+            moved.get_or_insert(Movement::Main);
         }
-        Ok(())
+        if Instant::now() >= g.end {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(moved)
     }
 }

@@ -233,3 +233,6 @@ fn oversized_status_keeps_the_handoff_and_hold_budget() {
 
 #[path = "evidence.rs"]
 mod evidence;
+
+#[path = "movement.rs"]
+mod movement;

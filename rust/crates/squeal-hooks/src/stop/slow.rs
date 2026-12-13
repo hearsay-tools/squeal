@@ -9,6 +9,7 @@ const REQUEST_MS: u64 = 2_000;
 const POLL_MS: u32 = 250;
 
 /// One waiting entry. Does not retain evidence, an engine handle or a delivery reservation.
+#[derive(Clone)]
 pub struct Slow {
     started: u64,
     turn: u64,

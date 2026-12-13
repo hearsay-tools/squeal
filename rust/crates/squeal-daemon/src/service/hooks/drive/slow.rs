@@ -215,11 +215,12 @@ fn decide(
             return Ok(Next::Pending(1));
         }
     }
-    let next = match machine.poll(clock.now(), &view, &required) {
+    // Even Pending can accept a handoff, start clocks or remember names.
+    // Never install those changes (or a terminal decision) on a torn read.
+    let mut tentative = machine.clone();
+    let next = match tentative.poll(clock.now(), &view, &required) {
         SlowAction::Silent => Next::Silent,
-        // No submission, claim or evidence retained. Fast may be committing
-        // its handoff right now. Defer checks the original outer pins.
-        SlowAction::Pending(p) => return Ok(Next::Pending(p.retry_ms)),
+        SlowAction::Pending(p) => Next::Pending(p.retry_ms),
         SlowAction::ReadTree { by_ms } => Next::Tree(by_ms),
         SlowAction::Request { groups, by_ms } => {
             let (tests, lint) = groups
@@ -241,7 +242,9 @@ fn decide(
             };
             let fallback = render()?.finish(None);
             let news = facts.fresh.then(render).transpose()?;
-            s.recheck()?;
+            if moved(&s)? {
+                return Ok(Next::Pending(1));
+            }
             return Ok(Next::Take(Box::new(report::Hold {
                 holds: view.holds,
                 handoff: view.handoff_ms.ok_or(io::ErrorKind::InvalidData)?,
@@ -252,8 +255,19 @@ fn decide(
             })));
         }
     };
-    s.recheck()?;
+    if moved(&s)? {
+        return Ok(Next::Pending(1));
+    }
+    *machine = tentative;
     Ok(next)
+}
+
+fn moved(s: &hook_read::Step<'_>) -> io::Result<bool> {
+    #[cfg(test)]
+    if let Some(run) = BEFORE_CHECK.take() {
+        run();
+    }
+    Ok(s.movement()?.is_some())
 }
 
 fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> Result<()> {
@@ -272,3 +286,14 @@ fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> R
 // Wave 9: dispatch these names to the lint producer under the same deadline.
 // Until then leave the observed checks open; never send them to the test owner.
 fn request_lint_groups(_ctx: &Live<'_>, _groups: &[String], _end: Instant) {}
+
+#[cfg(test)]
+thread_local! {
+    static BEFORE_CHECK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+#[cfg(test)]
+impl Step<'_> {
+    pub(in crate::service) fn before_slow_check(run: impl FnOnce() + 'static) {
+        BEFORE_CHECK.set(Some(Box::new(run)));
+    }
+}
