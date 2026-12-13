@@ -419,3 +419,23 @@ under the lifetime guard, never following links. Keep the retiring handle
 through timeout. Only a proven retirement permits replacement. Keep compact
 status available without waiting behind a slow root or holding a clone lock
 across a wait. Include the service binary's feature gate in its crate manifest.
+
+### Integration for 70: actual driver and handoff
+
+Read `squeal-daemon/src/service/NOTES.md`. Test `squeal-dev`, not a test
+facsimile. Feed explicit non-secret environment records including PATH
+and `GIT_NO_REPLACE_OBJECTS=1`. Keep all calls pinned. Check currentness
+and outcomes, not `ready` alone. In both Node orders include ignored tests
+in `--lib` (both `registration::` and `service::`), `--test registration`,
+`--test service`, ledger, inventory, results, journal and your live target.
+Keep the user-bus-only scope test out of hosted CI. Allow enough time for
+feature compilation and serial interleavings. Do not lose earlier coverage.
+
+Read all 12 shared 032-57 cases from `test/contracts/start-handoff/cases.json`
+and the 011-304 replay. Exercise the applicable schedules against actual
+Rust lifecycle code, including joining through replacement without a second
+launch or stopping the successor. Account explicitly for each case. The
+private daemon does not perform hook handoffs or decide whom `start` should
+stop from a stored record. Leave those launcher assertions open on 032-57,
+not a fabricated PASS or a test-only reimplementation. No edits to shared
+vectors or public CLI. Report scope and any real mismatches.
