@@ -50,11 +50,39 @@ Pure formatting for 119 (fast) and 120 (waiting). `J` below is
   On missing evidence for a named reason, inconsistent revision, unavailable
   sides or a refused status, fail preparation, not a clean answer. Tests cover
   stopped vs down, mismatches and late delivery. No claim of atomic snapshots.
-* No independent clipping or admission. `delivery::status` and prepared news
-  retain their own limits. The combined report can be longer. Drivers must
-  still check transport and harness limits and own the exact shown effects.
-  These checks don't exercise real wire delivery, clocks, extension hosts,
-  concurrent authority or Wave 9 production. No launcher benchmark before 10.
+* `delivery::status` and prepared news retain their own limits. Drivers
+  still check transport and own the exact shown effects. No launcher
+  benchmark before Wave 10.
+
+## Fast envelope (032-201)
+
+* For **first** Stop `Speak`, call `stop_text::admit_fast(harness, &report,
+  &facts, &status, &display, |room| ...) -> Result<squeal_hooks::Answer>`
+  in the guarded Main preview. Set `registration_failures` from the original
+  seed. The closure runs once only for `report.news`, with positive UTF-16
+  room. Call that seed's `render_complete` with the same display, visible
+  Code and Lint lines, and `room`. No primer or skill. A policy-only block
+  uses paired status. Encode the exact reply with this pin before commit.
+  Propagate refusal to roll back. Return that answer, never a second render.
+  This is the preview seam, **not** wiring into the old post-open reader.
+* `fast` is still text only. Fast `Driver::reply` and `admit_fast` share
+  `fast_answer` before offering a delta or counting, including a third
+  revision miss. Keep the whole ordered policy, last-hold commands and
+  notice. Reject instead of clipping. Match H `shell/output.rs` on Codex
+  (8,000) and Antigravity (10,000), including its paragraph-break handling.
+  Claude has no shell cut; Pi/OpenCode have no shell. The registration
+  body itself still has the shared 10,000 limit. Claude news is context,
+  policy is block. A suppressed Codex child still has its silent vote.
+* **Unresolved D15:** [196](../../../../../docs/specifications/032-rust-core/research/wave-7-envelope.md)
+  found TS 0.1.811 and the Rust shell both cut the 8,001-unit Codex reason
+  and lose `sq why` after a successful exchange. At 8,000 both preserve it.
+  Rust admission now refuses the larger report, which can lose a block or
+  continuation. No equivalent lookup is approved. Never pay an omitted
+  remedy. `tests/stop_text/envelope.rs` checks the shell and D9 bytes,
+  including a non-BMP manual name and both sides. `--lib fast::live::envelope::`
+  with `--features daemon-allocator -- --include-ignored --test-threads=1`
+  exercises registered holds, refusal and both votes. No first-open
+  rollback, host write, or cross-store atomicity proof in this row.
 
 ## Focused proof
 

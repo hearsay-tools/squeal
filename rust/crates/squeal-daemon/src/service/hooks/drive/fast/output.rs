@@ -10,13 +10,8 @@ impl Driver<'_> {
         report: Option<ReportId>,
     ) -> Result<Reply> {
         let generation = consumer(ctx)?.generation().clone();
-        let answer = match (self.step.harness(), speech) {
-            (Harness::OpenCode | Harness::Pi, s) => Answer::Report(s.map(|s| s.0)),
-            (_, None) => Answer::Silent,
-            (Harness::ClaudeCode, Some((text, false))) => Answer::Context(text),
-            (Harness::Antigravity, Some((text, _))) => Answer::Continue(text),
-            (_, Some((text, _))) => Answer::Block(text),
-        };
+        let answer =
+            stop_text::fast_answer(self.step.harness(), speech).map_err(|_| Refusal::TooLarge)?;
         Ok(match self.pi {
             Some(registration) => Reply::PiAnswer {
                 generation,

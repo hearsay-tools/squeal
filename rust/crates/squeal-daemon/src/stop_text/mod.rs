@@ -1,4 +1,5 @@
 //! Pure text for the two Stop entries.
+mod envelope;
 mod recorded;
 mod required;
 #[cfg(test)]
@@ -6,6 +7,9 @@ mod tests;
 mod words;
 
 use crate::{context::Status, delivery, stop_facts::Facts};
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use envelope::fast_answer;
+pub use envelope::{admit_fast, fast};
 pub use recorded::{recorded_header, recorded_lines};
 use rusqlite::{Error, Result};
 use squeal_hooks::{
@@ -52,32 +56,8 @@ fn paired(revision: u64, f: &Facts, status: &Status) -> Result<()> {
     Ok(())
 }
 
-/// Render a fast Speak (or the exhausted guarded End) with exactly its admitted news.
-/// The caller still owns report admission, rechecks, and any effects.
-pub fn fast(
-    report: &Report,
-    f: &Facts,
-    status: &Status,
-    display: &Display,
-    news: Option<&J>,
-) -> Result<J> {
+fn policy_lines(report: &Report, f: &Facts, status: &Status, command: &J) -> Result<Vec<J>> {
     let revision = report.revision;
-    paired(revision, f, status)?;
-    if report.news != news.is_some() || news.is_some_and(J::is_empty) {
-        return Err(Error::InvalidQuery);
-    }
-    let command = display.command;
-    let stopped = report
-        .stopped_command(command)
-        .map(|start| required::stopped(f, revision, start))
-        .transpose()?;
-    if report.reasons.is_empty() {
-        let news = news.ok_or(Error::InvalidQuery)?;
-        return Ok(match stopped {
-            Some(line) => js![news, "\n", line],
-            None => news.clone(),
-        });
-    }
     let mut lines = vec![];
     for reason in &report.reasons {
         let line = match reason {
@@ -115,14 +95,7 @@ pub fn fast(
         };
         lines.push(line);
     }
-    lines.extend(stopped);
-    let mut text = js::join(&lines, "\n");
-    text.push_str("\n\n");
-    match news {
-        Some(news) => text.push_js(news),
-        None => text.push_js(&recorded::fallback(f, status, display)?),
-    }
-    Ok(text)
+    Ok(lines)
 }
 
 /// Capture before taking the idle turn. `untold` must follow `facts.untold_indices()`

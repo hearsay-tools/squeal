@@ -298,6 +298,8 @@ fn open_groups_use_their_own_order_wait_and_only_one_header() {
     });
 }
 
+#[path = "stop_text/envelope.rs"]
+mod envelope;
 #[path = "stop_text/oracle.rs"]
 mod oracle;
 #[path = "stop_text/reasons.rs"]
