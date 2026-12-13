@@ -79,6 +79,8 @@ fn compare(change_key: bool) {
     let seed = repo.read(|tx| Ok(owed(tx, &pin)?.unwrap().seed));
     let recorded = seed.recorded().unwrap();
     assert!(recorded.witnessed());
+    assert!(seed.known[0].recorded.is_some());
+    assert_eq!(recorded.known[0].recorded, seed.known[0].recorded);
     assert_eq!(recorded.header["testFileCounts"]["current"], 1);
     assert_eq!(recorded.known[0].validity, Validity::Current);
     assert_eq!(recorded.origins, [Some(squeal_states::model::Origin::Own)]);
@@ -88,6 +90,7 @@ fn compare(change_key: bool) {
             let Some(confirmed) = seed.confirm(tx, &pin, &i)? else {
                 return Ok(false);
             };
+            assert_eq!(confirmed.known[0].recorded, seed.known[0].recorded);
             assert_eq!(confirmed.known[0].validity, Validity::Current);
             assert_eq!(confirmed.header.counts.unwrap().current, 1.);
             assert_eq!(seed.at(), 100);
@@ -123,6 +126,23 @@ fn compare(change_key: bool) {
         h.retire(end()).unwrap();
         return;
     }
+    // Same local run and states. Only the shared result lost its epoch match.
+    write(&repo, |tx| {
+        tx.execute(
+            "UPDATE results SET recorded_at=recorded_at+1 WHERE outcome='fail'",
+            [],
+        )
+    });
+    assert!(!confirm().unwrap().0);
+    let retained = repo.read(|tx| Ok(owed(tx, &pin)?.unwrap().seed));
+    assert_eq!(retained.known[0].recorded, seed.known[0].recorded);
+    write(&repo, |tx| {
+        tx.execute(
+            "UPDATE results SET recorded_at=recorded_at-1 WHERE outcome='fail'",
+            [],
+        )
+    });
+    assert!(confirm().unwrap().0);
     let old: String = repo.read(|tx| {
         tx.query_row(
             "SELECT value FROM meta WHERE key LIKE 'dev.results.%'",

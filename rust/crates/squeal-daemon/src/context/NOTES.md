@@ -108,6 +108,42 @@ The old demotion seeded `not run` early and hid that change. TS can claim
 currency even down (155). Identical SQL survives an unseen edit, so Rust
 requires a guarded cut (`tests/context_confirm.rs`).
 
+## Producer facts in a registration (032-254)
+
+`Seed::record` and `Registration::confirm` both call `producer::annotate`
+inside their existing Main transaction. `Status.known` alone has base checks
+for names, validity counts and observations at Stop. Render failure blocks
+only from the registration. The captured order, original validity and
+observation survive demotion. Confirmation compares the enriched failures
+before promotion. It never rewrites the seed or refreshes facts at vote.
+
+- Pair failures with `test_news::Read::failures()` in check order. Use the
+  verified whole-file run, epoch, historical key and optional file remote.
+  Restore JS display units. Refuse ambiguous checks or fingerprints.
+  `squeal_states::ScratchFailures` probes `(check_id,key)` once per candidate,
+  not the history. Require the exact run, epoch, origin, commit, outcome,
+  fingerprint (D14) and for own runs the selected revision. An inherited
+  or imported failure requires both maps and its source, not a local hit.
+- Missing or replaced evidence means `recordedUnknown`. Setup has neither
+  field. A caller needs that same producing row, intact `failure_texts`,
+  equal first throw in JS units and a matching stack. Never rederive a
+  missing fingerprint from damaged text. Reject contradictory evidence.
+- Additional 8 MiB for metadata, exact rows and repeated remote/retry text.
+  Index remotes by run then file, retries by file and historical key. The
+  newest non-`noResult` request wins. Keep the 1 MiB seed limit, including
+  omitted blocks. Scratch records neither load nor flips itself. Preserve
+  kept load if present, otherwise null. Never infer `noEarlierPass`.
+
+**D15 comparison.** See `research/wave-7-producer.md` (253). TS 0.1.811
+with the two maps recovers A's time before replacement, not after. It
+can still show B's caller at A's throw. Rust previously lost even A's
+time. It now restores A's time and caller only before replacement, since
+B's stack proves nothing about A. A pass before a same-key failure left
+no scratch flip note. `tests/context/producer.rs` and `producer/guards.rs`
+cover replacement, missing evidence, placement, JS units and bounds.
+`tests/context_confirm.rs` changes only the shared epoch: confirmation
+fails and the owed registration retains its original facts.
+
 ## Paid presentation (032-175)
 
 - `Step::collect` reserves the exact receipt turn for paired and renewed

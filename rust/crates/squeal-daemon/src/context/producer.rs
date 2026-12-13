@@ -7,16 +7,17 @@ use squeal_states::{
 };
 use squeal_text::check::CheckId;
 
-pub(super) fn annotate(
+pub(super) fn annotate<'a>(
     tx: &Transaction<'_>,
     pin: &Pin,
     read: &Read,
-    failures: &[KnownState],
+    failures: impl Iterator<Item = &'a KnownState>,
     rules: &FingerprintRules,
 ) -> Result<Vec<Value>> {
     let mut verified = read.failures();
     let mut out = Vec::new();
-    if !failures.is_empty() {
+    let mut failures = failures.peekable();
+    if failures.peek().is_some() {
         let wt = &pin.key().identity().worktree_id;
         let s = Snapshot::borrowed(tx, StoreKind::Main);
         let mut rows = ScratchFailures::new(&s, wt, rules).map_err(store)?;

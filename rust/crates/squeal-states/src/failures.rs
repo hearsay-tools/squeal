@@ -190,26 +190,32 @@ fn producing<'r>(
     results: &'r [ResultRow],
     rules: &FingerprintRules,
 ) -> Option<&'r ResultRow> {
-    let (Some(producer), Some(key), Some(origin)) = (producer, failure_key, &state.origin) else {
-        return None;
-    };
+    let producer = producer?;
+    let key = failure_key?;
     let run_id = producer["runId"].as_str()?;
     let recorded_at = as_f64(&producer["recordedAt"])?;
-    let from = match origin {
-        Origin::Own => wt.to_owned(),
-        Origin::Inherited { worktree_id, .. } => worktree_id.clone(),
-        Origin::Imported { import_id, .. } => format!("import:{import_id}"),
-    };
     results.iter().find(|r| {
         r.run_id == run_id
             && r.recorded_at as f64 == recorded_at
             && r.key == *key
-            && r.outcome == state.outcome
-            && rules.same(rules.of(r).as_ref(), state.fingerprint.as_deref())
-            && r.commit == state.commit
-            && r.worktree_id == from
-            && (*origin != Origin::Own || Some(r.revision) == state.observed_at)
+            && matches_state(wt, state, r, rules)
     })
+}
+
+// Both readers bind the key, run and epoch first. The status reader compares
+// JS numbers above; scratch can compare exact integer milliseconds.
+fn matches_state(wt: &str, state: &KnownState, r: &ResultRow, rules: &FingerprintRules) -> bool {
+    let from = match &state.origin {
+        Some(Origin::Own) => r.worktree_id == wt && Some(r.revision) == state.observed_at,
+        Some(Origin::Inherited { worktree_id, .. }) => r.worktree_id == *worktree_id,
+        Some(Origin::Imported { import_id, .. }) => {
+            r.worktree_id.strip_prefix("import:") == Some(import_id.as_str())
+        }
+        None => false,
+    };
+    from && r.outcome == state.outcome
+        && r.commit == state.commit
+        && rules.same(rules.of(r).as_ref(), state.fingerprint.as_deref())
 }
 
 /// A meta row's object as entries in stored order; empty when it is no object.

@@ -12,7 +12,6 @@ pub struct Seed {
     at: i64,
     header: Value,
     capture: recorded::Capture,
-    failures: Vec<states::model::KnownState>,
     fingerprint: std::sync::Arc<states::FingerprintRules>,
     policy: [u8; 32],
     rules: Vec<Value>,
@@ -70,7 +69,6 @@ impl External {
                 at: self.at,
                 header: status.raw,
                 capture,
-                failures: status.failures,
                 fingerprint: self.rules.clone(),
                 policy: confirmation::policy(self),
                 rules,
@@ -99,13 +97,19 @@ impl Seed {
 
     fn record(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
         let read = crate::test_news::read(tx, pin, self.at, None)?;
-        let failures = producer::annotate(tx, pin, &read, &self.failures, &self.fingerprint)?;
+        let failures = producer::annotate(
+            tx,
+            pin,
+            &read,
+            self.capture.failures.iter(),
+            &self.fingerprint,
+        )?;
         let witness =
             confirmation::witness(tx, pin, self.policy, read.registration_digest(pin, false))?;
         let data = object! {
             "witness"=>witness,
             "v"=>2, "runtime"=>crate::VERSION, "at"=>self.at,
-            "recorded"=>self.capture.header.clone(), "origins"=>self.capture.origins.clone(),
+            "recorded"=>self.capture.header.clone(), "origins"=>recorded::origins(&self.capture.failures),
             "header"=>self.header.clone(), "failures"=>failures, "ignoredConfig"=>self.rules.clone()
         };
         let raw = to_string(&object! {"generation"=>&pin.generation().0,"data"=>data});

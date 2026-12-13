@@ -52,7 +52,12 @@ fn produce(db: &mut Connection, wt: &str, run: &str, caller: i64) {
 }
 
 fn read(db: &mut Connection, ext: &External) -> Result<Registration> {
+    changed(db, ext, "")
+}
+
+fn changed(db: &mut Connection, ext: &External, sql: &str) -> Result<Registration> {
     let tx = db.transaction()?;
+    tx.execute_batch(sql)?;
     let key = Key::new(ext.worktree(), "session", "main")?;
     let (facts, seed) = ext.read(&tx, &key, Harness::Codex)?;
     let opened = open(&tx, &key, &Origin::Start { source: None }, &facts)?;
@@ -81,3 +86,125 @@ fn exact_run_only_even_when_peer_matches_time_fingerprint_and_throw() {
         assert!(failure.recorded.is_none() && failure.recorded_unknown && failure.frame.is_none());
     }
 }
+
+#[test]
+fn no_lookalikes_or_partial_evidence() {
+    let (_tmp, _scratch, _guard, mut db, ext) = setup();
+    for sql in [
+        "UPDATE results SET run_id='other'",
+        "UPDATE results SET recorded_at=26",
+        "UPDATE results SET worktree_id='peer'",
+        "UPDATE results SET commit_sha=NULL",
+        "UPDATE results SET revision=2",
+        "UPDATE results SET outcome='pass'",
+        "UPDATE results SET fingerprint='different'",
+        "UPDATE results SET key='other'",
+        "DELETE FROM results",
+        "DELETE FROM meta WHERE key LIKE 'dev.results.%'",
+    ] {
+        let seed = changed(&mut db, &ext, sql).unwrap();
+        let f = &seed.known[0];
+        assert!(
+            f.recorded_unknown && f.recorded.is_none() && f.frame.is_none(),
+            "{sql}"
+        );
+    }
+    for sql in [
+        r#"INSERT INTO meta SELECT 'failure-keys:'||id,'{"test\u0000p\u0000x.js\u0000case":"different"}' FROM worktrees"#,
+        "DELETE FROM runs",
+        "DELETE FROM known_states WHERE outcome='pass'",
+        "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
+        "UPDATE known_states SET origin_kind='inherited',origin_worktree='other'",
+    ] {
+        assert!(changed(&mut db, &ext, sql).is_err(), "{sql}");
+    }
+}
+
+#[test]
+fn rederive_missing_fingerprint_only_from_intact_failure_text() {
+    let (_tmp, _scratch, _guard, mut db, ext) = setup();
+    let missing = "UPDATE results SET fingerprint=NULL";
+    let good = changed(&mut db, &ext, missing).unwrap();
+    assert!(good.known[0].recorded.is_some() && good.known[0].frame.is_some());
+    let damage = "UPDATE failure_texts SET errors=replace(errors,'x.js:10','x.js:19')";
+    let seed = changed(&mut db, &ext, damage).unwrap();
+    assert!(seed.known[0].recorded.is_some() && seed.known[0].frame.is_none());
+    let seed = changed(&mut db, &ext, &format!("{missing};{damage}")).unwrap();
+    assert!(seed.known[0].recorded_unknown && seed.known[0].frame.is_none());
+}
+
+#[test]
+fn historical_key_and_placement_survive_inventory_changes() {
+    use squeal_text::retry_views::{RetryFact, RetryOutcome, RetryReason};
+    let (_tmp, _scratch, _guard, mut db, ext) = setup();
+    inventory(&mut db, ext.worktree(), Some("other"));
+    db.execute_batch(r#"INSERT INTO meta VALUES
+        ('failed-run-loads','{"own":1.25}'),
+        ('failed-run-remotes','{"own":{"p\u0000x.js":"runner","p\u0000y.js":"other"}}'),
+        ('retries','[
+          {"id":"1","key":"K","session":"s","testFile":{"project":"p","path":"x.js"},"reason":"environment","askedAt":3,"askedIn":"w","claim":null,"end":null},
+          {"id":"2","key":"K","session":"s","testFile":{"project":"p","path":"x.js"},"reason":"load","askedAt":4,"askedIn":"w","claim":null,"end":null,"noResult":true}
+        ]')"#).unwrap();
+    for sql in ["", "UPDATE test_file_keys SET pending='queued'"] {
+        let seed = changed(&mut db, &ext, sql).unwrap();
+        let facts = seed.known[0].recorded.as_ref().unwrap();
+        assert_eq!(facts.remote.as_ref().unwrap(), "runner");
+        assert_eq!(facts.load_per_cpu, Some(1.25));
+        assert_eq!(
+            facts.retry,
+            Some(RetryFact {
+                reason: RetryReason::Environment,
+                outcome: RetryOutcome::Pending
+            })
+        );
+        assert_eq!(facts.no_earlier_pass, None);
+    }
+}
+
+#[test]
+fn inherited_requires_both_maps_and_source_not_local_observation() {
+    let (_tmp, _scratch, _guard, mut db, ext) = setup();
+    db.execute_batch("DELETE FROM meta WHERE key LIKE 'dev.results.%';
+        UPDATE known_states SET origin_kind='inherited',origin_worktree='peer',observed_at=7 WHERE outcome='fail'").unwrap();
+    for (name, value) in [
+        ("failure-keys", r#"{"test\u0000p\u0000x.js\u0000case":"K"}"#),
+        (
+            "failure-producers",
+            r#"{"test\u0000p\u0000x.js\u0000case":{"runId":"own","recordedAt":25}}"#,
+        ),
+    ] {
+        db.execute(
+            "INSERT INTO meta VALUES(?,?)",
+            [format!("{name}:{}", ext.worktree()), value.into()],
+        )
+        .unwrap();
+    }
+    assert!(read(&mut db, &ext).unwrap().known[0].recorded_unknown);
+    db.execute("UPDATE results SET worktree_id='peer'", [])
+        .unwrap();
+    let seed = read(&mut db, &ext).unwrap();
+    let f = &seed.known[0];
+    let facts = f.recorded.as_ref().unwrap();
+    assert_eq!(facts.worktree_id, "peer");
+    assert_eq!(facts.worktree_root, None);
+    assert_eq!(facts.revision, 1.);
+    assert_eq!(f.observed_at, 7.);
+    let imported = changed(&mut db, &ext, "UPDATE known_states SET origin_kind=NULL,origin_worktree='import:ci' WHERE outcome='fail'; UPDATE results SET worktree_id='import:ci'").unwrap();
+    assert_eq!(
+        imported.known[0].recorded.as_ref().unwrap().worktree_id,
+        "import:ci"
+    );
+    for sql in [
+        "DELETE FROM meta WHERE key LIKE 'failure-keys:%'",
+        "DELETE FROM meta WHERE key LIKE 'failure-producers:%'",
+        "UPDATE known_states SET origin_kind=NULL,origin_worktree=NULL",
+    ] {
+        assert!(
+            changed(&mut db, &ext, sql).unwrap().known[0].recorded_unknown,
+            "{sql}"
+        );
+    }
+}
+
+#[path = "producer/guards.rs"]
+mod guards;

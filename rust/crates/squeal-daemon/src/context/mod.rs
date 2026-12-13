@@ -59,6 +59,7 @@ fn slot(tx: &Transaction<'_>, pin: &Pin, k: Slot) -> Result<Value> {
 /// One pinned projection, with prior-slot comparisons made in this same transaction.
 pub struct Status {
     pub header: header::Header,
+    /// Base checks for policy and status summaries. Use Registration for failure blocks.
     pub known: Vec<header::Failure>,
     pub revision: i64,
     pub commit: Option<J>,
@@ -69,7 +70,6 @@ pub struct Status {
     pub on_request: HashSet<String>,
     phase_override: bool,
     capture: Option<recorded::Capture>,
-    failures: Vec<states::model::KnownState>,
 }
 
 enum Basis<'a> {
@@ -180,14 +180,7 @@ impl External {
         paths::header(tx, id, since, revision, fields)?;
         // A producer is not known until test_news verifies the whole file.
         // Stop policy needs only the base checks; registration joins below in Seed::record.
-        let failures: Vec<_> = states
-            .notable
-            .iter()
-            .filter(|s| s.outcome == states::model::Outcome::Fail)
-            .cloned()
-            .collect();
-        let base: Vec<_> = failures
-            .iter()
+        let base: Vec<_> = recorded::failures(&states)
             .map(|state| Value::Object(states::known_failure(state, revision)))
             .collect();
         if let Some(installed) = paths::dependencies(tx, id, &base)? {
@@ -207,7 +200,7 @@ impl External {
         let capture = if matches!(basis, Basis::Registration) {
             // One state/key read. Keep its original classifications separate
             // from the historical presentation, including per-failure origins.
-            let origins = recorded::origins(&states);
+            let failures = recorded::failures(&states).cloned().collect();
             let mut original = h.json;
             proof::historical(&mut states);
             recorded::demote(&mut known);
@@ -220,7 +213,7 @@ impl External {
             }
             Some(recorded::Capture {
                 header: Value::Object(original),
-                origins,
+                failures,
             })
         } else {
             None
@@ -241,7 +234,6 @@ impl External {
             on_request: h.on_request,
             phase_override,
             capture,
-            failures,
         })
     }
 

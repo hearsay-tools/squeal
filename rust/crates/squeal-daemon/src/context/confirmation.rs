@@ -121,7 +121,13 @@ impl Registration {
         if to_string(&Value::Object(live)) != to_string(&saved.header) {
             return Ok(None);
         }
-        let failures = producer::annotate(tx, pin, &i.read, &i.status.failures, &i.external.rules)?;
+        let failures = producer::annotate(
+            tx,
+            pin,
+            &i.read,
+            recorded::failures(&i.status.states),
+            &i.external.rules,
+        )?;
         if sha256_text(&to_string(&Value::Array(failures))) != saved.failures {
             return Ok(None);
         }

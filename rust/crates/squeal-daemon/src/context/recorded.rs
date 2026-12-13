@@ -1,12 +1,12 @@
 //! Stored classifications at registration. Never a source of live authority.
 use super::*;
 use squeal_json::{array, to_string};
-use squeal_states::model::{Origin, Outcome};
+use squeal_states::model::{KnownState, Origin, Outcome};
 use squeal_text::detail::checks::Validity as DisplayValidity;
 
 pub(super) struct Capture {
     pub header: Value,
-    pub origins: Vec<Value>,
+    pub failures: Vec<KnownState>,
 }
 
 /// Separate from the historical Header. `Current` here means a recorded
@@ -20,11 +20,13 @@ pub struct Recorded {
     pub(super) failures: String,
 }
 
-pub(super) fn origins(states: &WorktreeStates) -> Vec<Value> {
-    states
-        .notable
+pub(super) fn failures(states: &WorktreeStates) -> impl Iterator<Item = &KnownState> {
+    states.notable.iter().filter(|s| s.outcome == Outcome::Fail)
+}
+
+pub(super) fn origins(failures: &[KnownState]) -> Vec<Value> {
+    failures
         .iter()
-        .filter(|s| s.outcome == Outcome::Fail)
         .map(|s| match &s.origin {
             None => Value::Null,
             Some(Origin::Own) => "own".into(),

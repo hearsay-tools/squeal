@@ -131,15 +131,17 @@ fn identity(c: &CheckId) -> Identity {
 impl Read {
     /// Same check order as read_worktree_states, including file and setup failures.
     pub(crate) fn failures(&self) -> impl Iterator<Item = (i64, &news::State, Option<&Producer>)> {
-        self.states.iter().enumerate().filter_map(|(i, s)| {
-            (s.seen.outcome == news::Outcome::Fail).then(|| {
+        self.states
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.seen.outcome == news::Outcome::Fail)
+            .map(|(i, s)| {
                 (
                     self.ids[&identity(&s.check)],
                     s,
                     self.producers.get(&i).map(AsRef::as_ref),
                 )
             })
-        })
     }
 
     /// Compare a registration to the paired live read of the same Main rows.
