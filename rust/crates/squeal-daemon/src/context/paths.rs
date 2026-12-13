@@ -85,3 +85,36 @@ pub(super) fn header(
 pub(super) fn away(reg: &repos::Registration, n: i64) -> bool {
     reg.gaps.iter().any(|&(a, b)| n as f64 > a && n as f64 <= b)
 }
+
+#[derive(Default, PartialEq)]
+pub(super) struct Changed {
+    pub seen: Vec<String>,
+    pub unknown: HashSet<String>,
+}
+
+pub(super) fn changed(tx: &Transaction<'_>, pin: &Pin) -> Result<Changed> {
+    let c = pin.key().identity();
+    let s = &Snapshot::borrowed(tx, StoreKind::Main);
+    let reg = repos::registration(s, c)
+        .map_err(store)?
+        .ok_or(Error::InvalidQuery)?;
+    let since = reg.since as i64;
+    if since < 0 || since as f64 != reg.since {
+        return Err(Error::InvalidQuery);
+    }
+    let mut out = Changed::default();
+    let mut seen = HashSet::new();
+    range(tx, &c.worktree_id, (since - 1).max(0), |n, start, c| {
+        if away(&reg, n) || (n == since && (!start || reg.scanned.is_some())) {
+            return Ok(());
+        }
+        let path = c["path"].as_str().ok_or(Error::InvalidQuery)?;
+        if start {
+            out.unknown.insert(path.to_owned());
+        } else if seen.insert(path.to_owned()) {
+            out.seen.push(path.to_owned());
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
