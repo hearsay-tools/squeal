@@ -1,0 +1,208 @@
+use super::{Display, Failure, Header, InvalidTime, J, failures};
+use squeal_text::{
+    check::format_check,
+    detail::checks::*,
+    js,
+    js::num,
+    words::{cap, list_paths, plural, shell_word},
+};
+
+pub struct Registration<'a> {
+    pub header: &'a Header,
+    pub known: &'a [Failure],
+    pub worktree: &'a J,
+    pub now: f64,
+    /// Visible registration lines only. No pending count/lint progress here.
+    pub code: Option<&'a J>,
+    pub lint: Option<&'a J>,
+    pub ignored_config: &'a [J],
+}
+
+impl Registration<'_> {
+    fn head(&self, d: &Display, stop: bool) -> Result<J, InvalidTime> {
+        let h = self.header;
+        let parts = h.parts(d, None)?;
+        let mut lines = vec![js![
+            "SQUEAL · ",
+            if stop { "status" } else { "registered" },
+            " at revision ",
+            h.revision()
+        ]];
+        lines.extend(parts.line);
+        lines.extend(known_lines(h, self.known, d.command, stop));
+        lines.extend(parts.tiers);
+        if !stop {
+            lines.extend(h.optimizer.clone());
+            lines.extend(self.code.cloned());
+            lines.extend(self.lint.cloned());
+            lines.extend_from_slice(self.ignored_config);
+        }
+        Ok(js::join(&lines, "\n"))
+    }
+
+    pub fn status(&self, d: &Display) -> Result<J, InvalidTime> {
+        self.head(d, true)
+    }
+
+    pub fn render(&self, d: &Display, max: usize) -> Result<J, InvalidTime> {
+        let c = d.command;
+        let mut out = self.head(d, false)?;
+        let Some(first) = self.known.first() else {
+            return Ok(out);
+        };
+        let (shared, line) = failures::shared(self.known);
+        let advised = self.known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
+        let mut end = J::new();
+        if let Some(l) = line {
+            end.push_js(&js!["\n\n", l])
+        }
+        if advised && let Some(l) = failures::advice(self.known, c) {
+            end.push_js(&js!["\n\n", l])
+        }
+        end.push_js(&js![
+            "\n\nFull output: ",
+            c,
+            " why ",
+            shell_word(&first.name())
+        ]);
+        let room = max as f64 - end.len_utf16() as f64;
+        for (i, f) in self.known.iter().enumerate() {
+            let block = f.block(self.worktree, self.now, c, advised, shared);
+            let reserve = if i + 1 == self.known.len() { 0. } else { 400. };
+            if (out.len_utf16() + 2 + block.len_utf16()) as f64 > room - reserve {
+                let checks: Vec<_> = self.known[i..].iter().map(|f| f.check.clone()).collect();
+                let parts = check_parts_text(count_checks(&checks), "that did not load");
+                let overflow = js![
+                    out,
+                    "\n\nNot shown: ",
+                    plural(checks.len() as f64, "more known failure"),
+                    " (",
+                    parts,
+                    "). `",
+                    c,
+                    " status` lists every known failure."
+                ];
+                out = cap(&overflow, room);
+                break;
+            }
+            out.push_str("\n\n");
+            out.push_js(&block);
+        }
+        Ok(js![out, end])
+    }
+}
+
+pub fn known_lines(h: &Header, fs: &[Failure], c: &J, stop: bool) -> Vec<J> {
+    let mut lines = vec![];
+    let current: Vec<_> = fs
+        .iter()
+        .filter(|f| f.validity == Validity::Current)
+        .collect();
+    if h.listed || !fs.is_empty() {
+        let count = if stop && !current.is_empty() {
+            let names: Vec<_> = current.iter().take(5).map(|f| f.name()).collect();
+            let rest = if current.len() > 5 {
+                js![
+                    format!(" and {} more; `", current.len() - 5),
+                    c,
+                    " status` lists every one"
+                ]
+            } else {
+                J::new()
+            };
+            js![
+                current.len().to_string(),
+                " (",
+                js::join(&names, ", "),
+                rest,
+                ")"
+            ]
+        } else {
+            failure_count_text(&current.iter().map(|f| f.check.clone()).collect::<Vec<_>>()).into()
+        };
+        let mut line = js!["Known failures: ", count];
+        if let Some(files) = h.current_files(c) {
+            line.push_js(&js!["; ", files])
+        }
+        lines.push(line);
+    }
+    let counts = known_failure_counts(&fs.iter().map(|f| f.validity).collect::<Vec<_>>());
+    lines.extend(earlier_failures_lines(counts).into_iter().map(J::from));
+    lines
+}
+
+pub fn known_failures_reason(h: &Header, fs: &[Failure]) -> J {
+    let mut current = vec![];
+    let mut pending = vec![];
+    let mut stale = vec![];
+    for f in fs {
+        let name = format_check(&f.check);
+        if f.validity == Validity::Current {
+            current.push(name);
+            continue;
+        }
+        let earlier = if f.validity == Validity::Pending {
+            &mut pending
+        } else {
+            &mut stale
+        };
+        earlier.push(js![name, " (failed at revision ", num(f.observed_at), ")"]);
+    }
+    let mut text = js![
+        "Squeal policy stop.blockOnKnownFailures is on and ",
+        plural(current.len() as f64, "known failure"),
+        if current.len() == 1 {
+            " exists"
+        } else {
+            " exist"
+        },
+        " at revision ",
+        h.revision(),
+        ": ",
+        list_paths(&current, 10.),
+        "."
+    ];
+    if !pending.is_empty() {
+        let one = pending.len() == 1;
+        text.push_js(&js![
+            " ",
+            plural(pending.len() as f64, "check"),
+            " last failed at an earlier revision and ",
+            if one { "its re-run" } else { "their re-runs" },
+            " at revision ",
+            h.revision(),
+            if one { " is" } else { " are" },
+            " pending: ",
+            list_paths(&pending, 10.),
+            "."
+        ]);
+    }
+    if !stale.is_empty() {
+        text.push_js(&js![
+            " ",
+            plural(stale.len() as f64, "check"),
+            " last failed at an earlier revision and ",
+            if stale.len() == 1 { "has" } else { "have" },
+            " no result for the current files: ",
+            list_paths(&stale, 10.),
+            "."
+        ])
+    }
+    text
+}
+
+pub fn full_suite_reason(h: &Header, c: &J) -> J {
+    let before = h.last_suite.map_or_else(
+        || "none completed at any revision".to_owned(),
+        |n| format!("the last one completed at revision {}", num(n)),
+    );
+    js![
+        "Squeal policy stop.requireFullSuite is on and no full-suite checkpoint completed at revision ",
+        h.revision(),
+        "; ",
+        before,
+        ". `",
+        c,
+        " run --all` starts one."
+    ]
+}

@@ -19,11 +19,18 @@ fn production_text_and_marks() {
     for (i, line) in rows.lines().enumerate() {
         let row = parse(line).unwrap();
         let command = row["command"].as_js_str().unwrap();
+        let d = Display {
+            command,
+            zone: &UTC,
+        };
         let actual = match row["kind"].as_str().unwrap() {
             "primer" => {
                 object! {"text" => primer(harness(&row), command), "owed" => owes_primer(harness(&row),false,true)}
             }
             "start" => start(&row, command),
+            "header" => summary(&row, &d),
+            "news" => news(&row, &d),
+            "fit" => Value::from(fit_uncovered(&texts(&row["paths"], "paths").unwrap())),
             _ => panic!("unknown case"),
         };
         assert_eq!(actual, row["expected"], "line {}", i + 1);
@@ -50,11 +57,128 @@ fn start(row: &Value, command: &JsString) -> Value {
             ..
         } => {
             let mark = object! {"atStart"=>at_start,"owesText"=>object!{"primer"=>with_primer}};
-            let body = with_tail(harness, command, with_primer, |_| {
-                "SQUEAL · registered at revision 3\nKnown failures: 0".into()
+            let h = Header::decode(&object! {"revision"=>3}, false).unwrap();
+            let body = with_tail(harness, command, with_primer, |max| {
+                registration(&h, &[], &"w".into())
+                    .render(
+                        &Display {
+                            command,
+                            zone: &UTC,
+                        },
+                        max,
+                    )
+                    .unwrap()
             });
             (mark, object! {"text"=>body,"owes"=>true})
         }
     };
     object! {"swept"=>matches!(choice, Start::Register{sweep:true,..}),"mark"=>mark,"said"=>said}
+}
+
+use squeal_text::{
+    daemon::Daemon,
+    decode::{list, texts},
+    zone::UTC,
+};
+
+fn registration<'a>(
+    header: &'a Header,
+    known: &'a [Failure],
+    worktree: &'a JsString,
+) -> Registration<'a> {
+    Registration {
+        header,
+        known,
+        worktree,
+        now: 90000.,
+        code: None,
+        lint: None,
+        ignored_config: &[],
+    }
+}
+
+fn summary(row: &Value, d: &Display) -> Value {
+    let h = Header::decode(&row["header"], true).unwrap();
+    let known = list(&row["known"], "known", Failure::decode).unwrap();
+    let worktree = "w".into();
+    let r = registration(&h, &known, &worktree);
+    let warning = match &h.daemon {
+        Some(Daemon::Down(down)) => Some(not_validated(down, d.command, h.restarts()).unwrap()),
+        _ => None,
+    };
+    object! {"registration"=>r.render(d,row["max"].as_i64().unwrap() as usize).unwrap(),"status"=>r.status(d).unwrap(),"reason"=>(!known.is_empty()).then(||known_failures_reason(&h,&known)),"suite"=>full_suite_reason(&h,d.command),"told"=>h.told(true),"slow"=>h.slow_mark(),"groups"=>h.group_mark(),"warning"=>warning}
+}
+
+fn news(row: &Value, d: &Display) -> Value {
+    let h = Header::decode(&row["header"], true).unwrap();
+    let v = &row["input"];
+    let n = News {
+        counts_owed: v.get("countsOwed").is_some(),
+        commit_changed: v["commitChanged"].as_bool() == Some(true),
+        saw_edit: v["sawEdit"]["queued"].as_i64().map(|n| n as usize),
+        own: v.get("ownEdits").map(|o| Own {
+            files: o["files"].as_i64().unwrap() as usize,
+            owed: o["owed"].as_i64().unwrap() as usize,
+            unknown: o["unknown"].as_i64().unwrap_or_default() as usize,
+            since: o["since"].as_i64(),
+        }),
+        ..Default::default()
+    };
+    let p = h.parts(d, Some(n)).unwrap();
+    object! {"line"=>p.line,"tiers"=>p.tiers,"shown"=>p.shows_own}
+}
+
+#[test]
+fn quiet_or_withdrawn_evidence_cannot_back_current_counts_or_a_coverage_warning() {
+    let v = object! {"revision"=>3,"testFileCounts"=>object!{"current"=>1,"pending"=>0,"unknown"=>0,"stale"=>0}};
+    assert!(Header::decode(&v, false).is_err());
+    let c = "sq".into();
+    let mut coverage = Coverage {
+        enabled: true,
+        fresh_complete_listing: false,
+        changed_existing: &[
+            "a.ts".into(),
+            "b.ts".into(),
+            "z/dist/x.py".into(),
+            "x.md".into(),
+            "lost.py".into(),
+            "a.ts".into(),
+        ],
+        already_told: &["b.ts".into()],
+        closures: &[Some(&["lost.py".into()])],
+    };
+    let read = |view: &Coverage<'_>| warning(true, None, false, &c, view).unwrap();
+    assert!(read(&coverage).line.is_none());
+    coverage.fresh_complete_listing = true;
+    let warn = read(&coverage);
+    assert_eq!(warn.append_uncovered, vec![JsString::from("a.ts")]);
+    let text = warn
+        .append(|max| {
+            assert_eq!(
+                max + 1 + warn.line.as_ref().unwrap().len_utf16(),
+                MESSAGE_CAP
+            );
+            Some("delta".into())
+        })
+        .unwrap();
+    assert_eq!(
+        text,
+        "delta\nNo result for a.ts: no test Squeal runs reads it. Run whatever tests it yourself."
+    );
+    let h = Header::decode(
+        &object! {"revision"=>3,"daemon"=>object!{"state"=>"down","since"=>Value::Null}},
+        false,
+    )
+    .unwrap();
+    let Some(Daemon::Down(d)) = &h.daemon else {
+        panic!()
+    };
+    let warn = warning(true, Some(d), false, &c, &coverage).unwrap();
+    assert!(warn.append_uncovered.is_empty());
+    assert_eq!(
+        warn.append(|_| None).unwrap(),
+        "SQUEAL · Not validated: no daemon is running; any change this call made has no result."
+    );
+    coverage.closures = &[None];
+    assert!(read(&coverage).line.is_none());
 }

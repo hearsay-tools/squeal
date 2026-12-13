@@ -9,6 +9,7 @@ import type { HookDeps } from "../../../src/harness/shared/hook.js";
 import { owedOf } from "../../../src/harness/shared/owed.js";
 import { primer } from "../../../src/harness/shared/primer.js";
 import { registerAtStart } from "../../../src/harness/shared/session.js";
+import { headers } from "./headers.js";
 
 const traits = {
   claude: CLAUDE_CODE_TRAITS,
@@ -79,6 +80,7 @@ export async function vectors() {
       });
     }
   }
+  rows.push(...headers());
   return `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
 }
 
