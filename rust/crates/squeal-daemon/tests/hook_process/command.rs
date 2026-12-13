@@ -157,6 +157,7 @@ pub fn run(cmd: &mut Command, input: &str) -> (i32, String) {
 const BARRIER: &str = r#"#!/bin/bash
 set -eu
 base=${0%/*}
+if [ "$1" = private-pair ]; then exec "$base/dev" "$@"; fi
 [ "$1" = serve-inherited ]
 printf '%s\n' "$$" >> "$base/launches"
 read -r -t 5 go <> "$base/gate"
@@ -216,4 +217,55 @@ impl Launcher {
             thread::sleep(Duration::from_millis(2));
         }
     }
+}
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn private_pair_bypasses_only_the_inherited_launch_gate() {
+    use squeal_daemon::{
+        invocation::native::{Client, Error, Target},
+        socket::{Settings, native::Operation},
+    };
+    use squeal_hooks::{Action, Event, Harness, Hook, Prepare};
+
+    super::fixture::with_clone(|pair| {
+        let root = &pair.roots[0];
+        let client = Client {
+            scratch: pair.scratch.clone(),
+            settings: Settings {
+                root: root.path.clone(),
+                home: super::layout::home(root),
+                git: "/usr/bin/git".into(),
+                node: root.node.clone(),
+                bundle: Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../plugins/claude-code/dist/cli/squeal.mjs")
+                    .canonicalize()
+                    .unwrap(),
+                env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+            },
+            anchor: root.path.clone(),
+            dev: pair.launcher.path.clone(),
+            target: Target::Absent,
+            deadline: Instant::now() + Duration::from_secs(2),
+        };
+        let hook = Hook {
+            harness: Harness::ClaudeCode,
+            session: "fixture".into(),
+            agent: "main".into(),
+            action: Action::Prepare(Box::new(Prepare {
+                generation: None,
+                started_ms: 123,
+                process: None,
+                command: "squeal".into(),
+                skill: None,
+                event: Event::Wait { timeout_ms: 5000 },
+            })),
+        };
+        // Require an actual framed response (151 initially refuses), not EOF.
+        let reply = client.prelude(Operation::Preflight, hook, &false.into());
+        assert!(matches!(reply, Ok(_) | Err(Error::Refused(_))));
+        assert!(pair.launcher.launches().is_empty());
+        let live = super::empty_start(pair);
+        pair.shutdown(live);
+    });
 }
