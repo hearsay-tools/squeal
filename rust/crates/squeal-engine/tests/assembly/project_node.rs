@@ -228,3 +228,66 @@ fn changed_at_grant_does_not_launch_the_old_selection() {
     check(&mut e, &t, 1, "v26.13.0", Outcome::Pass);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn changed_at_inventory_ack_bars_the_report_even_if_restored_before_next_step() {
+    let [a, b] = nodes();
+    let t = Scratch::new("inventory");
+    project(&t, "./tool");
+    let target = t.0.join("outside");
+    point(&t.0.join("repo/tool"), &target);
+    point(&target, &a);
+    let mut e = block(&t, Seed::default());
+    fs::write(t.0.join("tmp/done"), "").unwrap();
+    until(|| {
+        e.step(1, 1001).unwrap();
+        let Some((id, w)) = e.pending() else {
+            return false;
+        };
+        let inventory = matches!(w, Write::Inventory(_));
+        if inventory {
+            point(&target, &b);
+        }
+        e.ack(id).unwrap();
+        inventory
+    });
+    assert!(!e.status().ready);
+    point(&target, &a);
+    let stale = result(&mut e, 1);
+    assert_eq!(stale.files[0].decision, Decision::Stale);
+    assert!(stale.files[0].states.is_empty());
+    assert_eq!(result(&mut e, 1).files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn missing_at_results_ack_publishes_history_not_current() {
+    let [a, b] = nodes();
+    let t = Scratch::new("results");
+    project(&t, "../outside");
+    let target = t.0.join("outside");
+    point(&target, &a);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        e.step(0, 1000).unwrap();
+        let Some((id, w)) = e.pending() else {
+            return false;
+        };
+        if let Write::Results(r) = w {
+            assert_eq!(r.files[0].decision, Decision::Accepted);
+            fs::remove_file(&target).unwrap();
+            e.ack(id).unwrap();
+            return true;
+        }
+        e.ack(id).unwrap();
+        false
+    });
+    assert!(e.pending().is_none());
+    assert!(e.status().files[0].known.is_some());
+    assert!(!e.status().files[0].current);
+    point(&target, &b);
+    check(&mut e, &t, 1, "v26.13.0", Outcome::Pass);
+    e.shutdown().unwrap();
+}
