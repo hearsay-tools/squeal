@@ -66,7 +66,7 @@ impl Owner {
             if self.mail.stopped() {
                 break;
             }
-            if driver.finish_refresh(j, &self.pool)? {
+            if driver.finish_refresh(j, &self.pool, &self.mail)? {
                 wake = self.pool.now();
             }
             driver.idle(j.engine_mut(), self.pool.quiet_after);
@@ -207,7 +207,7 @@ impl Driver {
 
     // Copy explicit file detail *before* the final forced snapshot, never
     // between checking the peer stamp and handing back the observation.
-    fn finish_refresh(&mut self, j: &mut Journal, pool: &Pool) -> io::Result<bool> {
+    fn finish_refresh(&mut self, j: &mut Journal, pool: &Pool, mail: &Mailbox) -> io::Result<bool> {
         let Some(call) = &self.refresh else {
             return Ok(false);
         };
@@ -263,8 +263,13 @@ impl Driver {
             Response::Queued(_) => unreachable!("not a refresh"),
         };
         if c.ready && !c.quiet && ready {
+            // A caller can read last() as soon as the reply arrives. Publish
+            // the fenced control now; idle may still change it later this turn.
+            mail.publish(self.counters.observe(c, pool.now()));
             if Instant::now() < call.deadline {
                 let _ = call.reply.try_send(Ok(snapshot));
+                #[cfg(test)]
+                (pool.probe)(faults::Cut::Replied, j);
             }
             self.refresh = None;
         } else {

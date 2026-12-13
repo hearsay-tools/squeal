@@ -4,6 +4,8 @@ use crate as daemon;
 use crate::writer::{Job, Priority};
 #[path = "fixture.rs"]
 mod fixture;
+#[path = "publication.rs"]
+mod publication;
 use fixture::*;
 use std::{
     fs,
@@ -17,6 +19,7 @@ pub(super) enum Cut {
     BeforePoll,
     Pending,
     Fresh,
+    Replied,
 }
 pub(super) type Probe = Box<dyn Fn(Cut, &Journal) + Send + Sync>;
 
