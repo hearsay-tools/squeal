@@ -82,10 +82,12 @@ winner can emit `d.reason`. Never replay an ambiguous write.
   for comparison (both wrapped here). The latter drives a step, forces the
   journal peer check and compares complete evidence, including withdrawals
   and fingerprints. No weaker SQL guard or pending-status shortcut.
-- Confirmation is not a disk scan. Debounced, undelivered and unwatched
-  edits (including ignored listings) can escape until reconciliation.
-  Bounded policy is reread separately. Discard and reacquire after waits;
-  never cache a cut. This does not close the final disk-to-submit race.
+- Since 032-125 each confirmation compares the ready publication with a
+  full disk pass, including listing, HEAD and environment, even before a
+  watch event arrives. Stable input does not republish the inventory. On
+  drift the owner can refuse before journal acknowledgement. Discard and
+  reacquire after waits; never cache a cut. This does not close the final
+  disk-to-submit race. See [registration costs and limits](../registration/NOTES.md).
 - D14 `Node24_21` for 105. Existing engine fingerprints are copied as-is.
   102 checks the exact local result witness, producer, revision, run, checks,
   outcomes and keys. 105 compares current SQL identities and fingerprints.
