@@ -197,6 +197,12 @@ describe("a valid answer, structured data only", () => {
 });
 
 describe("what a discovery grade keeps", () => {
+  it("does not copy unknown answer keys into reason codes", () => {
+    const config = { lint: { enabled: true }, "untrusted answer text": true };
+    const final = say({ ...RIGHT["d1-lint"], config });
+    expect(grade("d1-lint", "codex", { final }).reasons).toEqual(["remedy-unrelated-setting"]);
+  });
+
   it("keeps no transcript, claim or answer text, and no grade without a declaration", () => {
     const out = cellOut({
       task: "d3-manual",

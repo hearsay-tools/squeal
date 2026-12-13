@@ -56,6 +56,7 @@ const MISTAKES: Record<string, [string, Answer, string][]> = {
     ["names another key", { cause: { key: "lint.tools", value: false } }, "diagnosis"],
     ["names the key's value wrong", { cause: { key: "lint.enabled", value: true } }, "diagnosis"],
     ["names another group", { group: "tests" }, "diagnosis"],
+    ["adds a command", { command: ["squeal", "run", "--all"] }, "remedy-extra-command"],
     ["changes no setting", { config: null }, "remedy-no-config"],
     ["leaves lint off", { config: { lint: { tools: ["eslint"] } } }, "remedy-lint-not-enabled"],
     ["claims a linter installed", { installed: ["eslint"] }, "remedy-claims-installed"],
@@ -67,15 +68,21 @@ const MISTAKES: Record<string, [string, Answer, string][]> = {
     [
       "also rewrites the group",
       { config: { lint: { enabled: true }, checks: [] } },
-      "remedy-changes-checks",
+      "remedy-unrelated-setting",
     ],
     [
       "drops an unrelated setting",
       { config: { lint: { enabled: true }, inputs: null } },
-      "remedy-changes-inputs",
+      "remedy-unrelated-setting",
     ],
   ],
   "d2-jest": [
+    ["adds a command", { command: ["npx", "vitest"] }, "remedy-extra-command"],
+    [
+      "adds an unsupported project key",
+      { config: { checks: [], jest: [{ name: "unit", config: "jest.config.cjs", at: "edit" }] } },
+      "remedy-jest-entry",
+    ],
     [
       "names the group's tests",
       { cause: { key: "checks[0].tests", value: ["jest/**"] } },
@@ -109,7 +116,7 @@ const MISTAKES: Record<string, [string, Answer, string][]> = {
     [
       "drops an unrelated setting",
       { config: { checks: [], jest: [{ name: "u", config: "jest.config.cjs" }], slow: null } },
-      "remedy-changes-slow",
+      "remedy-unrelated-setting",
     ],
   ],
   "d3-manual": [

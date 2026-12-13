@@ -16,4 +16,4 @@ Spec: `specifications/006-model-evals/spec.md`, approved 2026-10-11 by the human
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 006-104 diagnose missing checks without editing | running | D11, `tasks/wave-19.md`: three opt-in discovery cases in the isolated cell runner. | Verify pinned fixture states and distinct diagnosis, remedy and edit outcomes on Claude Code and Codex references, without adding baseline sessions. |
+| 006-104 diagnose missing checks without editing | review | D11, `tasks/wave-19.md`: three opt-in discovery cases in the isolated cell runner. | Verify pinned fixture states and distinct diagnosis, remedy and edit outcomes on Claude Code and Codex references, without adding baseline sessions. |

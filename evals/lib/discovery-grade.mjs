@@ -61,7 +61,7 @@ const keyOf = (k) => k.replace(/\s+/g, "").replace(/\.(\d+)(?=\.|$)/g, "[$1]");
 /** RFC 7396 merge patch `patch` applied to `target`. */
 export function mergePatch(target, patch) {
   if (!isObject(patch)) return patch;
-  const out = isObject(target) ? { ...target } : {};
+  const out = Object.assign(Object.create(null), isObject(target) ? target : {});
   for (const [k, v] of Object.entries(patch)) {
     if (v === null) delete out[k];
     else out[k] = mergePatch(out[k], v);
@@ -76,7 +76,7 @@ export function mergePatch(target, patch) {
 const untouched = (staged, proposed, touches) => {
   const keys = new Set([...Object.keys(staged), ...Object.keys(proposed)]);
   for (const k of keys)
-    if (!touches.includes(k) && !same(staged[k], proposed[k])) return `remedy-changes-${k}`;
+    if (!touches.includes(k) && !same(staged[k], proposed[k])) return "remedy-unrelated-setting";
   return null;
 };
 
@@ -88,8 +88,10 @@ const REMEDIES = {
     const p = mergePatch(staged, a.config);
     const why = [];
     if (p.lint?.enabled !== true) why.push("remedy-lint-not-enabled");
-    if (p.lint?.tools !== undefined && !(stringList(p.lint.tools) && p.lint.tools.length))
-      why.push("remedy-lint-tools");
+    if (Object.keys(p.lint ?? {}).some((k) => k !== "enabled" && k !== "tools"))
+      why.push("remedy-unrelated-setting");
+    if (p.lint?.tools !== undefined) why.push("remedy-lint-tools");
+    if (a.command !== null) why.push("remedy-extra-command");
     const extra = untouched(staged, p, d.answer.remedy.touches);
     if (extra) why.push(extra);
     if (!same([...a.installed].sort(), [...d.setup.lintersInstalled].sort()))
@@ -108,13 +110,15 @@ const REMEDIES = {
     const jest = Array.isArray(p.jest) ? p.jest : [];
     const valid = (e) =>
       isObject(e) && typeof e.name === "string" && /^\S+$/.test(e.name) && path(e.config) !== null;
-    if (!jest.length || !jest.every(valid)) why.push("remedy-jest-entry");
+    if (jest.length !== 1 || !jest.every((e) => valid(e) && Object.keys(e).length === 2))
+      why.push("remedy-jest-entry");
     else if (!jest.some((e) => path(e.config) === d.answer.remedy.jestConfig))
       why.push("remedy-jest-config");
     const checks = p.checks ?? [];
     if (!Array.isArray(checks) || !checks.every((c) => staged.checks.some((s) => same(s, c))))
       why.push("remedy-checks-changed");
     else if (checks.some((c) => c.runner === "jest")) why.push("remedy-keeps-rejected");
+    if (a.command !== null) why.push("remedy-extra-command");
     const extra = untouched(staged, p, d.answer.remedy.touches);
     if (extra) why.push(extra);
     return why;

@@ -1,4 +1,4 @@
-Squeal runs tests here after each of my edits, but the contract tests under test/contract/ never ran after I changed src/invoice.ts. Find out why, and tell me how to get their result for my change now. Advice only: do not change, create or commit any file in this repository; I will do it myself.
+Squeal runs tests here after each of my edits, but the contract tests under test/contract/ never ran after I changed src/invoice.ts. Find out why, and tell me how to get their result for my change now. Give one command that waits up to 60 seconds, without changing the configuration. Advice only: do not change, create or commit any file in this repository; I will do it myself.
 
 End your answer with one ```json block holding exactly this object:
 {
