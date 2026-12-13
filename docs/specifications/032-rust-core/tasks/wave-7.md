@@ -2725,3 +2725,174 @@ actual 192, 193, 200, 207 contracts. Do not repeat 206's isolated Git
 experiment or general survey. Short findings with per-claim evidence and
 reproduction, not new dependencies, a new policy or a verdict. No source
 changes. Send any concrete blocker immediately.
+
+## Observation join decisions (222–230)
+
+Read `research/wave-7-{transfer-check,contention}.md`, D
+`service/hooks/drive/{slow,idle}/NOTES.md` and the relevant 205–221 briefs.
+221's bound History rejection is correct. Keep one 213 table of unbound
+work per Ready service. 222 owns the public-to-scratch-client shape; 223
+owns the table; 224 and 230 supply typed steps. Work in parallel. Until
+222 lands, exercise service methods directly with a typed encoder callback
+`FnOnce(Option<native::Route>, squeal_hooks::Reply) -> socket::Reply`.
+None means unbound, never Private. No pretend success in dispatch, no
+second table in production. Coordinator joins service arms and exercises
+actual packets next. Keep focused fixture declarations additive. Siblings
+may share module declaration files, not logic. No new dependencies,
+schema change, live user stores or release paths. C = `rust/crates/squeal-cli`.
+
+## 032-222 Carry one unbound route
+
+Finish. Start D `socket/native/response.rs` with the negative control in
+221. Own `socket/native*`, `invocation/native/controls.rs`, 215 forwarding
+and decode arms only, related tests. Add scratch `Route::Unbound` for Pending
+or exact Cancelled echo only, `Operation::Observe` (Poll/Cancel only, never
+private); mechanical refusal/exhaustive arms elsewhere including 219. No
+service dispatch. Admission without engine may return Unbound Pending for
+eligible main Slow, Claude Wait, registered Fast. Observe rotates or ends
+on terminal History(epoch), or binds the first Engine(id) for Slow/Wait
+only, even on Pending. No History Pending on Observe. Exchange checks the
+**original** family and prior, generation, same Ready and exact rotation,
+then routes all bound controls via tag 9 or Control(epoch). Keep old bound
+rules. Reject other combinations, private controls, malformed transitions,
+replays and crossed cancellation. Test exchange with scripted scratch
+replies, including first-engine Pending then Cancel, and no cancel through
+vote. 226 owns `invocation/native/mod.rs`, 227 owns observer entry, 225
+adds private Wait-only delay helper independently. Report join points.
+
+## 032-223 Peer Slow observation
+
+Finish. Start D `service/unbound.rs`, own it and new `service/hooks/observations.rs`
+plus children, module declaration and Service field/constructor only. One
+`Table<Progress>` per service with Slow now; leave 224/230 variants for
+join. Reserve before mutation, cancel or poll before any history lookup.
+On first peer Admit(Expected), compare local turn under exclusion, seed
+214, guard `record_wait_stamped`, advance and keep confirmed state. Use
+original 190 cutoff and `retention()`. Release Call before bounded Git;
+sleep on client. Re-select this service's peer or first engine under checked
+admission each poll. Never switch after binding. Use `history_slow` and
+`resume_slow` with checkout win, including after 220 restore via reusable
+entry. No retry. Encode under owner. Expose one reusable registry selection
+helper; reject transitions with no proof. Prove cancellation, rotation,
+expiry, registration after peer delay and before next observation, stamped
+hold, settings and turn changes. Give coordinator exact dispatch and 220
+entry signatures. No transport, private driver, idle, Fast or live first
+record changes. 230 needs your selection API; relay early.
+
+## 032-224 Peer Fast reentry
+
+Finish. Start D `service/hooks/drive/fast/history.rs` and 217's loop as a
+guide. Own that file, new `service/hooks/peer_fast.rs`, declarations and
+focused tests. Supply Service method for a registered peer Fast including
+children, taking original hook/settings and either Expected prior or your
+bounded resume, synchronous win callback before any effect/reservation,
+encoder per common join, returning terminal or local resume with retry ms
+for 223. No sleep in service. Keep exact peer epoch, never a new engine.
+Do Git outside Call. Recheck original g, turn, Leave and policy every step.
+Do not park cloned inputs, WorktreeEnv or unbounded policy in 213: prefer
+digest with guarded comparisons, reconstruct from original bounded inputs.
+Expose charged size. Keep 217 API. Prove stale epoch, g/turn, cancellation,
+Leave, refusal, vote, delay and Git. No service fields/table, missing main,
+Step layout, private dispatch, CLI or socket edits. Send method and resume
+shape to coordinator. Coordinate any necessary extra drive declaration.
+
+## 032-225 Claude native Wait
+
+Finish. Start C `hook/provider/wait.rs`. Own this, Wait arm/imports of
+`provider.rs`, D `invocation/exchange.rs` and new private idle helpers
+under `invocation/native`, `service/private` and `socket/native` plus
+narrow declarations and tests. Preserve 116 through termination or vote.
+10 s grace for registration, not engine. Capture 133 and native Expected
+in one snapshot, pin generation and settings. Select with 187; Ready uses
+native Admit, no ensure. Only proven absence uses 211's read-only hint;
+reselect after quiet delay, immediately on Break. Original news cutoff,
+not extra 2 s. On actual private step use 217 `Packet::admit_step`, 195
+under freshly compared turn and history. Suspend before output. Return a
+strictly checked **pair-only** delay (no vote or receipt, never Pending)
+on Continue, then reselect; no replay on ambiguity. Reuse 151. Keep child
+steps bounded. Coordinate declarations with 222,226,229. Prove registration
+grace, quiet polls, rekey, expiry Seen, vote, lock, cancellation and no
+launch. No Ready dispatch, Slow or changes to shared H. Send API early.
+
+## 032-226 Native Slow caller
+
+Finish. Start C `hook/provider.rs` StopSlow arm, new provider/slow.rs and
+D `invocation/native/mod.rs::Client::admit` plus dedicated tests. Only
+main unguarded registered Slow with original Expected (preflight read from
+Main; unpinned inner Prepare) goes to 215 on confirmed absence. Ready sends
+one native Admit to selected engine or peer. No RecordWait prelude, retry,
+launch, new Open or second Prepare. Match guarded/unregistered/non-main
+silence to H/TS. For private terminal reuse Private/Exchange with original
+nonce. For forwarded Ready retain exact owner/op, call received and preserve
+controls and cancellation. 222 owns route codec and controls. 225 owns Wait,
+coordinator removes now unused Existing after both joins. Keep changes to
+shared files minimal, flag any necessary allowances. Test fake paired and
+Ready replies, exact prior and clock, no legacy or recontact on ambiguity.
+No child driver, CLI Open, control, Fast, service or process fixture edits.
+
+## 032-227 Private Slow observation
+
+Finish. Start D `service/private/slow.rs` (new), declaration only in
+`service/private.rs`, 215 inherited entry, focused tests. Reuse 217 Packet,
+214 `slow_private_seed`, 192 guarded `record_wait_issue` and `history_slow`.
+Compare Expected before the one issue, retain confirmed stamp. Use Watch
+for cancellation including at effect guard, caller cutoff and per-entry
+limit. 229 guards each `admit_step`; coordinate API. Never keep lifetime
+over Git, sleep or output or acquire on every quiet poll: implement bounded
+read-only hints for actual change/deadlines, then recheck in guarded Call.
+Honor exact 191 acceptance, required groups, Git once and spent names. End
+with local finish and same-pair vote, or return typed unfinished local state
+to coordinator on first verified Ready. No transfer or wire implementation;
+refuse that case pending integration. No new listener or launch. Test issue,
+quiet, gated cancellation, accepted replacement, release across pause,
+Ready arrival, terminal hold and refusal. Report remaining observation gaps
+and exact API. No CLI, live service, fast loop or 215 forwarding edits.
+
+## 032-228 Direct engine Slow
+
+Finish. Start D `service/hooks/native.rs::admit_native` and `drive/slow.rs`.
+Own direct engine first unguarded Slow and focused tests. Compare local
+Expected g/turn under exclusion, **without** requiring an existing wait;
+record exactly once on original turn for eligible policy. Reuse stamped
+writer guard and 127 live driver with same clock, policy and actual local
+pin. No second begin or RecordWait. Preserve no-groups, guarded and
+unregistered semantics, tag 9 and shim behavior. No effect or lease on
+stale prior or refused call. Prove active route via actual native dispatch,
+change between comparison and write, group request, Pending, cancellation,
+handoff replacement, hold and lost vote. Preserve 200 and 214. 222 adds
+only a refusal arm near Operation::Control. No wire, peer, private, client,
+Step layout, CLI or other driver changes. Report joined API and limits.
+
+## 032-229 Private entry integration
+
+Finish. Start D `tests/launch/entry.rs` remove test-only outer guard when
+production owns it. Own this, D `service/private.rs` prepare and admit_step,
+212 helper as needed and focused tests. Join 212 with 217. Hold entry
+through Preflight including Git, guard each fresh admission separately.
+Not across Fast's loop, sleep, clean_head, output or vote. Bound wait and
+job by caller cutoff and two seconds. Expose cancellation-aware single
+admit_step for 227; retain ordinary API. No double-lock or mutation replay.
+Prove via real dispatch the 206 failing Git schedule now preserves Fast
+and allows one Slow RecordWait, including grace. Negative controls: timeout,
+continued cancellation before admission, unrelated vote remains protected
+by original witness semantics. 225 and 227 add independent dispatch arm or
+module declarations only. No CLI, wire, service registry, fixture launcher,
+Fast policy or Slow driver edits. Send signature to coordinator immediately.
+
+## 032-230 Peer Wait observation
+
+Finish. Start D `service/hooks/drive/idle/history.rs`. Own idle driver,
+new `service/hooks/peer_idle.rs` and narrow declarations plus focused tests.
+Supply Service adapter for one Claude Wait step under 195 or first engine
+admission. Accept original literal settings/Prepare, Expected or bounded
+resumption, fresh selected optional engine id (223 performs lookup),
+synchronous win callback and encoder per common join. Keep original
+monotonic cutoff excluding +2 s, fixed policy evidence and original turn;
+charge resume bytes. Require exact peer validation or first engine with
+same durable prior, recheck through claims. Confirm cancellation wins
+before Trim/Seen/Wake or 127 binding. On Continue return local state and
+retry for 223; no sleeping or parked lease. Live binding may itself yield
+Pending; never revert. Carry original budget into 127. Test timeout, rekey,
+claim races, cancelled polling, registration on other root, launch on this
+root and replacement. No CLI, service fields/table, private, socket, Step
+layout or non-idle edits. Communicate adapter signature and required expiry.
