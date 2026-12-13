@@ -3,6 +3,7 @@
 mod departure;
 mod epoch;
 mod evidence;
+mod leaving;
 mod lifecycle;
 mod slots;
 mod snapshots;
@@ -11,6 +12,7 @@ mod view;
 
 pub use departure::{Candidate, Cleanup, candidates, end_session};
 pub use epoch::TurnStamp;
+pub use leaving::LeaveStamp;
 pub use lifecycle::{Facts, Opened, ProcessId, has_store, open, open_at_stop};
 pub use slots::{Change, Patch, Prior, Slot, apply};
 pub use turn::{Idle, Turn};

@@ -108,10 +108,9 @@ impl Pin {
         )?;
         let idle = now.saturating_sub(last);
         let expired = idle > evidence::EXPIRY;
-        let leaving = Slot::Leaving
-            .get(tx, key)?
-            .and_then(|v| v["at"].as_i64())
-            .is_some_and(|at| now.saturating_sub(at) > 10_000);
+        let leaving = self
+            .leave_stamp(tx)?
+            .is_some_and(|mark| now.saturating_sub(mark.at()) > 10_000);
         let gone = if let Some(process) = &facts.gone {
             Slot::Process.get(tx, key)? == Some(process.encode())
         } else {
@@ -155,7 +154,7 @@ pub fn candidates(tx: &Transaction<'_>, worktree: &str) -> Result<Vec<Candidate>
                 namespace: v["pidNamespace"].as_str()?.into(),
             })
         });
-        let leaving_at = Slot::Leaving.get(tx, &key)?.and_then(|v| v["at"].as_i64());
+        let leaving_at = pin.leave_stamp(tx)?.map(|mark| mark.at());
         Ok(Candidate {
             pin,
             process,

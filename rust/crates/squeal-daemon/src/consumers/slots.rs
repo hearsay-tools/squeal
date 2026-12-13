@@ -1,5 +1,5 @@
 //! Per-worktree JSON objects. Compare only the consumer slot, not the shared row.
-use super::{Key, Pin};
+use super::{Key, LeaveStamp, Pin, leaving};
 use rusqlite::{Error, OptionalExtension, Result, Transaction};
 use squeal_hooks::Harness;
 use squeal_json::{JsString, Object, Value, object, parse, to_string};
@@ -31,6 +31,14 @@ impl Slot {
         Ok(all(tx, &key.meta(self.prefix()))?.get(&key.slot()).cloned())
     }
     pub(super) fn write(self, tx: &Transaction<'_>, key: &Key, next: Option<Value>) -> Result<()> {
+        if self == Self::Leaving {
+            // All marks go through leaving::mark. Also clear the private half
+            // on direct replacement, sweep, expiry and explicit departure.
+            if next.is_some() {
+                return Err(Error::InvalidQuery);
+            }
+            leaving::forget(tx, key)?;
+        }
         write(tx, key, self.prefix(), next)
     }
 }
@@ -88,20 +96,31 @@ pub struct Prior {
     pin: Pin,
     slot: Slot,
     value: Option<Value>,
+    leave: Option<LeaveStamp>,
 }
 impl Pin {
     pub fn read(&self, tx: &Transaction<'_>, slot: Slot) -> Result<Prior> {
         if !self.current(tx)? {
             return Err(Error::QueryReturnedNoRows);
         }
+        let value = slot.get(tx, &self.key)?;
+        let leave = if slot == Slot::Leaving {
+            leaving::read(tx, self, value.as_ref())?
+        } else {
+            None
+        };
         Ok(Prior {
             pin: self.clone(),
             slot,
-            value: slot.get(tx, &self.key)?,
+            value,
+            leave,
         })
     }
 }
 impl Prior {
+    pub fn leave_stamp(&self) -> Option<LeaveStamp> {
+        self.leave
+    }
     pub fn stored(&self) -> Option<&Value> {
         self.value.as_ref()
     }
@@ -166,13 +185,21 @@ pub fn apply(tx: &Transaction<'_>, patches: &[Patch]) -> Result<bool> {
     let mut seen = HashSet::new();
     for p in patches {
         let old = &p.prior;
-        if old.pin != *pin || !seen.insert(old.slot) || old.slot.get(tx, &pin.key)? != old.value {
+        if old.pin != *pin || !seen.insert(old.slot) {
+            return Ok(false);
+        }
+        let value = old.slot.get(tx, &pin.key)?;
+        if value != old.value
+            || (old.slot == Slot::Leaving && leaving::read(tx, pin, value.as_ref())? != old.leave)
+        {
             return Ok(false);
         }
     }
     let mut edits_changed = false;
     for p in patches {
-        if p.next != p.prior.value {
+        if let (Slot::Leaving, Some(Value::Int(at))) = (p.prior.slot, &p.next) {
+            leaving::mark(tx, pin, *at)?;
+        } else if p.next != p.prior.value {
             p.prior.slot.write(tx, &pin.key, p.next.clone())?;
             edits_changed |= p.prior.slot == Slot::Edits;
         }
@@ -218,7 +245,12 @@ impl Pin {
             Change::Late(n) => (Slot::Late, n.into()),
             Change::EndLate(n) => (Slot::Late, object! {"ended"=>n}),
             Change::Uncovered(v) => (Slot::Uncovered, v.into()),
-            Change::Leaving(at) => (Slot::Leaving, object! {"at"=>at}),
+            // Retain a mark request as the timestamp, never the stored object.
+            // Even equal-ms writes must differ from guards at held admission.
+            Change::Leaving(at) if (0..=squeal_json::MAX_SAFE_INTEGER).contains(&at) => {
+                (Slot::Leaving, at.into())
+            }
+            Change::Leaving(_) => return Err(Error::InvalidQuery),
             Change::StopWait(h) => (
                 Slot::StopWait,
                 object! {"registeredAt"=>self.registered_at,h.name()=>crate::VERSION},
