@@ -104,18 +104,29 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-157 Preserve Slow observation | review | D Slow and 122 recheck | A JS completion during inspection cannot consume the only hold opportunity |
 | 032-158 Stale socket fixture | review | D socket test isolation | Listener lifetime proven in isolation under parallel Cargo without weakening ownership |
 | 032-159 Child departure join | review | D Fast, vote and departure | Exact committed mark controls immediate and accepted effects through final removal |
-| 032-160 Common event context | running (`28e241b6`) | D service call, fences and sources | Real live, peer history and private event scope without synthetic engine or Ready |
+| 032-160 Common event context | review | D service call, fences and sources | Real live, peer history and private event scope without synthetic engine or Ready |
 | 032-161 Native caller routes | review | D invocation and private client | Consume first answer and send controls on the original engine, peer or inherited pair |
 | 032-162 Prelude comparisons | review | D consumer and settlement | Exact turn and leave priors for record, leave and preflight, compared not adopted |
-| 032-163 Registration evidence | running (`d2c2adc4`) | D context seed | Preserve recorded counts, origins and group marks independent of readiness, bounded exact proof |
+| 032-163 Registration evidence | review | D context seed | Preserve recorded counts, origins and group marks independent of readiness, bounded exact proof |
 | 032-164 Recorded registration speech | review | H header | Distinguish recorded matches from workspace truth without dropping actions, findings or remedies |
 | 032-165 Confirm published registration | review | D hook_view and registration | Confirm same engine cut without refresh, no wait on JS or manufactured proof |
 | 032-166 Silent child vote | review | Native child envelope and invocation | Codex suppressed child report can be settled but other silent answers cannot carry votes |
-| 032-168 Publish before replying | running (`20adf337`) | D registration owner | Fresh success cannot outrun its ready observation even if the driver pauses immediately |
+| 032-168 Publish before replying | review | D registration owner | Fresh success cannot outrun its ready observation even if the driver pauses immediately |
 | 032-169 Debtless Stop challenge | running (`8a2944ec`) | First main Stop rendering and side-store cut | Reproduce refused output after irreversible seeding and identify smallest safe pre-admission |
 | 032-170 Recorded delta join | running (`169bf84a`) | D Stop news and policy | Typed recorded counts and tiers before admission; guards and exact acknowledgements survive |
-| 032-171 Trace surviving Slow loss | running (`51828752`) | Joined 139, 156, 157 | Identify first lost step and ownership under gated JS completion, separate publication race |
-| 032-172 Absence across owners | running (`4d8e72e7`) | D consumer registration | Bounded scratch witness detects open then end before first Stop admission without a synthetic pin |
+| 032-172 Absence across owners | review | D consumer registration | Bounded scratch witness detects open then end before first Stop admission without a synthetic pin |
+| 032-173 Fresh presence sampling | planned | D hook_read and live drivers | Sample the pinned presence after refresh and before projection; both overlapping handoffs survive |
+| 032-174 Recorded Stop marks | planned | D context delivery | Accepted recorded groups and slow tiers pay actual reported classifications, not manufactured not-run |
+| 032-175 Registration presentation | planned | D 118 collect, 163–165 | Paid speech is confirmed at its seed or explicitly historical, preserving debt and votes |
+| 032-176 First Stop sides | planned | D surfaces and lifecycle plans | Both side lines and exact seed patches can be frozen before irreversible registration |
+| 032-177 Registration overflow | planned | H header admission | Fit actionable registration overflow with truthful disclosure and intact command and failure contracts |
+| 032-178 Native invocation join | planned | D invocation | Native decisions and exact output votes use 161 without duplicate Prepare or route reselection |
+| 032-179 Native service admission | planned | D service and hooks | Only an exact target, settings and prior reach checked drivers or controls; no fallback or repeated prelude |
+| 032-180 Native prelude actions | planned | D event owner | One confirmed record, leave or preflight result on the actual owner before launch or later admission |
+| 032-181 Private admission | planned | D inherited event child | Single native request and exact suspended verdict, authority released across output, no listener |
+| 032-182 History effect fences | planned | D driver effects | All historical immediate actions compare owner evidence at mutation, never on a later held vote |
+| 032-183 Trusted observer cut | planned | Arrival and handoff contract challenge | Demonstrate a bounded, authenticated first admission without trusting CLI progress or rebinding reports |
+| 032-184 Trusted launch decision | planned | D presence preflight at owner | Git outside scoped lifetime, guarded conditional legacy compare on same root, no launch from ambiguity |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

@@ -1769,3 +1769,223 @@ identity trust and older builders explicitly. Prove across writer reopen,
 registration rollback, missed read and linked roots. Don't wire it to H,
 public transport, driver or 162. Explain integration for a trusted observer
 and exact first-registration transaction. Report any D3 concern.
+
+## Next assembly cuts, 173–184
+
+Read `research/wave-7-{down,route,required,arrival,registration,trusted,overlap}.md`
+as relevant and the integration notes beside changed code. No new public
+surface. Use /worker except 183. File names relative to D unless noted.
+Concurrently added sibling modules: one declaration per commit or keep
+module declarations adjacent to their code changes. Send integration
+signatures early. No tests requiring an actual terminal response from a
+not-yet-enabled history driver; prove dispatch and refusal with real
+pins, then gated test seams. All commits build independently. Treat
+unavailable authority as refusal, never as proof of absence. Do not retry.
+
+## 032-173 Fresh presence sampling
+
+Repair 1 at 122 (distinct from 168 publication and 157 post-projection
+movement). Start `src/hook_read/mod.rs::Request::observe`. Own that file,
+its helpers, `src/service/hooks/drive/{slow,idle,fast/observe,boundary/ordinary,before/peek}.rs`
+and focused hook_read and Slow tests. 171 demonstrated failure before the
+callback with pre-refresh `scanned=false` even when publication already
+precedes the Fresh reply. Introduce a deferred provider for pinned live
+presence at the exact 111 cut after Fresh, before Main projection, outside
+SQL. Update all affected live callers; keep explicit historical evidence,
+clock bounds and subsequent guards. Preserve Busy vs Unavailable and
+refuse really unavailable evidence. No synthetic scanned, post hoc
+fallback, retries, receipt changes or test weakening. Reproduce the 171
+barrier red/green deterministically and check `endings::slow::` in the
+paired process fixture, individually if poisoned. Note 168 is integrated.
+
+## 032-174 Recorded Stop marks
+
+Repair 1, 170 proved a paid false group mark. Own `src/context/delivery.rs`,
+`src/delivery/` draft plumbing only, `tests/recorded_stop/` and focused
+context tests. Start 170 `delta.rs` changed_group_and_side_only_news:
+waiting → recorded match on a side-only Stop currently pays `not run`.
+Use 164 `RecordedHeader` marks from the same verified recorded cut, never
+synthetic freshness. Keep 170 lines and exact disclosure consistent with
+what is acknowledged; propagate a typed discriminator only for 143 Stop
+Both, not all historical reads. If necessary request a separate small
+`hook_read/mod.rs` seam at draft construction (173 owns acquisition).
+Prove exact slow/group marks after positive vote, nonpayment on loss,
+quiet behavior and a subsequent true not-run change is not hidden at two
+boundaries. Check genuine pending/stale and malformed inputs. No registration,
+wire or service changes. Report any fresh/demoted mismatch elsewhere.
+
+## 032-175 Registration presentation
+
+Slice. Start `src/service/hooks/drive/boundary.rs::collect` and
+`src/delivery/registration.rs`. Own those, new presentation helpers,
+`src/context/NOTES.md`, service boundary and delivery registration tests.
+Keep public APIs working. Join 163–165 for paired and repeat registrations,
+including shim answers. Render original saved debt: live claims only on
+same `published` cut, `saved.confirm(tx,pin,&i)` and final successful
+recheck; None is not a failed cut. Require `recorded.witnessed()` before
+recorded matches, otherwise conservative. Historical calls never reach
+engine. Fence server, turn, debt, exact seed and sides through admission;
+no waiting on running JS, forcing reconciliation, rereading later text,
+replaying or paying newer debt. Keep Kept, suppressed, primer and policy
+behavior. Use 164's render_complete; supply reusable pure recorded
+rendering for first Stop, but do not change Fast or the debtless path yet.
+Prove original counts, tier actions, loss, same-revision rotation, missed
+publication, no engine, accepted/rejected and next two boundaries; relay
+exact new assertions for coordinator process tests. 177 owns H overflow.
+
+## 032-176 First Stop sides
+
+Slice. 169 reproduced 9978 UTF-16 head plus 53 Code units refusing after
+Main had paid a missing-main Stop. Start `src/lifecycle/sides.rs::seed_sides`.
+Own that file, `src/surfaces/` and focused side/lifecycle tests. Supply
+read-only, bounded Stop-only side plans for a missing consumer under
+lifecycle exclusion, before Main registration. Include typed lines
+renderable with the exact command, prior and exact guarded seed patches,
+including awaited, no mutation on refusal. Apply only those plans to
+the newly opened target; mismatch cannot pay newer side work. Preserve
+normal registration, Main→Code→Lint order, cleanups, deadline and
+ambiguity. No cross-store atomicity claim, no SQL held across waits.
+Prove changed preconditions, root isolation, refusal without payment,
+missing/disabled sides, expected code and lint lines and a later change.
+Provide the API for lifecycle/open and hook_registration to admit the
+side-inclusive header inside Main, don't edit those files yet. Coordinate
+exports, no service edits.
+
+## 032-177 Registration overflow
+
+Repair 1 for 169's disclosure loss. Own H `src/header/` and its tests.
+Start `registration.rs::render_complete`. TS Codex blocks with intact
+failure count, cut disclosure and status command for an unrun manual
+5000-unit name; H refuses the complete header, losing action. Keep exact
+ordinary cases unchanged. Supply a bounded fallback for otherwise
+unrepresentable heads, both recorded and confirmed: preserve counts,
+uncertainty, pending vs not-run, remedy and access to omitted detail;
+never clip a command, failure, name or UTF-16 unit. Compare TS and guard
+semantic ordering. No silent payment of undisclosed work; refuse if even
+minimum truthful disclosure cannot fit. Test 155 all-run vs open and
+169 side-overflow examples, large names, many groups and failures, command,
+primer, Codex/Claude budgets. Explicitly document D15 limits on disclosure
+and action. No change to D, held votes, thresholds or normal test oracles.
+If a host cap makes faithful disclosure impossible, report the exact cut.
+
+## 032-178 Native invocation join
+
+Slice. Start `src/invocation/exchange.rs::prepare`. Own that file,
+`src/invocation/mod.rs`, invocation notes and invocation tests. Add a
+Provider seam consuming the validated, normalized Hook once, so CLI can
+supply a 161 Exchange or explicit silence; existing Provider tests should
+still work via a default legacy route. Keep pre-validation before cwd
+normalization and verify clone/root, original event family, paired pin,
+watchdog, cancellation and output deadline. No duplicate connect, Prepare,
+verdict, retarget or retry. Vote once on the same exchange even on Codex
+child held silence, negative handoff on output failure. Finish unheld
+private replies, cancel parked controls on loss. Prove with real streams
+and scripted pinned routes including rotated tokens, malformed family,
+ambiguous loss and 166. No C, service or codec edits. Send CLI method
+signature early; share common checks instead of copying the old loop.
+
+## 032-179 Native service admission
+
+Slice. Own `src/service/mod.rs`, `src/service/hooks.rs`, new
+`src/service/hooks/native.rs` and submodules, `tests/service/` native
+cases. Start tag 12 refusal and `Service::event`. Implement Admit and
+history Control using one checked route: exact engine via `event`, true
+absence via `HistoryAccess`, never fallback after failure. Validate literal
+settings and original target. Expose shared `Call::admit_native(&mut self,
+&Hook,&Prior) -> Result<squeal_hooks::Reply,Refusal>` for private too.
+Require 162 compare_prior against locally resolved consumer and same
+quiescent receipt pin, terminal rechecks, and 159 `fast_after_leave` only
+with matched local mark. Route supported engine events and paired history
+collection. Refuse unimplemented history decisions and non-guarded Slow
+until the after-record driver exists (no double writes). Controls only on
+exact original epoch. Encode in scope, no output waits. Prove real tag 12
+prior, settings, generation, same-ms replacement, engine arrival and vote
+races. 180 owns preludes separately. Keep the join points explicit.
+
+## 032-180 Native prelude actions
+
+Slice. Own new `src/service/hooks/prelude.rs` and submodules, one declaration
+in `hooks.rs`, `tests/service/` prelude cases. Implement shared
+`Call::prelude(&mut self, &Hook, &Operation, eligible: bool) -> Result<native::Reply,Refusal>`
+for Preflight (162 snapshot), Leave (existing real child) and RecordWait
+(registered eligible required main only). Eligibility is a trusted owner
+preflight launch decision, never client input; separate it from record
+policy. No Git under private lifetime. Reuse 120 policy-only check
+without waiting for results, before budget; no work for guards, absent,
+wrong harness or no required tier. Use 162 stamped writes, exact durable
+turn and receipt, 160 history guard at mutation, return committed stamp
+only, advance fence. No waits, report, engine launch or subsequent drive.
+Prove owner parity in live, peer and private scopes, authority loss,
+no required groups, full holds, stale and ambiguous writes. No change to
+Slow, dispatch, child or codec. Tell coordinator the exact no-op replies.
+
+## 032-181 Private admission
+
+Slice. Own `src/socket/pair/child.rs`, new `src/service/private.rs` and
+its module declaration, focused private pair tests. Start 151 inherited
+handler. Parse exactly one tag 12 operation using 149, literal identity
+and original settings, expiry on both packets, no second Prepare or
+Pending. Bind 160 `Private::with_call` to 142 private ownership. Provide
+a narrow callback seam for later 179/180 driver join, unavailable by
+default until integrated. For a held reply suspend exact pin/report,
+release lifetime before sending, consume only matching same-pair verdict
+with exact operation/settings/hook/report, 159 marked departure with
+advanced fence. Close on all other exits. No lifetime across Git or
+output, side effects on malformed request or retry on uncertainty.
+Exercise private real owners with injected test decisions, accepted,
+rejected, expiry, lost output and intervening server. Preserve CLI
+default build, no new listener, no changes to 149/151 parent or service
+admission. Explain how preflight can precede opening the private owner.
+
+## 032-182 History effect fences
+
+Slice. Own `src/service/hooks/drive/effects.rs` and focused tests in
+`tests/service/control*`. Join 160 MainGuard to history-dependent
+immediate, immediate-reserved and silent jobs at the actual mutation,
+without trusting a prior read. Preserve live decisions and original
+turn, receipt, ambiguity, loss and recheck semantics. Held votes still
+compare original priors, not later presence. Distinguish independent
+lifecycle work (e.g. unconditional ResetPrompt) from dependent effects
+if required. Inspect for bypasses and report; don't edit sibling drivers.
+Test original peer and private authority, heartbeat or stop movement
+between recheck and write, rejection retaining payment, change after
+accepted output not voiding an otherwise valid vote. No new wire, history
+policy, launcher, engine work or retries. Keep original tests meaningful.
+
+## 032-183 Trusted observer cut
+
+Use /researcher. Own `research/wave-7-observer.md` only. Challenge this
+plan before implementation: dedicated trusted scratch event child keeps
+H Slow progress in memory without locks across sleep/Git. On first
+service arrival, publish a one-time bounded progress digest and fresh
+random secret commitment in scratch Main via short private ownership
+**before** release; arriving owner consumes ref once, verifying bound
+payload, same boot and elapsed time. No CLI-supplied progress, no public
+listener. Test a service winning ownership before checkpoint, forgery,
+substitution, crash/replay and same-ms handoff. Compare a static one-use
+verification key registered with RecordWait and direct challenge to the
+child at first admission (no new write on each poll) or a simpler safe
+solution. Account for D3, allowed dependencies, 151's two-second limit,
+trust of same-user scratch binaries, and service already serving a peer.
+Provide a minimal experiment and concrete split resolving or explicitly
+rejecting the plan, not a resurvey of 153/167. 1200 words maximum, no
+product code, live stores or verdict.
+
+## 032-184 Trusted launch decision
+
+Slice. Start 146 `Git::preflight` and `History::commit_legacy`. Own new
+`src/service/preflight.rs` plus module declaration, narrow `src/receipts/private.rs`
+accessor if necessary, focused preflight tests. Expose pub(crate) trusted
+launch eligibility before native Preflight acquisition at a peer or a
+private child, consuming literal checked Settings and the original budget.
+Live engine skips launch. Stopped, Fresh and Open are distinct. Git outside
+private lifetime, owner/map lock, temp for other work and SQL. For legacy
+changes only, admit a fresh inactive-root owner **after** Git, recheck
+root inactivity and evidence, hold through submission and fence/drain on
+loss. No replay. Detect intervening owner, root, heartbeat, stop and
+replacement. Handle zero-byte initial scratch/Main explicitly without
+creating eligibility for events requiring a prior store. Return a checked
+decision for comparison with the later 160 call; no caller-supplied
+truth. Test ordinary and until-start, stale/equal prints, late ownership,
+unsafe path and ambiguous/failed change. No launcher, pair, dispatch or
+prelude changes. Tell coordinator exact active-root and child APIs.
