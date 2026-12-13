@@ -13,6 +13,11 @@ pub struct Reservation {
 }
 
 impl Reservation {
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn id(&self) -> &ReportId {
+        &self.id
+    }
+
     pub(crate) fn pin(&self) -> &Pin {
         &self.pin
     }
@@ -99,6 +104,23 @@ impl<E, P> Authority<E, P> {
             *sent = true;
             Ok(ticket)
         })
+    }
+
+    /// Drop cleanup after an alongside writer won admission. This cannot
+    /// vote, release the writer, or release a held or successor report.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn abandon_preparing(&self, pin: &Pin, id: &ReportId) {
+        // A revoked pin has already lost its reservation.
+        let _ = self.access(pin, |slot| {
+            if slot
+                .report
+                .as_ref()
+                .is_some_and(|r| r.id == *id && matches!(r.phase, Phase::Preparing))
+            {
+                slot.report = None;
+            }
+            Ok(())
+        });
     }
 
     /// Abort preparation or release after settlement. Never release a successor.
