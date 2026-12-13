@@ -1,5 +1,256 @@
+//! Waiting Stop: record first, park the policy machine, take the idle turn before delivery.
+mod report;
 use super::*;
+use crate::{
+    context,
+    hook_read::{self, Mode, Plan},
+    hook_view::Owner,
+    service::unavailable,
+    settlement::Action as Write,
+    stop_facts, stop_text, writer,
+};
+use squeal_hooks::{
+    Answer,
+    stop::{Slow, SlowAction},
+};
+use squeal_store::StoreKind;
+use std::io;
 
-pub(super) fn run(_ctx: &mut Live<'_>, _step: Step<'_>) -> Result<Reply> {
-    Err(Refusal::Unavailable)
+fn answer(ctx: &Live<'_>, answer: Answer) -> Reply {
+    Reply::Answer {
+        generation: ctx.pins.as_ref().map(|(c, _)| c.generation().clone()),
+        report: None,
+        answer,
+    }
 }
+
+fn observe<T>(
+    ctx: &Live<'_>,
+    harness: Harness,
+    prepare: &Prepare,
+    mode: Mode<'_>,
+    plan: Plan<'_>,
+    read: impl FnOnce(hook_read::Step<'_>) -> io::Result<T>,
+) -> Result<T> {
+    let (consumer, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
+    let req = hook_read::Request {
+        pin: consumer,
+        turn: pin.turn(),
+        harness,
+        process: prepare.process.as_ref(),
+        at: now()?,
+        end: ctx.deadline,
+        command: &prepare.command,
+        endpoint: true,
+    };
+    let value = req
+        .observe(ctx.scratch, mode, ctx.presence()?, plan, read)
+        .map_err(unavailable)?;
+    ctx.presence()?;
+    Ok(value)
+}
+
+fn begin(ctx: &mut Live<'_>, step: &Step<'_>) -> Result<Option<Slow>> {
+    let clock = step.clock();
+    let harness = step.harness();
+    let turn = pin(ctx)?.turn();
+    // Only the required policy matters here. Do not wait for an engine refresh
+    // (or a result) while fast Stop is waiting for our record.
+    let machine = observe(
+        ctx,
+        harness,
+        step.prepare(),
+        Mode::History(ctx.env),
+        Plan::Facts,
+        |s| {
+            let facts = s.facts.as_ref().unwrap();
+            crate::hook_view::check_policy(ctx.env.root(), s.guard.external().policy())?;
+            Ok(Slow::begin(
+                harness,
+                clock.started(),
+                turn,
+                s.policy.unwrap().slow_wait_ms,
+                &facts.required(),
+            ))
+        },
+    )?;
+    if machine.is_some() && immediate(ctx, Write::RecordWait, |_| Ok(true))? != Applied::Done {
+        return Err(Refusal::Conflict);
+    }
+    Ok(machine)
+}
+
+pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
+    if ctx.pins.is_none()
+        || ctx.key.identity().agent_id != "main"
+        || matches!(step.prepare().event, Event::StopSlow { guarded: true })
+    {
+        step.finish(ctx)?;
+        return Ok(answer(ctx, Answer::Silent));
+    }
+    let mut initial = None;
+    if step.state_mut().is_none() {
+        initial = begin(ctx, &step)?;
+        if initial.is_none() {
+            step.finish(ctx)?;
+            return Ok(answer(ctx, Answer::Silent));
+        }
+    }
+    let owner = Owner::bind(
+        ctx.scratch,
+        ctx.handle,
+        ctx.settings,
+        ctx.handle.incarnation(),
+    )
+    .map_err(unavailable)?;
+    let clock = step.clock();
+    let harness = step.harness();
+    let prepare = step.prepare().clone();
+    let retry = loop {
+        let head = step.clean_head().flatten().map(str::to_owned);
+        let machine = match step.state_mut() {
+            Some(State::Slow(s)) => s,
+            Some(_) => return Err(Refusal::Invalid),
+            None => initial.as_mut().unwrap(),
+        };
+        let mode = mode(ctx, &owner)?;
+        let next = observe(ctx, harness, &prepare, mode, Plan::Facts, |s| {
+            decide(s, machine, clock, head.as_deref(), mode)
+        })?;
+        match next {
+            Next::Silent => {
+                step.finish(ctx)?;
+                return Ok(answer(ctx, Answer::Silent));
+            }
+            Next::Pending(ms) => break ms,
+            Next::Tree(by) => {
+                let head =
+                    stop_facts::clean_head(ctx.scratch, ctx.env, clock.by(by).min(ctx.deadline));
+                step.cache_head(head)?;
+                ctx.recheck()?;
+            }
+            Next::Request { tests, lint, by } => {
+                if !machine.fits(1024, 256 * 1024) {
+                    return Err(Refusal::TooLarge);
+                }
+                step.win(ctx)?;
+                let end = clock.by(by).min(ctx.deadline);
+                request(ctx, &tests, &lint, end)?;
+                // The next poll observes actual outcomes, not the queue count.
+                break 1;
+            }
+            Next::Take(hold) => {
+                step.finish(ctx)?;
+                return report::take(ctx, &owner, harness, &prepare, *hold);
+            }
+        }
+    };
+    match initial {
+        Some(machine) => step.pending(ctx, State::Slow(machine), retry),
+        None => step.defer(ctx, retry),
+    }
+}
+
+// Avoid competing with the fast entry's refresh before handoff. A JS flight
+// can delay a refresh until after the group budget: inspect it instead.
+fn mode<'a>(ctx: &Live<'_>, owner: &'a Owner<'_>) -> Result<Mode<'a>> {
+    let c = &ctx.pins.as_ref().unwrap().0;
+    let stamped = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+        Ok(c.turn(tx)?.idle.is_some_and(|i| i.handoff_at.is_some()))
+    })
+    .map_err(unavailable)?;
+    Ok(if !stamped {
+        Mode::History(owner.environment())
+    } else if ctx.handle.last().is_ok_and(|o| o.running) {
+        Mode::Pending(owner)
+    } else {
+        Mode::Fresh(owner)
+    })
+}
+
+enum Next {
+    Silent,
+    Pending(u32),
+    Tree(u64),
+    Request {
+        tests: Vec<String>,
+        lint: Vec<String>,
+        by: u64,
+    },
+    Take(Box<report::Hold>),
+}
+
+fn decide(
+    s: hook_read::Step<'_>,
+    machine: &mut Slow,
+    clock: Clock,
+    head: Option<&str>,
+    mode: Mode<'_>,
+) -> io::Result<Next> {
+    let facts = s.facts.as_ref().unwrap();
+    let view = facts.view(head);
+    let required = facts.required();
+    if !facts.fast.recorded {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    if matches!(mode, Mode::History(_)) && view.handoff_ms.is_some() {
+        return Ok(Next::Pending(1)); // handoff raced the precheck; acquire live evidence
+    }
+    s.recheck()?;
+    let action = machine.poll(clock.now(), &view, &required);
+    match action {
+        SlowAction::Silent => Ok(Next::Silent),
+        SlowAction::Pending(p) => Ok(Next::Pending(p.retry_ms)),
+        SlowAction::ReadTree { by_ms } => Ok(Next::Tree(by_ms)),
+        SlowAction::Request { groups, by_ms } => {
+            let (tests, lint) = groups
+                .into_iter()
+                .map(str::to_owned)
+                .partition(|g| required.tests.contains(&g.as_str()));
+            Ok(Next::Request {
+                tests,
+                lint,
+                by: by_ms,
+            })
+        }
+        SlowAction::TakeTurn(hold) => {
+            if !facts.fresh {
+                // Inspection demotes every result. Only a proven pending set
+                // can support an open hold, never an inferred stale sibling.
+                let files = facts.files();
+                if facts.open_files().is_empty()
+                    || !facts.open_files().iter().all(|id| files[id].queued)
+                {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                }
+            }
+            let decided = stop_text::slow(&hold, facts, &s.status, s.display, &s.untold)
+                .map_err(io::Error::other)?;
+            Ok(Next::Take(Box::new(report::Hold {
+                holds: view.holds,
+                handoff: view.handoff_ms.ok_or(io::ErrorKind::InvalidData)?,
+                revision: hold.revision,
+                fresh: facts.fresh,
+                decided,
+                guard: s.guard,
+            })))
+        }
+    }
+}
+
+fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> Result<()> {
+    if !lint.is_empty() {
+        request_lint_groups(ctx, lint, end);
+    }
+    if !tests.is_empty() && Instant::now() < end {
+        let names = tests.iter().map(String::as_str).collect::<Vec<_>>();
+        ctx.handle
+            .request_groups(&names, end)
+            .map_err(unavailable)?;
+    }
+    ctx.recheck()
+}
+
+// Wave 9: dispatch these names to the lint producer under the same deadline.
+// Until then leave the observed checks open; never send them to the test owner.
+fn request_lint_groups(_ctx: &Live<'_>, _groups: &[String], _end: Instant) {}
