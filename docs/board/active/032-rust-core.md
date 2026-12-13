@@ -154,7 +154,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-213 Unbound service waits | review | D service checkout | Cancellable and bounded event-local progress before binding, without carrying an engine book across retirement |
 | 032-214 Historical Slow and live resumption | review | D Slow and Step | Decide from guarded recorded facts, retain spent names, take one hold and continue once on verified engine arrival |
 | 032-215 Long private pair | review | D inherited event transport | Trusted bounded Slow entry observes cancellation, keeps terminal votes local and does not change ordinary pair bounds |
-| 032-216 First Fast on an engine | running (`2966b472`) | D Fast and immediate effects | Guard initial absence across grace and admit the complete actual answer before a debtless registration can commit |
+| 032-216 First Fast on an engine | review | D Fast and immediate effects | Guard initial absence across grace and admit the complete actual answer before a debtless registration can commit |
 | 032-217 Private registered Fast | review | D private dispatch | Registered historical Stops reenter after delays without holding lifetime, repeating Leave or changing owners for votes |
 | 032-218 Carry checked Open | review | C provider and D tag 11 | Compare original turn or fenced absence, literal inputs and selected engine at real native Opens, including private ownership |
 | 032-219 Direct Slow transfer frames | review | D offline scratch codec | Bound original and progress JSON frames, separate malformed material from nonce recognition, leave service routes closed |
