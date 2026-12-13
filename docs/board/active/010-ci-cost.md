@@ -17,9 +17,9 @@ Spec: `specifications/010-ci-cost/spec.md`. Sections D1 to D12. Step one approve
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 010-42 Agent37 Git state (ci-48808019481) | running `ef1f4e25` | Locate the cost of the real Git operations in the amend/switch/detach test. | Bound the work without weakening assertions, 20 consecutive checks under contention including Node 22.19. |
-| 010-43 Fresh hook latency (hook-latency-fresh-worktree) | running `18a53d0f` | Measure first and steady calls for four harnesses, test only. | Three quiet fresh measurements, preserve cold semantics and 80 ms bound, verify 20 fresh runs or document a product finding. |
-| 010-44 Commit cap | running `6a7c6472` | Reproduce the 0.1.795 CI timing failure. | Distinguish product failure from fixture race; preserve cap checks under repeat load. |
-| 010-45 Candidate version | running `20b7afda` | Single candidate preparation and verification command including installer. | Reject drift before push; tested idempotent on a scratch candidate. |
+| 010-43 Fresh hook latency (hook-latency-fresh-worktree) | review `18a53d0f` | Measure first and steady calls for four harnesses, test only. | Three quiet fresh measurements, preserve cold semantics and 80 ms bound, verify 20 fresh runs or document a product finding. |
+| 010-44 Commit cap | review `6a7c6472` | Reproduce the 0.1.795 CI timing failure. | Distinguish product failure from fixture race; preserve cap checks under repeat load. |
+| 010-45 Candidate version | review `20b7afda` | Single candidate preparation and verification command including installer. | Reject drift before push; tested idempotent on a scratch candidate. |
 | 010-46 CI cost and reuse | running `b5820ef1` | Candidate and main run measurements. | Reproducible bounded comparison with provenance, timings and waste. |
 | 010-47 Landing and release safety | review `6c2f510a` | Early adversarial assessment of queue and release preparation. | Concrete failure cases, proposed ownership and safe recovery. |
 | 010-48 Landing queue | running `4a5b92e2` | Local clone FIFO with atomic ownership across worktrees and explicit recovery. | Race and stale-owner tests, no takeover on timeout, no external writes. |

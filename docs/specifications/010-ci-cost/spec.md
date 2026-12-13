@@ -107,6 +107,8 @@ Accepted by the human, 2026-11-02: use the pinned tsrs compiler in fast mode for
 - Challenge complex work before integration, in parallel with implementation. The early check never substitutes for the independent review of the final candidate. Allow concurrent performance measurements and review. A correctness failure blocks. Resolve reversible details locally within approved scope, preserving hard product, safety and spending boundaries.
 - Serialize landings with a queue, not timing assumptions about peer messages. Keep proof of the exact reviewed and CI-tested head, recheck after movement, fail closed on ambiguity. Preserve the release window and all publication safeguards. Test competition, recovery and release preparation without publishing. This work does not enable D8 to D11.
 
+The queue orders cooperating tasks in a single clone. Bind each entry to the task, a fresh ticket and a full SHA; update one private ref atomically with a fresh generation even when empty. No timeout takeover. A ticket cannot fence a push already sent or a writer in another clone: keep peer clearance and reconcile before recovery (`docs/agent-messages.md`). Disable Git replacements when resolving, building and verifying candidates and releases. Recreate all three assets independently from the pinned commit for comparison. See `research/010-47.md` for the counterexamples.
+
 ## Step two (proposed, not approved)
 
 From `research/ci-pr-flow.md` and `research/required-checks-probe.md` (010-13, verified on throwaway branches). The human decides after 010-20's measurement (2026-10-15).

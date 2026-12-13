@@ -159,6 +159,12 @@ TypeScript rows already in flight on 2026-12-11 (running, in review, landing, or
 
 - Wave 5 exception (2026-12-13, [#379](https://github.com/hearsay-tools/squeal/issues/379)): a run can still report a stale pass when an ignored patch behind a symlink is replaced after selection and the replacement changes and reverts through a visible hard link. The reproduced test reads the temporary value with runtime observation off. Defer only this replacement case, not edits through a hard link to the original patch. Triage will decide timing relative to cutover.
 
+### D15. Which differences matter (2026-12-13)
+
+Start with exact parity. Preserve machine output (including D9 bytes), exit status, ordering where observable, keys, stored data, protocol, lifecycle and side effects. Preserve correctness, provenance and uncertainty: losing a warning, a path, an action or a distinction between stale and current is not wording. Explicit byte contracts, including Slice 1, still apply. Keep all existing holds, named exceptions and gap deadlines.
+
+Outside those contracts, Rust need not copy an incidental TypeScript quirk or the punctuation of human prose. Document the particular difference, both observations and why no consumer, meaning or remedy changes in the row and its review. Test what remains invariant. For example, a differently wrapped explanatory paragraph can qualify; a different suggested command cannot. Do not mask output, loosen a comparator or add a blanket gap to make a case pass. If a contract or consumer is in doubt, keep exact parity until resolved.
+
 ## Testing
 
 - Wave 0: the contract files regenerate identically (`test/contracts/**/*.test.ts`), and a deliberate edit of one key input fails the Vitest drift test; the `Rust` job runs green on all three runners on the scaffold; a push touching only `rust/` starts no TypeScript run; with `SQUEAL_BIN` pointing at the TypeScript bundle, the parity harness passes against itself.
