@@ -135,7 +135,7 @@ describe("the setup skill", () => {
   // Row 005-151, from the greenfield trials: a new config file is untracked, and the
   // CLI without a daemon never counts what `inputs` or `coverage.exclude` globs match.
   it("reads a greenfield --check right and shows the untracked config", () => {
-    expect(body).toContain("creating or replacing it");
+    expect(body).toContain("creating it or editing it in place, keeping every key you did not discuss");
     expect(body).toContain(
       "A new untracked `squeal.config.json` makes `--check` exit 1 only for `squeal.config.json is not tracked by git`",
     );
@@ -254,6 +254,33 @@ describe("the setup skill", () => {
     expect(policy).toContain("not by hand, and only after the user agrees");
   });
 
+  // Row 005-171 (research/agent-entry-routes.md, repair 3): `--yes` alone answers Codex
+  // trust yes (src/cli/setup/questions.ts), so trust is its own question and the apply
+  // step passes `--no-trust` unless the user approved it, as the site's Quick Start says.
+  it("asks Codex trust as its own question and passes --no-trust unless it was approved", () => {
+    const [, ask = "", apply = ""] = body.split(/\n\d\. \*\*(?:Ask|Apply\.)\*\*/);
+    expect(ask).toContain(
+      "Codex hook trust, its own question when Codex is chosen and the plan's `codexTrust.state` is not `trusted`",
+    );
+    expect(ask).toContain("trust is once per user, not per repository");
+    expect(apply).toContain(
+      "`--no-trust` unless the user expressly approved Codex trust (`--yes` alone trusts)",
+    );
+    expect(body).not.toContain("`--no-trust` when the user declines");
+  });
+
+  // Row 005-171: an existing config keeps its unrelated keys; the options come from the catalog.
+  it("edits an existing config in place and points at the options catalog", () => {
+    expect(body).not.toContain("creating or replacing it");
+    expect(body).toContain("`../squeal/references/catalog.md` for every option");
+  });
+
+  // Row 005-163's diagnostics stay: installed help before "unsupported", config.problems.
+  it("keeps the installed-help and config.problems diagnostics", () => {
+    expect(body).toContain("check `squeal --version` and `squeal <command> --help`");
+    expect(body).toContain("Read `squeal setup --check --json` for rejection reasons in `config.problems`");
+  });
+
   // Row 005-161, from the 0.1.751 trial: gates for lint-excluded paths, indirect fs reads.
   it("reminds to keep lint-excluded paths gated and to declare indirect fs-read inputs", () => {
     expect(body).toContain("a manual gate per `lint.exclude` path too");
@@ -314,7 +341,9 @@ describe("the setup skill", () => {
 
   // Row 005-163 raised it by its measured excess (4,998 to 5,220 characters): installed
   // help before a suite is called unsupported, and what a `config.problems` entry names.
+  // Row 005-171 raised it by its measured excess (5,234 to 5,527 characters): the Codex
+  // trust question, `--no-trust` unless approved, editing in place and the catalog pointer.
   it("stays shorter than the squeal skill's own budget", () => {
-    expect(body.length).toBeLessThan(5_250);
+    expect(body.length).toBeLessThan(5_550);
   });
 });
