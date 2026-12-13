@@ -11,6 +11,11 @@ use super::{Book, Live, Result, now, refusal};
 use crate::{receipts, settlement, socket::Refusal};
 pub(in crate::service) use effects::*;
 pub(super) use fast::Absent;
+#[allow(
+    unused_imports,
+    reason = "032-231: pending private and peer dispatch joins"
+)]
+pub(in crate::service) use fast::first::recorded::{FirstResume, FirstStep};
 use squeal_hooks::{Action, Event, Harness, Hook, Prepare, Reply, stop};
 use std::time::{Duration, Instant};
 pub(crate) use step::Parked;

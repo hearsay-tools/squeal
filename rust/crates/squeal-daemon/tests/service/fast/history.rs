@@ -306,3 +306,5 @@ fn private_clean_head_after_close_preserves_original_budget_and_handoff() {
 
 #[path = "peer_fast.rs"]
 mod peer_fast;
+#[path = "first_recorded.rs"]
+mod first_recorded;

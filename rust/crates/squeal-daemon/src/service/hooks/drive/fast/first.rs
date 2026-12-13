@@ -1,5 +1,10 @@
 //! A missing main has no receipt. Admit the entire answer and apply its
 //! immediate effect on the uncommitted consumer, or roll back the opening.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "032-231: pending dispatch joins")
+)]
+pub(in crate::service::hooks::drive) mod recorded;
 use super::*;
 use crate::{
     consumers::Opened,
@@ -32,23 +37,8 @@ pub(super) fn register(
         })
         .map_err(unavailable)?;
     let clock = step.clock();
-    let by = clock
-        .by(clock.started().saturating_add(1250))
-        .min(ctx.deadline);
-    // A parked registration can restore a different HEAD. Only H's ReadTree
-    // on the actual pin below can use this probe, including a failed probe.
-    let head = if Instant::now() < by
-        && plan.policy().has_required().map_err(|_| Refusal::Failed)?
-        && !step
-            .harness()
-            .traits()
-            .waiting_stop
-            .is_some_and(|w| !w.recorded)
-    {
-        Some(stop_facts::clean_head(ctx.scratch, ctx.env, by))
-    } else {
-        None
-    };
+    let head = probe_by(clock, &request, &plan)?
+        .map(|by| stop_facts::clean_head(ctx.scratch, ctx.env, by));
     ctx.recheck()?;
     let engine = ctx.engine_source()?;
     let service = ctx.engine_fence()?.service;
@@ -73,6 +63,26 @@ pub(super) fn register(
         decide::nudge(ctx)?;
     }
     Ok(reply)
+}
+
+// A parked registration can restore a different HEAD. Only H's ReadTree
+// on the actual pin below can use this probe, including a failed probe.
+fn probe_by(
+    clock: Clock,
+    request: &FirstRequest<'_>,
+    plan: &FirstPlan<'_>,
+) -> Result<Option<Instant>> {
+    let by = clock
+        .by(clock.started().saturating_add(1250))
+        .min(request.end);
+    Ok((Instant::now() < by
+        && plan.policy().has_required().map_err(|_| Refusal::Failed)?
+        && !request
+            .harness
+            .traits()
+            .waiting_stop
+            .is_some_and(|w| !w.recorded))
+    .then_some(by))
 }
 
 /// The recorded join supplies its own FirstPlan and outside-Git result.
@@ -217,6 +227,9 @@ impl First {
             Refusal::TooLarge => Lines::refused_answer(),
             _ => Error::InvalidQuery,
         })?;
+        if d.facts.recorded.is_some() && (nudge || !d.facts.guard.revalidate(tx, d.external)?) {
+            return Err(Error::InvalidQuery);
+        }
         if let Some(effect) = effect {
             effect.at_open(tx, pin, self.harness)?;
         }
