@@ -32,9 +32,13 @@ fn high(tx: &Transaction<'_>) -> Result<Option<i64>> {
 pub(super) fn seed(tx: &Transaction<'_>, key: &Key, at: i64) -> Result<()> {
     let mark = high(tx)?;
     let [w, s, a] = key.args();
-    tx.execute("INSERT INTO consumer_views(worktree_id,session_id,agent_id,check_id,outcome,fingerprint,told_at)
-        SELECT worktree_id,?2,?3,check_id,outcome,fingerprint,?4 FROM known_states
-        WHERE worktree_id=?1 AND (?5 OR outcome!='pass')",params![w,s,a,at,mark.is_none()])?;
+    tx.execute(
+        "INSERT INTO consumer_views
+         (worktree_id,session_id,agent_id,check_id,outcome,fingerprint,told_at)
+         SELECT worktree_id,?2,?3,check_id,outcome,fingerprint,?4 FROM known_states
+         WHERE worktree_id=?1 AND (?5 OR outcome!='pass')",
+        params![w, s, a, at, mark.is_none()],
+    )?;
     slots::write(tx, key, MARK, mark.map(|m| object! {"mark"=>m,"at"=>at}))
 }
 
@@ -168,9 +172,15 @@ impl View {
             return Ok(false);
         }
         let [w, s, a] = key.args();
-        let mut insert=tx.prepare("INSERT OR REPLACE INTO consumer_views
-            (worktree_id,session_id,agent_id,check_id,outcome,fingerprint,told_at) VALUES(?,?,?,?,?,?,?)")?;
-        let mut remove=tx.prepare("DELETE FROM consumer_views WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?")?;
+        let mut insert = tx.prepare(
+            "INSERT OR REPLACE INTO consumer_views
+             (worktree_id,session_id,agent_id,check_id,outcome,fingerprint,told_at)
+             VALUES(?,?,?,?,?,?,?)",
+        )?;
+        let mut remove = tx.prepare(
+            "DELETE FROM consumer_views
+             WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?",
+        )?;
         let mut advance = None;
         for (id, entry) in updates {
             let Some(entry) = entry else {

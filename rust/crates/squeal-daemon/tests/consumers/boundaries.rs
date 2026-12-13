@@ -139,3 +139,57 @@ fn re_registration_ends_lateness_only_on_new_failure_not_diagnostic_change() {
     });
     writers.close().unwrap();
 }
+
+#[test]
+fn a_guard_requires_the_observed_turn_without_rewriting_it() {
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    write(&writers, |tx| {
+        let c = open(tx, &main_key(), &start("startup"), &facts(1))?.consumer;
+        let guard = c.read(tx, Slot::Turn)?.guard();
+        let total = tx.total_changes();
+        assert!(apply(tx, std::slice::from_ref(&guard))?);
+        assert_eq!(total, tx.total_changes());
+        let held = c.view(tx)?;
+        let clear = c.read(tx, Slot::RegistrationOwed)?.clear();
+        let prompt = c.patch(
+            tx,
+            Change::Turn(Turn {
+                idle: None,
+                holds: 0,
+            }),
+        )?;
+        assert!(apply(tx, &[prompt])?);
+        assert!(!held.commit(tx, &[], &[guard, clear])?);
+        assert_eq!(c.read(tx, Slot::RegistrationOwed)?.primer(), Some(true));
+        Ok(())
+    });
+    writers.close().unwrap();
+}
+
+#[test]
+fn invalid_identity_or_unreadable_evidence_cannot_overwrite_a_sibling() {
+    assert!(Key::new("root", "one\ntwo", "main").is_err());
+    assert!(Key::new("root", "one", "two\nmain").is_err());
+    assert!(Key::new("root", "s\0x", "main").is_err());
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    write(&writers, |tx| {
+        let c = open(tx, &main_key(), &start("startup"), &facts(1))?.consumer;
+        let clear = c.read(tx, Slot::RegistrationOwed)?.clear();
+        tx.execute(
+            "UPDATE meta SET value='{' WHERE key='registration-owed:root'",
+            [],
+        )?;
+        let total = tx.total_changes();
+        assert!(apply(tx, &[clear]).is_err());
+        assert_eq!(total, tx.total_changes());
+        tx.execute(
+            "UPDATE meta SET value='{}' WHERE key='dev.consumer-generation:root'",
+            [],
+        )?;
+        assert!(main_key().resolve(tx).is_err());
+        Ok(())
+    });
+    writers.close().unwrap();
+}

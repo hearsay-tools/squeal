@@ -2,8 +2,7 @@
 use super::{Key, Pin};
 use rusqlite::{Error, OptionalExtension, Result, Transaction};
 use squeal_hooks::Harness;
-use squeal_json::{JsString, object};
-use squeal_json::{Object, Value, parse, to_string};
+use squeal_json::{JsString, Object, Value, object, parse, to_string};
 use std::collections::HashSet;
 
 // The common slots share one lifetime. Registration, parked registrations,
@@ -118,6 +117,13 @@ impl Prior {
                 v["registeredAt"] == self.pin.registered_at && v[harness.name()] == crate::VERSION
             })
     }
+    /// Compare a decision input without writing it, e.g. a waiter's idle turn.
+    pub fn guard(self) -> Patch {
+        Patch {
+            next: self.value.clone(),
+            prior: self,
+        }
+    }
     pub fn clear(self) -> Patch {
         Patch {
             prior: self,
@@ -154,10 +160,14 @@ pub fn apply(tx: &Transaction<'_>, patches: &[Patch]) -> Result<bool> {
             return Ok(false);
         }
     }
+    let mut edits_changed = false;
     for p in patches {
-        p.prior.slot.write(tx, &pin.key, p.next.clone())?;
+        if p.next != p.prior.value {
+            p.prior.slot.write(tx, &pin.key, p.next.clone())?;
+            edits_changed |= p.prior.slot == Slot::Edits;
+        }
     }
-    if seen.contains(&Slot::Edits) {
+    if edits_changed {
         super::evidence::prune(tx, &pin.key)?;
     }
     Ok(true)

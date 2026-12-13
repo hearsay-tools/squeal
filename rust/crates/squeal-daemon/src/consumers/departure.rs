@@ -44,7 +44,10 @@ pub fn end_session(
 }
 
 pub(super) fn sweep(tx: &Transaction<'_>, main: &Key, except: bool, at: i64) -> Result<Vec<Pin>> {
-    let mut q=tx.prepare("SELECT worktree_id,agent_id FROM consumers WHERE session_id=? ORDER BY worktree_id,agent_id")?;
+    let mut q = tx.prepare(
+        "SELECT worktree_id,agent_id FROM consumers
+         WHERE session_id=? ORDER BY worktree_id,agent_id",
+    )?;
     let keys = q
         .query_map([&main.0.session_id], |r| {
             Key::new(

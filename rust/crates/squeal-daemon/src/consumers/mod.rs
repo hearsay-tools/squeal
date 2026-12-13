@@ -2,21 +2,21 @@
 //! writer, propagate errors, and publish returned values only after commit.
 mod departure;
 mod evidence;
+mod lifecycle;
 mod slots;
 mod snapshots;
-pub use departure::*;
-mod lifecycle;
 mod turn;
-pub use lifecycle::*;
-pub use turn::{Idle, Turn};
 mod view;
+
+pub use departure::{Candidate, Cleanup, candidates, end_session};
+pub use lifecycle::{Facts, Opened, ProcessId, has_store, open, open_at_stop};
 pub use slots::{Change, Patch, Prior, Slot, apply};
+pub use turn::{Idle, Turn};
 pub use view::{Entry, View};
 
 use rusqlite::{Error, OptionalExtension, Result, Transaction, params};
 use squeal_hooks::Generation;
 use squeal_json::Value;
-
 use squeal_store::repos::{Consumer, slot};
 
 /// Validated identity. Never collapse two hook IDs into one SQLite spelling or slot.
@@ -53,7 +53,14 @@ impl Key {
 
     /// None means absent. A damaged or missing generation on a live row is not absence.
     pub fn resolve(&self, tx: &Transaction<'_>) -> Result<Option<Pin>> {
-        let registered_at = tx.query_row("SELECT registered_at FROM consumers WHERE worktree_id=? AND session_id=? AND agent_id=?",self.args(),|r|r.get(0)).optional()?;
+        let registered_at = tx
+            .query_row(
+                "SELECT registered_at FROM consumers
+             WHERE worktree_id=? AND session_id=? AND agent_id=?",
+                self.args(),
+                |r| r.get(0),
+            )
+            .optional()?;
         let Some(registered_at) = registered_at else {
             return Ok(None);
         };
@@ -106,9 +113,12 @@ impl Pin {
             return Ok(false);
         }
         let [w, s, a] = self.key.args();
-        tx.execute("UPDATE consumers SET last_seen_at=max(last_seen_at,?4),
-           last_delivered_at=CASE WHEN ?5 THEN max(coalesce(last_delivered_at,0),?4) ELSE last_delivered_at END
-           WHERE worktree_id=?1 AND session_id=?2 AND agent_id=?3",params![w,s,a,at,delivered])?;
+        tx.execute(
+            "UPDATE consumers SET last_seen_at=?4,
+             last_delivered_at=CASE WHEN ?5 THEN ?4 ELSE last_delivered_at END
+             WHERE worktree_id=?1 AND session_id=?2 AND agent_id=?3",
+            params![w, s, a, at, delivered],
+        )?;
         Ok(true)
     }
 }

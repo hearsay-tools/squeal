@@ -191,7 +191,11 @@ fn replace(tx: &Transaction<'_>, key: &Key, at: i64) -> Result<Pin> {
         "DELETE FROM consumer_views WHERE worktree_id=? AND session_id=? AND agent_id=?",
         key.args(),
     )?;
-    tx.execute("INSERT OR REPLACE INTO consumers(worktree_id,session_id,agent_id,registered_at,last_seen_at) VALUES(?1,?2,?3,?4,?4)",params![w,s,a,at])?;
+    tx.execute(
+        "INSERT OR REPLACE INTO consumers(worktree_id,session_id,agent_id,registered_at,last_seen_at)
+         VALUES(?1,?2,?3,?4,?4)",
+        params![w, s, a, at],
+    )?;
     let id: String = tx.query_row("SELECT 'g'||lower(hex(randomblob(16)))", [], |r| r.get(0))?;
     slots::write(tx, key, "dev.consumer-generation:", Some(Value::from(&id)))?;
     Ok(Pin {
