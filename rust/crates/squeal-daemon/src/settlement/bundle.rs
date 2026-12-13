@@ -31,7 +31,8 @@ pub struct Bundle {
     pub contact: Contact,
     pub(super) sides: [Option<surfaces::Patch>; 2],
     pub(super) advance: bool,
-    turn: Option<Patch>,
+    pub(super) turn: Option<Patch>,
+    pub(super) end_child: bool,
     cleanup: Option<Cleanup>,
 }
 
@@ -45,8 +46,14 @@ impl Bundle {
             sides: [None, None],
             advance: false,
             turn: None,
+            end_child: false,
             cleanup: None,
         }
+    }
+    /// Only the driver that decided departure can attach it to a held answer.
+    pub fn end_child_after_acceptance(mut self) -> Self {
+        self.end_child = true;
+        self
     }
     pub fn registration(mut self, clear: Patch, cleanup: Cleanup) -> Result<Self> {
         let (owner, slot, prior, next) = clear.retained();
@@ -116,6 +123,9 @@ impl Bundle {
             return Err(Error::Stale);
         }
         let key = c.key().identity();
+        if self.end_child && (silent || key.agent_id == "main") {
+            return Err(Error::Stale);
+        }
         let mut budget = Budget(2 * 1024 * 1024);
         let identity = key.worktree_id.len()
             + key.agent_id.len()

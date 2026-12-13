@@ -54,6 +54,8 @@ type Result<T> = std::result::Result<T, Error>;
 /// patch is None, a superseded patch is Some(Ok(false)).
 pub struct Settled {
     pub pin: Pin,
+    /// A positive vote committed this child’s exact report. Depart on this pin only.
+    pub end_child: bool,
     pub code: Option<Result<bool>>,
     pub lint: Option<Result<bool>>,
 }
@@ -142,6 +144,7 @@ impl<P> Submission<'_, Held, P> {
         let [code, lint] = std::mem::take(&mut bundle.sides);
         bundle.append_turn();
         let advance = bundle.advance;
+        let end_child = bundle.end_child;
         let main = self
             .main(move |tx| {
                 if !bundle.consumer.current(tx)? || !check(tx)? {
@@ -162,7 +165,12 @@ impl<P> Submission<'_, Held, P> {
         let code = self.ack(code)?;
         let lint = self.ack(lint)?;
         let pin = self.finish(advance)?;
-        Ok(Settled { pin, code, lint })
+        Ok(Settled {
+            pin,
+            end_child,
+            code,
+            lint,
+        })
     }
     fn ack(&self, patch: Option<surfaces::Patch>) -> Result<Option<Result<bool>>> {
         let Some(patch) = patch else { return Ok(None) };
