@@ -246,3 +246,29 @@ fn waiter_excludes_a_competitor_through_grace_and_pins_the_real_open_through_vot
 
 #[path = "desk/endings.rs"]
 mod endings;
+
+#[test]
+fn cancelling_a_quiet_registered_waiter_releases_exclusion_without_private_admission() {
+    let f = Fixture::new();
+    f.schema();
+    silent(f.run("claude-code", "session-start", event(&f.root, "startup")));
+    let before = f.debt("main").unwrap();
+    fs::remove_file(f.file.with_file_name("launched")).unwrap();
+    let mut child = f.spawn("claude-code", "waiter", event(&f.root, ""));
+    let key = f.key("main");
+    let state = || waiter_lock::state(&f.scratch, &key).unwrap();
+    let end = Instant::now() + Duration::from_secs(3);
+    while state() != waiter_lock::State::Held {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Stay absent for more than one poll. A private entry would leave a
+    // marker in pair::respond, and a Miss would end the invocation.
+    std::thread::sleep(Duration::from_millis(350));
+    assert!(child.try_wait().unwrap().is_none());
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    assert_eq!(state(), waiter_lock::State::Free);
+    assert_eq!(f.debt("main").unwrap(), before);
+    assert!(!f.marker("admitted") && !f.marker("launched") && !f.marker("probed"));
+}

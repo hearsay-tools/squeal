@@ -162,3 +162,40 @@ fn private_waiter_rejects_then_wakes_without_restarting_the_clone() {
         assert_eq!(pair.launcher.launches(), launches);
     });
 }
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn private_waiter_trims_a_rekey_then_reselects_for_timeout_seen() {
+    fixture::with_clone(|pair| {
+        let (gate, d, pin, stop, before) = pending_stop(pair);
+        gate.release();
+        pair.produced(&d, 0, 1, 1);
+        gate.once();
+        pair.roots[0].edit("good", "new key");
+        pair.produced(&d, 0, 2, 0);
+        pair.shutdown(d);
+        let launches = pair.launcher.launches();
+        assert!(state(pair, &pin) == before);
+        // Bound only the caller's wait. Keep the same root settings as Stop.
+        let path = pair.launcher.path.with_file_name("settings-0");
+        let mut settings = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+        let Value::Object(ref mut fields) = settings else {
+            panic!()
+        };
+        fields.insert(
+            "env",
+            object! {"CLAUDE_CODE_SESSION_ATTENDED"=>"1", "SQUEAL_WAITER_TIMEOUT_MS"=>"1500"},
+        );
+        fs::write(path, to_string(&settings)).unwrap();
+        let call = pair.native(0, ClaudeCode, "waiter", stop, Capture);
+        gate::until(|| state(pair, &pin).turn.idle.unwrap().files.is_empty());
+        let trimmed = state(pair, &pin);
+        assert_eq!(trimmed.seen, before.seen);
+        assert_eq!(stdout(call), "");
+        let after = state(pair, &pin);
+        assert!(after.seen > before.seen && after.stamp == before.stamp);
+        assert_eq!(after.delivered, before.delivered);
+        assert!(!after.told_failure && after.turn == trimmed.turn);
+        assert_eq!(pair.launcher.launches(), launches);
+    });
+}
