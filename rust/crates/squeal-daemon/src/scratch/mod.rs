@@ -143,10 +143,26 @@ fn validate_entries(dir: &Path) -> io::Result<()> {
         let path = entry.path();
         check(is_sidecar, &path)?;
         if let Some(stat) = optional(&path)? {
-            check(regular(&stat) && private(&stat, 0o600), &path)?;
+            validate_sidecar(&path, &stat)?;
         }
     }
     Ok(())
+}
+
+fn validate_sidecar(path: &Path, stat: &Metadata) -> io::Result<()> {
+    // During SQLite close, lstat can still find the just-unlinked inode.
+    // Recheck the name once. A replacement needs the ordinary one-link proof.
+    let detached = |m: &Metadata| m.is_file() && m.nlink() == 0 && private(m, 0o600);
+    if !detached(stat) {
+        return check(regular(stat) && private(stat, 0o600), path);
+    }
+    let Some(now) = optional(path)? else {
+        return Ok(());
+    };
+    if detached(&now) && (stat.dev(), stat.ino()) == (now.dev(), now.ino()) {
+        return Ok(());
+    }
+    check(regular(&now) && private(&now, 0o600), path)
 }
 
 // Check the reverse direction too: even a dangling live link could become
@@ -229,4 +245,35 @@ fn invalid(path: &Path) -> io::Error {
         io::ErrorKind::InvalidData,
         format!("unsafe development layout: {}", path.display()),
     )
+}
+
+#[test]
+fn unlinked_sidecar_is_absent_but_its_replacement_must_be_safe() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("store.sqlite-wal");
+    // Pin the inode so the zero-link sample does not depend on unlink timing.
+    let held = create(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let gone = held.metadata().unwrap();
+    assert_eq!(gone.nlink(), 0);
+    assert!(!regular(&gone));
+    validate_sidecar(&path, &gone).unwrap();
+
+    let other = tmp.path().join("other");
+    create(&other).unwrap();
+    symlink(&other, &path).unwrap();
+    assert!(validate_sidecar(&path, &gone).is_err());
+    fs::remove_file(&path).unwrap();
+    fs::hard_link(&other, &path).unwrap();
+    assert!(validate_sidecar(&path, &gone).is_err());
+    fs::remove_file(&other).unwrap();
+    validate_sidecar(&path, &gone).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    assert!(validate_sidecar(&path, &gone).is_err());
+    held.set_permissions(fs::Permissions::from_mode(0o640))
+        .unwrap();
+    fs::remove_file(&path).unwrap();
+    assert!(validate_sidecar(&path, &held.metadata().unwrap()).is_err());
 }

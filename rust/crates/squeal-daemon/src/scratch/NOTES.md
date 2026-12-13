@@ -60,3 +60,21 @@ it does not check `dev.unfinished-stop`. Older binaries must reject
 these clones and vice versa.
 Initialize a new disposable clone with matching binaries. No upgrade or
 marker rewrite.
+
+## Sidecars during private entry (032-237)
+
+While Fast closes SQLite writers, Slow's directory check can still see an
+unlinked WAL or SHM inode. On Linux x64/XFS a temporary probe removed only
+the 5 ms contention sleep to sample the overlap more often. In 5 of 20
+`launch::entry::slow_record_cannot_invalidate_fast_during_git` runs Fast
+cleared the mark but Slow got `Unavailable`: a private regular sidecar had
+zero links. An immediate second lstat saw absence twice and zero links
+three times. This reproduces the failure, not the original run's schedule.
+After the fix the same probe passed 20/20 per Node order. The probe and
+instrumentation are not part of the change.
+
+Only for an allowed sidecar name, recheck a private 0600 regular zero-link
+sample once. Absence or the same detached inode counts as gone. A visible
+replacement still needs the ordinary checks, including one link. This is
+not a retry of entry or of any mutation. No change to permanent files,
+live aliases or the trusted-filesystem assumptions above.
