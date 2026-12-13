@@ -9,8 +9,14 @@ fn completing(wait_ms: u32, cut: impl FnOnce(&Case, WaitId) + 'static) -> (Rc<Ca
     let token = pending(c.start());
     c.handoff(hooks::now().unwrap());
     c.event(|ctx| {
-        assert_eq!(ctx.handle.request_groups(&["suite"], end()).unwrap(), 1);
-        let handle = ctx.handle.clone();
+        assert_eq!(
+            ctx.engine()
+                .unwrap()
+                .request_groups(&["suite"], end())
+                .unwrap(),
+            1
+        );
+        let handle = ctx.engine().unwrap().clone();
         let case = c.clone();
         let checked_out = token.clone();
         wait(|| handle.temp().join("starts").exists());
@@ -57,7 +63,12 @@ fn completed(wait_ms: u32, accept: bool) {
     }
     silent(another_stop(&c));
     silent(another_stop(&c));
-    c.event(|ctx| assert_eq!(fs::read(ctx.handle.temp().join("starts")).unwrap(), b"x"));
+    c.event(|ctx| {
+        assert_eq!(
+            fs::read(ctx.engine().unwrap().temp().join("starts")).unwrap(),
+            b"x"
+        )
+    });
 }
 
 #[test]
@@ -123,7 +134,7 @@ fn changed_handoff_before_dispatch_does_not_spend_name_or_accept_stamp() {
     let next = rotated(&c, token);
     assert_eq!(Step::slow_calls(), (1, 0));
     c.event(|ctx| {
-        let observed = ctx.handle.hook_status(end()).unwrap();
+        let observed = ctx.engine().unwrap().hook_status(end()).unwrap();
         assert!(!matches!(
             observed.files[0].phase,
             Some(squeal_scheduler::Phase::Queued | squeal_scheduler::Phase::Running(_))
@@ -131,17 +142,22 @@ fn changed_handoff_before_dispatch_does_not_spend_name_or_accept_stamp() {
     });
     // Both the earlier stamp and its tentative asked set must be gone.
     let asked = pending(c.send(Action::Poll(next)).unwrap());
-    c.event(|ctx| wait(|| ctx.handle.temp().join("starts").exists()));
+    c.event(|ctx| wait(|| ctx.engine().unwrap().temp().join("starts").exists()));
     // Move just the idle file list as a Pending poll validates. Neither a
     // fresh request nor a reset of the already accepted handoff is allowed.
     move_idle(&c, stamp);
     let next = rotated(&c, asked);
     let reply = c.send(Action::Poll(next)).unwrap();
     assert!(matches!(reply, Reply::Pending { retry_ms: 250, .. }));
-    c.event(|ctx| fs::write(ctx.handle.temp().join("go"), "").unwrap());
+    c.event(|ctx| fs::write(ctx.engine().unwrap().temp().join("go"), "").unwrap());
     c.vote(held(finished(&c, pending(reply))), true);
     assert_eq!(Step::slow_calls(), (1, 1));
-    c.event(|ctx| assert_eq!(fs::read(ctx.handle.temp().join("starts")).unwrap(), b"x"));
+    c.event(|ctx| {
+        assert_eq!(
+            fs::read(ctx.engine().unwrap().temp().join("starts")).unwrap(),
+            b"x"
+        )
+    });
 }
 
 pub(super) fn move_idle(c: &Rc<Case>, stamp: i64) {
