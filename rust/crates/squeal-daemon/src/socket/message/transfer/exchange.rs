@@ -38,7 +38,8 @@ pub(in crate::socket) fn receive(
 }
 
 /// The stamp and optional prior route are local comparisons, never wire
-/// inputs. Use the same Window for freezing and sending. No replay on error.
+/// inputs. Use the same Window for freezing and sending. Check cancellation
+/// before each exchange. It cannot retract a leg in flight. Never replay.
 #[cfg_attr(
     not(test),
     allow(dead_code, reason = "032-233: private caller not joined yet")
@@ -49,8 +50,8 @@ pub(crate) fn send(
     window: Window,
     open: Open,
     frozen: Frozen<'_>,
-    stamp: &Stamp,
-    selected: Option<&Route>,
+    (stamp, selected): (&Stamp, Option<&Route>),
+    active: impl Fn() -> io::Result<()>,
 ) -> io::Result<Result<(Route, Reply), Refusal>> {
     let by = window.deadline();
     check(by)?;
@@ -69,6 +70,7 @@ pub(crate) fn send(
     let call = |message: &Message, expected| {
         check(by)?;
         let data = message.encode(scratch.clone_id(), server, now_ms()?, expires)?;
+        active()?;
         client::checked_exchange(scratch, owner, &data, expected, by)
     };
     let opening = open.opening;

@@ -138,7 +138,15 @@ fn run(
     let mut o = open();
     o.settings.root = root.into();
     o.opening = frozen.opening();
-    send(scratch, pong, window, o, frozen, &stamp(), selected)
+    send(
+        scratch,
+        pong,
+        window,
+        o,
+        frozen,
+        (&stamp(), selected),
+        || Ok(()),
+    )
 }
 
 fn success(route: &Route, reply: HookReply) -> Reply {
