@@ -4,6 +4,7 @@ use squeal_presence::DaemonView;
 use squeal_text::daemon::Daemon;
 use std::{io, path::Path, time::Instant};
 
+#[derive(PartialEq)]
 pub struct Existing {
     pin: Pin,
     revision: i64,
