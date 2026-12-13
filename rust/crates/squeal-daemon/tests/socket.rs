@@ -99,7 +99,7 @@ impl Handler for Service {
     fn handle(&self, request: Request, deadline: Instant) -> Reply {
         match request {
             Request::Register { settings, replace } => {
-                assert!(replace == Some("ab".repeat(16)) && settings == settings_for("/primary"));
+                assert!(replace == Some("ab".repeat(16)) && settings == settings_for("/primary/."));
                 self.0.send(()).unwrap();
                 self.1
                     .lock()
@@ -150,6 +150,27 @@ fn settings_for(root: &str) -> Settings {
 }
 
 #[test]
+fn settings_compare_literal_session_inputs() {
+    let original = settings_for("/tmp");
+    assert!(original == original.clone());
+    let paths: [fn(&mut Settings) -> &mut PathBuf; 5] = [
+        |s: &mut Settings| &mut s.root,
+        |s: &mut Settings| &mut s.home,
+        |s: &mut Settings| &mut s.git,
+        |s: &mut Settings| &mut s.node,
+        |s: &mut Settings| &mut s.bundle,
+    ];
+    for path in paths {
+        let mut changed = original.clone();
+        path(&mut changed).push(".");
+        assert!(original != changed);
+    }
+    let mut changed = original.clone();
+    changed.env.insert("PATH".into(), "/test/.".into());
+    assert!(original != changed);
+}
+
+#[test]
 fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
     let (_tmp, scratch, lock) = fixture();
     let (tx, started) = mpsc::sync_channel(1);
@@ -165,7 +186,7 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
                 &scratch,
                 &pong,
                 &Request::Register {
-                    settings: settings_for("/primary"),
+                    settings: settings_for("/primary/."),
                     replace: Some("ab".repeat(16)),
                 },
                 Instant::now() + Duration::from_secs(5),

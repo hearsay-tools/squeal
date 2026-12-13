@@ -52,7 +52,7 @@ pub struct Pong {
 }
 
 /// Explicit session inputs. Never derive Debug or include these in diagnostics.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Eq)]
 pub struct Settings {
     pub root: PathBuf,
     pub home: PathBuf,
@@ -60,6 +60,19 @@ pub struct Settings {
     pub node: PathBuf,
     pub bundle: PathBuf,
     pub env: BTreeMap<OsString, OsString>,
+}
+
+// PathBuf equality normalizes some spellings. HOME, execPath and PATH
+// construction can expose the exact spelling even at the same inode.
+impl PartialEq for Settings {
+    fn eq(&self, other: &Self) -> bool {
+        self.root.as_os_str() == other.root.as_os_str()
+            && self.home.as_os_str() == other.home.as_os_str()
+            && self.git.as_os_str() == other.git.as_os_str()
+            && self.node.as_os_str() == other.node.as_os_str()
+            && self.bundle.as_os_str() == other.bundle.as_os_str()
+            && self.env == other.env
+    }
 }
 
 /// One request per connection. `files` opts in to individual observations.

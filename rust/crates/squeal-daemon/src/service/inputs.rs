@@ -4,17 +4,6 @@ use crate::socket::{Refusal, Settings};
 use rustix::fs::{Access, access};
 use std::ffi::OsStr;
 
-// PathBuf equality normalizes some spellings. HOME, execPath and PATH
-// construction can expose the exact spelling even at the same inode.
-pub(super) fn identical(a: &Settings, b: &Settings) -> bool {
-    a.root.as_os_str() == b.root.as_os_str()
-        && a.home.as_os_str() == b.home.as_os_str()
-        && a.git.as_os_str() == b.git.as_os_str()
-        && a.node.as_os_str() == b.node.as_os_str()
-        && a.bundle.as_os_str() == b.bundle.as_os_str()
-        && a.env == b.env
-}
-
 impl Service {
     pub(super) fn validate(&self, s: &Settings) -> Result<(), Refusal> {
         self.scratch

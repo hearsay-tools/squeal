@@ -1,6 +1,6 @@
 //! The map lock serializes reservations and publication only. In particular a
 //! retiring slot stays occupied while its caller waits *without* the lock.
-use super::{Service, inputs, output};
+use super::{Service, output};
 use crate::{
     registration::{Exit, Handle},
     socket::{Refusal, Reply, Settings},
@@ -147,7 +147,7 @@ impl Service {
                     {
                         return Err(Refusal::Conflict);
                     }
-                    if inputs::identical(settings, &s) {
+                    if **settings == s {
                         if handle
                             .last()
                             .is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
