@@ -15,6 +15,11 @@ fn exact_utf16_limits_protect_the_head_and_omission_disclosure() {
     let size = head.len_utf16();
     assert_eq!(head.slice(size - 4, size), code);
     assert_eq!(head, r.render_complete(&d, size).unwrap());
+    let brief = r.render(&d, size - 1).unwrap();
+    assert_eq!(brief.slice(brief.len_utf16() - 4, brief.len_utf16()), code);
+    assert!(brief.to_string_lossy().contains("workspace not confirmed"));
+    let size = brief.len_utf16();
+    assert_eq!(brief, r.render(&d, size).unwrap());
     assert!(matches!(
         r.render(&d, size - 1),
         Err(RenderError::Incomplete)
@@ -27,6 +32,12 @@ fn exact_utf16_limits_protect_the_head_and_omission_disclosure() {
         "Not shown: 21 more known failures (21 tests). `sq status` lists every known failure."
     ));
     assert_eq!(disclosure, r.render_complete(&d, size).unwrap());
+    let brief = r.render_complete(&d, size - 1).unwrap();
+    assert!(brief.to_string_lossy().ends_with(
+        "Omitted failures: 21 (21 tests). See `sq status`.\n\nFull output: sq why 'x.ts > case0'"
+    ));
+    let size = brief.len_utf16();
+    assert_eq!(brief, r.render_complete(&d, size).unwrap());
     assert!(matches!(
         r.render_complete(&d, size - 1),
         Err(RenderError::Incomplete)

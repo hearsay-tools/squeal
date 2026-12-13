@@ -36,7 +36,7 @@ impl Form {
     fn field(self, value: J, limit: f64) -> J {
         match self {
             Form::Status | Form::Preview => cap(&value, limit),
-            Form::Full | Form::Compact => value,
+            Form::Full | Form::Compact | Form::Brief => value,
         }
     }
 }

@@ -2,6 +2,8 @@ use squeal_hooks::header::*;
 use squeal_json::{JsString as J, Value, array, object, parse};
 use squeal_text::{decode::list, zone::UTC};
 
+#[path = "header/compact.rs"]
+mod compact;
 #[path = "header/recorded_limits.rs"]
 mod limits;
 #[path = "header/overflow.rs"]

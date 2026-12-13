@@ -254,8 +254,8 @@ impl Header {
         {
             tiers.extend(slow_tier_text(&self.tiers, d.command, d.zone));
         }
-        if form == Form::Compact {
-            tiers.extend(self.compact_groups(d));
+        if matches!(form, Form::Compact | Form::Brief) {
+            tiers.extend(self.compact_groups(d, form == Form::Brief));
         } else {
             tiers.extend(group_tier_lines(
                 &self.tiers,

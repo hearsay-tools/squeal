@@ -1,7 +1,8 @@
 //! Overflow only. Keep each open group's name in its runnable command instead
 //! of spending the budget on both a label and the very same name again.
-use super::{Display, Form, Header, J, Registration, RenderError, Scope};
+use super::{Display, Failure, Form, Header, J, Registration, RenderError, Scope};
 use squeal_text::{
+    detail::checks::{check_parts_text, count_checks},
     group::{group_run_text, group_tier_text, requested_of},
     js,
     js::num,
@@ -26,11 +27,41 @@ impl Registration<'_> {
                 .checked_sub(command + g.name.len_utf16() + "` run  --wait 60000`".len())
                 .ok_or(RenderError::Incomplete)?;
         }
-        match self.report(d, max, scope, Form::Full) {
-            Err(RenderError::Incomplete) => self.report(d, max, scope, Form::Compact),
-            result => result,
+        for form in [Form::Full, Form::Compact, Form::Brief] {
+            match self.report(d, max, scope, form) {
+                Err(RenderError::Incomplete) => continue,
+                result => return result,
+            }
         }
+        Err(RenderError::Incomplete)
     }
+}
+
+pub(super) fn notice(omitted: &[Failure], c: &J, form: Form, shared_status: bool) -> J {
+    let checks: Vec<_> = omitted.iter().map(|f| f.check.clone()).collect();
+    let parts = check_parts_text(count_checks(&checks), "that did not load");
+    if form == Form::Brief {
+        let mut notice = js![
+            "Omitted failures: ",
+            checks.len().to_string(),
+            " (",
+            parts,
+            ")."
+        ];
+        if !shared_status {
+            notice.push_js(&js![" See `", c, " status`."]);
+        }
+        return notice;
+    }
+    js![
+        "Not shown: ",
+        plural(checks.len() as f64, "more known failure"),
+        " (",
+        parts,
+        "). `",
+        c,
+        " status` lists every known failure."
+    ]
 }
 
 /// The ordinary 400-unit reserve can be too short even for the status
@@ -85,7 +116,25 @@ impl Header {
             .filter(|g| g.lane.test_files > g.lane.current)
     }
 
-    pub(in crate::header) fn compact_groups(&self, d: &Display) -> Vec<J> {
+    // Only tiers that actually show results need a legend for “current”
+    // and observation revisions. Keep the full legend for the slow tier.
+    pub(super) fn needs_legend(&self) -> bool {
+        self.tiers
+            .slow_tier
+            .as_ref()
+            .is_some_and(|s| s.lane.test_files > 0.)
+            || self.open_groups().any(|g| g.lane.current > 0.)
+    }
+
+    // Share a single status command with the omission notice. Full counts,
+    // no files and unlisted inputs keep their original, distinct wording.
+    pub(super) fn partial_counts(&self) -> Option<(f64, f64)> {
+        let f = self.counts.filter(|_| self.listed)?;
+        let total = f.current + f.pending + f.stale + f.unknown;
+        (f.current < total).then_some((f.current, total))
+    }
+
+    pub(in crate::header) fn compact_groups(&self, d: &Display, brief: bool) -> Vec<J> {
         self.open_groups()
             .filter_map(|g| {
                 let l = &g.lane;
@@ -109,6 +158,24 @@ impl Header {
                     } else {
                         line
                     });
+                }
+                if brief
+                    && g.at == Moment::Manual
+                    && l.test_files == l.not_run
+                    && l.current == 0.
+                    && l.pending == 0.
+                    && l.stop_wait_ms.is_none()
+                {
+                    return Some(js![
+                        plural(l.test_files, "manual test file"),
+                        " not run at revision ",
+                        self.revision(),
+                        " (not queued). Run and wait: `",
+                        d.command,
+                        " run ",
+                        g.name,
+                        " --wait 60000`."
+                    ]);
                 }
                 let mut parts = vec![J::from(plural(l.test_files, "test file"))];
                 if l.current > 0. {

@@ -212,6 +212,11 @@ fn long_command_cannot_clip_the_omission_pointer_even_beyond_the_usual_reserve()
     );
     assert!(text.as_str().unwrap().ends_with(&expected));
     assert_eq!(text, r.render_complete(&d, text.len_utf16()).unwrap());
+    let text = r.render_complete(&d, text.len_utf16() - 1).unwrap();
+    assert!(text.as_str().unwrap().ends_with(&format!(
+        "Omitted failures: 21 (21 tests). See `{command} status`.\n\nFull output: {command} why 'x.ts > case0'"
+    )));
+    assert_eq!(text, r.render_complete(&d, text.len_utf16()).unwrap());
     assert!(matches!(
         r.render_complete(&d, text.len_utf16() - 1),
         Err(RenderError::Incomplete)
@@ -239,6 +244,11 @@ fn exact_host_cuts_count_the_name_and_whole_disclosure_in_utf16_units() {
         let text = render(limit).unwrap();
         assert_eq!(text.len_utf16(), cap);
         assert!(text.as_str().unwrap().ends_with("Not shown: 1 more known failure (1 test). `sq status` lists every known failure.\n\nFull output: sq why 'x.ts > case0'"));
+        assert_eq!(render(limit + 1).unwrap().len_utf16(), limit + 1 + 305);
+        let limit = cap - 305;
+        let text = render(limit).unwrap();
+        assert_eq!(text.len_utf16(), cap);
+        assert!(text.as_str().unwrap().ends_with("Omitted failures: 1 (1 test).\n\nSee `sq status`.\n\nFull output: sq why 'x.ts > case0'"));
         assert!(matches!(render(limit + 1), Err(RenderError::Incomplete)));
     }
 }

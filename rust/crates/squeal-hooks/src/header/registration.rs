@@ -33,6 +33,7 @@ pub(super) enum Form {
     Preview,
     Full,
     Compact,
+    Brief,
 }
 
 impl Registration<'_> {
@@ -47,7 +48,9 @@ impl Registration<'_> {
             " at revision ",
             h.revision()
         ]];
-        if recorded {
+        if recorded && form == Form::Brief {
+            lines[0].push_str("; workspace not confirmed.");
+        } else if recorded {
             lines.push(js![
                 "Recorded at revision ",
                 h.revision(),
@@ -55,8 +58,8 @@ impl Registration<'_> {
             ]);
         }
         lines.extend(parts.line);
-        lines.extend(summary(h, self.known, d.command, stop, scope)?);
-        if recorded && !parts.tiers.is_empty() {
+        lines.extend(summary(h, self.known, d.command, form, scope)?);
+        if recorded && !parts.tiers.is_empty() && (form != Form::Brief || h.needs_legend()) {
             lines.push("Recorded tiers: “current” means matched recorded inputs. Revisions show when results were observed.".into());
         }
         lines.extend(parts.tiers);
@@ -88,6 +91,10 @@ impl Registration<'_> {
         let (shared, line) = failures::shared(self.known, form);
         let advised = self.known.iter().filter(|f| f.recorded.is_some()).count() >= 2;
         let mut end = J::new();
+        let shared_status = form == Form::Brief && self.header.partial_counts().is_some();
+        if shared_status {
+            end.push_js(&js!["\n\nSee `", c, " status`."]);
+        }
         if let Some(l) = line {
             end.push_js(&js!["\n\n", l])
         }
@@ -106,20 +113,8 @@ impl Registration<'_> {
             .known
             .iter()
             .map(|f| f.block(self, c, advised, shared, scope, form));
-        let omitted = |i: usize| {
-            let checks: Vec<_> = self.known[i..].iter().map(|f| f.check.clone()).collect();
-            let parts = check_parts_text(count_checks(&checks), "that did not load");
-            js![
-                "Not shown: ",
-                plural(checks.len() as f64, "more known failure"),
-                " (",
-                parts,
-                "). `",
-                c,
-                " status` lists every known failure."
-            ]
-        };
-        if form == Form::Compact {
+        let omitted = |i: usize| overflow::notice(&self.known[i..], c, form, shared_status);
+        if matches!(form, Form::Compact | Form::Brief) {
             return overflow::pack(out, blocks, omitted, end, max);
         }
         let report: Rendered = assemble(out, blocks, omitted, end, max);
@@ -131,22 +126,37 @@ impl Registration<'_> {
 }
 
 pub fn known_lines(h: &Header, fs: &[Failure], c: &J, stop: bool) -> Result<Vec<J>, RenderError> {
-    summary(h, fs, c, stop, Scope::Standard)
+    summary(
+        h,
+        fs,
+        c,
+        if stop { Form::Status } else { Form::Full },
+        Scope::Standard,
+    )
 }
 
 fn summary(
     h: &Header,
     fs: &[Failure],
     c: &J,
-    stop: bool,
+    form: Form,
     scope: Scope,
 ) -> Result<Vec<J>, RenderError> {
-    let files = match scope {
-        Scope::Standard => {
-            prove(h, fs)?;
-            h.current_files(c)
+    if scope == Scope::Standard {
+        prove(h, fs)?;
+    }
+    let files = match (form, h.partial_counts()) {
+        (Form::Brief, Some((n, total))) => {
+            let state = match scope {
+                Scope::Recorded => " matched recorded inputs.",
+                Scope::Standard => " current (run on the files as they are now).",
+            };
+            Some(js![num(n), "/", plural(total, "test file"), state])
         }
-        Scope::Recorded => h.recorded_files(c),
+        _ => match scope {
+            Scope::Standard => h.current_files(c),
+            Scope::Recorded => h.recorded_files(c),
+        },
     };
     let mut lines = vec![];
     let current: Vec<_> = fs
@@ -154,7 +164,7 @@ fn summary(
         .filter(|f| f.validity == Validity::Current)
         .collect();
     if h.listed || !fs.is_empty() {
-        let count = if stop && !current.is_empty() {
+        let count = if form == Form::Status && !current.is_empty() {
             let names: Vec<_> = current
                 .iter()
                 .take(5)
