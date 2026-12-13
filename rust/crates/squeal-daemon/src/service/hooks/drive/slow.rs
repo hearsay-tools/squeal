@@ -13,6 +13,7 @@ use squeal_hooks::{
     Answer,
     stop::{Slow, SlowAction},
 };
+use squeal_scheduler::Phase;
 use squeal_store::StoreKind;
 use std::io;
 
@@ -159,13 +160,20 @@ fn mode<'a>(ctx: &Live<'_>, owner: &'a Owner<'_>) -> Result<Mode<'a>> {
         Ok(c.turn(tx)?.idle.is_some_and(|i| i.handoff_at.is_some()))
     })
     .map_err(unavailable)?;
-    Ok(if !stamped {
-        Mode::History(owner.environment())
-    } else if ctx.handle.last().is_ok_and(|o| o.running) {
-        Mode::Pending(owner)
+    if !stamped {
+        return Ok(Mode::History(owner.environment()));
+    }
+    // Inspection demotes every result. Use it only when every required file
+    // is actually pending. A settled sibling needs a fresh proof (032-136).
+    let evidence = owner.inspect(ctx.deadline).map_err(unavailable)?;
+    let mut required = evidence.files.iter().filter(|f| f.required).peekable();
+    if required.peek().is_some()
+        && required.all(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_))))
+    {
+        Ok(Mode::Pending(owner))
     } else {
-        Mode::Fresh(owner)
-    })
+        Ok(Mode::Fresh(owner))
+    }
 }
 
 enum Next {
@@ -196,46 +204,50 @@ fn decide(
     if matches!(mode, Mode::History(_)) && view.handoff_ms.is_some() {
         return Ok(Next::Pending(1)); // handoff raced the precheck; acquire live evidence
     }
-    s.recheck()?;
-    let action = machine.poll(clock.now(), &view, &required);
-    match action {
-        SlowAction::Silent => Ok(Next::Silent),
-        SlowAction::Pending(p) => Ok(Next::Pending(p.retry_ms)),
-        SlowAction::ReadTree { by_ms } => Ok(Next::Tree(by_ms)),
+    if matches!(mode, Mode::Pending(_)) {
+        // The observation, not the routing hint, must prove the whole open set.
+        let files = facts.files();
+        if facts.open_files().is_empty() || !facts.open_files().iter().all(|id| files[id].queued) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+    }
+    let next = match machine.poll(clock.now(), &view, &required) {
+        SlowAction::Silent => Next::Silent,
+        SlowAction::Pending(p) => Next::Pending(p.retry_ms),
+        SlowAction::ReadTree { by_ms } => Next::Tree(by_ms),
         SlowAction::Request { groups, by_ms } => {
             let (tests, lint) = groups
                 .into_iter()
                 .map(str::to_owned)
                 .partition(|g| required.tests.contains(&g.as_str()));
-            Ok(Next::Request {
+            Next::Request {
                 tests,
                 lint,
                 by: by_ms,
-            })
+            }
         }
         SlowAction::TakeTurn(hold) => {
-            if !facts.fresh {
-                // Inspection demotes every result. Only a proven pending set
-                // can support an open hold, never an inferred stale sibling.
-                let files = facts.files();
-                if facts.open_files().is_empty()
-                    || !facts.open_files().iter().all(|id| files[id].queued)
-                {
-                    return Err(io::ErrorKind::WouldBlock.into());
-                }
-            }
-            let decided = stop_text::slow(&hold, facts, &s.status, s.display, &s.untold)
-                .map_err(io::Error::other)?;
-            Ok(Next::Take(Box::new(report::Hold {
+            // Decided::finish consumes the decision. Render the exact fallback
+            // for admission too, from these same paired inputs, never a reread.
+            let render = || {
+                stop_text::slow(&hold, facts, &s.status, s.display, &s.untold)
+                    .map_err(io::Error::other)
+            };
+            let fallback = render()?.finish(None);
+            let news = facts.fresh.then(render).transpose()?;
+            s.recheck()?;
+            return Ok(Next::Take(Box::new(report::Hold {
                 holds: view.holds,
                 handoff: view.handoff_ms.ok_or(io::ErrorKind::InvalidData)?,
                 revision: hold.revision,
-                fresh: facts.fresh,
-                decided,
+                fallback,
+                news,
                 guard: s.guard,
-            })))
+            })));
         }
-    }
+    };
+    s.recheck()?;
+    Ok(next)
 }
 
 fn request(ctx: &Live<'_>, tests: &[String], lint: &[String], end: Instant) -> Result<()> {

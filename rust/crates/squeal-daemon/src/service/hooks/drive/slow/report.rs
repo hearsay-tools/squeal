@@ -5,8 +5,8 @@ pub(super) struct Hold {
     pub holds: u64,
     pub handoff: u64,
     pub revision: u64,
-    pub fresh: bool,
-    pub decided: stop_text::Decided,
+    pub fallback: JsString,
+    pub news: Option<stop_text::Decided>,
     pub guard: hook_read::Guard,
 }
 
@@ -33,10 +33,11 @@ pub(super) fn take(
         holds,
         handoff,
         revision,
-        fresh,
-        decided,
+        fallback,
+        news,
         guard,
     } = hold;
+    let fallback = block(ctx, harness, fallback)?;
     let action = Write::TakeHold {
         holds,
         handoff_ms: handoff,
@@ -47,10 +48,17 @@ pub(super) fn take(
     }
     // This turn is already active. Losing the optional news must not erase the
     // decided hold or acknowledge a more recent revision.
-    if !fresh {
-        return block(ctx, harness, decided.finish(None));
-    }
-    let lease = reserve(ctx)?;
+    let Some(decided) = news else {
+        return Ok(fallback);
+    };
+    let lease = match reserve(ctx) {
+        Ok(lease) => lease,
+        Err(Refusal::Busy) => {
+            ctx.recheck()?;
+            return Ok(fallback);
+        }
+        Err(err) => return Err(err),
+    };
     let plan = Plan::News(hook_read::News {
         event: context::Event::Stop,
         edited: false,
@@ -63,16 +71,21 @@ pub(super) fn take(
     });
     ctx.recheck()?;
     let Ok((delta, guard)) = news else {
-        return block(ctx, harness, decided.finish(None));
+        return Ok(fallback);
     };
-    if !delta.missing.is_empty() || delta.forget_rest {
-        return block(ctx, harness, decided.finish(None));
+    if !delta.missing.is_empty() || delta.forget_rest || delta.status.revision != revision as i64 {
+        return Ok(fallback);
     }
     let prepared = delta.prepared;
-    let body = prepared.text.as_ref().map(|t| (delta.status.revision, t));
-    let reply = block(ctx, harness, decided.finish(body))?;
     if prepared.vote {
-        lease.offer(ctx, prepared.bundle, |id| {
+        let Some(text) = prepared.text.as_ref().filter(|t| !t.is_empty()) else {
+            return Ok(fallback);
+        };
+        let body = decided.finish(Some((delta.status.revision, text)));
+        let Ok(reply) = block(ctx, harness, body) else {
+            return Ok(fallback);
+        };
+        let offer = lease.offer(ctx, prepared.bundle, |id| {
             let Reply::Answer {
                 generation, answer, ..
             } = reply
@@ -84,8 +97,17 @@ pub(super) fn take(
                 report: Some(id),
                 answer,
             }
-        })
+        });
+        match offer {
+            Err(Refusal::TooLarge) => Ok(fallback),
+            other => other,
+        }
     } else {
-        lease.silent(ctx, prepared.bundle, move |tx| guard.revalidate(tx), reply)
+        lease.silent(
+            ctx,
+            prepared.bundle,
+            move |tx| guard.revalidate(tx),
+            fallback,
+        )
     }
 }

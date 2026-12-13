@@ -64,3 +64,177 @@ fn stamped_open_takes_turn_before_antigravity_continue_without_a_run() {
     silent(c.start());
     c.event(|ctx| assert_eq!(ctx.handle.last().unwrap().notifications, 0));
 }
+
+fn held(reply: Reply) -> ReportId {
+    let Reply::Answer {
+        report: Some(report),
+        answer: Answer::Block(text),
+        ..
+    } = reply
+    else {
+        panic!("expected held failure news")
+    };
+    let text = text.as_str().unwrap();
+    assert!(
+        text.contains("1 check fails: ") && text.contains("owed"),
+        "{text}"
+    );
+    assert!(text.contains("`sq run suite --wait`"));
+    assert!(text.contains("FAIL") && text.contains("sq why"), "{text}");
+    report
+}
+
+fn another_stop(c: &Case) -> Reply {
+    c.write(Write::Prompt);
+    c.handoff(hooks::now().unwrap());
+    c.start()
+}
+
+fn finished(c: &Case, wait_id: WaitId) -> Reply {
+    c.event(|ctx| {
+        wait(|| {
+            ctx.handle
+                .last()
+                .is_ok_and(|o| !o.running && !o.pending && o.notifications > 0)
+        })
+    });
+    c.send(Action::Poll(wait_id)).unwrap()
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn group_run_rejected_then_accepted_failure_and_recovery() {
+    let c = live(Harness::ClaudeCode, 10000, RED);
+    let before = pending(c.start());
+    c.handoff(hooks::now().unwrap());
+    let asked = pending(c.send(Action::Poll(before)).unwrap());
+    let lost = held(finished(&c, asked));
+    let (turn, _, epoch) = c.state();
+    assert!(turn.idle.is_none());
+    assert_eq!(turn.holds, 1);
+    c.vote(lost, false);
+    let (turn, _, after) = c.state();
+    assert!(turn.idle.is_none());
+    assert_eq!((turn.holds, after), (1, epoch));
+    silent(c.start());
+    let accepted = held(another_stop(&c));
+    c.vote(accepted, true);
+    silent(another_stop(&c));
+    silent(another_stop(&c));
+    c.event(|ctx| assert_eq!(ctx.handle.last().unwrap().notifications, 1));
+
+    // Same test, new fingerprint. Accept it only after recovery at a newer key.
+    let change = |source: &str| {
+        fs::write(c.f.settings.root.join("x.test.mjs"), source).unwrap();
+        c.event(|ctx| {
+            ctx.handle.evidence(end()).unwrap();
+        });
+    };
+    change(&RED.replace("wrong", "changed"));
+    let next = pending(another_stop(&c));
+    c.event(|ctx| wait(|| ctx.handle.last().is_ok_and(|o| o.notifications >= 2)));
+    let changed = held(finished(&c, next));
+    change("import test from 'node:test'; test('owed',()=>{});");
+    c.event(|ctx| {
+        assert_eq!(ctx.handle.request_groups(&["suite"], end()).unwrap(), 1);
+        wait(|| ctx.handle.last().is_ok_and(|o| o.notifications >= 3));
+    });
+    c.vote(changed, true);
+    silent(another_stop(&c));
+    silent(another_stop(&c));
+    c.event(|ctx| {
+        let c = &ctx.pins.as_ref().unwrap().0;
+        writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+            assert!(
+                c.view(tx)?
+                    .stored()
+                    .values()
+                    .any(|e| e.outcome == squeal_engine::outcomes::Outcome::Fail)
+            );
+            Ok(())
+        })
+        .unwrap();
+    });
+}
+
+const GATE: &str = r#"import test from 'node:test';
+import {existsSync,appendFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {setTimeout} from 'node:timers/promises';
+test('owed', async()=>{
+ const dir=tmpdir();appendFileSync(dir+'/starts','x');
+ const end=Date.now()+10000;
+ while(!existsSync(dir+'/go')){if(Date.now()>end)throw Error('test gate');await setTimeout(10)}
+});"#;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn running_required_file_uses_one_budget_and_one_request() {
+    let c = live(Harness::Codex, 1500, GATE);
+    let asked = pending(another_stop(&c));
+    c.event(|ctx| wait(|| ctx.handle.temp().join("starts").exists()));
+    let next = pending(c.send(Action::Poll(asked)).unwrap());
+    thread::sleep(Duration::from_millis(1500));
+    let result = c.send(Action::Poll(next));
+    c.event(|ctx| {
+        assert_eq!(fs::read(ctx.handle.temp().join("starts")).unwrap(), b"x");
+        fs::write(ctx.handle.temp().join("go"), "").unwrap();
+    });
+    let Reply::Answer {
+        answer: Answer::Block(text),
+        report: None,
+        ..
+    } = result.unwrap()
+    else {
+        panic!("expected timeout at original deadline")
+    };
+    let text = text.as_str().unwrap();
+    assert!(
+        text.contains("after 1.5 s 1 suite test file is still not current at revision"),
+        "{text}"
+    );
+    assert!(text.contains("x.test.mjs. `sq run suite --wait`"));
+    assert_eq!(c.state().0.holds, 1);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn rejected_wake_leaves_one_slow_winner_and_no_rebinding() {
+    let c = live(Harness::Codex, 0, RED);
+    let first = pending(c.start());
+    assert!(matches!(c.send(c.hook().action), Err(Refusal::Busy)));
+    let epoch = c.state().2;
+    c.handoff(hooks::now().unwrap());
+    wake(&c, false);
+    assert_eq!(c.state().2, epoch);
+    assert!(matches!(
+        c.send(Action::Poll(first.clone())),
+        Ok(Reply::Answer {
+            answer: Answer::Block(_),
+            ..
+        })
+    ));
+    assert!(matches!(
+        c.send(Action::Poll(first)),
+        Err(Refusal::Conflict)
+    ));
+    let (turn, _, next) = c.state();
+    assert!(next > epoch && turn.idle.is_none());
+    assert_eq!(turn.holds, 1);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn oversized_status_keeps_the_handoff_and_hold_budget() {
+    let c = live(Harness::Codex, 0, RED);
+    c.handoff(hooks::now().unwrap());
+    let Action::Prepare(mut p) = c.hook().action else {
+        unreachable!()
+    };
+    p.command = "x".repeat(4000).into();
+    let result = c.send(Action::Prepare(p));
+    assert_eq!(result.err(), Some(Refusal::TooLarge));
+    let (turn, recorded, _) = c.state();
+    assert!(recorded && turn.idle.is_some());
+    assert_eq!(turn.holds, 0);
+}

@@ -226,3 +226,34 @@ fn expired_handoff_budget_does_not_restart_on_dispatch() {
 
 #[path = "slow/live.rs"]
 mod live;
+
+fn wake(c: &Case, accepted: bool) {
+    let mut report = None;
+    c.event(|ctx| {
+        let (consumer, pin) = ctx.pins.as_ref().unwrap();
+        let lease = ctx.book.reserve(pin, end()).unwrap();
+        let bundle = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+            settlement::Bundle::new(consumer).wake(tx)
+        })
+        .unwrap();
+        report = Some(ctx.book.offer(lease, bundle).unwrap());
+    });
+    c.vote(report.unwrap(), accepted);
+}
+
+#[test]
+fn accepted_wake_cancels_the_wait_even_if_the_stamp_is_reused() {
+    let c = required(Harness::ClaudeCode);
+    let old = pending(c.start());
+    let (turn, recorded, epoch) = c.state();
+    assert!(turn.idle.is_some() && recorded);
+    let stamp = hooks::now().unwrap();
+    c.handoff(stamp);
+    wake(&c, true);
+    assert!(c.state().0.idle.is_none());
+    c.handoff(stamp);
+    let (turn, recorded, next) = c.state();
+    assert!(recorded && next > epoch && turn.idle.unwrap().handoff_at == Some(stamp));
+    assert!(matches!(c.send(Action::Poll(old)), Err(Refusal::Conflict)));
+    assert_eq!(c.state().0.holds, 0);
+}
