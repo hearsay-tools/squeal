@@ -73,7 +73,7 @@ fn env(v: &Value) -> io::Result<BTreeMap<OsString, OsString>> {
     Ok(vars)
 }
 
-pub(super) fn request(tag: u8, fields: &[Value], private: bool) -> io::Result<Request> {
+pub(super) fn split(fields: &[Value]) -> io::Result<(Settings, &Value)> {
     let [root, home, git, node, bundle, vars, last] = fields else {
         return Err(invalid());
     };
@@ -85,6 +85,11 @@ pub(super) fn request(tag: u8, fields: &[Value], private: bool) -> io::Result<Re
         bundle: path(bundle)?,
         env: env(vars)?,
     };
+    Ok((settings, last))
+}
+
+pub(super) fn request(tag: u8, fields: &[Value], private: bool) -> io::Result<Request> {
+    let (settings, last) = split(fields)?;
     if tag == super::NATIVE {
         let (op, hook) = native::Operation::decode(last, private)?;
         return Ok(Request::Native { settings, op, hook });

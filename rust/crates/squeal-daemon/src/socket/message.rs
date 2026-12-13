@@ -86,6 +86,20 @@ fn utf8(p: &Path) -> io::Result<&str> {
     p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
 }
 
+fn envelope<'a>(v: &'a Value, clone: &str, token: &str) -> io::Result<(i64, &'a Value)> {
+    let [protocol, version, id, inc, expires, params] = args(v)? else {
+        return Err(invalid());
+    };
+    if *protocol != 1
+        || version.as_str() != Some(VERSION)
+        || id.as_str() != Some(clone)
+        || inc.as_str() != Some(token)
+    {
+        return Err(invalid());
+    }
+    Ok((expires.as_i64().ok_or_else(invalid)?, params))
+}
+
 impl Request {
     pub(super) fn packet(&self, clone: &str, token: &str, end: Instant) -> io::Result<Vec<u8>> {
         self.packet_on(clone, token, end, false)
@@ -199,22 +213,9 @@ impl Request {
         token: &str,
         private: bool,
     ) -> io::Result<(Self, Instant)> {
-        let [protocol, version, id, inc, expires, params] = args(v)? else {
-            return Err(invalid());
-        };
-        if *protocol != 1
-            || version.as_str() != Some(VERSION)
-            || id.as_str() != Some(clone)
-            || inc.as_str() != Some(token)
-        {
-            return Err(invalid());
-        }
+        let (expires, params) = envelope(v, clone, token)?;
         let start = Instant::now();
-        let ms = expires
-            .as_i64()
-            .ok_or_else(invalid)?
-            .checked_sub(now_ms()?)
-            .ok_or_else(invalid)?;
+        let ms = expires.checked_sub(now_ms()?).ok_or_else(invalid)?;
         let deadline = start + Duration::from_millis(deadline_ms(ms)? as u64);
         let request = match (tag, params) {
             (STATS, Value::Null) => Self::Stats,
@@ -263,3 +264,12 @@ impl Request {
 
 #[cfg(test)]
 mod limits;
+
+#[cfg(test)]
+mod transfer_tests;
+
+#[allow(
+    dead_code,
+    reason = "032-219: offline Slow codec only, no dispatch yet"
+)]
+pub(crate) mod transfer;
