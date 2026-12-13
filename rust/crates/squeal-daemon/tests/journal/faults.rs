@@ -165,3 +165,32 @@ fn wrong_clone_writer_cannot_record_the_registration() {
     let n: i64 = other.read(|tx| tx.query_row("SELECT count(*) FROM worktrees", [], |r| r.get(0)));
     assert_eq!(n, 0);
 }
+
+#[test]
+fn a_full_queue_cannot_leave_late_writes_after_retirement() {
+    use std::{sync::mpsc, time::Duration};
+    let repo = Repo::new();
+    let mut a = repo.start("full");
+    let id = a.engine().worktree().to_owned();
+    a.engine_mut().step(0, 1000).unwrap();
+    let (release, gate) = mpsc::channel();
+    // Test only. Block the active writer, then fill every waiting slot with fences.
+    let _active = repo
+        .writer
+        .submit(Job::new("stall", Priority::Edit, move |_| {
+            gate.recv_timeout(Duration::from_secs(5)).unwrap();
+            Ok(())
+        }))
+        .unwrap();
+    until(|| repo.writer.stats().active);
+    for _ in 0..squeal_daemon::writer::CAPACITY {
+        drop(repo.writer.fence("stall").unwrap());
+    }
+    assert!(matches!(a.poll(1000).unwrap(), Progress::Pending));
+    assert_eq!(repo.writer.stats().full, 1);
+    release.send(()).unwrap();
+    a.retire().unwrap();
+    let b = repo.start("replacement");
+    assert!(repo.read(|tx| ledger::load(tx, &id)).rows.is_empty());
+    b.retire().unwrap();
+}

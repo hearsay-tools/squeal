@@ -1,0 +1,111 @@
+# Scratch journal (032-67 for 68 and 69)
+
+## One owner, one registration
+
+Keep `Writers` under the clone lifetime guard and pass the **main** `Writer`
+for the same `Scratch`. Serialize owners for each canonical worktree. Cache
+`squeal_store::layout::worktree_id_of_real_path(canonical_utf8_root)` outside
+the owner's panic boundary. This stable id is the FIFO and fence key, even
+if the root goes away. It is not a run id. Supply a new `Registration` with
+**restart-unique** `incarnation`, fresh private temp, absolute bundle and
+explicit worktree environment on every start. Never derive the incarnation
+from the root, time or engine token alone. The engine starts at token 1 and
+reuses its own run sequence. Neither the journal nor the engine is a lock.
+
+`Journal::start(&scratch, &writer, reg, now_ms: u64, epoch_ms: i64)` returns
+`io::Result<Journal>`. On that root's thread only, it validates the root,
+fences earlier accepted jobs and registers identity. The writer connection
+must match the validated scratch main path. It reads ledger rows, exact
+membership and cursor, trusted local history, merged observations, globs
+and growth stamp in **one** read transaction. No open read across engine
+start, merge or other wait. Missing proof is not a hit. Unreadable evidence
+can fail startup. Never fall back to an empty seed or to a live database.
+
+## Loop
+
+- Use `j.engine()` and `j.engine_mut()` for the [engine's control and drive
+  calls](../../../squeal-engine/src/assembly/NOTES.md). Never swap engines,
+  ack by hand or use an engine after a journal error. `j` is the sole
+  producer. No detached retry or public reply handle exists.
+- Call `j.sync_shared()?` before each step without an engine write pending,
+  including during a flight and before admission. It also runs at startup.
+  A true return revoked readiness and already requested reconciliation.
+  Keep driving. While pending, continue stepping for input, cancellation
+  and runner polls. A sync attempt then returns `WouldBlock` without mutation.
+  Retry after ack, do not claim freshness meanwhile.
+- `j.poll(epoch_ms)?` after each step and during waits (e.g. every 5 ms)
+  advances at most one queue action. `Progress::Idle` means no pending token.
+  `Pending` retains the exact submission or ticket. `Committed(notifications)`
+  means that ticket committed, its incarnation and token matched, the engine
+  acked once and shared growth was checked. Read `active_tier()` again and
+  drive on ack, not just at the previous wake. Return only these notifications
+  to a consumer, under the same registration. They describe committed history,
+  not necessarily current results. No replay or delivery guarantee on loss.
+- For explicit refresh, call `engine_mut().reconcile()` once for the request,
+  then wait for `engine().control().ready && !quiet` without a pending write.
+  **Immediately before a fresh reply** call `j.refresh_shared()?` and recheck
+  engine readiness and quiet. True means drive again. Bound the wait and
+  return unavailable if racing growth, failure or a hold prevents completion.
+  A last observation isn't a fresh answer. Readiness isn't a pass.
+
+Ordinary sync skips SQLite only at the identical idle `writer.stats().submitted`
+watermark sampled **before** an earlier snapshot (no active job and zero
+queue depth). Every later write increments submissions before it can commit.
+An active job or a queue defeats the shortcut, even between COMMIT and stats
+publication. Forced refresh and every successful ack always read a snapshot.
+This assumes the one writer, no external mutations and 63's monotone stamp.
+The check is as of that snapshot, not a lock against later activity.
+
+A local delta advances the applied stamp only if `growth.before` matched.
+Otherwise the transaction saw a peer that the engine may not have seen.
+On a changed stamp load the full union and stamp together, close the read,
+then call `merge_shared` and only on success adopt **that** stamp. Do not
+retain path sets. A peer can also commit between local COMMIT and ack, so a
+matching `before` never replaces the post-ack check. Already submitted
+results remain history at their own key. No peer result import.
+
+## Failure and retirement
+
+Capture at `pending()` outside SQL. `Revision` applies the whole stage,
+including no-ops, with ledger priority. `Inventory` replaces membership,
+reclassifies or delists states, binds exact evidence and merges additions
+in one reconciliation job. `Results` applies the terminal batch and merges
+additions in one job (edit priority for an edit tier, ledger otherwise).
+Only adopt a new cursor on a confirmed matching commit. No schema, encoded
+key, TS source or metadata family changes.
+
+Registration, each submission including retries, and each fence have separate
+5 s monotonic budgets. Poll retries `Full` on subsequent calls. Only certain
+rollback with `WouldBlock` (busy BEGIN) allows resubmission, at most twice,
+same captured job. All other errors are terminal except the pending-write
+sync case above. No wait inside SQL. These budgets do not bound synchronous
+filesystem work, snapshot cost, engine shutdown or an already accepted job.
+
+On error including ambiguity, a lost reply or failed ack, **stop**. Consume
+`j.retire()` before replacement. It drops unsent retries and tickets, shuts
+the engine down and fences accepted writes, even on a shutdown error. Only
+`Ok(())` proves both. Treat `Err` as **no fence proof**. On failed start,
+unwind or missing proof, after the old owner and all producers are gone,
+use `journal::fence(&writer, &cached_worktree_id)` explicitly. Only `Ok(())`
+proves the queue drained for that id. Surface shutdown failures separately.
+Keep admission charged and do not clean temp or replace on an unproven fence.
+Dropping a ticket never cancels a write. Start afresh from durable state,
+not the old cursor. `start` fences again, but cannot order future retries.
+
+## Evidence
+
+From `rust/`, with `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to absolute
+22.19.0 and 26.13.0 executables, then reversed:
+
+```sh
+~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon --test journal -- --include-ignored --test-threads=1
+```
+
+The tests use real scratch writers, engines and linked roots. The cuts stop
+or retire the owner before submission or without polling its accepted ticket.
+A test-only TEMP trigger makes rollback proof impossible. A separate lost
+reply has committed. The peer retry uses a real busy lock and two distinct
+runtime imports. The post-commit glob case supplies stored peer markers
+because node:test does not report module globs. 64's TS reader checks stale
+classification at the inventory cut. Process death belongs to 70. No D15
+exception, platform claim beyond the local run or benchmark here.

@@ -50,7 +50,13 @@ impl Repo {
             } else {
                 ""
             };
-            fs::write(root.join("squeal.config.json"),format!(r#"{{{baseline}"nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],"coverage":{{"enabled":false}}}}"#)).unwrap();
+            let policy = format!(
+                r#"{{{baseline}
+              "nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],
+              "coverage":{{"enabled":false}}
+            }}"#
+            );
+            fs::write(root.join("squeal.config.json"), policy).unwrap();
             fs::create_dir(root.join("node_modules")).unwrap();
             fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
             fs::write(root.join("x.test.mjs"), test).unwrap();
@@ -120,7 +126,7 @@ impl Repo {
         );
         let env = WorktreeEnv::new(
             root.into(),
-            tmp.clone(),
+            tmp,
             self.root.parent().unwrap().into(),
             "/usr/bin/git".into(),
             Some(node.clone()),

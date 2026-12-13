@@ -9,7 +9,7 @@ use crate::{
     writer::{self, Job, Priority, Writer},
 };
 use batch::Pending;
-use queue::Request;
+use queue::{Request, Step};
 use squeal_engine::assembly::{Registration, Seed, WorktreeEngine};
 use squeal_store::{StoreKind, layout};
 use std::{io, path::Path, sync::Arc};
@@ -125,11 +125,11 @@ impl Journal {
         };
         // The one-shot ticket is private to this (incarnation, token), even across retries.
         let commit = match pending.request.poll(&self.writer)? {
-            Err(request) => {
+            Step::Pending(request) => {
                 self.pending = Some(Pending { request, ..pending });
                 return Ok(Progress::Pending);
             }
-            Ok(commit) => commit,
+            Step::Committed(commit) => commit,
         };
         self.engine.ack(pending.token)?;
         if let Some(cursor) = commit.cursor {

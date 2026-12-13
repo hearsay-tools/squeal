@@ -31,7 +31,14 @@ fn fail_lost_ack_repeat_recover() {
     assert!(file.current);
     let failure = file.known.unwrap();
     assert_eq!(failure.run.run_id, run_id);
-    assert!(failure.states.iter().any(|s| s.outcome == Outcome::Fail));
+    let fingerprint = failure
+        .states
+        .iter()
+        .find(|s| s.outcome == Outcome::Fail)
+        .unwrap()
+        .fingerprint
+        .as_ref()
+        .unwrap();
     restart.retire().unwrap();
 
     fs::write(repo.root.join("x.test.mjs"), format!("{fail}\n// repeat")).unwrap();
@@ -39,10 +46,12 @@ fn fail_lost_ack_repeat_recover() {
     assert!(settle(&mut repeat).is_empty());
     let repeated = repeat.engine().status().files.remove(0).known.unwrap();
     assert_ne!(failure.run.run_id, repeated.run.run_id);
-    assert_eq!(
-        failure.states[1].fingerprint,
-        repeated.states[1].fingerprint
-    );
+    let repeated_fail = repeated
+        .states
+        .iter()
+        .find(|s| s.outcome == Outcome::Fail)
+        .unwrap();
+    assert_eq!(repeated_fail.fingerprint.as_ref(), Some(fingerprint));
     repeat.retire().unwrap();
     fs::write(repo.root.join("x.test.mjs"), PASS).unwrap();
     let mut recover = repo.start("recover");
@@ -77,7 +86,7 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     for t in [30001, 60001] {
         a.engine_mut().step(t, t as i64 + 1000).unwrap();
         assert!(
-            matches!(a.engine().pending(),Some((_,Write::Revision(stage))) if stage.number().is_none())
+            matches!(a.engine().pending(), Some((_, Write::Revision(stage))) if stage.number().is_none())
         );
         assert!(commit(&mut a).is_empty());
         assert!(a.engine().control().quiet);
@@ -93,7 +102,14 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     let news = settle(&mut b);
     assert!(news.is_empty());
     assert_eq!(b.engine().control().revision, 1);
-    let path:String=repo.read(|tx|tx.query_row("SELECT json_extract(changes,'$[0].path') FROM revisions WHERE number=1 AND json_extract(changes,'$[0].ignored')=1",[],|r|r.get(0)));
+    let path: String = repo.read(|tx| {
+        tx.query_row(
+            "SELECT json_extract(changes,'$[0].path') FROM revisions
+             WHERE number=1 AND json_extract(changes,'$[0].ignored')=1",
+            [],
+            |r| r.get(0),
+        )
+    });
     assert_eq!(path, LOCK);
     b.retire().unwrap();
     assert!(evidence().exact.is_some());
@@ -102,15 +118,22 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     let other = repo.root.join("replacement");
     fs::write(&other, "hello").unwrap();
     fs::rename(other, file).unwrap();
+    let before = evidence().cursor;
+    let mut interrupted = repo.start("before-stat");
+    interrupted.engine_mut().step(0, 1000).unwrap();
+    assert!(interrupted.engine().pending().is_some());
+    interrupted.retire().unwrap();
+    assert_eq!(evidence().cursor, before);
     let mut c = repo.start("stat");
     c.engine_mut().step(0, 1000).unwrap();
     assert!(
-        matches!(c.engine().pending(),Some((_,Write::Revision(stage))) if stage.number().is_none())
+        matches!(c.engine().pending(), Some((_, Write::Revision(stage))) if stage.number().is_none())
     );
     assert!(evidence().exact.is_some());
     assert!(matches!(c.poll(1000).unwrap(), Progress::Pending));
     c.retire().unwrap();
     assert_eq!(evidence().revision, 1);
+    assert_ne!(evidence().cursor, before);
     assert!(evidence().exact.is_none());
     let mut d = repo.start("stat-restart");
     ready(&mut d);

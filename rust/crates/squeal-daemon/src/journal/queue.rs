@@ -12,6 +12,11 @@ enum State<T> {
     Wait(Ticket<T>),
 }
 
+pub(super) enum Step<T> {
+    Pending(Request<T>),
+    Committed(T),
+}
+
 pub(super) struct Request<T> {
     state: State<T>,
     retries: u8,
@@ -40,7 +45,7 @@ impl<T: Send + 'static> Request<T> {
         }
     }
 
-    pub fn poll(mut self, writer: &Writer) -> io::Result<Result<T, Self>> {
+    pub fn poll(mut self, writer: &Writer) -> io::Result<Step<T>> {
         budget(self.deadline)?;
         self.state = match self.state {
             State::Submit(job) => match writer.submit(job) {
@@ -50,7 +55,7 @@ impl<T: Send + 'static> Request<T> {
             },
             State::Wait(mut ticket) => match ticket.poll() {
                 None => State::Wait(ticket),
-                Some(Completion::Committed(reply)) => return Ok(Ok(reply)),
+                Some(Completion::Committed(reply)) => return Ok(Step::Committed(reply)),
                 Some(Completion::RolledBack { job, error })
                     if error.kind() == io::ErrorKind::WouldBlock && self.retries < 2 =>
                 {
@@ -62,15 +67,15 @@ impl<T: Send + 'static> Request<T> {
                 }
             },
         };
-        Ok(Err(self))
+        Ok(Step::Pending(self))
     }
 
     // Registration only. Never block an engine on a pending batch.
     pub fn wait(mut self, writer: &Writer) -> io::Result<T> {
         loop {
             self = match self.poll(writer)? {
-                Ok(value) => return Ok(value),
-                Err(pending) => pending,
+                Step::Committed(value) => return Ok(value),
+                Step::Pending(pending) => pending,
             };
             thread::sleep(Duration::from_millis(1));
         }

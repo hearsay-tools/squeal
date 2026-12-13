@@ -186,3 +186,50 @@ fn inventory_cut_and_peer_pass_cannot_change_local_provenance() {
     removed.retire().unwrap();
     b.retire().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn peer_glob_growth_after_commit_before_ack_matches_recovery() {
+    use squeal_daemon::writer::{Completion, Job, Priority};
+    let repo = Repo::live(PASS, true);
+    let mut a = repo.start("committing");
+    result(&mut a);
+    let key = a.engine().pending_run().unwrap().batch.files[0].key.clone();
+    let before = repo.writer.stats().commits;
+    assert!(matches!(a.poll(1000).unwrap(), Progress::Pending));
+    until(|| repo.writer.stats().commits > before);
+    // node:test doesn't report module globs. Supply the other runner's
+    // committed metadata in the gap between the real result and its ack.
+    let mut ticket = repo
+        .writer
+        .submit(Job::new("peer", Priority::Ledger, |tx| {
+            let stamp = inventory::stamp(tx)?;
+            tx.execute(
+                "INSERT INTO meta(key,value) VALUES ('globListings.app',?)",
+                [r#"{"x.test.mjs":["./","nested/"]}"#],
+            )?;
+            tx.execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES ('dev.inventory.growth',?)",
+                [(stamp + 1).to_string()],
+            )?;
+            Ok(())
+        }))
+        .unwrap();
+    until(|| match ticket.poll() {
+        None => false,
+        Some(Completion::Committed(())) => true,
+        other => panic!("{other:?}"),
+    });
+    assert!(commit(&mut a).is_empty());
+    assert!(!a.engine().control().ready);
+    ready(&mut a);
+    let hot = a.engine().status().files.remove(0);
+    assert_ne!(hot.key, key);
+    assert_eq!(hot.known.as_ref().unwrap().key.as_ref(), Some(&key));
+    assert!(!hot.current);
+    a.retire().unwrap();
+    let mut b = repo.start("restoring");
+    ready(&mut b);
+    assert_eq!(b.engine().status().files[0].key, hot.key);
+    b.retire().unwrap();
+}
