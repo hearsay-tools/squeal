@@ -6,7 +6,7 @@ pub(crate) type Live<'a> = Call<'a>;
 pub(super) mod drive;
 mod expiry;
 mod fence;
-mod history;
+pub(super) mod history;
 mod prelude;
 mod private;
 pub use history::{History, HistoryAccess, HistoryRequest};
@@ -120,7 +120,7 @@ impl Engine {
 }
 
 impl Binding {
-    fn new(service: &Service, settings: Settings, registration: String) -> Self {
+    pub(super) fn new(service: &Service, settings: Settings, registration: String) -> Self {
         let route = Route {
             server: service.server.clone(),
             root: settings.root.to_str().expect("validated root").into(),

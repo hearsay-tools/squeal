@@ -41,7 +41,7 @@ impl<'a> History<'a> {
     }
 }
 
-fn mint() -> Result<String> {
+pub(in crate::service) fn mint() -> Result<String> {
     let mut nonce = [0; 16];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut nonce))
@@ -139,7 +139,7 @@ impl HistoryAccess<'_> {
     }
 }
 
-pub(super) fn validate(settings: &Settings, hook: &Hook) -> Result<Key> {
+pub(in crate::service) fn validate(settings: &Settings, hook: &Hook) -> Result<Key> {
     if !matches!(
         hook.harness,
         Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
