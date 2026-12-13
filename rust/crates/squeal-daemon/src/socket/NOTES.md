@@ -78,9 +78,12 @@ drops its registration buffers after use. This is not memory zeroization.
   unavailable if not reconciled by the deadline. The service must distinguish
   history from currentness, and fence old registration replies.
 * `Run { root, registration, files: Vec<squeal_store::repos::TestFileRef>, promote_ms: u32 }`
-  requests 1 to 1,024 explicit project/relative-path pairs. No empty, `.` or
-  `..` path components. Add `promote_ms` (1 to 120,000) to the **engine**
-  clock for `engine.request(&files, until)`, not to an epoch timestamp.
+  requests 1 to 1,024 explicit project/relative-path pairs. Socket and
+  `Handle::request` share `selection::valid`: at most 256 KiB of combined
+  UTF-8 names, no NUL in either name, no empty, `.` or `..` path components.
+  The request frame must separately fit 256 KiB including tag, envelope and
+  escaping. Add `promote_ms` (1 to 120,000) to the **engine** clock for
+  `engine.request(&files, until)`, not to an epoch timestamp.
   `Unregister { root, registration }` retires only that root. `Stats` requests clone-wide
   telemetry. `Shutdown` is clone-wide.
 * 69: `replace: None` (wire null) creates or joins identical settings.

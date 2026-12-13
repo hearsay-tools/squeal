@@ -3,6 +3,7 @@
 mod desk;
 mod message;
 mod owner;
+pub(crate) mod selection;
 mod sys;
 mod transport;
 

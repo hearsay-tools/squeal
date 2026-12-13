@@ -124,6 +124,13 @@ fn malformed_and_misrouted_requests_never_get_to_the_handler() {
         ),
         body(5, array!["/root", inc, array![array!["", "a"]], 0]),
         body(5, array!["/root", inc, array![array!["", "a"]], 0.5]),
+        body(5, array!["/root", inc, array![array!["", "a"]], 120001]),
+        body(
+            5,
+            array!["/root", inc, array![array!["", "a"]], 4294967297_i64],
+        ),
+        body(5, array!["/root", inc, array![], 1]),
+        body(5, array!["/root", inc, array![array!["", ""]], 1]),
         body(5, array!["/root", inc, vec![array!["", "a"]; 1025], 100]),
     ] {
         let mut s = raw(&scratch);
@@ -138,6 +145,54 @@ fn malformed_and_misrouted_requests_never_get_to_the_handler() {
     partial.write_all(&ok[3..]).unwrap();
     assert_eq!(read(&mut partial), array![1, inc, true, object! {}]);
     assert_eq!(count.0.load(SeqCst), 1);
+    server.close().unwrap();
+}
+
+#[test]
+fn selection_limits_are_independent_of_the_encoded_frame_and_deadline() {
+    let (_tmp, scratch, lock) = fixture();
+    let count = Arc::new(Count(AtomicUsize::new(0)));
+    let server = Server::bind(&scratch, &lock, count.clone()).unwrap();
+    server.ready();
+    let owner = ping(&scratch, soon()).unwrap();
+    let run = |files| {
+        call(
+            &scratch,
+            &owner,
+            &Request::Run {
+                root: "/root".into(),
+                registration: "ab".repeat(16),
+                files,
+                promote_ms: 120_000,
+            },
+            Instant::now() + Duration::from_secs(5),
+        )
+    };
+    run(vec![TestFileRef::new("", "a"); 1024]).unwrap().unwrap();
+
+    // The four-byte length prefix is outside the 256 KiB frame. Count the tag,
+    // envelope and escaping, not just the unencoded project and path.
+    let packet = request(
+        5,
+        VERSION,
+        scratch.clone_id(),
+        server.incarnation(),
+        5000,
+        array!["/root", "ab".repeat(16), array![array!["", "\n"]], 120000],
+    );
+    let room = 256 * 1024 - (packet.len() - 4);
+    let selection = |extra: usize| {
+        vec![TestFileRef::new(
+            "",
+            format!("\n{}", "x".repeat(room + extra)),
+        )]
+    };
+    run(selection(0)).unwrap().unwrap();
+    assert_eq!(
+        run(selection(1)).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert_eq!(count.0.load(SeqCst), 2);
     server.close().unwrap();
 }
 

@@ -1,4 +1,4 @@
-use super::{MAX_WAIT, Refusal, Reply, Request, Settings, VERSION, invalid, transport};
+use super::{MAX_WAIT, Refusal, Reply, Request, Settings, VERSION, invalid, selection, transport};
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -7,9 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const MAX_MS: i64 = MAX_WAIT.as_millis() as i64;
+const MAX_WAIT_MS: i64 = MAX_WAIT.as_millis() as i64;
 const MAX_ENV: usize = 2048;
-const MAX_FILES: usize = 1024;
 
 fn now_ms() -> io::Result<i64> {
     SystemTime::now()
@@ -19,8 +18,8 @@ fn now_ms() -> io::Result<i64> {
         .try_into()
         .map_err(|_| invalid())
 }
-fn positive_ms(ms: i64) -> io::Result<i64> {
-    if !(1..=MAX_MS).contains(&ms) {
+fn deadline_ms(ms: i64) -> io::Result<i64> {
+    if !(1..=MAX_WAIT_MS).contains(&ms) {
         return Err(invalid());
     }
     Ok(ms)
@@ -68,24 +67,23 @@ fn env(v: &Value) -> io::Result<BTreeMap<OsString, OsString>> {
     }
     Ok(vars)
 }
-fn selection(v: &Value) -> io::Result<Vec<TestFileRef>> {
-    let files = args(v)?;
-    if !(1..=MAX_FILES).contains(&files.len()) {
+fn run_files(v: &Value, promote_ms: u32) -> io::Result<Vec<TestFileRef>> {
+    let pairs = args(v)?;
+    // Reject oversized arrays before allocating or copying their names.
+    if !selection::FILE_COUNT.contains(&pairs.len()) {
         return Err(invalid());
     }
-    files
-        .iter()
-        .map(|file| {
-            let [project, p] = args(file)? else {
-                return Err(invalid());
-            };
-            let p = text(p)?;
-            if p.split('/').any(|s| matches!(s, "" | "." | "..")) {
-                return Err(invalid());
-            }
-            Ok(TestFileRef::new(text(project)?, p))
-        })
-        .collect()
+    let mut files = Vec::with_capacity(pairs.len());
+    for pair in pairs {
+        let [project, path] = args(pair)? else {
+            return Err(invalid());
+        };
+        files.push(TestFileRef::new(text(project)?, text(path)?));
+    }
+    if !selection::valid(&files, promote_ms) {
+        return Err(invalid());
+    }
+    Ok(files)
 }
 
 // The tag is the first byte inside a request frame. It selects a bounded
@@ -170,13 +168,7 @@ impl Request {
                 files,
                 promote_ms,
             } => {
-                if files.len() > MAX_FILES
-                    || files
-                        .iter()
-                        .map(|f| f.project.len() + f.path.len())
-                        .sum::<usize>()
-                        > transport::MAX_REQUEST
-                {
+                if !selection::valid(files, *promote_ms) {
                     return Err(invalid());
                 }
                 (
@@ -226,7 +218,7 @@ impl Request {
             .ok_or_else(invalid)?
             .checked_sub(now_ms()?)
             .ok_or_else(invalid)?;
-        let deadline = start + Duration::from_millis(positive_ms(ms)? as u64);
+        let deadline = start + Duration::from_millis(deadline_ms(ms)? as u64);
         let request = match (tag, params) {
             (STATS, Value::Null) => Self::Stats,
             (SHUTDOWN, Value::Null) => Self::Shutdown,
@@ -255,12 +247,16 @@ impl Request {
                     registration: registration(reg)?,
                     files: flag(files)?,
                 },
-                (RUN, [root, reg, files, ms]) => Self::Run {
-                    root: path(root)?,
-                    registration: registration(reg)?,
-                    files: selection(files)?,
-                    promote_ms: positive_ms(ms.as_i64().ok_or_else(invalid)?)? as u32,
-                },
+                (RUN, [root, reg, files, ms]) => {
+                    let promote_ms =
+                        u32::try_from(ms.as_i64().ok_or_else(invalid)?).map_err(|_| invalid())?;
+                    Self::Run {
+                        root: path(root)?,
+                        registration: registration(reg)?,
+                        files: run_files(files, promote_ms)?,
+                        promote_ms,
+                    }
+                }
                 (UNREGISTER, [root, reg]) => Self::Unregister {
                     root: path(root)?,
                     registration: registration(reg)?,
@@ -307,3 +303,6 @@ pub(super) fn reply(token: &str, value: Value) -> io::Result<Reply> {
         _ => Err(invalid()),
     }
 }
+
+#[cfg(test)]
+mod limits;

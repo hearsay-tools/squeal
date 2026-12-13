@@ -4,6 +4,62 @@ mod fixture;
 use fixture::*;
 
 #[test]
+fn selection_limits_precede_mailbox_admission() {
+    use squeal_store::repos::TestFileRef;
+    use std::{
+        io::ErrorKind::{InvalidInput, TimedOut},
+        time::Instant,
+    };
+
+    let repo = Repo::new();
+    let pool = owners(&repo);
+    let handle = pool.start(settings(&repo.root)).unwrap();
+    // An expired deadline stops a valid request just after validation, without
+    // depending on a particular inventory or attempting a run.
+    let check = |files, ms| {
+        handle
+            .request(files, ms, Instant::now())
+            .unwrap_err()
+            .kind()
+    };
+    let file = TestFileRef::new("", "x");
+    assert_eq!(check(vec![], 1), InvalidInput);
+    assert_eq!(check(vec![file.clone(); 1024], 1), TimedOut);
+    assert_eq!(check(vec![file.clone(); 1025], 1), InvalidInput);
+    assert_eq!(check(vec![file.clone()], 0), InvalidInput);
+    assert_eq!(check(vec![file.clone()], 120_000), TimedOut);
+    assert_eq!(check(vec![file.clone()], 120_001), InvalidInput);
+
+    let names = |extra: usize| {
+        vec![
+            file.clone(),
+            TestFileRef::new("é", "x".repeat(256 * 1024 - 3 + extra)),
+        ]
+    };
+    assert_eq!(check(names(0), 1), TimedOut);
+    assert_eq!(check(names(1), 1), InvalidInput);
+    for path in ["", "/x", "x/", "a//b", "a/./b", "a/../b", "a\0b"] {
+        assert_eq!(check(vec![TestFileRef::new("", path)], 1), InvalidInput);
+    }
+    assert_eq!(check(vec![TestFileRef::new("p\0q", "x")], 1), InvalidInput);
+    handle.retire(end()).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn selection_maxima_reach_the_registered_engine() {
+    use squeal_store::repos::TestFileRef;
+    let repo = Repo::live("import test from 'node:test';test('works',()=>{});", false);
+    let pool = owners(&repo);
+    let handle = pool.start(settings(&repo.root)).unwrap();
+    handle.refresh(false, end()).unwrap();
+    let files = vec![TestFileRef::new("app", "x.test.mjs"); 1024];
+    handle.request(files, 120_000, end()).unwrap();
+    wait(|| handle.status(true, end()).unwrap().detail.unwrap().files[0].current);
+    assert!(!handle.retire(end()).unwrap().failed);
+}
+
+#[test]
 fn no_replacement_until_retired_and_old_handle_cannot_stop_successor() {
     let repo = Repo::new();
     let owners = owners(&repo);

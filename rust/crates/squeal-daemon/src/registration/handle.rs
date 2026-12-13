@@ -181,14 +181,7 @@ impl Handle {
         promote_ms: u32,
         deadline: Instant,
     ) -> io::Result<()> {
-        if !(1..=120_000).contains(&promote_ms)
-            || !(1..=1024).contains(&files.len())
-            || files
-                .iter()
-                .map(|f| f.project.len() + f.path.len())
-                .sum::<usize>()
-                > 256 * 1024
-        {
+        if !crate::socket::selection::valid(&files, promote_ms) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         self.call(Command::Run(files, promote_ms), deadline)
