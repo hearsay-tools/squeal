@@ -150,16 +150,15 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-209 Guard Open | review | D lifecycle and service | Reject replaced engine or consumer and absent ABA before kept, sweep or registration and in the writer |
 | 032-210 No-engine process proof | review | D native fixture | Immediate events through private and peer owners prove durable votes, no false claims and no accidental launch |
 | 032-211 Idle selection before ownership | review | D idle observer | A quiet poll needs no lifetime acquisition; all effects still require fresh guarded admission |
-| 032-212 Order private entry | running (`95e6ff43`) | D launch and private acquisition | Slow issue cannot invalidate Fast during Git, with bounded admission and no lifetime over external waits |
-| 032-213 Unbound service waits | running (`b13ad39f`) | D service checkout | Cancellable and bounded event-local progress before binding, without carrying an engine book across retirement |
-| 032-214 Historical Slow and live resumption | running (`2ee643f8`) | D Slow and Step | Decide from guarded recorded facts, retain spent names, take one hold and continue once on verified engine arrival |
-| 032-215 Long private pair | running (`8bd6af5e`) | D inherited event transport | Trusted bounded Slow entry observes cancellation, keeps terminal votes local and does not change ordinary pair bounds |
+| 032-212 Order private entry | review | D launch and private acquisition | Slow issue cannot invalidate Fast during Git, with bounded admission and no lifetime over external waits |
+| 032-213 Unbound service waits | review | D service checkout | Cancellable and bounded event-local progress before binding, without carrying an engine book across retirement |
+| 032-214 Historical Slow and live resumption | review | D Slow and Step | Decide from guarded recorded facts, retain spent names, take one hold and continue once on verified engine arrival |
+| 032-215 Long private pair | review | D inherited event transport | Trusted bounded Slow entry observes cancellation, keeps terminal votes local and does not change ordinary pair bounds |
 | 032-216 First Fast on an engine | running (`2966b472`) | D Fast and immediate effects | Guard initial absence across grace and admit the complete actual answer before a debtless registration can commit |
 | 032-217 Private registered Fast | running (`8a630bb9`) | D private dispatch | Registered historical Stops reenter after delays without holding lifetime, repeating Leave or changing owners for votes |
 | 032-218 Carry checked Open | running (`51532a56`) | C provider and D tag 11 | Compare original turn or fenced absence, literal inputs and selected engine at real native Opens, including private ownership |
-| 032-219 Direct Slow transfer frames | running (`f1d25a1e`) | D scratch transport | Bound both original and progress exchanges on the same Ready service and one clock without exposing authority to the caller |
-| 032-220 Redeem Slow at Ready | running (`e40ca446`) | D observer and service admission | Only confirmed issue consumption yields a challenge, which retains the exact bounded inputs until one checked finish |
-| 032-221 Challenge the final Slow join | running (`e6ffe003`) | early challenge | Test ordering and necessity of the private to peer to engine plan and name the smallest failing gate |
+| 032-219 Direct Slow transfer frames | review | D offline scratch codec | Bound original and progress JSON frames, separate malformed material from nonce recognition, leave service routes closed |
+| 032-220 Redeem Slow at Ready | review | D observer and service admission | Only confirmed issue consumption yields a challenge, which retains the exact bounded inputs until one checked finish |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

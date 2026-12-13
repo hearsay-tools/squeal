@@ -2683,21 +2683,14 @@ no unguarded legacy tag 11 tuple on the production route.
 
 ## 032-219 Direct Slow transfer frames
 
-Slice. Start D `socket/message.rs`, `observer_data.rs` join order. Own
-new scratch-only tags 13/14 Open and Finish, their Request, response,
-codec and refusal arms, and focused transport tests. One request per
-connection via existing socket::call. 218 edits only tag 11 in shared files;
-keep changes additive and separate. Supply typed private helpers to send
-to **one** Ready Pong on the same 193 Window. Open carries literal settings,
-original unguarded main Slow Hook, 64 byte clock, a and D. Return Echo.
-Finish carries N, b and bounded P, returns pinned native Hook reply (Engine
-or History), never a CLI credential. Expose recognizable nonce even on
-malformed finish material for 220 to consume before decoding. Lower hex,
-exact lengths, both complete frames <=256KiB. No secret diagnostics, other
-tags, public exposure of internal proof types, raw progress on ordinary
-admission or retry. Service arms refuse until joined. Test pinned fake
-service exchange, wrong target, invalid envelope and exact caps. No edits
-to observer modules, pair or CLI. Send interface and validation order.
+Narrowed during implementation to the offline scratch codec only. Own D
+`socket/message.rs`, settings split and `message/transfer*.rs`. Strictly
+bounded typed JSON frames with dummy fixture inputs only. Open carries
+literal settings, normalized main Slow, clock and binding material. Finish
+recognizes the nonce before decoding the rest. No client, transport,
+authorization, dispatch, process or network exercise. Both service tags
+remain refused. Legacy frames unchanged. Verify exact caps and malformed
+fields. This does not constitute a working transfer.
 
 ## 032-220 Redeem Slow at Ready
 
