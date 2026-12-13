@@ -116,11 +116,16 @@ impl Call {
         }
     }
 
-    pub fn disconnect(&mut self) {
+    #[track_caller]
+    pub fn assert_running(&mut self) {
         assert!(
             self.child.try_wait().unwrap().is_none(),
             "hook already gone"
         );
+    }
+
+    pub fn disconnect(&mut self) {
+        self.assert_running();
         drop(self.child.stdout.take().expect("dedicated stdout reader"));
     }
 
